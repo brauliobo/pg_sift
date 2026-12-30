@@ -149,16 +149,18 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
         }) {
             return Ok(());
         }
-        let (hdr, fm, stats, syn_flags) = sift_pg_base::guard::host_out(
-            (
-                vec![0u8; hdr_bytes],
-                vec![0u8; fm_bytes],
-                CPreaggCubeStatsCache::default(),
-                0u32,
-            ),
-            |(hdr, fm, stats, syn_flags), eb| {
-                sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, hdr, stats, syn_flags, fm, eb)
-            },
+        let mut hdr = vec![0u8; hdr_bytes];
+        let mut fm = vec![0u8; fm_bytes];
+        let mut stats = CPreaggCubeStatsCache::default();
+        let mut syn_flags = 0u32;
+        sift_f2e_pg_cost_hdr_load_miss(
+            index,
+            meta,
+            syn,
+            &mut hdr,
+            &mut stats,
+            &mut syn_flags,
+            &mut fm,
         )?;
         sift_pg_base::guard::copy_opt(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
         *stats_out = stats;
@@ -288,10 +290,8 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
         }) {
             return Ok(());
         }
-        let (fm, has) =
-            sift_pg_base::guard::host_out((vec![0u8; fm_bytes], false), |(fm, has), eb| {
-                sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, fm, has, eb)
-            })?;
+        let mut fm = vec![0u8; fm_bytes];
+        let has = sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, &mut fm)?;
         if has && !out.is_null() {
             sift_pg_base::guard::copy_opt(fm.as_ptr(), out.cast::<u8>(), fm_bytes);
         }

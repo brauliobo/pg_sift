@@ -4,7 +4,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
@@ -308,9 +308,7 @@ fn cal_start_date_slow(tz: usize, slot: usize, d0: i32, stride: i64) -> bool {
     };
     let ok = i64::from(d0) >= SIFT_PAG_MONTH_DAY_MIN
         && i64::from(d1) <= SIFT_PAG_MONTH_DAY_MAX
-        && unsafe {
-            sift_f2e_pg_tz_date_trunc_eq(d0, d1, stride, SiftErrBuf::uninit_header().as_mut_ptr())
-        };
+        && unsafe { sift_f2e_pg_tz_date_trunc_eq(d0, d1, stride) };
     if tz != 0 {
         TZ_TRUNC_CACHE.with(|c| {
             c.borrow_mut()[slot] = TzTruncCacheEntry { tz, d0, stride, ok };

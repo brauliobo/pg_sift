@@ -414,13 +414,10 @@ pub(crate) unsafe fn bind_bins_rs(
         let (mut where_mask, mut has_where) = (0x3Fu8, false);
         let naggs = spec.naggs.max(0) as usize;
         if !mr.eev.is_null() && ((sift_agg_elem_eval_cols(mr.eev) >> (pbr.bcol as u32)) & 1) != 0 {
-            if !sift_pg_map_where_bin_mask(
-                mr.eev,
-                pbr.bcol,
-                bin_pred_mask_cb,
-                cd,
-                &mut where_mask,
+            if !crate::common::or_err(
                 err,
+                sift_pg_map_where_bin_mask(mr.eev, pbr.bcol, bin_pred_mask_cb, cd, &mut where_mask),
+                false,
             ) || err_failed(err)
             {
                 return false;
@@ -448,7 +445,11 @@ pub(crate) unsafe fn bind_bins_rs(
             .enumerate()
             .take(spec.nfilters.max(0) as usize)
         {
-            sift_pg_map_bind_filter_clause(mr.spec.cast(), f as i32, &mut cl, err);
+            crate::common::or_err(
+                err,
+                sift_pg_map_bind_filter_clause(mr.spec.cast(), f as i32, &mut cl),
+                (),
+            );
             return_on_error!(err, false);
             let mut cmask = 0x3Fu8;
             let np = cl.npred.max(0) as usize;

@@ -210,6 +210,16 @@ pub(crate) unsafe fn sift_agg_par_end(par: *mut SiftAggParScan) {
 }
 pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;
 #[inline]
-pub(crate) unsafe fn sift_f2pg_two_sort_stored(ctx: *mut c_void, err: *mut SiftErrBuf) {
-    unsafe { crate::leaf::ops::two_level_storage::sift_f2pg_two_sort_stored(ctx.cast(), err) }
+pub(crate) unsafe fn or_err<T>(
+    err: *mut SiftErrBuf,
+    res: Result<T, sift_host::SiftError>,
+    default: T,
+) -> T {
+    match res {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = unsafe { crate::guard::run_ffi(err, || Err(e)) };
+            default
+        }
+    }
 }

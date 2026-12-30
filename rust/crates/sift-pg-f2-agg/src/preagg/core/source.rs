@@ -291,11 +291,11 @@ pub(crate) unsafe fn stored_candidates_inner(
         return Ok(ptr::null_mut());
     }
     unsafe {
-        let indexes = call_eb(|eb| pp_rel_index_list(heap, preferred, eb))?;
+        let indexes = pp_rel_index_list(heap, preferred)?;
         let res = (|| -> Result<*mut c_void, SiftError> {
             let mut out = ptr::null_mut();
             for oid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
-                let relam = call_eb(|eb| pp_relid_relam(oid, eb))?;
+                let relam = pp_relid_relam(oid)?;
                 if relam == am && sift_preagg_stored_oid_allowed(oid, veto.cast()) {
                     out = list_append_oid_rs(out, oid)?;
                 }
@@ -342,15 +342,8 @@ pub(crate) unsafe fn stored_can_open_inner(
             b = derived_base_of_store(heap, derived.cast(), base.cast(), st)?;
         }
         let sp: *const CSiftPreaggIndexSpec = if !b.rel.is_null() {
-            call_eb(|eb| {
-                pp_preagg_index_prepare(
-                    heap.cast(),
-                    derived.cast(),
-                    ptr::from_mut(&mut b).cast(),
-                    eb,
-                )
-            })?
-            .map_or(ptr::null(), |p| p.cast())
+            pp_preagg_index_prepare(heap.cast(), derived.cast(), ptr::from_mut(&mut b).cast())?
+                .cast()
         } else {
             ptr::null()
         };
@@ -396,7 +389,7 @@ pub(crate) unsafe fn stored_open_inner(
     group_leaf: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let derived = call_eb(|eb| pp_try_index_open_nowait(indexoid, ACCESS_SHARE_LOCK, eb))?;
+        let derived = pp_try_index_open_nowait(indexoid, ACCESS_SHARE_LOCK)?;
         if derived.is_null() {
             return Ok(false);
         }
@@ -406,8 +399,7 @@ pub(crate) unsafe fn stored_open_inner(
             else {
                 return Ok(false);
             };
-            let mut gran = 0u32;
-            call_eb(|eb| pp_preagg_index_granularity(derived.cast(), &mut gran, eb))?;
+            let gran = pp_preagg_index_granularity(derived.cast())?;
             let ri = rel_info(derived.cast(), true)?;
             let sr = &mut *stored;
             let sp = &*spec;
@@ -440,7 +432,7 @@ pub(crate) unsafe fn stored_open_inner(
             Ok(true)
         })();
         if !matches!(res, Ok(true)) {
-            let _ = call_eb(|eb| pp_index_close(derived.cast(), ACCESS_SHARE_LOCK, eb));
+            let _ = pp_index_close(derived.cast(), ACCESS_SHARE_LOCK);
         }
         res
     }

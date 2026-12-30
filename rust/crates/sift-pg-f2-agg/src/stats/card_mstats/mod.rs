@@ -5,7 +5,6 @@ mod card_leaf;
 pub use card::*;
 pub use card_leaf::*;
 use core::ffi::{c_int, c_void};
-use sift_abi::SiftErrBuf;
 use sift_pg_agg_plan::plan::cost::model::{sift_card_ndv, sift_card_ndv_multi};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::meta::mstats::{
@@ -446,7 +445,6 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
             &mut nk,
             &mut joints,
             &mut njoints,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
         );
         if spec.is_null() || spec_nkeys == 0 {
             return 1.0;

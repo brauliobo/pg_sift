@@ -7,7 +7,6 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::f2_proj::{
     CSiftCell, CSiftProjColumns, CSiftProjSpec, SIFT_CELL_F8, SIFT_CELL_STR, SIFT_PROJ_MAX_COLS,
 };
@@ -379,12 +378,7 @@ unsafe fn kept_copy(
 ) -> Option<Kept> {
     unsafe {
         proj_phase_visit(25);
-        let cell = sift_f2e_pg_topk_mem_alloc(
-            t.mem_handle.cast(),
-            bytes,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-        .cast::<CSiftCell>();
+        let cell = sift_f2e_pg_topk_mem_alloc(t.mem_handle.cast(), bytes).cast::<CSiftCell>();
         if cell.is_null() {
             return None;
         }
@@ -419,7 +413,7 @@ pub unsafe fn sift_proj_topk_new(
         if t.is_null() {
             return ptr::null_mut();
         }
-        let mem_handle = sift_f2e_pg_topk_mem_new(SiftErrBuf::uninit_header().as_mut_ptr());
+        let mem_handle = sift_f2e_pg_topk_mem_new();
         *t = SiftProjTopK {
             mem_handle,
             over: mem_handle.is_null(),
@@ -489,11 +483,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
     }
     if grow {
         let next = unsafe {
-            sift_f2e_pg_topk_mem_alloc(
-                tr.mem_handle.cast(),
-                cap * size_of::<Kept>(),
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            )
+            sift_f2e_pg_topk_mem_alloc(tr.mem_handle.cast(), cap * size_of::<Kept>())
         }
         .cast::<Kept>();
         if next.is_null() {

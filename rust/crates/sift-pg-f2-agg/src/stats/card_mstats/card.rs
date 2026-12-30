@@ -578,10 +578,7 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
 ) -> *mut CF2CardView {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let mut meta = CF2ScanRelMeta::default();
-            if !call_eb(|eb| sift_pg_scan_rel_meta(rel, is_table, &mut meta, eb))? {
-                return Ok(());
-            }
+            let meta = sift_pg_scan_rel_meta(rel, is_table)?;
             sift_pg_base::guard::write_opt(schema_hash_out, meta.schema_hash);
             if meta.ncols <= 0 || meta.ncols > SIFT_COL_SYNOPSIS_MAX_COLS as i32 {
                 return Ok(());
@@ -645,10 +642,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
             }
             let rel = call_eb(|eb| ScanRelation::Relation.open(relid, eb))?;
             let body = (|| -> Result<*const SiftCardStatsView, sift_host::SiftError> {
-                let mut meta = CF2ScanRelMeta::default();
-                if !call_eb(|eb| sift_pg_scan_rel_meta(rel.cast(), is_table, &mut meta, eb))? {
-                    return Ok(ptr::null());
-                }
+                let meta = sift_pg_scan_rel_meta(rel.cast(), is_table)?;
                 let cur_cx = mcxt_cur();
                 let target_cx = if cx.is_null() { cur_cx } else { cx };
                 let syn_view = synopsis_load_meta_view_impl(

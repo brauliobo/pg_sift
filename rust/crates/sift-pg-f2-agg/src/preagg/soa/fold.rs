@@ -14,7 +14,6 @@ use crate::source::pred::{CSiftPredSet, sift_f2_in_i64, sift_f2_str_pred_in};
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
@@ -43,12 +42,11 @@ unsafe fn soa_cell_acc_rs(
     out: &mut [MaybeUninit<CAggAcc>],
 ) -> bool {
     unsafe {
-        let nm = if !soa.dim_null_mask.is_null() {
-            *soa.dim_null_mask.add(r)
-        } else {
-            0
-        };
-        let rc = *soa.row_count.add(r);
+        let nm = opt_slice(soa.dim_null_mask, r + 1)
+            .get(r)
+            .copied()
+            .unwrap_or(0);
+        let rc = opt_slice(soa.row_count, r + 1)[r];
         for (j, (info, slot)) in aggs.iter().zip(out).enumerate() {
             let dst = slot.write(CAggAcc::default());
             match info.src {
@@ -57,9 +55,9 @@ unsafe fn soa_cell_acc_rs(
                     let d = info.idx as usize;
                     let dk = cd.dim_kind[d];
                     let kv = if is_dict_dim(dk) {
-                        i64::from(*soa.dim_u32[d].add(r))
+                        i64::from(opt_slice(soa.dim_u32[d], r + 1)[r])
                     } else {
-                        *soa.dim_i64[d].add(r)
+                        opt_slice(soa.dim_i64[d], r + 1)[r]
                     };
                     let nonnull = if dk == SIFT_PDIM_NULLFLAG {
                         kv != 0
@@ -97,9 +95,8 @@ unsafe fn soa_cell_acc_rs(
                     }
                 }
                 SOA_ASRC_MEAS => {
-                    let pm = &*soa.meas[info.idx as usize]
-                        .cast::<CSiftPreaggMeasure>()
-                        .add(r);
+                    let meas_ptr: *const CSiftPreaggMeasure = soa.meas[info.idx as usize].cast();
+                    let pm = &opt_slice(meas_ptr, r + 1)[r];
                     if info.linear {
                         if !sift_f2e_pg_cells_line_acc(pb, j as i32, pm, dst) {
                             return false;
@@ -146,7 +143,8 @@ unsafe fn soa_eval_int_pred_vec(
         match pr.op {
             SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE
             | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE => {
-                let c = (*pr.vals).v.i;
+                let val0 = &*pr.vals;
+                let c = val0.v.i;
                 for (j, &v) in vals.iter().enumerate() {
                     let hit = match pr.op {
                         SIFT_COL_CMP_EQ => v == c,
@@ -258,38 +256,41 @@ unsafe fn soa_eval_dim_pred(
             }
         } else if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
             out_bits[..nwords].fill(0);
-            let dict = &(*dicts.add(d)).d;
-            let codes = sift_pg_base::guard::opt_slice(soa.dim_u32[d].add(base), chunk);
-            if dict.n > 0 && dict.n <= 256 && !dict.off.is_null() && !dict.bytes.is_null() {
-                let mut lut = [0u8; 256];
-                for (c, slot) in lut.iter_mut().enumerate().take(dict.n as usize) {
-                    let off = *dict.off.add(c);
-                    let end = *dict.off.add(c + 1);
-                    *slot = u8::from(sift_f2_str_pred_in(
-                        ps,
-                        p,
-                        dict.bytes.add(off as usize),
-                        end - off,
-                    ));
-                }
-                for (j, &code) in codes.iter().enumerate() {
-                    if code < dict.n && lut[code as usize] != 0 {
-                        out_bits[j >> 6] |= 1u64 << (j & 63);
+            let dict = &opt_slice(dicts, d + 1)[d].d;
+            let codes = opt_slice(soa.dim_u32[d].add(base), chunk);
+            if !dict.off.is_null() && !dict.bytes.is_null() {
+                let dict_off = opt_slice(dict.off, (dict.n as usize) + 1);
+                if dict.n > 0 && dict.n <= 256 {
+                    let mut lut = [0u8; 256];
+                    for (c, slot) in lut.iter_mut().enumerate().take(dict.n as usize) {
+                        let (off, end) = (dict_off[c], dict_off[c + 1]);
+                        *slot = u8::from(sift_f2_str_pred_in(
+                            ps,
+                            p,
+                            dict.bytes.add(off as usize),
+                            end - off,
+                        ));
                     }
-                }
-            } else if !dict.off.is_null() && !dict.bytes.is_null() {
-                for (j, &code) in codes.iter().enumerate() {
-                    if !soa.dim_null_mask.is_null() && ((null_bits[j >> 6] >> (j & 63)) & 1) != 0 {
-                        continue;
+                    for (j, &code) in codes.iter().enumerate() {
+                        if code < dict.n && lut[code as usize] != 0 {
+                            out_bits[j >> 6] |= 1u64 << (j & 63);
+                        }
                     }
-                    if code >= dict.n {
-                        continue;
-                    }
-                    let cu = code as usize;
-                    let off = *dict.off.add(cu);
-                    let end = *dict.off.add(cu + 1);
-                    if sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off) {
-                        out_bits[j >> 6] |= 1u64 << (j & 63);
+                } else {
+                    for (j, &code) in codes.iter().enumerate() {
+                        if !soa.dim_null_mask.is_null()
+                            && ((null_bits[j >> 6] >> (j & 63)) & 1) != 0
+                        {
+                            continue;
+                        }
+                        if code >= dict.n {
+                            continue;
+                        }
+                        let cu = code as usize;
+                        let (off, end) = (dict_off[cu], dict_off[cu + 1]);
+                        if sift_f2_str_pred_in(ps, p, dict.bytes.add(off as usize), end - off) {
+                            out_bits[j >> 6] |= 1u64 << (j & 63);
+                        }
                     }
                 }
             }
@@ -321,7 +322,8 @@ fn soa_eval_qual(
     unsafe {
         let nwords = chunk.div_ceil(64);
         if q.kind == PQ_PRED {
-            let d = (*fv.qual_dim.add(q.leaf_id as usize)) as usize;
+            let lid = q.leaf_id as usize;
+            let d = opt_slice(fv.qual_dim, lid + 1)[lid] as usize;
             soa_eval_dim_pred(
                 cd,
                 fv.dict,
@@ -335,13 +337,14 @@ fn soa_eval_qual(
             );
             return;
         }
+        let kids = opt_slice(q.kids, q.nkids.max(0) as usize);
         if q.kind == PQ_AND {
             for (w, slot) in out_bits[..nwords].iter_mut().enumerate() {
                 *slot = soa_bit_tail(chunk, w);
             }
             let mut tmp = [0u64; VEC_WORDS];
-            for i in 0..q.nkids.max(0) as usize {
-                soa_eval_qual(fv, cd, soa, base, chunk, &*q.kids.add(i), &mut tmp);
+            for kid in kids {
+                soa_eval_qual(fv, cd, soa, base, chunk, kid, &mut tmp);
                 let mut any = 0u64;
                 for w in 0..nwords {
                     out_bits[w] &= tmp[w];
@@ -355,8 +358,8 @@ fn soa_eval_qual(
         }
         out_bits[..nwords].fill(0);
         let mut tmp = [0u64; VEC_WORDS];
-        for i in 0..q.nkids.max(0) as usize {
-            soa_eval_qual(fv, cd, soa, base, chunk, &*q.kids.add(i), &mut tmp);
+        for kid in kids {
+            soa_eval_qual(fv, cd, soa, base, chunk, kid, &mut tmp);
             for w in 0..nwords {
                 out_bits[w] |= tmp[w];
             }
@@ -376,7 +379,7 @@ fn soa_eval_chunk_mask(
     unsafe {
         let nwords = chunk.div_ceil(64);
         mask[..nwords].fill(0);
-        let rc = crate::guard::opt_slice(soa.row_count.add(base), chunk);
+        let rc = opt_slice(soa.row_count.add(base), chunk);
         let mut active = 0u32;
         for (j, &r) in rc.iter().enumerate() {
             if r != 0 {
@@ -388,15 +391,10 @@ fn soa_eval_chunk_mask(
             return active as u16;
         }
         let mut pred_bits = [0u64; VEC_WORDS];
-        for (k, &d) in opt_slice(fv.pred_dim, o.npreds.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            let dec = if o.decided.is_null() {
-                false
-            } else {
-                *o.decided.add(k)
-            };
+        let npreds = o.npreds.max(0) as usize;
+        let decided = opt_slice(o.decided, npreds);
+        for (k, &d) in opt_slice(fv.pred_dim, npreds).iter().enumerate() {
+            let dec = decided.get(k).copied().unwrap_or(false);
             if d < 0 || dec {
                 continue;
             }
@@ -421,8 +419,8 @@ fn soa_eval_chunk_mask(
                 return 0;
             }
         }
-        for k in 0..fv.nquals.max(0) as usize {
-            soa_eval_qual(fv, cd, soa, base, chunk, &*fv.quals.add(k), &mut pred_bits);
+        for q in opt_slice(fv.quals, fv.nquals.max(0) as usize) {
+            soa_eval_qual(fv, cd, soa, base, chunk, q, &mut pred_bits);
             let mut any = 0u64;
             for w in 0..nwords {
                 mask[w] &= pred_bits[w];
@@ -445,10 +443,11 @@ fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usiz
             return;
         }
         let cu = raw_code as usize;
-        let off = *dict.off.add(cu);
-        let (end, img) = (*dict.off.add(cu + 1), dict.bytes.add(off as usize));
+        let dict_off = opt_slice(dict.off, cu + 2);
+        let (off, end) = (dict_off[cu], dict_off[cu + 1]);
+        let img = dict.bytes.add(off as usize);
         if v.r#type == SVEC_UUID {
-            let bytes = sift_pg_base::guard::opt_slice(img.cast::<u8>(), 16);
+            let bytes = opt_slice(img.cast::<u8>(), 16);
             let hi = u64::from_be_bytes([
                 bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
             ]);
@@ -456,7 +455,8 @@ fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usiz
                 bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
                 bytes[15],
             ]);
-            *v.data.cast::<[u64; 2]>().add(row) = [hi, lo];
+            let dst_ptr: *mut MaybeUninit<[u64; 2]> = v.data.cast();
+            opt_slice_mut(dst_ptr, row + 1)[row].write([hi, lo]);
         } else {
             let len = end - off;
             let mut sv = CSiftStrView {
@@ -476,7 +476,8 @@ fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usiz
                     sv.u = CSiftStrViewTail { ptr: img };
                 }
             }
-            *v.data.cast::<CSiftStrView>().add(row) = sv;
+            let dst_ptr: *mut MaybeUninit<CSiftStrView> = v.data.cast();
+            opt_slice_mut(dst_ptr, row + 1)[row].write(sv);
         }
     }
 }
@@ -514,8 +515,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             kb_any_null: ptr::null_mut(),
             has_bin_out: ptr::null(),
         };
-        if !sift_f2e_pg_soa_fold_prepare(pa, pb, &mut fv, SiftErrBuf::uninit_header().as_mut_ptr())
-        {
+        if !sift_f2e_pg_soa_fold_prepare(pa, pb, &mut fv) {
             return false;
         }
         let cdr = &*fv.cd;
@@ -590,6 +590,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 opt_slice_mut(fv.kb_valid.cast::<MaybeUninit<[u64; VEC_WORDS]>>(), nkeys);
             let null_flags = opt_slice_mut(fv.kb_any_null.cast::<MaybeUninit<bool>>(), nkeys);
             let nulls = opt_slice(soar.dim_null_mask, total);
+            let has_bin_sl = opt_slice(fv.has_bin_out, nkeys);
             for (i, &d) in dims.iter().enumerate() {
                 let valid = validity[i].write([0; VEC_WORDS]);
                 let any_null = null_flags[i].write(false);
@@ -597,7 +598,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 let kscale = scales[i] as i16;
                 let kdata = data[i];
                 let dict_ptr = if d >= 0 && ktype == SVEC_DICT32 {
-                    { &raw const (*fv.dict.add(d as usize)).d }.cast()
+                    ptr::from_ref(&opt_slice(fv.dict, (d as usize) + 1)[d as usize].d).cast()
                 } else {
                     ptr::null()
                 };
@@ -633,11 +634,10 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 });
                 if ktype == SVEC_DICT32 {
                     used_dict32 = true;
-                    let dict = &(*fv.dict.add(du)).d;
+                    let dict = &opt_slice(fv.dict, du + 1)[du].d;
+                    let dim_u32 = opt_slice(soar.dim_u32[du], total);
                     if all_pass && soar.dim_null_mask.is_null() && dict.n > 0 {
-                        let src_codes =
-                            sift_pg_base::guard::opt_slice(soar.dim_u32[du].add(base), nout);
-                        if src_codes.iter().all(|&c| c < dict.n) {
+                        if dim_u32[base..base + nout].iter().all(|&c| c < dict.n) {
                             vec_i.data = soar.dim_u32[du].add(base).cast();
                             vec_i.all_valid = true;
                             vec_i.valid = ptr::null_mut();
@@ -646,27 +646,28 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     }
                     let dst = opt_slice_mut(kdata.cast::<MaybeUninit<u32>>(), nout);
                     for (m, row) in selected {
-                        dst[m].write(row.map_or(dict.n, |r| *soar.dim_u32[du].add(r)));
+                        dst[m].write(row.map_or(dict.n, |r| dim_u32[r]));
                     }
                 } else if ktype == SVEC_UUID || ktype == SVEC_STRVIEW {
-                    let dict = &(*fv.dict.add(du)).d;
+                    let dict = &opt_slice(fv.dict, du + 1)[du].d;
+                    let dim_u32 = opt_slice(soar.dim_u32[du], total);
                     for (m, row) in selected {
                         if let Some(r) = row {
-                            soa_put_image(vec_i, dict, *soar.dim_u32[du].add(r), m);
+                            soa_put_image(vec_i, dict, dim_u32[r], m);
                         }
                     }
                 } else {
-                    let has_bin = *fv.has_bin_out.add(i);
-                    if all_pass && soar.dim_null_mask.is_null() && !has_bin {
+                    if all_pass && soar.dim_null_mask.is_null() && !has_bin_sl[i] {
                         vec_i.data = soar.dim_i64[du].add(base).cast();
                         vec_i.all_valid = true;
                         vec_i.valid = ptr::null_mut();
                         continue;
                     }
+                    let dim_i64 = opt_slice(soar.dim_i64[du], total);
                     let dst = opt_slice_mut(kdata.cast::<MaybeUninit<i64>>(), nout);
                     for (m, row) in selected {
                         if let Some(r) = row {
-                            dst[m].write(*soar.dim_i64[du].add(r));
+                            dst[m].write(dim_i64[r]);
                         }
                     }
                 }
@@ -677,15 +678,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     ptr::null_mut()
                 };
             }
-            sift_f2e_pg_soa_finish_batch(
-                pa,
-                pb,
-                fv.cd,
-                fv.fold_acc,
-                nout as u16,
-                used_dict32,
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            );
+            sift_f2e_pg_soa_finish_batch(pa, pb, fv.cd, fv.fold_acc, nout as u16, used_dict32);
         }
         true
     }

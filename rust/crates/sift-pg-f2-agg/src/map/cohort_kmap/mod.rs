@@ -119,52 +119,44 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
                     full_days,
                     window_days,
                     span_days,
-                    &mut *err,
-                ) || (!err_failed(err)
+                )? || sift_f2pg_two_qual_range_days(
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    heap,
+                    index,
+                    ptr::null(),
+                    sp.indexqual.cast_const().cast(),
+                    index_var,
+                    full_days,
+                    window_days,
+                    span_days,
+                )? || (!sp.ext.is_null()
                     && sift_f2pg_two_qual_range_days(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         heap,
                         index,
                         ptr::null(),
-                        sp.indexqual.cast_const().cast(),
+                        (&*sp.ext).r#where.cast_const().cast(),
                         index_var,
                         full_days,
                         window_days,
                         span_days,
-                        &mut *err,
-                    ))
-                    || (!err_failed(err)
-                        && !sp.ext.is_null()
-                        && sift_f2pg_two_qual_range_days(
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            heap,
-                            index,
-                            ptr::null(),
-                            (*sp.ext).r#where.cast_const().cast(),
-                            index_var,
-                            full_days,
-                            window_days,
-                            span_days,
-                            &mut *err,
-                        ))
-                    || (!err_failed(err)
-                        && sift_f2pg_two_qual_range_days(
-                            root,
-                            rel,
-                            heap,
-                            index,
-                            spec,
-                            ptr::null(),
-                            0,
-                            full_days,
-                            window_days,
-                            span_days,
-                            &mut *err,
-                        ))
+                    )?)
+                    || sift_f2pg_two_qual_range_days(
+                        root,
+                        rel,
+                        heap,
+                        index,
+                        spec,
+                        ptr::null(),
+                        0,
+                        full_days,
+                        window_days,
+                        span_days,
+                    )?
                 {
-                    ok = !err_failed(err);
+                    ok = true;
                 }
             }
             Ok(())
@@ -182,8 +174,7 @@ unsafe fn arm_best_stored_candidate(
     arm_work: &mut f64,
     arm_pages: &mut f64,
     arm_month_only: &mut bool,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     let mut meta = [0u8; 432];
     let mut syn = [0u8; 3176];
     let (mut has_syn, mut guarded, mut total_blocks) = (false, false, 0.0);
@@ -198,13 +189,12 @@ unsafe fn arm_best_stored_candidate(
             &mut total_blocks,
             &mut meta_slab_end,
             &mut compat_flags,
-            &mut *err,
-        );
-        return_on_error!(err, false);
+        )?;
         let mut header = SiftDerivedLinkHeader::default();
         let mut cubes: CPreaggCubeStatsCache = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut hit = false;
-        let _ = run_ffi(err, || {
+        let mut month_only = false;
+        let res = (|| -> Result<(), sift_host::SiftError> {
             sift_rs_agg_preagg_cached_header(
                 drel.cast(),
                 meta.as_ptr().cast(),
@@ -216,39 +206,38 @@ unsafe fn arm_best_stored_candidate(
                 (&raw mut header).cast(),
                 &mut cubes,
                 &mut hit,
-            )
-        });
-        let mut month_only = false;
-        if !err_failed(err) && (compat_flags & TWO_F24_CUBE_FAMILY_META) != 0 {
-            let mut fm: CSiftPreaggFamilyMeta = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut has_fm = false;
-            let _ = run_ffi(err, || {
+            )?;
+            if (compat_flags & TWO_F24_CUBE_FAMILY_META) != 0 {
+                let mut fm: CSiftPreaggFamilyMeta = sift_pg_base::zero::FromZeros::new_zeroed();
+                let mut has_fm = false;
                 sift_rs_agg_preagg_cached_family_meta(
                     drel.cast(),
                     meta.as_ptr().cast(),
                     false,
                     (&raw mut fm).cast(),
                     &mut has_fm,
-                )
-            });
-            if !err_failed(err) && has_fm {
-                let (mut saw_m, mut has_d) = (false, false);
-                let nc = usize::from(fm.ncubes).min(TWO_MAX_CUBES);
-                for k in 0..nc {
-                    if (fm.cube[k].cal_transforms & TWO_CFAM_CAL_DAY) != 0 {
-                        has_d = true;
-                        break;
+                )?;
+                if has_fm {
+                    let (mut saw_m, mut has_d) = (false, false);
+                    let nc = usize::from(fm.ncubes).min(TWO_MAX_CUBES);
+                    for k in 0..nc {
+                        if (fm.cube[k].cal_transforms & TWO_CFAM_CAL_DAY) != 0 {
+                            has_d = true;
+                            break;
+                        }
+                        if (fm.cube[k].cal_transforms & TWO_CFAM_CAL_MONTH) != 0 {
+                            saw_m = true;
+                        }
                     }
-                    if (fm.cube[k].cal_transforms & TWO_CFAM_CAL_MONTH) != 0 {
-                        saw_m = true;
-                    }
+                    month_only = saw_m && !has_d;
                 }
-                month_only = saw_m && !has_d;
             }
-        }
+            Ok(())
+        })();
         (crate::host().sift_horizon_read_unguard)(drel.cast(), guarded);
-        if err_failed(err) || !cubes.valid || cubes.sample_part_bytes == 0 {
-            return false;
+        res?;
+        if !cubes.valid || cubes.sample_part_bytes == 0 {
+            return Ok(false);
         }
         let cov_share = if month_only { month_share } else { range_share };
         let nc = cubes.ncubes.clamp(0, TWO_MAX_CUBES as c_int) as usize;
@@ -270,7 +259,7 @@ unsafe fn arm_best_stored_candidate(
         if improved {
             *arm_month_only = month_only;
         }
-        improved
+        Ok(improved)
     }
 }
 unsafe fn cohort_eval_arm(
@@ -283,8 +272,7 @@ unsafe fn cohort_eval_arm(
     arm_work: &mut f64,
     arm_pages: &mut f64,
     arm_month_only: &mut bool,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         *arm_work = 0.0;
         *arm_pages = 0.0;
@@ -292,20 +280,19 @@ unsafe fn cohort_eval_arm(
         let group_leaf = if sp.ext.is_null() {
             -1
         } else {
-            (*sp.ext).elem.group_leaf
+            (&*sp.ext).elem.group_leaf
         };
         if group_leaf < 0 {
-            return false;
+            return Ok(false);
         }
         let pref = if sp.derived_list_preagg != 0 {
             sp.derived_list_preagg
         } else {
             sp.derived_preagg
         };
-        let oids_list =
-            sift_f2pg_two_stored_candidates(heap.cast(), pref, sp.derived_list_veto, &mut *err);
-        if oids_list.is_null() || err_failed(err) {
-            return false;
+        let oids_list = sift_f2pg_two_stored_candidates(heap.cast(), pref, sp.derived_list_veto)?;
+        if oids_list.is_null() {
+            return Ok(false);
         }
         let mut oids = vec![0u32; 64];
         let total = sift_f2pg_two_list_copy(oids_list, true, oids.as_mut_ptr().cast(), 64);
@@ -318,35 +305,35 @@ unsafe fn cohort_eval_arm(
         sift_f2pg_two_list_free(oids_list);
         let mut arm_best = -1.0f64;
         for derived in oids {
-            let drel = sift_f2pg_two_rel_open(derived, &mut *err);
-            return_on_error!(err, false);
+            let drel = sift_f2pg_two_rel_open(derived)?;
             if !drel.is_null() {
-                if sift_f2pg_two_stored_can_open(
-                    heap.cast(),
-                    base.cast(),
-                    drel.cast(),
-                    sp.fact_quals,
-                    group_leaf,
-                    &mut *err,
-                ) && !err_failed(err)
-                {
-                    let _ = arm_best_stored_candidate(
+                let res = (|| -> Result<(), sift_host::SiftError> {
+                    if sift_f2pg_two_stored_can_open(
+                        heap.cast(),
+                        base.cast(),
                         drel.cast(),
-                        star_sel,
-                        month_share,
-                        range_share,
-                        &mut arm_best,
-                        arm_work,
-                        arm_pages,
-                        arm_month_only,
-                        err,
-                    );
-                }
-                sift_f2pg_two_rel_close(drel, &mut *err);
-                return_on_error!(err, false);
+                        sp.fact_quals,
+                        group_leaf,
+                    )? {
+                        let _ = arm_best_stored_candidate(
+                            drel.cast(),
+                            star_sel,
+                            month_share,
+                            range_share,
+                            &mut arm_best,
+                            arm_work,
+                            arm_pages,
+                            arm_month_only,
+                        )?;
+                    }
+                    Ok(())
+                })();
+                let close_res = sift_f2pg_two_rel_close(drel);
+                res?;
+                close_res?;
             }
         }
-        arm_best >= 0.0
+        Ok(arm_best >= 0.0)
     }
 }
 pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
@@ -360,30 +347,27 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
     unsafe {
         let mut worth = true;
         let _ = {
-            let _f = || {
-                {
-                    if nspecs < 1 || specs.is_null() || sift_f2pg_two_agg_force() {
-                        worth = true;
+            let _f = || -> Result<(), sift_host::SiftError> {
+                if nspecs < 1 || specs.is_null() || sift_f2pg_two_agg_force() {
+                    worth = true;
+                    return Ok(());
+                }
+                let s0 = &**specs;
+                let base = sift_f2pg_two_rel_open(s0.relid)?;
+                if base.is_null() {
+                    return Ok(());
+                }
+                let heap = if s0.is_table {
+                    base
+                } else {
+                    let h = sift_f2pg_two_rel_open(sift_f2pg_two_rel_index_heap_oid(base))?;
+                    if h.is_null() {
+                        sift_f2pg_two_rel_close(base)?;
                         return Ok(());
                     }
-                    let s0 = &**specs;
-                    let base = sift_f2pg_two_rel_open(s0.relid, &mut *err);
-                    if base.is_null() || err_failed(err) {
-                        return Ok(());
-                    }
-                    let heap = if s0.is_table {
-                        base
-                    } else {
-                        let h = sift_f2pg_two_rel_open(
-                            sift_f2pg_two_rel_index_heap_oid(base),
-                            &mut *err,
-                        );
-                        if h.is_null() || err_failed(err) {
-                            sift_f2pg_two_rel_close(base, &mut *err);
-                            return Ok(());
-                        }
-                        h
-                    };
+                    h
+                };
+                let body_res = (|| -> Result<(), sift_host::SiftError> {
                     let index = if s0.is_table { ptr::null_mut() } else { base };
                     let base_rows = sift_f2pg_two_rel_tuples(heap).max(1.0);
                     let (mut full_days, mut window_days, mut span_days) = (0.0, 0.0, 0.0);
@@ -405,8 +389,8 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         month_share = (full_days / span_days).min(1.0);
                         range_share = (window_days / span_days).min(1.0);
                     }
-                    let route_share = if !(*s0).route.is_null() {
-                        (*(*s0).route.cast::<
+                    let route_share = if !s0.route.is_null() {
+                        (&*s0.route.cast::<
                             sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute,
                         >())
                         .share
@@ -417,7 +401,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     let (mut pages, mut decode_work, mut n_unserved) = (0.0, 0.0, 0);
                     let mut n_month_only = 0;
                     let target_base = if !index.is_null() { index } else { heap };
-                    for i in 0..(nspecs as usize) {
+                    for &sp_ptr in sift_pg_base::guard::opt_slice(specs, nspecs as usize) {
                         if err_failed(err) {
                             break;
                         }
@@ -426,15 +410,14 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         if cohort_eval_arm(
                             heap,
                             target_base.cast(),
-                            &**specs.add(i),
+                            &*sp_ptr,
                             stream_star_sel,
                             month_share,
                             range_share,
                             &mut arm_work,
                             &mut arm_pages,
                             &mut arm_month_only,
-                            err,
-                        ) {
+                        )? {
                             if arm_pages > pages {
                                 pages = arm_pages;
                             }
@@ -455,10 +438,9 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         } else {
                             range_share
                         };
-                        let mut stream_blocks = (sift_f2pg_two_rel_nblocks(target_base, &mut *err)
-                            * block_share)
-                            .max(1.0);
-                        if !err_failed(err) && !index.is_null() {
+                        let mut stream_blocks =
+                            (sift_f2pg_two_rel_nblocks(target_base)? * block_share).max(1.0);
+                        if !index.is_null() {
                             let mut meta = [0u8; 432];
                             let (mut btotal, mut slab_end) = (0.0f64, 0.0f64);
                             sift_f2pg_two_derived_meta(
@@ -470,37 +452,33 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                                 &mut btotal,
                                 &mut slab_end,
                                 ptr::null_mut(),
-                                &mut *err,
-                            );
-                            if !err_failed(err) {
-                                let bfixed = slab_end.min(btotal);
-                                stream_blocks = (bfixed + (btotal - bfixed) * block_share).max(1.0);
-                            }
+                            )?;
+                            let bfixed = slab_end.min(btotal);
+                            stream_blocks = (bfixed + (btotal - bfixed) * block_share).max(1.0);
                         }
-                        if !err_failed(err) {
-                            worth = cohort_worth_stored_decision(
-                                base_rows,
-                                stream_blocks,
-                                stream_star_sel,
-                                range_share,
-                                dead_probe_cost,
-                                pages,
-                                decode_work,
-                                window_days,
-                                full_days,
-                                n_unserved,
-                                n_month_only,
-                            );
-                            sift_f2pg_two_rstat_inc(3, 1);
-                            sift_f2pg_two_rstat_inc(4, pages.round_ties_even() as u64);
-                        }
+                        worth = cohort_worth_stored_decision(
+                            base_rows,
+                            stream_blocks,
+                            stream_star_sel,
+                            range_share,
+                            dead_probe_cost,
+                            pages,
+                            decode_work,
+                            window_days,
+                            full_days,
+                            n_unserved,
+                            n_month_only,
+                        );
+                        sift_f2pg_two_rstat_inc(3, 1);
+                        sift_f2pg_two_rstat_inc(4, pages.round_ties_even() as u64);
                     }
-                    if heap != base {
-                        sift_f2pg_two_rel_close(heap, &mut *err);
-                    }
-                    sift_f2pg_two_rel_close(base, &mut *err);
+                    Ok(())
+                })();
+                if heap != base {
+                    let _ = sift_f2pg_two_rel_close(heap);
                 }
-                Ok(())
+                let _ = sift_f2pg_two_rel_close(base);
+                body_res
             };
             run_ffi(err, _f)
         };

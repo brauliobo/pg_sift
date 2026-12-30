@@ -15,7 +15,6 @@ use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
     SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
@@ -169,10 +168,11 @@ pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
         if f.is_null() {
             return ptr::null_mut();
         }
-        (*f).spec = spec.cast();
-        (*f).nfcols = nfcols;
-        (*f).nfilters = nfilters;
-        if !sift_f2e_pg_fcols_alloc_init(spec, f, SiftErrBuf::uninit_header().as_mut_ptr()) {
+        let fr = &mut *f;
+        fr.spec = spec.cast();
+        fr.nfcols = nfcols;
+        fr.nfilters = nfilters;
+        if !sift_f2e_pg_fcols_alloc_init(spec, f) {
             return ptr::null_mut();
         }
         f
@@ -312,16 +312,7 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
         if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
             return false;
         }
-        sift_f2e_pg_bind_cond_stream(
-            pa,
-            o,
-            pb,
-            info.fclause,
-            leaf,
-            is_count_star,
-            out,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
+        sift_f2e_pg_bind_cond_stream(pa, o, pb, info.fclause, leaf, is_count_star, out)
     }
 }
 pub unsafe fn sift_agg_preagg_bind_agg_filter(

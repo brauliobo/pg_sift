@@ -4,7 +4,6 @@ use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_vec::VEC_WORDS;
 const ELEM_WHERE_INLINE_CODES: usize = 256;
@@ -145,12 +144,7 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
                 valid1[c] = 1;
             }
         }
-        sift_f2e_pg_elem_eval_one(
-            eev,
-            ev1.as_ptr(),
-            keep.as_mut_ptr(),
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        sift_f2e_pg_elem_eval_one(eev, ev1.as_ptr(), keep.as_mut_ptr());
         (keep[0] & 1) != 0
     }
 }

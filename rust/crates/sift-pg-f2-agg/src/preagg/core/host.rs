@@ -284,7 +284,7 @@ pub(crate) unsafe fn rel_info(
         unnest_opt: ptr::null(),
         indpred: ptr::null_mut(),
     };
-    call_eb(|eb| unsafe { sift_pg_pp_rel_info(rel, read_nblocks, &mut info, eb) })?;
+    unsafe { sift_pg_pp_rel_info(rel, read_nblocks, &mut info) }?;
     Ok(info)
 }
 #[inline]
@@ -319,9 +319,10 @@ pub(crate) unsafe fn rel_schema(
 ) -> Result<(*const SiftColSchema, *const c_int, c_int, *const u16, bool), SiftError> {
     unsafe {
         if heap == base.cast() {
-            let Some(p) = call_eb(|eb| pp_f2_store_open_owner(base.cast(), eb))? else {
+            let p = pp_f2_store_open_owner(base.cast())?;
+            if p.is_null() {
                 return Ok((ptr::null(), ptr::null(), 0, ptr::null(), false));
-            };
+            }
             let st = &*p.cast::<CSiftF2StoreView>();
             Ok((
                 st.schema,
@@ -331,11 +332,7 @@ pub(crate) unsafe fn rel_schema(
                 false,
             ))
         } else {
-            let mut ptrs = [ptr::null::<u8>(); 3];
-            let mut ints = [0i32; 2];
-            call_eb(|eb| {
-                pp_f2_store_open(base.cast(), ptrs.as_mut_ptr().cast(), ints.as_mut_ptr(), eb)
-            })?;
+            let (ptrs, ints) = pp_f2_store_open(base.cast())?;
             Ok((
                 ptrs[0].cast(),
                 ptrs[1].cast(),
@@ -350,10 +347,7 @@ pub(crate) unsafe fn rel_schema(
 pub(crate) unsafe fn store_open(
     rel: *mut HostRel,
 ) -> Result<*mut sift_pg_table::types::CSiftF2Store, SiftError> {
-    Ok(
-        call_eb(|eb| unsafe { pp_f2_store_open_owner(rel.cast(), eb) })?
-            .map_or(ptr::null_mut(), |p| p.cast()),
-    )
+    Ok(unsafe { pp_f2_store_open_owner(rel.cast()) }?.cast())
 }
 #[inline]
 pub(crate) unsafe fn plan_cache_get(
@@ -362,10 +356,7 @@ pub(crate) unsafe fn plan_cache_get(
     plan_only: bool,
     slab_view: bool,
 ) -> Result<*const super::abi::CSiftPlanSnapshot, SiftError> {
-    Ok(call_eb(|eb| unsafe {
-        pp_plan_cache_get(rel.cast(), snap.cast(), plan_only, slab_view, eb)
-    })?
-    .map_or(ptr::null(), |p| p.cast()))
+    Ok(unsafe { pp_plan_cache_get(rel.cast(), snap.cast(), plan_only, slab_view) }?.cast())
 }
 #[inline]
 pub(crate) unsafe fn pred_implied(
@@ -373,7 +364,7 @@ pub(crate) unsafe fn pred_implied(
     clauses: *mut PgList,
     single_clause: bool,
 ) -> Result<bool, SiftError> {
-    call_eb(|eb| unsafe { pp_expr_predicate_implied_by(single_clause, pred, clauses, eb) })
+    unsafe { pp_expr_predicate_implied_by(single_clause, pred, clauses) }
 }
 #[inline]
 pub(crate) unsafe fn rel_base_ok_rs(
@@ -460,16 +451,15 @@ pub(crate) unsafe fn derived_base_of_store(
     store: *mut sift_pg_table::types::CSiftF2Store,
 ) -> Result<CSiftDerivedBase, SiftError> {
     let mut b = CSiftDerivedBase::default();
-    call_eb(|eb| unsafe {
+    unsafe {
         pp_derived_base_of(
             heap.cast(),
             index.cast(),
             base.cast(),
             (&raw mut b).cast(),
             store as usize as u64,
-            eb,
         )
-    })?;
+    }?;
     Ok(b)
 }
 #[inline]

@@ -81,7 +81,7 @@ fn distinct_f64_bits(v: f64) -> u64 {
 unsafe fn prepare_index_plan(s: *mut CAggScan, router: *const c_void) {
     unsafe {
         crate::scan::fill::scan::run::set_router_visibility(s, router.cast());
-        sift_f2_scan_set_scope_router((*s).scan.cast(), router.cast());
+        sift_f2_scan_set_scope_router((&*s).scan.cast(), router.cast());
     }
 }
 pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
@@ -94,18 +94,20 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(0);
-        if !(*s).scan.is_null() {
+        let sr = &*s;
+        if !sr.scan.is_null() {
             prepare_index_plan(s, router);
+            let emit_m = emit.cast_mut();
             let _ = scan::sift_pg_f2scan_f2_par_plan_stream(
-                (*s).scan.cast(),
-                emit.cast_mut().cast(),
+                sr.scan.cast(),
+                emit_m.cast(),
                 arg.cast(),
                 bytes as u64,
                 err,
             );
-        } else if !(*s).unsatisfiable {
+        } else if !sr.unsatisfiable {
             let _ = crate::proj::host_store::sift_r3_rs_f2_store_par_stream(
-                (*s).store_scan,
+                sr.store_scan,
                 bytes,
                 emit,
                 arg,
@@ -124,12 +126,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_stream(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(1);
-        if !(*s).scan.is_null() {
+        let sr = &*s;
+        if !sr.scan.is_null() {
             begin_index_morsel(s, ptr::null(), 0, lookup, arg, err);
         } else {
+            let lookup_m = lookup.cast_mut();
             let _ = scan::sift_pg_f2scan_f2_store_morsel_stream(
-                (*s).store_scan.cast(),
-                lookup.cast_mut().cast(),
+                sr.store_scan.cast(),
+                lookup_m.cast(),
                 arg.cast(),
                 err,
             );
@@ -145,11 +149,11 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_set_cdview(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(2);
-        let is_index = !(*s).scan.is_null();
-        if is_index {
-            sift_f2_scan_morsel_set_cdview((*s).scan, read_fn, arg);
+        let sr = &*s;
+        if !sr.scan.is_null() {
+            sift_f2_scan_morsel_set_cdview(sr.scan, read_fn, arg);
         } else {
-            sift_f2_store_morsel_set_cdview((*s).store_scan.cast(), read_fn.cast_mut(), arg);
+            sift_f2_store_morsel_set_cdview(sr.store_scan.cast(), read_fn.cast_mut(), arg);
         }
     }
     err_status(err)
@@ -162,21 +166,23 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(3);
-        if !(*s).scan.is_null() {
+        let sr = &*s;
+        if !sr.scan.is_null() {
             prepare_index_plan(s, router);
-            let _ = scan::sift_pg_f2scan_f2_par_plan_build((*s).scan.cast(), out.cast(), err);
-        } else if (*s).unsatisfiable {
+            let _ = scan::sift_pg_f2scan_f2_par_plan_build(sr.scan.cast(), out.cast(), err);
+        } else if sr.unsatisfiable {
             let ref_bytes = size_of::<crate::scan::fill::scan::CSiftParPartRef>();
             let refs = f2_palloc_in(ptr::null_mut(), ref_bytes, false, err);
             if !err_failed(err) {
                 sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftParPlan>())
                     .fill(0);
-                (*out).refs = refs.cast();
-                (*out).ref_bytes = ref_bytes;
+                let out_r = &mut *out;
+                out_r.refs = refs.cast();
+                out_r.ref_bytes = ref_bytes;
             }
         } else {
             let _ = crate::proj::host_store::sift_r3_rs_f2_store_par_plan(
-                (*s).store_scan,
+                sr.store_scan,
                 out.cast(),
                 err,
             );
@@ -192,12 +198,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(4);
-        if !(*s).scan.is_null() {
+        let sr = &*s;
+        if !sr.scan.is_null() {
             begin_index_morsel(s, staged_dead, nstaged, ptr::null(), ptr::null_mut(), err);
         } else {
+            let sd_m = staged_dead.cast_mut();
             let _ = scan::sift_pg_f2scan_f2_store_scan_morsel_begin(
-                (*s).store_scan.cast(),
-                staged_dead.cast_mut().cast(),
+                sr.store_scan.cast(),
+                sd_m.cast(),
                 err,
             );
         }
@@ -303,22 +311,28 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 let slot0 = emit.ncols as usize;
                 let (out_arr, outv_arr, out_data_arr, out_valid_arr, bs) =
                     (emit.out, emit.outv, emit.out_data, emit.out_valid, emit.obs);
-                let key_slot_arr = (*pipe.cast::<CMapAggPipe>()).key_slot;
+                let key_slot_arr = (&*pipe.cast::<CMapAggPipe>()).key_slot;
                 let nderive = agg_spec.nderive as usize;
+                let dict_offs = sift_pg_base::guard::opt_slice(dict.off, dict_n as usize + 1);
                 for base in (0..dict_n).step_by(VEC_LEN) {
                     if !inj {
                         break;
                     }
                     let cnt = (VEC_LEN as u32).min(dict_n - base);
-                    let sv0 = (*out_data_arr.add(slot0)).cast::<CSiftStrView>();
-                    let valid0 = *out_valid_arr.add(slot0);
-                    *out_arr.add(slot0) = outv_arr.add(slot0);
+                    let cnt_u = cnt as usize;
+                    let sv0 = sift_pg_base::guard::opt_slice(out_data_arr, slot0 + 1)[slot0]
+                        .cast::<CSiftStrView>();
+                    let valid0 = sift_pg_base::guard::opt_slice(out_valid_arr, slot0 + 1)[slot0];
+                    sift_pg_base::guard::opt_slice_mut(out_arr, slot0 + 1)[slot0] =
+                        outv_arr.add(slot0);
                     sift_pg_base::guard::opt_slice_mut(valid0, VEC_WORDS).fill(u64::MAX);
-                    for r in 0..(cnt as usize) {
-                        let off0 = *dict.off.add(base as usize + r);
-                        let off1 = *dict.off.add(base as usize + r + 1);
+                    let sv0_sl = sift_pg_base::guard::opt_slice_mut(sv0, cnt_u);
+                    for (r, slot) in sv0_sl.iter_mut().enumerate() {
+                        let idx = base as usize + r;
+                        let off0 = dict_offs[idx];
+                        let off1 = dict_offs[idx + 1];
                         let sptr = dict.bytes.add(off0 as usize);
-                        *sv0.add(r) = vstr_make_inline(sptr, off1 - off0);
+                        *slot = vstr_make_inline(sptr, off1 - off0);
                     }
                     let v0 = CSiftVec {
                         data: sv0.cast(),
@@ -330,30 +344,28 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                         ..Default::default()
                     };
                     ptr::write(outv_arr.add(slot0), v0);
-                    sift_pg_base::guard::opt_slice_mut(keep, VEC_WORDS + 1).fill(0);
+                    let keep_sl = sift_pg_base::guard::opt_slice_mut(keep, VEC_WORDS + 1);
+                    keep_sl.fill(0);
                     if filter_dict {
                         call_eb(|eb| {
                             sift_f2as_pg_inj_elem_eval_batch(eev.cast(), &v0, cnt, keep, eb)
                         })?;
                     } else {
-                        for r in 0..(cnt as usize) {
-                            *keep.add(r >> 6) |= 1u64 << (r & 63);
+                        for r in 0..cnt_u {
+                            keep_sl[r >> 6] |= 1u64 << (r & 63);
                         }
                     }
-                    let nwords = (cnt as usize).div_ceil(64);
+                    let nwords = cnt_u.div_ceil(64);
                     let mut nact = 0u32;
-                    *bs = sift_pg_base::zero::FromZeros::new_zeroed();
-                    (*bs).n_raw = cnt as u16;
-                    let bs_mask = (*bs).mask.as_mut_ptr();
-                    for (w, &kw) in sift_pg_base::guard::opt_slice(keep, nwords)
-                        .iter()
-                        .enumerate()
-                    {
-                        *bs_mask.add(w) = kw;
+                    let bsr = &mut *bs;
+                    *bsr = sift_pg_base::zero::FromZeros::new_zeroed();
+                    bsr.n_raw = cnt as u16;
+                    for (w, &kw) in keep_sl.iter().take(nwords).enumerate() {
+                        bsr.mask[w] = kw;
                         nact += kw.count_ones();
                     }
-                    (*bs).n_active = nact as u16;
-                    (*bs).all_active = nact == cnt;
+                    bsr.n_active = nact as u16;
+                    bsr.all_active = nact == cnt;
                     if nact == 0 {
                         continue;
                     }
@@ -370,8 +382,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                         }
                     }
                     for &ki in kidx.iter().take(nk) {
-                        let ks = (*key_slot_arr.add(ki)) as usize;
-                        if (*(*out_arr.add(ks))).r#type == SVEC_DATUM {
+                        let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)[ki] as usize;
+                        let vp = sift_pg_base::guard::opt_slice(out_arr, ks + 1)[ks];
+                        if (&*vp).r#type == SVEC_DATUM {
                             inj = false;
                             break;
                         }
@@ -381,20 +394,28 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                             if !inj {
                                 break;
                             }
-                            let mut bits = *bs_mask.add(w);
+                            let mut bits = bsr.mask[w];
                             while bits != 0 && inj {
                                 let r = w * 64 + bits.trailing_zeros() as usize;
                                 bits &= bits - 1;
                                 row_cells.clear();
                                 for &ki in kidx.iter().take(nk) {
-                                    let ks = (*key_slot_arr.add(ki)) as usize;
-                                    let v = &*(*out_arr.add(ks));
+                                    let ks = sift_pg_base::guard::opt_slice(key_slot_arr, ki + 1)
+                                        [ki] as usize;
+                                    let v = &*sift_pg_base::guard::opt_slice(out_arr, ks + 1)[ks];
                                     let ok = v.all_valid
-                                        || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
+                                        || ((sift_pg_base::guard::opt_slice(
+                                            v.valid,
+                                            (r >> 6) + 1,
+                                        )[r >> 6]
+                                            >> (r & 63))
+                                            & 1)
+                                            != 0;
                                     if !ok {
                                         row_cells.push(InjKeyCell::Null);
                                     } else if v.r#type == SVEC_STRVIEW {
-                                        let sv = *v.data.cast::<CSiftStrView>().add(r);
+                                        let sv_p: *const CSiftStrView = v.data.cast();
+                                        let sv = sift_pg_base::guard::opt_slice(sv_p, r + 1)[r];
                                         let ptr_b = vstr_bytes_inline(&sv);
                                         let bytes = if sv.len == 0 {
                                             &[]

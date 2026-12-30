@@ -5,10 +5,11 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_int, c_void};
-use sift_abi::SiftErrBuf;
+use core::mem::MaybeUninit;
 use sift_pg_agg_exec::{
     CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_STRVIEW,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 pub fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
@@ -83,9 +84,11 @@ pub unsafe fn sift_agg_preagg_rebind_list_dicts(
             return;
         }
         let cdr = &*cd;
-        for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+        let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let dict_sl = opt_slice_mut(dict, nd);
+        for d in 0..nd {
             if cdr.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
-                *dict.add(d) = make_list_dict(derived, cdr.dim_leaf[d]);
+                dict_sl[d] = make_list_dict(derived, cdr.dim_leaf[d]);
             }
         }
     }
@@ -101,14 +104,16 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
             return false;
         }
         let (or, cdr) = (&*o, &*cd);
-        for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+        let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let dict_sl = opt_slice_mut(dict, nd);
+        for d in 0..nd {
             let kind = cdr.dim_kind[d];
             if !is_dict_dim(kind) {
                 continue;
             }
             let leaf = cdr.dim_leaf[d];
             if !derived.is_null() && leaf >= SIFT_DERIVED_LEAF_BASE {
-                *dict.add(d) = make_list_dict(derived, leaf);
+                dict_sl[d] = make_list_dict(derived, leaf);
                 continue;
             }
             let pd = sift_f2e_pg_part_dict_load(
@@ -116,17 +121,15 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
                 or.part.cast(),
                 c_int::from(leaf),
                 SIFT_DICT_KIND_STR as u32,
-                SiftErrBuf::uninit_header().as_mut_ptr(),
             );
             if pd.is_null() && kind == SIFT_PDIM_DICT32 {
                 return false;
             }
-            let kd = if pd.is_null() {
+            dict_sl[d] = if pd.is_null() {
                 CSiftKeyDict::zero()
             } else {
                 make_key_dict(or, &*pd)
             };
-            *dict.add(d) = kd;
         }
         true
     }
@@ -148,7 +151,6 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
             or.part.cast(),
             leaf,
             SIFT_DICT_KIND_STR as u32,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
         );
         if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
             return false;
@@ -174,7 +176,8 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
             if dict.is_null() {
                 return;
             }
-            let d = &(*dict).d;
+            let kd = &*dict;
+            let d = &kd.d;
             if code_key < 0
                 || (code_key as u64) >= u64::from(d.n)
                 || d.off.is_null()
@@ -183,11 +186,13 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
                 return;
             }
             let code = code_key as usize;
-            let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
+            let off_sl = opt_slice(d.off, code + 2);
+            let (start, end) = (off_sl[code], off_sl[code + 1]);
             let sv = make_strview(d.bytes.add(start as usize), end - start);
-            *vr.data.cast::<CSiftStrView>().add(idx) = sv;
+            let sv_ptr: *mut MaybeUninit<CSiftStrView> = vr.data.cast();
+            opt_slice_mut(sv_ptr, idx + 1)[idx].write(sv);
         } else if vr.r#type == SVEC_BOOL {
-            *vr.data.cast::<u8>().add(idx) = u8::from(code_key != 0);
+            opt_slice_mut(vr.data.cast::<u8>(), idx + 1)[idx] = u8::from(code_key != 0);
         } else if vr.r#type == SVEC_I32 || vr.r#type == SVEC_DICT32 {
             core::ptr::write_unaligned(vr.data.cast::<i32>().add(idx), code_key as i32);
         } else {
@@ -225,16 +230,16 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
         let mut us_s = [false; SIFT_PREAGG_MAX_DIST];
         let mut ub_s = [0u8; SIFT_PREAGG_MAX_DIST];
         let mut nu = 0usize;
-        for (j, &d) in sift_pg_base::guard::opt_slice(dist, naggs as usize)
-            .iter()
-            .enumerate()
-        {
+        let na = naggs as usize;
+        let dist_str_sl = opt_slice(dist_str, na);
+        let bin_mask_sl = opt_slice(bin_mask, na);
+        for (j, &d) in opt_slice(dist, na).iter().enumerate() {
             if d < 0 {
                 continue;
             }
-            let is_str = *dist_str.add(j);
-            let bm = if !bin_mask.is_null() && cdr.bin_meas != 0 {
-                *bin_mask.add(j)
+            let is_str = dist_str_sl[j];
+            let bm = if cdr.bin_meas != 0 {
+                bin_mask_sl.get(j).copied().unwrap_or(0xff)
             } else {
                 0xff
             };
@@ -277,18 +282,17 @@ pub unsafe fn sift_agg_preagg_dist_cells_ok(
         if nslots == 0 {
             return true;
         }
+        let cells_sl = opt_slice(cells, n as usize);
         for i in 0..n as usize {
-            let c = if cells.is_null() {
-                i
-            } else {
-                *cells.add(i) as usize
-            };
+            let c = cells_sl.get(i).map_or(i, |&v| v as usize);
             let cell_ptr = base.add(c * csize);
-            if (*cell_ptr.cast::<CSiftPreaggGroupHdr>()).row_count == 0 {
+            let hdr_ref = &*cell_ptr.cast::<CSiftPreaggGroupHdr>();
+            if hdr_ref.row_count == 0 {
                 continue;
             }
             for s in 0..nslots {
-                let r = &*cell_ptr.add(slot_off[s]).cast::<CSiftPreaggDistRef>();
+                let r_ptr: *const CSiftPreaggDistRef = cell_ptr.add(slot_off[s]).cast();
+                let r = &*r_ptr;
                 let mode = r.mode & SIFT_PDIST_MODE_MASK;
                 if mode == SIFT_PDIST_EMPTY {
                     continue;
@@ -315,7 +319,8 @@ fn is_nullflag_pred(
     if p.op != SIFT_COL_CMP_ISNULL && p.op != SIFT_COL_CMP_NOTNULL {
         return false;
     }
-    let d = unsafe { &*(*o.schema).cols.add(p.col as usize) };
+    let schema = unsafe { &*o.schema };
+    let d = unsafe { &opt_slice(schema.cols, (p.col as usize) + 1)[p.col as usize] };
     let phys = unsafe { o.offer_leaf(p.col) };
     d.lanes <= 1 && d.parent < 0 && d.lane == 0 && c_int::from(cd.dim_leaf[nf_dim]) == phys
 }
@@ -336,16 +341,20 @@ pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
         let (or, cdr, pbr) = (&*o, &*cd, &mut *pb);
         pbr.nf_dim = nf_dim;
         pbr.nf_want = 2;
-        for k in 0..npred.max(0) as usize {
-            *pbr.pred_nf_dim.add(k) = -1;
-            *pbr.pred_nf_want.add(k) = 2;
+        let np = npred.max(0) as usize;
+        let nf_dim_sl = opt_slice_mut(pbr.pred_nf_dim, np);
+        let nf_want_sl = opt_slice_mut(pbr.pred_nf_want, np);
+        let preds_sl = opt_slice(preds, np);
+        for k in 0..np {
+            nf_dim_sl[k] = -1;
+            nf_want_sl[k] = 2;
             if nf_dim >= 0 {
                 let imp = sift_f2e_pg_bms_is_member(k as i32, pbr.implied);
-                let pk = &*preds.add(k);
+                let pk = &preds_sl[k];
                 if !imp && is_nullflag_pred(or, cdr, nf_dim as usize, pk) {
                     let want = u8::from(pk.op == SIFT_COL_CMP_NOTNULL);
-                    *pbr.pred_nf_dim.add(k) = nf_dim;
-                    *pbr.pred_nf_want.add(k) = want;
+                    nf_dim_sl[k] = nf_dim;
+                    nf_want_sl[k] = want;
                     pbr.nf_want = if pbr.nf_want == 2 || pbr.nf_want == want {
                         want
                     } else {

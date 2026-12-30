@@ -181,17 +181,14 @@ unsafe fn lookup_level_ensure(
         };
         let res = if !parse.is_null() {
             sift_pg_pp_note_stat(3);
-            call_eb(|eb| {
-                sift_pg_pp_collect_query_rels(
-                    parse,
-                    ptr::addr_of_mut!(tmp).cast(),
-                    level as usize,
-                    record_covered,
-                    lookup_cache_mark_cov,
-                    lookup_cache_add_rel,
-                    &mut *eb,
-                )
-            })
+            sift_pg_pp_collect_query_rels(
+                parse,
+                ptr::addr_of_mut!(tmp).cast(),
+                level as usize,
+                record_covered,
+                lookup_cache_mark_cov,
+                lookup_cache_add_rel,
+            )
         } else {
             Ok(())
         };
@@ -444,10 +441,8 @@ unsafe fn lookup_expr_match(
         if expr.is_null() {
             return Ok(want_all);
         }
-        let mut vars: *mut c_void = ptr::null_mut();
-        if !call_eb(|eb| {
-            pp_agg_pgexpr_vars(expr.cast_mut().cast(), ptr::addr_of_mut!(vars).cast(), eb)
-        })? {
+        let (ok_vars, vars) = pp_agg_pgexpr_vars(expr.cast())?;
+        if !ok_vars {
             return Ok(want_all);
         }
         let x = &*spec.ext;
@@ -580,8 +575,7 @@ pub(super) unsafe fn load_cand_lookup(
         }
         for i in 0..2 {
             entry.lookup_raw_leaf[i] = find_lookup_raw(schema, def.group_leaf, decl.raw[i]);
-            entry.lookup_relid[i] =
-                call_eb(|eb| pp_lookup_relid(decl.schema[i], decl.relation[i], eb))?;
+            entry.lookup_relid[i] = pp_lookup_relid(decl.schema[i], decl.relation[i])?;
         }
         let nc = def.plan.ncubes.max(0) as usize;
         let mut flags = Vec::with_capacity(nc);
@@ -660,7 +654,7 @@ pub(super) unsafe fn plan_cand_get(
                 ..PreaggPlanCand::default()
             }
         };
-        let index = call_eb(|eb| pp_index_open(ix_oid, ACCESS_SHARE_LOCK, eb))?;
+        let index = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
         if index.is_null() {
             return Ok((entry, slot_opt, key, use_memo, plan_epoch));
         }
@@ -669,16 +663,15 @@ pub(super) unsafe fn plan_cand_get(
             entry.is_list_lookup = ri.has_list_lookup;
             entry.has_unnest = ri.has_unnest;
             if elem_unnest || (!entry.is_list_lookup && !entry.has_unnest) || env.arms_noted {
-                let mut rbase = ix_oid;
-                call_eb(|eb| pp_derived_plan_base_oid(heap.cast(), &mut rbase, eb))?;
+                let rbase = pp_derived_plan_base_oid(heap.cast(), ix_oid)?;
                 entry.resolved_base_oid = rbase;
                 entry.base_resolved = true;
                 if rbase == base_oid {
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let copy_res = (|| -> Result<(), SiftError> {
-                        entry.relname = call_eb(|eb| copy_relname(ri.relname, eb))? as usize;
+                        entry.relname = copy_relname(ri.relname)? as usize;
                         if ix_has_pred && !ri.indpred.is_null() {
-                            entry.indpred = call_eb(|eb| copy_predicate(ri.indpred, eb))? as usize;
+                            entry.indpred = copy_predicate(ri.indpred)? as usize;
                         }
                         if entry.has_unnest {
                             let sc = rel_schema(heap, base.cast())?.0;
@@ -692,7 +685,7 @@ pub(super) unsafe fn plan_cand_get(
             }
             Ok(())
         })();
-        let _ = call_eb(|eb| pp_index_close(index.cast(), ACCESS_SHARE_LOCK, eb));
+        let _ = pp_index_close(index.cast(), ACCESS_SHARE_LOCK);
         inspect?;
         save_cand(use_memo, plan_epoch, slot_opt, key, &entry);
         Ok((entry, slot_opt, key, use_memo, plan_epoch))

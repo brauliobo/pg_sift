@@ -24,7 +24,17 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-unsafe fn vet_row(v: *mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
+#[inline]
+unsafe fn set_bit(bm: *mut u64, bit: usize) {
+    if let Some(w) = unsafe { opt_slice_mut(bm, (bit >> 6) + 1) }.last_mut() {
+        *w |= 1u64 << (bit & 63);
+    }
+}
+#[inline]
+unsafe fn elem_or<T: Copy>(p: *const T, i: usize, d: T) -> T {
+    unsafe { opt_slice(p, i + 1).last().copied().unwrap_or(d) }
+}
+unsafe fn vet_row(v: &mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
     unsafe {
         let bv = crate::views::ScanBatchView::from_ref(&c.b);
         let addr = bv.tid(c.row as usize).unwrap_or(0);
@@ -33,7 +43,7 @@ unsafe fn vet_row(v: *mut HeapVet, c: &mut Cursor) -> Result<bool, SiftError> {
             sift_rs_vis_f2_desc(&raw mut c.guard, c.b.part)?;
         }
         Ok(sift_agg_vet_f2_row(
-            (&raw mut (*v).vet).cast(),
+            (&raw mut v.vet).cast(),
             (&raw mut c.guard).cast(),
             &raw mut c.vm_blk,
             &raw mut c.vm_visible,
@@ -66,21 +76,24 @@ unsafe fn cursor_advance(c: &mut Cursor) -> Result<bool, SiftError> {
 fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
     unsafe {
         let nk = st.nkey.max(0) as usize;
+        let (ar, br) = (a.row as usize, b.row as usize);
         let mut an = [false; SIFT_KEY_ORDER_MAX];
         let mut bn = [false; SIFT_KEY_ORDER_MAX];
         let mut av = [0i64; SIFT_KEY_ORDER_MAX];
         let mut bv = [0i64; SIFT_KEY_ORDER_MAX];
         for k in 0..nk {
             let kc = st.key_cols[k] as usize;
-            let x = &*a.b.views.add(kc);
-            let y = &*b.b.views.add(kc);
-            an[k] = *x.isnull.add(a.row as usize);
-            bn[k] = *y.isnull.add(b.row as usize);
-            if !an[k] {
-                av[k] = *x.i.add(a.row as usize);
-            }
-            if !bn[k] {
-                bv[k] = *y.i.add(b.row as usize);
+            if let (Some(x), Some(y)) =
+                (opt_slice(a.b.views, kc + 1).last(), opt_slice(b.b.views, kc + 1).last())
+            {
+                an[k] = elem_or(x.isnull, ar, true);
+                bn[k] = elem_or(y.isnull, br, true);
+                if !an[k] {
+                    av[k] = elem_or(x.i, ar, 0);
+                }
+                if !bn[k] {
+                    bv[k] = elem_or(y.i, br, 0);
+                }
             }
         }
         compare_sort_keys(
@@ -92,49 +105,40 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
         ) < 0
     }
 }
-unsafe fn cur_heap_push(
-    st: &CSiftF2Store,
-    heap: *mut *mut Cursor,
-    mut idx: usize,
-    val: *mut Cursor,
-) {
-    unsafe {
-        *heap.add(idx) = val;
-        while idx > 0 {
-            let parent = (idx - 1) / 2;
-            if cur_before(st, &**heap.add(idx), &**heap.add(parent)) {
-                ptr::swap(heap.add(idx), heap.add(parent));
-                idx = parent;
-            } else {
-                break;
-            }
+fn cur_heap_push(st: &CSiftF2Store, heap: &mut [*mut Cursor], val: *mut Cursor) {
+    let Some(last) = heap.last_mut() else {
+        return;
+    };
+    *last = val;
+    let mut idx = heap.len() - 1;
+    while idx > 0 {
+        let parent = (idx - 1) / 2;
+        if unsafe { cur_before(st, &*heap[idx], &*heap[parent]) } {
+            heap.swap(idx, parent);
+            idx = parent;
+        } else {
+            break;
         }
     }
 }
-unsafe fn cur_heap_sift_down(
-    st: &CSiftF2Store,
-    heap: *mut *mut Cursor,
-    mut idx: usize,
-    len: usize,
-) {
-    unsafe {
-        loop {
-            let l = 2 * idx + 1;
-            if l >= len {
-                break;
-            }
-            let r = l + 1;
-            let best = if r < len && cur_before(st, &**heap.add(r), &**heap.add(l)) {
-                r
-            } else {
-                l
-            };
-            if cur_before(st, &**heap.add(best), &**heap.add(idx)) {
-                ptr::swap(heap.add(idx), heap.add(best));
-                idx = best;
-            } else {
-                break;
-            }
+fn cur_heap_sift_down(st: &CSiftF2Store, heap: &mut [*mut Cursor], mut idx: usize) {
+    let len = heap.len();
+    loop {
+        let l = 2 * idx + 1;
+        if l >= len {
+            break;
+        }
+        let r = l + 1;
+        let best = if r < len && unsafe { cur_before(st, &*heap[r], &*heap[l]) } {
+            r
+        } else {
+            l
+        };
+        if unsafe { cur_before(st, &*heap[best], &*heap[idx]) } {
+            heap.swap(idx, best);
+            idx = best;
+        } else {
+            break;
         }
     }
 }
@@ -151,13 +155,12 @@ unsafe fn cursor_start(
         c.part = part.cast();
         c.row = -1;
         c.vm_blk = INVALID_BLOCK_NUMBER;
-        if !s.vet.is_null() {
-            sift_vis_f2_begin(&raw mut c.guard, s.rel, (*s.vet).manifest_ver);
+        if let Some(vet) = s.vet.as_ref() {
+            sift_vis_f2_begin(&raw mut c.guard, s.rel, vet.manifest_ver);
         }
         if cursor_advance(c)? {
-            let nh = s.nheap as usize;
             s.nheap += 1;
-            cur_heap_push(&*s.store, s.heap_of, nh, c_ptr);
+            cur_heap_push(&*s.store, opt_slice_mut(s.heap_of, s.nheap as usize), c_ptr);
         }
         Ok(())
     }
@@ -205,13 +208,16 @@ unsafe fn merge_top(s: &mut JoinSrc) -> Result<*mut Cursor, SiftError> {
 }
 unsafe fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
     unsafe {
-        let c = &mut **s.heap_of;
-        if !cursor_advance(c)? {
+        let heap = opt_slice_mut(s.heap_of, s.nheap as usize);
+        let Some(&top) = heap.first() else {
+            return Ok(());
+        };
+        if !cursor_advance(&mut *top)? {
             s.nheap -= 1;
-            *s.heap_of = *s.heap_of.add(s.nheap as usize);
+            heap[0] = heap[s.nheap as usize];
         }
         if s.nheap > 0 {
-            cur_heap_sift_down(&*s.store, s.heap_of, 0, s.nheap as usize);
+            cur_heap_sift_down(&*s.store, &mut heap[..s.nheap as usize], 0);
         }
         Ok(())
     }
@@ -220,16 +226,18 @@ unsafe fn put_col(
     s: &JoinSrc,
     o: &mut SrcCols,
     i: usize,
+    leaf: usize,
     cv: &CColView,
     r: usize,
     n: usize,
 ) -> Result<(), SiftError> {
     unsafe {
         let ic = &s.in_r.col[i];
-        let leaf = *s.leaf.add(i) as usize;
+        let store = &*s.store;
+        let schema = &*store.schema;
+        let defs: *const SiftColDef = schema.cols.cast();
         if ic.r#type == SVEC_DATUM {
             let (mut d, mut ok) = (0usize, false);
-            let defs = (*(*s.store).schema).cols.cast::<SiftColDef>();
             call_eb(|eb| {
                 sift_r3_rs_f2_table_datum(
                     defs.add(leaf),
@@ -245,51 +253,44 @@ unsafe fn put_col(
                 );
             })?;
             if ok {
-                *o.valid[i].add(n >> 6) |= 1u64 << (n & 63);
+                set_bit(o.valid[i], n);
             }
             ptr::write_unaligned(o.data[i].cast::<u64>().add(n), d as u64);
             return Ok(());
         }
-        let valid = !*cv.isnull.add(r);
-        if !valid && !cv.tag.is_null() && *cv.tag.add(r) != 0 {
-            if ic.typid != NUMERICOID || *cv.tag.add(r) != SIFT_COLTAG_UNSURE {
-                let defs = (*(*s.store).schema).cols.cast::<SiftColDef>();
+        let valid = !elem_or(cv.isnull, r, true);
+        let tag = elem_or(cv.tag, r, 0);
+        if !valid && tag != 0 {
+            if ic.typid != NUMERICOID || tag != SIFT_COLTAG_UNSURE {
+                let name = opt_slice(defs, leaf + 1).last().map_or(ptr::null(), |d| d.name);
                 return sift_pg_base::pg::error::pg_try(|eb| {
-                    leaf::primitives::Ereport {
-                        arg0: (*defs.add(leaf)).name.cast_mut().cast(),
-                        ..Default::default()
-                    }
-                    .call(eb)
+                    leaf::primitives::Ereport { arg0: name.cast_mut().cast(), ..Default::default() }
+                        .call(eb)
                 });
             }
-            *o.nan[i].add(n >> 6) |= 1u64 << (n & 63);
+            set_bit(o.nan[i], n);
             o.has_nan[i] = true;
         }
         if valid {
-            *o.valid[i].add(n >> 6) |= 1u64 << (n & 63);
+            set_bit(o.valid[i], n);
         }
         match ic.r#type {
             SVEC_I32 => {
-                ptr::write_unaligned(
-                    o.data[i].cast::<i32>().add(n),
-                    if valid { *cv.i.add(r) as i32 } else { 0 },
-                );
+                let v = if valid { elem_or(cv.i, r, 0) as i32 } else { 0 };
+                ptr::write_unaligned(o.data[i].cast::<i32>().add(n), v);
             }
             SVEC_BOOL => {
-                *o.data[i].cast::<u8>().add(n) = u8::from(valid && *cv.i.add(r) != 0);
+                let dst: *mut u8 = o.data[i].cast();
+                if let Some(slot) = opt_slice_mut(dst, n + 1).last_mut() {
+                    *slot = u8::from(valid && elem_or(cv.i, r, 0) != 0);
+                }
             }
             SVEC_F64 => {
-                ptr::write_unaligned(
-                    o.data[i].cast::<f64>().add(n),
-                    if valid { *cv.f.add(r) } else { 0.0 },
-                );
+                let v = if valid { elem_or(cv.f, r, 0.0) } else { 0.0 };
+                ptr::write_unaligned(o.data[i].cast::<f64>().add(n), v);
             }
             SVEC_STRVIEW => {
-                let mut sv = if valid {
-                    text_view_at(cv, r, s.in_r.is_table)
-                } else {
-                    CSiftStrView::empty()
-                };
+                let mut sv = if valid { text_view_at(cv, r, s.in_r.is_table) } else { CSiftStrView::empty() };
                 if sv.len > 12 {
                     let own = host_alloc_in(o.cx, sv.len as usize, 1, false).cast::<c_char>();
                     if !own.is_null() {
@@ -297,13 +298,14 @@ unsafe fn put_col(
                         sv.u.ptr = own;
                     }
                 }
-                *o.data[i].cast::<CSiftStrView>().add(n) = sv;
+                let dst: *mut CSiftStrView = o.data[i].cast();
+                if let Some(slot) = opt_slice_mut(dst, n + 1).last_mut() {
+                    *slot = sv;
+                }
             }
             _ => {
-                ptr::write_unaligned(
-                    o.data[i].cast::<i64>().add(n),
-                    if valid { *cv.i.add(r) } else { 0 },
-                );
+                let v = if valid { elem_or(cv.i, r, 0) } else { 0 };
+                ptr::write_unaligned(o.data[i].cast::<i64>().add(n), v);
             }
         }
         Ok(())
@@ -311,10 +313,10 @@ unsafe fn put_col(
 }
 unsafe fn put_mask(o: &mut SrcCols, m: usize, cv: &CColView, r: usize, n: usize) {
     unsafe {
-        if !*cv.isnull.add(r) {
-            *o.mvalid[m].add(n >> 6) |= 1u64 << (n & 63);
-            if *cv.i.add(r) != 0 {
-                *o.mbits[m].add(n >> 6) |= 1u64 << (n & 63);
+        if !elem_or(cv.isnull, r, true) {
+            set_bit(o.mvalid[m], n);
+            if elem_or(cv.i, r, 0) != 0 {
+                set_bit(o.mbits[m], n);
             }
         }
     }
@@ -327,11 +329,15 @@ unsafe fn put_row_cols(
     n: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        for i in 0..(s.in_r.ncols.max(0) as usize) {
-            put_col(s, dst, i, &*views.add(*s.leaf.add(i) as usize), r, n)?;
+        for (i, &lf) in opt_slice(s.leaf, s.in_r.ncols.max(0) as usize).iter().enumerate() {
+            if let Some(cv) = opt_slice(views, (lf as usize) + 1).last() {
+                put_col(s, dst, i, lf as usize, cv, r, n)?;
+            }
         }
-        for m in 0..(s.in_r.nmasks.max(0) as usize) {
-            put_mask(dst, m, &*views.add(*s.mask_leaf.add(m) as usize), r, n);
+        for (m, &lf) in opt_slice(s.mask_leaf, s.in_r.nmasks.max(0) as usize).iter().enumerate() {
+            if let Some(cv) = opt_slice(views, (lf as usize) + 1).last() {
+                put_mask(dst, m, cv, r, n);
+            }
         }
         Ok(())
     }
@@ -380,12 +386,15 @@ pub(super) unsafe fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
                 break;
             }
             let c = &mut *c_ptr;
-            let keep = s.vet.is_null() || vet_row(s.vet, c)?;
+            let keep = match s.vet.as_mut() {
+                Some(v) => vet_row(v, c)?,
+                None => true,
+            };
             if keep {
                 let r = c.row as usize;
                 let out_ptr = &raw mut s.out;
                 put_row_cols(s, &mut *out_ptr, c.b.views, r, n)?;
-                s.tag[n] = *c.b.tid.add(r);
+                s.tag[n] = elem_or(c.b.tid, r, 0);
                 n += 1;
             }
             merge_pop(s)?;
@@ -425,12 +434,15 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
                     }
                     let mut n = 0usize;
                     let gran_ptr = &raw mut s.gran;
+                    let par_tag = opt_slice_mut(s.par_tag, bn);
                     for r in 0..bn {
                         if !bv.is_live(r) {
                             continue;
                         }
                         put_row_cols(s, &mut *gran_ptr, bv.views_ptr(), r, n)?;
-                        *s.par_tag.add(n) = bv.tid(r).unwrap_or(0);
+                        if let Some(slot) = par_tag.get_mut(n) {
+                            *slot = bv.tid(r).unwrap_or(0);
+                        }
                         n += 1;
                     }
                     s.par_nrows = n as c_int;

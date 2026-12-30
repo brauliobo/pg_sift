@@ -133,12 +133,15 @@ pub(crate) unsafe fn cd_mark_quals_and_filter<L: Copy + Into<c_int>>(
 ) {
     unsafe {
         let mut attnos = [0i32; 256];
-        let natt = sift_pg_map_pull_quals_attnos(
-            index,
-            fact_quals.cast(),
-            attnos.as_mut_ptr(),
-            attnos.len() as i32,
+        let natt = crate::common::or_err(
             err,
+            sift_pg_map_pull_quals_attnos(
+                index,
+                fact_quals.cast(),
+                attnos.as_mut_ptr(),
+                attnos.len() as i32,
+            ),
+            -1,
         );
         if err_failed(err) || natt < 0 {
             return;
@@ -158,13 +161,16 @@ pub(crate) unsafe fn cd_mark_quals_and_filter<L: Copy + Into<c_int>>(
             }
         }
         let mut new_bloom = stored_att_bloom;
-        let filtered = sift_pg_map_filter_inputs_bms(
-            stored_inputs,
-            store,
-            used.as_ptr(),
-            used.len() as i32,
-            &mut new_bloom,
+        let filtered = crate::common::or_err(
             err,
+            sift_pg_map_filter_inputs_bms(
+                stored_inputs,
+                store,
+                used.as_ptr(),
+                used.len() as i32,
+                &mut new_bloom,
+            ),
+            stored_inputs,
         );
         return_on_error!(err);
         *att_bloom_out = new_bloom;

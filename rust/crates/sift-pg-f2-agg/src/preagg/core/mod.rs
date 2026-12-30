@@ -13,7 +13,7 @@ pub mod source_ledger;
 pub(crate) mod source_live;
 pub(crate) mod stored;
 pub(crate) mod stored_live;
-use crate::common::{call_eb, host_free_ptr, sift_host_pg_mcxt_delete};
+use crate::common::{host_free_ptr, sift_host_pg_mcxt_delete};
 use crate::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dist;
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
@@ -180,7 +180,7 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
             total += e.units;
         }
         if total > 0 {
-            let _ = call_eb(|eb| pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, total as u64, eb));
+            let _ = pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, total as u64);
         }
     }
 }
@@ -296,8 +296,8 @@ pub(crate) unsafe fn preagg_begin_inner(
         for i in 0..(sr.nkeys.max(0) as usize) {
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
             kb.data[i] = alloc_aligned_rs(sz, SIFT_VEC_ALIGN)?.cast();
-            let bin = call_eb(|eb| pp_agg_key_bin(spec.cast_mut().cast(), i as u64, eb))?;
-            if bin.is_some() {
+            let bin = pp_agg_key_bin(spec.cast(), i as u64)?;
+            if !bin.is_null() {
                 par.bin_out[i] = alloc_aligned_rs(
                     SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
                     SIFT_VEC_ALIGN,
@@ -352,19 +352,10 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), Sif
                 if (b == b"no_preagg" || b == b"no_matching_cube")
                     && sift_rs_stats_rollup_needs_advice(par.misses.relid, e.slug)
                 {
-                    let mut adv: *const c_char = ptr::null();
-                    let mut tbl = 0u32;
-                    if call_eb(|eb| {
-                        pp_index_advice(
-                            par.misses.relid,
-                            par.spec.cast_mut().cast(),
-                            ptr::addr_of_mut!(adv).cast(),
-                            ptr::addr_of_mut!(tbl),
-                            eb,
-                        )
-                    })
-                    .is_ok()
+                    if let Ok((adv_p, tbl)) =
+                        pp_index_advice(par.misses.relid, par.spec.cast_mut().cast())
                     {
+                        let adv: *const c_char = adv_p.cast();
                         sift_rs_stats_rollup_advice(par.misses.relid, e.slug, tbl, adv);
                     }
                 }
@@ -415,9 +406,7 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
                 1,
                 scanned as i64,
             );
-            call_eb(|eb| {
-                let _ = pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, scanned, eb);
-            })
+            pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, scanned)
         });
     }
 }
@@ -478,9 +467,8 @@ pub(crate) unsafe fn bind_cube(
             let leaf = offer_leaf_of(or, kl);
             let mut kd = find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
             if kd < 0 {
-                if let Some(b) =
-                    call_eb(|eb| pp_agg_key_bin(par.spec.cast_mut().cast(), i as u64, eb))?
-                {
+                let b = pp_agg_key_bin(par.spec.cast(), i as u64)?;
+                if !b.is_null() {
                     let status = *b.add(28).cast::<c_int>();
                     if status == 0 {
                         let stride = core::ptr::read_unaligned(b.add(8).cast::<i64>());

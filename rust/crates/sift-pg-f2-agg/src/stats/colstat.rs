@@ -17,7 +17,7 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use sift_abi::agg::{SAGG_COUNT_STAR, SIFT_VEC_LEN};
 pub use sift_abi::ffi::CRelFileLocator;
 use sift_abi::handles::AggVisMap;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_agg::colstat::{
     ColTotalsAcc, STAT_SLOTS, count_live_words, dedup_agg_leaves, is_minmax_only_agg,
     is_totals_agg_eligible, stat_slot_index,
@@ -77,26 +77,15 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
     snap: *mut sift_abi::HostSnap,
     manifest_ver: u64,
 ) {
-    unsafe {
-        sift_f2e_pg_vis_fence(
-            m.cast(),
-            index,
-            snap,
-            manifest_ver,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-    };
+    let _ = unsafe { sift_f2e_pg_vis_fence(m.cast(), index, snap, manifest_ver) };
 }
 pub unsafe extern "C" fn sift_agg_vis_open(
     m: *mut AggVisMap,
     v: *mut sift_abi::handles::SiftAggVet,
     index: *mut HostRel,
 ) {
-    let mut heap = ptr::null_mut();
-    let mut snap = ptr::null_mut();
-    let mut cur_cx = ptr::null_mut();
     unsafe {
-        sift_f2e_pg_vis_open_fields(v.cast(), &mut heap, &mut snap, &mut cur_cx);
+        let (heap, snap, cur_cx) = sift_f2e_pg_vis_open_fields(v.cast());
         sift_agg_vis_init(m, cur_cx);
         if index.is_null() || heap.is_null() {
             return;
@@ -111,24 +100,22 @@ pub unsafe extern "C" fn sift_agg_vis_open(
     }
 }
 pub unsafe extern "C" fn sift_agg_vis_part(m: *mut AggVisMap, d: *const CSiftPartDesc) {
-    unsafe { sift_f2e_pg_vis_part(m.cast(), d.cast(), SiftErrBuf::uninit_header().as_mut_ptr()) };
+    let _ = unsafe { sift_f2e_pg_vis_part(m.cast(), d.cast()) };
 }
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
-    unsafe { sift_f2e_pg_vis_trusted(arg, SiftErrBuf::uninit_header().as_mut_ptr()) }
+    unsafe { sift_f2e_pg_vis_trusted(arg) }.unwrap_or(false)
 }
 pub unsafe extern "C" fn sift_agg_vis_set_sparse(m: *mut AggVisMap, sparse: bool) {
     unsafe { sift_f2e_pg_vis_set_sparse(m.cast(), sparse) };
 }
 pub unsafe fn sift_agg_vis_ask_index(v: *mut c_void, index: *mut HostRel) {
-    unsafe { sift_f2e_pg_vis_ask_index(v, index, SiftErrBuf::uninit_header().as_mut_ptr()) };
+    let _ = unsafe { sift_f2e_pg_vis_ask_index(v, index) };
 }
 pub unsafe extern "C" fn sift_agg_vis_ask_index_ver(
     v: *mut sift_abi::handles::SiftAggVet,
     index: *mut HostRel,
 ) -> u64 {
-    unsafe {
-        sift_f2e_pg_vis_ask_index_ver(v.cast(), index, SiftErrBuf::uninit_header().as_mut_ptr())
-    }
+    unsafe { sift_f2e_pg_vis_ask_index_ver(v.cast(), index) }.unwrap_or(0)
 }
 pub unsafe extern "C" fn sift_agg_vis_part_settled(
     v: *const sift_abi::handles::SiftAggVet,
@@ -143,16 +130,8 @@ pub unsafe extern "C" fn sift_agg_vet_f2_row(
     vm_visible: *mut bool,
     addr: u64,
 ) -> bool {
-    unsafe {
-        sift_f2e_pg_vet_f2_row(
-            v.cast(),
-            guard.cast(),
-            vm_blk,
-            vm_visible,
-            addr,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-    }
+    unsafe { sift_f2e_pg_vet_f2_row(v.cast(), guard.cast(), &mut *vm_blk, &mut *vm_visible, addr) }
+        .unwrap_or(false)
 }
 pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     m: *mut AggVisMap,
@@ -163,16 +142,9 @@ pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     sparse_max: u32,
 ) -> bool {
     unsafe {
-        sift_f2e_pg_vis_range_all_visible(
-            m.cast(),
-            heap,
-            d.cast(),
-            tid_min,
-            tid_max,
-            sparse_max,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
+        sift_f2e_pg_vis_range_all_visible(m.cast(), heap, d.cast(), tid_min, tid_max, sparse_max)
     }
+    .unwrap_or(false)
 }
 pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
     m: *mut AggVisMap,
@@ -247,12 +219,11 @@ fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut StatEnt 
         let slot_idx = stat_slot_index(rel.rel_number, part_gen, leaf);
         let mut base = STAT_SLOTS_PTR.load(Ordering::Relaxed);
         if base.is_null() {
-            let mut cx = ptr::null_mut();
-            let p = sift_f2e_pg_colstat_alloc_slots(
-                STAT_SLOTS * size_of::<StatEnt>(),
-                &mut cx,
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            );
+            let Ok((p, cx)) =
+                sift_f2e_pg_colstat_alloc_slots(STAT_SLOTS * size_of::<StatEnt>())
+            else {
+                return ptr::null_mut();
+            };
             if p.is_null() {
                 return ptr::null_mut();
             }
@@ -338,8 +309,7 @@ pub(crate) unsafe fn colstat_begin_impl(
         {
             return ptr::null_mut();
         }
-        let mut loc = CRelFileLocator::default();
-        sift_f2e_pg_colstat_rel_locator(index, &mut loc);
+        let loc = sift_f2e_pg_colstat_rel_locator(index);
         let cs_ref = &mut *cs;
         cs_ref.spec = spec.cast();
         cs_ref.group = g;
@@ -488,10 +458,7 @@ pub unsafe fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_void) -> u6
         if !cs.whole {
             return u64::MAX;
         }
-        let (mut part_gen, mut has_part) = (0u64, false);
-        let mut n: c_int = 0;
-        let mut live_ptr = ptr::null();
-        sift_f2e_pg_colstat_batch_info(b, &mut part_gen, &mut has_part, &mut n, &mut live_ptr);
+        let (part_gen, has_part, n, live_ptr) = sift_f2e_pg_colstat_batch_info(b);
         if !has_part || part_gen != cs.part_gen {
             return u64::MAX;
         }
@@ -505,14 +472,11 @@ pub unsafe fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_void) -> u6
         let live = count_live_words(live_sl, n_usize);
         cs.rows += live;
         for (&lf, tk) in leaves.iter().zip(tots.iter_mut()) {
-            let (mut ints, mut isnull) = (ptr::null(), ptr::null());
-            let (x_sl, nl_sl) = {
-                sift_f2e_pg_colstat_batch_leaf_view(b, lf, &mut ints, &mut isnull);
-                (
-                    slice_from_raw_opt(ints, n_usize),
-                    slice_from_raw_opt(isnull, n_usize),
-                )
-            };
+            let (ints, isnull) = sift_f2e_pg_colstat_batch_leaf_view(b, lf);
+            let (x_sl, nl_sl) = (
+                slice_from_raw_opt(ints, n_usize),
+                slice_from_raw_opt(isnull, n_usize),
+            );
             let mut acc = ColTotalsAcc {
                 nn: tk.nn,
                 sum_lo: tk.sum_lo,

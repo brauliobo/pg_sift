@@ -7,7 +7,7 @@ use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostPreaggBlock, SiftErrBuf};
+use sift_abi::HostPreaggBlock;
 use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 struct PbFcolsInfo {
@@ -199,16 +199,7 @@ pub unsafe extern "C" fn sift_agg_preagg_cells_to(
         } else {
             ptr::null()
         };
-        sift_f2e_pg_group_update_cells_prov(
-            g.cast(),
-            n,
-            keys,
-            argvec,
-            acc,
-            eval_mask,
-            agg_mode,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        sift_f2e_pg_group_update_cells_prov(g.cast(), n, keys, argvec, acc, eval_mask, agg_mode);
     }
 }
 pub unsafe fn sift_agg_preagg_dist_to(
@@ -245,15 +236,6 @@ pub unsafe fn sift_agg_preagg_dist_to(
         } else {
             ptr::null_mut()
         };
-        sift_f2e_pg_group_dist_cells_prov(
-            g,
-            agg,
-            n,
-            keys,
-            v,
-            argvec,
-            eval_mask,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        sift_f2e_pg_group_dist_cells_prov(g, agg, n, keys, v, argvec, eval_mask);
     }
 }

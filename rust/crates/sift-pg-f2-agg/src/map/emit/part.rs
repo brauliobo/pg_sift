@@ -108,7 +108,11 @@ pub(super) unsafe fn preopen_prep_rs(
             );
             return_on_error!(err, false);
         }
-        let nl = sift_pg_map_gran_live_dirty(stored_arg, rec, o, cd_bloom, cd_inputs, err);
+        let nl = crate::common::or_err(
+            err,
+            sift_pg_map_gran_live_dirty(stored_arg, rec, o, cd_bloom, cd_inputs),
+            false,
+        );
         if cd_inputs != stored.inputs {
             sift_pg_map_bms_free(cd_inputs.cast_mut());
         }
@@ -127,10 +131,17 @@ pub(super) unsafe fn preopen_prep_rs(
             part_cache_drop_derived_rs(ce);
             sift_pg_map_mcxt_reset(cer.cx.cast(), false);
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cer.cx.cast());
-            let part =
-                sift_pg_map_part_open_desc(stored.index, ptr::addr_of!((*rec).part).cast(), err);
+            let part = crate::common::or_err(
+                err,
+                sift_pg_map_part_open_desc(stored.index, ptr::addr_of!((*rec).part).cast()),
+                ptr::null(),
+            );
             let counts = if !err_failed(err) {
-                sift_pg_map_cell_counts_read(stored.index, part.cast(), err)
+                crate::common::or_err(
+                    err,
+                    sift_pg_map_cell_counts_read(stored.index, part.cast()),
+                    ptr::null_mut(),
+                )
             } else {
                 ptr::null_mut()
             };
@@ -221,16 +232,20 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        if layout.is_null() || (*layout).ncubes <= 0 {
+        let Some(lay) = layout.as_ref() else {
+            return false;
+        };
+        if lay.ncubes <= 0 {
             return false;
         }
         let mr = &mut *m;
+        let ps = &(*mr.u).ps;
         let q = CMapPlanPredQuery {
             layout,
             offer: o,
             _pad0: [0; 8],
-            preds: (*mr.u).ps.pred,
-            npred: (*mr.u).ps.npred,
+            preds: ps.pred,
+            npred: ps.npred,
             _pad1: [0; 4],
             implied,
             psets: mr.psets,
@@ -240,9 +255,9 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
             cube_ok: None,
             cube_arg: ptr::null_mut(),
         };
-        let nc = (*layout).ncubes.min(48);
+        let nc = lay.ncubes.min(48);
         for c in 0..nc {
-            let cd = ptr::addr_of!((*layout).cube[c as usize]);
+            let cd = ptr::addr_of!(lay.cube[c as usize]);
             if !map_plan_calendar_ok_rs(m, o, cd, err) {
                 return_on_error!(err, false);
                 continue;
@@ -275,13 +290,16 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         let (npred, preds) = ((*mr.u).ps.npred, (*mr.u).ps.pred);
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         if npred > 0 && !or.rows_pass && sift_pg_map_index_has_pred(stored.index) {
-            implied = sift_pg_map_stored_implied_preds(
-                stored_v,
-                or.rel,
-                or.schema.cast(),
-                preds.cast(),
-                npred,
+            implied = crate::common::or_err(
                 err,
+                sift_pg_map_stored_implied_preds(
+                    stored_v,
+                    or.rel,
+                    or.schema.cast(),
+                    preds.cast(),
+                    npred,
+                ),
+                ptr::null_mut(),
             );
             return_on_error!(err, false);
         }
@@ -305,23 +323,25 @@ pub(crate) unsafe fn map_part_cache_at_rs(
             return ptr::null_mut();
         }
         let ce = mr.part_cache.add(idx as usize);
-        if (*ce).cx.is_null() {
+        let cer = &mut *ce;
+        if cer.cx.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mr.pcx.cast());
-            (*ce).stored = stored;
-            (*ce).rej_cube = -1;
-            (*ce).cx =
+            cer.stored = stored;
+            cer.rej_cube = -1;
+            cer.cx =
                 sift_f2agg_mcxt_create(mr.pcx.cast(), c"sift agg map stored part".as_ptr(), err)
                     .cast();
             drop(_old_mcxt);
-        } else if (*ce).stored != stored {
-            let cx = (*ce).cx;
+        } else if cer.stored != stored {
+            let cx = cer.cx;
             part_cache_drop_derived_rs(ce);
             sift_pg_map_mcxt_reset(cx.cast(), false);
             sift_pg_base::guard::opt_slice_mut(ce.cast::<u8>(), size_of::<CMapStoredPartCache>())
                 .fill(0);
-            (*ce).cx = cx;
-            (*ce).stored = stored;
-            (*ce).rej_cube = -1;
+            let cer = &mut *ce;
+            cer.cx = cx;
+            cer.stored = stored;
+            cer.rej_cube = -1;
         }
         ce
     }
@@ -376,13 +396,16 @@ pub(crate) unsafe fn map_sort_stored_rs(
             cal_date_source: mr.cal_date_source,
             _pad2: [0; 7],
         };
-        sift_pg_map_stored_sort(
-            mr.stored.cast(),
-            map_preagg_preferred(mr.spec),
-            heap,
-            base,
-            &req,
+        crate::common::or_err(
             err,
+            sift_pg_map_stored_sort(
+                mr.stored.cast(),
+                map_preagg_preferred(mr.spec),
+                heap,
+                base,
+                &req,
+            ),
+            (),
         );
     }
 }
@@ -450,13 +473,14 @@ pub(crate) unsafe fn map_note_miss_rs(
         } else {
             !offer.has_patch()
         };
+        let spec = &*mr.spec;
         let has_stored =
-            !mr.stored.is_null() || !mr.lazy_stored.is_null() || (*mr.spec).derived_preagg != 0;
+            !mr.stored.is_null() || !mr.lazy_stored.is_null() || spec.derived_preagg != 0;
         if miss_reason.is_null()
             && mr.stored.is_null()
             && mr.lazy_stored.is_null()
-            && !(*mr.spec).derived_list_veto.is_null()
-            && sift_pg_map_veto_has_cost_exceeds((*mr.spec).derived_list_veto.cast())
+            && !spec.derived_list_veto.is_null()
+            && sift_pg_map_veto_has_cost_exceeds(spec.derived_list_veto.cast())
         {
             why = SLUG_COST_EXCEEDS.as_ptr().cast::<c_char>();
         }

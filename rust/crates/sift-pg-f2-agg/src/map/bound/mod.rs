@@ -118,22 +118,24 @@ unsafe fn pre_checks_rs(
         let mr = &mut *m;
         let pb = &mut mr.pb;
         if !pb.derived.is_null() {
-            let gok = sift_pg_map_derived_list_gran_ok(
-                pb.derived,
-                ptr::addr_of!(pb.pbind).cast(),
-                o,
+            let gok = crate::common::or_err(
                 err,
+                sift_pg_map_derived_list_gran_ok(pb.derived, ptr::addr_of!(pb.pbind).cast(), o),
+                false,
             );
             return_on_error!(err, 0);
             if !gok {
                 return 1;
             }
-            let cur = sift_pg_map_derived_list_granule_current(
-                ptr::addr_of_mut!(mr.list_bind).cast(),
-                pb.derived,
-                o,
-                pb.record.cast(),
+            let cur = crate::common::or_err(
                 err,
+                sift_pg_map_derived_list_granule_current(
+                    ptr::addr_of_mut!(mr.list_bind).cast(),
+                    pb.derived,
+                    o,
+                    pb.record.cast(),
+                ),
+                false,
             );
             return_on_error!(err, 0);
             if !cur {
@@ -154,11 +156,14 @@ unsafe fn pre_checks_rs(
         {
             return 3;
         }
-        let rk = sift_pg_map_rows_known(
-            ptr::addr_of_mut!((*mr.u).vet_heap).cast(),
-            (*mr.u).vis.as_mut_ptr().cast(),
-            o,
+        let rk = crate::common::or_err(
             err,
+            sift_pg_map_rows_known(
+                ptr::addr_of_mut!((*mr.u).vet_heap).cast(),
+                (*mr.u).vis.as_mut_ptr().cast(),
+                o,
+            ),
+            false,
         );
         return_on_error!(err, 0);
         if !rk {
@@ -177,7 +182,11 @@ unsafe fn pre_checks_rs(
             {
                 false
             } else {
-                let baked = sift_pg_map_dead_baked(pb.stored, pb.record, o, err);
+                let baked = crate::common::or_err(
+                    err,
+                    sift_pg_map_dead_baked(pb.stored, pb.record, o),
+                    false,
+                );
                 return_on_error!(err, 0);
                 !baked
             }
@@ -192,7 +201,11 @@ unsafe fn pre_checks_rs(
                 return 5;
             }
         }
-        let absence = sift_pg_map_vqual_absence(pb.eb.vq.cast(), o, err);
+        let absence = crate::common::or_err(
+            err,
+            sift_pg_map_vqual_absence(pb.eb.vq.cast(), o),
+            ZoneVerdict::ZMaybe,
+        );
         return_on_error!(err, 0);
         let mut pruned = absence == ZoneVerdict::ZNone;
         let mut rc = 0;
@@ -245,6 +258,19 @@ unsafe fn pre_checks_rs(
         rc
     }
 }
+pub(crate) unsafe fn map_gran_live_dirty_or_err(
+    pb: &crate::map::abi::CMapBind,
+    o: *const CSiftF2GranOffer,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        crate::common::or_err(
+            err,
+            sift_pg_map_gran_live_dirty(pb.stored, pb.record, o, pb.cd_att_bloom, pb.cd_inputs),
+            false,
+        )
+    }
+}
 unsafe fn read_gran_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -259,14 +285,7 @@ unsafe fn read_gran_rs(
     unsafe {
         let mr = &mut *m;
         let pb = &mr.pb;
-        let need_live = sift_pg_map_gran_live_dirty(
-            pb.stored,
-            pb.record,
-            o,
-            pb.cd_att_bloom,
-            pb.cd_inputs,
-            err,
-        );
+        let need_live = map_gran_live_dirty_or_err(pb, o, err);
         return_on_error!(err, 0);
         *need_live_out = need_live;
         let mut whole = false;
@@ -298,13 +317,16 @@ unsafe fn read_gran_rs(
             } else {
                 (*o).rel
             };
-            sift_pg_map_gran_read_view(
-                rel,
-                pb.pp.cast(),
-                pb.cube,
-                map_stored_slot(pb.record, (*o).g),
-                gran_out,
+            crate::common::or_err(
                 err,
+                sift_pg_map_gran_read_view(
+                    rel,
+                    pb.pp.cast(),
+                    pb.cube,
+                    map_stored_slot(pb.record, (*o).g),
+                    gran_out,
+                ),
+                (),
             );
             if err_failed(err) {
                 return 0;
@@ -578,23 +600,26 @@ pub(crate) unsafe fn map_try_bound_rs(
                         mr.member_rows_read += crate::views::OfferView::from_ref(&*o).nrows();
                     }
                     if need_live && !gran.pruned_all && gran.ncells > 0 {
-                        let subtracted = sift_pg_map_live_subtract(
-                            mr.pb.stored,
-                            mr.pb.record.cast(),
-                            o,
-                            cd,
-                            mr.pb.dict.as_ptr().cast(),
-                            (*mr.spec).agg.cast(),
-                            (*mr.spec).naggs,
-                            mr.pb.meas,
-                            mr.pb.nn_meas,
-                            mr.pb.bcol >= 0,
-                            mr.pb.has_dist,
-                            mr.pb.is_per_fact,
-                            mr.pb.cd_att_bloom,
-                            mr.pb.cd_inputs.cast(),
-                            &mut gran,
+                        let subtracted = crate::common::or_err(
                             err,
+                            sift_pg_map_live_subtract(
+                                mr.pb.stored,
+                                mr.pb.record.cast(),
+                                o,
+                                cd,
+                                mr.pb.dict.as_ptr().cast(),
+                                (*mr.spec).agg.cast(),
+                                (*mr.spec).naggs,
+                                mr.pb.meas,
+                                mr.pb.nn_meas,
+                                mr.pb.bcol >= 0,
+                                mr.pb.has_dist,
+                                mr.pb.is_per_fact,
+                                mr.pb.cd_att_bloom,
+                                mr.pb.cd_inputs.cast(),
+                                &mut gran,
+                            ),
+                            false,
                         );
                         if err_failed(err) {
                             return Ok(());

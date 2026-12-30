@@ -87,7 +87,11 @@ pub(super) unsafe fn clause_implies_val_notnull(
             return false;
         }
         let mut cl: CSiftClause = FromZeros::new_zeroed();
-        crate::leaf::ops::sift_pg_map_bind_filter_clause(spec.cast(), fidx, &mut cl, err);
+        crate::common::or_err(
+            err,
+            crate::leaf::ops::sift_pg_map_bind_filter_clause(spec.cast(), fidx, &mut cl),
+            (),
+        );
         if err_failed(err) {
             return false;
         }

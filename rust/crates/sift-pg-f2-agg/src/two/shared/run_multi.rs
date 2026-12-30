@@ -40,7 +40,26 @@ use sift_f2_agg::two_preagg::shared_coord::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
+use sift_pg_f2_storage::storage::leaf::custom_scan::{
+    agg_star_open_raw, derived_list_unlock, preagg_stored_close_list,
+};
+#[inline]
+fn mark_active_uncovered(sh: &mut TwoSharedScanState) {
+    for (u, &act) in sh.arm_uncovered.iter_mut().zip(&sh.active) {
+        if act {
+            *u = true;
+        }
+    }
+}
+#[inline]
+fn set_arm_bailed(a: &mut CSiftTwoSharedArm) {
+    a.bailed = true;
+    a.handled = false;
+    a.needs_stream = false;
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
     arg: *mut c_void,
@@ -60,6 +79,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                 return Ok(());
             };
             let part_gen = offer.read_gen();
+            let o_g = (&*o).g;
             let mut lead_ok = false;
             let mut same_cov = true;
             let mut any_partial = false;
@@ -75,25 +95,33 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                     continue;
                 }
                 n_active += 1;
-                let ci = &mut *sh.ctxs.add(i);
-                let ok = if sh.whole_sets[i].contains(part_gen) {
-                    ci.gran_partial = false;
-                    true
-                } else {
-                    ci.gran_data_rejected = false;
-                    two_preagg_try_granule_rs(ci, o)?
+                let ok = {
+                    let Some(ci) = opt_slice_mut(sh.ctxs, sh.narms).get_mut(i) else {
+                        break;
+                    };
+                    if sh.whole_sets[i].contains(part_gen) {
+                        ci.gran_partial = false;
+                        true
+                    } else {
+                        ci.gran_data_rejected = false;
+                        two_preagg_try_granule_rs(ci, o)?
+                    }
+                };
+                let ctx_sl = opt_slice(sh.ctxs, sh.narms);
+                let Some(ci) = ctx_sl.get(i) else {
+                    break;
                 };
                 if ok {
                     n_ok += 1;
-                    if i < 64 {
-                        ok_mask |= 1u64 << i;
-                    }
-                    if first_ok < 0 {
-                        first_ok = i as i32;
-                    } else if !ctx_month_plans_equal(&*sh.ctxs.add(first_ok as usize), ci) {
-                        same_cov = false;
-                    }
-                    any_partial |= ci.gran_partial;
+                    super::run::record_ok_ctx(
+                        ctx_sl,
+                        i,
+                        ci,
+                        &mut ok_mask,
+                        &mut first_ok,
+                        &mut same_cov,
+                        &mut any_partial,
+                    );
                 } else {
                     sh.data_rej_scratch[i] = ci.gran_data_rejected;
                     any_data_rej |= sh.data_rej_scratch[i];
@@ -110,7 +138,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
             let inp = GranuleStepInput {
                 deferred_stream: sh.deferred_stream,
                 has_cov: !sh.cov.is_null(),
-                cov_any_covered: !sh.cov.is_null() && (*sh.cov).any_covered,
+                cov_any_covered: sh.cov.as_ref().is_some_and(|c| c.any_covered),
                 allow_bail_all: sh.allow_bail_all,
                 any_partial,
                 any_data_rej,
@@ -138,29 +166,29 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                     false
                 }
                 SharedStepAction::MarkAllUncoveredReturnTrue => {
-                    (*sh.cov).any_uncovered = true;
-                    for i in 0..sh.narms {
-                        if sh.active[i] {
-                            sh.arm_uncovered[i] = true;
-                        }
+                    if let Some(cov) = sh.cov.as_mut() {
+                        cov.any_uncovered = true;
                     }
+                    mark_active_uncovered(sh);
                     true
                 }
                 SharedStepAction::RecordCovAndReturnTrue => {
-                    shared_record_cov(sh, part_gen, (*o).g, step.ok_mask as u32, step.first_ok)?;
+                    shared_record_cov(sh, part_gen, o_g, step.ok_mask as u32, step.first_ok)?;
                     true
                 }
                 SharedStepAction::RecordPartialArmCovReturnTrue => {
                     cov_add(
                         sh.cov,
                         part_gen,
-                        (*o).g,
+                        o_g,
                         step.ok_mask as u32,
                         true,
                         ptr::null(),
                     )?;
-                    (*sh.cov).any_covered = true;
-                    (*sh.cov).any_uncovered = true;
+                    if let Some(cov) = sh.cov.as_mut() {
+                        cov.any_covered = true;
+                        cov.any_uncovered = true;
+                    }
                     for i in 0..sh.narms {
                         if sh.active[i] && ((step.ok_mask >> i) & 1) == 0 {
                             sh.arm_uncovered[i] = true;
@@ -212,16 +240,21 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
             };
             let pa = &*arg.cast::<SharedProbeArg>();
             let sh = &mut *pa.sh;
-            let arms = pa.arms;
             let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(offer.rel());
-            for i in 0..sh.active.len() {
+            let n_act = sh.active.len();
+            for i in 0..n_act {
                 if !sh.active[i] {
                     continue;
                 }
-                let ctx = &mut *sh.ctxs.add(i);
-                probe_one(ctx, o, no_emb)?;
-                if (*arms.add(i)).allow_bail {
-                    sh.active[i] = !ctx.permanent_no_cube;
+                let perm_no_cube = {
+                    let Some(ctx) = opt_slice_mut(sh.ctxs, n_act).get_mut(i) else {
+                        break;
+                    };
+                    probe_one(ctx, o, no_emb)?;
+                    ctx.permanent_no_cube
+                };
+                if opt_slice(pa.arms, n_act).get(i).is_some_and(|a| a.allow_bail) {
+                    sh.active[i] = !perm_no_cube;
                 }
             }
             fill_pair_ptrs(sh);
@@ -233,8 +266,12 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
                 &sh.pchk_scratch,
             );
             sh.lead_idx = -1;
-            for (i, bail) in bailed.into_iter().enumerate() {
-                (*arms.add(i)).bailed = bail;
+            for (i, (bail, arm)) in bailed
+                .into_iter()
+                .zip(opt_slice_mut(pa.arms, n_act))
+                .enumerate()
+            {
+                arm.bailed = bail;
                 if !bail && sh.lead_idx < 0 {
                     sh.lead_idx = i as i32;
                 }
@@ -249,15 +286,14 @@ unsafe fn begin_and_pull_next(
     ps: *const sift_abi::handles::PlanState,
 ) -> Result<Option<*const CSiftF2ExtBatch>, SiftError> {
     unsafe {
-        if (*u).pull.is_null() {
+        let ur = &mut *u;
+        if ur.pull.is_null() {
             let mut pull_p = ptr::null_mut();
-            sift_pg_base::pg::error::pg_try(|eb| {
-                sift_r3_rs_pull_begin((*u).host.cast(), snap, ps.cast(), &mut pull_p, eb)
-            })?;
-            (*u).pull = pull_p;
+            pg_try(|eb| sift_r3_rs_pull_begin(ur.host.cast(), snap, ps.cast(), &mut pull_p, eb))?;
+            ur.pull = pull_p;
         }
         let mut bp = ptr::null();
-        sift_pg_base::pg::error::pg_try(|eb| sift_r3_rs_pull_next((*u).pull, &mut bp, eb))?;
+        pg_try(|eb| sift_r3_rs_pull_next(ur.pull, &mut bp, eb))?;
         Ok((!bp.is_null()).then_some(bp))
     }
 }
@@ -328,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     parent: ptr::null_mut(),
                     base: 0,
                 };
-                sift_pg_base::pg::error::pg_try(|eb| {
+                pg_try(|eb| {
                     (crate::host().sift_rs_r3_mem_init)(
                         (&raw mut part_mem).cast(),
                         c"sift agg two shared parts".as_ptr(),
@@ -344,17 +380,18 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             })() {
                 Ok(v) => v,
                 Err(e) => {
-                    let _ =
-                        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb));
+                    let _ = pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb));
                     return Err(e);
                 }
             };
             let mut allow_bail_all = true;
             let mut served = Vec::with_capacity(n);
-            for i in 0..n {
-                allow_bail_all &= (*arms.add(i)).allow_bail;
+            let init_arms = opt_slice(arms, n);
+            for a in init_arms {
+                allow_bail_all &= a.allow_bail;
                 served.push(two_preagg_gran_set_new(sh_cx));
             }
+            let cov_ptr = init_arms.first().map_or(ptr::null_mut(), |a| a.cov.cast());
             let mut sh = Box::new(TwoSharedScanState {
                 ctxs,
                 narms: n,
@@ -364,7 +401,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 arm_bailed: vec![false; n],
                 arm_uncovered: vec![false; n],
                 served,
-                cov: (*arms).cov.cast(),
+                cov: cov_ptr,
                 deferred_stream: false,
                 allow_bail_all,
                 bailed_all: false,
@@ -384,48 +421,45 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             let mut cohort_stored: *mut c_void = ptr::null_mut();
             let body_res = (|| -> Result<bool, SiftError> {
                 let _body_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-                let mut vetos: Vec<*const c_void> = Vec::with_capacity(n);
-                for i in 0..n {
-                    vetos.push(
-                        ((*(*arms.add(i)).inner_spec.cast::<CSiftAggSpec>()).derived_list_veto
-                            as *const u8)
-                            .cast(),
-                    );
-                }
-                let a0_ispec = &*(*arms).inner_spec.cast::<CSiftAggSpec>();
-                let gleaf = if a0_ispec.ext.is_null() {
-                    -1
-                } else {
-                    (*a0_ispec.ext).elem.group_leaf
+                let (vetos, fact_quals, gleaf) = {
+                    let arm_sl = opt_slice(arms, n);
+                    let Some(a0) = arm_sl.first() else {
+                        return Ok(false);
+                    };
+                    let vetos: Vec<*const c_void> = arm_sl
+                        .iter()
+                        .map(|a| {
+                            let sp = &*a.inner_spec.cast::<CSiftAggSpec>();
+                            (sp.derived_list_veto as *const u8).cast()
+                        })
+                        .collect();
+                    let a0_ispec = &*a0.inner_spec.cast::<CSiftAggSpec>();
+                    let gleaf = a0_ispec.ext.as_ref().map_or(-1, |e| e.elem.group_leaf);
+                    (vetos, a0_ispec.fact_quals, gleaf)
                 };
                 cohort_stored = {
                     let _sh_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh_cx);
-                    call_eb(|eb| {
-                        sift_f2pg_two_stored_open_shared(
-                            heap.cast(),
-                            if !index.is_null() {
-                                index.cast()
-                            } else {
-                                heap.cast()
-                            },
-                            a0_ispec.fact_quals,
-                            gleaf,
-                            vetos.as_ptr(),
-                            narms,
-                            eb,
-                        )
-                    })?
+                    sift_f2pg_two_stored_open_shared(
+                        heap.cast(),
+                        if !index.is_null() {
+                            index.cast()
+                        } else {
+                            heap.cast()
+                        },
+                        fact_quals,
+                        gleaf,
+                        vetos.as_ptr(),
+                        narms,
+                    )?
                 };
                 let sh_raw = (&mut *sh as *mut TwoSharedScanState).cast();
-                for i in 0..n {
-                    let a = &mut *arms.add(i);
-                    let ext = if !a.plan.is_null()
-                        && (*a.plan.cast::<CSiftTwoExtPlan>()).magic == TWO_EXT_MAGIC
-                    {
-                        a.plan.cast::<CSiftTwoExtPlan>()
-                    } else {
-                        ptr::null()
-                    };
+                for (i, a) in opt_slice_mut(arms, n).iter_mut().enumerate() {
+                    let ext = a
+                        .plan
+                        .cast::<CSiftTwoExtPlan>()
+                        .as_ref()
+                        .filter(|e| e.magic == TWO_EXT_MAGIC)
+                        .map_or(ptr::null(), core::ptr::from_ref);
                     a.used_fallback = false;
                     a.has_l0_overlay = false;
                     a.needs_stream = false;
@@ -459,14 +493,14 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     if !init_ok {
                         return Ok(false);
                     }
-                    (*ctxs.add(i)).allow_partial_month = false;
+                    if let Some(ci) = opt_slice_mut(ctxs, n).get_mut(i) {
+                        ci.allow_partial_month = false;
+                    }
                     n_init = i + 1;
                 }
                 let mut any_viable = false;
                 let mut needs_hybrid = false;
-                for i in 0..n {
-                    let a = &mut *arms.add(i);
-                    let ci = &mut *ctxs.add(i);
+                for (a, ci) in opt_slice_mut(arms, n).iter_mut().zip(opt_slice_mut(ctxs, n)) {
                     ci.allow_partial_month = a.allow_partial;
                     if !two_preagg_prune_stored_static(ci, index.cast()) && a.allow_bail {
                         a.bailed = true;
@@ -478,60 +512,55 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     return Ok(false);
                 }
                 if !sh.cov.is_null() {
-                    for i in 0..n {
-                        if !(*arms.add(i)).bailed
-                            && two_preagg_ctx_needs_hybrid_month(&*ctxs.add(i))
-                        {
+                    for (a, ci) in opt_slice(arms, n).iter().zip(opt_slice(ctxs, n)) {
+                        if !a.bailed && two_preagg_ctx_needs_hybrid_month(ci) {
                             needs_hybrid = true;
                             break;
                         }
                     }
                     sh.deferred_stream = needs_hybrid || n > 1;
                 }
-                for i in 0..n {
-                    (*ctxs.add(i)).allow_partial_month =
-                        needs_hybrid && (*arms.add(i)).allow_partial;
+                for (a, ci) in opt_slice(arms, n).iter().zip(opt_slice_mut(ctxs, n)) {
+                    ci.allow_partial_month = needs_hybrid && a.allow_partial;
                 }
                 if n == 1 && !sh.deferred_stream {
-                    (*ctxs).shared = ptr::null_mut();
-                    let a0 = &mut *arms;
-                    let run_ok = two_preagg_pull(&mut *ctxs, snap, &mut a0.used_fallback)?;
-                    if run_ok {
-                        a0.handled = true;
-                    } else {
-                        a0.bailed = true;
-                    }
+                    let (Some(c0), Some(a0)) = (
+                        opt_slice_mut(ctxs, n).first_mut(),
+                        opt_slice_mut(arms, n).first_mut(),
+                    ) else {
+                        return Ok(false);
+                    };
+                    c0.shared = ptr::null_mut();
+                    let run_ok = two_preagg_pull(c0, snap, &mut a0.used_fallback)?;
+                    if run_ok { a0.handled = true; } else { a0.bailed = true; }
                     return Ok(run_ok);
                 }
                 sh.lead_idx = -1;
                 let mut any_bail = false;
-                for i in 0..n {
-                    sh.active[i] = !(*arms.add(i)).bailed;
-                    if sh.active[i] {
+                for (i, (act, a)) in sh.active.iter_mut().zip(opt_slice(arms, n)).enumerate() {
+                    *act = !a.bailed;
+                    if *act {
                         if sh.lead_idx < 0 {
                             sh.lead_idx = i as i32;
                         }
-                        any_bail |= (*arms.add(i)).allow_bail;
+                        any_bail |= a.allow_bail;
                     }
                 }
                 if any_bail && sh.lead_idx >= 0 {
-                    let lead0 = &*(*ctxs).u;
+                    let lead0 = &*opt_slice(ctxs, n).first().map_or(ptr::null_mut(), |c| c.u);
+                    let (vet_heap, host) = (lead0.vet_heap, lead0.host);
                     let mut pa = SharedProbeArg { sh: &mut *sh, arms };
                     call_eb(|eb| {
                         sift_r3_rs_preagg_probe_first_granule(
-                            lead0.vet_heap.cast(),
-                            lead0.host,
-                            snap,
-                            sift_rs_two_shared_probe_cb,
-                            (&raw mut pa).cast(),
-                            eb,
+                            vet_heap.cast(), host, snap, sift_rs_two_shared_probe_cb,
+                            (&raw mut pa).cast(), eb,
                         );
                     })?;
                 }
                 if sh.lead_idx < 0 {
                     return Ok(false);
                 }
-                let mut lead = (*ctxs.add(sh.lead_idx as usize)).u;
+                let mut lead = opt_slice(ctxs, n).get(sh.lead_idx as usize).map_or(ptr::null_mut(), |c| c.u);
                 let smap = call_eb(|eb| {
                     sift_f2pg_two_mcxt_alloc(sh_cx, n * size_of::<CTwoSlabArmMap>(), 0, true, eb)
                 })?
@@ -539,239 +568,193 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 let slab_shared =
                     call_eb(|eb| sift_f2pg_two_mcxt_alloc(sh_cx, n, 0, true, eb))?.cast::<bool>();
                 let mut active_stored: *mut sift_abi::PgList = ptr::null_mut();
-                for i in 0..n {
-                    if sh.active[i] {
-                        let ci = &mut *ctxs.add(i);
-                        ci.progress = CTwoPullProgress {
-                            grans0: (*(*ci.u).stats).grans_preagg,
-                            used_fallback: false,
-                            gran_bailed: false,
-                            _pad: [0; 6],
-                        };
+                for (&act, ci) in sh.active.iter().zip(opt_slice_mut(ctxs, n)) {
+                    if act {
+                        let grans0 = (&*(&*ci.u).stats).grans_preagg;
+                        ci.progress = CTwoPullProgress { grans0, used_fallback: false, gran_bailed: false, _pad: [0; 6] };
                         let mut sbuf = [ptr::null_mut::<u8>(); 64];
                         let ns =
                             sift_f2pg_two_list_copy(ci.stored, false, sbuf.as_mut_ptr().cast(), 64);
                         for &s in &sbuf[..ns.min(64).max(0) as usize] {
-                            active_stored = call_eb(|eb| {
-                                sift_f2pg_two_list_lappend(
-                                    ptr::null_mut(),
-                                    active_stored,
-                                    s.cast(),
-                                    true,
-                                    eb,
-                                )
-                            })?;
+                            active_stored = sift_f2pg_two_list_lappend(
+                                ptr::null_mut(),
+                                active_stored,
+                                s.cast(),
+                                true,
+                            )?;
                         }
                     }
                 }
-                if !active_stored.is_null()
-                    && ((*lead).star.is_null()
-                        || (!(*ctxs.add(sh.lead_idx as usize)).ext.is_null()
-                            && (*(*ctxs.add(sh.lead_idx as usize)).ext).dead_left_dim < 0))
-                {
+                let lead_ext_ok = opt_slice(ctxs, n)
+                    .get(sh.lead_idx as usize)
+                    .is_some_and(|c| c.ext.as_ref().is_some_and(|e| e.dead_left_dim < 0));
+                if !active_stored.is_null() && ((&*lead).star.is_null() || lead_ext_ok) {
+                    let (vet_heap, host, router, skip_p, nskip_p) = {
+                        let lm = &mut *lead;
+                        (lm.vet_heap, lm.host, lm.ps.router, &raw mut lm.ps.skip_gens, &raw mut lm.ps.nskip_gens)
+                    };
                     let mut plan = ptr::null();
                     call_eb(|eb| {
                         sift_r3_rs_preagg_cover_parts(
-                            (*lead).vet_heap.cast(),
-                            (*lead).host,
-                            snap,
-                            (*lead).ps.router,
-                            active_stored,
-                            &mut (*lead).ps.skip_gens,
-                            &mut (*lead).ps.nskip_gens,
+                            vet_heap.cast(), host, snap, router, active_stored, skip_p, nskip_p,
                             (sift_f2pg_two_shared_try_whole_cb as *const u8).cast(),
-                            sh_raw,
-                            &mut plan,
-                            eb,
+                            sh_raw, &mut plan, eb,
                         );
                     })?;
-                    (*lead).ps.plan = plan;
+                    (&mut *lead).ps.plan = plan;
                 }
                 if sh.bailed_all {
-                    for i in 0..n {
-                        (*arms.add(i)).bailed = true;
+                    for a in opt_slice_mut(arms, n) {
+                        a.bailed = true;
                     }
                     return Ok(false);
                 }
                 let pull_idx = sh.lead_idx;
-                lead = (*ctxs.add(pull_idx as usize)).u;
-                (*lead).ps.gran_sink = Some(sift_f2pg_two_shared_try_gran_cb);
-                (*lead).ps.gran_flush = Some(sift_f2pg_two_shared_flush_all_cb);
-                (*lead).ps.gran_arg = sh_raw;
-                (*lead).ps.gran_bail = if !sh.cov.is_null() && sh.allow_bail_all {
-                    &raw mut sh.bailed_all
-                } else {
-                    ptr::null_mut()
+                lead = opt_slice(ctxs, n).get(pull_idx as usize).map_or(ptr::null_mut(), |c| c.u);
+                let mut lead_ps = {
+                    let lm = &mut *lead;
+                    lm.ps.gran_sink = Some(sift_f2pg_two_shared_try_gran_cb);
+                    lm.ps.gran_flush = Some(sift_f2pg_two_shared_flush_all_cb);
+                    lm.ps.gran_arg = sh_raw;
+                    lm.ps.gran_bail = if !sh.cov.is_null() && sh.allow_bail_all {
+                        &raw mut sh.bailed_all
+                    } else {
+                        ptr::null_mut()
+                    };
+                    lm.ps
                 };
-                let mut lead_ps = (*lead).ps;
                 two_preagg_prepare_slab_fanout(
-                    ctxs.cast(),
-                    sh.active.as_ptr(),
-                    narms,
-                    pull_idx,
-                    sh_cx,
-                    (&raw mut lead_ps).cast(),
-                    smap,
-                    slab_shared,
+                    ctxs.cast(), sh.active.as_ptr(), narms, pull_idx, sh_cx,
+                    (&raw mut lead_ps).cast(), smap, slab_shared,
                 );
                 sift_f2pg_two_rstat_inc(15, 1);
                 let mut run_ok = true;
                 while let Some(bp) = begin_and_pull_next(lead, snap, (&raw const lead_ps).cast())? {
                     let b = &*bp;
-                    if sh.lead_idx != pull_idx && !sh.cov.is_null() {
+                    if sh.lead_idx != pull_idx && let Some(cov) = sh.cov.as_mut() {
                         sh.deferred_stream = true;
-                        (*sh.cov).any_uncovered = true;
-                        for i in 0..n {
-                            if sh.active[i] {
-                                sh.arm_uncovered[i] = true;
-                            }
-                        }
+                        cov.any_uncovered = true;
+                        mark_active_uncovered(&mut sh);
                         continue;
                     }
-                    two_preagg_batch_flush_rs(&mut *ctxs.add(sh.lead_idx as usize))?;
+                    if let Some(lead_ctx) = opt_slice_mut(ctxs, n).get_mut(sh.lead_idx as usize) {
+                        two_preagg_batch_flush_rs(lead_ctx)?;
+                    }
                     if shared_can_bail(
-                        ctxs,
-                        &sh.active,
-                        arms,
-                        sh.lead_idx as usize,
+                        ctxs, &sh.active, arms, sh.lead_idx as usize,
                         !b.part.is_null() && !sh.cov.is_null() && sh.allow_bail_all,
                     ) {
-                        let _ = sift_pg_base::pg::error::pg_try(|eb| {
-                            sift_rs_unnest_pull_end(lead.cast(), eb)
-                        });
-                        for i in 0..n {
-                            if sh.active[i] && (*arms.add(i)).allow_bail {
-                                (*arms.add(i)).bailed = true;
+                        let _ = pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb));
+                        for (&act, a) in sh.active.iter().zip(opt_slice_mut(arms, n)) {
+                            if act && a.allow_bail {
+                                a.bailed = true;
                             }
                         }
                         run_ok = false;
                         break;
                     }
-                    let pa = &mut *arms.add(pull_idx as usize);
-                    if !pa.used_fallback && !pa.has_l0_overlay && !(*lead).star.is_null() {
-                        sift_pg_base::pg::error::pg_try(|eb| {
-                            sift_pg_f2_storage::storage::leaf::custom_scan::agg_star_open_raw(
-                                (*lead).star,
-                                (*lead).pipe.cast(),
-                                eb,
-                            )
-                        })?;
+                    let need_star = opt_slice(arms, n)
+                        .get(pull_idx as usize)
+                        .is_some_and(|pa| !pa.used_fallback && !pa.has_l0_overlay);
+                    let (lead_star, lead_pipe) = { let lr = &*lead; (lr.star, lr.pipe) };
+                    if need_star && !lead_star.is_null() {
+                        pg_try(|eb| agg_star_open_raw(lead_star, lead_pipe.cast(), eb))?;
                     }
-                    if b.part.is_null() {
-                        pa.has_l0_overlay = true;
-                    } else {
-                        (*ctxs.add(pull_idx as usize)).progress.used_fallback = true;
-                        pa.used_fallback = true;
+                    if let Some(pa) = opt_slice_mut(arms, n).get_mut(pull_idx as usize) {
+                        if b.part.is_null() {
+                            pa.has_l0_overlay = true;
+                        } else {
+                            if let Some(pc) = opt_slice_mut(ctxs, n).get_mut(pull_idx as usize) {
+                                pc.progress.used_fallback = true;
+                            }
+                            pa.used_fallback = true;
+                        }
                     }
-                    sift_pg_base::pg::error::pg_try(|eb| {
-                        sift_rs_unnest_batch(lead.cast(), bp.cast(), eb)
-                    })?;
+                    pg_try(|eb| sift_rs_unnest_batch(lead.cast(), bp.cast(), eb))?;
                     if b.part.is_null() {
                         call_eb(|eb| {
                             sift_r3_rs_two_fanout_slab_batch(
-                                ctxs.cast(),
-                                narms,
-                                pull_idx,
-                                arms.cast(),
-                                smap,
-                                slab_shared,
-                                b,
+                                ctxs.cast(), narms, pull_idx, arms.cast(), smap, slab_shared, b,
                                 &mut *eb,
                             );
                         })?;
                     }
                 }
                 if run_ok && sh.bailed_all {
-                    let _ = sift_pg_base::pg::error::pg_try(|eb| {
-                        sift_rs_unnest_pull_end(lead.cast(), eb)
-                    });
-                    for i in 0..n {
-                        (*arms.add(i)).bailed = true;
+                    let _ = pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb));
+                    for a in opt_slice_mut(arms, n) {
+                        a.bailed = true;
                     }
                     run_ok = false;
                 }
                 if run_ok {
                     two_preagg_shared_flush_all(sh_raw.cast())?;
-                    sift_pg_base::pg::error::pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb))?;
+                    pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb))?;
+                    let arm_sl = opt_slice_mut(arms, n);
                     if sh.deferred_stream {
-                        if !(*sh.cov).any_covered && (*sh.cov).any_uncovered {
-                            for i in 0..n {
-                                if sh.active[i] && (*arms.add(i)).allow_bail {
-                                    (*arms.add(i)).bailed = true;
+                        let (any_cov, any_uncov) = sh
+                            .cov
+                            .as_ref()
+                            .map_or((false, false), |c| (c.any_covered, c.any_uncovered));
+                        if !any_cov && any_uncov {
+                            for (&act, a) in sh.active.iter().zip(arm_sl.iter_mut()) {
+                                if act && a.allow_bail {
+                                    a.bailed = true;
                                 }
                             }
                             run_ok = false;
                         } else {
-                            for i in 0..n {
-                                let a = &mut *arms.add(i);
+                            for (i, a) in arm_sl.iter_mut().enumerate() {
                                 if sh.arm_bailed[i] {
-                                    a.bailed = true;
-                                    a.handled = false;
-                                    a.needs_stream = false;
+                                    set_arm_bailed(a);
                                 } else if sh.active[i] {
                                     a.handled = true;
-                                    a.needs_stream = (*sh.cov).any_uncovered && sh.arm_uncovered[i];
+                                    a.needs_stream = any_uncov && sh.arm_uncovered[i];
                                 }
                             }
                         }
-                    } else {
-                        (*arms.add(sh.lead_idx as usize)).handled = true;
+                    } else if let Some(la) = arm_sl.get_mut(sh.lead_idx as usize) {
+                        la.handled = true;
                     }
-                    for i in 0..n {
-                        if sh.arm_bailed[i] {
-                            let a = &mut *arms.add(i);
-                            a.bailed = true;
-                            a.handled = false;
-                            a.needs_stream = false;
+                    for (&bailed, a) in sh.arm_bailed.iter().zip(arm_sl.iter_mut()) {
+                        if bailed {
+                            set_arm_bailed(a);
                         }
                     }
                 }
                 if run_ok && !sh.deferred_stream {
-                    for i in 0..n {
+                    let slab_sl = opt_slice(slab_shared, n);
+                    let lead_plan = (&*lead).ps.plan;
+                    for (i, a) in opt_slice_mut(arms, n).iter_mut().enumerate() {
                         if !sh.active[i] || (i as i32) == sh.lead_idx {
                             continue;
                         }
                         if sh.missed[i] {
-                            let u = (*ctxs.add(i)).u;
+                            let Some(u) = opt_slice(ctxs, n).get(i).map(|c| c.u) else {
+                                continue;
+                            };
                             let wsl = sh.whole_sets[i].slice();
-                            (*u).ps.skip_gens = if wsl.is_empty() {
-                                ptr::null()
-                            } else {
-                                wsl.as_ptr()
+                            let (ps_p, u_star, u_pipe) = {
+                                let um = &mut *u;
+                                um.ps.skip_gens = if wsl.is_empty() { ptr::null() } else { wsl.as_ptr() };
+                                um.ps.nskip_gens = wsl.len() as c_int;
+                                um.ps.plan = if !wsl.is_empty() { lead_plan } else { ptr::null() };
+                                um.ps.gran_sink = Some(two_preagg_gran_set_skip);
+                                um.ps.gran_flush = None;
+                                um.ps.gran_arg = sh.served[i];
+                                um.ps.skip_slabs = slab_sl.get(i).copied().unwrap_or(false);
+                                (&raw const um.ps, um.star, um.pipe)
                             };
-                            (*u).ps.nskip_gens = wsl.len() as c_int;
-                            (*u).ps.plan = if !wsl.is_empty() {
-                                (*lead).ps.plan
-                            } else {
-                                ptr::null()
-                            };
-                            (*u).ps.gran_sink = Some(two_preagg_gran_set_skip);
-                            (*u).ps.gran_flush = None;
-                            (*u).ps.gran_arg = sh.served[i];
-                            (*u).ps.skip_slabs = *slab_shared.add(i);
-                            while let Some(bp) =
-                                begin_and_pull_next(u, snap, (&raw const (*u).ps).cast())?
-                            {
-                                let a = &mut *arms.add(i);
-                                if !a.used_fallback && !(*u).star.is_null() {
-                                    sift_pg_base::pg::error::pg_try(|eb| {
-                                        sift_pg_f2_storage::storage::leaf::custom_scan::agg_star_open_raw(
-                                            (*u).star,
-                                            (*u).pipe.cast(),
-                                            eb,
-                                        )
-                                    })?;
+                            while let Some(bp) = begin_and_pull_next(u, snap, ps_p.cast())? {
+                                if !a.used_fallback && !u_star.is_null() {
+                                    pg_try(|eb| agg_star_open_raw(u_star, u_pipe.cast(), eb))?;
                                 }
                                 a.used_fallback = true;
-                                sift_pg_base::pg::error::pg_try(|eb| {
-                                    sift_rs_unnest_batch(u.cast(), bp.cast(), eb)
-                                })?;
+                                pg_try(|eb| sift_rs_unnest_batch(u.cast(), bp.cast(), eb))?;
                             }
-                            sift_pg_base::pg::error::pg_try(|eb| {
-                                sift_rs_unnest_pull_end(u.cast(), eb)
-                            })?;
+                            pg_try(|eb| sift_rs_unnest_pull_end(u.cast(), eb))?;
                         }
-                        (*arms.add(i)).handled = true;
+                        a.handled = true;
                     }
                 }
                 Ok(run_ok)
@@ -779,42 +762,24 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             let mut cl_res: Result<(), SiftError> = Ok(());
             for i in (0..n_init).rev() {
                 let r = call_eb(|eb| sift_r3_rs_two_preagg_ctx_finish(ctxs.add(i).cast(), eb));
-                if cl_res.is_ok() {
-                    cl_res = r;
-                }
+                if cl_res.is_ok() { cl_res = r; }
             }
-            let r = two_preagg_shared_reset_cache(&mut sh);
-            if cl_res.is_ok() {
-                cl_res = r;
+            if let Err(e) = two_preagg_shared_reset_cache(&mut sh) && cl_res.is_ok() {
+                cl_res = Err(e);
             }
             sh.caches.drain_part_derived(|p| {
-                let r = sift_pg_base::pg::error::pg_try(|eb| {
-                    sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_unlock(
-                        (p as *mut u8).cast(),
-                        eb,
-                    )
-                });
-                if cl_res.is_ok() {
-                    cl_res = r;
-                }
+                let r = pg_try(|eb| derived_list_unlock((p as *mut u8).cast(), eb));
+                if cl_res.is_ok() { cl_res = r; }
             });
             let _ = call_eb(|eb| sift_r3_rs_derived_list_close_mvcc_cache(sh.mvcc_cache, eb));
             if !cohort_stored.is_null() {
-                let r = sift_pg_base::pg::error::pg_try(|eb| {
-                    sift_pg_f2_storage::storage::leaf::custom_scan::preagg_stored_close_list(
-                        cohort_stored.cast(),
-                        eb,
-                    )
-                });
-                if cl_res.is_ok() {
-                    cl_res = r;
-                }
+                let r = pg_try(|eb| preagg_stored_close_list(cohort_stored.cast(), eb));
+                if cl_res.is_ok() { cl_res = r; }
             }
             (crate::host().sift_mem_end)((&raw mut sh.part_mem).cast());
             drop(sh);
-            let r = sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb));
-            if cl_res.is_ok() {
-                cl_res = r;
+            if let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb)) && cl_res.is_ok() {
+                cl_res = Err(e);
             }
             ok = body_res?;
             cl_res

@@ -15,7 +15,7 @@ pub use sift_pg_f2_storage::consts::SIFT_COL_SYNOPSIS_MAX_COLS;
 const SIFT_F25_COL_SYNOPSIS: u64 = 1u64 << 60;
 use crate::consts::{SIFT_CSTAT_HAS_HIST, SIFT_CSTAT_HAS_MCV, SIFT_CSTAT_HIST_REST};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 /// C-ABI mirror of `SiftColPlanSynopsis` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -170,42 +170,29 @@ unsafe fn materialize_synopsis_view(
     card_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut c_void {
     unsafe {
-        let (mut cols_ptr, mut col_loaded_ptr, mut parts_ptr, mut joints_dst) = (
-            ptr::null_mut::<F2ColCardStats>(),
-            ptr::null_mut::<u8>(),
-            ptr::null_mut::<CSiftCardPartition>(),
-            ptr::null_mut::<CSiftCardJoint>(),
-        );
-        let v = sift_f2e_pg_syn_alloc_view(
+        let Ok((v, cols_ptr, col_loaded_ptr, parts_ptr, joints_dst)) = sift_f2e_pg_syn_alloc_view(
             rel,
             syn,
-            parts.cast(),
             npartitions,
             live,
             ncols,
-            timed,
             has_l0,
             is_table,
             card_cx,
-            &mut cols_ptr,
-            &mut col_loaded_ptr,
-            &mut parts_ptr,
-            &mut joints_dst,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        ) else {
+            return ptr::null_mut();
+        };
         if v.is_null() {
             return ptr::null_mut();
         }
         if npartitions > 0 {
-            let pents = sift_pg_base::guard::opt_slice(
-                parts.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>(),
-                npartitions as usize,
-            );
-            for (i, e) in pents.iter().enumerate() {
+            let pents = sift_pg_base::guard::opt_slice(parts, npartitions as usize);
+            let out_parts = sift_pg_base::guard::opt_slice_mut(parts_ptr, npartitions as usize);
+            for (dst, e) in out_parts.iter_mut().zip(pents.iter()) {
                 let pt = timed
                     && crate::abi_readers::partentry_l0_blk(e) == u32::MAX
                     && (e.flags & 4) != 0;
-                *parts_ptr.add(i) = CSiftCardPartition {
+                *dst = CSiftCardPartition {
                     rows: e.total_rows.saturating_sub(e.total_dead),
                     lo: if pt { e.time_min[0] } else { i64::MIN },
                     hi: if pt { e.time_max[0] } else { i64::MAX },
@@ -219,9 +206,10 @@ unsafe fn materialize_synopsis_view(
                 syn.hdr.njoints as usize,
             );
         }
-        for c in 0..(ncols as usize) {
+        let cols_out = sift_pg_base::guard::opt_slice_mut(cols_ptr, ncols as usize);
+        let loaded_out = sift_pg_base::guard::opt_slice_mut(col_loaded_ptr, ncols as usize);
+        for (c, (cs, ld)) in cols_out.iter_mut().zip(loaded_out.iter_mut()).enumerate() {
             let sc = &syn.cols[c];
-            let cs = &mut *cols_ptr.add(c);
             cs.col = c as u16;
             cs.flags = sc.flags;
             cs.total_rows = live;
@@ -238,7 +226,7 @@ unsafe fn materialize_synopsis_view(
             cs.skip_cover = f64::from(sc.skip_cover);
             cs.skip_keys = f64::from(sc.skip_keys);
             cs.mean = f64::from(sc.mean);
-            *col_loaded_ptr.add(c) = 1;
+            *ld = 1;
         }
         v
     }
@@ -261,19 +249,9 @@ unsafe fn load_inline_col_synopsis(
 ) -> Option<InlineSynopsis> {
     unsafe {
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
-        let (mut tlen, mut ents) = (0usize, ptr::null_mut());
-        let mut nents: c_int = 0;
-        let mut mi = CSynMetaInfo::default();
-        sift_f2e_pg_syn_read_tail_inline(
-            rel,
-            &mut ents,
-            &mut nents,
-            raw.as_mut_ptr(),
-            raw.len(),
-            &mut tlen,
-            &mut mi,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        let (mut ents, nents, tlen, mi) =
+            sift_f2e_pg_syn_read_tail_inline(rel, raw.as_mut_ptr(), raw.len())
+                .unwrap_or((ptr::null_mut(), 0, 0, CSynMetaInfo::default()));
         let live = mi.total_rows.saturating_sub(mi.total_dead);
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let decoded = tlen > 0
@@ -354,17 +332,9 @@ unsafe fn load_synopsis_tail(
     unsafe {
         let mut syn = Box::new(CSiftColPlanSynopsis::default());
         let mut raw = [0u8; SIFT_PAGE_PAYLOAD];
-        let (mut tlen, mut mi) = (0usize, CSynMetaInfo::default());
-        let mut pi = CSynPlanInfo::default();
-        sift_f2e_pg_syn_read_tail(
-            rel,
-            raw.as_mut_ptr(),
-            raw.len(),
-            &mut tlen,
-            &mut mi,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
-        sift_f2e_pg_syn_plan_info(plan, &mut pi);
+        let (tlen, mi) = sift_f2e_pg_syn_read_tail(rel, raw.as_mut_ptr(), raw.len())
+            .unwrap_or((0, CSynMetaInfo::default()));
+        let pi = sift_f2e_pg_syn_plan_info(plan);
         let live = pi.total_rows.saturating_sub(pi.total_dead);
         let decoded = tlen > 0
             && decode_with_meta(
@@ -469,13 +439,7 @@ unsafe fn build_col_synopsis(
     unsafe {
         let mut out = Box::new(CSiftColPlanSynopsis::default());
         let mut bv = CSynBuiltView::default();
-        let guard = sift_f2e_pg_syn_build_view(
-            rel,
-            is_table,
-            single_part,
-            &mut bv,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        let guard = sift_f2e_pg_syn_build_view(rel, is_table, single_part, &mut bv);
         let mut target_version = None;
         if bv.ok && bv.ncols > 0 && (bv.ncols as usize) <= SIFT_COL_SYNOPSIS_MAX_COLS {
             out.hdr.magic = SIFT_COL_SYNOPSIS_MAGIC;
@@ -535,21 +499,12 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
     local_only: bool,
 ) {
     unsafe {
-        let can_refresh = !rel.is_null()
-            && sift_f2e_pg_syn_can_refresh(rel, SiftErrBuf::uninit_header().as_mut_ptr());
+        let can_refresh = !rel.is_null() && sift_f2e_pg_syn_can_refresh(rel).unwrap_or(false);
         if !can_refresh {
             return;
         }
-        let mut ents = ptr::null_mut();
-        let mut nents: c_int = 0;
-        let mut mi = CSynMetaInfo::default();
-        sift_f2e_pg_syn_read_inline_only(
-            rel,
-            &mut ents,
-            &mut nents,
-            &mut mi,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        let (ents, nents, mi) = sift_f2e_pg_syn_read_inline_only(rel)
+            .unwrap_or((ptr::null_mut(), 0, CSynMetaInfo::default()));
         if mi.format_minor < SIFT_F2_FMT_2_4
             || mi.nscopes != 0
             || mi.total_rows <= mi.total_dead
@@ -596,14 +551,13 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
         if j_bytes > 0 {
             sift_pg_base::guard::copy_opt(syn.joints.as_ptr().cast::<u8>(), wp, j_bytes);
         }
-        sift_f2e_pg_syn_publish_wire(
+        let _ = sift_f2e_pg_syn_publish_wire(
             rel,
             target_version,
             wire.as_mut_ptr(),
             syn_bytes,
             offset_of!(CSiftColPlanSynopsisHdr, crc32c),
             offset_of!(CSiftColPlanSynopsisHdr, manifest_version),
-            SiftErrBuf::uninit_header().as_mut_ptr(),
         );
     }
 }

@@ -6,7 +6,7 @@ use super::source_run::{batch_fill, par_batch_fill};
 use crate::common::{call_eb, err_status, host_alloc_in, result_to_status};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create,
+    ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create,
     sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta, src_fetch_tid_attrs, src_index_par_plan,
 };
 use crate::scan::fill::scan::setup::f2_type_bare_bytes;
@@ -190,25 +190,22 @@ unsafe extern "C" fn src_fetch_cb(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    let mut ok = false;
     unsafe {
-        let s = base.cast::<JoinSrc>();
-        pg_global::call(|eb| {
-            ok = src_fetch_tid_attrs(
-                (*s).heap,
-                (*s).snap,
-                (*s).fslot,
+        let s = &*base.cast::<JoinSrc>();
+        pg_global::result_out(false, |out| {
+            *out = src_fetch_tid_attrs(
+                s.heap,
+                s.snap,
+                s.fslot,
                 tag,
                 attnos,
                 values.cast(),
                 isnull,
                 n.max(0) as usize,
-                eb,
-            );
-            err_status(eb)
-        });
+            )?;
+            Ok(())
+        })
     }
-    ok
 }
 unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
     unsafe {
@@ -273,11 +270,9 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     .open(inp.indexoid, e)
                 })?
                 .cast();
-                let mut meta = CF2ScanRelMeta::default();
-                call_eb(|e| sift_pg_scan_rel_meta(s.rel, true, &mut meta, e))?;
+                let mut meta = sift_pg_scan_rel_meta(s.rel, true)?;
                 if !inp.is_table {
-                    let mut imeta = CF2ScanRelMeta::default();
-                    call_eb(|e| sift_pg_scan_rel_meta(s.rel, false, &mut imeta, e))?;
+                    let imeta = sift_pg_scan_rel_meta(s.rel, false)?;
                     meta.indrelid = imeta.indrelid;
                 }
                 s.heap = if inp.is_table {
@@ -425,8 +420,7 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
             if (*in_p).is_table {
                 let rel = call_eb(|e| ScanRelation::Table.open((*in_p).indexoid, e))?;
                 let res = (|| -> Result<(), SiftError> {
-                    let mut meta = CF2ScanRelMeta::default();
-                    call_eb(|e| sift_pg_scan_rel_meta(rel.cast(), true, &mut meta, e))?;
+                    let meta = sift_pg_scan_rel_meta(rel.cast(), true)?;
                     let (_qcx, snap) = call_eb(|e| pg_estate_info(estate, &mut *e))?;
                     let mut opts = CSiftStoreScanOpts {
                         rel: rel.cast(),
@@ -451,12 +445,9 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
             } else {
                 let irel = call_eb(|e| ScanRelation::Index.open((*in_p).indexoid, e))?;
                 let res = (|| -> Result<(), SiftError> {
-                    let mut meta = CF2ScanRelMeta::default();
-                    call_eb(|e| sift_pg_scan_rel_meta(irel.cast(), false, &mut meta, e))?;
+                    let meta = sift_pg_scan_rel_meta(irel.cast(), false)?;
                     let heap = call_eb(|e| ScanRelation::Table.open(meta.indrelid, e))?;
-                    let r = call_eb(|e| {
-                        src_index_par_plan(irel.cast(), heap.cast(), out.cast(), estate, &mut *e);
-                    });
+                    let r = src_index_par_plan(irel.cast(), heap.cast(), out.cast(), estate);
                     let cl = call_eb(|e| ScanRelation::Table.close(heap.cast(), false, e));
                     r.and(cl)
                 })();

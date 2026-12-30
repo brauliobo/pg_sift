@@ -3,7 +3,7 @@ use crate::common::{call_eb, err_failed, host_alloc_in, result_to_status};
 use crate::consts::BT_EQUAL_STRATEGY;
 use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, CF2ZoneClauseInfo, sift_f2e_pg_collate_is_c,
+    CF2ZoneClauseInfo, sift_f2e_pg_collate_is_c,
     sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta,
     sift_pg_zones_unpack_clause, sift_r3_pred_key_value_try, zones_init_input,
 };
@@ -690,8 +690,7 @@ unsafe fn agg_ext_preds(
         for clause in sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>((*spec).vqual.cast())
             .take(prune_n as usize)
         {
-            let mut ci = CF2ZoneClauseInfo::default();
-            call_eb(|eb| sift_pg_zones_unpack_clause(clause.cast(), &mut ci, eb))?;
+            let ci = sift_pg_zones_unpack_clause(clause.cast())?;
             let dst = preds.add(n as usize);
             let extracted = if ci.lower_side != 0 {
                 call_eb(|eb| extract_iin_pred(spec, sch, first, in_p, natts, &ci, dst, eb))?
@@ -731,10 +730,8 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
                     ptr::null_mut(),
                     ptr::null_mut(),
                 );
-                let mut meta = CF2ScanRelMeta::default();
-                if call_eb(|e| sift_pg_scan_rel_meta(rel, !is_index, &mut meta, e))? {
-                    agg_ext_preds(spec, schema, first, ptr::null(), meta.desc, out, &mut *nout)?;
-                }
+                let meta = sift_pg_scan_rel_meta(rel, !is_index)?;
+                agg_ext_preds(spec, schema, first, ptr::null(), meta.desc, out, &mut *nout)?;
                 Ok(())
             })();
             result_to_status(eb, res)
@@ -748,20 +745,14 @@ pub(crate) unsafe fn scan_set_ext_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-        let _ = call_eb(|eb| {
-            zones_init_input(
-                index.cast(),
-                ptr::null(),
-                (in_b.as_mut() as *mut CSiftAggInput).cast(),
-                None,
-                None,
-                &mut *eb,
-            )
-        })?;
-        let mut meta = CF2ScanRelMeta::default();
-        if !call_eb(|eb| sift_pg_scan_rel_meta(index, false, &mut meta, eb))? {
-            return Ok(());
-        }
+        let _ = zones_init_input(
+            index.cast(),
+            ptr::null(),
+            (in_b.as_mut() as *mut CSiftAggInput).cast(),
+            None,
+            None,
+        )?;
+        let meta = sift_pg_scan_rel_meta(index, false)?;
         let mut ext = ptr::null_mut();
         let mut next: c_int = 0;
         agg_ext_preds(

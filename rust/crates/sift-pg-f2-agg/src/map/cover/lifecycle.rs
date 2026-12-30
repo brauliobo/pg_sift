@@ -117,12 +117,10 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     mr.list_ext = le;
                     if !(*le).mapped_elem_quals.is_null() {
                         mr.mapped_eev =
-                            sift_pg_map_elem_eval_open((*le).mapped_elem_quals.cast(), err);
-                        return_on_error!(err, Ok(()));
+                            sift_pg_map_elem_eval_open((*le).mapped_elem_quals.cast())?;
                         mr.mapped_eev_cols = sift_agg_elem_eval_cols(mr.mapped_eev);
                     }
-                    sift_pg_map_mem_init_validation(mr.validation_mem.as_mut_ptr().cast(), err);
-                    return_on_error!(err, Ok(()));
+                    sift_pg_map_mem_init_validation(mr.validation_mem.as_mut_ptr().cast())?;
                     mr.list_bind.u = u.cast();
                     mr.list_bind.ext = le.cast();
                     mr.list_bind.cache_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast());

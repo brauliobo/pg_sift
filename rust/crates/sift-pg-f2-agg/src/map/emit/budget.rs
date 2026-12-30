@@ -573,8 +573,7 @@ pub(crate) unsafe fn map_budget_dir_rejects_rs(
                     {
                         return Ok(());
                     }
-                    let wlen = sift_pg_map_gran_wire_len(rel, pp, cube, slot, err);
-                    return_on_error!(err, Ok(()));
+                    let wlen = sift_pg_map_gran_wire_len(rel, pp, cube, slot)?;
                     rej = map_budget_dir_rejects(
                         cer.has_budget_rej,
                         cer.rej_wlen,

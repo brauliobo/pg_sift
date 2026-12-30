@@ -327,17 +327,17 @@ pub unsafe fn sift_f2as_pg_f2agg_pin_attach(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        let part = p.cast::<crate::scan::batch::bridge::CF2AggPart>();
+        let part = &mut *p.cast::<crate::scan::batch::bridge::CF2AggPart>();
         if scan::sift_pg_f2scan_f2_pin_slot_attach(
             pin.cast(),
-            (&raw mut (*part).pin_slot).cast(),
-            (&raw mut (*part).pin).cast(),
+            (&raw mut part.pin_slot).cast(),
+            (&raw mut part.pin).cast(),
             err,
         ) != SiftStatus::Ok
         {
             return;
         }
-        let cb = &raw mut (*part).pin_cb;
+        let cb = &raw mut part.pin_cb;
         init_scan_callback(cb, cbs_main()[8], p);
         sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(cx, cb.cast());
     }
@@ -688,21 +688,19 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        if (*rb_io).is_null() {
+        let rb = &mut *rb_io;
+        if rb.is_null() {
             let (st, rb_out) = try_pg_err(err, || sift_rowbuf_new(spec.cast()));
-            let (SiftStatus::Ok, Some(rb)) = (st, rb_out) else {
+            let (SiftStatus::Ok, Some(new_rb)) = (st, rb_out) else {
                 return false;
             };
-            *rb_io = rb.cast();
+            *rb = new_rb.cast();
         }
         if l0_head == u32::MAX && !e.is_null() {
             let mut hr_oid0: u32 = Default::default();
-            if scan::sift_pg_f2scan_part_l0_head(
-                rel.cast(),
-                e.cast_mut().cast(),
-                &raw mut hr_oid0,
-                err,
-            ) != SiftStatus::Ok
+            let e_m = e.cast_mut();
+            if scan::sift_pg_f2scan_part_l0_head(rel.cast(), e_m.cast(), &raw mut hr_oid0, err)
+                != SiftStatus::Ok
             {
                 return false;
             }
@@ -711,17 +709,14 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
         let mut ok = false;
         if !want.is_null() {
             let (st, rr_out) = try_pg_err(err, || {
-                sift_l0_slab_read_cols(rel, pid, l0_head, (*rb_io).cast(), spec.cast(), snap, want)
+                sift_l0_slab_read_cols(rel, pid, l0_head, (*rb).cast(), spec.cast(), snap, want)
             });
             let (SiftStatus::Ok, Some(rr)) = (st, rr_out) else {
                 return false;
             };
             ok = rr;
         }
-        if sort_rb
-            && try_pg_err(err, || sift_rowbuf_sort((*rb_io).cast(), spec.cast())).0
-                != SiftStatus::Ok
-        {
+        if sort_rb && try_pg_err(err, || sift_rowbuf_sort((*rb).cast(), spec.cast())).0 != SiftStatus::Ok {
             return false;
         }
         ok
@@ -887,8 +882,9 @@ pub(super) unsafe fn init_scan_callback(
     arg: *mut c_void,
 ) {
     unsafe {
-        (&raw mut (*cb).func).cast::<*mut c_void>().write(func);
-        (*cb).arg = arg;
-        (*cb).next = ptr::null_mut();
+        let cbr = &mut *cb;
+        (&raw mut cbr.func).cast::<*mut c_void>().write(func);
+        cbr.arg = arg;
+        cbr.next = ptr::null_mut();
     }
 }

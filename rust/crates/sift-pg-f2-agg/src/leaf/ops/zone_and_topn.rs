@@ -1,6 +1,9 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
+use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::leaf;
 
 pub(crate) unsafe fn zones_init_input(
@@ -9,23 +12,14 @@ pub(crate) unsafe fn zones_init_input(
     in_out: *mut c_void,
     estate_out: Option<&mut *mut sift_abi::PgExecutorState>,
     params_out: Option<&mut *mut c_void>,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
-        #[allow(unused_unsafe)]
-        let Some(rm) = super::ok_opt(unsafe {
-            (leaf::primitives::RelationGetDescr::new(host.cast())).with_status(err)
-        }) else {
-            return false;
-        };
+        let mut rm = leaf::primitives::RelationGetDescr::new(host.cast());
+        pg_try(|eb| rm.call(eb))?;
         let tbl = rm.index1 as u8 != b'i';
-        #[allow(unused_unsafe)]
-        let Some(_) = super::ok_opt(unsafe {
-            (leaf::custom_scan::AggInputInitRel::new(!tbl, in_out.cast(), host.cast()))
-                .with_status(err)
-        }) else {
-            return false;
-        };
+        let mut init =
+            leaf::custom_scan::AggInputInitRel::new(!tbl, in_out.cast(), host.cast());
+        pg_try(|eb| init.call(eb))?;
         let es = if !spec.is_null() {
             let sp = &*spec;
             if !sp.exec.is_null() {
@@ -42,32 +36,22 @@ pub(crate) unsafe fn zones_init_input(
             ptr::null_mut()
         };
         if !es.is_null() {
-            #[allow(unused_unsafe)]
-            let Some(_) = super::ok_opt(unsafe {
-                (leaf::preaggregate::AggInputBind::new(in_out.cast(), es.cast())).with_status(err)
-            }) else {
-                return false;
-            };
+            let mut bind = leaf::preaggregate::AggInputBind::new(in_out.cast(), es.cast());
+            pg_try(|eb| bind.call(eb))?;
         }
         if let Some(eo) = estate_out {
             *eo = es.cast();
         }
         if let Some(po) = params_out {
             *po = if !es.is_null() {
-                {
-                    #[allow(unused_unsafe)]
-                    let (_, __r) = unsafe {
-                        (leaf::preaggregate::EsQueryCxt::new(es.cast())).with_status(err)
-                    };
-                    __r
-                }
-                .arg2
-                .cast()
+                let mut ec = leaf::preaggregate::EsQueryCxt::new(es.cast());
+                let _ = pg_try(|eb| ec.call(eb));
+                ec.arg2.cast()
             } else {
                 ptr::null_mut()
             };
         }
-        tbl
+        Ok(tbl)
     }
 }
 
@@ -82,33 +66,27 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     clause: *const sift_abi::PgNode,
     z_out: *mut c_void,
     set_out: *mut c_void,
-    has_or_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<(bool, bool), SiftError> {
     unsafe {
-        *has_or_out = false;
-        #[allow(unused_unsafe)]
-        let (_, io) =
-            unsafe { (leaf::primitives::IsOrclause404::new(clause.cast_mut())).with_status(err) };
+        let mut has_or = false;
+        let mut io = leaf::primitives::IsOrclause404::new(clause.cast_mut());
+        let _ = pg_try(|eb| io.call(eb));
         if io.flag0 {
-            let mut has_or = false;
-            let st = sift_pg_f2_scope::scope::unnest::where_eval::sift_rs_agg_or_zone_test(
-                sift_pg_f2_scope::scope::unnest::where_eval::SiftRsAggOrZoneTestArgs {
-                    host,
-                    store,
-                    schema: schema.cast(),
-                    first,
-                    estate,
-                    or_expr: clause.cast(),
-                    out: z_out.cast(),
-                    ok_out: &mut has_or,
-                    err,
-                },
-            );
-            if st != SiftStatus::Ok {
-                return false;
-            }
-            *has_or_out = has_or;
+            pg_try(|eb| {
+                sift_pg_f2_scope::scope::unnest::where_eval::sift_rs_agg_or_zone_test(
+                    sift_pg_f2_scope::scope::unnest::where_eval::SiftRsAggOrZoneTestArgs {
+                        host,
+                        store,
+                        schema: schema.cast(),
+                        first,
+                        estate,
+                        or_expr: clause.cast(),
+                        out: z_out.cast(),
+                        ok_out: &mut has_or,
+                        err: eb,
+                    },
+                )
+            })?;
         }
         let mut ro = leaf::preaggregate::AggRangesOf::new(
             clause.cast_mut().cast(),
@@ -116,7 +94,8 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
             in_p.cast(),
             set_out.cast(),
         );
-        ro.call(err) == SiftStatus::Ok && ro.flag0
+        pg_try(|eb| ro.call(eb))?;
+        Ok((ro.flag0, has_or))
     }
 }
 
@@ -125,41 +104,30 @@ pub(crate) unsafe fn src_index_par_plan(
     heap: *mut HostRel,
     out: *mut c_void,
     estate: *mut sift_abi::PgExecutorState,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        if leaf::preaggregate::struct_epoch_hold(irel.cast(), estate.cast(), err) != SiftStatus::Ok
-        {
-            return;
-        }
-        #[allow(unused_unsafe)]
-        let (_, ei) =
-            unsafe { (leaf::preaggregate::EsQueryCxt::new(estate.cast())).with_status(err) };
+        pg_try(|eb| leaf::preaggregate::struct_epoch_hold(irel.cast(), estate.cast(), eb))?;
+        let mut ei = leaf::preaggregate::EsQueryCxt::new(estate.cast());
+        let _ = pg_try(|eb| ei.call(eb));
         let mut is = leaf::custom_scan::IndexBeginscan {
             arg0: heap.cast(),
             arg1: irel.cast(),
             arg2: ei.arg1.cast(),
             ..Default::default()
         };
-        if is.call(err) != SiftStatus::Ok {
-            return;
-        }
+        pg_try(|eb| is.call(eb))?;
         let scan = is.arg0;
-        #[allow(unused_unsafe)]
-        let (_, _) =
-            unsafe { (leaf::preaggregate::IndexRescan::new(scan.cast())).with_status(err) };
-        #[allow(unused_unsafe)]
-        let (_, _) = unsafe {
-            (leaf::custom_scan::F2ScanSetScopeRouter::new(
-                scan.cast(),
-                ptr::null_mut::<u8>().cast(),
-                out.cast(),
-            ))
-            .with_status(err)
-        };
-        #[allow(unused_unsafe)]
-        let (_, _) =
-            unsafe { (leaf::custom_scan::IndexEndscan::new(scan.cast())).with_status(err) };
+        let mut rs = leaf::preaggregate::IndexRescan::new(scan.cast());
+        let _ = pg_try(|eb| rs.call(eb));
+        let mut sr = leaf::custom_scan::F2ScanSetScopeRouter::new(
+            scan.cast(),
+            ptr::null_mut::<u8>().cast(),
+            out.cast(),
+        );
+        let _ = pg_try(|eb| sr.call(eb));
+        let mut es = leaf::custom_scan::IndexEndscan::new(scan.cast());
+        let _ = pg_try(|eb| es.call(eb));
+        Ok(())
     }
 }
 
@@ -172,8 +140,7 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
     vals: *mut usize,
     nulls: *mut bool,
     n: usize,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut a = leaf::preaggregate::F2TidSet {
             value0: tag,
@@ -182,21 +149,20 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
             arg2: slot.cast(),
             ..Default::default()
         };
-        if a.call(err) != SiftStatus::Ok || !a.flag0 {
-            return false;
+        pg_try(|eb| a.call(eb))?;
+        if !a.flag0 {
+            return Ok(false);
         }
-        for i in 0..n {
-            #[allow(unused_unsafe)]
-            let Some(ga) = super::ok_opt(unsafe {
-                (leaf::custom_scan::SlotGetattr::new(i32::from(*atts.add(i)), slot.cast()))
-                    .with_status(err)
-            }) else {
-                return false;
-            };
-            *vals.add(i) = ga.value0 as usize;
-            *nulls.add(i) = ga.flag0;
+        let att_sl = opt_slice(atts, n);
+        let val_sl = opt_slice_mut(vals, n);
+        let null_sl = opt_slice_mut(nulls, n);
+        for ((&att, v), nl) in att_sl.iter().zip(val_sl.iter_mut()).zip(null_sl.iter_mut()) {
+            let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(att), slot.cast());
+            pg_try(|eb| ga.call(eb))?;
+            *v = ga.value0 as usize;
+            *nl = ga.flag0;
         }
-        true
+        Ok(true)
     }
 }
 
@@ -205,16 +171,17 @@ pub(crate) fn sift_pg_topn_phase_and_cap(which: c_int) -> u32 {
         let mut cap = 6;
         unsafe {
             if which == 0 {
-                leaf::primitives::phase_inputs(&mut cap, ptr::null_mut())
+                leaf::primitives::phase_inputs(&mut cap, ptr::null_mut());
             } else {
-                leaf::primitives::value(&mut cap, ptr::null_mut())
+                leaf::primitives::value(&mut cap, ptr::null_mut());
             }
-        };
+        }
         return cap;
     }
     if (1..=3).contains(&which) {
-        let mut a = leaf::primitives::LeafAPhaseVisit::default();
-        a.index0 = 64 + which;
+        let mut a = leaf::primitives::LeafAPhaseVisit {
+            index0: 64 + which,
+        };
         unsafe { a.call(ptr::null_mut()) };
     }
     0

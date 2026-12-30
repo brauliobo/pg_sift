@@ -5,7 +5,6 @@ pub(crate) use crate::leaf::ops::{
 use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE};
 use sift_pg_f2_storage::consts::{SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED};
@@ -174,12 +173,7 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             if p.op == SIFT_COL_CMP_KEY_EXISTS {
                 let vc = &mut *views.add(col);
                 if vc.keyp.is_null() {
-                    vc.keyp = sift_f2e_pg_decode_keyp(
-                        v,
-                        p.col,
-                        n,
-                        SiftErrBuf::uninit_header().as_mut_ptr(),
-                    );
+                    vc.keyp = sift_f2e_pg_decode_keyp(v, p.col, n);
                     if !dv.bytes_decoded.is_null() {
                         *dv.bytes_decoded += n.max(0) as u64;
                     }
@@ -222,8 +216,7 @@ unsafe fn decode_view_and_count(
     bytes_decoded: *mut u64,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::uninit_header();
-        sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc, eb.as_mut_ptr());
+        sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc);
         if !bytes_decoded.is_null() {
             let b = sift_f2_colview_decoded_bytes(vc, n, rows, nrows);
             *bytes_decoded += b;
@@ -308,12 +301,7 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                 let path = (*cols.add(lu)).path;
                 let has_path = if path.is_null() { false } else { *path != 0 };
                 if has_path && (*vl).xpay.is_null() {
-                    sift_f2e_pg_decode_payloads(
-                        v,
-                        leaf,
-                        vl,
-                        SiftErrBuf::uninit_header().as_mut_ptr(),
-                    );
+                    sift_f2e_pg_decode_payloads(v, leaf, vl);
                 }
             }
         }

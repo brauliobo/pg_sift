@@ -44,15 +44,22 @@ unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Resu
             sift_f2pg_two_mcxt_alloc(ptr::null_mut(), size_of::<CTwoPartBind>(), 0, false, eb)
         })?
         .cast::<CTwoPartBind>();
-        if bind.is_null() {
+        let Some(br) = bind.as_mut() else {
             return Ok(());
-        }
+        };
         let mut at = &raw mut ctx.derived_cubes;
-        while !(*at).is_null() && !two_part_bind_worse(&**at, cube) {
-            at = &raw mut (**at).next;
+        loop {
+            let cur_p = *at;
+            let Some(cur) = cur_p.as_mut() else {
+                break;
+            };
+            if two_part_bind_worse(cur, cube) {
+                break;
+            }
+            at = &raw mut cur.next;
         }
-        *bind = *cube;
-        (*bind).next = *at;
+        *br = *cube;
+        br.next = *at;
         *at = bind;
         Ok(())
     }
@@ -67,49 +74,45 @@ unsafe fn bind_dims(
 ) -> bool {
     *nf_covered = 0;
     unsafe {
-        let is_map = sift_agg_preagg_fn_map((*(*ctx.inner_spec).ext).elem.r#fn);
+        let is_map = sift_agg_preagg_fn_map((&*(&*ctx.inner_spec).ext).elem.r#fn);
         let cdr = &*cd;
         let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let mut dim_is_row = [false; SIFT_PREAGG_MAX_DIMS];
         for d in 0..nd {
             dim_is_row[d] = sift_agg_preagg_row_dim_leaf(o, cdr.dim_leaf[d]);
         }
-        let nc = if pp.is_null() {
-            0
-        } else {
-            ((*pp).hdr.ncubes as usize).min(TWO_MAX_CUBES)
-        };
+        let ppr = pp.as_ref();
+        let nc = ppr.map_or(0, |p| (p.hdr.ncubes as usize).min(TWO_MAX_CUBES));
         let mut cands = Vec::with_capacity(nc);
-        for k in 0..nc {
-            let mut st = CSiftPreaggCubeStats::default();
-            sift_f2pg_two_part_cube_stats(pp, k as i32, &mut st);
-            let c = &*(&(*pp).cube[k] as *const _ as *const CSiftPreaggCubeDesc);
-            let cnd = usize::from(c.ndims).min(SIFT_PREAGG_MAX_DIMS);
-            cands.push(NnCheckCubeCand {
-                flags: c.flags,
-                has_bytes: st.bytes > 0,
-                dim_leaves: &c.dim_leaf[..cnd],
-            });
+        if let Some(ppr) = ppr {
+            for k in 0..nc {
+                let mut st = CSiftPreaggCubeStats::default();
+                sift_f2pg_two_part_cube_stats(pp, k as i32, &mut st);
+                let c = &*(&ppr.cube[k] as *const _ as *const CSiftPreaggCubeDesc);
+                let cnd = usize::from(c.ndims).min(SIFT_PREAGG_MAX_DIMS);
+                cands.push(NnCheckCubeCand {
+                    flags: c.flags,
+                    has_bytes: st.bytes > 0,
+                    dim_leaves: &c.dim_leaf[..cnd],
+                });
+            }
         }
-        let nel = (*ctx.u).nel.clamp(0, TWO_XELEM_COLS as i32) as usize;
+        let u = &*ctx.u;
+        let nel = u.nel.clamp(0, TWO_XELEM_COLS as i32) as usize;
         let mut elem_leaves = [0i32; TWO_XELEM_COLS];
         let mut elem_vtypes = [0u32; TWO_XELEM_COLS];
         for c in 0..nel {
             elem_leaves[c] = sift_derived_list_elem_leaf(ctx.u, ctx.ext, o, pb.derived, c as i32);
             elem_vtypes[c] = ctx.ev[c].r#type;
         }
-        let ext_opt = if ctx.ext.is_null() {
-            None
-        } else {
-            Some(&*ctx.ext)
-        };
+        let ext_opt = ctx.ext.as_ref();
         let inp = BindDimsInput {
             is_map,
             cd_flags: cdr.flags,
             dim_leaves: &cdr.dim_leaf[..nd],
             dim_kinds: &cdr.dim_kind[..nd],
             dim_is_row_leaf: &dim_is_row[..nd],
-            inner_elem_dims: (*ctx.plan).inner_elem_dims,
+            inner_elem_dims: (&*ctx.plan).inner_elem_dims,
             elem_where_cols: ext_opt.map_or(0, |e| e.elem_where_cols),
             mapped_elem_where_cols: ext_opt.map_or(0, |e| e.mapped_elem_where_cols),
             mapped_notnull_elem_mask: ext_opt.map_or(0, |e| e.mapped_notnull_elem_mask),
@@ -120,7 +123,7 @@ unsafe fn bind_dims(
             elem_leaves: &elem_leaves[..nel],
             elem_vtypes: &elem_vtypes[..nel],
         };
-        let part_flags = if pp.is_null() { 0 } else { (*pp).hdr.flags };
+        let part_flags = ppr.map_or(0, |p| p.hdr.flags);
         let Some(res) = bind_derived_dims(&inp, part_flags, &cands, &mut pb.cdim[..nel]) else {
             return false;
         };
@@ -134,8 +137,8 @@ unsafe fn bind_dims(
         sift_agg_preagg_bind_nullflag_preds(
             o,
             cd,
-            (*ctx.u).ps.pred,
-            (*ctx.u).ps.npred,
+            u.ps.pred,
+            u.ps.npred,
             res.nf_dim,
             &mut pb.pbind,
             nf_covered,
@@ -151,21 +154,27 @@ unsafe fn bind_aggs(
     pb: &mut CTwoPartBind,
 ) -> bool {
     unsafe {
-        let e = &(*(*ctx.inner_spec).ext).elem;
+        let ispec = &*ctx.inner_spec;
+        let e = &(&*ispec.ext).elem;
+        let plan = &*ctx.plan;
+        let ext = ctx.ext.as_ref();
         let fact_agg_blocked = pb.elem_only
-            || (!ctx.ext.is_null()
-                && ((((*ctx.ext).mapped_notnull_elem_mask & !pb.gran_nn_mask)
-                    | (*ctx.ext).mapped_null_elem_mask)
-                    & !(*ctx.plan).inner_elem_dims)
-                    != 0);
+            || ext.is_some_and(|ex| {
+                (((ex.mapped_notnull_elem_mask & !pb.gran_nn_mask) | ex.mapped_null_elem_mask)
+                    & !plan.inner_elem_dims)
+                    != 0
+            });
         pb.has_dist = false;
         let cdr = &*cd;
         let nm = usize::from(cdr.nmeasures).min(TWO_MAX_MEAS);
-        let nel = (*ctx.u).nel.clamp(0, TWO_XELEM_COLS as i32) as usize;
-        let naggs = (*ctx.plan).naggs.max(0) as usize;
-        for j in 0..naggs {
-            let am = &(*ctx.plan).agg[j];
-            let oa = &*(*ctx.outer_spec).agg.add(j);
+        let u = &*ctx.u;
+        let nel = u.nel.clamp(0, TWO_XELEM_COLS as i32) as usize;
+        let naggs = plan.naggs.max(0) as usize;
+        let outer_aggs = opt_slice((&*ctx.outer_spec).agg, naggs);
+        let ucols = opt_slice(u.cols, u.ncols.max(0) as usize);
+        let key_slots = opt_slice((&*u.pipe).key_slot, ispec.nkeys.max(0) as usize);
+        for (j, oa) in outer_aggs.iter().enumerate() {
+            let am = &plan.agg[j];
             let src = am.src as u8;
             let needs_meas = matches!(
                 src,
@@ -185,11 +194,7 @@ unsafe fn bind_aggs(
                 outer_kind: oa.kind,
                 arg_cls: agg_class(oa.arg.typid),
                 ecol: am.ecol,
-                agg_fclause: if ctx.ext.is_null() {
-                    0
-                } else {
-                    (*ctx.ext).agg_fclause[j]
-                },
+                agg_fclause: ext.map_or(0, |ex| ex.agg_fclause[j]),
                 meas_phys_leaf: if needs_meas {
                     offer_leaf(o, e.col_leaf[am.ecol as usize])
                 } else {
@@ -226,12 +231,13 @@ unsafe fn bind_aggs(
             pb.meas[j] = meas;
             pb.bin_mask[j] = bmask;
             if src == STWO_AGG_DIST_ATTR {
-                let slot = *(*(*ctx.u).pipe).key_slot.add(am.inner_key as usize);
-                let is_str = agg_class(oa.arg.typid) == TWO_SAGG_C_TEXT;
-                if slot < 0 || slot >= (*ctx.u).ncols {
+                let Some(&slot) = key_slots.get(am.inner_key as usize) else {
                     return false;
-                }
-                let uc = &*(*ctx.u).cols.add(slot as usize);
+                };
+                let is_str = agg_class(oa.arg.typid) == TWO_SAGG_C_TEXT;
+                let Some(uc) = usize::try_from(slot).ok().and_then(|s| ucols.get(s)) else {
+                    return false;
+                };
                 let leaf = offer_leaf(o, uc.leaf);
                 let col_zone_ok = !uc.month && !uc.json && !uc.member && uc.mask == 0 && !uc.jtype;
                 if !sift_agg_preagg_bind_dist_attr(
@@ -269,13 +275,15 @@ pub(super) unsafe fn bind_cubes(
     }
     unsafe {
         let offer = &*o;
+        let u = &*ctx.u;
+        let plan = &*ctx.plan;
         let rdim = if ctx.range_dim >= 0 {
-            (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast()
+            (&*u.pipe).dim[ctx.range_dim as usize].cast()
         } else {
             ptr::null()
         };
         let spec = if !stored.is_null() {
-            call_eb(|eb| sift_f2pg_two_stored_residual(stored, ctx.inner_spec, &mut *eb))?
+            sift_f2pg_two_stored_residual(stored, ctx.inner_spec)
         } else {
             ctx.inner_spec
         };
@@ -286,8 +294,8 @@ pub(super) unsafe fn bind_cubes(
                     stored.cast(),
                     offer.rel.cast(),
                     offer.schema.cast(),
-                    (*ctx.u).ps.pred.cast(),
-                    (*ctx.u).ps.npred,
+                    u.ps.pred.cast(),
+                    u.ps.npred,
                     &mut implied,
                     &mut *eb,
                 );
@@ -300,18 +308,15 @@ pub(super) unsafe fn bind_cubes(
             o,
             rdim,
             ctx.range_leaf,
-            (*ctx.u).ps.npred,
+            u.ps.npred,
         ) {
             return Ok(false);
         }
-        let npred = (*ctx.u).ps.npred;
-        let mut n_nf_preds = 0i32;
-        for k in 0..(npred.max(0) as usize) {
-            let op = (*(*ctx.u).ps.pred.add(k)).op;
-            if op == TWO_COL_CMP_ISNULL || op == TWO_COL_CMP_NOTNULL {
-                n_nf_preds += 1;
-            }
-        }
+        let npred = u.ps.npred;
+        let n_nf_preds = opt_slice(u.ps.pred, npred.max(0) as usize)
+            .iter()
+            .filter(|p| p.op == TWO_COL_CMP_ISNULL || p.op == TWO_COL_CMP_NOTNULL)
+            .count() as i32;
         let ppr = &*pp;
         let ng = f64::from(ppr.hdr.ngranules).max(1.0);
         let gran_rows = sift_f2d_granule_rows() as f64;
@@ -356,7 +361,7 @@ pub(super) unsafe fn bind_cubes(
             sift_agg_preagg_elem_bind_cube(
                 o,
                 cd,
-                (*ctx.u).ps.pred,
+                u.ps.pred,
                 npred,
                 &mut cand.pbind,
                 ctx.range_leaf,
@@ -377,9 +382,7 @@ pub(super) unsafe fn bind_cubes(
             let uncov = if !stored.is_null() || !derived.is_null() {
                 0.0
             } else {
-                let sk = call_eb(|eb| {
-                    sift_f2pg_two_cube_skipped_grans(offer.rel.cast(), pp, k as i32, &mut *eb)
-                })?;
+                let sk = sift_f2pg_two_cube_skipped_grans(offer.rel.cast(), pp, k as i32)?;
                 (f64::from(sk) / ng) * gran_rows
             };
             let fbw = fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows);
@@ -403,8 +406,8 @@ pub(super) unsafe fn bind_cubes(
                 continue;
             }
             let dscore = sift_agg_preagg_dist_score(
-                opt_slice(cand.dist_mode.as_ptr(), (*ctx.plan).naggs as usize),
-                (*ctx.plan).naggs,
+                opt_slice(cand.dist_mode.as_ptr(), plan.naggs as usize),
+                plan.naggs,
             );
             cand.score += fallback_work(0, false, dscore, gran_rows);
             if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))

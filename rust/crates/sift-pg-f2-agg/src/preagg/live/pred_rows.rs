@@ -83,17 +83,14 @@ unsafe fn eval_pred_row_once(
                 return Ok(None);
             }
         }
-        let pass = call_eb(|eb| {
-            pp_pred_ctx_eval(
-                pred,
-                base,
-                cells.as_ptr().cast(),
-                atts.as_ptr(),
-                leaves.as_ptr(),
-                atts.len() as i32,
-                eb,
-            )
-        })?;
+        let pass = pp_pred_ctx_eval(
+            pred,
+            base,
+            cells.as_ptr().cast(),
+            atts.as_ptr(),
+            leaves.as_ptr(),
+            atts.len() as i32,
+        )?;
         Ok(Some(pass))
     }
 }
@@ -115,7 +112,7 @@ unsafe fn eval_predicate_rows(
         let ri = rel_info(par.stored().index, false)?;
         let heap = par.heap_rel();
         let mut pred = CSiftDerivedPredicate::default();
-        call_eb(|eb| pp_pred_ctx_begin(heap, ri.indpred, &mut pred, eb))?;
+        pp_pred_ctx_begin(heap, ri.indpred, &mut pred)?;
         let res = (|| -> Result<bool, SiftError> {
             let Some((atts, leaves, kinds)) = collect_pred_attrs(pred.attrs, base) else {
                 return Ok(false);
@@ -349,17 +346,14 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 if nr > 0 {
                     let all_cells = target.ncells;
                     target.ncells = base_cells;
-                    let ok = call_eb(|eb| {
-                        pp_preagg_v2_subtract(
-                            ptr::from_ref(cd).cast_mut().cast(),
-                            ptr::from_mut(target).cast(),
-                            view_buf.as_mut_ptr().cast(),
-                            remove_ptr.cast_mut().cast(),
-                            nr as u64,
-                            ptr::from_ref(&reads) as usize as u64,
-                            eb,
-                        )
-                    })?;
+                    let ok = pp_preagg_v2_subtract(
+                        ptr::from_ref(cd).cast(),
+                        ptr::from_mut(target).cast(),
+                        view_buf.as_mut_ptr().cast(),
+                        remove_ptr.cast(),
+                        nr as u64,
+                        ptr::from_ref(&reads) as usize as u64,
+                    )?;
                     if !ok {
                         return Ok(if reads.minmax != 0 {
                             SLUG_EXTREMUM_INVAL.as_ptr().cast()
@@ -512,7 +506,7 @@ pub(super) unsafe fn live_filter_pred_dead(
         }
         let base = &sr.binding;
         let mut pred = CSiftDerivedPredicate::default();
-        call_eb(|eb| pp_pred_ctx_begin(sr.heap, ri.indpred, &mut pred, eb))?;
+        pp_pred_ctx_begin(sr.heap, ri.indpred, &mut pred)?;
         let res = (|| -> Result<Option<u16>, SiftError> {
             let (ncols, _) = part_hdr_dims((*o).part.cast());
             let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
@@ -525,14 +519,7 @@ pub(super) unsafe fn live_filter_pred_dead(
                 *want.add(lf as usize) = true;
             }
             let mut view = [0u64; 32];
-            call_eb(|eb| {
-                pp_agg_correction_view(
-                    o.cast_mut().cast(),
-                    want.cast(),
-                    view.as_mut_ptr().cast(),
-                    eb,
-                )
-            })?;
+            pp_agg_correction_view(o.cast(), want.cast(), view.as_mut_ptr().cast())?;
             let mut cells: Vec<CSiftCell> = vec![FromZeros::new_zeroed(); atts.len()];
             let mut kept = 0u16;
             for i in 0..usize::from(*np) {

@@ -207,8 +207,7 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
             return Ok(ptr::null_mut());
         }
         let plan_ptr: *const CSiftPlanSnapshot =
-            call_eb(|eb| pp_plan_cache_get(offer.rel().cast(), ptr::null_mut(), false, false, eb))?
-                .map_or(ptr::null(), |p| p.cast());
+            pp_plan_cache_get(offer.rel().cast(), ptr::null_mut(), false, false)?.cast();
         let Some(plan) = crate::views::PlanView::from_raw(plan_ptr) else {
             return Ok(ptr::null_mut());
         };
@@ -236,17 +235,14 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
                         ptr::from_ref(part_e).cast::<c_void>() as usize as u64,
                     ];
                     let u1 = (u64::from(desc.ngranules) << 32) | u64::from(offer.g());
-                    return Ok(call_eb(|eb| {
-                        pp_preagg_cd_prior_granule(
-                            offer.rel().cast(),
-                            stored.cast_mut().cast(),
-                            dg.as_ptr().cast_mut().cast(),
-                            ptr::from_ref(tail).cast::<c_void>() as usize as u64,
-                            u1,
-                            eb,
-                        )
-                    })?
-                    .map_or(ptr::null_mut(), |p| p.cast()));
+                    return Ok(pp_preagg_cd_prior_granule(
+                        offer.rel().cast(),
+                        stored.cast(),
+                        dg.as_ptr().cast(),
+                        ptr::from_ref(tail).cast::<c_void>() as usize as u64,
+                        u1,
+                    )?
+                    .cast());
                 }
             }
         }
@@ -275,20 +271,10 @@ unsafe fn adjust_part(
         }
         let mut o = *filter;
         let part_id = ptr::read_unaligned(p.entry.cast::<u32>());
-        let mut pin: *mut c_void = ptr::null_mut();
-        let mut part: *const c_void = ptr::null();
-        let mut gdir: *const sift_abi::ffi::CSiftGranuleDesc = ptr::null();
-        call_eb(|eb| {
-            pp_f2_pin_hold(
-                o.rel.cast(),
-                p.desc.cast_mut().cast(),
-                part_id,
-                ptr::addr_of_mut!(pin).cast(),
-                ptr::addr_of_mut!(part).cast(),
-                ptr::addr_of_mut!(gdir).cast(),
-                eb,
-            )
-        })?;
+        let (pin_p, part_p, gdir_p) = pp_f2_pin_hold(o.rel.cast(), p.desc.cast(), part_id)?;
+        let pin: *mut c_void = pin_p.cast();
+        let part: *const c_void = part_p.cast();
+        let gdir: *const sift_abi::ffi::CSiftGranuleDesc = gdir_p.cast();
         o.part = part.cast();
         o.desc = p.desc.cast();
         o.px = p.pending.cast();
@@ -300,17 +286,14 @@ unsafe fn adjust_part(
             if tail_ref.has_col_delta {
                 (crate::host().sift_xid_cache_init)(xc.as_mut_ptr().cast(), o.snap);
                 reader[1] = xc.as_mut_ptr().cast();
-                call_eb(|eb| {
-                    pp_delta_open(
-                        reader.as_mut_ptr().cast(),
-                        o.rel.cast(),
-                        p.entry.cast_mut().cast(),
-                        p.tail.cast_mut().cast(),
-                        p.version,
-                        part as usize as u64,
-                        eb,
-                    )
-                })?;
+                pp_delta_open(
+                    reader.as_mut_ptr().cast(),
+                    o.rel.cast(),
+                    p.entry.cast_mut().cast(),
+                    p.tail.cast_mut().cast(),
+                    p.version,
+                    part as usize as u64,
+                )?;
             }
             let mut reason: *const c_char = ptr::null();
             let mut prior: *const c_void = ptr::null();
@@ -333,21 +316,16 @@ unsafe fn adjust_part(
                 pg_try(|eb| sift_host_check_interrupts(eb))?;
                 o.g = g;
                 o.gd = gdir.add(g as usize).cast();
-                o.patch =
-                    call_eb(|eb| pp_delta_changes(reader.as_mut_ptr().cast(), u64::from(g), eb))?
-                        .map_or(ptr::null(), |p| p.cast());
-                let mut dead: *const c_void = ptr::null();
-                o.pend_hit = call_eb(|eb| {
-                    pp_f2_pin_dv_granule(
-                        o.rel.cast(),
-                        pin.cast(),
-                        o.px.cast_mut().cast(),
-                        u64::from(g),
-                        u64::from(!o.patch.is_null()),
-                        ptr::addr_of_mut!(dead).cast(),
-                        eb,
-                    )
-                })?;
+                o.patch = pp_delta_changes(reader.as_mut_ptr().cast(), u64::from(g))?.cast();
+                let (pend_hit, dead_p) = pp_f2_pin_dv_granule(
+                    o.rel.cast(),
+                    pin.cast(),
+                    o.px.cast_mut().cast(),
+                    u64::from(g),
+                    u64::from(!o.patch.is_null()),
+                )?;
+                let dead: *const c_void = dead_p.cast();
+                o.pend_hit = pend_hit;
                 o.dead = dead;
                 let baseline = if !prior.is_null() {
                     sift_dv_granule(prior.cast(), g).cast()
@@ -374,17 +352,14 @@ unsafe fn adjust_part(
                                 p.entry as usize as u64,
                             ];
                             let u1 = (u64::from(desc.ngranules) << 32) | u64::from(g);
-                            prior_cd = call_eb(|eb| {
-                                pp_preagg_cd_prior_granule(
-                                    o.rel.cast(),
-                                    ptr::addr_of_mut!(par.stored).cast(),
-                                    dg.as_ptr().cast_mut().cast(),
-                                    p.tail as usize as u64,
-                                    u1,
-                                    eb,
-                                )
-                            })?
-                            .map_or(ptr::null_mut(), |p| p.cast());
+                            prior_cd = pp_preagg_cd_prior_granule(
+                                o.rel.cast(),
+                                ptr::addr_of!(par.stored).cast(),
+                                dg.as_ptr().cast(),
+                                p.tail as usize as u64,
+                                u1,
+                            )?
+                            .cast();
                             if !prior_cd.is_null() {
                                 prior_gm = sift_col_delta_gran_map(prior_cd.cast(), g).cast();
                             }
@@ -422,7 +397,7 @@ unsafe fn adjust_part(
             }
             Ok(reason)
         })();
-        let _ = call_eb(|eb| pp_delta_close(reader.as_mut_ptr().cast(), eb));
+        let _ = pp_delta_close(reader.as_mut_ptr().cast());
         sift_f2_pin_unhold(pin.cast());
         body
     }

@@ -5,7 +5,7 @@ use super::host::{
 };
 use super::pred::{PQ_AND, PQ_OR, PQ_PRED, col_has_path, compile_qual_inner, in_list_qual};
 use super::sift_agg_preagg_row_dim;
-use crate::common::{call_eb, host_free_ptr};
+use crate::common::host_free_ptr;
 use crate::preagg::dist::bind::sift_agg_preagg_elem_bind_init;
 use crate::preagg::dist::{CSiftPreaggElemBind, CSiftPreaggVqual, sift_agg_preagg_read_zones};
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -91,7 +91,7 @@ unsafe fn vq_find_leaf(
     unsafe {
         let (or, mut idx_att) = (&*o, attno);
         if rel_info(or.rel, false).is_ok_and(|ri| ri.is_index) {
-            let found = pp_rel_attno(or.rel, attno, ptr::null_mut()) as isize as i32;
+            let found = pp_rel_attno(or.rel, attno).unwrap_or(0);
             if found < 0 {
                 return -1;
             }
@@ -197,14 +197,11 @@ unsafe fn vqual_compile_res(
             (*vq).always_true = true;
             return Ok(vq);
         }
-        let mut absent = -1;
-        if sr.naggs == 0 && vq_len == 1 {
-            if let Some(a) =
-                call_eb(|eb| pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast(), 0), eb))?
-            {
-                absent = a;
-            }
-        }
+        let absent = if sr.naggs == 0 && vq_len == 1 {
+            pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast(), 0))?
+        } else {
+            -1
+        };
         if absent >= 0 {
             let lf = offer_leaf_of(&*o, absent);
             (*vq).leaf = lf;
@@ -241,7 +238,7 @@ unsafe fn vqual_compile_res(
                 (*vq).nexcl += 1;
                 continue;
             }
-            if let Some(mut dp) = call_eb(|eb| pp_expr_vqual_dict_pred(clause, eb))? {
+            if let Some(mut dp) = pp_expr_vqual_dict_pred(clause)? {
                 dp.node = clause.cast();
                 let mut col = -1;
                 if (*vq).ndpred as usize >= SIFT_PREAGG_VQUAL_MAX_SPANS
@@ -363,12 +360,11 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             let mut ranges: *mut c_void = ptr::null_mut();
             let mut skipped = false;
             for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()) {
-                let mut logical = -1;
-                if sr.naggs == 0 {
-                    if let Some(l) = call_eb(|err| pp_expr_vqual_absent_leaf(clause, err))? {
-                        logical = l;
-                    }
-                }
+                let logical = if sr.naggs == 0 {
+                    pp_expr_vqual_absent_leaf(clause)?
+                } else {
+                    -1
+                };
                 if pg_list_member_ptr(vqual_exact.cast(), clause) {
                     skipped = true;
                 } else if logical < 0 {

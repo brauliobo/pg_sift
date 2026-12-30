@@ -307,36 +307,21 @@ pub(crate) unsafe fn preagg_bind_part_inner(
             if let Some(rr) = record.as_ref()
                 && (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0
             {
-                if let Some(p) = call_eb(|eb| {
-                    pp_preagg_cd_read(
-                        par.stored.index.cast(),
-                        record.cast_mut().cast(),
-                        pb.part.cast_mut().cast(),
-                        eb,
-                    )
-                })? {
-                    pb.cd = p.cast();
-                }
+                pb.cd = pp_preagg_cd_read(par.stored.index.cast(), record.cast(), pb.part.cast())?
+                    .cast();
             }
             pb.pp = sift_preagg_record_open(&par.stored, pb.rel, pb.part.cast(), record, o).cast();
             if !pb.pp.is_null() {
-                if let Some(cond) =
-                    call_eb(|eb| pp_preagg_cond_open(pb.rel.cast(), pb.part.cast_mut().cast(), eb))?
-                {
-                    pb.cond = cond.cast();
-                }
+                pb.cond = pp_preagg_cond_open(pb.rel.cast(), pb.part.cast())?.cast();
                 if let Some(cond_ref) = pb.cond.as_ref() {
                     pb.cond_streams = cond_ref.streams;
                     pb.ncond_streams = c_int::from(cond_ref.nstreams);
                 }
-                let fm_ok = call_eb(|eb| {
-                    pp_preagg_family_meta_read(
-                        pb.rel.cast(),
-                        pb.part.cast_mut().cast(),
-                        ptr::addr_of_mut!(pb.family_meta).cast(),
-                        eb,
-                    )
-                })?;
+                let fm_ok = pp_preagg_family_meta_read(
+                    pb.rel.cast(),
+                    pb.part.cast(),
+                    ptr::addr_of_mut!(pb.family_meta).cast(),
+                )?;
                 if !fm_ok {
                     sift_preagg_family_meta_synth(pb.pp.cast(), 0, 0, 0, &mut pb.family_meta);
                 }
@@ -539,25 +524,15 @@ unsafe fn correct_cells(
             }
         }
         let mut view = [0u64; 32];
-        call_eb(|eb| {
-            pp_agg_correction_view(
-                offer.as_ptr().cast_mut().cast(),
-                want.cast(),
-                view.as_mut_ptr().cast(),
-                eb,
-            )
-        })?;
-        call_eb(|eb| {
-            pp_preagg_v2_subtract(
-                ptr::from_ref(cd).cast_mut().cast(),
-                gran.cast(),
-                view.as_mut_ptr().cast(),
-                excl.cast_mut().cast(),
-                nexcl as u64,
-                ptr::addr_of!(pb.reads) as usize as u64,
-                eb,
-            )
-        })
+        pp_agg_correction_view(offer.as_ptr().cast(), want.cast(), view.as_mut_ptr().cast())?;
+        pp_preagg_v2_subtract(
+            ptr::from_ref(cd).cast(),
+            gran.cast(),
+            view.as_mut_ptr().cast(),
+            excl.cast(),
+            nexcl as u64,
+            ptr::addr_of!(pb.reads) as usize as u64,
+        )
     }
 }
 pub(crate) unsafe fn preagg_granule_visible_inner(
@@ -569,14 +544,7 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
             return Ok(false);
         };
         if offer.vis() == SIFT_GVIS_HEAP as u32 {
-            return call_eb(|eb| {
-                pp_preagg_rows_known(
-                    pa.vet.cast(),
-                    pa.vis.cast(),
-                    offer.as_ptr().cast_mut().cast(),
-                    eb,
-                )
-            });
+            return pp_preagg_rows_known(pa.vet.cast(), pa.vis.cast(), offer.as_ptr().cast());
         }
         if offer.vis() == SIFT_GVIS_SETTLED {
             return Ok(true);
@@ -587,9 +555,8 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
         if !pg_env().serializable {
             return Ok(true);
         }
-        let conflict = call_eb(|eb| {
-            pp_serializable_conflict_out_needed(offer.rel().cast(), offer.snap().cast(), eb)
-        })?;
+        let conflict =
+            pp_serializable_conflict_out_needed(offer.rel().cast(), offer.snap().cast())?;
         Ok(!conflict)
     }
 }
@@ -862,17 +829,14 @@ pub(super) unsafe fn read_soa_gran(
             rspec.as_mut_ptr().cast(),
             &mut rscratch,
         );
-        call_eb(|eb| {
-            let _ = pp_preagg_gran_read(
-                rel.cast(),
-                pb.pp.cast_mut().cast(),
-                rspec.as_mut_ptr().cast(),
-                ptr::from_mut(gran).cast(),
-                0,
-                ((pb.cube as u64) << 32) | u64::from(g),
-                eb,
-            );
-        })
+        pp_preagg_gran_read(
+            rel.cast(),
+            pb.pp.cast(),
+            rspec.as_mut_ptr().cast(),
+            ptr::from_mut(gran).cast(),
+            0,
+            ((pb.cube as u64) << 32) | u64::from(g),
+        )
     }
 }
 pub(super) unsafe fn call_pp_gran<T>(
@@ -883,15 +847,14 @@ pub(super) unsafe fn call_pp_gran<T>(
     cube: i32,
     g: u32,
 ) -> Result<(), SiftError> {
-    call_eb(|eb| unsafe {
-        let _ = pp_preagg_gran_read(
+    unsafe {
+        pp_preagg_gran_read(
             rel.cast(),
-            pp.cast_mut().cast(),
-            ptr::null_mut(),
+            pp.cast(),
+            ptr::null(),
             gran.cast(),
             mode,
             ((cube as u64) << 32) | u64::from(g),
-            eb,
-        );
-    })
+        )
+    }
 }

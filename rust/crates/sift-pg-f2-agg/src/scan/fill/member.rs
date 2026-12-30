@@ -3,7 +3,7 @@ use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::{call_eb, host_alloc_in, host_realloc_ptr, result_to_status};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, mem_jb_not_array_payload, mem_jb_numeric_int, mem_jb_numeric_match_val,
+    mem_jb_not_array_payload, mem_jb_numeric_int, mem_jb_numeric_match_val,
     mem_jb_payload_member, mem_jb_test_key, sf_json_array_length, sf_json_exception_read,
     sf_json_float_int, sf_json_held_int, sift_f2e_pg_varlena_bytes, sift_pg_mem_fetch_jsonb,
     sift_pg_mem_init_info, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
@@ -124,10 +124,7 @@ pub(crate) unsafe fn member_new_impl(
     c: *const CSiftAggCol,
 ) -> Result<*mut CAggMember, SiftError> {
     unsafe {
-        let mut meta = CF2ScanRelMeta::default();
-        if !call_eb(|eb| sift_pg_scan_rel_meta(s.host.cast(), s.is_table, &mut meta, eb))? {
-            return Ok(ptr::null_mut());
-        }
+        let meta = sift_pg_scan_rel_meta(s.host.cast(), s.is_table)?;
         let m =
             host_alloc_in(ptr::null_mut(), size_of::<CAggMember>(), 8, true).cast::<CAggMember>();
         if m.is_null() {
@@ -146,9 +143,7 @@ pub(crate) unsafe fn member_new_impl(
             mr.group = c_int::from(def.parent);
             mr.length = false;
         }
-        if !call_eb(|eb| sift_pg_mem_init_info(s, &*c, mr, eb))? {
-            return Ok(ptr::null_mut());
-        }
+        sift_pg_mem_init_info(s, &*c, mr)?;
         if !mr.length && mr.group >= 0 {
             for l in 0..(sch.ncols.max(0) as usize) {
                 let dl = &*defs.add(l);
@@ -199,10 +194,7 @@ pub(crate) unsafe fn doc_cache_get_impl(
             }
         }
         let need_fetch = !*has_tid || *last_tid != tid;
-        let mut isnull = false;
-        let jb = call_eb(|eb| {
-            sift_pg_mem_fetch_jsonb(vet, batch_cx, att, tid, need_fetch, &mut isnull, &mut *eb)
-        })?;
+        let (jb, isnull) = sift_pg_mem_fetch_jsonb(vet, batch_cx, att, tid, need_fetch)?;
         if need_fetch {
             *last_tid = tid;
             *has_tid = true;
@@ -328,9 +320,8 @@ unsafe fn jsonb_cell(
     len: u32,
     name: *const c_char,
 ) -> Result<Cell, SiftError> {
-    let Some((pay_out, plen_out)) = call_eb(|eb| unsafe {
-        mem_jb_payload_member(ptr::null(), name, payload, len, s.batch_cx, eb)
-    })?
+    let Some((pay_out, plen_out)) =
+        unsafe { mem_jb_payload_member(ptr::null(), name, payload, len, s.batch_cx) }?
     else {
         return Ok(Cell::NULL);
     };
@@ -343,28 +334,21 @@ pub(super) unsafe fn row_cell(s: *mut CAggScan, c: &CAggCol, tid: u64) -> Result
             return Ok(Cell::NULL);
         }
         if tests_key(c) {
-            let hit = call_eb(|eb| mem_jb_test_key(jb, c, eb))?;
+            let hit = mem_jb_test_key(jb, c)?;
             return Ok(Cell::int(i64::from(hit)));
         }
         let m = &*c.member;
         if m.numeric_match.is_null() && !m.length {
-            if let Some(iv) = call_eb(|eb| mem_jb_numeric_int(jb, c, eb))? {
+            if let Some(iv) = mem_jb_numeric_int(jb, c)? {
                 return Ok(Cell::int(iv));
             }
         }
         let mut body_len = 0u32;
         let _ = sift_f2e_pg_varlena_bytes(jb.cast::<c_char>(), &mut body_len);
         let jb_size = body_len + 4;
-        if let Some((pay_out, plen_out)) = call_eb(|eb| {
-            mem_jb_payload_member(
-                c,
-                ptr::null(),
-                jb.cast::<c_char>(),
-                jb_size,
-                (*s).batch_cx,
-                eb,
-            )
-        })? {
+        if let Some((pay_out, plen_out)) =
+            mem_jb_payload_member(c, ptr::null(), jb.cast::<c_char>(), jb_size, (*s).batch_cx)?
+        {
             Ok(Cell::jsonb(pay_out, plen_out))
         } else {
             Ok(Cell::NULL)
@@ -423,10 +407,8 @@ pub(super) fn leaf_cell(s: &CAggScan, v: &CColView, i: usize) -> Cell {
     }
 }
 unsafe fn not_array_cell(s: &mut CAggScan, tag: u8) -> Result<Cell, SiftError> {
-    let (pay_out, plen_out) = call_eb(|eb| unsafe {
-        mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, s.batch_cx, eb)
-    })?
-    .unwrap_or((ptr::null(), 0));
+    let (pay_out, plen_out) =
+        unsafe { mem_jb_not_array_payload(tag == SIFT_COLTAG_OBJECT, s.batch_cx) }?;
     Ok(Cell::jsonb(pay_out, plen_out))
 }
 unsafe fn length_cell(
@@ -530,7 +512,7 @@ pub(super) unsafe fn finish_member_cell(
             }
             let mut equal = value.kind == CellKind::Float && value.f == wanted as f64;
             if value.kind == CellKind::Jsonb {
-                equal = call_eb(|eb| sf_json_held_int(value.pay, value.plen, (*s).batch_cx, eb))?
+                equal = sf_json_held_int(value.pay, value.plen, (*s).batch_cx)?
                     .is_some_and(|number| number == wanted);
             }
             return Ok(Cell::int(i64::from(equal)));
@@ -543,7 +525,7 @@ pub(super) unsafe fn finish_member_cell(
                 return row_cell(s, c, tid);
             }
             let (mut iv, mut fv) = (0i64, 0.0f64);
-            let res = call_eb(|eb| sf_json_float_int(c.typid, c.cls, m.f, &mut iv, &mut fv, eb))?;
+            let res = sf_json_float_int(c.typid, c.cls, m.f, &mut iv, &mut fv)?;
             if res == SAGG_JX_INEXACT {
                 return row_cell(s, c, tid);
             }
@@ -578,8 +560,7 @@ pub(super) unsafe fn put_cell(
         if (*c.member).length && m.kind != CellKind::Null {
             let mut nval = m.i;
             if m.kind == CellKind::Jsonb {
-                let Some(n) = call_eb(|eb| sf_json_array_length(m.pay, m.plen, (*s).batch_cx, eb))?
-                else {
+                let Some(n) = sf_json_array_length(m.pay, m.plen, (*s).batch_cx)? else {
                     return Ok(false);
                 };
                 nval = n;
@@ -614,22 +595,19 @@ pub(super) unsafe fn put_cell(
         let (mut iv, mut fv) = (0i64, 0.0f64);
         let mut sv = CSiftStrView::empty();
         let res = if m.kind == CellKind::Float {
-            call_eb(|eb| sf_json_float_int(c.typid, c.cls, m.f, &mut iv, &mut fv, eb))?
+            sf_json_float_int(c.typid, c.cls, m.f, &mut iv, &mut fv)?
         } else if m.kind == CellKind::Jsonb {
-            call_eb(|eb| {
-                sf_json_exception_read(
-                    c.typid,
-                    c.jsonb_cast,
-                    c.cls,
-                    m.pay,
-                    m.plen,
-                    (*s).batch_cx,
-                    &mut iv,
-                    &mut fv,
-                    &mut sv,
-                    eb,
-                )
-            })?
+            sf_json_exception_read(
+                c.typid,
+                c.jsonb_cast,
+                c.cls,
+                m.pay,
+                m.plen,
+                (*s).batch_cx,
+                &mut iv,
+                &mut fv,
+                &mut sv,
+            )?
         } else {
             0
         };

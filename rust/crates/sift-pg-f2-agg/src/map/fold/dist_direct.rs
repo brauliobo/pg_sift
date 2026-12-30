@@ -73,16 +73,20 @@ unsafe fn resolve_batch_slots(
         if err_failed(err) {
             return false;
         }
-        let bs = (*(*m).u).em.obs;
-        if (*bs).n_active == 0 {
+        let mr = &*m;
+        let bs = (*mr.u).em.obs;
+        let bsr = &*bs;
+        if bsr.n_active == 0 {
             return true;
         }
-        let nw = usize::from((*bs).n_raw).div_ceil(64);
-        if (*set0).nk == 0 {
-            (*set0).plain_row |= (*(*g).spec).constant_groups;
+        let nw = usize::from(bsr.n_raw).div_ceil(64);
+        let gr = &mut *g;
+        let s0 = &mut *set0;
+        if s0.nk == 0 {
+            s0.plain_row |= (*gr.spec).constant_groups;
             let mut last_ci = u32::MAX;
             for wi in 0..nw {
-                let mut bits = (*bs).mask[wi];
+                let mut bits = bsr.mask[wi];
                 let base = wi << 6;
                 while bits != 0 {
                     let tz = bits.trailing_zeros() as usize;
@@ -96,7 +100,7 @@ unsafe fn resolve_batch_slots(
             }
             return true;
         }
-        let mut keyvec = (*m).keyvec.cast_const();
+        let mut keyvec = mr.keyvec.cast_const();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
         let st = exec_status(
@@ -106,8 +110,9 @@ unsafe fn resolve_batch_slots(
         if !st.is_ok() {
             return false;
         }
-        (*g).filters_active = false;
-        (*g).codes_in_flight = !(*g).gkeys.is_null();
+        let gr = &mut *g;
+        gr.filters_active = false;
+        gr.codes_in_flight = !gr.gkeys.is_null();
         let st = exec_status(sift_rs_group_table_only(g, set0), err);
         if !st.is_ok() {
             (*g).codes_in_flight = false;
@@ -116,7 +121,7 @@ unsafe fn resolve_batch_slots(
         let mut active_rows = [0u16; VEC_LEN];
         let mut n_act = 0usize;
         for wi in 0..nw {
-            let mut bits = (*bs).mask[wi];
+            let mut bits = bsr.mask[wi];
             let base = wi << 6;
             while bits != 0 {
                 let tz = bits.trailing_zeros() as usize;
@@ -137,9 +142,10 @@ unsafe fn resolve_batch_slots(
                 (*g).codes_in_flight = false;
                 return false;
             }
+            let gr = &*g;
             for k in 0..chunk {
-                let r = usize::from((*g).sel[k]);
-                let slot = (*g).slots[k];
+                let r = usize::from(gr.sel[k]);
+                let slot = gr.slots[k];
                 resolved.push((row_cells[r], slot, (*slot).ext_idx));
             }
         }
@@ -160,6 +166,8 @@ unsafe fn resolve_cell_targets(
 ) -> Option<ResolvedCells> {
     unsafe {
         let nc = pl.ncells as usize;
+        let pl_cells = opt_slice(pl.cells, nc);
+        let gr = &*gran;
         let csize = (*cd).cell_size();
         let nk = (*set0).nk;
         let ht_slots_initial = if nk > 0 {
@@ -171,12 +179,12 @@ unsafe fn resolve_cell_targets(
         let mut row_cells = [0u32; VEC_LEN];
         let mut n = 0u32;
         batch_reset_impl(m);
-        for ci in 0..nc {
-            let grp = (*gran)
+        for (ci, &cell_idx) in pl_cells.iter().enumerate() {
+            let grp = gr
                 .cells
-                .add((*pl.cells.add(ci) as usize) * csize)
+                .add((cell_idx as usize) * csize)
                 .cast::<CSiftPreaggGroupHdr>();
-            let rows = cell_rows(m, pl, (*gran).ncells, ci);
+            let rows = cell_rows(m, pl, gr.ncells, ci);
             let ok = for_each_cell_row(m, rows, |m| {
                 crate::map_helpers::map_cell_dims_rs(m, grp, n, err);
                 if err_failed(err) {
@@ -203,11 +211,12 @@ unsafe fn resolve_cell_targets(
             return None;
         }
         (*m).has_period_row = false;
-        if nk > 0 && (*set0).ht.slots != ht_slots_initial {
-            let ht = &(*set0).ht;
+        let s0 = &*set0;
+        if nk > 0 && s0.ht.slots != ht_slots_initial {
+            let ht = &s0.ht;
             let mut by_gid = vec![ptr::null_mut::<CSiftAggSlot64>(); ht.ext_used.max(1) as usize];
-            for pos in 0..(ht.capacity as usize) {
-                if (*ht.ctrl.add(pos) & 0x80) != 0 {
+            for (pos, &ctrl) in opt_slice(ht.ctrl, ht.capacity as usize).iter().enumerate() {
+                if (ctrl & 0x80) != 0 {
                     let s = ht.slots.add(pos);
                     by_gid[(*s).ext_idx as usize] = s;
                 }
@@ -359,8 +368,9 @@ unsafe fn push_direct_vals(
                     );
                 }
                 if nk > 0 {
-                    (*g).sel[idx] = idx as u16;
-                    (*g).slots[idx] = slot;
+                    let gr = &mut *g;
+                    gr.sel[idx] = idx as u16;
+                    gr.slots[idx] = slot;
                 }
                 *n += 1;
                 if (*n as usize) == VEC_LEN {
@@ -513,12 +523,15 @@ impl DistDirectCtx<'_> {
                 return true;
             }
             self.bufs.resize(self.refs.len(), ptr::null::<u8>());
-            sift_pg_map_dist_batch_read(
-                self.gran,
-                self.refs.as_ptr(),
-                self.refs.len() as i32,
-                self.bufs.as_mut_ptr(),
+            crate::common::or_err(
                 self.err,
+                sift_pg_map_dist_batch_read(
+                    self.gran,
+                    self.refs.as_ptr(),
+                    self.refs.len() as i32,
+                    self.bufs.as_mut_ptr(),
+                ),
+                (),
             );
             if err_failed(self.err) {
                 return false;
@@ -631,10 +644,11 @@ impl DistDirectCtx<'_> {
                     continue;
                 }
                 let grp = self.cell_grp(ci);
+                let gr = &*grp;
                 if cell_nn_meas_zero(grp, nn_meas) {
                     continue;
                 }
-                if mode == DIST_SRC_DIM && (((*grp).dim_null_mask >> (d as u32)) & 1) != 0 {
+                if mode == DIST_SRC_DIM && ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
                     continue;
                 }
                 if let Some(mask) = bm
@@ -648,7 +662,7 @@ impl DistDirectCtx<'_> {
                     continue;
                 }
                 let val = if mode == DIST_SRC_DIM {
-                    (*grp).keys[d as usize]
+                    gr.keys[d as usize]
                 } else {
                     zval
                 };
@@ -686,13 +700,17 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
         let mr = &mut *m;
         let p = &*(*mr.u).em.pipe;
         let g = p.group.cast::<CSiftAggGroup>();
-        if g.is_null() || (*g).frozen || (*g).spilled || (*g).nsets != 1 {
+        let Some(gr) = g.as_mut() else {
+            return false;
+        };
+        if gr.frozen || gr.spilled || gr.nsets != 1 {
             return false;
         }
-        if !mr.pb.bin_direct && (mr.pb.bcol >= 0 || (*g).nfilters > 0) {
+        if !mr.pb.bin_direct && (mr.pb.bcol >= 0 || gr.nfilters > 0) {
             return false;
         }
-        let set0 = (*g).set;
+        let set0 = gr.set;
+        let g_cx = gr.cx;
         let Some(rc) = resolve_cell_targets(m, cd, gran, pl, g, set0, err) else {
             return err_failed(err);
         };
@@ -708,10 +726,14 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
         };
         let vtypes = build_dist_vtypes(mr, naggs);
         let nn_meas_by_agg = opt_slice(mr.pb.dist_nn_meas, naggs);
+        let bin_masks = opt_slice(mr.pb.bin_mask, if mr.pb.bin_direct { naggs } else { 0 });
         opt_slice_mut(mr.dist_seen, naggs).fill(false);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx.cast());
-        (*g).filters_active = false;
-        (*g).codes_in_flight = false;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g_cx.cast());
+        {
+            let gr = &mut *g;
+            gr.filters_active = false;
+            gr.codes_in_flight = false;
+        }
         let mut ctx = DistDirectCtx {
             mr: &mut *m,
             cd: cdr,
@@ -756,14 +778,14 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
                 if mode != DIST_SRC_LIST {
                     let mut handled = 0u64;
                     for &ga in &group_aggs {
-                        let bm = *ctx.mr.pb.bin_mask.add(ga as usize) & 0x3F;
+                        let bm = bin_masks[ga as usize] & 0x3F;
                         if bm == 0 || ((handled >> bm) & 1) != 0 {
                             continue;
                         }
                         handled |= 1u64 << bm;
                         sub_aggs.clear();
                         for &ga2 in &group_aggs {
-                            if (*ctx.mr.pb.bin_mask.add(ga2 as usize) & 0x3F) == bm {
+                            if (bin_masks[ga2 as usize] & 0x3F) == bm {
                                 sub_aggs.push(ga2);
                             }
                         }
@@ -786,7 +808,7 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
                 }
                 let mut umask = 0u8;
                 for &ga in &group_aggs {
-                    umask |= *ctx.mr.pb.bin_mask.add(ga as usize);
+                    umask |= bin_masks[ga as usize];
                 }
                 for b in 0..nb {
                     if ((umask >> b) & 1) == 0 {
@@ -794,7 +816,7 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
                     }
                     sub_aggs.clear();
                     for &ga in &group_aggs {
-                        if ((*ctx.mr.pb.bin_mask.add(ga as usize) >> b) & 1) != 0 {
+                        if ((bin_masks[ga as usize] >> b) & 1) != 0 {
                             sub_aggs.push(ga);
                         }
                     }

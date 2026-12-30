@@ -17,7 +17,8 @@ use crate::source::pred::CColView;
 use crate::stats::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
 pub use crate::two::preagg::*;
 use core::ffi::{c_int, c_void};
-use sift_pg_base::guard::copy_opt;
+use core::mem::MaybeUninit;
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 use core::ptr;
@@ -44,18 +45,18 @@ fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
 unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
     let mut v = SiftColValue::zero();
     unsafe {
-        v.isnull = *cv.isnull.add(r);
-        if !cv.tag.is_null() {
-            v.tag = *cv.tag.add(r);
+        v.isnull = opt_slice(cv.isnull, r + 1)[r];
+        if let Some(&tg) = opt_slice(cv.tag, r + 1).get(r) {
+            v.tag = tg;
         }
         if !v.isnull {
             if cv.kind == SIFT_CELL_INT {
-                v.v.i = *cv.i.add(r);
+                v.v.i = opt_slice(cv.i, r + 1)[r];
             } else if cv.kind == SIFT_CELL_F8 {
-                v.v.f = *cv.f.add(r);
+                v.v.f = opt_slice(cv.f, r + 1)[r];
             } else {
-                v.v.s = *cv.s.add(r);
-                v.len = *cv.slen.add(r);
+                v.v.s = opt_slice(cv.s, r + 1)[r];
+                v.len = opt_slice(cv.slen, r + 1)[r];
             }
         }
     }
@@ -76,10 +77,10 @@ unsafe fn f2_num_exc_datum_err(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let hr = &*cv;
-        if { (*def).r#type } != SIFT_COLT_NUMERIC
-            || hr.tag.is_null()
-            || (*hr.tag.add(r as usize)) == 0
+        let (dr, hr) = (&*def, &*cv);
+        let ru = r as usize;
+        if dr.r#type != SIFT_COLT_NUMERIC
+            || opt_slice(hr.tag, ru + 1).get(ru).copied().unwrap_or(0) == 0
         {
             return false;
         }
@@ -152,17 +153,17 @@ unsafe fn f2_table_datum_err(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let c = &*cv;
+        let (dr, c) = (&*def, &*cv);
         let ru = r as usize;
-        if *c.isnull.add(ru) {
+        if opt_slice(c.isnull, ru + 1)[ru] {
             return f2_num_exc_datum_err(def, cv, r, cx, d, err);
         }
         if c.kind == SIFT_CELL_INT {
-            let iv = *c.i.add(ru);
-            if { (*def).r#type } == SIFT_COLT_NUMERIC {
+            let iv = opt_slice(c.i, ru + 1)[ru];
+            if dr.r#type == SIFT_COLT_NUMERIC {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 let mut req = expr::F2AsKeyNumeric {
-                    scale: i32::from((*def).scale),
+                    scale: i32::from(dr.scale),
                     key: iv,
                     ..Default::default()
                 };
@@ -182,18 +183,20 @@ unsafe fn f2_table_datum_err(
                 };
             }
         } else if c.kind == SIFT_CELL_F8 {
-            let fv = *c.f.add(ru);
+            let fv = opt_slice(c.f, ru + 1)[ru];
 
             *d = if typid == FLOAT4OID {
                 f4_to_datum(fv)
             } else {
                 fv.to_bits() as usize
             };
-        } else if bare && (c.tag.is_null() || (*c.tag.add(ru)) != SIFT_COLTAG_WIDE_BLOB) {
+        } else if bare
+            && opt_slice(c.tag, ru + 1).get(ru).copied().unwrap_or(0) != SIFT_COLTAG_WIDE_BLOB
+        {
             let mut req = expr::F2AsBareDatum {
                 type_id: typid,
-                view: ((*c.s.add(ru)).cast_mut()).cast(),
-                row: *c.slen.add(ru),
+                view: opt_slice(c.s, ru + 1)[ru].cast_mut().cast(),
+                row: opt_slice(c.slen, ru + 1)[ru],
                 context: (cx).cast(),
                 ..Default::default()
             };
@@ -203,15 +206,13 @@ unsafe fn f2_table_datum_err(
 
             *d = req.datum as usize;
         } else {
-            let slen = (*c.slen.add(ru)) as usize;
+            let slen = opt_slice(c.slen, ru + 1)[ru] as usize;
             let dst = f2_palloc_in(cx, slen, false, err);
             if crate::common::err_failed(err) {
                 return false;
             }
-            {
-                copy_opt((*c.s.add(ru)).cast::<u8>(), dst.cast::<u8>(), slen);
-                *d = dst as usize;
-            }
+            copy_opt(opt_slice(c.s, ru + 1)[ru].cast::<u8>(), dst.cast::<u8>(), slen);
+            *d = dst as usize;
         }
         true
     }
@@ -277,7 +278,11 @@ pub unsafe fn sift_f2as_pg_datum_one(
         }
         let c = &*cv;
         let ru = r as usize;
-        if !{ *c.isnull.add(ru) } {
+        let xp = opt_slice(c.xpay, ru + 1)
+            .get(ru)
+            .copied()
+            .unwrap_or(ptr::null());
+        if !opt_slice(c.isnull, ru + 1)[ru] {
             let mut req = expr::F2AsJsonbDatum {
                 is_string: true,
                 view: cv.cast_mut().cast(),
@@ -290,18 +295,16 @@ pub unsafe fn sift_f2as_pg_datum_one(
 
             *d = req.datum as usize;
             true
-        } else if !c.xpay.is_null() && !{ *c.xpay.add(ru) }.is_null() {
-            let xl = (*c.xplen.add(ru)) as usize;
+        } else if !xp.is_null() {
+            let xl = opt_slice(c.xplen, ru + 1)[ru] as usize;
             let dst = f2_palloc_in(ptr::null_mut(), xl, false, err);
             if crate::common::err_failed(err) {
                 return false;
             }
-            {
-                sift_pg_base::guard::copy_opt((*c.xpay.add(ru)).cast::<u8>(), dst.cast::<u8>(), xl);
-                *d = dst as usize;
-            }
+            copy_opt(xp.cast::<u8>(), dst.cast::<u8>(), xl);
+            *d = dst as usize;
             true
-        } else if !c.tag.is_null() && (*c.tag.add(ru)) == SIFT_COLTAG_JNULL {
+        } else if opt_slice(c.tag, ru + 1).get(ru).copied() == Some(SIFT_COLTAG_JNULL) {
             let mut req = expr::F2AsJsonbDatum {
                 is_string: false,
                 ..Default::default()
@@ -350,8 +353,11 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, batch: *const CF2Batc
         }
         {
             crate::stats::colstat::sift_agg_vis_part(a.vis.as_mut_ptr().cast(), b.part.cast());
+            let any_mu: *mut MaybeUninit<u64> = any.cast();
+            let any_sl = opt_slice_mut(any_mu, words);
+            let (live_sl, maybe_sl) = (opt_slice(b.live, words), opt_slice(b.maybe, words));
             for w in 0..words {
-                *any.add(w) = *b.live.add(w) | *b.maybe.add(w);
+                any_sl[w].write(live_sl[w] | maybe_sl[w]);
             }
             hb.live = any;
             hb.maybe = b.maybe;
@@ -403,15 +409,17 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                     scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb)
                 });
                 let store = store.cast::<CSiftF2Store>();
-                let ncols = (*store).ncols;
+                let store_ref = &*store;
+                let ncols = store_ref.ncols;
                 let mut nan_leaves = ptr::null_mut();
 
                 pg_rs_call(ptr::null_mut(), |eb| {
                     nan_leaves = f2_palloc_in(ptr::null_mut(), (ncols.max(1)) as usize, true, eb);
                     crate::common::err_status(eb)
                 });
-                for i in 0..nleaves.max(0) as usize {
-                    *nan_leaves.cast::<bool>().add(*leaves.add(i) as usize) = true;
+                let nan_sl = opt_slice_mut(nan_leaves.cast::<bool>(), ncols.max(1) as usize);
+                for &leaf in opt_slice(leaves, nleaves.max(0) as usize) {
+                    nan_sl[leaf as usize] = true;
                 }
 
                 if q.recheck {

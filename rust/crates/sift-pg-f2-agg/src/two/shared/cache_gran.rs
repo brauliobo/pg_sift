@@ -1,5 +1,5 @@
 use super::cache::*;
-use crate::common::{call_eb, err_failed};
+use crate::common::err_failed;
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::elem::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::{
@@ -29,6 +29,7 @@ use sift_f2_agg::two_preagg::shared_coord::{
     SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 pub(crate) unsafe fn two_preagg_shared_sel_get(
     ctx: &mut CTwoPreaggCtx,
@@ -48,16 +49,15 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
     }
     unsafe {
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
-        let mapped_nn = if ctx.ext.is_null() {
-            0
-        } else {
-            (*ctx.ext).mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask
-        };
+        let mapped_nn = ctx
+            .ext
+            .as_ref()
+            .map_or(0, |e| e.mapped_notnull_elem_mask & !ctx.pb.gran_nn_mask);
         let sk = SharedSelKey {
             gran: SharedGranKey {
                 relid: sift_f2pg_two_rel_id(read_rel),
                 part_gen: read_gen,
-                sec_tag: (*ctx.pb.pp).sec_tag,
+                sec_tag: (&*ctx.pb.pp).sec_tag,
                 cube: ctx.pb.cube,
                 slot: read_slot,
                 spec_key: gran.read_key,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
         if err_failed(err) || comp_gran.ncells == 0 {
             return ptr::null_mut();
         }
-        let sc = Box::into_raw(Box::new(TwoSharedComp {
+        let mut sc = Box::new(TwoSharedComp {
             refs: 1,
             gran: comp_gran,
             ix: CTwoCompIndex {
@@ -152,12 +152,13 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
                 _pad: 0,
                 slots: ptr::null_mut(),
             },
-        }));
-        preagg_span_ref((*sc).gran.span);
+        });
+        preagg_span_ref(sc.gran.span);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh.span_cx);
-        let gptr = &raw const (*sc).gran;
-        two_preagg_build_comp_index(&ctx.pb, cdr, gptr, &mut (*sc).ix, err);
+        let gptr = &raw const sc.gran;
+        two_preagg_build_comp_index(&ctx.pb, cdr, gptr, &mut sc.ix, err);
         drop(_old_mcxt);
+        let sc = Box::into_raw(sc);
         if err_failed(err) {
             two_shared_comp_unref(sc);
             return ptr::null_mut();
@@ -193,14 +194,15 @@ unsafe fn two_preagg_shared_dim_get(
             return ptr::null_mut();
         }
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
-        let month_unit = if is_month && !ctx.ext.is_null() {
-            (*ctx.ext).month_unit as u8
+        let ext = ctx.ext.as_ref();
+        let month_unit = if is_month {
+            ext.map_or(TWO_MUNIT_MONTH as u8, |e| e.month_unit as u8)
         } else {
             TWO_MUNIT_MONTH as u8
         };
-        let month_shifted = is_month && !ctx.ext.is_null() && (*ctx.ext).month_shifted;
+        let month_shifted = is_month && ext.is_some_and(|e| e.month_shifted);
         let shift = if month_shifted {
-            (*ctx.ext).month_const_iv
+            ext.map_or_else(CInterval::default, |e| e.month_const_iv)
         } else {
             CInterval::default()
         };
@@ -208,7 +210,7 @@ unsafe fn two_preagg_shared_dim_get(
             gran: SharedGranKey {
                 relid: sift_f2pg_two_rel_id(read_rel),
                 part_gen: read_gen,
-                sec_tag: (*pb.pp).sec_tag,
+                sec_tag: (&*pb.pp).sec_tag,
                 cube: pb.cube,
                 slot: read_slot,
                 spec_key: gran.read_key,
@@ -260,13 +262,15 @@ unsafe fn two_preagg_shared_dim_get(
                 };
                 if u32::from(vec_type) == TWO_SVEC_STRVIEW {
                     let dict = &pb.dict[du];
-                    if value < 0 || value >= i64::from(dict.d.n) {
+                    let offs = opt_slice(dict.d.off, dict.d.n as usize + 1);
+                    let idx = usize::try_from(value).ok();
+                    let (Some(&o0), Some(&o1)) = (
+                        idx.and_then(|j| offs.get(j)),
+                        idx.and_then(|j| offs.get(j + 1)),
+                    ) else {
                         ok = false;
                         break;
-                    }
-                    let idx = value as usize;
-                    let o0 = *dict.d.off.add(idx);
-                    let o1 = *dict.d.off.add(idx + 1);
+                    };
                     vals[cu] = vstr_make(dict.d.bytes.cast::<u8>().add(o0 as usize), o1 - o0);
                 } else if u32::from(vec_type) == TWO_SVEC_I32 {
                     vals[cu].words[0] = (value as i32 as u32) as u64;
@@ -352,9 +356,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
             return Ok(ptr::null_mut());
         }
         let bytes: *mut u8 = if used > 0 {
-            call_eb(|eb| {
-                sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span, &mut *eb)
-            })?
+            sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span)?
         } else {
             ptr::null_mut()
         };
@@ -397,11 +399,13 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
         return;
     }
     unsafe {
+        let plan = &*ctx.plan;
         let mut m = f.key_mask;
         while m != 0 {
             let i = m.trailing_zeros() as usize;
             m &= m - 1;
             let (key, kind) = resolve_key_kind(ctx, i);
+            let kv_type = (&*ctx.keyvec[i]).r#type as u8;
             if (kind == TWO_KEY_MONTH || kind == TWO_KEY_SHIFTED_MONTH) && !f.has_const_month {
                 f.shared_dim[i] = two_preagg_shared_dim_get(
                     ctx,
@@ -412,7 +416,7 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
                     read_gen,
                     read_slot,
                     f.bind.eb.month_key_dim,
-                    (*ctx.keyvec[i]).r#type as u8,
+                    kv_type,
                     true,
                     f.shared_sel,
                 );
@@ -420,7 +424,7 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
                 let dim = if kind == TWO_KEY_ATTR {
                     f.bind.attr_dim[i]
                 } else {
-                    let idx = key.map_or((*ctx.plan).key_ecol[i], |k| k.idx) as usize;
+                    let idx = key.map_or(plan.key_ecol[i], |k| k.idx) as usize;
                     f.bind.cdim[idx]
                 };
                 if dim >= 0 {
@@ -433,7 +437,7 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
                         read_gen,
                         read_slot,
                         dim,
-                        (*ctx.keyvec[i]).r#type as u8,
+                        kv_type,
                         false,
                         f.shared_sel,
                     );
@@ -457,8 +461,11 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
         true
     };
     unsafe {
-        let rdim: *const u8 = if ctx.range_dim >= 0 && !(*ctx.u).pipe.is_null() {
-            (*(*ctx.u).pipe).dim[ctx.range_dim as usize].cast()
+        let u = &*ctx.u;
+        let rdim: *const u8 = if ctx.range_dim >= 0
+            && let Some(pipe) = u.pipe.as_ref()
+        {
+            pipe.dim[ctx.range_dim as usize].cast()
         } else {
             ptr::null()
         };
@@ -478,8 +485,8 @@ fn stored_plan_layout_calendar_viable(ctx: &CTwoPreaggCtx, st: &CSiftPreaggStore
                 if !sift_agg_preagg_date_bounds_month_viable(
                     rdim.cast(),
                     ctx.range_leaf,
-                    (*ctx.u).ps.pred,
-                    (*ctx.u).ps.npred,
+                    u.ps.pred,
+                    u.ps.npred,
                     c_int::from(cd.dim_leaf[d]),
                     ctx.allow_partial_month,
                     &mut decided,
@@ -526,10 +533,12 @@ pub(crate) fn two_preagg_ctx_needs_hybrid_month(ctx: &CTwoPreaggCtx) -> bool {
         return false;
     }
     unsafe {
+        let u = &*ctx.u;
         let aligned = ctx.range_dim >= 0
-            && !(*ctx.u).pipe.is_null()
-            && !(*(*ctx.u).pipe).dim[ctx.range_dim as usize].is_null()
-            && sift_agg_preagg_range_month_aligned((*(*ctx.u).pipe).dim[ctx.range_dim as usize]);
+            && u.pipe.as_ref().is_some_and(|pipe| {
+                let d = pipe.dim[ctx.range_dim as usize];
+                !d.is_null() && sift_agg_preagg_range_month_aligned(d)
+            });
         if aligned {
             return false;
         }

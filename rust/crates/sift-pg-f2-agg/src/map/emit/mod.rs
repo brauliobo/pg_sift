@@ -42,7 +42,11 @@ pub(super) unsafe fn map_where_eq_str(
 ) -> Option<(*const u8, u32)> {
     let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
     let has_eq = unsafe {
-        crate::map::contract::sift_pg_map_where_eq_str(eev, 0, &mut sp_bytes, &mut slen, err)
+        crate::common::or_err(
+            err,
+            crate::map::contract::sift_pg_map_where_eq_str(eev, 0, &mut sp_bytes, &mut slen),
+            false,
+        )
     };
     if !err_failed(err) && has_eq {
         Some((sp_bytes, slen))
@@ -98,9 +102,11 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
         let mr = &mut *m;
         let em = &(*mr.u).em;
         let p = &*em.pipe;
-        let nkeys = (*mr.spec).nkeys.max(0) as usize;
-        for i in 0..nkeys {
-            let k = &*(*mr.spec).key.add(i);
+        let spec = &*mr.spec;
+        let nkeys = spec.nkeys.max(0) as usize;
+        let key_slots = opt_slice(p.key_slot, nkeys);
+        let keyvecs = sift_pg_base::guard::opt_slice_mut(mr.keyvec, nkeys);
+        for (i, k) in opt_slice(spec.key, nkeys).iter().enumerate() {
             let slot_vec = if mr.rpay[i] >= 0 {
                 mr.rvec[i].len = n as u16;
                 ptr::addr_of_mut!(mr.rvec[i])
@@ -114,18 +120,17 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
             } else if k.derive == 0
                 && k.src == SAGG_SRC_DIM
                 && k.dim == SIFT_AGG_JOINED_DIM
-                && !mr.list_ext.is_null()
+                && let Some(le) = mr.list_ext.as_ref()
             {
-                let le = &*mr.list_ext;
                 let es = if k.slot >= 0 && k.slot < le.njexpr && !le.jexpr_elem_slot.is_null() {
-                    c_int::from(*le.jexpr_elem_slot.add(k.slot as usize))
+                    c_int::from(opt_slice(le.jexpr_elem_slot, le.njexpr as usize)[k.slot as usize])
                 } else {
                     -1
                 };
                 if es >= 0 {
                     ptr::addr_of_mut!(mr.ev[es as usize])
                 } else {
-                    *em.out.add(*p.key_slot.add(i) as usize)
+                    *em.out.add(key_slots[i] as usize)
                 }
             } else if mr.dim_ctx.ldim >= 0
                 && k.derive == 0
@@ -140,9 +145,9 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
             {
                 ptr::addr_of_mut!(mr.dim_ctx.kvec[k.slot as usize])
             } else {
-                *em.out.add(*p.key_slot.add(i) as usize)
+                *em.out.add(key_slots[i] as usize)
             };
-            *mr.keyvec.add(i) = slot_vec;
+            keyvecs[i] = slot_vec;
         }
     }
 }
@@ -218,9 +223,7 @@ pub(crate) unsafe fn map_dim_eval_jexpr_rs(
                             ins.as_ptr(),
                             bs,
                             ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
-                            err,
-                        );
-                        return_on_error!(err, Ok(()));
+                        )?;
                         if !mj.is_jexpr {
                             let dst_idx = (em.ncols + em.nel + mj.idx) as usize;
                             *em.out.add(dst_idx) = ptr::addr_of_mut!(mj.out_vec);
@@ -277,21 +280,21 @@ pub(crate) unsafe fn map_time_frac_impl(
     err: *mut SiftErrBuf,
 ) -> (f64, bool) {
     unsafe {
-        let vq = if !pb.is_null() {
-            (*pb).eb.vq
-        } else {
-            ptr::null()
-        };
+        let mr = &*m;
+        let pbr = pb.as_ref();
+        let vq = pbr.map_or(ptr::null(), |b| b.eb.vq);
         let mut slo = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
         let mut shi = [0i64; SIFT_PREAGG_VQUAL_MAX_SPANS];
         let mut nspans = 0usize;
-        if !vq.is_null() && !(*vq).always_true && (*vq).nspans > 0 {
-            let vqr = &*vq;
+        if let Some(vqr) = vq.as_ref()
+            && !vqr.always_true
+            && vqr.nspans > 0
+        {
             nspans = (vqr.nspans as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS);
             slo[..nspans].copy_from_slice(&vqr.lo[..nspans]);
             shi[..nspans].copy_from_slice(&vqr.hi[..nspans]);
-        } else if (*m).range_dim >= 0 {
-            let rdim = (*(*(*m).u).pipe).dim[(*m).range_dim as usize];
+        } else if mr.range_dim >= 0 {
+            let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
             if rdim.is_null() {
                 return (1.0, false);
             }
@@ -309,18 +312,21 @@ pub(crate) unsafe fn map_time_frac_impl(
             return (1.0, false);
         }
         let (mut z, mut has_z) = (SiftZone::default(), false);
-        if !o.gd.is_null() && !pb.is_null() && !(*pb).eb.vq_zones.is_null() {
-            let vz = &*(*pb).eb.vq_zones.add(o.g as usize);
+        if !o.gd.is_null()
+            && let Some(b) = pbr
+            && !b.eb.vq_zones.is_null()
+        {
+            let vz = &*b.eb.vq_zones.add(o.g as usize);
             if zone_has_int_range(vz) {
                 z = *vz;
                 has_z = true;
             }
         }
-        if !has_z && use_gran_zone && !o.gd.is_null() && (*m).range_leaf >= 0 {
+        if !has_z && use_gran_zone && !o.gd.is_null() && mr.range_leaf >= 0 {
             has_z = crate::map_helpers::map_offer_int_zone_at(
                 m,
                 o,
-                o.offer_leaf((*m).range_leaf),
+                o.offer_leaf(mr.range_leaf),
                 o.g,
                 &mut z,
             );
@@ -401,7 +407,8 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 let cdr = &*cd;
                 let sp = &mut *spec;
                 *sp = FromZeros::new_zeroed();
-                let nel = (*mr.u).nel.max(0) as usize;
+                let u = &*mr.u;
+                let nel = u.nel.max(0) as usize;
                 for c in 0..nel {
                     if ((mr.dims >> c) & 1) != 0 && mr.pb.cdim[c] >= 0 {
                         sp.dim_mask |= 1u16 << (mr.pb.cdim[c] as u32);
@@ -438,7 +445,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         m,
                         o,
                         c_int::from(leaf),
-                        if (o).is_null() { 0 } else { (*(o)).g },
+                        or.g,
                         &mut z,
                     );
                     if ok && !err_failed(err) {
@@ -447,17 +454,14 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         None
                     }
                 };
-                let npred = (*mr.u).ps.npred.max(0) as usize;
-                for (k, &d) in sift_pg_base::guard::opt_slice(mr.pb.eb.pred_dim, npred)
-                    .iter()
-                    .enumerate()
-                {
+                let npred = u.ps.npred.max(0) as usize;
+                for (k, &d) in opt_slice(mr.pb.eb.pred_dim, npred).iter().enumerate() {
                     if !(0..16).contains(&d) {
                         continue;
                     }
                     sp.dim_mask |= 1u16 << (d as u32);
                     if !or.rows_pass {
-                        let p = (*mr.u).ps.pred.add(k);
+                        let p = u.ps.pred.add(k);
                         sift_agg_preagg_apply_pred_bound(cd, mr.pb.dict.as_ptr(), d, p, spec);
                         if (*p).op == SIFT_COL_CMP_IN && cdr.dim_kind[d as usize] == SIFT_PDIM_INT64
                         {
@@ -480,10 +484,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                                 let mut lo = 0i64;
                                 let mut hi = 0i64;
                                 if crate::map::dim::sift_agg_map_in_zone_bounds(
-                                    (*(*(m)).u).ps.pred.add((k as i32) as usize),
-                                    &z,
-                                    &mut lo,
-                                    &mut hi,
+                                    p, &z, &mut lo, &mut hi,
                                 ) && !err_failed(err)
                                 {
                                     sift_agg_preagg_tighten_bound(
@@ -495,8 +496,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         }
                     }
                 }
-                if !mr.pb.eb.vq.is_null() {
-                    let vq = &*mr.pb.eb.vq;
+                if let Some(vq) = mr.pb.eb.vq.as_ref() {
                     for k in 0..(vq.nexcl.clamp(0, 32) as usize) {
                         let d = mr.pb.eb.excl_dim[k];
                         if (0..16).contains(&d) {
@@ -510,15 +510,14 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         }
                     }
                 }
-                if !mr.pb.eb.vq.is_null()
-                    && !(*mr.pb.eb.vq).always_true
-                    && (*mr.pb.eb.vq).nspans > 0
+                if let Some(vq) = mr.pb.eb.vq.as_ref()
+                    && !vq.always_true
+                    && vq.nspans > 0
                     && mr.pb.eb.vq_month_dim >= 0
                 {
-                    let vq = &*mr.pb.eb.vq;
                     let ns = (vq.nspans as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS);
                     apply_time_spans_impl(
-                        &mut *(m),
+                        mr,
                         cdr,
                         mr.pb.eb.vq_month_dim,
                         &vq.lo[..ns],
@@ -526,7 +525,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         sp,
                     );
                 } else if mr.range_dim >= 0 && mr.pb.eb.range_month_dim >= 0 {
-                    let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
+                    let rdim = (*u.pipe).dim[mr.range_dim as usize];
                     if !rdim.is_null() {
                         let nrng = crate::abi_readers::rdim_nrng(rdim.cast()) as usize;
                         if nrng > 0 && nrng <= SIFT_PREAGG_VQUAL_MAX_SPANS {
@@ -546,7 +545,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                             }
                             if all_ok {
                                 apply_time_spans_impl(
-                                    &mut *(m),
+                                    mr,
                                     cdr,
                                     mr.pb.eb.range_month_dim,
                                     &rlo[..nrng],

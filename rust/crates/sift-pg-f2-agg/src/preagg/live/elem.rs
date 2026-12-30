@@ -401,17 +401,14 @@ pub(crate) unsafe fn elem_live_subtract_rs(
         gr.borrowed = false;
         gr.span = ptr::null_mut();
         if n > 0 {
-            let ok_sub = call_eb(|eb| {
-                pp_preagg_v2_subtract(
-                    cd.cast_mut().cast(),
-                    ptr::from_mut(gr).cast(),
-                    view_buf.as_mut_ptr().cast(),
-                    rows.as_mut_ptr().cast(),
-                    u64::from(n),
-                    ptr::from_ref(&reads) as usize as u64,
-                    eb,
-                )
-            })?;
+            let ok_sub = pp_preagg_v2_subtract(
+                cd.cast(),
+                ptr::from_mut(gr).cast(),
+                view_buf.as_mut_ptr().cast(),
+                rows.as_mut_ptr().cast(),
+                u64::from(n),
+                ptr::from_ref(&reads) as usize as u64,
+            )?;
             if !ok_sub {
                 return Ok(false);
             }

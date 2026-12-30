@@ -56,22 +56,20 @@ pub(crate) unsafe fn sift_f2_agg_unit_weights(w: *const c_void) -> bool {
 }
 pub(crate) unsafe fn sift_f2_agg_has_key(keys: *const c_void, nkeys: c_int, attno: i16) -> bool {
     unsafe {
-        let keys = keys.cast::<CScanKeyData>();
-        (0..nkeys.max(0) as usize).any(|i| {
-            let key = keys.add(i);
-            (*key).sk_attno == attno && (*key).sk_flags & SK_ROW_HEADER == 0
-        })
+        let kp: *const CScanKeyData = keys.cast();
+        opt_slice(kp, nkeys.max(0) as usize)
+            .iter()
+            .any(|key| key.sk_attno == attno && key.sk_flags & SK_ROW_HEADER == 0)
     }
 }
 pub unsafe extern "C" fn sift_agg_fold_cols(
     s: *const sift_abi::handles::SiftAggScan,
     n: *mut c_int,
 ) -> *const sift_pg_agg_exec::abi::spec::CSiftAggFoldCol {
-    let scan = s.cast::<CAggScan>();
-
     unsafe {
-        *n = (*scan).nstore;
-        (*scan).fold_cols.cast()
+        let scan = &*s.cast::<CAggScan>();
+        *n = scan.nstore;
+        scan.fold_cols.cast()
     }
 }
 unsafe fn alloc_table_nan_leaves(s: *const c_void, nleaves: c_int) -> *mut bool {
@@ -157,9 +155,9 @@ unsafe fn scope_table_unit_quals(
     quals_out: &mut CSiftStoreQuals,
 ) -> bool {
     unsafe {
-        let scan = s.cast::<CAggScan>();
-        let spec = (*scan).spec;
-        let w = (*spec).scope_weights;
+        let scan = &mut *s.cast::<CAggScan>();
+        let spec = &*scan.spec;
+        let w = spec.scope_weights;
         if !sift_f2_agg_unit_weights(w) {
             return false;
         }
@@ -177,7 +175,7 @@ unsafe fn scope_table_unit_quals(
         if typid != INT2OID && typid != INT4OID && typid != INT8OID {
             return false;
         }
-        let leaf = *store.att_first.add(attno as usize);
+        let leaf = opt_slice(store.att_first, attno as usize + 1)[attno as usize];
         if leaf < 0 {
             return false;
         }
@@ -185,7 +183,7 @@ unsafe fn scope_table_unit_quals(
         let n = entries.iter().filter(|entry| entry.count != 0).count();
         let copy = spec_buf.insert(Box::new(*spec));
         copy.scope_weights = ptr::null();
-        (*scan).spec = &**copy;
+        scan.spec = &**copy;
         *quals_out = *quals;
         if n == 0 {
             quals_out.possible = false;
@@ -288,15 +286,16 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
             }
             let o = &mut *host_alloc_in(ptr::null_mut(), size_of::<CSiftStoreScanOpts>(), 8, true)
                 .cast::<CSiftStoreScanOpts>();
-            bind_table_rows(s, &*store, rel, snap, star)?;
+            let store_ref = &*store;
+            bind_table_rows(s, store_ref, rel, snap, star)?;
             let mut nleaves = 0i32;
             let leaves = sift_f2_agg_scan_leaves(s, &mut nleaves);
             agg_scan.leaves = leaves;
             let spec = agg_scan.spec;
             let stats = agg_scan.stats;
             let tid_range = (*spec).tid_range;
-            let nan_leaves = alloc_table_nan_leaves(s, (*store).ncols);
-            let dict_leaves = alloc_table_dict_leaves(s, (*store).ncols)?;
+            let nan_leaves = alloc_table_nan_leaves(s, store_ref.ncols);
+            let dict_leaves = alloc_table_dict_leaves(s, store_ref.ncols)?;
             o.rel = rel;
             o.store = store;
             o.snap = snap;
@@ -310,7 +309,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
             o.grans = &raw mut agg_scan.grans;
             o.tids_unneeded = agg_scan.rows.is_null() && !agg_scan.members && !tid_range;
             o.deferred_leaves = true;
-            table_merge_ext(spec.cast(), rel, &*store, o)?;
+            table_merge_ext(spec.cast(), rel, store_ref, o)?;
             table_set_bound(s, o);
             scan_prune_inputs(o, spec.cast(), rel, star, stats.cast())?;
             let preagg = if agg_scan.emit.is_some()
@@ -323,7 +322,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_morsels(
                         s,
                         ptr::null_mut(),
                         snap,
-                        (*store).att_first,
+                        store_ref.att_first,
                         ptr::null_mut(),
                         false,
                         ptr::null(),
@@ -372,14 +371,16 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
             if store.is_null() {
                 return Ok(());
             }
+            let store_ref = &*store;
+            let qr = &*quals;
             let mut quals_copy = CSiftStoreQuals::default();
-            let use_q =
-                if scope_table_unit_quals(s, &*store, &*quals, &mut spec_buf, &mut quals_copy) {
-                    &quals_copy
-                } else {
-                    &*quals
-                };
-            if (*quals).recheck {
+            let use_q = if scope_table_unit_quals(s, store_ref, qr, &mut spec_buf, &mut quals_copy)
+            {
+                &quals_copy
+            } else {
+                qr
+            };
+            if qr.recheck {
                 return call_eb(|eb| {
                     sift_f2as_pg_err_raise(
                         2,
@@ -392,9 +393,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                 });
             }
             let agg_scan = &mut *scan;
-            let spec = agg_scan.spec;
+            let spec = &*agg_scan.spec;
             let stats = agg_scan.stats;
-            let tid_range = (*spec).tid_range;
+            let tid_range = spec.tid_range;
             let mut o = CSiftStoreScanOpts {
                 rel,
                 store,
@@ -403,23 +404,23 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                 npreds: use_q.npreds,
                 skip_gens: skip,
                 nskip_gens: nskip,
-                row_mask: (*spec).cpu_rows,
+                row_mask: spec.cpu_rows,
                 router: agg_scan.router,
                 grans: &raw mut agg_scan.grans,
                 tid_range,
-                tid_lo: (*spec).tid_lo,
-                tid_hi: (*spec).tid_hi,
+                tid_lo: spec.tid_lo,
+                tid_hi: spec.tid_hi,
                 ..Default::default()
             };
-            bind_table_rows(s, &*store, rel, snap, star)?;
+            bind_table_rows(s, store_ref, rel, snap, star)?;
             let pipe = agg_scan.pipe;
             let reads =
                 use_q.possible && (pipe.is_null() || !sift_f2as_pg_agg_star_joins_none(star));
             o.leaves = sift_f2_agg_scan_leaves(s, &mut o.nleaves);
-            scan_prune_inputs(&mut o, spec.cast(), rel, star, stats.cast())?;
-            table_merge_ext(spec.cast(), rel, &*store, &mut o)?;
-            o.nan_leaves = alloc_table_nan_leaves(s, (*store).ncols);
-            o.dict_leaves = alloc_table_dict_leaves(s, (*store).ncols)?;
+            scan_prune_inputs(&mut o, agg_scan.spec.cast(), rel, star, stats.cast())?;
+            table_merge_ext(agg_scan.spec.cast(), rel, store_ref, &mut o)?;
+            o.nan_leaves = alloc_table_nan_leaves(s, store_ref.ncols);
+            o.dict_leaves = alloc_table_dict_leaves(s, store_ref.ncols)?;
             if next_chunk.is_null() && sift_f2_agg_can_part_dict(s) {
                 o.part_dict_sink = sift_f2as_pg_part_dict_offer_fn().cast_mut();
             }
@@ -440,7 +441,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                         s,
                         rel,
                         snap,
-                        (*store).att_first,
+                        store_ref.att_first,
                         star,
                         want_cover,
                         o.preds,
@@ -458,7 +459,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                 }
             }
             table_set_bound(s, &mut o);
-            if (*spec).derived_preagg == 0
+            if spec.derived_preagg == 0
                 && o.row_mask.is_null()
                 && scope_member.is_null()
                 && use_q.possible
@@ -468,7 +469,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                 && (!group.is_null()) != (!rows.is_null())
             {
                 call_eb(|eb| {
-                    sift_f2as_pg_agg_par_attach(s, rel, snap, (*store).att_first, &mut o, &mut *eb);
+                    sift_f2as_pg_agg_par_attach(s, rel, snap, store_ref.att_first, &mut o, &mut *eb);
                 })?;
             }
             let sink_fn = sift_f2as_pg_agg_sink_fn();
@@ -480,8 +481,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                     sift_f2as_pg_call_chunk_fn(next_chunk, chunk_arg, &mut bridge, eb)
                 })? {
                     let ntids = (*bridge.cast::<sift_pg_base::abi::engine::SiftTidBridge>()).ntids;
-                    (*stats).chunks += 1;
-                    (*stats).bridge_tids += ntids;
+                    let st = &mut *stats;
+                    st.chunks += 1;
+                    st.bridge_tids += ntids;
                     o.bridge = bridge.cast();
                     call_eb(|eb| sift_f2as_pg_store_scan_sink(&o, sink_fn, s, &mut *eb))?;
                 }
@@ -636,38 +638,40 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_batch_scored(
             let scan = &mut *s.cast::<CAggScan>();
             call_eb(|eb| sift_f2as_pg_agg_fold_batch_begin(s, vm_trusted, vm_arg, eb))?;
             let (stats, recheck, recheck_arg) = (scan.stats, scan.recheck, scan.recheck_arg);
-            let bs = &raw mut scan.bs;
-            let bs_mask = (&raw mut (*bs).mask).cast::<u64>();
+            let total_u = total.max(0) as usize;
+            let tids = opt_slice(tid, total_u);
+            let maybes = opt_slice(maybe, if maybe.is_null() { 0 } else { total_u.div_ceil(64) });
             for off in (0..total).step_by(VEC_LEN) {
                 let n = (VEC_LEN as c_int).min(total - off);
                 (*stats).batches += 1;
                 call_eb(|eb| {
                     sift_f2as_pg_agg_vet_slice(s, ptr::null(), live, tid, SIFT_VET_VM, off, n, eb);
                 })?;
-                if !maybe.is_null() {
+                let bs = &mut (*s.cast::<CAggScan>()).bs;
+                if !maybes.is_empty() {
                     let words = (n as usize).div_ceil(64).min(VEC_WORDS);
-                    let mut n_active = (*bs).n_active;
+                    let mut n_active = bs.n_active;
                     for w in 0..words {
                         let rem = (n as usize) - w * 64;
                         let lim = if rem >= 64 { !0u64 } else { (1u64 << rem) - 1 };
-                        let mut bits = (*maybe.add((off as usize) / 64 + w)) & lim;
+                        let mut bits = maybes[(off as usize) / 64 + w] & lim;
                         while bits != 0 {
                             let bit = bits.trailing_zeros() as usize;
                             bits &= bits - 1;
                             let r = w * 64 + bit;
-                            let t = *tid.add((off as usize) + r);
+                            let t = tids[(off as usize) + r];
                             if call_eb(|eb| {
                                 sift_f2as_pg_agg_recheck_row(recheck, recheck_arg, t, eb)
                             })? {
-                                *bs_mask.add(w) |= 1u64 << (r & 63);
+                                bs.mask[w] |= 1u64 << (r & 63);
                                 n_active += 1;
                             }
                         }
                     }
-                    (*bs).n_active = n_active;
-                    (*bs).all_active = i32::from(n_active) == n;
+                    bs.n_active = n_active;
+                    bs.all_active = i32::from(n_active) == n;
                 }
-                if (*bs).n_active > 0 {
+                if bs.n_active > 0 {
                     call_eb(|eb| {
                         sift_f2as_pg_agg_fold_slice(s, views, score, tid, 0, off, n, eb);
                     })?;

@@ -65,16 +65,15 @@ pub(crate) unsafe fn cd_granule_digest(
     store: *const u8,
 ) -> Result<[u64; 3], SiftError> {
     let mut d = super::host::CSiftPreaggCdDigest::default();
-    call_eb(|eb| unsafe {
+    unsafe {
         pp_preagg_cd_granule_digest(
-            patch.cast_mut().cast(),
-            inputs.cast_mut().cast(),
+            patch.cast(),
+            inputs.cast(),
             store.cast_mut().cast(),
             ptr::addr_of_mut!(d).cast(),
             bloom,
-            eb,
         )
-    })?;
+    }?;
     Ok([d.h0, d.h1, d.delta_cut])
 }
 #[inline]
@@ -338,10 +337,7 @@ pub unsafe extern "C" fn sift_preagg_record_open(
     unsafe {
         run_pg_res(ptr::null_mut(), || {
             let tag = sift_preagg_record_section(stored, record, o);
-            Ok(call_eb(|eb| {
-                pp_preagg_part_open_section(rel.cast(), part.cast_mut().cast(), u64::from(tag), eb)
-            })?
-            .map_or(ptr::null_mut(), |p| p.cast()))
+            Ok(pp_preagg_part_open_section(rel.cast(), part.cast(), u64::from(tag))?.cast())
         })
     }
 }
@@ -383,7 +379,7 @@ pub(crate) unsafe fn stored_scan_inner(sr: &mut CSiftPreaggStored) -> Result<(),
         if !sr.scanned {
             let oid = rel_info(sr.index, false)?.oid;
             sift_r3_pg_count_index_scan(sr.index);
-            call_eb(|eb| pp_agg_note_preagg_used(u64::from(oid), eb))?;
+            pp_agg_note_preagg_used(u64::from(oid))?;
             sift_maint_rel_obs_note_preagg(pg_env().dbid, oid, 1, 0, 0);
             sr.scanned = true;
         }
@@ -478,10 +474,7 @@ pub(crate) unsafe fn live_parts_inner(
             // (base == heap, rd_index == NULL); only a sift_col index needs
             // delete-tracking readiness on its heap.
             let del_heard = vis == SPV_LIVE_DV
-                && (is_table
-                    || call_eb(|eb| {
-                        pp_f2_deletes_heard(base.cast(), heap.cast(), snap.cast(), eb)
-                    })?);
+                && (is_table || pp_f2_deletes_heard(base.cast(), heap.cast(), snap.cast())?);
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
             let tail_ref = plan_view.tail(seg);
             let has_pdel_and_cd =

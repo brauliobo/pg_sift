@@ -498,14 +498,7 @@ pub unsafe fn sift_agg_totals_try_granule(
             *tr.accs.add(j) = acc;
         }
         let do_merge = nrows > 0 || !tr.constant_groups;
-        sift_f2e_pg_totals_merge_cells(
-            tr.group,
-            tr.accs,
-            tr.stats.cast(),
-            nrows,
-            do_merge,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        let _ = sift_f2e_pg_totals_merge_cells(tr.group, tr.accs, tr.stats.cast(), nrows, do_merge);
         true
     }
 }

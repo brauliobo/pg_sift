@@ -8,7 +8,6 @@ pub(crate) use crate::leaf::ops::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
@@ -226,23 +225,9 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         } else {
             dead_out
         };
-        let mut loaded_n = n;
-        let (mut bytes_comp, mut any_dead) = (0u64, false);
-        sift_f2e_pg_bridge_load_tids(
-            rel,
-            cd_map,
-            g,
-            lg,
-            v,
-            dg,
-            snap,
-            tids,
-            dead,
-            &mut loaded_n,
-            &mut bytes_comp,
-            &mut any_dead,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        let (loaded_n, bytes_comp, any_dead) =
+            sift_f2e_pg_bridge_load_tids(rel, cd_map, g, lg, v, dg, snap, tids, dead)
+                .unwrap_or((n, 0, false));
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores =

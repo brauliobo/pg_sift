@@ -8,7 +8,6 @@ use crate::source::predicate_sets::CSiftArrImg;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::abi::consts::SIFT_ARR_TEXT;
 use sift_pg_table::col::api::{sift_arr_img_next, sift_arr_img_open};
@@ -194,13 +193,7 @@ pub unsafe fn sift_f2_pull_image_group(p: *mut c_void, g: c_int) {
         if img.is_null() || tag.is_null() {
             return;
         }
-        sift_f2e_pg_pull_read_and_patch_images(
-            p,
-            iv.leaf,
-            img,
-            tag,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        sift_f2e_pg_pull_read_and_patch_images(p, iv.leaf, img, tag);
         sift_f2_pull_image_elems(p, g, img, tag);
     }
 }

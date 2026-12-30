@@ -53,9 +53,11 @@ fn ldim_lookup_impl(d: &CSiftStarDim, key: i64) -> u32 {
         let ht_cap = d.ht_cap as usize;
         let nkeys = d.shape.nkeys.max(0) as usize;
         let head = opt_slice(d.head, ht_cap);
+        let nr = d.nrows.max(0) as usize;
         ldim_hash_probe(nkeys, ht_cap, head, key, |r0, k, kval| {
-            let is_null = *d.null[k].add(r0 as usize) != 0;
-            !is_null && *d.col[k].add(r0 as usize) == kval as u64
+            let ri = r0 as usize;
+            let is_null = opt_slice(d.null[k], nr)[ri] != 0;
+            !is_null && opt_slice(d.col[k], nr)[ri] == kval as u64
         })
     }
 }
@@ -75,7 +77,7 @@ pub(crate) unsafe fn sift_agg_map_bind_notnull(
         pbr.nn_meas = -1;
         if mr.nn_col >= 0 {
             let raw = (*(*mr.spec).ext).elem.col_leaf[mr.nn_col as usize];
-            let leaf = (*o).offer_leaf(raw);
+            let leaf = (&*o).offer_leaf(raw);
             pbr.nn_dim = sift_agg_preagg_find_dim(cd, leaf);
             pbr.nn_meas = sift_agg_preagg_find_meas(cd, leaf);
             return pbr.nn_dim >= 0 || pbr.nn_meas >= 0;
@@ -88,19 +90,17 @@ pub(crate) unsafe fn sift_agg_map_cell_notnull(
     _cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
-    if grp.is_null() {
+    let Some(gr) = (unsafe { grp.as_ref() }) else {
         return false;
-    }
+    };
     unsafe {
-        let pbr = &*pb;
-        if pbr.nn_dim >= 0 {
-            return (((*grp).dim_null_mask >> (pbr.nn_dim as u32)) & 1) == 0;
+        if pb.nn_dim >= 0 {
+            return ((gr.dim_null_mask >> (pb.nn_dim as u32)) & 1) == 0;
         }
-        if pbr.nn_meas < 0 {
+        if pb.nn_meas < 0 {
             return true;
         }
-        let pm = pag_measure(grp, pbr.nn_meas);
-        (*pm).count_nonnull != 0
+        (*pag_measure(grp, pb.nn_meas)).count_nonnull != 0
     }
 }
 pub(crate) unsafe fn sift_agg_map_budget_note_reject(
@@ -163,13 +163,15 @@ pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
             return ptr::null();
         }
         let mr = &*m;
-        if mr.dim_ctx.ldim >= 0 {
-            let ldim = (*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
-            if !ldim.is_null() && !(*ldim).exact.is_null() && (*ldim).nexact > 0 {
-                *n_out = (*ldim).nexact;
-
-                return (*ldim).exact;
-            }
+        if mr.dim_ctx.ldim >= 0
+            && let Some(ldim) = (*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize]
+                .cast::<CSiftStarDim>()
+                .as_ref()
+            && !ldim.exact.is_null()
+            && ldim.nexact > 0
+        {
+            *n_out = ldim.nexact;
+            return ldim.exact;
         }
         if !mr.dim_ctx.mem_in_vals.is_null() && mr.dim_ctx.mem_in_nvals > 0 {
             *n_out = mr.dim_ctx.mem_in_nvals;
@@ -204,11 +206,12 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
     }
     let (mut first, mut cnt) = (0u32, nvals);
     unsafe {
-        if !z.is_null()
+        let vs = opt_slice(vals, nvals as usize);
+        if let Some(zr) = z.as_ref()
             && !sift_agg_map_i64_zone_slice(
-                opt_slice(vals, nvals as usize),
-                (*z).min_bits as i64,
-                (*z).max_bits as i64,
+                vs,
+                zr.min_bits as i64,
+                zr.max_bits as i64,
                 &mut first,
                 &mut cnt,
             )
@@ -216,10 +219,10 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
             sift_agg_preagg_tighten_bound(spec, d, false, true, true, 1, true, 0);
             return;
         }
-        let lo = *vals.add(first as usize);
-        let hi = *vals.add((first + cnt - 1) as usize);
+        let lo = vs[first as usize];
+        let hi = vs[(first + cnt - 1) as usize];
         sift_agg_preagg_tighten_bound(spec, d, false, true, true, lo, true, hi);
-        let db = &mut (*spec).dim_bound[d as usize];
+        let db = &mut (&mut *spec).dim_bound[d as usize];
         if cnt > 1 && (cnt as usize) <= VEC_LEN && db.nspans == 0 {
             db.nspans = cnt as u16;
             db.span_lo = vals.add(first as usize);
@@ -279,8 +282,9 @@ pub(crate) unsafe fn map_select_in_pred_rs(
         }
         unsafe {
             let mr = &mut *m;
-            let npred = (*mr.u).ps.npred.max(0) as usize;
-            let preds = opt_slice((*mr.u).ps.pred, npred);
+            let ps = &(*mr.u).ps;
+            let npred = ps.npred.max(0) as usize;
+            let preds = opt_slice(ps.pred, npred);
             let cols = opt_slice(schema_cols, ncols as usize);
             let mut elig = vec![false; npred];
             let mut leaves = vec![-1i32; npred];
@@ -406,29 +410,31 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                     let or = &*o;
                     let nreq = mr.dim_ctx.nreq.max(0) as usize;
                     let (exc, nexc) = (mr.pb.pbind.exc, mr.pb.pbind.nexc);
+                    let rz = sift_pg_base::guard::opt_slice_mut(mr.pb.db.req_zones, nreq);
+                    let rzd = sift_pg_base::guard::opt_slice_mut(mr.pb.db.req_zones_done, nreq);
                     for i in 0..nreq {
                         mr.req_const_null[i] = false;
                         mr.req_const_val[i] = 0;
                         if mr.pb.db.req[i].dim >= 0 {
                             continue;
                         }
-                        if or.gd.is_null() {
+                        let Some(gd) = or.gd.as_ref() else {
                             return Ok(());
-                        }
+                        };
                         let phys = mr.pb.db.req[i].phys_leaf;
-                        if !*mr.pb.db.req_zones_done.add(i) {
+                        if !rzd[i] {
                             let zs =
                                 crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.bcx, phys);
                             return_on_error!(err, Ok(()));
-                            *mr.pb.db.req_zones.add(i) = zs;
-                            *mr.pb.db.req_zones_done.add(i) = true;
+                            rz[i] = zs;
+                            rzd[i] = true;
                         }
-                        let zp = *mr.pb.db.req_zones.add(i);
+                        let zp = rz[i];
                         if zp.is_null() || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
                             return Ok(());
                         }
                         let z = &*zp.add(or.g as usize);
-                        let gd_nrows = u32::from((*or.gd).nrows);
+                        let gd_nrows = u32::from(gd.nrows);
                         if z.nnull == gd_nrows {
                             if i as i32 == mr.dim_ctx.ldim_req {
                                 *pruned = true;
@@ -545,6 +551,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
         if !mr.dim_ctx.month_shifted {
             return true;
         }
+        let gr = &*gran;
         let csize = (*cd).cell_size();
         let check_shift = |mp: &CMapPreagg, d0: i32, prow: u32| -> bool {
             let mut iv = [0u8; 16];
@@ -564,12 +571,12 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
             let mut out = 0i32;
             sift_agg_shift_date(d0, iv.as_ptr().cast(), &mut out)
         };
-        for c in 0..(*gran).ncells {
-            let grp = (*gran)
+        for c in 0..gr.ncells {
+            let grp = gr
                 .cells
                 .add((c as usize) * csize)
                 .cast::<CSiftPreaggGroupHdr>();
-            if (*grp).row_count == 0 || !sift_agg_map_cell_passes(m, o, cd, grp) {
+            if (&*grp).row_count == 0 || !sift_agg_map_cell_passes(m, o, cd, grp) {
                 continue;
             }
             if mr.dim_ctx.ldim >= 0 && sift_agg_map_dim_ldim_first(m, grp) == 0 {
@@ -596,8 +603,8 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
                 }
                 continue;
             }
-            for p in 0..cmatch {
-                if !check_shift(mr, d0, *mr.match_rows.add(p as usize)) {
+            for &prow in opt_slice(mr.match_rows, cmatch as usize) {
+                if !check_shift(mr, d0, prow) {
                     return false;
                 }
             }
@@ -613,7 +620,7 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_first(
         return 0;
     }
     unsafe {
-        let mr = &*m;
+        let (mr, gr) = (&*m, &*grp);
         let lreq = mr.dim_ctx.ldim_req as usize;
         let rb = &mr.pb.db.req[lreq];
         let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
@@ -624,10 +631,10 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_first(
                 ldim_lookup_impl(dim, mr.req_const_val[lreq])
             };
         }
-        if (((*grp).dim_null_mask >> (rb.dim as u32)) & 1) != 0 {
+        if ((gr.dim_null_mask >> (rb.dim as u32)) & 1) != 0 {
             return 0;
         }
-        ldim_lookup_impl(dim, (*grp).keys[rb.dim as usize])
+        ldim_lookup_impl(dim, gr.keys[rb.dim as usize])
     }
 }
 pub(crate) unsafe fn sift_agg_map_dim_ldim_next(m: *const CMapPreagg, dr: u32) -> u32 {
@@ -635,11 +642,13 @@ pub(crate) unsafe fn sift_agg_map_dim_ldim_next(m: *const CMapPreagg, dr: u32) -
         return 0;
     }
     unsafe {
-        let dim = &*(*(*(*m).u).pipe).dim[(*m).dim_ctx.ldim as usize].cast::<CSiftStarDim>();
+        let mr = &*m;
+        let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
         if dim.dense {
             0
         } else {
-            *dim.next.add((dr - 1) as usize)
+            let ri = (dr - 1) as usize;
+            opt_slice(dim.next, ri + 1)[ri]
         }
     }
 }

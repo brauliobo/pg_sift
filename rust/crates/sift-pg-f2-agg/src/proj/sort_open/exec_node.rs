@@ -173,7 +173,7 @@ unsafe fn sort_begin_scan(
             )?;
         }
         if br.scan.is_null() {
-            call_eb(|eb| ps_fallback_scan(node, br, heap, snap, &mut *eb))?;
+            ps_fallback_scan(node, br, heap, snap)?;
         }
         Ok(())
     }
@@ -186,7 +186,7 @@ unsafe fn sort_end_scan(b: *mut CProjSortBody) -> Result<(), SiftError> {
             br.scan = ptr::null_mut();
         }
         sift_r3_rs_vet_cache_end(&mut br.vet_cache)?;
-        call_eb(|eb| ps_cleanup(b, &mut *eb))?;
+        ps_cleanup(b)?;
         if !br.cx.is_null() {
             pg_try(|eb| sift_host_pg_mcxt_delete(br.cx, eb))?;
             br.cx = ptr::null_mut();
@@ -221,7 +221,7 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
                 return Ok(());
             }
             let ok = if quals {
-                call_eb(|eb| ps_eval_qual(arg.cast(), br.vet_slot, &mut *eb))?
+                ps_eval_qual(arg.cast(), br.vet_slot)?
             } else {
                 true
             };
@@ -341,20 +341,17 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
             }
             let s = &*br.spec;
             if !s.table {
-                br.index = call_eb(|eb| pp_index_open(s.indexoid, ACCESS_SHARE_LOCK, eb))?.cast();
+                br.index = pp_index_open(s.indexoid, ACCESS_SHARE_LOCK)?.cast();
             }
             if s.derivedoid != 0 {
-                br.derived =
-                    call_eb(|eb| pp_index_open(s.derivedoid, ACCESS_SHARE_LOCK, eb))?.cast();
+                br.derived = pp_index_open(s.derivedoid, ACCESS_SHARE_LOCK)?.cast();
             }
             let owner = if !br.index.is_null() {
                 br.index
             } else {
                 ni.arg3
             };
-            if let Some(p) = call_eb(|eb| pp_f2_store_open_owner(owner.cast(), eb))? {
-                br.store = p.cast();
-            }
+            br.store = pp_f2_store_open_owner(owner.cast())?.cast();
             Ok(())
         });
     }
@@ -367,10 +364,10 @@ pub unsafe extern "C" fn sift_rs_projsort_end(node: *mut sift_abi::PgCustomScanS
             sort_end_scan(b)?;
             let br = &mut *b;
             if !br.derived.is_null() {
-                call_eb(|eb| pp_index_close(br.derived.cast(), ACCESS_SHARE_LOCK, eb))?;
+                pp_index_close(br.derived.cast(), ACCESS_SHARE_LOCK)?;
             }
             if !br.index.is_null() {
-                call_eb(|eb| pp_index_close(br.index, ACCESS_SHARE_LOCK, eb))?;
+                pp_index_close(br.index, ACCESS_SHARE_LOCK)?;
             }
             Ok(())
         });
@@ -406,7 +403,7 @@ pub unsafe extern "C" fn sift_rs_projsort_explain(
             } else {
                 (*br.spec).proj.as_ptr()
             };
-            call_eb(|eb| ps_explain(br, es, pname, &st, &mut *eb))
+            ps_explain(br, es, pname, &st)
         });
     }
 }

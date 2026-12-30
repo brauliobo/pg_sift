@@ -52,8 +52,9 @@ pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_
         });
         let raw = (&mut *bx) as *mut TwoGranSetBox;
         bx.cb.arg = raw.cast();
+        let cb_ptr = &raw mut bx.cb;
         let leaked = Box::into_raw(bx);
-        unsafe { sift_f2pg_two_mcxt_reg_cb(cx, &raw mut (*leaked).cb) };
+        unsafe { sift_f2pg_two_mcxt_reg_cb(cx, cb_ptr) };
         out = leaked.cast();
     });
     out
@@ -101,18 +102,18 @@ pub(crate) unsafe fn two_preagg_pair_gran_ok(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    let s = if ctx.ext.is_null() {
-        ptr::null()
-    } else {
-        unsafe { (*ctx.ext).pair_check_grans as *const u8 }
+    let s = unsafe {
+        ctx.ext
+            .as_ref()
+            .map_or(ptr::null(), |e| e.pair_check_grans as *const u8)
     };
     s.is_null() || unsafe { gran_set_contains(s.cast(), o) }
 }
 pub(crate) unsafe fn two_preagg_pair_note_gran(ctx: &CTwoPreaggCtx, o: *const CSiftF2GranOffer) {
     unsafe {
         two_preagg_gran_set_add(ctx.served.cast(), o);
-        if !ctx.ext.is_null() {
-            two_preagg_gran_set_add((*ctx.ext).pair_ok_grans.cast(), o);
+        if let Some(ext) = ctx.ext.as_ref() {
+            two_preagg_gran_set_add(ext.pair_ok_grans.cast(), o);
         }
     }
 }
@@ -247,11 +248,11 @@ unsafe fn bind_attr_key(
         };
         let mut d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(kind));
         if d < 0 && !is_str && typid == TWO_PG_DATEOID && raw_leaf >= 0 {
-            let col_type = {
-                let sc = &*offer.schema.cast::<CSiftColSchema>();
-                (*sc.cols.add(raw_leaf as usize)).r#type
-            };
-            if col_type == TWO_COLT_DATE {
+            let sc = &*offer.schema.cast::<CSiftColSchema>();
+            if opt_slice(sc.cols, (raw_leaf as usize) + 1)
+                .get(raw_leaf as usize)
+                .is_some_and(|c| c.r#type == TWO_COLT_DATE)
+            {
                 d = sift_agg_preagg_find_dim_kind(cd, phys, u32::from(TWO_PDIM_DATE_DAY));
             }
         }
@@ -307,12 +308,9 @@ fn match_companion_cube(
         };
         pb.comp_filter_dim = fdim;
         if pb.nn_meas >= 0 {
-            let nn_phys = {
-                let nn_ecol = (*ctx.ext).elem_notnull_cols.trailing_zeros() as usize;
-                let raw = (*(*ctx.inner_spec).ext).elem.col_leaf[nn_ecol];
-                offer_leaf(o, raw)
-            };
-            pb.comp_nn_meas = sift_agg_preagg_find_meas(cand, nn_phys);
+            let nn_ecol = (&*ctx.ext).elem_notnull_cols.trailing_zeros() as usize;
+            let raw = (&*(&*ctx.inner_spec).ext).elem.col_leaf[nn_ecol];
+            pb.comp_nn_meas = sift_agg_preagg_find_meas(cand, offer_leaf(o, raw));
             if pb.comp_nn_meas < 0 {
                 return false;
             }
@@ -347,19 +345,25 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
     }
     unsafe {
         let (ext, offer, cdr) = (&*ctx.ext, &*o, &*cd);
+        let inner_elem = &(&*(&*ctx.inner_spec).ext).elem;
+        let outer = &*ctx.outer_spec;
+        let ux = &*(&*ctx.u).x;
         if ext.mapped_raw_leaf >= 0 && pb.derived.is_null() {
             let raw = ext.mapped_raw_leaf;
             let phys = offer_leaf(offer, raw);
             let sc = &*offer.schema;
-            let col = sc.cols.add(raw as usize);
+            let Some(col) = opt_slice(sc.cols, (raw as usize) + 1).get(raw as usize) else {
+                return false;
+            };
+            let col_p = core::ptr::from_ref(col);
             let mut kname = ptr::null();
             let mut klen: c_int = 0;
             if phys < 0
-                || (*col).parent >= 0
-                || (*col).lane != 0
-                || (*col).kind != TWO_COLK_SCALAR
-                || sift_f2pg_two_col_def_is_wide(col)
-                || !sift_f2_def_top_key(col, &mut kname, &mut klen)
+                || col.parent >= 0
+                || col.lane != 0
+                || col.kind != TWO_COLK_SCALAR
+                || sift_f2pg_two_col_def_is_wide(col_p)
+                || !sift_f2_def_top_key(col_p, &mut kname, &mut klen)
             {
                 return false;
             }
@@ -367,20 +371,22 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         }
         if ext.elem_notnull_cols != 0 {
             let nn_ecol = ext.elem_notnull_cols.trailing_zeros() as usize;
-            let nn_phys = offer_leaf(offer, (*(*ctx.inner_spec).ext).elem.col_leaf[nn_ecol]);
+            let nn_phys = offer_leaf(offer, inner_elem.col_leaf[nn_ecol]);
             pb.nn_meas = sift_agg_preagg_find_meas(cd, nn_phys);
             if pb.nn_meas < 0 {
                 return false;
             }
         }
-        let nkeys = (*ctx.outer_spec).nkeys as usize;
-        for i in 0..nkeys {
+        for (i, k) in opt_slice(outer.key, outer.nkeys.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             if ext.keys[i].kind == TWO_KEY_ATTR
                 && !bind_attr_key(
                     o,
                     &*cd,
                     ctx.sp.attr_raw_leaf[i],
-                    (*(*ctx.outer_spec).key.add(i)).typid,
+                    k.typid,
                     true,
                     &mut pb.attr_dim[i],
                     &mut pb.attr_zleaf[i],
@@ -418,7 +424,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                     o,
                     &*cd,
                     ctx.sp.lookup_leaf[d],
-                    (*(*ctx.u).x).dim[d].ftype[0],
+                    ux.dim[d].ftype[0],
                     true,
                     &mut pb.lookup[d].dim,
                     &mut pb.lookup[d].zleaf,
@@ -434,7 +440,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 o,
                 &*cd,
                 ctx.sp.entity_raw_leaf,
-                (*(*ctx.u).x).dim[ext.mapping_entity_dim as usize].ftype[0],
+                ux.dim[ext.mapping_entity_dim as usize].ftype[0],
                 ctx.sp.entity_star.is_null(),
                 &mut pb.entity_key.dim,
                 &mut pb.entity_key.zleaf,
@@ -445,7 +451,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
         }
         if ext.filter_ecol >= 0 {
             let fe = ext.filter_ecol as usize;
-            let f_phys = offer_leaf(offer, (*(*ctx.inner_spec).ext).elem.col_leaf[fe]);
+            let f_phys = offer_leaf(offer, inner_elem.col_leaf[fe]);
             let is_str = ctx.ev[fe].r#type == TWO_SVEC_STRVIEW;
             let f_kind = if is_str {
                 SIFT_PDIM_DICT32
@@ -470,14 +476,12 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                     }
                 }
             }
-            let naggs = (*ctx.outer_spec).naggs as usize;
+            let naggs = outer.naggs as usize;
             if has_enum && pb.comp_cube < 0 {
-                let pd = sift_f2pg_two_part_dict_load(
-                    offer.rel.cast(),
-                    offer.part.cast(),
-                    f_phys,
-                    TWO_DICT_KIND_STR,
+                let pd = crate::common::or_err(
                     err,
+                    sift_f2pg_two_part_dict_load(offer.rel.cast(), offer.part.cast(), f_phys, TWO_DICT_KIND_STR),
+                    ptr::null(),
                 );
                 if pd.is_null() || err_failed(err) {
                     return false;
@@ -515,12 +519,10 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 return false;
             }
             let pd = if is_str {
-                let p = sift_f2pg_two_part_dict_load(
-                    offer.rel.cast(),
-                    offer.part.cast(),
-                    f_phys,
-                    TWO_DICT_KIND_STR,
+                let p = crate::common::or_err(
                     err,
+                    sift_f2pg_two_part_dict_load(offer.rel.cast(), offer.part.cast(), f_phys, TWO_DICT_KIND_STR),
+                    ptr::null(),
                 );
                 if p.is_null() || err_failed(err) {
                     return false;

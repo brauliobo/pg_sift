@@ -26,7 +26,7 @@ use sift_pg_agg_exec::f2_bridge_stream::{sift_f2_stream_next, sift_f2_stream_rew
 use sift_pg_agg_exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::SEC_ZONES;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
@@ -180,7 +180,7 @@ pub(crate) unsafe fn scan_sink_run_impl(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let s = (&*scan.cast::<IndexScanPrefix>()).opaque;
         let state = &mut *s.cast::<ScanState>();
         let mut ctx = [0u64; 32];
         state.sink_maybe = maybe;
@@ -215,7 +215,7 @@ unsafe fn scan_collected(
     tbm: *mut c_void,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let s = (&*scan.cast::<IndexScanPrefix>()).opaque;
         let state = &mut *s.cast::<ScanState>();
         let mut ctx = [0u64; 32];
         sift_f2as_pg_scan_errctx(scan.cast(), ctx.as_mut_ptr().cast(), true);
@@ -252,7 +252,7 @@ pub(crate) unsafe fn scan_amgetbitmap_impl(
 ) -> i64 {
     unsafe {
         match scan_collected(scan, tbm) {
-            Ok(s) => (*s.cast::<ScanState>()).ntids,
+            Ok(s) => (&*s.cast::<ScanState>()).ntids,
             Err(e) => {
                 let _ = result_to_status(err, Err(e));
                 0
@@ -297,7 +297,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(
 pub(crate) unsafe fn scan_amendscan_impl(scan: *mut sift_abi::HostIndexScan, err: *mut SiftErrBuf) {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let s = (*scan.cast::<IndexScanPrefix>()).opaque;
+            let s = (&*scan.cast::<IndexScanPrefix>()).opaque;
             let state = &*s.cast::<ScanState>();
             if state.dirty_rows > 0 && state.grans.is_null() {
                 sift_f2as_pg_stat_add(5, state.dirty_rows);
@@ -327,43 +327,43 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     px: *const HostPendingIndex,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let part_preds = pp.cast::<CPartPreds>();
-    let state = s.cast::<ScanState>();
     unsafe {
-        let (npreds, preds, exc, nexc) = (
-            (*state).npred,
-            (*state).preds,
-            (*part_preds).exc,
-            (*part_preds).nexc,
-        );
-        for (k, &zk) in opt_slice(zones, npreds.max(0) as usize).iter().enumerate() {
-            *offer_zones.add(k) = if !zk.is_null() {
+        let part_preds = &*pp.cast::<CPartPreds>();
+        let state = &*s.cast::<ScanState>();
+        let (npreds, preds, exc, nexc) = (state.npred, state.preds, part_preds.exc, part_preds.nexc);
+        let npu = npreds.max(0) as usize;
+        for (((&zk, pr), oz), oe) in opt_slice(zones, npu)
+            .iter()
+            .zip(opt_slice(preds, npu))
+            .zip(opt_slice_mut(offer_zones, npu))
+            .zip(opt_slice_mut(offer_exc, npu))
+        {
+            *oz = if !zk.is_null() {
                 zk.add((g - g0) as usize)
             } else {
                 ptr::null()
             };
-            *offer_exc.add(k) = nexc > 0 && sift_f2_exc_has(exc, nexc, g, (*preds.add(k)).col);
+            *oe = nexc > 0 && sift_f2_exc_has(exc, nexc, g, pr.col);
         }
         let pin_ref = &*pin.cast::<CSiftF2PartPin>();
-        let cd_map = (*part_preds).cd_map;
         let offer = CSiftF2GranOffer {
             rel,
             part: pin_ref.part,
-            desc: (*state).part.cast::<CSiftPartDescHead>(),
+            desc: state.part.cast::<CSiftPartDescHead>(),
             schema,
             g,
             gd: pin_ref.gdir.add(g as usize),
             dead: dg,
             snap,
             preds,
-            psets: (*state).psets,
+            psets: state.psets,
             npreds,
             decided,
             zones: offer_zones,
             exceptions: offer_exc,
             pend_hit,
             patch: sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_map_granule(
-                cd_map.cast(),
+                part_preds.cd_map.cast(),
                 g,
             )
             .cast(),
@@ -373,12 +373,9 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
             phys: ptr::null(),
             rows_pass: false,
         };
-        let caller_cx = (*state).caller_cx;
-        let _mcxt =
-            (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
-        let gran_sink = (*state).gran_sink;
-        let gran_arg = (*state).gran_arg;
-        sift_f2as_pg_call_gran_sink(gran_sink, gran_arg, &offer, err)
+        let _mcxt = (!state.caller_cx.is_null())
+            .then(|| sift_pg_base::pg::PgMcxtGuard::switch(state.caller_cx));
+        sift_f2as_pg_call_gran_sink(state.gran_sink, state.gran_arg, &offer, err)
     }
 }
 pub(crate) unsafe fn pa_batch_leaf_zone_impl(
@@ -394,7 +391,6 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let part_preds = pp.cast::<CPartPreds>();
         if part.is_null() || has_cdi || leaf < 0 {
             return false;
         }
@@ -403,12 +399,12 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
         if (leaf as u32) >= ncols {
             return false;
         }
-        if !pp.is_null() {
+        if let Some(part_preds) = pp.cast::<CPartPreds>().as_ref() {
             let (exc, nexc, patch, npatch) = (
-                (*part_preds).exc,
-                (*part_preds).nexc,
-                (*part_preds).patch,
-                (*part_preds).npatch,
+                part_preds.exc,
+                part_preds.nexc,
+                part_preds.patch,
+                part_preds.npatch,
             );
             if (nexc > 0 && sift_f2_exc_has(exc, nexc, g, leaf))
                 || (npatch > 0 && sift_f2_exc_has(patch, npatch, g, leaf))
@@ -419,7 +415,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
         let zs = sift_part_section(part.cast(), SEC_ZONES);
         let ng = pt.hdr.ngranules;
         let zsz = size_of::<SiftZone>() as u64;
-        if zs.is_null() || (*zs).len != u64::from(ncols) * u64::from(ng) * zsz {
+        if zs.as_ref().is_none_or(|z| z.len != u64::from(ncols) * u64::from(ng) * zsz) {
             return false;
         }
         let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * zsz;
@@ -476,17 +472,23 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
         let res = (|| -> Result<(), SiftError> {
             let load = &*ctx.cast::<F2DeferredLoadCtx>();
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(load.gcx);
-            if !*(*load.lg).loaded.add((leaf + 1) as usize) {
+            let is_loaded = opt_slice((&*load.lg).loaded, (leaf + 2) as usize)
+                .last()
+                .copied()
+                .unwrap_or(false);
+            if !is_loaded {
                 let ch = leaf + 1;
                 call_eb(|eb| sift_f2as_pg_lazy_gran_load(load.rel, load.lg, &ch, 1, eb))?;
             }
-            let cd_map = (*load.pp).cd_map;
+            let cd_map = (&*load.pp).cd_map;
             let schema = &*load.schema.cast::<SiftColSchema>();
             let lfu = leaf as usize;
             let col = schema.cols.add(lfu);
             if load.has_cdi && !cd_map.is_null() {
-                if (*load.views.add(lfu)).isnull.is_null() {
-                    *load.views.add(lfu) = sift_f2_decode_view(
+                if let Some(view) = opt_slice_mut(load.views, schema.ncols.max(0) as usize).get_mut(lfu)
+                    && view.isnull.is_null()
+                {
+                    *view = sift_f2_decode_view(
                         col.cast(),
                         load.v,
                         leaf,
@@ -559,7 +561,10 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 }
                 let g = w_base + iu as u32;
                 if !bound_zones.is_null() {
-                    let sl = *state.sink_leaves.add(state.bound_sink_leaf as usize);
+                    let sl = opt_slice(state.sink_leaves, (state.bound_sink_leaf as usize) + 1)
+                        .last()
+                        .copied()
+                        .unwrap_or(0);
                     let he = sift_f2_exc_has(exc, nexc, g, sl);
                     if sift_f2as_pg_zone_bound_excludes(
                         state.bound.cast(),
@@ -567,8 +572,8 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         he,
                     ) {
                         sift_f2as_pg_stat_add(0, 1);
-                        if !state.grans.is_null() {
-                            (*state.grans).pruned_zone += 1;
+                        if let Some(grans) = state.grans.as_mut() {
+                            grans.pruned_zone += 1;
                         }
                         *skip = true;
                         continue;
@@ -579,8 +584,10 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 }
                 let mut has_mask = false;
                 if !state.row_mask.is_null() {
-                    let pgen = (*state.part).part_gen;
-                    let nrows = c_int::from((*gdir.add(g as usize)).nrows);
+                    let pgen = (&*state.part).part_gen;
+                    let nrows = opt_slice(gdir, (g as usize) + 1)
+                        .last()
+                        .map_or(0, |d| c_int::from(d.nrows));
                     let empty = call_eb(|eb| {
                         sift_f2as_pg_row_mask_empty(
                             state.row_mask,
@@ -592,8 +599,8 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         )
                     })?;
                     if empty {
-                        if !state.grans.is_null() {
-                            (*state.grans).pruned_tid += 1;
+                        if let Some(grans) = state.grans.as_mut() {
+                            grans.pruned_tid += 1;
                         }
                         *skip = true;
                         continue;
@@ -657,14 +664,15 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     let mut want_tids = false;
                     let mut defer = false;
                     if npreds > 0 && !sift_afilt_dense(af) {
+                        let dec = opt_slice(decided, (wn as usize) * np);
                         'outer: for (i, &skip) in skipped.iter().enumerate() {
-                            if !skip {
-                                for k in 0..npreds as usize {
-                                    if !*decided.add(i * np + k) {
-                                        defer = true;
-                                        break 'outer;
-                                    }
-                                }
+                            if !skip
+                                && dec
+                                    .get(i * np..i * np + npreds as usize)
+                                    .is_some_and(|row| row.iter().any(|&d| !d))
+                            {
+                                defer = true;
+                                break 'outer;
                             }
                         }
                     }
@@ -672,12 +680,10 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         want_tids = !state.tids_unneeded;
                         sift_f2_scan_used_cols(s, schema, used.as_mut_ptr(), &mut all_used)
                     } else {
-                        let preds = state.preds;
                         let cols = sch.cols;
                         let mut nu = 0i32;
-                        for k in 0..npreds as usize {
-                            let pr = preds.add(k);
-                            let col0 = (*pr).col;
+                        for pr in opt_slice(state.preds, npreds as usize) {
+                            let col0 = pr.col;
                             let nl = crate::leaf::pg::sift_f2_pred_nleaves(cols, pr);
                             for c in col0..(col0 + nl) {
                                 if !used[c as usize] {
@@ -690,7 +696,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         nu
                     };
                     if nused > 0 || want_tids {
-                        let part = (*f2_part_pin).part;
+                        let part = (&*f2_part_pin).part;
                         let pf = call_eb(|eb| {
                             sift_f2as_pg_prefetch_cols(
                                 rel,
@@ -705,9 +711,9 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         })?;
                         if pf > 0 {
                             sift_f2as_pg_stat_add(4, pf);
-                            if !state.grans.is_null() {
-                                (*state.grans).aio_batches += 1;
-                                (*state.grans).aio_blocks += pf;
+                            if let Some(grans) = state.grans.as_mut() {
+                                grans.aio_batches += 1;
+                                grans.aio_blocks += pf;
                             }
                         }
                     }
@@ -730,24 +736,28 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         let res = (|| -> Result<bool, SiftError> {
             let state = &*s.cast::<ScanState>();
             let pin_ref = &*pin.cast::<CSiftF2PartPin>();
+            let desc_r = &*(&raw const pin_ref.desc).cast::<CSiftPartDesc>();
             if state.part_dict_sink.is_null()
                 || state.sink_dict.is_null()
                 || !scan_whole_parts(state)
                 || !px.is_null()
                 || has_col_delta
                 || pin_ref.desc.dv_blk != u32::MAX
-                || (*(&raw const pin_ref.desc).cast::<CSiftPartDesc>()).ndead != 0
+                || desc_r.ndead != 0
             {
                 return Ok(false);
             }
             let nsink = state.nsink_leaves.max(0) as usize;
             let mut dicts: Vec<CSiftGranuleDict> =
                 vec![sift_pg_base::zero::FromZeros::new_zeroed(); nsink.max(1)];
-            for j in 0..nsink {
-                if *state.sink_dict.add(j) {
-                    let lf = *state.sink_leaves.add(j);
+            for ((&want, &lf), dict) in opt_slice(state.sink_dict, nsink)
+                .iter()
+                .zip(opt_slice(state.sink_leaves, nsink))
+                .zip(&mut dicts)
+            {
+                if want {
                     call_eb(|eb| {
-                        sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, &mut dicts[j], &mut *eb);
+                        sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, dict, &mut *eb);
                     })?;
                 }
             }
@@ -780,12 +790,12 @@ pub(crate) unsafe fn pa_zones_check_impl(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let state = &*s.cast::<ScanState>();
+        let (state, dr) = (&*s.cast::<ScanState>(), &*d);
         if state.zone_sink.is_null()
             || !scan_whole_parts(state)
             || state.nsink_leaves == 0
             || !px.is_null()
-            || (*d).dv_blk != u32::MAX
+            || dr.dv_blk != u32::MAX
             || has_col_delta
         {
             return false;
@@ -796,7 +806,7 @@ pub(crate) unsafe fn pa_zones_check_impl(
             let _ = result_to_status(err, Err(e));
             return false;
         }
-        *ng_out = (*(*pin_p).part).hdr.ngranules;
+        *ng_out = (&*(&*pin_p).part).hdr.ngranules;
         nexc == 0
     }
 }

@@ -225,47 +225,53 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
             }
             let mut vars = ptr::null_mut();
             if mr.dim_ctx.njexpr >= SIFT_AGG_MAX_KEYS as c_int
-                || !sift_pg_map_pgexpr_vars(je.cast(), &mut vars, err)
+                || !crate::common::or_err(err, sift_pg_map_pgexpr_vars(je.cast(), &mut vars), false)
                 || err_failed(err)
                 || vars.is_null()
             {
                 return false;
             }
-            let slot = mr.dim_ctx.njexpr as usize;
-            let mj = ptr::addr_of_mut!(mr.dim_ctx.jexpr[slot]);
-            (*mj).is_jexpr = true;
-            (*mj).idx = ji;
-            let cache_slot = if !exec.is_null() {
-                ptr::addr_of_mut!((*exec).map_joined)
-            } else {
-                ptr::null_mut()
-            };
-            let mut pg = ptr::null_mut();
-            let _ = sift_rs_map_dim_open_rcol_expr(
-                m,
-                je.cast(),
-                vars.cast(),
-                (*mj).src_kind.as_mut_ptr(),
-                (*mj).pay.as_mut_ptr(),
-                &mut (*mj).nin,
-                ptr::null_mut(),
-                cache_slot.cast(),
-                nj,
-                ji,
-                &mut (*mj).owned,
-                &mut pg,
-                err,
-            );
-            if err_failed(err) || pg.is_null() {
-                return false;
-            }
-            (*mj).pg = pg.cast();
-            let m_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast());
-            sift_pg_agg_exec::expr_str::sift_vx_out_init(
-                ptr::addr_of_mut!((*mj).out_vec).cast(),
-                m_cx,
-            );
-            mr.dim_ctx.njexpr += 1;
+        let slot = mr.dim_ctx.njexpr as usize;
+        let (src_kind_p, pay_p, nin_p, owned_p) = {
+            let mj = &mut mr.dim_ctx.jexpr[slot];
+            mj.is_jexpr = true;
+            mj.idx = ji;
+            (
+                mj.src_kind.as_mut_ptr(),
+                mj.pay.as_mut_ptr(),
+                &raw mut mj.nin,
+                &raw mut mj.owned,
+            )
+        };
+        let cache_slot = if let Some(ex) = exec.as_mut() {
+            ptr::addr_of_mut!(ex.map_joined)
+        } else {
+            ptr::null_mut()
+        };
+        let mut pg = ptr::null_mut();
+        let _ = sift_rs_map_dim_open_rcol_expr(
+            m,
+            je.cast(),
+            vars.cast(),
+            src_kind_p,
+            pay_p,
+            nin_p,
+            ptr::null_mut(),
+            cache_slot.cast(),
+            nj,
+            ji,
+            owned_p,
+            &mut pg,
+            err,
+        );
+        if err_failed(err) || pg.is_null() {
+            return false;
+        }
+        let mj = &mut mr.dim_ctx.jexpr[slot];
+        mj.pg = pg.cast();
+        let m_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast());
+        sift_pg_agg_exec::expr_str::sift_vx_out_init(ptr::addr_of_mut!(mj.out_vec).cast(), m_cx);
+        mr.dim_ctx.njexpr += 1;
         }
         for k in 0..(spec.nderive.clamp(0, 64) as usize) {
             if spec.derive[k].kind != SVD_PG_EXPR
@@ -295,7 +301,11 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
                 }
             }
             if !reads_ldim {
-                let minv = sift_pg_map_month_invariant_derive(mr.spec, k as c_int, err);
+                let minv = crate::common::or_err(
+                    err,
+                    sift_pg_map_month_invariant_derive(mr.spec, k as c_int),
+                    false,
+                );
                 return_on_error!(err, false);
                 for c in 0..(it.nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
                     if sift_pg_map_cells_attr_input_ok(&it.col[c]) {
@@ -316,37 +326,45 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
                 return false;
             }
             let slot = mr.dim_ctx.njexpr as usize;
-            let mj = ptr::addr_of_mut!(mr.dim_ctx.jexpr[slot]);
-            (*mj).is_jexpr = false;
-            (*mj).idx = k as c_int;
-            (*mj).nin = it.nin;
+            let (src_kind_p, pay_p) = {
+                let mj = &mut mr.dim_ctx.jexpr[slot];
+                mj.is_jexpr = false;
+                mj.idx = k as c_int;
+                mj.nin = it.nin;
+                (mj.src_kind.as_mut_ptr(), mj.pay.as_mut_ptr())
+            };
             let mut pin = [CMapAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
-            for c in 0..(it.nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize) {
-                let pgslot = *(*u.em.pgslot.add(k)).add(c);
+            let nin_c = it.nin.clamp(0, SIFT_AGG_MAX_COLS as c_int) as usize;
+            let pgslots = sift_pg_base::guard::opt_slice(*u.em.pgslot.add(k), nin_c);
+            for c in 0..nin_c {
                 if !map_dim_bind_rcol_in_rs(
                     m,
-                    (*mj).src_kind.as_mut_ptr().add(c),
-                    (*mj).pay.as_mut_ptr().add(c),
+                    src_kind_p.add(c),
+                    pay_p.add(c),
                     &it.col[c],
-                    pgslot,
+                    pgslots[c],
                     &mut pin[c],
                 ) {
                     return false;
                 }
             }
-            let pg = sift_pg_map_pgexpr_of(
-                mr.spec,
-                ptr::addr_of!(spec.derive[k]).cast(),
-                &it,
-                pin.as_ptr(),
+            let pg = crate::common::or_err(
                 err,
+                sift_pg_map_pgexpr_of(
+                    mr.spec,
+                    ptr::addr_of!(spec.derive[k]).cast(),
+                    &it,
+                    pin.as_ptr(),
+                ),
+                ptr::null_mut(),
             );
             return_on_error!(err, false);
-            (*mj).pg = pg;
-            (*mj).owned = !(!exec.is_null() && !(*(*exec).item.add(aux)).is_null());
+            let mj = &mut mr.dim_ctx.jexpr[slot];
+            mj.pg = pg;
+            mj.owned = !(!exec.is_null() && !(*(*exec).item.add(aux)).is_null());
             let m_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast());
             sift_pg_agg_exec::expr_str::sift_vx_out_init(
-                ptr::addr_of_mut!((*mj).out_vec).cast(),
+                ptr::addr_of_mut!(mj.out_vec).cast(),
                 m_cx,
             );
             mr.dim_ctx.derive_on[k] = false;

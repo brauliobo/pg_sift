@@ -42,8 +42,8 @@ pub(crate) fn two_preagg_read_rel(pb: &CTwoPartBind, o: &CSiftF2GranOffer) -> *m
     unsafe {
         if !pb.derived.is_null() {
             dlp_source(pb.derived)
-        } else if !pb.stored.is_null() {
-            (*pb.stored).index.cast()
+        } else if let Some(st) = pb.stored.as_ref() {
+            st.index.cast()
         } else {
             o.rel.cast()
         }
@@ -56,7 +56,7 @@ fn outputs_match(
     h: &SiftDerivedListHdr,
 ) -> bool {
     unsafe {
-        let e = &(*u.x).elem;
+        let e = &(&*u.x).elem;
         let nel = e.ncols.clamp(0, TWO_XELEM_COLS as i32) as usize;
         let mut raw_leaf = [0i32; TWO_XELEM_COLS];
         let mut phys_leaf = [0i32; TWO_XELEM_COLS];
@@ -112,9 +112,7 @@ unsafe fn quals_match(
             }
         }
         sift_f2pg_two_rstat_inc(2, 1);
-        let matched = call_eb(|eb| {
-            sift_f2pg_two_quals_eval_pg(lctx, index, lookup_oid, raw_where, actual, &mut *eb)
-        })?;
+        let matched = sift_f2pg_two_quals_eval_pg(lctx, index, lookup_oid, raw_where, actual)?;
         let ent = call_eb(|eb| {
             sift_f2pg_two_mcxt_alloc(lctx.cache_cx, size_of::<CTwoQualCacheEntry>(), 0, false, eb)
         })?
@@ -134,9 +132,8 @@ unsafe fn quals_match(
             matched,
             _pad: [0; 7],
         };
-        lctx.qual_cache = call_eb(|eb| {
-            sift_f2pg_two_list_lappend(lctx.cache_cx, lctx.qual_cache, ent.cast(), false, eb)
-        })?;
+        lctx.qual_cache =
+            sift_f2pg_two_list_lappend(lctx.cache_cx, lctx.qual_cache, ent.cast(), false)?;
         Ok(matched)
     }
 }
@@ -148,17 +145,17 @@ pub(crate) unsafe fn derived_list_matches_lctx(
 ) -> Result<bool, SiftError> {
     unsafe {
         let u = &*lctx.u;
-        let gleaf = (*u.x).elem.group_leaf;
+        let gleaf = (&*u.x).elem.group_leaf;
         if gleaf < 0 || dlh_list_group1(&dlp.hdr) != offer_leaf(o, gleaf) + 1 {
             return Ok(false);
         }
-        let mapped = !lctx.ext.is_null()
-            && (*lctx.ext).dead_left_dim >= 0
-            && (*lctx.ext).dead_lookup.plan.lookup_relid != 0;
-        if !mapped {
+        let Some(ext) = lctx
+            .ext
+            .as_ref()
+            .filter(|e| e.dead_left_dim >= 0 && e.dead_lookup.plan.lookup_relid != 0)
+        else {
             return Ok(true);
-        }
-        let ext = &*lctx.ext;
+        };
         let bypass = if ext.mapped_raw_leaf < 0 {
             -1
         } else {
@@ -187,13 +184,15 @@ pub(crate) unsafe fn derived_list_bind_part_rs(
     record: *const SiftDerivedRecord,
 ) -> Result<*mut SiftDerivedListPart, SiftError> {
     unsafe {
-        let mapped = !lctx.ext.is_null()
-            && (*lctx.ext).dead_left_dim >= 0
-            && (*lctx.ext).dead_lookup.plan.lookup_relid != 0;
-        if (!mapped && record.is_null()) || (*(*lctx.u).x).elem.group_leaf < 0 {
+        let mapped = lctx
+            .ext
+            .as_ref()
+            .is_some_and(|e| e.dead_left_dim >= 0 && e.dead_lookup.plan.lookup_relid != 0);
+        let gleaf = (&*(&*lctx.u).x).elem.group_leaf;
+        if (!mapped && record.is_null()) || gleaf < 0 {
             return Ok(ptr::null_mut());
         }
-        let mut dlp = call_eb(|eb| sift_f2pg_two_derived_open_query(source, part.cast(), eb))?;
+        let mut dlp = sift_f2pg_two_derived_open_query(source, part.cast())?;
         if dlp.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -278,19 +277,16 @@ pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
             }
             let cr = &mut *ctx;
             let ur = &*cr.u;
-            let gleaf = (*ur.x).elem.group_leaf;
+            let gleaf = (&*ur.x).elem.group_leaf;
             if gleaf < 0 {
                 return Ok(());
             }
             let (heap, ispec) = (ur.vet_heap, &*cr.inner_spec);
-            let oids_list = call_eb(|eb| {
-                sift_f2pg_two_stored_candidates(
-                    heap,
-                    ispec.derived_list_preagg,
-                    ispec.derived_list_veto,
-                    eb,
-                )
-            })?;
+            let oids_list = sift_f2pg_two_stored_candidates(
+                heap,
+                ispec.derived_list_preagg,
+                ispec.derived_list_veto,
+            )?;
             let mut oids_buf = [0u32; 64];
             let n = sift_f2pg_two_list_copy(oids_list, true, oids_buf.as_mut_ptr().cast(), 64);
             let mut oids_vec = Vec::new();
@@ -316,17 +312,14 @@ pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
                 if stored.is_null() {
                     return Ok(());
                 }
-                let opened = match call_eb(|eb| {
-                    sift_f2pg_two_stored_open(
-                        stored,
-                        heap,
-                        ur.host,
-                        oid,
-                        ispec.fact_quals,
-                        gleaf,
-                        eb,
-                    )
-                }) {
+                let opened = match sift_f2pg_two_stored_open(
+                    stored,
+                    heap,
+                    ur.host,
+                    oid,
+                    ispec.fact_quals,
+                    gleaf,
+                ) {
                     Ok(v) => v,
                     Err(e) => {
                         sift_f2pg_two_pfree(stored.cast());
@@ -334,24 +327,20 @@ pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(
                     }
                 };
                 if opened {
-                    cr.stored = call_eb(|eb| {
-                        sift_f2pg_two_list_lappend(
-                            ptr::null_mut(),
-                            cr.stored,
-                            stored.cast(),
-                            false,
-                            eb,
-                        )
-                    })?;
-                    cr.stored_granules |= sift_f2_agg::preagg::is_per_granule(
-                        (*stored).granularity,
-                        (*stored).has_lookup,
-                    );
+                    cr.stored = sift_f2pg_two_list_lappend(
+                        ptr::null_mut(),
+                        cr.stored,
+                        stored.cast(),
+                        false,
+                    )?;
+                    let sr = &*stored;
+                    cr.stored_granules |=
+                        sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup);
                 } else {
                     sift_f2pg_two_pfree(stored.cast());
                 }
             }
-            call_eb(|eb| sift_f2pg_two_sort_stored(cr, eb))
+            sift_f2pg_two_sort_stored(cr)
         })
     }
 }
@@ -362,7 +351,7 @@ unsafe fn close_validations_rs(validations: *mut PgList) -> Result<(), SiftError
     unsafe {
         for &vp in &pg_list_ptrs(validations) {
             let v = &*vp.cast::<CTwoLookupValidation>();
-            call_eb(|eb| sift_f2pg_two_cache_close(v.cache, eb))?;
+            sift_f2pg_two_cache_close(v.cache)?;
         }
         Ok(())
     }
@@ -380,20 +369,22 @@ pub(super) unsafe fn detach_derived_cubes(
     unsafe {
         let mut release_res = Ok(());
         if !ctx.derived_cubes.is_null() {
-            if !ctx.derived_shared {
-                let mut dp = (*ctx.derived_cubes).derived;
+            if !ctx.derived_shared
+                && let Some(head) = ctx.derived_cubes.as_mut()
+            {
+                let mut dp = head.derived;
                 release_res = sift_pg_base::pg::error::pg_try(|eb| {
                     sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release(
                         (&raw mut dp).cast(),
                         eb,
                     )
                 });
-                (*ctx.derived_cubes).derived = dp;
+                head.derived = dp;
             }
             let mut cand = ctx.derived_cubes;
-            while !cand.is_null() {
-                (*cand).derived = ptr::null_mut();
-                cand = (*cand).next;
+            while let Some(c) = cand.as_mut() {
+                c.derived = ptr::null_mut();
+                cand = c.next;
             }
             if clear_list {
                 ctx.derived_cubes = ptr::null_mut();
@@ -414,15 +405,15 @@ pub unsafe extern "C" fn sift_rs_two_preagg_close_stored(
                 return Ok(());
             }
             let cr = &mut *ctx;
-            if !cr.list_bind.is_null() {
-                let _ = close_validations_rs((*cr.list_bind).validations);
+            if let Some(lb) = cr.list_bind.as_ref() {
+                let _ = close_validations_rs(lb.validations);
             }
             let _ = detach_derived_cubes(cr, true);
-            if !cr.list_bind.is_null() {
+            if let Some(lb) = cr.list_bind.as_mut() {
                 let _ = call_eb(|eb| {
-                    sift_r3_rs_derived_list_close_mvcc_cache((*cr.list_bind).mvcc_cache, eb)
+                    sift_r3_rs_derived_list_close_mvcc_cache(lb.mvcc_cache, eb)
                 });
-                (*cr.list_bind).mvcc_cache = ptr::null_mut();
+                lb.mvcc_cache = ptr::null_mut();
             }
             if !cr.stored_shared && !cr.stored.is_null() {
                 for &st in &pg_list_ptrs(cr.stored) {
@@ -450,14 +441,10 @@ pub(crate) unsafe fn sift_derived_list_elem_leaf(
         let x = &*ur.x;
         let raw = x.elem.col_leaf[col as usize];
         let phys = if raw >= 0 { offer_leaf(offer, raw) } else { -1 };
+        let ext_r = ext.as_ref();
         let mapped = !derived.is_null()
-            && !ext.is_null()
-            && (*ext).dead_left_dim >= 0
-            && (*ext).dead_lookup.plan.lookup_relid != 0;
-        let (je_slot, je_dead, resid_dead, plan_out) = if ext.is_null() {
-            (&[][..], &[][..], &[][..], &[][..])
-        } else {
-            let e = &*ext;
+            && ext_r.is_some_and(|e| e.dead_left_dim >= 0 && e.dead_lookup.plan.lookup_relid != 0);
+        let (je_slot, je_dead, resid_dead, plan_out) = if let Some(e) = ext_r {
             let nj = e.njexpr.max(0) as usize;
             let nel = x.elem.ncols.clamp(0, TWO_XELEM_COLS as i32) as usize;
             (
@@ -466,6 +453,8 @@ pub(crate) unsafe fn sift_derived_list_elem_leaf(
                 &e.dead_lookup.resid_dead_pay[..nel],
                 &e.dead_lookup.plan.out_attnum[..TWO_STAR_MAX_PAY],
             )
+        } else {
+            (&[][..], &[][..], &[][..], &[][..])
         };
         let hdr_out_arr;
         let hdr_out = if derived.is_null() {
@@ -497,11 +486,11 @@ pub unsafe extern "C" fn sift_derived_list_gran_ok(
         return false;
     }
     unsafe {
-        let h = &(*derived).hdr;
+        let h = &(&*derived).hdr;
         let (pb, offer) = (&*pbind, &*o);
         let leaves = [dlh_fk_leaf(h), dlh_list_group1(h) - 1];
         if offer.gd.is_null() {
-            let ng = (*offer.desc.cast::<CSiftPartDesc>()).ngranules;
+            let ng = (&*offer.desc.cast::<CSiftPartDesc>()).ngranules;
             for &leaf in &leaves {
                 for g in 0..ng {
                     if sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, leaf) {
@@ -560,37 +549,29 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
             }
         }
         if !found {
-            let cx = (*lctx.validation_mem).root_cx;
-            let opened = call_eb(|eb| {
-                sift_f2pg_two_validation_open(
-                    src_rel.cast(),
-                    &*o,
-                    cx,
-                    lctx.validation_mem,
-                    &mut *eb,
-                )
-            })?;
+            let cx = (&*lctx.validation_mem).root_cx;
+            let opened =
+                sift_f2pg_two_validation_open(src_rel.cast(), &*o, cx, lctx.validation_mem)?;
             if !opened.is_null() {
                 let v = call_eb(|eb| {
                     sift_f2pg_two_mcxt_alloc(cx, size_of::<CTwoLookupValidation>(), 0, true, eb)
                 })?
                 .cast::<CTwoLookupValidation>();
-                if v.is_null() {
+                let Some(vr) = v.as_mut() else {
                     return Ok(false);
-                }
-                (*v).index = oid;
-                (*v).snapshot = offer.snap;
-                (*v).cache = opened;
-                lctx.validations = call_eb(|eb| {
-                    sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false, eb)
-                })?;
+                };
+                vr.index = oid;
+                vr.snapshot = offer.snap;
+                vr.cache = opened;
+                lctx.validations =
+                    sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false)?;
                 cache = opened;
             }
         }
         if cache.is_null() {
             return Ok(false);
         }
-        call_eb(|eb| sift_f2pg_two_rdep_check(lookup, slot, cache, &mut *eb))
+        sift_f2pg_two_rdep_check(lookup, slot, cache)
     }
 }
 pub unsafe extern "C" fn sift_rs_derived_list_granule_current(

@@ -228,12 +228,15 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                     .iter()
                     .all(|&vp| !vp.is_null() && (*vp).nan.is_null() && type_hashable((*vp).r#type));
             if !can_memo {
-                sift_pg_map_eval_jexpr(
-                    mj.pg,
-                    ins.as_ptr(),
-                    bs,
-                    ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
+                crate::common::or_err(
                     err,
+                    sift_pg_map_eval_jexpr(
+                        mj.pg,
+                        ins.as_ptr(),
+                        bs,
+                        ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
+                    ),
+                    (),
                 );
             } else {
                 let cap = (n_active * 2).next_power_of_two().clamp(16, 4096);
@@ -315,12 +318,15 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                 }
                 uniq_bs.n_active = uniq_count;
                 uniq_bs.all_active = uniq_count == bsr.n_raw;
-                sift_pg_map_eval_jexpr(
-                    mj.pg,
-                    ins.as_ptr(),
-                    ptr::addr_of!(uniq_bs),
-                    ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
+                crate::common::or_err(
                     err,
+                    sift_pg_map_eval_jexpr(
+                        mj.pg,
+                        ins.as_ptr(),
+                        ptr::addr_of!(uniq_bs),
+                        ptr::addr_of_mut!(mj.out_vec).cast::<u8>(),
+                    ),
+                    (),
                 );
                 if !err_failed(err) && has_dups {
                     scatter_out_vec(&mut mj.out_vec, bsr, dup_src);

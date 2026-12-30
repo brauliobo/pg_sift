@@ -60,8 +60,7 @@ pub(crate) unsafe fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
         if col < 0 || col >= x.elem.ncols || x.elem.col_leaf[col as usize] < 0 {
             return -1;
         }
-        for j in 0..(sr.naggs.max(0) as usize) {
-            let a = &*sr.agg.add(j);
+        for a in opt_slice(sr.agg, sr.naggs.max(0) as usize) {
             if a.kind == SAGG_COUNT_STAR {
                 continue;
             }
@@ -158,14 +157,16 @@ unsafe fn dim_ok(
     mdim_out: &mut c_int,
 ) -> bool {
     unsafe {
+        let mr = &mut *m;
         let p = &*u.pipe;
+        let ux = &*u.x;
         let dim_p = p.dim[d];
-        let xd = &(*u.x).dim[d];
+        let xd = &ux.dim[d];
         let slot = p.fslot[d][0];
         if dim_p.is_null()
             || !p.found[d].is_null()
             || p.nparts[d] > 1
-            || !sift_pg_map_on_const_true((*u.x).on[d].cast())
+            || !sift_pg_map_on_const_true(ux.on[d].cast())
         {
             return false;
         }
@@ -176,8 +177,8 @@ unsafe fn dim_ok(
         {
             return false;
         }
-        if !(*m).list_ext.is_null()
-            && d as i32 == (*(*m).list_ext).mapping_entity_dim
+        if !mr.list_ext.is_null()
+            && d as i32 == (*mr.list_ext).mapping_entity_dim
             && xd.mode == SAGG_J_INNER_EQUI
             && dim.shape.nkeys == 0
             && dim.nrows == 1
@@ -222,8 +223,8 @@ unsafe fn dim_ok(
             u.ps.pred,
             u.ps.npred,
             false,
-            (*m).fdims.as_mut_ptr().cast(),
-            &mut (*m).nfdims,
+            mr.fdims.as_mut_ptr().cast(),
+            &mut mr.nfdims,
         ) {
             return false;
         }
@@ -257,6 +258,7 @@ unsafe fn init_dim_vecs(
 ) {
     unsafe {
         let x = &*u.x;
+        let pipe = &*u.pipe;
         let npay = x.dim[dim_idx as usize]
             .npay
             .clamp(0, SIFT_STAR_MAX_PAY as i32) as usize;
@@ -269,7 +271,7 @@ unsafe fn init_dim_vecs(
                 dim_idx,
                 p as i32,
             ) as usize;
-            let vt = *(*u.pipe).r#type.add(ps);
+            let vt = *pipe.r#type.add(ps);
             let width = sift_pg_agg_exec::gather::sift_gather_width(vt);
             valids[p] =
                 host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true).cast::<u64>();
@@ -290,8 +292,8 @@ unsafe fn init_dim_vecs(
             );
             if vt == SVEC_DATUM {
                 v.typid = x.dim[dim_idx as usize].ptype[p];
-                v.typlen = *(*u.pipe).typlen.add(ps);
-                v.typbyval = *(*u.pipe).typbyval.add(ps);
+                v.typlen = *pipe.typlen.add(ps);
+                v.typbyval = *pipe.typbyval.add(ps);
             }
             vecs[p] = v;
         }
@@ -353,7 +355,10 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         mr.dim_ctx.month_jexpr_idx = -1;
         mr.dim_ctx.month_date_slot = -1;
         mr.dim_ctx.month_iv_pay = -1;
-        let ndims = (*u.x).ndims.max(0) as usize;
+        let ux = &*u.x;
+        let pipe = &*u.pipe;
+        let ucols = opt_slice(u.cols, u.ncols.max(0) as usize);
+        let ndims = ux.ndims.max(0) as usize;
         for d in 0..ndims {
             if !mr.list_ext.is_null() && d as i32 == (*mr.list_ext).dead_left_dim {
                 continue;
@@ -368,8 +373,8 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         }
         if mr.dim_ctx.kdim >= 0 {
             let kd = mr.dim_ctx.kdim as usize;
-            let xd = &(*u.x).dim[kd];
-            let dim = (*u.pipe).dim[kd].cast::<CSiftStarDim>();
+            let xd = &ux.dim[kd];
+            let dim = pipe.dim[kd].cast::<CSiftStarDim>();
             if mr.has_count_rows && !sift_agg_kmap_dim_keys_unique(dim) {
                 return false;
             }
@@ -382,10 +387,9 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
             if mr.dim_ctx.kdim_attr_key >= 0 {
                 let ak = mr.dim_ctx.kdim_attr_key as usize;
-                let fslot = (*u.pipe).fslot[kd][ak] as usize;
+                let fslot = pipe.fslot[kd][ak] as usize;
                 let is_str = agg_class_for_oid(xd.ftype[ak]) == SAGG_C_TEXT;
-                let req =
-                    map_add_req_leaf_rs(&mut mr.dim_ctx, (*u.cols.add(fslot)).leaf, is_str, false);
+                let req = map_add_req_leaf_rs(&mut mr.dim_ctx, ucols[fslot].leaf, is_str, false);
                 if req < 0 {
                     return false;
                 }
@@ -393,49 +397,43 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
         }
         let nkeys = spec.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize;
-        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, nkeys)
-            .iter()
-            .enumerate()
-        {
-            let bin = map_key_bin(&*mr.spec, i as i32);
-            if !bin.is_null() {
-                let ks = *(*u.pipe).key_slot.add(i) as usize;
+        let key_slots = opt_slice(pipe.key_slot, nkeys);
+        for (i, k) in opt_slice(spec.key, nkeys).iter().enumerate() {
+            if let Some(bin) = map_key_bin(spec, i as i32).as_ref() {
+                let ks = key_slots[i] as usize;
                 mr.month_key_idx = i as i32;
-                mr.month_leaf = (*u.cols.add(ks)).leaf;
-                mr.cal_stride = (*bin).stride_us;
+                mr.month_leaf = ucols[ks].leaf;
+                mr.cal_stride = bin.stride_us;
                 mr.cal_typid = k.typid;
-                mr.cal_date_source = (*bin).date_source;
+                mr.cal_date_source = bin.date_source;
                 break;
             }
             let mut iv_pay: c_int = -1;
             let mut const_iv = [0u8; 16];
             if k.derive > 0 {
                 let didx = k.derive - 1;
-                let matched = sift_pg_map_month_expr_derive(
-                    mr.spec,
-                    didx,
-                    mr.range_dim,
-                    &mut mr.dim_ctx.month_unit,
-                    &mut iv_pay,
-                    const_iv.as_mut_ptr(),
+                let matched = crate::common::or_err(
                     err,
+                    sift_pg_map_month_expr_derive(
+                        mr.spec,
+                        didx,
+                        mr.range_dim,
+                        &mut mr.dim_ctx.month_unit,
+                        &mut iv_pay,
+                        const_iv.as_mut_ptr(),
+                    ),
+                    false,
                 );
                 return_on_error!(err, false);
                 if matched {
-                    let dslot = *(*u.em.pgslot.add(didx as usize));
+                    let dslot = *opt_slice(u.em.pgslot, didx as usize + 1)[didx as usize];
                     if dslot < 0 || dslot >= u.ncols {
                         return false;
                     }
-                    set_map_shifted_month(
-                        mr,
-                        i as i32,
-                        (*u.cols.add(dslot as usize)).leaf,
-                        iv_pay,
-                        const_iv,
-                    );
+                    let ds = dslot as usize;
+                    set_map_shifted_month(mr, i as i32, ucols[ds].leaf, iv_pay, const_iv);
                     mr.dim_ctx.month_derive_idx = didx;
                     mr.dim_ctx.month_date_slot = dslot;
-                    let ds = dslot as usize;
                     **u.em.out.add(ds) = crate::common::make_sift_vec(
                         *u.em.out_data.add(ds).cast(),
                         *u.em.out_valid.add(ds),
@@ -450,26 +448,29 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
                 let mut date_rcol: c_int = -1;
-                let matched = sift_pg_map_month_expr_jexpr(
-                    mr.spec,
-                    k.slot,
-                    mr.range_dim,
-                    &mut mr.dim_ctx.month_unit,
-                    &mut date_rcol,
-                    &mut iv_pay,
-                    const_iv.as_mut_ptr(),
+                let matched = crate::common::or_err(
                     err,
+                    sift_pg_map_month_expr_jexpr(
+                        mr.spec,
+                        k.slot,
+                        mr.range_dim,
+                        &mut mr.dim_ctx.month_unit,
+                        &mut date_rcol,
+                        &mut iv_pay,
+                        const_iv.as_mut_ptr(),
+                    ),
+                    false,
                 );
                 return_on_error!(err, false);
                 if matched {
-                    let dslot = (*u.pipe).rslot[date_rcol as usize];
+                    let dslot = pipe.rslot[date_rcol as usize];
                     if dslot < 0 || dslot >= u.ncols {
                         return false;
                     }
                     set_map_shifted_month(
                         mr,
                         i as i32,
-                        (*u.cols.add(dslot as usize)).leaf,
+                        ucols[dslot as usize].leaf,
                         iv_pay,
                         const_iv,
                     );
@@ -483,7 +484,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             && mr.dim_ctx.month_iv_pay >= 0
             && (mr.range_dim < 0
                 || !rdim_intervals_finite(
-                    (*u.pipe).dim[mr.range_dim as usize].cast::<CSiftStarDim>(),
+                    pipe.dim[mr.range_dim as usize].cast::<CSiftStarDim>(),
                     mr.dim_ctx.month_iv_pay,
                 ))
         {
@@ -509,14 +510,11 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 ptr::null(),
             );
         }
-        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, nkeys)
-            .iter()
-            .enumerate()
-        {
+        for (i, k) in opt_slice(spec.key, nkeys).iter().enumerate() {
             if k.derive == 0
                 && k.src == SAGG_SRC_ATTR
                 && !sift_pg_map_cells_month_key_ok(mr.spec, i as i32)
-                && !add_attr_slot_ex(&mut *m, *(*u.pipe).key_slot.add(i), k.typid, false)
+                && !add_attr_slot_ex(&mut *m, key_slots[i], k.typid, false)
             {
                 return false;
             }
@@ -529,27 +527,29 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         if err_failed(err) || !resid_ok {
             return false;
         }
+        let star_bounds = |ptr: *const core::ffi::c_void| -> Option<(i64, i64, u32)> {
+            let dim = ptr.cast::<CSiftStarDim>().as_ref()?;
+            (dim.nrows > 0 && dim.hull_min <= dim.hull_max).then_some((
+                dim.hull_min,
+                dim.hull_max,
+                if dim.ndistinct > 0 { dim.ndistinct } else { dim.nrows },
+            ))
+        };
         if mr.dim_ctx.ldim >= 0 {
             let ld = mr.dim_ctx.ldim as usize;
-            let fslot = (*u.pipe).fslot[ld][0] as usize;
-            let ldim = (*u.pipe).dim[ld].cast::<CSiftStarDim>();
-            if !ldim.is_null() && (*ldim).nrows > 0 && (*ldim).hull_min <= (*ldim).hull_max {
+            let fslot = pipe.fslot[ld][0] as usize;
+            if let Some((lo, hi, nk)) = star_bounds(pipe.dim[ld]) {
                 mr.dim_ctx.ldim_has_bounds = true;
-                mr.dim_ctx.ldim_min = (*ldim).hull_min;
-                mr.dim_ctx.ldim_max = (*ldim).hull_max;
-                mr.dim_ctx.ldim_nkeys = if (*ldim).ndistinct > 0 {
-                    (*ldim).ndistinct
-                } else {
-                    (*ldim).nrows
-                };
+                mr.dim_ctx.ldim_min = lo;
+                mr.dim_ctx.ldim_max = hi;
+                mr.dim_ctx.ldim_nkeys = nk;
             }
-            let lreq =
-                map_add_req_leaf_rs(&mut mr.dim_ctx, (*u.cols.add(fslot)).leaf, false, false);
+            let lreq = map_add_req_leaf_rs(&mut mr.dim_ctx, ucols[fslot].leaf, false, false);
             if lreq < 0 {
                 return false;
             }
             mr.dim_ctx.ldim_req = lreq;
-            for k in sift_pg_base::guard::opt_slice(spec.key, nkeys) {
+            for k in opt_slice(spec.key, nkeys) {
                 if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.dim_ctx.ldim {
                     mr.dim_ctx.ldim_pay_used |= 1u32 << (k.slot as u32);
                 }
@@ -572,35 +572,33 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             mr.dim_ctx.mem_nkeys = mr.dim_ctx.ldim_nkeys;
         } else if mdim >= 0 {
             let md = mdim as usize;
-            let fslot = (*u.pipe).fslot[md][0] as usize;
-            let dim = (*u.pipe).dim[md].cast::<CSiftStarDim>();
+            let fslot = pipe.fslot[md][0] as usize;
             mr.dim_ctx.has_mem_filter = true;
-            mr.dim_ctx.mem_leaf = (*u.cols.add(fslot)).leaf;
-            if !dim.is_null() && (*dim).nrows > 0 && (*dim).hull_min <= (*dim).hull_max {
+            mr.dim_ctx.mem_leaf = ucols[fslot].leaf;
+            if let Some((lo, hi, nk)) = star_bounds(pipe.dim[md]) {
                 mr.dim_ctx.mem_has_bounds = true;
-                mr.dim_ctx.mem_min = (*dim).hull_min;
-                mr.dim_ctx.mem_max = (*dim).hull_max;
-                mr.dim_ctx.mem_nkeys = if (*dim).ndistinct > 0 {
-                    (*dim).ndistinct
-                } else {
-                    (*dim).nrows
-                };
+                mr.dim_ctx.mem_min = lo;
+                mr.dim_ctx.mem_max = hi;
+                mr.dim_ctx.mem_nkeys = nk;
             }
         } else if !u.host.is_null() {
             let mut first_dummy = ptr::null();
-            let schema = sift_pg_map_host_schema(u.host, u.table, false, &mut first_dummy, err);
+            let schema = crate::common::or_err(
+                err,
+                sift_pg_map_host_schema(u.host, u.table, false, &mut first_dummy),
+                ptr::null(),
+            );
             return_on_error!(err, false);
-            if !schema.is_null()
-                && map_select_in_pred_rs(m, (*schema).cols.cast::<SiftColDef>(), (*schema).ncols)
-                    >= 0
+            if let Some(sc) = schema.as_ref()
+                && map_select_in_pred_rs(m, sc.cols.cast::<SiftColDef>(), sc.ncols) >= 0
             {
                 let p = &*u.ps.pred.add(mr.dim_ctx.mem_in_pred as usize);
                 sort_in_vals(&mut mr.dim_ctx, p);
             }
         }
         if mr.dim_ctx.kdim >= 0 {
-            let npay = (*u.x).dim[mr.dim_ctx.kdim as usize].npay;
-            for k in sift_pg_base::guard::opt_slice(spec.key, nkeys) {
+            let npay = ux.dim[mr.dim_ctx.kdim as usize].npay;
+            for k in opt_slice(spec.key, nkeys) {
                 if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.dim_ctx.kdim {
                     if k.slot < 0 || k.slot >= SIFT_STAR_MAX_PAY as i32 || k.slot >= npay {
                         return false;

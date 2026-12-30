@@ -1,4 +1,3 @@
-use crate::common::call_eb;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{
     CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS,
@@ -22,9 +21,7 @@ unsafe fn entity_scan_pk_eq(
     unsafe {
         for _depth in 0..16 {
             let mut step = CTwoPsStep::default();
-            call_eb(|eb| {
-                sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *eb);
-            })?;
+            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step);
             match step.kind {
                 2 => {
                     ps = step.child.cast();
@@ -40,9 +37,7 @@ unsafe fn entity_scan_pk_eq(
             }
         }
         let mut step = CTwoPsStep::default();
-        call_eb(|eb| {
-            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *eb);
-        })?;
+        sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step);
         if step.kind == 4 {
             if let Some(v) = val_out {
                 *v = step.pk_val;
@@ -60,9 +55,7 @@ unsafe fn base_pair_matches(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut step = CTwoPsStep::default();
-        call_eb(|eb| {
-            sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, &mut *eb);
-        })?;
+        sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step);
         match step.kind {
             1 => {
                 if step.nplans <= 0 || step.plans.is_null() {

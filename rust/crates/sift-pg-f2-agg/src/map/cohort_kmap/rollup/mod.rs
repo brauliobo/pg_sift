@@ -213,9 +213,11 @@ unsafe fn verify_null_sub_with_bins(
                 &mut *err,
             );
         } else {
-            sift_f2pg_two_gran_read(
-                read_rel, ctx.pb.pp, rcube, read_slot, true, rspec_ptr, &mut rgran, &mut *err,
-            );
+            let _ = crate::guard::run_ffi(err, || {
+                sift_f2pg_two_gran_read(
+                    read_rel, ctx.pb.pp, rcube, read_slot, true, rspec_ptr, &mut rgran,
+                )
+            });
         }
         return_on_error!(err, false);
         if rgran.ncells > 0 && subtract {

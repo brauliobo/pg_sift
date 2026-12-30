@@ -2,14 +2,14 @@ use crate::two::core::abi::CTwoPsStep;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::pg_special_vars;
 use sift_pg_f2_storage::storage::abi::consts::BTEQUAL_STRATEGY;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
-unsafe fn two_bt_eq(op: u32, vt: u32, err: &mut SiftErrBuf) -> bool {
+fn two_bt_eq(op: u32, vt: u32) -> bool {
     let mut bf = leaf::primitives::DefaultBtreeOpfamily::new(7, vt, true);
-    if unsafe { bf.call(err) } != SiftStatus::Ok || bf.oid0 == 0 {
+    if pg_try(|eb| unsafe { bf.call(eb) }).is_err() || bf.oid0 == 0 {
         return false;
     }
     let mut st = leaf::primitives::AggQualPrivateStrategy {
@@ -18,7 +18,7 @@ unsafe fn two_bt_eq(op: u32, vt: u32, err: &mut SiftErrBuf) -> bool {
         oid2: op,
         ..Default::default()
     };
-    unsafe { st.call(err) == SiftStatus::Ok && st.index0 == BTEQUAL_STRATEGY }
+    pg_try(|eb| unsafe { st.call(eb) }).is_ok() && st.index0 == BTEQUAL_STRATEGY
 }
 #[derive(Copy, Clone)]
 struct BVar {
@@ -26,9 +26,9 @@ struct BVar {
     attno: i16,
     vartype: u32,
 }
-unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: &mut SiftErrBuf) -> Option<BVar> {
+unsafe fn two_bvar(tl: *mut c_void, slot: i16) -> Option<BVar> {
     let mut te = leaf::primitives::GetTleByResno::new(i32::from(slot), tl.cast());
-    if unsafe { te.call(err) } != SiftStatus::Ok || te.arg0.is_null() {
+    if pg_try(|eb| unsafe { te.call(eb) }).is_err() || te.arg0.is_null() {
         return None;
     }
     let nu = unsafe { node_view(te.arg0.cast(), false) };
@@ -53,7 +53,6 @@ unsafe fn two_op_pk(
     pli: *mut c_void,
     paramno: c_int,
     val_out: &mut i64,
-    err: &mut SiftErrBuf,
 ) -> bool {
     let lu = unsafe { node_view(l.cast(), true) };
     if lu.kind != 1 {
@@ -62,7 +61,7 @@ unsafe fn two_op_pk(
     let (_, _, index_var) = pg_special_vars();
     let index_var = index_var as i32;
     let v = if lu.varno == index_var && pl_kind == 4 {
-        match unsafe { two_bvar(indextlist, lu.attno as i16, err) } {
+        match unsafe { two_bvar(indextlist, lu.attno as i16) } {
             Some(bv) => bv,
             None => return false,
         }
@@ -75,7 +74,7 @@ unsafe fn two_op_pk(
     } else {
         return false;
     };
-    if v.varno != relid || v.attno != pk || !unsafe { two_bt_eq(opno, v.vartype, err) } {
+    if v.varno != relid || v.attno != pk || !two_bt_eq(opno, v.vartype) {
         return false;
     }
     let ru = unsafe { node_view(r.cast(), true) };
@@ -86,15 +85,14 @@ unsafe fn two_op_pk(
         if ru.type_id != INT2OID && ru.type_id != INT4OID && ru.type_id != INT8OID {
             return false;
         }
-        #[allow(unused_unsafe)]
-        let (_, ik) =
-            unsafe { (leaf::custom_scan::IntKey2021::new(ru.type_id, ru.value)).with_status(err) };
+        let mut ik = leaf::custom_scan::IntKey2021::new(ru.type_id, ru.value);
+        let _ = pg_try(|eb| unsafe { ik.call(eb) });
         *val_out = ik.number0;
         return true;
     }
     if ru.kind == 9 && ru.param_kind == 0 && !pli.is_null() {
         let mut pr = leaf::custom_scan::IntKey::new(1, ru.param_id, pli.cast());
-        if unsafe { pr.call(err) } == SiftStatus::Ok
+        if pg_try(|eb| unsafe { pr.call(eb) }).is_ok()
             && pr.flag0
             && (pr.oid0 == INT2OID || pr.oid0 == INT4OID || pr.oid0 == INT8OID)
         {
@@ -113,7 +111,6 @@ unsafe fn two_quals_pk(
     pli: *mut c_void,
     paramno: c_int,
     val_out: &mut i64,
-    err: &mut SiftErrBuf,
 ) -> bool {
     for qual in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) } {
         let qu = unsafe { node_view(qual.cast(), false) };
@@ -131,7 +128,6 @@ unsafe fn two_quals_pk(
                     pli,
                     paramno,
                     val_out,
-                    err,
                 ) || two_op_pk(
                     qu.operator_id,
                     qu.second,
@@ -143,7 +139,6 @@ unsafe fn two_quals_pk(
                     pli,
                     paramno,
                     val_out,
-                    err,
                 )
             })
         {
@@ -160,7 +155,6 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     pk_mode: bool,
     paramno: c_int,
     out: &mut CTwoPsStep,
-    err: &mut SiftErrBuf,
 ) {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(
@@ -178,12 +172,10 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             ptr::read_unaligned(hb.add(122).cast::<i16>()),
         )
     };
-    #[allow(unused_unsafe)]
-    let Some(pi) = super::ok_opt(unsafe {
-        (leaf::custom_scan::OuterPlanState::new(1, ps.cast())).with_status(err)
-    }) else {
+    let mut pi = leaf::custom_scan::OuterPlanState::new(1, ps.cast());
+    if pg_try(|eb| unsafe { pi.call(eb) }).is_err() {
         return;
-    };
+    }
     let (tlist, qual, outer_ps, inner_ps, arr_plans, sub_ps, extra_list, scan_q1, scan_q2, pli) = (
         pi.arg0, pi.arg1, pi.arg2, pi.arg3, pi.arg4, pi.arg5, pi.arg6, pi.arg7, pi.arg8, pi.arg9,
     );
@@ -195,14 +187,14 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
         ov.nplans = nplans;
         return;
     }
-    let mut p = match unsafe { two_bvar(tlist, pslot, err) } {
+    let mut p = match unsafe { two_bvar(tlist, pslot) } {
         Some(v) => v,
         None => return,
     };
     let mut k = if pk_mode {
         p
     } else {
-        match unsafe { two_bvar(tlist, kslot, err) } {
+        match unsafe { two_bvar(tlist, kslot) } {
             Some(v) => v,
             None => return,
         }
@@ -222,9 +214,8 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             for extra in
                 unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(extra_list.cast()) }
             {
-                #[allow(unused_unsafe)]
-                let (_, nl) =
-                    unsafe { (leaf::custom_scan::Paramno::new(2, extra.cast())).with_status(err) };
+                let mut nl = leaf::custom_scan::Paramno::new(2, extra.cast());
+                let _ = pg_try(|eb| unsafe { nl.call(eb) });
                 if nl.flag0
                     && nl.index1 == outer_var
                     && nl.index2 == i32::from(k.attno)
@@ -258,7 +249,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                         || vb.levels_up != 0
                         || !va.unextended
                         || !vb.unextended
-                        || !unsafe { two_bt_eq(qu.operator_id, va.type_id, err) }
+                        || !two_bt_eq(qu.operator_id, va.type_id)
                     {
                         continue;
                     }
@@ -301,14 +292,14 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
         return;
     }
     if ps_kind == 3 && p.varno == index_var {
-        let pv = match unsafe { two_bvar(extra_list.cast(), p.attno, err) } {
+        let pv = match unsafe { two_bvar(extra_list.cast(), p.attno) } {
             Some(v) => v,
             None => return,
         };
         let kv = if pk_mode {
             pv
         } else {
-            match unsafe { two_bvar(extra_list.cast(), k.attno, err) } {
+            match unsafe { two_bvar(extra_list.cast(), k.attno) } {
                 Some(v) => v,
                 None => return,
             }
@@ -331,14 +322,14 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
         p = pv;
     }
     if ps_kind == 4 && p.varno == index_var {
-        p = match unsafe { two_bvar(extra_list.cast(), p.attno, err) } {
+        p = match unsafe { two_bvar(extra_list.cast(), p.attno) } {
             Some(v) => v,
             None => return,
         };
         k = if pk_mode {
             p
         } else {
-            match unsafe { two_bvar(extra_list.cast(), k.attno, err) } {
+            match unsafe { two_bvar(extra_list.cast(), k.attno) } {
                 Some(v) => v,
                 None => return,
             }
@@ -354,10 +345,8 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     {
         return;
     }
-    #[allow(unused_unsafe)]
-    let (_, rt) = unsafe {
-        (leaf::custom_scan::ExecRtFetch::new(1, p.varno as u32, ps.cast())).with_status(err)
-    };
+    let mut rt = leaf::custom_scan::ExecRtFetch::new(1, p.varno as u32, ps.cast());
+    let _ = pg_try(|eb| unsafe { rt.call(eb) });
     if rt.oid1 != 0 || rt.oid0 != entity_relid || rt.flag0 {
         return;
     }
@@ -383,7 +372,6 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
             pli.cast(),
             paramno,
             &mut pk_val,
-            err,
         ) || (matches!(pl_kind, 3 | 4 | 5)
             && two_quals_pk(
                 scan_q1.cast(),
@@ -394,7 +382,6 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                 pli.cast(),
                 paramno,
                 &mut pk_val,
-                err,
             ))
             || (pl_kind == 4
                 && two_quals_pk(
@@ -406,7 +393,6 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
                     pli.cast(),
                     paramno,
                     &mut pk_val,
-                    err,
                 ))
     };
     if hit {

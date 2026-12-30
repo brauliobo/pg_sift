@@ -7,7 +7,7 @@ use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{call_eb, host_alloc_in};
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec,
+    ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec,
     sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
 };
 use crate::stats::card_shm::card_shm_update_col_impl;
@@ -436,10 +436,7 @@ unsafe fn hydrate_chosen(
         let Some(plan_ref) = pc.arg0.cast::<CSiftPlanSnapshot>().as_ref() else {
             return Ok(());
         };
-        let mut meta = CF2ScanRelMeta::default();
-        if !call_eb(|eb| sift_pg_scan_rel_meta(rel, fv.is_table, &mut meta, eb))? {
-            return Ok(());
-        }
+        let meta = sift_pg_scan_rel_meta(rel, fv.is_table)?;
         if fv.has_shm_key
             && (meta.schema_hash != fv.shm_key.schema_hash || meta.ncols as u32 != fv.view.ncols)
         {
@@ -516,10 +513,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     if fv.nchosen == 0 {
                         fill_leaf(cs, &lf, &zf, fv.all_parts, fv.live);
                     } else {
-                        let mut meta = CF2ScanRelMeta::default();
-                        let _ = call_eb(|eb| {
-                            sift_pg_scan_rel_meta(rel.cast(), fv.is_table, &mut meta, eb)
-                        })?;
+                        let meta = sift_pg_scan_rel_meta(rel.cast(), fv.is_table)?;
                         let nch = fv.nchosen as usize;
                         fold_leaf(
                             rel.cast(),

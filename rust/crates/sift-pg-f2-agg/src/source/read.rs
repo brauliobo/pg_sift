@@ -26,7 +26,7 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::live_rows_mask;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{
@@ -85,14 +85,15 @@ unsafe fn collect_gran_group_leaves(
             if pt.is_null() {
                 break;
             }
-            if ((*pt).flags & SIFT_CDCOL_GROUP_REPLACE) == 0 {
+            let ptr = &*pt;
+            if (ptr.flags & SIFT_CDCOL_GROUP_REPLACE) == 0 {
                 continue;
             }
             let mut ctx = GrpLeavesCtx {
                 parents,
                 seen: &mut seen,
             };
-            sift_rs_cdi_walk_group(&*pt, grp_leaves_cb, ptr::from_mut(&mut ctx).cast())?;
+            sift_rs_cdi_walk_group(ptr, grp_leaves_cb, ptr::from_mut(&mut ctx).cast())?;
         }
         for (lf, &s) in seen.iter().enumerate() {
             if s {
@@ -121,8 +122,8 @@ pub(crate) unsafe fn read_live_rows_impl(
         };
         live_rows_mask(nu, dead_s, out);
         if pend_hit && !px.is_null() && !tid.is_null() {
-            for r in 0..nu {
-                if sift_f2e_pg_pdel_idx_has(px, *tid.add(r)) {
+            for (r, &t) in opt_slice(tid, nu).iter().enumerate() {
+                if sift_f2e_pg_pdel_idx_has(px, t) {
                     out[r >> 6] &= !(1u64 << (r & 63));
                 }
             }
@@ -164,8 +165,11 @@ unsafe fn read_view_of(
             sift_f2as_pg_gran_read(v, col, 7, ptr::null_mut(), ptr::null_mut(), 0, eb)
         })?;
         let nu = n.max(0) as usize;
-        let nl = host_alloc_in(ptr::null_mut(), nu.max(1), 1, false).cast::<bool>();
-        let tg = host_alloc_in(ptr::null_mut(), nu.max(1), 1, false).cast::<u8>();
+        let alloc_n = |sz: usize, align: usize| {
+            host_alloc_in(ptr::null_mut(), nu.max(1) * sz, align, false)
+        };
+        let nl = alloc_n(1, 1).cast::<bool>();
+        let tg = alloc_n(1, 1).cast::<u8>();
         cv.kind = if d.store == SIFT_COLS_INT {
             SIFT_CELL_INT
         } else if d.store == SIFT_COLS_STR || d.store == SIFT_COLS_VAR {
@@ -174,37 +178,27 @@ unsafe fn read_view_of(
             SIFT_CELL_F8
         };
         if cv.kind == SIFT_CELL_INT {
-            let iv = host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<i64>(), 8, false)
-                .cast::<i64>();
+            let iv = alloc_n(size_of::<i64>(), 8).cast::<i64>();
             call_eb(|eb| sift_f2as_pg_gran_read(v, col, 3, iv.cast(), nl.cast(), 0, eb))?;
             cv.i = iv;
         } else if cv.kind == SIFT_CELL_F8 {
-            let fv = host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<f64>(), 8, false)
-                .cast::<f64>();
+            let fv = alloc_n(size_of::<f64>(), 8).cast::<f64>();
             call_eb(|eb| sift_f2as_pg_gran_read(v, col, 4, fv.cast(), nl.cast(), 0, eb))?;
             cv.f = fv;
         } else {
-            let sc = host_alloc_in(
-                ptr::null_mut(),
-                nu.max(1) * size_of::<CSiftStrCell>(),
-                8,
-                false,
-            )
-            .cast::<CSiftStrCell>();
-            let sp = host_alloc_in(
-                ptr::null_mut(),
-                nu.max(1) * size_of::<*const c_char>(),
-                8,
-                false,
-            )
-            .cast::<*const c_char>();
-            let sl = host_alloc_in(ptr::null_mut(), nu.max(1) * size_of::<u32>(), 4, false)
-                .cast::<u32>();
+            let sc = alloc_n(size_of::<CSiftStrCell>(), 8).cast::<CSiftStrCell>();
+            let sp = alloc_n(size_of::<*const c_char>(), 8).cast::<*const c_char>();
+            let sl = alloc_n(size_of::<u32>(), 4).cast::<u32>();
             call_eb(|eb| sift_f2as_pg_gran_read(v, col, 5, sc.cast(), ptr::null_mut(), 0, eb))?;
+            let (sp_sl, sl_sl, nl_sl) = (
+                opt_slice_mut(sp, nu),
+                opt_slice_mut(sl, nu),
+                opt_slice_mut(nl, nu),
+            );
             for (r, &cell) in opt_slice(sc, nu).iter().enumerate() {
-                *sp.add(r) = cell.p;
-                *sl.add(r) = cell.len;
-                *nl.add(r) = cell.isnull;
+                sp_sl[r] = cell.p;
+                sl_sl[r] = cell.len;
+                nl_sl[r] = cell.isnull;
             }
             cv.s = sp;
             cv.slen = sl;
@@ -230,8 +224,9 @@ unsafe fn time_window_impl(
         if tv.is_null() {
             sift_rs_f2_time_window_clean(ctx.index, e.cast(), w, out)
         } else {
-            let flags = if (*tv).has_col_delta {
-                (*tv).col_delta.flags
+            let tvr = &*tv;
+            let flags = if tvr.has_col_delta {
+                tvr.col_delta.flags
             } else {
                 0
             };
@@ -331,7 +326,8 @@ unsafe fn granule_tids_rows_impl(
             let n = st.gran.n.max(1) as usize;
             let tids = host_alloc_in(ptr::null_mut(), n * size_of::<u64>(), 8, true).cast::<u64>();
             st.gran.tid = tids;
-            let head = c_int::from(*rows.add((nrows - 1) as usize)) + 1;
+            let last = (nrows - 1) as usize;
+            let head = c_int::from(opt_slice(rows, last + 1)[last]) + 1;
             call_eb(|eb| {
                 sift_f2as_pg_gran_read(
                     st.v.as_ptr().cast(),
@@ -411,19 +407,20 @@ unsafe fn granule_views_rows_impl(
                 -1
             };
             if !st.gm.is_null() && pc >= 0 {
-                let pv = &mut *st.gran.views.add(pc as usize);
+                let pcu = pc as usize;
+                let pv = &mut opt_slice_mut(st.gran.views, pcu + 1)[pcu];
                 if pv.isnull.is_null() && pv.keyp.is_null() {
-                    *pv = read_view_of(&*cols.add(pc as usize), st.v.as_ptr().cast(), pc)?;
+                    *pv = read_view_of(&opt_slice(cols, pcu + 1)[pcu], st.v.as_ptr().cast(), pc)?;
                 }
             }
-            let lv = &mut *st.gran.views.add(lfu);
+            let lv = &mut opt_slice_mut(st.gran.views, lfu + 1)[lfu];
             if !lv.isnull.is_null() || !lv.keyp.is_null() {
                 continue;
             }
-            if !f.key_leaf.is_null() && *f.key_leaf.add(lfu) {
+            if !f.key_leaf.is_null() && opt_slice(f.key_leaf, lfu + 1)[lfu] {
                 lv.keyp = sift_f2_decode_keyp(st.v.as_ptr().cast(), lf, st.gran.n);
             } else if rows.is_null() {
-                *lv = read_view_of(&*cols.add(lfu), st.v.as_ptr().cast(), lf)?;
+                *lv = read_view_of(&opt_slice(cols, lfu + 1)[lfu], st.v.as_ptr().cast(), lf)?;
             } else {
                 *lv = sift_f2_decode_view(
                     cols.add(lfu).cast(),
@@ -596,7 +593,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             let p = host_alloc_in(cx, size_of::<CF2AggPart>(), 8, true);
             let agg_part = &mut *p.cast::<CF2AggPart>();
             let pin = call_eb(|eb| {
-                sift_f2as_pg_pin_open(ctx.index, d, (*e).part_id as u32, false, false, eb)
+                sift_f2as_pg_pin_open(ctx.index, d, (&*e).part_id as u32, false, false, eb)
             })?;
             if pin.is_null() {
                 return Ok(ptr::null_mut());
@@ -606,10 +603,11 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             agg_part.d = d;
             agg_part.px = px;
             call_eb(|eb| sift_f2as_pg_f2agg_pin_attach(pin, p.cast(), cx, &mut *eb))?;
-            let (part, dir) = ((*pin).part, (*pin).gdir);
-            let ngranules = (*part).hdr.ngranules;
+            let pinr = &*pin;
+            let (part, dir) = (pinr.part, pinr.gdir);
+            let ngranules = (&*part).hdr.ngranules;
             let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
-            let mver = (*ctx.plan).manifest_version;
+            let mver = (&*ctx.plan).manifest_version;
             let xc = (&raw mut ctx.xc).cast();
             let cd =
                 call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(ctx.index, e, tv, mver, part, xc, eb))?;

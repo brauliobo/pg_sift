@@ -54,6 +54,7 @@ use sift_abi::col::{
 use sift_abi::pg::{BLCKSZ, FLOAT4OID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
@@ -195,24 +196,25 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
         }
         store.scopes = scopes;
         let natts = store.natts;
-        let att_first: *const c_int = store.att_first;
+        let att_first = opt_slice(store.att_first, natts.max(0) as usize + 1);
         let tc0 = store.spec.time_cols[0] as i16;
         for i in 0..n.max(0) as usize {
             let sp = specs.items.as_ptr().add(i).read();
-            let fk: *const c_char = (*sp).fk;
+            let fk: *const c_char = (&*sp).fk;
             let att = if fk.is_null() {
                 0
             } else {
+                let fk_m = fk.cast_mut();
                 let mut ar = expr::F2AsAttrNumber {
                     relation: relid,
-                    name: fk.cast_mut().cast(),
+                    name: fk_m.cast(),
                     ..Default::default()
                 };
                 let _ = sift_f2as_attr_number(&mut ar, eb);
                 ar.number
             };
             let member = if att > 0 && att <= natts {
-                *att_first.add(att as usize)
+                att_first[att as usize]
             } else {
                 -1
             };
@@ -267,22 +269,24 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         if crate::common::err_failed(eb) {
             return crate::common::err_status(eb);
         }
-        let path_def = store.path_def;
-        let leaf_attno = store.leaf_attno;
-        let hints = store.hints;
-        let kinds = store.kinds;
-        let scales = store.scales;
-        for c in 0..ncols.max(0) as usize {
+        let ncu = ncols.max(0) as usize;
+        let defs_sl = opt_slice_mut(defs, ncu);
+        let path_def = opt_slice(store.path_def, ncu);
+        let leaf_attno = opt_slice(store.leaf_attno, ncu);
+        let hints = opt_slice(store.hints, ncu);
+        let kinds = opt_slice(store.kinds, ncu);
+        let scales = opt_slice(store.scales, ncu);
+        for c in 0..ncu {
             if sift_f2_leaf_is_path(s.cast(), c as c_int) {
-                *defs.add(c) = *path_def.add(c);
+                defs_sl[c] = path_def[c];
                 continue;
             }
-            let la = *leaf_attno.add(c);
+            let la = leaf_attno[c];
             let (st, ar) = f2_attr_info(desc.cast(), i32::from(la) - 1, eb);
             if st != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
-            let mut typ = if *hints.add(c) == SIFT_CHINT_NUM64 {
+            let mut typ = if hints[c] == SIFT_CHINT_NUM64 {
                 SIFT_COLT_NUMERIC
             } else {
                 let br_oid = f2_type_oid(0, ar.type_id, ptr::null_mut(), eb);
@@ -293,7 +297,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 let _ = sift_f2as_col_type(&mut tr, eb);
                 tr.column_type as u8
             };
-            let kc = *kinds.add(c) as u32;
+            let kc = kinds[c] as u32;
             if kc != SIFT_CELL_F8 && (typ == SIFT_COLT_FLOAT4 || typ == SIFT_COLT_FLOAT8) {
                 typ = SIFT_COLT_OTHER;
             }
@@ -315,7 +319,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             } else {
                 0
             };
-            *defs.add(c) = CColDef {
+            defs_sl[c] = CColDef {
                 id: c as i16,
                 parent: -1,
                 kind: SIFT_COLK_SCALAR,
@@ -325,7 +329,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 r#type: typ,
                 _pad0: [0; 5],
                 path: c"".as_ptr(),
-                scale: *scales.add(c),
+                scale: scales[c],
                 lanes: 0,
                 lane: 0,
                 _pad1: [0; 5],
@@ -352,8 +356,10 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             return crate::common::err_status(eb);
         }
         cp.cast::<*mut c_void>().write(pol);
-        for c in 0..ncols.max(0) as usize {
-            *names.add(c) = (*schema.cols.add(c)).name;
+        let names_sl = opt_slice_mut(names, ncu);
+        let sch_cols = opt_slice(schema.cols, ncu);
+        for (dst, col) in names_sl.iter_mut().zip(sch_cols.iter()) {
+            *dst = col.name;
         }
         let mut cc_def = [0u8; 8];
         let mut ccr = expr::F2AsPolicy {
@@ -459,12 +465,15 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 } else {
                     0
                 };
+                let att_sl = opt_slice(att_first, td_n.max(0) as usize + 1);
+                let decl_sl = opt_slice_mut(decl, ncu);
                 for a in 1..=td_n {
                     let (_, ar) = f2_attr_info(desc.cast(), a - 1, eb);
-                    if !ar.dropped && *att_first.add(a as usize) >= 0 {
+                    let af = att_sl[a as usize];
+                    if !ar.dropped && af >= 0 {
                         let an = sift_pg_base::cstr::cstr_bytes(ar.name.cast::<c_char>());
                         if an == needle {
-                            *decl.add(*att_first.add(a as usize) as usize) |= fl;
+                            decl_sl[af as usize] |= fl;
                             any = true;
                             break;
                         }
@@ -496,9 +505,12 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
         }
         store.opfamily = opf;
         store.eq_opno = eq;
-        let att_first = store.att_first;
-        for a in 1..=natts.max(0) as usize {
-            if *att_first.add(a) < 0 {
+        let natts_u = natts.max(0) as usize;
+        let att_first = opt_slice(store.att_first, natts_u + 1);
+        let opf_sl = opt_slice_mut(opf, natts_u + 1);
+        let eq_sl = opt_slice_mut(eq, natts_u + 1);
+        for a in 1..=natts_u {
+            if att_first[a] < 0 {
                 continue;
             }
             let (_, ar) = f2_attr_info(desc.cast(), (a - 1) as c_int, eb);
@@ -514,8 +526,8 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                     ..Default::default()
                 };
                 let _ = sift_f2as_family_member(&mut mr, eb);
-                *opf.add(a) = fam;
-                *eq.add(a) = mr.operator;
+                opf_sl[a] = fam;
+                eq_sl[a] = mr.operator;
             }
         }
         crate::common::err_status(eb)
@@ -581,25 +593,31 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
-            let path_first = store.path_first;
-            for a in 1..=natts.max(0) as usize {
-                *nleaves.add(a) = if !paths && *path_first.add(a) >= 0 {
+            let natts_u = natts.max(0) as usize;
+            let ncu = ncols.max(0) as usize;
+            let path_first = opt_slice(store.path_first, natts_u + 1);
+            let nleaves_sl = opt_slice_mut(nleaves, natts_u + 1);
+            for a in 1..=natts_u {
+                nleaves_sl[a] = if !paths && path_first[a] >= 0 {
                     1
                 } else {
                     sift_f2_store_attr_leaves(st.cast(), a as c_int)
                 };
             }
-            let st_kinds = store.kinds;
-            let st_hints = store.hints;
-            for c in 0..ncols.max(0) as usize {
+            let st_ncu = st_ncols.max(0) as usize;
+            let st_kinds = opt_slice(store.kinds, st_ncu);
+            let st_hints = opt_slice(store.hints, st_ncu);
+            let kinds_sl = opt_slice_mut(kinds, ncu);
+            let hints_sl = opt_slice_mut(hints, ncu);
+            for c in 0..ncu {
                 let cd = schema.cols.add(c);
-                *kinds.add(c) = if (c as c_int) < st_ncols {
-                    *st_kinds.add(c)
+                kinds_sl[c] = if c < st_ncu {
+                    st_kinds[c]
                 } else {
                     sift_f2_def_kind(cd.cast())
                 };
-                *hints.add(c) = if (c as c_int) < st_ncols {
-                    *st_hints.add(c)
+                hints_sl[c] = if c < st_ncu {
+                    st_hints[c]
                 } else {
                     sift_f2_def_hint(cd.cast())
                 };
@@ -663,10 +681,11 @@ pub unsafe extern "C" fn sift_r3_rs_f2_card_leaf(relid: u32, col: c_int) -> c_in
             {
                 let r_rel = cr_ptr1;
                 let natts: c_int =
-                    (*r_rel.cast::<sift_pg_col::am::index_options::CSiftColRel>()).natts;
+                    (&*r_rel.cast::<sift_pg_col::am::index_options::CSiftColRel>()).natts;
                 if col >= 0 && col < natts {
-                    let first: *const c_int = (*r_rel.cast::<CSiftColRelPrefix>()).first;
-                    lf = *first.add((col + 1) as usize);
+                    let first: *const c_int = (&*r_rel.cast::<CSiftColRelPrefix>()).first;
+                    let idx = (col + 1) as usize;
+                    lf = opt_slice(first, idx + 1)[idx];
                 }
             }
             f2_rel_close(1, ir, 0, eb)

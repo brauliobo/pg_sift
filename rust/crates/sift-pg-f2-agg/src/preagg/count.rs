@@ -1,7 +1,6 @@
 pub(crate) use crate::leaf::ops::sift_f2e_pg_group_merge_count;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::c_void;
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_pg_f2_storage::consts::SIFT_GVIS_SETTLED;
 pub(crate) unsafe fn sift_agg_preagg_count(
@@ -57,7 +56,7 @@ pub(crate) unsafe fn sift_agg_preagg_count(
             }
         }
         if count > 0 || !constant_groups {
-            sift_f2e_pg_group_merge_count(group, count, SiftErrBuf::uninit_header().as_mut_ptr());
+            sift_f2e_pg_group_merge_count(group, count);
         }
         true
     }

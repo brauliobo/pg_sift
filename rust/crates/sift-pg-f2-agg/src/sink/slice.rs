@@ -2,7 +2,7 @@ use crate::common::{call_eb, host_alloc_in};
 pub use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::source::small::{CSiftF2ExtBatch, CSiftVexprMaskIn};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_abi::ffi::CSiftArrayLayout;
@@ -11,12 +11,15 @@ use sift_f2_agg::scan::{
     fill_jtype_slice, jtype_name, pull_holds_payload, pull_vec_cell_size,
 };
 pub(crate) use sift_f2_agg::sink_slice_consts::*;
-use sift_pg_agg_exec::f2_bridge_stream::{sift_f2_pull_nan_reset, sift_f2_pull_put_nan};
+use sift_pg_agg_exec::f2_bridge_stream::{
+    CSiftF2Pull, sift_f2_pull_nan_reset, sift_f2_pull_put_nan,
+};
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_pg_agg_exec::{
     CSiftGranuleDict, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_BOOL, SVEC_F64, SVEC_I32,
     SVEC_I64, SVEC_NUM64, SVEC_STRVIEW,
 };
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
 pub use sift_pg_f2_storage::consts::SIFT_F2_PULL_MAX_CHILD;
 pub use sift_pg_f2_storage::consts::{SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
@@ -78,9 +81,21 @@ pub(crate) unsafe fn pull_spec_mut_ptr(p: *mut c_void) -> *mut CSiftF2PullSpec {
     unsafe { p.byte_add(OFF_SPEC).cast::<CSiftF2PullSpec>() }
 }
 #[inline]
-pub(crate) unsafe fn pull_stat_add(p: *mut c_void, stat_off: usize, delta: i64) {
+pub(crate) unsafe fn pf<T: Copy>(p: *const CSiftF2Pull, off: usize) -> T {
+    unsafe { pull_field(p.cast(), off) }
+}
+#[inline]
+pub(crate) unsafe fn pf_mut<T>(p: *mut CSiftF2Pull, off: usize) -> *mut T {
+    unsafe { pull_field_mut(p.cast(), off) }
+}
+#[inline]
+pub(crate) unsafe fn pspec<'a>(p: *const CSiftF2Pull) -> &'a CSiftF2PullSpec {
+    unsafe { pull_spec(p.cast()) }
+}
+#[inline]
+pub(crate) unsafe fn pull_stat_add(p: *mut CSiftF2Pull, stat_off: usize, delta: i64) {
     unsafe {
-        let slot = pull_field_mut::<i64>(p, OFF_STATS + stat_off);
+        let slot = pf_mut::<i64>(p, OFF_STATS + stat_off);
         *slot += delta;
     }
 }
@@ -106,35 +121,31 @@ use crate::leaf::pg::{
 use crate::sink::core::pull_unholdable_impl;
 use crate::sink::patch::{pull_patch_col, pull_patch_mask, rowbuf_key_present, rowbuf_payload};
 use sift_pg_f2_storage::storage::abi::structs::CSiftRowBuf;
+const EMPTY_STRVIEW: CSiftStrView = CSiftStrView {
+    len: 0,
+    prefix: [0; 4],
+    u: CSiftStrViewTail { offset: 0 },
+};
 #[inline]
 unsafe fn rowbuf_cell_direct(b: &CSiftRowBuf, c: c_int, r: u32) -> CSiftCell {
     unsafe {
         let (cu, ru) = (c as usize, r as usize);
-        let isnull = *(*b.isnull.add(cu)).add(ru);
-        let tag = if !b.tag.is_null() && !((*b.tag.add(cu)).is_null()) {
-            *(*b.tag.add(cu)).add(ru)
-        } else {
-            0
-        };
+        let isnull = opt_slice(opt_slice(b.isnull, cu + 1)[cu], ru + 1)[ru];
+        let tag = opt_slice(b.tag, cu + 1)
+            .get(cu)
+            .and_then(|&col| opt_slice(col, ru + 1).get(ru).copied())
+            .unwrap_or(0);
         let mut out = CSiftCell {
-            isnull,
-            tag,
-            i: 0,
-            f: 0.0,
-            s: ptr::null(),
-            slen: 0,
-            xp: ptr::null(),
-            xplen: 0,
+            isnull, tag, i: 0, f: 0.0, s: ptr::null(), slen: 0, xp: ptr::null(), xplen: 0,
         };
         if !isnull {
-            let kind = *b.kinds.add(cu) as u32;
-            if kind == SIFT_CELL_INT {
-                out.i = *(*b.i.add(cu)).add(ru);
-            } else if kind == SIFT_CELL_F8 {
-                out.f = *(*b.f.add(cu)).add(ru);
-            } else {
-                out.s = *(*b.s.add(cu)).add(ru);
-                out.slen = *(*b.slen.add(cu)).add(ru);
+            match opt_slice(b.kinds, cu + 1)[cu] as u32 {
+                SIFT_CELL_INT => out.i = opt_slice(opt_slice(b.i, cu + 1)[cu], ru + 1)[ru],
+                SIFT_CELL_F8 => out.f = opt_slice(opt_slice(b.f, cu + 1)[cu], ru + 1)[ru],
+                _ => {
+                    out.s = opt_slice(opt_slice(b.s, cu + 1)[cu], ru + 1)[ru];
+                    out.slen = opt_slice(opt_slice(b.slen, cu + 1)[cu], ru + 1)[ru];
+                }
             }
         }
         out
@@ -146,11 +157,7 @@ pub fn sift_f2_pull_jtype_view(tag: u8, isnull: bool, jbase: u8, ok: &mut bool) 
         make_strview(name.as_ptr().cast::<c_char>(), name.len() as u32)
     } else {
         *ok = false;
-        CSiftStrView {
-            len: 0,
-            prefix: [0; 4],
-            u: CSiftStrViewTail { offset: 0 },
-        }
+        EMPTY_STRVIEW
     }
 }
 pub unsafe fn sift_f2_pull_jtype_raw(p: *const c_void, leaf: c_int) -> u32 {
@@ -159,7 +166,7 @@ pub unsafe fn sift_f2_pull_jtype_raw(p: *const c_void, leaf: c_int) -> u32 {
             return SVEC_STRVIEW;
         }
         let kinds = pull_field::<*const u32>(p, OFF_KINDS);
-        let k = *kinds.add(leaf as usize);
+        let k = opt_slice(kinds, (leaf as usize) + 1)[leaf as usize];
         if k == SIFT_CELL_F8 {
             SVEC_F64
         } else if k == SIFT_CELL_INT {
@@ -182,22 +189,20 @@ pub unsafe fn sift_f2_pull_fill_jtype(
         }
         let idx = i as usize;
         let vec_arr = pull_field::<*mut CSiftVec>(p, OFF_VEC);
-        let (v, valid_arr) = (
-            &mut *vec_arr.add(idx),
-            pull_field::<*mut *mut u64>(p, OFF_VALID),
-        );
-        let p_valid = *valid_arr.add(idx);
+        let v = &mut opt_slice_mut(vec_arr, idx + 1)[idx];
+        let p_valid = opt_slice(pull_field::<*const *mut u64>(p, OFF_VALID), idx + 1)[idx];
         let spec = pull_spec(p);
-        let jbase = (*spec.col.add(idx)).jbase;
+        let jbase = opt_slice(spec.col, idx + 1)[idx].jbase;
         let mut valid = [0u64; VEC_WORDS];
+        let dst_ptr: *mut CSiftStrView = v.data.cast();
         let (tags_sl, src_valid_sl, dst_sl) = (
-            crate::common::slice_from_raw_opt(tags, usize::from(off) + usize::from(cnt)),
+            opt_slice(tags, usize::from(off) + usize::from(cnt)),
             if v.all_valid {
                 &[][..]
             } else {
-                crate::common::slice_from_raw_opt(v.valid.cast_const(), VEC_WORDS)
+                opt_slice(v.valid.cast_const(), VEC_WORDS)
             },
-            crate::common::slice_from_raw_mut_opt(v.data.cast::<CSiftStrView>(), usize::from(cnt)),
+            opt_slice_mut(dst_ptr, usize::from(cnt)),
         );
         let all = fill_jtype_slice(
             tags_sl,
@@ -210,11 +215,7 @@ pub unsafe fn sift_f2_pull_fill_jtype(
             |j, name| {
                 dst_sl[j] = match name {
                     Some(nm) => make_strview(nm.as_ptr().cast::<c_char>(), nm.len() as u32),
-                    None => CSiftStrView {
-                        len: 0,
-                        prefix: [0; 4],
-                        u: CSiftStrViewTail { offset: 0 },
-                    },
+                    None => EMPTY_STRVIEW,
                 };
             },
         );
@@ -229,7 +230,7 @@ pub unsafe fn sift_f2_pull_fill_jtype(
     }
 }
 pub(crate) unsafe fn pull_put_cell_impl(
-    p: *mut c_void,
+    p: *mut CSiftF2Pull,
     vtype: u32,
     data: *mut u8,
     j: u32,
@@ -242,7 +243,7 @@ pub(crate) unsafe fn pull_put_cell_impl(
         let idx = j as usize;
         match vtype {
             SVEC_BOOL => {
-                *data.cast::<u8>().add(idx) = u8::from(iv != 0);
+                opt_slice_mut(data, idx + 1)[idx] = u8::from(iv != 0);
             }
             SVEC_I32 => {
                 core::ptr::write_unaligned(data.cast::<i32>().add(idx), iv as i32);
@@ -258,42 +259,38 @@ pub(crate) unsafe fn pull_put_cell_impl(
             }
             SVEC_STRVIEW => {
                 let sv = if cell.isnull {
-                    CSiftStrView {
-                        len: 0,
-                        prefix: [0; 4],
-                        u: CSiftStrViewTail { offset: 0 },
-                    }
+                    EMPTY_STRVIEW
                 } else if bools {
                     bool_text(iv)
                 } else {
                     make_strview(cell.s, cell.slen)
                 };
-                *data.cast::<CSiftStrView>().add(idx) = sv;
+                let sv_ptr: *mut MaybeUninit<CSiftStrView> = data.cast();
+                opt_slice_mut(sv_ptr, idx + 1)[idx].write(sv);
             }
             _ => {
-                pull_unholdable_impl(p)?;
+                pull_unholdable_impl(p.cast())?;
             }
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn granule_tags(
-    p: *mut c_void,
+    p: *mut CSiftF2Pull,
     i: c_int,
 ) -> Result<*const u8, sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
-        let xtag_arr = pull_field::<*mut *mut u8>(p, OFF_XTAG);
-        let slot = &mut *xtag_arr.add(idx);
+        let slot = &mut opt_slice_mut(pf::<*mut *mut u8>(p, OFF_XTAG), idx + 1)[idx];
         if slot.is_null() {
-            let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-            let n = (pull_field::<u32>(p, OFF_N)).max(1) as usize;
-            let buf = host_alloc_in(gcx, n, 1, false).cast::<u8>();
+            let gcx = pf::<*mut HostMemCtx>(p, OFF_GCX);
+            let n = pf::<u32>(p, OFF_N).max(1) as usize;
+            let buf = host_alloc_in(gcx, n, 1, false);
             if buf.is_null() {
                 return Ok(ptr::null());
             }
-            let spec = pull_spec(p);
-            let (leaf, gv) = ((*spec.col.add(idx)).leaf, p.byte_add(OFF_GV));
+            let leaf = opt_slice(pspec(p).col, idx + 1)[idx].leaf;
+            let gv = p.byte_add(OFF_GV).cast();
             call_eb(|eb| sift_f2as_pg_gran_read(gv, leaf, 2, buf.cast(), ptr::null_mut(), 0, eb))?;
             *slot = buf;
         }
@@ -301,81 +298,82 @@ pub(crate) unsafe fn granule_tags(
     }
 }
 unsafe fn granule_nans(
-    p: *mut c_void,
+    p: *mut CSiftF2Pull,
     i: c_int,
     off: u16,
     cnt: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
-        sift_f2_pull_nan_reset(p, i);
-        let nan_arr = pull_field::<*mut *mut u64>(p, OFF_NAN);
-        let has_nan = !(*nan_arr.add(idx)).is_null();
-        let vec_arr = pull_field::<*mut CSiftVec>(p, OFF_VEC);
-        let v = &*vec_arr.add(idx);
-        if !has_nan || v.all_valid {
+        sift_f2_pull_nan_reset(p.cast(), i);
+        let has_nan = !opt_slice(pf::<*const *mut u64>(p, OFF_NAN), idx + 1)[idx].is_null();
+        let (all_valid, v_valid) = {
+            let v = &opt_slice(pf::<*const CSiftVec>(p, OFF_VEC), idx + 1)[idx];
+            (v.all_valid, v.valid)
+        };
+        if !has_nan || all_valid {
             return Ok(());
         }
         let tags = granule_tags(p, i)?;
         if tags.is_null() {
             return Ok(());
         }
+        let valid_sl = opt_slice(v_valid.cast_const(), usize::from(cnt).div_ceil(64));
+        let tags_sl = opt_slice(tags, usize::from(off) + usize::from(cnt));
         for j in 0..u32::from(cnt) {
             let ju = j as usize;
-            let valid_bit = (*v.valid.add(ju >> 6) >> (ju & 63)) & 1;
-            if valid_bit == 0 {
-                let tag = *tags.add(usize::from(off) + ju);
-                sift_f2_pull_put_nan(p.cast(), i, j, true, tag);
+            if ((valid_sl[ju >> 6] >> (ju & 63)) & 1) == 0 {
+                sift_f2_pull_put_nan(p, i, j, true, tags_sl[usize::from(off) + ju]);
             }
         }
         Ok(())
     }
 }
 unsafe fn fill_slab_col(
-    p: *mut c_void,
+    p: *mut CSiftF2Pull,
     i: c_int,
     off: u16,
     cnt: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
-        let spec = pull_spec(p);
-        let (col_spec, vec_arr) = (*spec.col.add(idx), pull_field::<*mut CSiftVec>(p, OFF_VEC));
-        let (v, valid_arr) = (
-            &mut *vec_arr.add(idx),
-            pull_field::<*mut *mut u64>(p, OFF_VALID),
-        );
-        let (p_valid, bools_arr) = (
-            *valid_arr.add(idx),
-            pull_field::<*mut *mut i64>(p, OFF_BOOLS),
-        );
-        let is_bools = !(*bools_arr.add(idx)).is_null();
-        let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
-        sift_pg_base::guard::opt_slice_mut(p_valid, VEC_WORDS).fill(0);
-        sift_f2_pull_nan_reset(p, i);
+        let col_spec = opt_slice(pspec(p).col, idx + 1)[idx];
+        let vec_arr = pf::<*mut CSiftVec>(p, OFF_VEC);
+        let (v_type, v_data) = {
+            let v = &opt_slice(vec_arr, idx + 1)[idx];
+            (v.r#type, v.data)
+        };
+        let p_valid = opt_slice(pf::<*const *mut u64>(p, OFF_VALID), idx + 1)[idx];
+        let is_bools = !opt_slice(pf::<*const *mut i64>(p, OFF_BOOLS), idx + 1)[idx].is_null();
+        let rb = &*pf::<*const CSiftRowBuf>(p, OFF_RB);
+        let valid_sl = opt_slice_mut(p_valid, VEC_WORDS);
+        valid_sl.fill(0);
+        sift_f2_pull_nan_reset(p.cast(), i);
         let mut nulls = false;
+        let sv_ptr: *mut MaybeUninit<CSiftStrView> = v_data.cast();
         for j in 0..u32::from(cnt) {
-            let cell = rowbuf_cell_direct(&*rb, col_spec.leaf, u32::from(off) + j);
+            let cell = rowbuf_cell_direct(rb, col_spec.leaf, u32::from(off) + j);
             let ju = j as usize;
             if col_spec.jtype {
                 let mut ok = false;
                 let sv = sift_f2_pull_jtype_view(cell.tag, cell.isnull, col_spec.jbase, &mut ok);
-                *v.data.cast::<CSiftStrView>().add(ju) = sv;
+                opt_slice_mut(sv_ptr, usize::from(cnt))[ju].write(sv);
                 if ok {
-                    *p_valid.add(ju >> 6) |= 1u64 << (ju & 63);
+                    valid_sl[ju >> 6] |= 1u64 << (ju & 63);
                 } else {
                     nulls = true;
                 }
                 continue;
             }
             if !cell.isnull {
-                *p_valid.add(ju >> 6) |= 1u64 << (ju & 63);
+                valid_sl[ju >> 6] |= 1u64 << (ju & 63);
             } else {
                 nulls = true;
             }
-            pull_put_cell_impl(p, v.r#type, v.data, j, &cell, is_bools)?;
-            sift_f2_pull_put_nan(p.cast(), i, j, cell.isnull, cell.tag);
+            pull_put_cell_impl(p, v_type, v_data, j, &cell, is_bools)?;
+            sift_f2_pull_put_nan(p, i, j, cell.isnull, cell.tag);
         }
+        let v = &mut opt_slice_mut(vec_arr, idx + 1)[idx];
         v.valid = if nulls { p_valid } else { ptr::null_mut() };
         v.all_valid = !nulls;
         v.len = cnt;
@@ -385,118 +383,114 @@ unsafe fn fill_slab_col(
     }
 }
 pub(crate) unsafe fn pull_index_fill_slice_impl(
-    p: *mut c_void,
+    p: *mut CSiftF2Pull,
     off: u16,
     cnt: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let spec = pull_spec(p);
-        let (is_slab, vec_arr, valid_arr, cur_arr) = (
-            pull_field::<bool>(p, OFF_IS_SLAB),
-            pull_field::<*mut CSiftVec>(p, OFF_VEC),
-            pull_field::<*mut *mut u64>(p, OFF_VALID),
-            pull_field::<*mut u8>(p, OFF_CUR),
+        let spec = pspec(p);
+        let (ncols, nmasks) = (spec.ncols.max(0) as usize, spec.nmasks.max(0) as usize);
+        let (is_slab, vec_arr, cur_arr, cur_on_ptr) = (
+            pf::<bool>(p, OFF_IS_SLAB),
+            pf::<*mut CSiftVec>(p, OFF_VEC),
+            pf::<*mut u8>(p, OFF_CUR),
+            pf::<*mut bool>(p, OFF_CUR_ON),
         );
-        let (cur_on, bools_arr, masks_arr, mbits_arr) = (
-            pull_field::<*mut bool>(p, OFF_CUR_ON),
-            pull_field::<*mut *mut i64>(p, OFF_BOOLS),
-            pull_field::<*mut CSiftVexprMaskIn>(p, OFF_MASKS),
-            pull_field::<*mut *mut u64>(p, OFF_MBITS),
+        let (mcur_arr, mcur_on_ptr, rb, gv) = (
+            pf::<*mut u8>(p, OFF_MCUR),
+            pf::<*mut bool>(p, OFF_MCUR_ON),
+            pf::<*const CSiftRowBuf>(p, OFF_RB),
+            p.byte_add(OFF_GV).cast(),
         );
-        let (mcur_arr, mcur_on, rb, gv) = (
-            pull_field::<*mut u8>(p, OFF_MCUR),
-            pull_field::<*mut bool>(p, OFF_MCUR_ON),
-            pull_field::<*const CSiftRowBuf>(p, OFF_RB),
-            p.byte_add(OFF_GV),
+        let (gcx, gcx_gen) = (pf::<*mut HostMemCtx>(p, OFF_GCX), pf::<u64>(p, OFF_GCX_GEN));
+        let (cols_sl, valid_sl, bools_sl) = (
+            opt_slice(spec.col, ncols),
+            opt_slice(pf::<*const *mut u64>(p, OFF_VALID), ncols),
+            opt_slice(pf::<*const *mut i64>(p, OFF_BOOLS), ncols),
         );
-        let (gcx, gcx_gen) = (
-            pull_field::<*mut HostMemCtx>(p, OFF_GCX),
-            pull_field::<u64>(p, OFF_GCX_GEN),
-        );
+        let cur_on_sl = opt_slice_mut(cur_on_ptr, ncols);
         for i in 0..spec.ncols.max(0) {
             if is_slab {
                 fill_slab_col(p, i, off, cnt)?;
                 continue;
             }
             let idx = i as usize;
-            let (col_spec, v) = (*spec.col.add(idx), &mut *vec_arr.add(idx));
-            v.valid = *valid_arr.add(idx);
-            let bool_buf = *bools_arr.add(idx);
+            let (col_spec, bool_buf) = (cols_sl[idx], bools_sl[idx]);
             let cur_ptr = cur_arr.add(idx * SIFT_GRAN_VEC_CURSOR_SIZE).cast();
-            if !*cur_on.add(idx) {
-                let ct = if col_spec.jtype {
-                    sift_f2_pull_jtype_raw(p, col_spec.leaf)
-                } else if !bool_buf.is_null() {
-                    SVEC_I64
-                } else {
-                    v.r#type
-                };
-                call_eb(|eb| {
-                    sift_f2as_pg_vec_cursor_open(gv, gcx, col_spec.leaf, ct, cur_ptr, false, eb);
-                })?;
-                *cur_on.add(idx) = true;
-            }
             let mut has_exc = false;
-            let mut decode_into = |dst: *mut CSiftVec| -> Result<(), sift_host::SiftError> {
-                call_eb(|eb| {
-                    sift_f2as_pg_vec_cursor_decode(
-                        cur_ptr,
-                        u32::from(off),
-                        cnt,
-                        dst,
-                        ptr::null_mut(),
-                        &mut has_exc,
-                        eb,
-                    );
-                })?;
-                core::ptr::write_unaligned(
-                    cur_ptr.byte_add(OFF_CUR_DICT_GCX_GEN).cast::<u64>(),
-                    gcx_gen,
-                );
-                Ok(())
-            };
-            if col_spec.jtype {
-                let mut b = *v;
-                b.r#type = sift_f2_pull_jtype_raw(p, col_spec.leaf);
-                decode_into(&mut b)?;
-                v.valid = b.valid;
-                v.all_valid = b.all_valid;
-                has_exc = false;
-            } else if bool_buf.is_null() {
-                decode_into(v)?;
-            } else {
-                let mut b = *v;
-                b.r#type = SVEC_I64;
-                b.data = bool_buf.cast();
-                decode_into(&mut b)?;
-                let sv_out = v.data.cast::<CSiftStrView>();
-                for j in 0..usize::from(cnt) {
-                    let valid_j = b.all_valid || {
-                        let w = *b.valid.add(j >> 6);
-                        ((w >> (j & 63)) & 1) != 0
-                    };
-                    let sv = if valid_j {
-                        bool_text(*bool_buf.add(j))
+            {
+                let v = &mut opt_slice_mut(vec_arr, ncols)[idx];
+                v.valid = valid_sl[idx];
+                if !cur_on_sl[idx] {
+                    let ct = if col_spec.jtype {
+                        sift_f2_pull_jtype_raw(p.cast(), col_spec.leaf)
+                    } else if !bool_buf.is_null() {
+                        SVEC_I64
                     } else {
-                        CSiftStrView {
-                            len: 0,
-                            prefix: [0; 4],
-                            u: CSiftStrViewTail { offset: 0 },
-                        }
+                        v.r#type
                     };
-                    *sv_out.add(j) = sv;
+                    call_eb(|eb| {
+                        sift_f2as_pg_vec_cursor_open(gv, gcx, col_spec.leaf, ct, cur_ptr, false, eb);
+                    })?;
+                    cur_on_sl[idx] = true;
                 }
-                sift_pg_base::guard::opt_slice_mut(
-                    sv_out.add(usize::from(cnt)).cast::<u8>(),
-                    VEC_PAD,
-                )
-                .fill(0);
-                b.r#type = v.r#type;
-                b.data = v.data;
-                *v = b;
+                let mut decode_into = |dst: *mut CSiftVec| -> Result<(), sift_host::SiftError> {
+                    call_eb(|eb| {
+                        sift_f2as_pg_vec_cursor_decode(
+                            cur_ptr,
+                            u32::from(off),
+                            cnt,
+                            dst,
+                            ptr::null_mut(),
+                            &mut has_exc,
+                            eb,
+                        );
+                    })?;
+                    core::ptr::write_unaligned(
+                        cur_ptr.byte_add(OFF_CUR_DICT_GCX_GEN).cast::<u64>(),
+                        gcx_gen,
+                    );
+                    Ok(())
+                };
+                if col_spec.jtype {
+                    let mut b = *v;
+                    b.r#type = sift_f2_pull_jtype_raw(p.cast(), col_spec.leaf);
+                    decode_into(&mut b)?;
+                    v.valid = b.valid;
+                    v.all_valid = b.all_valid;
+                    has_exc = false;
+                } else if bool_buf.is_null() {
+                    decode_into(v)?;
+                } else {
+                    let mut b = *v;
+                    b.r#type = SVEC_I64;
+                    b.data = bool_buf.cast();
+                    decode_into(&mut b)?;
+                    let cnt_u = usize::from(cnt);
+                    let b_valid_sl = if b.all_valid {
+                        &[][..]
+                    } else {
+                        opt_slice(b.valid.cast_const(), cnt_u.div_ceil(64))
+                    };
+                    let bool_sl = opt_slice(bool_buf.cast_const(), cnt_u);
+                    let sv_ptr: *mut MaybeUninit<CSiftStrView> = v.data.cast();
+                    let sv_sl = opt_slice_mut(sv_ptr, cnt_u);
+                    for j in 0..cnt_u {
+                        let valid_j = b.all_valid || ((b_valid_sl[j >> 6] >> (j & 63)) & 1) != 0;
+                        sv_sl[j].write(if valid_j {
+                            bool_text(bool_sl[j])
+                        } else {
+                            EMPTY_STRVIEW
+                        });
+                    }
+                    opt_slice_mut(v.data.add(cnt_u * size_of::<CSiftStrView>()), VEC_PAD).fill(0);
+                    b.r#type = v.r#type;
+                    b.data = v.data;
+                    *v = b;
+                }
             }
             if has_exc {
-                pull_unholdable_impl(p)?;
+                pull_unholdable_impl(p.cast())?;
             }
             granule_nans(p, i, off, cnt)?;
             pull_patch_col(p, i, off, cnt)?;
@@ -505,32 +499,37 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                 if tags.is_null() {
                     return Ok(());
                 }
-                sift_f2_pull_fill_jtype(p, i, tags, off, cnt);
+                sift_f2_pull_fill_jtype(p.cast(), i, tags, off, cnt);
             }
         }
+        let masks_spec = opt_slice(spec.mask, nmasks);
+        let mbits_sl = opt_slice(pf::<*const *mut u64>(p, OFF_MBITS), nmasks);
+        let masks_out = opt_slice_mut(pf::<*mut CSiftVexprMaskIn>(p, OFF_MASKS), nmasks);
+        let mcur_on_sl = opt_slice_mut(mcur_on_ptr, nmasks);
         for m in 0..spec.nmasks.max(0) {
             let midx = m as usize;
-            let (mb, leaf) = (*mbits_arr.add(midx), (*spec.mask.add(midx)).leaf);
+            let (mb, leaf) = (mbits_sl[midx], masks_spec[midx].leaf);
             if is_slab {
-                sift_pg_base::guard::opt_slice_mut(mb, VEC_WORDS).fill(0);
+                let mb_sl = opt_slice_mut(mb, VEC_WORDS);
+                mb_sl.fill(0);
                 for j in 0..u32::from(cnt) {
                     if rowbuf_key_present(rb, leaf, u32::from(off) + j) {
                         let ju = j as usize;
-                        *mb.add(ju >> 6) |= 1u64 << (ju & 63);
+                        mb_sl[ju >> 6] |= 1u64 << (ju & 63);
                     }
                 }
             } else {
                 let mcur_ptr = mcur_arr.add(midx * SIFT_GRAN_VEC_CURSOR_SIZE).cast();
-                if !*mcur_on.add(midx) {
+                if !mcur_on_sl[midx] {
                     call_eb(|eb| {
                         sift_f2as_pg_vec_cursor_open(gv, gcx, leaf, 0, mcur_ptr, true, eb);
                     })?;
-                    *mcur_on.add(midx) = true;
+                    mcur_on_sl[midx] = true;
                 }
                 call_eb(|eb| sift_f2as_pg_vec_cursor_key_present(mcur_ptr, off, cnt, mb, eb))?;
                 pull_patch_mask(p, m, off, cnt)?;
             }
-            *masks_arr.add(midx) = CSiftVexprMaskIn {
+            masks_out[midx] = CSiftVexprMaskIn {
                 bits: mb,
                 valid: ptr::null(),
             };
@@ -539,30 +538,28 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
     }
 }
 pub(crate) unsafe fn pull_index_payload_impl(
-    p: *mut c_void,
+    p: *mut CSiftF2Pull,
     i: c_int,
     at: u32,
     len: *mut u32,
 ) -> Result<*const c_char, sift_host::SiftError> {
     unsafe {
         let idx = i as usize;
-        let spec = pull_spec(p);
-        let leaf = (*spec.col.add(idx)).leaf;
-        let is_slab = pull_field::<bool>(p, OFF_IS_SLAB);
-        if is_slab {
-            let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
+        let leaf = opt_slice(pspec(p).col, idx + 1)[idx].leaf;
+        if pf::<bool>(p, OFF_IS_SLAB) {
+            let rb = pf::<*const CSiftRowBuf>(p, OFF_RB);
             return Ok(rowbuf_payload(rb, leaf, at, len));
         }
         let tags = granule_tags(p, i)?;
         if tags.is_null() {
             return Ok(ptr::null());
         }
-        let tag = *tags.add(at as usize);
+        let tag = opt_slice(tags, (at as usize) + 1)[at as usize];
         if !pull_holds_payload(tag, SIFT_COLTAG_STRING, SIFT_COLTAG_ARRAY) {
             return Ok(ptr::null());
         }
-        let gv = p.byte_add(OFF_GV);
-        let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
+        let gv = p.byte_add(OFF_GV).cast();
+        let gcx = pf::<*mut HostMemCtx>(p, OFF_GCX);
         call_eb(|eb| sift_f2as_pg_gran_exc_payload(gv, gcx, leaf, at as i32, len, eb))
     }
 }
@@ -572,20 +569,20 @@ pub(crate) unsafe fn pull_index_tag_impl(
     at: u32,
 ) -> Result<u8, sift_host::SiftError> {
     unsafe {
-        let p = p.cast();
+        let p: *mut CSiftF2Pull = p.cast();
         let idx = i as usize;
-        let leaf = (*pull_spec(p).col.add(idx)).leaf;
-        if pull_field::<bool>(p, OFF_IS_SLAB) {
-            let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
-            return Ok(rowbuf_cell_direct(&*rb, leaf, at).tag);
+        let leaf = opt_slice(pspec(p).col, idx + 1)[idx].leaf;
+        if pf::<bool>(p, OFF_IS_SLAB) {
+            let rb = &*pf::<*const CSiftRowBuf>(p, OFF_RB);
+            return Ok(rowbuf_cell_direct(rb, leaf, at).tag);
         }
-        if !pull_field::<*const u8>(p, OFF_GM).is_null() {
+        if !pf::<*const u8>(p, OFF_GM).is_null() {
             return Ok(sift_abi::col::SIFT_COLTAG_UNSURE);
         }
         let tags = granule_tags(p, i)?;
         if tags.is_null() {
             return Ok(sift_abi::col::SIFT_COLTAG_UNSURE);
         }
-        Ok(*tags.add(at as usize))
+        Ok(opt_slice(tags, (at as usize) + 1)[at as usize])
     }
 }

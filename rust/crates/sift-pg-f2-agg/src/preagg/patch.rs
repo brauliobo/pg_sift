@@ -6,7 +6,6 @@ pub(crate) use crate::leaf::ops::{
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPatchCheckView {
@@ -214,8 +213,9 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
                 values.as_ptr(),
                 isnull.as_ptr(),
                 n,
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            ) {
+            )
+            .unwrap_or(false)
+            {
                 return false;
             }
         }

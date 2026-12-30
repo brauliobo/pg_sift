@@ -322,7 +322,7 @@ unsafe fn row_open_month_partner(
         let heap = if ri.relkind == RELKIND_RELATION as u8 {
             o.rel
         } else if ri.relkind == RELKIND_INDEX as u8 && ri.is_index {
-            call_eb(|eb| pp_table_open(ri.indrelid, 0, eb))?.cast()
+            pp_table_open(ri.indrelid, 0)?.cast()
         } else {
             return Ok(false);
         };
@@ -330,10 +330,10 @@ unsafe fn row_open_month_partner(
             return Ok(false);
         }
         let body = (|| -> Result<bool, SiftError> {
-            let indexes = call_eb(|eb| pp_rel_index_list(heap, 0, eb))?;
+            let indexes = pp_rel_index_list(heap, 0)?;
             let search = (|| -> Result<bool, SiftError> {
                 for ixoid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
-                    if ixoid == day_oid || call_eb(|eb| pp_relid_relam(ixoid, eb))? != am {
+                    if ixoid == day_oid || pp_relid_relam(ixoid)? != am {
                         continue;
                     }
                     let mut st: CSiftPreaggStored = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -364,7 +364,7 @@ unsafe fn row_open_month_partner(
             search
         })();
         if heap != o.rel {
-            let _ = call_eb(|eb| pp_table_close(heap, 0, eb));
+            let _ = pp_table_close(heap, 0);
         }
         body
     }
@@ -694,7 +694,7 @@ pub(crate) unsafe fn preagg_cover_inner(
             return Ok(ptr::null());
         }
         if !pg_env().in_recovery && sift_stage_has_pending(base.cast()) {
-            call_eb(|eb| pp_stage_flush(base.cast(), eb))?;
+            pp_stage_flush(base.cast())?;
         }
         let store = store_open(base.cast())?;
         let mut plan = plan_cache_get(base.cast(), store, false, heap == base.cast())?;

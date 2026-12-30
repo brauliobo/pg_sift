@@ -2,7 +2,7 @@ use super::*;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict,
     sift_f2_zone_verdict,
@@ -286,14 +286,7 @@ unsafe fn pred_zone_empty_offer(
             flags: 0,
         };
         let (mut nrows, mut bloom) = (0u32, 0u64);
-        if !sift_f2e_pg_residual_part_zone_check(
-            o,
-            phys_leaf,
-            &mut z,
-            &mut nrows,
-            &mut bloom,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        ) {
+        if !sift_f2e_pg_residual_part_zone_check(o, phys_leaf, &mut z, &mut nrows, &mut bloom) {
             return false;
         }
         if !o.patch.is_null() {
@@ -442,7 +435,6 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
             store,
             residual_fclause_mask,
             clause_zone_empty_sample_cb,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
         )
     }
 }

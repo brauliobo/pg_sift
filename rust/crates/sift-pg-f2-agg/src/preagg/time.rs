@@ -5,7 +5,6 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 pub use sift_pg_f2_storage::host::CSiftPreaggQual;
@@ -81,12 +80,9 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
         if clause.is_null() || q.is_null() || nleaves.is_null() {
             return false;
         }
-        let mut tb = CTimeBoundOut::default();
-        if !sift_f2e_pg_time_bound_of(clause, &mut tb, SiftErrBuf::uninit_header().as_mut_ptr())
-            || !tb.exact
-        {
+        let Some(tb) = sift_f2e_pg_time_bound_of(clause).filter(|tb| tb.exact) else {
             return false;
-        }
+        };
         let nl = &mut *nleaves;
         if tb.empty {
             if *nl >= PREAGG_QUAL_MAX_LEAVES {

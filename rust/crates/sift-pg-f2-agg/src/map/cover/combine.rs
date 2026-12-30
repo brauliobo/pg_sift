@@ -104,9 +104,10 @@ pub(super) unsafe fn bind_payload_cb_rs(
             return false;
         }
         let mr = &mut *m;
+        let mr_u = &*mr.u;
         let pp = &*mr.pb.pp.cast::<CMapPreaggPart>();
         let cd = ptr::addr_of!(pp.cube[mr.pb.cube as usize]);
-        let (preds, npred) = ((*mr.u).ps.pred, (*mr.u).ps.npred);
+        let (preds, npred) = (mr_u.ps.pred, mr_u.ps.npred);
         if !sift_agg_preagg_preds_pass_dims(
             o,
             mr.bcx,
@@ -127,7 +128,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
                 cd,
                 ptr::addr_of_mut!(mr.pb.pbind).cast(),
             ) {
-                mark_stored_part_rejected(&mut *(m), stored);
+                mark_stored_part_rejected(mr, stored);
             }
             return false;
         }
@@ -154,7 +155,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
                         mr.pb.db.req[i].phys_leaf,
                     )
                 {
-                    mark_stored_part_rejected(&mut *(m), stored);
+                    mark_stored_part_rejected(mr, stored);
                     break;
                 }
             }
@@ -175,7 +176,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
             if !sift_agg_preagg_range_match_month(
                 o,
                 mr.bcx,
-                (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
+                (*mr_u.pipe).dim[mr.range_dim as usize].cast(),
                 mr.range_leaf,
                 cd,
                 mr.pb.eb.range_month_dim,
@@ -213,21 +214,29 @@ unsafe fn lazy_open_stored_rs(
             return ptr::null_mut();
         }
         let u = &*m.u;
-        let opened = sift_pg_map_stored_open(
-            st.cast(),
-            u.vet_heap.cast(),
-            u.host.cast(),
-            cand.oid,
-            (*m.spec).fact_quals,
-            (*u.x).elem.group_leaf,
+        let opened = crate::common::or_err(
             err,
+            sift_pg_map_stored_open(
+                st.cast(),
+                u.vet_heap.cast(),
+                u.host.cast(),
+                cand.oid,
+                (*m.spec).fact_quals,
+                (*u.x).elem.group_leaf,
+            ),
+            false,
         );
         if err_failed(err) || !opened {
             crate::common::host_free_ptr(st);
             return ptr::null_mut();
         }
         *idx_out = sift_pg_map_list_len(m.stored.cast());
-        m.stored = sift_pg_map_list_append(m.stored.cast(), st.cast(), err).cast();
+        m.stored = crate::common::or_err(
+            err,
+            sift_pg_map_list_append(m.stored.cast(), st.cast()),
+            m.stored.cast(),
+        )
+        .cast();
         return_on_error!(err, ptr::null_mut());
         st.cast()
     }
@@ -243,9 +252,10 @@ pub(super) unsafe fn fold_raw_span_rs(
 ) {
     unsafe {
         let u = (*m).u;
-        let npred = (*u).ps.npred.max(0) as usize;
+        let ur = &*u;
+        let npred = ur.ps.npred.max(0) as usize;
         let mut sub_preds: Vec<SiftColPred> =
-            sift_pg_base::guard::opt_slice((*u).ps.pred, npred).to_vec();
+            sift_pg_base::guard::opt_slice(ur.ps.pred, npred).to_vec();
         let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         tmp_lo.v = SiftColValUnion { i: i64::from(lo) };
@@ -254,7 +264,11 @@ pub(super) unsafe fn fold_raw_span_rs(
         sub_preds[lo_idx as usize].vals = ptr::addr_of!(tmp_lo);
         sub_preds[hi_idx as usize].op = sift_f2_agg::preagg_pred::SIFT_COL_CMP_LE;
         sub_preds[hi_idx as usize].vals = ptr::addr_of!(tmp_hi);
-        sift_pg_map_pull_only_granule(u, o, sub_preds.as_ptr(), err);
+        crate::common::or_err(
+            err,
+            sift_pg_map_pull_only_granule(u, o, sub_preds.as_ptr()),
+            (),
+        );
     }
 }
 unsafe fn load_range_zone_rs(
@@ -310,11 +324,12 @@ pub(super) unsafe fn open_month_day_recs_rs(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
+        let mr = &mut *m;
         let mut ms: *mut c_void = ptr::null_mut();
         let mut ds: *mut c_void = ptr::null_mut();
         let (mut mi, mut di) = (-1, -1);
         for (cur, st) in
-            sift_pg_base::pg::ast::list_iter_ptr::<c_void>((*m).stored.cast()).enumerate()
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(mr.stored.cast()).enumerate()
         {
             if (*st.cast::<CMapPreaggStored>()).rejected {
                 continue;
@@ -327,14 +342,15 @@ pub(super) unsafe fn open_month_day_recs_rs(
                 di = cur as c_int;
             }
         }
-        if (ms.is_null() || ds.is_null()) && !(*m).lazy_stored.is_null() {
+        if (ms.is_null() || ds.is_null()) && !mr.lazy_stored.is_null() {
             for cand in
-                sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>((*m).lazy_stored.cast())
+                sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast())
             {
-                if (*cand).opened || (*cand).plan_layout.ncubes <= 0 {
+                let cand = &mut *cand;
+                if cand.opened || cand.plan_layout.ncubes <= 0 {
                     continue;
                 }
-                let cd = &(*cand).plan_layout.cube[0];
+                let cd = &cand.plan_layout.cube[0];
                 let (mut has_month, mut has_day) = (false, false);
                 for d in 0..(cd.ndims as usize) {
                     if c_int::from(cd.dim_leaf[d]) != date_leaf {
@@ -345,9 +361,9 @@ pub(super) unsafe fn open_month_day_recs_rs(
                     has_month |= !map_date_day_dim(dk) && map_month_dim(dk);
                 }
                 if ms.is_null() && has_month && !has_day {
-                    ms = lazy_open_stored_rs(&mut *(m), &mut *(cand), &mut mi, err);
+                    ms = lazy_open_stored_rs(mr, cand, &mut mi, err);
                 } else if ds.is_null() && has_day && !has_month {
-                    ds = lazy_open_stored_rs(&mut *(m), &mut *(cand), &mut di, err);
+                    ds = lazy_open_stored_rs(mr, cand, &mut di, err);
                 }
                 return_on_error!(err, false);
                 if !ms.is_null() && !ds.is_null() {
@@ -362,9 +378,9 @@ pub(super) unsafe fn open_month_day_recs_rs(
         *month_idx = mi;
         *day_stored = ds;
         *day_idx = di;
-        let mr_rec = sift_pg_map_stored_elem_record(ms, o, err);
+        let mr_rec = crate::common::or_err(err, sift_pg_map_stored_elem_record(ms, o), ptr::null());
         return_on_error!(err, false);
-        let dr_rec = sift_pg_map_stored_elem_record(ds, o, err);
+        let dr_rec = crate::common::or_err(err, sift_pg_map_stored_elem_record(ds, o), ptr::null());
         return_on_error!(err, false);
         *month_rec = mr_rec;
         *day_rec = dr_rec;
@@ -445,7 +461,8 @@ unsafe fn try_combine_range_month_day_rs(
         if nint == 0 || nbnd == 0 {
             return false;
         }
-        let orig_rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
+        let rdim_slot = &mut (*(*mr.u).pipe).dim[mr.range_dim as usize];
+        let orig_rdim = *rdim_slot;
         let mut sub_month: CSiftStarDim = FromZeros::new_zeroed();
         let mut sub_day: CSiftStarDim = FromZeros::new_zeroed();
         let mut m_ord = [0u32; MAP_RANGE_MD_PERIODS];
@@ -494,8 +511,9 @@ unsafe fn try_combine_range_month_day_rs(
         let (orig_hcm, orig_cm) = (mr.has_const_month, mr.const_month);
         let mut saved: [CMapCombineSpan; 2] = FromZeros::new_zeroed();
         let mut sub_o = *o;
-        let preds = (*mr.u).ps.pred.cast_mut();
-        let npred = (*mr.u).ps.npred;
+        let mr_u = &*mr.u;
+        let preds = mr_u.ps.pred.cast_mut();
+        let npred = mr_u.ps.npred;
         let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let mut orig_preds = ptr::null_mut();
@@ -512,7 +530,7 @@ unsafe fn try_combine_range_month_day_rs(
             &mut sub_o,
             &mut orig_preds,
         );
-        (*(*mr.u).pipe).dim[mr.range_dim as usize] = ptr::addr_of!(sub_month).cast();
+        *rdim_slot = ptr::addr_of!(sub_month).cast();
         mr.preds_checked = false;
         let mut ok = bind_payload_cb_rs(
             m,
@@ -540,7 +558,7 @@ unsafe fn try_combine_range_month_day_rs(
             sift_pg_base::guard::copy_opt(orig_preds, preds, npred as usize);
         }
         if err_failed(err) || !ok {
-            (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
+            *rdim_slot = orig_rdim;
             mr.preds_checked = false;
             mr.use_vq_cells = orig_vq;
             mr.use_month_cells = orig_mc;
@@ -548,7 +566,7 @@ unsafe fn try_combine_range_month_day_rs(
             mr.const_month = orig_cm;
             return false;
         }
-        (*(*mr.u).pipe).dim[mr.range_dim as usize] = ptr::addr_of!(sub_day).cast();
+        *rdim_slot = ptr::addr_of!(sub_day).cast();
         mr.preds_checked = false;
         let mut raw_day = false;
         let b_day = bind_payload_cb_rs(m, o, day_st, day_idx, day_rec, ptr::null_mut(), err);
@@ -570,14 +588,14 @@ unsafe fn try_combine_range_month_day_rs(
         if err_failed(err) {
             sift_agg_map_release_bound(m, &mut saved[0]);
             sift_agg_map_release_bound(m, &mut saved[1]);
-            (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
+            *rdim_slot = orig_rdim;
             mr.preds_checked = false;
             return false;
         }
         if !b_day || !p_day {
             raw_day = true;
         }
-        (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
+        *rdim_slot = orig_rdim;
         mr.preds_checked = false;
         let _ = map_apply_bound_rs(m, o, &mut saved[0], err);
         if err_failed(err) {
@@ -590,9 +608,9 @@ unsafe fn try_combine_range_month_day_rs(
             sift_preagg_stored_scan(saved[0].pb.stored.cast());
         }
         if raw_day {
-            (*(*mr.u).pipe).dim[mr.range_dim as usize] = ptr::addr_of!(sub_day).cast();
-            sift_pg_map_pull_only_granule(mr.u, o, ptr::null(), err);
-            (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;
+            *rdim_slot = ptr::addr_of!(sub_day).cast();
+            crate::common::or_err(err, sift_pg_map_pull_only_granule(mr.u, o, ptr::null()), ());
+            *rdim_slot = orig_rdim;
             return_on_error!(err, false);
         } else {
             let _ = map_apply_bound_rs(m, o, &mut saved[1], err);
@@ -605,7 +623,7 @@ unsafe fn try_combine_range_month_day_rs(
             saved[0].pb.stored,
             o,
             saved[0].pb.cube,
-            (*mr.u).stats.cast(),
+            mr_u.stats.cast(),
         );
         true
     }
@@ -623,6 +641,7 @@ pub(super) unsafe fn date_classify_rs(
 ) {
     unsafe {
         let mr = &mut *m;
+        let mr_u = &*mr.u;
         let or = &*o;
         let (mut span_lo, mut span_hi, mut span_leaf) = (-1, -1, -1);
         let mut span_split = CSiftPreaggMonthDaySplit::default();
@@ -630,8 +649,8 @@ pub(super) unsafe fn date_classify_rs(
             sift_pg_map_list_len(mr.stored.cast()) + sift_pg_map_list_len(mr.lazy_stored.cast());
         let unaligned = if mr.range_dim < 0 && total_stored >= 2 {
             sift_agg_preagg_find_date_span(
-                (*mr.u).ps.pred,
-                (*mr.u).ps.npred,
+                mr_u.ps.pred,
+                mr_u.ps.npred,
                 or.schema,
                 &mut span_lo,
                 &mut span_hi,
@@ -644,13 +663,14 @@ pub(super) unsafe fn date_classify_rs(
         let (mut skip_month, mut prefer_month, mut try_combine) = (unaligned, false, unaligned);
         let (mut range_md, mut has_range_zone) = (false, false);
         let (mut rsplit, mut rz) = (CMapRangeMonthDaySplit::default(), SiftZone::default());
+        let sch = &*or.schema;
         if mr.range_dim >= 0
             && total_stored >= 2
             && mr.range_leaf >= 0
-            && mr.range_leaf < (*or.schema).ncols
-            && (*(*or.schema).cols.add(mr.range_leaf as usize)).col_type == SIFT_COLT_DATE
+            && mr.range_leaf < sch.ncols
+            && (*sch.cols.add(mr.range_leaf as usize)).col_type == SIFT_COLT_DATE
             && sift_agg_map_split_range_dim(
-                (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
+                (*mr_u.pipe).dim[mr.range_dim as usize].cast(),
                 &mut rsplit,
             )
         {
@@ -659,7 +679,7 @@ pub(super) unsafe fn date_classify_rs(
             has_range_zone = load_range_zone_rs(m, o, &mut rz, err);
             return_on_error!(err);
             sift_agg_map_classify_range_zone(
-                (*(*mr.u).pipe).dim[mr.range_dim as usize].cast(),
+                (*mr_u.pipe).dim[mr.range_dim as usize].cast(),
                 &rsplit,
                 if has_range_zone { &rz } else { ptr::null() },
                 &mut skip_month,
@@ -670,7 +690,7 @@ pub(super) unsafe fn date_classify_rs(
             super::classify_date_span_rs(
                 unaligned,
                 o,
-                (*mr.u).ps.npred,
+                mr_u.ps.npred,
                 span_lo,
                 span_hi,
                 &span_split,

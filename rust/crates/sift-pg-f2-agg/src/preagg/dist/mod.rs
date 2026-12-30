@@ -30,7 +30,7 @@ use sift_abi::col::{
 };
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_abi::pg::DATEOID;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
@@ -326,7 +326,7 @@ pub unsafe fn sift_agg_preagg_read_zones(
     if o.is_null() {
         return ptr::null();
     }
-    unsafe { sift_f2e_pg_part_read_zones_cached(o, phys, SiftErrBuf::uninit_header().as_mut_ptr()) }
+    unsafe { sift_f2e_pg_part_read_zones_cached(o, phys) }.unwrap_or(ptr::null())
 }
 pub unsafe fn sift_agg_preagg_dist3_cells_ok(
     o: *const CSiftF2GranOffer,

@@ -5,6 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostF2Scan, HostRel, SiftErrBuf};
 use sift_pg_agg_exec::f2_proj::{CSiftPartDesc, SIFT_BOUND_BYTES};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
 pub unsafe fn sift_f2_prune_preload_zones(
@@ -39,8 +40,9 @@ pub unsafe fn sift_f2_prune_preload_zones(
         let mut leaves = vec![false; ncols as usize];
         sift_f2_prune_leaves(zones, nzones, leaves.as_mut_ptr());
         let leaf_bytes = (ng as usize) * size_of::<SiftZone>();
+        let zbl = opt_slice_mut(zone_by_leaf, ncols as usize);
         for (leaf, &want) in leaves.iter().enumerate() {
-            if !want || !(*zone_by_leaf.add(leaf)).is_null() {
+            if !want || !zbl[leaf].is_null() {
                 continue;
             }
             let buf = host_alloc_in(ptr::null_mut(), leaf_bytes, 8, false).cast::<SiftZone>();
@@ -57,7 +59,7 @@ pub unsafe fn sift_f2_prune_preload_zones(
                 buf.cast(),
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             ) {
-                *zone_by_leaf.add(leaf) = buf;
+                zbl[leaf] = buf;
             }
         }
         zone_by_leaf
@@ -225,7 +227,11 @@ pub unsafe fn sift_f2_zones_filter_batch(
             return ptr::null_mut();
         }
         let (part_ncols, _part_ng) = crate::abi_readers::part_hdr_dims(part.cast());
-        let cols = (*schema).cols;
+        let cols = (&*schema).cols;
+        let zbl = opt_slice(zone_by_leaf, part_ncols as usize);
+        let gids_sl = opt_slice(gids, ng as usize);
+        let excl_sl = opt_slice_mut(excluded, ng as usize);
+        let zones_sl = opt_slice(zones, nzones as usize);
         let src = ZoneSrc {
             rel,
             pin: ptr::null_mut(),
@@ -241,33 +247,29 @@ pub unsafe fn sift_f2_zones_filter_batch(
                 (1u64 << cnt) - 1
             };
             if cnt >= 8 {
-                for zi in 0..nzones as usize {
+                for z in zones_sl {
                     if alive == 0 {
                         break;
                     }
-                    let z = &*zones.add(zi);
                     if z.has_safe_guard || z.range_head > 0 || z.nkids > 0 || z.npreds <= 0 {
                         continue;
                     }
-                    for k in 0..z.npreds as usize {
+                    for p in opt_slice(z.preds, z.npreds as usize) {
                         if alive == 0 {
                             break;
                         }
-                        let p = &*z.preds.add(k);
                         let leaf = p.col;
                         if leaf < 0 || (leaf as u32) >= part_ncols {
                             continue;
                         }
-                        let zl = *zone_by_leaf.add(leaf as usize);
+                        let zl = zbl[leaf as usize];
                         if zl.is_null() {
                             continue;
                         }
                         let def = cols.add(leaf as usize);
                         let dr = &*def;
-                        if dr.store != SIFT_COLS_INT || def_is_range_lane(def) {
-                            continue;
-                        }
-                        if def_has_kinds(dr) {
+                        if dr.store != SIFT_COLS_INT || def_is_range_lane(def) || def_has_kinds(dr)
+                        {
                             continue;
                         }
                         let Some((lo, hi, is_range)) =
@@ -279,8 +281,8 @@ pub unsafe fn sift_f2_zones_filter_batch(
                         while bits != 0 {
                             let j = bits.trailing_zeros();
                             bits &= bits - 1;
-                            let g = *gids.add((base + j) as usize);
-                            let zv = &*zl.add(g as usize);
+                            let g = gids_sl[(base + j) as usize];
+                            let zv = &opt_slice(zl, g as usize + 1)[g as usize];
                             let nrows = crate::abi_readers::gds_nrows(gds.cast(), base + j);
                             if sift_f2_exc_blocks_pred(
                                 rel,
@@ -321,24 +323,16 @@ pub unsafe fn sift_f2_zones_filter_batch(
                 }
             }
             for j in 0..cnt {
+                let idx = (base + j) as usize;
                 if (alive & (1u64 << j)) == 0 {
-                    *excluded.add((base + j) as usize) = true;
+                    excl_sl[idx] = true;
                     continue;
                 }
-                let g = *gids.add((base + j) as usize);
+                let g = gids_sl[idx];
                 let nrows = crate::abi_readers::gds_nrows(gds.cast(), base + j);
-                for zi in 0..nzones as usize {
-                    if !zone_admits(
-                        &src,
-                        schema,
-                        &*zones.add(zi),
-                        g,
-                        nrows,
-                        exc,
-                        nexc,
-                        ptr::null(),
-                    ) {
-                        *excluded.add((base + j) as usize) = true;
+                for z in zones_sl {
+                    if !zone_admits(&src, schema, z, g, nrows, exc, nexc, ptr::null()) {
+                        excl_sl[idx] = true;
                         break;
                     }
                 }
@@ -385,34 +379,34 @@ pub unsafe fn sift_f2_sparse_preload_zones(
             zs,
             zone_by_leaf: ptr::null(),
         };
-        let (np, cols) = (npreds as usize, (*schema).cols);
-        for k in 0..np {
-            let col = (*preds.add(k)).col;
-            if (*cols.add(col as usize)).store == SIFT_COLS_STR {
+        let sch = &*schema;
+        let np = npreds as usize;
+        let ngu = ng as usize;
+        let preds_sl = opt_slice(preds, np);
+        let cols_sl = opt_slice(sch.cols, sch.ncols.max(0) as usize);
+        let gids_sl = opt_slice(gids, ngu);
+        let pz_sl = opt_slice_mut(pred_z, ngu * np);
+        let hpz_sl = opt_slice_mut(has_pred_z, ngu * np);
+        for (k, pred) in preds_sl.iter().enumerate() {
+            let col = pred.col;
+            if cols_sl[col as usize].store == SIFT_COLS_STR {
                 continue;
             }
-            let mut prev: Option<usize> = None;
-            for j in 0..k {
-                if (*preds.add(j)).col == col {
-                    prev = Some(j);
-                    break;
-                }
-            }
-            for i in 0..ng as usize {
+            let prev = preds_sl[..k].iter().position(|p| p.col == col);
+            for (i, &g) in gids_sl.iter().enumerate() {
                 let dst_idx = i * np + k;
                 if let Some(p) = prev {
                     let src_idx = i * np + p;
-                    let h = *has_pred_z.add(src_idx);
-                    *has_pred_z.add(dst_idx) = h;
+                    let h = hpz_sl[src_idx];
+                    hpz_sl[dst_idx] = h;
                     if h {
-                        *pred_z.add(dst_idx) = *pred_z.add(src_idx);
+                        pz_sl[dst_idx] = pz_sl[src_idx];
                     }
                 } else {
                     let mut zv = SiftZone::default();
-                    let g = *gids.add(i);
                     if read_zone(&src, col, g, &mut zv) {
-                        *pred_z.add(dst_idx) = zv;
-                        *has_pred_z.add(dst_idx) = true;
+                        pz_sl[dst_idx] = zv;
+                        hpz_sl[dst_idx] = true;
                     }
                 }
             }

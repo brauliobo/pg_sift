@@ -35,7 +35,11 @@ pub(crate) unsafe fn prep_batch_rs(
             && !mr.pb.enum_where
             && !mr.pb.key_eq_exact
         {
-            sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, mr.keep.as_mut_ptr(), err);
+            crate::common::or_err(
+                err,
+                sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, mr.keep.as_mut_ptr()),
+                (),
+            );
             if err_failed(err) {
                 return;
             }
@@ -100,14 +104,18 @@ pub(crate) unsafe fn prep_batch_rs(
             for k in 0..nderive {
                 if mr.dim_ctx.derive_on[k] {
                     let is_pg = (*mr.spec).derive[k].kind == SVD_PG_EXPR;
-                    sift_pg_map_un_emit_derive(em_ptr, k as i32, is_pg, n, err);
+                    crate::common::or_err(
+                        err,
+                        sift_pg_map_un_emit_derive(em_ptr, k as i32, is_pg, n),
+                        (),
+                    );
                     if err_failed(err) {
                         return;
                     }
                 }
             }
         } else {
-            sift_pg_map_un_emit_derive_all(em_ptr, n, err);
+            crate::common::or_err(err, sift_pg_map_un_emit_derive_all(em_ptr, n), ());
             if err_failed(err) {
                 return;
             }
@@ -150,15 +158,18 @@ pub(super) unsafe fn emit_group_rs(
             for i in 0..(ndist as usize) {
                 *mr.argvec.add(*mr.dist_aggs.add(i) as usize) = ptr::addr_of_mut!(mr.dv);
             }
-            sift_pg_map_group_update_dist(
-                p.group,
-                mr.dist_aggs,
-                ndist,
-                bs,
-                mr.keyvec,
-                mr.argvec,
-                apply_filter,
+            crate::common::or_err(
                 err,
+                sift_pg_map_group_update_dist(
+                    p.group,
+                    mr.dist_aggs,
+                    ndist,
+                    bs,
+                    mr.keyvec,
+                    mr.argvec,
+                    apply_filter,
+                ),
+                (),
             );
         } else {
             let argvec = if mr.pb.bin_direct || mr.pb.enum_direct {
@@ -166,7 +177,11 @@ pub(super) unsafe fn emit_group_rs(
             } else {
                 mr.argvec.cast_const()
             };
-            sift_pg_map_group_update_cells(p.group, bs, mr.keyvec, argvec, mr.acc.cast(), err);
+            crate::common::or_err(
+                err,
+                sift_pg_map_group_update_cells(p.group, bs, mr.keyvec, argvec, mr.acc.cast()),
+                (),
+            );
         }
     }
 }
@@ -180,7 +195,7 @@ pub(super) unsafe fn dist_values_buf_rs(
     err: *mut SiftErrBuf,
 ) -> u32 {
     unsafe {
-        let nv = sift_pg_map_dist_values(rref, bytes, dvals, cap, err);
+        let nv = crate::common::or_err(err, sift_pg_map_dist_values(rref, bytes, dvals, cap), 0);
         if !err_failed(err) && nv > cap {
             map_set_corrupt(err, CORRUPT_DIST_MSG);
         }
@@ -196,7 +211,7 @@ pub(super) unsafe fn dist_read_one_rs(
 ) -> u32 {
     unsafe {
         let bytes = if (*rref).len > 0 {
-            let p = sift_pg_map_dist_read(gran, rref, err);
+            let p = crate::common::or_err(err, sift_pg_map_dist_read(gran, rref), ptr::null());
             if err_failed(err) {
                 return 0;
             }

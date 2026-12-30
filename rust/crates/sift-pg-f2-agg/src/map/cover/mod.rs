@@ -81,7 +81,7 @@ unsafe fn stored_rec_and_budget_rs(
     err: *mut SiftErrBuf,
 ) -> c_int {
     unsafe {
-        let rec = sift_pg_map_stored_elem_record(st, o, err);
+        let rec = crate::common::or_err(err, sift_pg_map_stored_elem_record(st, o), ptr::null());
         *rec_out = rec;
         if err_failed(err) || rec.is_null() {
             return 0;
@@ -719,8 +719,7 @@ pub unsafe fn sift_rs_map_preagg_cover(
                         skip,
                         nskip,
                         m,
-                        err,
-                    );
+                    )?;
                 }
                 Ok(())
             };

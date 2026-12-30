@@ -14,7 +14,6 @@ use crate::two::shared::cache::TwoSharedScanState;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
@@ -430,15 +429,8 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
                         && p.nvals > 1
                         && p.nvals <= c_int::from(u16::MAX)
                     {
-                        let mut nsp = 0u16;
-                        let vals = sift_f2e_pg_two_star_in_values(
-                            ctx,
-                            k as i32,
-                            p.vals,
-                            p.nvals,
-                            &mut nsp,
-                            SiftErrBuf::uninit_header().as_mut_ptr(),
-                        );
+                        let (vals, nsp) =
+                            sift_f2e_pg_two_star_in_values(ctx, k as i32, p.vals, p.nvals);
                         if !vals.is_null() {
                             b.nspans = nsp;
                             b.span_lo = vals;

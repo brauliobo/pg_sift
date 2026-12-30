@@ -130,7 +130,6 @@ unsafe fn table_range_admits(
             &mut nvalues,
             rmin.as_mut_ptr(),
             rmax.as_mut_ptr(),
-            SiftErrBuf::uninit_header().as_mut_ptr(),
         ) {
             return true;
         }
@@ -190,12 +189,7 @@ fn read_zone(src: &ZoneSrc, leaf: c_int, g: u32, out: &mut SiftZone) -> bool {
             return false;
         }
         if !src.pin.is_null() {
-            let zones = sift_f2e_pg_pin_zones(
-                src.rel,
-                src.pin,
-                leaf,
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            );
+            let zones = sift_f2e_pg_pin_zones(src.rel, src.pin, leaf);
             if zones.is_null() {
                 return false;
             }

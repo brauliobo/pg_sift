@@ -527,9 +527,7 @@ pub(crate) unsafe fn live_open_view(
                 }
             }
         }
-        call_eb(|eb| {
-            let _ = pp_agg_correction_view(o.cast_mut().cast(), want.cast(), view_out.cast(), eb);
-        })
+        pp_agg_correction_view(o.cast(), want.cast(), view_out.cast())
     }
 }
 pub(crate) unsafe fn live_cell_from(

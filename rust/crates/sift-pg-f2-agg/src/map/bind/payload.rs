@@ -72,6 +72,9 @@ unsafe fn bind_cubes_rs(
     unsafe {
         let mr = &mut *m;
         let u = &*mr.u;
+        let or = &*o;
+        let cr = &*cubes;
+        let mr_spec = &*mr.spec;
         let spec = if !stored.is_null() {
             sift_preagg_stored_residual(stored, mr.spec)
         } else {
@@ -83,13 +86,16 @@ unsafe fn bind_cubes_rs(
             ptr::null()
         };
         let implied = if !stored.is_null() {
-            let imp = sift_pg_map_stored_implied_preds(
-                stored,
-                (*o).rel,
-                (*o).schema.cast(),
-                u.ps.pred.cast(),
-                u.ps.npred,
+            let imp = crate::common::or_err(
                 err,
+                sift_pg_map_stored_implied_preds(
+                    stored,
+                    or.rel,
+                    or.schema.cast(),
+                    u.ps.pred.cast(),
+                    u.ps.npred,
+                ),
+                ptr::null_mut(),
             );
             return_on_error!(err, false);
             imp
@@ -97,31 +103,34 @@ unsafe fn bind_cubes_rs(
             ptr::null_mut()
         };
         let mut eb = CMapElemBind::default();
-        if !sift_pg_map_vqual_bind(
-            &mut eb,
-            spec,
-            o,
-            rdim,
-            mr.range_leaf,
-            u.ps.npred,
-            u.vqual_exact,
-            bind_cx.cast(),
+        if !crate::common::or_err(
             err,
+            sift_pg_map_vqual_bind(
+                &mut eb,
+                spec,
+                o,
+                rdim,
+                mr.range_leaf,
+                u.ps.npred,
+                u.vqual_exact,
+                bind_cx.cast(),
+            ),
+            false,
         ) || err_failed(err)
         {
             return false;
         }
         let gran_rows = f64::from(sift_pg_map_granule_rows());
-        let part_rows = f64::from((*cubes).ngranules.max(1)) * gran_rows;
+        let part_rows = f64::from(cr.ngranules.max(1)) * gran_rows;
         let range_day_only = mr.range_dim >= 0 && !sift_agg_preagg_range_month_aligned(rdim.cast());
         let mut best_miss = i32::MAX;
         let mut best = f64::MAX;
         let mut schema_ok = false;
-        let ncubes = usize::from((*cubes).ncubes).min(48);
-        let naggs = (*mr.spec).naggs.max(1) as usize;
+        let ncubes = usize::from(cr.ncubes).min(48);
+        let naggs = mr_spec.naggs.max(1) as usize;
         let npred_alloc = u.ps.npred.max(1) as usize;
         for k in 0..ncubes {
-            let cd = ptr::addr_of!((*cubes).cube[k]);
+            let cd = ptr::addr_of!(cr.cube[k]);
             let mut st = CMapPreaggCubeStats::default();
             sift_pg_map_part_cube_stats(cubes.cast(), k as i32, &mut st);
             if st.bytes == 0 {
@@ -166,14 +175,14 @@ unsafe fn bind_cubes_rs(
                 return_on_error!(err, false);
                 continue;
             }
-            if !(*mr.spec).scope_weights.is_null() {
+            if !mr_spec.scope_weights.is_null() {
                 let raw = if u.scope_col >= 0 {
                     (*u.cols.add(u.scope_col as usize)).leaf
                 } else {
                     -1
                 };
                 if !sift_agg_preagg_scope_bind(
-                    (*mr.spec).scope_weights,
+                    mr_spec.scope_weights,
                     o,
                     cd,
                     raw,
@@ -210,7 +219,11 @@ unsafe fn bind_cubes_rs(
             let uncov = if !stored.is_null() {
                 0.0
             } else {
-                let sk = sift_pg_map_cube_skipped_grans((*o).rel, cubes.cast(), k as i32, err);
+                let sk = crate::common::or_err(
+                    err,
+                    sift_pg_map_cube_skipped_grans(or.rel, cubes.cast(), k as i32),
+                    0,
+                );
                 return_on_error!(err, false);
                 f64::from(sk) * gran_rows
             };
@@ -236,23 +249,26 @@ unsafe fn bind_cubes_rs(
                 } else if !mr.has_count_rows || mr.dim_ctx.kdim >= 0 {
                     true
                 } else {
-                    let ok = sift_pg_map_injective(
-                        mr.spec,
-                        ptr::addr_of!(u.em).cast(),
-                        u.eev,
-                        u.pipe.cast(),
-                        ptr::addr_of!(try_pb.dict[try_pb.key_dim as usize].d).cast(),
-                        bind_cx.cast(),
-                        mr.keep.as_mut_ptr(),
+                    let ok = crate::common::or_err(
                         err,
+                        sift_pg_map_injective(
+                            mr.spec,
+                            ptr::addr_of!(u.em).cast(),
+                            u.eev,
+                            u.pipe.cast(),
+                            ptr::addr_of!(try_pb.dict[try_pb.key_dim as usize].d).cast(),
+                            bind_cx.cast(),
+                            mr.keep.as_mut_ptr(),
+                        ),
+                        false,
                     );
                     return_on_error!(err, false);
                     ok
                 };
                 if inj_ok {
                     let df = sift_agg_preagg_dist_score(
-                        opt_slice(try_pb.dist_mode, (*mr.spec).naggs as usize),
-                        (*mr.spec).naggs,
+                        opt_slice(try_pb.dist_mode, mr_spec.naggs as usize),
+                        mr_spec.naggs,
                     );
                     let cost = base_cost + map_fallback_work(0, false, df, part_rows);
                     if cand_miss > best_miss || (cand_miss == best_miss && cost >= best) {
@@ -311,12 +327,10 @@ unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg, pp: *const CMapPreaggPart, err:
             return;
         }
         let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
-        let has_eq = crate::map::contract::sift_pg_map_where_eq_str(
-            mr.eev,
-            0,
-            &mut sp_bytes,
-            &mut slen,
+        let has_eq = crate::common::or_err(
             err,
+            crate::map::contract::sift_pg_map_where_eq_str(mr.eev, 0, &mut sp_bytes, &mut slen),
+            false,
         );
         if err_failed(err) || !has_eq {
             return;
@@ -347,18 +361,15 @@ pub(crate) unsafe fn map_bind_payload_rs(
     unsafe {
         let mr = &mut *m;
         let or = &*o;
-        let dgen = if !record_in.is_null() {
-            (*record_in).link.derived_gen
-        } else {
-            0
-        };
-        let dict_gen = if !record_in.is_null()
-            && ((*record_in).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0
-        {
-            dgen
-        } else {
-            0
-        };
+        let rec_in = record_in.as_ref();
+        let dgen = rec_in.map_or(0, |r| r.link.derived_gen);
+        let dict_gen = rec_in.map_or(0, |r| {
+            if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 {
+                dgen
+            } else {
+                0
+            }
+        });
         let want_tag = sift_preagg_record_section(stored, record_in, o);
         let mut dict = *or;
         let rel = if !stored.is_null() {
@@ -366,65 +377,67 @@ pub(crate) unsafe fn map_bind_payload_rs(
         } else {
             or.rel
         };
-        let ce = if !stored.is_null() && !record_in.is_null() && dgen != 0 {
+        let ce = if !stored.is_null() && rec_in.is_some() && dgen != 0 {
             let c = map_part_cache_at_rs(m, stored, stored_idx, err);
             return_on_error!(err, false);
             c
         } else {
             ptr::null_mut()
         };
-        let pay_cx = if !ce.is_null() {
-            (*ce).cx
+        let (pay_cx, bind_cx) = if let Some(cer) = ce.as_ref() {
+            (cer.cx, cer.cx)
         } else {
-            mr.payload_cx.cast()
-        };
-        let bind_cx = if !ce.is_null() {
-            (*ce).cx
-        } else {
-            mr.bcx.cast()
+            (mr.payload_cx.cast(), mr.bcx.cast())
         };
         sift_pg_base::guard::write_opt(schema_incompat, false);
-        if !ce.is_null()
-            && (*ce).derived_gen == dgen
+        if let Some(cer) = ce.as_ref()
+            && cer.derived_gen == dgen
             && (!mr.list_ext.is_null()
-                || (!(*ce).pb.pp.is_null()
-                    && (*(*ce).pb.pp.cast::<CMapPreaggPart>()).sec_tag == want_tag))
+                || cer
+                    .pb
+                    .pp
+                    .cast::<CMapPreaggPart>()
+                    .as_ref()
+                    .is_some_and(|p| p.sec_tag == want_tag))
         {
-            mr.pb = (*ce).pb;
-            mr.bound_record = (*ce).rec;
+            mr.pb = cer.pb;
+            mr.bound_record = cer.rec;
             mr.pb.record = ptr::addr_of!(mr.bound_record);
             mr.bound = true;
             mr.cur_cache = ce;
-            return (*ce).usable;
+            return cer.usable;
         }
-        let prev_gen = if !mr.pb.record.is_null() {
-            (*mr.pb.record).link.derived_gen
-        } else {
-            0
-        };
+        let prev_gen = mr.pb.record.as_ref().map_or(0, |r| r.link.derived_gen);
         if ce.is_null()
             && mr.bound
             && prev_gen == dgen
             && mr.pb.stored == stored
             && (!mr.list_ext.is_null()
-                || (!mr.pb.pp.is_null()
-                    && (*mr.pb.pp.cast::<CMapPreaggPart>()).sec_tag == want_tag))
+                || mr
+                    .pb
+                    .pp
+                    .cast::<CMapPreaggPart>()
+                    .as_ref()
+                    .is_some_and(|p| p.sec_tag == want_tag))
         {
             mr.cur_cache = ptr::null_mut();
             return mr.pb.usable;
         }
         mr.cur_cache = ce;
-        let record: *const SiftDerivedRecord = if !record_in.is_null() {
-            mr.bound_record = *record_in;
+        let record: *const SiftDerivedRecord = if let Some(r) = rec_in {
+            mr.bound_record = *r;
             ptr::addr_of!(mr.bound_record)
         } else {
             ptr::null()
         };
         let _mcxt;
         let part;
-        if !ce.is_null() && !(*ce).part.is_null() && (*ce).part_gen_cached == dgen {
+        if let Some(cer) = ce.as_ref()
+            && !cer.part.is_null()
+            && cer.part_gen_cached == dgen
+        {
             _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
-            part = (*ce).part;
+            part = cer.part;
             part_cache_drop_derived_rs(ce);
         } else {
             if !ce.is_null() {
@@ -433,17 +446,21 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 sift_pg_map_derived_list_release(&mut mr.cur_derived);
             }
             sift_pg_map_mcxt_reset(pay_cx.cast(), false);
-            if !ce.is_null() {
-                (*ce).part = ptr::null();
-                (*ce).counts = ptr::null_mut();
-                (*ce).part_gen_cached = 0;
-                (*ce).derived_gen = 0;
-                (*ce).usable = false;
-                (*ce).pb.pp = ptr::null();
+            if let Some(cer) = ce.as_mut() {
+                cer.part = ptr::null();
+                cer.counts = ptr::null_mut();
+                cer.part_gen_cached = 0;
+                cer.derived_gen = 0;
+                cer.usable = false;
+                cer.pb.pp = ptr::null();
             }
             _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
-            part = if !record.is_null() {
-                let p = sift_pg_map_part_open_desc(rel, ptr::addr_of!((*record).part).cast(), err);
+            part = if let Some(rec) = record.as_ref() {
+                let p = crate::common::or_err(
+                    err,
+                    sift_pg_map_part_open_desc(rel, ptr::addr_of!(rec.part).cast()),
+                    ptr::null(),
+                );
                 if err_failed(err) {
                     return false;
                 }
@@ -455,23 +472,30 @@ pub(crate) unsafe fn map_bind_payload_rs(
         let mut derived: *mut CMapDerivedListPart = ptr::null_mut();
         let mut pp: *const CMapPreaggPart = ptr::null();
         if !mr.list_ext.is_null() {
-            derived = sift_pg_map_derived_list_bind_part(
-                ptr::addr_of_mut!(mr.list_bind).cast(),
-                o,
-                rel,
-                part.cast(),
-                stored,
-                record,
+            derived = crate::common::or_err(
                 err,
+                sift_pg_map_derived_list_bind_part(
+                    ptr::addr_of_mut!(mr.list_bind).cast(),
+                    o,
+                    rel,
+                    part.cast(),
+                    stored,
+                    record,
+                ),
+                ptr::null_mut(),
             );
             if err_failed(err) {
                 return false;
             }
-            if !derived.is_null() {
-                pp = (*derived).preagg;
+            if let Some(dr) = derived.as_ref() {
+                pp = dr.preagg;
             }
         } else if record.is_null() || sift_pg_map_record_covers_offer(stored, record, o) {
-            pp = sift_pg_map_record_open(stored, rel, part.cast(), record, o, err);
+            pp = crate::common::or_err(
+                err,
+                sift_pg_map_record_open(stored, rel, part.cast(), record, o),
+                ptr::null(),
+            );
             if err_failed(err) {
                 return false;
             }
@@ -487,7 +511,9 @@ pub(crate) unsafe fn map_bind_payload_rs(
             || mr.pb.stored != stored
             || mr.dict_gen != dict_gen
             || mr.layout_mapped != !derived.is_null()
-            || (!derived.is_null() && mr.layout_outputs != (*derived).out_attnum)
+            || derived
+                .as_ref()
+                .is_some_and(|dr| mr.layout_outputs != dr.out_attnum)
             || !map_bind_same_layout(&mr.layout, pp);
         if need_rebind {
             if ce.is_null() {
@@ -508,16 +534,14 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 .cast::<*const SiftZone>();
             mr.pb.dist_zones_done =
                 host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs, 1, true).cast::<bool>();
-            let npred = (*mr.u).ps.npred;
+            let u = &*mr.u;
+            let npred = u.ps.npred;
             sift_agg_preagg_pred_bind_alloc(ptr::addr_of_mut!(mr.pb.pbind).cast(), npred, true);
             sift_agg_map_dim_part_init(m, &mut mr.pb.db);
-            let mut n_nf_preds = 0;
-            for k in 0..(npred.max(0) as usize) {
-                let op = (*(*mr.u).ps.pred.add(k)).op;
-                if op == SIFT_COL_CMP_ISNULL || op == SIFT_COL_CMP_NOTNULL {
-                    n_nf_preds += 1;
-                }
-            }
+            let n_nf_preds = opt_slice(u.ps.pred, npred.max(0) as usize)
+                .iter()
+                .filter(|p| p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL)
+                .count() as i32;
             let schema_ok = bind_cubes_rs(
                 m,
                 o,
@@ -552,8 +576,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 }
             }
             if !schema_incompat.is_null()
-                && !pp.is_null()
-                && (*pp).ncubes > 0
+                && pp.as_ref().is_some_and(|p| p.ncubes > 0)
                 && !mr.pb.usable
                 && !schema_ok
                 && !or.gd.is_null()
@@ -567,11 +590,10 @@ pub(crate) unsafe fn map_bind_payload_rs(
                     }
                 }
                 if all_leaves {
-                    let nel = (*mr.u).nel.max(0) as usize;
+                    let ext = &*(*mr.spec).ext;
+                    let nel = u.nel.max(0) as usize;
                     for c in 0..nel {
-                        if ((mr.dims >> c) & 1) != 0
-                            && or.offer_leaf((*(*mr.spec).ext).elem.col_leaf[c]) < 0
-                        {
+                        if ((mr.dims >> c) & 1) != 0 && or.offer_leaf(ext.elem.col_leaf[c]) < 0 {
                             all_leaves = false;
                             break;
                         }
@@ -589,8 +611,8 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 }
                 mr.dict_gen = dict_gen;
                 mr.layout_mapped = !derived.is_null();
-                if !derived.is_null() {
-                    mr.layout_outputs = (*derived).out_attnum;
+                if let Some(dr) = derived.as_ref() {
+                    mr.layout_outputs = dr.out_attnum;
                 }
             }
             drop(_bind_old_mcxt.take());
@@ -615,12 +637,12 @@ pub(crate) unsafe fn map_bind_payload_rs(
         mr.pb.derived = derived.cast();
         mr.pb.record = record;
         mr.bound = true;
-        if !ce.is_null() {
-            (*ce).derived_gen = dgen;
-            (*ce).rec = *record;
-            (*ce).pb = mr.pb;
-            (*ce).usable = mr.pb.usable;
-            (*ce).derived = derived.cast();
+        if let Some(cer) = ce.as_mut() {
+            cer.derived_gen = dgen;
+            cer.rec = *record;
+            cer.pb = mr.pb;
+            cer.usable = mr.pb.usable;
+            cer.derived = derived.cast();
         } else {
             mr.cur_derived = derived.cast();
         }

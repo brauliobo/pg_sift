@@ -85,6 +85,45 @@ unsafe fn sift_agg_two_dead_jexpr_elem(
 }
 use sift_pg_agg_plan::plan::node::datum::{sift_agg_key_generic, sift_agg_type_native};
 use sift_pg_agg_plan::plan::unnest::cells::sift_agg_raw_elem_cols;
+unsafe fn open_and_append_stored<H, B, S>(
+    mr: &mut CMapPreagg,
+    st: *mut S,
+    heap: *mut H,
+    base: *mut B,
+    oid: u32,
+    group_leaf: c_int,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        let opened = crate::common::or_err(
+            err,
+            sift_pg_map_stored_open(
+                st.cast(),
+                heap.cast(),
+                base.cast(),
+                oid,
+                (&*mr.spec).fact_quals,
+                group_leaf,
+            ),
+            false,
+        );
+        if err_failed(err) {
+            return false;
+        }
+        if opened {
+            mr.stored = crate::common::or_err(
+                err,
+                sift_pg_map_list_append(mr.stored.cast(), st.cast()),
+                mr.stored.cast(),
+            )
+            .cast();
+            !err_failed(err)
+        } else {
+            crate::common::host_free_ptr(st);
+            false
+        }
+    }
+}
 pub(crate) unsafe fn map_materialize_lazy_stored_rs(
     m: *mut CMapPreagg,
     o: *const CSiftF2GranOffer,
@@ -117,23 +156,18 @@ pub(crate) unsafe fn map_materialize_lazy_stored_rs(
             if st.is_null() {
                 return;
             }
-            let opened = sift_pg_map_stored_open(
-                st.cast(),
-                heap.cast(),
-                base.cast(),
+            if open_and_append_stored(
+                mr,
+                st,
+                heap,
+                base,
                 cand.oid,
-                (*mr.spec).fact_quals,
-                (*(*mr.u).x).elem.group_leaf,
+                (&*(&*mr.u).x).elem.group_leaf,
                 err,
-            );
-            return_on_error!(err);
-            if opened {
-                mr.stored = sift_pg_map_list_append(mr.stored.cast(), st.cast(), err).cast();
-                return_on_error!(err);
+            ) {
                 added = true;
-            } else {
-                crate::common::host_free_ptr(st);
             }
+            return_on_error!(err);
         }
         if added {
             map_sort_stored_rs(m, heap.cast(), base.cast(), err);
@@ -181,22 +215,25 @@ unsafe fn cached_map_preagg_spec_rs(
         let mut group_leaf = -1;
         let mut layout: CMapBindLayout = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut implied = ptr::null_mut();
-        let ok = sift_pg_map_probe_preagg_index(
-            heap.cast(),
-            base.cast(),
-            oid,
-            base_oid,
-            fact_quals,
-            schema,
-            preds,
-            npred,
-            &mut busy,
-            &mut has_pred,
-            &mut group_leaf,
-            &mut gran_u,
-            &mut layout,
-            &mut implied,
+        let ok = crate::common::or_err(
             err,
+            sift_pg_map_probe_preagg_index(
+                heap.cast(),
+                base.cast(),
+                oid,
+                base_oid,
+                fact_quals,
+                schema,
+                preds,
+                npred,
+                &mut busy,
+                &mut has_pred,
+                &mut group_leaf,
+                &mut gran_u,
+                &mut layout,
+                &mut implied,
+            ),
+            false,
         );
         if err_failed(err) || busy {
             return false;
@@ -263,16 +300,23 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
         let base = u.host;
         let group_leaf = (*u.x).elem.group_leaf;
         let mut first_dummy = ptr::null();
-        let schema = sift_pg_map_host_schema(base, u.table, false, &mut first_dummy, err);
+        let schema = crate::common::or_err(
+            err,
+            sift_pg_map_host_schema(base, u.table, false, &mut first_dummy),
+            ptr::null(),
+        );
         return_on_error!(err);
         let mut oids = [0u32; 256];
-        let noids = sift_pg_map_stored_candidates(
-            heap.cast(),
-            map_preagg_preferred(mr.spec),
-            (*mr.spec).derived_list_veto,
-            oids.as_mut_ptr(),
-            oids.len() as c_int,
+        let noids = crate::common::or_err(
             err,
+            sift_pg_map_stored_candidates(
+                heap.cast(),
+                map_preagg_preferred(mr.spec),
+                (*mr.spec).derived_list_veto,
+                oids.as_mut_ptr(),
+                oids.len() as c_int,
+            ),
+            0,
         );
         if err_failed(err) || noids <= 0 {
             if !err_failed(err) {
@@ -324,8 +368,12 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
                 (*cand).oid = oid;
                 (*cand).plan_layout = layout;
                 (*cand).implied = implied;
-                mr.lazy_stored =
-                    sift_pg_map_list_append(mr.lazy_stored.cast(), cand.cast(), err).cast();
+                mr.lazy_stored = crate::common::or_err(
+                    err,
+                    sift_pg_map_list_append(mr.lazy_stored.cast(), cand.cast()),
+                    mr.lazy_stored.cast(),
+                )
+                .cast();
                 return_on_error!(err);
                 mr.stored_granules = true;
                 continue;
@@ -365,25 +413,12 @@ pub(crate) unsafe fn map_open_stored_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf
             if st.is_null() {
                 return;
             }
-            let opened = sift_pg_map_stored_open(
-                st.cast(),
-                heap.cast(),
-                base.cast(),
-                oid,
-                (*mr.spec).fact_quals,
-                group_leaf,
-                err,
-            );
-            return_on_error!(err);
-            if opened {
-                mr.stored = sift_pg_map_list_append(mr.stored.cast(), st.cast(), err).cast();
-                return_on_error!(err);
-                if (*st).granularity == SIFT_PREAGG_GRANULE {
-                    mr.stored_granules = true;
-                }
-            } else {
-                crate::common::host_free_ptr(st);
+            if open_and_append_stored(mr, st, heap, base, oid, group_leaf, err)
+                && (&*st).granularity == SIFT_PREAGG_GRANULE
+            {
+                mr.stored_granules = true;
             }
+            return_on_error!(err);
         }
         map_sort_stored_rs(m, heap.cast(), base.cast(), err);
     }
@@ -459,7 +494,6 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             &mut lookup_dims,
             &mut dead_left,
             &mut mapped_rcol,
-            err,
         ) || err_failed(err)
             || dead_left < 0
             || mapped_rcol < 0
@@ -574,7 +608,11 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             return false;
         }
         dims |= sift_pg_map_elem_filter_only(&*spec, eev);
-        sift_pg_map_two_finish_dead_lookup(u, spec, dead_left, key_lookup_dims, &mut ext, err);
+        crate::common::or_err(
+            err,
+            sift_pg_map_two_finish_dead_lookup(u, spec, dead_left, key_lookup_dims, &mut ext),
+            (),
+        );
         if err_failed(err) || ext.dead_lookup_relid == 0 {
             return false;
         }

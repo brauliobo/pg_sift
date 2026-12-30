@@ -1,11 +1,12 @@
 use super::abi::{
     CSiftAggPgIn, CSiftAggPgItem, CSiftTwoCellsPlan, CSiftTwoExtPlan, CSiftTwoKeyPlan, CTwoJExpr,
-    CTwoPreaggCtx, CTwoReqAttr, CTwoSpineProbeEntry, CTwoUnRun, TWO_KEY_ATTR, TWO_KEY_CONST,
-    TWO_KEY_DERIVE, TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH, TWO_KEY_RDIM_PAY,
-    TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_PG_DATEOID,
-    TWO_SAGG_C_TEXT, TWO_SAGG_J_INNER_EQUI, TWO_SAGG_J_RANGE_SMALL, TWO_SAGG_J_SEMI_EQUI,
-    TWO_SAGG_SRC_ATTR, TWO_SAGG_SRC_DIM, TWO_STAR_MAX_KEYS, TWO_SVEC_BOOL, TWO_SVEC_DATUM,
-    TWO_SVEC_I32, TWO_SVEC_I64, TWO_SVEC_STRVIEW, TWO_VEC_LEN, TWO_VEC_WORDS, agg_class,
+    CTwoPreaggCtx, CTwoReqAttr, CTwoSpineProbeEntry, CTwoUnCol, CTwoUnRun, TWO_KEY_ATTR,
+    TWO_KEY_CONST, TWO_KEY_DERIVE, TWO_KEY_DIM, TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH,
+    TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_AGGS, TWO_MAX_COLS,
+    TWO_MAX_KEYS, TWO_PG_DATEOID, TWO_SAGG_C_TEXT, TWO_SAGG_J_INNER_EQUI, TWO_SAGG_J_RANGE_SMALL,
+    TWO_SAGG_J_SEMI_EQUI, TWO_SAGG_SRC_ATTR, TWO_SAGG_SRC_DIM, TWO_STAR_MAX_KEYS, TWO_SVEC_BOOL,
+    TWO_SVEC_DATUM, TWO_SVEC_I32, TWO_SVEC_I64, TWO_SVEC_STRVIEW, TWO_VEC_LEN, TWO_VEC_WORDS,
+    agg_class,
 };
 use super::pg::{
     sift_agg_cells_attr_input_ok, sift_agg_vec_type_of, sift_f2agg_mcxt_create,
@@ -33,8 +34,17 @@ use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_agg_plan::plan::consts::SSC_STR;
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_nn_elem;
+#[inline]
+fn col_leaf(ucols: &[CTwoUnCol], slot: c_int) -> c_int {
+    usize::try_from(slot)
+        .ok()
+        .and_then(|s| ucols.get(s))
+        .map_or(-1, |uc| uc.leaf)
+}
 pub(super) const TWO_SPINE_CACHE_SLOTS: usize = 256;
 pub(super) const TWO_SPINE_CACHE_MAX_ROWS: u32 = 8192;
 #[inline]
@@ -66,9 +76,7 @@ pub unsafe fn sift_rs_two_preagg_alloc_key_vec(
                 return Ok(());
             }
             let (mut base, mut typlen, mut typbyval) = (0u32, 0i16, false);
-            call_eb(|eb| {
-                sift_f2pg_two_type_info(typid, &mut base, &mut typlen, &mut typbyval, &mut *eb);
-            })?;
+            sift_f2pg_two_type_info(typid, &mut base, &mut typlen, &mut typbyval)?;
             let vt = sift_agg_vec_type_of(base);
             let datum = vt == TWO_SVEC_DATUM;
             let data = call_eb(|eb| {
@@ -137,10 +145,12 @@ pub(crate) unsafe fn two_preagg_joins_ok(
         if x.ndims > 0 && !ur.where_preds {
             return false;
         }
+        let ext_r = ext.as_ref();
+        let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
         for d in 0..(x.ndims.max(0) as usize) {
             let dim = p.dim[d];
             let slot = p.fslot[d][0];
-            if !ext.is_null() && (d as i32) == (*ext).dead_left_dim {
+            if ext_r.is_some_and(|e| (d as i32) == e.dead_left_dim) {
                 continue;
             }
             if dim.is_null() || !p.found[d].is_null() || p.nparts[d] > 1 {
@@ -153,10 +163,9 @@ pub(crate) unsafe fn two_preagg_joins_ok(
                 }
                 continue;
             }
-            if slot < 0 || slot >= ur.ncols {
+            let Some(uc) = usize::try_from(slot).ok().and_then(|s| ucols.get(s)) else {
                 return false;
-            }
-            let uc = &*ur.cols.add(slot as usize);
+            };
             if !crate::map_helpers::dim_keys_plain_slot_ok(
                 dim.cast::<c_void>(),
                 p.fslot[d].as_ptr(),
@@ -166,13 +175,12 @@ pub(crate) unsafe fn two_preagg_joins_ok(
             ) {
                 return false;
             }
-            if !ext.is_null()
-                && ((((*ext).lookup_dims >> (d as u32)) & 1) != 0
-                    || (d as i32) == (*ext).mapping_entity_dim)
+            if let Some(e) = ext_r
+                && (((e.lookup_dims >> (d as u32)) & 1) != 0 || (d as i32) == e.mapping_entity_dim)
             {
                 if dr.shape.mode != TWO_SAGG_J_INNER_EQUI
                     || dr.shape.on
-                    || ((d as i32) == (*ext).mapping_entity_dim && !sift_agg_ldim_keys_unique(dim))
+                    || ((d as i32) == e.mapping_entity_dim && !sift_agg_ldim_keys_unique(dim))
                 {
                     return false;
                 }
@@ -216,35 +224,35 @@ pub(crate) unsafe fn two_preagg_find_month_leaf(
     unsafe {
         let ur = &*u;
         let spec = &*ur.spec;
-        if !ext.is_null() && (*ext).has_month && (*ext).month_shifted {
-            let e = &*ext;
-            if e.month_date_rcol >= 0 && !ur.x.is_null() && e.month_date_rcol < (*ur.x).nrcol {
-                let rslot = (*ur.pipe).rslot[e.month_date_rcol as usize];
-                return (*ur.cols.add(rslot as usize)).leaf;
+        let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
+        if let Some(e) = ext.as_ref()
+            && e.has_month
+            && e.month_shifted
+        {
+            if e.month_date_rcol >= 0
+                && ur.x.as_ref().is_some_and(|x| e.month_date_rcol < x.nrcol)
+            {
+                return col_leaf(ucols, (&*ur.pipe).rslot[e.month_date_rcol as usize]);
             }
-            for i in 0..(spec.nkeys.max(0) as usize) {
-                let k_i = &*spec.key.add(i);
+            for k_i in opt_slice(spec.key, spec.nkeys.max(0) as usize) {
                 if k_i.derive > 0 {
                     let dk = (k_i.derive - 1) as usize;
                     let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
-                    let derive_ptr = &raw const spec.derive[dk];
-                    crate::map::kmap::sift_agg_pgexpr_item(ur.spec, derive_ptr, &raw mut it);
-                    let itr = &it;
-                    for c in 0..(itr.nin.max(0) as usize) {
-                        if itr.col[c].src == TWO_SAGG_SRC_ATTR && itr.col[c].typid == TWO_PG_DATEOID
-                        {
-                            let slot = *(*ur.em_pgslot.add(dk)).add(c);
-                            return (*ur.cols.add(slot as usize)).leaf;
+                    crate::map::kmap::sift_agg_pgexpr_item(ur.spec, &raw const spec.derive[dk], &raw mut it);
+                    let pg_row = opt_slice(ur.em_pgslot, dk + 1).get(dk).copied().unwrap_or(ptr::null());
+                    for c in 0..(it.nin.max(0) as usize) {
+                        if it.col[c].src == TWO_SAGG_SRC_ATTR && it.col[c].typid == TWO_PG_DATEOID {
+                            let slot = opt_slice(pg_row, c + 1).get(c).copied().unwrap_or(-1);
+                            return col_leaf(ucols, slot);
                         }
                     }
                 }
             }
             return -1;
         }
-        for i in 0..(spec.nkeys.max(0) as usize) {
+        for (i, &slot) in opt_slice((&*ur.pipe).key_slot, spec.nkeys.max(0) as usize).iter().enumerate() {
             if agg_key_bin(spec, i as i32).is_some() {
-                let slot = *(*ur.pipe).key_slot.add(i);
-                return (*ur.cols.add(slot as usize)).leaf;
+                return col_leaf(ucols, slot);
             }
         }
         -1
@@ -282,17 +290,15 @@ fn bind_two_jexpr_in(
     unsafe {
         if rc.derive == 0
             && rc.src == TWO_SAGG_SRC_DIM
-            && (((*ctx.ext).lookup_dims >> (rc.dim as u32)) & 1) != 0
+            && (((&*ctx.ext).lookup_dims >> (rc.dim as u32)) & 1) != 0
         {
             je.in_dim[c] = rc.dim;
             je.in_idx[c] = rc.slot;
         } else if sift_agg_cells_attr_input_ok(rc) {
             let ur = &*ctx.u;
-            let ai = if attr_slot >= 0 && attr_slot < ur.ncols {
-                add_jexpr_attr(ctx, (*ur.cols.add(attr_slot as usize)).leaf, rc.typid)
-            } else {
-                -1
-            };
+            let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
+            let leaf = col_leaf(ucols, attr_slot);
+            let ai = if leaf >= 0 { add_jexpr_attr(ctx, leaf, rc.typid) } else { -1 };
             if ai < 0 {
                 return false;
             }
@@ -329,20 +335,17 @@ unsafe fn init_one_two_jexpr(
         let mut ridxs: [c_int; TWO_MAX_COLS] = [0; TWO_MAX_COLS];
         let mut vars = ptr::null_mut();
         let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
-        let ok = call_eb(|eb| {
-            sift_f2pg_two_jexpr_prep(
-                ctx,
-                is_jx,
-                kp.idx,
-                &mut need_exec,
-                &mut has_exec_item,
-                &mut nin,
-                ridxs.as_mut_ptr(),
-                &mut vars,
-                &raw mut it,
-                &mut *eb,
-            )
-        })?;
+        let ok = sift_f2pg_two_jexpr_prep(
+            ctx,
+            is_jx,
+            kp.idx,
+            &mut need_exec,
+            &mut has_exec_item,
+            &mut nin,
+            ridxs.as_mut_ptr(),
+            &mut vars,
+            &raw mut it,
+        )?;
         if !ok {
             return Ok(-1);
         }
@@ -352,17 +355,26 @@ unsafe fn init_one_two_jexpr(
         je.idx = kp.idx;
         je.nin = nin;
         let mut pin = [CSiftAggPgIn::default(); TWO_MAX_COLS];
+        let inner_ext = &*(&*ctx.inner_spec).ext;
+        let ur = &*ctx.u;
+        let pipe = &*ur.pipe;
+        let pg_row = if is_jx {
+            ptr::null()
+        } else {
+            let kidx = kp.idx as usize;
+            opt_slice(ur.em_pgslot, kidx + 1)
+                .get(kidx)
+                .copied()
+                .unwrap_or(ptr::null())
+        };
         for c in 0..(nin.max(0) as usize) {
             let (rc, slot) = if is_jx {
                 let ri = ridxs[c] as usize;
-                (
-                    &(*(*ctx.inner_spec).ext).rcol[ri],
-                    (*(*ctx.u).pipe).rslot[ri],
-                )
+                (&inner_ext.rcol[ri], pipe.rslot[ri])
             } else {
                 (
                     &itr.col[c],
-                    *(*(*ctx.u).em_pgslot.add(kp.idx as usize)).add(c),
+                    opt_slice(pg_row, c + 1).get(c).copied().unwrap_or(-1),
                 )
             };
             if !bind_two_jexpr_in(ctx, &mut je, c, rc, slot, &mut pin[c]) {
@@ -372,19 +384,16 @@ unsafe fn init_one_two_jexpr(
                 return Ok(-1);
             }
         }
-        let pg = call_eb(|eb| {
-            sift_f2pg_two_jexpr_finish(
-                ctx,
-                is_jx,
-                kp.idx,
-                need_exec,
-                vars,
-                itr,
-                nin,
-                pin.as_ptr(),
-                &mut *eb,
-            )
-        })?;
+        let pg = sift_f2pg_two_jexpr_finish(
+            ctx,
+            is_jx,
+            kp.idx,
+            need_exec,
+            vars,
+            itr,
+            nin,
+            pin.as_ptr(),
+        )?;
         if pg.is_null() {
             return Ok(-1);
         }
@@ -410,20 +419,19 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
             let cr = &mut *ctx;
             cr.sp.key_jexpr = [-1; TWO_MAX_KEYS];
             cr.sp.spine_jexpr = [-1; TWO_STAR_MAX_KEYS];
-            if cr.ext.is_null()
-                || ((*cr.ext).elem_notnull_cols == 0 && (*cr.ext).mapped_elem_quals.is_null())
-            {
-                cr.eev = (*cr.u).eev;
+            let ext_p = cr.ext;
+            let ext_opt = ext_p.as_ref();
+            if ext_opt.is_none_or(|e| e.elem_notnull_cols == 0 && e.mapped_elem_quals.is_null()) {
+                cr.eev = (&*cr.u).eev;
                 cr.eev_cols = sift_f2pg_two_eev_cols(cr.eev);
-            } else {
-                let ext = &*cr.ext;
+            } else if let Some(ext) = ext_opt {
                 let nn = if ext.elem_notnull_cols != 0 {
                     ext.elem_notnull_cols.trailing_zeros() as i32
                 } else {
                     -1
                 };
                 let mut ew_ptrs = [ptr::null_mut::<c_void>(); 64];
-                let ew_list = (*(*cr.inner_spec).ext).elem_where;
+                let ew_list = (&*(&*cr.inner_spec).ext).elem_where;
                 let n_ew = sift_f2pg_two_list_copy(
                     ew_list.cast(),
                     false,
@@ -433,30 +441,25 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                 let mut kept: *mut PgList = ptr::null_mut();
                 for &q in &ew_ptrs[..n_ew.min(64) as usize] {
                     if !sift_f2_unnest_nn_elem(q.cast_const().cast(), nn) {
-                        kept = call_eb(|eb| {
-                            sift_f2pg_two_list_lappend(ptr::null_mut(), kept, q, false, &mut *eb)
-                        })?;
+                        kept = sift_f2pg_two_list_lappend(ptr::null_mut(), kept, q, false)?;
                     }
                 }
-                cr.eev = call_eb(|eb| {
-                    sift_f2pg_two_open_eev(
-                        kept,
-                        ext.mapped_elem_quals.cast(),
-                        &mut cr.eev_cols,
-                        &mut *eb,
-                    )
-                })?;
+                cr.eev = sift_f2pg_two_open_eev(
+                    kept,
+                    ext.mapped_elem_quals.cast(),
+                    &mut cr.eev_cols,
+                )?;
             }
-            if cr.ext.is_null() {
+            let Some(ext) = ext_opt else {
                 ok = true;
                 return Ok(());
-            }
-            let ext = &*cr.ext;
+            };
+            let outer = &*cr.outer_spec;
+            let nkeys = outer.nkeys as usize;
             cr.sp.hash = ext.spine_hash;
             if !cr.sp.hash.is_null() {
-                cr.sp.probe_slot =
-                    call_eb(|eb| sift_f2pg_two_make_slot(ext.arm_desc.cast(), &mut *eb))?.cast();
-                cr.sp.spine_cx = call_eb(|eb| sift_f2pg_two_make_ecxt(&mut *eb))?.cast();
+                cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc.cast())?.cast();
+                cr.sp.spine_cx = sift_f2pg_two_make_ecxt()?.cast();
                 cr.sp.batch_cx = call_eb(|eb| {
                     sift_f2agg_mcxt_create(
                         ptr::null_mut(),
@@ -464,30 +467,21 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                         eb,
                     )
                 })?;
-                let nkeys = (*cr.outer_spec).nkeys as usize;
                 for i in 0..nkeys {
                     if ext.keys[i].kind == TWO_KEY_SPINE {
-                        cr.sp.spine_expr[i] = call_eb(|eb| {
-                            sift_f2pg_two_init_expr(
-                                ext.outer_inputs.cast(),
-                                ext.keys[i].idx,
-                                &mut *eb,
-                            )
-                        })?;
+                        cr.sp.spine_expr[i] =
+                            sift_f2pg_two_init_expr(ext.outer_inputs.cast(), ext.keys[i].idx)?;
                     }
                 }
             }
             let ur = &*cr.u;
+            let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
             let (pipe, mut m) = (&*ur.pipe, ext.lookup_dims);
             while m != 0 {
                 let d = m.trailing_zeros() as usize;
                 m &= m - 1;
                 let dr = &*pipe.dim[d];
-                cr.sp.lookup_leaf[d] = if dr.shape.nkeys > 0 {
-                    (*ur.cols.add(pipe.fslot[d][0] as usize)).leaf
-                } else {
-                    -1
-                };
+                cr.sp.lookup_leaf[d] = if dr.shape.nkeys > 0 { col_leaf(ucols, pipe.fslot[d][0]) } else { -1 };
                 if dr.shape.nkeys > 0 && !dr.unique_keys {
                     cr.sp.lookup_expand |= 1u32 << (d as u32);
                 }
@@ -560,19 +554,22 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
             if ext.mapping_entity_dim >= 0 {
                 let ed = ext.mapping_entity_dim as usize;
                 cr.sp.entity_star = pipe.dim[ed];
-                cr.sp.entity_raw_leaf = if (*pipe.dim[ed]).shape.nkeys > 0 {
-                    (*ur.cols.add(pipe.fslot[ed][0] as usize)).leaf
+                cr.sp.entity_raw_leaf = if (&*pipe.dim[ed]).shape.nkeys > 0 {
+                    col_leaf(ucols, pipe.fslot[ed][0])
                 } else {
                     -1
                 };
             }
+            let key_slots = opt_slice(pipe.key_slot, (&*cr.inner_spec).nkeys.max(0) as usize);
             let init_key_attr_or_jexpr = |cr: &mut CTwoPreaggCtx,
                                           kp: CSiftTwoKeyPlan,
                                           raw_leaf: &mut c_int,
                                           jexpr: &mut c_int|
              -> Result<bool, SiftError> {
                 if kp.kind == TWO_KEY_ATTR {
-                    *raw_leaf = (*ur.cols.add((*pipe.key_slot.add(kp.idx as usize)) as usize)).leaf;
+                    if let Some(&slot) = key_slots.get(kp.idx as usize) {
+                        *raw_leaf = col_leaf(ucols, slot);
+                    }
                 } else if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
                     let ji = init_one_two_jexpr(cr, &kp)?;
                     if ji < 0 {
@@ -582,7 +579,6 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                 }
                 Ok(true)
             };
-            let nkeys = (*cr.outer_spec).nkeys as usize;
             for i in 0..nkeys {
                 let mut rl = cr.sp.attr_raw_leaf[i];
                 let mut je = cr.sp.key_jexpr[i];
@@ -611,12 +607,11 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                 })?;
             }
             if ext.filter_ecol >= 0 {
-                let naggs = (*cr.outer_spec).naggs as usize;
-                for j in 0..naggs {
+                for j in 0..(outer.naggs as usize) {
                     if ext.agg_fclause[j] <= 0 {
                         continue;
                     }
-                    if !call_eb(|eb| sift_f2pg_two_bind_filter_clause(cr, j as i32, &mut *eb))? {
+                    if !sift_f2pg_two_bind_filter_clause(cr, j as i32)? {
                         return Ok(());
                     }
                 }
@@ -644,33 +639,15 @@ pub unsafe fn sift_rs_two_preagg_spine_close(
             for j in 0..(cr.sp.njexpr.max(0) as usize) {
                 let je = &cr.sp.jexpr[j];
                 if je.pg_owned && !je.pg.is_null() {
-                    let _ = call_eb(|eb| {
-                        sift_f2pg_two_drop_slot_cx(
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            je.pg,
-                            &mut *eb,
-                        );
-                    });
+                    let _ = sift_f2pg_two_drop_slot_cx(ptr::null_mut(), ptr::null_mut(), je.pg);
                 }
             }
-            let _ = call_eb(|eb| {
-                sift_f2pg_two_drop_slot_cx(
-                    cr.sp.probe_slot,
-                    cr.sp.spine_cx,
-                    ptr::null_mut(),
-                    &mut *eb,
-                );
-            });
+            let _ = sift_f2pg_two_drop_slot_cx(cr.sp.probe_slot, cr.sp.spine_cx, ptr::null_mut());
             if !cr.sp.batch_cx.is_null() {
-                let _ = sift_pg_base::pg::error::pg_try(|eb| {
-                    sift_host_pg_mcxt_delete(cr.sp.batch_cx, eb)
-                });
+                let _ = pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.batch_cx, eb));
             }
             if !cr.sp.probe_cache_cx.is_null() {
-                let _ = sift_pg_base::pg::error::pg_try(|eb| {
-                    sift_host_pg_mcxt_delete(cr.sp.probe_cache_cx, eb)
-                });
+                let _ = pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.probe_cache_cx, eb));
             }
             Ok(())
         })

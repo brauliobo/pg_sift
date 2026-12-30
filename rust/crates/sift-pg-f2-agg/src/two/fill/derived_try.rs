@@ -35,11 +35,14 @@ use sift_f2_agg::two_preagg::derived_bind::{
     MonthDaySubSpan, build_month_day_spans, cal_grain_unusable, check_derived_schema_incompat,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
+use sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 unsafe fn bind_payload(
     ctx: &mut CTwoPreaggCtx,
@@ -52,31 +55,23 @@ unsafe fn bind_payload(
         *si = false;
     }
     unsafe {
-        let der_gen = if record.is_null() {
-            0
+        let rec_r = record.as_ref();
+        let der_gen = rec_r.map_or(0, |r| r.link.derived_gen);
+        let dict_gen = if rec_r.is_some_and(|r| (r.link.flags & TWO_DERIVED_BASE_DICT_REF) == 0) {
+            der_gen
         } else {
-            (*record).link.derived_gen
+            0
         };
-        let dict_gen =
-            if !record.is_null() && ((*record).link.flags & TWO_DERIVED_BASE_DICT_REF) == 0 {
-                der_gen
-            } else {
-                0
-            };
         let want_tag = sift_preagg_record_section(stored, record, o);
-        let cur_gen = if ctx.pb.record.is_null() {
-            0
-        } else {
-            (*ctx.pb.record).link.derived_gen
-        };
+        let cur_gen = ctx.pb.record.as_ref().map_or(0, |r| r.link.derived_gen);
         if ctx.bound
             && cur_gen == der_gen
             && ctx.pb.stored == stored
             && (!ctx.derived_cubes.is_null()
-                || (!ctx.pb.pp.is_null() && (*ctx.pb.pp).sec_tag == want_tag))
+                || ctx.pb.pp.as_ref().is_some_and(|p| p.sec_tag == want_tag))
         {
-            if !record.is_null() {
-                ctx.bound_record = *record;
+            if let Some(r) = rec_r {
+                ctx.bound_record = *r;
             }
             return Ok(ctx.pb.usable);
         }
@@ -86,17 +81,13 @@ unsafe fn bind_payload(
             two_preagg_batch_flush_rs(ctx)?;
         }
         let _ = detach_derived_cubes(ctx, false);
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ctx.payload_cx, eb))?;
+        pg_try(|eb| sift_host_pg_mcxt_reset(ctx.payload_cx, eb))?;
         let offer = &*o;
-        let rel = if !stored.is_null() {
-            (*stored).index
-        } else {
-            offer.rel
-        };
+        let rel = stored.as_ref().map_or(offer.rel, |s| s.index);
         let (part, mut derived, mut pp) = {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.payload_cx);
-            if !record.is_null() {
-                ctx.bound_record = *record;
+            if let Some(r) = rec_r {
+                ctx.bound_record = *r;
                 record = &raw const ctx.bound_record;
             }
             let (mut part, mut derived, mut pp) = (ptr::null(), ptr::null_mut(), ptr::null());
@@ -130,12 +121,12 @@ unsafe fn bind_payload(
                     pp = ptr::null();
                 }
             } else {
-                let opened = if !record.is_null() {
-                    sift_part_open_desc(rel, &raw const (*record).part, TWO_DERIVED_PART_ID)
+                let opened = if let Some(r) = record.as_ref() {
+                    sift_part_open_desc(rel, &raw const r.part, TWO_DERIVED_PART_ID)
                 } else {
                     ptr::null_mut()
                 };
-                if !opened.is_null() {
+                if let Some(p) = opened.as_mut() {
                     let rp = call_eb(|eb| {
                         sift_f2pg_two_mcxt_alloc(
                             ptr::null_mut(),
@@ -145,7 +136,6 @@ unsafe fn bind_payload(
                             eb,
                         )
                     })?;
-                    let p = &mut *opened;
                     p.read_page = rp.cast();
                     p.read_page_mask = 0;
                 }
@@ -165,42 +155,40 @@ unsafe fn bind_payload(
                 if !derived.is_null() {
                     pp = dlp_preagg(derived);
                 } else if record.is_null() || record_covers_offer(stored, record, offer) {
-                    pp = call_eb(|eb| {
-                        sift_f2pg_two_preagg_record_open(stored, rel, part.cast(), record, o, eb)
-                    })?;
+                    pp = sift_f2pg_two_preagg_record_open(stored, rel, part.cast(), record, o)?;
                 }
             }
             (part, derived, pp)
         };
         let mut dict = *offer;
-        if dict_gen != 0 {
+        if dict_gen != 0
+            && let Some(r) = record.as_ref()
+        {
             dict.rel = rel;
             dict.part = part.cast();
-            dict.desc = (&raw const (*record).part).cast();
+            dict.desc = (&raw const r.part).cast();
         }
         let same_layout = ctx.bound
             && ctx.pb.stored == stored
             && ctx.dict_gen == dict_gen
             && ctx.layout_mapped == !derived.is_null()
-            && (derived.is_null() || ctx.layout_outputs == dlh_out_attnum(&(*derived).hdr))
+            && derived
+                .as_ref()
+                .is_none_or(|d| ctx.layout_outputs == dlh_out_attnum(&d.hdr))
             && sift_preagg_bind_same_layout(&ctx.layout, pp);
         if same_layout {
+            let ppr = &*pp;
             let mut cand = ctx.derived_cubes;
-            while !cand.is_null() {
-                (*cand).pp = pp;
-                (*cand).record = record;
-                (*cand).derived = derived;
-                let cd =
-                    &(*pp).cube[(*cand).cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-                sift_agg_preagg_rebind_list_dicts(
-                    cd,
-                    (*cand).dict.as_mut_ptr(),
-                    derived.cast::<c_void>(),
-                );
-                cand = (*cand).next;
+            while let Some(c) = cand.as_mut() {
+                c.pp = pp;
+                c.record = record;
+                c.derived = derived;
+                let cd = &ppr.cube[c.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
+                sift_agg_preagg_rebind_list_dicts(cd, c.dict.as_mut_ptr(), derived.cast::<c_void>());
+                cand = c.next;
             }
         } else {
-            sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ctx.pcx, eb))?;
+            pg_try(|eb| sift_host_pg_mcxt_reset(ctx.pcx, eb))?;
             ctx.match_rows = ptr::null_mut();
             ctx.match_cap = 0;
             ctx.derived_cubes = ptr::null_mut();
@@ -213,50 +201,33 @@ unsafe fn bind_payload(
             ctx.pb.stored = stored;
             ctx.pb.pbind.exc = ctx.exceptions;
             ctx.pb.pbind.nexc = ctx.nexceptions;
-            sift_agg_preagg_pred_bind_alloc(&mut ctx.pb.pbind, (*ctx.u).ps.npred, true);
+            let u_npred = (&*ctx.u).ps.npred;
+            sift_agg_preagg_pred_bind_alloc(&mut ctx.pb.pbind, u_npred, true);
             let mut schema_ok = bind_cubes(ctx, o, &dict, pp, derived, stored, record)?;
             if record.is_null() && !derived.is_null() && ctx.derived_cubes.is_null() {
-                sift_pg_base::pg::error::pg_try(|eb| {
-                    sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release(
-                        (&raw mut derived).cast(),
-                        eb,
-                    )
-                })?;
+                pg_try(|eb| derived_list_release((&raw mut derived).cast(), eb))?;
                 {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.payload_cx);
                     pp = sift_preagg_part_open(rel, part.cast()).cast::<CPreaggPart>();
                 }
-                schema_ok = bind_cubes(
-                    ctx,
-                    o,
-                    &dict,
-                    pp,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null(),
-                )?;
+                schema_ok = bind_cubes(ctx, o, &dict, pp, ptr::null_mut(), ptr::null_mut(), ptr::null())?;
             }
             if let Some(si) = schema_incompat.as_deref_mut()
-                && !pp.is_null()
-                && (*pp).hdr.ncubes > 0
+                && pp.as_ref().is_some_and(|p| p.hdr.ncubes > 0)
                 && !ctx.pb.usable
                 && ctx.derived_cubes.is_null()
                 && !schema_ok
                 && !offer.gd.is_null()
                 && offer.phys.is_null()
             {
-                let nel = (*ctx.u).nel.clamp(0, TWO_XELEM_COLS as i32) as usize;
-                let mut rl = [0i32; TWO_XELEM_COLS];
-                let mut pl = [0i32; TWO_XELEM_COLS];
+                let (u, ux) = (&*ctx.u, &*(&*ctx.u).x);
+                let nel = u.nel.clamp(0, TWO_XELEM_COLS as i32) as usize;
+                let (mut rl, mut pl) = ([0i32; TWO_XELEM_COLS], [0i32; TWO_XELEM_COLS]);
                 for c in 0..nel {
-                    rl[c] = (*(*ctx.u).x).elem.col_leaf[c];
-                    pl[c] = if rl[c] >= 0 {
-                        offer_leaf(offer, rl[c])
-                    } else {
-                        -1
-                    };
+                    rl[c] = ux.elem.col_leaf[c];
+                    pl[c] = if rl[c] >= 0 { offer_leaf(offer, rl[c]) } else { -1 };
                 }
-                *si = check_derived_schema_incompat((*ctx.plan).outer_dims, &rl[..nel], &pl[..nel]);
+                *si = check_derived_schema_incompat((&*ctx.plan).outer_dims, &rl[..nel], &pl[..nel]);
             }
             let keep_layout = ctx.pb.usable
                 || !ctx.derived_cubes.is_null()
@@ -268,20 +239,15 @@ unsafe fn bind_payload(
             }
             ctx.dict_gen = dict_gen;
             ctx.layout_mapped = !derived.is_null();
-            if !derived.is_null() {
-                ctx.layout_outputs = dlh_out_attnum(&(*derived).hdr);
+            if let Some(d) = derived.as_ref() {
+                ctx.layout_outputs = dlh_out_attnum(&d.hdr);
             }
         }
         if !ctx.derived_cubes.is_null() {
             ctx.pb = *ctx.derived_cubes;
         } else if !derived.is_null() {
             if !ctx.derived_shared {
-                let _ = sift_pg_base::pg::error::pg_try(|eb| {
-                    sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_release(
-                        (&raw mut derived).cast(),
-                        eb,
-                    )
-                });
+                let _ = pg_try(|eb| derived_list_release((&raw mut derived).cast(), eb));
             }
             ctx.derived_shared = false;
             pp = ptr::null();
@@ -320,22 +286,26 @@ unsafe fn bind_payload_cb(
             return Ok(false);
         }
         let (offer, mut all_unusable) = (&*o, has_incompat);
+        let (u_pred, u_npred) = {
+            let u = &*ctx.u;
+            (u.ps.pred, u.ps.npred)
+        };
         let has_dc = !ctx.derived_cubes.is_null();
         let mut cand_p = if has_dc {
             ctx.derived_cubes
         } else {
             &raw mut ctx.pb
         };
-        while !cand_p.is_null() {
-            let cand = &mut *cand_p;
+        while let Some(cand) = cand_p.as_mut() {
             let allow_partial = ctx.allow_partial_month
                 && !(!cand.derived.is_null() && dlp_lookup_stale(cand.derived));
-            let cd = &(*cand.pp).cube[cand.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
+            let ppr = &*cand.pp;
+            let cd = &ppr.cube[cand.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
             let ppass = sift_agg_preagg_preds_pass_or_partial(
                 o,
                 ctx.pcx,
-                (*ctx.u).ps.pred,
-                (*ctx.u).ps.npred,
+                u_pred,
+                u_npred,
                 ctx.psets.cast(),
                 cand.eb.pred_dim,
                 cd,
@@ -372,22 +342,15 @@ unsafe fn bind_payload_cb(
                     let read_rel = two_preagg_read_rel(cand, offer);
                     let read_slot = stored_slot(rec, offer.g);
                     let mut gn = SiftPreaggGranNulls::default();
-                    let got = call_eb(|eb| {
-                        sift_f2pg_two_gran_nulls_read(
-                            read_rel,
-                            cand.pp,
-                            cand.nn_check_cube,
-                            read_slot,
-                            &mut gn,
-                            eb,
-                        )
-                    })?;
+                    let got = sift_f2pg_two_gran_nulls_read(
+                        read_rel,
+                        cand.pp,
+                        cand.nn_check_cube,
+                        read_slot,
+                        &mut gn,
+                    )?;
                     if !got
-                        || !gran_nulls_none_have_mask(
-                            &gn,
-                            (*cand.pp).hdr.flags,
-                            cand.nn_check_dim_mask,
-                        )
+                        || !gran_nulls_none_have_mask(&gn, ppr.hdr.flags, cand.nn_check_dim_mask)
                     {
                         if try_fn.is_some() {
                             ctx.gran_data_rejected = true;
@@ -419,8 +382,8 @@ unsafe fn bind_payload_cb(
             let pred_un = sift_agg_preagg_preds_unusable_in_part_ex(
                 o,
                 ctx.pcx,
-                (*ctx.u).ps.pred,
-                (*ctx.u).ps.npred,
+                u_pred,
+                u_npred,
                 ctx.psets.cast(),
                 cand.eb.pred_dim,
                 cd,
@@ -444,24 +407,35 @@ unsafe fn filter_month_day_spans_by_zone(
     nspans: usize,
 ) -> usize {
     unsafe {
-        if (*o).gd.is_null()
-            || !(*o).patch.is_null()
-            || (*o).preds != preds
+        let offer = &*o;
+        if offer.gd.is_null()
+            || !offer.patch.is_null()
+            || offer.preds != preds
             || lo_idx < 0
-            || lo_idx >= (*o).npreds
-            || (*o).zones.is_null()
+            || lo_idx >= offer.npreds
+            || offer.zones.is_null()
         {
             return nspans;
         }
-        if !(*o).exceptions.is_null() && *(*o).exceptions.add(lo_idx as usize) {
+        let np = offer.npreds.max(0) as usize;
+        if opt_slice(offer.exceptions, np)
+            .get(lo_idx as usize)
+            .copied()
+            .unwrap_or(false)
+        {
             return nspans;
         }
-        let zp = *(*o).zones.add(lo_idx as usize);
-        if zp.is_null() || ((*zp).flags & 0x31) != 0 {
+        let Some(&zp_p) = opt_slice(offer.zones, np).get(lo_idx as usize) else {
+            return nspans;
+        };
+        let Some(zp) = zp_p.as_ref() else {
+            return nspans;
+        };
+        if (zp.flags & 0x31) != 0 {
             return nspans;
         }
-        let zmin = (*zp).min_bits as i64;
-        let zmax = (*zp).max_bits as i64;
+        let zmin = zp.min_bits as i64;
+        let zmax = zp.max_bits as i64;
         let mut kept = 0usize;
         for i in 0..nspans {
             let sp = spans[i];
@@ -488,14 +462,19 @@ unsafe fn two_try_combine_month_day(
         if n_st < 2 {
             return Ok(false);
         }
+        let (u_pred, u_npred) = {
+            let u = &*ctx.u;
+            (u.ps.pred, u.ps.npred)
+        };
+        let offer = &*o;
         let mut lo_idx = 0;
         let mut hi_idx = 0;
         let mut date_leaf = 0;
         let mut split = CSiftPreaggMonthDaySplit::default();
         if !sift_agg_preagg_find_date_span(
-            (*ctx.u).ps.pred,
-            (*ctx.u).ps.npred,
-            (*o).schema,
+            u_pred,
+            u_npred,
+            offer.schema,
             &mut lo_idx,
             &mut hi_idx,
             &mut date_leaf,
@@ -507,10 +486,11 @@ unsafe fn two_try_combine_month_day(
         let mut day_stored: *mut CSiftPreaggStored = ptr::null_mut();
         for &sp in &st_buf[..n_st.min(64) as usize] {
             let st = sp.cast::<CSiftPreaggStored>();
-            if (*st).rejected || (*st).plan_layout.ncubes <= 0 {
+            let sr = &*st;
+            if sr.rejected || sr.plan_layout.ncubes <= 0 {
                 continue;
             }
-            let cd0 = &(*st).plan_layout.cube[0];
+            let cd0 = &sr.plan_layout.cube[0];
             if month_stored.is_null() && sift_agg_preagg_cube_is_month_for_leaf(cd0, date_leaf) {
                 month_stored = st;
             } else if day_stored.is_null() && sift_agg_preagg_cube_is_day_for_leaf(cd0, date_leaf) {
@@ -520,8 +500,8 @@ unsafe fn two_try_combine_month_day(
         if month_stored.is_null() || day_stored.is_null() {
             return Ok(false);
         }
-        let month_rec = call_eb(|eb| sift_f2pg_two_stored_elem_record(month_stored, o, &mut *eb))?;
-        let day_rec = call_eb(|eb| sift_f2pg_two_stored_elem_record(day_stored, o, &mut *eb))?;
+        let month_rec = sift_f2pg_two_stored_elem_record(month_stored, o)?;
+        let day_rec = sift_f2pg_two_stored_elem_record(day_stored, o)?;
         if month_rec.is_null() || day_rec.is_null() {
             return Ok(false);
         }
@@ -530,21 +510,34 @@ unsafe fn two_try_combine_month_day(
         let bhi = [split.boundary[0].hi, split.boundary[1].hi];
         let (mut spans, raw_nspans) =
             build_month_day_spans(split.interior_lo, split.interior_hi, &blo[..nb], &bhi[..nb]);
-        let preds = (*ctx.u).ps.pred as *mut SiftColPred;
+        let preds = u_pred as *mut SiftColPred;
+        let np = u_npred.max(0) as usize;
         let nspans = filter_month_day_spans_by_zone(o, preds, lo_idx, &mut spans, raw_nspans);
         if nspans == 0 {
             return Ok(false);
         }
-        let orig_lo = *preds.add(lo_idx as usize);
-        let orig_hi = *preds.add(hi_idx as usize);
         let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let lo_p = &raw mut tmp_lo;
         let hi_p = &raw mut tmp_hi;
-        (*preds.add(lo_idx as usize)).op = SIFT_COL_CMP_GE;
-        (*preds.add(lo_idx as usize)).vals = lo_p;
-        (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
-        (*preds.add(hi_idx as usize)).vals = hi_p;
+        let (orig_lo, orig_hi) = {
+            let psl = opt_slice_mut(preds, np);
+            let (Some(lo_s), Some(hi_s)) = (
+                psl.get(lo_idx as usize).copied(),
+                psl.get(hi_idx as usize).copied(),
+            ) else {
+                return Ok(false);
+            };
+            if let Some(p) = psl.get_mut(lo_idx as usize) {
+                p.op = SIFT_COL_CMP_GE;
+                p.vals = lo_p;
+            }
+            if let Some(p) = psl.get_mut(hi_idx as usize) {
+                p.op = SIFT_COL_CMP_LE;
+                p.vals = hi_p;
+            }
+            (lo_s, hi_s)
+        };
         let res = (|| -> Result<bool, SiftError> {
             // Validate every overlapping span before folding any so a later failure cannot double-count.
             let start_pass = usize::from(nspans <= 1);
@@ -561,8 +554,8 @@ unsafe fn two_try_combine_month_day(
                         day_stored
                     };
                     let rec = if sp.want_month { month_rec } else { day_rec };
-                    (*lo_p).v.i = i64::from(sp.lo);
-                    (*hi_p).v.i = i64::from(sp.hi);
+                    (&mut *lo_p).v.i = i64::from(sp.lo);
+                    (&mut *hi_p).v.i = i64::from(sp.hi);
                     if !bind_payload_cb(ctx, cb_fn, o, st, rec, None)? {
                         return Ok(false);
                     }
@@ -570,8 +563,13 @@ unsafe fn two_try_combine_month_day(
             }
             Ok(true)
         })();
-        *preds.add(lo_idx as usize) = orig_lo;
-        *preds.add(hi_idx as usize) = orig_hi;
+        let psl = opt_slice_mut(preds, np);
+        if let Some(p) = psl.get_mut(lo_idx as usize) {
+            *p = orig_lo;
+        }
+        if let Some(p) = psl.get_mut(hi_idx as usize) {
+            *p = orig_hi;
+        }
         res
     }
 }
@@ -584,7 +582,7 @@ unsafe fn try_stored_elem(
     let fast_tried = ctx.bound && ctx.pb.usable && !cached_stored.is_null();
     unsafe {
         if fast_tried {
-            let rec = call_eb(|eb| sift_f2pg_two_stored_elem_record(cached_stored, o, &mut *eb))?;
+            let rec = sift_f2pg_two_stored_elem_record(cached_stored, o)?;
             if !rec.is_null() && bind_payload_cb(ctx, try_fn, o, cached_stored, rec, None)? {
                 return Ok(true);
             }
@@ -595,7 +593,7 @@ unsafe fn try_stored_elem(
             if arm_rej || (fast_tried && stored == cached_stored) {
                 continue;
             }
-            let rec = call_eb(|eb| sift_f2pg_two_stored_elem_record(stored, o, &mut *eb))?;
+            let rec = sift_f2pg_two_stored_elem_record(stored, o)?;
             if rec.is_null() {
                 continue;
             }

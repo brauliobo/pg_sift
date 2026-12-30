@@ -291,9 +291,12 @@ pub(super) unsafe fn get_or_open_lookup_cache(
                 return e.cache.cast();
             }
         }
-        let cx = (*lctx.validation_mem).root_cx;
-        let opened =
-            sift_f2pg_two_validation_open(src_rel.cast(), offer, cx, lctx.validation_mem, err);
+        let cx = (&*lctx.validation_mem).root_cx;
+        let mut opened = ptr::null_mut();
+        let _ = crate::guard::run_ffi(err, || {
+            opened = sift_f2pg_two_validation_open(src_rel.cast(), offer, cx, lctx.validation_mem)?;
+            Ok(())
+        });
         if opened.is_null() || err_failed(err) {
             return ptr::null_mut();
         }
@@ -302,10 +305,14 @@ pub(super) unsafe fn get_or_open_lookup_cache(
         if v.is_null() || err_failed(err) {
             return ptr::null_mut();
         }
-        (*v).index = oid;
-        (*v).snapshot = offer.snap;
-        (*v).cache = opened;
-        lctx.validations = sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false, err);
+        let vr = &mut *v;
+        vr.index = oid;
+        vr.snapshot = offer.snap;
+        vr.cache = opened;
+        let _ = crate::guard::run_ffi(err, || {
+            lctx.validations = sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false)?;
+            Ok(())
+        });
         if err_failed(err) {
             ptr::null_mut()
         } else {

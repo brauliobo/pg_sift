@@ -336,22 +336,17 @@ pub(crate) unsafe fn zone_tests_impl(
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let mut estate: *mut sift_abi::PgExecutorState = ptr::null_mut();
         let mut params: *mut c_void = ptr::null_mut();
-        let table = call_eb(|eb| {
-            zones_init_input(
-                host,
-                spec,
-                (in_b.as_mut() as *mut CSiftAggInput).cast(),
-                Some(&mut estate),
-                Some(&mut params),
-                &mut *eb,
-            )
-        })?;
+        let table = zones_init_input(
+            host,
+            spec,
+            (in_b.as_mut() as *mut CSiftAggInput).cast(),
+            Some(&mut estate),
+            Some(&mut params),
+        )?;
         let mut cr: *const CSiftColRelPrefix = ptr::null();
         let mut meta = CF2ScanRelMeta::default();
         if table {
-            if !call_eb(|eb| sift_pg_scan_rel_meta(host.cast(), true, &mut meta, eb))? {
-                return Ok(ptr::null());
-            }
+            meta = sift_pg_scan_rel_meta(host.cast(), true)?;
         } else {
             let mut sm = leaf::primitives::F2StoreOpen {
                 arg0: host.cast(),
@@ -406,23 +401,18 @@ pub(crate) unsafe fn zone_tests_impl(
                 range: ptr::null_mut(),
                 periodic: false,
             };
-            let mut has_or = false;
-            let has_set = call_eb(|eb| {
-                sift_pg_zones_or_and_ranges(
-                    host,
-                    store,
-                    schema.cast(),
-                    first,
-                    estate,
-                    params,
-                    (in_b.as_mut() as *mut CSiftAggInput as *mut u8).cast(),
-                    clause.cast(),
-                    ptr::addr_of_mut!(z).cast(),
-                    ptr::addr_of_mut!(set).cast(),
-                    &mut has_or,
-                    &mut *eb,
-                )
-            })?;
+            let (has_set, has_or) = sift_pg_zones_or_and_ranges(
+                host,
+                store,
+                schema.cast(),
+                first,
+                estate,
+                params,
+                (in_b.as_mut() as *mut CSiftAggInput as *mut u8).cast(),
+                clause.cast(),
+                ptr::addr_of_mut!(z).cast(),
+                ptr::addr_of_mut!(set).cast(),
+            )?;
             let mut ok = false;
             if has_set && set.nranges > 0 {
                 let nr = set.nranges as usize;

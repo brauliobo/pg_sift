@@ -4,7 +4,6 @@ use super::plan::{
     ps_make_scan_key, ps_op_strategy, ps_pred_implied_by, sift_pg_ps_key_init,
     sift_pg_ps_pack_ints, store_fields,
 };
-use crate::common::call_eb;
 use crate::consts::{
     BT_EQUAL_STRATEGY, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
 };
@@ -30,7 +29,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::leaf;
 #[inline]
 pub(super) unsafe fn rel_descr(rel: *mut HostRel) -> Result<*const c_void, SiftError> {
-    call_eb(|eb| unsafe { pp_relation_get_descr(rel.cast(), eb).map_or(ptr::null(), |p| p.cast()) })
+    Ok(unsafe { pp_relation_get_descr(rel.cast()) }?.cast())
 }
 pub(super) unsafe fn pack_sort_spec(
     s: &CSortSpec,
@@ -58,16 +57,15 @@ pub(super) unsafe fn pack_sort_spec(
         ints.push(c_int::from(s.iosc.leaf[i]));
     }
     ints.push(s.derivedoid as i32);
-    call_eb(|eb| unsafe {
+    unsafe {
         sift_pg_ps_pack_ints(
             &ints,
             keys,
             s.proj.as_ptr(),
             s.limit_expr.cast(),
             s.offset_expr.cast(),
-            &mut *eb,
         )
-    })
+    }
 }
 pub(super) unsafe fn unpack_sort_spec(l: *const c_void) -> *mut CSortSpec {
     unsafe {
@@ -164,13 +162,10 @@ unsafe fn qual_key_of(
                 } else {
                     SK_SEARCHNOTNULL
                 };
-            let key = call_eb(|eb| {
-                ps_make_scan_key(
-                    [att, BT_EQUAL_STRATEGY, typid as i32, 0, nf, 0],
-                    ptr::null(),
-                    &mut *eb,
-                )
-            })?;
+            let key = ps_make_scan_key(
+                [att, BT_EQUAL_STRATEGY, typid as i32, 0, nf, 0],
+                ptr::null(),
+            )?;
             return Ok(QualKey::Key(key, att));
         }
         let (opno, collid, l, r, fl, synth_bool) = if cv.kind == 5 && cv.typid == BOOLOID {
@@ -190,9 +185,7 @@ unsafe fn qual_key_of(
             let rv = ps_node(r0, false);
             if lv.kind == 6 && rv.kind != 6 {
                 core::mem::swap(&mut l0, &mut r0);
-                if let Some(comm) = call_eb(|eb| pp_expr_commutator(op, eb))? {
-                    op = comm;
-                }
+                op = pp_expr_commutator(op)?;
             }
             (op, cv.collid, l0, r0, 0, false)
         } else if cv.kind == 2 && cv.flag && pg_list_len(cv.args.cast()) == 2 {
@@ -231,7 +224,7 @@ unsafe fn qual_key_of(
         let r_typid = if synth_bool {
             BOOLOID
         } else {
-            let Some(ty) = call_eb(|eb| ps_expr_type_check(r, !is_const, &mut *eb))? else {
+            let Some(ty) = ps_expr_type_check(r, !is_const)? else {
                 return Ok(QualKey::Residual);
             };
             ty
@@ -240,7 +233,7 @@ unsafe fn qual_key_of(
         if att <= 0 || *att_first.add(att as usize) < 0 {
             return Ok(QualKey::Residual);
         }
-        let Some((st, func)) = call_eb(|eb| ps_op_strategy(opno, &mut *eb))? else {
+        let Some((st, func)) = ps_op_strategy(opno)? else {
             return Ok(QualKey::Residual);
         };
         if st == 0 || (fl != 0 && st != BT_EQUAL_STRATEGY) {
@@ -248,13 +241,9 @@ unsafe fn qual_key_of(
         }
         let mut sub = r_typid;
         if fl != 0 {
-            if let Some(el) = call_eb(|eb| pp_expr_element_type(r_typid, eb))? {
-                sub = el;
-            }
+            sub = pp_expr_element_type(r_typid)?;
         }
-        let key = call_eb(|eb| {
-            ps_make_scan_key([att, st, sub as i32, collid as i32, fl, func], r, &mut *eb)
-        })?;
+        let key = ps_make_scan_key([att, st, sub as i32, collid as i32, fl, func], r)?;
         Ok(QualKey::Key(key, att))
     }
 }
@@ -276,15 +265,12 @@ impl SortPlanCtx {
                             let lf = *att_first.add(att as usize) as usize;
                             if self.kept.is_empty() || self.kept[lf] {
                                 let mut sk = [0u8; SCAN_KEY_SIZE];
-                                call_eb(|eb| {
-                                    sift_pg_ps_key_init(
-                                        k,
-                                        ptr::null_mut(),
-                                        sk.as_mut_ptr().cast(),
-                                        ptr::null_mut(),
-                                        &mut *eb,
-                                    );
-                                })?;
+                                sift_pg_ps_key_init(
+                                    k,
+                                    ptr::null_mut(),
+                                    sk.as_mut_ptr().cast(),
+                                    ptr::null_mut(),
+                                )?;
                                 let mut pred = CSiftProjPred::default();
                                 if sift_r3_rs_proj_pred_of_key(
                                     self.store,
@@ -301,9 +287,7 @@ impl SortPlanCtx {
                     }
                 }
                 if !accepted {
-                    let implied =
-                        call_eb(|eb| ps_pred_implied_by(self.derived, self.ix, ri, &mut *eb))?;
-                    if !implied {
+                    if !ps_pred_implied_by(self.derived, self.ix, ri)? {
                         residual = pg_list_append_ptr(residual.cast(), ri).cast();
                     }
                 }
@@ -342,11 +326,7 @@ impl SortPlanCtx {
             return Ok(false);
         }
         unsafe {
-            let Some((need, rid)) =
-                call_eb(|eb| ps_collect_varattnos(self.root, self.rel, &mut *eb))?
-            else {
-                return Ok(false);
-            };
+            let (need, rid) = ps_collect_varattnos(self.root, self.rel)?;
             let (_, att_first, _, schema) = store_fields(self.store);
             let cols = (*schema).cols;
             self.spec.iosc.n = 0;

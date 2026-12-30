@@ -2,7 +2,7 @@ use crate::common::{call_eb, host_alloc_in, host_free_ptr};
 use crate::scan::fetch_part::{
     sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves,
 };
-use crate::scan::fill::pg_scan::{CF2ScanRelMeta, mcxt_cur, sift_pg_scan_rel_meta};
+use crate::scan::fill::pg_scan::{mcxt_cur, sift_pg_scan_rel_meta};
 use crate::scan::fill::scan::run::scan_run;
 use crate::scan::fill::scan::setup::{scan_end_impl, scan_setup_impl, spec_distinct};
 use crate::scan::fill::scan::{
@@ -118,11 +118,8 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                 return Ok(());
             }
             sr.host = index.cast();
-            let mut meta = CF2ScanRelMeta::default();
-            if !call_eb(|eb| sift_pg_scan_rel_meta(index, false, &mut meta, eb))? {
-                return Ok(());
-            }
-            scan_setup_impl(s, (*meta.schema).cols, meta.first, star)?;
+            let meta = sift_pg_scan_rel_meta(index, false)?;
+            scan_setup_impl(s, (&*meta.schema).cols, meta.first, star)?;
             sr.leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!(sr.nleaves));
             pg_try(|eb| {
                 leaf::custom_scan::agg_vet_begin(
@@ -159,7 +156,8 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             call_eb(|eb| {
                 sift_r3_rs_agg_scan_set_dyn(sr.scan.cast(), spec.cast(), index, &mut *eb)
             })?;
-            if sr.emit.is_some() && !(*spec).tid_range && !spec_distinct(&*spec) {
+            let spec_r = &*spec;
+            if sr.emit.is_some() && !spec_r.tid_range && !spec_distinct(spec_r) {
                 let mut preagg: *mut c_void = spec.cast_mut().cast();
                 pg_try(|eb| {
                     leaf::preaggregate::agg_preagg_begin(
@@ -227,7 +225,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                 || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0
                     && part_visible(s, ptr::addr_of!(pref.desc).cast()));
             let tids_unneeded =
-                sr.all_visible && sr.rows.is_null() && !sr.members && !(*sr.spec).tid_range;
+                sr.all_visible && sr.rows.is_null() && !sr.members && !(&*sr.spec).tid_range;
             sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_tids_unneeded(
                 sr.scan,
                 tids_unneeded,
@@ -266,7 +264,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
                     } else {
                         sr.host.cast()
                     },
-                    (*sr.stats).grans.saturating_sub(sr.grans0),
+                    (&*sr.stats).grans.saturating_sub(sr.grans0),
                     c_int::from(cubes),
                     eb,
                 )
@@ -304,7 +302,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
 ) {
     unsafe {
         pg_global::result(|| {
-            if !(*spec).ext.is_null() && (*(*spec).ext).unnest {
+            if (&*spec).ext.as_ref().is_some_and(|ex| ex.unnest) {
                 let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun =
                     sift_pg_base::zero::FromZeros::new_zeroed();
                 return pg_try(|eb| {

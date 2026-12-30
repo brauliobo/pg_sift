@@ -7,8 +7,10 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::c_int;
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
@@ -20,19 +22,20 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
     unsafe {
         let nm = nmatch as usize;
         let nk = nkeys.max(0) as usize;
+        let rpay_sl = opt_slice(rpay, nk);
+        let rows_sl = opt_slice(rows, nm);
         for a in 0..nm {
             for b in (a + 1)..nm {
                 let mut same = true;
-                for i in 0..nk {
+                for &pay in rpay_sl {
                     if !same {
                         break;
                     }
-                    let pay = *rpay.add(i);
                     if pay < 0 {
                         continue;
                     }
-                    let ra = (*rows.add(a)) + 1;
-                    let rb = (*rows.add(b)) + 1;
+                    let ra = rows_sl[a] + 1;
+                    let rb = rows_sl[b] + 1;
                     let pcls = crate::abi_readers::rdim_pcls(&*dim, pay);
                     if pcls == SSC_STR {
                         let sa = crate::preagg::elem_month::star_gather_str_one(dim, pay, ra);
@@ -82,8 +85,9 @@ unsafe fn match_range_span(
                 continue;
             }
             if lo <= span_lo && span_hi <= hi && no_nulls {
-                *match_rows.add(*nmatch as usize) = crate::abi_readers::rdim_ord(dim, r);
-
+                let idx = *nmatch as usize;
+                let out_mu: *mut MaybeUninit<u32> = match_rows.cast();
+                opt_slice_mut(out_mu, idx + 1)[idx].write(crate::abi_readers::rdim_ord(dim, r));
                 *nmatch += 1;
             } else {
                 straddle = true;
@@ -231,12 +235,12 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
         }
         if or.gd.is_null() {
             let ng = crate::abi_readers::desc_ngranules(or.desc.cast());
+            let zones_sl = opt_slice(pbr.range_zones, ng as usize);
             let (mut any, mut acc) = (false, SiftZone::default());
-            for g in 0..ng {
-                if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys) {
+            for (gu, gz) in zones_sl.iter().enumerate() {
+                if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, gu as u32, phys) {
                     return false;
                 }
-                let gz = &*pbr.range_zones.add(g as usize);
                 if (gz.flags & SIFT_ZONE_NONE) != 0 {
                     continue;
                 }
@@ -268,8 +272,9 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
             return false;
         }
         let zg = pbr.range_zones.add(or.g as usize);
+        let zg_ref = &*zg;
         *z_out = zg;
-        if ((*zg).flags & SIFT_ZONE_NONE) != 0 {
+        if (zg_ref.flags & SIFT_ZONE_NONE) != 0 {
             *empty_out = true;
         }
         true
@@ -334,7 +339,8 @@ pub unsafe fn sift_agg_preagg_range_match_month(
         }
         let or = &*o;
         let phys = or.offer_leaf(range_leaf);
-        let def = &*(*or.schema).cols.add(range_leaf as usize);
+        let schema = &*or.schema;
+        let def = &opt_slice(schema.cols, (range_leaf as usize) + 1)[range_leaf as usize];
         if phys < 0
             || def.lanes > 1
             || def.parent >= 0
@@ -449,11 +455,12 @@ pub unsafe fn sift_agg_preagg_mapped_masks_pass(
         if cdim.is_null() || grp.is_null() {
             return false;
         }
-        let (dmask, mut m) = ((*grp).dim_null_mask, notnull_mask);
+        let gr = &*grp;
+        let (dmask, mut m) = (gr.dim_null_mask, notnull_mask);
         while m != 0 {
             let c = m.trailing_zeros() as usize;
             m &= m - 1;
-            let d = *cdim.add(c);
+            let d = opt_slice(cdim, c + 1)[c];
             if d < 0 || ((dmask >> d) & 1) != 0 {
                 return false;
             }
@@ -462,7 +469,7 @@ pub unsafe fn sift_agg_preagg_mapped_masks_pass(
         while m != 0 {
             let c = m.trailing_zeros() as usize;
             m &= m - 1;
-            let d = *cdim.add(c);
+            let d = opt_slice(cdim, c + 1)[c];
             if d < 0 || ((dmask >> d) & 1) == 0 {
                 return false;
             }

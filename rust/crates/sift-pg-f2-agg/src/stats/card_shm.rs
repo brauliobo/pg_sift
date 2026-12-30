@@ -37,7 +37,7 @@ pub struct CCardShmKey {
 const _: () = assert!(size_of::<CCardShmKey>() == 80);
 pub use sift_f2_agg::stats_card_shm_wire_types::{CSiftPlanCardPart, CSiftSampleGranule};
 use sift_abi::ffi::CSiftCardZone;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CardShmData {
@@ -161,16 +161,8 @@ unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
     if CARD_SHM_FAILED.load(Ordering::Relaxed) {
         return ptr::null_mut();
     }
-    let mut failed = false;
-    let attached = unsafe {
-        sift_f2e_pg_card_shm_attach(
-            rel,
-            size_of::<CardShm>(),
-            &mut failed,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
-    }
-    .cast::<CardShm>();
+    let (attached, failed) = unsafe { sift_f2e_pg_card_shm_attach(rel, size_of::<CardShm>()) };
+    let attached = attached.cast::<CardShm>();
     if failed {
         CARD_SHM_FAILED.store(true, Ordering::Relaxed);
     }
@@ -329,8 +321,7 @@ pub(crate) unsafe fn card_shm_load_impl(
             return ptr::null_mut();
         }
         let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
-        let mut imp = CCardShmViewImport::default();
-        sift_f2e_pg_card_shm_alloc_view(
+        let Ok(imp) = sift_f2e_pg_card_shm_alloc_view(
             rel,
             card_cx,
             key_ref,
@@ -347,9 +338,9 @@ pub(crate) unsafe fn card_shm_load_impl(
             copy.stride,
             copy.all_parts,
             n_joints,
-            &mut imp,
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        );
+        ) else {
+            return ptr::null_mut();
+        };
         if imp.view.is_null() {
             return ptr::null_mut();
         }
@@ -369,16 +360,15 @@ pub(crate) unsafe fn card_shm_load_impl(
         }
         if copy.n_sample > 0 {
             sift_pg_base::guard::copy_opt(copy.sample.as_ptr(), imp.sample, copy.n_sample as usize);
-            for c in 0..(copy.ncols as usize) {
+            let col_zones = sift_pg_base::guard::opt_slice_mut(imp.col_zones, copy.ncols as usize);
+            for (c, cz_slot) in col_zones.iter_mut().enumerate() {
                 let zs = copy.col_zslot[c];
                 if zs >= 0 && (zs as usize) < CARD_SHM_MAX_ZCOLS {
-                    let cz = sift_f2e_pg_card_shm_alloc_zones(
+                    *cz_slot = sift_f2e_pg_card_shm_alloc_zones(
                         card_cx,
                         copy.n_sample,
                         copy.col_zones[zs as usize].as_ptr(),
-                        SiftErrBuf::uninit_header().as_mut_ptr(),
                     );
-                    *imp.col_zones.add(c) = cz;
                 }
             }
         }

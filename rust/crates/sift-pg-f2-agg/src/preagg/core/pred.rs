@@ -12,7 +12,6 @@ pub(crate) use super::pred_vqual::{
     sift_agg_preagg_vqual_zone,
 };
 use super::{sift_agg_preagg_path_count, sift_agg_preagg_row_dim};
-use crate::common::call_eb;
 pub(super) use crate::consts::PQ_OR;
 use crate::consts::PREAGG_QUAL_MAX_LEAVES;
 pub(super) use crate::consts::{PQ_AND, PQ_PRED};
@@ -121,7 +120,7 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool
         let (v, attno, is_jint, knode) = if let Some((v, a, j)) = qual_var(a0) {
             (v, a, j, a1)
         } else if let Some((v, a, j)) = qual_var(a1) {
-            opno = call_eb(|eb| pp_expr_commutator(opno, eb))?.unwrap_or(0);
+            opno = pp_expr_commutator(opno)?;
             (v, a, j, a0)
         } else {
             return Ok(false);
@@ -133,16 +132,13 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool
         if kv.kind != 6 || kv.flag || !types_compat(v.typid, kv.typid) {
             return Ok(false);
         }
-        let Some(strat) = call_eb(|eb| pp_expr_btree_strategy(opno, v.typid, true, false, eb))?
-        else {
+        let Some(strat) = pp_expr_btree_strategy(opno, v.typid, true, false)? else {
             return Ok(false);
         };
         if strat <= 0 || (strat as usize) >= OPS.len() {
             return Ok(false);
         }
-        let _ = call_eb(|eb| {
-            pp_expr_pred_key_value(kv.typid, kv.constval, ptr::addr_of_mut!(q.val), eb)
-        })?;
+        pp_expr_pred_key_value(kv.typid, kv.constval, ptr::addr_of_mut!(q.val))?;
         q.r#type = v.typid;
         q.attno = attno;
         q.is_jint = is_jint;
@@ -172,21 +168,18 @@ pub(super) unsafe fn in_list_qual(
         if kv.kind != 6 || kv.flag {
             return Ok(false);
         }
-        let elem_type = call_eb(|eb| pp_expr_element_type(kv.typid, eb))?.unwrap_or(0);
+        let elem_type = pp_expr_element_type(kv.typid)?;
         if elem_type == 0 || !types_compat(v.typid, elem_type) {
             return Ok(false);
         }
-        let Some(strat) =
-            call_eb(|eb| pp_expr_btree_strategy(sa.opno, v.typid, false, sa.flag, eb))?
-        else {
+        let Some(strat) = pp_expr_btree_strategy(sa.opno, v.typid, false, sa.flag)? else {
             return Ok(false);
         };
         if strat != if sa.flag { BTEQUAL_STRAT } else { COL_STRAT_NE } {
             return Ok(false);
         }
         let lim = if sa.flag { 0 } else { pg_env().point_max_vals };
-        let Some((vals, nv)) = call_eb(|eb| pp_expr_array_values(elem_type, kv.constval, lim, eb))?
-        else {
+        let Some((vals, nv)) = pp_expr_array_values(elem_type, kv.constval, lim)? else {
             return Ok(false);
         };
         q.vals = vals;
@@ -360,7 +353,7 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
                 -1
             };
         }
-        let attno = pp_rel_attno(or.rel, qr.attno, ptr::null_mut()) as isize as i32;
+        let attno = pp_rel_attno(or.rel, qr.attno).unwrap_or(0);
         if attno < 0 {
             return -1;
         }
@@ -511,7 +504,7 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
             return Ok(true);
         }
         let mut rec = ptr::null_mut();
-        call_eb(|eb| sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, &mut rec, eb))
+        Ok(sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, &mut rec))
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_preds_answerable(

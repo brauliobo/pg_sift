@@ -22,7 +22,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_key
 use sift_pg_agg_exec::expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::abi::star::{
-    CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_INT, SSC_STR,
+    CSiftStarDim, SIFT_STAR_MAX_PAY, SSC_F64, SSC_STR,
 };
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -46,39 +46,22 @@ fn star_pay_null(d: &CSiftStarDim, pay: usize, i: usize) -> bool {
         if d.dense {
             ((*d.dnull[pay].add(i >> 6) >> (i & 63)) & 1) != 0
         } else {
-            *d.null[d.shape.nkeys as usize + pay].add(i) != 0
+            opt_slice(d.null[d.shape.nkeys as usize + pay], i + 1)[i] != 0
         }
     }
 }
 #[inline]
 fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
-    unsafe {
-        if d.dense {
-            let width = if d.shape.pcls[pay] == SSC_INT && d.shape.pwidth[pay] != 0 {
-                d.shape.pwidth[pay]
-            } else {
-                8
-            };
-            match width {
-                1 => i64::from(*d.dpay[pay].cast::<i8>().add(i)) as u64,
-                2 => i64::from(core::ptr::read_unaligned(d.dpay[pay].cast::<i16>().add(i))) as u64,
-                4 => i64::from(core::ptr::read_unaligned(d.dpay[pay].cast::<i32>().add(i))) as u64,
-                _ => core::ptr::read_unaligned(d.dpay[pay].cast::<u64>().add(i)),
-            }
-        } else {
-            *d.col[d.shape.nkeys as usize + pay].add(i)
-        }
-    }
+    unsafe { crate::two::core::abi_ops::star_pay_bits(d, pay, i as u32) }
 }
 #[inline]
 fn star_pay_len(d: &CSiftStarDim, pay: usize, i: usize) -> u32 {
-    unsafe {
-        if d.dense {
-            *d.dlen[pay].add(i)
-        } else {
-            *d.len[d.shape.nkeys as usize + pay].add(i)
-        }
-    }
+    let p = if d.dense {
+        d.dlen[pay]
+    } else {
+        d.len[d.shape.nkeys as usize + pay]
+    };
+    unsafe { opt_slice(p, i + 1)[i] }
 }
 #[inline]
 fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
@@ -87,7 +70,7 @@ fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
     }
     let nk = d.shape.nkeys.max(0) as usize;
     for k in 0..nk {
-        if ((d.shape.null_safe >> k) & 1) == 0 && unsafe { *d.null[k].add(i) != 0 } {
+        if ((d.shape.null_safe >> k) & 1) == 0 && unsafe { opt_slice(d.null[k], i + 1)[i] != 0 } {
             return true;
         }
     }
@@ -96,36 +79,33 @@ fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
 #[inline]
 fn star_rows_equal(d: &CSiftStarDim, a: usize, b: usize) -> bool {
     let nk = d.shape.nkeys.max(0) as usize;
+    let hi = a.max(b) + 1;
     for k in 0..nk {
         unsafe {
-            let na = *d.null[k].add(a) != 0;
-            let nb = *d.null[k].add(b) != 0;
+            let nulls = opt_slice(d.null[k], hi);
+            let (na, nb) = (nulls[a] != 0, nulls[b] != 0);
             if na || nb {
                 if na != nb {
                     return false;
                 }
                 continue;
             }
+            let cols = opt_slice(d.col[k], hi);
             if d.shape.kcls[k] == SSC_STR {
-                let la = *d.len[k].add(a) as usize;
-                let lb = *d.len[k].add(b) as usize;
+                let lens = opt_slice(d.len[k], hi);
+                let (la, lb) = (lens[a] as usize, lens[b] as usize);
                 if la != lb {
                     return false;
                 }
                 if la > 0 {
-                    let sa = sift_pg_base::guard::opt_slice(
-                        d.arena.cast::<u8>().add(*d.col[k].add(a) as usize),
-                        la,
-                    );
-                    let sb = sift_pg_base::guard::opt_slice(
-                        d.arena.cast::<u8>().add(*d.col[k].add(b) as usize),
-                        lb,
-                    );
+                    let arena = d.arena.cast::<u8>();
+                    let sa = opt_slice(arena.add(cols[a] as usize), la);
+                    let sb = opt_slice(arena.add(cols[b] as usize), lb);
                     if sa != sb {
                         return false;
                     }
                 }
-            } else if *d.col[k].add(a) != *d.col[k].add(b) {
+            } else if cols[a] != cols[b] {
                 return false;
             }
         }
@@ -136,6 +116,7 @@ fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bo
     unsafe {
         let mut set = StarChainDistinct::with_capacity(len as usize);
         let mut parts: [KeyPart<'_>; SIFT_STAR_MAX_PAY] = [KeyPart::Null; SIFT_STAR_MAX_PAY];
+        let next = opt_slice(d.next, d.nrows.max(0) as usize);
         let mut r = head;
         while r != 0 {
             let ri = (r - 1) as usize;
@@ -148,7 +129,7 @@ fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bo
                     let bytes = if slen == 0 {
                         &[]
                     } else {
-                        sift_pg_base::guard::opt_slice(d.arena.cast::<u8>().add(off), slen)
+                        opt_slice(d.arena.cast::<u8>().add(off), slen)
                     };
                     KeyPart::Bytes(bytes)
                 } else if d.shape.pcls[p] == SSC_F64 {
@@ -160,7 +141,7 @@ fn chain_distinct_ok(d: &CSiftStarDim, pay: &[usize], head: u32, len: u32) -> bo
             if !set.insert_unique(parts[..pay.len()].iter().copied()) {
                 return false;
             }
-            r = *d.next.add(ri);
+            r = next[ri];
         }
         true
     }
@@ -213,14 +194,15 @@ pub(crate) unsafe fn sift_agg_map_ldim_distinct_ok(m: *const CMapPreagg) -> bool
             return false;
         }
         let head = opt_slice(dim.head, dim.ht_cap as usize);
+        let next = opt_slice(dim.next, dim.nrows.max(0) as usize);
         for &h in head {
-            if h == 0 || *dim.next.add((h - 1) as usize) == 0 {
+            if h == 0 || next[(h - 1) as usize] == 0 {
                 continue;
             }
             let (mut len, mut r) = (0u32, h);
             while r != 0 {
                 len += 1;
-                r = *dim.next.add((r - 1) as usize);
+                r = next[(r - 1) as usize];
             }
             if !chain_distinct_ok(dim, &pay[..np], h, len) {
                 return false;
@@ -239,24 +221,25 @@ pub(crate) unsafe fn sift_agg_kmap_dim_keys_unique(dim: *const CSiftStarDim) -> 
             return true;
         }
         let head = opt_slice(d.head, d.ht_cap as usize);
+        let next = opt_slice(d.next, d.nrows.max(0) as usize);
         for &h in head {
-            if h == 0 || *d.next.add((h - 1) as usize) == 0 {
+            if h == 0 || next[(h - 1) as usize] == 0 {
                 continue;
             }
             let mut ra = h;
             while ra != 0 {
                 let a = (ra - 1) as usize;
                 if !star_row_null_key(d, a) {
-                    let mut rb = *d.next.add(a);
+                    let mut rb = next[a];
                     while rb != 0 {
                         let b = (rb - 1) as usize;
                         if !star_row_null_key(d, b) && star_rows_equal(d, a, b) {
                             return false;
                         }
-                        rb = *d.next.add(b);
+                        rb = next[b];
                     }
                 }
-                ra = *d.next.add(a);
+                ra = next[a];
             }
         }
         true
@@ -265,11 +248,13 @@ pub(crate) unsafe fn sift_agg_kmap_dim_keys_unique(dim: *const CSiftStarDim) -> 
 #[inline]
 fn star_dim_str_eq(dim: &CSiftStarDim, c: usize, r0: usize, want: &[u8]) -> bool {
     unsafe {
-        let dl = *dim.len[c].add(r0) as usize;
+        let dl = opt_slice(dim.len[c], r0 + 1)[r0] as usize;
         dl == want.len()
             && (dl == 0
-                || sift_pg_base::guard::opt_slice(
-                    dim.arena.cast::<u8>().add(*dim.col[c].add(r0) as usize),
+                || opt_slice(
+                    dim.arena
+                        .cast::<u8>()
+                        .add(opt_slice(dim.col[c], r0 + 1)[r0] as usize),
                     dl,
                 ) == want)
     }
@@ -291,13 +276,13 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
         }
         let dict = &pb.dict[kd as usize].d;
         let code = sift_granule_dict_code(grp.keys[kd as usize], dict) as usize;
-        let eoff0 = *dict.off.add(code) as usize;
-        let eoff1 = *dict.off.add(code + 1) as usize;
-        let elen = (eoff1 - eoff0) as u32;
+        let doffs = opt_slice(dict.off, code + 2);
+        let (eoff0, eoff1) = (doffs[code] as usize, doffs[code + 1] as usize);
+        let elen = eoff1 - eoff0;
         let ep = if elen == 0 {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(dict.bytes.cast::<u8>().add(eoff0), elen as usize)
+            opt_slice(dict.bytes.cast::<u8>().add(eoff0), elen)
         };
         let (mut attr_str, mut attr_i) = (false, 0i64);
         let mut ap: &[u8] = &[];
@@ -318,13 +303,13 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
                 if attr_str {
                     let adict = &pb.dict[rd].d;
                     let acode = sift_granule_dict_code(grp.keys[rd], adict) as usize;
-                    let aoff0 = *adict.off.add(acode) as usize;
-                    let aoff1 = *adict.off.add(acode + 1) as usize;
+                    let aoffs = opt_slice(adict.off, acode + 2);
+                    let (aoff0, aoff1) = (aoffs[acode] as usize, aoffs[acode + 1] as usize);
                     let alen = aoff1 - aoff0;
                     ap = if alen == 0 {
                         &[]
                     } else {
-                        sift_pg_base::guard::opt_slice(adict.bytes.cast::<u8>().add(aoff0), alen)
+                        opt_slice(adict.bytes.cast::<u8>().add(aoff0), alen)
                     };
                 } else {
                     attr_i = grp.keys[rd];
@@ -343,14 +328,15 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
             };
             h = star_mix64(h.wrapping_mul(31).wrapping_add(kh));
         }
+        let head = opt_slice(dim.head, dim.ht_cap as usize);
         let mask = dim.ht_cap - 1;
         let mut slot = (h as u32) & mask;
-        while *dim.head.add(slot as usize) != 0 {
-            let head_row = *dim.head.add(slot as usize);
+        while head[slot as usize] != 0 {
+            let head_row = head[slot as usize];
             let r0 = (head_row - 1) as usize;
             let mut matched = true;
             for c in 0..nk {
-                if *dim.null[c].add(r0) != 0 {
+                if opt_slice(dim.null[c], r0 + 1)[r0] != 0 {
                     matched = false;
                     break;
                 }
@@ -364,7 +350,7 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_first(
                         matched = false;
                         break;
                     }
-                } else if *dim.col[c].add(r0) != attr_i as u64 {
+                } else if opt_slice(dim.col[c], r0 + 1)[r0] != attr_i as u64 {
                     matched = false;
                     break;
                 }
@@ -384,7 +370,8 @@ pub(crate) unsafe fn sift_agg_map_dim_kdim_next(m: *const CMapPreagg, dr: u32) -
     unsafe {
         let mr = &*m;
         let dim = &*(*(*mr.u).pipe).dim[mr.dim_ctx.kdim as usize].cast::<CSiftStarDim>();
-        *dim.next.add((dr - 1) as usize)
+        let ri = (dr - 1) as usize;
+        opt_slice(dim.next, ri + 1)[ri]
     }
 }
 fn kmap_col_depends(mr: &CMapPreagg, c: &CSiftAggCol) -> bool {
@@ -472,21 +459,22 @@ fn inj_check_cell(
     r: usize,
 ) -> bool {
     let mut parts: [KeyPart<'_>; SIFT_AGG_MAX_KEYS] = [KeyPart::Null; SIFT_AGG_MAX_KEYS];
+    let keyvecs = unsafe { opt_slice(mr.keyvec, SIFT_AGG_MAX_KEYS) };
     for (i, &ki) in kidx.iter().enumerate() {
         parts[i] = unsafe {
-            let v: &CSiftVec = &*(*mr.keyvec.add(ki));
-            let ok = v.all_valid || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
+            let v: &CSiftVec = &*keyvecs[ki];
+            let ok = v.all_valid || ((opt_slice(v.valid, (r >> 6) + 1)[r >> 6] >> (r & 63)) & 1) != 0;
             if !ok {
                 KeyPart::Null
             } else if v.r#type == SVEC_STRVIEW {
-                let sv = &*v.data.cast::<CSiftStrView>().add(r);
-                KeyPart::Bytes(sv.as_bytes())
+                let svp: *const CSiftStrView = v.data.cast();
+                KeyPart::Bytes(opt_slice(svp, r + 1)[r].as_bytes())
             } else if v.r#type == SVEC_I32 {
                 KeyPart::Word(
                     i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r))) as u64,
                 )
             } else if v.r#type == SVEC_BOOL {
-                KeyPart::Word(u64::from(*v.data.cast::<u8>().add(r) != 0))
+                KeyPart::Word(u64::from(opt_slice(v.data.cast::<u8>(), r + 1)[r] != 0))
             } else {
                 KeyPart::Word(core::ptr::read_unaligned(v.data.cast::<u64>().add(r)))
             }
@@ -587,21 +575,22 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                     }
                 }
                 if n > 0 {
-                    let bs = (*mr.u).em.obs;
+                    let bs = &*(*mr.u).em.obs;
                     crate::map::fold::prep_batch_rs(m, n, true, err);
                     return_on_error!(err, false);
+                    let keyvecs = opt_slice(mr.keyvec, SIFT_AGG_MAX_KEYS);
                     for &ki in &kidx[..nk] {
-                        if (*(*mr.keyvec.add(ki))).r#type == SVEC_DATUM {
+                        if (*keyvecs[ki]).r#type == SVEC_DATUM {
                             ok = false;
                             break;
                         }
                     }
                     let nwords = (n as usize).div_ceil(64);
-                    for w in 0..nwords {
+                    for (w, &word) in bs.mask[..nwords].iter().enumerate() {
                         if !ok {
                             break;
                         }
-                        let mut bits = (*bs).mask[w];
+                        let mut bits = word;
                         while ok && bits != 0 {
                             let r = w * 64 + (bits.trailing_zeros() as usize);
                             bits &= bits - 1;

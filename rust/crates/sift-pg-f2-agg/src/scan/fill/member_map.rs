@@ -66,16 +66,13 @@ unsafe fn map_layout_for(
         if lay_ptr.is_null() {
             return Ok(ptr::null());
         }
-        call_eb(|eb| {
-            mem_jb_array_layout_from_lengths(
-                g.i.cast::<c_char>(),
-                gran_n as u32,
-                s.map_lay_cx,
-                g.isnull.cast::<c_char>(),
-                lay_ptr.cast(),
-                eb,
-            );
-        })?;
+        mem_jb_array_layout_from_lengths(
+            g.i.cast::<c_char>(),
+            gran_n as u32,
+            s.map_lay_cx,
+            g.isnull.cast::<c_char>(),
+            lay_ptr.cast(),
+        )?;
         Ok(lay_ptr)
     }
 }
@@ -411,13 +408,11 @@ pub(crate) unsafe fn member_raise_impl(
         let cr = &*c;
         let m = member_cell_at_row(s, cr, views, tid, r)?;
         if (*cr.member).length {
-            call_eb(|eb| sf_json_array_length_raise(m.pay, m.plen, (*s).batch_cx, eb))
+            sf_json_array_length_raise(m.pay, m.plen, (*s).batch_cx)
         } else if m.kind == CellKind::Float {
-            call_eb(|eb| sf_json_float_int_raise(cr.typid, m.f, eb))
+            sf_json_float_int_raise(cr.typid, m.f)
         } else {
-            call_eb(|eb| {
-                sf_json_exception_raise(cr.typid, cr.jsonb_cast, m.pay, m.plen, (*s).batch_cx, eb);
-            })
+            sf_json_exception_raise(cr.typid, cr.jsonb_cast, m.pay, m.plen, (*s).batch_cx)
         }
     }
 }
@@ -432,7 +427,7 @@ pub(crate) unsafe fn member_raise_expr_impl(
         let cr = &*c;
         let m = member_cell_at_row(s, cr, views, tid, r)?;
         if (*cr.member).length && m.kind == CellKind::Jsonb {
-            return call_eb(|eb| mem_jb_make_array_length_expr(m.pay, m.plen, (*s).batch_cx, eb));
+            return mem_jb_make_array_length_expr(m.pay, m.plen, (*s).batch_cx);
         }
         Ok(ptr::null_mut())
     }
