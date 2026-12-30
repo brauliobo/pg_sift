@@ -19,8 +19,6 @@ pub mod jsonb_seed;
 #[cfg(feature = "host-pg")]
 pub mod late;
 #[cfg(feature = "host-pg")]
-pub mod late_gates;
-#[cfg(feature = "host-pg")]
 pub mod month_shift;
 #[cfg(feature = "host-pg")]
 pub mod pairs;
@@ -40,7 +38,6 @@ pub mod plan_cost;
 pub mod recordset;
 #[cfg(feature = "host-pg")]
 pub mod rules;
-#[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 pub mod test_dim_plan;
 #[cfg(feature = "host-pg")]

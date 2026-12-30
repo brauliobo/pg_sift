@@ -183,7 +183,6 @@ pub const SIFT_AGG_ARM_SINGLE: &[u8] = b"single\0";
 pub const SIFT_AGG_CARD_TRUST: f64 = 0.5;
 pub const SIFT_AGG_PGX_INTS: i64 = 5;
 pub const SIFT_AGG_PGX_INTS_INT: i32 = SIFT_AGG_PGX_INTS as i32;
-pub const SIFT_AGG_REFUSE_JSON_ORDER: u32 = 12;
 pub const SIFT_AGG_UNIQUE_KEYS: usize = 32;
 pub const SIFT_HYB_ARRAY_GUESS: f64 = 10.0;
 pub const SIFT_LIKE_OTHER: u32 = 0;

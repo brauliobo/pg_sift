@@ -4,7 +4,7 @@
 use core::cmp::Ordering;
 use sift_abi::bytes::u32_at;
 
-use crate::agg2::{asof_cmp2, asof_lower_bound, asof_qualifies, series_advance, series_within};
+use crate::agg2::{asof_cmp2, asof_qualifies, series_advance, series_within};
 use crate::unnest_exec::opt_bit_at;
 
 pub const SIFT_ASOF_BACKWARD: u32 = 0;
@@ -183,61 +183,6 @@ pub fn asof_probe_step(
     }
     cur.st.matched += u64::from(hit.found);
     (SIFT_ASOF_ACT_DONE, hit, 0)
-}
-
-#[derive(Debug)]
-pub struct AsofMatchArraysArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub spec: CSiftAsofSpec,
-    pub dim_keys: &'a0 [i64],
-    pub dim_ts: &'a1 [i64],
-    pub dim_tags: &'a2 [u64],
-    pub fact_keys: &'a3 [i64],
-    pub fact_ts: &'a4 [i64],
-    pub key_valid: Option<&'a5 [u64]>,
-    pub ts_valid: Option<&'a6 [u64]>,
-    pub hits: &'a7 mut [CSiftAsofHit],
-}
-/// Binary-search ASOF matching over unsorted fact slices against sorted dim slices.
-pub fn asof_match_arrays(
-    AsofMatchArraysArgs {
-        spec,
-        dim_keys,
-        dim_ts,
-        dim_tags,
-        fact_keys,
-        fact_ts,
-        key_valid,
-        ts_valid,
-        hits,
-    }: AsofMatchArraysArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
-) {
-    let dn = dim_keys.len().min(dim_ts.len()).min(dim_tags.len());
-    let backward = spec.dir == SIFT_ASOF_BACKWARD;
-    let nfact = hits.len().min(fact_keys.len()).min(fact_ts.len());
-    for i in 0..nfact {
-        let out = &mut hits[i];
-        *out = CSiftAsofHit::default();
-        if !opt_bit_at(key_valid, i as u32) || !opt_bit_at(ts_valid, i as u32) {
-            continue;
-        }
-        let k = fact_keys[i];
-        let t = fact_ts[i];
-        if backward {
-            let at = asof_lower_bound(dim_keys, dim_ts, k, t, spec.strict);
-            if at > 0 && dim_keys[at - 1] == k {
-                out.found = true;
-                out.tag = dim_tags[at - 1];
-                out.ts = dim_ts[at - 1];
-            }
-        } else {
-            let at = asof_lower_bound(dim_keys, dim_ts, k, t, !spec.strict);
-            if at < dn && dim_keys[at] == k {
-                out.found = true;
-                out.tag = dim_tags[at];
-                out.ts = dim_ts[at];
-            }
-        }
-    }
 }
 
 /// C-ABI mirror of `SiftSeriesCursor` (`src/agg/join/series.h`).

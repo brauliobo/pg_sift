@@ -10,9 +10,6 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 use sift_pg_agg_exec::{CSiftVec, SVEC_I32, SVEC_I64};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarRange;
 use sift_pg_agg_plan::plan::bridge::support::CSiftArrayLayout;
-use sift_pg_agg_plan::plan::join::asof::{
-    CSiftAsofArrays, CSiftAsofHit, CSiftAsofSpec, SIFT_ASOF_BACKWARD, SiftAsofMatchArraysArgs, sift_asof_match_arrays,
-};
 use sift_pg_agg_plan::plan::join::par::{
     SiftRsJparBufAppendArgs, SiftRsJparNextRecArgs, sift_rs_jpar_buf_append, sift_rs_jpar_buf_cap,
     sift_rs_jpar_next_rec, sift_rs_jpar_worker_budget,
@@ -40,7 +37,6 @@ use sift_plan_ir::agg2_time_bounds::{
     parse_year_f64, parse_year_numeric_str, peel_cast_ts_to_date, peel_shift_date, peel_shift_ts, trunc_margin_hi,
     trunc_unit_step,
 };
-use sift_planner::agg2::asof_lower_bound;
 use sift_planner::agg2::series_advance;
 use sift_planner::agg2::series_bounds;
 use sift_planner::agg2::star_closed_period_range;
@@ -148,7 +144,7 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
 }
 
 #[test]
-fn series_and_asof_matching() {
+fn series_matching() {
     let mut lo_vals = [1i32, 10, 5];
     let mut hi_vals = [3i32, 8, 5];
     let lo_v = CSiftVec {
@@ -186,32 +182,6 @@ fn series_and_asof_matching() {
     assert_eq!(series_bounds(true), (i64::from(i32::MIN), i64::from(i32::MAX)));
     assert_eq!(series_advance(1, -10, 10, 10), None);
     let _ = SVEC_I64;
-
-    let d_keys = [1i64, 1, 2];
-    let d_ts = [10i64, 20, 5];
-    let d_tags = [100u64, 200, 300];
-    let dim = CSiftAsofArrays { n: 3, key: d_keys.as_ptr(), ts: d_ts.as_ptr(), tag: d_tags.as_ptr() };
-    let f_keys = [1i64, 1, 2, 3];
-    let f_ts = [15i64, 20, 4, 10];
-    let mut hits = [CSiftAsofHit::default(); 4];
-    // SAFETY: valid buffers.
-    unsafe {
-        sift_asof_match_arrays(SiftAsofMatchArraysArgs {
-            spec: CSiftAsofSpec { dir: SIFT_ASOF_BACKWARD, strict: false },
-            dim_ptr: &dim,
-            nfact: 4,
-            key: f_keys.as_ptr(),
-            ts: f_ts.as_ptr(),
-            key_valid: ptr::null(),
-            ts_valid: ptr::null(),
-            hits: hits.as_mut_ptr(),
-        });
-    }
-    assert!(hits[0].found && hits[0].tag == 100);
-    assert!(hits[1].found && hits[1].tag == 200);
-    assert!(!hits[2].found);
-    assert!(!hits[3].found);
-    assert_eq!(asof_lower_bound(&d_keys, &d_ts, 1, 20, true), 1);
 }
 
 #[test]

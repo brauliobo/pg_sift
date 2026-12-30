@@ -1,11 +1,11 @@
 use crate::plan::bridge::support::opt_slice;
-use crate::plan::common::{c_slice, c_slice_mut};
+use crate::plan::common::c_slice;
 use core::ffi::{c_int, c_void};
 pub use sift_planner::join::exec::{
     AsofCursor, CSiftAsofHit, CSiftAsofSpec, CSiftAsofStats, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
     SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_BATCH, SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
 };
-use sift_planner::join::exec::{AsofMatchArraysArgs, asof_match_arrays, asof_probe_begin, asof_probe_step};
+use sift_planner::join::exec::{asof_probe_begin, asof_probe_step};
 /// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -15,15 +15,6 @@ pub struct CSiftAsofBatch {
     pub ts: *const i64,
     pub key_valid: *const u64,
     pub ts_valid: *const u64,
-    pub tag: *const u64,
-}
-/// C-ABI mirror of `SiftAsofArrays` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAsofArrays {
-    pub n: u32,
-    pub key: *const i64,
-    pub ts: *const i64,
     pub tag: *const u64,
 }
 #[repr(C)]
@@ -133,45 +124,4 @@ pub unsafe fn sift_rs_asof_probe_step(
 }
 pub unsafe fn sift_asof_stats(s_ptr: *const CSiftAsofStream) -> *const CSiftAsofStats {
     unsafe { &raw const (*s_ptr).st }
-}
-#[derive(Debug)]
-pub struct SiftAsofMatchArraysArgs {
-    pub spec: CSiftAsofSpec,
-    pub dim_ptr: *const CSiftAsofArrays,
-    pub nfact: u32,
-    pub key: *const i64,
-    pub ts: *const i64,
-    pub key_valid: *const u64,
-    pub ts_valid: *const u64,
-    pub hits: *mut CSiftAsofHit,
-}
-pub unsafe fn sift_asof_match_arrays(
-    SiftAsofMatchArraysArgs { spec, dim_ptr, nfact, key, ts, key_valid, ts_valid, hits }: SiftAsofMatchArraysArgs,
-) {
-    unsafe {
-        let dim = &*dim_ptr;
-        let (dn, nf) = (dim.n as usize, nfact as usize);
-        let fwords = nfact.div_ceil(64) as usize;
-        let (dim_keys, dim_ts, dim_tags, fk, ft, kv, tv, hits_s) = (
-            c_slice(dim.key, dn),
-            c_slice(dim.ts, dn),
-            c_slice(dim.tag, dn),
-            c_slice(key, nf),
-            c_slice(ts, nf),
-            opt_slice(key_valid, fwords),
-            opt_slice(ts_valid, fwords),
-            c_slice_mut(hits, nf),
-        );
-        asof_match_arrays(AsofMatchArraysArgs {
-            spec,
-            dim_keys,
-            dim_ts,
-            dim_tags,
-            fact_keys: fk,
-            fact_ts: ft,
-            key_valid: kv,
-            ts_valid: tv,
-            hits: hits_s,
-        });
-    }
 }

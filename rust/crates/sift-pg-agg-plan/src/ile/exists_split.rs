@@ -525,37 +525,6 @@ pub unsafe fn sift_agg_exists_join_clause(
         Ok(sift_ht::exists_plan::ex_join_clause_ok(has_sp, pushed, is_clone, outer_empty, closing))
     })
 }
-pub unsafe fn sift_agg_exists_split_else(sx: *const CSiftAggExistsSplit) -> *const sift_abi::PgNode {
-    ile_pg_entry!(ptr::null(), { split_else_impl(unsafe { &*(sx) }) })
-}
-pub unsafe fn sift_agg_exists_subplan(clause: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
-    ile_pg_entry!(ptr::null(), { exists_subplan_impl(clause) })
-}
-pub unsafe fn sift_agg_exists_test_subplan(
-    root: *mut sift_abi::HostPlannerInfo,
-    sh: *const CSiftAggJoinShape,
-    ri: *const sift_abi::PgNode,
-) -> *const sift_abi::PgNode {
-    ile_pg_entry!(ptr::null(), { exists_test_subplan_impl(root, sh, ri) })
-}
-pub unsafe fn sift_agg_exists_test_dim(
-    root: *mut sift_abi::HostPlannerInfo,
-    sh: *mut CSiftAggJoinShape,
-    ri: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(false, { run_test_dim(root, sh, ri, ptr::null(), SAGG_TEST_ROW_FILTER) })
-}
-pub unsafe fn sift_agg_exists_collect_filter_dims(
-    root: *mut sift_abi::HostPlannerInfo,
-    out: *const sift_abi::PgNode,
-    extra: *const sift_abi::PgNode,
-    sh: *mut CSiftAggJoinShape,
-) {
-    ile_pg_entry!((), { exists_collect_filter_dims_impl(root, out, extra, sh) })
-}
-pub unsafe fn sift_agg_exists_main_unique(root: *mut sift_abi::HostPlannerInfo, sh: *const CSiftAggJoinShape) -> bool {
-    ile_pg_entry!(true, { exists_main_unique_impl(root, sh) })
-}
 pub unsafe fn sift_agg_exists_filters_late(
     filters: *const sift_abi::PgNode,
     exprs: *mut PgList,

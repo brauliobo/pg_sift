@@ -743,23 +743,6 @@ pub(crate) fn cte_query_may_raise_impl(n: *mut sift_abi::PgNode) -> Result<bool,
 pub unsafe fn agg_query_has_outer_refs(q: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(false, { outer_refs_impl(ptr::null_mut(), 0, q, true) })
 }
-pub unsafe fn agg_planned_query_has_outer_refs(root: *mut sift_abi::HostPlannerInfo) -> bool {
-    ile_pg_entry!(false, { planned_query_has_outer_refs_impl(root) })
-}
-pub unsafe fn agg_planned_expr_may_raise_after(
-    root: *mut sift_abi::HostPlannerInfo,
-    n: *mut sift_abi::PgNode,
-    q: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(true, { planned_expr_may_raise_after_impl(root, n, q) })
-}
-pub unsafe fn agg_planned_virtual_expr_may_raise_after(
-    root: *mut sift_abi::HostPlannerInfo,
-    n: *mut sift_abi::PgNode,
-    q: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(true, { planned_virtual_expr_may_raise_after_impl(root, n, q) })
-}
 pub unsafe fn agg_planned_virtual_expr_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut sift_abi::PgNode,
@@ -784,13 +767,4 @@ pub unsafe fn agg_query_dropped_may_raise(
 }
 pub unsafe fn agg_query_aggs_may_raise(q: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     query_aggs_may_raise_impl(q)
-}
-pub unsafe fn agg_planned_support_call_may_raise(
-    root: *mut sift_abi::HostPlannerInfo,
-    fid: u32,
-    args: *mut sift_abi::PgNode,
-    ty: u32,
-    ic: u32,
-) -> bool {
-    ile_pg_entry!(true, { planned_support_call_may_raise_impl(root, fid, args, ty, ic) })
 }

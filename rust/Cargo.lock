@@ -835,7 +835,6 @@ name = "sift-plan-ir"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-f2-wire",
  "sift-host",
 ]
 
@@ -844,10 +843,8 @@ name = "sift-planner"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-cost",
  "sift-host",
  "sift-plan-ir",
- "sift-scope-plan",
 ]
 
 [[package]]
@@ -863,7 +860,6 @@ name = "sift-scope-plan"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-cost",
  "sift-plan-ir",
 ]
 

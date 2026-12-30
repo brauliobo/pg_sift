@@ -45,7 +45,7 @@ rust/crates/sift-pg-agg-plan/src/plan/cte/cols_api.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/cte/engines/ast.rs	35
 rust/crates/sift-pg-agg-plan/src/plan/cte/engines/mod.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/cte/engines/rewrite_ast.rs	17
-rust/crates/sift-pg-agg-plan/src/plan/cte/exports.rs	11
+rust/crates/sift-pg-agg-plan/src/plan/cte/exports.rs	10
 rust/crates/sift-pg-agg-plan/src/plan/cte/gsets_prune.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/cte/join_pin.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/cte/policy.rs	1

@@ -17,8 +17,8 @@ use sift_ht::hash::hash_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::check_interrupts;
 pub use sift_plan_ir::join_grace_abi_types::{
-    CSiftGraceStats, GJ_ACT_EMIT, GJ_ACT_ERR, GJ_ACT_EVAL_MATCH, GJ_ACT_NONE, GjRecHdr, GjStep, SGJ_ANTI, SGJ_FULL,
-    SGJ_INNER, SGJ_LEFT, SGJ_RIGHT, SGJ_SEMI, SIFT_GJOIN_MAX_LEVEL,
+    CSiftGraceStats, GJ_ACT_EMIT, GJ_ACT_EVAL_MATCH, GJ_ACT_NONE, GjRecHdr, GjStep, SGJ_ANTI, SGJ_FULL, SGJ_INNER,
+    SGJ_LEFT, SGJ_RIGHT, SGJ_SEMI, SIFT_GJOIN_MAX_LEVEL,
 };
 pub const GJ_NO_PART: u32 = u32::MAX;
 const GJ_MIN_BUDGET: u64 = 32 * 1024;

@@ -627,11 +627,6 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
     let h = PgScopeHost::new(&_ext);
     run_route_attach(&h, p2u(p))
 }
-pub unsafe fn sift_agg_scope_route_attach(p: *mut sift_abi::PgNode) {
-    unsafe {
-        scope_pg_call((), || route_attach_impl(p));
-    }
-}
 pub(crate) fn route_price_impl(p: *mut sift_abi::PgNode, input_rows: f64) -> Result<(), SiftError> {
     route_attach_impl(p)?;
     let ap0 = nodes::aggplan_spec_route_fields((p) as usize as u64)?;
@@ -670,11 +665,6 @@ pub(crate) fn route_price_impl(p: *mut sift_abi::PgNode, input_rows: f64) -> Res
         let _ = cat::tail::set_aggplan_spec_key_share_fields(p, rshare.to_bits(), 1.0f64.to_bits())?;
     }
     Ok(())
-}
-pub unsafe fn sift_agg_scope_route_price(p: *mut sift_abi::PgNode, input_rows: f64) {
-    unsafe {
-        scope_pg_call((), || route_price_impl(p, input_rows));
-    }
 }
 pub fn route_pack_inner(r: *const CSiftAggScopeRoute) -> Result<u64, SiftError> {
     if r.is_null() {

@@ -11,10 +11,7 @@ use sift_planner::runtime_layout::{
     lazy_should_reset_budget, unnest_month_hash_slot,
 };
 use sift_quarantine::inspection::{rel_file_matches, summarize_active};
-use sift_scope_plan::scan_routing::{
-    ScopeWeightMode, classify_scope_weight_mode, hop_journal_attrs, join_i64_hi_lo, journal_rank_score,
-    scope_parallel_body_cost, sort_dedup_i64, split_i64_hi_lo,
-};
+use sift_scope_plan::scan_routing::{hop_journal_attrs, journal_rank_score, scope_parallel_body_cost, sort_dedup_i64};
 
 #[test]
 fn test_maint_rss_trim_policy() {
@@ -222,11 +219,6 @@ fn test_planner_and_scope_runtime_helpers() {
     assert_eq!(journal_rank_score(2, 4), 0);
     assert_eq!(hop_journal_attrs(2, 1, 3), (3, 1));
     assert_eq!(hop_journal_attrs(1, 1, 3), (1, 3));
-    assert_eq!(classify_scope_weight_mode(4, false, false), ScopeWeightMode::Idempotent);
-    assert_eq!(classify_scope_weight_mode(2, true, true), ScopeWeightMode::Loop);
-    assert_eq!(classify_scope_weight_mode(2, true, false), ScopeWeightMode::Scalable);
-    let (hi, lo) = split_i64_hi_lo(-123_456_789_012_345);
-    assert_eq!(join_i64_hi_lo(hi, lo), -123_456_789_012_345);
     assert!(scope_parallel_body_cost(4, false, true, true, 100.0, 10_000.0) < 10_000.0);
 }
 

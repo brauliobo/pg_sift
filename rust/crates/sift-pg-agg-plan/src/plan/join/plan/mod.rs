@@ -6,8 +6,8 @@ use crate::hooks::{
     join_key_types_agree, join_make_periods_rs, join_place_bound, join_place_period, join_std_ec_ops,
 };
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_KEYS};
+pub use crate::plan::consts::SAGG_J_SEMI_EQUI;
 use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
-pub use crate::plan::consts::{SAGG_J_SEMI_EQUI, SIFT_AGG_REFUSE_JSON_ORDER};
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{

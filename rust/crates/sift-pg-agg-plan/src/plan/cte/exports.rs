@@ -5,10 +5,9 @@ use crate::plan::cte::adaptive_keys::{
     adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs, probe_once_stats_hook_rs,
     try_adaptive_key_plan_rs,
 };
-use crate::plan::cte::cols::plan_unnest_keys_rs;
 use crate::plan::cte::cols_api::{
-    member_vatt_rs, pg_derived_col_rs, plan_doc_column_rs, plan_index_rs, plan_json_vars_or_test_rs,
-    plan_read_column_rs, plan_table_rs, read_of_rs, resolve_column_rs, resolve_datum_col_rs,
+    member_vatt_rs, plan_index_rs, plan_json_vars_or_test_rs, plan_read_column_rs, plan_table_rs, resolve_column_rs,
+    resolve_datum_col_rs,
 };
 use crate::plan::cte::engines::run_resolve_rte_values_rows_rs;
 use crate::plan::cte::fold::folded_query_cached_rs;
@@ -38,8 +37,8 @@ use sift_plan_ir::cte::join_pin_driver::{run_mark_join_origins, run_restore_join
 use sift_plan_ir::cte::projection_driver::{run_prepare_filters, run_prune_materialized_outputs};
 use sift_plan_ir::cte::props_driver::{SPINE_NONEMPTY, run_func_series_nonempty, run_series_nonempty_ex};
 use sift_plan_ir::cte::read_eval_driver::run_float_agg_ok;
-use sift_plan_ir::cte::scan_driver::{run_discover_scans, run_move_readers, run_reads_scannable_walk};
-use sift_plan_ir::cte::scope_driver::{run_cte_quiet_dimension, run_cte_scope_key};
+use sift_plan_ir::cte::scan_driver::{run_discover_scans, run_reads_scannable_walk};
+use sift_plan_ir::cte::scope_driver::run_cte_scope_key;
 use sift_plan_ir::gsets_driver::{run_plain_grouping_sets, run_prune_grouping_sets};
 use sift_plan_ir::pg_ast::PgPtr;
 pub unsafe extern "C" fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32 {
@@ -492,32 +491,6 @@ pub unsafe extern "C" fn sift_rs_cte_resolve_datum(
 pub fn sift_cte_probe_once_begin() -> bool {
     planner_entry(|| probe_once_begin_rs())
 }
-pub unsafe fn sift_agg_pg_derived_col(
-    p: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
-    k: bool,
-    c: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| pg_derived_col_rs(p, e, k, c))
-}
-pub unsafe fn sift_agg_plan_doc_column(
-    p: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
-    o: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| plan_doc_column_rs(p, (e) as usize as u64, o))
-}
-pub unsafe fn sift_agg_plan_unnest_keys(p: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| plan_unnest_keys_rs(p))
-}
-pub unsafe fn sift_agg_read_of(
-    p: *mut sift_abi::PgNode,
-    e: *mut sift_abi::PgNode,
-    n: bool,
-    o: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| read_of_rs(p, e, n, o))
-}
 pub unsafe fn sift_agg_window_isolates_key(
     q: *mut sift_abi::PgNode,
     r: u32,
@@ -530,21 +503,6 @@ pub unsafe fn sift_cte_hit_deferred_fences(
     n: c_int,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     Ok(hit_deferred_fences_rs(s, n)?)
-}
-pub unsafe fn sift_cte_move_readers(q: *mut sift_abi::PgNode) {
-    planner_entry(|| run_move_readers(&mut PgCteHost, from_ptr(q)))
-}
-pub unsafe fn sift_cte_quiet_dimension(
-    c: *mut sift_abi::PgNode,
-    t: *mut sift_abi::PgNode,
-    ow: *mut sift_abi::PgNode,
-    sq: *mut sift_abi::PgNode,
-    fc: *mut sift_abi::PgNode,
-) -> u32 {
-    planner_entry(|| {
-        run_cte_quiet_dimension(&mut PgCteHost, from_ptr(c), from_ptr(t), from_ptr(ow), from_ptr(sq), from_ptr(fc))
-            .map(u32::from)
-    })
 }
 pub unsafe fn sift_cte_series_nonempty(
     q: *mut sift_abi::PgNode,

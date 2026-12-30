@@ -1,11 +1,10 @@
 //! Behavioral and parity tests for `sift-cost`.
 
 use sift_cost::{
-    CSTAT_HAS_RANGE, CTE_COST_FUZZ, ColCardStats, CostInputs, HybridDir, HybridEst, PartitionLeafPrice, PeriodRange,
-    PlanCostSummary, SIFT_HYB_WIN, SIFT_L2_EST_BYTES, SIFT_LLC_EST_BYTES, SIFT_LLC_MISS_FACTOR, StarColClass,
-    StarDimCostInput, StarJoinMode, StarShape, cache_miss_factor, choose_workers, estimate_cost, group_spill_cost,
-    hybrid_choose, hybrid_or_cost, key_skew, lookup_keys_guess, plan_equiv_cost, plan_no_costlier_plain,
-    price_partitioned_scan, range_join_period_selectivity, star_pass_cost,
+    CTE_COST_FUZZ, CostInputs, HybridDir, HybridEst, PartitionLeafPrice, PlanCostSummary, SIFT_HYB_WIN,
+    SIFT_L2_EST_BYTES, SIFT_LLC_EST_BYTES, SIFT_LLC_MISS_FACTOR, cache_miss_factor, choose_workers, estimate_cost,
+    group_spill_cost, hybrid_choose, hybrid_or_cost, key_skew, lookup_keys_guess, plan_equiv_cost,
+    plan_no_costlier_plain, price_partitioned_scan,
 };
 use sift_plan_ir::{PathCost, PgColStatIr, PgCostParams};
 
@@ -89,42 +88,6 @@ fn skew_spill_equiv_cost_range_join_star_and_hybrid_flip() {
     let pp = price_partitioned_scan(&leaves, true, None, &params);
     assert!(pp.used_template);
     assert!(pp.total > 0.0);
-
-    // Range-join period selectivity
-    let date_stats = ColCardStats {
-        col: 0,
-        flags: CSTAT_HAS_RANGE,
-        total_rows: 100_000,
-        min_i64: 0,
-        max_i64: 99,
-        ..ColCardStats::default()
-    };
-    let periods = [PeriodRange::closed(0, 24), PeriodRange::closed(50, 74)];
-    let sel_plain = range_join_period_selectivity(&date_stats, &periods, 1.0, false);
-    assert!((sel_plain - 0.25).abs() < 0.01);
-    let sel_implied = range_join_period_selectivity(&date_stats, &periods, 0.5, true);
-    assert!((sel_implied - 0.5).abs() < 0.01);
-
-    // Star pass cost (dense dim vs hash dim)
-    let star_dim = StarDimCostInput {
-        shape: StarShape {
-            mode: StarJoinMode::Inner,
-            key_classes: vec![StarColClass::Int],
-            pay_classes: vec![StarColClass::Int],
-            pay_widths: vec![8],
-            budget_bytes: 16 * 1024 * 1024,
-            has_residual_on: false,
-        },
-        rows: 500.0,
-        width: 16.0,
-        span: Some(1000.0),
-        child_cost: 20.0,
-    };
-    let Some(star_res) = star_pass_cost(&[star_dim], 100_000.0, 500.0, &params) else {
-        panic!("expected valid star pass result");
-    };
-    assert_eq!(star_res.total_passes, 1);
-    assert!(star_res.probe_cost > 0.0);
 
     // Col <-> BM25 hybrid direction flip
     let col_first_est = HybridEst {

@@ -20,15 +20,3 @@ pub struct SiftRsStarDimPassIn {
     pub bytes: f64,
     pub reread_cost: f64,
 }
-
-#[derive(Debug)]
-pub struct SiftRsRefusalArmWhyArgs {
-    pub used: bool,
-    pub scan: f64,
-    pub normal: f64,
-    pub spill: f64,
-    pub placed: bool,
-    pub why_rows: f64,
-    pub scan_rows: f64,
-    pub raw_why: u32,
-}

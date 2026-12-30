@@ -1,8 +1,6 @@
 //! 1-hop & 2-hop leg canonicalization, distinct-pair sort, and instruction-fit
 //! scope read cost model (`sift-abi`, `src/col/scope/legs.c`).
 
-use sift_plan_ir::ScopeLayout;
-
 /// Calibrated instruction constants from `sift-abi`.
 pub(crate) const SIFT_SCOPE_SETUP_INSTR: f64 = 450_000.0;
 pub(crate) const SIFT_SCOPE_UNIT_INSTR: f64 = 36_700.0;
@@ -30,78 +28,6 @@ pub(crate) const SIFT_SCOPE_REFRESH_ROW_INSTR: f64 = 1_500.0;
 pub(crate) const SIFT_SCOPE_REFRESH_ENTRY_INSTR: f64 = 680.0;
 pub(crate) const SIFT_SCOPE_REFRESH_WAL_ENTRY: f64 = 7.0;
 pub(crate) const MAINT_WAL_BYTE: f64 = 600.0;
-
-/// Canonical 1-hop or 2-hop scope leg (`SiftScopeLeg`).
-#[derive(Clone, Eq, PartialEq, Hash, Debug)]
-pub(crate) struct ScopeLeg {
-    pub rel_oid: u32,
-    pub member_att: i16,
-    pub key_att: i16,
-    pub btree_oid: u32,
-    pub via_rel_oid: Option<u32>,
-    pub via_join_att: i16,
-    pub via_member_att: i16,
-    pub via_btree_oid: u32,
-}
-
-impl ScopeLeg {
-    pub(crate) const fn one_hop(rel_oid: u32, member_att: i16, key_att: i16, btree_oid: u32) -> Self {
-        Self {
-            rel_oid,
-            member_att,
-            key_att,
-            btree_oid,
-            via_rel_oid: None,
-            via_join_att: 0,
-            via_member_att: 0,
-            via_btree_oid: 0,
-        }
-    }
-
-    pub(crate) const fn two_hop(
-        rel_oid: u32,
-        via_att_on_rel: i16,
-        key_att: i16,
-        via_rel_oid: u32,
-        via_join_att: i16,
-        via_member_att: i16,
-    ) -> Self {
-        Self {
-            rel_oid,
-            member_att: via_att_on_rel,
-            key_att,
-            btree_oid: 0,
-            via_rel_oid: Some(via_rel_oid),
-            via_join_att,
-            via_member_att,
-            via_btree_oid: 0,
-        }
-    }
-
-    #[inline]
-    pub(crate) const fn is_joined(&self) -> bool {
-        self.via_rel_oid.is_some()
-    }
-}
-
-/// Extracts canonical 1-hop and optional 2-hop legs from a [`ScopeLayout`].
-pub(crate) fn canonicalize_legs(layout: &ScopeLayout) -> Vec<ScopeLeg> {
-    let mut legs = Vec::with_capacity(2);
-    if layout.pairs_rel_oid != 0 {
-        legs.push(ScopeLeg::one_hop(layout.pairs_rel_oid, layout.pairs_member_att, layout.pairs_key_att, 0));
-    }
-    if let Some(via_oid) = layout.via_rel_oid {
-        legs.push(ScopeLeg::two_hop(
-            layout.pairs_rel_oid,
-            layout.via_join_att,
-            layout.pairs_key_att,
-            via_oid,
-            layout.via_join_att,
-            layout.via_member_att,
-        ));
-    }
-    legs
-}
 
 /// A `(member, scope_key)` pair (`SiftScopePair`).
 pub use sift_abi::ffi::CSiftScopePair as ScopePair;

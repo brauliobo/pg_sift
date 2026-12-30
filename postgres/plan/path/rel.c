@@ -87,25 +87,6 @@ SiftRsPgCaps sift_pg_plan_caps(void) {
 #endif
 	return c;
 }
-SiftRsPgCostParams sift_pg_cost_params(void) {
-	return (SiftRsPgCostParams) {
-		.seq_page_cost = seq_page_cost, .random_page_cost = random_page_cost, .cpu_tuple_cost = cpu_tuple_cost,
-		.cpu_index_tuple_cost = cpu_index_tuple_cost, .cpu_operator_cost = cpu_operator_cost,
-		.parallel_setup_cost = parallel_setup_cost, .parallel_tuple_cost = parallel_tuple_cost,
-		.work_mem_bytes = (uint64) Max(work_mem, 64) * 1024ULL, .hash_mem_multiplier = hash_mem_multiplier,
-		.effective_cache_pages = (double) effective_cache_size, .shared_buffers_pages = (double) NBuffers,
-		.max_parallel_workers_per_gather = max_parallel_workers_per_gather, .granule_rows = (uint32) sift_f2_granule_rows(),
-		.enable_hashagg = enable_hashagg, .enable_hashjoin = enable_hashjoin, .enable_nestloop = enable_nestloop,
-		.enable_indexscan = enable_indexscan, .enable_seqscan = enable_seqscan,
-	};
-}
-SiftRsPlannerConfig sift_pg_planner_config(void) {
-	return (SiftRsPlannerConfig) {
-		.enable_agg = sift_enable_agg, .enable_scope = sift_agg_scope, .enable_star = sift_enable_agg,
-		.enable_unnest = sift_enable_agg, .enable_hybrid = sift_enable_agg, .enable_fuse = sift_enable_agg,
-		.enable_cte_rewrite = sift_enable_agg, .enable_adaptive_keys = sift_enable_agg, .force_agg = sift_agg_force,
-	};
-}
 int32 sift_pg_path_disabled_nodes(const Path *p) {
 #if PG_VERSION_NUM >= 180000
 	return p != NULL ? p->disabled_nodes : 0;

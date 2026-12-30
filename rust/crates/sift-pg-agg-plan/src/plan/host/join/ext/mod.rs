@@ -25,12 +25,11 @@ pub use crate::hooks::{sift_agg_has_numeric_paths, sift_mem_alloc};
 #[cfg(feature = "testing")]
 pub use crate::hooks::{sift_mem_assert_within, sift_store_ops_for_oid, sift_store_ops_require, sift_text_bytes_equal};
 pub use crate::ile::bounds_exists::agg_interval_day_bounds;
-pub use crate::ile::call_raises_ops::{agg_btree_pair_user_proc, agg_type_user_compared};
+pub use crate::ile::call_raises_ops::agg_type_user_compared;
 pub use crate::ile::dim_keys::{sift_agg_dim_join_paths, sift_agg_dim_keys_join, sift_agg_dim_path};
 pub use crate::ile::exists_split::{
-    sift_agg_exists_collect_filter_dims, sift_agg_exists_in_stmt, sift_agg_exists_join, sift_agg_exists_join_clause,
-    sift_agg_exists_main_unique, sift_agg_exists_split, sift_agg_exists_split_else, sift_agg_exists_subplan,
-    sift_agg_exists_test_dim, sift_agg_exists_test_dim_of, sift_agg_exists_test_subplan,
+    sift_agg_exists_in_stmt, sift_agg_exists_join, sift_agg_exists_join_clause, sift_agg_exists_split,
+    sift_agg_exists_test_dim_of,
 };
 pub use crate::ile::host_spec::{sift_agg_ext_new, sift_agg_spec_pack, sift_agg_spec_unpack};
 pub use crate::ile::jsonb::{sift_agg_jsonb_expr_typeof_checked, sift_agg_strip_safe_json_casts};
@@ -44,11 +43,9 @@ pub use crate::ile::safety::{
     agg_rinfos_may_raise, agg_rte_has_rls, agg_sort_raises,
 };
 pub use crate::ile::safety_pred::{
-    agg_node_may_raise, agg_node_null_on_null, agg_planned_expr_may_raise, agg_planned_expr_may_raise_after,
-    agg_planned_query_has_outer_refs, agg_planned_support_call_may_raise, agg_planned_virtual_expr_may_raise_after,
-    agg_query_aggs_may_raise, initplan_of,
+    agg_node_may_raise, agg_node_null_on_null, agg_planned_expr_may_raise, agg_query_aggs_may_raise, initplan_of,
 };
-pub use crate::ile::unique_key::{sift_agg_att_not_null, sift_agg_rel_unique_on};
+pub use crate::ile::unique_key::sift_agg_rel_unique_on;
 pub use crate::ile::util::{
     sift_agg_rel_open, sift_agg_rel_ordered, sift_agg_rel_owned, sift_agg_rel_sorted_by, sift_agg_session_dependent,
 };
@@ -56,8 +53,7 @@ pub use crate::plan::bridge::ast_helpers::sift_agg_plain_var;
 pub use crate::plan::bridge::shells::{CSiftGraceJoin, sift_asof_close};
 pub use crate::plan::bridge::shells_spill::{sift_gjoin_create, sift_gjoin_free, sift_gjoin_set_filter};
 pub use crate::plan::cte::exports::{
-    sift_agg_pg_derived_col, sift_agg_plan_doc_column, sift_agg_plan_json_vars, sift_agg_plan_read_column,
-    sift_agg_plan_unnest_keys, sift_agg_read_of, sift_cte_fold_consts, sift_cte_func_series_nonempty,
+    sift_agg_plan_json_vars, sift_agg_plan_read_column, sift_cte_fold_consts, sift_cte_func_series_nonempty,
     sift_cte_series_nonempty,
 };
 pub use crate::plan::dim::cache::sift_dimcache_whole_table;
@@ -105,7 +101,6 @@ pub use crate::plan::rewrites::path_build::{
 };
 pub use crate::plan::rewrites::plan::{sift_agg_compile_on, sift_agg_index_owned};
 pub use crate::plan::s1::exports::{sift_agg_pgexpr_item, sift_agg_pgexpr_plan_ok};
-pub use crate::plan::scope::route_plan::plan::{sift_agg_scope_route_attach, sift_agg_scope_route_price};
 pub use crate::plan::scope::route_plan::{sift_agg_scope_route_build, sift_agg_scope_route_explain};
 pub use crate::plan::scope::scan_shell::{
     sift_jpar_buf_append, sift_jpar_dsm_estimate, sift_jpar_dsm_init, sift_jpar_dsm_reinit, sift_jpar_finish_stats,

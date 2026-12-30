@@ -155,53 +155,6 @@ pub fn hybrid_classify_string_lit(is_ieq: bool, fold: bool, shape: u32, lit: &[u
     HybridStringVerdict::Pred { col_op, nvals }
 }
 
-/// Estimates variable-length allocation overhead for one decoded column value in `keep_row`.
-#[inline]
-pub const fn hybrid_col_var_bytes(typid: u32, slen: u32) -> usize {
-    let s = slen as usize;
-    match typid {
-        OID_TEXT | OID_VARCHAR => ((s + 4 + 7) & !7) + 16,
-        OID_TEXTARRAY | OID_INT4ARRAY | OID_INT8ARRAY => ((s + 7) & !7) + 16,
-        OID_UUID => 32, // MAXALIGN(16) + 16
-        OID_NUMERIC => 48,
-        _ => 0,
-    }
-}
-
-/// Computes next row array capacity bounded by `rows_budget` in `keep_row`.
-#[inline]
-pub fn hybrid_next_rows_cap(rows_cap: i64, rows_budget: usize, row_size: usize) -> i64 {
-    let max_rows = (rows_budget / row_size.max(1)).max(64) as i64;
-    let doubled = (2 * rows_cap).max(64);
-    if rows_cap < max_rows && doubled > max_rows {
-        max_rows
-    } else if doubled > max_rows {
-        rows_cap + 64
-    } else {
-        doubled
-    }
-}
-
-/// Projects chunk context memory after growing `vals` and `nulls` arrays.
-#[inline]
-pub fn hybrid_vals_proj_bytes(
-    used: usize,
-    old_vals_cap: i64,
-    next_cap: i64,
-    ncols: i32,
-    datum_sz: usize,
-    init_block: usize,
-) -> usize {
-    let nc = ncols.max(0) as usize;
-    let cap = (next_cap.max(0) as usize).saturating_mul(nc);
-    let need = cap.saturating_mul(datum_sz + 1);
-    let old_vals = (old_vals_cap.max(0) as usize).saturating_mul(nc).saturating_mul(datum_sz);
-    let old_nulls = (old_vals_cap.max(0) as usize).saturating_mul(nc);
-    let reclaim =
-        (if old_vals > init_block { old_vals } else { 0 }) + (if old_nulls > init_block { old_nulls } else { 0 });
-    used.saturating_sub(reclaim).saturating_add(need)
-}
-
 /// Compares two hybrid rows by descending score, then ascending TID key.
 #[inline]
 pub fn hybrid_row_cmp(a_score: f32, a_key: u64, b_score: f32, b_key: u64) -> Ordering {
@@ -419,53 +372,4 @@ pub fn hybrid_runtime_route_decide(
     } else {
         HybridRouteOutcome { proceed: true, empty: false, new_dir: cur_dir, resolved: false }
     }
-}
-
-#[derive(Debug)]
-pub struct HybridBetterColIndexArgs {
-    pub agg: bool,
-    pub covers: bool,
-    pub pushed: i32,
-    pub held: i32,
-    pub lead: bool,
-    pub ncols: i32,
-    pub best_covers: bool,
-    pub best_pushed: i32,
-    pub best_held: i32,
-    pub best_lead: bool,
-    pub best_cols: i32,
-}
-/// Compares two candidate F2 `sift_col` indexes for hybrid scan / aggregate planning.
-#[inline]
-pub const fn hybrid_better_col_index(
-    HybridBetterColIndexArgs {
-        agg,
-        covers,
-        pushed,
-        held,
-        lead,
-        ncols,
-        best_covers,
-        best_pushed,
-        best_held,
-        best_lead,
-        best_cols,
-    }: HybridBetterColIndexArgs,
-) -> bool {
-    if !agg && (pushed > 0) != (best_pushed > 0) {
-        return pushed > 0;
-    }
-    if agg && covers != best_covers {
-        return covers;
-    }
-    if pushed != best_pushed {
-        return pushed > best_pushed;
-    }
-    if !agg && covers != best_covers {
-        return covers;
-    }
-    if held != best_held {
-        return held > best_held;
-    }
-    if lead != best_lead { lead } else { ncols < best_cols }
 }

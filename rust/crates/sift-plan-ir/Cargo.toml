@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 sift-abi = { workspace = true }
-sift-f2-wire = { workspace = true }
 sift-host = { workspace = true }
 
 [lints]

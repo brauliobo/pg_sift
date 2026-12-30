@@ -1,5 +1,5 @@
-//! Key skew (`nd * sum(freq^2)`), top-excess, lookup geometric-mean guess,
-//! clustered correlation pruning, and `QueryIr -> CardQuery` lowering.
+//! Key skew (`nd * sum(freq^2)`), top-excess, lookup geometric-mean guess
+//! and clustered correlation pruning.
 
 use sift_plan_ir::PgColStatIr;
 

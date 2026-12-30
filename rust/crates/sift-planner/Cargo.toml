@@ -10,8 +10,6 @@ publish.workspace = true
 sift-abi = { workspace = true }
 sift-host = { workspace = true }
 sift-plan-ir = { workspace = true }
-sift-cost = { workspace = true }
-sift-scope-plan = { workspace = true }
 
 [lints]
 workspace = true

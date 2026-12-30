@@ -148,11 +148,6 @@ pub fn agg_members_again(
     members && (reads_map_members || (!ok && int_casts)) && !exact_values && (!ok || (members_raise && has_post_filter))
 }
 
-/// Clamps star-join integer push keys to `[tlo, thi]` (`fit_int_push` in `src/agg/star/keys.c`).
-pub fn star_fit_int_keys(src: &[i64], tlo: i64, thi: i64, dst: &mut [i64]) -> usize {
-    star_write_int_keys(src.iter().copied(), tlo, thi, dst)
-}
-
 pub fn star_write_int_keys(values: impl IntoIterator<Item = i64>, tlo: i64, thi: i64, dst: &mut [i64]) -> usize {
     let mut n = 0;
     for (slot, value) in dst.iter_mut().zip(values.into_iter().filter(|v| (tlo..=thi).contains(v))) {
@@ -160,22 +155,6 @@ pub fn star_write_int_keys(values: impl IntoIterator<Item = i64>, tlo: i64, thi:
         n += 1;
     }
     n
-}
-
-/// Clamps star-join integer push ranges to `[tlo, thi]` in place (`fit_int_push` in `src/agg/star/keys.c`).
-pub fn star_fit_int_ranges(los: &mut [i64], his: &mut [i64], tlo: i64, thi: i64) -> usize {
-    let n = los.len().min(his.len());
-    let mut nr = 0usize;
-    for i in 0..n {
-        let lo = los[i].max(tlo);
-        let hi = his[i].min(thi);
-        if lo <= hi {
-            los[nr] = lo;
-            his[nr] = hi;
-            nr += 1;
-        }
-    }
-    nr
 }
 
 /// Lateral `generate_series` per-pair cost (`sift_agg_series_cost` in `src/agg/join/series_plan.c`).

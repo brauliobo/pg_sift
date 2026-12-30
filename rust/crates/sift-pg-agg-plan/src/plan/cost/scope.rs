@@ -1,9 +1,9 @@
 use core::ffi::c_char;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_cost::{PartitionLeafPrice, price_partitioned_scan};
-use sift_plan_ir::refusal_tracker::{compute_arm_why, slug_to_c_enum};
+use sift_plan_ir::refusal_tracker::slug_to_c_enum;
 use sift_plan_ir::{PgCostParams, ScopeReadiness, pg_oid};
-pub use sift_scope_plan::cost_scope_abi_types::{SiftRsPartLeafPrice, SiftRsRefusalArmWhyArgs, SiftRsStarDimPassIn};
+pub use sift_scope_plan::cost_scope_abi_types::{SiftRsPartLeafPrice, SiftRsStarDimPassIn};
 use sift_scope_plan::readiness_refusal;
 #[derive(Debug)]
 pub struct SiftRsPricePartitionedScanArgs<'a0, 'a1> {
@@ -136,20 +136,6 @@ pub fn sift_rs_scope_dim_set_elem_ok(dim_kind: u8, elem_typid: u32, coll_valid: 
     } else {
         false
     }
-}
-pub fn sift_rs_refusal_arm_why(
-    SiftRsRefusalArmWhyArgs {
-        used,
-        scan,
-        normal,
-        spill,
-        placed,
-        why_rows,
-        scan_rows,
-        raw_why,
-    }: SiftRsRefusalArmWhyArgs,
-) -> u32 {
-    compute_arm_why(used, scan, normal, spill, placed, why_rows, scan_rows, raw_why)
 }
 fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
     PartitionLeafPrice {

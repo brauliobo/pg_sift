@@ -1,8 +1,7 @@
-//! Pure-Rust C-ABI planner configuration, cost parameter, and hook stage structs
+//! Pure-Rust C-ABI planner capability and cost parameter structs
 //! (`#![forbid(unsafe_code)]`).
 
-use crate::PlannerConfig;
-use sift_plan_ir::{HookStage, PathCost, PgCostParams, PgRuntimeCaps, UpperKind};
+use sift_plan_ir::PgCostParams;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -14,20 +13,6 @@ pub struct SiftRsPgCaps {
     pub tracks_disabled_nodes: bool,
     pub supports_not_enforced: bool,
     pub supports_explain_sift: bool,
-}
-
-impl From<SiftRsPgCaps> for PgRuntimeCaps {
-    fn from(c: SiftRsPgCaps) -> Self {
-        Self {
-            pg_major: c.pg_major,
-            json_null_cast_raises: c.json_null_cast_raises,
-            supports_semi_unique_path: c.supports_semi_unique_path,
-            rowcompare_index_quals: c.rowcompare_index_quals,
-            tracks_disabled_nodes: c.tracks_disabled_nodes,
-            supports_not_enforced: c.supports_not_enforced,
-            supports_explain_sift: c.supports_explain_sift,
-        }
-    }
 }
 
 #[repr(C)]
@@ -79,56 +64,6 @@ impl From<SiftRsPgCostParams> for PgCostParams {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftRsPlannerConfig {
-    pub enable_agg: bool,
-    pub enable_scope: bool,
-    pub enable_star: bool,
-    pub enable_unnest: bool,
-    pub enable_hybrid: bool,
-    pub enable_fuse: bool,
-    pub enable_cte_rewrite: bool,
-    pub enable_adaptive_keys: bool,
-    pub force_agg: bool,
-}
-
-impl From<SiftRsPlannerConfig> for PlannerConfig {
-    fn from(c: SiftRsPlannerConfig) -> Self {
-        Self {
-            enable_agg: c.enable_agg,
-            enable_scope: c.enable_scope,
-            enable_star: c.enable_star,
-            enable_unnest: c.enable_unnest,
-            enable_hybrid: c.enable_hybrid,
-            enable_fuse: c.enable_fuse,
-            enable_cte_rewrite: c.enable_cte_rewrite,
-            enable_adaptive_keys: c.enable_adaptive_keys,
-            force_agg: c.force_agg,
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SiftRsPathCost {
-    pub disabled_nodes: i32,
-    pub startup: f64,
-    pub total: f64,
-}
-
-impl From<PathCost> for SiftRsPathCost {
-    fn from(c: PathCost) -> Self {
-        Self { disabled_nodes: c.disabled_nodes, startup: c.startup, total: c.total }
-    }
-}
-
-impl From<SiftRsPathCost> for PathCost {
-    fn from(c: SiftRsPathCost) -> Self {
-        Self { disabled_nodes: c.disabled_nodes, startup: c.startup, total: c.total }
-    }
-}
-
-#[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SiftRsPbCostParams {
     pub seq_page_cost: f64,
@@ -164,25 +99,6 @@ impl From<SiftRsPbCostParams> for PgCostParams {
             max_parallel_workers_per_gather: p.max_parallel_workers,
             granule_rows: p.granule_rows,
             ..PgCostParams::default()
-        }
-    }
-}
-
-pub fn decode_hook_stage(stage: u8, upper_kind: u8) -> HookStage {
-    match stage {
-        0 => HookStage::PlannerTop,
-        1 => HookStage::RelPaths,
-        2 => HookStage::JoinPaths,
-        _ => {
-            let uk = match upper_kind {
-                0 => UpperKind::GroupAgg,
-                1 => UpperKind::Window,
-                2 => UpperKind::Distinct,
-                3 => UpperKind::Order,
-                4 => UpperKind::Limit,
-                _ => UpperKind::Final,
-            };
-            HookStage::UpperPaths(uk)
         }
     }
 }

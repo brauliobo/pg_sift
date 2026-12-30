@@ -1,16 +1,11 @@
 #![forbid(unsafe_code)]
 
-//! PostgreSQL-version-independent analytical planner intermediate
-//! representation (`sift-plan-ir`).
-//!
-//! All IDs are dense `u32` indices into contiguous arenas inside [`QueryIr`],
-//! paired with opaque [`PgNodeId`] handles resolved by the thin C host emitter.
+//! Types shared by the analytical planner crates, independent of the PostgreSQL version.
 
 pub mod abi_unnest_abi_types;
 pub mod agg2_time_bounds;
 pub mod cte;
 pub mod cte_leaf_consts;
-pub mod decision;
 pub mod expr;
 pub mod field_descriptors;
 pub mod field_ids;
@@ -54,7 +49,6 @@ pub mod unnest_abi_consts;
 pub mod unnest_host_abi_types;
 pub mod unnest_late_records;
 
-pub use decision::*;
 pub use expr::*;
 pub use ir::*;
 pub use plan_bounds::*;

@@ -679,16 +679,6 @@ uint64 sift_pg_plan_read_paramtype(const void *p0, const void *p1) {
 	memcpy(o, (uint64[3]) {((const Param *) p0)->paramtype, ((const Param *) p0)->paramkind, ((const Param *) p0)->paramid}, 24);
 	return 1;
 }
-uint64 sift_pg_plan_read_arg_2_5(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[2]) {(uintptr_t) ((const NullTest *) p0)->arg, ((const NullTest *) p0)->nulltesttype == IS_NULL}, 16);
-	return 1;
-}
-uint64 sift_pg_plan_read_boolop(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	memcpy(o, (uint64[2]) {((const BoolExpr *) p0)->boolop, (uintptr_t) ((const BoolExpr *) p0)->args}, 16);
-	return 1;
-}
 uint64 sift_pg_plan_read_aggdistinct(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	memcpy(o, (uint64[5]) {((const Aggref *) p0)->aggdistinct != NIL, (uintptr_t) ((const Aggref *) p0)->args, ((const Aggref *) p0)->aggtype, ((const Aggref *) p0)->aggstar, ((const Aggref *) p0)->aggfnoid}, 40);

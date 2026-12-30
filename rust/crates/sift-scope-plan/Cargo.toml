@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 sift-abi = { workspace = true }
 sift-plan-ir = { workspace = true }
-sift-cost = { workspace = true }
 
 [lints]
 workspace = true

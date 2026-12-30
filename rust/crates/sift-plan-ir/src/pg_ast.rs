@@ -115,11 +115,6 @@ impl PgPtr {
     pub const fn is_some(self) -> bool {
         !self.is_null()
     }
-
-    #[inline]
-    pub const fn as_opt(self) -> Option<Self> {
-        if self.is_null() { None } else { Some(self) }
-    }
 }
 
 /// Snapshot of `Query` flags and child list/tree pointers.

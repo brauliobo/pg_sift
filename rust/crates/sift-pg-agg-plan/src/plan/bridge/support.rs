@@ -66,8 +66,6 @@ use sift_pg_agg_abi::vector::CSiftBytes;
 unsafe extern "C" {
     /* Non-throwing exported PG helpers and C runtime queries */
     pub fn sift_pg_plan_caps() -> ir::SiftRsPgCaps;
-    pub fn sift_pg_cost_params() -> ir::SiftRsPgCostParams;
-    pub fn sift_pg_planner_config() -> ir::SiftRsPlannerConfig;
     pub fn sift_pg_path_disabled_nodes(p: *const c_void) -> i32;
 }
 pub use crate::hooks::sift_store_ops_for_oid;
@@ -145,17 +143,16 @@ pub fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
 }
 pub(crate) use planner_reads::{
     add_statistic, agg_plan_fields, agg_plan_seed_fields, aggref_fields, allow_batches, arm_has_marker,
-    array_op_fields, bin_fields, bind_relation_leaves, bool_expr_fields, column_has_array_length,
-    column_is_keymap_type, const_fields, cte_fields, current_context, estate_query_context, expression_kind,
-    func_expr_fields, fuse_cohort_arms_offset, group_by_distinct, has_many_members, heap_vet_stats, in_parallel_worker,
-    index_key_at, join_dsm_add_stats, join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields,
-    join_dsm_has_error, join_dsm_init, join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats, join_dsm_set_error,
-    null_test_fields, op_expr_fields, page_cost_or_alignment, param_fields, path_fields, plan_disabled_cost,
-    plan_fields, planned_statement_fields, planner_fields, prunes_partitions_at_start, query_fields,
-    range_table_fields, relabel_arg, relation_fields, relation_tuples_or_operator_cost, restrict_clause,
-    restrict_fields, rte_inherits, scope_show_fields, set_left_plan, set_list_item, set_plan_tree, set_right_plan,
-    set_subquery_plan, sort_group_fields, spec_part_source, starts_with_const, string_value, sublink_is_any_or_exists,
-    target_entry_fields, two_input_states, var_fields,
+    array_op_fields, bin_fields, bind_relation_leaves, column_has_array_length, column_is_keymap_type, const_fields,
+    cte_fields, current_context, estate_query_context, expression_kind, func_expr_fields, fuse_cohort_arms_offset,
+    group_by_distinct, has_many_members, heap_vet_stats, in_parallel_worker, index_key_at, join_dsm_add_stats,
+    join_dsm_add_worker, join_dsm_bytes, join_dsm_claim_build, join_dsm_fields, join_dsm_has_error, join_dsm_init,
+    join_dsm_is_shared, join_dsm_publish, join_dsm_read_stats, join_dsm_set_error, page_cost_or_alignment,
+    param_fields, path_fields, plan_disabled_cost, plan_fields, planned_statement_fields, planner_fields,
+    prunes_partitions_at_start, query_fields, range_table_fields, relabel_arg, relation_fields,
+    relation_tuples_or_operator_cost, restrict_clause, rte_inherits, scope_show_fields, set_left_plan, set_list_item,
+    set_plan_tree, set_right_plan, set_subquery_plan, spec_part_source, starts_with_const, string_value,
+    sublink_is_any_or_exists, target_entry_fields, two_input_states, var_fields,
 };
 #[inline]
 pub fn node_kind(n: *const sift_abi::PgNode) -> u64 {

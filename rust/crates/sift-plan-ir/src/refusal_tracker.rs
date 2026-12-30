@@ -68,33 +68,19 @@ impl Default for ArmTracker {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn compute_arm_why(
-    used: bool,
-    scan: f64,
-    normal: f64,
-    spill: f64,
-    placed: bool,
-    why_rows: f64,
-    scan_rows: f64,
-    raw_why: u32,
-) -> u32 {
-    if used {
+pub fn arm_why(a: &ArmPrice) -> u32 {
+    if a.used {
         return 0;
     }
-    let refused_larger = why_rows > scan_rows;
-    if scan.is_infinite() || placed || refused_larger {
-        return if raw_why != 0 { raw_why } else { slug_to_c_enum(RefusalSlug::Other) };
+    let refused_larger = a.why_rows > a.scan_rows;
+    if a.scan.is_infinite() || a.placed || refused_larger {
+        return if a.why != 0 { a.why } else { slug_to_c_enum(RefusalSlug::Other) };
     }
-    if spill > 0.0 && normal >= 0.0 && (scan - spill) <= normal {
+    if a.spill > 0.0 && a.normal >= 0.0 && (a.scan - a.spill) <= a.normal {
         slug_to_c_enum(RefusalSlug::GroupMemory)
     } else {
         slug_to_c_enum(RefusalSlug::Cost)
     }
-}
-
-pub fn arm_why(a: &ArmPrice) -> u32 {
-    compute_arm_why(a.used, a.scan, a.normal, a.spill, a.placed, a.why_rows, a.scan_rows, a.why)
 }
 
 pub fn arm_detail(a: &ArmPrice, explaining: bool) -> Option<String> {

@@ -3,12 +3,6 @@ use sift_abi::PgNode;
 use sift_pg_base::pg::{externs, mcxt};
 use sift_pg_sys as sys;
 
-#[inline]
-fn bms_to_u64(bms: *const sys::Bitmapset) -> u64 {
-    // SAFETY: `bms` is null or a live PostgreSQL `Bitmapset`.
-    unsafe { sys::pg_bitmap_words(bms) }.first().copied().unwrap_or(0) as u64
-}
-
 unsafe extern "C" {
     fn sift_pg_plan_read_f64_u64(p0: *const PgNode) -> u64;
     fn sift_pg_plan_read_f64_u64_1_7(p0: *const PgNode) -> u64;
@@ -23,8 +17,6 @@ unsafe extern "C" {
     fn sift_pg_plan_read_opno(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_varno(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_paramtype(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_arg_2_5(p0: *const PgNode, p1: *const PgNode) -> u64;
-    fn sift_pg_plan_read_boolop(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_aggdistinct(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_args(p0: *const PgNode, p1: *const PgNode) -> u64;
     fn sift_pg_plan_read_sub_link_type(p0: *const PgNode) -> u64;
@@ -175,34 +167,6 @@ pub(crate) fn target_entry_fields(p0: *const sift_abi::PgNode, p1: *const sift_a
     }
     1
 }
-pub(crate) fn sort_group_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    let sgc = p0.cast::<sys::SortGroupClause>();
-    // SAFETY: `sgc` is a live `SortGroupClause` and `p1` points to `[u64; 5]`.
-    unsafe {
-        let out = [
-            u64::from(sys::pg_sgc_tle_sortgroupref(sgc)),
-            u64::from(sys::pg_sgc_eqop(sgc)),
-            u64::from(sys::pg_sgc_sortop(sgc)),
-            u64::from(sys::pg_sgc_nulls_first(sgc)),
-            u64::from(sys::pg_sgc_hashable(sgc)),
-        ];
-        sift_pg_base::guard::copy_opt(out.as_ptr(), p1 as *mut u64, 5);
-    }
-    1
-}
-pub(crate) fn restrict_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    let ri = p0.cast::<sys::RestrictInfo>();
-    // SAFETY: `ri` is a live `RestrictInfo` and `p1` points to `[u64; 3]`.
-    unsafe {
-        let out = [
-            u64_p(sys::pg_rinfo_clause(ri)),
-            bms_to_u64(sys::pg_rinfo_required_relids(ri)),
-            u64::from(sys::pg_rinfo_is_pushed_down(ri)),
-        ];
-        sift_pg_base::guard::copy_opt(out.as_ptr(), p1 as *mut u64, 3);
-    }
-    1
-}
 pub(crate) fn path_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     // SAFETY: `p0` is a live `Path` and `p1` points to `[u64; 6]`.
     unsafe { sift_pg_plan_read_pg_path_disabled_nodes(p0.cast(), p1.cast()) }
@@ -262,12 +226,6 @@ pub(crate) fn var_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNod
 }
 pub(crate) fn param_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_paramtype(p0.cast(), p1.cast()) }
-}
-pub(crate) fn null_test_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_pg_plan_read_arg_2_5(p0.cast(), p1.cast()) }
-}
-pub(crate) fn bool_expr_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_pg_plan_read_boolop(p0.cast(), p1.cast()) }
 }
 pub(crate) fn aggref_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_aggdistinct(p0.cast(), p1.cast()) }

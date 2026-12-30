@@ -2,61 +2,16 @@
 //! CTE dim-use merging, adaptive branch classification, lineage/invert type checks,
 //! and partition compaction planning.
 
-use sift_abi::pg::INT2OID;
 pub const OID_INT4: u32 = 23;
 pub const OID_INT8: u32 = 20;
 pub const OID_UUID: u32 = 2950;
 pub const PG_CATALOG_NAMESPACE: u32 = 11;
 
-pub const SIFT_ADAPTIVE_NONE: u32 = 0;
 pub const SIFT_ADAPTIVE_SMALL: u32 = 1;
 pub const SIFT_ADAPTIVE_LARGE: u32 = 2;
 
 /// Mirrors `DimCteUse` in `src/agg/plan/cte_policy.c`.
 pub use sift_plan_ir::cte::policy_driver::DimCteUse;
-
-/// Merges a sub-query's `DimCteUse` into `dst`, saturating `copies` at `max_copies + 1`.
-#[inline]
-pub fn dim_cte_use_merge(dst: &mut DimCteUse, src: &DimCteUse, max_copies: i32) {
-    if !src.has_target {
-        return;
-    }
-    dst.copies = dst.copies.saturating_add(src.copies).min(max_copies + 1);
-    dst.has_target = true;
-    dst.has_other_scan |= src.has_other_scan;
-    dst.has_lateral |= src.has_lateral;
-    dst.solo |= src.solo;
-}
-
-/// Decides whether a shared non-scope dimension CTE should stay materialized (`cte_policy.c`).
-#[inline]
-pub const fn dim_cte_keep_shared(u: &DimCteUse) -> bool {
-    u.has_target && !u.solo && u.has_other_scan && u.has_lateral && u.copies >= 2
-}
-
-/// Classifies an adaptive-key subquery alias (`adaptive_keys.c`).
-#[inline]
-pub fn adaptive_branch_from_alias(alias: &str) -> u32 {
-    if alias == "_sift_small" {
-        SIFT_ADAPTIVE_SMALL
-    } else if alias == "_sift_large" {
-        SIFT_ADAPTIVE_LARGE
-    } else {
-        SIFT_ADAPTIVE_NONE
-    }
-}
-
-/// Returns true if `typid` is an exact-equality key type for CTE lineage stripping (`lineage.c`).
-#[inline]
-pub const fn lineage_exact_key_type(typid: u32) -> bool {
-    matches!(typid, INT2OID | OID_INT4 | OID_INT8 | OID_UUID)
-}
-
-/// Returns true if `typid` is an integer key type eligible for parent-EXISTS inversion (`invert.c`).
-#[inline]
-pub const fn invert_int_key_type(typid: u32) -> bool {
-    matches!(typid, INT2OID | OID_INT4 | OID_INT8)
-}
 
 /// Checks whether an `Aggref` matches PostgreSQL's built-in `pg_catalog.count` (`ast.c`).
 #[inline]

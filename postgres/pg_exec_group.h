@@ -163,39 +163,6 @@ typedef struct SiftRsPgCaps
 	bool		supports_not_enforced;
 	bool		supports_explain_sift;
 } SiftRsPgCaps;
-typedef struct SiftRsPgCostParams
-{
-	double		seq_page_cost;
-	double		random_page_cost;
-	double		cpu_tuple_cost;
-	double		cpu_index_tuple_cost;
-	double		cpu_operator_cost;
-	double		parallel_setup_cost;
-	double		parallel_tuple_cost;
-	uint64		work_mem_bytes;
-	double		hash_mem_multiplier;
-	double		effective_cache_pages;
-	double		shared_buffers_pages;
-	int32		max_parallel_workers_per_gather;
-	uint32		granule_rows;
-	bool		enable_hashagg;
-	bool		enable_hashjoin;
-	bool		enable_nestloop;
-	bool		enable_indexscan;
-	bool		enable_seqscan;
-} SiftRsPgCostParams;
-typedef struct SiftRsPlannerConfig
-{
-	bool		enable_agg;
-	bool		enable_scope;
-	bool		enable_star;
-	bool		enable_unnest;
-	bool		enable_hybrid;
-	bool		enable_fuse;
-	bool		enable_cte_rewrite;
-	bool		enable_adaptive_keys;
-	bool		force_agg;
-} SiftRsPlannerConfig;
 typedef struct SiftRsPartLeafPrice
 {
 	double		fixed;
@@ -207,8 +174,6 @@ typedef struct SiftRsPartLeafPrice
 	double		tuples;
 } SiftRsPartLeafPrice;
 extern SiftRsPgCaps sift_pg_plan_caps(void);
-extern SiftRsPgCostParams sift_pg_cost_params(void);
-extern SiftRsPlannerConfig sift_pg_planner_config(void);
 extern int32 sift_pg_path_disabled_nodes(const Path *p);
 extern void sift_pg_path_set_disabled_nodes(Path *p, int32 n);
 extern void sift_add_path(RelOptInfo *rel, Path *path);

@@ -1,6 +1,5 @@
 //! Pure-Rust plan-builder node tag and strategy constants (`#![forbid(unsafe_code)]`).
 
-pub const TAG_OTHER: u64 = 0;
 pub const PB_TAG_SAOP: u64 = 6;
 pub const PB_TAG_BOOLEXPR: u64 = 8;
 pub const PB_TAG_RELABEL: u64 = 10;

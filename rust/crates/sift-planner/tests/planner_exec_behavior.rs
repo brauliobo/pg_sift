@@ -3,7 +3,6 @@ use sift_planner::distinct_tiered::{SIFT_TIER_INLINE, SIFT_TIER_NAN_BIT, TieredA
 use sift_planner::distinct_u64::{DistinctU64Core, SiftDuStats, du64_pair_hash};
 use sift_planner::fallible_sort::{fallible_introsort_stoppable, fallible_sort, merge_sorted_slices};
 use sift_planner::join::exec::AsofCursor;
-use sift_planner::join::exec::CSiftAsofHit;
 use sift_planner::join::exec::CSiftAsofSpec;
 use sift_planner::join::exec::CSiftSeriesCursor;
 use sift_planner::join::exec::SIFT_ASOF_ACT_DONE;
@@ -17,7 +16,7 @@ use sift_planner::join::exec::jpar_buf_cap;
 use sift_planner::join::exec::jpar_next_rec;
 use sift_planner::join::exec::jpar_worker_budget;
 use sift_planner::join::exec::series_expand;
-use sift_planner::join::exec::{AsofMatchArraysArgs, asof_match_arrays};
+
 use sift_planner::tourn_sched::{
     STOK_GRANULE, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec, TieEffect,
     TournamentCore, Verdict, best_of,
@@ -170,20 +169,6 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
         asof_probe_step(&mut acur_bad, &[2, 1], &[1, 1], &[1, 2], None, None, 2, 10).0,
         SIFT_ASOF_ACT_ERR_DIM_ORDER
     );
-
-    let mut ahits = [CSiftAsofHit::default(); 2];
-    asof_match_arrays(AsofMatchArraysArgs {
-        spec: CSiftAsofSpec { dir: SIFT_ASOF_BACKWARD, strict: false },
-        dim_keys: &[1, 1, 2],
-        dim_ts: &[5, 15, 20],
-        dim_tags: &[10, 20, 30],
-        fact_keys: &[1, 2],
-        fact_ts: &[10, 10],
-        key_valid: None,
-        ts_valid: None,
-        hits: &mut ahits,
-    });
-    assert!(ahits[0].found && ahits[0].tag == 10 && !ahits[1].found);
 
     // Series expand + Jpar framing
     let mut scur = CSiftSeriesCursor::default();

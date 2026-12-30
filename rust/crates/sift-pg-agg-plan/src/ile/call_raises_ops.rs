@@ -374,9 +374,3 @@ pub(crate) fn type_user_compared_impl(typid: u32) -> Result<bool, SiftError> {
 pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
     user_range(typid)
 }
-pub unsafe fn agg_query_derives_raising(q: *const sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, { query_derives_raising_impl(q) })
-}
-pub unsafe fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) -> bool {
-    ile_pg_entry!(true, { btree_pair_user_proc_impl(opf, lt, rt) })
-}

@@ -18,7 +18,6 @@ use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::zero::FromZeros;
-pub const SIFT_HOOK_PLANNER_TOP: u8 = 0;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
 pub const RANK_MAX_KEYS: c_int = 8;
 /// Mirror of `ScanMemo` (`src/agg/expr/pg.h`).

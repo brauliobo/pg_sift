@@ -11,29 +11,19 @@ use sift_plan_ir::scan_quals::{
     qual_eval_null_test, qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy, qual_promote_op_ok,
     qual_promote_saop_ok, source_take_rows_mask,
 };
-use sift_planner::analytical_plan::{
-    DimCteUse, PG_CATALOG_NAMESPACE, SIFT_ADAPTIVE_LARGE, SIFT_ADAPTIVE_NONE, SIFT_ADAPTIVE_SMALL,
-    adaptive_branch_from_alias, dim_cte_keep_shared, dim_cte_use_merge, invert_int_key_type, is_pg_count_agg,
-    lineage_exact_key_type, part_prune_outcome,
-};
+use sift_planner::analytical_plan::{PG_CATALOG_NAMESPACE, is_pg_count_agg, part_prune_outcome};
 use sift_planner::fusion_safety::{
-    OID_BOOL, OID_FLOAT8, OID_JSONB, OID_TEXT, SAGG_AVG, SAGG_E_EACH, SAGG_E_RECORDSET, SAGG_E_UNNEST, SAGG_STDDEV_POP,
-    SAGG_SUM, SAGG_V_CAST, SAGG_V_TEXT, SIFT_FUSE_PATHS_DONE, SIFT_FUSE_PATHS_EXACT_OK, SIFT_FUSE_PATHS_F8_BOUNDED,
-    SIFT_FUSE_PATHS_FAIL, fuse_agg_overflow_risk, fuse_col_cast_ok, fuse_const_params_fixed_point,
-    fuse_elem_cast_check, fuse_pack_path_flags, fuse_probe_flags_safe, fuse_safe_pct_directarg, fuse_sort_op_safe,
-    jsonb_col_raising_read,
+    OID_BOOL, OID_FLOAT8, OID_JSONB, OID_TEXT, fuse_sort_op_safe, jsonb_col_raising_read,
 };
 use sift_planner::hybrid_scan::{
-    HybridBetterColIndexArgs, HybridParChunkBudgetArgs, HybridRuntimeRouteDecideArgs, HybridStringVerdict,
-    INVALID_BLOCK_NUMBER, OID_INT4, OID_INT8, OID_UUID, OID_VARCHAR, SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST,
-    SAGG_P_TWO_STAGE, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ,
-    SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_HYB_ADAPTIVE, SIFT_HYB_BM25_TO_COL,
-    SIFT_HYB_COL_TO_BM25, SIFT_LIKE_EQUAL, SIFT_LIKE_PREFIX, SIFT_OFFMASK_WORDS, hybrid_ascii_lower,
-    hybrid_better_col_index, hybrid_btree_op, hybrid_classify_string_lit, hybrid_col_var_bytes, hybrid_filter_type,
-    hybrid_fold_partition_masks, hybrid_key_set_scale, hybrid_match_page_next, hybrid_next_rows_cap,
-    hybrid_par_choose_strategy, hybrid_par_chunk_budget, hybrid_par_morsel_blocks, hybrid_par_nworkers,
-    hybrid_par_plan_units, hybrid_par_total_cost, hybrid_point_type, hybrid_row_cmp, hybrid_runtime_route_decide,
-    hybrid_type_usable, hybrid_vals_proj_bytes,
+    HybridParChunkBudgetArgs, HybridRuntimeRouteDecideArgs, HybridStringVerdict, INVALID_BLOCK_NUMBER, OID_INT4,
+    OID_INT8, OID_UUID, SAGG_P_RADIX_GROUPED, SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_TWO_STAGE, SIFT_COL_CMP_EQ,
+    SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_LE,
+    SIFT_COL_CMP_LT, SIFT_HYB_ADAPTIVE, SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25, SIFT_LIKE_EQUAL, SIFT_LIKE_PREFIX,
+    SIFT_OFFMASK_WORDS, hybrid_ascii_lower, hybrid_btree_op, hybrid_classify_string_lit, hybrid_filter_type,
+    hybrid_fold_partition_masks, hybrid_key_set_scale, hybrid_match_page_next, hybrid_par_choose_strategy,
+    hybrid_par_chunk_budget, hybrid_par_morsel_blocks, hybrid_par_nworkers, hybrid_par_plan_units,
+    hybrid_par_total_cost, hybrid_point_type, hybrid_row_cmp, hybrid_runtime_route_decide, hybrid_type_usable,
 };
 use sift_planner::sort_layout::{
     BSORT_MAX_BUDGET, BSORT_MIN_BUDGET, PackedRow, PackedRow128, bsort_bytes_cmp_slices, bsort_bytes_prefix_k0,
@@ -145,10 +135,6 @@ fn hybrid_core_decisions_and_masks() {
         HybridStringVerdict::Pred { col_op: SIFT_COL_CMP_ICONTAINS, nvals: 1 }
     );
     assert_eq!(hybrid_classify_string_lit(false, true, SIFT_LIKE_PREFIX, &[0xC3, 0xA9]), HybridStringVerdict::ToHeap);
-
-    assert_eq!(hybrid_col_var_bytes(OID_VARCHAR, 10), 32);
-    assert_eq!(hybrid_next_rows_cap(0, 65536, 32), 64);
-    assert!(hybrid_vals_proj_bytes(1000, 0, 64, 4, 8, 8192) > 1000);
     assert_eq!(hybrid_row_cmp(2.0, 10, 1.0, 5), Ordering::Less);
     assert_eq!(hybrid_row_cmp(1.0, 5, 1.0, 10), Ordering::Less);
 
@@ -212,19 +198,6 @@ fn hybrid_core_decisions_and_masks() {
         picked_dir: SIFT_HYB_COL_TO_BM25,
     });
     assert!(r1.proceed && r1.new_dir == SIFT_HYB_BM25_TO_COL);
-    assert!(hybrid_better_col_index(HybridBetterColIndexArgs {
-        agg: true,
-        covers: true,
-        pushed: 1,
-        held: 3,
-        lead: true,
-        ncols: 4,
-        best_covers: false,
-        best_pushed: 2,
-        best_held: 2,
-        best_lead: true,
-        best_cols: 4
-    }));
 }
 
 #[test]
@@ -264,31 +237,8 @@ fn qual_fuse_and_plan_core_rules() {
     let mut i32_out = [0i32; 3];
     qual_narrow_i64_to_i32(&[10, -5, 99], &mut i32_out);
     assert_eq!(i32_out, [10, -5, 99]);
-
-    assert!(fuse_safe_pct_directarg(0.5));
-    assert!(!fuse_safe_pct_directarg(1.5));
-    assert!(!fuse_safe_pct_directarg(f64::NAN));
-    assert_eq!(fuse_col_cast_ok(false, 1, 4, false, true, OID_FLOAT8), (true, Some(3)));
-    assert_eq!(fuse_col_cast_ok(true, 0, 1, false, false, OID_INT4), (false, None));
-
-    let ep = fuse_elem_cast_check(SAGG_E_RECORDSET, 2, SAGG_V_TEXT, &[0, 0], &[3, 4], &[OID_TEXT, OID_FLOAT8]);
-    assert!(ep.ok && !ep.needs_uncond && ep.exact_leaves == vec![2, 4] && ep.f8_leaves == vec![4]);
-    let ep2 = fuse_elem_cast_check(SAGG_E_EACH, 1, SAGG_V_CAST, &[0, 0], &[1, 5], &[OID_TEXT, OID_FLOAT8]);
-    assert!(ep2.ok && ep2.f8_leaves == vec![5]);
-    let ep3 = fuse_elem_cast_check(SAGG_E_UNNEST, -1, 0, &[], &[], &[]);
-    assert!(ep3.ok);
-
-    assert!(fuse_agg_overflow_risk(false, OID_NUMERIC, SAGG_SUM, SAGG_SUM));
-    assert!(fuse_agg_overflow_risk(false, OID_NUMERIC, SAGG_AVG, SAGG_STDDEV_POP));
-    let fl = fuse_pack_path_flags(true, true, true, false, false);
-    assert_eq!(fl, SIFT_FUSE_PATHS_DONE | SIFT_FUSE_PATHS_F8_BOUNDED | SIFT_FUSE_PATHS_EXACT_OK);
-    assert!(fuse_probe_flags_safe(fl));
-    assert!(!fuse_probe_flags_safe(fl | SIFT_FUSE_PATHS_FAIL));
     assert!(fuse_sort_op_safe(97, 65, OID_INT4, false));
     assert!(!fuse_sort_op_safe(20000, 65, OID_INT4, false));
-
-    assert!(fuse_const_params_fixed_point(&[2], &[&[], &[1]], &[&[1], &[2]]));
-    assert!(!fuse_const_params_fixed_point(&[3], &[&[], &[1]], &[&[1], &[2]]));
     assert_eq!(jsonb_col_raising_read(0, 5, false, false, false, OID_FLOAT8, -1), 4);
     assert_eq!(jsonb_col_raising_read(1, 5, false, false, false, OID_BOOL, 100), -1);
     assert_eq!(jsonb_col_raising_read(1, 5, false, false, true, OID_BOOL, 100), 100);
@@ -316,19 +266,6 @@ fn qual_fuse_and_plan_core_rules() {
     });
     assert!(walks && (fed - 50.0).abs() < 1e-9 && (sc - 51.0).abs() < 1e-9);
     assert!(rows_limit_skip_check(500, u32::MAX, 100, 500.0, 200.0, false));
-
-    let mut d = DimCteUse::default();
-    dim_cte_use_merge(
-        &mut d,
-        &DimCteUse { copies: 2, has_target: true, has_other_scan: true, has_lateral: true, solo: false },
-        4,
-    );
-    assert!(dim_cte_keep_shared(&d));
-    assert_eq!(adaptive_branch_from_alias("_sift_small"), SIFT_ADAPTIVE_SMALL);
-    assert_eq!(adaptive_branch_from_alias("_sift_large"), SIFT_ADAPTIVE_LARGE);
-    assert_eq!(adaptive_branch_from_alias("other"), SIFT_ADAPTIVE_NONE);
-    assert!(lineage_exact_key_type(OID_UUID));
-    assert!(invert_int_key_type(OID_INT8));
     assert!(is_pg_count_agg(0, true, false, false, PG_CATALOG_NAMESPACE, Some("count")));
     assert_eq!(part_prune_outcome(0, 4, false), (true, 1, 3));
     assert_eq!(part_prune_outcome(2, 4, false), (false, 2, 2));

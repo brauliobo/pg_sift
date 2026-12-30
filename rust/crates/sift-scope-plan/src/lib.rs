@@ -9,7 +9,6 @@
 pub mod abi_scope_abi_types;
 pub mod agg2_keys;
 pub mod cost_scope_abi_types;
-pub mod cube_match;
 pub mod decl;
 pub mod dim;
 pub mod join_graph;
@@ -17,7 +16,6 @@ pub mod legs;
 pub mod lookup;
 pub mod map_each;
 pub mod match_core;
-pub mod matcher;
 pub mod memo_selection;
 pub mod or_keys;
 pub mod plan;

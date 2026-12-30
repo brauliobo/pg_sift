@@ -22,8 +22,6 @@ pub const GJ_ACT_EMIT: c_int = 1;
 
 pub const GJ_ACT_EVAL_MATCH: c_int = 2;
 
-pub const GJ_ACT_ERR: c_int = -1;
-
 /// C-ABI mirror of `SiftGraceStats` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

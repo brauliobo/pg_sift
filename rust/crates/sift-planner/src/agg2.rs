@@ -59,18 +59,6 @@ pub(crate) const fn asof_qualifies(backward: bool, strict: bool, dim_ts: i64, fa
     }
 }
 
-/// Binary-search lower bound over sorted `(key, ts)` parallel slices.
-///
-/// When `inclusive_above` is true, finds the first index where `(key[i], ts[i]) >= (k, t)`;
-/// otherwise finds the first index where `(key[i], ts[i]) > (k, t)`.
-#[inline]
-pub fn asof_lower_bound(keys: &[i64], ts: &[i64], k: i64, t: i64, inclusive_above: bool) -> usize {
-    sift_host::sort::partition_point_usize(0, keys.len().min(ts.len()), |mid| {
-        let cmp = asof_cmp2(keys[mid], ts[mid], k, t);
-        if inclusive_above { cmp == Ordering::Less } else { cmp != Ordering::Greater }
-    })
-}
-
 /// Closed inclusive bounds `[lo, hi]` for a period dimension row after stepping open bounds inward.
 #[inline]
 pub const fn star_closed_period_range(mut lo: i64, mut hi: i64, lo_inc: bool, hi_inc: bool) -> Option<(i64, i64)> {
