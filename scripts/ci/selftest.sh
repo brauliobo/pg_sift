@@ -239,7 +239,7 @@ if [[ $MODE == --selftest ]]; then
 			grep -qE -- "$AREA_JOBS" <<<"$converse_jobs" || { echo "FAIL: areas.tsv row '${row%%$'\t'*}' -> '$c_val' matches zero materialized jobs"; bad=1; }
 		done
 		corpus_gh=$("$0" affected --github --files test/corpus/run.py)
-		[[ $corpus_gh == *$'pg=true'* && $corpus_gh == *$'fastpg=true'* && $corpus_gh == *'fast-gate-release|compat-f1-fast-gate|fast-gate-assert-a'* ]] ||
+		[[ $corpus_gh == *$'pg=true'* && $corpus_gh == *$'fastpg=true'* && $corpus_gh == *'fast-gate-release|compat-f1-fast-gate|fast-gate-assert-[16]'* ]] ||
 			{ echo "FAIL: test/corpus/run.py did not route to runnable fast-gate jobs: $corpus_gh"; bad=1; }
 		[[ $(areas_regex scripts/run/exec-budget.sh) == '^$' ]] || { echo "FAIL: exec-budget.sh should be classified manual-only (-)"; bad=1; }
 		[[ $(areas_regex test/mem/owners.tsv) == '^$' ]] || { echo "FAIL: test/mem/owners.tsv should be classified lint-covered (-)"; bad=1; }
@@ -256,11 +256,11 @@ if [[ $MODE == --selftest ]]; then
 		got=$(bash -c 'REPO=$1; . "$REPO/scripts/ci/weights.sh"; . "$REPO/scripts/ci/lane.sh"; declare -A J_AFTER=([late]=last)
 			for c in "4 4 3600 a" "1 4 3600 a" "4 4 3600 late" "1 4 1800 a" "8 32 1800 a" "1 32 3600 a"; do read -r LANES CORES BUDGET_MB id <<<"$c"; job_par "$id"; printf "%s " "$JOB_PAR"; done' _ "$REPO")
 		[[ $got == '1 4 4 2 1 5 ' ]] || { echo "FAIL: job_par of scripts/ci/lane.sh gives '$got' for the lanes, cores and budgets of its cases, want '1 4 4 2 1 5 '"; bad=1; }
-		# SIFT_CI_JOBS=assert (assert.yml: 4 cores, CI_BUDGET_MB 3600) has 2 jobs in the pool and 3 after it: 2 lanes of 2 batches each, and the runner for each job after the pool
+		# SIFT_CI_JOBS=assert (assert.yml: 4 cores, CI_BUDGET_MB 3600) has more jobs in the pool than lanes: one batch at a time for each
 		got=$(env SIFT_CI_PG_MAJOR=18 SIFT_CI_JOBS=assert "$0" --plan quick | bash -c 'REPO=$1; . "$REPO/scripts/ci/weights.sh"; . "$REPO/scripts/ci/lane.sh"; declare -A J_AFTER=(); J_ID=()
 			while read -r id _ where _; do J_ID+=("$id"); [[ $where == pool ]] || J_AFTER[$id]=last; done
-			LANES=4 CORES=4 BUDGET_MB=3600; pool_lanes; job_par assert; echo "$LANES $JOB_PAR $(job_par fast-gate-assert-a; echo "$JOB_PAR")"' _ "$REPO")
-		[[ $got == '2 2 4' ]] || { echo "FAIL: SIFT_CI_JOBS=assert on 4 cores gives '$got' (lanes, batches of a pool job, of a job after it), want '2 2 4' (pool_lanes of scripts/ci/lane.sh counts the pool)"; bad=1; }
+			LANES=4 CORES=4 BUDGET_MB=3600; pool_lanes; job_par assert; echo "$LANES $JOB_PAR ${#J_AFTER[@]}"' _ "$REPO")
+		[[ $got == '4 1 0' ]] || { echo "FAIL: SIFT_CI_JOBS=assert on 4 cores gives '$got' (lanes, batches of a pool job, jobs after the pool), want '4 1 0'"; bad=1; }
 		# the ports of the lanes (lane_ports) never meet and stay under 56999, and each holds the JOB_PAR regression clusters (port + slot) and TAP slots (10 ports from port + 10 slot)
 		# that scripts/pgtest.sh runs in it (port_slots; one runs on the port of the lane and the 9 above it); a block too small for them makes port_slots run fewer, down to 1 at the top of the range, never 0 and never past the block
 		got=$(bash -c 'REPO=$1; . "$REPO/scripts/ci/weights.sh"; . "$REPO/scripts/ci/lane.sh"; eval "$(sed -n "/^port_slots() {/,/^}/p" "$REPO/scripts/pgtest.sh")"
@@ -471,15 +471,8 @@ if [[ $MODE == --selftest ]]; then
 		[[ -z $(awk '$1 == "fast-gate-release"' <<<"$plan18") ]] || { echo "FAIL: the plan queues the fast gate on the release library with no staged one"; bad=1; }
 		[[ -z $(awk '$1 ~ /^fast-gate/' "$ST/t.rel17") ]] || { echo "FAIL: the plan on PostgreSQL 17 queues a fast gate (it needs extension_control_path)"; bad=1; }
 		for ns in 2 3; do
-			gate_parts=$(awk '$2 ~ /^fast-gate-assert-/ && $4 == "after" {gsub(/\\/, "", $NF); print $1, $2, $NF}' "$ST/t.assert$ns" | sort)
-			if (( ns == 3 )); then
-				want_parts=$'1 fast-gate-assert-a 1,6,8\n2 fast-gate-assert-b 2,3,9\n3 fast-gate-assert-c 4,7,10'
-			else
-				want_parts=$'1 fast-gate-assert-a 1,6,8\n1 fast-gate-assert-c 4,7,10\n2 fast-gate-assert-b 2,3,9'
-			fi
-			[[ $gate_parts == "$want_parts" ]] || {
-				echo "FAIL: assertion all/$ns must isolate fast-gate-assert-{a,b,c} after the pool (got '$gate_parts')"; bad=1
-			}
+			gate_parts=$(awk '$2 ~ /^fast-gate-assert-/ && $4 == "pool" { print $NF }' "$ST/t.assert$ns" | sort -n | paste -sd' ' -)
+			[[ $gate_parts == '1 2 3 4 6 7 8 9 10' ]] || { echo "FAIL: assertion all/$ns must run each lane of the fast gate once in the pool (got '$gate_parts')"; bad=1; }
 		done
 		[[ $(<"$ST/t.tcfuzz") == no ]] ||
 			{ echo "FAIL: fuzz with FZ_PREBUILT asks for a toolchain"; bad=1; }
@@ -729,7 +722,6 @@ if [[ $MODE == --selftest ]]; then
 				(
 					SIFT_CI_ASSERT=1
 					source "$REPO/scripts/ci/weights.sh"
-					W_PLAN[fast-gate-assert-a]=180 W_PLAN[fast-gate-assert-b]=195 W_PLAN[fast-gate-assert-c]=190
 					lo='' hi=0 empty=0
 					for (( k = 1; k <= n; k++ )); do
 						l=0 nj=0

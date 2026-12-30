@@ -36,16 +36,12 @@ fast_gate_jobs() {
 	[[ -z ${SIFT_PREBUILT_RELEASE:-} ]] || job fast-gate-release fast-gate 0 "$S/fast-gate.sh" --format release --root "$SIFT_PREBUILT_RELEASE"
 	job compat-f1-fast-gate fast-gate 0 "$S/fast-gate.sh" --format f1 --skip-shapes
 	if [[ -n ${SIFT_CI_ASSERT:-} || ${SIFT_CI_JOBS:-} == *assert* ]] && ! skipped fast-gate-assert; then
-		local id lanes
-		for id in fast-gate-assert-a fast-gate-assert-b fast-gate-assert-c; do
+		local lane id
+		for lane in "${!ASSERT_GATE_LANES[@]}"; do
+			id=fast-gate-assert-$lane
 			if ! kept "$id"; then kept fast-gate-assert && ! skipped "$id" || continue; fi
-			case $id in
-				*-a) lanes=1,6,8; W_PLAN[$id]=180; J_AFTER[$id]='1/3 1/2' ;;
-				*-b) lanes=2,3,9; W_PLAN[$id]=195; J_AFTER[$id]='2/3 last' ;;
-				*-c) lanes=4,7,10; W_PLAN[$id]=190; J_AFTER[$id]='3/3 1/2' ;;
-			esac
-			queue "$id" fast-gate 0 "$S/fast-gate.sh" --format f2 --assert --lanes "$lanes"
-			EST_MB[$id]=800
+			queue "$id" fast-gate 0 "$S/fast-gate.sh" --format f2 --assert --lanes "$lane"
+			EST_MB[$id]=300
 		done
 	fi
 	EST_MB[fast-gate-release]=1000

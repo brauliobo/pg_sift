@@ -434,7 +434,8 @@ LANE_IDS() {
 	for l in "${!seen[@]}"; do echo "$l"; done
 }
 lane_tmp() { echo "$WORK/lane$1"; }
-lane_port() { echo $(( BASE_PORT + $1 )); }
+# the ports follow each other whatever lanes were picked: a job of one lane has a block of ten ports
+lane_port() { echo $(( BASE_PORT + $(LANE_IDS | grep -nxF "$1" | cut -d: -f1) )); }
 
 print_plan() {
 	local k i p st='' sk=''
