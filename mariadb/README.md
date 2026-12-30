@@ -450,6 +450,9 @@ its own (`start|stop|sql|destroy`).
 | `test.sh` pgref | 5,098 queries (and / or / phrase traces, prefix, wildcard, fuzzy, NOT, boosts, groups, nesting, phrases under OR/NOT including CJK, regular expressions): count, top-10 order and float32 scores equal to pg_sift |
 | `test.sh` inno | match sets against InnoDB FULLTEXT (boolean mode), with the analyzer differences listed below |
 | `tests/functional.sh` | 67 checks: queries, DML visible at once, rollback, update / delete, drain, merge, restart, kill -9, concurrent writers, EVENT |
+| `tests/functions.sh` | every function at its edges: arguments, NULL, limits, refusals, filters, hand-fed drains and loads, sessions at once, restart |
+| `tests/damage.sh` | damaged manifests, event logs and segments: an answer or an SQL error, never a stopped server; merges that cannot write |
+| `tests/compat.sh` | two builds of the library (`OTHER_BUILD`): the same bytes and answers, files read, extended and merged in both directions |
 | `tests/fresh.sh` | freshness without sync, LIMIT never short, rollback / savepoints, `REPEATABLE READ` / `READ COMMITTED`, TRUNCATE, `fresh=false` |
 | `tests/keys.sh` | text, UUID, composite keys, the integer fast path |
 | `tests/filters.sh` | bitmap, id list and predicate filters, facets against GROUP BY |
