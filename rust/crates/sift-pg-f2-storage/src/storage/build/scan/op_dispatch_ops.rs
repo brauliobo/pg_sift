@@ -135,7 +135,7 @@ pub(super) fn scan_zones_exclude(
     nexc: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        pg_try(move || {
+        sift_pg_base::pg::pg_try_call(|| {
             crate::host::sift_f2_zones_exclude(
                 rel,
                 s,
@@ -146,7 +146,7 @@ pub(super) fn scan_zones_exclude(
                 crate::host::input_ptr(exc),
                 nexc,
             )
-        })
+        })?
     }
 }
 pub(super) fn scan_dyn_prune_granule(
@@ -280,7 +280,7 @@ pub(super) fn scan_decode_views(
     views: *mut crate::f2::storage::abi::structs::CColView,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_try(move || {
+        sift_pg_base::pg::pg_try_call(|| {
             if let Some(dec) = decided {
                 crate::host::sift_f2_scan_decode_pred_views(
                     s,
@@ -291,7 +291,7 @@ pub(super) fn scan_decode_views(
                     rows,
                     nrows,
                     views.cast(),
-                );
+                )
             } else {
                 crate::host::sift_f2_scan_decode_payload_views(
                     s,
@@ -301,9 +301,9 @@ pub(super) fn scan_decode_views(
                     rows,
                     nrows,
                     views.cast(),
-                );
+                )
             }
-        })
+        })?
     }
 }
 pub(super) fn scan_granule_tids_head(

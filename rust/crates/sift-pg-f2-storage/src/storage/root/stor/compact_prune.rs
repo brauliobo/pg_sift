@@ -38,9 +38,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::extent::sift_ext_append;
@@ -357,11 +357,9 @@ pub unsafe fn sift_f2d_prune_exclude_part_try(
     nexc: c_int,
     out_excl: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|__eb| {
-        let err: *mut sift_abi::SiftErrBuf = __eb;
-        unsafe {
-            let _ = err;
-            let ex = sift_f2_prune_exclude_part(
+    unsafe {
+        *out_excl = sift_pg_base::pg::pg_try_call(|| {
+            sift_f2_prune_exclude_part(
                 index,
                 tests.cast(),
                 ntests,
@@ -373,11 +371,10 @@ pub unsafe fn sift_f2d_prune_exclude_part_try(
                 nrows,
                 exc.cast(),
                 nexc,
-            );
-            *out_excl = ex;
-            SiftStatus::Ok
-        }
-    })
+            )
+        })??;
+    }
+    Ok(())
 }
 pub unsafe fn sift_f2d_mask_and_gran(dst: *mut u64, a: *const u64, b: *const u64, nrows: u16) -> u32 {
     let mut r = StorageMetadata {

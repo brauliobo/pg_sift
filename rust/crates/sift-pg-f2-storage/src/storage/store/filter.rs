@@ -269,7 +269,7 @@ pub(super) fn zone_admits(
     nrows: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        pg_try(move || {
+        sift_pg_base::pg::pg_try_call(|| {
             crate::host::sift_f2_zone_admits(
                 rel,
                 schema.cast(),
@@ -281,7 +281,7 @@ pub(super) fn zone_admits(
                 nexc,
                 phys.cast(),
             )
-        })
+        })?
     }
 }
 

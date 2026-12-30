@@ -88,12 +88,10 @@ pub(crate) unsafe fn sift_f2e_pg_group_merge_count(group: *mut c_void, count: u3
     let mut a = leaf::preaggregate::AggGroupMergeCells::new(group.cast(), (&raw mut acc).cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
-pub(crate) unsafe fn sift_f2e_pg_decode_keyp(v: *const c_void, col: c_int, n: c_int) -> *const bool {
+pub(crate) unsafe fn sift_f2e_pg_decode_keyp(v: *const c_void, col: c_int, n: c_int) -> Result<*const bool, SiftError> {
     let mut a = leaf::preaggregate::F2DecodeKeyp::new(col, n, v.cast_mut());
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
-        return ptr::null();
-    }
-    a.arg0.cast()
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    Ok(a.arg0.cast())
 }
 pub(crate) unsafe fn sift_f2e_pg_decode_view(
     def: *const SiftColDef,
@@ -104,7 +102,7 @@ pub(crate) unsafe fn sift_f2e_pg_decode_view(
     rows: *const u16,
     nrows: c_int,
     out: *mut CColView,
-) {
+) -> Result<(), SiftError> {
     let (def_m, v_m, rows_m) = (def.cast_mut(), v.cast_mut(), rows.cast_mut());
     let mut a = leaf::preaggregate::F2DecodeView {
         index1: col,
@@ -116,12 +114,16 @@ pub(crate) unsafe fn sift_f2e_pg_decode_view(
         arg2: rows_m.cast(),
         arg3: out.cast(),
     };
-    let _ = pg_try(|eb| unsafe { a.call(eb) });
+    pg_try(|eb| unsafe { a.call(eb) })
 }
-pub(crate) unsafe fn sift_f2e_pg_decode_payloads(v: *const c_void, leaf: c_int, cv: *mut CColView) {
+pub(crate) unsafe fn sift_f2e_pg_decode_payloads(
+    v: *const c_void,
+    leaf: c_int,
+    cv: *mut CColView,
+) -> Result<(), SiftError> {
     let v_m = v.cast_mut();
     let mut a = leaf::preaggregate::F2DecodePayloads::new(leaf, v_m.cast(), cv.cast());
-    let _ = pg_try(|eb| unsafe { a.call(eb) });
+    pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     rel: *mut HostRel,
@@ -132,10 +134,11 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     nvalues_out: &mut u32,
     min_out: *mut i64,
     max_out: *mut i64,
-) -> bool {
+) -> Result<bool, SiftError> {
     let mut a = leaf::preaggregate::F2PinRangeZone::new(7, g, range_type, leaf, rel.cast(), pin.cast());
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() || !a.flag0 {
-        return false;
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    if !a.flag0 {
+        return Ok(false);
     }
     *nvalues_out = a.oid0;
     unsafe {
@@ -146,14 +149,16 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
         max_sl[0] = a.number2;
         max_sl[1] = a.number3;
     }
-    true
+    Ok(true)
 }
-pub(crate) unsafe fn sift_f2e_pg_pin_zones(rel: *mut HostRel, pin: *mut c_void, leaf: c_int) -> *const SiftZone {
+pub(crate) unsafe fn sift_f2e_pg_pin_zones(
+    rel: *mut HostRel,
+    pin: *mut c_void,
+    leaf: c_int,
+) -> Result<*const SiftZone, SiftError> {
     let mut a = leaf::preaggregate::F2PinZones::new(leaf, rel.cast(), pin.cast());
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
-        return ptr::null();
-    }
-    a.arg0.cast()
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    Ok(a.arg0.cast())
 }
 pub(crate) unsafe fn sift_f2e_pg_topk_mem_new() -> *mut c_void {
     let mut a = leaf::primitives::MemInit38::default();

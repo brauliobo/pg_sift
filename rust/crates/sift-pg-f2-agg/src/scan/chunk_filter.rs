@@ -6,6 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE};
+use sift_host::SiftError;
 use sift_pg_f2_storage::consts::{SIFT_CFILT_ALL_FALSE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_CFILT_WORDS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
@@ -135,10 +136,10 @@ pub struct SiftF2ScanDecodePredViewsArgs {
 }
 pub unsafe fn sift_f2_scan_decode_pred_views(
     SiftF2ScanDecodePredViewsArgs { s, schema, v, decided, n, rows, nrows, views }: SiftF2ScanDecodePredViewsArgs,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if s.is_null() || schema.is_null() || views.is_null() {
-            return;
+            return Ok(());
         }
         let dv = load_decode_view(s);
         let cols = (*schema).cols;
@@ -151,7 +152,7 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             if p.op == SIFT_COL_CMP_KEY_EXISTS {
                 let vc = &mut *views.add(col);
                 if vc.keyp.is_null() {
-                    vc.keyp = sift_f2e_pg_decode_keyp(v, p.col, n);
+                    vc.keyp = sift_f2e_pg_decode_keyp(v, p.col, n)?;
                     if !dv.bytes_decoded.is_null() {
                         *dv.bytes_decoded += n.max(0) as u64;
                     }
@@ -162,10 +163,11 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             for c in col..(col + nleaves) {
                 let vc = views.add(c);
                 if (*vc).isnull.is_null() {
-                    decode_view_and_count(cols.add(c), v, c as i32, n, false, rows, nrows, vc, dv.bytes_decoded);
+                    decode_view_and_count(cols.add(c), v, c as i32, n, false, rows, nrows, vc, dv.bytes_decoded)?;
                 }
             }
         }
+        Ok(())
     }
 }
 unsafe fn decode_view_and_count(
@@ -178,13 +180,14 @@ unsafe fn decode_view_and_count(
     nrows: c_int,
     vc: *mut CColView,
     bytes_decoded: *mut u64,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc);
+        sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc)?;
         if !bytes_decoded.is_null() {
             let b = sift_f2_colview_decoded_bytes(vc, n, rows, nrows);
             *bytes_decoded += b;
         }
+        Ok(())
     }
 }
 unsafe fn load_decode_view(s: *const sift_abi::HostF2Scan) -> CF2ScanDecodeView {
@@ -210,10 +213,10 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
     rows: *const u16,
     nrows: c_int,
     views: *mut CColView,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if s.is_null() || schema.is_null() || views.is_null() {
-            return;
+            return Ok(());
         }
         let dv = load_decode_view(s);
         let cols = (*schema).cols;
@@ -222,7 +225,7 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    decode_view_and_count(cols.add(lu), v, leaf, n, false, rows, nrows, vl, dv.bytes_decoded);
+                    decode_view_and_count(cols.add(lu), v, leaf, n, false, rows, nrows, vl, dv.bytes_decoded)?;
                 }
             }
         }
@@ -234,14 +237,15 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
                     let as_dict = if dv.sink_dict.is_null() { false } else { *dv.sink_dict.add(j) };
-                    decode_view_and_count(cols.add(lu), v, leaf, n, as_dict, rows, nrows, vl, dv.bytes_decoded);
+                    decode_view_and_count(cols.add(lu), v, leaf, n, as_dict, rows, nrows, vl, dv.bytes_decoded)?;
                 }
                 let path = (*cols.add(lu)).path;
                 let has_path = if path.is_null() { false } else { *path != 0 };
                 if has_path && (*vl).xpay.is_null() {
-                    sift_f2e_pg_decode_payloads(v, leaf, vl);
+                    sift_f2e_pg_decode_payloads(v, leaf, vl)?;
                 }
             }
         }
+        Ok(())
     }
 }

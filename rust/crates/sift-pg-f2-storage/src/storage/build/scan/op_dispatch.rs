@@ -527,7 +527,7 @@ pub(super) fn scan_sparse_preload_zones(
     has_pred_z: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        pg_try(move || {
+        sift_pg_base::pg::pg_try_call(|| {
             let info = CScanPgInfo::load(s);
             crate::host::sift_f2_sparse_preload_zones(
                 rel,
@@ -540,8 +540,8 @@ pub(super) fn scan_sparse_preload_zones(
                 ng,
                 pred_z.cast(),
                 has_pred_z,
-            );
-        })
+            )
+        })?
     }
 }
 pub(super) fn scan_prune_preload_zones(
@@ -551,7 +551,7 @@ pub(super) fn scan_prune_preload_zones(
     zs: *const crate::f2::storage::abi::base::CSecDirEntry,
 ) -> Result<*mut *const crate::f2::storage::l0::zone_verdict::SiftZone, SiftError> {
     unsafe {
-        pg_try(move || {
+        sift_pg_base::pg::pg_try_call(|| {
             let info = CScanPgInfo::load(s);
             crate::host::sift_f2_prune_preload_zones(
                 rel,
@@ -561,8 +561,8 @@ pub(super) fn scan_prune_preload_zones(
                 zs.cast(),
                 ptr::null_mut(),
             )
-            .cast()
-        })
+        })?
+        .map(|zones| zones.cast())
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -580,7 +580,7 @@ pub(super) fn scan_zones_filter_batch(
     nexc: c_int,
 ) -> Result<*const bool, SiftError> {
     unsafe {
-        pg_try(move || {
+        sift_pg_base::pg::pg_try_call(|| {
             crate::host::sift_f2_zones_filter_batch(
                 rel,
                 s,
@@ -594,9 +594,8 @@ pub(super) fn scan_zones_filter_batch(
                 exc.cast(),
                 nexc,
             )
-            .cast_const()
-            .cast()
-        })
+        })?
+        .map(|excluded| excluded.cast_const().cast())
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -613,7 +612,7 @@ pub(super) fn scan_zones_exclude_part(
     nexc: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        pg_try(move || {
+        sift_pg_base::pg::pg_try_call(|| {
             crate::host::sift_f2_zones_exclude_part(
                 rel,
                 s,
@@ -626,7 +625,7 @@ pub(super) fn scan_zones_exclude_part(
                 exc.cast(),
                 nexc,
             )
-        })
+        })?
     }
 }
 pub(super) fn scan_read_part_dv(

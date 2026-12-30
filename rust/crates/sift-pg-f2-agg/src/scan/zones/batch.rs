@@ -3,7 +3,8 @@ use crate::common::host_alloc_in;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostF2Scan, HostRel, SiftErrBuf};
+use sift_abi::{HostF2Scan, HostRel};
+use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::{CSiftPartDesc, SIFT_BOUND_BYTES};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
@@ -15,21 +16,21 @@ pub unsafe fn sift_f2_prune_preload_zones(
     part: *const sift_abi::handles::SiftPart,
     zs: *const c_void,
     mut zone_by_leaf: *mut *mut SiftZone,
-) -> *mut *mut SiftZone {
+) -> Result<*mut *mut SiftZone, SiftError> {
     unsafe {
         if nzones <= 0 || zs.is_null() || part.is_null() {
-            return zone_by_leaf;
+            return Ok(zone_by_leaf);
         }
         let (ncols, ng) = crate::abi_readers::part_hdr_dims(part.cast());
         let expect_len = (u64::from(ncols)) * (u64::from(ng)) * (size_of::<SiftZone>() as u64);
         if crate::abi_readers::sec_len(zs.cast()) != expect_len || ncols == 0 {
-            return zone_by_leaf;
+            return Ok(zone_by_leaf);
         }
         if zone_by_leaf.is_null() {
             zone_by_leaf = host_alloc_in(ptr::null_mut(), (ncols as usize) * size_of::<*mut SiftZone>(), 8, true)
                 .cast::<*mut SiftZone>();
             if zone_by_leaf.is_null() {
-                return ptr::null_mut();
+                return Ok(ptr::null_mut());
             }
         }
         let mut leaves = vec![false; ncols as usize];
@@ -45,19 +46,13 @@ pub unsafe fn sift_f2_prune_preload_zones(
                 continue;
             }
             let off = (leaf as u64) * (u64::from(ng)) * (size_of::<SiftZone>() as u64);
-            if sift_f2e_pg_part_read_sec(
-                rel,
-                part,
-                zs.cast(),
-                off,
-                leaf_bytes as u64,
-                buf.cast(),
-                SiftErrBuf::uninit_header().as_mut_ptr(),
-            ) {
+            if crate::common::call_eb(|eb| {
+                sift_f2e_pg_part_read_sec(rel, part, zs.cast(), off, leaf_bytes as u64, buf.cast(), eb)
+            })? {
                 zbl[leaf] = buf;
             }
         }
-        zone_by_leaf
+        Ok(zone_by_leaf)
     }
 }
 #[derive(Debug)]
@@ -88,7 +83,7 @@ pub unsafe fn sift_f2_prune_exclude_part(
         exc,
         nexc,
     }: SiftF2PruneExcludePartArgs,
-) -> bool {
+) -> Result<bool, SiftError> {
     let src = ZoneSrc { rel, pin: ptr::null_mut(), part: part.cast(), zs, zone_by_leaf };
     unsafe { any_zone_excludes(&src, schema, zones, nzones, g, nrows, exc, nexc) }
 }
@@ -118,10 +113,10 @@ pub unsafe fn sift_f2_zones_exclude_part(
         exc,
         nexc,
     }: SiftF2ZonesExcludePartArgs,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if s.is_null() {
-            return false;
+            return Ok(false);
         }
         let (mut zones, mut nzones) = (ptr::null(), 0i32);
         sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones);
@@ -201,19 +196,19 @@ pub unsafe fn sift_f2_zones_filter_batch(
         exc,
         nexc,
     }: SiftF2ZonesFilterBatchArgs,
-) -> *mut bool {
+) -> Result<*mut bool, SiftError> {
     unsafe {
         if s.is_null() || ng < 8 || zone_by_leaf.is_null() || gids.is_null() || gds.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let (mut zones, mut nzones) = (ptr::null(), 0i32);
         sift_f2e_pg_f2scan_zones(s, &mut zones, &mut nzones);
         if nzones <= 0 || zones.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let excluded = host_alloc_in(ptr::null_mut(), ng as usize, 1, true).cast::<bool>();
         if excluded.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let (part_ncols, _part_ng) = crate::abi_readers::part_hdr_dims(part.cast());
         let cols = (&*schema).cols;
@@ -305,14 +300,14 @@ pub unsafe fn sift_f2_zones_filter_batch(
                 let g = gids_sl[idx];
                 let nrows = crate::abi_readers::gds_nrows(gds.cast(), base + j);
                 for z in zones_sl {
-                    if !zone_admits(&src, schema, z, g, nrows, exc, nexc, ptr::null()) {
+                    if !zone_admits(&src, schema, z, g, nrows, exc, nexc, ptr::null())? {
                         excl_sl[idx] = true;
                         break;
                     }
                 }
             }
         }
-        excluded
+        Ok(excluded)
     }
 }
 #[derive(Debug)]
@@ -341,10 +336,10 @@ pub unsafe fn sift_f2_sparse_preload_zones(
         pred_z,
         has_pred_z,
     }: SiftF2SparsePreloadZonesArgs,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if zs.is_null() || npreds <= 0 || schema.is_null() || preds.is_null() || gids.is_null() {
-            return;
+            return Ok(());
         }
         let src = ZoneSrc { rel, pin: ptr::null_mut(), part: part.cast(), zs, zone_by_leaf: ptr::null() };
         let sch = &*schema;
@@ -372,13 +367,14 @@ pub unsafe fn sift_f2_sparse_preload_zones(
                     }
                 } else {
                     let mut zv = SiftZone::default();
-                    if read_zone(&src, col, g, &mut zv) {
+                    if read_zone(&src, col, g, &mut zv)? {
                         pz_sl[dst_idx] = zv;
                         hpz_sl[dst_idx] = true;
                     }
                 }
             }
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySetPrefix) -> bool {
