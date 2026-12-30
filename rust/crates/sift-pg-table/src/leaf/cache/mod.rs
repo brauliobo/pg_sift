@@ -13,7 +13,7 @@ use crate::cd::watch::{
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::col_delta_abi::CSiftColDeltaWatch;
-use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PD_TID_MASK, cstr_str};
+use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR};
 use crate::f2::chain_cache::{
     CPageStamp, sift_rs_cc_evict_one, sift_rs_cc_invalidate, sift_rs_cc_oldest,
     sift_rs_cc_uncached_gone,
@@ -23,11 +23,6 @@ use crate::f2::gcache::{
     sift_rs_gc_b_oldest, sift_rs_gc_f_evict_all, sift_rs_gc_f_evict_one, sift_rs_gc_f_oldest,
     sift_rs_gc_f_unkept_gone, sift_rs_gc_g_evict_one, sift_rs_gc_g_oldest,
     sift_rs_gc_invalidate_all,
-};
-use crate::f2::pend_probe::{
-    sift_rs_pend_probe_free, sift_rs_pend_probe_load, sift_rs_pend_probe_new,
-    sift_rs_pend_probe_page, sift_rs_pend_probe_seal, sift_rs_pend_probe_start,
-    sift_rs_pend_probe_step,
 };
 use crate::host::{
     locate_checked_packed_res, part_tail_read_captured_inner, part_tail_read_inner,
@@ -63,8 +58,9 @@ use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_shm::RelFileLocator;
+use sift_table_f2::pending_probe::{PageFault, PendDelRec, PendingProbe};
+use sift_table_f2::row_index::{Delete, probe_delete};
 const SIFT_F2_GATE_CD_LOG: c_int = 38;
-const PD_PROBE_LOAD: c_int = -2;
 use crate::common::SIFT_PAGE_HDR_SIZE;
 use sift_pg_base::abi::consts_shared::SIFT_PEND_DEL_REV;
 const SIFT_PAGE_CRC_OFF: usize = 8;
@@ -139,23 +135,13 @@ unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
         }
     }
 }
-struct PendingProbe {
+struct PgProbe {
     rel: *mut HostRel,
     part_id: u32,
-    rs: *mut u8,
-    nresult: c_int,
-    pair: [CPendDelRec; 2],
-}
-impl Drop for PendingProbe {
-    fn drop(&mut self) {
-        if !self.rs.is_null() {
-            unsafe { sift_rs_pend_probe_free(self.rs.cast()) };
-            self.rs = ptr::null_mut();
-        }
-    }
+    probe: PendingProbe,
 }
 struct PendDelLogRs {
-    probe: Option<Box<PendingProbe>>,
+    probe: Option<Box<PgProbe>>,
     n: c_int,
     ix: PgRowIndex,
     deletes: *mut CPendDelRec,
@@ -169,95 +155,80 @@ struct ColDeltaLogRs {
     headers: *mut CSiftColDeltaEntryHdr,
     err: Option<SiftError>,
 }
-/* ---- Direct C-ABI exports called by table_row_bridge.c (outside our slice) ---- */
+impl PendDelLogRs {
+    unsafe fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CPendDelRec> {
+        let records = unsafe { sift_pg_base::guard::opt_slice(self.deletes, self.n as usize) };
+        unsafe { self.ix.chains(records, |d| d.tid) }
+    }
+}
+impl ColDeltaLogRs {
+    unsafe fn chains(&self) -> sift_table_f2::row_index::RowChains<'_, CSiftColDeltaEntryHdr> {
+        let records = unsafe { sift_pg_base::guard::opt_slice(self.headers, self.n as usize) };
+        unsafe { self.ix.chains(records, CSiftColDeltaEntryHdr::tid) }
+    }
+}
 fn report_chain_corruption(
     rel: *mut HostRel,
     message: &core::ffi::CStr,
 ) -> Result<(), sift_host::SiftError> {
     crate::leaf::cd_report_err(rel, 0, message.as_ptr())
 }
-fn pd_next_impl(p: &mut PendingProbe) -> c_int {
-    unsafe {
+pub(crate) unsafe fn find_pending_delete(
+    log: *const u8,
+    tid: u64,
+    mut accept: impl FnMut(u32, u32) -> Result<bool, SiftError>,
+) -> Result<Option<Delete>, SiftError> {
+    let Some(log) = (unsafe { log.cast::<PendDelLogRs>().cast_mut().as_mut() }) else {
+        return Ok(None);
+    };
+    if let Some(p) = log.probe.as_deref_mut() {
         crate::leaf::cd_visit_id(24);
-        let (mut blk, mut held) = (0u32, 0usize);
-        loop {
-            let step = sift_rs_pend_probe_step(
-                p.rs.cast(),
-                p.pair.as_mut_ptr().cast(),
-                &mut p.nresult,
-                &mut blk,
-                &mut held,
-            );
-            if step != PD_PROBE_LOAD {
-                return step;
-            }
-            let Ok(buf) = pd_lock_page(p.rel, blk, p.part_id) else {
-                return -1;
-            };
-            let page = sift_f2_pg_buf_page(buf);
-            let recs = page
-                .add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>())
-                .cast::<CPendDelRec>();
-            sift_rs_pend_probe_load(p.rs.cast(), recs.cast(), held);
-            sift_f2_pg_buf_unlock_release(buf);
+        return probe_delete(
+            &mut p.probe,
+            tid,
+            |probe, blk, held| {
+                let Ok(buf) = pd_lock_page(p.rel, blk, p.part_id) else {
+                    return false;
+                };
+                unsafe {
+                    let page = sift_f2_pg_buf_page(buf);
+                    let recs = page
+                        .add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>())
+                        .cast::<PendDelRec>();
+                    probe.load(sift_pg_base::guard::opt_slice(recs, held));
+                    sift_f2_pg_buf_unlock_release(buf);
+                }
+                true
+            },
+            |xmax, cmax| {
+                let found = accept(xmax, cmax)?;
+                if !found {
+                    crate::leaf::cd_visit_id(24);
+                }
+                Ok(found)
+            },
+        );
+    }
+    let chains = unsafe { log.chains() };
+    for (i, rec) in chains.matching(tid) {
+        if accept(rec.xmax, rec.cmax)? {
+            let next = chains.records.get(i + 1).map(|r| r.tid);
+            return Ok(Some(Delete::new(rec.tid, rec.xmax, rec.cmax, next)));
         }
     }
+    Ok(None)
 }
-pub unsafe fn sift_pend_del_log_newest(l: *const u8, tid: u64) -> c_int {
-    unsafe {
-        let log = &mut *l.cast::<PendDelLogRs>().cast_mut();
-        if let Some(p) = log.probe.as_mut() {
-            sift_rs_pend_probe_start(p.rs.cast(), tid);
-            return pd_next_impl(p);
+pub(crate) unsafe fn visit_col_delta(
+    log: *const u8,
+    tid: u64,
+    mut visit: impl FnMut(&CSiftColDeltaEntryHdr) -> bool,
+) {
+    let log = unsafe { &*log.cast::<ColDeltaLogRs>() };
+    let chains = unsafe { log.chains() };
+    for (_, header) in chains.matching(tid) {
+        if visit(header) {
+            break;
         }
-        log.ix.newest_pd(log.deletes, tid & SIFT_PD_TID_MASK)
-    }
-}
-pub unsafe fn sift_pend_del_log_prev(l: *const u8, i: c_int) -> c_int {
-    unsafe {
-        let log = &mut *l.cast::<PendDelLogRs>().cast_mut();
-        if let Some(p) = log.probe.as_mut() {
-            return pd_next_impl(p);
-        }
-        log.ix.prev_pd(log.deletes, i)
-    }
-}
-pub unsafe fn sift_pend_del_log_count(l: *const u8) -> c_int {
-    let log = unsafe { &*l.cast::<PendDelLogRs>() };
-    if let Some(p) = log.probe.as_ref() {
-        return p.nresult;
-    }
-    log.n
-}
-pub unsafe fn sift_pend_del_log_rec(l: *const u8, i: c_int) -> *const CPendDelRec {
-    unsafe {
-        let log = &*l.cast::<PendDelLogRs>();
-        if let Some(p) = log.probe.as_ref() {
-            return p.pair.as_ptr().add(i as usize);
-        }
-        log.deletes.add(i as usize)
-    }
-}
-pub unsafe fn sift_col_delta_log_newest(l: *const u8, tid: u64) -> c_int {
-    unsafe {
-        let log = &*l.cast::<ColDeltaLogRs>();
-        if log.n == 0 {
-            -1
-        } else {
-            log.ix.newest_cd(log.headers, tid & SIFT_PD_TID_MASK)
-        }
-    }
-}
-pub unsafe fn sift_col_delta_log_prev(l: *const u8, i: c_int) -> c_int {
-    unsafe {
-        let log = &*l.cast::<ColDeltaLogRs>();
-        log.ix.prev_cd(log.headers, i)
-    }
-}
-pub unsafe fn sift_col_delta_log_hdr(l: *const u8, i: c_int) -> *const CSiftColDeltaEntryHdr {
-    unsafe {
-        let log = &*l.cast::<ColDeltaLogRs>();
-        log.headers.add(i as usize)
     }
 }
 /* ---- Chain Cache host hooks ---- */
@@ -534,16 +505,10 @@ pub unsafe fn cc_pd_load_try(
                 {
                     sift_pend_del_reads += 1;
                 }
-                let probe = Box::new(PendingProbe {
+                let mut probe = Box::new(PgProbe {
                     rel,
                     part_id: e.part_id as u32,
-                    rs: sift_rs_pend_probe_new().cast(),
-                    nresult: 0,
-                    pair: [CPendDelRec {
-                        tid: 0,
-                        xmax: 0,
-                        cmax: 0,
-                    }; 2],
+                    probe: PendingProbe::default(),
                 });
                 let mut reverse = false;
                 let mut npages = 0u32;
@@ -558,16 +523,20 @@ pub unsafe fn cc_pd_load_try(
                     let recs = page
                         .add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>())
                         .cast::<CPendDelRec>();
-                    let why =
-                        sift_rs_pend_probe_page(probe.rs.cast(), blk, recs.cast(), held, pd.nrecs);
+                    let records = sift_pg_base::guard::opt_slice(recs.cast::<PendDelRec>(), held);
+                    let result = probe.probe.push_page(blk, records, pd.nrecs);
                     let flags = pd.flags;
                     let next = pd.next_blk;
                     let st = stamp_of_page(page, blk);
                     sift_f2_pg_buf_unlock_release(buf);
-                    if !why.is_null() {
-                        let msg =
-                            std::ffi::CString::new(format!("{} on block {}.", cstr_str(why), blk))
-                                .unwrap_or_default();
+                    if let Err(fault) = result {
+                        let why = match fault {
+                            PageFault::Pair => "Invalid pending delete pair",
+                            PageFault::Run => "Invalid pending delete run",
+                            PageFault::Count => "Invalid pending delete count",
+                        };
+                        let msg = std::ffi::CString::new(format!("{why} on block {blk}."))
+                            .unwrap_or_default();
                         report_chain_corruption(rel, &msg)?;
                     }
                     if npages == 0 {
@@ -579,7 +548,7 @@ pub unsafe fn cc_pd_load_try(
                     }
                     blk = next;
                 }
-                sift_rs_pend_probe_seal(probe.rs.cast(), reverse);
+                probe.probe.seal(reverse);
                 sift_f2_pg_point(c"sift-pend-del-loaded".as_ptr());
                 log.probe = Some(probe);
                 stable = true;
@@ -632,15 +601,11 @@ pub unsafe fn cc_pd_load_try(
                     }
                 }
                 let count = log.n.max(0) as usize;
-                log.ix.reserve_pd(cx, count)?;
-                for i in 0..count {
-                    let rec = *log.deletes.add(i);
-                    if (rec.tid & SIFT_PD_TID_SUCC) != 0 {
-                        log.ix.set_skipped(i as i32);
-                    } else {
-                        log.ix.add(rec.tid & SIFT_PD_TID_MASK, i as i32);
-                    }
-                }
+                let deletes = sift_pg_base::guard::opt_slice(log.deletes, count);
+                let tids = deletes
+                    .iter()
+                    .map(|d| (d.tid & SIFT_PD_TID_SUCC == 0).then_some(d.tid));
+                log.ix.reserve(cx, count, tids)?;
                 stable = is_stable;
             }
             let is_probe = log.probe.is_some();
@@ -718,13 +683,16 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(
                         return false;
                     }
                 }
-                if let Err(e) = l.ix.reserve_cd(l.cx, l.headers, n_cur, next_room) {
+                let headers = sift_pg_base::guard::opt_slice(l.headers, n_cur);
+                if let Err(e) =
+                    l.ix.reserve(l.cx, next_room, headers.iter().map(|h| Some(h.tid())))
+                {
                     l.err = Some(e);
                     return false;
                 }
                 l.room = next_room as i32;
             }
-            let tid = h.tid() & SIFT_PD_TID_MASK;
+            let tid = h.tid();
             let idx = l.n;
             *l.headers.add(idx as usize) = h;
             l.n += 1;

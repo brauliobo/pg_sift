@@ -3,8 +3,7 @@ use crate::cd::epq::{CSiftColDeltaLast, sift_epq_ack_drop};
 use crate::cd::orch::{sift_col_delta_latest_of, sift_tbl_cd_modify_verdict_into};
 #[cfg(feature = "testing")]
 use crate::common::SEC_TID_HASH;
-use crate::common::SIFT_PD_TID_SUCC;
-use crate::common::{SIFT_PD_TID_MASK, TM_DELETED, TM_OK};
+use crate::common::{TM_DELETED, TM_OK};
 #[cfg(feature = "testing")]
 use crate::common::{pg_strdup_in, tbl_pg_ptr};
 use crate::f2::api_cache::{sift_tbl_f2_delta_visible, sift_tbl_f2_vis_begin};
@@ -19,10 +18,7 @@ use crate::host::{
     sift_r3_stage_find_insert, sift_r3_stage_flush, sift_r3_stage_holds_in, sift_stage_find_delete,
     sift_vis_deleted, store_open_impl,
 };
-use crate::leaf::cache::{
-    sift_pend_del_log_count, sift_pend_del_log_newest, sift_pend_del_log_prev,
-    sift_pend_del_log_rec,
-};
+use crate::leaf::cache::find_pending_delete;
 use crate::leaf::cd_exec::{
     CSiftColDeltaOps as CColDeltaOps, CSiftColDeltaWriters as CColDeltaWriters,
 };
@@ -46,7 +42,7 @@ use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_base::abi::consts_shared::SEC_GRANULES;
-use sift_pg_base::abi::consts_shared::{SEC_ROW_PACK, SIFT_PD_TID_UPDATED};
+use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
 use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
@@ -81,14 +77,13 @@ fn rel_locator(rel: *mut HostRel) -> Result<RelFileLocator, SiftError> {
         rel_number: a.number as u32,
     })
 }
-fn read_state_inner(
+unsafe fn read_state_inner(
     rel: *mut HostRel,
     tid: u64,
-    loc_p: *const CSiftF2Loc,
+    loc: &CSiftF2Loc,
     rs: &mut SiftRowStateC,
 ) -> Result<(), SiftError> {
     *rs = crate::row::state::SiftRowStateC::default();
-    let loc = unsafe { &*loc_p.cast::<CSiftF2Loc>() };
     let gb = CGbufPtr(loc.gb.cast());
     rs.found = true;
     rs.part_id = loc.entry.part_id;
@@ -142,30 +137,11 @@ fn read_state_inner(
             0,
             &mut log,
         )?;
-        if !log.is_null() {
-            let mut idx = sift_pend_del_log_newest(log, tid);
-            let count = sift_pend_del_log_count(log);
-            while idx >= 0 {
-                let r = &*sift_pend_del_log_rec(log, idx);
-                let prev = sift_pend_del_log_prev(log, idx);
-                if newer_deleter(r.xmax) {
-                    let mut paired = false;
-                    let mut succ = 0u64;
-                    if (r.tid & SIFT_PD_TID_UPDATED) != 0 && idx + 1 < count {
-                        let nxt = &*sift_pend_del_log_rec(log, idx + 1);
-                        if (nxt.tid & SIFT_PD_TID_SUCC) != 0 {
-                            paired = true;
-                            succ = nxt.tid & SIFT_PD_TID_MASK;
-                        }
-                    }
-                    rs.xmax = r.xmax;
-                    rs.cmax = r.cmax;
-                    rs.has_succ = paired;
-                    rs.succ = succ;
-                    break;
-                }
-                idx = prev;
-            }
+        if let Some(r) = find_pending_delete(log, tid, |xmax, _| Ok(newer_deleter(xmax)))? {
+            rs.xmax = r.xmax;
+            rs.cmax = r.cmax;
+            rs.has_succ = r.successor.is_some();
+            rs.succ = r.successor.unwrap_or_default();
         }
         let (mut sxm, mut scm, mut hs, mut sc) = (0u32, 0u32, false, 0u64);
         if sift_stage_find_delete(rel, tid, &mut sxm, &mut scm, &mut hs, &mut sc) {
@@ -213,7 +189,7 @@ unsafe extern "C" fn row_cb_state(
 ) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
-            read_state_inner(rel, tid, loc.cast(), &mut *arg.cast::<SiftRowStateC>())
+            read_state_inner(rel, tid, &*loc.cast(), &mut *arg.cast::<SiftRowStateC>())
         });
     }
 }
@@ -235,7 +211,7 @@ unsafe extern "C" fn row_cb_sysattr(
             let ctx = &mut *arg.cast::<SysAttrCtxRs>();
             let peek = sift_tbl_rowlock_peek(rel, tid);
             ctx.locker = peek.locker;
-            read_state_inner(rel, tid, loc.cast(), &mut ctx.state)?;
+            read_state_inner(rel, tid, &*loc.cast(), &mut ctx.state)?;
             ctx.writers = col_delta_writers_rs(
                 rel,
                 ctx.snap,
@@ -273,7 +249,7 @@ unsafe extern "C" fn row_cb_locked(
             };
             if r.raised {
                 let mut rs = crate::row::state::SiftRowStateC::default();
-                read_state_inner(rel, tid, loc.cast(), &mut rs)?;
+                read_state_inner(rel, tid, &*loc.cast(), &mut rs)?;
                 r.verdict.result = sift_row_state_result(&rs, r.cid, r.tmfd, tid);
             }
             if r.verdict.result == TM_OK && !r.snap.is_null() {
@@ -345,9 +321,9 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
         },
         3 => {
             let guarded = unsafe { sift_horizon_read_guard(io.p0.cast()) };
-            let res = read_state_inner(io.p0.cast(), io.u64_0, io.p1.cast(), unsafe {
-                &mut *io.p2.cast::<SiftRowStateC>()
-            });
+            let res = unsafe {
+                read_state_inner(io.p0.cast(), io.u64_0, &*io.p1.cast(), &mut *io.p2.cast())
+            };
             unsafe { sift_horizon_read_unguard(io.p0.cast(), guarded) };
             res?;
         }
@@ -553,19 +529,15 @@ pub(crate) unsafe fn index_delete_tuples_inner(
                 if held_arr[i] || is_dead[i] {
                     continue;
                 }
-                let mut idx = unsafe { sift_pend_del_log_newest(log, tids[i]) };
-                while idx >= 0 {
-                    let r = unsafe { &*sift_pend_del_log_rec(log, idx) };
-                    let prev = unsafe { sift_pend_del_log_prev(log, idx) };
-                    if newer_deleter(r.xmax) {
-                        if crate::f2::pg::removable(vistest, r.xmax)? {
-                            found_xmax[i] = r.xmax;
-                            is_dead[i] = true;
-                            freed = freed.saturating_add(fspace[i]);
-                        }
-                        break;
+                let found = unsafe {
+                    find_pending_delete(log, tids[i], |xmax, _| Ok(newer_deleter(xmax)))
+                }?;
+                if let Some(r) = found {
+                    if crate::f2::pg::removable(vistest, r.xmax)? {
+                        found_xmax[i] = r.xmax;
+                        is_dead[i] = true;
+                        freed = freed.saturating_add(fspace[i]);
                     }
-                    idx = prev;
                 }
             }
         }

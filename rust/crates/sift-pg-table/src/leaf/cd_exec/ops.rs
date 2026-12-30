@@ -473,14 +473,9 @@ pub unsafe fn sift_col_delta_writers_of(
                         app,
                         &mut lg,
                     )?;
-                    let mut i = sift_col_delta_log_newest(lg, t.tid);
-                    while i >= 0 {
-                        let h = &*sift_col_delta_log_hdr(lg, i);
-                        if cd_rec_is_of_row(h, &t) && cd_writers_add(&mut w, h, &*ops) {
-                            break;
-                        }
-                        i = sift_col_delta_log_prev(lg, i);
-                    }
+                    visit_col_delta(lg, t.tid, |h| {
+                        cd_rec_is_of_row(h, &t) && cd_writers_add(&mut w, h, &*ops)
+                    });
                 }
             }
             Ok(w)

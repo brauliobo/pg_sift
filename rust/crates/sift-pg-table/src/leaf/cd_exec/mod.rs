@@ -45,9 +45,7 @@ use crate::host::{
     sift_standby_recycled, store_open_impl,
 };
 use crate::leaf::CSiftF2PgIo;
-use crate::leaf::cache::{
-    sift_col_delta_log_hdr, sift_col_delta_log_newest, sift_col_delta_log_prev,
-};
+use crate::leaf::cache::visit_col_delta;
 use crate::leaf::cd_disk::{
     CSiftColDeltaWriter, DiskChainRs, cd_anchor_has_chain, cd_anchor_none, cd_anchor_stamp,
     cd_chain_mask, cd_corrupt_err, sift_col_delta_disk_writer, sift_col_delta_load_chain_view,

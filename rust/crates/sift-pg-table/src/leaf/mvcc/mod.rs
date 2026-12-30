@@ -35,7 +35,7 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_host::SiftError;
 const SIFT_F2_GATE_POINT_DELETE: c_int = 37;
 const SIFT_F2_GATE_LOCATE_VISIBLE: c_int = 73;
-use crate::leaf::cache::{sift_pend_del_log_newest, sift_pend_del_log_prev, sift_pend_del_log_rec};
+use crate::leaf::cache::find_pending_delete;
 use crate::leaf::lock::wait_staged as sift_tbl_f2_wait_staged;
 #[derive(Copy, Clone, Default)]
 struct DirtySnap {
@@ -223,19 +223,10 @@ unsafe fn pend_dead_res(
         };
         let mut log = ptr::null();
         (sift_rs_pend_del_log(vr.rel, e.cast(), ver, epoch, &mut log))?;
-        let mut i = if log.is_null() {
-            -1
-        } else {
-            sift_pend_del_log_newest(log, tid)
-        };
-        while i >= 0 {
-            let rec = &*sift_pend_del_log_rec(log, i);
-            if chg_vis(&mut *v, rec.xmax, rec.cmax, false)? {
-                return Ok(true);
-            }
-            i = sift_pend_del_log_prev(log, i);
-        }
-        Ok(false)
+        Ok(
+            find_pending_delete(log, tid, |xmax, cmax| chg_vis(&mut *v, xmax, cmax, false))?
+                .is_some(),
+        )
     }
 }
 unsafe fn dirty_dead_res(

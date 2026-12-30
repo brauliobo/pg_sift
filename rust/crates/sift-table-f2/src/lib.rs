@@ -24,6 +24,7 @@ pub mod manifest_abi_types;
 pub mod options;
 pub mod pending_probe;
 pub mod row;
+pub mod row_index;
 pub mod scan;
 pub mod vacuum;
 pub mod vm;

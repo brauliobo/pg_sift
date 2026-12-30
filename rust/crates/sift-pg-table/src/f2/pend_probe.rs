@@ -1,82 +1,17 @@
 use crate::common::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_table_am::cache_util_engine::{
     F2OrphanBatch, classify_alter_index_opt, granule_holds_all_tids, mark_dense_vblock_seen,
     vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask,
 };
 use sift_table_am::vm_plan::{SIFT_TBL_OFFMASK_WORDS, SIFT_VM_WORDS_PER_PAGE};
-use sift_table_f2::pending_probe::{PageFault, PendDelRec, PendingProbe, Step};
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CClearRange {
     pub lo: u32,
     pub hi: u32,
-}
-const PROBE_FOUND: c_int = 0;
-const PROBE_DONE: c_int = -1;
-const PROBE_LOAD: c_int = -2;
-pub fn sift_rs_pend_probe_new() -> *mut PendingProbe {
-    Box::into_raw(Box::new(PendingProbe::default()))
-}
-pub unsafe fn sift_rs_pend_probe_free(probe: *mut PendingProbe) {
-    unsafe { sift_pg_base::guard::drop_raw_box(probe) };
-}
-pub unsafe fn sift_rs_pend_probe_page(
-    probe: *mut PendingProbe,
-    blk: u32,
-    recs: *const PendDelRec,
-    held: usize,
-    nrecs: u16,
-) -> *const c_char {
-    let (probe, recs) = unsafe { (&mut *probe, opt_slice(recs, held)) };
-    let why = match probe.push_page(blk, recs, nrecs) {
-        Ok(()) => return core::ptr::null(),
-        Err(PageFault::Pair) => c"Invalid pending delete pair",
-        Err(PageFault::Run) => c"Invalid pending delete run",
-        Err(PageFault::Count) => c"Invalid pending delete count",
-    };
-    why.as_ptr()
-}
-pub unsafe fn sift_rs_pend_probe_seal(probe: *mut PendingProbe, reverse: bool) {
-    unsafe { &mut *probe }.seal(reverse);
-}
-pub unsafe fn sift_rs_pend_probe_start(probe: *mut PendingProbe, tid: u64) {
-    unsafe { &mut *probe }.start(tid);
-}
-pub unsafe fn sift_rs_pend_probe_step(
-    probe: *mut PendingProbe,
-    pair: *mut PendDelRec,
-    count: *mut c_int,
-    blk: *mut u32,
-    held: *mut usize,
-) -> c_int {
-    unsafe {
-        let (probe, pair) = (&mut *probe, opt_slice_mut(pair, 2));
-        match probe.step() {
-            Step::Found {
-                pair: found,
-                count: n,
-            } => {
-                pair.copy_from_slice(&found);
-                *count = n as i32;
-                PROBE_FOUND
-            }
-            Step::Load { blk: b, held: h } => {
-                (*blk, *held) = (b, usize::from(h));
-                PROBE_LOAD
-            }
-            Step::Done => PROBE_DONE,
-        }
-    }
-}
-pub unsafe fn sift_rs_pend_probe_load(
-    probe: *mut PendingProbe,
-    recs: *const PendDelRec,
-    held: usize,
-) {
-    let (probe, recs) = unsafe { (&mut *probe, opt_slice(recs, held)) };
-    probe.load(recs);
 }
 pub unsafe fn sift_rs_f2_dense_vblock_mark(
     tid_min: u64,
