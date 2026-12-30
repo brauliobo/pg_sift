@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             r.rows = sa_p0.cast();
             let mut sc: crate::scope::store::cfg::structs::CScopeCfgFull = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::scope::store::pg::pg_try_copy(|| {
-                crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(
+                crate::scope::store::open::sift_f2s_storage_cfg(
                     (&raw const storage).cast(),
                     store.cast(),
                     ord,
@@ -314,12 +314,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                 let store = crate::host::sift_f2_store_open(base.cast());
                 let mut cfg: crate::scope::store::cfg::structs::CScopeCfgFull =
                     sift_pg_base::zero::FromZeros::new_zeroed();
-                crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(
-                    (&raw const stg).cast(),
-                    store.cast(),
-                    0,
-                    &mut cfg,
-                );
+                crate::scope::store::open::sift_f2s_storage_cfg((&raw const stg).cast(), store.cast(), 0, &mut cfg);
                 bloom =
                     crate::scope::store::cur_rt::sift_f2s_read_bloom(base.cast(), store.cast(), &cfg, ptr::null_mut());
             }

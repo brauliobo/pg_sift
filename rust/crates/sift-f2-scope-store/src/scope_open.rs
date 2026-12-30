@@ -74,8 +74,10 @@ pub struct Need {
     pub dim_bins: bool,
 }
 
-#[derive(Copy, Clone, Debug, Default)]
+/// How the parts a summary names were found.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct NamedParts {
+    /// Generation of a named part that could not be resolved, or 0.
     pub missing: u64,
     pub skipped: bool,
     pub bridged: bool,

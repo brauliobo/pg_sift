@@ -7,7 +7,7 @@ use crate::scope::store::pg::access;
 use crate::scope::store::pg::part_manifest::sift_pg_list_append_int;
 use crate::scope::store::pg::phase_stats::{sift_pg_col_value_lanes, sift_pg_list_has_int, sift_pg_store_is_table};
 use crate::scope::store::pg::{reads, storage};
-use crate::scope::store::slot_abi::{CScopeRowsFull, CScopeSlotFull};
+use crate::scope::store::slot_abi::CScopeRowsFull;
 use crate::scope::store::slot_meta_rt;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CColView;
@@ -130,7 +130,7 @@ unsafe fn pred_lf(
         crate::scope::store::pg::pg_try_copy(|| {
             ph = slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
         })?;
-        let map = (*(s.cast::<CScopeSlotFull>())).map;
+        let map = (*(s)).map;
         let mut mode = 0i32;
         if !map.is_null() {
             crate::scope::store::pg::phase_stats::sift_pg_w5a_col_map_info(
@@ -244,7 +244,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
     unsafe {
         *out = ptr::null_mut();
         let p = &*p_in;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         if sc.predicate.is_null() {
             return Ok(());
         }

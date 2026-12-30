@@ -11,7 +11,7 @@ pub(super) static TABLE: F2Host = F2Host {
     sift_f2_undecided: crate::f2::agg::source::pred::eval::sift_f2_undecided,
     sift_f2s_kept: crate::f2::scope::store::cfg::maps::sift_f2s_kept,
     sift_f2s_lineage_has_consumers: crate::f2::scope::store::bridge_rt::sift_f2s_lineage_has_consumers,
-    sift_f2s_pair_types: crate::f2::scope::store::scope_open_rt::sift_f2s_pair_types,
+    sift_f2s_pair_types: crate::f2::scope::store::open::sift_f2s_pair_types,
     sift_preagg_decl_any: crate::f2::preagg::decl::sift_preagg_decl_any,
     sift_preagg_decl_parse: crate::f2::preagg::decl::sift_preagg_decl_parse,
     sift_r3_rs_num64_datum: crate::f2::agg::source::store_schema::sift_r3_rs_num64_datum,

@@ -1,6 +1,7 @@
 //! Finds the parts a scope summary names among those of a plan, following the
 //! compaction bridge from a retired part to its replacements.
 
+pub use crate::scope_open::NamedParts;
 use std::collections::{HashMap, HashSet};
 
 /// Replacement generations followed before a retired part counts as missing.
@@ -49,14 +50,6 @@ pub trait NamedPartsHost {
     /// Whether the query can do without summary part `entry`.
     fn skippable(&mut self, entry: u32) -> Result<bool, Self::Error>;
     fn add(&mut self, entry: u32, source: PartSource, part_id: u64, dead: Option<u32>) -> Result<(), Self::Error>;
-}
-
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct NamedPartsResult {
-    /// Generation of a named part that could not be resolved, or 0.
-    pub missing: u64,
-    pub skipped: bool,
-    pub bridged: bool,
 }
 
 struct Resolved {
@@ -170,9 +163,9 @@ pub fn resolve_named_parts<H: NamedPartsHost>(
     partitions: &[PlanPartition],
     gens: &[u64],
     named: &[u64],
-) -> Result<NamedPartsResult, H::Error> {
+) -> Result<NamedParts, H::Error> {
     let plan = Plan::new(partitions, gens, named);
-    let mut out = NamedPartsResult::default();
+    let mut out = NamedParts::default();
     let mut pinned = false;
     for (entry, &part_gen) in named.iter().enumerate().filter(|(_, g)| **g != 0) {
         let entry = entry as u32;

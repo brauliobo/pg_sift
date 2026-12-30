@@ -6,6 +6,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::cube::route_api::object::{sift_scope_key_cube, sift_scope_l2_find, sift_scope_meta_close};
 use crate::scope::store::abi::{CScopeOptions, CScopeStorageFull};
+use crate::scope::store::open;
 use crate::scope::store::pg::phase_stats::{
     sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_rel_oid, sift_pg_stringinfo_init,
     sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock,
@@ -13,7 +14,6 @@ use crate::scope::store::pg::phase_stats::{
 };
 use crate::scope::store::pg::test_sql::cases::*;
 use crate::scope::store::pg::test_sql::*;
-use crate::scope::store::scope_open_rt;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftStatus};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -231,7 +231,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
         let rel = test_open_scoped_rel(fcinfo);
         let rsi = sql_try(rel.cast(), || f2t_srf_begin(fcinfo));
         let ord = arg_int32(fcinfo, 1);
-        let sc = scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
+        let sc = open::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
         let month = if arg_is_null(fcinfo, 2) { SIFT_SCOPE_NO_MONTH } else { arg_int32(fcinfo, 2) };
         let mut q = SiftScopeQueryNeedsC::default();
         q.month = month;
@@ -282,7 +282,7 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
             }
         }
         {
-            scope_open_rt::sift_f2_scope_close(sc);
+            open::sift_f2_scope_close(sc);
             sift_pg_w4_index_close_nolock(rel.cast());
         }
         0
@@ -292,7 +292,7 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
         let ord = arg_int32(fcinfo, 1);
-        let sc = scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
+        let sc = open::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
         if sc.is_null() {
             err_no_summary(rel.cast(), ord);
         }
@@ -314,7 +314,7 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
         let out_ptr =
             alloc_buf((n.max(1) as usize) * core::mem::size_of::<SiftScopeNewestC>()).cast::<SiftScopeNewestC>();
         let mut ring = 0u32;
-        let got = if root.is_null() || !{ scope_open_rt::sift_f2_scope_rings(sc) } {
+        let got = if root.is_null() || !{ open::sift_f2_scope_rings(sc) } {
             0
         } else {
             {
@@ -337,7 +337,7 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
                 times_ptr_s[i] = out_ptr_s[i].time as usize;
             }
             let arr = array_datum(times_ptr.cast(), i64::from(got), u64::from(INT8OID));
-            scope_open_rt::sift_f2_scope_close(sc);
+            open::sift_f2_scope_close(sc);
             sift_pg_w4_index_close_nolock(rel.cast());
             arr
         }
@@ -347,7 +347,7 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
         let ord = arg_int32(fcinfo, 1);
-        let sc = scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
+        let sc = open::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
         if sc.is_null() {
             err_no_summary(rel.cast(), ord);
         }
@@ -356,7 +356,7 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
             crate::pg_result(rel.cast(), || sift_pg_stringinfo_init((&raw mut buf).cast()));
             sift_rs_f2b_test_info_fmt(sc, &mut buf);
             let t = text_with_length(buf.data.cast(), i64::from(buf.len));
-            scope_open_rt::sift_f2_scope_close(sc);
+            open::sift_f2_scope_close(sc);
             sift_pg_w4_index_close_nolock(rel.cast());
             t
         }
@@ -366,7 +366,7 @@ pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut HostCallInfo) -> usize {
     unsafe {
         let rel = test_open_scoped_rel(fcinfo);
         let ord = arg_int32(fcinfo, 1);
-        let sc = scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
+        let sc = open::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0);
         if sc.is_null() {
             {
                 sift_pg_w4_index_close_nolock(rel.cast());
@@ -381,7 +381,7 @@ pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut HostCallInfo) -> usize {
             keys[i] = text_datum(mm.entry[i].key.as_ptr().cast());
         }
         {
-            scope_open_rt::sift_f2_scope_close(sc);
+            open::sift_f2_scope_close(sc);
             sift_pg_w4_index_close_nolock(rel.cast());
             array_datum(keys.as_ptr().cast(), n as i64, u64::from(TEXTOID))
         }

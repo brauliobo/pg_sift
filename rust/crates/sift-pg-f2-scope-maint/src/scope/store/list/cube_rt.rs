@@ -30,7 +30,7 @@ use crate::scope::store::scan_rt::{
     sift_f2b_hook_cursor_begin_pass_run, sift_f2b_hook_cursor_close_run, sift_f2b_hook_cursor_find_run,
     sift_f2b_hook_cursor_part_run,
 };
-use crate::scope::store::structs::{CScopeHandle, CScopeParts};
+use crate::scope::store::structs::{CScopeParts, ScopeHandle};
 use crate::scope::store::syn_rt::CSiftF2ScopeLayout;
 use crate::scope::store::types::CScopeCursor;
 use crate::shared::{CListCubeGroup, CListCubeHdr};
@@ -647,10 +647,10 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         fin_res
     }
 }
-pub unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const CScopeHandle) -> bool {
+pub unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const ScopeHandle) -> bool {
     unsafe {
         let sc = &*sc_ptr;
-        let p_ptr = sc.source_arg;
+        let p_ptr = sc.source.arg.cast::<crate::scope::store::structs::CScopeParts>();
         if sc.meta.list_cube.len == 0 || sc.nchanged > 0 || p_ptr.is_null() {
             return false;
         }
@@ -662,24 +662,18 @@ pub unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const CScopeHandle) -> bool
             && !(p.meta_dual_excl && !p.meta_excl_covered)
     }
 }
-pub fn sift_f2b_hook_list_cube_read_raw(sc_ptr: *const CScopeHandle, member: bool) -> Option<Vec<u8>> {
-    if sc_ptr.is_null() {
+pub fn sift_f2b_hook_list_cube_read_raw(sc: &ScopeHandle, member: bool) -> Option<Vec<u8>> {
+    let (flag, sec) = if member {
+        (SIFT_SMETA_MEMBER_LIST_CUBE, &sc.meta.member_list_cube)
+    } else {
+        (SIFT_SMETA_LIST_CUBE, &sc.meta.list_cube)
+    };
+    if (sc.meta.hdr.flags & flag) == 0 || sec.len == 0 {
         return None;
     }
-    unsafe {
-        let sc = &*sc_ptr;
-        let (flag, sec) = if member {
-            (SIFT_SMETA_MEMBER_LIST_CUBE, &sc.meta.member_list_cube)
-        } else {
-            (SIFT_SMETA_LIST_CUBE, &sc.meta.list_cube)
-        };
-        if (sc.meta.hdr.flags & flag) == 0 || sec.len == 0 {
-            return None;
-        }
-        let mut raw = vec![0u8; sec.len as usize];
-        crate::scope::store::section_read_bytes(ptr::from_ref(sec).cast(), 0, &mut raw).ok()?;
-        Some(raw)
-    }
+    let mut raw = vec![0u8; sec.len as usize];
+    crate::scope::store::section_read_bytes(ptr::from_ref(sec).cast(), 0, &mut raw).ok()?;
+    Some(raw)
 }
 pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     meta_ptr: *const SiftScopeMetaC,

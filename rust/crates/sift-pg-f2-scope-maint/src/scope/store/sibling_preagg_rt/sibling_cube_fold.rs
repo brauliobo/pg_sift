@@ -5,7 +5,7 @@ use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
 use crate::f2::cube::abi::SiftScopePreaggCellC;
 use crate::scope::store::cfg::structs::{
-    CPartDict, CScopeCfgFull, sift_pg_part_dict_load, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
+    CPartDict, sift_pg_part_dict_load, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
 };
 use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
@@ -43,7 +43,7 @@ pub(super) unsafe fn slot_leaves_direct_exact(
     sp: &CSiblingPreagg,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let sc = &*(*p).sc.cast::<CScopeCfgFull>();
+        let sc = &*(*p).sc;
         if !leaf_direct_exact(p, s, sc.member_leaf)? {
             return Ok(false);
         }
@@ -80,7 +80,7 @@ pub(super) unsafe fn load_dim_maps(
     cand: &SiblingPreaggCand,
 ) -> Result<Option<PreaggDimMaps>, sift_host::SiftError> {
     unsafe {
-        let sc = &*(*p).sc.cast::<CScopeCfgFull>();
+        let sc = &*(*p).sc;
         let mut dm = PreaggDimMaps { code: core::array::from_fn(|_| Vec::new()), key_to_slot: Vec::new() };
         let mut base_part = ptr::null_mut();
         let load_dict = |leaf: i32,
@@ -272,7 +272,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
             } else {
                 (s.d.nrows * u64::from(ngranules)) / u64::from(s.d.ngranules.max(1))
             };
-            let sc = &*p.sc.cast::<CScopeCfgFull>();
+            let sc = &*p.sc;
             let mut recs = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
             let cands_s = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands as usize);
             for i in 0..sp.ncands as usize {

@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_f2s_probe_pairs(
 unsafe fn probe_edited_inner(p_ptr: *mut CScopeParts) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let spec = sc.spec;
         let spec_r = &*spec;
         let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
@@ -588,7 +588,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
     let mut map = ptr::null_mut();
     unsafe {
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
         crate::pg_result(owner.cast(), || {
             map = probe_edited_inner(p_ptr)?;

@@ -1,4 +1,3 @@
-use super::bridge_skip::{sift_rs_f2b_bridge_mark_replacements, sift_rs_f2b_bridge_mark_unnamed};
 use super::impact_members::{
     CScopeMemberArrays, CSiftF2MemberRead, CSiftScopeImpactPlan, sift_rs_f2b_am_plan_impact, sift_rs_f2b_key_members,
     sift_rs_f2b_member_add,
@@ -20,12 +19,6 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
-/// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-#[repr(C)]
-pub(crate) struct PartDescGenPrefix {
-    part_gen: u64,
-}
 /* ---- chunk_planes_io / plan_synopsis ---- */
 pub(crate) unsafe fn sift_scope_plan_synopsis_build(
     index: *mut sift_abi::HostRel,
@@ -88,7 +81,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
     }
     ok
 }
-/* ---- delta_journal / misc_utils / route_members / bridge_skip / impact_members ---- */
+/* ---- delta_journal / misc_utils / route_members / impact_members ---- */
 pub(crate) unsafe fn sift_scope_dj_read_hdr(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -196,30 +189,6 @@ pub unsafe fn sift_scope_member_mask_multi(
 ) {
     unsafe {
         pg_global::result(|| sift_rs_f2b_member_mask_multi(m, keys, nkeys, &*multi, &mut *mask));
-    }
-}
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_f2s_bridge_mark_replacements(
-    owner: *const c_void,
-    cx: *mut sift_abi::HostMemCtx,
-    new_gens: *const u64,
-    nnew: u32,
-) {
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_bridge_mark_replacements(owner, cx, new_gens, nnew));
-    }
-}
-#[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub(crate) unsafe fn sift_f2s_bridge_mark_unnamed(
-    owner: *const c_void,
-    cx: *mut sift_abi::HostMemCtx,
-    desc: *const PartDescGenPrefix,
-    part_id: u64,
-    dead: *const c_void,
-) {
-    unsafe {
-        let part_gen = (*desc).part_gen;
-        pg_global::result(|| sift_rs_f2b_bridge_mark_unnamed(owner, cx, desc.cast(), part_gen, part_id, dead));
     }
 }
 pub(crate) unsafe fn sift_scope_am_plan_impact(

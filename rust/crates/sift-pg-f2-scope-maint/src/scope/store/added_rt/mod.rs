@@ -5,7 +5,7 @@ use super::added_rows::CSiftF2ScopeAdded;
 use super::caches::CSiftScopeSpan;
 use super::map_cells::sift_rs_f2b_granule_cells;
 use super::pg_leaf::sift_pg_rel_locator_hash;
-use super::structs::{CScopeHandle, CScopeParts, CScopeRowSet};
+use super::structs::{CScopeParts, CScopeRowSet, ScopeHandle};
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SIFT_SCOPE_META_VER_V3, SIFT_SMETA_NATIVE_V3, SiftMeasMaskC, SiftScopeCubeAccC,
     SiftScopeDeltaStatsC, SiftScopeDirtyC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopePairMapC,
@@ -47,7 +47,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::zero::FromZeros;
 unsafe fn merge_added_cube_opt(
-    sc: &CScopeHandle,
+    sc: &ScopeHandle,
     key: i64,
     span: CSiftScopeSpan,
     out_ptr: *mut SiftScopeCubeAccC,
@@ -75,7 +75,7 @@ unsafe fn merge_added_cube_opt(
 }
 /* ---- 3. delta_serve & delta_range (100% pure Rust calling f2a_cube_ffi!) ---- */
 pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     key: i64,
     sh: *mut CSiftScopeShape,
     ue: &mut bool,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     rb: *const SiftScopeL2RootC,
     hr: bool,
     key: i64,
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     rb: *const SiftScopeL2RootC,
     hr: bool,
     key: i64,
@@ -238,7 +238,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     key: i64,
     q_ptr: *const CSiftScopeQueryNeeds,
     lo: i64,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     key: i64,
     nch: &mut u32,
     ms: &mut *mut i32,
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_months_live(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
-    sc_ptr: *const CScopeHandle,
+    sc_ptr: *const ScopeHandle,
     ue: &mut bool,
     tl: &mut i32,
     hdb: &mut bool,
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_meta_info(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_find_root_ord(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     key: i64,
     found: &mut bool,
     ord: &mut u32,
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_find_root_ord(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     kind: i32,
     rb: *const SiftScopeL2RootC,
     ord: u32,
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
-    sc_ptr: *const CScopeHandle,
+    sc_ptr: *const ScopeHandle,
     cand_ptr: *const SiftScopeCubeAccC,
     out_ptr: *mut SiftScopeCubeAccC,
     ids: &mut *const i64,
@@ -490,7 +490,7 @@ pub(crate) struct EmDayMemoKey {
     pub meas_mask: [u64; 2],
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
-    sc_ptr: *const CScopeHandle,
+    sc_ptr: *const ScopeHandle,
     d0: i32,
     d1: i32,
     ue: bool,
@@ -541,7 +541,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_em_scope_key(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_em_day_presence(
-    sc_ptr: *const CScopeHandle,
+    sc_ptr: *const ScopeHandle,
     eid: i64,
     d0: i32,
     d1: i32,
@@ -785,7 +785,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
                 let rb = *a.bufs.add((*gq).src as usize);
                 let off = (gq.offset_from(rows) as usize) * (nl as usize);
                 let dst = cells.add(off);
-                sift_pg_rowbuf_copy_cells(rb, (*gq).row as i32, leaves, nl, dst)?;
+                sift_pg_rowbuf_copy_cells(rb.cast(), (*gq).row as i32, leaves, nl, dst)?;
             }
             return Ok(());
         }

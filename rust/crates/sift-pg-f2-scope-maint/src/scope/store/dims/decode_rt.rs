@@ -5,8 +5,8 @@ use crate::f2::scope::common::{
 };
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{
-    CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_str_codes,
-    sift_pg_granule_strs, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
+    CF2Store, CGranuleView, CRowBuf, sift_pg_granule_ints, sift_pg_granule_str_codes, sift_pg_granule_strs,
+    sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
 };
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::dims::ent_slot::{
@@ -36,7 +36,7 @@ unsafe fn for_each_selected_dim(
     mut f: impl FnMut(usize, &crate::scope::store::cfg::structs::CScopeDimDesc, i32) -> Result<(), sift_host::SiftError>,
 ) {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
+    let sc = unsafe { &*p.sc };
     unsafe {
         crate::pg_result(p.rel, || {
             for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
 pub(crate) unsafe fn sift_f2s_dim_slab(p_ptr: *mut CScopeParts, rb_ptr: *const CRowBuf, row: i32, d: i32) -> i64 {
     unsafe {
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let desc = &sc.dim_desc[d as usize];
         let (leaf, rb, r) = (usize::from(desc.leaf as u16), &*rb_ptr, row as usize);
         match desc.kind {
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_f2s_dim_slab(p_ptr: *mut CScopeParts, rb_ptr: *const C
 }
 pub(crate) unsafe fn sift_f2s_dims_slab_exact(p: &CScopeParts, rb_ptr: *const CRowBuf, want: u32) -> u32 {
     unsafe {
-        let (sc, store, rb) = (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>(), &*rb_ptr);
+        let (sc, store, rb) = (&*p.sc, &*p.store.cast::<CF2Store>(), &*rb_ptr);
         let mut exact = want;
         for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
             if ((want >> d) & 1) == 0 {

@@ -136,14 +136,14 @@ pub unsafe fn sift_rs_f2b_rowset_index(p: *mut c_void, a: *mut c_void) -> Result
 impl CSiftF2sSink {
     pub(crate) unsafe fn single(
         out: *mut c_void,
-        sc: *const crate::scope::store::structs::CScopeCfg,
+        sc: *const crate::scope::store::cfg::structs::CScopeCfgFull,
     ) -> Result<Self, sift_host::SiftError> {
         let cfg = unsafe { &*sc };
         unsafe { crate::cube::cube::init_cube(out.cast(), cfg.shape) }?;
         Ok(Self { shape: cfg.shape, bin_cut: cfg.bin_cut.as_ptr(), one: out, day: ptr::null_mut(), d_lo: 0, nd: 0 })
     }
     pub fn days(
-        sc: &crate::scope::store::structs::CScopeCfg,
+        sc: &crate::scope::store::cfg::structs::CScopeCfgFull,
         d_lo: i32,
         nd: u32,
     ) -> Result<Self, sift_host::SiftError> {

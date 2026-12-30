@@ -493,7 +493,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
     }
     unsafe { sift_f2b_hook_cursor_close_run(scan_ptr) }?;
     #[cfg(feature = "testing")]
-    if unsafe { (*scan.cfg.cast::<super::structs::CScopeCfg>()).report_progress } {
+    if unsafe { (*scan.cfg.cast::<crate::scope::store::cfg::structs::CScopeCfgFull>()).report_progress } {
         let pid = unsafe { sift_pg_base::pg::externs::MyProcPid };
         debug1_str(&format!(
             "scope summary fold pid={pid} first={first} end={end} spans={} windows={} max={} peak={} dir={} zones={}",

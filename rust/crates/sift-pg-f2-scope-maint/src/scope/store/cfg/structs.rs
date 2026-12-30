@@ -15,7 +15,6 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_scope_spec_at, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct, sift_pg_split_ident,
     sift_pg_store_is_table, sift_pg_unsupported_member_err, sift_pg_utf8_valid, sift_pg_view_open_project,
 };
-use crate::scope::store::structs::CScopeCfg;
 /// Exact C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
 pub(crate) use crate::shared::CBuildSharedCodecs;
 pub(crate) use crate::shared::CColDef;
@@ -83,7 +82,6 @@ const _: () = {
     assert!(offset_of!(CScopeCfgFull, report_progress) == 3056);
     assert!(size_of::<CF2sGranView>() == 168);
     assert!(offset_of!(CF2sGranView, v) == 88);
-    assert!(size_of::<CScopeCfg>() == 3072);
 };
 pub(crate) use sift_f2_def_map_key as sift_pg_def_map_key;
 pub(crate) use sift_scope_time_leaf as sift_pg_scope_time_leaf;

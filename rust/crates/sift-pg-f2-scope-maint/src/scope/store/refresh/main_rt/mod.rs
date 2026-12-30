@@ -43,6 +43,9 @@ pub(crate) use crate::scope::store::lineage::api::{
     sift_f2s_refresh_parts,
 };
 pub(crate) use crate::scope::store::list::meas_rt::{sift_f2s_lists_buckets_match, sift_f2s_lists_of};
+pub(crate) use crate::scope::store::open::{
+    sift_f2s_base_bins_match, sift_f2s_cfg_rings_of, sift_f2s_ready, sift_f2s_stored_measures,
+};
 pub(crate) use crate::scope::store::ops_api::{
     sift_f2s_absorb, sift_f2s_diff_deltas, sift_f2s_diff_parts_with_mode, sift_f2s_mem_open, sift_f2s_mem_translate,
     sift_f2s_parts_meta, sift_f2s_refresh_budget_attach,
@@ -54,9 +57,6 @@ pub(crate) use crate::scope::store::refresh::exec::*;
 pub(crate) use crate::scope::store::refresh::parts::sift_f2s_refresh_parts_free;
 pub(crate) use crate::scope::store::rt::*;
 pub(crate) use crate::scope::store::scan_storage::sift_f2s_release_made_quiet;
-pub(crate) use crate::scope::store::scope_open_rt::{
-    sift_f2s_base_bins_match, sift_f2s_cfg_rings_of, sift_f2s_ready, sift_f2s_stored_measures,
-};
 pub(crate) use crate::scope::store::sibling_preagg_rt::{sift_f2s_sibling_preagg_close, sift_f2s_sibling_preagg_open};
 pub(crate) use crate::scope::store::storage_api::{
     sift_f2s_build_pairs, sift_f2s_commit_scopes_cas, sift_f2s_expect_refs, sift_f2s_key_map, sift_f2s_obj_append,

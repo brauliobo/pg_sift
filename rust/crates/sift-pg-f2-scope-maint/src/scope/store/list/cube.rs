@@ -1,5 +1,6 @@
 pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
+use crate::scope::store::structs::ScopeHandle;
 use core::mem::size_of;
 const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
 pub use crate::scope::store::list::cube_overlay::ListCubeDeltaOverlay;
@@ -30,10 +31,10 @@ pub unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> b
     unsafe { sift_f2b_hook_list_cube_clean(sc.cast()) }
 }
 pub unsafe fn sift_f2_scope_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
-    sift_f2b_hook_list_cube_read_raw(sc.cast(), false)
+    unsafe { sc.cast::<ScopeHandle>().as_ref() }.and_then(|sc| sift_f2b_hook_list_cube_read_raw(sc, false))
 }
-pub fn sift_f2_scope_member_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
-    sift_f2b_hook_list_cube_read_raw(sc.cast(), true)
+pub unsafe fn sift_f2_scope_member_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
+    unsafe { sc.cast::<ScopeHandle>().as_ref() }.and_then(|sc| sift_f2b_hook_list_cube_read_raw(sc, true))
 }
 pub unsafe fn sift_f2_scope_list_cube_overlay(
     sc: *const sift_abi::HostScope,

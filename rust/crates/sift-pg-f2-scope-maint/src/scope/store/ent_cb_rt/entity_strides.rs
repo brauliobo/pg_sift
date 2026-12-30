@@ -1,16 +1,14 @@
 use super::*;
+use crate::scope::store::structs::CScopeEntity;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn stride_rows(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32) -> *const CScopeRowsFull {
     unsafe {
         let slot_idx = s_ptr.offset_from((*p_ptr).s) as i32;
-        let (dec_slot, dec_g, dec_rows) = (
-            parts_field::<i32>(p_ptr, OFF_PARTS_DEC_SLOT),
-            parts_field::<u32>(p_ptr, OFF_PARTS_DEC_G),
-            parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_DEC_ROWS),
-        );
+        let (dec_slot, dec_g, dec_rows) =
+            ((&raw mut (*p_ptr).dec_slot), (&raw mut (*p_ptr).dec_g), (&raw mut (*p_ptr).dec_rows));
         if *dec_slot != slot_idx || *dec_g != g {
-            with_reset_child_cx(p_ptr, OFF_PARTS_DCX2, c"sift scope stride granule", || {
+            with_reset_child_cx(p_ptr, &raw mut (*p_ptr).dcx2, c"sift scope stride granule", || {
                 *dec_rows = sift_pg_base::zero::FromZeros::new_zeroed();
                 decode_sel(p_ptr, s_ptr, g, ptr::null(), 0, SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME, 0, dec_rows);
             });
@@ -24,14 +22,14 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let (mut tc0, mut tc1, mut time_col) = (0i32, 0i32, 0i32);
         sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut time_col);
         let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0i32);
         crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
-            let cx = ensure_parts_cx(p_ptr, OFF_PARTS_SCX, c"sift scope strides")?;
+            let cx = ensure_parts_cx(p_ptr, &raw mut (*p_ptr).scx, c"sift scope strides")?;
             sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res: Result<(), sift_host::SiftError> = (|| {
@@ -125,11 +123,7 @@ unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32
 unsafe extern "C" fn ent_dead_rows(arg: *mut c_void, gidx: u32, r_out: *mut CScopeRowsFull, map: *mut *const c_void) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
-        let (p, dcx_slot, dr_slot) = (
-            &*p_ptr,
-            parts_field::<*mut c_void>(p_ptr, OFF_PARTS_DCX),
-            parts_field::<*mut *mut CScopeRowsFull>(p_ptr, OFF_PARTS_DEAD_ROWS),
-        );
+        let (p, dcx_slot, dr_slot) = (&*p_ptr, (&raw mut (*p_ptr).dcx), (&raw mut (*p_ptr).dead_rows));
         if (*dr_slot).is_null() {
             let p_cx = sift_pg_mcxt_of(p_ptr);
             let last = &*p.s.add((p.n - 1) as usize);
@@ -176,7 +170,7 @@ unsafe extern "C" fn ent_dead_rows(arg: *mut c_void, gidx: u32, r_out: *mut CSco
                 &mut all,
             );
             drop(_mcxt);
-            let sc = &*p.sc.cast::<CScopeCfgFull>();
+            let sc = &*p.sc;
             let mut gathered = ptr::null_mut();
             let dcx = (*dcx_slot).cast();
             crate::pg_result(p.rel, || {
@@ -206,7 +200,7 @@ unsafe extern "C" fn ent_granule_rows(
 ) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
-        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+        let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let mut ords = ptr::null();
@@ -247,7 +241,7 @@ unsafe extern "C" fn ent_granule_cube(
 ) -> bool {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
-        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+        let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         *map = ptr::null();
@@ -277,7 +271,7 @@ unsafe extern "C" fn ent_ring_zone(arg: *mut c_void, gidx: u32, ring: u32, min: 
     sift_pg_base::ffi_catch_or!(false, {
         unsafe {
             let p_ptr = arg.cast::<CScopeParts>();
-            let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+            let sc = &*(*p_ptr).sc;
             let mut g = 0u32;
             let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
             let idx = (ring - 1) as usize;
@@ -334,9 +328,9 @@ unsafe extern "C" fn ent_scan_ring(
         }
     })
 }
-pub(crate) unsafe fn sift_f2s_entity(p_ptr: *mut CScopeParts) -> CScopeEntityFull {
+pub(crate) unsafe fn sift_f2s_entity(p_ptr: *mut CScopeParts) -> CScopeEntity {
     let p = unsafe { &*p_ptr };
-    CScopeEntityFull {
+    CScopeEntity {
         arg: p_ptr.cast(),
         live: (ent_live as *const u8).cast(),
         strides: (ent_strides as *const u8).cast(),

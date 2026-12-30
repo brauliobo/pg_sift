@@ -86,12 +86,6 @@ extern void sift_f2s_bridge_finish(int slot, bool committed);
 extern bool sift_f2s_bridge_fence(Relation rel, BlockNumber start, uint32 nblocks, FullTransactionId release);
 extern bool sift_f2s_bridge_needed(Relation rel);
 struct SiftPendDelIndex;
-typedef struct SiftBridgeUnnamed
-{
-	SiftPartDesc desc;
-	uint64		part_id;
-	const struct SiftPendDelIndex *dead;
-} SiftBridgeUnnamed;
 typedef struct SiftF2MemberRow
 {
 	int64		id;

@@ -2,7 +2,7 @@ use super::INVALID_BLOCK_NUMBER;
 use super::caches::{CSiftScopeSpan, sift_rs_f2b_tid_granules};
 use super::map_cells::{CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_granule_cells};
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
-use super::structs::{CScopeDv, CScopeHandle, CScopeParts, CScopeRowSet, CScopeSlot};
+use super::structs::{CScopeDv, CScopeParts, CScopeRowSet, CScopeSlot, ScopeHandle};
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeQueryNeedsC, SiftScopeReadMaskC};
 use crate::f2::cube::cube::{
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_set_index(
     a.key_off = ko;
     a.key_run = kr;
 }
-pub(crate) unsafe fn sift_f2b_hook_sc_parts(sc: *const CScopeHandle) -> *mut crate::scope::store::structs::CScopeParts {
+pub(crate) unsafe fn sift_f2b_hook_sc_parts(sc: *const ScopeHandle) -> *mut crate::scope::store::structs::CScopeParts {
     unsafe { (*sc).entity.arg }
 }
 pub(crate) unsafe fn sift_f2b_hook_parts_slot_ptr(p: *mut CScopeParts, idx: i32) -> *mut c_void {
@@ -210,21 +210,21 @@ pub(crate) fn sift_f2b_hook_gone_mark_clean(p: &mut CScopeParts) {
     p.gone_loaded = CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] };
     p.gone_read = true;
 }
-pub unsafe fn sift_f2b_hook_delta_mode_dirty(sc_ptr: *const CScopeHandle) -> bool {
+pub unsafe fn sift_f2b_hook_delta_mode_dirty(sc_ptr: *const ScopeHandle) -> bool {
     unsafe {
         let sc = &*sc_ptr;
         let p = &*sc.entity.arg;
         sc.nchanged > 0 || !p.added.is_null() || p.any_dirty
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_shape(sc_ptr: *const CScopeHandle, sh: *mut CSiftScopeShape) {
+pub(crate) unsafe fn sift_f2b_hook_delta_shape(sc_ptr: *const ScopeHandle, sh: *mut CSiftScopeShape) {
     unsafe {
         let sc = &*sc_ptr;
         let p = &*sc.entity.arg;
         ptr::write(sh, (*p.sc).shape);
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_delta_added_rank_info(sc_ptr: *const CScopeHandle, has: &mut bool) {
+pub(crate) unsafe fn sift_f2b_hook_delta_added_rank_info(sc_ptr: *const ScopeHandle, has: &mut bool) {
     unsafe {
         let sc = &*sc_ptr;
         let p = &*sc.entity.arg;
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_take_out(
     unsafe { sift_rs_f2a_scope_cube_take_out(d.cast(), s.cast(), q.cast::<SiftScopeQueryNeedsC>(), ok) }
 }
 pub(crate) unsafe fn sift_f2b_hook_delta_added_cube_span(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     k: i64,
     sp: CSiftScopeSpan,
     out: *mut c_void,
@@ -518,7 +518,7 @@ pub(crate) unsafe fn sift_f2b_hook_copy_cstr_in(
     })
 }
 pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
-    sc_ptr: *mut CScopeHandle,
+    sc_ptr: *mut ScopeHandle,
     cx: *mut HostMemCtx,
     out_cx: *mut HostMemCtx,
     ord: *const *const CSiftScopeNewest,

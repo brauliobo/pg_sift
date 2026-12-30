@@ -1,7 +1,7 @@
 use super::{call_host_out, storage};
 use crate::scope::store::abi::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord};
 use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl, CScopeMapMeasures};
-use crate::scope::store::scope_open_rt::CScopeLayoutFull;
+use crate::scope::store::open::CScopeLayoutFull;
 use crate::scope::store::slot_abi::CPlanSnapshot;
 use crate::scope::store::types::CSourcePage;
 use crate::shared::CSiftPartitionEntry;

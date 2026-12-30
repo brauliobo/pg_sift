@@ -10,7 +10,7 @@ use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
 use crate::scope::store::pg::phase_stats::{sift_pg_mcxt_of, sift_pg_w5a_store_time_cols};
 use crate::scope::store::scan_storage::CSiftScopeStorage;
-use crate::scope::store::slot_abi::{CScopeRowsFull, CScopeSlotFull};
+use crate::scope::store::slot_abi::CScopeRowsFull;
 use crate::scope::store::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
 use core::ffi::c_void;
 use core::ptr;
@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_pg_storage_cfg_build(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::scope_open_rt::sift_f2s_storage_cfg(st, store.cast(), ord, cfg.cast());
+            crate::scope::store::open::sift_f2s_storage_cfg(st, store.cast(), ord, cfg.cast());
         })
     }
 }
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_pg_scope_object_open(
 }
 pub(crate) unsafe fn sift_pg_slot_phys_direct(
     p: *mut crate::scope::store::structs::CScopeParts,
-    s: *mut CScopeSlotFull,
+    s: *mut CScopeSlot,
     leaf: i32,
     direct_only: bool,
     phys_out: *mut i32,

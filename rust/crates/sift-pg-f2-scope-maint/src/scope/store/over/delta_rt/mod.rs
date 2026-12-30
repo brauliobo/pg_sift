@@ -2,7 +2,7 @@ use crate::host::sift_pin_cache_unpin;
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::api::sift_f2s_predicate_slab;
-use crate::scope::store::cfg::structs::{CRowBuf, CScopeCfgFull, base_measures_of, sift_pg_store_is_table};
+use crate::scope::store::cfg::structs::{CRowBuf, base_measures_of, sift_pg_store_is_table};
 use crate::scope::store::cow::api::sift_scope_slab_cache_put;
 use crate::scope::store::dims::decode_rt::{sift_f2s_dim_slab, sift_f2s_dims_slab_exact};
 use crate::scope::store::ent_rt::sift_f2s_owns_any;
@@ -24,12 +24,12 @@ use crate::scope::store::over::rt::{sift_f2s_added_slab_rows, sift_f2s_rowset_ne
 use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
-    CCachedSlabRef, CChainStamp, CScopeRowSetFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS, OFF_PARTS_NEED_COMPLETE_MAPS,
-    OFF_PARTS_XC, parts_field, scale_time_i64, sift_pg_w5a_dv_stamp, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_in_xact_xid,
-    sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pend_del_stamp,
-    sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc,
-    sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
+    CCachedSlabRef, CChainStamp, scale_time_i64, sift_pg_w5a_dv_stamp, sift_pg_w5a_f2_rel_hash,
+    sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has,
+    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent,
+    sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
 };
+use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 use crate::scope::store::types::sift_pg_rel_locator_copy;
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
@@ -57,7 +57,7 @@ pub(crate) fn max_fxid(a: u64, b: u64) -> u64 {
 }
 pub(crate) unsafe fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
     unsafe {
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let why = if !sift_pg_w5a_snap_is_mvcc(p.snap) {
             Some(c"not_mvcc")
         } else if sift_pg_w5a_in_xact_xid() {
@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_f2s_snap_cacheable(p: &CScopeParts) -> bool {
     }
 }
 pub(crate) unsafe fn slot_dv_stamp(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> CChainStamp {
-    let s = unsafe { &mut *s_ptr.cast::<CScopeSlotFull>() };
+    let s = unsafe { &mut *s_ptr };
     if !s.dv_stamp_read {
         if s.d.dv_blk == INVALID_BLOCK_NUMBER {
             s.dv_stamp = CChainStamp::default();
@@ -91,7 +91,7 @@ pub(crate) unsafe fn slot_dv_stamp(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSl
     s.dv_stamp
 }
 pub(crate) unsafe fn sift_f2s_added_part_cached(
-    a_ptr: *mut CScopeRowSetFull,
+    a_ptr: *mut CScopeRowSet,
     p_ptr: *mut CScopeParts,
     slot: i32,
     key_out: &mut CSiftSlabCacheKey,
@@ -99,8 +99,8 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
     unsafe {
         let p = &*p_ptr;
         let s_ptr = p.s.add(slot as usize);
-        let s = &*s_ptr.cast::<CScopeSlotFull>();
-        let list_meas = *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS);
+        let s = &*s_ptr;
+        let list_meas = (*p_ptr).list_meas;
         let has_tail_cd = s.partition >= 0 && !p.tails.is_null() && (*p.tails.add(s.partition as usize)).has_col_delta;
         let cacheable = s.d.level < 2
             && s.d.nrows <= u64::from(SIFT_SLAB_CACHE_MAX_ROWS)
@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
         let dv = slot_dv_stamp(p_ptr, s_ptr);
         let mut loc = CRelFileLocator::default();
         sift_pg_rel_locator_copy(p.rel, &mut loc);
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let key = CSiftSlabCacheKey {
             locator: loc,
             summary: CRelFileLocator::default(),
@@ -176,21 +176,21 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
     }
 }
 pub(crate) unsafe fn sift_f2s_cache_added_part(
-    a: *const CScopeRowSetFull,
+    a: *const CScopeRowSet,
     p_ptr: *mut CScopeParts,
     s_ptr: *const CScopeSlot,
     key: &CSiftSlabCacheKey,
     at: u32,
 ) {
     unsafe {
-        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
+        let (p, s) = (&*p_ptr, &*s_ptr);
         let xmin = sift_pg_vis_snap_xmin(p.snap);
         let dv_xid = s.dv_stamp.max_xid;
         let settled = sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), xmin)
             && (s.d.dv_blk == INVALID_BLOCK_NUMBER
                 || (u32::from(s.d.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0
                 || (dv_xid != 0 && dv_xid < xmin));
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let mut v: CScopeSlabCacheEntry = FromZeros::new_zeroed();
         sift_rs_f2b_rowset_to_cache_entry(a.cast(), at, sc.nrings as u8, (&raw mut v).cast());
         sift_scope_slab_cache_put(key, p.snap, settled, max_fxid(dv_xid, s.d.max_xid), (&raw const v).cast());
@@ -211,7 +211,7 @@ pub(crate) unsafe fn slab_exact(
     span: &CSiftScopeSpan,
 ) -> CSlabExact {
     let p = unsafe { &*p_ptr };
-    let (sc, rb) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr) };
+    let (sc, rb) = unsafe { (&*p.sc, &*rb_ptr) };
     let tl = sc.time_leaf;
     let mut x = CSlabExact { path: want.path, dim: 0, _pad: 0, map: CSiftMeasMask::default() };
     for m in 0..usize::from(sc.shape.nmeas).min(128) {
@@ -251,7 +251,7 @@ pub(super) fn slab_exact_covers(have: CSlabExact, need: CSlabExact) -> bool {
 #[inline]
 pub(crate) unsafe fn query_exact_need(p_ptr: *const CScopeParts) -> CSlabExact {
     let p = unsafe { &*p_ptr };
-    let list_meas = unsafe { *parts_field::<CSiftMeasMask>(p_ptr.cast_mut(), OFF_PARTS_LIST_MEAS) };
+    let list_meas = unsafe { (*p_ptr.cast_mut()).list_meas };
     CSlabExact { path: p.path_meas, dim: p.need.dim_mask, _pad: 0, map: p.map_meas.or(list_meas) }
 }
 pub(crate) unsafe fn sift_f2s_rows_exact(p_ptr: *const CScopeParts, rb: *const CRowBuf) -> bool {
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_f2s_rows_exact(p_ptr: *const CScopeParts, rb: *const C
         let p = &*p_ptr;
         let need = query_exact_need(p_ptr);
         slab_exact_covers(slab_exact(p_ptr, rb, need, &p.added_span), need)
-            && (!(*parts_field::<bool>(p_ptr.cast_mut(), OFF_PARTS_NEED_COMPLETE_MAPS)) || {
+            && (!((*p_ptr.cast_mut()).need_complete_maps) || {
                 sift_f2s_maps_slab_complete(p_ptr.cast(), rb.cast(), &p.added_span)
             })
     }
@@ -287,7 +287,7 @@ pub(crate) unsafe fn cache_slab_entry(
             return;
         }
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let nbase = base_measures_of(sc).max(0) as usize;
         let mut val: CScopeSlabCacheEntry = FromZeros::new_zeroed();
         val.columns.nmeas = nbase as u16;
@@ -327,7 +327,7 @@ pub(crate) unsafe fn cache_slab_entry(
             let rb_xmin = rb.xmin.cast_const();
             let rb_cmin = rb.cmin.cast_const();
             let rb_tid = rb.tid.cast_const();
-            let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
+            let xc = (&raw mut (*p_ptr).xc).cast::<c_void>();
             let float_mm = CSiftMeasMask { w: sc.shape.float_meas.w };
             let rb_tid_s = sift_pg_base::guard::opt_slice(rb_tid, rb.n as usize);
             let rb_xmin_s = sift_pg_base::guard::opt_slice(rb_xmin, rb.n as usize);
@@ -407,7 +407,7 @@ pub(crate) unsafe fn slab_owns_any_cb(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_f2s_added_slab_cached(
-    a_ptr: &mut *mut CScopeRowSetFull,
+    a_ptr: &mut *mut CScopeRowSet,
     p_ptr: *mut CScopeParts,
     e_ptr: *const CSiftPartitionEntry,
     tv_ptr: *const CSiftPartTailView,
@@ -418,12 +418,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
 ) -> bool {
     unsafe {
         let p = &*p_ptr;
-        let (sc, e, tv, list_meas) = (
-            &*p.sc.cast::<CScopeCfgFull>(),
-            &*e_ptr,
-            &*tv_ptr,
-            *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS),
-        );
+        let (sc, e, tv, list_meas) = (&*p.sc, &*e_ptr, &*tv_ptr, (*p_ptr).list_meas);
         let can_cache = sift_f2s_snap_cacheable(&*p_ptr) && !p.map_meas.any() && !list_meas.any();
         let snap_xmin = if can_cache { sift_pg_vis_snap_xmin(p.snap) } else { 0 };
         let mut key = CSiftSlabCacheKey::default();

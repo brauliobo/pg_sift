@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopePairMapC};
 use crate::scope::store::Phase;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::pg::phase_stats::{sift_pg_w4_index_close_nolock, sift_pg_w4_table_close_nolock};
 use crate::scope::store::pg::probe::*;
 use crate::scope::store::spool::ScopeSpool;
@@ -224,7 +223,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     unsafe {
         *out = ptr::null_mut();
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let (prel, ix, att_a, att_b) =
             crate::scope::store::pg::probe::open_pair_rel_and_bt(p.heap, ow.cast(), sc.spec)?;

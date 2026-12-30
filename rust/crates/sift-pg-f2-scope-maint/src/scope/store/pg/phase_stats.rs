@@ -9,8 +9,6 @@ use crate::scope::store::pg::reads;
 #[cfg(feature = "testing")]
 use crate::scope::store::pg::test_sql;
 #[cfg(feature = "testing")]
-use crate::scope::store::slot_rt;
-#[cfg(feature = "testing")]
 use crate::scope::store::stats_test;
 #[cfg(feature = "testing")]
 use crate::scope::store::stats_test::{
@@ -77,12 +75,6 @@ pub(crate) fn sift_pg_opt_stats_set(dset_bytes: i64, lazy_bytes: i64) {
     {
         let _ = (dset_bytes, lazy_bytes);
     }
-}
-pub(crate) fn sift_pg_meta_probe_step() {
-    #[cfg(feature = "testing")]
-    unsafe {
-        *slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr() += 1
-    };
 }
 pub(crate) fn count_flipped_refresh() {
     with_refreshes(|r| r.prebuilt_flipped += 1);

@@ -1,87 +1,91 @@
 use super::caches::CSiftScopeSpan;
+use super::sibling_preagg_rt::CPreaggPart;
+use super::slot_abi::{CCachedSlabRef, CChainStamp, CScopeRowsFull, CSiftZone};
+use super::types::CGenMap;
 use crate::f2::cube::abi::{
-    SiftScopeMetaC, SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC, SiftScopeShapeC,
+    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeGranSourceC, SiftScopeMetaC, SiftScopeMonthTableC,
+    SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC, SiftScopeShapeC,
 };
+use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
+use crate::scope::store::cfg::structs::{CRowBuf, CScopeCfgFull};
+use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
-use crate::shared::CSiftPartTailView;
-use core::ffi::c_void;
+use crate::shared::{CSiftPartTailView, CXidCache};
+use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use sift_abi::ffi::CRelFileLocator;
+use sift_abi::HostMemCtx;
+use sift_abi::ffi::CSiftGranuleDesc;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftScopeEntity` (168 bytes).
 #[repr(C)]
-#[derive(Debug)]
-pub struct CScopeEntity {
-    pub arg: *mut crate::scope::store::structs::CScopeParts,
-    pub _pad0: [u8; 96],
+#[derive(Copy, Clone)]
+pub(crate) struct CScopeEntity {
+    pub arg: *mut CScopeParts,
+    pub live: *const c_void,
+    pub strides: *const c_void,
+    pub scan_stride: *const c_void,
+    pub member_cube: *const c_void,
+    pub part_dirty: *const c_void,
+    pub dead_count: *const c_void,
+    pub dead_rows: *const c_void,
+    pub granule_rows: *const c_void,
+    pub granule_cube: *const c_void,
+    pub owns: *const c_void,
+    pub ring_zone: *const c_void,
+    pub scan_ring: *const c_void,
     pub added_cube: *const c_void,
-    pub _pad1: [u8; 56],
+    pub added_months: *const c_void,
+    pub gone_cube: *const c_void,
+    pub owns_count: *const c_void,
+    pub members_cubes: *const c_void,
+    pub old_owns: *const c_void,
+    pub any_dirty: *const c_void,
+    pub meta_excl_covered: bool,
+    pub _pad: [u8; 7],
 }
-/// Exact C ABI mirror of `SiftF2Scope` (23056 bytes).
+/// Exact C ABI mirror of `SiftF2Scope` (23096 bytes).
 #[repr(C)]
-#[derive(Debug)]
-pub struct CScopeHandle {
-    pub patched_leaves: *const bool,
-    pub summary: *mut c_void,
-    pub rel: *mut sift_abi::HostRel,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub ord: i32,
-    pub _pad0: u32,
-    pub meta: SiftScopeMetaC,
-    pub changed: *mut i64,
-    pub nchanged: u32,
+pub struct ScopeHandle {
+    pub(crate) patched_leaves: *const bool,
+    pub(crate) summary: *mut c_void,
+    pub(crate) rel: *mut sift_abi::HostRel,
+    pub(crate) cx: *mut sift_abi::HostMemCtx,
+    pub(crate) ord: i32,
+    pub(crate) _pad0: u32,
+    pub(crate) meta: SiftScopeMetaC,
+    pub(crate) changed: *mut i64,
+    pub(crate) nchanged: u32,
+    pub(crate) _pad1: u32,
+    pub(crate) entity: CScopeEntity,
+    pub(crate) source: SiftScopeGranSourceC,
+    pub(crate) snap: *mut sift_abi::HostSnap,
+    pub(crate) max_part_gen: u64,
+    pub(crate) heap: *mut sift_abi::HostRel,
+    pub(crate) member_leaf: i32,
+    pub(crate) dset_filter_meas: i32,
+    pub(crate) nrings: i32,
+    pub(crate) ring_col: [i32; 4],
+    pub(crate) _pad2: u32,
+}
+impl core::fmt::Debug for ScopeHandle {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ScopeHandle").field("ord", &self.ord).finish_non_exhaustive()
+    }
+}
+/// Exact C ABI mirror of `SiftF2ScopeExcl` (32 bytes).
+#[repr(C)]
+#[derive(Copy, Clone)]
+pub(crate) struct CScopeExcl {
+    pub slot: i32,
+    pub g: u32,
+    pub for_summary: bool,
+    pub _pad0: [u8; 3],
+    pub view: i32,
+    pub n: u32,
     pub _pad1: u32,
-    pub entity: CScopeEntity,
-    pub source_arg: *mut c_void,
-    pub _source_rest: [u8; 56],
-    pub snap: *mut sift_abi::HostSnap,
-    pub max_part_gen: u64,
-    pub heap: *mut sift_abi::HostRel,
-    pub member_leaf: i32,
-    pub dset_filter_meas: i32,
-    pub nrings: i32,
-    pub ring_col: [i32; 4],
-    pub _pad2: u32,
+    pub rows: *mut u16,
 }
-/// Exact C ABI mirror of `SiftF2ScopeCfg` (3072 bytes).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CScopeCfg {
-    pub ord: i32,
-    pub summary: CRelFileLocator,
-    pub owner: *mut c_void,
-    pub spec: *const c_void,
-    pub mem: *mut c_void,
-    pub member_leaf: i32,
-    pub time_leaf: i32,
-    pub time_unit: i64,
-    pub topk: i32,
-    pub _pad0: [u8; 44],
-    pub shape: SiftScopeShapeC,
-    pub nrings: i32,
-    pub ring_leaf: [i32; 3],
-    pub _ring_unit: [i64; 3],
-    pub meas_leaf: [i32; 128],
-    pub path_meas: CSiftMeasMask,
-    pub map_meas: *const c_void,
-    pub list_meas: *const c_void,
-    pub list_slot_mask: CSiftMeasMask,
-    pub dset_filter_meas: i32,
-    pub _pad1: u32,
-    pub bin_cut: [[f64; 2]; 128],
-    pub dim_leaf: [i32; 8],
-    pub _rest0: [u8; 192],
-    pub report_progress: bool,
-    pub _rest1: [u8; 15],
-}
-/// Exact C ABI mirror of `SiftF2ScopeSpanMask` (48 bytes).
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub(crate) struct CScopeSpanMask {
-    pub span: CSiftScopeSpan,
-    pub mask: SiftScopeReadMaskC,
-}
-/// Exact C ABI mirror of `SiftF2ScopeSlot` (1112 bytes).
+/// Exact C ABI mirror of `SiftF2ScopeSlot` (full 1112 bytes with all Wave 5A fields).
 #[repr(C)]
 pub(crate) struct CScopeSlot {
     pub part_gen: u64,
@@ -93,13 +97,20 @@ pub(crate) struct CScopeSlot {
     pub _pad0: u32,
     pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub map: *mut c_void,
-    pub _pad1: [u8; 24],
-    pub excl_zones: *mut c_void,
+    pub map_read: bool,
+    pub _pad1: [u8; 7],
+    pub gdir: *mut CSiftGranuleDesc,
+    pub zones: *mut *mut CSiftZone,
+    pub excl_zones: *mut CSiftZone,
     pub excl_all_null: bool,
     pub dirty: bool,
     pub _pad2: [u8; 6],
     pub dv: *mut CScopeDv,
-    pub _pad3: [u8; 40],
+    pub dv_stream_len: u32,
+    pub dv_read: bool,
+    pub dv_stamp_read: bool,
+    pub _pad3: [u8; 2],
+    pub dv_stamp: CChainStamp,
     pub bridge_dead: *const c_void,
     pub px: *const c_void,
     pub tix: *mut c_void,
@@ -114,36 +125,56 @@ pub(crate) struct CScopeSlot {
     pub _pad5: [u8; 3],
     pub replaced: *mut u64,
     pub nreplaced: u32,
-    pub _pad5b: [u8; 4],
+    pub _pad5b: u32,
     pub map_code_known: CSiftMeasMask,
     pub map_code: [i32; 128],
     pub map_codes: *mut c_void,
-    pub _pad6: [u8; 32],
+    pub exc_read: bool,
+    pub _pad6: [u8; 3],
+    pub nexc: u32,
+    pub exc: *const CVariantExcSummary,
+    pub preagg: *const CPreaggPart,
+    pub preagg_read: bool,
+    pub _pad6b: [u8; 7],
     pub scan: *mut c_void,
     pub window: *mut sift_abi::HostMemCtx,
-    pub _pad7: [u8; 8],
+    pub first: u32,
+    pub count: u32,
     pub end: u32,
-    pub _pad8: [u8; 4],
+    pub _pad8: u32,
+}
+/// Exact C ABI mirror of `SiftF2ScopeSpanMask` (48 bytes).
+#[derive(Copy, Clone, Debug)]
+#[repr(C)]
+pub(crate) struct CScopeSpanMask {
+    pub span: CSiftScopeSpan,
+    pub mask: SiftScopeReadMaskC,
 }
 /// Exact C ABI mirror of `SiftF2ScopeParts` (7728 bytes).
 #[repr(C)]
-#[derive(Debug)]
 pub struct CScopeParts {
     pub(crate) predicate: *mut c_void,
     pub(crate) rel: *mut sift_abi::HostRel,
     pub(crate) store: *mut sift_pg_table::types::CSiftF2Store,
-    pub sc: *const CScopeCfg,
+    pub sc: *const CScopeCfgFull,
     pub(crate) s: *mut CScopeSlot,
     pub(crate) n: i32,
     pub(crate) nadd: i32,
     pub(crate) cap: i32,
     pub(crate) any_dirty: bool,
     pub(crate) bridged: bool,
-    pub(crate) _pad0: [u8; 2],
     pub(crate) bridge_rows: u32,
-    pub(crate) _pad1: u32,
-    pub(crate) gcx: *mut sift_abi::HostMemCtx,
-    pub(crate) _pad2: [u8; 2472],
+    pub(crate) gcx: *mut HostMemCtx,
+    pub(crate) xcx: *mut HostMemCtx,
+    pub(crate) scx: *mut HostMemCtx,
+    pub(crate) dcx: *mut HostMemCtx,
+    pub(crate) dead_rows: *mut *mut CScopeRowsFull,
+    pub(crate) dcx2: *mut HostMemCtx,
+    pub(crate) dec_rows: CScopeRowsFull,
+    pub(crate) dec_slot: i32,
+    pub(crate) dec_g: u32,
+    pub(crate) gen_map: CGenMap,
+    pub(crate) gen_map_n: i32,
     pub(crate) snap: *mut sift_abi::HostSnap,
     pub(crate) heap: *mut sift_abi::HostRel,
     pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
@@ -151,57 +182,74 @@ pub struct CScopeParts {
     pub(crate) pm_object: *mut c_void,
     pub(crate) pair_unknown: *const i64,
     pub(crate) npair_unknown: u32,
-    pub(crate) _pad3a: u32,
     pub(crate) pair_changed: *const i64,
     pub(crate) npair_changed: u32,
-    pub(crate) _pad3b: u32,
     pub(crate) meta: *const SiftScopeMetaC,
     pub(crate) absorbed: *mut c_void,
     pub(crate) absorbed_old: *mut c_void,
     pub(crate) view: i32,
-    pub(crate) _pad4a: u32,
     pub(crate) views: [[u64; 2]; 3],
     pub(crate) dim_plan: *const c_void,
     pub(crate) fkeys: *const i64,
     pub(crate) nfkeys: u32,
-    pub(crate) _pad5: u32,
     pub(crate) changed: *const i64,
     pub(crate) nchanged: u32,
-    pub(crate) _pad6: u32,
     pub(crate) key_edits: *mut c_void,
     pub(crate) nkey_edits: u32,
-    pub(crate) _pad7a: u32,
     pub(crate) membership_epoch: u64,
     pub(crate) pair_gen: u64,
-    pub(crate) _pad8: [u8; 3336],
+    pub(crate) all: SiftScopeCubeAccC,
+    pub(crate) months: SiftScopeMonthTableC,
+    pub(crate) days: SiftScopeDayTableC,
+    pub(crate) cube_live: bool,
+    pub(crate) last_cx: *mut HostMemCtx,
+    pub(crate) last_gidx: u32,
+    pub(crate) has_last_gidx: bool,
+    pub(crate) last_view: i32,
+    pub(crate) last_rows: CScopeRowsFull,
+    pub(crate) mem_cx: *mut HostMemCtx,
+    pub(crate) mem_gidx: u32,
+    pub(crate) has_mem_gidx: bool,
+    pub(crate) mem_n: u32,
+    pub(crate) mem_vals: *const i64,
+    pub(crate) mem_nulls: *const u8,
+    pub(crate) batch_cx: *mut HostMemCtx,
+    pub(crate) batch_slot: i32,
+    pub(crate) batch_g0: u32,
+    pub(crate) batch_g1: u32,
+    pub(crate) batch_headers: *mut c_char,
     pub(crate) batch_mem: *mut c_void,
     pub(crate) build: *mut crate::cube::abi::RustScopeBuild,
     pub(crate) meta_dual_excl: bool,
     pub(crate) meta_excl_covered: bool,
     pub(crate) need_summary_excl: bool,
-    pub(crate) _pad9: [u8; 5],
     pub(crate) path_meas: CSiftMeasMask,
     pub(crate) map_meas: CSiftMeasMask,
     pub(crate) map_strings: *mut c_void,
     pub(crate) sibling_preagg: *mut c_void,
-    pub(crate) _pad10: [u8; 24],
+    pub(crate) list_meas: CSiftMeasMask,
+    pub(crate) need_complete_maps: bool,
     pub(crate) need: SiftScopeNeedMaskC,
     pub(crate) added_span: CSiftScopeSpan,
     pub(crate) keys_mask: [CScopeSpanMask; 2],
     pub(crate) keys_mask_next: u32,
     pub(crate) excl_leaf: i32,
-    pub(crate) _pad11: [u8; 1056],
+    pub(crate) xcache: [CScopeExcl; SIFT_F2S_EXCL_SLOTS],
+    pub(crate) xscratch: *mut u16,
+    pub(crate) xc: CXidCache,
     pub(crate) added: *mut CScopeRowSet,
     pub(crate) gone: *mut CScopeRowSet,
-    pub(crate) gone_cx: *mut sift_abi::HostMemCtx,
+    pub(crate) gone_cx: *mut HostMemCtx,
     pub(crate) gone_span: CSiftScopeSpan,
     pub(crate) gone_loaded: CSiftScopeSpan,
     pub(crate) gone_many: bool,
-    pub(crate) _pad12a: [u8; 7],
-    pub(crate) cd_cx: *mut sift_abi::HostMemCtx,
-    pub(crate) _pad12b: [u8; 32],
+    pub(crate) cd_cx: *mut HostMemCtx,
+    pub(crate) cd_slot: *mut CScopeSlot,
+    pub(crate) cd: *mut c_void,
+    pub(crate) live_overlay: bool,
+    pub(crate) skipped_missing: bool,
+    pub(crate) read_slab: *mut bool,
     pub(crate) has_replacements: bool,
-    pub(crate) _pad12c: [u8; 7],
     pub(crate) patched_leaves: *mut bool,
     pub(crate) moved: *mut c_void,
     pub(crate) tails: *const CSiftPartTailView,
@@ -210,21 +258,30 @@ pub struct CScopeParts {
     pub(crate) _mr_pad: u32,
     pub(crate) mr_version: u64,
     pub(crate) _mr_rest: [u8; 8],
-    pub(crate) part_id_map: crate::scope::store::types::CGenMap,
-    pub(crate) _pad13: [u8; 16],
+    pub(crate) part_id_map: CGenMap,
+    pub(crate) px_part: *mut *const c_void,
+    pub(crate) px_built: *mut bool,
     pub(crate) gone_read: bool,
-    pub(crate) _pad14: [u8; 31],
+    pub(crate) live_sig_ready: bool,
+    pub(crate) live_dv_sig: u64,
+    pub(crate) live_all_settled: bool,
+    pub(crate) live_settled_after: u64,
     pub(crate) lazy_v3: bool,
-    pub(crate) _pad15: [u8; 7],
-    pub(crate) lazy_old: *const crate::cube::abi::SiftScopeMetaC,
+    pub(crate) lazy_old: *const SiftScopeMetaC,
     pub(crate) lazy_loaded: *mut bool,
     pub(crate) slot_order: *mut i32,
     pub(crate) lazy_extra_rows: u64,
 }
+impl core::fmt::Debug for CScopeParts {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("CScopeParts").field("n", &self.n).finish_non_exhaustive()
+    }
+}
 sift_pg_base::from_zeros!(CScopeParts);
 pub use sift_pg_f2_storage::host::CScopeKeyDecl;
-/// Exact C ABI mirror of `struct SiftF2ScopeRowSet` (4848 bytes).
+/// Exact C ABI mirror of `SiftF2ScopeRowSet` (4848 bytes) with full fields.
 #[repr(C)]
+#[derive(Debug)]
 pub(crate) struct CScopeRowSet {
     pub n: u32,
     pub cap: u32,
@@ -235,7 +292,10 @@ pub(crate) struct CScopeRowSet {
     pub _pad0: [u8; 7],
     pub ring: [*mut i64; 3],
     pub ring_null: [*mut u8; 3],
-    pub _pad1: [u8; 2120],
+    pub tid: *mut u64,
+    pub dim: [*mut i64; 8],
+    pub meas: [*mut i64; 128],
+    pub meas_null: [*mut u8; 128],
     pub rows: SiftScopeRowsFullC,
     pub nruns: u32,
     pub _pad2: u32,
@@ -245,14 +305,21 @@ pub(crate) struct CScopeRowSet {
     pub key_val: *mut i64,
     pub key_off: *mut u32,
     pub key_run: *mut u32,
-    pub _pad4: [u8; 128],
+    pub shape: SiftScopeShapeC,
+    pub sc: *const CScopeCfgFull,
+    pub need: SiftScopeNeedMaskC,
     pub src: *mut u32,
     pub g: *mut u32,
     pub row: *mut u32,
-    pub bufs: *mut *mut c_void,
-    pub _pad5: [u8; 8],
-    pub cslabs: *mut c_void,
-    pub _pad6: [u8; 24],
+    pub bufs: *mut *mut CRowBuf,
+    pub nbufs: u32,
+    pub _pad5: u32,
+    pub cslabs: *mut CCachedSlabRef,
+    pub ncslabs: u32,
+    pub cur_slot: i32,
+    pub cur_g: u32,
+    pub _pad6: u32,
+    pub only_keys: *mut CScopeParts,
 }
 /// Exact C ABI mirror of `SiftDvDeltaEntry` (2160 bytes).
 #[repr(C)]
@@ -312,18 +379,12 @@ pub(crate) struct CScopeDv {
 const _: () = {
     assert!(size_of::<CScopeEntity>() == 168);
     assert!(offset_of!(CScopeEntity, added_cube) == 104);
-    assert!(size_of::<CScopeHandle>() == 23096);
-    assert!(offset_of!(CScopeHandle, meta) == 40);
-    assert!(offset_of!(CScopeHandle, changed) == 22792);
-    assert!(offset_of!(CScopeHandle, entity) == 22808);
-    assert!(offset_of!(CScopeHandle, source_arg) == 22976);
-    assert!(offset_of!(CScopeHandle, dset_filter_meas) == 23068);
-    assert!(size_of::<CScopeCfg>() == 3072);
-    assert!(offset_of!(CScopeCfg, shape) == 104);
-    assert!(offset_of!(CScopeCfg, nrings) == 176);
-    assert!(offset_of!(CScopeCfg, map_meas) == 744);
-    assert!(offset_of!(CScopeCfg, bin_cut) == 784);
-    assert!(offset_of!(CScopeCfg, report_progress) == 3056);
+    assert!(size_of::<ScopeHandle>() == 23096);
+    assert!(offset_of!(ScopeHandle, meta) == 40);
+    assert!(offset_of!(ScopeHandle, changed) == 22792);
+    assert!(offset_of!(ScopeHandle, entity) == 22808);
+    assert!(offset_of!(ScopeHandle, source) == 22976);
+    assert!(offset_of!(ScopeHandle, dset_filter_meas) == 23068);
     assert!(size_of::<CScopeSlot>() == 1112);
     assert!(offset_of!(CScopeSlot, scan) == 1080);
     assert!(offset_of!(CScopeSlot, window) == 1088);
@@ -383,7 +444,6 @@ const _: () = {
     assert!(offset_of!(CScopeParts, gone_many) == 7504);
     assert!(offset_of!(CScopeParts, tails) == 7576);
     assert!(offset_of!(CScopeParts, mr_entries) == 7584);
-    assert!(offset_of!(CScopeParts, gone_read) == 7656);
     assert!(size_of::<CScopeRowSet>() == 4848);
     assert!(offset_of!(CScopeRowSet, ring) == 40);
     assert!(offset_of!(CScopeRowSet, rows) == 2208);
@@ -403,6 +463,64 @@ const _: () = {
     assert!(offset_of!(CScopeDv, ndirty) == 20);
     assert!(offset_of!(CScopeDv, gran) == 40);
     assert!(size_of::<CScopeDvGran>() == 40);
+    assert!(size_of::<CScopeExcl>() == 32);
+    assert!(offset_of!(CScopeSlot, map_read) == 360);
+    assert!(offset_of!(CScopeSlot, gdir) == 368);
+    assert!(offset_of!(CScopeSlot, dv_stream_len) == 408);
+    assert!(offset_of!(CScopeSlot, dv_stamp) == 416);
+    assert!(offset_of!(CScopeSlot, exc_read) == 1048);
+    assert!(offset_of!(CScopeSlot, preagg) == 1064);
+    assert!(offset_of!(CScopeSlot, first) == 1096);
+    assert!(offset_of!(CScopeRowSet, tid) == 88);
+    assert!(offset_of!(CScopeRowSet, meas) == 160);
+    assert!(offset_of!(CScopeRowSet, shape) == 4648);
+    assert!(offset_of!(CScopeRowSet, sc) == 4720);
+    assert!(offset_of!(CScopeRowSet, only_keys) == 4840);
+    assert!(offset_of!(CScopeParts, xcx) == 72);
+    assert!(offset_of!(CScopeParts, scx) == 80);
+    assert!(offset_of!(CScopeParts, dcx) == 88);
+    assert!(offset_of!(CScopeParts, dead_rows) == 96);
+    assert!(offset_of!(CScopeParts, dcx2) == 104);
+    assert!(offset_of!(CScopeParts, dec_rows) == 112);
+    assert!(offset_of!(CScopeParts, dec_slot) == 2504);
+    assert!(offset_of!(CScopeParts, dec_g) == 2508);
+    assert!(offset_of!(CScopeParts, gen_map) == 2512);
+    assert!(offset_of!(CScopeParts, gen_map_n) == 2536);
+    assert!(offset_of!(CScopeParts, all) == 2768);
+    assert!(offset_of!(CScopeParts, months) == 3432);
+    assert!(offset_of!(CScopeParts, days) == 3480);
+    assert!(offset_of!(CScopeParts, cube_live) == 3608);
+    assert!(offset_of!(CScopeParts, last_cx) == 3616);
+    assert!(offset_of!(CScopeParts, last_gidx) == 3624);
+    assert!(offset_of!(CScopeParts, has_last_gidx) == 3628);
+    assert!(offset_of!(CScopeParts, last_view) == 3632);
+    assert!(offset_of!(CScopeParts, last_rows) == 3640);
+    assert!(offset_of!(CScopeParts, mem_cx) == 6032);
+    assert!(offset_of!(CScopeParts, mem_gidx) == 6040);
+    assert!(offset_of!(CScopeParts, has_mem_gidx) == 6044);
+    assert!(offset_of!(CScopeParts, mem_n) == 6048);
+    assert!(offset_of!(CScopeParts, mem_vals) == 6056);
+    assert!(offset_of!(CScopeParts, mem_nulls) == 6064);
+    assert!(offset_of!(CScopeParts, batch_cx) == 6072);
+    assert!(offset_of!(CScopeParts, batch_slot) == 6080);
+    assert!(offset_of!(CScopeParts, batch_g0) == 6084);
+    assert!(offset_of!(CScopeParts, batch_g1) == 6088);
+    assert!(offset_of!(CScopeParts, batch_headers) == 6096);
+    assert!(offset_of!(CScopeParts, list_meas) == 6176);
+    assert!(offset_of!(CScopeParts, need_complete_maps) == 6192);
+    assert!(offset_of!(CScopeParts, xcache) == 6376);
+    assert!(offset_of!(CScopeParts, xscratch) == 6888);
+    assert!(offset_of!(CScopeParts, xc) == 6896);
+    assert!(offset_of!(CScopeParts, cd_slot) == 7520);
+    assert!(offset_of!(CScopeParts, cd) == 7528);
+    assert!(offset_of!(CScopeParts, live_overlay) == 7536);
+    assert!(offset_of!(CScopeParts, read_slab) == 7544);
+    assert!(offset_of!(CScopeParts, px_part) == 7640);
+    assert!(offset_of!(CScopeParts, px_built) == 7648);
+    assert!(offset_of!(CScopeParts, live_sig_ready) == 7657);
+    assert!(offset_of!(CScopeParts, live_dv_sig) == 7664);
+    assert!(offset_of!(CScopeParts, live_all_settled) == 7672);
+    assert!(offset_of!(CScopeParts, live_settled_after) == 7680);
 };
 
 sift_pg_base::from_zeros!(CScopeSlot);

@@ -202,13 +202,8 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_exact(
 ) -> bool {
     unsafe {
         let p = &*p_ptr;
-        let (st, sc, rb, m, span) = (
-            &*p.store.cast::<CF2Store>(),
-            &*p.sc.cast::<CScopeCfgFull>(),
-            &*rb_ptr.cast::<CRowBuf>(),
-            &*m_ptr,
-            &*span_ptr,
-        );
+        let (st, sc, rb, m, span) =
+            (&*p.store.cast::<CF2Store>(), &*p.sc, &*rb_ptr.cast::<CRowBuf>(), &*m_ptr, &*span_ptr);
         let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
         let tl = sc.time_leaf;
         if !sift_pg_rowbuf_is_group(rb_ptr, par) {
@@ -245,8 +240,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_check_complete(
 ) -> bool {
     unsafe {
         let p = &*p_ptr;
-        let (st, sc, rb, span) =
-            (&*p.store.cast::<CF2Store>(), &*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr.cast::<CRowBuf>(), &*span_ptr);
+        let (st, sc, rb, span) = (&*p.store.cast::<CF2Store>(), &*p.sc, &*rb_ptr.cast::<CRowBuf>(), &*span_ptr);
         if sc.map_meas.is_null() {
             return true;
         }
@@ -305,7 +299,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_slab_eval(
 ) {
     unsafe {
         let p = &*p_ptr;
-        let (st, sc, rb) = (&*p.store.cast::<CF2Store>(), &*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr);
+        let (st, sc, rb) = (&*p.store.cast::<CF2Store>(), &*p.sc, &*rb_ptr);
         let idx = (m_slot - base_measures_of(sc)) as usize;
         let map = &(*sc.map_meas).entry[idx];
         let par = i32::from((*(*st.schema).cols.add(usize::from(map.val_leaf))).parent) as usize;
@@ -479,7 +473,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
             return Ok(has_ws);
         }
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let out = out_ptr;
         let mems = sift_pg_base::guard::opt_slice(members, n as usize);
         if !p.any_dirty

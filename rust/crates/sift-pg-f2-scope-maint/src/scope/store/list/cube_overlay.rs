@@ -3,7 +3,6 @@ use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeGranRefC, SiftScopeL2RootC};
 use crate::f2::cube::object::{sift_rs_f2a_scope_key_refs, sift_rs_f2a_scope_l2_find_ord};
 use crate::f2::cube::overlay::{sift_rs_f2a_scope_overlay_classify, sift_scope_edit_free};
 use crate::host::{sift_rs_slc_builder_add_fact, sift_rs_slc_builder_drop, sift_rs_slc_builder_new};
-use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::dv_rt::sift_f2b_hook_slot_dirty_run;
 use crate::scope::store::ent_rt::sift_f2s_owns;
 use crate::scope::store::list::cube::{
@@ -16,11 +15,11 @@ use crate::scope::store::list::cube_overlay_scan::{
 use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_detect;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::scope::store::slot_abi::{
-    CScopeRowSetFull, sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new,
+    sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new,
 };
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::slot_rt::sift_f2s_slot_of;
-use crate::scope::store::structs::{CScopeHandle, CScopeParts};
+use crate::scope::store::structs::{CScopeParts, ScopeHandle};
 use crate::shared::{CListCubeGroup, CRowBuf};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -97,7 +96,7 @@ unsafe fn extract_and_add_rowbuf(
 
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_f2b_hook_list_cube_overlay(
-    sc_ptr: *const CScopeHandle,
+    sc_ptr: *const ScopeHandle,
     gi: u8,
     keys: &[i64],
     ranged: bool,
@@ -109,17 +108,17 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
         let sc = &*sc_ptr;
         if (sc.meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0
             || sc.meta.list_cube.len == 0
-            || sc.source_arg.is_null()
+            || sc.source.arg.is_null()
             || keys.is_empty()
         {
             return None;
         }
-        let p_ptr = sc.source_arg.cast::<CScopeParts>();
+        let p_ptr = sc.source.arg.cast::<crate::scope::store::structs::CScopeParts>();
         let p = &*p_ptr;
         if (p.meta_dual_excl && !p.meta_excl_covered) || p.sc.is_null() || p.store.is_null() {
             return None;
         }
-        let cfg = &*p.sc.cast::<CScopeCfgFull>();
+        let cfg = &*p.sc;
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
         let ng = sift_f2b_hook_list_cube_detect(p.store, p.sc.cast(), groups.as_mut_ptr());
         if usize::from(gi) >= usize::from(ng) {
@@ -284,7 +283,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
         // Source 2: Added rows (L0 tail / cached slabs / unlinked parts / replacement rows)
         if ok && !p.added.is_null() {
             let a = &*p.added;
-            let af = &*p.added.cast::<CScopeRowSetFull>();
+            let af = &*p.added;
             let n = a.n as usize;
             let mut by_gran: BTreeMap<(u32, u32), Vec<u16>> = BTreeMap::new();
             let mut by_cslab: BTreeMap<u32, Vec<(usize, i64, i32)>> = BTreeMap::new();

@@ -3,9 +3,8 @@ use crate::f2::consts::{SIFT_MEAS_ASIDE, SIFT_SCOPE_LIST_ENUM_MAX};
 use crate::f2::scope::common::SIFT_CHUNK_HAS_OVERFLOW;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::{
-    CChunkRef, CF2Store, CGranuleView, CRowBuf, CScopeCfgFull, sift_pg_granule_f8, sift_pg_granule_ints,
-    sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_rowbuf_is_group,
-    sift_pg_slot_leaf_exact,
+    CChunkRef, CF2Store, CGranuleView, CRowBuf, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_str_codes,
+    sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_rowbuf_is_group, sift_pg_slot_leaf_exact,
 };
 use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::lineage::{
@@ -308,7 +307,7 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
     span_ptr: &CSiftScopeSpan,
 ) -> CSiftMeasMask {
     unsafe {
-        let (sc, rb, span) = (&*p.sc.cast::<CScopeCfgFull>(), &*rb_ptr, span_ptr);
+        let (sc, rb, span) = (&*p.sc, &*rb_ptr, span_ptr);
         let mut exact = want;
         if sc.list_meas.is_null() || !want.any() {
             return exact;
@@ -378,7 +377,7 @@ pub(crate) unsafe fn sift_f2s_list_slab(
     unsafe {
         *value = 0;
         *isnull = 1;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         if sc.list_meas.is_null() {
             return;
         }

@@ -1,9 +1,7 @@
-use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::state::{alloc_copy_host, opt_slice};
 use core::cell::RefCell;
 use sift_f2_scope_store::build_scope_alg::{
-    DualExclCand, PartRunSlot, base_bins_match, count_distinct_i64, select_dual_excl_leaf, solve_par_build_budget,
-    sum_part_runs_rows,
+    DualExclCand, PartRunSlot, count_distinct_i64, select_dual_excl_leaf, solve_par_build_budget, sum_part_runs_rows,
 };
 use sift_f2_scope_store::cur_bridge_alg::{
     BridgeHoldStack, PairBtreeCand, PairBtreeChoice, RingMemo, diff_superseded_cow_spans, extents_overlap_range,
@@ -72,25 +70,6 @@ pub(crate) fn sift_rs_f2b_solve_par_budget(
         },
         None => CParBudgetOut::default(),
     };
-}
-pub(crate) unsafe fn sift_rs_f2b_base_bins_match(
-    has_meta_bins: bool,
-    meta_mask: CSiftMeasMask,
-    meta_cuts: *const [f64; 2],
-    base_mask: CSiftMeasMask,
-    base_cuts: *const [f64; 2],
-    nmeas: u32,
-) -> bool {
-    unsafe {
-        base_bins_match(
-            has_meta_bins,
-            meta_mask,
-            opt_slice(meta_cuts, nmeas as usize),
-            base_mask,
-            opt_slice(base_cuts, nmeas as usize),
-            nmeas as usize,
-        )
-    }
 }
 pub(crate) fn sift_rs_f2b_extents_overlap(extents_pairs: &[[u32; 2]], start: u32, nblocks: u32) -> bool {
     let pairs: Vec<(u32, u32)> = extents_pairs.iter().map(|p| (p[0], p[1])).collect();

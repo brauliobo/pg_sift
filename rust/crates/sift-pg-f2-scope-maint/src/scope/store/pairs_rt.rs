@@ -21,7 +21,6 @@ use crate::host::{
     sift_pin_cache_pin, sift_pin_cache_victim,
 };
 use crate::scope::store::cfg::hooks::sift_rs_f2b_merge_unique_i64;
-use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room, sift_pg_mcxt_of};
 use crate::scope::store::pg::{
     sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits,
@@ -136,7 +135,7 @@ unsafe fn obj_from_meta(
     exact: &mut bool,
 ) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let ms = sift_pg_pairs_multiset(ow.cast(), sc.spec.cast());
         *exact = false;
@@ -188,7 +187,7 @@ unsafe fn obj_from_meta(
 }
 unsafe fn read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let mut pm = ptr::null_mut();
         sift_pg_v3_probe_pairs(p.heap, ow, p.sc.cast(), p.snap, p.km, p.fkeys, p.nfkeys, &mut pm)?;
@@ -219,7 +218,7 @@ unsafe fn object_pairs_in_rdr(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &mut *p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
         let oid = sift_pg_rel_oid(ow);
         let hit = with_pairs_cache(|st| {

@@ -5,8 +5,7 @@ use super::mem_replace::{sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold, sift_rs_f2
 use super::ops_api::{sift_f2s_mem_bytes, sift_f2s_mem_hold, sift_f2s_mem_release};
 use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
 use super::slot_abi::{
-    CScopeRowsFull, CScopeSlotFull, reset_parts_gcx, sift_pg_w5a_part_overlaps, sift_pg_w5a_store_time_cols,
-    slot_part_open,
+    CScopeRowsFull, reset_parts_gcx, sift_pg_w5a_part_overlaps, sift_pg_w5a_store_time_cols, slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_granule_excl, sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::structs::CScopeParts;
@@ -14,7 +13,7 @@ use crate::f2::cube::abi::SiftScopeCubeAccC;
 use crate::f2::cube::cube::sift_scube_free;
 use crate::f2::scope::common::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, SIFT_SCOPE_MEMBERS_BATCH};
 use crate::host::sift_f2_part_meets_time;
-use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
+use crate::scope::store::cfg::structs::CF2Store;
 use crate::scope::store::over::core::span_has;
 use crate::scope::store::over::exec::sift_rs_f2b_span_meets_scaled;
 pub(crate) use crate::scope::store::pg::{
@@ -51,7 +50,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
     keep: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let p = p_ptr;
-    let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
+    let (sc, store) = unsafe { (&*p.sc, &*p.store.cast::<CF2Store>()) };
     let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast();
     let mem = sc.mem;
     let cx = sift_host_current_mcxt().cast::<u8>();
@@ -137,7 +136,7 @@ unsafe fn members_cubes_scan_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
-        let (sc, store) = (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>());
+        let (sc, store) = (&*p.sc, &*p.store.cast::<CF2Store>());
         let mem = sc.mem;
         let out_cx = sift_host_current_mcxt().cast::<u8>();
         if !mem.is_null() {
@@ -192,7 +191,7 @@ unsafe fn members_cubes_scan_inner(
             let def = (*store.schema).cols.add(sc.member_leaf as usize).cast();
             for i in 0..p.n.max(0) as usize {
                 let s_ptr = p.s.add(i);
-                let s = &*s_ptr.cast::<CScopeSlotFull>();
+                let s = &*s_ptr;
                 if s.part_gen == 0
                     || (!ws.is_null() && !*ws.add(i))
                     || !sift_pg_w5a_part_overlaps(&s.d, keys_buf.as_ptr().cast())

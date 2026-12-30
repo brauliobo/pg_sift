@@ -4,12 +4,12 @@ use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::scope::store::Phase;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::structs::{CScopeCfgFull, sift_pg_store_is_table};
+use crate::scope::store::cfg::structs::sift_pg_store_is_table;
 use crate::scope::store::delta::api::{sift_f2s_added_keyset, sift_f2s_keys_mask, sift_f2s_slot_pending};
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::ent_rt::sift_f2s_decode_cols;
 use crate::scope::store::mem_repl_rt::sift_f2s_replacements;
-use crate::scope::store::over::core::{CSiftMeasMask, sift_f2s_pend_need_mask, span_empty};
+use crate::scope::store::over::core::{sift_f2s_pend_need_mask, span_empty};
 use crate::scope::store::over::delta_rt::{
     sift_f2s_added_part_cached, sift_f2s_added_slab_cached, sift_f2s_cache_added_part,
 };
@@ -21,11 +21,9 @@ use crate::scope::store::over::rowset::{sift_rs_f2b_entry_meets_span, sift_rs_f2
 use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
-    CPlanSnapshot, CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS, OFF_PARTS_LIVE_OVERLAY,
-    OFF_PARTS_PX_BUILT, OFF_PARTS_PX_PART, OFF_PARTS_READ_SLAB, OFF_PARTS_XC, parts_field, reset_parts_gcx,
-    sift_pg_w5a_bridge_is_replacement, sift_pg_w5a_bridge_unnamed, sift_pg_w5a_entry_overlaps,
-    sift_pg_w5a_l0_bounds_wanted, sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers,
-    sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel,
+    CPlanSnapshot, CScopeRowsFull, reset_parts_gcx, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
+    sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain,
+    sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel,
     sift_pg_w5a_store_time_cols, sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached,
     slot_part_open,
 };
@@ -33,6 +31,7 @@ use crate::scope::store::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir, sift_f2s_slot_zone,
 };
 use crate::scope::store::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
+use crate::scope::store::structs::CScopeRowSet;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
 use core::ffi::c_void;
@@ -45,7 +44,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn added_part_granule(
-    a_ptr: *mut CScopeRowSetFull,
+    a_ptr: *mut CScopeRowSet,
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
@@ -107,7 +106,7 @@ pub(crate) unsafe fn added_part_granule(
     }
     *checked = true;
     let _mcxt2 = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).gcx) };
-    let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
+    let sc = unsafe { &*(*p_ptr).sc };
     let mut selected: CScopeRowsFull = FromZeros::new_zeroed();
     selected.want_extra =
         if unsafe { (*a_ptr).want_rings } && sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
@@ -199,33 +198,30 @@ unsafe fn overlay_open_inner(
             _rest: 0,
         };
         let cap = sift_f2s_overlay_cap(p_ptr);
-        *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_OVERLAY) = true;
+        (*p_ptr).live_overlay = true;
         sift_f2s_parts_visibility_begin(p_ptr, plan_ptr);
         let mut named = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         sift_pg_meta_map(m_ptr, &mut named)?;
         let plan_v = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         let partitions = plan_v.partitions();
+        let bridge = crate::scope::store::open::BridgeRead::of(p_ptr);
         for (k, pl) in plan_v.partlists().iter().enumerate() {
             let pid = partitions[k].part_id;
             for pd in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(pl) {
                 let mut at = 0u32;
-                if !sift_f2s_gen_map_find(&named, pd.part_gen, &mut at)
-                    && !sift_pg_w5a_bridge_is_replacement(p_ptr, pd.part_gen)
-                {
+                if !sift_f2s_gen_map_find(&named, pd.part_gen, &mut at) && !bridge.is_replacement(pd.part_gen) {
                     add_unnamed_slot(p_ptr, pd, pid, ptr::null());
                 }
             }
         }
-        let mut nbu = 0u32;
-        let bu = sift_pg_w5a_bridge_unnamed(p_ptr, &mut nbu);
-        for b in opt_slice(bu, nbu as usize) {
-            if !sift_pg_w5a_bridge_is_replacement(p_ptr, b.desc.part_gen) {
-                add_unnamed_slot(p_ptr, &b.desc, b.part_id, b.dead);
+        for b in bridge.unnamed() {
+            if !bridge.is_replacement(b.desc.part_gen) {
+                add_unnamed_slot(p_ptr, (&raw const b.desc).cast(), b.part_id, b.dead);
             }
         }
         Phase::LoadPartitions.visit();
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let xmin = sift_pg_vis_snap_xmin(p.snap);
         let (mut tc0, mut tc1, mut _tc) = (0i32, 0i32, 0i32);
         sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut _tc);
@@ -255,7 +251,7 @@ unsafe fn overlay_open_inner(
             })?;
             ptr_r
         };
-        *parts_field::<*mut bool>(p_ptr, OFF_PARTS_READ_SLAB) = rs_arr;
+        (*p_ptr).read_slab = rs_arr;
         sift_f2s_gen_map_init(&mut part_at, mr_n as u32);
         let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr_n);
         for k in 0..mr_n {
@@ -277,9 +273,9 @@ unsafe fn overlay_open_inner(
         } else {
             ptr::null()
         };
-        let read_slab = *parts_field::<*mut bool>(p_ptr, OFF_PARTS_READ_SLAB);
-        let px_part = *parts_field::<*mut *const c_void>(p_ptr, OFF_PARTS_PX_PART);
-        let px_built = *parts_field::<*mut bool>(p_ptr, OFF_PARTS_PX_BUILT);
+        let read_slab = (*p_ptr).read_slab;
+        let px_part = (*p_ptr).px_part;
+        let px_built = (*p_ptr).px_built;
         let (mut npend, mut eligible, mut rows, mut ok) = (u64::from(p.bridge_rows), 0u64, 0u64, true);
         let tails_s = sift_pg_base::guard::opt_slice(p.tails, mr_n);
         let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr_n);
@@ -355,7 +351,7 @@ unsafe fn overlay_open_inner(
                 break;
             }
             let s_ptr = p.s.add(i);
-            let s = &mut *s_ptr.cast::<CScopeSlotFull>();
+            let s = &mut *s_ptr;
             let settled = sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), xmin);
             let mut k = 0u32;
             if !sift_f2s_gen_map_find(&part_at, s.part_id + 1, &mut k) {
@@ -382,7 +378,7 @@ unsafe fn overlay_open_inner(
                 let budget = cap.saturating_sub(rows);
                 let dir = sift_f2s_slot_gdir(p_ptr, s_ptr);
                 let part = slot_part_open(p_ptr, s_ptr);
-                let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
+                let xc = (&raw mut (*p_ptr).xc).cast::<c_void>();
                 let mut unseen = 0u64;
                 for off in 0..s.ng {
                     if unseen > budget {
@@ -424,7 +420,7 @@ unsafe fn overlay_open_inner(
         if !sift_f2s_replacements(p_ptr, cap, eligible) {
             return Ok(false);
         }
-        let list_meas = *parts_field::<CSiftMeasMask>(p_ptr, OFF_PARTS_LIST_MEAS);
+        let list_meas = (*p_ptr).list_meas;
         if p.path_meas.any()
             || p.map_meas.any()
             || list_meas.any()
@@ -455,7 +451,7 @@ unsafe fn overlay_open_inner(
         }
         let p_cx = sift_pg_mcxt_of(p_ptr);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
-        let mut a = p.added.cast::<CScopeRowSetFull>();
+        let mut a = p.added;
         let mut aok = true;
         if p.nadd > 0 {
             if a.is_null() {

@@ -4,7 +4,7 @@ use crate::f2::cube::mask::sift_rmask_want_span;
 use crate::host::sift_pin_cache_unpin;
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::cfg::structs::{CScopeCfgFull, base_measures_of};
+use crate::scope::store::cfg::structs::base_measures_of;
 use crate::scope::store::cow::api::{sift_scope_dv_delta_put, sift_scope_live_cube_get, sift_scope_live_cube_put};
 use crate::scope::store::delta::api::{
     sift_f2s_decode_dv_granules, sift_f2s_dv_entry_rows, sift_f2s_sink_add, sift_f2s_slot_dirty,
@@ -19,11 +19,9 @@ use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
-    CCachedSlabRef, CScopeAdded, CScopeRowSetFull, CScopeSlotFull, OFF_PARTS_LIVE_ALL_SETTLED, OFF_PARTS_LIVE_DV_SIG,
-    OFF_PARTS_LIVE_SETTLED_AFTER, OFF_PARTS_LIVE_SIG_READY, parts_field, sift_pg_w5a_f2_rel_hash,
-    sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask,
-    sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_xs_bypass,
-    slot_part_open,
+    CCachedSlabRef, CScopeAdded, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read,
+    sift_pg_w5a_part_set_read_page, sift_pg_w5a_read_mask, sift_pg_w5a_rowbuf_copy_cells, sift_pg_w5a_rowbuf_free,
+    sift_pg_w5a_rowbuf_new, sift_pg_w5a_xs_bypass, slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
@@ -49,7 +47,7 @@ unsafe fn cached_slab_cells_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
-        let (a, sref) = (&*p.added.cast::<CScopeRowSetFull>(), sref_ptr);
+        let (a, sref) = (&*p.added, sref_ptr);
         let mut rb = ptr::null_mut();
         sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb)?;
         let cnt = count.max(0) as usize;
@@ -131,7 +129,7 @@ pub(crate) unsafe fn fold_dv_entry(
 ) {
     unsafe {
         let p = &*p_ptr;
-        let (sc, e) = (&*p.sc.cast::<CScopeCfgFull>(), &*e_ptr);
+        let (sc, e) = (&*p.sc, &*e_ptr);
         let mut rows = sift_f2s_dv_entry_rows(e_ptr.cast());
         let comb = CSiftMeasMask { w: p.need.meas_mask.w }.or(CSiftMeasMask { w: p.need.map_mask.w });
         rows.dset_filter_meas_p1 =
@@ -164,7 +162,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     if p.need_summary_excl || !unsafe { sift_f2s_snap_cacheable(&*p_ptr) } {
         return false;
     }
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
+    let sc = unsafe { &*p.sc };
     let snap_xmin = unsafe { sift_pg_vis_snap_xmin(p.snap) };
     let mut mask = SiftScopeReadMaskC::default();
     if !p.meta.is_null() {
@@ -181,7 +179,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
     };
     for i in 0..p.n.max(0) as usize {
         let s_ptr = unsafe { p.s.add(i) };
-        let s = unsafe { &*s_ptr.cast::<CScopeSlotFull>() };
+        let s = unsafe { &*s_ptr };
         if s.part_gen == 0
             || !unsafe { sift_rmask_want_span(&mask, s.base, s.ng) }
             || !unsafe { sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) }
@@ -214,7 +212,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
             let mut seen_gens = HashSet::new();
             for i in 0..p.n.max(0) as usize {
                 let s_ptr = p.s.add(i);
-                let s = &*s_ptr.cast::<CScopeSlotFull>();
+                let s = &*s_ptr;
                 let mut meta_excl = false;
                 sift_pg_over_dv_meta_excludes(p_ptr, s_ptr, &span, &mut meta_excl)?;
                 if s.part_gen == 0
@@ -267,7 +265,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     built.ndims = sc.shape.ndims;
                     built.has_time = sc.time_leaf >= 0;
                     let _ = sift_f2s_slot_dv(p_ptr, s_ptr, 0);
-                    let dv = &*(*s_ptr.cast::<CScopeSlotFull>()).dv;
+                    let dv = &*(*s_ptr).dv;
                     let mut total = 0u32;
                     for d in 0..dv.ndirty.max(0) as usize {
                         let mut rows_p = ptr::null();
@@ -308,7 +306,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     return Ok(false);
                 }
-                if st.pages == 0 || st.pages == (*s_ptr.cast::<CScopeSlotFull>()).dv_stream_len {
+                if st.pages == 0 || st.pages == (*s_ptr).dv_stream_len {
                     sift_scope_dv_delta_put(&key, p.snap, settled, settled_after, (&raw const built).cast());
                 }
                 fold_dv_entry(p_ptr, &built, scope_key, span, k);
@@ -341,8 +339,8 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
         {
             return false;
         }
-        let ready = parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_SIG_READY);
-        let dv_sig = parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_DV_SIG);
+        let ready = (&raw mut (*p_ptr).live_sig_ready);
+        let dv_sig = (&raw mut (*p_ptr).live_dv_sig);
         if *ready {
             return *dv_sig != 0;
         }
@@ -352,7 +350,7 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
         let mut cd_sig = 0u64;
         for i in 0..p.n.max(0) as usize {
             let s_ptr = p.s.add(i);
-            let s = &*s_ptr.cast::<CScopeSlotFull>();
+            let s = &*s_ptr;
             if s.part_gen == 0 || !sift_f2s_slot_dirty(p_ptr, s_ptr.cast()) {
                 continue;
             }
@@ -427,8 +425,8 @@ pub(crate) unsafe fn ensure_live_sig(p_ptr: *mut CScopeParts) -> bool {
             }
         }
         *dv_sig = sig;
-        *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED) = all_settled;
-        *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER) = if all_settled { settled_after } else { 0 };
+        (*p_ptr).live_all_settled = all_settled;
+        (*p_ptr).live_settled_after = if all_settled { settled_after } else { 0 };
         *ready = true;
         true
     }
@@ -441,7 +439,7 @@ pub(crate) unsafe fn live_key(
     distinct: bool,
 ) -> CSiftLiveCubeKey {
     let p = unsafe { &*p_ptr };
-    let sc = unsafe { &*p.sc.cast::<CScopeCfgFull>() };
+    let sc = unsafe { &*p.sc };
     let mut loc = CRelFileLocator::default();
     unsafe { sift_pg_rel_locator_copy(p.rel, &mut loc) };
     CSiftLiveCubeKey {
@@ -451,7 +449,7 @@ pub(crate) unsafe fn live_key(
         has_relhash: true,
         pad0: [0; 3],
         meta_gen: p.pair_gen,
-        dv_sig: unsafe { *parts_field::<u64>(p_ptr.cast_mut(), OFF_PARTS_LIVE_DV_SIG) },
+        dv_sig: unsafe { (*p_ptr.cast_mut()).live_dv_sig },
         ord: sc.ord,
         excl_leaf: p.excl_leaf,
         unfiltered_excl,
@@ -501,8 +499,8 @@ pub(crate) unsafe fn sift_f2s_live_cube_store(
         sift_scope_live_cube_put(
             &key,
             (*p_ptr).snap,
-            *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED),
-            *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER),
+            (*p_ptr).live_all_settled,
+            (*p_ptr).live_settled_after,
             cube.cast(),
         );
     }

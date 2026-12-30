@@ -402,7 +402,7 @@ pub(crate) unsafe fn for_each_matching_list(
     list_mask: CSiftMeasMask,
     mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure) -> Result<(), sift_host::SiftError>,
 ) {
-    let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
+    let sc = unsafe { &*(*p_ptr).sc };
     if sc.list_meas.is_null() {
         return;
     }

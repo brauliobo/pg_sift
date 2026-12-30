@@ -8,9 +8,7 @@ use super::pg_leaf::sift_pg_invariant_fail;
 #[cfg(feature = "testing")]
 use super::slot_abi::count_nonmember_decode;
 use super::slot_abi::{
-    CGranViewWrap, CScopeExcl, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_BATCH_SLOT, OFF_PARTS_DEC_SLOT,
-    OFF_PARTS_HAS_MEM_GIDX, OFF_PARTS_MEM_GIDX, OFF_PARTS_MEM_NULLS, OFF_PARTS_MEM_VALS, OFF_PARTS_XCACHE,
-    count_member_first_skip, parts_field, sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8,
+    CGranViewWrap, CScopeRowsFull, count_member_first_skip, sift_pg_w5a_col_map_info, sift_pg_w5a_granule_point_f8,
     sift_pg_w5a_granule_point_ints, sift_pg_w5a_latest_snap, sift_pg_w5a_note_decoded, slot_part_open,
 };
 use super::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
@@ -24,7 +22,6 @@ use super::v3_rt::sift_pg_v3_load_pairs;
 pub(crate) use crate::f2::consts::SIFT_F2S_NEED_TIME;
 use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
-use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
 pub(crate) use crate::f2::scope::common::SIFT_F2S_NEED_MEMBER;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::api::{sift_f2s_maps_want, sift_f2s_predicate_filter, sift_f2s_predicate_init};
@@ -95,12 +92,10 @@ pub(crate) unsafe fn sift_f2s_parts_new(
             p.sc = sc.cast();
             p.snap = snap;
             p.pm = pm;
-            *parts_field::<i32>(p_ptr, OFF_PARTS_DEC_SLOT) = -1;
-            *parts_field::<i32>(p_ptr, OFF_PARTS_BATCH_SLOT) = -1;
-            let xcache = parts_field::<CScopeExcl>(p_ptr, OFF_PARTS_XCACHE);
-            let xcache_s = sift_pg_base::guard::opt_slice_mut(xcache, SIFT_F2S_EXCL_SLOTS);
-            for i in 0..SIFT_F2S_EXCL_SLOTS {
-                xcache_s[i].slot = -1;
+            (*p_ptr).dec_slot = -1;
+            (*p_ptr).batch_slot = -1;
+            for cached in &mut (*p_ptr).xcache {
+                cached.slot = -1;
             }
             SiftStatus::Ok
         });
@@ -116,7 +111,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
         }
         if p.pm.is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
-            let sc = &*p.sc.cast::<CScopeCfgFull>();
+            let sc = &*p.sc;
             let owner = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
             let mut out_pm = ptr::null_mut();
             {
@@ -214,7 +209,7 @@ unsafe fn scaled_ints(v: &CGranuleView, leaf: i32, sel: RowSel, unit: i64, nulls
 }
 unsafe fn phys_cfg(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> CScopeCfgFull {
     unsafe {
-        let mut c: CScopeCfgFull = ptr::read((*p_ptr).sc.cast::<CScopeCfgFull>());
+        let mut c: CScopeCfgFull = ptr::read((*p_ptr).sc);
         c.member_leaf = sift_f2s_slot_phys(p_ptr, s_ptr, c.member_leaf);
         if c.time_leaf >= 0 {
             c.time_leaf = sift_f2s_slot_phys(p_ptr, s_ptr, c.time_leaf);
@@ -323,7 +318,7 @@ pub(crate) unsafe fn decode_sel(
 ) {
     unsafe {
         Phase::DecodeSel.visit();
-        let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
+        let (p, s) = (&*p_ptr, &*s_ptr);
         let ph = phys_cfg(p_ptr, s_ptr);
         let part = slot_part_open(p_ptr, s_ptr);
         let ncols = (*part).hdr.ncols as usize;
@@ -339,13 +334,13 @@ pub(crate) unsafe fn decode_sel(
             g,
             phys_first: s.phys_first,
             base: s.base,
-            mem_gidx: *parts_field::<u32>(p_ptr, OFF_PARTS_MEM_GIDX),
+            mem_gidx: (*p_ptr).mem_gidx,
             dset_filter_meas: ph.dset_filter_meas as i16,
             ndsets: ph.shape.ndsets,
             has_at: !at.is_null(),
             r_want_filter: r_ptr_ref.want_filter,
             em_needed,
-            has_mem_gidx: *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX),
+            has_mem_gidx: (*p_ptr).has_mem_gidx,
             has_pm: !p.pm.is_null(),
             has_mem_codec: !ph.mem.is_null(),
             pad: [0; 3],
@@ -377,8 +372,8 @@ pub(crate) unsafe fn decode_sel(
         r.want_filter = dp.want_filter;
         r.dset_filter_meas_p1 = dp.dset_p1;
         if dp.reuse {
-            r.member = *parts_field::<*const i64>(p_ptr, OFF_PARTS_MEM_VALS);
-            r.member_null = *parts_field::<*const u8>(p_ptr, OFF_PARTS_MEM_NULLS);
+            r.member = (*p_ptr).mem_vals;
+            r.member_null = (*p_ptr).mem_nulls;
         }
         if excl_phys >= 0 {
             let mut enl = ptr::null();
@@ -558,7 +553,7 @@ pub(crate) unsafe fn sift_f2s_leaf_direct(p_ptr: *mut CScopeParts, leaf: i32) ->
 }
 pub(crate) unsafe fn sift_f2s_parts_exact(p_ptr: *mut CScopeParts) -> bool {
     unsafe {
-        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+        let sc = &*(*p_ptr).sc;
         if !sift_f2s_leaf_direct(p_ptr, sc.member_leaf)
             || (sc.time_leaf >= 0 && !sift_f2s_leaf_direct(p_ptr, sc.time_leaf))
         {

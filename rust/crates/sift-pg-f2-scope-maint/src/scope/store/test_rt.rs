@@ -4,13 +4,13 @@ use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::sift_scope_storage_build;
 use super::ent_cb_rt::sift_f2s_entity;
 use super::ent_rt::sift_f2s_parts_new;
-use super::named_parts::sift_f2s_named_parts;
+use super::open::sift_f2s_cfg_rings_of;
+use super::open::{BridgeRead, UnnamedPart, add_named_parts};
 use super::ops_api::sift_f2s_parts_meta;
 use super::pg_leaf::sift_pg_stringinfo_init;
-use super::scope_open_rt::sift_f2s_cfg_rings_of;
-use super::slot_abi::{CPlanSnapshot, CScopeSlotFull};
+use super::slot_abi::CPlanSnapshot;
 use super::storage_api::{sift_scope_storage_open, sift_scope_storage_publish, sift_scope_storage_ref};
-use super::structs::{CScopeHandle, CScopeParts};
+use super::structs::{CScopeParts, ScopeHandle};
 use crate::f2::consts::{
     SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHS, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1, SIFT_SMETA_L0_OFF64,
     SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_MEMBER_LIST_CUBE, SIFT_SMETA_OFF64,
@@ -44,6 +44,7 @@ use crate::scope::store::pg::{
 };
 use crate::scope::store::rt::scope_bytes_read as sift_scope_bytes_read;
 use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
+use crate::scope::store::structs::CScopeSlot;
 use crate::scope::store::types::CManifestRead;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -223,7 +224,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
         crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out));
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(sc_ptr: *const CScopeHandle, out: &mut StringInfoDataC) {
+pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(sc_ptr: *const ScopeHandle, out: &mut StringInfoDataC) {
     let m = unsafe { &(*sc_ptr).meta };
     let mut chunks_packed = 0u64;
     if !m.chunk_reader.is_null() {
@@ -398,7 +399,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 need.meas_mask.w = [low, high];
                 need.dim_mask = (1u32 << cfg.shape.ndims) - 1;
                 p.need = need;
-                if sift_f2s_named_parts(p_raw.cast(), plan.cast(), (&raw const meta).cast()) != 0
+                if crate::pg_result_val(storage.base.cast(), || add_named_parts(p_raw, plan, &meta)).missing != 0
                     || !sift_f2s_overlay_open(p_raw, plan, &meta)
                 {
                     sift_scube_free(&mut cube);
@@ -406,7 +407,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     *err_msg_out = c"scope storage test could not open the overlay".as_ptr();
                     return false;
                 }
-                let slots = p.s.cast::<CScopeSlotFull>();
+                let slots = p.s;
                 let slots_s = sift_pg_base::guard::opt_slice_mut(slots, p.n.max(0) as usize);
                 for i in 0..p.n.max(0) as usize {
                     let slot = &mut slots_s[i];
@@ -514,61 +515,58 @@ pub(crate) unsafe fn sift_rs_f2b_test_meta_linear(
     ok_out: &mut bool,
 ) {
     unsafe {
-        let n = nparts.max(0) as usize;
+        *ok_out = crate::pg_result_val(ptr::null_mut(), || meta_linear(cx, snap, nparts.max(0) as usize));
+    }
+}
+unsafe fn meta_linear(
+    cx: *mut sift_abi::HostMemCtx,
+    snap: *mut sift_abi::HostSnap,
+    n: usize,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let _cx = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let chunk = super::common::host_palloc(size_of::<CScopeParts>(), true)?;
+        let parts = chunk.cast::<CScopeParts>();
+        let bridge = BridgeRead::of(parts);
+        let mut entries: Vec<crate::shared::CSiftPartitionEntry> = new_zeroed_vec(n);
+        let mut tails: Vec<crate::shared::CSiftPartTailView> = new_zeroed_vec(n);
+        let mut slots: Vec<CScopeSlot> = new_zeroed_vec(n);
+        let part_gen = |i: usize| i as u64 + 100;
+        for i in 0..n {
+            entries[i].part_id = (i as u64 + 1) * 7;
+            tails[i].pd_head = if i & 1 != 0 { i as u32 + 10 } else { INVALID_BLOCK_NUMBER };
+            slots[i].part_id = entries[i].part_id;
+            slots[i].part_gen = part_gen(i);
+            slots[i].d.part_gen = part_gen(i);
+        }
         let mut plan: CPlanSnapshot = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut parts: CScopeParts = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut entries =
-            vec![<crate::shared::CSiftPartitionEntry as sift_pg_base::zero::FromZeros>::new_zeroed(); n.max(1)];
-        let mut tails =
-            vec![<crate::shared::CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed(); n.max(1)];
-        let mut slots: Vec<CScopeSlotFull> =
-            (0..n.max(1)).map(|_| sift_pg_base::zero::FromZeros::new_zeroed()).collect();
-        let mut gens = vec![0u64; n.max(1)];
-        plan.npartitions = nparts;
+        plan.npartitions = n as i32;
         plan.partitions = entries.as_ptr();
         plan.tails = tails.as_ptr();
-        parts.s = slots.as_mut_ptr().cast();
-        parts.n = nparts;
-        parts.cap = nparts;
-        parts.snap = snap;
-        for i in 0..n {
-            let pid = ((i + 1) * 7) as u64;
-            entries[i].part_id = pid;
-            tails[i].pd_head = if (i & 1) != 0 { (i + 10) as u32 } else { INVALID_BLOCK_NUMBER };
-            slots[i].part_id = pid;
-            slots[i].part_gen = (i + 100) as u64;
-            slots[i].d.part_gen = (i + 100) as u64;
-            gens[i] = (i + 100) as u64;
+        (*parts).s = slots.as_mut_ptr();
+        (*parts).n = n as i32;
+        (*parts).cap = n as i32;
+        (*parts).snap = snap;
+        super::pg::pg_try_copy(|| {
+            super::slot_meta_rt::sift_f2s_stored_visibility(parts, &raw const plan);
+        })?;
+        bridge.mark_replacements((0..n).map(part_gen))?;
+        for (i, slot) in slots.iter().enumerate() {
+            let placed = slot.partition == i as i32 && slot.px_lazy == (i & 1 != 0);
+            let marked = bridge.is_replacement(part_gen(i));
+            if !placed || !marked || bridge.is_replacement(part_gen(i) + 2_000_000) {
+                return Ok(false);
+            }
+            let mut desc: crate::shared::SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
+            desc.part_gen = part_gen(i) + 1_000_000;
+            let part_id = entries[i].part_id;
+            bridge.mark_unnamed(UnnamedPart { desc, part_id, dead: ptr::null() })?;
         }
-        super::slot_meta_rt::sift_f2s_stored_visibility(&mut parts, &plan);
-        super::io_api::sift_f2s_bridge_mark_replacements((&raw mut parts).cast(), cx, gens.as_ptr(), n as u32);
-        let mut ok = true;
-        for i in 0..n {
-            if !ok {
-                break;
-            }
-            let mut d: crate::shared::SiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
-            d.part_gen = gens[i] + 1_000_000;
-            if slots[i].partition != i as i32 || slots[i].px_lazy != ((i & 1) != 0) {
-                ok = false;
-                break;
-            }
-            if !super::bridge_skip::sift_f2s_bridge_is_replacement((&raw const parts).cast(), gens[i])
-                || super::bridge_skip::sift_f2s_bridge_is_replacement((&raw const parts).cast(), gens[i] + 2_000_000)
-            {
-                ok = false;
-                break;
-            }
-            super::io_api::sift_f2s_bridge_mark_unnamed(
-                (&raw mut parts).cast(),
-                cx,
-                (&raw const d).cast(),
-                entries[i].part_id,
-                ptr::null(),
-            );
-        }
-        *ok_out = ok;
+        Ok(bridge.unnamed().count() == n)
     }
+}
+fn new_zeroed_vec<T: sift_pg_base::zero::FromZeros>(n: usize) -> Vec<T> {
+    (0..n).map(|_| T::new_zeroed()).collect()
 }
 unsafe fn open_store_and_cfg(
     storage: &CScopeStorageFull,

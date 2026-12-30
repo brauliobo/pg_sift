@@ -6,7 +6,6 @@ pub mod added_rows;
 pub mod added_rt;
 pub mod am_rt;
 pub mod bridge_rt;
-pub mod bridge_skip;
 pub mod build_cur;
 pub mod build_fused_rt;
 pub mod build_par_rt;
@@ -51,9 +50,7 @@ pub mod mem_replace;
 pub mod members_scan_rt;
 pub mod mm_count_rt;
 pub mod mm_rt;
-pub mod named_parts;
 pub mod open;
-pub mod open_rt;
 pub mod ops_api;
 pub mod over;
 pub mod pack_open;
@@ -77,7 +74,6 @@ pub mod route_rt;
 pub(crate) mod rt;
 pub mod scan_rt;
 pub mod scan_storage;
-pub mod scope_open_rt;
 pub mod sibling;
 pub mod sibling_preagg;
 pub mod sibling_preagg_rt;
@@ -232,9 +228,9 @@ pub static sift_vtbl_f2_scope_scope_store: sift_pg_base::FnTable<41> = sift_pg_b
     bridge_rt::sift_f2s_bridge_fence as *const (),
     bridge_rt::sift_f2s_bridge_finish as *const (),
     bridge_rt::sift_f2s_bridge_needed as *const (),
-    bridge_skip::sift_rs_f2b_bridge_subxact_end as *const (),
-    bridge_skip::sift_rs_f2b_bridge_unlink as *const (),
-    bridge_skip::sift_rs_f2b_bridge_xact_end as *const (),
+    open::sift_rs_f2b_bridge_subxact_end as *const (),
+    open::sift_rs_f2b_bridge_unlink as *const (),
+    open::sift_rs_f2b_bridge_xact_end as *const (),
     build_fused_rt::sift_f2_scope_fuse_attach as *const (),
     build_fused_rt::sift_f2_scope_fuse_begin as *const (),
     build_fused_rt::sift_f2_scope_fuse_decide as *const (),
@@ -253,9 +249,9 @@ pub static sift_vtbl_f2_scope_scope_store: sift_pg_base::FnTable<41> = sift_pg_b
     over::rt::sift_f2s_key_runs as *const (),
     over::rt::sift_f2s_overlay_rows as *const (),
     over::rt::sift_f2s_rowset_member_sink as *const (),
-    scope_open_rt::sift_f2_scope_open_storage as *const (),
-    scope_open_rt::sift_f2_scoped as *const (),
-    scope_open_rt::sift_f2s_storage_cfg as *const (),
+    open::sift_f2_scope_open_storage as *const (),
+    open::sift_f2_scoped as *const (),
+    open::sift_f2s_storage_cfg as *const (),
     sibling::sift_rs_f2b_journal_range_start as *const (),
     sibling::sift_rs_f2b_managed_journal_comment as *const (),
     sibling::sift_rs_f2b_pending_journal_add as *const (),

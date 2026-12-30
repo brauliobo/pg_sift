@@ -54,7 +54,7 @@ pub(crate) unsafe fn refresh_incremental(
         let member_cap = sift_f2s_refresh_member_cap((&raw const rbudget).cast());
         {
             let hash_eq = (*old).hdr.schema_hash == u64::from((*(*store).schema).hash);
-            let bins_ok = hash_eq && sift_f2s_base_bins_match(base, old);
+            let bins_ok = hash_eq && sift_f2s_base_bins_match(&*base, &*old);
             let maps_ok = bins_ok && sift_f2s_maps_of((&raw mut cfg).cast(), store.cast(), old.cast());
             let lists_ok = maps_ok && sift_f2s_lists_of(&mut cfg, store, old);
             let stored_m = if lists_ok { u16::from(sift_f2s_stored_measures(&cfg, old)) } else { 0 };

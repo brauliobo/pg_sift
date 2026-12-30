@@ -540,7 +540,6 @@ StaticAssertDecl(sizeof(ScopeStreamSeg) == 32, "ScopeStreamSeg Rust ABI parity")
 StaticAssertDecl(sizeof(SiftScopePck2Cursor) == 216, "SiftScopePck2Cursor Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeMultiKeyList) == 40, "SiftScopeMultiKeyList Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeReadMask) == 24, "SiftScopeReadMask Rust ABI parity");
-StaticAssertDecl(sizeof(SiftBridgeUnnamed) == 328, "SiftBridgeUnnamed Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeImpactPlan) == 56, "SiftScopeImpactPlan Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeDirty) == 40, "SiftScopeDirty Rust ABI parity");
 StaticAssertDecl(sizeof(SiftF2MemberRead) == 192, "SiftF2MemberRead Rust ABI parity");

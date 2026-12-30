@@ -1,7 +1,7 @@
 use super::mem_replace::CSiftF2Mem;
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug2_str;
-use super::structs::{CScopeHandle, CScopeParts};
+use super::structs::{CScopeParts, ScopeHandle};
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_mem_leaf;
 use crate::scope::store::cfg::rt::col_meta;
@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_leaf(d: *const CColDef) -> bool {
 pub(crate) unsafe fn sift_f2b_hook_cfg_mem(sc: *const CScopeCfgFull) -> *mut CSiftF2Mem {
     unsafe { (*sc).mem.cast() }
 }
-pub unsafe fn sift_f2b_hook_owns_cell_info(sc_ptr: *const CScopeHandle, mem_out: &mut *mut CSiftF2Mem) {
+pub unsafe fn sift_f2b_hook_owns_cell_info(sc_ptr: *const ScopeHandle, mem_out: &mut *mut CSiftF2Mem) {
     let sc = unsafe { &*sc_ptr };
     let p = unsafe { &*sc.entity.arg };
     unsafe { *mem_out = (*p.sc).mem.cast() };
@@ -122,9 +122,6 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
         }
     }
 }
-const OFF_PARTS_CD_CX: usize = 7512;
-const OFF_PARTS_HAS_REPL: usize = 7552;
-const OFF_PARTS_PATCHED: usize = 7560;
 use crate::abi::consts::{SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_MEM_HARD};
 use crate::f2::consts::SIFT_F2S_SRC_PART;
 use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
@@ -138,11 +135,7 @@ unsafe fn replace_rows_inner(
     owner: *mut HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (p, s, g) = (
-            &mut *p_ptr,
-            &mut *s_ptr.cast::<super::slot_abi::CScopeSlotFull>(),
-            core::ptr::read_unaligned(gm.cast::<u32>()),
-        );
+        let (p, s, g) = (&mut *p_ptr, &mut *s_ptr, core::ptr::read_unaligned(gm.cast::<u32>()));
         let dv = super::slot_meta_rt::sift_f2s_slot_dv(p_ptr, s_ptr, g);
         let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
         let mut nd = 0u32;
@@ -169,7 +162,7 @@ unsafe fn replace_rows_inner(
         let live = {
             let mut ins_vec = if !vers.is_null() { vec![false; (n as usize).max(1)] } else { Vec::new() };
             if !vers.is_null() {
-                let xc = super::slot_abi::parts_field::<c_void>(p_ptr, super::slot_abi::OFF_PARTS_XC);
+                let xc = (&raw mut (*p_ptr).xc).cast::<c_void>();
                 let rows_s = sift_pg_base::guard::opt_slice(rows, n as usize);
                 for i in 0..n as usize {
                     let r = usize::from(rows_s[i]);
@@ -227,12 +220,12 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                 break;
             }
             let s_ptr = p.s.add(i);
-            let s = &mut *s_ptr.cast::<super::slot_abi::CScopeSlotFull>();
+            let s = &mut *s_ptr;
             let k = s.partition;
             if k < 0 || s.pruned || s.part_gen == 0 || !(*p.tails.add(k as usize)).has_col_delta {
                 continue;
             }
-            let patched_slot = super::slot_abi::parts_field::<*mut bool>(p_ptr, OFF_PARTS_PATCHED);
+            let patched_slot = (&raw mut (*p_ptr).patched_leaves);
             if (*patched_slot).is_null() {
                 let ncols = (*p.store.cast::<CF2Store>()).ncols.max(1) as usize;
                 let mut pl: *mut u8 = ptr::null_mut();
@@ -246,10 +239,10 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                 count_replaced_partitions(1);
                 read[k as usize] = true;
             }
-            let cd_cx = super::slot_abi::ensure_parts_cx(p_ptr, OFF_PARTS_CD_CX, c"sift scope column delta")?;
+            let cd_cx = super::slot_abi::ensure_parts_cx(p_ptr, &raw mut (*p_ptr).cd_cx, c"sift scope column delta")?;
             let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cd_cx);
             Phase::ReplacePart.visit();
-            let sc = &*p.sc.cast::<CScopeCfgFull>();
+            let sc = &*p.sc;
             let part = super::slot_abi::slot_part_open(p_ptr, s_ptr);
             let wex = if sc.nrings > 1 { ((1u32 << (sc.nrings - 1)) - 1) as u8 } else { 0 };
             let cd_flags = (*p.tails.add(k as usize)).col_delta.flags;
@@ -377,7 +370,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                     }
                     if ok {
                         s.unseen |= s.nreplaced != 0;
-                        let hr = super::slot_abi::parts_field::<bool>(p_ptr, OFF_PARTS_HAS_REPL);
+                        let hr = (&raw mut (*p_ptr).has_replacements);
                         *hr |= s.nreplaced != 0;
                     }
                 }

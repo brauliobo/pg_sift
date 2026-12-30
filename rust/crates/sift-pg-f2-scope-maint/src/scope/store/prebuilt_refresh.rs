@@ -105,12 +105,12 @@ unsafe fn sift_pg_v3_validate_compat(
             &*old_ptr.cast::<SiftScopeMetaC>(),
         );
         let ok = old.hdr.schema_hash == u64::from((*store.schema).hash)
-            && super::scope_open_rt::sift_f2s_base_bins_match(cfg, old)
+            && super::open::sift_f2s_base_bins_match(cfg, old)
             && crate::scope::store::cfg::maps::sift_f2s_map_cuts_match(cfg_ptr, (&raw const old.map_meas).cast())
             && crate::scope::store::list::meas_rt::sift_f2s_lists_buckets_match(store, cfg, old)
             && crate::scope::store::cfg::maps::sift_f2s_maps_of(cfg_ptr, store_ptr, old_ptr)
             && crate::scope::store::list::meas_rt::sift_f2s_lists_of(cfg, store, old)
-            && super::scope_open_rt::sift_f2s_stored_measures(cfg, old) == cfg.shape.nmeas
+            && super::open::sift_f2s_stored_measures(cfg, old) == cfg.shape.nmeas
             && ((old.hdr.flags & (1u32 << 19)) != 0) == (cfg.shape.ndsets > 0)
             && (if cfg.shape.ndsets >= 2 { cfg.dset_filter_meas } else { -1 })
                 == crate::f2::cube::object::sift_scope_dset_filter_meas(&*old_ptr.cast::<SiftScopeMetaC>())

@@ -1,5 +1,4 @@
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::named_parts::CBridgeDeletes;
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::slot_rt::sift_f2s_gen_map_put;
 use super::*;
@@ -23,7 +22,6 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::cur_twohop_exec::{BridgeLookupRec, walk_bridge_coverage};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let prev = BRIDGE_SKIP_LINEAGE.with(|c| c.replace(true));
     struct Reset(bool);
@@ -35,99 +33,100 @@ pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let _guard = Reset(prev);
     unsafe { sift_f2s_bridge_prune(rel) };
 }
-pub(crate) unsafe fn sift_f2s_bridge_lookup(
-    rel: *mut HostRel,
-    old_gen: u64,
-    out_desc: *mut SiftPartDesc,
-    out_part_id: &mut u64,
-    out_old_parts: *mut SiftPartDesc,
-    out_nold: &mut u32,
-    out_new_gens: *mut u64,
-    out_new_dv_sigs: *mut u64,
-    out_nnew: &mut u32,
-) -> bool {
+/// A retired part with the compaction that replaced it.
+pub(crate) struct BridgedPart {
+    at: usize,
+    pub part_id: u64,
+    nold: usize,
+    nnew: usize,
+    old_parts: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD],
+    new_gens: [u64; SIFT_BRIDGE_MAX_NEW],
+    new_dv_sigs: [u64; SIFT_BRIDGE_MAX_NEW],
+}
+impl BridgedPart {
+    fn of(e: &BridgeEntry, at: usize) -> Self {
+        Self {
+            at,
+            part_id: e.part_id,
+            nold: e.nold as usize,
+            nnew: e.nnew as usize,
+            old_parts: e.old_parts,
+            new_gens: e.new_gens,
+            new_dv_sigs: e.new_dv_sigs,
+        }
+    }
+    pub(crate) fn desc(&self) -> &SiftPartDesc {
+        &self.old_parts[self.at]
+    }
+    pub(crate) fn inputs(&self) -> &[SiftPartDesc] {
+        &self.old_parts[..self.nold]
+    }
+    /// The outputs, each with the signature of the deletes it took over.
+    pub(crate) fn outputs(&self) -> impl Iterator<Item = (u64, u64)> {
+        self.new_gens.into_iter().zip(self.new_dv_sigs).take(self.nnew)
+    }
+}
+/// Mirror of `SiftBridgeDeletes`: the deleted rows a bridge read collects.
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct BridgeDeletes {
+    pub tids: *mut u64,
+    pub n: u32,
+    pub cap: u32,
+}
+/// The replacements of retired part `old_gen`, waiting for a compaction that is being published.
+pub(crate) unsafe fn sift_f2s_bridge_lookup(rel: *mut HostRel, old_gen: u64) -> Option<BridgedPart> {
     unsafe {
         let s = bridge_get(false);
-        if s.is_null() || { sift_f2s_lineage_has_folded(rel, &old_gen, 1, true, ptr::null_mut()) } {
-            return false;
+        if s.is_null() || sift_f2s_lineage_has_folded(rel, &old_gen, 1, true, ptr::null_mut()) {
+            return None;
         }
         let loc = sift_pg_rel_locator(rel);
         let si = sift_pg_w6a_bridge_stripe(&loc);
         sift_pg_w6a_bridge_cv_prepare(si);
+        let mut found = None;
         for _ in 0..SIFT_BRIDGE_WAIT_ITERS {
-            let (mut pending, mut found) = (false, false);
             sift_pg_w6a_bridge_lock(si, false, false);
-            for e in &(*s).stripe[si as usize].entries {
-                if found {
-                    break;
-                }
-                if !e.in_use || !loc_eq(e.locator, loc) {
+            let entries = (*s).stripe[si as usize].entries.iter();
+            let mut pending = false;
+            for e in entries.filter(|e| e.in_use && loc_eq(e.locator, loc)) {
+                let inputs = &e.old_parts[..e.nold as usize];
+                let Some(at) = inputs.iter().position(|d| d.part_gen == old_gen) else {
                     continue;
-                }
-                for j in 0..e.nold as usize {
-                    if e.old_parts[j].part_gen != old_gen {
-                        continue;
-                    }
-                    if !e.ready {
-                        pending |= owner_alive(e);
-                        break;
-                    }
-                    *out_desc = e.old_parts[j];
-                    *out_part_id = e.part_id;
-                    *out_nold = e.nold;
-                    sift_pg_base::guard::copy_opt(e.old_parts.as_ptr(), out_old_parts, e.nold as usize);
-                    *out_nnew = e.nnew;
-                    if e.nnew > 0 {
-                        sift_pg_base::guard::copy_opt(e.new_gens.as_ptr(), out_new_gens, e.nnew as usize);
-                        sift_pg_base::guard::copy_opt(e.new_dv_sigs.as_ptr(), out_new_dv_sigs, e.nnew as usize);
-                    }
-                    found = true;
+                };
+                if e.ready {
+                    found = Some(BridgedPart::of(e, at));
                     break;
                 }
+                pending |= owner_alive(e);
             }
             sift_pg_w6a_bridge_unlock(si, false);
-            if found || !pending {
-                sift_pg_w6a_bridge_cv_cancel();
-                return found;
+            if found.is_some() || !pending {
+                break;
             }
             sift_pg_w6a_bridge_cv_sleep(si, SIFT_BRIDGE_WAIT_MS);
         }
         sift_pg_w6a_bridge_cv_cancel();
-        false
+        found
     }
 }
 unsafe fn bridge_coverage_record(rel: *mut HostRel, generation: u64) -> Result<Option<BridgeLookupRec>, SiftError> {
-    let mut desc: SiftPartDesc = FromZeros::new_zeroed();
-    let mut inputs: [SiftPartDesc; SIFT_BRIDGE_MAX_OLD] = FromZeros::new_zeroed();
-    let mut part_id = 0u64;
-    let mut sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
-    let mut new_gens = [0u64; SIFT_BRIDGE_MAX_NEW];
-    let (mut nold, mut nnew) = (0u32, 0u32);
-    let mut found = false;
-    unsafe {
+    // SAFETY: the relation is open; the record found is a copy.
+    let found = unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            found = sift_f2s_bridge_lookup(
-                rel,
-                generation,
-                &mut desc,
-                &mut part_id,
-                inputs.as_mut_ptr(),
-                &mut nold,
-                new_gens.as_mut_ptr(),
-                sigs.as_mut_ptr(),
-                &mut nnew,
-            );
-            if found {
+            let found = sift_f2s_bridge_lookup(rel, generation);
+            if found.is_some() {
                 crate::scope::store::rt::record_lineage_replay(1);
             }
-        })?;
-    }
-    Ok(found.then(|| BridgeLookupRec {
-        old_gens: inputs[..nold as usize]
-            .iter()
-            .map(|part| (part.part_gen, part.nrows.saturating_sub(part.ndead)))
-            .collect(),
-        new_gens: new_gens[..nnew as usize].to_vec(),
+            found
+        })?
+    };
+    Ok(found.map(|part| {
+        let live_rows = |d: &SiftPartDesc| d.nrows.saturating_sub(d.ndead);
+        BridgeLookupRec {
+            old_gens: part.inputs().iter().map(|d| (d.part_gen, live_rows(d))).collect(),
+            new_gens: part.outputs().map(|(part_gen, _)| part_gen).collect(),
+        }
     }))
 }
 
@@ -162,7 +161,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
     desc_ptr: *const SiftPartDesc,
     part_id: u64,
     expected_sig: u64,
-    dead: *mut CBridgeDeletes,
+    dead: *mut BridgeDeletes,
 ) -> bool {
     unsafe {
         let desc = &*desc_ptr;

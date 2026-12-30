@@ -121,10 +121,10 @@ pub(super) const SCOPE_HOST: ScopeHost =
             )
         },
         sift_f2s_release_made_quiet: crate::f2::scope::store::scan_storage::sift_f2s_release_made_quiet,
-        sift_f2_scope_layout_storage: crate::f2::scope::store::scope_open_rt::sift_f2_scope_layout_storage,
-        sift_f2_scope_keymap: crate::f2::scope::store::scope_open_rt::sift_f2_scope_keymap,
-        sift_f2_scope_reads_any: crate::f2::scope::store::scope_open_rt::sift_f2_scope_reads_any,
-        sift_f2_scoped: crate::f2::scope::store::scope_open_rt::sift_f2_scoped,
+        sift_f2_scope_layout_storage: crate::f2::scope::store::open::sift_f2_scope_layout_storage,
+        sift_f2_scope_keymap: crate::f2::scope::store::open::sift_f2_scope_keymap,
+        sift_f2_scope_reads_any: crate::f2::scope::store::open::sift_f2_scope_reads_any,
+        sift_f2_scoped: crate::f2::scope::store::open::sift_f2_scoped,
         sift_f2s_write_sections: crate::f2::scope::store::storage_api::sift_f2s_write_sections,
         sift_scope_storage_open: crate::f2::scope::store::storage_api::sift_scope_storage_open,
     };

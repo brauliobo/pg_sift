@@ -4,7 +4,7 @@ use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes, sift_cache_limit_bytes}
 use super::cur_rt::{sift_f2s_readiness, sift_f2s_schema_matches};
 use super::ent_rt::sift_f2s_parts_new;
 use super::hot_cache::{register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, sift_cache_delete_context};
-use super::named_parts::sift_f2s_named_parts;
+use super::open::add_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_part_read_sec_bytes,
@@ -15,13 +15,14 @@ use super::route_reader::{
 };
 use super::scan_storage::CSiftScopeStorage;
 use super::slot_abi::{
-    CPlanSnapshot, CScopeGranHead, CScopeGranSourceFull, CScopeZone, scale_time_i64, sift_pg_w5a_corrupt,
-    sift_pg_w5a_f2_rel_hash, sift_pg_w5a_part_section,
+    CPlanSnapshot, CScopeGranHead, CScopeZone, scale_time_i64, sift_pg_w5a_corrupt, sift_pg_w5a_f2_rel_hash,
+    sift_pg_w5a_part_section,
 };
 use super::slot_meta_rt::sift_f2s_slot_zone;
 use super::slot_rt::sift_f2s_slot_of;
 use super::storage_api::sift_scope_storage_ref;
 use super::structs::CScopeParts;
+use crate::f2::cube::abi::SiftScopeGranSourceC;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeReadMaskC, SiftScopeSectionC};
 use crate::f2::cube::route_api::object::{sift_scope_meta_close, sift_scope_meta_open_range};
 use crate::host::{
@@ -86,25 +87,11 @@ const _: () = {
     assert!(size_of::<CColVal>() == 48);
     assert!(size_of::<CColPred>() == 32);
 };
+use crate::f2::cube::api_build::sift_scope_rmask_build;
 use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
 use crate::scope::store::rt::{
     sift_pg_horizon_vac_end as sift_pg_w4_horizon_end, sift_pg_w5b_part_l0_head, sift_pg_w5b_part_open,
 };
-#[inline]
-unsafe fn sift_scope_rmask_build(
-    m: *const SiftScopeMetaC,
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
-    span: *const CSiftScopeSpan,
-    mask: *mut SiftScopeReadMaskC,
-) {
-    unsafe {
-        crate::f2::cube::api_build::sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, src, span.cast(), mask)
-    }
-}
 #[inline]
 unsafe fn sift_scope_rmask_members(
     m: &SiftScopeMetaC,
@@ -112,10 +99,10 @@ unsafe fn sift_scope_rmask_members(
     nkeys: u32,
     keyless: *const i64,
     nkeyless: u32,
-    src: *const CScopeGranSourceFull,
+    src: *const SiftScopeGranSourceC,
     mask: *mut SiftScopeReadMaskC,
 ) {
-    unsafe { crate::f2::cube::api_build::sift_scope_rmask_members(m, keys, nkeys, keyless, nkeyless, src.cast(), mask) }
+    unsafe { crate::f2::cube::api_build::sift_scope_rmask_members(m, keys, nkeys, keyless, nkeyless, src, mask) }
 }
 pub(super) struct RouteCacheState {
     slots: Box<[RouteMetaSlot; ROUTE_META_CACHE_SLOTS]>,
@@ -374,7 +361,7 @@ pub(super) unsafe fn route_meta_release(slot: *mut RouteMetaSlot, pin: *mut Sift
 pub(super) unsafe extern "C" fn member_head(arg: *mut c_void, gidx: u32, h: *mut CScopeGranHead) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
-        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+        let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let z = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
@@ -390,7 +377,7 @@ pub(super) unsafe extern "C" fn member_head(arg: *mut c_void, gidx: u32, h: *mut
 pub(super) unsafe extern "C" fn timed_head(arg: *mut c_void, gidx: u32, h: *mut CScopeGranHead) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
-        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+        let sc = &*(*p_ptr).sc;
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let z = sift_f2s_slot_zone(p_ptr, s, sc.time_leaf, g);
@@ -415,7 +402,7 @@ pub(crate) unsafe fn sift_f2s_read_mask(
     mask: *mut SiftScopeReadMaskC,
 ) {
     unsafe {
-        let src = CScopeGranSourceFull {
+        let src = SiftScopeGranSourceC {
             arg: p.cast(),
             head: if (*span).all { (member_head as *const u8).cast() } else { (timed_head as *const u8).cast() },
             cube: ptr::null(),
@@ -425,7 +412,7 @@ pub(crate) unsafe fn sift_f2s_read_mask(
             member_mask: ptr::null(),
             part_preagg: ptr::null(),
         };
-        sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, (&raw const src).cast(), span, mask);
+        sift_scope_rmask_build(m, keys, nkeys, changed, nchanged, (&raw const src).cast(), span.cast(), mask);
         sift_pg_w5b_xs_mask((*mask).kept);
     }
 }
@@ -445,7 +432,7 @@ pub(super) unsafe fn named_parts_open(
         }
         *heap_out = heap.cast();
         let p = sift_f2s_parts_new(rel, store.cast(), heap, cfg, snap, ptr::null_mut(), (*m).hdr.nparts as i32);
-        if sift_f2s_named_parts(p.cast(), plan.cast(), m.cast()) == 0 {
+        if crate::pg_result_val(rel, || add_named_parts(p, plan, m)).missing == 0 {
             return p;
         }
         if heap != rel {

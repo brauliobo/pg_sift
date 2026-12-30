@@ -480,14 +480,14 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
             23 => {
                 let rel = test_open_scoped_rel(fcinfo);
                 let ord = arg_int32(fcinfo, 1);
-                let sc = { crate::scope::store::scope_open_rt::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0) };
-                if sc.is_null() || !{ crate::scope::store::scope_open_rt::sift_f2_scope_rings(sc) } {
+                let sc = { crate::scope::store::open::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0) };
+                if sc.is_null() || !{ crate::scope::store::open::sift_f2_scope_rings(sc) } {
                     err_no_summary(rel.cast(), ord);
                 }
                 let mut hex = [0; 33];
                 {
                     sift_rs_f2b_test_digest(&(*sc).meta, hex.as_mut_ptr());
-                    crate::scope::store::scope_open_rt::sift_f2_scope_close(sc);
+                    crate::scope::store::open::sift_f2_scope_close(sc);
                     sift_pg_w4_index_close_nolock(rel.cast());
                     text_datum(hex.as_ptr().cast())
                 }

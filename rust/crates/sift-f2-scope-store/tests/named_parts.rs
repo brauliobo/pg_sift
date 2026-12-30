@@ -1,7 +1,7 @@
 use core::convert::Infallible;
 
 use sift_f2_scope_store::named_parts::{
-    BridgeRecord, NamedPartsHost, NamedPartsResult, PartSource, PlanPartition, resolve_named_parts,
+    BridgeRecord, NamedParts, NamedPartsHost, PartSource, PlanPartition, resolve_named_parts,
 };
 
 /// A bridge of `(retired generation, its compaction inputs, outputs)` rows.
@@ -65,7 +65,7 @@ impl NamedPartsHost for Host {
     }
 }
 
-fn resolve(host: &mut Host, live: &[u64], named: &[u64]) -> NamedPartsResult {
+fn resolve(host: &mut Host, live: &[u64], named: &[u64]) -> NamedParts {
     let partitions = [PlanPartition { part_id: 7, nparts: live.len() as u32, has_col_delta: false }];
     resolve_named_parts(host, &partitions, live, named).unwrap()
 }
@@ -74,7 +74,7 @@ fn resolve(host: &mut Host, live: &[u64], named: &[u64]) -> NamedPartsResult {
 fn live_parts_need_no_bridge() {
     let mut host = Host::default();
     let out = resolve(&mut host, &[1, 2], &[2, 0, 1]);
-    assert_eq!(out, NamedPartsResult::default());
+    assert_eq!(out, NamedParts::default());
     let source = |index| PartSource::Live { partition: 0, index };
     assert_eq!(host.added, [(0, source(1)), (2, source(0))]);
 }

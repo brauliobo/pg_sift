@@ -7,7 +7,6 @@ use super::super::fuse_refresh::{
 };
 use super::super::pack_open::CSiftManifestScopeRef;
 use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
-use super::super::slot_abi::CScopeSlotFull;
 use super::super::slot_meta_rt::{sift_f2s_parts_in_manifest, sift_f2s_parts_of_manifest};
 use super::super::storage_api::{
     sift_f2s_commit_scopes, sift_f2s_fuse_parts_gen_map, sift_f2s_fuse_srcs_close, sift_f2s_fuse_srcs_open,
@@ -168,7 +167,7 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
         let mut mn = vec![0u32; pn.max(1)];
         let mut sg = vec![0u64; pn.max(1)];
         let mut sn = vec![0u32; pn.max(1)];
-        let slots = p.s.cast::<CScopeSlotFull>();
+        let slots = p.s;
         for i in 0..pn {
             mg[i] = (*slots.add(i)).part_gen;
             mn[i] = (*slots.add(i)).ng;
@@ -447,7 +446,7 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
             let (fs, pn) = (&mut *fuse_scope_ptr(fz.h, s), (*p).n.max(0) as usize);
             let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));
             let mut part_ids = Vec::<u64>::with_capacity(pn.max(1));
-            let slots = (*p).s.cast::<CScopeSlotFull>();
+            let slots = (*p).s;
             for sl in opt_slice(slots, pn) {
                 parts.push(SiftScopePartMapEntryC {
                     part_gen: sl.part_gen,

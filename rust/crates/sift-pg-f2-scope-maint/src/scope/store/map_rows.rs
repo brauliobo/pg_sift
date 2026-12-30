@@ -1,5 +1,5 @@
 use super::caches::CSiftScopeSpan;
-use super::cfg::structs::{CGranuleView, CScopeCfgFull};
+use super::cfg::structs::CGranuleView;
 use super::host_palloc;
 use super::map_cells::{CMapDispatch, CSiftMapProjection, sift_f2s_map_local_codes};
 use super::maps_rt::{
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
     r: *mut SiftScopeRowsFullC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let config = &*(*p).sc.cast::<CScopeCfgFull>();
+        let config = &*(*p).sc;
         let entries = map_measures(config);
         let float_meas = CSiftMeasMask { w: config.shape.float_meas.w };
         let rn = r.as_ref().map_or(0, |rows| rows.n);
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_f2s_maps_slab_exact(
     if !want.any() {
         return exact;
     }
-    let config = unsafe { &*(*p).sc.cast::<CScopeCfgFull>() };
+    let config = unsafe { &*(*p).sc };
     for m in unsafe { map_measures(config) } {
         let sl = u32::from(m.slot);
         if want.test(sl) && !unsafe { sift_f2b_hook_map_slab_check_exact(p.cast(), rb, m, span) } {

@@ -1,3 +1,4 @@
+use crate::scope::store::structs::CScopeSlot;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 mod summary_build;
@@ -10,6 +11,7 @@ pub(super) use super::cur_rt::{sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear,
 pub(super) use super::ent_cb_rt::{sift_f2s_source, src_runs};
 pub(super) use super::ent_rt::sift_f2s_parts_exact;
 pub(super) use super::io_api::sift_f2s_unnamed_written;
+pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::{
     sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape, sift_f2s_refresh_budget_attach,
 };
@@ -19,8 +21,7 @@ pub(super) use super::pg_leaf::{
     sift_pg_part_read_sec_bytes,
 };
 pub(super) use super::scan_storage::{sift_f2s_cursor_source, sift_f2s_release_made_quiet};
-pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
-pub(super) use super::slot_abi::{CScopeSlotFull, sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
+pub(super) use super::slot_abi::{sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 pub(super) use super::storage_api::{
     sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes, sift_f2s_commit_scopes_cas,
@@ -349,7 +350,7 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
         let nparts = (*scan.input).nparts;
         for i in 0..nparts {
             let p = sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), i);
-            let s = (*p).s.cast::<CScopeSlotFull>();
+            let s = (*p).s;
             for (idx, st) in stats.iter_mut().enumerate() {
                 st.inexact |= !sift_f2s_dim_leaf_exact_all(p, idx as i32);
             }
@@ -413,7 +414,7 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
             let idx = sift_f2s_cursor_find(core::ptr::from_mut(scan).cast(), g);
             let p = sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), idx);
             let src = sift_f2s_source(p);
-            let n = src_runs(src.arg, g, runs.as_mut_ptr());
+            let n = src_runs(src.arg.cast(), g, runs.as_mut_ptr());
             let h: Vec<i64> = runs[..n as usize].iter().map(|r| r.home).collect();
             homes += u64::from(sift_rs_f2b_distinct_i64_count(&h[..n as usize]));
             if homes > limit {
@@ -513,7 +514,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
         Phase::PartsRows.visit();
         let n = p.n.max(0) as usize;
         let mut slots = Vec::<CPartRunSlot>::with_capacity(n.max(1));
-        let raw = p.s.cast::<CScopeSlotFull>();
+        let raw = p.s;
         for (i, s) in opt_slice(raw, n).iter().enumerate() {
             slots.push(CPartRunSlot {
                 part_gen: s.part_gen,
@@ -543,11 +544,11 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
         extra + rows
     }
 }
-pub(crate) unsafe fn sift_f2s_granule_done(p_ptr: *mut CScopeParts, slot_ptr: *mut CScopeSlotFull, g: u32) {
+pub(crate) unsafe fn sift_f2s_granule_done(p_ptr: *mut CScopeParts, slot_ptr: *mut CScopeSlot, g: u32) {
     unsafe {
         let (p, slot) = (&*p_ptr, &*slot_ptr);
         let rows = u32::from((*sift_f2s_slot_gdesc(p_ptr, slot_ptr.cast(), g)).nrows);
-        let report = (*p.sc.cast::<CScopeCfgFull>()).report_progress;
+        let report = (*p.sc).report_progress;
         let blocks = if report {
             let pages = u64::from(slot.d.nbytes).div_ceil(super::SIFT_PAGE_PAYLOAD as u64);
             sift_f2_scope_store::build_scope_alg::apportion_granule_pages(pages, g, slot.ng)

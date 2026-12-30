@@ -1,7 +1,7 @@
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::cur_twohop::{RANGE_RESUME, WATERMARK};
+use super::super::open::sift_f2s_base_bins_match;
 use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
-use super::super::scope_open_rt::sift_f2s_base_bins_match;
 use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_in_xact_xid};
 use super::super::storage_api::sift_f2s_readiness_memo;
 use super::super::twohop_rt::CConnKeysFull;
@@ -467,7 +467,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
         true
     }
 }
-pub(crate) use super::super::scope_open_rt::schema_matches_store as sift_f2s_schema_matches;
+pub(crate) use super::super::open::schema_matches_store as sift_f2s_schema_matches;
 pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let mut snap = ptr::null_mut();
     unsafe { pg_global::result(|| sift_pg_w5b_maint_snap(true, &mut snap)) };

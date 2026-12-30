@@ -3,13 +3,13 @@ use super::absorb_rt::sift_pg_f2_store_open;
 use super::cur_twohop::resolve_stamps;
 use super::impact_members::sift_f2s_sorted_members;
 use super::mem_replace::sift_f2s_mem_map;
+use super::open::{CScopeLayoutFull, sift_f2_scope_layout, sift_f2s_reads_leaf, sift_f2s_storage_cfg};
 use super::ops_api::{sift_f2s_mem_open, sift_f2s_mem_translate, sift_f2s_mem_translate_stored};
 use super::pack_open::CSiftManifestScopeRef;
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug1_str;
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::scan_storage::CSiftScopeStorage;
-use super::scope_open_rt::{CScopeLayoutFull, sift_f2_scope_layout, sift_f2s_reads_leaf, sift_f2s_storage_cfg};
 use super::slot_abi::CPlanSnapshot;
 use super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
 use super::storage_api::sift_f2s_key_map;
@@ -36,7 +36,7 @@ use crate::scope::store::pg::{
 };
 use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -84,17 +84,8 @@ pub(super) unsafe fn sift_pg_w5b_scope_take(
     unsafe { sift_pg_w6a_scope_take(rel, ord, snap, st.as_mut_ptr().cast(), why_out) }
 }
 use super::pack_open::sift_f2_scope_ref as sift_pg_w4_scope_ref;
+use crate::f2::cube::api_io::sift_scope_dirty_fast;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
-#[inline]
-unsafe fn sift_scope_dirty_fast(
-    m: *const SiftScopeMetaC,
-    edits: *const SiftScopePairMapC,
-    changed: *const i64,
-    nchanged: u32,
-    out: *mut *mut c_void,
-) -> u32 {
-    unsafe { crate::f2::cube::api_io::sift_scope_dirty_fast(m, edits.cast_mut(), changed, nchanged, out.cast()) }
-}
 use sift_pg_plan_ensure_inputs as sift_pg_w5b_plan_ensure_inputs;
 pub(super) unsafe fn object_flagged(
     rel: *mut HostRel,
@@ -224,7 +215,7 @@ pub(crate) unsafe fn sift_f2s_read_bloom(
                 || unsafe { sift_f2s_map_reads(store_ptr.cast(), sc_ptr.cast(), l) }
                 || unsafe { sift_f2s_list_reads(store_ptr, sc_ptr, l) }
         } else {
-            unsafe { sift_f2s_reads_leaf(store_ptr, sc_ptr, layout, l) }
+            unsafe { sift_f2s_reads_leaf(store_ptr, sc, layout.as_ref(), l) }
         };
         if reads {
             bloom |= cd_att_bit(unsafe { sift_pg_f2_delta_attnum(store_ptr.cast(), l) });
@@ -383,7 +374,7 @@ pub(super) unsafe fn pair_changes(
 pub(crate) unsafe fn sift_f2s_all_pair_edits(p_ptr: *mut CScopeParts, out: &mut *mut i64, nout: &mut u32) -> bool {
     unsafe {
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let rel = if !sc.owner.is_null() { sc.owner } else { p.rel.cast() };
         let mut ch = CConnKeysFull::default();
         if pair_changes(

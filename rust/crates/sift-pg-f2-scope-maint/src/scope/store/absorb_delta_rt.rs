@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_info(
 ) {
     unsafe {
         let p = &*p_ptr.cast::<CScopeParts>();
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let ab = sift_f2b_hook_view_absorbed(&*p_ptr.cast::<CScopeParts>());
         let pg = (*s_ptr).part_gen;
         Phase::PatchCounted.visit();
@@ -140,7 +140,7 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
 ) {
     unsafe {
         let p = &*p_ptr;
-        let (sc, r) = (&*p.sc.cast::<CScopeCfgFull>(), &*r_ptr);
+        let (sc, r) = (&*p.sc, &*r_ptr);
         *att = sift_pg_f2_delta_attnum(p.store, sc.meas_leaf[m as usize]);
         *mp = r.meas[m as usize] as *mut _;
         *np = r.meas_null[m as usize].cast_mut();
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
     unsafe {
         Phase::AbsorbDeltas.visit();
         let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
+        let sc = &*p.sc;
         let a = &mut *a_ptr.cast::<SiftScopeAbsorbedC>();
         let cx = create_temp_mcxt(c"sift scope counted cells".as_ptr())?;
         let bm = base_measures_of(sc);

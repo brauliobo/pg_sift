@@ -8,7 +8,7 @@ use crate::f2::cube::delta::patch::fetch_member_cubes;
 use crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out;
 use crate::f2::cube::overlay::{sift_rs_f2a_scope_overlay_classify, sift_scope_edit_free};
 use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::store::structs::CScopeHandle;
+use crate::scope::store::structs::ScopeHandle;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 
@@ -41,7 +41,7 @@ impl ExtraDsets {
         }
     }
 
-    pub(crate) unsafe fn apply_to(&self, sc_ptr: *const CScopeHandle, out_ptr: *mut SiftScopeCubeAccC) {
+    pub(crate) unsafe fn apply_to(&self, sc_ptr: *const ScopeHandle, out_ptr: *mut SiftScopeCubeAccC) {
         unsafe {
             let sc = &*sc_ptr;
             let p = &*sc.entity.arg;
@@ -60,7 +60,7 @@ impl ExtraDsets {
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
-    sc_ptr: *const CScopeHandle,
+    sc_ptr: *const ScopeHandle,
     key: i64,
     found_root: bool,
     rb: *const SiftScopeL2RootC,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
-    sc_ptr: *const CScopeHandle,
+    sc_ptr: *const ScopeHandle,
     ed: &SiftScopeEditC,
     q_ptr: *const CSiftScopeQueryNeeds,
     lo: i64,

@@ -22,8 +22,8 @@ use crate::scope::store::chunk::planes_io::sift_rs_f2b_ctree_verify;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_bridge_pin_rel, sift_pg_bridge_register_cbs, sift_pg_bridge_register_mcxt, sift_pg_bridge_unpin_lockrel,
-    sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge, sift_pg_key_members_run, sift_pg_meta_probe_step,
-    sift_pg_par_bg_env, sift_pg_par_maint_ok, sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind,
+    sift_pg_col_meta_upgrade_minor, sift_pg_delta_stats_merge, sift_pg_key_members_run, sift_pg_par_bg_env,
+    sift_pg_par_maint_ok, sift_pg_scope_key_datum, sift_pg_spool_read_row, sift_pg_spool_rewind,
     sift_pg_spool_write_row, sift_pg_unnamed_register, sift_pg_unnamed_rel_info, sift_pg_unnamed_xact_touch,
     sift_pg_xs_explain_info, sift_pg_xs_group, sift_pg_xs_prop_text, sift_pg_xs_prop_u64,
 };

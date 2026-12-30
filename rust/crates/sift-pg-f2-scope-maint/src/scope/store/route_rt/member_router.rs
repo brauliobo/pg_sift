@@ -7,6 +7,7 @@ use super::super::io_api::{
     sift_scope_route_members_keys,
 };
 use super::super::mem_replace::sift_f2s_mem_leaf;
+use super::super::open::sift_f2s_storage_cfg;
 use super::super::pg_leaf::sift_host_current_mcxt;
 use super::super::route_members::{CSiftScopePck2Cursor, sift_scope_pck2_cursor_close};
 use super::super::route_reader::{
@@ -14,11 +15,11 @@ use super::super::route_reader::{
     sift_rs_f2b_route_time_safe,
 };
 use super::super::scan_storage::CSiftScopeStorage;
-use super::super::scope_open_rt::sift_f2s_storage_cfg;
-use super::super::slot_abi::{CPlanSnapshot, CScopeGranSourceFull};
+use super::super::slot_abi::CPlanSnapshot;
 use super::super::twohop_rt::sift_f2s_probe_edited;
 use super::*;
 use crate::c::sift_host_free;
+use crate::f2::cube::abi::SiftScopeGranSourceC;
 use crate::f2::cube::abi::{
     SiftScopeMetaC, SiftScopeOwnersC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopeReadMaskC,
 };
@@ -218,7 +219,7 @@ pub unsafe fn sift_f2_scope_build_router_storage(
                 return false;
             }
             if nchanged == 0 {
-                sift_scope_rmask_build(m, keys, nkeys, ptr::null(), 0, ptr::null(), span, mask);
+                sift_scope_rmask_build(m, keys, nkeys, ptr::null(), 0, ptr::null(), span.cast(), mask);
             } else {
                 let mut heap = ptr::null_mut();
                 let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
@@ -517,7 +518,7 @@ pub unsafe fn sift_f2_scope_build_member_router_storage(
                 if p.is_null() {
                     return false;
                 }
-                let src = CScopeGranSourceFull {
+                let src = SiftScopeGranSourceC {
                     arg: p.cast(),
                     head: (member_head as *const u8).cast(),
                     cube: ptr::null(),
