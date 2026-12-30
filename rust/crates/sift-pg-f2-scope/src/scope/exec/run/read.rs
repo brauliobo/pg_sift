@@ -12,7 +12,6 @@ use crate::scope::exec::run::exec::{
 use crate::scope::exec::run::pg::{
     const_lists_equal, scope_key_cube, scope_root_at_or_find, scube_dset_ids,
 };
-use crate::scope::exec::run::time_member::read_ent_cube;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
 use sift_abi::{HostScope, PgCustomScanState};
@@ -319,20 +318,6 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
         to_f2b_span(span),
         ok_out,
     )
-}
-
-pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
-    sc: *mut HostScope,
-    sp: *const CScopeSpec,
-    id: i64,
-    mo_lo: i32,
-    mo_hi: i32,
-    span: ScopeSpanC,
-    cube: *const SiftScopeCubeAccC,
-    ec: &mut SiftScopeCubeAccC,
-    inexact: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe { read_ent_cube(sc, &*sp, id, mo_lo, mo_hi, span, &*cube, ec, inexact) }
 }
 
 pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(

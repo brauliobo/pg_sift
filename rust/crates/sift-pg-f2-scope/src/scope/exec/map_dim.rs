@@ -8,18 +8,22 @@ use crate::f2::scope::exec::dimension_filter::{
 };
 use crate::f2::scope::exec::dimensions::sift_f2_scope_ext_bin_cnt;
 use crate::f2::scope::exec::map_each::{
-    sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup, sift_f2_scope_ent_dim_view,
-    sift_f2_scope_map_dim_acc, sift_rs_scope_can_ent_month_dist,
+    EntMonthInfo, dset0_within_cap, fetch_edge_cubes, open_ent_dist_reader,
+    scope_has_members_cubes, sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup,
+    sift_f2_scope_ent_dim_view, sift_f2_scope_map_dim_acc, sift_rs_scope_can_ent_month_dist,
 };
 pub(crate) use crate::f2::scope::exec::run::execution::*;
+use crate::scope::exec::run::abi::SIFT_SCOPE_MEMBERS_BATCH;
+use crate::scope::exec::run::member_read::read_ent_cube_with_reader;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC,
     SiftScopeShapeC,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
+use core::ptr;
 use sift_abi::HostScope;
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
+use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC, dist_window_split};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SCOPE_FCLAUSE_DIST_NOTNULL, fmix64, mix_hash_component,
 };
@@ -94,6 +98,8 @@ pub(super) struct EntMonthDistPrep {
     pub(super) span: ScopeSpanC,
     pub(super) ids_ptr: *const i64,
     pub(super) nent: u32,
+    pub(super) dp: DistWindowPartsC,
+    pub(super) has_live_changes: bool,
 }
 pub(super) fn query_ent_month_dist(
     sp: *const sift_abi::handles::SiftAggSpec,
@@ -103,27 +109,66 @@ pub(super) fn query_ent_month_dist(
     bucket: i32,
     cube: *const SiftScopeCubeAccC,
 ) -> Result<Option<EntMonthDistPrep>, sift_host::SiftError> {
-    let Some((mo_lo, mo_hi, ids_ptr, nent)) =
+    let mut em = EntMonthInfo::default();
+    unsafe { pg_scope_ent_month_info(sc, &mut em) };
+    if let Some((mo_lo, mo_hi, ids_ptr, nent)) =
         unsafe { sift_rs_scope_can_ent_month_dist(sp, sc, w, grain, bucket, cube) }?
-    else {
+    {
+        let span = if mo_lo == SIFT_SCOPE_NO_MONTH {
+            ScopeSpanC::ALL
+        } else {
+            ScopeSpanC {
+                all: false,
+                hi_open: false,
+                lo: sift_f2_cube::shape::scope_month_first(mo_lo),
+                hi: sift_f2_cube::shape::scope_month_end(mo_hi),
+            }
+        };
+        let dp = DistWindowPartsC {
+            has_whole: true,
+            whole_lo: mo_lo,
+            whole_hi: mo_hi,
+            nedges: 0,
+            edges: [ScopeSpanC::default(); 2],
+        };
+        return Ok(Some(EntMonthDistPrep {
+            mo_lo,
+            mo_hi,
+            span,
+            ids_ptr,
+            nent,
+            dp,
+            has_live_changes: em.has_live_changes,
+        }));
+    }
+    let mut info = ScopeSpecInfo::default();
+    unsafe { read_spec_info(sp.cast(), sc, &mut info) };
+    let c = unsafe { &*cube };
+    if !em.has_entity
+        || !em.has_em
+        || em.need_summary_excl
+        || em.has_live_changes
+        || !dset0_within_cap(c)
+        || !unsafe { scope_has_members_cubes(sc) }
+    {
+        return Ok(None);
+    }
+    let Some(dp) = dist_window_split(info.by_month, unsafe { w.as_ref() }, grain, bucket) else {
         return Ok(None);
     };
-    let span = if mo_lo == SIFT_SCOPE_NO_MONTH {
-        ScopeSpanC::ALL
-    } else {
-        ScopeSpanC {
-            all: false,
-            hi_open: false,
-            lo: sift_f2_cube::shape::scope_month_first(mo_lo),
-            hi: sift_f2_cube::shape::scope_month_end(mo_hi),
-        }
-    };
+    if dp.nedges == 0 {
+        return Ok(None);
+    }
+    let (mut ids_ptr, mut nent) = (ptr::null(), 0u32);
+    unsafe { pg_scope_dset_ids(cube, 0, &mut nent, &mut ids_ptr)? };
     Ok(Some(EntMonthDistPrep {
-        mo_lo,
-        mo_hi,
-        span,
+        mo_lo: dp.whole_lo,
+        mo_hi: dp.whole_hi,
+        span: ScopeSpanC::ALL,
         ids_ptr,
         nent,
+        dp,
+        has_live_changes: false,
     }))
 }
 pub(super) fn prepare_gone_checked(
@@ -149,45 +194,131 @@ pub(super) fn for_each_ent_month_cube(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ids = crate::guard::opt_slice(prep.ids_ptr, prep.nent as usize);
+        let mut reader = open_ent_dist_reader(sc)?;
+        let sp_ref = &*sp.cast::<crate::shared::CScopeSpec>();
+        let c_ref = &*cube;
         let scratch_cx = crate::f2::scope::exec::run::pg::pg_mcxt_create(
             core::ptr::null_mut(),
             scratch_name.as_ptr(),
         )?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx);
         let mut ret_err: Option<sift_host::SiftError> = None;
-        for (ei, &id) in ids.iter().enumerate() {
-            if *inexact {
-                break;
+        if prep.dp.nedges == 0 {
+            for (ei, &id) in ids.iter().enumerate() {
+                if *inexact {
+                    break;
+                }
+                if let Err(e) = check_interrupts_rs() {
+                    ret_err = Some(e);
+                    break;
+                }
+                crate::f2::scope::exec::run::pg::pg_mcxt_reset(scratch_cx);
+                let mut ec = SiftScopeCubeAccC::default();
+                if let Err(e) = read_ent_cube_with_reader(
+                    &mut reader,
+                    sc,
+                    sp_ref,
+                    id,
+                    prep.mo_lo,
+                    prep.mo_hi,
+                    prep.span,
+                    c_ref,
+                    &mut ec,
+                    inexact,
+                ) {
+                    ret_err = Some(e);
+                    break;
+                }
+                if !*inexact
+                    && ec.row_count > 0
+                    && let Err(e) = body(ei, &ec, inexact)
+                {
+                    ret_err = Some(e);
+                }
+                crate::f2::scope::exec::run::pg::scube_free(&mut ec);
+                if ret_err.is_some() {
+                    break;
+                }
             }
-            if let Err(e) = check_interrupts_rs() {
-                ret_err = Some(e);
-                break;
-            }
-            crate::f2::scope::exec::run::pg::pg_mcxt_reset(scratch_cx);
-            let mut ec = SiftScopeCubeAccC::default();
-            if let Err(e) = pg_scope_read_ent_cube_impl(
-                sc,
-                sp.cast(),
-                id,
-                prep.mo_lo,
-                prep.mo_hi,
-                prep.span,
-                cube,
-                &mut ec,
-                inexact,
-            ) {
-                ret_err = Some(e);
-                break;
-            }
-            if !*inexact
-                && ec.row_count > 0
-                && let Err(e) = body(ei, &ec, inexact)
-            {
-                ret_err = Some(e);
-            }
-            crate::f2::scope::exec::run::pg::scube_free(&mut ec);
-            if ret_err.is_some() {
-                break;
+        } else {
+            let mut from = 0usize;
+            while from < ids.len() && !*inexact && ret_err.is_none() {
+                if let Err(e) = check_interrupts_rs() {
+                    ret_err = Some(e);
+                    break;
+                }
+                crate::f2::scope::exec::run::pg::pg_mcxt_reset(scratch_cx);
+                let nb = SIFT_SCOPE_MEMBERS_BATCH.min(ids.len() - from);
+                let batch = &ids[from..from + nb];
+                let mut accs = vec![SiftScopeCubeAccC::default(); nb];
+                let mut have = [false; SIFT_SCOPE_MEMBERS_BATCH];
+                let mut edge_cubes = vec![SiftScopeCubeAccC::default(); nb];
+                let mut edge_has = [false; SIFT_SCOPE_MEMBERS_BATCH];
+                if prep.dp.has_whole {
+                    for (i, &id) in batch.iter().enumerate() {
+                        match reader.read_cube(
+                            id,
+                            prep.dp.whole_lo,
+                            prep.dp.whole_hi,
+                            sp_ref.excl_col == 0,
+                            &raw mut accs[i],
+                        ) {
+                            Ok(got) => have[i] = got,
+                            Err(e) => {
+                                ret_err = Some(e);
+                                break;
+                            }
+                        }
+                    }
+                }
+                for e in 0..(prep.dp.nedges as usize) {
+                    if ret_err.is_some() {
+                        break;
+                    }
+                    if let Err(err) = fetch_edge_cubes(
+                        sc,
+                        batch,
+                        prep.dp.edges[e],
+                        &mut edge_cubes[..nb],
+                        &mut edge_has[..nb],
+                    ) {
+                        ret_err = Some(err);
+                        break;
+                    }
+                    for i in 0..nb {
+                        if !edge_has[i] {
+                            continue;
+                        }
+                        if ret_err.is_none() {
+                            if have[i] {
+                                if let Err(err) = crate::f2::scope::exec::run::pg::scube_merge(
+                                    &mut accs[i],
+                                    &edge_cubes[i],
+                                ) {
+                                    ret_err = Some(err);
+                                }
+                                crate::f2::scope::exec::run::pg::scube_free(&mut edge_cubes[i]);
+                            } else {
+                                accs[i] = edge_cubes[i];
+                                edge_cubes[i] = SiftScopeCubeAccC::default();
+                                have[i] = true;
+                            }
+                        } else {
+                            crate::f2::scope::exec::run::pg::scube_free(&mut edge_cubes[i]);
+                        }
+                    }
+                }
+                for i in 0..nb {
+                    if ret_err.is_none() && !*inexact && have[i] && accs[i].row_count > 0 {
+                        if let Err(e) = body(from + i, &accs[i], inexact) {
+                            ret_err = Some(e);
+                        }
+                    }
+                    if have[i] {
+                        crate::f2::scope::exec::run::pg::scube_free(&mut accs[i]);
+                    }
+                }
+                from += nb;
             }
         }
         drop(_mcxt);
@@ -379,7 +510,7 @@ fn count_dim_distinct(
             *inexact = true;
             return Ok(false);
         };
-        if !prepare_gone_checked(sc, prep.span, inexact)? {
+        if prep.has_live_changes && !prepare_gone_checked(sc, prep.span, inexact)? {
             return Ok(false);
         }
         let ngd = info.ngroup_dims.max(0) as usize;

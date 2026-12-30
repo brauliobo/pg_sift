@@ -259,7 +259,16 @@ fn read_exact_dset_count(
         Ok(Some(u64::from(n)))
     }
 }
-fn accumulate_presence_dist(
+#[inline]
+pub(crate) fn dset0_within_cap(c: &SiftScopeCubeAccC) -> bool {
+    if c.shape.ndsets > 0 && !c.dset[0].is_null() {
+        let d = unsafe { &*c.dset[0] };
+        !d.overflow && d.n <= DIST_FALLBACK_MAX_MEMBERS
+    } else {
+        false
+    }
+}
+pub(crate) fn accumulate_presence_dist(
     ids: &[i64],
     need_mask: SiftMeasMaskC,
     grp_masks: &[SiftMeasMaskC],
@@ -313,12 +322,7 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
         let mut em = EntMonthInfo::default();
         pg_scope_ent_month_info(sc, &mut em);
         let c = &*cube;
-        let dset0_ok = if c.shape.ndsets > 0 && !c.dset[0].is_null() {
-            let d = &*c.dset[0];
-            !d.overflow && d.n <= DIST_FALLBACK_MAX_MEMBERS
-        } else {
-            false
-        };
+        let dset0_ok = dset0_within_cap(c);
         let w_ref = w.as_ref();
         let Some((lo, hi)) = map_dim_dist_months(info.by_month, w_ref, grain, bucket) else {
             return Ok(None);
@@ -331,17 +335,241 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
         Ok(Some((lo, hi, ids, nent)))
     }
 }
+pub(crate) unsafe fn run_em_presence_dist(
+    sc: *mut HostScope,
+    ids: &[i64],
+    mrange: Option<(i32, i32)>,
+    drange: Option<(i32, i32)>,
+    excl_zero: bool,
+    need_mask: SiftMeasMaskC,
+    grp_masks: &[SiftMeasMaskC],
+    grp_idx: &[usize],
+    ngrps: usize,
+    grp_dist: &mut [u64],
+    inexact: &mut bool,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        if let Some((mo_lo, mo_hi)) = mrange {
+            accumulate_presence_dist(
+                ids, need_mask, grp_masks, grp_idx, ngrps, grp_dist, inexact,
+                |id, present, skip, _unknown, hit| {
+                    pg_scope_em_month_presence(
+                        sc, id, mo_lo, mo_hi, excl_zero, need_mask,
+                        grp_masks.as_ptr(), ngrps as i32, present, skip, hit,
+                    )
+                },
+            )
+        } else {
+            let (d_lo, d_hi) = drange.unwrap_or((0, 0));
+            accumulate_presence_dist(
+                ids, need_mask, grp_masks, grp_idx, ngrps, grp_dist, inexact,
+                |id, present, skip, unknown, hit| {
+                    pg_scope_em_day_presence(
+                        sc, id, d_lo, d_hi, excl_zero, need_mask,
+                        grp_masks.as_ptr(), ngrps as i32, present, skip, unknown, hit,
+                    )
+                },
+            )
+        }
+    }
+}
 #[inline]
-fn mm_any(m: SiftMeasMaskC) -> bool {
+pub(crate) fn mm_any(m: SiftMeasMaskC) -> bool {
     m.to_wire().any()
 }
 #[inline]
-fn mm_and(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
+pub(crate) fn mm_and(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(a.to_wire().and(b.to_wire()))
 }
 #[inline]
-fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
+pub(crate) fn mm_or(a: SiftMeasMaskC, b: SiftMeasMaskC) -> SiftMeasMaskC {
     SiftMeasMaskC::from_wire(a.to_wire().or(b.to_wire()))
+}
+#[inline]
+pub(crate) fn to_cube_need(
+    n: crate::f2::scope::store::hot_cache::CSiftScopeNeedMask,
+) -> crate::f2::cube::abi::SiftScopeNeedMaskC {
+    crate::f2::cube::abi::SiftScopeNeedMaskC {
+        meas_mask: SiftMeasMaskC { w: n.meas_mask },
+        dim_mask: n.dim_mask,
+        map_mask: SiftMeasMaskC { w: n.map_mask },
+        rollup_mask: n.rollup_mask,
+        dset_mask: n.dset_mask,
+        distinct: n.distinct,
+        dim_bins: n.dim_bins,
+    }
+}
+/// Reusable entity-month reader: opens the section header once, tracks a sorted
+/// entity cursor, and decodes only `need`.
+pub(crate) struct EmCubeReader {
+    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    hdr: crate::f2::cube::abi::SiftScopeEntityMonthHeaderC,
+    opened: bool,
+    need: crate::f2::cube::abi::SiftScopeNeedMaskC,
+    last_eid: i64,
+    last_at: u32,
+    has_cursor: bool,
+}
+impl EmCubeReader {
+    pub(crate) unsafe fn open(
+        meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+        need: crate::f2::cube::abi::SiftScopeNeedMaskC,
+    ) -> Result<Self, sift_host::SiftError> {
+        let (mut hdr, mut opened) = (
+            crate::f2::cube::abi::SiftScopeEntityMonthHeaderC::default(),
+            false,
+        );
+        if !meta.is_null() {
+            unsafe {
+                crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(
+                    &(*meta).entity_month,
+                    &mut hdr,
+                    &mut opened,
+                )?;
+            }
+        }
+        Ok(Self {
+            meta,
+            hdr,
+            opened,
+            need,
+            last_eid: 0,
+            last_at: 0,
+            has_cursor: false,
+        })
+    }
+    pub(crate) unsafe fn read_cube(
+        &mut self,
+        eid: i64,
+        mo_lo: i32,
+        mo_hi: i32,
+        incl_excl: bool,
+        out: *mut SiftScopeCubeAccC,
+    ) -> Result<bool, sift_host::SiftError> {
+        if !self.opened {
+            return Ok(false);
+        }
+        unsafe {
+            let em_sec = &(*self.meta).entity_month;
+            let esz = core::mem::size_of::<crate::f2::cube::abi::SiftScopeEntityMonthEntryC>() as u64;
+            let (mut at, mut positioned) = (self.last_at, false);
+            let mut e = crate::f2::cube::abi::SiftScopeEntityMonthEntryC::default();
+            if self.has_cursor && eid > self.last_eid && at < self.hdr.nentries {
+                for _ in 0..8 {
+                    if at >= self.hdr.nentries {
+                        positioned = true;
+                        break;
+                    }
+                    crate::f2::cube::abi::sift_f2a_bytes_read(
+                        em_sec,
+                        self.hdr.entries_off + u64::from(at) * esz,
+                        esz,
+                        ptr::from_mut(&mut e).cast(),
+                    )?;
+                    if e.entity_id >= eid {
+                        positioned = true;
+                        break;
+                    }
+                    at += 1;
+                }
+            }
+            if !positioned {
+                crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity(
+                    em_sec, &self.hdr, eid, &mut at,
+                )?;
+            }
+            let mut any = false;
+            while at < self.hdr.nentries {
+                crate::f2::cube::abi::sift_f2a_bytes_read(
+                    em_sec,
+                    self.hdr.entries_off + u64::from(at) * esz,
+                    esz,
+                    ptr::from_mut(&mut e).cast(),
+                )?;
+                if e.entity_id != eid {
+                    break;
+                }
+                at += 1;
+                if (e.is_excl != 0 && !incl_excl)
+                    || (mo_lo != sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH
+                        && (e.month_id < mo_lo || e.month_id > mo_hi))
+                {
+                    continue;
+                }
+                let (off, len) = (self.hdr.cubes_off + e.cube_off, u64::from(e.cube_len));
+                if off > em_sec.len || len > em_sec.len - off {
+                    continue;
+                }
+                let (mut c, mut rok) = (SiftScopeCubeAccC::default(), false);
+                let res = crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
+                    self.meta, em_sec, off, e.cube_len, self.need, &raw mut c, &mut rok,
+                );
+                if let Err(err) = res {
+                    if any {
+                        crate::scope::exec::run::pg::scube_free(out);
+                    }
+                    return Err(err);
+                }
+                if rok {
+                    if !any {
+                        *out = c;
+                        any = true;
+                    } else {
+                        let r = crate::scope::exec::run::pg::scube_merge(out, &c);
+                        crate::scope::exec::run::pg::scube_free(&mut c);
+                        if let Err(err) = r {
+                            crate::scope::exec::run::pg::scube_free(out);
+                            return Err(err);
+                        }
+                    }
+                }
+            }
+            (self.last_eid, self.last_at, self.has_cursor) = (eid, at, true);
+            if any {
+                if let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(self.meta, out) {
+                    crate::scope::exec::run::pg::scube_free(out);
+                    return Err(err);
+                }
+            }
+            Ok(any)
+        }
+    }
+}
+pub(crate) unsafe fn scope_has_members_cubes(sc: *mut HostScope) -> bool {
+    !sc.is_null() && unsafe { crate::scope::exec::run::abi::ScopeViewBorrowed::from_scope(sc) }.has_members_cubes()
+}
+pub(crate) unsafe fn open_ent_dist_reader(sc: *mut HostScope) -> Result<EmCubeReader, sift_host::SiftError> {
+    unsafe {
+        let sv = crate::scope::exec::run::abi::ScopeViewBorrowed::from_scope(sc);
+        let mut need = to_cube_need(crate::scope::exec::run::pg::scope_need(sc));
+        (need.distinct, need.dset_mask, need.dim_bins) = (false, 0, false);
+        EmCubeReader::open(sv.meta_ptr(), need)
+    }
+}
+pub(crate) unsafe fn fetch_edge_cubes(
+    sc: *mut HostScope,
+    members: &[i64],
+    span: sift_f2_agg::scope::exec_ext::ScopeSpanC,
+    out: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
+) -> Result<(), sift_host::SiftError> {
+    let nb = members.len();
+    has[..nb].fill(false);
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::exec::run::pg::f2s_pg_entity_op(
+            sc,
+            crate::scope::exec::run::pg::EntityOp::KeyCubes,
+            0,
+            nb as u32,
+            span,
+            members.as_ptr().cast_mut().cast(),
+            out.as_mut_ptr().cast(),
+            has.as_mut_ptr().cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            err,
+        )
+    })
 }
 fn compute_map_each_dist(
     sc: *mut HostScope,
@@ -409,16 +637,12 @@ fn compute_map_each_dist(
         }
         let prep =
             crate::f2::scope::exec::map_dim::query_ent_month_dist(sp, sc, w, grain, month, c)?;
-        let Some(prep) = prep else {
+        let whole_prep = prep.as_ref().filter(|p| p.dp.nedges == 0);
+        let Some(prep) = whole_prep else {
             let mut em = EntMonthInfo::default();
             pg_scope_ent_month_info(sc, &mut em);
             let drange = map_dim_dist_days(info.by_month, w.as_ref(), grain, month);
-            let dset0_ok = if c.shape.ndsets > 0 && !c.dset[0].is_null() {
-                let d = &*c.dset[0];
-                !d.overflow && d.n <= DIST_FALLBACK_MAX_MEMBERS
-            } else {
-                false
-            };
+            let dset0_ok = dset0_within_cap(c);
             if !em.has_entity
                 || !em.has_em_days
                 || !em.has_em
@@ -430,34 +654,12 @@ fn compute_map_each_dist(
                 *inexact = true;
                 return Ok(false);
             }
-            let (d_lo, d_hi) = drange.unwrap_or((0, 0));
             let (mut ids_ptr, mut nent) = (ptr::null(), 0u32);
             pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr)?;
             let ids = crate::guard::opt_slice(ids_ptr, nent as usize);
-            return accumulate_presence_dist(
-                ids,
-                need_mask,
-                &grp_masks,
-                &grp_idx,
-                ngrps,
-                grp_dist,
-                inexact,
-                |id, present, skip, unknown, hit| {
-                    pg_scope_em_day_presence(
-                        sc,
-                        id,
-                        d_lo,
-                        d_hi,
-                        info.excl_col == 0,
-                        need_mask,
-                        grp_masks.as_ptr(),
-                        ngrps as i32,
-                        present,
-                        skip,
-                        unknown,
-                        hit,
-                    )
-                },
+            return run_em_presence_dist(
+                sc, ids, None, drange, info.excl_col == 0, need_mask,
+                &grp_masks, &grp_idx, ngrps, grp_dist, inexact,
             );
         };
         let mut em = EntMonthInfo::default();
@@ -470,7 +672,7 @@ fn compute_map_each_dist(
             return crate::f2::scope::exec::map_dim::for_each_ent_month_cube(
                 sc,
                 sp,
-                &prep,
+                prep,
                 c,
                 c"sift map each distinct entity",
                 inexact,
@@ -504,29 +706,9 @@ fn compute_map_each_dist(
             );
         }
         let ids = crate::guard::opt_slice(prep.ids_ptr, prep.nent as usize);
-        accumulate_presence_dist(
-            ids,
-            need_mask,
-            &grp_masks,
-            &grp_idx,
-            ngrps,
-            grp_dist,
-            inexact,
-            |id, present, skip, _unknown, hit| {
-                pg_scope_em_month_presence(
-                    sc,
-                    id,
-                    prep.mo_lo,
-                    prep.mo_hi,
-                    info.excl_col == 0,
-                    need_mask,
-                    grp_masks.as_ptr(),
-                    ngrps as i32,
-                    present,
-                    skip,
-                    hit,
-                )
-            },
+        run_em_presence_dist(
+            sc, ids, Some((prep.mo_lo, prep.mo_hi)), None, info.excl_col == 0, need_mask,
+            &grp_masks, &grp_idx, ngrps, grp_dist, inexact,
         )
     }
 }

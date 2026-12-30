@@ -275,6 +275,9 @@ pub fn map_dim_dist_days(
         has_hi = true;
     }
     if let Some(w) = w.filter(|w| w.ranged) {
+        if w.empty {
+            return None;
+        }
         if w.has_lo && (!has_lo || w.lo > c_lo) {
             c_lo = w.lo;
             has_lo = true;

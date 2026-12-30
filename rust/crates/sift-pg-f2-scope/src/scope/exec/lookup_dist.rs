@@ -1,19 +1,23 @@
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, leaf_to_merge_view, scope_rec_size,
-    scope_rec_view,
+    Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, leaf_to_merge_view,
+    scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::lookup_prep::{
     LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SCOPE_LOOKUP_MAX_KEYS,
     pg_lookup_dict_text, pg_lookup_group_eq, pg_lookup_group_hash, pg_scope_ext_lookup_ptr,
     pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
 };
-use crate::f2::scope::exec::map_each::sift_f2_scope_ent_dim_view;
-use crate::shared::{SiftScopeCubeAccC, SiftScopeGroupMC};
+use crate::f2::scope::exec::map_each::{
+    EntMonthInfo, dset0_within_cap, mm_or, run_em_presence_dist, sift_f2_scope_ent_dim_view,
+};
+use crate::f2::scope::exec::run::execution::{pg_scope_dset_ids, pg_scope_ent_month_info};
+use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeGroupMC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostScope;
 use sift_abi::pg::BOOLOID;
+use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
 use sift_f2_agg::scope::merge_lookup::{
     LOOKUP_FILTER_COLL_TAG, SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT,
     SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN,
@@ -406,6 +410,122 @@ impl LookupAccum {
         unsafe {
             let ls = &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>();
             let w_cur = pg_scope_ext_w_cur(ext);
+            let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
+            if !info.has_dim_usage && info.map_each {
+                let mut em = EntMonthInfo::default();
+                pg_scope_ent_month_info(sc, &mut em);
+                if !em.has_live_changes
+                    && em.has_entity
+                    && em.has_em
+                    && !em.need_summary_excl
+                    && dset0_within_cap(&*cube)
+                {
+                    let mrange = map_dim_dist_months(info.by_month, w_cur.as_ref(), grain, bucket);
+                    let drange = if mrange.is_none() && em.has_em_days {
+                        map_dim_dist_days(info.by_month, w_cur.as_ref(), grain, bucket)
+                    } else {
+                        None
+                    };
+                    if mrange.is_some() || drange.is_some() {
+                        let rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
+                        let rnulls = vec![false; info.ngroup_dims.max(0) as usize];
+                        let mut lvals = vec![0usize; info.nlookup_groups.max(0) as usize];
+                        let mut lnulls = vec![false; info.nlookup_groups.max(0) as usize];
+                        let mut bkt_masks = [SiftMeasMaskC::default(); SIFT_SCOPE_LAYOUT_MEAS];
+                        let mut bkt_idxs = [0usize; SIFT_SCOPE_LAYOUT_MEAS];
+                        let mut nbkts = 0usize;
+                        let mut need_mask = SiftMeasMaskC::default();
+                        for s in 0..nmap {
+                            let attno = usize::from(info.map_slots[s]);
+                            if !resolve_all_lookups(
+                                ls,
+                                &self.lookup_specs,
+                                sc,
+                                ptr::null(),
+                                ptr::null(),
+                                0,
+                                s as i32,
+                                &mut lvals,
+                                &mut lnulls,
+                                inexact,
+                            )? {
+                                if *inexact {
+                                    return Ok(false);
+                                }
+                                continue;
+                            }
+                            let map_grp = self.slot_grp[s];
+                            let Some(b_idx) = find_or_add_bucket(
+                                info, ext, ls, self, map_grp, bucket, 0, &rvals, &rnulls, &lvals,
+                                &lnulls, false, inexact,
+                            )?
+                            else {
+                                continue;
+                            };
+                            let mut pos = None;
+                            for k in 0..nbkts {
+                                if bkt_idxs[k] == b_idx {
+                                    pos = Some(k);
+                                    break;
+                                }
+                            }
+                            let k = match pos {
+                                Some(k) => k,
+                                None => {
+                                    if nbkts >= SIFT_SCOPE_LAYOUT_MEAS {
+                                        *inexact = true;
+                                        return Ok(false);
+                                    }
+                                    let k = nbkts;
+                                    bkt_idxs[k] = b_idx;
+                                    nbkts += 1;
+                                    k
+                                }
+                            };
+                            let mut sm = SiftMeasMaskC::default();
+                            sm.w[attno / 64] |= 1u64 << (attno & 63);
+                            bkt_masks[k] = mm_or(bkt_masks[k], sm);
+                            need_mask = mm_or(need_mask, sm);
+                        }
+                        if nbkts == 0 {
+                            return Ok(true);
+                        }
+                        let (mut ids_ptr, mut nent) = (ptr::null(), 0u32);
+                        pg_scope_dset_ids(cube, 0, &mut nent, &mut ids_ptr)?;
+                        let ids = crate::guard::opt_slice(ids_ptr, nent as usize);
+                        let mut grp_dist = [0u64; SIFT_SCOPE_LAYOUT_MEAS];
+                        let mut grp_ord = [0usize; SIFT_SCOPE_LAYOUT_MEAS];
+                        for (k, slot) in grp_ord.iter_mut().enumerate().take(nbkts) {
+                            *slot = k;
+                        }
+                        let ok = run_em_presence_dist(
+                            sc,
+                            ids,
+                            mrange,
+                            drange,
+                            info.excl_col == 0,
+                            need_mask,
+                            &bkt_masks,
+                            &grp_ord,
+                            nbkts,
+                            &mut grp_dist,
+                            inexact,
+                        )?;
+                        if !ok {
+                            return Ok(false);
+                        }
+                        for k in 0..nbkts {
+                            let b = &mut self.buckets[bkt_idxs[k]];
+                            for (j, ad) in self.aggs_desc.iter().enumerate() {
+                                if ad.kind == SAGG_COUNT_DISTINCT {
+                                    b.aggs[j].cnt = b.aggs[j].cnt.wrapping_add(grp_dist[k]);
+                                }
+                            }
+                        }
+                        return Ok(true);
+                    }
+                }
+            }
             let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
                 sp, sc, w_cur, grain, bucket, cube,
             )?
@@ -427,14 +547,15 @@ impl LookupAccum {
                     return Ok(false);
                 }
             }
-            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)? {
+            if prep.has_live_changes
+                && !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)?
+            {
                 return Ok(false);
             }
             let mut rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
             let mut rnulls = vec![false; info.ngroup_dims.max(0) as usize];
             let mut lvals = vec![0usize; info.nlookup_groups.max(0) as usize];
             let mut lnulls = vec![false; info.nlookup_groups.max(0) as usize];
-            let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
             crate::f2::scope::exec::map_dim::for_each_ent_month_cube(
                 sc,
                 sp,

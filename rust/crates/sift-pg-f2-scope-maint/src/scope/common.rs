@@ -257,7 +257,7 @@ unsafe extern "C" {
 pub use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
 pub use crate::host::sift_scope_pairs_multiset;
 pub use crate::pg::externs::sift_f2_rel_hash;
-pub const DIST_FALLBACK_MAX_MEMBERS: u32 = 512;
+pub const DIST_FALLBACK_MAX_MEMBERS: u32 = 4096;
 pub const SCOPE_FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 pub const SCOPE_LOOKUP_MAX_KEYS: usize = 8;
 pub const SEC_SCOPE_CHUNK: u16 = 0x0414;

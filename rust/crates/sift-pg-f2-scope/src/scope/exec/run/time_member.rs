@@ -1,5 +1,5 @@
 use super::abi::{SIFT_SCOPE_MEMBERS_BATCH, flat_need};
-pub use super::member_read::{read_ent_cube, read_member};
+pub use super::member_read::read_member;
 pub use super::time_days::dist_check;
 use super::time_days::read_days_or_weeks;
 use super::topk::known_timed;
