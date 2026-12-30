@@ -3,7 +3,7 @@
 use super::host::*;
 
 const OID_UUID: u64 = 2950;
-const QTW_EXAMINE_RTES_BEFORE: u64 = 1;
+const WALK_RTES_BEFORE: u64 = 1;
 
 #[inline]
 fn exact_key_type(typid: u64) -> bool {
@@ -37,7 +37,7 @@ fn cte_ref_walker<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> {
     match h.tag(n)? {
         PT_TAG_RTE => Ok(h.rte_info(n)?.kind() == PT_RK_CTE),
         PT_TAG_QUERY => {
-            for k in h.walk_children(n, 2, QTW_EXAMINE_RTES_BEFORE)? {
+            for k in h.walk_children(n, 2, WALK_RTES_BEFORE)? {
                 if cte_ref_walker(h, k)? {
                     return Ok(true);
                 }
@@ -358,7 +358,7 @@ fn lineage_walk<H: PlanTailHost>(
                     if i > 0 {
                         let cq = h.read_cte(cte)?[1];
                         if h.tag(cq)? == PT_TAG_QUERY {
-                            for k in h.walk_children(cq, 2, QTW_EXAMINE_RTES_BEFORE)? {
+                            for k in h.walk_children(cq, 2, WALK_RTES_BEFORE)? {
                                 lineage_walk(h, k, &q_ctes[..i], 1, changed)?;
                             }
                         }
@@ -368,7 +368,7 @@ fn lineage_walk<H: PlanTailHost>(
             } else {
                 (ctes, level + 1)
             };
-            for k in h.walk_children(node, 2, QTW_EXAMINE_RTES_BEFORE)? {
+            for k in h.walk_children(node, 2, WALK_RTES_BEFORE)? {
                 lineage_walk(h, k, inner_ctes, inner_level, changed)?;
             }
             Ok(())

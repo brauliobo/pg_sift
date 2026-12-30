@@ -19,8 +19,7 @@ use crate::map::dim::init::{
 };
 use crate::map::kmap::{CSiftAggPgItem, sift_agg_pgexpr_item};
 use crate::map_helpers::{
-    map_any_month_dim, map_key_bin, map_vatt_is_json, map_vatt_leaf, preagg_day_dim_for_col,
-    preagg_is_month_dim_for_col,
+    map_any_month_dim, map_key_bin, map_vatt_is_json, map_vatt_leaf, preagg_day_dim_for_col, preagg_is_date_month_dim,
 };
 use crate::preagg::dist::sift_agg_preagg_find_dim_kind;
 use crate::preagg::elem::dicts::{
@@ -222,7 +221,7 @@ fn cube_has_day_or_month_dim(
             continue;
         }
         let k = cd.dim_kind[d];
-        if (day_kind != 0 && k == day_kind) || (month_ok && preagg_is_month_dim_for_col(k, ct)) {
+        if (day_kind != 0 && k == day_kind) || (month_ok && preagg_is_date_month_dim(k)) {
             return true;
         }
     }

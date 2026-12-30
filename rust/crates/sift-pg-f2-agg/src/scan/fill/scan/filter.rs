@@ -1,4 +1,5 @@
 use crate::common::host_free_ptr;
+use crate::consts::SAGG_J_SEMI_EQUI;
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::scan::fill::member::member_raise_expr_impl;
 use crate::scan::fill::pg_scan::{pg_list_nth, sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates};
@@ -22,15 +23,14 @@ use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_plan::plan::abi::star::{CSiftStarProbe, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause;
 use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
+use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
+use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
-const CLAUSE_MAX_PREDS: usize = 32;
-use crate::consts::SAGG_J_SEMI_EQUI;
-use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
 #[inline]
 const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
     xd.kx[k] == 0
@@ -69,12 +69,12 @@ unsafe fn clause_zone_all_true(
     batch: &crate::views::ScanBatchView<'_>,
     cl: &CSiftClause,
 ) -> Result<bool, sift_host::SiftError> {
-    if cl.npred <= 0 || cl.npred as usize > CLAUSE_MAX_PREDS {
+    if cl.npred <= 0 || cl.npred as usize > SIFT_CLAUSE_MAX_PREDS {
         return Ok(false);
     }
     let n = cl.npred as usize;
-    let mut groups = [0i32; CLAUSE_MAX_PREDS];
-    let mut ok = [false; CLAUSE_MAX_PREDS];
+    let mut groups = [0i32; SIFT_CLAUSE_MAX_PREDS];
+    let mut ok = [false; SIFT_CLAUSE_MAX_PREDS];
     for p in 0..n {
         groups[p] = cl.pred[p].group;
         ok[p] = unsafe { pred_zone_all_true(s, batch, ptr::addr_of!(cl.pred[p]))? };
@@ -153,10 +153,10 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan) -> Result<(), Sif
         let cols = opt_slice_mut(sr.cols, sr.ncols.max(0) as usize);
         for (f, cl) in opt_slice(sr.gate_clause, spec.nfilters as usize).iter().enumerate() {
             let mut provable = false;
-            if cl.npred > 0 && (cl.npred as usize) <= CLAUSE_MAX_PREDS {
+            if cl.npred > 0 && (cl.npred as usize) <= SIFT_CLAUSE_MAX_PREDS {
                 let np = cl.npred as usize;
-                let mut groups = [0i32; CLAUSE_MAX_PREDS];
-                let mut ok = [false; CLAUSE_MAX_PREDS];
+                let mut groups = [0i32; SIFT_CLAUSE_MAX_PREDS];
+                let mut ok = [false; SIFT_CLAUSE_MAX_PREDS];
                 for p in 0..np {
                     let mut leaf: c_int = 0;
                     groups[p] = cl.pred[p].group;

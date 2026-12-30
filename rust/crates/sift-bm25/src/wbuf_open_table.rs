@@ -8,7 +8,6 @@ pub const WBUF_OPEN_SLOTS: usize = 256;
 pub const WBUF_OPEN_PROBES: usize = 8;
 pub const SIFT_WBUF_SUMMARY_SEALED: u32 = 0x0001;
 pub const SIFT_WBUF_HEADER_SIZE: usize = 104;
-pub const SIFT_WBUF_SUMMARY_MAGIC_VAL: u32 = 0x5742_534D;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

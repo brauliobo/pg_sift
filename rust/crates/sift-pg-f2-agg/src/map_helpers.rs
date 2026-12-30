@@ -1,37 +1,22 @@
 use crate::abi_readers::{part_hdr_dims, read_zone_at};
+#[cfg(feature = "host-pg")]
+use crate::consts::{SIFT_PDIM_DATE_DAY, SIFT_PDIM_MONTH};
 use crate::preagg::elem_month;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::handles::SiftPart;
+#[cfg(feature = "host-pg")]
+use sift_f2_agg::abi_consts::SIFT_PDIM_DATE_MONTH;
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn preagg_day_dim_for_col(col_type: u8) -> u32 {
-    use sift_abi::col::{SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
-    const PDIM_DATE_DAY: u32 = 12;
-    const PDIM_TS_DAY: u32 = 15;
-    if col_type == SIFT_COLT_DATE {
-        PDIM_DATE_DAY
-    } else if col_type == SIFT_COLT_TIMESTAMP || col_type == SIFT_COLT_TIMESTAMPTZ {
-        PDIM_TS_DAY
-    } else {
-        0
-    }
+    if col_type == sift_abi::col::SIFT_COLT_DATE { SIFT_PDIM_DATE_DAY as u32 } else { 0 }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) const fn preagg_is_month_dim_for_col(dk: u8, col_type: u8) -> bool {
-    use sift_abi::col::{SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
-    const PDIM_MONTH: u8 = 4;
-    const PDIM_DATE_MONTH: u8 = 13;
-    const PDIM_TS_MONTH: u8 = 16;
-    if col_type == SIFT_COLT_DATE {
-        dk == PDIM_MONTH || dk == PDIM_DATE_MONTH
-    } else if col_type == SIFT_COLT_TIMESTAMP || col_type == SIFT_COLT_TIMESTAMPTZ {
-        dk == PDIM_TS_MONTH
-    } else {
-        dk == PDIM_MONTH || dk == PDIM_DATE_MONTH || dk == PDIM_TS_MONTH
-    }
+pub(crate) const fn preagg_is_date_month_dim(dim_kind: u8) -> bool {
+    dim_kind == SIFT_PDIM_MONTH || dim_kind == SIFT_PDIM_DATE_MONTH
 }
 #[cfg(feature = "host-pg")]
 #[inline]

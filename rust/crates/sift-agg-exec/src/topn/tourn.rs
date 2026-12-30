@@ -5,7 +5,7 @@
 
 pub const TOURN_MAX_KEYS: usize = 4;
 pub const TOURN_MAX_K: usize = 100_000;
-pub const TOURN_NO_TIE: u8 = 3;
+pub use sift_abi::agg::TOURN_NO_TIE;
 
 pub use sift_abi::float::f64_order_i64;
 

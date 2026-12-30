@@ -717,7 +717,7 @@ fn shared_reduce_walk<H: PlanTailHost>(h: &H, n: u64, changed: &mut bool) -> Res
             {
                 *changed = true;
             }
-            // QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES = 3
+            // the walk flags of this host: range tables first (1), join aliases left alone (2)
             for k in h.walk_children(n, 2, 3)? {
                 shared_reduce_walk(h, k, changed)?;
             }

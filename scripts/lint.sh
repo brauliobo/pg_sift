@@ -172,6 +172,7 @@ CHECKS+=(
 	'rust-loc	python3 -I scripts/check/rust-loc.py --selftest && python3 -I scripts/check/rust-loc.py'
 	'rust-hygiene	python3 -I scripts/check/rust-hygiene.py --selftest && python3 -I scripts/check/rust-hygiene.py'
 	'rust-dedup	python3 -I scripts/check/rust-dedup.py --selftest && python3 -I scripts/check/rust-dedup.py --strict'
+	'rust-const-dup	python3 -I scripts/check/rust-const-dup.py --selftest && python3 -I scripts/check/rust-const-dup.py'
 	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py --selftest && python3 -I scripts/check/rust-ffi-safety.py'
 	'rust-abi	python3 -I scripts/check/rust-abi.py --selftest && python3 -I scripts/check/rust-abi.py'
 	'c-raises	python3 -I scripts/check/c-raises.py --selftest && python3 -I scripts/check/c-raises.py'

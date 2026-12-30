@@ -6,7 +6,7 @@ use core::mem::size_of;
 use sift_abi::heap::{sift_down, sift_up};
 
 pub(crate) const TOURN_MAX_KEYS: usize = 4;
-pub(crate) const TOURN_NO_TIE: u8 = 0xFF;
+pub(crate) use sift_abi::agg::TOURN_NO_TIE;
 pub const SIFT_TOPN_FRONTIER: u64 = 64;
 pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
 

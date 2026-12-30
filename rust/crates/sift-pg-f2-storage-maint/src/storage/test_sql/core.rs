@@ -28,9 +28,8 @@ use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 const SEC_LEAF_STATS: u16 = SiftSectionTag::SecLeafStats as u16;
 const F2T_AM_COL: i64 = 2;
-const F2T_META_FLAG_UNKEYED: u64 = 1 << 0;
 const F2T_SCOPEREF_ACTIVE: u8 = 1;
-use crate::f2::storage::abi::consts::{F2T_TIER_HOT_L0, F2T_TIER_WARM_L1};
+use crate::f2::storage::abi::consts::{F2T_TIER_HOT_L0, F2T_TIER_WARM_L1, SIFT_META_FLAG_UNKEYED};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CF2ScanStats {
@@ -181,7 +180,7 @@ pub fn sql_f2_init(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         kind: F2T_AM_COL,
         major: 0,
         minor: 0x5EED,
-        flags: F2T_META_FLAG_UNKEYED,
+        flags: u64::from(SIFT_META_FLAG_UNKEYED),
     }
     .run()?;
     Ok(SqlRet::Void)

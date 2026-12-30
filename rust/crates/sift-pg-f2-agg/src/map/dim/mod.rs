@@ -332,9 +332,8 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
             }
             if d < 0 && dc.req[i].month_inv {
                 d = sift_agg_preagg_find_cal_dim(o, cd, raw, phys, SIFT_DATEBIN_MONTH, 0, true);
-                is_month = d >= 0
-                    && raw >= 0
-                    && crate::map_helpers::preagg_is_month_dim_for_col((*cd).dim_kind[d as usize], col_ty);
+                is_month =
+                    d >= 0 && raw >= 0 && crate::map_helpers::preagg_is_date_month_dim((*cd).dim_kind[d as usize]);
             }
             dbr.req[i] = CMapReqBind { dim: d, phys_leaf: phys, is_month };
             if d >= 0 {
