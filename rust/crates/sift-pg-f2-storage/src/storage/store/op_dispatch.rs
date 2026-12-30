@@ -36,8 +36,6 @@ const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;
 use crate::abi::SIFT_BUDGET_WORK_MEM;
 pub(super) use crate::f2::consts::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK};
-pub(super) const SIFT_PREAGG_PAGE_READ_WORK: f64 = 750.0;
-pub(super) const SIFT_PREAGG_STORED_WORK_COST: f64 = 0.000192;
 pub use sift_pg_table::types::CSiftPendDelIndex;
 /// Mirror of `SiftF2HostOps` function pointers (`src/col/f2/part/ffi.h`).
 #[repr(C)]

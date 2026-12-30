@@ -22,10 +22,12 @@ use crate::storage::store::types::{
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_cost::model::{SIFT_OPEN_F2_PART_OPS, SIFT_SCOPE_PAGE_OPS};
 use sift_f2_part::store::cover::CubeCoverage;
 use sift_f2_part::store::cover::{PreaggPartRows, PreaggQuery, preagg_answered};
 use sift_f2_part::store::ops::{
-    RowAggCheckItem, cube_granule_coverage_ratio, cube_matches_row_spec, scale_preagg_stored_read_pages,
+    RowAggCheckItem, cube_granule_coverage_ratio, cube_matches_row_spec, preagg_stored_read_cost,
+    scale_preagg_stored_read_pages,
 };
 use sift_host::SiftError;
 fn is_sort_key_leaf(st: &CSiftF2Store, leaf: c_int) -> bool {
@@ -649,7 +651,8 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
         }
         let spec = unsafe { PreaggSpec::from_raw(spec) };
         let sp = &spec.info;
-        let summary_oid = if spec.uses_scope_summary()? {
+        let uses_scope = spec.uses_scope_summary()?;
+        let summary_oid = if uses_scope {
             sp.route_summary_oid
         } else if sp.derived_list_preagg != 0 {
             sp.derived_list_preagg
@@ -685,10 +688,23 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
             (sp.key_runs > 0).then_some(sp.key_share),
         );
         if !summary_oid_out.is_null() {
+            // SAFETY: caller passed a valid out-pointer when non-null.
             unsafe { summary_oid_out.write(summary_oid) };
         }
-        let wk_cost = (pages * crate::storage::store::op_dispatch::SIFT_PREAGG_PAGE_READ_WORK + decode_work)
-            * crate::storage::store::op_dispatch::SIFT_PREAGG_STORED_WORK_COST;
-        Ok(wk_cost)
+        unsafe extern "C" {
+            static cpu_operator_cost: f64;
+            static seq_page_cost: f64;
+        }
+        // SAFETY: Reading PostgreSQL planner cost GUC globals on the backend thread.
+        let (cpu_op, seq_pg) = unsafe { (cpu_operator_cost, seq_page_cost) };
+        Ok(preagg_stored_read_cost(
+            pages,
+            decode_work,
+            !uses_scope && sp.has_route,
+            SIFT_OPEN_F2_PART_OPS,
+            SIFT_SCOPE_PAGE_OPS,
+            cpu_op,
+            seq_pg,
+        ))
     })
 }

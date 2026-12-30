@@ -410,6 +410,27 @@ pub fn scale_preagg_stored_read_pages(
     (pages, (rows * stored).max(0.0))
 }
 
+/// Converts scaled stored preagg/scope pages and decoded cells into PG cost units
+/// aligned with `Sift Scope Summary` (`read_price_compute` / `out_price_delta`).
+#[inline]
+pub fn preagg_stored_read_cost(
+    pages: f64,
+    decode_work: f64,
+    has_scope_route: bool,
+    open_part_ops: f64,
+    page_ops: f64,
+    cpu_operator_cost: f64,
+    seq_page_cost: f64,
+) -> f64 {
+    if pages <= 0.0 && decode_work <= 0.0 {
+        return 0.0;
+    }
+    let open_cost = open_part_ops * cpu_operator_cost;
+    let read_cost = (pages * page_ops + decode_work) * cpu_operator_cost;
+    let route_cost = if has_scope_route { 4.0 * seq_page_cost } else { 0.0 };
+    open_cost + read_cost + route_cost
+}
+
 /// Computes clean-row fraction for one part in `f2_preagg_answered` (`ops_ext.c`).
 pub fn preagg_part_clean_fraction(nrows: u64, ndead: u64, is_unnest: bool, gran_rows: u64) -> f64 {
     if nrows == 0 {

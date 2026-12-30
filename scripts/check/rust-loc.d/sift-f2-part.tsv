@@ -1,2 +1,3 @@
-10276
+10294
 +65	bug fix: packed parts with compressed sections and the readers of a derived list were refused
++18	preagg_stored_read_cost in PostgreSQL cost units
