@@ -108,12 +108,13 @@ pub unsafe fn sift_rs_ps_locate(
         let wide = st.wide;
         // SAFETY: `cur` is a valid grouped cursor.
         unsafe {
-            (*cur).u.gr.first = w.first;
-            (*cur).u.gr.key = w.key.as_ptr();
-            (*cur).u.gr.base = w.base.as_ptr();
-            (*cur).u.gr.poff_is_64 = u8::from(wide);
-            (*cur).u.gr.poff = w.poff32.as_ptr();
-            (*cur).u.gr.poff64 = w.poff64.as_ptr().cast::<u8>();
+            let gr = &mut (*cur).u.gr;
+            gr.first = w.first;
+            gr.key = w.key.as_ptr();
+            gr.base = w.base.as_ptr();
+            gr.poff_is_64 = u8::from(wide);
+            gr.poff = w.poff32.as_ptr();
+            gr.poff64 = w.poff64.as_ptr().cast::<u8>();
         }
     }
     Ok(idx)
@@ -175,11 +176,12 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
     // SAFETY: `cur` is a valid list cursor.
     unsafe {
         let st = &mut s.0;
-        if (*cur).state == 2 {
+        let cursor = &*cur;
+        if cursor.state == 2 {
             return Ok(core::ptr::null());
         }
-        if (*cur).state == 1 && (*cur).g.gid >= target {
-            return Ok(&(*cur).g);
+        if cursor.state == 1 && cursor.g.gid >= target {
+            return Ok(&cursor.g);
         }
         loop {
             let cur_sp = st.list_span_idx.saturating_sub(1);
@@ -199,7 +201,8 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
                 (*cur).state = 2;
                 return Ok(core::ptr::null());
             }
-            let (at_end, gid) = ((*cur).u.ls.i == (*cur).u.ls.n, (*g).gid);
+            let ls = &(*cur).u.ls;
+            let (at_end, gid) = (ls.i == ls.n, (*g).gid);
             if at_end
                 && st.list_span_hi < st.df
                 && let Some(slice) = st.list_extend_spans_for_gid(host, gid)?
@@ -213,8 +216,9 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
                     )));
                 }
             }
-            (*cur).g.base += st.list_span_lo;
-            return Ok(&(*cur).g);
+            let group = &mut (*cur).g;
+            group.base += st.list_span_lo;
+            return Ok(group);
         }
     }
 }

@@ -603,7 +603,7 @@ pub(crate) fn sql_test_wbuf_legacy_summary(
 ) -> Result<(), SiftError> {
     let beg = sql_workers::sql_open(
         fcinfo,
-        c"test_wbuf_legacy_summary".as_ptr().cast_mut().cast(),
+        crate::host::ffi_input(c"test_wbuf_legacy_summary".as_ptr()),
         false,
         false,
     )?;

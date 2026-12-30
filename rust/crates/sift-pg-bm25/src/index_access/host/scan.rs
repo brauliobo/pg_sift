@@ -90,7 +90,7 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try(
             count: scalar_n,
             found: grouped,
             scan: pg_handles.cast(),
-            counts: gcounts.cast_mut().cast(),
+            counts: crate::host::ffi_input(gcounts),
             ..Default::default()
         }
         .invoke()

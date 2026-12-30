@@ -408,13 +408,13 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
         if u.w.is_null() {
             u.w = eval_postw_mem_begin(u.rf, u.cx, u.field - 1);
         }
-        host_result!(eval_postw_mem_add(
+        eval_postw_mem_add(
             u.w,
             u.keys.as_ptr(),
             u.mtf.as_ptr(),
             u.dl.as_ptr(),
-            n as i32
-        ))?;
+            n as i32,
+        )?;
         u.any = true;
     }
     Ok(())

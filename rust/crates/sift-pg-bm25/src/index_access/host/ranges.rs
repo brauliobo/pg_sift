@@ -75,7 +75,7 @@ pub(crate) unsafe fn bm25a_extract_key_fn_kind(keys: *const c_void, col: c_int) 
     unsafe {
         requests::OutputKind {
             column: i64::from(col),
-            keys: keys.cast_mut().cast(),
+            keys: crate::host::ffi_input(keys),
             ..Default::default()
         }
         .invoke_infallible()
@@ -88,7 +88,7 @@ pub(crate) unsafe fn bm25a_extract_numeric_out_try(
 ) -> Result<*mut c_char, SiftError> {
     let a = unsafe {
         requests::NumericText {
-            data: raw.cast_mut().cast(),
+            data: crate::host::ffi_input(raw),
             length: i64::from(len),
             ..Default::default()
         }
@@ -144,7 +144,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
 pub(crate) use crate::planner_maintenance::pg_syms::tuplesort_end as bm25a_extract_tsort_end;
 pub(crate) unsafe fn bm25a_ranges_info(shared: *const c_void, out: *mut Bm25aRangesInfo) {
     let a = requests::RangesInfo {
-        shared: shared.cast_mut().cast(),
+        shared: crate::host::ffi_input(shared),
         info: out.cast(),
     };
     unsafe { a.invoke_infallible() };

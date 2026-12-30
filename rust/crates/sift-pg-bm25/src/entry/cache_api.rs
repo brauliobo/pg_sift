@@ -62,8 +62,8 @@ pub(crate) unsafe fn pg_cache_register_extra(
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 0;
     a.kind = i64::from(slot);
-    a.context = name.cast_mut().cast();
-    a.name = (oldest as *const ()).cast_mut().cast();
+    a.context = crate::host::ffi_input(name);
+    a.name = crate::host::ffi_input(oldest as *const ());
     a.callback = (evict_one as *mut u8).cast();
     a.release = evict_all.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
     a.reset = bytes.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());

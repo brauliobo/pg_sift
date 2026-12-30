@@ -82,16 +82,16 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             for (i, ph) in opt_slice(p.phr, p.nphr.max(0) as usize).iter().enumerate() {
                 let lf0 = *ph.leaf as usize;
                 if leaves[lf0].optional == i as i32 {
-                    rs.phrase_score[i] = seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt)?;
+                    rs.phrase_score[i] =
+                        seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt)?.cast();
                 }
             }
             rs.cs.ops = cs2.ops;
             rs.cs.posting = cs2.posting;
         }
-        let mut nk = 0;
-        let kid_ptr = crate::bitmap_api::sift_cur_or_kids(rs.root.cast(), &raw mut nk);
+        let (kid_ptr, nk) = crate::bitmap_api::sift_cur_or_kids(&*rs.root.cast());
         if !kid_ptr.is_null() && nk > 0 {
-            rs.ug = vec![ptr::null(); nk as usize];
+            rs.ug = vec![ptr::null(); nk];
         }
         rs.lmax = vec![0.0; nl];
         rs.first = vec![0; nl];

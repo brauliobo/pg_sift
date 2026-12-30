@@ -142,7 +142,12 @@ pub(crate) fn wbuf_stamp_summary(
                     ndocs,
                     sum_dl,
                 };
-                host::write_summary(index, (&raw const sum).cast_mut().cast(), r2.buffer, append)?;
+                host::write_summary(
+                    index,
+                    crate::host::ffi_input(&raw const sum),
+                    r2.buffer,
+                    append,
+                )?;
             }
         }
         Ok(())

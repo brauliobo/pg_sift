@@ -45,7 +45,7 @@ pub(crate) unsafe fn bm25a_doc_keys_init_try(
 }
 pub(crate) unsafe fn bm25a_doc_keys_index(keys: *const c_void) -> *mut HostRel {
     let a = requests::KeyIndex {
-        keys: keys.cast_mut().cast(),
+        keys: crate::host::ffi_input(keys),
         ..Default::default()
     };
     unsafe { a.invoke_infallible().index.cast() }
@@ -179,7 +179,7 @@ pub(crate) fn bm25a_doctext_other_writers_try(relid: u32, wait: bool) -> Result<
 }
 pub(crate) unsafe fn bm25a_doctext_get_state(dt: *const c_void, out: *mut Bm25aDocTextState) {
     let a = requests::TextState {
-        state: dt.cast_mut().cast(),
+        state: crate::host::ffi_input(dt),
         heap: out.cast(),
         ..Default::default()
     };
@@ -188,7 +188,7 @@ pub(crate) unsafe fn bm25a_doctext_get_state(dt: *const c_void, out: *mut Bm25aD
 pub(crate) unsafe fn bm25a_doctext_set_state(dt: *mut c_void, st: *const Bm25aDocTextState) {
     let a = requests::SetTextState {
         state: dt.cast(),
-        info: st.cast_mut().cast(),
+        info: crate::host::ffi_input(st),
     };
     unsafe { a.invoke_infallible() };
 }
@@ -210,7 +210,7 @@ pub(crate) unsafe fn bm25a_doctext_fetch_any_try(
 }
 pub(crate) unsafe fn bm25a_doctext_heap(dt: *const c_void) -> *mut HostRel {
     let a = requests::TextState {
-        state: dt.cast_mut().cast(),
+        state: crate::host::ffi_input(dt),
         ..Default::default()
     };
     unsafe { a.invoke_infallible().heap.cast() }
@@ -259,7 +259,7 @@ pub(crate) unsafe fn bm25a_doctext_window_set_key(dt: *mut c_void, idx: u32, key
 }
 pub(crate) unsafe fn bm25a_doctext_window_get_key(dt: *const c_void, idx: u32) -> u64 {
     let a = requests::TextState {
-        state: dt.cast_mut().cast(),
+        state: crate::host::ffi_input(dt),
         ..Default::default()
     };
     let r = unsafe { a.invoke_infallible() };
@@ -377,8 +377,8 @@ pub(crate) unsafe fn bm25a_unique_probe_row_try(
             a.estate = slot.cast();
             a.slot = fetch.cast();
             a.fetch = pred.cast();
-            a.keys = values.cast_mut().cast();
-            a.output = isnull.cast_mut().cast();
+            a.keys = crate::host::ffi_input(values);
+            a.output = crate::host::ffi_input(isnull);
             a.block = u64::from(blk);
             a.offset = u64::from(off);
         })

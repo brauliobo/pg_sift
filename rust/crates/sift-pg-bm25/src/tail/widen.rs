@@ -13,7 +13,6 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
 const TAIL_STAT_DIRECT: c_int = 0;
 const TAIL_STAT_UNIONED: c_int = 1;
 const TAIL_STAT_TRIMMED: c_int = 2;
@@ -140,16 +139,8 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
                     lo = lo.max(slo);
                     hi = hi.min(shi);
                 } else if t.info.df <= 4096 {
-                    let (mut has, mut blo, mut bhi) = (false, 0u32, 0u32);
-                    host_result!(eval_post_bounds_span(
-                        seg,
-                        &raw const t.info,
-                        t.blob,
-                        &raw mut has,
-                        &raw mut blo,
-                        &raw mut bhi
-                    ))?;
-                    if has {
+                    if let Some((blo, bhi)) = eval_post_bounds_span(seg, &raw const t.info, t.blob)?
+                    {
                         if blo > bhi {
                             lo = 1;
                             hi = 0;

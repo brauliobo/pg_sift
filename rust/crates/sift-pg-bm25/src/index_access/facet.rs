@@ -674,11 +674,9 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
             ));
         }
         let nulls = !args.isnull[4] && (args.vals[4] != 0);
-        let q_text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_datum_detoast_text_try(args.vals[2], output, eb)
-        })?;
+        let q_text = bm25a_datum_detoast_text_try(args.vals[2])?;
         let (mut qp, mut ql) = (ptr::null(), 0);
-        bm25a_text_slice(q_text, &mut qp, &mut ql);
+        bm25a_text_slice(q_text.cast(), &mut qp, &mut ql);
         let query_bytes = opt_slice(qp, ql.max(0) as usize).to_vec();
         let cur_cx = bm25a_mcxt_current();
         let mcxt = super::create_child_mcxt(cur_cx, c"sift facets", true)?;

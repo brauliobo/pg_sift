@@ -543,7 +543,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
             index: index.cast(),
             detail: detail_opt
                 .as_ref()
-                .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+                .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()),
         }
         .invoke()
     }?;

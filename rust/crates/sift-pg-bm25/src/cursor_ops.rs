@@ -6,6 +6,7 @@ use super::cursor_list::{
     sift_rs_or_sift_down, sift_rs_sort_and_kids,
 };
 use super::{SIFT_GRP_BYTES, SiftCur, active_kernels};
+use crate::host::{call_host, host_out};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -95,17 +96,11 @@ impl FfiCurHost {
                     u64::from(target) << 8,
                 ));
             }
-            let mut idx = 0u32;
-            let mut eb = SiftErrBuf::default();
             let cb = self
                 .ops
                 .locate_try
                 .ok_or(HostErr::Corrupt("missing locate_try"))?;
-            let st = cb(c, start, target, &mut idx, &mut eb);
-            if st != SiftStatus::Ok {
-                return Err(HostErr::Host(SiftError::from_err_buf(st, &eb)));
-            }
-            Ok(idx)
+            host_out(0, |idx, eb| cb(c, start, target, idx, eb)).map_err(HostErr::Host)
         }
     }
 }
@@ -181,17 +176,11 @@ impl CurHost for FfiCurHost {
                 return Err(HostErr::Corrupt(cstr_to_static(err)));
             }
             let p = if has_read {
-                let mut ptr_out = ptr::null();
-                let mut eb = SiftErrBuf::default();
                 let cb = self
                     .ops
                     .group_read_try
                     .ok_or(HostErr::Corrupt("missing group_read_try"))?;
-                let rc = cb(c, lo, len, &mut ptr_out, &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
-                }
-                ptr_out
+                host_out(ptr::null(), |out, eb| cb(c, lo, len, out, eb)).map_err(HostErr::Host)?
             } else {
                 let cr = &*c;
                 opt_slice(cr.u.gr.payload, cr.u.gr.plen as usize)[lo as usize..].as_ptr()
@@ -244,15 +233,11 @@ impl CurHost for FfiCurHost {
             }
             let mut pages = [0u64; 4];
             if has_peek {
-                let mut eb = SiftErrBuf::default();
                 let cb = self
                     .ops
                     .group_peek_try
                     .ok_or(HostErr::Corrupt("missing group_peek_try"))?;
-                let rc = cb(c, off, pages.as_mut_ptr().cast::<u8>(), &mut eb);
-                if rc != SiftStatus::Ok {
-                    return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
-                }
+                call_host(|eb| cb(c, off, pages.as_mut_ptr().cast(), eb)).map_err(HostErr::Host)?;
             } else {
                 let payload = opt_slice(cr.u.gr.payload, cr.u.gr.plen as usize);
                 sift_pg_base::guard::copy_opt(
@@ -274,17 +259,13 @@ impl CurHost for FfiCurHost {
             }
             return Ok(!g.is_null());
         }
-        let mut g = ptr::null();
-        let mut eb = SiftErrBuf::default();
         let cb = self
             .ops
             .seek_ext_try
             .ok_or(HostErr::Corrupt("missing seek_ext_try"))?;
-        let rc = unsafe { cb(c, target, &mut g, &mut eb) };
-        if rc != SiftStatus::Ok {
-            return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
-        }
-        Ok(!g.is_null())
+        host_out(ptr::null(), |g, eb| unsafe { cb(c, target, g, eb) })
+            .map(|g| !g.is_null())
+            .map_err(HostErr::Host)
     }
     fn or_has_heap(&self, id: usize) -> bool {
         unsafe { !Self::cur_ref(id).u.op.hp.is_null() }

@@ -39,12 +39,13 @@ pub(crate) unsafe fn fst_flush_chunk(b: *mut CSiftFstBuilder) -> Result<(), Sift
     let mut len: usize = 0;
     let mut cap: usize = 0;
     unsafe {
-        sift_rs_fst_builder_take_chunk((*b).rs, &mut ptr_u8, &mut len, &mut cap);
+        let CSiftFstBuilder { rs, sw, spool } = *b;
+        sift_rs_fst_builder_take_chunk(rs, &mut ptr_u8, &mut len, &mut cap);
         let res = if len > 0 && !ptr_u8.is_null() {
-            if !(*b).sw.is_null() {
-                crate::dispatch::io::seg_sw_write((*b).sw, ptr_u8.cast(), len)
+            if !sw.is_null() {
+                crate::dispatch::io::seg_sw_write(sw, ptr_u8.cast(), len)
             } else {
-                spool_write((*b).spool, ptr_u8.cast(), len)
+                spool_write(spool, ptr_u8.cast(), len)
             }
         } else {
             Ok(())
@@ -58,8 +59,11 @@ pub unsafe fn sift_fst_builder_stream(
 ) -> *mut CSiftFstBuilder {
     unsafe {
         let b = host_alloc_zero_checked::<CSiftFstBuilder>(pg_mcxt_current());
-        (*b).rs = sift_rs_fst_builder_new();
-        (*b).sw = sw;
+        b.write(CSiftFstBuilder {
+            rs: sift_rs_fst_builder_new(),
+            sw,
+            spool: ptr::null_mut(),
+        });
         b
     }
 }
@@ -70,8 +74,9 @@ pub(crate) unsafe fn fst_builder_add(
     val: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_rs_fst_builder_add((*b).rs, term, len, val)?;
-        if sift_rs_fst_builder_buffered((*b).rs) >= FST_FLUSH_CHUNK {
+        let rs = (*b).rs;
+        sift_rs_fst_builder_add(rs, term, len, val)?;
+        if sift_rs_fst_builder_buffered(rs) >= FST_FLUSH_CHUNK {
             return fst_flush_chunk(b);
         }
         Ok(())
@@ -90,19 +95,21 @@ pub unsafe fn sift_fst_builder_bytes(b: &CSiftFstBuilder) -> u64 {
 }
 pub(crate) unsafe fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
     unsafe {
-        if !(*b).spool.is_null() {
-            pg_spool_close((*b).spool);
+        let CSiftFstBuilder { rs, spool, .. } = *b;
+        if !spool.is_null() {
+            pg_spool_close(spool);
         }
-        sift_rs_fst_builder_drop((*b).rs);
+        sift_rs_fst_builder_drop(rs);
         pg_pfree(b);
     }
 }
 pub unsafe fn sift_fst_builder_finish_stream(b: *mut CSiftFstBuilder) -> u64 {
     let (res, bytes) = unsafe {
-        sift_rs_fst_builder_seal((*b).rs);
+        let rs = (*b).rs;
+        sift_rs_fst_builder_seal(rs);
         let res = fst_flush_chunk(b);
-        let bytes = sift_rs_fst_builder_written((*b).rs);
-        sift_rs_fst_builder_drop((*b).rs);
+        let bytes = sift_rs_fst_builder_written(rs);
+        sift_rs_fst_builder_drop(rs);
         pg_pfree(b);
         (res, bytes)
     };

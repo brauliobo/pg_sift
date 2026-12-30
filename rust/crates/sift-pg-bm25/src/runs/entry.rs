@@ -401,33 +401,20 @@ pub unsafe fn sift_runs_write_tracked(
     arg: *mut c_void,
 ) {
     unsafe {
-        let res = host_in_temp_mcxt(
-            c"sift run merge",
-            true,
-            |cxt, _e| -> Result<(), SiftError> {
-                let (rd, positions, mut mo) = runs_open_and_begin(
-                    runs,
-                    nruns,
-                    budget,
-                    wt,
-                    seg_gen,
-                    ref_p,
-                    cxt.cast(),
-                    progress,
-                    arg,
-                )?;
-                sift_segw_spool(
-                    &mut *mo.sw.cast::<CSiftSegmentWriter>(),
-                    sift_merge_term_bytes(budget),
-                );
-                sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
-                sift_segw_finish(mo.sw.cast(), entry);
-                for &r in opt_slice(runs, nruns.max(0) as usize) {
-                    run_close_local(&mut *r);
-                }
-                Ok(())
-            },
-        );
+        let res = host_in_temp_mcxt(c"sift run merge", true, |cxt| -> Result<(), SiftError> {
+            let (rd, positions, mut mo) =
+                runs_open_and_begin(runs, nruns, budget, wt, seg_gen, ref_p, cxt, progress, arg)?;
+            sift_segw_spool(
+                &mut *mo.sw.cast::<CSiftSegmentWriter>(),
+                sift_merge_term_bytes(budget),
+            );
+            sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
+            sift_segw_finish(mo.sw.cast(), entry);
+            for &r in opt_slice(runs, nruns.max(0) as usize) {
+                run_close_local(&mut *r);
+            }
+            Ok(())
+        });
         unwrap_or_raise(res);
     }
 }

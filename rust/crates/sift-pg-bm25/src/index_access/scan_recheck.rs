@@ -13,6 +13,7 @@ use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::{sift_semi_cache_get, sift_semi_cache_put};
 use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlanStats;
+use crate::guard::opt_slice;
 use crate::host::pg_mcxt_reset;
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
@@ -139,7 +140,10 @@ pub(crate) unsafe fn cscan_explain_rs(
                 ExplainPropertyText(c"Score Filter".as_ptr(), sf_str, es);
             }
             if mode == SIFT_MODE_RANKED {
-                let sl = lappend(ks_list.cast(), c"score DESC".as_ptr().cast_mut().cast());
+                let sl = lappend(
+                    ks_list.cast(),
+                    crate::host::ffi_input(c"score DESC".as_ptr()),
+                );
                 ExplainPropertyList(c"Sort Key".as_ptr(), sl.cast(), es);
                 if k > 0 {
                     ExplainPropertyInteger(c"Candidate Limit Hint".as_ptr(), ptr::null(), k, es);
@@ -441,13 +445,16 @@ pub(crate) unsafe fn fb_bind_clause_rs(
                     palloc(cap * core::mem::size_of::<*const c_char>()).cast::<*const c_char>();
                 let ln = palloc(cap * core::mem::size_of::<c_int>()).cast::<c_int>();
                 let mut m = 0usize;
-                for j in 0..(n.max(0) as usize) {
-                    if !*ns.add(j) {
-                        let t = pg_detoast_datum_packed(((*es.add(j)) as *mut u8).cast());
+                let count = n.max(0) as usize;
+                for (&value, &is_null) in opt_slice(es, count).iter().zip(opt_slice(ns, count)) {
+                    if !is_null {
+                        let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(
+                            value as usize,
+                        ));
                         let (mut p, mut l) = (ptr::null(), 0i32);
                         pos_text_slice(t.cast(), &mut p, &mut l);
-                        *src.add(m) = p;
-                        *ln.add(m) = l;
+                        src.add(m).write(p);
+                        ln.add(m).write(l);
                         m += 1;
                     }
                 }
@@ -574,13 +581,13 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 ptr::null_mut(),
                 ptr::null_mut(),
             );
-            for i in 0..(n.max(0) as usize) {
-                let b = *bucket.add(i);
+            let count = n.max(0) as usize;
+            for (&b, &index) in opt_slice(bucket, count).iter().zip(opt_slice(order, count)) {
                 if b == 0 {
                     continue;
                 }
                 let a = requests::InspectClause::run_checked(|r| {
-                    r.index = i64::from(*order.add(i));
+                    r.index = i64::from(index);
                     r.relation = rel.cast();
                     r.clauses = clauses.cast();
                 });
@@ -828,20 +835,17 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
     pg_handles: *mut CScanHead,
 ) -> (bool, *mut CSiftAttrTest, c_int) {
     unsafe {
-        let (src, nattr, nattr_base) = (
-            (*pg_handles).attr_ptr.cast::<CSiftAttrTest>(),
-            (*pg_handles).nattr,
-            (*pg_handles).nattr_base,
-        );
-        if nattr <= 0 || src.is_null() {
+        let h = &*pg_handles;
+        let src = h.attr_ptr.cast::<CSiftAttrTest>();
+        if h.nattr <= 0 || src.is_null() {
             return (false, ptr::null_mut(), 0);
         }
-        let n = nattr as usize;
-        let at = palloc(n * core::mem::size_of::<CSiftAttrTest>()).cast::<CSiftAttrTest>();
+        let (base, count) = (h.nattr_base, h.nattr as usize);
+        let at = palloc(count * core::mem::size_of::<CSiftAttrTest>()).cast::<CSiftAttrTest>();
         let mut m = 0usize;
-        for i in 0..n {
-            let mut t = *src.add(i);
-            if (i as c_int) < nattr_base {
+        for i in 0..count {
+            let mut t = src.add(i).read();
+            if (i as c_int) < base {
                 let ev = requests::ScanAction::run_checked(|r| {
                     r.action = 2;
                     r.index = i as i64;
@@ -879,7 +883,7 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
                     }
                 }
             }
-            *at.add(m) = t;
+            at.add(m).write(t);
             m += 1;
         }
         (false, at, m as c_int)

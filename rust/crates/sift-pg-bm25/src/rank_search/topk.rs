@@ -443,7 +443,7 @@ pub(super) unsafe fn rank_unit_stg(
                     );
                 }
             }
-            rank_cur_reset_ops(r.seg[s].cs.ops.cast());
+            rank_cur_reset_ops(r.seg[s].cs.ops);
             let mut g = ptr::null();
             let mut pages = [0u64; 4];
             let mut have =

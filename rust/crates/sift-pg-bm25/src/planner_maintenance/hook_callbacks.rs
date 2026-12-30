@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
             AbortCurrentTransaction();
             e
         })?;
-        super::maint::maint_worker_failed_after_abort(kind.cast(), oid, name.cast_mut().cast(), err)
+        super::maint::maint_worker_failed_after_abort(kind.cast(), oid, name.cast(), err)
     });
 }
 #[unsafe(no_mangle)]
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn bm25_v_step_store_rs(bv_raw: *mut c_void) {
             host::check_options(
                 idx,
                 snap.cast(),
-                cfg.tsconfig.as_ptr().cast_mut().cast(),
+                crate::host::ffi_input(cfg.tsconfig.as_ptr()),
                 u64::from(cfg.hash),
             );
         })
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
             } else if st == group_agg {
                 if is_base_rel {
                     sift_agg_refuse(
-                        c"single".as_ptr().cast_mut().cast(),
+                        crate::host::ffi_input(c"single".as_ptr()),
                         AGG_REFUSE_NO_SOURCE,
                         ptr::null_mut(),
                         0.0,

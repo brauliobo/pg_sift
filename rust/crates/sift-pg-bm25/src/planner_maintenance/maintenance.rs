@@ -343,15 +343,7 @@ pub(super) fn run_ranges(
         for i in 0..(count.max(0) as usize) {
             sift_seg_close(*segs.add(i));
         }
-        if let Err(e) = ranges_stitch_impl(shared, index, sw.cast(), context.cast()) {
-            let st = e.status();
-            let msg = e.to_string();
-            let mut eb = SiftErrBuf::default();
-            crate::host::set_err(&mut eb, st, &msg);
-            drop(msg);
-            drop(e);
-            check_st(st, &eb);
-        }
+        crate::host::unwrap_or_raise(ranges_stitch_impl(shared, index, sw.cast(), context.cast()));
         pg_mem_sample();
     })
 }

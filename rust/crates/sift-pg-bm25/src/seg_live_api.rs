@@ -1,5 +1,5 @@
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-use crate::host::{alloc_cur_pair, res_to_status, unwrap_or_raise};
+use crate::host::{alloc_cur_pair, unwrap_or_raise};
 use crate::liveness::{
     seg_live_mask_rs, seg_live_rank_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs,
     sift_rs_r3_count_dead, sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
@@ -14,7 +14,6 @@ use crate::{SiftCur, SiftTermInfo, swar_pc64};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftSegCursor, SiftSegReaders};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[repr(C)]
@@ -61,22 +60,16 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 pub(crate) unsafe fn seg_live_cursor_new_rs(
     seg: *mut CSiftSegment,
     cx: *mut sift_abi::HostMemCtx,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut SiftCur, sift_host::SiftError> {
     unsafe {
-        res_to_status(
-            alloc_cur_pair::<LiveCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN).map(|(lc_ptr, buf)| {
-                let lc = &mut *lc_ptr;
-                lc.c.seek = Some(live_seek);
-                lc.c.buf = buf;
-                lc.c.ub1 = 255;
-                lc.c.u.op.est = (&*(&*seg).hdr).ndocs;
-                lc.seg = seg;
-                *out = (&raw mut lc.c).cast();
-            }),
-            err,
-        )
+        let (lc, buf) = alloc_cur_pair::<LiveCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
+        let lc = &mut *lc;
+        lc.c.seek = Some(live_seek);
+        lc.c.buf = buf;
+        lc.c.ub1 = 255;
+        lc.c.u.op.est = (&*(&*seg).hdr).ndocs;
+        lc.seg = seg;
+        Ok(&raw mut lc.c)
     }
 }
 /* ---- Liveness & Livestream C-ABI entrypoints ---- */

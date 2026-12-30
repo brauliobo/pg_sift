@@ -3,16 +3,14 @@ use crate::analyze_api::sift_analyzer_create;
 use crate::dispatch::io::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
 use crate::dispatch::{host_try, rs_register_drop};
 use crate::eval_abi::{CSiftIndexState, CSiftWbufDoc, CWbufTermEnt};
-use crate::host::pg_alloc_res;
+use crate::host::alloc_typed;
 use crate::posting_tf_api::sift_post_rewind;
-use crate::seg_abi::{CItemPointerData, CSiftSegment, SIFT_MAX_TERM_BYTES};
+use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES};
 use crate::{SiftCur, SiftSegEntry};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-#[cfg(feature = "host-pg")]
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
@@ -204,10 +202,8 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
     dir: *const c_void,
 ) -> Result<*mut CSiftIndexState, SiftError> {
     unsafe {
-        let s = pg_alloc_res::<CSiftIndexState>(mcxt, size_of::<CSiftIndexState>(), true, false)?;
+        let s = alloc_typed::<CSiftIndexState>(mcxt, 1, true, false)?;
         let _mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
-        (*s).index = index;
-        (*s).mcxt = mcxt;
         let dir_ptr = host_try(|| {
             #[cfg(feature = "host-pg")]
             if !dir.is_null() {
@@ -222,20 +218,21 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
                 embed_dir_read_memo(index)
             }
         })?;
-        (*s).dir = dir_ptr.cast();
         let mut cfg = SiftAnalyzerConfig::default();
         pg_analyzer_cfg_from_index(index, &raw mut cfg)?;
-        pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index, p1: (*s).dir, u0: u64::from(cfg.hash))
+        pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index, p1: dir_ptr, u0: u64::from(cfg.hash))
             .try_call()?;
-        (*s).nfields = c_int::from(cfg.nfields);
-        (*s).analyzer = sift_analyzer_create(&raw const cfg, mcxt).cast();
-        let nsegs = eval_dir_nsegs((*s).dir).max(1) as usize;
-        (*s).priv_segs = pg_alloc_res::<*mut CSiftSegment>(
+        let analyzer = sift_analyzer_create(&raw const cfg, mcxt).cast();
+        let nsegs = eval_dir_nsegs(dir_ptr.cast()).max(1) as usize;
+        let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
+        s.write(CSiftIndexState {
+            index,
             mcxt,
-            nsegs * size_of::<*mut CSiftSegment>(),
-            true,
-            false,
-        )?;
+            dir: dir_ptr.cast(),
+            nfields: c_int::from(cfg.nfields),
+            analyzer,
+            priv_segs,
+        });
         Ok(s)
     }
 }
@@ -246,17 +243,12 @@ pub(crate) unsafe fn eval_sr_prefetch_multi(
     n: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        if n == 0 {
-            return Ok(());
-        }
-        let mut ranges = Vec::with_capacity(n);
-        for i in 0..n {
-            ranges.push(EvalMultiRange {
-                sr: *srs.add(i),
-                off: *offs.add(i),
-                len: *lens.add(i),
-            });
-        }
+        let ranges: Vec<_> = opt_slice(srs, n)
+            .iter()
+            .zip(opt_slice(offs, n))
+            .zip(opt_slice(lens, n))
+            .map(|((&sr, &off), &len)| EvalMultiRange { sr, off, len })
+            .collect();
         for chunk in ranges.chunks(i32::MAX as usize) {
             let ptr = chunk.as_ptr();
             let take = chunk.len() as c_int;
@@ -503,20 +495,16 @@ pub(crate) unsafe fn rank_budget_check(bytes: usize) -> Result<(), SiftError> {
 pub(crate) unsafe fn rank_cur_rewind_list(posting_list: *mut sift_abi::PgList) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: posting_list).run() };
     let n = c.i1.max(0) as usize;
-    let elems = c.p1.cast::<*mut c_void>();
-    for i in 0..n {
-        unsafe { sift_post_rewind((*elems.add(i)).cast()) };
+    let elems = c.p1.cast::<*mut crate::posting_api::CSiftPostingCursor>();
+    for &posting in unsafe { opt_slice(elems, n) } {
+        unsafe { sift_post_rewind(posting) };
     }
 }
-pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut c_void) {
+pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut sift_abi::PgList) {
     let c = unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 2, p0: ops_list).run() };
-    let n = c.i1.max(0) as usize;
-    let elems = c.p1.cast::<*mut c_void>();
-    for i in 0..n {
-        unsafe {
-            let cur = (*elems.add(i)).cast::<SiftCur>();
-            (*cur).state = 0;
-        }
+    let cursors = c.p1.cast::<*mut SiftCur>();
+    for &cur in unsafe { opt_slice(cursors, c.i1.max(0) as usize) } {
+        unsafe { (*cur).state = 0 };
     }
 }
 #[inline]

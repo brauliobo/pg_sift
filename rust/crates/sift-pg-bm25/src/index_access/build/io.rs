@@ -1,4 +1,5 @@
 use crate::dispatch::io::{pg_spool_delete, spool_export, spool_open, spool_shared_named};
+use crate::guard::opt_slice;
 use crate::host::{pg_alloc_res, pg_spool_close, spool_read, spool_write, unwrap_or_raise};
 use crate::index_access::build::progress::extract_buffile_read_at_rs;
 use crate::index_access::guarded_call;
@@ -140,8 +141,9 @@ pub(crate) unsafe fn build_par_hand_over_rs(
         guarded_call(|| {
             let BuildStorage { fs, arena, .. } = build_storage(shared);
             let mf = unwrap_or_raise(spool_shared_named(arena, fs, sift_run_file(worker, -1)));
-            for i in 0..(nruns.max(0) as usize) {
-                let r = &*(*runs.add(i)).cast::<CSiftRun>();
+            let runs = runs.cast::<*mut CSiftRun>();
+            for &run in opt_slice(runs, nruns.max(0) as usize) {
+                let r = &*run;
                 let mut m = CBuildRun {
                     storage: r.storage,
                     id: r.id,
@@ -156,7 +158,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
                 };
                 let nf = (r.nfields.max(0) as usize).min(SIFT_MAX_FIELDS);
                 if nf > 0 {
-                    let fdl = (*runs.add(i)).cast::<CSiftRun>().add(1).cast::<u64>();
+                    let fdl = run.add(1).cast::<u64>();
                     sift_pg_base::guard::copy_opt(fdl, m.sum_fdl.as_mut_ptr(), nf);
                 }
                 unwrap_or_raise(spool_write(
@@ -187,8 +189,8 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
             let parts = a.runs.cast::<CBuildPart>();
             let nw = a.workers as c_int;
             let BuildStorage { fs, arena, .. } = build_storage(sh);
-            for w in 0..nw {
-                let pt = *parts.add(w as usize);
+            for (worker, &pt) in opt_slice(parts, nw.max(0) as usize).iter().enumerate() {
+                let w = worker as c_int;
                 let mf = unwrap_or_raise(spool_open(arena, fs, sift_run_file(w, -1), pt.runs));
                 for _ in 0..pt.nruns {
                     let mut m = <CBuildRun as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -356,8 +358,9 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
                 let run = run_new_home(cxt, home, fields);
                 unwrap_or_raise((|| -> Result<(), SiftError> {
                     sift_rs_r3_io_init_write(io, run, budget)?;
-                    (*run).ndocs = 1;
-                    (*run).sum_dl = u64::from(dl);
+                    let meta = &mut *run;
+                    meta.ndocs = 1;
+                    meta.sum_dl = u64::from(dl);
                     io_varint_rs(io, 1)?;
                     io_varint_rs(io, u64::from(positions))?;
                     io_varint_rs(io, fields as u64)?;
@@ -365,9 +368,9 @@ pub(crate) unsafe fn extract_doc_run_io_rs(
                     io_varint_rs(io, key)?;
                     io_varint_rs(io, u64::from(dl))?;
                     let run_fdl = run.add(1).cast::<u64>();
-                    for f in 0..(fields.max(0) as usize) {
-                        let fv = u64::from(*fdl.add(f));
-                        *run_fdl.add(f) = fv;
+                    for (f, &value) in opt_slice(fdl, fields.max(0) as usize).iter().enumerate() {
+                        let fv = u64::from(value);
+                        run_fdl.add(f).write(fv);
                         io_varint_rs(io, fv)?;
                     }
                     if attr_layout != 0 {

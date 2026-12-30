@@ -47,10 +47,7 @@ pub(crate) fn keys_doc_impl(
         with_mcxt(cx, || {
             if !any {
                 if info.is_unique && info.nulls_not_distinct {
-                    let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        bm25a_cstring_to_text_try(b"".as_ptr(), 0, output, eb)
-                    })?;
-                    return Ok(out);
+                    return bm25a_cstring_to_text_try(b"").map(|t| t.cast());
                 }
                 return Ok(ptr::null_mut());
             }
@@ -83,12 +80,12 @@ pub(crate) fn keys_doc_impl(
                     Some("Index fewer or shorter columns."),
                 ));
             }
-            let doc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                bm25a_cstring_to_text_try(ptr::null(), total_len as c_int, output, eb)
+            let total = 4 + total_len;
+            let doc = crate::index_access::guarded_call(|| {
+                crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total)
             })?;
-            let (mut dst_ptr, mut _dst_len) = (ptr::null(), 0);
-            bm25a_text_slice(doc, &mut dst_ptr, &mut _dst_len);
-            let dst = opt_slice_mut(dst_ptr.cast_mut(), total_len);
+            doc.cast::<u32>().write((total as u32) << 2);
+            let dst = opt_slice_mut(doc.add(4), total_len);
             let mut pos = 0usize;
             for k in 0..nkey {
                 if k > 0 {
@@ -109,7 +106,7 @@ pub(crate) fn keys_doc_impl(
                     bm25a_pfree(cols[k].cast());
                 }
             }
-            Ok(doc)
+            Ok(doc.cast())
         })
     }
 }
@@ -299,12 +296,12 @@ unsafe extern "C" fn attr_fetch_cb(
         heap: h.heap.cast(),
         slot: h.slot.cast(),
         block: blk.into(),
-        offsets: offs.cast_mut().cast(),
+        offsets: crate::host::ffi_input(offs),
         rows: n.into(),
         columns: h.ncols.into(),
-        attributes: h.attnos.as_ptr().cast_mut().cast(),
-        types: h.types.as_ptr().cast_mut().cast(),
-        intlike: h.intlike.as_ptr().cast_mut().cast(),
+        attributes: crate::host::ffi_input(h.attnos.as_ptr()),
+        types: crate::host::ffi_input(h.types.as_ptr()),
+        intlike: crate::host::ffi_input(h.intlike.as_ptr()),
         values: vals.cast(),
         status: state.cast(),
         use_table: !h.slot.is_null(),

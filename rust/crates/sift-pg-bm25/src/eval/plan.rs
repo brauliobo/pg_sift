@@ -4,7 +4,7 @@ use crate::eval_abi::{
     CSiftQuery, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED,
     SIFT_BIND_NO_READS, SIFT_BIND_SCORE, SIFT_PREFIX_KEY_MAX, SQ_TERM, WIDE_MAX_MAX,
     eval_dir_nsegs, eval_dir_seg, eval_limit_plan_expansions, eval_limit_query_leaves,
-    eval_matcher_create, eval_max_expansions, eval_post_blob_range_uncached, eval_query_leaves_err,
+    eval_max_expansions, eval_post_blob_range_uncached, eval_query_leaves_err,
     eval_sr_prefetch_multi, eval_state_query,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, res_to_status};
@@ -20,7 +20,6 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
 fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
     // SAFETY: `l.nterms` and `l.terms` are valid for `p.nsegs` segments.
     unsafe {
@@ -98,7 +97,7 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                 l.m = ptr::null_mut();
                 l.hash = crate::analyze::sift_term_hash(node_ref.text, node_ref.textlen);
             } else {
-                host_result!(eval_matcher_create(node, &raw mut l.m))?;
+                l.m = crate::dict_read_api::matcher_create(node.cast())?.cast();
             }
             (!l.m.is_null(), l.scoring, l.phrase.is_null())
         };

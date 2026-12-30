@@ -50,7 +50,7 @@ pub(crate) fn make_int8_blob_const(set: &[i64]) -> Result<*mut sift_abi::PgNode,
         if set.is_empty() {
             ptr::null_mut()
         } else {
-            set.as_ptr().cast_mut().cast()
+            crate::host::ffi_input(set.as_ptr())
         },
         set.len() as i64,
     )?)

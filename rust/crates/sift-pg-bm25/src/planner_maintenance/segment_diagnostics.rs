@@ -467,7 +467,7 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                     pl,
                     k,
                     Some(bridge_vis_cb),
-                    (&raw const keys).cast_mut().cast(),
+                    crate::host::ffi_input(&raw const keys),
                     &raw mut rk
                 )
             }?;

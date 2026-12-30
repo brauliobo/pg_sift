@@ -211,7 +211,7 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
                 let _ = fct_op9(3, |a| {
                     a.heap = heap.cast();
                     a.index = col_idx.cast();
-                    a.context = ops.cast_mut().cast();
+                    a.context = crate::host::ffi_input(ops);
                     a.recheck = tquals.cast();
                     a.visibility = snap.cast();
                     a.slot = br.cast();

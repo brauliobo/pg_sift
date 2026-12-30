@@ -203,7 +203,7 @@ pub unsafe fn sift_segs_cuts(
     cuts: *mut CSiftTermCut,
 ) -> c_int {
     unsafe {
-        host_in_temp_mcxt(c"sift segment cuts", false, |cxt, _e| {
+        host_in_temp_mcxt(c"sift segment cuts", false, |cxt| {
             let mut all: *mut CRunSample = ptr::null_mut();
             let mut nall: c_int = 0;
             let mut cap: c_int = 0;
@@ -232,7 +232,7 @@ pub unsafe fn sift_segs_cuts(
                     cap = 64.max((2 * cap).max(nall + ss.n));
                     let bytes = (cap as usize) * size_of::<CRunSample>();
                     all = unwrap_or_raise(if all.is_null() {
-                        pg_alloc_res(cxt.cast(), bytes, false, false)
+                        pg_alloc_res(cxt, bytes, false, false)
                     } else {
                         repalloc_res(all, bytes, false)
                     });
@@ -269,7 +269,7 @@ pub unsafe fn sift_segs_write_docs(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
-        let res = host_in_temp_mcxt(c"sift segment docs", false, |_cxt, _e| {
+        let res = host_in_temp_mcxt(c"sift segment docs", false, |_cxt| {
             let mut positions = false;
             let rd = open_seg_readers(segs, nsegs, budget, false, ptr::null(), &mut positions);
             let sw = runs_segw_begin(
@@ -308,7 +308,7 @@ pub unsafe fn sift_segs_write_range(
     rw: *mut CSiftSegmentWriter,
 ) {
     unsafe {
-        let res = host_in_temp_mcxt(c"sift segment range", true, |_cxt, _e| {
+        let res = host_in_temp_mcxt(c"sift segment range", true, |_cxt| {
             let mut positions = false;
             let rd = open_seg_readers(segs, nsegs, budget, true, lo, &mut positions);
             let mut mo = CMergeOut {

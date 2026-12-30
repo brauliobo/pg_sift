@@ -22,7 +22,6 @@ pub(crate) mod scan_init;
 pub(crate) mod scan_recheck;
 pub mod ts;
 pub(crate) mod unique;
-use crate::guard::call_host;
 use crate::pg::externs::sift_pg_raise_status;
 use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
 use core::ffi::{c_char, c_int};
@@ -53,13 +52,7 @@ pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftEr
 }
 #[inline]
 pub(crate) fn guarded_call<T, F: FnMut() -> T>(f: F) -> Result<T, SiftError> {
-    let mut out: Option<T> = None;
-    call_host(|eb| {
-        let (st, val) = unsafe { crate::dispatch::host_try_val(eb, f) };
-        out = val;
-        st
-    })?;
-    out.ok_or_else(|| SiftError::invariant("guarded_call completed without output"))
+    unsafe { crate::dispatch::host_try(f) }
 }
 #[inline]
 pub(crate) unsafe fn guarded_status(err: *mut SiftErrBuf, f: impl FnMut()) -> SiftStatus {
@@ -110,15 +103,7 @@ fn create_child_mcxt(
     name: &core::ffi::CStr,
     tracked: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
-        crate::index_access::host::system::bm25a_mcxt_create_try(
-            parent,
-            name.as_ptr(),
-            tracked,
-            output,
-            eb,
-        )
-    })
+    unsafe { host_a::bm25a_mcxt_create_try(parent, name.as_ptr(), tracked) }
 }
 #[inline]
 pub(crate) fn with_mcxt<T>(

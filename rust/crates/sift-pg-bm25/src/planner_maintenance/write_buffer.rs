@@ -54,10 +54,12 @@ use crate::planner_maintenance::pg_syms::{
 use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 #[cfg(feature = "testing")]
 use crate::posting_tf_api::sift_post_group_tf;
+use sift_bm25::planner_maintenance_write_buffer_records::RsWbufHint;
+pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{
+    LinkLane, LockTail, OpenLane,
+};
 use sift_pg_base::abi::consts::{SIFT_LANES, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_NO};
-use sift_bm25::planner_maintenance_write_buffer_records::{RsWbufHint};
-pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail, OpenLane};
 #[repr(C)]
 struct RsInsertState {
     analyzer: *mut c_void,
@@ -255,7 +257,7 @@ pub(super) fn prepare_insert(
         let opts_pos = info.positions;
         let narrow_or_no_pos = info.narrow;
         let speculating = info.speculating;
-        let oos_ptr = (&raw const OOS_SENTINEL).cast_mut().cast();
+        let oos_ptr = crate::host::ffi_input(&raw const OOS_SENTINEL);
         if amcache == oos_ptr || sift_index_quarantined(index) {
             result.done = true;
             result.keyed = !indisunique

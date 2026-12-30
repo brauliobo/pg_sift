@@ -388,7 +388,7 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                     r.action = 1;
                     r.column = i64::from(rec_len);
                     r.descriptor = bs.put.cast();
-                    r.ops = rec.cast_mut().cast();
+                    r.ops = crate::host::ffi_input(rec);
                     r.sort = bs.sort.cast();
                 });
             } else if op == 2 {

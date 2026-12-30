@@ -88,7 +88,7 @@ pub(crate) fn with_srf_segs(
 ) -> Result<(), SiftError> {
     let beg = sql_workers::sql_open(
         fcinfo,
-        col_fn.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
+        col_fn.map_or(ptr::null_mut(), |s| crate::host::ffi_input(s.as_ptr())),
         true,
         false,
     )?;
@@ -223,7 +223,7 @@ pub(crate) fn sql_sift_index_info(
 ) -> Result<(), SiftError> {
     let beg = sql_workers::sql_open(
         fcinfo,
-        c"col_index_info".as_ptr().cast_mut().cast(),
+        crate::host::ffi_input(c"col_index_info".as_ptr()),
         false,
         true,
     )?;

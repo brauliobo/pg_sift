@@ -493,7 +493,7 @@ pub(crate) unsafe fn call_quiet_check_rs(
             let a = requests::QuietCheck::run_checked(|r| {
                 r.function = u64::from(fid);
                 r.args = args.cast();
-                r.query = query.cast_mut().cast();
+                r.query = crate::host::ffi_input(query);
             });
             *mode_out = 0;
             if a.kind == 1 {
@@ -566,7 +566,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
                 r.heap = heap.cast();
                 r.index = index.cast();
                 r.leader = ldr.cast();
-                r.layout = lay.cast_mut().cast();
+                r.layout = crate::host::ffi_input(lay);
                 r.budget = scan_budget as u64;
                 r.concurrent = f21;
                 r.leader_participates = concurrent;

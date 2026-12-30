@@ -15,7 +15,6 @@ use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_core::bm25::simd::SiftGrp;
 const BLK_TF_LAZY_MAX: c_int = 3;
 pub(super) const STAT_BRIDGE_DOCMAP_SKIPS: c_int = 1;
@@ -197,13 +196,7 @@ pub(super) unsafe fn term_block_tf(
         if t.tf_whole {
             return Ok(t.tf.as_ptr().add(rank as usize));
         }
-        host_result!(rank_post_block_tf(
-            t.gc,
-            rank,
-            cnt,
-            total_n,
-            blk_tf.as_mut_ptr()
-        ))?;
+        rank_post_block_tf(t.gc, rank, cnt, total_n, blk_tf.as_mut_ptr())?;
         t.nblk_tf += 1;
         Ok(blk_tf.as_ptr())
     }

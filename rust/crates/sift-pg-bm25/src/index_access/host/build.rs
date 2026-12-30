@@ -273,9 +273,9 @@ pub(crate) unsafe fn bm25a_build_doc_sizes_try(
     let a = unsafe {
         requests::DocumentSizes {
             index: index.cast(),
-            keys: keys.cast_mut().cast(),
-            values: values.cast_mut().cast(),
-            nulls: isnull.cast_mut().cast(),
+            keys: crate::host::ffi_input(keys),
+            values: values.cast_mut(),
+            nulls: isnull.cast_mut(),
             sizes: raw_sizes.cast(),
             columns: toast_sizes.cast(),
             output: ext_comp.cast(),
@@ -299,7 +299,7 @@ pub(crate) unsafe fn bm25a_build_publish_dir_try(
         requests::PublishDirectory {
             count: i64::from(nsegs),
             index: index.cast(),
-            segments: segs.cast_mut().cast(),
+            segments: crate::host::ffi_input(segs),
         }
         .invoke()
     }?;
@@ -382,8 +382,8 @@ pub(crate) unsafe fn bm25a_build_shared_info(
     out: *mut Bm25aSharedInfo,
 ) {
     let a = requests::SharedInfo {
-        shared: shared.cast_mut().cast(),
-        leader: ldr.cast_mut().cast(),
+        shared: crate::host::ffi_input(shared),
+        leader: crate::host::ffi_input(ldr),
         info: out.cast(),
     };
     unsafe { a.invoke_infallible() };

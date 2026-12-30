@@ -8,8 +8,10 @@ use crate::{SiftAnalyzerConfig, SiftQuery, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+pub(crate) use sift_bm25::index_access_host_system_records::{
+    Bm25aDirMeta, Bm25aDocTextState, Bm25aIndexInfo, Bm25aLexRes, Bm25aProbeRowOut, Bm25aScanKey,
+};
 use sift_host::SiftError;
-pub(crate) use sift_bm25::index_access_host_system_records::{Bm25aDirMeta, Bm25aDocTextState, Bm25aIndexInfo, Bm25aLexRes, Bm25aProbeRowOut, Bm25aScanKey};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct Bm25aFuncArgs {
@@ -84,22 +86,14 @@ pub(crate) unsafe fn bm25a_mcxt_create_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
     tracked: bool,
-    out: *mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `parent` and `name` are valid PG inputs; `guarded_status` catches any PG error.
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            let cx = if tracked {
-                crate::bm25::sift_mem_allocset_create(parent, name)
-            } else {
-                crate::pg::server::AllocSetContextCreateInternal(parent, name, 0, 1024, 8192)
-            };
-            if !out.is_null() {
-                *out = cx;
-            }
-        })
-    }
+) -> Result<*mut HostMemCtx, SiftError> {
+    guarded_call(|| unsafe {
+        if tracked {
+            crate::bm25::sift_mem_allocset_create(parent, name)
+        } else {
+            crate::pg::server::AllocSetContextCreateInternal(parent, name, 0, 1024, 8192)
+        }
+    })
 }
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated as bm25a_mcxt_mem_allocated;
 pub(crate) use crate::pg::externs::MemoryContextSetParent as bm25a_mcxt_set_parent;
@@ -112,9 +106,9 @@ pub(crate) unsafe fn bm25a_ereport_try(
 ) -> SiftStatus {
     let mut a = requests::ReportError {
         code: i64::from(tag),
-        message: msg.cast_mut().cast(),
-        detail: detail.cast_mut().cast(),
-        hint: hint.cast_mut().cast(),
+        message: msg.cast_mut(),
+        detail: detail.cast_mut(),
+        hint: hint.cast_mut(),
     };
     unsafe { a.call(err) }
 }
@@ -276,41 +270,20 @@ pub(crate) unsafe fn bm25a_text_slice(
 }
 pub(crate) unsafe fn bm25a_datum_detoast_text_try(
     d: u64,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `d` is a valid text Datum; `pg_detoast_datum_packed` runs inside `guarded_status`.
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            let t = crate::pg::server::pg_detoast_datum_packed(d as usize as *mut c_void);
-            if !out.is_null() {
-                *out = t;
-            }
-        })
-    }
+) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
+    guarded_call(|| unsafe {
+        crate::pg::server::pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(
+            d as usize,
+        ))
+        .cast()
+    })
 }
-pub(crate) unsafe fn bm25a_cstring_to_text_try(
-    s: *const u8,
-    len: c_int,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Allocates a `text` in `CurrentMemoryContext` inside `guarded_status`.
-    unsafe {
-        crate::index_access::guarded_status(err, || {
-            let t: *mut u8 = if !s.is_null() {
-                cstring_to_text_with_len(s.cast(), len).cast()
-            } else {
-                let total = 4usize.saturating_add(len.max(0) as usize);
-                let p = crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total);
-                p.cast::<u32>().write((total as u32) << 2);
-                p
-            };
-            if !out.is_null() {
-                *out = t.cast();
-            }
-        })
-    }
+pub(crate) fn bm25a_cstring_to_text_try(
+    bytes: &[u8],
+) -> Result<*mut sift_abi::handles::Varlena, SiftError> {
+    guarded_call(|| unsafe {
+        cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as c_int).cast()
+    })
 }
 pub(crate) unsafe fn bm25a_analyzer_cfg_from_index_try(
     index: *mut HostRel,
@@ -513,7 +486,7 @@ pub(crate) unsafe fn bm25a_ts_regconfig_oid_try(
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
     let request = requests::RegConfig {
-        name: qualified.cast_mut().cast(),
+        name: qualified.cast_mut(),
         ..Default::default()
     };
     let a = unsafe { request.invoke() }?;
@@ -557,7 +530,7 @@ pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
             length: i64::from(len),
             count: i64::from(out_cap),
             config: u64::from(cfg),
-            word: w.cast_mut().cast(),
+            word: crate::host::ffi_input(w),
             lexemes: out_buf.cast(),
             result: res_out.cast(),
         }

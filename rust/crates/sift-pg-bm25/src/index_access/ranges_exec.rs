@@ -10,8 +10,8 @@ use crate::fst_api::{
     sift_fst_builder_stream,
 };
 use crate::host::{
-    check_interrupts_err, pg_alloc, pg_mcxt_current, pg_mcxt_delete, pg_mem_sample, pg_spool_close,
-    spool_read, spool_seek, unwrap_or_raise,
+    alloc_typed, check_interrupts_err, host_alloc_zero_checked, pg_mcxt_current, pg_mcxt_delete,
+    pg_mem_sample, pg_spool_close, spool_read, spool_seek, unwrap_or_raise,
 };
 use crate::index_access::build::io::fmt_cstr_buf;
 pub(crate) use crate::index_access::build::io::{
@@ -23,9 +23,7 @@ use crate::index_access::build::ranges::ranges_publish_impl;
 use crate::index_access::host::build::{
     Bm25aRangesInfo, BuildStorage, bm25a_ranges_info, bm25a_ranges_wait_try,
 };
-use crate::index_access::host::system::{
-    bm25a_mcxt_create_try, bm25a_phase_visit, bm25a_testing_knob,
-};
+use crate::index_access::host::system::{bm25a_phase_visit, bm25a_testing_knob};
 use crate::index_access::requests;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, guarded_status};
@@ -236,7 +234,6 @@ unsafe fn rwrite_terms(
         };
         bm25a_phase_visit(VISIT_WRITE_TERMS);
         if rinfo.nsegs == 0 {
-            let mut eb = SiftErrBuf::default();
             let mut starts_ref = CSiftSpoolRef::default();
             let _ = rng_field(sh, 1, |a| {
                 a.data = (&raw mut starts_ref).cast();
@@ -251,22 +248,13 @@ unsafe fn rwrite_terms(
             ));
             let nruns = rinfo.nruns as usize;
             let nb = nruns * size_of::<u64>();
-            let (mut st_raw, mut rs_raw) = (ptr::null_mut(), ptr::null_mut());
-            check_st(
-                pg_alloc(ptr::null_mut(), nb, false, false, &mut st_raw, &mut eb),
-                &eb,
-            );
-            check_st(
-                pg_alloc(
-                    ptr::null_mut(),
-                    nruns * size_of::<*mut CSiftRun>(),
-                    false,
-                    false,
-                    &mut rs_raw,
-                    &mut eb,
-                ),
-                &eb,
-            );
+            let st_raw = unwrap_or_raise(alloc_typed::<u64>(ptr::null_mut(), nruns, false, false));
+            let rs = unwrap_or_raise(alloc_typed::<*mut CSiftRun>(
+                ptr::null_mut(),
+                nruns,
+                false,
+                false,
+            ));
             unwrap_or_raise(spool_seek(off_sp, (i as u64) * (nb as u64)));
             unwrap_or_raise(spool_read(off_sp, st_raw.cast(), nb));
             pg_spool_close(off_sp);
@@ -275,33 +263,21 @@ unsafe fn rwrite_terms(
                 a.field = i64::from(i);
                 a.value = nb as u64;
             });
-            let rs = rs_raw.cast::<*mut CSiftRun>();
             for k in 0..nruns {
-                let mut r_raw = ptr::null_mut();
-                check_st(
-                    pg_alloc(
-                        ptr::null_mut(),
-                        size_of::<CSiftRun>(),
-                        true,
-                        false,
-                        &mut r_raw,
-                        &mut eb,
-                    ),
-                    &eb,
-                );
+                let rr = host_alloc_zero_checked::<CSiftRun>(ptr::null_mut());
                 let mut sr = CSiftSpoolRef::default();
                 let res = rng_field(sh, 4, |a| {
                     a.index = k as i64;
                     a.data = (&raw mut sr).cast();
                     a.flag = false;
                 });
-                let rr = r_raw.cast::<CSiftRun>();
-                (*rr).fileset = fs;
-                (*rr).worker = res.field as c_int;
-                (*rr).id = res.number as c_int;
-                (*rr).arena = arena;
-                (*rr).storage = sr;
-                *rs.add(k) = rr;
+                let run = &mut *rr;
+                run.fileset = fs;
+                run.worker = res.field as c_int;
+                run.id = res.number as c_int;
+                run.arena = arena;
+                run.storage = sr;
+                rs.add(k).write(rr);
             }
             sift_runs_write_range(rs, rinfo.nruns, budget, st_raw.cast(), lo, hi, rw);
             return;
@@ -599,8 +575,8 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
                 #[cfg(feature = "testing")]
                 LAST_RUN_PLAN.with(|c| *c.borrow_mut() = Some(pl));
                 if nc > 0 {
-                    for i in 0..(nruns as usize) {
-                        let r = &*(*rs.add(i));
+                    for (i, &run) in opt_slice(rs, nruns as usize).iter().enumerate() {
+                        let r = &*run;
                         let mut sr = r.storage;
                         let _ = rng_field(sh, 4, |a| {
                             a.index = i as i64;
@@ -619,7 +595,7 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
                         a.index = i64::from(nruns);
                         a.field = 0;
                         a.value = writer_mem as u64;
-                        a.data = sref.cast_mut().cast();
+                        a.data = crate::host::ffi_input(sref);
                     });
                 }
             }
@@ -647,7 +623,6 @@ pub(crate) unsafe fn ranges_exec_write_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let mut eb = SiftErrBuf::default();
             if spool && !has_attrs {
                 ranges_publish_impl(sh, ncuts, writers, false);
             }
@@ -658,17 +633,10 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                 npart,
                 ..
             } = build_storage(sh);
-            let mut cx = ptr::null_mut();
-            check_st(
-                bm25a_mcxt_create_try(
-                    pg_mcxt_current(),
-                    c"sift segment write".as_ptr(),
-                    true,
-                    &mut cx,
-                    &mut eb,
-                ),
-                &eb,
-            );
+            let cx = unwrap_or_raise(crate::index_access::create_sub_mcxt(
+                c"sift segment write",
+                true,
+            ));
             let rs = runs.cast::<*mut CSiftRun>();
             let sw = sift_runs_write_docs(
                 rs,
@@ -684,26 +652,18 @@ pub(crate) unsafe fn ranges_exec_write_rs(
             let mut rinfo = Bm25aRangesInfo::default();
             if !spool {
                 writers = writers.min(ncuts + 1);
-                let mut rv_raw = ptr::null_mut();
-                check_st(
-                    pg_alloc(
-                        cx,
-                        (writers as usize) * size_of::<RangeRecv>(),
-                        true,
-                        false,
-                        &mut rv_raw,
-                        &mut eb,
-                    ),
-                    &eb,
-                );
-                let rv = rv_raw.cast::<RangeRecv>();
-                for w in 0..writers {
-                    (*rv.add(w as usize)).mq = queue_call(|| {
+                let rv =
+                    unwrap_or_raise(alloc_typed::<RangeRecv>(cx, writers as usize, true, false));
+                for (w, receiver) in crate::guard::opt_slice_mut(rv, writers as usize)
+                    .iter_mut()
+                    .enumerate()
+                {
+                    receiver.mq = queue_call(|| {
                         attach_queue(
                             sh,
                             QueueEndpoint::Receiver {
                                 context: pcxt,
-                                worker: w,
+                                worker: w as c_int,
                             },
                         )
                     });
@@ -736,8 +696,9 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     }
                 }
                 rwait_checked(sh, WAIT_STREAM_DONE, rinfo.writers);
-                for w in 0..rinfo.writers {
-                    queue_call(|| shm_mq_detach((*rv.add(w as usize)).mq));
+                for receiver in opt_slice(rv, rinfo.writers as usize) {
+                    let mq = receiver.mq;
+                    queue_call(|| shm_mq_detach(mq));
                 }
                 sift_runs_close(rs, nruns);
                 sift_segw_finish(sw, entry);
@@ -746,19 +707,12 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     sift_segw_finish_docs(sw);
                     ranges_publish_impl(sh, ncuts, writers, false);
                 }
-                if let Err(e) = crate::index_access::build::ranges::ranges_stitch_impl(
+                unwrap_or_raise(crate::index_access::build::ranges::ranges_stitch_impl(
                     sh,
                     idx,
                     sw.cast(),
                     entry,
-                ) {
-                    let st = e.status();
-                    let msg = e.to_string();
-                    crate::host::set_err(&mut eb, st, &msg);
-                    drop(msg);
-                    drop(e);
-                    check_st(st, &eb);
-                }
+                ));
                 sift_runs_close(rs, nruns);
                 bm25a_ranges_info(sh, &mut rinfo);
             }
@@ -800,7 +754,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
                     &msg,
                     None,
                     None,
-                    &mut eb,
+                    &mut SiftErrBuf::default(),
                 );
             }
             let mut nm = [0u8; 48];

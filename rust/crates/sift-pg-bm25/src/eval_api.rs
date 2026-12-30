@@ -231,11 +231,7 @@ pub unsafe fn sift_state_query_any(
     texts: *const *mut c_void,
     n: c_int,
 ) -> *mut CSiftQuery {
-    let mut r = ptr::null_mut();
-    unsafe {
-        checked_call(|eb| crate::eval_abi::eval_state_query_any(st_in, texts, n, &mut r, eb))
-    };
-    r
+    crate::host::unwrap_or_raise(unsafe { crate::eval_abi::eval_state_query_any(st_in, texts, n) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_bind(
@@ -518,10 +514,10 @@ pub unsafe fn sift_eval_estimate_src(
     est: *mut CSiftEstimate,
 ) {
     unsafe {
-        host_in_temp_mcxt(c"sift estimate", false, |cx, _eb| {
-            let st = sift_state_open(index, cx.cast());
+        host_in_temp_mcxt(c"sift estimate", false, |cx| {
+            let st = sift_state_open(index, cx);
             let nq = nqueries.max(0) as usize;
-            let q = host_alloc_arr_checked::<*mut CSiftQuery>(cx.cast(), nq, false, false);
+            let q = host_alloc_arr_checked::<*mut CSiftQuery>(cx, nq, false, false);
             let q_sl = opt_slice_mut(q, nq);
             for (slot, src) in q_sl.iter_mut().zip(opt_slice(srcs, nq).iter()) {
                 *slot = if src.any {

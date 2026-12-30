@@ -24,6 +24,7 @@ use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::Query;
+use sift_abi::handles::Varlena;
 use sift_abi::{HostCallInfo, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::{HighlightSet, parse_field_weights};
 use sift_host::SiftError;
@@ -180,17 +181,14 @@ fn has_regex_node(node: *const SiftQNode) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-fn detoast_bytes(d: u64) -> Result<(*mut c_void, *const u8, usize), SiftError> {
+fn detoast_bytes(d: u64) -> Result<(*mut Varlena, *const u8, usize), SiftError> {
     unsafe {
-        let t = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_datum_detoast_text_try(d, output, eb)
-        })?;
-        let (mut p, mut l) = (ptr::null(), 0);
-        bm25a_text_slice(t, &mut p, &mut l);
-        Ok((t, p, l.max(0) as usize))
+        let t = bm25a_datum_detoast_text_try(d)?;
+        let (p, len) = crate::index_access::host::system::varlena_slice(t.cast());
+        Ok((t, p, len))
     }
 }
-fn parse_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, SiftError> {
+fn parse_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
     unsafe {
         let mut args = Bm25aFuncArgs::default();
         bm25a_fcinfo_inspect(fcinfo, &mut args);
@@ -209,13 +207,10 @@ fn parse_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
         let q = (bm25a_query_parse_analyze_try(qp, qlen as c_int, an))?;
         let dep = bm25a_query_deparse_try(q)?;
         let s = sift_pg_base::cstr::cstr_bytes(dep);
-        let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_cstring_to_text_try(s.as_ptr(), s.len() as c_int, output, eb)
-        })?;
-        Ok(Some(out))
+        bm25a_cstring_to_text_try(s).map(Some)
     }
 }
-fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, SiftError> {
+fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
     unsafe {
         let mut args = Bm25aFuncArgs::default();
         bm25a_fcinfo_inspect(fcinfo, &mut args);
@@ -289,10 +284,7 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
             let _q =
                 bm25a_query_parse_analyze_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, an)?;
         }
-        let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_cstring_to_text_try(dep_bytes.as_ptr(), dep_bytes.len() as c_int, output, eb)
-        })?;
-        Ok(Some(out))
+        bm25a_cstring_to_text_try(dep_bytes).map(Some)
     }
 }
 fn match_text_impl(fcinfo: *mut HostCallInfo, with_index: bool) -> Result<bool, SiftError> {
@@ -329,7 +321,7 @@ fn match_any_impl(fcinfo: *mut HostCallInfo) -> Result<bool, SiftError> {
         res
     }
 }
-fn highlight_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, SiftError> {
+fn highlight_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut Varlena>, SiftError> {
     unsafe {
         let mut args = Bm25aFuncArgs::default();
         bm25a_fcinfo_inspect(fcinfo, &mut args);
@@ -386,10 +378,7 @@ fn highlight_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Sift
         if doc_t as usize != args.vals[0] as usize {
             bm25a_pfree(doc_t.cast());
         }
-        let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            bm25a_cstring_to_text_try(rendered.as_ptr(), rendered.len() as c_int, output, eb)
-        })?;
-        Ok(Some(out))
+        bm25a_cstring_to_text_try(&rendered).map(Some)
     }
 }
 struct QuietSubxactCtx {
@@ -534,7 +523,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
         status_from_err(err, || {
             match parse_query_impl(fcinfo)? {
                 Some(t) => {
-                    *out_text = t.cast();
+                    *out_text = t;
                     *is_null_out = false;
                 }
                 None => *is_null_out = true,
@@ -553,7 +542,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_field_query(
         status_from_err(err, || {
             match field_query_impl(fcinfo)? {
                 Some(t) => {
-                    *out_text = t.cast();
+                    *out_text = t;
                     *is_null_out = false;
                 }
                 None => *is_null_out = true,
@@ -620,7 +609,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_highlight(
         status_from_err(err, || {
             match highlight_impl(fcinfo)? {
                 Some(t) => {
-                    *out_text = t.cast();
+                    *out_text = t;
                     *is_null_out = false;
                 }
                 None => *is_null_out = true,

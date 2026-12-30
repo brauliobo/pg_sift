@@ -555,9 +555,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         if !rs.ug.is_empty() {
             *gp = ptr::null();
             *pages = [0; 4];
-            let mut nk = 0;
-            let kid_ptr = crate::bitmap_api::sift_cur_or_kids(rs.root.cast(), &raw mut nk)
-                .cast::<*mut core::ffi::c_void>();
+            let (kid_ptr, nk) = crate::bitmap_api::sift_cur_or_kids(&*rs.root.cast());
             let (nl, mut all_kid) = (p.nleaves as usize, true);
             r.leaf_has.resize(nl, false);
             r.leaf_has.fill(false);
@@ -608,18 +606,18 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
                 &r.leafub,
                 false,
             );
-            for i in 0..(nk as usize) {
+            for (i, &kid) in opt_slice(kid_ptr, nk).iter().enumerate() {
                 let leaf = rs.kidleaf[i];
                 if leaf >= 0 && (!r.leaf_has[leaf as usize] || rs.kidskip[i]) {
                     rs.ug[i] = ptr::null();
                     rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
                     continue;
                 }
-                let ug_i = rank_seek_eq_cand((*kid_ptr.add(i)).cast(), gid, cmask);
+                let ug_i = rank_seek_eq_cand(kid, gid, cmask);
                 rs.ug[i] = ug_i;
                 if !ug_i.is_null() {
-                    for (w, pw) in pages.iter_mut().enumerate() {
-                        *pw |= (*ug_i).pages[w];
+                    for (pw, bits) in pages.iter_mut().zip((*ug_i).pages) {
+                        *pw |= bits;
                     }
                 }
             }
@@ -634,8 +632,8 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         }
         if have && !cmask.is_null() {
             let mut any = 0u64;
-            for (w, pw) in pages.iter_mut().enumerate() {
-                *pw &= *cmask.add(w);
+            for (pw, &mask) in pages.iter_mut().zip(opt_slice(cmask, 4)) {
+                *pw &= mask;
                 any |= *pw;
             }
             have = any != 0;

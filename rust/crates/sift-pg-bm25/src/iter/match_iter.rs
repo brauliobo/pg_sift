@@ -147,7 +147,7 @@ unsafe fn iter_merge(
             let leafpc = opt_slice(ic.leafpc, p.nleaves.max(1) as usize);
             for &lf in opt_slice(p.pleaf, p.npleaf as usize) {
                 let pc = *leafpc[lf as usize];
-                host_result!(eval_posctx_bind_leaf(it.pos, lf, pc.cast(), g.gid))?;
+                eval_posctx_bind_leaf(it.pos, lf, pc.cast(), g.gid)?;
             }
         }
         let attrs_sl = opt_slice(p.attrs, p.nattrs.max(0) as usize);
@@ -478,21 +478,13 @@ pub(crate) unsafe fn iter_begin_rs(
             if !rc.is_null() && zero {
                 let scored = seg_cursor_rs(p, s, p.score_root, ptr::null_mut(), ptr::null(), cx)?;
                 if !scored.is_null() {
-                    let mut an = ptr::null_mut();
-                    host_result!(eval_andnot_cursor(
-                        ptr::null_mut(),
-                        cx,
-                        rc,
-                        scored,
-                        &raw mut an
-                    ))?;
-                    rc = an;
+                    rc = eval_andnot_cursor(ptr::null_mut(), cx, rc, scored)?;
                 }
             }
-            root_sl[s] = rc;
+            root_sl[s] = rc.cast();
             if !it.sure.is_null() && !p.sure.is_null() && opt_slice(p.segheap, nsegs)[s] {
                 opt_slice_mut(it.sure, nsegs)[s] =
-                    seg_cursor_rs(p, s, p.sure, ptr::null_mut(), ptr::null(), cx)?;
+                    seg_cursor_rs(p, s, p.sure, ptr::null_mut(), ptr::null(), cx)?.cast();
             }
             seg_sr_release(&raw mut (&mut *segs_sl[s]).sr);
         }

@@ -142,10 +142,16 @@ pub(crate) unsafe fn host_grow_typed<T>(
         .map(|v| v.max(min_cap))
         .filter(|&v| v > 0)
     else {
-        return Err(SiftError::oom("host_grow_typed capacity overflow", "reduce array size"));
+        return Err(SiftError::oom(
+            "host_grow_typed capacity overflow",
+            "reduce array size",
+        ));
     };
     let Some(bytes) = (ncap as usize).checked_mul(core::mem::size_of::<T>()) else {
-        return Err(SiftError::oom("host_grow_typed byte size overflow", "reduce array size"));
+        return Err(SiftError::oom(
+            "host_grow_typed byte size overflow",
+            "reduce array size",
+        ));
     };
     let nb = unsafe {
         if ptr.is_null() {
@@ -206,13 +212,12 @@ pub(crate) unsafe fn host_alloc_zero_checked<T>(mcxt: *mut HostMemCtx) -> *mut T
 pub(crate) unsafe fn host_in_temp_mcxt<R>(
     name: &'static core::ffi::CStr,
     small: bool,
-    f: impl FnOnce(*mut c_void, &mut SiftErrBuf) -> R,
+    f: impl FnOnce(*mut HostMemCtx) -> R,
 ) -> R {
     unsafe {
         let cxt = host_mcxt_create_checked(pg_mcxt_current(), name, small);
-        let mut eb = SiftErrBuf::default();
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
-        let res = f(cxt.cast(), &mut eb);
+        let res = f(cxt);
         drop(_old_mcxt);
         pg_mcxt_delete(cxt);
         res
@@ -228,25 +233,11 @@ pub(crate) unsafe extern "C" fn dict_visit_u8_tramp(
     len: c_int,
     info: *const crate::SiftTermInfo,
 ) -> bool {
-    let w = ctx.cast::<DictVisitU8Wrap>();
-    unsafe { ((*w).cb)((*w).arg, term.cast::<u8>(), len, info) }
+    let &DictVisitU8Wrap { cb, arg } = unsafe { &*ctx.cast::<DictVisitU8Wrap>() };
+    unsafe { cb(arg, term.cast::<u8>(), len, info) }
 }
-pub(crate) fn set_err(err: *mut SiftErrBuf, st: SiftStatus, msg: &str) -> SiftStatus {
-    if !err.is_null() {
-        unsafe {
-            (*err).status = st as u32;
-            (*err).arg0 = 0;
-            (*err).arg1 = 0;
-            let bytes = msg.as_bytes();
-            let n = bytes.len().min((*err).msg.len().saturating_sub(1));
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), (*err).msg.as_mut_ptr(), n);
-            *(*err).msg.as_mut_ptr().add(n) = 0;
-            (*err).msg_len = n as u32;
-            (*err).detail_len = 0;
-            *(*err).detail.as_mut_ptr() = 0;
-            (*err).hint_len = 0;
-            *(*err).hint.as_mut_ptr() = 0;
-        }
-    }
-    st
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn ffi_input<T, U>(ptr: *const T) -> *mut U {
+    ptr.cast::<U>().cast_mut()
 }

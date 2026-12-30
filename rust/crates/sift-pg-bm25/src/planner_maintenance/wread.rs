@@ -141,7 +141,7 @@ pub(crate) fn page_ruled_out_cb(
     let res = host::filter_page(
         (f as *mut u8).cast(),
         r.filter_arg,
-        bloom_ptr.cast_mut().cast(),
+        crate::host::ffi_input(bloom_ptr),
         i64::from(nwords),
     )?;
     Ok(!res)
@@ -250,7 +250,7 @@ pub(crate) fn wbuf_open_ex(
         let init = host::lane_iter(
             mcxt,
             index,
-            core::ptr::from_ref(entry).cast_mut().cast(),
+            crate::host::ffi_input(core::ptr::from_ref(entry)),
             r_ptr.cast(),
         );
         let init = match init {
@@ -428,7 +428,7 @@ pub(crate) fn wbuf_bulkdelete(
         let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
         let res = host::lane_delete(
             index,
-            core::ptr::from_ref(entry).cast_mut().cast(),
+            crate::host::ffi_input(core::ptr::from_ref(entry)),
             (*r).st.page.cast(),
             r.cast(),
             cb,
@@ -467,7 +467,7 @@ pub(crate) fn wbuf_verify(index: *mut HostRel, entry: &SiftSegEntry) -> Result<u
     let r = wbuf_open(index, entry, mcxt, None, ptr::null_mut())?;
     let res = write_buffer::verify_lane(
         index,
-        core::ptr::from_ref(entry).cast_mut().cast(),
+        crate::host::ffi_input(core::ptr::from_ref(entry)),
         r.cast(),
         unsafe { (*r).st.hs as u64 },
     );

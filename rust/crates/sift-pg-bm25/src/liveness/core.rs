@@ -19,6 +19,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 const PAGE_RANK_WORDS: usize = SIFT_MAX_OFFSET.div_ceil(64);
@@ -141,15 +142,18 @@ pub(super) unsafe fn live2_mask(
             let g = &*g_ptr;
             (grp_row(g, page).cast::<u64>(), (g.w / 8) as usize)
         };
+        let words = if row.is_null() {
+            &[]
+        } else {
+            opt_slice(row, nw)
+        };
         let mut n = 0u32;
-        for k in 0..SIFT_OFFMASK_WORDS {
-            let rw = if !row.is_null() && k < nw {
-                *row.add(k)
-            } else {
-                0
-            };
-            *mask.add(k) &= rw;
-            n += pc64(*mask.add(k));
+        for (k, word) in opt_slice_mut(mask, SIFT_OFFMASK_WORDS)
+            .iter_mut()
+            .enumerate()
+        {
+            *word &= words.get(k).copied().unwrap_or(0);
+            n += pc64(*word);
         }
         Ok(n as i32)
     }
@@ -161,11 +165,11 @@ unsafe fn sum_grp_page_masks(
 ) -> Result<u64, SiftError> {
     let (mut off, mut n) = (g.off, 0u64);
     unsafe {
-        for wd in 0..SIFT_PAGEMASK_WORDS {
+        for (wd, &selected) in opt_slice(pages, SIFT_PAGEMASK_WORDS).iter().enumerate() {
             let mut m = g.pages[wd];
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
-                if ((*pages.add(wd) >> bit) & 1) != 0 {
+                if ((selected >> bit) & 1) != 0 {
                     let mut mask = [0u64; SIFT_OFFMASK_WORDS];
                     sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                     n += count_page(wd * 64 + bit, mask.as_mut_ptr())? as u64;
@@ -187,14 +191,7 @@ unsafe fn live2_count(
         if rows_ptr.is_null() {
             return Ok(0);
         }
-        let mut same = true;
-        for wd in 0..SIFT_PAGEMASK_WORDS {
-            if *pages.add(wd) != g.pages[wd] {
-                same = false;
-                break;
-            }
-        }
-        if same {
+        if opt_slice(pages, SIFT_PAGEMASK_WORDS) == &g.pages[..SIFT_PAGEMASK_WORDS] {
             return Ok(u64::from(
                 crate::chunk::sift_grp_and_count(g, rows_ptr) as u32
             ));
@@ -285,9 +282,7 @@ unsafe fn live_sb_offsets(
         }
         let (nw, np, rows) = (dm.nwmax as usize, dm.np as usize, dm.live_om);
         for k in 0..np {
-            for j in 0..nw {
-                *rows.add(k * nw + j) = *dm.om.add(k * SIFT_OFFMASK_WORDS + j);
-            }
+            sift_pg_base::guard::copy_opt(dm.om.add(k * SIFT_OFFMASK_WORDS), rows.add(k * nw), nw);
         }
         let expand = (*sift_kern.load(Ordering::Acquire)).expand;
         expand(
@@ -344,8 +339,7 @@ pub(crate) unsafe fn seg_live_count_rs(
         }
         let dm = &mut *loaded_rs(seg, &dc)?;
         let (mut sel, mut same) = (0u32, true);
-        for wd in 0..SIFT_PAGEMASK_WORDS {
-            let pw = *pages.add(wd);
+        for (wd, &pw) in opt_slice(pages, SIFT_PAGEMASK_WORDS).iter().enumerate() {
             sel += pc64(pw);
             if pw != g.pages[wd] {
                 same = false;

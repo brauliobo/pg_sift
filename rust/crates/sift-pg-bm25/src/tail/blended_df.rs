@@ -14,7 +14,6 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
@@ -165,8 +164,7 @@ unsafe fn stream_next(
         loop {
             let (mut tptr, mut tlen) = (ptr::null(), 0);
             let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
-            let mut ok = false;
-            host_result!(eval_dict_iter_next_skipping(
+            let ok = eval_dict_iter_next_skipping(
                 ts.it,
                 hi,
                 hilen,
@@ -174,8 +172,7 @@ unsafe fn stream_next(
                 &raw mut tptr,
                 &raw mut tlen,
                 &raw mut info,
-                &raw mut ok
-            ))?;
+            )?;
             if !ok {
                 return Ok(());
             }

@@ -118,11 +118,7 @@ fn sort_docs(
                 pos_ok &= doc.has_pos;
                 pack_doc_into(&doc, seq, with_terms, &mut packed);
                 seq += 1;
-                hook_dispatch::sort_put(
-                    sort,
-                    packed.as_ptr().cast_mut().cast(),
-                    packed.len() as u64,
-                )?;
+                hook_dispatch::sort_put(sort, packed.as_ptr().cast_mut(), packed.len() as u64)?;
             }
         }
         Ok(())
@@ -137,8 +133,7 @@ pub(crate) fn promote_one_cb(
     wt: *mut sift_abi::HostWriteTarget,
     sealed: &SiftSegEntry,
 ) -> Result<(), SiftError> {
-    let beg =
-        sql_workers::begin_promotion(index, wt, core::ptr::from_ref(sealed).cast_mut().cast())?;
+    let beg = sql_workers::begin_promotion(index, wt, crate::host::ffi_input(sealed))?;
     let cx = beg.context;
     let guard = beg.guard;
     let mt = beg.tracker;
@@ -166,7 +161,7 @@ pub(crate) fn promote_one_cb(
             dt,
             mt,
             pages,
-            core::ptr::from_ref(sealed).cast_mut().cast(),
+            core::ptr::from_ref(sealed).cast_mut(),
             npages,
             start,
             wbuf_pos,
@@ -211,7 +206,7 @@ pub(crate) fn promote_next(
                             index,
                             propagate,
                             cb.cast(),
-                            (&raw const s).cast_mut().cast(),
+                            crate::host::ffi_input(&raw const s),
                             &mut rethrow,
                         )?;
                         if !rethrow.is_null() {
@@ -389,7 +384,7 @@ pub(crate) fn merge_segments_cb(
     let beg = sql_workers::begin_merge(
         index,
         wt,
-        ins.as_ptr().cast_mut().cast(),
+        crate::host::ffi_input(ins.as_ptr()),
         ins.len() as i64,
         has_unpositioned,
     )?;
@@ -413,10 +408,10 @@ pub(crate) fn merge_segments_cb(
             maintenance::heal(
                 index,
                 wt,
-                ins.as_ptr().cast_mut().cast(),
+                crate::host::ffi_input(ins.as_ptr()),
                 dt,
                 cx,
-                (&raw const rf).cast_mut().cast(),
+                crate::host::ffi_input(&raw const rf),
                 (&raw mut neu).cast(),
                 ins.len() as i64,
             )?
@@ -427,7 +422,7 @@ pub(crate) fn merge_segments_cb(
             mt,
             mi.cast(),
             if written {
-                (&raw const neu).cast_mut().cast()
+                crate::host::ffi_input(&raw const neu)
             } else {
                 ptr::null_mut()
             },

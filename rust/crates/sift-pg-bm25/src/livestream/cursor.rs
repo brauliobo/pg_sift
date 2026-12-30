@@ -6,7 +6,7 @@ use super::{
 use crate::SiftTermInfo;
 use crate::host::{
     alloc_typed, check_interrupts_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
-    res_out_to_status, res_to_status, set_err,
+    res_out_to_status, res_to_status,
 };
 use crate::liveness::{seg_live_totals_rs, seg_page_live_rs};
 use crate::seg_abi::{
@@ -208,15 +208,13 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
 ) -> SiftStatus {
     unsafe {
         let c = &mut *c;
-        if !c.s.w.is_null() {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "sift: a merge input left its postings unread",
-            );
-        }
         res_out_to_status(
             (|| -> Result<bool, SiftError> {
+                if !c.s.w.is_null() {
+                    return Err(SiftError::invariant(
+                        "sift: a merge input left its postings unread",
+                    ));
+                }
                 loop {
                     if !seg_dict_iter_next(c.dit, term, len, &raw mut c.found)? {
                         return Ok(false);

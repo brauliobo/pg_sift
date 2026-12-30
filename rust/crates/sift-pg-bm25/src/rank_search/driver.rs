@@ -9,10 +9,12 @@ use crate::host::{
 };
 use crate::kernels::{SiftHit, sift_kern_topk_sort, sift_kern_topk_theta};
 use crate::liveness::seg_live_rank_rs;
+use crate::par_api::{
+    par_merge_stream_res, par_stream_finish_res, sift_par_finish, sift_par_publish,
+};
 use crate::rank_abi::{
     CSiftParHit, Ranker, rank_budget_check, rank_hitspill_begin, rank_hitspill_end,
-    rank_hitspill_finish, rank_hitspill_next_pair, rank_hitspill_put, rank_par_finish,
-    rank_par_merge_stream, rank_par_publish, rank_par_stream_finish, rank_stat_inc, rank_theta_rs,
+    rank_hitspill_finish, rank_hitspill_next_pair, rank_hitspill_put, rank_stat_inc, rank_theta_rs,
     rank_work_mem_kb,
 };
 use crate::rank_bounds::rank_widen_rs;
@@ -26,8 +28,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 struct ParMergeCtx {
-    r: *mut Ranker,
-    out: *mut c_void,
+    spill: *mut c_void,
+    big_k: i64,
+    ties: bool,
     npub: i64,
     kth: f32,
     ptheta: f32,
@@ -40,23 +43,28 @@ unsafe extern "C" fn par_spill_next_cb(
 ) -> c_int {
     unsafe {
         let ctx = &mut *arg.cast::<ParMergeCtx>();
-        let r = &mut *ctx.r;
         let mut n: c_int = 0;
         for idx in 0..max {
             let (mut key, mut root, mut score) = (0u64, 0u64, 0.0f32);
-            let ok =
-                match rank_hitspill_next_pair(r.spill, &raw mut key, &raw mut root, &raw mut score)
-                {
-                    Ok(v) => v,
-                    Err(e) => {
-                        ctx.err = Some(e);
-                        break;
-                    }
-                };
-            if !ok || score <= ctx.ptheta || !(ctx.npub < r.big_k || (r.ties && score == ctx.kth)) {
+            let ok = match rank_hitspill_next_pair(
+                ctx.spill,
+                &raw mut key,
+                &raw mut root,
+                &raw mut score,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    ctx.err = Some(e);
+                    break;
+                }
+            };
+            if !ok
+                || score <= ctx.ptheta
+                || !(ctx.npub < ctx.big_k || (ctx.ties && score == ctx.kth))
+            {
                 break;
             }
-            if ctx.npub == r.big_k - 1 {
+            if ctx.npub == ctx.big_k - 1 {
                 ctx.kth = score;
             }
             *buf.add(idx as usize) = CSiftParHit { key, root, score };
@@ -69,19 +77,18 @@ unsafe extern "C" fn par_spill_next_cb(
 unsafe extern "C" fn par_merge_emit_cb(arg: *mut c_void, h: *const CSiftParHit) -> bool {
     unsafe {
         let ctx = &mut *arg.cast::<ParMergeCtx>();
-        let r = &mut *ctx.r;
         let hr = &*h;
-        if r.nhit >= r.big_k && (!r.ties || hr.score != ctx.kth) {
+        if ctx.npub >= ctx.big_k && (!ctx.ties || hr.score != ctx.kth) {
             return false;
         }
-        if r.nhit == r.big_k - 1 {
+        if ctx.npub == ctx.big_k - 1 {
             ctx.kth = hr.score;
         }
-        if let Err(e) = rank_hitspill_put(ctx.out, hr.key, hr.root, hr.score) {
+        if let Err(e) = rank_hitspill_put(ctx.spill, hr.key, hr.root, hr.score) {
             ctx.err = Some(e);
             return false;
         }
-        r.nhit += 1;
+        ctx.npub += 1;
         true
     }
 }
@@ -253,8 +260,9 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
         r.searched = true;
         if shared {
             let mut sctx = ParMergeCtx {
-                r,
-                out: ptr::null_mut(),
+                spill: r.spill,
+                big_k: r.big_k,
+                ties: r.ties,
                 npub: 0,
                 kth: 0.0,
                 ptheta: if !r.spill.is_null() {
@@ -264,18 +272,17 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
                 },
                 err: None,
             };
-            let mut emitter = false;
+            let emitter;
             if !r.spill.is_null() {
-                let res = host_result!(rank_par_stream_finish(
-                    r.par,
-                    par_spill_next_cb,
+                let res = par_stream_finish_res(
+                    r.par.cast(),
+                    Some(par_spill_next_cb),
                     (&raw mut sctx).cast(),
-                    &raw mut emitter
-                ));
+                );
                 if let Some(e) = sctx.err.take() {
                     return Err(e);
                 }
-                res?;
+                emitter = res?;
             } else {
                 let mine: Vec<CSiftParHit> = r
                     .hit
@@ -286,8 +293,8 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
                         score: h.score,
                     })
                     .collect();
-                rank_par_publish(r.par, mine.as_ptr(), mine.len() as i64);
-                emitter = rank_par_finish(r.par);
+                sift_par_publish(r.par.cast(), mine.as_ptr(), mine.len() as i64);
+                emitter = sift_par_finish(r.par.cast());
             }
             if !emitter {
                 rank_spill_end_rs(r);
@@ -309,25 +316,27 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
             if use_stream {
                 let in_sp = r.spill;
                 let mut ectx = ParMergeCtx {
-                    r,
-                    out: out_sp,
+                    spill: out_sp,
+                    big_k: r.big_k,
+                    ties: r.ties,
                     npub: 0,
                     kth: 0.0,
                     ptheta: f32::NEG_INFINITY,
                     err: None,
                 };
                 r.nhit = 0;
-                let merge_res = host_result!(rank_par_merge_stream(
-                    r.par,
+                let merge_res = par_merge_stream_res(
+                    r.par.cast(),
                     if !in_sp.is_null() {
                         Some(par_spill_next_cb)
                     } else {
                         None
                     },
                     (&raw mut sctx).cast(),
-                    par_merge_emit_cb,
-                    (&raw mut ectx).cast()
-                ));
+                    Some(par_merge_emit_cb),
+                    (&raw mut ectx).cast(),
+                );
+                r.nhit = ectx.npub;
                 if !in_sp.is_null() {
                     rank_hitspill_end(in_sp);
                 }

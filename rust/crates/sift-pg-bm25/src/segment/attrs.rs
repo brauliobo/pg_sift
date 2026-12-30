@@ -183,8 +183,6 @@ fn zone_fails(t: &CSiftAttrTest, lo: i64, hi: i64) -> bool {
         _ => false,
     }
 }
-#[cfg(feature = "host-pg")]
-#[cfg(feature = "testing")]
 pub(crate) fn attr_block_get(a: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
     let row = a.row[pg];
     let nslots = a.nslots[pg];
@@ -219,49 +217,35 @@ pub unsafe fn sift_seg_attr_page_mask(
     unknown: *mut u64,
 ) {
     unsafe {
-        if ab.is_null() || (*ab).row[pg as usize].is_null() {
-            if !unknown.is_null() {
-                for k in 0..SIFT_OFFMASK_WORDS {
-                    *unknown.add(k) |= *mask.add(k);
+        let pg = pg as usize;
+        let unknown = unknown.cast::<[u64; SIFT_OFFMASK_WORDS]>().as_mut();
+        let Some(a) = ab.as_ref().filter(|a| !a.row[pg].is_null()) else {
+            if let Some(unknown) = unknown {
+                for (word, &bits) in unknown.iter_mut().zip(opt_slice(mask, SIFT_OFFMASK_WORDS)) {
+                    *word |= bits;
                 }
             }
             return;
-        }
-        let (a, t) = (&*ab, &*test);
-        let row = a.row[pg as usize];
-        let nslots = a.nslots[pg as usize];
-        for k in 0..SIFT_OFFMASK_WORDS {
-            let mut m = *mask.add(k);
-            while m != 0 {
-                let bit = m.trailing_zeros() as usize;
-                let slot = (k * 64 + bit) as i32;
-                let mut v = 0i64;
-                let st = if slot >= nslots || a.norows {
-                    SIFT_AV_UNKNOWN
-                } else if a.width == c_int::from(SIFT_ATTR_RAW) {
-                    let s = slot as usize;
-                    v = ptr::read_unaligned(row.add(s * 8).cast::<i64>());
-                    *row.add((nslots as usize) * 8 + s)
-                } else {
-                    let bit_pos = (slot as u64) * (a.width as u64);
-                    let raw = ptr::read_unaligned(row.add((bit_pos >> 3) as usize).cast::<u64>());
-                    let code = (raw >> (bit_pos & 7)) & ((1u64 << (a.width as u32)) - 1);
-                    if code == 0 {
-                        SIFT_AV_NULL
-                    } else if code == a.unk {
-                        SIFT_AV_UNKNOWN
-                    } else {
-                        v = (a.base as u64).wrapping_add(code).wrapping_sub(1) as i64;
-                        0
-                    }
-                };
-                if !unknown.is_null() && st == SIFT_AV_UNKNOWN {
-                    *unknown.add(k) |= 1u64 << bit;
+        };
+        let test = &*test;
+        let mut unknown = unknown;
+        for (k, word) in crate::guard::opt_slice_mut(mask, SIFT_OFFMASK_WORDS)
+            .iter_mut()
+            .enumerate()
+        {
+            let mut bits = *word;
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                let (state, value) = attr_block_get(a, pg, (k * 64 + bit) as i32);
+                if state == SIFT_AV_UNKNOWN
+                    && let Some(ref mut unknown) = unknown
+                {
+                    unknown[k] |= 1u64 << bit;
                 }
-                if !attr_test_pass(t, st, v) {
-                    *mask.add(k) &= !(1u64 << bit);
+                if !attr_test_pass(test, state, value) {
+                    *word &= !(1u64 << bit);
                 }
-                m &= m - 1;
+                bits &= bits - 1;
             }
         }
     }
@@ -300,8 +284,7 @@ pub unsafe fn sift_rs_r3_seg_attr_excludes(
                 if i == i64::from(dm.nsb) || docref_rs(s, dm, i as u32)?.sb != sb {
                     return Ok(false);
                 }
-                for k in 0..(n.max(0) as usize) {
-                    let t = &*tests.add(k);
+                for t in opt_slice(tests, n.max(0) as usize) {
                     if t.col < 0 || (t.col as u32) >= dm.ncols {
                         continue;
                     }

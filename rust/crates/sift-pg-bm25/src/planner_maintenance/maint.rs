@@ -315,7 +315,7 @@ pub(crate) fn maint_worker_failed_after_abort(
 ) -> Result<(), SiftError> {
     let info = hook_dispatch::worker_failure(
         kind.cast_mut(),
-        name.cast_mut().cast(),
+        crate::host::ffi_input(name),
         err_data,
         u64::from(indexoid),
     )?;
@@ -514,7 +514,7 @@ pub(crate) fn merge_ranges(
     let max_ranges = (MAX_RANGES as i32).min(RANGES_PER_PARTICIPANT * (nworkers + 1));
     let cut_res = maintenance::segment_cuts(
         cxt.cast(),
-        segs.as_ptr().cast_mut().cast(),
+        crate::host::ffi_input(segs.as_ptr()),
         rbytes,
         segs.len() as i64,
         i64::from(max_ranges),
@@ -533,7 +533,7 @@ pub(crate) fn merge_ranges(
     let par = hook_dispatch::launch_ranges(
         index,
         wt,
-        live_entries.as_ptr().cast_mut().cast(),
+        crate::host::ffi_input(live_entries.as_ptr()),
         cuts,
         live_entries.len() as i64,
         i64::from(ncuts),
@@ -553,8 +553,8 @@ pub(crate) fn merge_ranges(
             index,
             wt,
             shared,
-            segs.as_ptr().cast_mut().cast(),
-            rf.cast_mut().cast(),
+            crate::host::ffi_input(segs.as_ptr()),
+            crate::host::ffi_input(rf),
             cxt,
             neu.cast(),
             seg_gen,

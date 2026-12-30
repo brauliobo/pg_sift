@@ -675,7 +675,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
             slot: round_cx.cast(),
             key: pa.cast(),
             data: pb.cast(),
-            output: mask.cast_mut().cast(),
+            output: crate::host::ffi_input(mask),
             ..Default::default()
         };
         a.action = i64::from(op);

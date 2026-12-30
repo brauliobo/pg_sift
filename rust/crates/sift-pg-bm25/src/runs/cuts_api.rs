@@ -74,84 +74,80 @@ pub unsafe fn sift_runs_cuts(
     name: *const c_char,
 ) -> c_int {
     unsafe {
-        let res = host_in_temp_mcxt(
-            c"sift run cuts",
-            false,
-            |cxt, _e| -> Result<c_int, SiftError> {
-                let nr = nruns.max(0) as usize;
-                let ios = alloc_typed::<CRunIO>(cxt.cast(), nr, true, false)?;
-                let wins = pg_alloc_res::<u8>(cxt.cast(), nr * 2048, false, false)?;
-                let pool = spool_budget(2 * BLCKSZ)?;
-                let first_run = &*(*runs);
-                let offsets = spool_shared_named(first_run.arena, first_run.fileset, name)?;
-                let run_list = opt_slice(runs, nr);
-                let wins_sl = opt_slice_mut(wins, nr * 2048);
-                for (i, (io, &run)) in opt_slice_mut(ios, nr)
-                    .iter_mut()
-                    .zip(run_list.iter())
-                    .enumerate()
-                {
-                    open_samples(io, wins_sl[i * 2048..].as_mut_ptr(), run, pool, plan)?;
+        let res = host_in_temp_mcxt(c"sift run cuts", false, |cxt| -> Result<c_int, SiftError> {
+            let nr = nruns.max(0) as usize;
+            let ios = alloc_typed::<CRunIO>(cxt, nr, true, false)?;
+            let wins = pg_alloc_res::<u8>(cxt, nr * 2048, false, false)?;
+            let pool = spool_budget(2 * BLCKSZ)?;
+            let first_run = &*(*runs);
+            let offsets = spool_shared_named(first_run.arena, first_run.fileset, name)?;
+            let run_list = opt_slice(runs, nr);
+            let wins_sl = opt_slice_mut(wins, nr * 2048);
+            for (i, (io, &run)) in opt_slice_mut(ios, nr)
+                .iter_mut()
+                .zip(run_list.iter())
+                .enumerate()
+            {
+                open_samples(io, wins_sl[i * 2048..].as_mut_ptr(), run, pool, plan)?;
+            }
+            spool_rewind(pool)?;
+            let (mut ncuts, mut live, mut samples, mut comparisons) = (0, 0, 0u64, 0u64);
+            sift_rs_r3_runs_cuts(
+                ios,
+                nruns,
+                min_bytes,
+                target,
+                offsets,
+                plan.cuts,
+                &mut ncuts,
+                &mut samples,
+                &mut comparisons,
+                &mut live,
+            )?;
+            #[cfg(feature = "testing")]
+            let merge_peak = {
+                plan.samples = samples;
+                plan.comparisons = comparisons;
+                plan.live = live;
+                plan.copied = sift_pg_core::sys::runtime::spool::sift_spool_len(pool.cast());
+                let mp = pg_mcxt_allocated(cxt) + size_of::<CSiftTermCut>();
+                pg_mem_sample();
+                mp
+            };
+            #[cfg(feature = "testing")]
+            for (&r_ptr, ioi) in run_list.iter().zip(opt_slice(ios, run_list.len())) {
+                let r = &*r_ptr;
+                let bytes = r.storage.len - r.trailer;
+                if ioi.nsmp > 0 && r.storage.mem <= r.trailer && r.trailer < r.storage.len {
+                    plan.disk += 1;
                 }
-                spool_rewind(pool)?;
-                let (mut ncuts, mut live, mut samples, mut comparisons) = (0, 0, 0u64, 0u64);
-                sift_rs_r3_runs_cuts(
-                    ios,
-                    nruns,
-                    min_bytes,
-                    target,
-                    offsets,
-                    plan.cuts,
-                    &mut ncuts,
-                    &mut samples,
-                    &mut comparisons,
-                    &mut live,
-                )?;
-                #[cfg(feature = "testing")]
-                let merge_peak = {
-                    plan.samples = samples;
-                    plan.comparisons = comparisons;
-                    plan.live = live;
-                    plan.copied = sift_pg_core::sys::runtime::spool::sift_spool_len(pool.cast());
-                    let mp = pg_mcxt_allocated(cxt.cast()) + size_of::<CSiftTermCut>();
-                    pg_mem_sample();
-                    mp
+                plan.decodes += u64::from(ioi.nsmp);
+                plan.reads += if ioi.slice_end != 0 {
+                    bytes - (ioi.slice_end - ioi.phys_off)
+                } else {
+                    ioi.phys_off - r.trailer
                 };
-                #[cfg(feature = "testing")]
-                for (&r_ptr, ioi) in run_list.iter().zip(opt_slice(ios, run_list.len())) {
-                    let r = &*r_ptr;
-                    let bytes = r.storage.len - r.trailer;
-                    if ioi.nsmp > 0 && r.storage.mem <= r.trailer && r.trailer < r.storage.len {
-                        plan.disk += 1;
-                    }
-                    plan.decodes += u64::from(ioi.nsmp);
-                    plan.reads += if ioi.slice_end != 0 {
-                        bytes - (ioi.slice_end - ioi.phys_off)
-                    } else {
-                        ioi.phys_off - r.trailer
-                    };
-                    plan.trailer += bytes;
+                plan.trailer += bytes;
+            }
+            for &r in run_list {
+                if !(&*r).spool.is_null() {
+                    runs_run_release(r);
                 }
-                for &r in run_list {
-                    if !(&*r).spool.is_null() {
-                        runs_run_release(r);
-                    }
-                }
-                pg_spool_close(pool);
-                plan.starts = spool_export(offsets.cast())?;
-                if ncuts == 0 {
-                    pg_spool_delete(first_run.arena, first_run.fileset, name, plan.starts);
-                }
-                #[cfg(feature = "testing")]
-                {
-                    plan.peak = plan.peak.max(
-                        merge_peak
-                            + sift_pg_core::sys::runtime::spool::sift_spool_resident(plan.starts),
-                    ) + size_of::<CSiftRunPlan>();
-                }
-                Ok(ncuts)
-            },
-        );
+            }
+            pg_spool_close(pool);
+            plan.starts = spool_export(offsets.cast())?;
+            if ncuts == 0 {
+                pg_spool_delete(first_run.arena, first_run.fileset, name, plan.starts);
+            }
+            #[cfg(feature = "testing")]
+            {
+                plan.peak = plan.peak.max(
+                    merge_peak
+                        + sift_pg_core::sys::runtime::spool::sift_spool_resident(plan.starts),
+                ) + size_of::<CSiftRunPlan>();
+            }
+            Ok(ncuts)
+        });
         unwrap_or_raise(res)
     }
 }
@@ -168,7 +164,7 @@ pub unsafe fn sift_runs_write_docs(
     arg: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
-        let res = host_in_temp_mcxt(c"sift run docs", false, |_cxt, _e| {
+        let res = host_in_temp_mcxt(c"sift run docs", false, |_cxt| {
             let (rd, _positions, mut mo) =
                 runs_open_and_begin(runs, nruns, budget, wt, seg_gen, ref_p, mcxt, progress, arg)?;
             let sw: *mut CSiftSegmentWriter = mo.sw.cast();
@@ -191,7 +187,7 @@ pub unsafe fn sift_runs_write_range(
     rw: *mut CSiftSegmentWriter,
 ) {
     unsafe {
-        let res = host_in_temp_mcxt(c"sift run range", false, |_cxt, _e| {
+        let res = host_in_temp_mcxt(c"sift run range", false, |_cxt| {
             let r = (|| -> Result<(), SiftError> {
                 let (rd, positions, _ndocs) = sift_rs_r3_runs_open_readers(runs, nruns, budget)?;
                 sift_rs_r3_runs_seek_range(
