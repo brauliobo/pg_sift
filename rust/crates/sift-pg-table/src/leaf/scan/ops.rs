@@ -15,7 +15,7 @@ pub unsafe fn sc_begin_try(
     d_op(19, &mut cx_io)?;
     let cx = cx_io.p1;
     let rowcx = crate::leaf::alloc_mcxt(cx.cast(), c"sift f2 scan row")?;
-    let s = Box::new(ScanStateRs {
+    let state = ScanStateRs {
         rel,
         snap,
         flags: fl,
@@ -67,8 +67,8 @@ pub unsafe fn sc_begin_try(
         deleted: 0,
         fg_sampled: false,
         fg_t0: 0,
-    });
-    let raw_rs = Box::into_raw(s);
+    };
+    let (raw_rs, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.cast(), state) }?;
     let mut sh_io = CSiftF2PgIo {
         p0: rel.cast(),
         p1: snap.cast(),
@@ -110,7 +110,7 @@ pub unsafe fn sc_begin_try(
 pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo { p1: sc.cast(), a: 0, ..Default::default() };
     d_op(14, &mut io)?;
-    let Some(mut s) = (unsafe { sift_pg_base::guard::take_raw_box(io.p2.cast::<ScanStateRs>()) }) else {
+    let Some(s) = (unsafe { io.p2.cast::<ScanStateRs>().as_mut() }) else {
         return Ok(());
     };
     if s.window.is_some() {
@@ -121,7 +121,7 @@ pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::S
         let _ = d_op(17, &mut t);
         let _ = d_op(21, &mut CSiftF2PgIo { a: 1, i0: t.i0 - s.fg_t0, ..Default::default() });
     }
-    sc_release(&mut s);
+    sc_release(s);
     d_op(14, &mut CSiftF2PgIo { p1: sc.cast(), a: 2, ..Default::default() })?;
     unsafe { pg_mcxt_delete(s.cx) };
     Ok(())
