@@ -12,13 +12,19 @@ pub mod externs;
 pub mod float4;
 #[cfg(feature = "host-pg")]
 pub mod frame;
+#[cfg(feature = "host-pg")]
+pub mod gateway;
 mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod list;
 #[cfg(feature = "host-pg")]
 pub mod mcxt;
 #[cfg(feature = "host-pg")]
+pub mod owned;
+#[cfg(feature = "host-pg")]
 pub mod rel;
+#[cfg(feature = "host-pg")]
+pub mod scratch;
 #[cfg(feature = "host-pg")]
 pub mod server;
 #[cfg(feature = "host-pg")]
@@ -27,13 +33,24 @@ pub mod try_call;
 pub mod types;
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
+pub use gateway::{
+    construct_array_builtin_try, construct_array_try, index_open_try, mcxt_alloc_extended_checked,
+    palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked,
+    palloc0_checked, palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked,
+    pstrdup_in_checked, relation_open_try, repalloc_checked, table_open_try,
+};
+#[cfg(feature = "host-pg")]
 pub use list::{
     PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids,
 };
 #[cfg(feature = "host-pg")]
 pub use mcxt::{PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 #[cfg(feature = "host-pg")]
+pub use owned::PgOwned;
+#[cfg(feature = "host-pg")]
 pub use rel::{PgRel, PgRelKind};
+#[cfg(feature = "host-pg")]
+pub use scratch::{alloc_slice_in, alloc_val_in};
 #[cfg(feature = "host-pg")]
 pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
 #[cfg(feature = "host-pg")]
