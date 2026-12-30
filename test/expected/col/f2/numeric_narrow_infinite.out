@@ -58,7 +58,13 @@ SELECT k.n, a.via_index, a.same FROM (VALUES
 	(15, 'SELECT count(*), min(amount_of(price)), max(amount_of(price)) FROM orders WHERE id <> 3'),
 	(16, 'SELECT sum(amount_of(price)) FROM orders WHERE id NOT IN (2, 3, 8)'),
 	(17, 'SELECT amount_of(price), count(*) FROM orders GROUP BY 1'),
-	(18, 'SELECT count(*) FROM orders WHERE amount_of(price) > 3')
+	(18, 'SELECT count(*) FROM orders WHERE amount_of(price) > 3'),
+	(19, 'SELECT id FROM orders WHERE wide_of(price) = ''-Infinity'''),
+	(20, 'SELECT id FROM orders WHERE wide_of(price) = ''Infinity'''),
+	(21, 'SELECT id FROM orders WHERE wide_of(price) = ''NaN'''),
+	(22, 'SELECT id FROM orders WHERE wide_of(price) = 1e40'),
+	(23, 'SELECT id FROM orders WHERE wide_of(price) < 0'),
+	(24, 'SELECT id FROM orders WHERE wide_of(price) >= 1e35')
 ) k(n, q), answers(k.q) a ORDER BY k.n;
  n  |                                                                                                                                                                                                                         via_index                                                                                                                                                                                                                          | same 
 ----+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+------
@@ -80,7 +86,72 @@ SELECT k.n, a.via_index, a.same FROM (VALUES
  16 | (10000000000999990000000012345679001234580.615)                                                                                                                                                                                                                                                                                                                                                                                                            | t
  17 | (-10000000000000000000000000,1) (-7.25,1) (-Infinity,1) (0.001,1) (1.234,1) (1000000000000000000000000000000,1) (10000000000000000000000000000000000000000,1) (12.50,1) (12345678901234567.89,1) (2.5,1) (3.75,1) (99999999.99,1) (Infinity,1) (NaN,1)                                                                                                                                                                                                     | t
  18 | (8)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
-(18 rows)
+ 19 | (8)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+ 20 | (2)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+ 21 | (3)                                                                                                                                                                                                                                                                                                                                                                                                                                                        | t
+ 22 | (14)                                                                                                                                                                                                                                                                                                                                                                                                                                                       | t
+ 23 | (10) (5) (8)                                                                                                                                                                                                                                                                                                                                                                                                                                               | t
+ 24 | (14) (2) (3)                                                                                                                                                                                                                                                                                                                                                                                                                                               | t
+(24 rows)
+
+-- UPDATE transitions between finite and non-fitting values (Infinity, -Infinity, NaN, out-of-range)
+UPDATE orders SET price = 'Infinity' WHERE id = 1;
+UPDATE orders SET price = '-Infinity' WHERE id = 5;
+UPDATE orders SET price = 'NaN' WHERE id = 7;
+UPDATE orders SET price = 1e40 WHERE id = 9;
+UPDATE orders SET price = 42.25 WHERE id = 8;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(25, 'SELECT id, amount_of(price), wide_of(price) FROM orders WHERE id IN (1, 5, 7, 8, 9)'),
+	(26, 'SELECT id FROM orders WHERE amount_of(price) = ''Infinity'''),
+	(27, 'SELECT id FROM orders WHERE amount_of(price) = ''-Infinity'''),
+	(28, 'SELECT id FROM orders WHERE amount_of(price) = ''NaN'''),
+	(29, 'SELECT id FROM orders WHERE amount_of(price) = 1e40'),
+	(30, 'SELECT id FROM orders WHERE wide_of(price) = ''Infinity'''),
+	(31, 'SELECT id FROM orders WHERE wide_of(price) = ''-Infinity'''),
+	(32, 'SELECT id FROM orders WHERE wide_of(price) = ''NaN'''),
+	(33, 'SELECT id FROM orders WHERE wide_of(price) = 1e40'),
+	(34, 'SELECT id FROM orders WHERE amount_of(price) = 42.25'),
+	(35, 'SELECT id FROM orders WHERE wide_of(price) = 42.25')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+ n  |                                                                             via_index                                                                             | same 
+----+-------------------------------------------------------------------------------------------------------------------------------------------------------------------+------
+ 25 | (1,Infinity,Infinity) (5,-Infinity,-Infinity) (7,NaN,NaN) (8,42.25,42.25) (9,10000000000000000000000000000000000000000,10000000000000000000000000000000000000000) | t
+ 26 | (1) (2)                                                                                                                                                           | t
+ 27 | (5)                                                                                                                                                               | t
+ 28 | (3) (7)                                                                                                                                                           | t
+ 29 | (14) (9)                                                                                                                                                          | t
+ 30 | (1) (2)                                                                                                                                                           | t
+ 31 | (5)                                                                                                                                                               | t
+ 32 | (3) (7)                                                                                                                                                           | t
+ 33 | (14) (9)                                                                                                                                                          | t
+ 34 | (8)                                                                                                                                                               | t
+ 35 | (8)                                                                                                                                                               | t
+(11 rows)
+
+-- Rebuild index with Infinity, -Infinity, NaN, and out-of-range values already in the heap
+DROP INDEX orders_c;
+CREATE INDEX orders_c ON orders USING sift_col (id, (amount_of(price)), (wide_of(price)));
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(36, 'SELECT id FROM orders WHERE amount_of(price) = ''Infinity'''),
+	(37, 'SELECT id FROM orders WHERE amount_of(price) = ''-Infinity'''),
+	(38, 'SELECT id FROM orders WHERE amount_of(price) = ''NaN'''),
+	(39, 'SELECT id FROM orders WHERE amount_of(price) = 1e40'),
+	(40, 'SELECT id FROM orders WHERE wide_of(price) = ''Infinity'''),
+	(41, 'SELECT id FROM orders WHERE wide_of(price) = ''-Infinity'''),
+	(42, 'SELECT id FROM orders WHERE wide_of(price) = ''NaN'''),
+	(43, 'SELECT id FROM orders WHERE wide_of(price) = 1e40')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+ n  | via_index | same 
+----+-----------+------
+ 36 | (1) (2)   | t
+ 37 | (5)       | t
+ 38 | (3) (7)   | t
+ 39 | (14) (9)  | t
+ 40 | (1) (2)   | t
+ 41 | (5)       | t
+ 42 | (3) (7)   | t
+ 43 | (14) (9)  | t
+(8 rows)
 
 DROP TABLE orders;
 -- a column of the domain holds such values too: an aggregate reads them as the datums they are, from the parts and from the rows written since

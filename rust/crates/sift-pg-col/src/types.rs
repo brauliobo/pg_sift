@@ -150,8 +150,8 @@ pub unsafe fn sift_flip7_types_numeric_image(
     dscale: *mut i32,
 ) -> Result<*mut u8, SiftError> {
     unsafe {
-        let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
-        call_host(|eb| values::sift_cm_types_numeric_image(value as u64, false, &mut c_p0, &mut c_i1, eb))?;
+        let mut c_p0 = ptr::null_mut();
+        call_host(|eb| values::sift_cm_types_numeric_image(value as u64, &mut c_p0, eb))?;
         let txt = c_p0.cast::<c_char>();
         let max_len = sift_pg_base::cstr::cstr_bytes(txt).len() + 16;
         let img =
@@ -188,14 +188,14 @@ pub unsafe fn sift_flip7_types_numeric_wide_datum(
     lo: &mut i64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if sift_flip7_types_numeric_is_nan(d)? {
+        if sift_flip7_types_numeric_is_special_or_scale(d, scale)? {
             return Ok(false);
         }
-        let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
-        call_host(|eb| values::sift_cm_types_numeric_image(d as u64, true, &mut c_p0, &mut c_i1, eb))?;
+        let mut c_p0 = ptr::null_mut();
+        call_host(|eb| values::sift_cm_types_numeric_image(d as u64, &mut c_p0, eb))?;
         let txt = c_p0.cast::<c_char>();
-        let (nscale, mut wv) = (c_i1 as i32, SiftW128C::default());
-        let ok = nscale == scale && sift_col_decimal_to_w128(txt, scale, &mut wv) == 0;
+        let mut wv = SiftW128C::default();
+        let ok = sift_col_decimal_to_w128(txt, scale, &mut wv) == 0;
         sift_cpg_pfree(txt.cast());
         if ok {
             *hi = wv.hi;

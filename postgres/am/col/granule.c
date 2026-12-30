@@ -824,10 +824,8 @@ SiftStatus sift_cm_types_numeric_fits(uint64 value, int64 scale, bool *result_ou
 				 DirectFunctionCall1(numeric_abs, DirectFunctionCall2(numeric_mul, val, flip7_pow10((int) scale))),
 				 flip7_pow10(SIFT_COL_MAX_SCALE))) < 0));
 }
-SiftStatus sift_cm_types_numeric_image(uint64 value, bool b0, void **out_p0, int64 *out_i1, SiftErrBuf *eb) {
-	CF_TRY(eb, Datum val = (Datum) value;
-		   ((*out_p0 = DatumGetCString(DirectFunctionCall1(numeric_out, val))),
-			(b0 ? (*out_i1 = DatumGetInt32(DirectFunctionCall1(numeric_scale, val))) : 0)));
+SiftStatus sift_cm_types_numeric_image(uint64 value, void **out_p0, SiftErrBuf *eb) {
+	CF_TRY(eb, (*out_p0 = DatumGetCString(DirectFunctionCall1(numeric_out, (Datum) value))));
 }
 SiftStatus sift_cm_types_numeric_is_nan(uint64 value, bool *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, Datum val = (Datum) value;

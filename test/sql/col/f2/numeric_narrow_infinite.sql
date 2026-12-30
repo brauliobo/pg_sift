@@ -52,7 +52,45 @@ SELECT k.n, a.via_index, a.same FROM (VALUES
 	(15, 'SELECT count(*), min(amount_of(price)), max(amount_of(price)) FROM orders WHERE id <> 3'),
 	(16, 'SELECT sum(amount_of(price)) FROM orders WHERE id NOT IN (2, 3, 8)'),
 	(17, 'SELECT amount_of(price), count(*) FROM orders GROUP BY 1'),
-	(18, 'SELECT count(*) FROM orders WHERE amount_of(price) > 3')
+	(18, 'SELECT count(*) FROM orders WHERE amount_of(price) > 3'),
+	(19, 'SELECT id FROM orders WHERE wide_of(price) = ''-Infinity'''),
+	(20, 'SELECT id FROM orders WHERE wide_of(price) = ''Infinity'''),
+	(21, 'SELECT id FROM orders WHERE wide_of(price) = ''NaN'''),
+	(22, 'SELECT id FROM orders WHERE wide_of(price) = 1e40'),
+	(23, 'SELECT id FROM orders WHERE wide_of(price) < 0'),
+	(24, 'SELECT id FROM orders WHERE wide_of(price) >= 1e35')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+-- UPDATE transitions between finite and non-fitting values (Infinity, -Infinity, NaN, out-of-range)
+UPDATE orders SET price = 'Infinity' WHERE id = 1;
+UPDATE orders SET price = '-Infinity' WHERE id = 5;
+UPDATE orders SET price = 'NaN' WHERE id = 7;
+UPDATE orders SET price = 1e40 WHERE id = 9;
+UPDATE orders SET price = 42.25 WHERE id = 8;
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(25, 'SELECT id, amount_of(price), wide_of(price) FROM orders WHERE id IN (1, 5, 7, 8, 9)'),
+	(26, 'SELECT id FROM orders WHERE amount_of(price) = ''Infinity'''),
+	(27, 'SELECT id FROM orders WHERE amount_of(price) = ''-Infinity'''),
+	(28, 'SELECT id FROM orders WHERE amount_of(price) = ''NaN'''),
+	(29, 'SELECT id FROM orders WHERE amount_of(price) = 1e40'),
+	(30, 'SELECT id FROM orders WHERE wide_of(price) = ''Infinity'''),
+	(31, 'SELECT id FROM orders WHERE wide_of(price) = ''-Infinity'''),
+	(32, 'SELECT id FROM orders WHERE wide_of(price) = ''NaN'''),
+	(33, 'SELECT id FROM orders WHERE wide_of(price) = 1e40'),
+	(34, 'SELECT id FROM orders WHERE amount_of(price) = 42.25'),
+	(35, 'SELECT id FROM orders WHERE wide_of(price) = 42.25')
+) k(n, q), answers(k.q) a ORDER BY k.n;
+-- Rebuild index with Infinity, -Infinity, NaN, and out-of-range values already in the heap
+DROP INDEX orders_c;
+CREATE INDEX orders_c ON orders USING sift_col (id, (amount_of(price)), (wide_of(price)));
+SELECT k.n, a.via_index, a.same FROM (VALUES
+	(36, 'SELECT id FROM orders WHERE amount_of(price) = ''Infinity'''),
+	(37, 'SELECT id FROM orders WHERE amount_of(price) = ''-Infinity'''),
+	(38, 'SELECT id FROM orders WHERE amount_of(price) = ''NaN'''),
+	(39, 'SELECT id FROM orders WHERE amount_of(price) = 1e40'),
+	(40, 'SELECT id FROM orders WHERE wide_of(price) = ''Infinity'''),
+	(41, 'SELECT id FROM orders WHERE wide_of(price) = ''-Infinity'''),
+	(42, 'SELECT id FROM orders WHERE wide_of(price) = ''NaN'''),
+	(43, 'SELECT id FROM orders WHERE wide_of(price) = 1e40')
 ) k(n, q), answers(k.q) a ORDER BY k.n;
 DROP TABLE orders;
 -- a column of the domain holds such values too: an aggregate reads them as the datums they are, from the parts and from the rows written since

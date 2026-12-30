@@ -29,7 +29,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_types_key_numeric(key: i64, scale: i64, out: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_datum_detoast(u0: u64, out_p0: *mut Handle, out_u1: *mut u64, out_u2: *mut u64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_fits(value: u64, scale: i64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_types_numeric_image(value: u64, b0: bool, out_p0: *mut Handle, out_i1: *mut i64, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_types_numeric_image(value: u64, out_p0: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_is_nan(value: u64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_is_special_or_scale(value: u64, expected_scale: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_types_numeric_key_slow(value: u64, i1: i64, round: i64, out: *mut i64, eb: ErrorBuf) -> Status;
