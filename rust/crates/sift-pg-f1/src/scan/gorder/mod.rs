@@ -167,18 +167,12 @@ unsafe fn gmem_rank(
         }
         let b = d as u32;
         gmem_sort(&mut *(g), b, err)?;
-        let mut lo = *(*g).bstart.add(b as usize);
-        let mut hi = *(*g).bstart.add(b as usize + 1);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let mk = *(*g).key.add(mid as usize);
-            if if after { mk <= key } else { mk < key } {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(lo)
+        let lo = *(*g).bstart.add(b as usize) as usize;
+        let hi = *(*g).bstart.add(b as usize + 1) as usize;
+        Ok(sift_host::sort::partition_point_usize(lo, hi, |mid| {
+            let mk = *(*g).key.add(mid);
+            if after { mk <= key } else { mk < key }
+        }) as u32)
     }
 }
 pub(crate) unsafe fn gmem_ranges_impl(

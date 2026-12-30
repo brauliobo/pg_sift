@@ -256,7 +256,8 @@ fn distinct_candidate_months_contiguous_and_month_range_equivalence() {
         assert_eq!(ref_dir, got_dir);
 
         let ref_blob = multi_pass_blob_read(&blob, dir.len(), &months, &mut total_multi_blob);
-        let got_blob = single_pass_blob_read(&blob, dir.len(), mo_lo, mo_hi, &mut total_single_blob);
+        let got_blob =
+            single_pass_blob_read(&blob, dir.len(), mo_lo, mo_hi, &mut total_single_blob);
         assert_eq!(ref_blob, got_blob);
         assert_eq!(got_dir, got_blob);
     }

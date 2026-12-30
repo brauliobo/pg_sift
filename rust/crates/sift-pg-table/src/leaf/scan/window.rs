@@ -339,15 +339,8 @@ pub(super) fn sc_complete(s: &mut ScanStateRs) -> Result<(), SiftError> {
 pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftError> {
     unsafe {
         let w = s.window.as_ref().unwrap();
-        let (mut lo, mut hi) = (0usize, (w.n as usize).saturating_sub(1));
-        while lo < hi {
-            let m = lo + (hi - lo) / 2;
-            if w.prefix[m + 1] <= g_idx {
-                lo = m + 1;
-            } else {
-                hi = m;
-            }
-        }
+        let n = (w.n as usize).saturating_sub(1);
+        let lo = w.prefix[1..1 + n].partition_point(|&p| p <= g_idx);
         let u = w.units[lo];
         let p = w.parts[u.part_idx as usize];
         let g = u.first + (g_idx - w.prefix[lo]) as u32;

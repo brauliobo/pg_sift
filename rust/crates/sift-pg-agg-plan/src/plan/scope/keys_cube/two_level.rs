@@ -24,7 +24,7 @@ use crate::plan::scope::periods::{period_col, period_rel_rows, periods_begin};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::{
-    PgScopeHost, TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_next, list_len,
+    PgScopeHost, TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, list_len,
     list_make1, list_nth, pg_alloc_typed, rel_at, rte_fetch, strip_relabel,
 };
 use crate::plan::scope::plan_driver::{
@@ -693,7 +693,9 @@ pub(super) fn try_two_level_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError>
     if !query_plain_agg_shape(tc.root)? {
         return Ok(false);
     }
-    let sub_rti = bms_next(rels, -1)?;
+    let sub_rti = unsafe { sift_pg_base::pg::ast::bms_iter(rels as *const _) }
+        .next()
+        .unwrap_or(-1);
     let sub_rel = rel_at(tc.root.cast(), sub_rti)?;
     if sub_rel.is_null() {
         return Ok(false);
@@ -716,12 +718,7 @@ pub(super) fn try_two_level_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError>
     let raw_inner_base = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
     // Strip outer-join relid bits (PG16+ ojrelids have NULL RelOptInfo).
     let mut inner_base = bms_copy(raw_inner_base)?;
-    let mut r_chk = -1i32;
-    loop {
-        r_chk = bms_next(raw_inner_base, r_chk)?;
-        if r_chk < 0 {
-            break;
-        }
+    for r_chk in unsafe { sift_pg_base::pg::ast::bms_iter(raw_inner_base as *const _) } {
         if rel_at(subroot.cast(), r_chk)?.is_null() {
             inner_base = bms_del(inner_base, r_chk)?;
         }
@@ -747,12 +744,7 @@ pub(super) fn try_two_level_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError>
         return Ok(false);
     }
     let mut lc_rel: *mut sift_abi::PgNode = ptr::null_mut();
-    let mut r = -1i32;
-    loop {
-        r = bms_next(inner_rels, r)?;
-        if r < 0 {
-            break;
-        }
+    for r in unsafe { sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) } {
         let rel = rel_at(subroot.cast(), r)?;
         if fn_rel_path(
             subroot,
@@ -793,12 +785,7 @@ pub(super) fn try_two_level_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError>
     let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
     let mut union_rows: Option<Vec<Vec<u64>>> = None;
     if bms_count(rem)? == 3 {
-        let mut pr = -1i32;
-        loop {
-            pr = bms_next(rem, pr)?;
-            if pr < 0 {
-                break;
-            }
+        for pr in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
             let rel = rel_at(subroot.cast(), pr)?;
             if !rel.is_null() {
                 if period_rel_rows(subroot, rel)? > 0 {
@@ -824,8 +811,9 @@ pub(super) fn try_two_level_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError>
     if bms_count(rem)? != 2 {
         return Ok(false);
     }
-    let a = bms_next(rem, -1)?;
-    let b = bms_next(rem, a)?;
+    let mut it = unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) };
+    let a = it.next().unwrap_or(-1);
+    let b = it.next().unwrap_or(-1);
     for swap in 0..2 {
         let (f_rti, p_rti) = if swap != 0 { (b, a) } else { (a, b) };
         if unsafe {

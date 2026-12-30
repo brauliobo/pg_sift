@@ -264,15 +264,9 @@ fn space_plan_pass(
             if sift_free_profile_below(fp, hwm) < moved as i64 {
                 break;
             }
-            let (mut lo, mut hi) = (0u32, hwm);
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if sift_free_profile_below(fp, mid) < moved as i64 {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            let lo = sift_host::sort::partition_point_usize(0, hwm as usize, |mid| {
+                sift_free_profile_below(fp, mid as u32) < moved as i64
+            }) as u32;
             end = end.max(lo);
             let net = i64::from(top) - i64::from(end);
             all = all.max(net);
@@ -298,16 +292,9 @@ fn space_plan_pass(
     }
 }
 pub(crate) fn shrink_fit(l: *const RsShrinkLayout, hwm: u32) -> u32 {
-    let (mut lo, mut hi) = (0u32, hwm);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if !unsafe { sift_store_shrink_fits(&*l, mid, SPACE_CHAIN_SPARE) } {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, hwm as usize, |mid| !unsafe {
+        sift_store_shrink_fits(&*l, mid as u32, SPACE_CHAIN_SPARE)
+    }) as u32
 }
 pub(crate) fn shrink_keep(
     rel: *mut HostRel,
@@ -481,30 +468,26 @@ fn space_chain(rel: *mut HostRel) -> Result<u64, SiftError> {
         let dir = dir_read_snap(rel)?;
         let (hwm, segs_vec, chain_vec) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
         drop(dir);
-        let mut lo = if !chain_vec.is_empty() {
+        let lo = if !chain_vec.is_empty() {
             let ssegs = space_segments(rel, &segs_vec)?;
             ssegs.first().map_or(0, |s| s.end)
         } else {
             0
         };
-        let mut hi = if !chain_vec.is_empty() { hwm } else { 0 };
+        let hi = if !chain_vec.is_empty() { hwm } else { 0 };
         let fp: *mut c_void = host_out(ptr::null_mut(), |output, err| {
             sift_f1s_free_profile_try(rel, 1, output, err)
         })?;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| {
+            let mid = mid as u32;
             let above = chain_vec.iter().filter(|&&b| b >= mid).count();
             let need = if above > 0 {
                 (above * 2 + SPACE_CHAIN_SPARE as usize).min(chain_vec.len() + 1) as i64
             } else {
                 0
             };
-            if sift_free_profile_below(fp, mid) < need {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            sift_free_profile_below(fp, mid) < need
+        }) as u32;
         sift_free_profile_free(fp);
         shrink_chain(rel, &chain_vec, lo)
     }

@@ -149,15 +149,9 @@ pub unsafe fn sift_rs_merge_replace(
                 let slot_idx = slot.offset_from(segs) as usize;
                 *segs.add(slot_idx) = *out;
                 let slot_ptr: *const SiftSegEntry = segs.add(slot_idx);
-                let (mut lo, mut hi) = (0usize, qr.n as usize);
-                while lo < hi {
-                    let m = lo + (hi - lo) / 2;
-                    if candidate_cmp(*qr.order.add(m), slot_ptr, &mut comps) == Ordering::Less {
-                        lo = m + 1;
-                    } else {
-                        hi = m;
-                    }
-                }
+                let lo = sift_host::sort::partition_point_usize(0, qr.n as usize, |m| {
+                    candidate_cmp(*qr.order.add(m), slot_ptr, &mut comps) == Ordering::Less
+                });
                 let shift = (qr.n as usize) - lo;
                 if shift > 0 {
                     ptr::copy(qr.order.add(lo), qr.order.add(lo + 1), shift);

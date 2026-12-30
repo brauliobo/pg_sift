@@ -3,8 +3,8 @@
 //! - Verbatim vs boundary decode-and-merge classification across parallel workers
 
 use sift_f2_cube::mpost_layout::{
-    MPOST_GEN_HASH_INIT, MPOST_GEN_HASH_MUL, MpostLayoutIndex, MpostMergeAction,
-    MpostPartMapInput, MpostPartSummary, MpostSourcePart, MpostSpan, classify_mpost_merge_sources,
+    MPOST_GEN_HASH_INIT, MPOST_GEN_HASH_MUL, MpostLayoutIndex, MpostMergeAction, MpostPartMapInput,
+    MpostPartSummary, MpostSourcePart, MpostSpan, classify_mpost_merge_sources,
 };
 use std::time::Instant;
 
@@ -31,9 +31,7 @@ fn build_layout_linear_ref(
             entry_idx: idx as u32,
         });
         local = local.wrapping_add(e.ngranules);
-        hash = hash.wrapping_mul(MPOST_GEN_HASH_MUL)
-            ^ e.part_gen
-            ^ (u64::from(e.ngranules) << 32);
+        hash = hash.wrapping_mul(MPOST_GEN_HASH_MUL) ^ e.part_gen ^ (u64::from(e.ngranules) << 32);
     }
     let summary = MpostPartSummary {
         ngranules: local,

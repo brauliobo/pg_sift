@@ -540,26 +540,18 @@ unsafe extern "C" fn contains_dead_cb(arg: *mut c_void, id: u64) -> bool {
         pwt_pg_entry(|| {
             phase_visit(11);
             let m = &*arg.cast::<UMember>();
-            let mut lo = m.start;
-            let mut hi = m.end;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                let mut v = 0u64;
-                let dead = m.dead;
-                c_try(|| {
-                    sift_spool_seek(dead.cast(), mid * 8);
-                    sift_spool_read(dead.cast(), (&raw mut v).cast(), 8);
-                })?;
-                if id == v {
-                    return Ok(true);
-                }
-                if id < v {
-                    hi = mid;
-                } else {
-                    lo = mid + 1;
-                }
-            }
-            Ok(false)
+            Ok(
+                sift_host::sort::try_binary_search_u64(m.start, m.end, |mid| {
+                    let mut v = 0u64;
+                    let dead = m.dead;
+                    c_try(|| {
+                        sift_spool_seek(dead.cast(), mid * 8);
+                        sift_spool_read(dead.cast(), (&raw mut v).cast(), 8);
+                    })?;
+                    Ok(v.cmp(&id))
+                })?
+                .is_ok(),
+            )
         })
     }
 }
@@ -627,21 +619,14 @@ pub unsafe fn sift_agg_par_read_unit(
             if !((*rng).first >= (*r).rec.start && (*rng).first < cur_end) {
                 let refs = (*r).refs;
                 if (*rng).first != cur_end {
-                    let mut lo = 0u64;
-                    let mut hi = u.nrefs;
-                    while lo < hi {
-                        let mid = lo + (hi - lo) / 2;
+                    let lo = sift_host::sort::try_partition_point_u64(0, u.nrefs, |mid| {
                         let mut st = 0u32;
                         c_try(|| {
                             sift_spool_seek(refs.cast(), mid * stride);
                             sift_spool_read(refs.cast(), (&raw mut st).cast(), 4);
                         })?;
-                        if st <= (*rng).first {
-                            lo = mid + 1;
-                        } else {
-                            hi = mid;
-                        }
-                    }
+                        Ok(st <= (*rng).first)
+                    })?;
                     c_try(|| sift_spool_seek(refs.cast(), (lo - 1) * stride))?;
                 }
                 let recp = &raw mut (*r).rec;

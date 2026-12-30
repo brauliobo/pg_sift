@@ -464,22 +464,16 @@ unsafe fn read_month_range_cells<T: Copy + Default>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let csz = size_of::<T>() as u64;
-        let (mut lo, mut hi) = (0u32, n);
         let mut cell = T::default();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = crate::cube::common::lower_bound_u32(n, |mid| {
             crate::f2::cube::abi::sift_f2a_bytes_read(
                 sec,
                 dir_off + u64::from(mid) * csz,
                 csz,
                 ptr::from_mut(&mut cell).cast(),
             )?;
-            if cell_info(&cell).0 < mo_lo {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(cell_info(&cell).0 < mo_lo)
+        })?;
         *have = false;
         for idx in lo..n {
             crate::f2::cube::abi::sift_f2a_bytes_read(
@@ -659,25 +653,17 @@ pub(crate) unsafe fn read_excl_month_range_stored(
             return Ok(());
         }
         let ek_sz = size_of::<crate::cube::abi::SiftScopeExclKeyC>() as u64;
-        let (mut lo, mut hi) = (0u32, ft.nkeys);
-        let (mut ek, mut found) = (crate::cube::abi::SiftScopeExclKeyC::default(), false);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let mut ek = crate::cube::abi::SiftScopeExclKeyC::default();
+        let found = sift_host::sort::try_binary_search_u64(0, u64::from(ft.nkeys), |mid| {
             crate::f2::cube::abi::sift_f2a_bytes_read(
                 excl_sec,
-                ft.keys_off + u64::from(mid) * ek_sz,
+                ft.keys_off + mid * ek_sz,
                 ek_sz,
                 ptr::from_mut(&mut ek).cast(),
             )?;
-            if ek.key_ord == ord {
-                found = true;
-                break;
-            } else if ek.key_ord < ord {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(ek.key_ord.cmp(&ord))
+        })?
+        .is_ok();
         if !found || ek.nmonths == 0 {
             *have = false;
             return Ok(());

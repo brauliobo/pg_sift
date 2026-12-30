@@ -98,7 +98,14 @@ fn ext_add_one2_raw_property_int_sequences() {
         &[i64::MAX, i64::MAX, i64::MAX - 1, i64::MAX - 2, i64::MIN],
         &[i64::MIN, i64::MAX, i64::MIN + 1, i64::MAX - 1, 0, -1, 1],
         &[0, i64::MIN, i64::MAX, 0, i64::MIN + 1, i64::MAX - 1, 0],
-        &[i64::MIN + 5, i64::MIN, i64::MIN + 2, i64::MIN + 2, i64::MAX - 5, i64::MAX],
+        &[
+            i64::MIN + 5,
+            i64::MIN,
+            i64::MIN + 2,
+            i64::MIN + 2,
+            i64::MAX - 5,
+            i64::MAX,
+        ],
     ];
     for seq in extremes {
         assert_add_one_matches_merge(false, seq);

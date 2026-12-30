@@ -42,30 +42,24 @@ unsafe fn first_true(
     flags: u32,
     probe: ZoneProbe,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut lo = 0u32;
-    let mut hi = ng;
     let zsz = core::mem::size_of::<CZone>() as u64;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let mut z = CZone::default();
-        let off = ((col as u64) * u64::from(ng) + u64::from(mid)) * zsz;
-        unsafe {
-            sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
-                rel,
-                part,
-                zs,
-                off,
-                zsz,
-                ptr::from_mut(&mut z).cast()
-            ))
-        }?;
-        if eval_zone_probe(probe, &z, k, flags) {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    Ok(lo)
+    Ok(
+        sift_host::sort::try_partition_point_usize(0, ng as usize, |mid| {
+            let mut z = CZone::default();
+            let off = ((col as u64) * u64::from(ng) + (mid as u64)) * zsz;
+            unsafe {
+                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
+                    rel,
+                    part,
+                    zs,
+                    off,
+                    zsz,
+                    ptr::from_mut(&mut z).cast()
+                ))
+            }?;
+            Ok(!eval_zone_probe(probe, &z, k, flags))
+        })? as u32,
+    )
 }
 pub unsafe extern "C" fn sift_f2_granule_spans(
     p_0: *mut sift_abi::HostRel,

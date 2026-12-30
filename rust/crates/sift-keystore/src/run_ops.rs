@@ -36,17 +36,8 @@ pub fn collect_epoch_runs<T: KsSegMeta>(segs: &[T], epoch: u64) -> Result<Vec<T>
 
 /// Binary searches sorted contiguous `runs` for the run containing `code`.
 pub fn find_run_for_code<T: KsSegMeta>(runs: &[T], code: u64) -> usize {
-    let mut lo = 0usize;
-    let mut hi = runs.len().saturating_sub(1);
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if runs[mid].ks_base() <= code {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    lo
+    runs.partition_point(|r| r.ks_base() <= code)
+        .saturating_sub(1)
 }
 
 /// Validates a decoded `VRunHead` against `(epoch, seg_base, seg_ndocs)`.

@@ -581,8 +581,8 @@ pub(crate) unsafe fn seek_fence(
     seg: *mut SiftColSegmentC,
     col: c_int,
     s: &SiftCGOrdSeekC,
-    mut lo: u32,
-    mut hi: u32,
+    lo: u32,
+    hi: u32,
     key: i64,
     after: bool,
 ) -> Result<u32, SiftError> {
@@ -592,17 +592,12 @@ pub(crate) unsafe fn seek_fence(
         }
         let pg = plain_leaf(seg, col)?;
         let pcol = col - (*(*seg).schema).ncols;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let (k, _) = plain_get(seg, pg, pcol, s.fence[mid as usize] as u64)?;
-            let go_right = if after { k <= key } else { k < key };
-            if go_right {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(lo)
+        Ok(
+            sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
+                let (k, _) = plain_get(seg, pg, pcol, s.fence[mid] as u64)?;
+                Ok(if after { k <= key } else { k < key })
+            })? as u32,
+        )
     }
 }
 #[inline]

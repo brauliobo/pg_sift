@@ -142,17 +142,9 @@ impl ZoneOff {
 
     /// Index of the piece containing UTC instant `t` (clamped to first/last piece).
     fn piece_index(&self, t: i64) -> usize {
-        let mut lo = 0usize;
-        let mut hi = self.pieces.len() - 1;
-        while lo < hi {
-            let mid = (lo + hi + 1) >> 1;
-            if self.pieces[mid].from_us <= t {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        lo
+        self.pieces
+            .partition_point(|p| p.from_us <= t)
+            .saturating_sub(1)
     }
 
     /// Offset in microseconds at UTC instant `instant_us` (`zone_offset_at`).

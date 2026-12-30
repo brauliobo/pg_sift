@@ -283,17 +283,10 @@ pub unsafe fn sift_rdep_lookup_hash(
                 canon_len as usize,
             ))
         };
-        let mut lo = 0usize;
-        let mut hi = h.nentries as usize;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = sift_host::sort::partition_point_usize(0, h.nentries as usize, |mid| {
             let e = entry_at(bytes, entries_off, mid);
-            if (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            (e.domain, e.binding_id, e.key_hash) < (domain, binding_id, key_hash)
+        });
         let mut hit = false;
         for i in lo..h.nentries as usize {
             let e = entry_at(bytes, entries_off, i);

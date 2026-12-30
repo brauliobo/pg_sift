@@ -412,18 +412,13 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
                 size_of::<CScopePartitionV3>() as u64,
                 (&raw mut sp).cast(),
             )?;
-            let (mut lo, mut hi) = (0u64, sp.generation_runs_count);
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                let rn = crate::call_host_val(|err| {
-                    read_v3_run_at(m, sp.generation_runs_off, mid, &mut *err)
+            let lo =
+                sift_host::sort::try_partition_point_u64(0, sp.generation_runs_count, |mid| {
+                    let rn = crate::call_host_val(|err| {
+                        read_v3_run_at(m, sp.generation_runs_off, mid, &mut *err)
+                    })?;
+                    Ok(rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx))
                 })?;
-                if rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx) {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
             if lo < sp.generation_runs_count {
                 let rn = crate::call_host_val(|err| {
                     read_v3_run_at(m, sp.generation_runs_off, lo, &mut *err)

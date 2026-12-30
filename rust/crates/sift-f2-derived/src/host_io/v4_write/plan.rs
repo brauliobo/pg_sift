@@ -124,18 +124,9 @@ impl<'a, P: DerivedRecReader> OldFenceCache<'a, P> {
 
     /// Binary searches for the first old leaf whose start key is `>= key`.
     fn lower_bound(&mut self, link_mode: u8, key: (u64, u64, u32)) -> Result<usize, SiftError> {
-        let mut lo = 0usize;
-        let mut hi = self.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let fk = self.key_at(mid)?;
-            if cmp_key_tuple(link_mode, key, fk) > 0 {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(lo)
+        sift_host::sort::try_partition_point_usize(0, self.len(), |mid| {
+            Ok(cmp_key_tuple(link_mode, key, self.key_at(mid)?) > 0)
+        })
     }
 
     /// Advances `next_old` past all fence keys `<= key`, returning the last

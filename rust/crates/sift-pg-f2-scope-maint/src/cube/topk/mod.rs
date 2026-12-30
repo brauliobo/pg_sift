@@ -478,10 +478,9 @@ pub unsafe fn sift_rs_f2a_mmap_add(
     ordinal: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut lo = 0u32;
         let last_hit = ar.last < ar.n && { (*ar.e.add(ar.last as usize)).month_id == month_id };
-        if last_hit {
-            lo = ar.last;
+        let mut lo = if last_hit {
+            ar.last
         } else if ar.unsorted {
             let at = sift_idix_find(
                 ar.ht,
@@ -490,18 +489,11 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 size_of::<SiftMonthMapEntryC>(),
                 month_id,
             );
-            lo = if at < 0 { ar.n } else { at as u32 };
+            if at < 0 { ar.n } else { at as u32 }
         } else {
-            let mut hi = ar.n;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if (*ar.e.add(mid as usize)).month_id < month_id {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-        }
+            sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)
+                .partition_point(|e| e.month_id < month_id) as u32
+        };
         let missing = lo == ar.n || { (*ar.e.add(lo as usize)).month_id != month_id };
         if missing {
             if ar.n == ar.cap {

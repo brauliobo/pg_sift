@@ -69,17 +69,8 @@ struct FoundState<'a> {
     resolved: Vec<u64>,
     err: Option<SiftError>,
 }
-fn u64_lower_bound_from(keys: &[u64], mut lo: usize, target: u64) -> usize {
-    let mut hi = keys.len();
-    while lo < hi {
-        let mid = lo + ((hi - lo) >> 1);
-        if keys[mid] < target {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+fn u64_lower_bound_from(keys: &[u64], lo: usize, target: u64) -> usize {
+    lo + keys[lo..].partition_point(|&k| k < target)
 }
 unsafe extern "C" fn found_unit_cb(
     u: u32,

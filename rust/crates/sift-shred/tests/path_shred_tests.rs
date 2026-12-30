@@ -1,6 +1,4 @@
-use sift_shred::{
-    ShredDec, ShredType, f8_exact_int, int_fits,
-};
+use sift_shred::{ShredDec, ShredType, f8_exact_int, int_fits};
 
 #[test]
 fn dec_float_and_integral_edge_cases() {

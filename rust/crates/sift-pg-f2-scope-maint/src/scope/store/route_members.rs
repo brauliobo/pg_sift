@@ -292,14 +292,8 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
         Ok(())
     }
 }
-fn pck2_bsearch(
-    c: &CSiftScopePck2Cursor,
-    mut lo: u64,
-    mut hi: u64,
-    member: i64,
-) -> Result<u64, SiftError> {
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+fn pck2_bsearch(c: &CSiftScopePck2Cursor, lo: u64, hi: u64, member: i64) -> Result<u64, SiftError> {
+    sift_host::sort::try_partition_point_u64(lo, hi, |mid| {
         let mut b = CSiftPairBlockV2::default();
         unsafe {
             super::read_section_into(
@@ -309,13 +303,8 @@ fn pck2_bsearch(
                 (&raw mut b).cast(),
             )
         }?;
-        if b.first_member <= member {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Ok(lo)
+        Ok(b.first_member <= member)
+    })
 }
 fn pck2_lookup_inner(
     c: &mut CSiftScopePck2Cursor,
@@ -661,15 +650,11 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
                         tmp.truncate(cnt as usize);
                     }
                 } else {
-                    let (mut lo, mut hi) = (cur_f, h_nfences);
-                    while lo < hi {
-                        let mid = lo + (hi - lo) / 2;
-                        if read_i64_le(s_ptr, fences_off + u64::from(mid) * 8)? <= mem {
-                            lo = mid + 1;
-                        } else {
-                            hi = mid;
-                        }
-                    }
+                    let lo = sift_host::sort::try_partition_point_usize(
+                        cur_f as usize,
+                        h_nfences as usize,
+                        |mid| Ok(read_i64_le(s_ptr, fences_off + (mid as u64) * 8)? <= mem),
+                    )? as u32;
                     if lo == 0 {
                         keyless_vec.push(mem);
                         continue;

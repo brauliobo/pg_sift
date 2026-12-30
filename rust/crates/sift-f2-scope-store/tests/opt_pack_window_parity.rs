@@ -169,7 +169,16 @@ fn opt_pack_window_slots_and_partition_invariants() {
 fn opt_pack_parallel_nthreads_1_vs_4_byte_identical_and_faster() {
     let nblocks = 128usize;
     let blocks: Vec<Vec<u8>> = (0..nblocks)
-        .map(|i| synth_block(i, if i + 1 == nblocks { 12_345 } else { SIFT_SCOPE_CHUNK_BYTES }))
+        .map(|i| {
+            synth_block(
+                i,
+                if i + 1 == nblocks {
+                    12_345
+                } else {
+                    SIFT_SCOPE_CHUNK_BYTES
+                },
+            )
+        })
         .collect();
     let reused: Vec<bool> = (0..nblocks).map(|i| i % 17 == 5).collect();
     let max_slots = 32usize;

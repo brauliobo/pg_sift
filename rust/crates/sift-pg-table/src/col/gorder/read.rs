@@ -628,24 +628,9 @@ pub unsafe fn sift_cgord_seek_open(
         at <= alen
     }
 }
-pub fn sift_cgord_seek_fence(
-    s: &SiftCGOrdSeekC,
-    mut lo: u32,
-    mut hi: u32,
-    key: i64,
-    after: bool,
-) -> u32 {
-    let sr = s;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let f = sr.fence[mid as usize];
-        if if after { f <= key } else { f < key } {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+pub fn sift_cgord_seek_fence(s: &SiftCGOrdSeekC, lo: u32, hi: u32, key: i64, after: bool) -> u32 {
+    lo + s.fence[lo as usize..hi as usize]
+        .partition_point(|&f| if after { f <= key } else { f < key }) as u32
 }
 pub unsafe fn sift_cgord_pos_open(
     s: *mut SiftCGOrdSeekC,

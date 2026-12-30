@@ -86,20 +86,12 @@ pub unsafe fn sift_csorted_bound(
             return 0;
         }
         let (sr, cr) = (&*s, &*c);
-        let (mut lo, mut hi) = (0u32, sr.n);
-        while lo < hi {
-            let m = lo + (hi - lo) / 2;
+        sift_host::sort::partition_point_usize(0, sr.n as usize, |m| {
             let mut len = 0u32;
-            let p = (sr.str_fn)(sr.ctx, m, &mut len);
+            let p = (sr.str_fn)(sr.ctx, m as u32, &mut len);
             let cmp = sift_cstr_cmp(p, len, cr.as_str_ptr().cast::<c_char>(), cr.len);
-            let go_right = if after { cmp <= 0 } else { cmp < 0 };
-            if go_right {
-                lo = m + 1;
-            } else {
-                hi = m;
-            }
-        }
-        lo
+            if after { cmp <= 0 } else { cmp < 0 }
+        }) as u32
     }
 }
 pub unsafe fn sift_csorted_range(
@@ -120,20 +112,14 @@ pub unsafe fn sift_csorted_range(
             SIFT_COL_CMP_GT => (sift_csorted_bound(s, c, true), sr.n),
             SIFT_COL_CMP_GE => (sift_csorted_bound(s, c, false), sr.n),
             _ => {
-                let mut lo = sift_csorted_bound(s, c, false);
-                let start = lo;
-                let mut hi = sr.n;
-                while lo < hi {
-                    let m = lo + (hi - lo) / 2;
-                    let mut len = 0u32;
-                    let p = (sr.str_fn)(sr.ctx, m, &mut len);
-                    if sift_cstr_matches(SIFT_COL_CMP_PREFIX as i32, p, len, c) {
-                        lo = m + 1;
-                    } else {
-                        hi = m;
-                    }
-                }
-                (start, lo)
+                let start = sift_csorted_bound(s, c, false);
+                let end =
+                    sift_host::sort::partition_point_usize(start as usize, sr.n as usize, |m| {
+                        let mut len = 0u32;
+                        let p = (sr.str_fn)(sr.ctx, m as u32, &mut len);
+                        sift_cstr_matches(SIFT_COL_CMP_PREFIX as i32, p, len, c)
+                    }) as u32;
+                (start, end)
             }
         };
         *from = f;

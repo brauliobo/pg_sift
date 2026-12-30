@@ -87,17 +87,10 @@ unsafe fn gm_before(
     err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
-        let (mut lo, mut hi) = (0u32, (*c).ngrp);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let (grp, ..) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, mid, err)?;
-            if if g.desc { grp <= v } else { grp < v } {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        let idx = lo;
+        let idx = sift_host::sort::try_partition_point_usize_err(0, (*c).ngrp as usize, |mid| {
+            let (grp, ..) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, mid as u32, err)?;
+            Ok(if g.desc { grp <= v } else { grp < v })
+        })? as u32;
         let prefix = if idx >= (*c).ngrp {
             (*c).entries
         } else {
@@ -171,7 +164,7 @@ unsafe fn ordm_group_skip(
         let mut room = 0u32;
         let body = (|| -> Result<u32, SiftStatus> {
             let c0 = *(*g).cur;
-            let (mut lo, mut hi) = (0u32, (*c0).ngrp - 1);
+            let (mut lo, hi) = (0u32, (*c0).ngrp - 1);
             let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
             let group_at_ord = |c: *mut OrdMergeCurC,
                                 ord: u32,
@@ -189,25 +182,25 @@ unsafe fn ordm_group_skip(
                 *ne = ne_v;
                 Ok(grp)
             };
-            while lo < hi {
-                let mid = lo + (hi - lo).div_ceil(2);
-                let grp = group_at_ord(c0, mid, &mut vs, &mut ve, &mut ns, &mut ne)?;
-                let (mut n, mut tmp) = (0u32, 0u32);
-                for i in 0..ncur {
-                    n = n.saturating_add(gm_before(
-                        &mut *(g),
-                        *(*g).cur.add(i),
-                        grp,
-                        &mut tmp,
-                        &mut *err,
-                    )?);
-                }
-                if n <= k {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
-            }
+            lo = sift_host::sort::try_partition_point_u64_err(
+                u64::from(lo) + 1,
+                u64::from(hi) + 1,
+                |mid| {
+                    let grp = group_at_ord(c0, mid as u32, &mut vs, &mut ve, &mut ns, &mut ne)?;
+                    let (mut n, mut tmp) = (0u32, 0u32);
+                    for i in 0..ncur {
+                        n = n.saturating_add(gm_before(
+                            &mut *(g),
+                            *(*g).cur.add(i),
+                            grp,
+                            &mut tmp,
+                            &mut *err,
+                        )?);
+                    }
+                    Ok(n <= k)
+                },
+            )? as u32
+                - 1;
             if lo == 0 {
                 return Ok(0);
             }
@@ -559,23 +552,19 @@ unsafe fn num_skip(
         )? {
             return Ok(false);
         }
-        let mut lo = 0u64;
-        let mut hi = u64::MAX;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2 + if (*g).desc { 0 } else { (hi - lo) & 1 };
-            let v = mid.wrapping_add(i64::MIN as u64) as i64;
-            if skip_count(&mut *(g), v, k, ptr::null_mut(), err)? {
-                if (*g).desc {
-                    hi = mid;
-                } else {
-                    lo = mid;
-                }
-            } else if (*g).desc {
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
-        }
+        let lo = if (*g).desc {
+            sift_host::sort::try_partition_point_u64_err(0, u64::MAX, |mid| {
+                let v = mid.wrapping_add(i64::MIN as u64) as i64;
+                Ok(!skip_count(&mut *(g), v, k, ptr::null_mut(), err)?)
+            })?
+        } else if skip_count(&mut *(g), i64::MAX, k, ptr::null_mut(), err)? {
+            u64::MAX
+        } else {
+            sift_host::sort::try_partition_point_u64_err(1, u64::MAX, |mid| {
+                let v = mid.wrapping_add(i64::MIN as u64) as i64;
+                skip_count(&mut *(g), v, k, ptr::null_mut(), err)
+            })? - 1
+        };
         let _ = skip_count(
             &mut *(g),
             lo.wrapping_add(i64::MIN as u64) as i64,

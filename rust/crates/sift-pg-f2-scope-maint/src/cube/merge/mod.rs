@@ -251,17 +251,11 @@ unsafe fn find_first_root_ge(
     target: i64,
     pos_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (mut lo, mut hi, mut rbuf) = (0u32, (*m).hdr.nkeys, SiftScopeL2RootC::default());
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+    let mut rbuf = SiftScopeL2RootC::default();
+    *pos_out = crate::cube::common::lower_bound_u32((*m).hdr.nkeys, |mid| {
         unsafe { scope_root_at(m, mid, &mut rbuf) }?;
-        if rbuf.scope_key < target {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    *pos_out = lo;
+        Ok(rbuf.scope_key < target)
+    })?;
     Ok(())
 }
 /* ---- Sequential read windows for stream-backed sections ---- */

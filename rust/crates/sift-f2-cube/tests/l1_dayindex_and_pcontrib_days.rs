@@ -43,7 +43,11 @@ fn l1_dayindex_roundtrip_1024_nodes() {
             _ => L1DayIndexEntry::from_days(base, &[base, base + 63], &[base + 10, base + 20]),
         };
         if i % 5 == 2 {
-            assert_eq!(entry.day_bits, u64::MAX, "wide span > 64 days must saturate");
+            assert_eq!(
+                entry.day_bits,
+                u64::MAX,
+                "wide span > 64 days must saturate"
+            );
         }
         if i % 5 == 4 {
             assert_eq!(
@@ -263,9 +267,7 @@ fn pcontrib_day_mask_roundtrip_and_pruning_soundness() {
     // Wide span > 64 days saturates to u64::MAX and stays 100% sound.
     let wide_mask = pcontrib_day_mask_from_days(200, [200, 300]);
     assert_eq!(wide_mask, u64::MAX);
-    assert!(pcontrib_day_mask_may_overlap(
-        200, 300, wide_mask, 295, 305
-    ));
+    assert!(pcontrib_day_mask_may_overlap(200, 300, wide_mask, 295, 305));
     assert!(!pcontrib_day_mask_may_overlap(
         200, 300, wide_mask, 301, 310
     ));
@@ -388,31 +390,36 @@ fn l1_dayindex_end_to_end_v3_scan_pruning_and_absent_compat() {
     assert_eq!(hdr.nnodes, nodes.len() as u32);
 
     // Simulates `v3_days_scan_with_root` indexing `node_idx = l1_first + i` with optional section.
-    let scan_window = |dayindex: Option<&[u8]>, excl_mode: bool, lo: i32, hi: i32| -> (Vec<i32>, usize) {
-        let mut out_days = Vec::new();
-        let mut skipped = 0usize;
-        for (idx, n) in nodes.iter().enumerate() {
-            if let Some(blob) = dayindex {
-                let entry = decode_l1_dayindex_entry(blob, idx as u32).expect("valid entry");
-                let keep = if excl_mode {
-                    l1_excl_may_overlap(&entry, lo, hi)
+    let scan_window =
+        |dayindex: Option<&[u8]>, excl_mode: bool, lo: i32, hi: i32| -> (Vec<i32>, usize) {
+            let mut out_days = Vec::new();
+            let mut skipped = 0usize;
+            for (idx, n) in nodes.iter().enumerate() {
+                if let Some(blob) = dayindex {
+                    let entry = decode_l1_dayindex_entry(blob, idx as u32).expect("valid entry");
+                    let keep = if excl_mode {
+                        l1_excl_may_overlap(&entry, lo, hi)
+                    } else {
+                        l1_live_daymask_may_overlap(n.min_day, &entry, lo, hi)
+                    };
+                    if !keep {
+                        skipped += 1;
+                        continue;
+                    }
+                }
+                let src = if excl_mode {
+                    &n.excl_days
                 } else {
-                    l1_live_daymask_may_overlap(n.min_day, &entry, lo, hi)
+                    &n.live_days
                 };
-                if !keep {
-                    skipped += 1;
-                    continue;
+                for &d in src {
+                    if d >= lo && d <= hi {
+                        out_days.push(d);
+                    }
                 }
             }
-            let src = if excl_mode { &n.excl_days } else { &n.live_days };
-            for &d in src {
-                if d >= lo && d <= hi {
-                    out_days.push(d);
-                }
-            }
-        }
-        (out_days, skipped)
-    };
+            (out_days, skipped)
+        };
 
     for (excl_mode, lo, hi, min_expected_skips) in [
         // Live sparse gap inside node 1 [200..240]: all non-verbatim nodes skipped!

@@ -62,17 +62,10 @@ unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
             return 0;
         }
         let offs = sift_pg_base::guard::opt_slice(d.off, (d.n as usize) + 1);
-        let (mut lo, mut hi) = (0usize, d.n as usize);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = sift_host::sort::partition_point_usize(0, d.n as usize, |mid| {
             let (o0, o1) = (offs[mid], offs[mid + 1]);
-            let cmp = sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len);
-            if cmp < 0 {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) < 0
+        });
         if lo < d.n as usize {
             let (o0, o1) = (offs[lo], offs[lo + 1]);
             if sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) == 0 {

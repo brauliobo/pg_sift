@@ -87,12 +87,22 @@ fn filter_live_two_parity_across_codecs() {
     let assert_two = |vals: &[i64], ranges: &[(i64, i64, i64, i64)], live: Option<&[u64]>| {
         let host = MemHost::default();
         let mut blob = Vec::new();
-        encode_chunk(&mut blob, CcKind::Int, vals, None, &CcPolicy::default(), &host).unwrap();
+        encode_chunk(
+            &mut blob,
+            CcKind::Int,
+            vals,
+            None,
+            &CcPolicy::default(),
+            &host,
+        )
+        .unwrap();
         let chunk = CcChunk::open(&blob, true, &host).unwrap();
         let nw = vals.len().div_ceil(64);
         let (mut got, mut b1, mut b2) = (vec![0u64; nw], vec![0u64; nw], vec![0u64; nw]);
         for &(lo1, hi1, lo2, hi2) in ranges {
-            chunk.filter_live_two(lo1, hi1, lo2, hi2, live, &mut got).unwrap();
+            chunk
+                .filter_live_two(lo1, hi1, lo2, hi2, live, &mut got)
+                .unwrap();
             chunk.filter_live(lo1, hi1, live, &mut b1).unwrap();
             chunk.filter_live(lo2, hi2, live, &mut b2).unwrap();
             for w in 0..nw {

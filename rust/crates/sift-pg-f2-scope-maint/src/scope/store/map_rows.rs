@@ -25,19 +25,12 @@ pub(crate) unsafe fn sift_scope_dict_code(
 ) -> i32 {
     unsafe {
         let key_bytes = sift_pg_base::cstr::cstr_bytes(key);
-        let (mut lo, mut hi) = (0u32, n);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let o0 = (*off.add(mid as usize)) as usize;
-            let o1 = (*off.add(mid as usize + 1)) as usize;
-            let entry = sift_pg_base::guard::opt_slice((bytes as *const u8).add(o0), o1 - o0);
-            match entry.cmp(key_bytes) {
-                core::cmp::Ordering::Equal => return mid as i32,
-                core::cmp::Ordering::Less => lo = mid + 1,
-                core::cmp::Ordering::Greater => hi = mid,
-            }
-        }
-        -1
+        sift_host::sort::binary_search_usize(0, n as usize, |mid| {
+            let o0 = (*off.add(mid)) as usize;
+            let o1 = (*off.add(mid + 1)) as usize;
+            sift_pg_base::guard::opt_slice((bytes as *const u8).add(o0), o1 - o0).cmp(key_bytes)
+        })
+        .map_or(-1, |mid| mid as i32)
     }
 }
 #[derive(Copy, Clone, Default)]

@@ -30,14 +30,9 @@ pub(crate) unsafe fn sb_search_rs(
                 }
             }
         }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if docref_rs(seg, dm, mid as u32, err)?.sb < sb {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        lo = sift_host::sort::try_partition_point_usize_err(lo as usize, hi as usize, |mid| {
+            Ok(docref_rs(seg, dm, mid as u32, err)?.sb < sb)
+        })? as i64;
     }
     Ok(lo)
 }

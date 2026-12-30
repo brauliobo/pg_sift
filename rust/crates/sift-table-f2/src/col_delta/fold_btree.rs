@@ -102,17 +102,7 @@ impl BTreePage {
 
     #[inline]
     fn lower_bound(&self, key: BTreeKey) -> usize {
-        let mut lo = 0usize;
-        let mut hi = self.n;
-        while lo < hi {
-            let mid = (lo + hi) / 2;
-            if self.items[mid].key < key {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        lo
+        self.items[..self.n].partition_point(|e| e.key < key)
     }
 
     #[inline]

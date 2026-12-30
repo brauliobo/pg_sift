@@ -105,7 +105,9 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
         0
     };
     let v4_leaf_hash = eff_v4
-        && (root_out.as_ref().is_some_and(DecodedDirRoot::v4_has_leaf_hash)
+        && (root_out
+            .as_ref()
+            .is_some_and(DecodedDirRoot::v4_has_leaf_hash)
             || eff_fan == V4_BRANCH_CAP_V2);
     let leaf_cap = if eff_v4 { V4_LEAF_LZ4_CAP } else { LEAF_CAP };
     let mut v4_recs: Vec<DerivedRecord> = Vec::new();

@@ -165,7 +165,7 @@ unsafe fn iter_merge(
                     page_data =
                         off.add((pc64(pages & ((1u64 << bit) - 1)) as usize) * (g.w as usize));
                 }
-                ptr::copy_nonoverlapping(page_data, mask.as_mut_ptr().cast(), g.w as usize);
+                sift_pg_base::guard::copy_opt(page_data, mask.as_mut_ptr().cast(), g.w as usize);
                 if let Some(ref mut b) = bridge {
                     let blk = (page / SIFT_BLK_PAGES) as i32;
                     let in_blk = page % SIFT_BLK_PAGES;
@@ -308,16 +308,10 @@ fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
                 lo += step;
                 step <<= 1;
             }
-            let mut hi = (lo + step).min(f.nsb);
-            lo += 1;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if (*f.sb.add(mid as usize)).sb < sb {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            let hi = (lo + step).min(f.nsb);
+            lo = sift_host::sort::partition_point_usize((lo + 1) as usize, hi as usize, |mid| {
+                (*f.sb.add(mid)).sb < sb
+            }) as i64;
         }
         it.flt_pos = lo;
         lo < f.nsb

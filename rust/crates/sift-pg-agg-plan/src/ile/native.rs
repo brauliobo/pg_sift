@@ -110,7 +110,12 @@ pub(super) fn bitmap_bool(
                 false
             }
             0 | 3 => sys::pg_bitmap_words(a as *const _).iter().any(|&w| w != 0),
-            _ => externs::bms_next_member(a as *const _, b as c_int) != 0,
+            _ => {
+                sift_pg_base::pg::ast::bms_iter(a as *const _)
+                    .find(|&x| x > b as i32)
+                    .unwrap_or(-1)
+                    != 0
+            }
         }
     })
 }

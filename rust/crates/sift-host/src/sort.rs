@@ -121,6 +121,125 @@ pub fn sort_by_key<T, K: Ord, F: FnMut(&T) -> K>(slice: &mut [T], mut key: F) {
     sort_by(slice, &mut |a, b| key(a).cmp(&key(b)));
 }
 
+/// Fallible partition point in `[start, end)` for `u64` indices with arbitrary error type `E`.
+#[inline]
+pub fn try_partition_point_u64_err<E>(
+    start: u64,
+    end: u64,
+    mut pred: impl FnMut(u64) -> Result<bool, E>,
+) -> Result<u64, E> {
+    let mut base = start;
+    let mut size = end.saturating_sub(start);
+    while size > 0 {
+        let half = size / 2;
+        let mid = base + half;
+        if pred(mid)? {
+            base = mid + 1;
+            size -= half + 1;
+        } else {
+            size = half;
+        }
+    }
+    Ok(base)
+}
+
+/// Fallible partition point in `[start, end)` for `u64` indices returning `SiftError`.
+#[inline]
+pub fn try_partition_point_u64(
+    start: u64,
+    end: u64,
+    pred: impl FnMut(u64) -> Result<bool, crate::SiftError>,
+) -> Result<u64, crate::SiftError> {
+    try_partition_point_u64_err(start, end, pred)
+}
+
+/// Partition point in `[start, end)` for `u64` indices.
+#[inline]
+pub fn partition_point_u64(start: u64, end: u64, mut pred: impl FnMut(u64) -> bool) -> u64 {
+    match try_partition_point_u64_err::<core::convert::Infallible>(start, end, |i| Ok(pred(i))) {
+        Ok(v) => v,
+    }
+}
+
+/// Partition point in `[start, end)`: returns the first `i` where `!pred(i)`, or `end`.
+#[inline]
+pub fn partition_point_usize(
+    start: usize,
+    end: usize,
+    mut pred: impl FnMut(usize) -> bool,
+) -> usize {
+    partition_point_u64(start as u64, end as u64, |i| pred(i as usize)) as usize
+}
+
+/// Fallible partition point in `[start, end)` with arbitrary error type `E`.
+#[inline]
+pub fn try_partition_point_usize_err<E>(
+    start: usize,
+    end: usize,
+    mut pred: impl FnMut(usize) -> Result<bool, E>,
+) -> Result<usize, E> {
+    Ok(try_partition_point_u64_err(start as u64, end as u64, |i| pred(i as usize))? as usize)
+}
+
+/// Fallible partition point in `[start, end)` returning `SiftError`.
+#[inline]
+pub fn try_partition_point_usize(
+    start: usize,
+    end: usize,
+    pred: impl FnMut(usize) -> Result<bool, crate::SiftError>,
+) -> Result<usize, crate::SiftError> {
+    try_partition_point_usize_err(start, end, pred)
+}
+
+/// Fallible binary search in `[start, end)` for `u64` indices with arbitrary error type `E`.
+#[inline]
+pub fn try_binary_search_u64_err<E>(
+    start: u64,
+    end: u64,
+    mut cmp: impl FnMut(u64) -> Result<Ordering, E>,
+) -> Result<Result<u64, u64>, E> {
+    let mut base = start;
+    let mut size = end.saturating_sub(start);
+    while size > 0 {
+        let half = size / 2;
+        let mid = base + half;
+        match cmp(mid)? {
+            Ordering::Less => {
+                base = mid + 1;
+                size -= half + 1;
+            }
+            Ordering::Greater => size = half,
+            Ordering::Equal => return Ok(Ok(mid)),
+        }
+    }
+    Ok(Err(base))
+}
+
+/// Fallible binary search in `[start, end)` for `u64` indices returning `SiftError`.
+#[inline]
+pub fn try_binary_search_u64(
+    start: u64,
+    end: u64,
+    cmp: impl FnMut(u64) -> Result<Ordering, crate::SiftError>,
+) -> Result<Result<u64, u64>, crate::SiftError> {
+    try_binary_search_u64_err(start, end, cmp)
+}
+
+/// Binary search in `[start, end)` using `cmp(idx)` (`element.cmp(target)`).
+#[inline]
+pub fn binary_search_usize(
+    start: usize,
+    end: usize,
+    mut cmp: impl FnMut(usize) -> Ordering,
+) -> Result<usize, usize> {
+    match try_binary_search_u64_err::<core::convert::Infallible>(start as u64, end as u64, |i| {
+        Ok(cmp(i as usize))
+    }) {
+        Ok(Ok(v)) => Ok(v as usize),
+        Ok(Err(v)) => Err(v as usize),
+    }
+}
+
 /// Unstable key-extracted sort for cold call sites.
 #[inline]
 pub fn sort_unstable_by_key<T, K: Ord, F: FnMut(&T) -> K>(slice: &mut [T], mut key: F) {

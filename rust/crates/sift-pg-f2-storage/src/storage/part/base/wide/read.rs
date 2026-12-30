@@ -43,17 +43,8 @@ pub(crate) fn wide_read_ranges_impl(
             )?;
             continue;
         }
-        let mut lo = 0u32;
-        let mut hi = wp.ngranules;
-        while lo < hi {
-            let mid = lo + ((hi - lo) >> 1);
-            let g = unsafe { &*wp.granules.add(mid as usize) };
-            if g.virt_off + g.data_len as u64 <= off {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = unsafe { sift_pg_base::guard::opt_slice(wp.granules, wp.ngranules as usize) }
+            .partition_point(|g| g.virt_off + g.data_len as u64 <= off) as u32;
         if lo >= wp.ngranules
             || off + len
                 > unsafe {

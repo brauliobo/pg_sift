@@ -67,15 +67,7 @@ pub(crate) mod combined;
 pub mod dirty;
 const GRANULE_ROW_CAP: usize = 1 << 14;
 fn in_ranges(r: &[SiftScopeGranRangeC], g: u32) -> bool {
-    let (mut lo, mut hi) = (0usize, r.len());
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if r[mid].hi <= g {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+    let lo = r.partition_point(|e| e.hi <= g);
     lo < r.len() && g >= r[lo].lo && g < r[lo].hi
 }
 fn union_sorted(a: &[u32], b: &[u32]) -> Vec<u32> {

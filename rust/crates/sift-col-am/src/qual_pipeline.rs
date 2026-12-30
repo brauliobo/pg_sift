@@ -134,16 +134,9 @@ pub fn run_bq_open(host: &impl QualPipeHost, quals: u64, ordered: bool) -> Resul
             }
         }
         if !valid.is_empty() && !host.bq_machine_open_slice(&valid)? {
-            let mut lo = 0usize;
-            let mut hi = valid.len() - 1;
-            while lo < hi {
-                let mid = (lo + hi).div_ceil(2);
-                if host.bq_machine_probe_slice(&valid[..mid])? {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
-            }
+            let mut lo = sift_host::sort::try_partition_point_usize(1, valid.len(), |mid| {
+                host.bq_machine_probe_slice(&valid[..mid])
+            })? - 1;
             if lo > 0 && !host.bq_machine_open_slice(&valid[..lo])? {
                 lo = 0;
             }

@@ -6,7 +6,6 @@ use crate::f2::cube::abi::{
     sift_f2a_probe_range_hits,
 };
 use crate::f2::cube::{palloc, palloc_huge, pfree};
-use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -263,18 +262,11 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
         if probe_meta(pm.probe).has_lower_bound {
             return sift_f2a_probe_lower_bound(pm.probe, member, out);
         }
-        let (mut lo, mut hi) = (0u32, pm.nmembers);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        *out = crate::cube::common::lower_bound_u32(pm.nmembers, |mid| {
             let mut sp = SiftScopeMemberSpanC::default();
             spm_member_at_res(pm, mid, &mut sp)?;
-            if sp.id < member {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        *out = lo;
+            Ok(sp.id < member)
+        })?;
         Ok(())
     }
 }
@@ -323,30 +315,29 @@ pub(crate) unsafe fn spm_key_ordinal_res(
             *out = ks.binary_search(&key).map_or(-1, |i| i as i32);
             return Ok(());
         }
-        let (mut lo, mut hi) = (0u32, pm.nkeys);
-        if !pm.base.is_null() {
+        let start = if !pm.base.is_null() {
             let mut ord = -1i32;
             spm_key_ordinal_res(&*pm.base, key, &mut ord)?;
             if ord >= 0 {
                 *out = ord;
                 return Ok(());
             }
-            lo = pm.base_nkeys;
-        }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let mut k = 0i64;
-            spm_key_of_res(pm, mid, &mut k)?;
-            match k.cmp(&key) {
-                Ordering::Equal => {
-                    *out = mid as i32;
-                    return Ok(());
-                }
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-            }
-        }
-        *out = -1;
+            pm.base_nkeys
+        } else {
+            0
+        };
+        *out = match sift_host::sort::try_binary_search_u64(
+            u64::from(start),
+            u64::from(pm.nkeys),
+            |mid| {
+                let mut k = 0i64;
+                spm_key_of_res(pm, mid as u32, &mut k)?;
+                Ok(k.cmp(&key))
+            },
+        )? {
+            Ok(mid) => mid as i32,
+            Err(_) => -1,
+        };
         Ok(())
     }
 }

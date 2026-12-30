@@ -9,9 +9,8 @@ use sift_table_am::dispatch::{
 use sift_table_am::lock_ovf::{
     OVF_HPAGE_CAP, OVF_HPAGE_MASK, OVF_HPAGE_SHIFT, OVF_ROOT_INLINE_CHUNKS, OVF_SLOT_EMPTY,
     OVF_SLOT_TOMB, SIFT_ROWLOCK_CHUNK_ENTRIES, find_tagged_index, ovf_hash, root_can_drop_dir,
-    root_chunk_cap, root_dir_coords, root_max_entries, root_needs_dir_spare,
-    root_needs_hash_spare, root_needs_rehash, root_should_shrink_hash, rowlock_tag, slot_pack,
-    slot_unpack,
+    root_chunk_cap, root_dir_coords, root_max_entries, root_needs_dir_spare, root_needs_hash_spare,
+    root_needs_rehash, root_should_shrink_hash, rowlock_tag, slot_pack, slot_unpack,
 };
 use sift_table_am::page_sample::{PageRowBuffer, SampleSpanCollector, part_needs_sparse_refine};
 use sift_table_am::vac_order::{SIFT_COMPACT_STRAY_BYTES, VacPartMeta, order_vac_chunks};
@@ -313,7 +312,8 @@ impl SynthOvfRoot {
         let mut first_tomb = u32::MAX;
         for step in 0..cap {
             let p = (pos + step) & mask;
-            let slot = self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
+            let slot =
+                self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
                 let dst = if first_tomb != u32::MAX {
                     self.ntomb -= 1;
@@ -345,7 +345,8 @@ impl SynthOvfRoot {
         let want_tg = k.tag();
         for step in 0..cap {
             let p = (pos + step) & mask;
-            let slot = self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
+            let slot =
+                self.hash_pages[(p >> OVF_HPAGE_SHIFT) as usize][(p & OVF_HPAGE_MASK) as usize];
             if slot == OVF_SLOT_EMPTY {
                 return None;
             }
@@ -392,10 +393,10 @@ impl SynthOvfRoot {
     }
 
     fn insert(&mut self, k: SynthKey) {
-        if self.chunks.is_empty()
-            || self.chunks.last().unwrap().len() >= SIFT_ROWLOCK_CHUNK_ENTRIES
+        if self.chunks.is_empty() || self.chunks.last().unwrap().len() >= SIFT_ROWLOCK_CHUNK_ENTRIES
         {
-            self.chunks.push(Vec::with_capacity(SIFT_ROWLOCK_CHUNK_ENTRIES));
+            self.chunks
+                .push(Vec::with_capacity(SIFT_ROWLOCK_CHUNK_ENTRIES));
         }
         if root_needs_hash_spare(self.nentries, self.nhash_pages, self.nhash_pages) {
             self.hash_rebuild(self.nhash_pages * 2);

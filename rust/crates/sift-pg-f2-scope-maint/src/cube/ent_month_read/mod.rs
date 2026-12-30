@@ -377,10 +377,7 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
         if hr.nentries == 0 {
             return Ok(());
         }
-        let mut lo = 0u32;
-        let mut hi = hr.nfences;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = crate::cube::common::lower_bound_u32(hr.nfences, |mid| {
             let mut fv = 0i64;
             sift_f2a_bytes_read(
                 sec,
@@ -388,27 +385,17 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
                 8,
                 ptr::from_mut(&mut fv).cast(),
             )?;
-            if fv < entity_id {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        let f = if lo == 0 { 0 } else { lo - 1 };
-        lo = f * EM_FENCE;
-        hi = hr.nentries.min(lo + EM_FENCE);
+            Ok(fv < entity_id)
+        })?;
+        let f = lo.saturating_sub(1);
+        let start = f * EM_FENCE;
+        let hi = hr.nentries.min(start + EM_FENCE);
         let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        *pos_out = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
             let e: SiftScopeEntityMonthEntryC =
-                crate::f2::cube::read_pod(sec, hr.entries_off + u64::from(mid) * esz)?;
-            if e.entity_id < entity_id {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        *pos_out = lo;
+                crate::f2::cube::read_pod(sec, hr.entries_off + (mid as u64) * esz)?;
+            Ok(e.entity_id < entity_id)
+        })? as u32;
         Ok(())
     }
 }

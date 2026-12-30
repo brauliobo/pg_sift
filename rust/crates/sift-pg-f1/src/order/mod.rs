@@ -202,28 +202,10 @@ fn sort_by_tid(refs: &mut [RowRefC], tp: &mut Vec<(u64, u32)>, tmp: &mut Vec<Row
     refs.copy_from_slice(tmp);
 }
 fn key_run(ctx: &OrderCtxC, refs: &[RowRefC]) -> usize {
-    let (mut lo, mut hi) = (1usize, refs.len());
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if key_cmp_from(&refs[0], &refs[mid], ctx, 0, 1) == Ordering::Equal {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    1 + refs[1..].partition_point(|r| key_cmp_from(&refs[0], r, ctx, 0, 1) == Ordering::Equal)
 }
 fn key_start(ctx: &OrderCtxC, refs: &[RowRefC], end: usize) -> usize {
-    let (mut lo, mut hi) = (0usize, end);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if key_cmp_from(&refs[mid], &refs[end], ctx, 0, 1) == Ordering::Equal {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo
+    refs[..end].partition_point(|r| key_cmp_from(r, &refs[end], ctx, 0, 1) != Ordering::Equal)
 }
 #[inline]
 fn scope_order(c: &OrderCtxC) -> bool {

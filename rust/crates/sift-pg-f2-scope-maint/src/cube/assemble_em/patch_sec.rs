@@ -42,7 +42,7 @@ unsafe fn sec_key_bound(
     upper: bool,
     pos_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (mut hi, rsz) = (nrec, u64::from(rec_size));
+    let (hi, rsz) = (nrec, u64::from(rec_size));
     let read_ko = |idx: u32| -> Result<u32, sift_host::SiftError> {
         unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz) }
     };
@@ -65,16 +65,10 @@ unsafe fn sec_key_bound(
             lo = p;
         }
     }
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let ko = read_ko(mid)?;
-        if ko < key_ord || (upper && ko == key_ord) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    *pos_out = lo;
+    *pos_out = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
+        let ko = read_ko(mid as u32)?;
+        Ok(ko < key_ord || (upper && ko == key_ord))
+    })? as u32;
     Ok(())
 }
 pub(super) unsafe fn patch_desc_section(

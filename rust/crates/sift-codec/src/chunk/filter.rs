@@ -47,16 +47,15 @@ fn off_range(base: i64, maxoff: u64, lo: i64, hi: i64) -> Option<(u64, u64)> {
     Some((l, h - l))
 }
 
-fn partition_point_i64(mut lo: i64, mut hi: i64, mut pred: impl FnMut(i64) -> bool) -> i64 {
-    while lo < hi {
-        let m = lo + (hi - lo) / 2;
-        if pred(m) {
-            lo = m + 1;
-        } else {
-            hi = m;
-        }
+fn partition_point_i64(lo: i64, hi: i64, mut pred: impl FnMut(i64) -> bool) -> i64 {
+    if lo >= hi {
+        return lo;
     }
-    lo
+    lo.wrapping_add_unsigned(sift_host::sort::partition_point_u64(
+        0,
+        hi.abs_diff(lo),
+        |d| pred(lo.wrapping_add_unsigned(d)),
+    ))
 }
 
 fn alp_digit_range(nd: &CcNode<'_>, lo: i64, hi: i64) -> (i64, i64) {

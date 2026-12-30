@@ -136,9 +136,7 @@ sift_pg_base::pg_extern! {
     pub(crate) fn two_preagg_open_stored(ctx: *mut sift_abi::handles::TwoPreaggCtx);
     pub(crate) fn two_preagg_try_granule(arg: *mut c_void, o: *const crate::preagg::elem_month::CSiftF2GranOffer) -> bool;
 }
-pub(crate) use sift_pg_base::pg::externs::{
-    TransactionIdDidCommit, bms_next_member, get_rel_relkind, pfree,
-};
+pub(crate) use sift_pg_base::pg::externs::{TransactionIdDidCommit, get_rel_relkind, pfree};
 pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
 pub use sift_pg_base::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;

@@ -46,16 +46,7 @@ impl CSiftRelocMap {
         if blk == INVALID_BLOCK_NUMBER {
             return Ok(blk);
         }
-        let mut lo = 0usize;
-        let mut hi = self.by_start.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if self.old[self.by_start[mid]].start <= blk {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = self.by_start.partition_point(|&i| self.old[i].start <= blk);
         if lo > 0 {
             let i = self.by_start[lo - 1];
             if blk - self.old[i].start < self.old[i].nblocks {

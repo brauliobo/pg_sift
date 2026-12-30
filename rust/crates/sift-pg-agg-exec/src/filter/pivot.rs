@@ -105,7 +105,7 @@ pub unsafe fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchS
                     return;
                 }
             }
-            ptr::copy_nonoverlapping(fm.bits, fm.base_bits, total_words);
+            crate::guard::copy_opt(fm.bits, fm.base_bits, total_words);
             fm.sliced = true;
         }
         let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);

@@ -219,7 +219,7 @@ pub unsafe extern "C" fn pg_regprefix(
         }
         // SAFETY: `src_ptr` and `dst` are valid, non-overlapping buffers of `n` `u32` elements.
         unsafe {
-            ptr::copy_nonoverlapping(src_ptr, dst, n);
+            sift_pg_base::guard::copy_opt(src_ptr, dst, n);
             *string = dst;
             *slength = n;
         }

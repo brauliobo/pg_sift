@@ -733,18 +733,8 @@ pub fn card_scope_rows<S: CardStatsSource>(s: &S, keys: &[u64]) -> (f64, bool) {
     }
     let probe = |key: u64| -> f64 {
         let k = key as i64;
-        let mut lo = 0usize;
-        let mut hi = n_scope;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let root = s.scope_at(mid);
-            match root.key.cmp(&k) {
-                core::cmp::Ordering::Less => lo = mid + 1,
-                core::cmp::Ordering::Greater => hi = mid,
-                core::cmp::Ordering::Equal => return root.nrows as f64,
-            }
-        }
-        0.0
+        sift_host::sort::binary_search_usize(0, n_scope, |mid| s.scope_at(mid).key.cmp(&k))
+            .map_or(0.0, |idx| s.scope_at(idx).nrows as f64)
     };
     if keys.len() <= CARD_SCOPE_EXACT_MAX {
         let rows = keys.iter().map(|&k| probe(k)).sum();

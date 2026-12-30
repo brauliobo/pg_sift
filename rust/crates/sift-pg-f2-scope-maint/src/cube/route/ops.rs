@@ -83,32 +83,20 @@ pub(crate) unsafe fn ent_route_lookup_inner(
         if !ok || v.h.nentities == 0 {
             return Ok(());
         }
-        let (mut lo, mut hi) = (0u32, v.h.nfences);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let fv = get_i64(v.s, v.fences, mid)?;
-            if fv <= entity_id {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = crate::cube::common::lower_bound_u32(v.h.nfences, |mid| {
+            Ok(get_i64(v.s, v.fences, mid)? <= entity_id)
+        })?;
         if lo == 0 {
             return Ok(());
         }
-        let f = lo - 1;
-        lo = f * SIFT_ENT_ROUTE_FENCE;
-        hi = v.h.nentities.min(lo + SIFT_ENT_ROUTE_FENCE);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let id = get_i64(v.s, v.ids, mid)?;
-            match id.cmp(&entity_id) {
-                Ordering::Equal => {
-                    return ent_route_view_homes_inner(&v, mid, homes, max, out);
-                }
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-            }
+        let start = (lo - 1) * SIFT_ENT_ROUTE_FENCE;
+        let end = v.h.nentities.min(start + SIFT_ENT_ROUTE_FENCE);
+        if let Ok(mid) =
+            sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
+                Ok(get_i64(v.s, v.ids, mid as u32)?.cmp(&entity_id))
+            })?
+        {
+            return ent_route_view_homes_inner(&v, mid as u32, homes, max, out);
         }
         Ok(())
     }

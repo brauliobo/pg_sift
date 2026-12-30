@@ -233,22 +233,15 @@ fn key_off_in_sec(kl: &CScopeKeyLayout, sp: &SecPlan, key_ord: u32) -> Result<u6
                 SEC_SCOPE_DAYBLOCKS => (DAYBLOCK_ENTRY_SIZE as usize, 16usize),
                 _ => (EXCL_KEY_SIZE as usize, 8usize),
             };
-            let mut lo = 0u32;
-            let mut hi = sp.nrec;
             let mut buf = [0u8; 64];
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
+            let lo = crate::cube::common::lower_bound_u32(sp.nrec, |mid| {
                 raw_read(
                     kl.obj,
                     sp.recs_off + u64::from(mid) * (rec_sz as u64),
                     &mut buf[..rec_sz],
                 )?;
-                if le_u32(&buf, 0) < key_ord {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+                Ok(le_u32(&buf, 0) < key_ord)
+            })?;
             if lo < sp.nrec {
                 raw_read(
                     kl.obj,
@@ -429,17 +422,15 @@ fn plan_key_bins(
             total_slots += 1;
             break;
         }
-        let mut lo = k;
-        let mut hi = kl.nkeys;
-        while lo < hi {
-            let mid = lo + (hi - lo).div_ceil(2);
-            let moff = key_off_in_sec(kl, sp, mid)?.max(off);
-            if moff - off <= eff_max {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
+        let lo = sift_host::sort::try_partition_point_u64(
+            u64::from(k) + 1,
+            u64::from(kl.nkeys) + 1,
+            |mid| {
+                let moff = key_off_in_sec(kl, sp, mid as u32)?.max(off);
+                Ok(moff - off <= eff_max)
+            },
+        )? as u32
+            - 1;
         if lo > k {
             let next_off = key_off_in_sec(kl, sp, lo)?.clamp(off, sp.payload_len);
             if next_off == off {

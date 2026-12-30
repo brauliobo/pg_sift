@@ -172,21 +172,7 @@ pub fn proj_part_binary_search<F>(nparts: usize, target_gen: u64, gen_at: F) -> 
 where
     F: Fn(usize) -> u64,
 {
-    let mut lo = 0usize;
-    let mut hi = nparts;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let g = gen_at(mid);
-        if g == target_gen {
-            return Some(mid);
-        }
-        if g < target_gen {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    None
+    sift_host::sort::binary_search_usize(0, nparts, |mid| gen_at(mid).cmp(&target_gen)).ok()
 }
 
 /// Key type class for projection predicate compilation (`key.c:KeyClass`).

@@ -343,16 +343,7 @@ pub(crate) fn lookup_in_block(
 #[must_use]
 pub fn dict_root_range(root: &[u64], p: u64) -> (usize, usize) {
     let nr = root.len();
-    let mut lo = 0usize;
-    let mut hi = nr;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if root[mid] < p {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+    let lo = root.partition_point(|&v| v < p);
     let rlo = lo.saturating_sub(1);
     let mut rhi = lo;
     if lo < nr && root[lo] == p {

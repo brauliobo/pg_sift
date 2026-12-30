@@ -89,7 +89,7 @@ sift_pg_base::pg_try_status_fns! {
 
 sift_pg_base::pg_plain_fns! {
     pub(super) sift_pg_f2agg_list_nth_oid(p_0: *mut PgList, w_0: *mut u32, s_0: i32, _err: *mut SiftErrBuf) -> SiftStatus => { *w_0 = list_nth_oid(p_0, s_0 as usize).unwrap_or(0); SiftStatus::Ok };
-    pub(super) sift_pg_f2agg_bms_next_member(p_0: *mut PgBitmapset, s_0: *mut i32, _err: *mut SiftErrBuf) -> SiftStatus => { *s_0 = externs::bms_next_member(p_0, *s_0); SiftStatus::Ok };
+    pub(super) sift_pg_f2agg_bms_next_member(p_0: *mut PgBitmapset, s_0: *mut i32, _err: *mut SiftErrBuf) -> SiftStatus => { *s_0 = sift_pg_base::pg::ast::bms_iter(p_0.cast()).find(|&x| x > *s_0).unwrap_or(-1); SiftStatus::Ok };
     pub sift_pg_f2agg_str_val(p_0: *mut *mut PgNode, _err: *mut SiftErrBuf) -> SiftStatus => { *p_0 = sys::pg_str_value((*p_0).cast()).cast(); SiftStatus::Ok };
     pub(super) sift_pg_f2agg_int_val(p_0: *mut PgNode, s_0: *mut i32, _err: *mut SiftErrBuf) -> SiftStatus => { *s_0 = sys::pg_int_value(p_0.cast()); SiftStatus::Ok };
 }

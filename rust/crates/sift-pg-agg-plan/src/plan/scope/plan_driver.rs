@@ -23,8 +23,8 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_count, bms_next, copy_obj, expr_eq, lappend, list_free, list_len, list_nth, pg_alloc_typed,
-    pg_free, rel_at, scope_pg_call, u2p,
+    bms_count, copy_obj, expr_eq, lappend, list_free, list_len, list_nth, pg_alloc_typed, pg_free,
+    rel_at, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
@@ -460,8 +460,16 @@ impl ScopePlanHost for DirectUpperHost {
         }
     }
     fn upper_rel_pair(&mut self) -> (i32, i32) {
-        let a = bms_next((self.semi.rels) as usize as u64, -1).unwrap_or(-1);
-        let b = bms_next((self.semi.rels) as usize as u64, a).unwrap_or(-1);
+        let a = unsafe {
+            sift_pg_base::pg::ast::bms_iter((self.semi.rels as usize as u64) as *const _)
+        }
+        .next()
+        .unwrap_or(-1);
+        let b = unsafe {
+            sift_pg_base::pg::ast::bms_iter((self.semi.rels as usize as u64) as *const _)
+        }
+        .nth(1)
+        .unwrap_or(-1);
         (a, b)
     }
     fn setup_pair_plan(&mut self, fact_rti: i32, pairs_rti: i32) -> (bool, bool) {

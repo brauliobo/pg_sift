@@ -169,10 +169,12 @@ fn inv_driver_promote_equivalence_and_bench() {
         }
         let dl16 = dl.min(u32::from(u16::MAX)) as u16;
         for &(tid, tf, ref pos_bytes) in &chosen {
-            reference
-                .entry(vocab[tid].0.clone())
-                .or_default()
-                .push((key, tf, dl16, pos_bytes.clone()));
+            reference.entry(vocab[tid].0.clone()).or_default().push((
+                key,
+                tf,
+                dl16,
+                pos_bytes.clone(),
+            ));
         }
         docs.push(SynthDoc {
             key,

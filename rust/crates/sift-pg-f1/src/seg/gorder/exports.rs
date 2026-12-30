@@ -67,21 +67,13 @@ pub unsafe fn sift_rs_cseg_gorder_strrank(
             )));
         }
         let _ = seg_gord_strs_impl(seg, &mut *g, col)?;
-        let (collid, mut hi) = ((*g).hdr.collid, (*g).nstr);
-        let mut lo = 0u32;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let (collid, hi) = ((*g).hdr.collid, (*g).nstr);
+        *out = sift_host::sort::try_partition_point_usize(0, hi as usize, |mid| {
             let mut rlen = 0u32;
-            let rstr = cseg_gorder_str_impl(seg, col, mid, &mut rlen)?;
+            let rstr = cseg_gorder_str_impl(seg, col, mid as u32, &mut rlen)?;
             let cmp = sift_cgord_str_order(rstr, rlen, s, slen, collid);
-            let go_right = if after { cmp <= 0 } else { cmp < 0 };
-            if go_right {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        *out = lo;
+            Ok(if after { cmp <= 0 } else { cmp < 0 })
+        })? as u32;
         Ok(())
     }
 }
@@ -375,21 +367,17 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
         )? - 1;
         let end = to.min(base + (b + 1) * SIFT_CGORD_SUB as u32);
         if s.ab.is_null() {
-            let mut lo = from.max(base + b * SIFT_CGORD_SUB as u32) - base;
-            let mut hi = end - base;
+            let start = from.max(base + b * SIFT_CGORD_SUB as u32) - base;
+            let hi = end - base;
             let mut pos = [0i64; SIFT_CGORD_CAP];
             let pg = plain_leaf(seg, col)?;
             let pcol = col - (*(*seg).schema).ncols;
             sift_cgord_pos_decode(&s, b, pos.as_mut_ptr());
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                let (k, _) = plain_get(seg, pg, pcol, pos[mid as usize] as u64)?;
-                if if after { k <= key } else { k < key } {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            let lo =
+                sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
+                    let (k, _) = plain_get(seg, pg, pcol, pos[mid] as u64)?;
+                    Ok(if after { k <= key } else { k < key })
+                })? as u32;
             *out = base + lo;
             return Ok(());
         }

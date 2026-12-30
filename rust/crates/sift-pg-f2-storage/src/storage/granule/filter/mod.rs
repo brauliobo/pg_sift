@@ -497,26 +497,9 @@ fn cascade_set(
     unsafe {
         let cc_min = sift_rs_cc_min(cc_rs.cast());
         let cc_max = sift_rs_cc_max(cc_rs.cast());
-        let mut lo = 0u32;
-        let mut hi = t.nset;
-        while lo < hi {
-            let m = lo + (hi - lo) / 2;
-            if *t.set.add(m as usize) < cc_min {
-                lo = m + 1;
-            } else {
-                hi = m;
-            }
-        }
-        let mut lo2 = lo;
-        hi = t.nset;
-        while lo2 < hi {
-            let m = lo2 + (hi - lo2) / 2;
-            if *t.set.add(m as usize) <= cc_max {
-                lo2 = m + 1;
-            } else {
-                hi = m;
-            }
-        }
+        let set_all = sift_pg_base::guard::opt_slice(t.set, t.nset as usize);
+        let lo = set_all.partition_point(|&v| v < cc_min) as u32;
+        let lo2 = lo + set_all[lo as usize..].partition_point(|&v| v <= cc_max) as u32;
         let set = t.set.add(lo as usize);
         let nset = lo2 - lo;
         if nset == 0 {

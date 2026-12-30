@@ -25,7 +25,6 @@ unsafe extern "C" {
     pub fn FreeExecutorState(estate: *mut sift_abi::PgExecutorState);
     pub fn hash_destroy(hashp: *mut sift_abi::handles::HTAB);
     pub fn bms_is_subset(a: *const PgBitmapset, b: *const PgBitmapset) -> bool;
-    pub fn bms_next_member(a: *const PgBitmapset, prevbit: c_int) -> c_int;
     pub fn bms_is_member(x: c_int, a: *const PgBitmapset) -> bool;
     pub fn bms_free(a: *mut PgBitmapset);
     pub fn GetCurrentTransactionId() -> u32;

@@ -157,31 +157,23 @@ pub fn sec_find(sec: &[u8], col: u16, granule: u32) -> Result<Option<KllSecEntry
         return Err(corrupt("SEC_KLL directory out of bounds"));
     }
     let want = (u64::from(col) << 32) | u64::from(granule);
-    let mut lo = 0usize;
-    let mut hi = ne;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+    if let Ok(mid) = sift_host::sort::binary_search_usize(0, ne, |mid| {
         let e_off = KLL_SEC_HDR_LEN + mid * KLL_SEC_ENTRY_LEN;
         let e_col = u16_at(sec, e_off);
         let e_gran = u32_at(sec, e_off + 4);
-        let key = (u64::from(e_col) << 32) | u64::from(e_gran);
-        if key == want {
-            let off = u32_at(sec, e_off + 8) as usize;
-            let bl = u32_at(sec, e_off + 12) as usize;
-            let n = u64_at(sec, e_off + 16);
-            if off > sec.len() || bl > sec.len() - off {
-                return Err(corrupt("SEC_KLL matched entry slice out of bounds"));
-            }
-            return Ok(Some(KllSecEntry {
-                blob: &sec[off..off + bl],
-                n,
-            }));
+        ((u64::from(e_col) << 32) | u64::from(e_gran)).cmp(&want)
+    }) {
+        let e_off = KLL_SEC_HDR_LEN + mid * KLL_SEC_ENTRY_LEN;
+        let off = u32_at(sec, e_off + 8) as usize;
+        let bl = u32_at(sec, e_off + 12) as usize;
+        let n = u64_at(sec, e_off + 16);
+        if off > sec.len() || bl > sec.len() - off {
+            return Err(corrupt("SEC_KLL matched entry slice out of bounds"));
         }
-        if key < want {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
+        return Ok(Some(KllSecEntry {
+            blob: &sec[off..off + bl],
+            n,
+        }));
     }
     Ok(None)
 }

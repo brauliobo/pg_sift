@@ -83,7 +83,6 @@ read!(sift_pdl_max_offset() -> u64);
 pg_read_fn!(list_len(p0: *const sift_abi::PgList) -> i32 => sys::pg_list_len(p0.cast()) as i32);
 pg_read_fn!(list_nth_oid(p0: *const sift_abi::PgList, p1: i32) -> u32 => sift_pg_base::pg::list_nth_oid(p0, p1 as usize).unwrap_or(0));
 pg_read_fn!(list_nth_ptr(p0: *const sift_abi::PgList, p1: i32) -> *mut c_void => sift_pg_base::pg::list_nth(p0, p1 as usize).unwrap_or(core::ptr::null_mut()));
-pg_read_fn!(bms_next(p0: *const sift_abi::PgBitmapset, p1: i32) -> i32 => pge::bms_next_member(p0, p1 as c_int));
 pg_read_fn!(sift_pdl_bms_has(p0: *const c_void, p1: usize) -> u64 => u64::from(pge::bms_is_member(p1 as c_int, p0.cast())));
 pg_read_fn!(sift_pdl_concurrent(p0: *const c_void) -> u64 => u64::from(p0.cast::<u8>().byte_add(sys::pg_layout().index_concurrent).cast::<bool>().read()));
 pg_read_fn!(sift_pdl_workers(p0: *const c_void) -> i32 => sys::pg_iinfo_parallel_workers(p0.cast()));

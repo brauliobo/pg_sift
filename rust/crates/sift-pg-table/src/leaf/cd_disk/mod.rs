@@ -487,17 +487,9 @@ pub unsafe fn sift_col_delta_view_tail(
             return ptr::null();
         }
         let e = &*e_p;
-        let (n, tails, mut lo) = (v.npartitions as usize, v.tails, 0usize);
-        let mut hi = n;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let mk = &(*v.partitions.add(mid)).key_lo;
-            if mk[..] <= e.key_lo[..] {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let (n, tails) = (v.npartitions as usize, v.tails);
+        let lo = sift_pg_base::guard::opt_slice(v.partitions, n)
+            .partition_point(|p| p.key_lo[..] <= e.key_lo[..]);
         if lo > 0 {
             let idx = lo - 1;
             if (*v.partitions.add(idx)).part_id == e.part_id {

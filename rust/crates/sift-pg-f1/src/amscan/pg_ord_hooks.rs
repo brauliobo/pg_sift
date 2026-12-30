@@ -16,8 +16,7 @@ use crate::amscan::cost_ranges::sift_rs_col_amcostestimate;
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_cost_paths::{
-    CostEnv, bms_next, cost_env, is_scope_journal_rel, node_inspect, pull_varattnos,
-    scope_journal_managed,
+    CostEnv, cost_env, is_scope_journal_rel, node_inspect, pull_varattnos, scope_journal_managed,
 };
 use crate::common::check_host_st;
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
@@ -304,12 +303,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
 unsafe fn probe_loops(root_r: &pg::PlannerInfo, outer: *mut c_void) -> f64 {
     let mut loops = 0.0f64;
     let sra = root_r.1.cast::<*mut c_void>();
-    let mut x = -1;
-    loop {
-        x = unsafe { bms_next(outer.cast(), x) };
-        if x < 0 {
-            break;
-        }
+    for x in unsafe { sift_pg_base::pg::ast::bms_iter(outer.cast()) } {
         let o = unsafe { *sra.add(x as usize) };
         if !o.is_null() {
             let ro = unsafe { pg::scan_relation_info(o.cast(), false, core::ptr::null_mut()) };
@@ -388,12 +382,8 @@ fn index_holds_columns_read(
         let mut used = pull_varattnos(ptr::null_mut(), root_r.2.cast(), relid)?;
         used = pull_varattnos(used.cast(), root_r.3.cast(), relid)?;
         used = pull_varattnos(used.cast(), root_r.4.cast(), relid)?;
-        let (ncols, keys, mut x) = (ii_r.10 as usize, ii_r.3, -1);
-        loop {
-            x = bms_next(used.cast(), x);
-            if x < 0 {
-                break;
-            }
+        let (ncols, keys) = (ii_r.10 as usize, ii_r.3);
+        for x in sift_pg_base::pg::ast::bms_iter(used.cast()) {
             let (attno, mut held) = (x + FIRST_LOW_INVALID_ATTNO, false);
             for i in 0..ncols {
                 if *keys.add(i) == attno {

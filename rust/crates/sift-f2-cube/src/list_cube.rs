@@ -266,21 +266,16 @@ pub(crate) fn bsearch_key_dir(
     scope_key: i64,
     entry_at: impl Fn(u32) -> Result<SiftScopeListCubeKeyEntry, SiftError>,
 ) -> Result<Option<SiftScopeListCubeKeyEntry>, SiftError> {
-    let mut lo = 0u32;
-    let mut hi = nkeys;
-    while lo < hi {
-        let mid = lo + ((hi - lo) >> 1);
-        let ke = entry_at(mid)?;
-        if ke.scope_key == scope_key {
-            return Ok(Some(ke));
+    let mut found = None;
+    let _ = sift_host::sort::try_binary_search_u64(0, u64::from(nkeys), |mid| {
+        let ke = entry_at(mid as u32)?;
+        let ord = ke.scope_key.cmp(&scope_key);
+        if ord == core::cmp::Ordering::Equal {
+            found = Some(ke);
         }
-        if ke.scope_key < scope_key {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Ok(None)
+        Ok(ord)
+    })?;
+    Ok(found)
 }
 
 pub(crate) fn decompress_key_slice<'a>(

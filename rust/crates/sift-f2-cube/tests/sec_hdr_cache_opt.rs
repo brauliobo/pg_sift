@@ -122,12 +122,48 @@ fn sec_hdr_cache_hit_rate_invalidation_and_bounds() {
     let base_key = sections[0].0;
     assert!(cache.get(base_key).is_some());
     let mutated = [
-        ("sec_p", SecHdrKey { sec_p: base_key.sec_p + 16, ..base_key }),
-        ("sec_arg", SecHdrKey { sec_arg: base_key.sec_arg + 16, ..base_key }),
-        ("sec_off", SecHdrKey { sec_off: base_key.sec_off + 8, ..base_key }),
-        ("sec_len", SecHdrKey { sec_len: base_key.sec_len + 16, ..base_key }),
-        ("meta_epoch", SecHdrKey { meta_epoch: base_key.meta_epoch + 1, ..base_key }),
-        ("tag", SecHdrKey { tag: base_key.tag + 8, ..base_key }),
+        (
+            "sec_p",
+            SecHdrKey {
+                sec_p: base_key.sec_p + 16,
+                ..base_key
+            },
+        ),
+        (
+            "sec_arg",
+            SecHdrKey {
+                sec_arg: base_key.sec_arg + 16,
+                ..base_key
+            },
+        ),
+        (
+            "sec_off",
+            SecHdrKey {
+                sec_off: base_key.sec_off + 8,
+                ..base_key
+            },
+        ),
+        (
+            "sec_len",
+            SecHdrKey {
+                sec_len: base_key.sec_len + 16,
+                ..base_key
+            },
+        ),
+        (
+            "meta_epoch",
+            SecHdrKey {
+                meta_epoch: base_key.meta_epoch + 1,
+                ..base_key
+            },
+        ),
+        (
+            "tag",
+            SecHdrKey {
+                tag: base_key.tag + 8,
+                ..base_key
+            },
+        ),
     ];
     for (field, mk) in mutated {
         assert!(

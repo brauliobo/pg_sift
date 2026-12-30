@@ -477,9 +477,6 @@ pub fn bms_overlap(
 pub fn bms_num_members(a: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     Ok(client::bitmap(a.cast()).count() as i32)
 }
-pub fn bms_next_member(a: *const sift_abi::PgNode, prev: i32) -> Result<i32, SiftError> {
-    Ok(client::bitmap(a.cast()).next(prev))
-}
 pub fn bms_singleton_member(a: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     Ok(client::bitmap(a.cast()).next(-1))
 }

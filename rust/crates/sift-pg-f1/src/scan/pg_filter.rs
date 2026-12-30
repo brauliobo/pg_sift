@@ -168,18 +168,13 @@ impl RunProbe<'_> {
         unsafe { sift_pg_base::host_result!(sift_rs_cchunk_decode_sel(self.c, &ord, 1, &mut k)) }?;
         Ok(k)
     }
-    fn bound(&self, mut lo: u32, key: i64, upper: bool) -> Result<u32, SiftError> {
-        let mut hi = self.nvals;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let mk = self.key(mid)?;
-            if if upper { mk <= key } else { mk < key } {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(lo)
+    fn bound(&self, lo: u32, key: i64, upper: bool) -> Result<u32, SiftError> {
+        Ok(
+            sift_host::sort::try_partition_point_usize(lo as usize, self.nvals as usize, |mid| {
+                let mk = self.key(mid as u32)?;
+                Ok(if upper { mk <= key } else { mk < key })
+            })? as u32,
+        )
     }
 }
 pub(crate) unsafe fn filter_run_window_try(

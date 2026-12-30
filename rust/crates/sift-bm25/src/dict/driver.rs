@@ -470,16 +470,11 @@ impl DictReaderState {
         if rhi_root == 0 {
             return Ok(None);
         }
-        let mut lo = (rlo as u64) * (SIFT_DICT_ROOT_FANOUT as u64);
-        let mut hi = ((rhi_root as u64) * (SIFT_DICT_ROOT_FANOUT as u64)).min(self.nblocks);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if self.read_idx(host, mid)?.0 < p {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let start = (rlo as u64) * (SIFT_DICT_ROOT_FANOUT as u64);
+        let end = ((rhi_root as u64) * (SIFT_DICT_ROOT_FANOUT as u64)).min(self.nblocks);
+        let lo = sift_host::sort::try_partition_point_u64(start, end, |mid| {
+            Ok(self.read_idx(host, mid)?.0 < p)
+        })?;
         let mut blo = lo.saturating_sub(1);
         let mut rhi = lo;
         if lo < self.nblocks && self.read_idx(host, lo)?.0 == p {
@@ -513,24 +508,22 @@ impl DictReaderState {
     fn refine_block_upper<H: DictReadHost>(
         &self,
         host: &mut H,
-        mut lo: u64,
-        mut hi: u64,
+        lo: u64,
+        hi: u64,
         term: &[u8],
     ) -> Result<u64, SiftError> {
         let mut scratch = Vec::new();
         let mut first = [0u8; SIFT_MAX_TERM_BYTES];
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        sift_host::sort::try_partition_point_u64(lo, hi, |mid| {
             let (_, boff, _) = self.read_idx(host, mid)?;
             let (mut cur, pos, blen) = self.load_block(host, boff, 0, &mut scratch)?;
             host.on_probe();
             let _ = decode_block_entry(&scratch[pos..blen], &mut cur, &mut first, false)?;
-            match first[..cur.term_len].cmp(term) {
-                Ordering::Greater => hi = mid,
-                Ordering::Less | Ordering::Equal => lo = mid + 1,
-            }
-        }
-        Ok(lo)
+            Ok(!matches!(
+                first[..cur.term_len].cmp(term),
+                Ordering::Greater
+            ))
+        })
     }
 
     pub fn lookup<H: DictReadHost>(

@@ -485,8 +485,7 @@ pub fn find_outer_via_const(
         return Ok(None);
     }
     let mut cands = Vec::new();
-    let mut rti = scope_pg::bms_next(out_relids, -1)?;
-    while rti >= 0 {
+    for rti in unsafe { sift_pg_base::pg::ast::bms_iter(out_relids as *const _) } {
         if rti > 0 && rti < sz {
             let rel = rel_at(root, rti)?;
             if !rel.is_null()
@@ -495,7 +494,6 @@ pub fn find_outer_via_const(
                 cands.push((rti, rel));
             }
         }
-        rti = scope_pg::bms_next(out_relids, rti)?;
     }
     if cands.is_empty() {
         return Ok(None);

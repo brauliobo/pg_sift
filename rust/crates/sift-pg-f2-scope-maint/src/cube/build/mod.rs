@@ -395,21 +395,11 @@ fn key_takes(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32, gidx: u32) -
         if gidx >= mr.all_lo && gidx < mr.all_hi {
             return true;
         }
-        let mut lo = *mr.off.add(ord as usize);
-        let mut hi = *mr.off.add((ord as usize) + 1);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let g = *mr.gidx.add(mid as usize);
-            if g == gidx {
-                return true;
-            }
-            if g < gidx {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        false
+        let lo = *mr.off.add(ord as usize) as usize;
+        let hi = *mr.off.add((ord as usize) + 1) as usize;
+        sift_pg_base::guard::opt_slice(mr.gidx.add(lo), hi.saturating_sub(lo))
+            .binary_search(&gidx)
+            .is_ok()
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_member_note(

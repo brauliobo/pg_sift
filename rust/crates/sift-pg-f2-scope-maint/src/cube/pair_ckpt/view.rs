@@ -301,15 +301,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
             sift_f2a_phase_visit_pck2(17);
             &mut *arg
         };
-        let (mut lo, mut hi) = (0usize, p.h.nblocks as usize);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if p.blk_mem_base[mid + 1] <= pos {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = p.blk_mem_base[1..=p.h.nblocks as usize].partition_point(|&v| v <= pos);
         let bidx = lo as u64;
         sift_pg_base::guard::call_host(|err| p.load_block(bidx, err))?;
         let local = (pos - p.blk_mem_base[lo]) as usize;

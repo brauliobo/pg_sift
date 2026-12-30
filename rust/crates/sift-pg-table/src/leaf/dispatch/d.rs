@@ -57,10 +57,11 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 if io.b0 {
                     io.b1 = io.cp0.is_null();
                 } else {
-                    io.i0 = i64::from(sift_pg_base::pg::externs::bms_next_member(
-                        io.cp0.cast(),
-                        io.i0 as i32,
-                    ));
+                    io.i0 = i64::from(
+                        sift_pg_base::pg::ast::bms_iter(io.cp0.cast())
+                            .find(|&x| x > io.i0 as i32)
+                            .unwrap_or(-1),
+                    );
                 }
                 Ok(())
             }

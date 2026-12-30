@@ -116,16 +116,13 @@ unsafe fn mask_aligns_part(
             return false;
         }
         for ord in 0..(nkeys as usize) {
-            let (mut lo, end) = (*off.add(ord), *off.add(ord + 1));
-            let mut hi = end;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if *gidx.add(mid as usize) < base_gidx {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            let (start, end) = (*off.add(ord), *off.add(ord + 1));
+            let lo = start
+                + sift_pg_base::guard::opt_slice(
+                    gidx.add(start as usize),
+                    end.saturating_sub(start) as usize,
+                )
+                .partition_point(|&g| g < base_gidx) as u32;
             if lo == end {
                 continue;
             }

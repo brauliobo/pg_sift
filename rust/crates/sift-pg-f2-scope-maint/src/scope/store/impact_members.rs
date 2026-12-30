@@ -150,16 +150,11 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
                     break;
                 }
                 let key = key_at(k);
-                let (mut lo, mut hi) = (c_lo, nkc);
-                while lo < hi {
-                    let mid = lo + (hi - lo) / 2;
-                    visits += 1;
-                    if max_hi[mid] < key {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid;
-                    }
-                }
+                let lo = c_lo
+                    + max_hi[c_lo..nkc].partition_point(|&v| {
+                        visits += 1;
+                        v < key
+                    });
                 if lo >= nkc {
                     break;
                 }
@@ -192,16 +187,10 @@ pub(crate) unsafe fn sift_f2s_mark_dirty_chunks(
             for &c_u16 in key_chunks {
                 let c = usize::from(c_u16);
                 let ch = &chunks[c];
-                let (mut lo, mut hi) = (0u32, nkeys);
                 visits += 1;
-                while lo < hi {
-                    let mid = lo + (hi - lo) / 2;
-                    if key_at(mid) < ch.key_lo {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid;
-                    }
-                }
+                let lo = sift_host::sort::partition_point_usize(0, nkeys as usize, |mid| {
+                    key_at(mid as u32) < ch.key_lo
+                }) as u32;
                 if lo < nkeys && key_at(lo) <= ch.key_hi {
                     if !chunk_dirty.is_null() {
                         *chunk_dirty.add(c) = true;
@@ -265,7 +254,7 @@ pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64
             return ptr::null();
         }
         let keys = sift_pg_base::guard::opt_slice(keys_ptr, nkeys);
-        let (mut lo, mut hi) = (0usize, nkeys - 1);
+        let hi = nkeys - 1;
         let first = member_key_at(keys, 0) as u64;
         let offset = (key as u64).wrapping_sub(first);
         if (member_key_at(keys, hi) as u64).wrapping_sub(first) == hi as u64 {
@@ -275,14 +264,8 @@ pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64
                 ptr::null()
             };
         }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if member_key_at(keys, mid) < key {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo =
+            sift_host::sort::partition_point_usize(0, hi, |mid| member_key_at(keys, mid) < key);
         if member_key_at(keys, lo) == key {
             keys_ptr.add(lo)
         } else {

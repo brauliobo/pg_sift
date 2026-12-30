@@ -358,17 +358,10 @@ pub(crate) fn sift_r3_chunk_put_spliced(
 pub(crate) fn dict_find_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> u32 {
     unsafe {
         let needle = slice_of(s, len);
-        let (mut lo, mut hi) = (0u32, d.n);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let cand = slice_of(*d.p.add(mid as usize), *d.len.add(mid as usize));
-            match cand.cmp(needle) {
-                Ordering::Equal => return mid,
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-            }
-        }
-        u32::MAX
+        sift_host::sort::binary_search_usize(0, d.n as usize, |mid| {
+            slice_of(*d.p.add(mid), *d.len.add(mid)).cmp(needle)
+        })
+        .map_or(u32::MAX, |mid| mid as u32)
     }
 }
 pub(crate) fn dict_code_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> Result<u32, SiftError> {

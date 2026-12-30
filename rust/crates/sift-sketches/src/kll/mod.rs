@@ -425,16 +425,7 @@ impl Kll {
             return self.max;
         }
         let target = p * (self.n as f64);
-        let mut lo = 0usize;
-        let mut hi = view.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if (view[mid].1 as f64) >= target {
-                hi = mid;
-            } else {
-                lo = mid + 1;
-            }
-        }
+        let lo = view.partition_point(|&(_, w)| (w as f64) < target);
         let v = view[lo.min(view.len() - 1)].0;
         v.clamp(self.min, self.max)
     }

@@ -415,17 +415,8 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
     }
 }
 fn next_pool_ref(p: &SiftScopePoolC, off: u64) -> u32 {
-    let (mut lo, mut hi) = (0u32, p.nrefs);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let r = unsafe { &*p.refs.add(mid as usize) };
-        if r.off + r.len <= off {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    unsafe { sift_pg_base::guard::opt_slice(p.refs, p.nrefs as usize) }
+        .partition_point(|r| r.off + r.len <= off) as u32
 }
 unsafe fn append_ref(
     p: &mut SiftScopePoolC,

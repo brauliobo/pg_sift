@@ -53,7 +53,7 @@ unsafe extern "C" {
 pub(crate) use crate::leaf::pg_context::bms_free;
 pub(crate) use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss;
 pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
-pub(crate) use sift_pg_base::pg::externs::{MemoryContextMemAllocated, bms_next_member};
+pub(crate) use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 #[inline]
 pub(crate) unsafe fn sift_agg_agg_linear(
     spec: *const c_void,
@@ -447,7 +447,12 @@ pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
 pub(crate) unsafe fn pg_list_member_ptr(l: *const PgList, p: *const c_void) -> bool {
     sift_pg_agg_plan::plan::pb::list_member_ptr(l, p.cast())
 }
-pub(crate) use self::bms_next_member as pg_bms_next;
+#[inline]
+pub(crate) unsafe fn pg_bms_next(a: *const sift_abi::PgBitmapset, prev: i32) -> i32 {
+    unsafe { sift_pg_base::pg::ast::bms_iter(a.cast()) }
+        .find(|&x| x > prev)
+        .unwrap_or(-1)
+}
 #[inline]
 pub(crate) unsafe fn pg_bms_free(bms: *mut PgBitmapset) {
     if !bms.is_null() {

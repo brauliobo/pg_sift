@@ -161,20 +161,11 @@ pub(crate) unsafe fn sort_lazy_table<T, K: Ord>(
     *last = 0;
 }
 #[inline]
-pub(crate) fn lower_bound_u32<E>(
-    mut hi: u32,
-    mut is_lt: impl FnMut(u32) -> Result<bool, E>,
-) -> Result<u32, E> {
-    let mut lo = 0u32;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if is_lt(mid)? {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Ok(lo)
+pub(crate) fn lower_bound_u32(
+    hi: u32,
+    mut is_lt: impl FnMut(u32) -> Result<bool, sift_host::SiftError>,
+) -> Result<u32, sift_host::SiftError> {
+    Ok(sift_host::sort::try_partition_point_usize(0, hi as usize, |mid| is_lt(mid as u32))? as u32)
 }
 #[inline]
 pub(crate) unsafe fn scope_node_at_val(

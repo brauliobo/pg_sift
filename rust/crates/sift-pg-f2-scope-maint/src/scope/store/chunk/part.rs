@@ -480,22 +480,15 @@ pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
     bound_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let kl = unsafe { *kl_ptr };
-    let (mut lo, mut hi) = (0u32, kl.nkeys);
     let mut r = [0u8; 8];
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+    *bound_out = crate::cube::common::lower_bound_u32(kl.nkeys, |mid| {
         raw_read(
             kl.obj,
             kl.l2_roots_base + u64::from(mid) * u64::from(L2_ROOT_SIZE),
             &mut r,
         )?;
         let sk = le_i64(&r, 0);
-        if sk < key || (upper && sk == key) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    *bound_out = lo;
+        Ok(sk < key || (upper && sk == key))
+    })?;
     Ok(())
 }

@@ -25,7 +25,6 @@ use crate::f2::storage::granule::enc::{
     sb_append_raw, sb_free, sb_init, sb_pad8,
 };
 use crate::f2::storage::granule::frame::sift_rs_frames_put;
-use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use dict::*;

@@ -8,7 +8,7 @@ use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_count, bms_is_member, bms_next, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
+    bms_count, bms_is_member, list_len, list_nth, rel_at, rte_fetch, strip_relabel,
 };
 use core::ptr;
 use sift_host::SiftError;
@@ -63,12 +63,7 @@ pub(super) fn detect_lookup_rels(
     let mut lmap_rel: *mut sift_abi::PgNode = ptr::null_mut();
     let mut lmap_rti = 0i32;
     let mut lmap_lat = 0u64;
-    let mut r = -1i32;
-    loop {
-        r = bms_next(rem, r)?;
-        if r < 0 {
-            break;
-        }
+    for r in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
         let rel = rel_at(subroot.cast(), r)?;
         if rel.is_null() {
             continue;
@@ -106,12 +101,7 @@ pub(super) fn detect_lookup_rels(
     // 2. Find plain entity table (`entity_rel`) referenced by `lmap_rel` but not by `lc_rel`.
     let mut entity_rel: *mut sift_abi::PgNode = ptr::null_mut();
     let mut entity_rti = 0i32;
-    let mut r = -1i32;
-    loop {
-        r = bms_next(rem, r)?;
-        if r < 0 {
-            break;
-        }
+    for r in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
         if r == lmap_rti || !bms_is_member(r, lmap_lat)? || bms_is_member(r, lc_lat)? {
             continue;
         }

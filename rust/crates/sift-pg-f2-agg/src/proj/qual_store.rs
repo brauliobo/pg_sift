@@ -592,12 +592,12 @@ pub unsafe extern "C" fn sift_r3_rs_f2_schema(
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
-            ptr::copy_nonoverlapping(af_src, af_dst.cast::<u8>(), af_bytes);
+            sift_pg_base::guard::copy_opt(af_src, af_dst.cast::<u8>(), af_bytes);
             let opf_src: *const u8 = (*store).opfamily.cast();
             let opf_dst = if !opf_src.is_null() {
                 let d = f2_palloc_in(ptr::null_mut(), af_bytes, false, eb);
                 if !crate::common::err_failed(eb) {
-                    ptr::copy_nonoverlapping(opf_src, d.cast::<u8>(), af_bytes);
+                    sift_pg_base::guard::copy_opt(opf_src, d.cast::<u8>(), af_bytes);
                 }
                 d
             } else {

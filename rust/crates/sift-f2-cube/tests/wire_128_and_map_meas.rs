@@ -1,9 +1,5 @@
-
 use sift_f2_cube::SiftMeasMask;
-use sift_f2_cube::map_meas::{
-    base_bins_of, decode_base_bins,
-    encode_base_bins,
-};
+use sift_f2_cube::map_meas::{base_bins_of, decode_base_bins, encode_base_bins};
 
 fn make_cuts(nmeas: usize) -> Vec<[f64; 2]> {
     (0..nmeas)

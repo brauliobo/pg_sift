@@ -1,6 +1,4 @@
-use sift_sketches::kll::{
-    KLL_WIRE_HDR_LEN, Kll, dirty_ok,
-};
+use sift_sketches::kll::{KLL_WIRE_HDR_LEN, Kll, dirty_ok};
 
 const CRC32C_POLY: u32 = 0x82F6_3B78;
 

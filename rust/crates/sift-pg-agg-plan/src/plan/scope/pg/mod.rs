@@ -136,14 +136,6 @@ pub fn list_free(l: u64) -> Result<(), SiftError> {
     Ok(())
 }
 #[inline]
-pub fn bms_next(b: u64, prev: i32) -> Result<i32, SiftError> {
-    Ok(if b == 0 {
-        -1
-    } else {
-        ap_host::bitmap(b as *const _).next(prev)
-    })
-}
-#[inline]
 pub fn bms_free(b: u64) -> Result<(), SiftError> {
     if b != 0 {
         pg::bms_free(u2p(b))?;

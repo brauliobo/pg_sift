@@ -105,7 +105,9 @@ macro_rules! scope_access {
         }
         #[inline]
         fn sbms_next(&self, b: u64, prev: i32) -> Result<i32, Self::Error> {
-            scope_pg::bms_next(b, prev)
+            Ok(unsafe { sift_pg_base::pg::ast::bms_iter(b as *const _) }
+                .find(|&x| x > prev)
+                .unwrap_or(-1))
         }
         #[inline]
         fn sbms_has(&self, b: u64, x: i32) -> Result<bool, Self::Error> {
@@ -241,11 +243,10 @@ pub fn strip_relabel(n: u64) -> Result<(u64, u64), SiftError> {
 }
 pub use scope_pg::{
     bms_add, bms_add_range, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect,
-    bms_is_empty, bms_is_member, bms_is_subset, bms_next, bms_overlap, bms_singleton,
-    bms_singleton_member, bms_union, lappend, lappend_int, lappend_oid, lcons, linitial_set,
-    list_append_unique_oid, list_concat, list_copy, list_copy_tail, list_delete_ptr, list_free,
-    list_len, list_make1, list_member, list_member_oid, list_member_ptr, list_nth, list_nth_int,
-    list_nth_oid,
+    bms_is_empty, bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member,
+    bms_union, lappend, lappend_int, lappend_oid, lcons, linitial_set, list_append_unique_oid,
+    list_concat, list_copy, list_copy_tail, list_delete_ptr, list_free, list_len, list_make1,
+    list_member, list_member_oid, list_member_ptr, list_nth, list_nth_int, list_nth_oid,
 };
 #[inline]
 pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
@@ -279,13 +280,7 @@ pub fn cstr_to_pg(s: &str) -> Result<*mut c_char, SiftError> {
 }
 #[inline]
 pub fn collect_rtis(bms: u64) -> Result<Vec<i32>, SiftError> {
-    let mut out = Vec::with_capacity(bms_count(bms)?.max(0) as usize);
-    let mut r = bms_next(bms, -1)?;
-    while r >= 0 {
-        out.push(r);
-        r = bms_next(bms, r)?;
-    }
-    Ok(out)
+    Ok(unsafe { sift_pg_base::pg::ast::bms_iter(bms as *const _) }.collect())
 }
 #[inline]
 pub fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {

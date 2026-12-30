@@ -107,21 +107,17 @@ pub(crate) fn sift_rs_f1_scan_find_vblock_seg(
     if nseg <= 0 || segs.is_empty() {
         return -1;
     }
-    let seg_slice = segs;
-    let (vb, mut lo) = (vblock as u64, 0usize);
-    let mut hi = seg_slice.len();
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        let seg = &seg_slice[mid];
+    let vb = vblock as u64;
+    segs.binary_search_by(|seg| {
         if vb < seg.vbase {
-            hi = mid;
+            core::cmp::Ordering::Greater
         } else if vb >= seg.vbase + seg.vcap as u64 {
-            lo = mid + 1;
+            core::cmp::Ordering::Less
         } else {
-            return mid as i32;
+            core::cmp::Ordering::Equal
         }
-    }
-    -1
+    })
+    .map_or(-1, |mid| mid as i32)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_analyze_plan(
@@ -354,17 +350,7 @@ pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointer], n: u32, vblock
     if n == 0 || tids.is_empty() {
         return 0;
     }
-    let sl = tids;
-    let (mut lo, mut hi) = (0usize, sl.len());
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if sl[mid].block() < vblock {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo as u32
+    tids.partition_point(|t| t.block() < vblock) as u32
 }
 pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
     base: *const u8,

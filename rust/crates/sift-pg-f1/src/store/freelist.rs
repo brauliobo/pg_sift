@@ -433,16 +433,8 @@ pub(crate) fn prepare_free_rs(
         ))?;
         let n = coalesced.len();
         for h in &scan.have {
-            let (mut lo, mut hi) = (0usize, n);
             let hend = h.start + h.nblocks;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if coalesced[mid].start < hend {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            let lo = coalesced.partition_point(|e| e.start < hend);
             if lo > 0 && coalesced[lo - 1].start + coalesced[lo - 1].nblocks > h.start {
                 let blk = coalesced[lo - 1].start.max(h.start);
                 return Err(store_corrupt(

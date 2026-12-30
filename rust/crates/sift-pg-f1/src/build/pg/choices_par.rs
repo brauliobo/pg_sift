@@ -395,12 +395,7 @@ pub(crate) unsafe fn unindexed_fk_names(
         fk = unsafe { pg::bms_del_member(fk.cast(), i32::from(*im.indkey.add(i))) }?.cast();
     }
     let mut nm = String::new();
-    let mut an = -1;
-    loop {
-        an = unsafe { pg::bms_next_member(fk.cast(), an) };
-        if an < 0 {
-            break;
-        }
+    for an in unsafe { sift_pg_base::pg::ast::bms_iter(fk.cast()) } {
         let ran = unsafe {
             pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hm.oid, i32s_2: an, b0: false).try_run()?
         };

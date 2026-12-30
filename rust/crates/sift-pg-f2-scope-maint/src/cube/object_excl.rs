@@ -9,7 +9,6 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cubewire::scube_read_ext_inner;
 use crate::f2::cube::palloc;
-use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -51,23 +50,18 @@ unsafe fn excl_find_key(
             return Ok(false);
         }
         let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
-        let mut lo = 0u32;
-        let mut hi = ft.nkeys;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            sift_f2a_bytes_read(
-                excl_sec,
-                ft.keys_off + u64::from(mid) * ek_sz,
-                ek_sz,
-                ptr::from_mut(ek).cast(),
-            )?;
-            match ek.key_ord.cmp(&key_ord) {
-                Ordering::Equal => return Ok(true),
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-            }
-        }
-        Ok(false)
+        Ok(
+            sift_host::sort::try_binary_search_u64(0, u64::from(ft.nkeys), |mid| {
+                sift_f2a_bytes_read(
+                    excl_sec,
+                    ft.keys_off + mid * ek_sz,
+                    ek_sz,
+                    ptr::from_mut(ek).cast(),
+                )?;
+                Ok(ek.key_ord.cmp(&key_ord))
+            })?
+            .is_ok(),
+        )
     }
 }
 unsafe fn excl_find_cell<T: Copy>(
@@ -80,30 +74,19 @@ unsafe fn excl_find_cell<T: Copy>(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let sz = size_of::<T>() as u64;
-        let mut lo = 0u32;
-        let mut hi = n;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            sift_f2a_bytes_read(
-                excl_sec,
-                base + u64::from(mid) * sz,
-                sz,
-                ptr::from_mut(cell).cast(),
-            )?;
-            let mut kb = [0u8; 4];
-            sift_pg_base::guard::copy_opt(
-                ptr::from_ref(cell).cast::<u8>().add(key_at),
-                kb.as_mut_ptr(),
-                4,
-            );
-            let k = i32::from_ne_bytes(kb);
-            match k.cmp(&key) {
-                Ordering::Equal => return Ok(true),
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-            }
-        }
-        Ok(false)
+        Ok(
+            sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| {
+                sift_f2a_bytes_read(excl_sec, base + mid * sz, sz, ptr::from_mut(cell).cast())?;
+                let mut kb = [0u8; 4];
+                sift_pg_base::guard::copy_opt(
+                    ptr::from_ref(cell).cast::<u8>().add(key_at),
+                    kb.as_mut_ptr(),
+                    4,
+                );
+                Ok(i32::from_ne_bytes(kb).cmp(&key))
+            })?
+            .is_ok(),
+        )
     }
 }
 enum ExclLookup {

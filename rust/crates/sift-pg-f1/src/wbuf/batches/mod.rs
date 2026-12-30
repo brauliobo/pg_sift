@@ -372,15 +372,7 @@ fn set_find(s: &BatchSetC, sb: u32) -> (usize, bool) {
                 return (lo, last_sb == sb);
             }
         }
-        let (mut lo, mut hi) = (0usize, n);
-        while lo < hi {
-            let m = lo + (hi - lo) / 2;
-            if (**s.b.add(m)).sb < sb {
-                lo = m + 1;
-            } else {
-                hi = m;
-            }
-        }
+        let lo = sift_host::sort::partition_point_usize(0, n, |m| (**s.b.add(m)).sb < sb);
         let found = lo < n && (**s.b.add(lo)).sb == sb;
         (lo, found)
     }

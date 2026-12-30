@@ -305,21 +305,20 @@ fn opt_blob_read(
     let mut pos = off - b.raw_off;
     let (mut rem, mut out) = (take, dst);
     while rem > 0 {
-        let mut lo = 0u32;
-        let mut hi = r.opt_cache[slot].cnt;
         let mut found: Option<(u32, CScopeOptSubEntry)> = None;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let m = read_opt_entry(r, slot, mid)?;
-            if pos < m.raw_off {
-                hi = mid;
-            } else if pos >= m.raw_off + u64::from(m.raw_len) {
-                lo = mid + 1;
-            } else {
-                found = Some((mid, m));
-                break;
-            }
-        }
+        let _ =
+            sift_host::sort::try_binary_search_u64(0, u64::from(r.opt_cache[slot].cnt), |mid| {
+                let mid = mid as u32;
+                let m = read_opt_entry(r, slot, mid)?;
+                if pos < m.raw_off {
+                    Ok(core::cmp::Ordering::Greater)
+                } else if pos >= m.raw_off + u64::from(m.raw_len) {
+                    Ok(core::cmp::Ordering::Less)
+                } else {
+                    found = Some((mid, m));
+                    Ok(core::cmp::Ordering::Equal)
+                }
+            })?;
         let Some((fidx, e)) = found else {
             return seg_corrupt(r, c"Scope opt sub-chunk lookup out of range.").map(|()| 0);
         };

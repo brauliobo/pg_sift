@@ -143,7 +143,9 @@ pub fn decode_l1_dayindex_entry_raw(entry_bytes: &[u8]) -> Result<L1DayIndexEntr
 pub fn decode_l1_dayindex_entry(bytes: &[u8], idx: u32) -> Result<L1DayIndexEntry, SiftError> {
     let hdr = decode_l1_dayindex_hdr(bytes)?;
     if idx >= hdr.nnodes {
-        return Err(SiftError::corrupt_data("l1_dayindex entry index out of range"));
+        return Err(SiftError::corrupt_data(
+            "l1_dayindex entry index out of range",
+        ));
     }
     let off = L1_DAYINDEX_HDR_LEN
         .checked_add((idx as usize).saturating_mul(L1_DAYINDEX_ENTRY_LEN))
@@ -163,7 +165,12 @@ pub const fn l1_excl_may_overlap(entry: &L1DayIndexEntry, lo_day: i32, hi_day: i
 }
 
 #[inline]
-const fn daymask_may_overlap_bits(node_min_day: i32, day_bits: u64, lo_day: i32, hi_day: i32) -> bool {
+const fn daymask_may_overlap_bits(
+    node_min_day: i32,
+    day_bits: u64,
+    lo_day: i32,
+    hi_day: i32,
+) -> bool {
     if lo_day > hi_day || day_bits == 0 || hi_day < node_min_day {
         return false;
     }

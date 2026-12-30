@@ -47,16 +47,7 @@ pub(crate) fn unit_cmp_rs(a: &CUnit, b: &CUnit) -> Ordering {
 }
 #[inline]
 fn lower_bound_u32(len: usize, sb: u32, sb_at: impl Fn(usize) -> u32) -> usize {
-    let (mut lo, mut hi) = (0usize, len);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if sb_at(mid) < sb {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, len, |mid| sb_at(mid) < sb)
 }
 fn filter_first_sb(f: &CSiftFilter, sb: u32) -> i64 {
     lower_bound_u32(f.nsb.max(0) as usize, sb, |i| unsafe { (*f.sb.add(i)).sb }) as i64

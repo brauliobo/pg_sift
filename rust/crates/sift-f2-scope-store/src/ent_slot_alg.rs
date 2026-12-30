@@ -201,17 +201,7 @@ pub fn bisect_slot_range(
     if n == 0 {
         return None;
     }
-    let mut lo = 0usize;
-    let mut hi = n - 1;
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        let (_, base, _, _) = get_slot(mid);
-        if base <= gidx {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
+    let lo = sift_host::sort::partition_point_usize(1, n, |mid| get_slot(mid).1 <= gidx) - 1;
     let (slot_idx, base, ng, phys_first) = get_slot(lo);
     if base <= gidx && gidx < base.saturating_add(ng) {
         Some((slot_idx, phys_first + (gidx - base)))

@@ -522,39 +522,31 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
             }
             return cursor_leaf_bsearch(cursor, lr, pgen, granule, result);
         }
-        let mut lo = 0;
-        let mut hi = (*cursor).shape.count[0];
-        while lo < hi {
-            let at = lo + (hi - lo) / 2;
-            let f = &raw mut (*cursor).fence[(at as usize) % 64];
-            if (*f).ordinal != at + 1 {
-                seek_node(cursor, lr, 0, at);
-            }
-            let mut cmp: c_int = 0;
-            pg_global::result(|| {
-                sift_rs_derived_fence_compare(
-                    (*f).first,
-                    (*f).start,
-                    (*f).pgen,
-                    (*f).end,
-                    pgen,
-                    granule,
-                    &mut cmp,
-                )
-            });
-            if cmp == 0 {
-                seek_node(cursor, lr, 0, at);
-                break;
-            }
-            if cmp > 0 {
-                lo = at + 1;
-            } else {
-                hi = at;
-            }
-        }
-        if lo == hi {
+        let Ok(at) =
+            sift_host::sort::binary_search_usize(0, (*cursor).shape.count[0] as usize, |at| {
+                let at = at as i32;
+                let f = &raw mut (*cursor).fence[(at as usize) % 64];
+                if (*f).ordinal != at + 1 {
+                    seek_node(cursor, lr, 0, at);
+                }
+                let mut cmp: c_int = 0;
+                pg_global::result(|| {
+                    sift_rs_derived_fence_compare(
+                        (*f).first,
+                        (*f).start,
+                        (*f).pgen,
+                        (*f).end,
+                        pgen,
+                        granule,
+                        &mut cmp,
+                    )
+                });
+                0.cmp(&cmp)
+            })
+        else {
             return ptr::null();
-        }
+        };
+        seek_node(cursor, lr, 0, at as i32);
         cursor_leaf_bsearch(cursor, lr, pgen, granule, result)
     }
 }

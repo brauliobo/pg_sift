@@ -307,17 +307,9 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
                     continue;
                 }
                 let key = crate::guard::opt_slice(s_ptrs[i].cast::<u8>(), s_lens[i] as usize);
-                let mut lo = 0usize;
-                let mut hi = dn;
-                while lo < hi {
-                    let mid = (lo + hi) / 2;
-                    let mv = crate::guard::opt_slice(dp[mid].cast::<u8>(), dl[mid] as usize);
-                    if mv < key {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid;
-                    }
-                }
+                let lo = sift_host::sort::partition_point_usize(0, dn, |mid| {
+                    crate::guard::opt_slice(dp[mid].cast::<u8>(), dl[mid] as usize) < key
+                });
                 codes.push(lo as i64);
             }
             let dbytes: u64 = dl.iter().map(|&l| u64::from(l) + 2).sum();

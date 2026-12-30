@@ -47,31 +47,19 @@ pub(crate) fn sift_sdim_search(
     key: &[i64],
 ) -> Result<u32, u32> {
     unsafe {
-        let (mut lo, mut hi, nk) = (0u32, dr.ngroups, u32::from(dr.nk));
+        let nk = u32::from(dr.nk);
         let gs = rec_size(sr, nk);
-        if nk == 1 {
+        let res = if nk == 1 {
             let k0 = key[0];
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                let v = core::ptr::read_unaligned(dr.groups.add((mid as usize) * gs).cast::<i64>());
-                match v.cmp(&k0) {
-                    Ordering::Equal => return Ok(mid),
-                    Ordering::Less => lo = mid + 1,
-                    Ordering::Greater => hi = mid,
-                }
-            }
-            return Err(lo);
-        }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let rec = dr.groups.add((mid as usize) * gs);
-            match record_key(rec, nk).cmp(key) {
-                Ordering::Equal => return Ok(mid),
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-            }
-        }
-        Err(lo)
+            sift_host::sort::binary_search_usize(0, dr.ngroups as usize, |mid| {
+                core::ptr::read_unaligned(dr.groups.add(mid * gs).cast::<i64>()).cmp(&k0)
+            })
+        } else {
+            sift_host::sort::binary_search_usize(0, dr.ngroups as usize, |mid| {
+                record_key(dr.groups.add(mid * gs), nk).cmp(key)
+            })
+        };
+        res.map(|i| i as u32).map_err(|i| i as u32)
     }
 }
 fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {

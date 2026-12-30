@@ -250,9 +250,9 @@ pub unsafe fn sift_rs_r3_plan_export(
             err
         ));
         let mut at = raw.cast::<u8>();
-        ptr::copy_nonoverlapping((&raw const h).cast(), at, size_of::<CSharedBind>());
+        sift_pg_base::guard::copy_opt((&raw const h).cast(), at, size_of::<CSharedBind>());
         at = at.add(size_of::<CSharedBind>());
-        ptr::copy_nonoverlapping(dir.cast::<u8>(), at, dir_len);
+        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), at, dir_len);
         at = at.add(dir_len);
         for mh in pv.mhit {
             let sh = CSharedHit {
@@ -260,19 +260,19 @@ pub unsafe fn sift_rs_r3_plan_export(
                 score: mh.score,
                 needs_heap: mh.needs_heap,
             };
-            ptr::copy_nonoverlapping((&raw const sh).cast(), at, size_of::<CSharedHit>());
+            sift_pg_base::guard::copy_opt((&raw const sh).cast(), at, size_of::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());
         }
         for leaf in pv.leaves {
             let mtab = leaf.mtab;
             let n = eval_mtab_count(mtab.cast()).max(0);
-            ptr::copy_nonoverlapping((&raw const n).cast(), at, size_of::<i32>());
+            sift_pg_base::guard::copy_opt((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());
             if n > 0 {
                 let mut tmp =
                     vec![<CWbufTermEnt as sift_pg_base::zero::FromZeros>::new_zeroed(); n as usize];
                 let got = eval_mtab_dump(mtab.cast(), tmp.as_mut_ptr(), n) as usize;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     tmp.as_ptr().cast::<u8>(),
                     at,
                     got * size_of::<CWbufTermEnt>(),
@@ -306,8 +306,8 @@ pub unsafe fn sift_rs_r3_dir_export(
             err
         ));
         let dst = raw.cast::<u8>();
-        ptr::copy_nonoverlapping((&raw const h).cast(), dst, size_of::<CSharedBind>());
-        ptr::copy_nonoverlapping(dir.cast::<u8>(), dst.add(size_of::<CSharedBind>()), dir_len);
+        sift_pg_base::guard::copy_opt((&raw const h).cast(), dst, size_of::<CSharedBind>());
+        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), dst.add(size_of::<CSharedBind>()), dir_len);
         *len_out = total;
         *out = raw;
     }

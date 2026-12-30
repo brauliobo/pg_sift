@@ -233,18 +233,8 @@ unsafe extern "C" fn wide_block_loader_cb(
     }
 }
 fn first_chunk(cs: *const CWideChunkLoc, n: u32, rel_lo: u32) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = n;
-    while lo < hi {
-        let mid = lo + ((hi - lo) >> 1);
-        let c = unsafe { &*cs.add(mid as usize) };
-        if c.virt_off + c.len <= rel_lo {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    unsafe { sift_pg_base::guard::opt_slice(cs, n as usize) }
+        .partition_point(|c| c.virt_off + c.len <= rel_lo) as u32
 }
 fn read_stream_span(
     rel: *mut HostRel,
@@ -346,17 +336,8 @@ fn wide_read_one(
     {
         return Ok(());
     }
-    let mut lo = 0u32;
-    let mut hi = wp.ngranules;
-    while lo < hi {
-        let mid = lo + ((hi - lo) >> 1);
-        let g = unsafe { &*wp.granules.add(mid as usize) };
-        if g.virt_off + g.data_len as u64 <= off {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+    let lo = unsafe { sift_pg_base::guard::opt_slice(wp.granules, wp.ngranules as usize) }
+        .partition_point(|g| g.virt_off + g.data_len as u64 <= off) as u32;
     for g in lo..wp.ngranules {
         let gi = unsafe { &*wp.granules.add(g as usize) };
         if gi.virt_off >= end {

@@ -542,20 +542,15 @@ pub(crate) unsafe fn cseg_gorder_range_impl(
                 c -= 1;
             }
         }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        lo = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
             let mut e = SiftCGOrdGrpC::default();
             if !grps.is_null() {
-                e = *grps.add(mid as usize);
+                e = *grps.add(mid);
             } else {
-                seg_gord_grp_read_impl(seg, g, col, mid, 1, &mut e)?;
+                seg_gord_grp_read_impl(seg, g, col, mid as u32, 1, &mut e)?;
             }
-            if e.group < group {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(e.group < group)
+        })? as u32;
         if lo < gr.hdr.ngroups {
             let mut e = SiftCGOrdGrpC::default();
             if !grps.is_null() {

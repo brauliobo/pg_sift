@@ -3,8 +3,6 @@
 //! binary search replacing stateful C logic in `src/col/f2/scope/slot.c` and
 //! `src/col/f2/scope/dims.c`.
 
-use core::cmp::Ordering;
-
 pub(crate) const DIM_MAX_CARD: u32 = 32;
 pub(crate) const SCOPE_DIM_GROUPS: u32 = 4096;
 
@@ -162,15 +160,5 @@ pub fn plan_dict_binary_search<'a>(
     get: impl Fn(usize) -> &'a [u8],
     target: &[u8],
 ) -> Option<usize> {
-    let mut lo = 0usize;
-    let mut hi = n;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        match get(mid).cmp(target) {
-            Ordering::Equal => return Some(mid),
-            Ordering::Less => lo = mid + 1,
-            Ordering::Greater => hi = mid,
-        }
-    }
-    None
+    sift_host::sort::binary_search_usize(0, n, |mid| get(mid).cmp(target)).ok()
 }

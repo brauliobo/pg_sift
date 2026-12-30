@@ -36,21 +36,12 @@ unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
         } else {
             &[]
         };
-        let (mut lo, mut hi) = (0u32, dv.n);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let hay = {
-                let off0 = *dv.off.add(mid as usize) as usize;
-                let off1 = *dv.off.add(mid as usize + 1) as usize;
-                crate::guard::opt_slice(dv.bytes.cast::<u8>().add(off0), off1 - off0)
-            };
-            match hay.cmp(needle) {
-                core::cmp::Ordering::Equal => return i64::from(mid),
-                core::cmp::Ordering::Less => lo = mid + 1,
-                core::cmp::Ordering::Greater => hi = mid,
-            }
-        }
-        -1
+        sift_host::sort::binary_search_usize(0, dv.n as usize, |mid| {
+            let off0 = *dv.off.add(mid) as usize;
+            let off1 = *dv.off.add(mid + 1) as usize;
+            crate::guard::opt_slice(dv.bytes.cast::<u8>().add(off0), off1 - off0).cmp(needle)
+        })
+        .map_or(-1, |mid| mid as i64)
     }
 }
 pub unsafe fn sift_gpu_units_to_run(us_raw: *const CSiftGpuUnits) -> c_int {

@@ -117,16 +117,10 @@ pub unsafe fn sift_rs_mirror_find(
         let h = read_hdr(hdr_bytes);
         let total = h.len as usize;
         let raw = crate::guard::opt_slice(blk, total);
-        let (mut lo, mut hi) = (0u32, h.nranges);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let r = read_range(raw, mid);
-            if r.off + u64::from(r.len) <= off {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = sift_host::sort::partition_point_usize(0, h.nranges as usize, |mid| {
+            let r = read_range(raw, mid as u32);
+            r.off + u64::from(r.len) <= off
+        }) as u32;
         if lo == h.nranges {
             return false;
         }

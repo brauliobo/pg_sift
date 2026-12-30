@@ -544,17 +544,10 @@ impl<'a> AlpRd<'a> {
         u16::from_le_bytes([self.exc[off], self.exc[off + 1]])
     }
 
-    fn exc_seek(&self, mut lo: u32, target: u32) -> u32 {
-        let mut hi = self.n_exc;
-        while lo < hi {
-            let m = lo + (hi - lo) / 2;
-            if self.exc_pos(m) < target {
-                lo = m + 1;
-            } else {
-                hi = m;
-            }
-        }
-        lo
+    fn exc_seek(&self, lo: u32, target: u32) -> u32 {
+        sift_host::sort::partition_point_usize(lo as usize, self.n_exc as usize, |m| {
+            self.exc_pos(m as u32) < target
+        }) as u32
     }
 
     fn row_f8(&self, i: u32, x: &mut u32) -> Result<f64, SiftError> {

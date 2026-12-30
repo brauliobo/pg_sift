@@ -36,20 +36,7 @@ pub const fn cover_window(lo: i64, hi: i64) -> (i64, i64) {
 
 /// Binary searches sorted `from` start timestamps for the piece containing `t`.
 pub fn zone_piece(from: &[i64], t: i64) -> usize {
-    if from.is_empty() {
-        return 0;
-    }
-    let mut lo = 0usize;
-    let mut hi = from.len() - 1;
-    while lo < hi {
-        let mid = lo + (hi - lo).div_ceil(2);
-        if from[mid] <= t {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    lo
+    from.partition_point(|&v| v <= t).saturating_sub(1)
 }
 
 /// Resolves the UTC offset (microseconds) for a local timestamp `local` using covered

@@ -426,9 +426,6 @@ pub fn bms_is_subset(
 ) -> Result<bool, SiftError> {
     Ok(ap_host::bitmap(a).subset(ap_host::bitmap(b)))
 }
-pub fn bms_next_member(b: *mut sift_abi::PgBitmapset, prev: i32) -> Result<i32, SiftError> {
-    Ok(ap_host::bitmap(b).next(prev))
-}
 pub fn bms_union(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,

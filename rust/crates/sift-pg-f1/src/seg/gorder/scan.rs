@@ -116,20 +116,15 @@ unsafe fn compact_seek(
         if memo.at != at || !memo.compact || !memo.kmin_ok {
             compact_load(seg, gr, col, c, &d, true, memo)?;
         }
-        let (mut lo, mut hi) = compact_bounds(memo, from - at, to - at, key, after);
+        let (start, hi) = compact_bounds(memo, from - at, to - at, key, after);
         let pr = GOrdProbeGuard::open(seg, g, col)?;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let (mut j, mut k) = (mid, 0i64);
+        let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
+            let (mut j, mut k) = (mid as u32, 0i64);
             while j < hi && !compact_probe(&pr, memo, j, &mut k)? {
                 j += 1;
             }
-            if j < hi && if after { k <= key } else { k < key } {
-                lo = j + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(j < hi && if after { k <= key } else { k < key })
+        })? as u32;
         pr.close()?;
         Ok((at + lo).max(from).min(to))
     }
@@ -155,20 +150,15 @@ pub(crate) unsafe fn seg_gord_seek_impl(
         }
         let crows = (*g).hdr.crows;
         let c0 = vs / crows;
-        let mut lo = c0 + 1;
-        let mut hi = (ve - 1) / crows + 1;
+        let lo = c0 + 1;
+        let hi = (ve - 1) / crows + 1;
         seg_gord_dir_read_impl(seg, g, col)?;
         let gr = &*g;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let f = seg_gord_dir_first(gr, mid);
-            if if after { f <= key } else { f < key } {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        lo -= 1;
+        let lo = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| {
+            let f = seg_gord_dir_first(gr, mid as u32);
+            if after { f <= key } else { f < key }
+        }) as u32
+            - 1;
         let d = seg_gord_dirent_impl(seg, g, col, lo)?;
         let from = vs.max(lo * crows);
         let to_lim = ve.min((lo + 1) * crows);
@@ -564,34 +554,24 @@ pub unsafe fn sift_rs_cseg_gorder_before(
         }
         let gr = &*g;
         let crows = gr.hdr.crows;
-        let mut lo = vs / crows + 1;
-        let mut hi = (ve - 1) / crows + 1;
+        let lo = vs / crows + 1;
+        let hi = (ve - 1) / crows + 1;
         seg_gord_dir_read_impl(seg, g, col)?;
         let cs = if !desc {
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if seg_gord_dir_first(gr, mid) < v {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            let cs = lo - 1;
+            let cs = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| {
+                seg_gord_dir_first(gr, mid as u32) < v
+            }) as u32
+                - 1;
             if seg_gord_dirent_impl(seg, g, col, cs)?.first >= v {
                 *out = true;
                 return Ok(());
             }
             cs
         } else {
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if seg_gord_dir_first(gr, mid) <= v {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            let cs = lo - 1;
+            let cs = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| {
+                seg_gord_dir_first(gr, mid as u32) <= v
+            }) as u32
+                - 1;
             if seg_gord_dirent_impl(seg, g, col, cs)?.first > v {
                 *clo = ve - vs;
                 *chi = ve - vs;

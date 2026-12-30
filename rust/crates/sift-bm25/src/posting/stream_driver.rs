@@ -683,15 +683,10 @@ impl PostStreamState {
             if self.read_stream_key(host, lo)? >= gid {
                 return Ok(lo);
             }
-            lo += 1;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                if self.read_stream_key(host, mid)? < gid {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            lo =
+                sift_host::sort::try_partition_point_u64(u64::from(lo + 1), u64::from(hi), |mid| {
+                    Ok(self.read_stream_key(host, mid as u32)? < gid)
+                })? as u32;
         }
         Ok(lo)
     }

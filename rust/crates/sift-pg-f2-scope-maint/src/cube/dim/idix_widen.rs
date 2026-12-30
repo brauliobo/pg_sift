@@ -74,18 +74,9 @@ pub unsafe fn sift_idix_search(
     found: &mut bool,
 ) -> u32 {
     unsafe {
-        let mut lo = 0u32;
-        let mut hi = n;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let cand =
-                core::ptr::read_unaligned(base.byte_add((mid as usize) * stride).cast::<i32>());
-            if cand < id {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = sift_host::sort::partition_point_usize(0, n as usize, |mid| {
+            core::ptr::read_unaligned(base.byte_add(mid * stride).cast::<i32>()) < id
+        }) as u32;
         let hit = lo < n && {
             core::ptr::read_unaligned(base.byte_add((lo as usize) * stride).cast::<i32>()) == id
         };

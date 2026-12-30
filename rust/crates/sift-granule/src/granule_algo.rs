@@ -46,19 +46,11 @@ pub fn fsst_live_decode_cap(live: &[u64], clen: &[i64], raw_bytes: u64, slack: u
 /// Binary searches a sorted dictionary `(bytes, off[0..=n])` for the first code
 /// whose string is `>= needle`.
 pub fn dict_lower_bound(bytes: &[u8], off: &[u32], n: u32, needle: &[u8]) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = n;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let o0 = off[mid as usize] as usize;
-        let o1 = off[mid as usize + 1] as usize;
-        if bytes[o0..o1] < *needle {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, n as usize, |mid| {
+        let o0 = off[mid] as usize;
+        let o1 = off[mid + 1] as usize;
+        bytes[o0..o1] < *needle
+    }) as u32
 }
 
 /// Looks up `needle` in a sorted dictionary `(bytes, off[0..=n])`, returning its

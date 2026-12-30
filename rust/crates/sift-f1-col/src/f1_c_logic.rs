@@ -279,16 +279,9 @@ pub fn rollup_subtract_tuples(
     }
     let ntuples = r.count.len();
     for (i, &xc) in x.count.iter().enumerate() {
-        let mut lo = 0usize;
-        let mut hi = ntuples;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if compare_rollup_tuple(r.dims, mid, x.dims, i) == Ordering::Less {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let lo = sift_host::sort::partition_point_usize(0, ntuples, |mid| {
+            compare_rollup_tuple(r.dims, mid, x.dims, i) == Ordering::Less
+        });
         if lo >= ntuples
             || compare_rollup_tuple(r.dims, lo, x.dims, i) != Ordering::Equal
             || xc > r.count[lo]

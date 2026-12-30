@@ -1,7 +1,5 @@
 //! Pure-Rust JSONB path-suggestion trie & spec emitter (`src/col/suggest.c`).
 
-use core::cmp::Ordering;
-
 const WILD_KEYS: usize = 4;
 const TEXT_AVG: u64 = 64;
 const SHAPE_PCT: u64 = 90;
@@ -122,22 +120,16 @@ impl SuggestTree {
         if over_mem || key.is_empty() {
             return self.sink;
         }
-        let mut lo = 0usize;
-        let mut hi = self.nodes[parent].kids.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let kid_id = self.nodes[parent].kids[mid];
+        let lo = match self.nodes[parent].kids.binary_search_by(|&kid_id| {
             let kname = &self.nodes[kid_id].name;
-            let c = kname
+            kname
                 .len()
                 .cmp(&key.len())
-                .then_with(|| kname.as_bytes().cmp(key.as_bytes()));
-            match c {
-                Ordering::Equal => return kid_id,
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-            }
-        }
+                .then_with(|| kname.as_bytes().cmp(key.as_bytes()))
+        }) {
+            Ok(idx) => return self.nodes[parent].kids[idx],
+            Err(ins) => ins,
+        };
         if self.nodes[parent].kids.len() >= MAX_PREFIX_KEYS || self.tree_full(key.len()) {
             return self.sink;
         }

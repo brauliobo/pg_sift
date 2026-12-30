@@ -9,7 +9,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::pg::externs::{bms_free, bms_is_member, bms_next_member};
+use sift_pg_base::pg::externs::{bms_free, bms_is_member};
 use sift_pg_base::sys::{self, pg_layout};
 unsafe extern "C" {
     static SnapshotAnyData: c_void;
@@ -226,20 +226,20 @@ pub fn hot_unchanged(
         let bms = attrs;
         let oldt = old_tuple;
         let mt = new_tuple;
-        let mut attr = -1i32;
         let mut hot = true;
-        while hot {
-            attr = bms_next_member(bms.cast(), attr);
-            if attr < 0 {
-                break;
-            }
+        for attr in sift_pg_base::pg::ast::bms_iter(bms.cast()) {
             let an = attr - 7;
             if an <= 0 {
                 hot = false;
                 break;
             }
             match crate::f2::pg::attr_equal(rel.cast(), oldt.cast(), mt.cast(), an as i16) {
-                Ok(r) => hot = r,
+                Ok(r) => {
+                    hot = r;
+                    if !hot {
+                        break;
+                    }
+                }
                 Err(e) => return Err(e),
             }
         }

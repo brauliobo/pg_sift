@@ -86,7 +86,6 @@ pg_function!(bms_is_subset(a: *mut sift_abi::PgBitmapset, b: *mut sift_abi::PgBi
 pg_function!(bms_add_member(a: *mut sift_abi::PgBitmapset, x: i32) -> *mut sift_abi::PgBitmapset => pg::bms_add_member(a, x));
 pg_function!(bms_is_singleton(a: *mut sift_abi::PgBitmapset) -> bool => pg::bms_membership(a) == pg_layout().bms_singleton);
 pg_function!(bms_singleton_member(a: *mut sift_abi::PgBitmapset) -> i32 => pg::bms_singleton_member(a));
-pg_function!(bms_next_member(a: *mut sift_abi::PgBitmapset, prev: i32) -> i32 => pg::bms_next_member(a, prev));
 pg_function!(bms_is_empty(a: *mut sift_abi::PgBitmapset) -> bool => a.is_null() || pg::bms_membership(a) == 0);
 pg_function!(safe make_int8_const(v: i64) -> *mut sift_abi::PgNode => pg::make_const(INT8OID, -1, 0, 8, v as usize, false, true));
 pg_function!(safe make_int4_const(v: i32) -> *mut sift_abi::PgNode => pg::make_const(INT4OID, -1, 0, 4, v as usize, false, true));

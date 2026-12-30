@@ -150,8 +150,8 @@ pub use crate::host::{
 };
 pub use crate::pg::externs::{
     MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
-    UnlockRelationOid, UnregisterSnapshot, bms_is_member, bms_next_member, index_close,
-    sift_crc32c, sift_manifest_new_gen,
+    UnlockRelationOid, UnregisterSnapshot, bms_is_member, index_close, sift_crc32c,
+    sift_manifest_new_gen,
 };
 #[inline]
 pub unsafe fn sift_part_granule_dir(

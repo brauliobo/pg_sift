@@ -14,22 +14,14 @@ use sift_pg_base::guard::opt_slice;
 use sift_vec::VEC_WORDS;
 fn dict_search(d: DictView<'_>, p: &[u8], len: u32, strict: bool) -> u32 {
     let needle = &p[..len as usize];
-    let (mut lo, mut hi) = (0u32, d.n());
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let entry = d.entry(mid as usize);
-        let before = if strict {
+    sift_host::sort::partition_point_usize(0, d.n() as usize, |mid| {
+        let entry = d.entry(mid);
+        if strict {
             entry <= needle
         } else {
             entry < needle
-        };
-        if before {
-            lo = mid + 1;
-        } else {
-            hi = mid;
         }
-    }
-    lo
+    }) as u32
 }
 pub unsafe fn code_range(
     r: &CSiftAggRows,

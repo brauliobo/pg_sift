@@ -90,7 +90,10 @@ fn pcontrib_in_order_stream_avoids_scsort_and_second_copy() {
 fn pcontrib_sorted_with_single_part_or_dup_skips_scsort_but_compacts() {
     // Single-part key followed by multi-part key in ascending order.
     let mut st = PcontribOrderState::default();
-    assert_eq!(st.observe_push(None, 0, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(
+        st.observe_push(None, 0, 10),
+        PcontribPushAction::AppendOrdered
+    );
     assert_eq!(
         st.observe_push(Some((0, 10)), 1, 10),
         PcontribPushAction::AppendOrdered
@@ -100,11 +103,17 @@ fn pcontrib_sorted_with_single_part_or_dup_skips_scsort_but_compacts() {
         PcontribPushAction::AppendOrdered
     );
     assert_eq!(st.finish_plan(3, true), PcontribFinishPlan::SortedCompact);
-    assert_eq!(st.finish_plan(3, false), PcontribFinishPlan::ZeroCopyInPlace);
+    assert_eq!(
+        st.finish_plan(3, false),
+        PcontribFinishPlan::ZeroCopyInPlace
+    );
 
     // Duplicate (key_ord, part_id) in sorted order.
     let mut st2 = PcontribOrderState::default();
-    assert_eq!(st2.observe_push(None, 0, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(
+        st2.observe_push(None, 0, 10),
+        PcontribPushAction::AppendOrdered
+    );
     assert_eq!(
         st2.observe_push(Some((0, 10)), 0, 10),
         PcontribPushAction::AppendOrdered
@@ -120,7 +129,10 @@ fn pcontrib_sorted_with_single_part_or_dup_skips_scsort_but_compacts() {
 #[test]
 fn pcontrib_out_of_order_spills_to_external_sort() {
     let mut st = PcontribOrderState::default();
-    assert_eq!(st.observe_push(None, 5, 10), PcontribPushAction::AppendOrdered);
+    assert_eq!(
+        st.observe_push(None, 5, 10),
+        PcontribPushAction::AppendOrdered
+    );
     assert_eq!(
         st.observe_push(Some((5, 10)), 2, 10),
         PcontribPushAction::SpillToSort
@@ -268,7 +280,10 @@ fn bench_pcw_finish_zero_copy_vs_sort_and_recopy() {
     blob_pool.extend_from_slice(&opt_dir_off.to_le_bytes());
     let opt_us = t_opt.elapsed().as_micros();
 
-    assert_eq!(blob_pool, dst_blob, "ZeroCopyInPlace output must be bit-identical");
+    assert_eq!(
+        blob_pool, dst_blob,
+        "ZeroCopyInPlace output must be bit-identical"
+    );
     eprintln!(
         "[bench] pcw_finish N={N} ({nentries} entries, 6.4MiB): sort+recopy={base_us}us vs zero_copy_in_place={opt_us}us"
     );
@@ -469,8 +484,14 @@ fn em_span_coalescing_matches_per_cube_copy_and_benchmarks_speedup() {
     }
     let opt_us = t_opt.elapsed().as_micros();
 
-    assert_eq!(opt_out, base_out, "coalesced em payload must be byte-identical");
-    assert_eq!(opt_offs, base_offs, "coalesced em offsets must be identical");
+    assert_eq!(
+        opt_out, base_out,
+        "coalesced em payload must be byte-identical"
+    );
+    assert_eq!(
+        opt_offs, base_offs,
+        "coalesced em offsets must be identical"
+    );
     // 20,000 old + 200 fresh (100 merged, 100 inserted):
     // <= 201 old spans + 100 fresh spans = <= 301 total calls (vs 20,000 baseline calls).
     let old_spans_upper = (N_OLD / STEP) + 1;

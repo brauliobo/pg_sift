@@ -283,7 +283,7 @@ fn phrase_prepare(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), SiftSta
             sift_host::sort::sort_by_key(&mut order[..], |&j| {
                 (df[*ph_leaf.add(j as usize) as usize], j)
             });
-            ptr::copy_nonoverlapping(order.as_ptr(), ph.order, nt);
+            sift_pg_base::guard::copy_opt(order.as_ptr(), ph.order, nt);
             for s in 0..ns {
                 let mut ok = true;
                 for j in 0..nt {

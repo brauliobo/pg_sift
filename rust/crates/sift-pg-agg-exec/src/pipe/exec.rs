@@ -665,8 +665,8 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
         let sp = &*pr.spec;
         let nkeys = (sp.nkeys.max(0) as usize).max(1);
         let nvec = spec_nvec(sp).max(1);
-        ptr::copy_nonoverlapping(pr.key_slot, cr.key_slot, nkeys);
-        ptr::copy_nonoverlapping(pr.arg_slot, cr.arg_slot, nvec);
+        sift_pg_base::guard::copy_opt(pr.key_slot, cr.key_slot, nkeys);
+        sift_pg_base::guard::copy_opt(pr.arg_slot, cr.arg_slot, nvec);
         for l in 0..=cr.ndims {
             let _ = crate::abi::handles::sift_agg_pipe_level_of(c, l);
         }

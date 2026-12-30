@@ -23,7 +23,7 @@ pub fn lower_bound_io<R: DerivedRecReader>(
     if n == 0 {
         return Ok(0);
     }
-    let mut lo = 0usize;
+    let lo = 0usize;
     let mut hi = n;
     if hint_valid {
         if hint_gen == target_gen {
@@ -38,15 +38,9 @@ pub fn lower_bound_io<R: DerivedRecReader>(
         }
         hi = hint_pos.min(n);
     }
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if rec_key_fields(&reader.get_raw(mid)?).0 < target_gen {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Ok(lo)
+    sift_host::sort::try_partition_point_usize(lo, hi, |mid| {
+        Ok(rec_key_fields(&reader.get_raw(mid)?).0 < target_gen)
+    })
 }
 
 /// Binary search for granule `g` of `src_gen` in a granule-linked ledger (`sift_derived_granule_record`).
@@ -56,18 +50,10 @@ pub fn granule_record_pos_io<R: DerivedRecReader>(
     src_gen: u64,
     g: u32,
 ) -> Result<usize, SiftError> {
-    let mut lo = 0usize;
-    let mut hi = n;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+    sift_host::sort::try_partition_point_usize(0, n, |mid| {
         let (sg, _, gran, span) = rec_key_fields(&reader.get_raw(mid)?);
-        if sg < src_gen || (sg == src_gen && u64::from(gran) + u64::from(span) <= u64::from(g)) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Ok(lo)
+        Ok(sg < src_gen || (sg == src_gen && u64::from(gran) + u64::from(span) <= u64::from(g)))
+    })
 }
 
 /// Checks if two ledgers have identical `(derived_gen, payload_slice, part.nbytes)` sequences

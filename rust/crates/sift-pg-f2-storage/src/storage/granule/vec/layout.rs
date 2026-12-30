@@ -370,7 +370,7 @@ pub(super) fn vec_cursor_key_present_impl(
                 } else {
                     cur.keyp_idx
                 };
-                let mut hi = kp.count as u32;
+                let hi = kp.count as u32;
                 sift_pg_base::guard::opt_slice_mut(out_mask, SIFT_VEC_WORDS)
                     .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 if kp.mode != SIFT_KP_ARRAY16 {
@@ -383,14 +383,11 @@ pub(super) fn vec_cursor_key_present_impl(
                         *out_mask.add((nrows >> 6) as usize) = (1u64 << (nrows & 63)) - 1;
                     }
                 }
-                while lo < hi {
-                    let m = lo + (hi - lo) / 2;
-                    if *rows.add(m as usize) < row_off {
-                        lo = m + 1;
-                    } else {
-                        hi = m;
-                    }
-                }
+                lo += sift_pg_base::guard::opt_slice(
+                    rows.add(lo as usize),
+                    hi.saturating_sub(lo) as usize,
+                )
+                .partition_point(|&r| r < row_off) as u32;
                 let end = row_off as u32 + nrows as u32;
                 while lo < kp.count as u32 && ((*rows.add(lo as usize)) as u32) < end {
                     let d = ((*rows.add(lo as usize)) - row_off) as usize;

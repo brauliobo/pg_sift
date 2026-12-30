@@ -19,16 +19,9 @@ pub fn page_block(sr: &CStreamReader, lpage: u32, hint: &mut i32) -> u32 {
     let mut lo = *hint;
     unsafe {
         if lpage < *sr.pagestart.add(lo as usize) || lpage >= *sr.pagestart.add((lo + 1) as usize) {
-            let mut hi = sr.nextents - 1;
-            lo = 0;
-            while lo < hi {
-                let mid = (lo + hi + 1) / 2;
-                if *sr.pagestart.add(mid as usize) <= lpage {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
-            }
+            lo = sift_pg_base::guard::opt_slice(sr.pagestart, sr.nextents as usize)
+                .partition_point(|&ps| ps <= lpage)
+                .saturating_sub(1) as i32;
             *hint = lo;
         }
         let ext = *sr.extents.add(lo as usize);

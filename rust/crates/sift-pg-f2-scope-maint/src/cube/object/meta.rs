@@ -508,39 +508,27 @@ unsafe fn l2_find_ordinal(
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let nf = (m.keydir.len / 8) as u32;
-        let (mut lo, mut hi) = (0u32, nf);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = crate::cube::common::lower_bound_u32(nf, |mid| {
             let fence: i64 =
                 crate::f2::cube::read_pod(ptr::from_ref(&m.keydir), u64::from(mid) * 8)?;
-            if fence <= scope_key {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(fence <= scope_key)
+        })?;
         if lo == 0 {
             return Ok(u32::MAX);
         }
-        let f = lo - 1;
-        lo = f * SIFT_SCOPE_KEY_BLOCK;
-        hi = m.hdr.nkeys.min(lo + SIFT_SCOPE_KEY_BLOCK);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let mut scratch = SiftScopeL2RootC::default();
-            let dst = if !out.is_null() { out } else { &mut scratch };
-            let r = root_at(m, mid, dst)?;
-            let rk = (*r).scope_key;
-            if rk == scope_key {
-                return Ok(mid);
-            }
-            if rk < scope_key {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(u32::MAX)
+        let start = (lo - 1) * SIFT_SCOPE_KEY_BLOCK;
+        let end = m.hdr.nkeys.min(start + SIFT_SCOPE_KEY_BLOCK);
+        Ok(
+            match sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
+                let mut scratch = SiftScopeL2RootC::default();
+                let dst = if !out.is_null() { out } else { &mut scratch };
+                let r = root_at(m, mid as u32, dst)?;
+                Ok((*r).scope_key.cmp(&scope_key))
+            })? {
+                Ok(mid) => mid as u32,
+                Err(_) => u32::MAX,
+            },
+        )
     }
 }
 pub unsafe fn sift_rs_f2a_scope_l2_find_ord(

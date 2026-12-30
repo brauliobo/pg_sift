@@ -14,8 +14,8 @@ use crate::plan::cost::model::sift_card_mean;
 use crate::plan::unnest::exists::plan::unnest_tests_beside_inner;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_SAOP as TAG_SAOP, bms_next_member, bms_num_members, bms_singleton_member, lappend,
-    list_member_ptr, node_inspect, pg_globals,
+    UNNEST_TAG_SAOP as TAG_SAOP, bms_num_members, bms_singleton_member, lappend, list_member_ptr,
+    node_inspect, pg_globals,
 };
 use crate::plan::unnest::host_plan::{
     agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_card_view,
@@ -533,8 +533,9 @@ pub(crate) fn unnest_upper_paths_impl(
     if bms_num_members(base)? != 2 {
         return Ok(());
     }
-    let a = bms_next_member(base, -1)?;
-    let b = bms_next_member(base, a)?;
+    let mut it = unsafe { sift_pg_base::pg::ast::bms_iter(base.cast()) };
+    let a = it.next().unwrap_or(-1);
+    let b = it.next().unwrap_or(-1);
     let mut gr = requests::PlanAction::default();
     gr.arg0 = root.cast();
     let group_exprs = gr.execute(23)?.arg0;

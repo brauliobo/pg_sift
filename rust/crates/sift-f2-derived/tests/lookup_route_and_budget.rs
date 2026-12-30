@@ -21,8 +21,14 @@ fn route_cap_policy_retains_16k_and_50k_segments() {
     let old_rdep_64mb = ((64 * 1024 * 1024u64) / 2)
         .max(256 * 1024)
         .min(16 * 1024 * 1024);
-    assert!(16_782 > old_cap_2mb, "baseline 2MiB cap dropped 16_782 segs");
-    assert!(50_000 > old_cap_4mb, "baseline 4MiB cap dropped 50_000 segs");
+    assert!(
+        16_782 > old_cap_2mb,
+        "baseline 2MiB cap dropped 16_782 segs"
+    );
+    assert!(
+        50_000 > old_cap_4mb,
+        "baseline 4MiB cap dropped 50_000 segs"
+    );
     assert_eq!(old_rdep_64mb, 16 * 1024 * 1024);
 
     for &budget in &budgets {
@@ -154,4 +160,3 @@ fn merge_slot_rdep_decision_edge_cases_and_benchmark() {
         "[bench merge_slot] full_opens: before={before_full_opens} after={after_full_opens} (header_only={after_header_opens}) | ref_probes: before={before_ref_probes} after={after_ref_probes} ({before_us}us -> {after_us}us)"
     );
 }
-

@@ -7,10 +7,9 @@ use crate::planner_maintenance::plan::ast::{
     NT_BITMAPOR, NT_BITMAPORPATH, NT_BOOLEXPR, NT_CONST, NT_INDEXPATH, NT_NULLTEST, NT_OPEXPR,
     NT_PARAM, NT_SAOP, NT_VAR, SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN,
     SIFT_AT_NOTNULL, SIFT_ATTR_MAXCOLS, SIFT_PUSHDOWN_OFF, bms_add_member, bms_is_member,
-    bms_is_singleton, bms_next_member, bms_singleton_member, copy_object, index_clause_info,
-    list_append, list_len, list_nth, list_nth_oid, list_truncate, make_int8_blob_const,
-    make_int8_const, make_oid_const, node_inspect, planner_globals, root_info, strip_implicit,
-    strip_relabel,
+    bms_is_singleton, bms_singleton_member, copy_object, index_clause_info, list_append, list_len,
+    list_nth, list_nth_oid, list_truncate, make_int8_blob_const, make_int8_const, make_oid_const,
+    node_inspect, planner_globals, root_info, strip_implicit, strip_relabel,
 };
 use crate::planner_maintenance::plan_match::rinfo_pushable;
 use core::ptr;
@@ -418,12 +417,7 @@ pub(crate) fn scan_semi_tests(
     let mut semi = ptr::null_mut();
     let mut rels = ptr::null_mut();
     let mut sel = 1.0f64;
-    let mut idx = -1i32;
-    loop {
-        idx = bms_next_member(rel_info.eclasses, idx)?;
-        if idx < 0 {
-            break;
-        }
+    for idx in unsafe { sift_pg_base::pg::ast::bms_iter(rel_info.eclasses.cast()) } {
         let ec = list_nth(ri.classes, idx as usize);
         let eci = host::class_info(ec);
         if eci.has_const || eci.broken || list_len(eci.members) != 2 {

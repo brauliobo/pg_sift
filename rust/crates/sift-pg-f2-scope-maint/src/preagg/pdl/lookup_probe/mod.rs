@@ -99,12 +99,7 @@ pub(super) fn lookup_qual_fits(
     slot: *mut sift_abi::HostSlot,
 ) -> Result<bool, SiftError> {
     let r = unsafe { &*(&raw const (*c).r).cast::<CPdlListLookupResolved>() };
-    let mut att = -1;
-    loop {
-        att = bms_next(r.where_value_atts, att);
-        if att < 0 {
-            break;
-        }
+    for att in unsafe { sift_pg_base::pg::ast::bms_iter(r.where_value_atts.cast()) } {
         let ga = sift_pdl_pg_slot_getattr(i64::from(att), slot.cast())?;
         if ga.1 == 0 {
             let sz = sift_pdl_pg_toast_raw_datum_size(ga.0)?;

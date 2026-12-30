@@ -478,8 +478,7 @@ pub(crate) unsafe fn sift_store_bitmap(
 ) -> c_int {
     unsafe {
         let mut cnt = 0;
-        let mut m = sift_pg_base::pg::externs::bms_next_member(set, -1);
-        while m >= 0 {
+        for m in sift_pg_base::pg::ast::bms_iter(set.cast()) {
             if m >= limit {
                 *overflow = true;
             } else if !dst.is_null() {
@@ -488,7 +487,6 @@ pub(crate) unsafe fn sift_store_bitmap(
             } else {
                 cnt += 1;
             }
-            m = sift_pg_base::pg::externs::bms_next_member(set, m);
         }
         cnt
     }

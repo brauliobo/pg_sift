@@ -386,12 +386,7 @@ pub(super) fn take_stamps(
 pub(super) fn where_attrs_mask(qual: *mut sift_abi::PgList) -> Result<u64, SiftError> {
     let attnos = sift_pdl_pg_pull_varattnos(qual.cast(), ptr::null_mut())?;
     let mut mask = 0u64;
-    let mut x = -1;
-    loop {
-        x = bms_next(attnos, x);
-        if x < 0 {
-            break;
-        }
+    for x in unsafe { sift_pg_base::pg::ast::bms_iter(attnos.cast()) } {
         let col = x + PDL_FIRST_LOW_ATTNO;
         if col <= 0 || col > 64 {
             bms_free_pg(attnos)?;

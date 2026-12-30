@@ -327,15 +327,16 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
             if lo < sp[0] {
                 lo = sp[0];
             }
-            while lo < hi && taken < win {
-                let want = sift_f2as_pg_store_pf_granule_wanted(p, lo, &mut *err);
+            let take = (hi.saturating_sub(lo) as usize).min(win.saturating_sub(taken)) as u32;
+            for g in lo..lo + take {
+                let want = sift_f2as_pg_store_pf_granule_wanted(p, g, &mut *err);
                 return_on_error!(err);
                 if want {
-                    spans.push(lo);
+                    spans.push(g);
                 }
-                lo += 1;
-                taken += 1;
             }
+            lo += take;
+            taken += take as usize;
             pf_g = lo;
             if pf_g >= hi {
                 pf_span += 1;

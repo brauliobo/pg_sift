@@ -51,28 +51,14 @@ fn above_range(km: &SiftKeyMarksC, g: u32, r: &SiftMarkRangeC) -> bool {
     }
 }
 fn first_not_below(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
-    let (mut lo, mut hi) = (0u32, km.ngranules);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if below_range(km, mid, r) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, km.ngranules as usize, |mid| {
+        below_range(km, mid as u32, r)
+    }) as u32
 }
 fn first_above(km: &SiftKeyMarksC, r: &SiftMarkRangeC) -> u32 {
-    let (mut lo, mut hi) = (0u32, km.ngranules);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if above_range(km, mid, r) {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, km.ngranules as usize, |mid| {
+        !above_range(km, mid as u32, r)
+    }) as u32
 }
 pub unsafe fn sift_key_marks_spans(
     km: *const SiftKeyMarksC,
@@ -175,17 +161,10 @@ pub(crate) unsafe fn sift_key_marks_list_spans(
         let (mut at, mut n) = (0u64, 0usize);
         let start_g = first_not_below(k, &lead.row);
         for g in start_g..end_g {
-            let (mut lo, mut hi) = (at, total);
-            while lo < hi {
-                let m = lo + (hi - lo) / 2;
+            at = sift_host::sort::partition_point_u64(at, total, |m| {
                 let r = lead_range(pl, m, k.key_bytes);
-                if above_range(k, g, &r) {
-                    lo = m + 1;
-                } else {
-                    hi = m;
-                }
-            }
-            at = lo;
+                above_range(k, g, &r)
+            });
             if at == total {
                 break;
             }

@@ -372,12 +372,7 @@ pub(crate) unsafe fn rescan_begin_impl(
             return ptr::null_mut();
         }
         sc.nleaf = 0;
-        let mut leaf = -1i32;
-        loop {
-            leaf = crate::common::bms_next_member(sc.leaves, leaf);
-            if leaf < 0 {
-                break;
-            }
+        for leaf in sift_pg_base::pg::ast::bms_iter(sc.leaves.cast()) {
             if leaf == sc.key0 {
                 sc.key_pos = sc.nleaf;
             }

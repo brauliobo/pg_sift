@@ -109,16 +109,10 @@ impl SampleSpanMap {
     /// Maps a sample ordinal `pos < self.nblocks` to its virtual block number.
     #[must_use]
     pub fn vblock_at(&self, pos: u32) -> u32 {
-        let mut lo = 0usize;
-        let mut hi = self.spans.len() - 1;
-        while lo < hi {
-            let mid = lo + (hi - lo).div_ceil(2);
-            if self.spans[mid].prefix <= u64::from(pos) {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
+        let lo = self
+            .spans
+            .partition_point(|s| s.prefix <= u64::from(pos))
+            .saturating_sub(1);
         self.spans[lo].lo + (u64::from(pos) - self.spans[lo].prefix) as u32
     }
 }

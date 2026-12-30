@@ -1,5 +1,4 @@
 use crate::c::{sift_host_alloc, sift_host_limit_get};
-use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -166,30 +165,26 @@ pub unsafe fn find_member(
         } else {
             sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize)
         };
-        let (mut lo, mut hi) = (0usize, nm);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let m = &*node.members.add(mid);
+        match sift_pg_base::guard::opt_slice(node.members, nm).binary_search_by(|m| {
             let m_bytes = if m.len <= 0 || m.key.is_null() {
                 &[]
             } else {
                 sift_pg_base::guard::opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize)
             };
-            let ord = m_bytes
+            m_bytes
                 .len()
                 .cmp(&key_bytes.len())
-                .then_with(|| m_bytes.cmp(key_bytes));
-            match ord {
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-                Ordering::Equal => {
-                    sift_pg_base::guard::write_opt(pos, mid as i32);
-                    return node.members.add(mid);
-                }
+                .then_with(|| m_bytes.cmp(key_bytes))
+        }) {
+            Ok(mid) => {
+                sift_pg_base::guard::write_opt(pos, mid as i32);
+                node.members.add(mid)
+            }
+            Err(lo) => {
+                sift_pg_base::guard::write_opt(pos, lo as i32);
+                ptr::null_mut()
             }
         }
-        sift_pg_base::guard::write_opt(pos, lo as i32);
-        ptr::null_mut()
     }
 }
 pub unsafe fn sift_rs_shred_spec_parse(

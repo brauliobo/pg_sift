@@ -496,15 +496,7 @@ pub unsafe fn sift_cseg_unit_lower_bound(s: &SiftColSegmentC, sb: u32) -> u32 {
         }
         lo = if hi >= step { hi - step + 1 } else { 0 };
     }
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if dir[mid as usize].id < sb {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    lo + dir[lo as usize..hi as usize].partition_point(|e| e.id < sb) as u32
 }
 pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 {
     unsafe {

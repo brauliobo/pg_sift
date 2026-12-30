@@ -54,7 +54,10 @@ fn part_local_gated_by_allow_flag() {
 
 #[test]
 fn fold_part_local_roots_matches_full_merge() {
-    assert_eq!(fold_part_local_roots([], true), Some(PartLocalRootMeta::default()));
+    assert_eq!(
+        fold_part_local_roots([], true),
+        Some(PartLocalRootMeta::default())
+    );
     assert_eq!(
         fold_part_local_roots([PartLocalRootInput::default()], true),
         Some(PartLocalRootMeta::default())
@@ -101,10 +104,8 @@ fn merge_sorted_sources_heap_and_cache_equivalence() {
         vec![(-10, 600)],
         vec![(3, 700), (9, 701), (25, 702)],
     ];
-    let mut read_counts: Vec<Vec<usize>> = sources
-        .iter()
-        .map(|s| vec![0usize; s.len() + 1])
-        .collect();
+    let mut read_counts: Vec<Vec<usize>> =
+        sources.iter().map(|s| vec![0usize; s.len() + 1]).collect();
     let mut got: Vec<(u32, usize, u32, i64, u32)> = Vec::new();
     let ndst = merge_sorted_sources(
         sources.len(),
@@ -432,7 +433,9 @@ fn streaming_crc32c_matches_oneshot_across_arbitrary_splits() {
 
     // Benchmark 4 MiB payload across 64 KiB windows: full_raw buffer copy vs streaming update.
     let total = 4 * 1024 * 1024usize;
-    let payload: Vec<u8> = (0..total).map(|i| (i.wrapping_mul(37) & 0xFF) as u8).collect();
+    let payload: Vec<u8> = (0..total)
+        .map(|i| (i.wrapping_mul(37) & 0xFF) as u8)
+        .collect();
     let win = 64 * 1024usize;
 
     let t_buf = Instant::now();

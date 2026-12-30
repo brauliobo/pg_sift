@@ -151,12 +151,9 @@ pub(crate) unsafe fn sift_r3_host_bms_add(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_host_bms_next(bms: *const sift_abi::PgBitmapset, prev: i32) -> i32 {
-    unsafe {
-        (i64::from(super::pg_syms::bms_next_member(
-            bms.cast(),
-            (i64::from(prev)) as c_int,
-        )) as u64) as i32
-    }
+    unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }
+        .find(|&x| x > prev)
+        .unwrap_or(-1)
 }
 pub unsafe extern "C" fn sift_store_immutable_extents(
     index: *mut HostRel,

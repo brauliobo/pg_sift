@@ -10,7 +10,6 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::{align8_u64, palloc_in};
-use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;

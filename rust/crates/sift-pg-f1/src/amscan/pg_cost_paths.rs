@@ -94,9 +94,6 @@ pub(super) fn scope_journal_managed(oid: u32) -> Result<bool, SiftError> {
     unsafe { sift_rs_scope_journal_managed(oid, &mut out) }?;
     Ok(out)
 }
-pub(super) unsafe fn bms_next(bms: *mut sift_abi::PgBitmapset, prev: i32) -> i32 {
-    unsafe { pg::bms_next_member(bms.cast(), prev) }
-}
 pub(super) unsafe fn pull_varattnos(
     bm: *mut sift_abi::PgNode,
     node: *mut sift_abi::PgNode,

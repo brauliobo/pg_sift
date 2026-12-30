@@ -63,21 +63,19 @@ pub unsafe fn sift_rs_f2a_v3_part_owner_at(
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
         let target_off = runs_base_off(&info.root_v3) + u64::from(i) * run_sz;
-        let (mut lo, mut hi) = (0u64, info.root_v3.npartitions);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        *out = 0;
+        let _ = sift_host::sort::try_binary_search_u64(0, info.root_v3.npartitions, |mid| {
             let sp: ScopePartitionV3C =
                 crate::f2::cube::read_pod(info.part_dir, info.root_v3.directory_off + mid * p_sz)?;
             if target_off < sp.generation_runs_off {
-                hi = mid;
+                Ok(Ordering::Greater)
             } else if target_off >= sp.generation_runs_off + sp.generation_runs_count * run_sz {
-                lo = mid + 1;
+                Ok(Ordering::Less)
             } else {
                 *out = sp.partition_id;
-                return Ok(());
+                Ok(Ordering::Equal)
             }
-        }
-        *out = 0;
+        })?;
         Ok(())
     }
 }
@@ -120,17 +118,11 @@ unsafe fn v3_find_run_in_part(
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(8);
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
-        let (mut lo, mut hi) = (0u64, sp.generation_runs_count);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = sift_host::sort::try_partition_point_u64(0, sp.generation_runs_count, |mid| {
             let run: ScopeGenerationRunV3C =
                 crate::f2::cube::read_pod(part_dir, sp.generation_runs_off + mid * run_sz)?;
-            if run.local_base + u64::from(run.granule_count) <= gidx {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(run.local_base + u64::from(run.granule_count) <= gidx)
+        })?;
         if lo < sp.generation_runs_count {
             *run_out = crate::f2::cube::read_pod(part_dir, sp.generation_runs_off + lo * run_sz)?;
             return Ok(gidx >= run_out.local_base
@@ -149,26 +141,21 @@ unsafe fn v3_part_dir_find_at_inner(
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(9);
         let info = query_v3_info(m);
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
-        let mut lo = 0u64;
-        let mut hi = info.root_v3.npartitions;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        match sift_host::sort::try_binary_search_u64(0, info.root_v3.npartitions, |mid| {
             sift_f2a_bytes_read(
                 info.part_dir,
                 info.root_v3.directory_off + mid * p_sz,
                 p_sz,
                 ptr::from_mut(out).cast(),
             )?;
-            match out.partition_id.cmp(&partition_id) {
-                Ordering::Equal => {
-                    sift_pg_base::guard::write_opt(pidx_out, mid);
-                    return Ok(true);
-                }
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
+            Ok(out.partition_id.cmp(&partition_id))
+        })? {
+            Ok(mid) => {
+                sift_pg_base::guard::write_opt(pidx_out, mid);
+                Ok(true)
             }
+            Err(_) => Ok(false),
         }
-        Ok(false)
     }
 }
 pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(

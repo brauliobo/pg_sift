@@ -8,9 +8,9 @@ pub(crate) use crate::pg::externs::{
     BufferGetBlockNumber, ConditionalLockPage, FreeErrorData, FreeExecutorState,
     GetCurrentSubTransactionId, GetCurrentTimestamp, GetUserId, IndexGetRelation,
     MemoryContextDelete, RecoveryInProgress, UnlockPage, UnlockReleaseBuffer, bms_is_member,
-    bms_is_subset, bms_next_member, clamp_row_est, construct_array, get_element_type,
-    get_func_name, get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_relkind,
-    index_close, pfree, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
+    bms_is_subset, clamp_row_est, construct_array, get_element_type, get_func_name,
+    get_op_opfamily_strategy, get_opclass_family, get_rel_name, get_rel_relkind, index_close,
+    pfree, pgstat_progress_parallel_incr_param, pgstat_progress_update_multi_param,
     pgstat_progress_update_param, relation_close, table_close, try_relation_open,
 };
 pub(crate) use crate::pg::server::{

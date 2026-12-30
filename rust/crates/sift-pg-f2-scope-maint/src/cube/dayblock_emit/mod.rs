@@ -135,10 +135,7 @@ unsafe fn first_of_key(
     size: u64,
     key_ord: u32,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut lo = 0u32;
-    let mut hi = cnt;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+    crate::cube::common::lower_bound_u32(cnt, |mid| {
         let mut ko = 0u32;
         unsafe {
             sift_f2a_bytes_read(
@@ -148,13 +145,8 @@ unsafe fn first_of_key(
                 ptr::from_mut(&mut ko).cast(),
             )
         }?;
-        if ko < key_ord {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Ok(lo)
+        Ok(ko < key_ord)
+    })
 }
 unsafe fn copy_dayblock_run(
     s: *const crate::cube::abi::SiftScopeSectionC,

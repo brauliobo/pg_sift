@@ -116,20 +116,16 @@ fn two_par_worker_state_equivalence_and_bench() {
         if gi % RESET_EVERY == 0 {
             if gi > 0 {
                 assert_eq!(worker.ngroups, ref_map.len());
-                let mut got_map: BTreeMap<
-                    Vec<u8>,
-                    (u32, [RawTwoKey; NKEYS], [RawAggAcc; NAGGS]),
-                > = BTreeMap::new();
+                let mut got_map: BTreeMap<Vec<u8>, (u32, [RawTwoKey; NKEYS], [RawAggAcc; NAGGS])> =
+                    BTreeMap::new();
                 for g in 0..worker.ngroups {
                     let v = worker.valids[g];
-                    let ks: [RawTwoKey; NKEYS] =
-                        worker.raw_keys[g * NKEYS..(g + 1) * NKEYS]
-                            .try_into()
-                            .unwrap();
-                    let acs: [RawAggAcc; NAGGS] =
-                        worker.raw_accs[g * NAGGS..(g + 1) * NAGGS]
-                            .try_into()
-                            .unwrap();
+                    let ks: [RawTwoKey; NKEYS] = worker.raw_keys[g * NKEYS..(g + 1) * NKEYS]
+                        .try_into()
+                        .unwrap();
+                    let acs: [RawAggAcc; NAGGS] = worker.raw_accs[g * NAGGS..(g + 1) * NAGGS]
+                        .try_into()
+                        .unwrap();
                     ref_kb.clear();
                     ref_kb.push(KeyPart::Word(u64::from_le_bytes(
                         ks[0][..8].try_into().unwrap(),
@@ -226,14 +222,7 @@ fn two_par_worker_state_equivalence_and_bench() {
     );
     assert!(exact_ok);
     assert_eq!(worker.ngroups, TWO_PAR_REDUCE_MAX_GROUPS);
-    let one_more_ok = worker.reduce_gran(
-        1,
-        1,
-        1,
-        true,
-        |_, _| unreachable!(),
-        combine_raw_acc,
-    );
+    let one_more_ok = worker.reduce_gran(1, 1, 1, true, |_, _| unreachable!(), combine_raw_acc);
     assert!(!one_more_ok);
     assert_eq!(worker.ngroups, TWO_PAR_REDUCE_MAX_GROUPS);
 }

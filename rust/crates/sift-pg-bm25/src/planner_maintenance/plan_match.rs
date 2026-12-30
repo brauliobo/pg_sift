@@ -5,10 +5,10 @@ use crate::planner_maintenance::plan::ast::{
     NT_FUNCEXPR, NT_GATHER, NT_GATHERMERGE, NT_INCREMENTALSORT, NT_LIMIT, NT_MERGEAPPEND,
     NT_OPEXPR, NT_PARAM, NT_RESTRICTINFO, NT_RESULT, NT_SAOP, NT_VAR, SIFT_PRIV_GROUP, SIFT_PRIV_K,
     SIFT_PRIV_KEYOPS, SIFT_PRIV_LATE, SIFT_PRIV_MODE, SIFT_PRIV_TIES, TEXTOID, bms_is_empty,
-    bms_is_member, bms_is_subset, bms_next_member, bms_singleton_member, catalog_oids, idx_info,
-    list_append, list_concat, list_len, list_nth, list_nth_int, list_set_nth, list_set_nth_int,
-    make_bool_const, make_int4_const, make_int8_const, make_oid_const, node_equal, node_inspect,
-    planner_globals, root_info, strip_relabel,
+    bms_is_member, bms_is_subset, bms_singleton_member, catalog_oids, idx_info, list_append,
+    list_concat, list_len, list_nth, list_nth_int, list_set_nth, list_set_nth_int, make_bool_const,
+    make_int4_const, make_int8_const, make_oid_const, node_equal, node_inspect, planner_globals,
+    root_info, strip_relabel,
 };
 use crate::planner_maintenance::planner;
 use core::cell::Cell;
@@ -464,12 +464,7 @@ pub(crate) fn joined_limit(
     let rinfo = crate::planner_maintenance::plan::ast::root_info(root);
     let rel_info = host::rel_info(rel);
     let mut pass = kept;
-    let mut x = -1i32;
-    loop {
-        x = bms_next_member(rinfo.baserels, x)?;
-        if x < 0 {
-            break;
-        }
+    for x in unsafe { sift_pg_base::pg::ast::bms_iter(rinfo.baserels.cast()) } {
         let other = host::range_info(root, x as u64);
         if other.rel.is_null()
             || other.rel == rel

@@ -416,7 +416,9 @@ request!(
                 a.arg1.cast(),
             ))
         } else {
-            sift_pg_base::pg::externs::bms_next_member(a.arg0.cast(), a.index0)
+            sift_pg_base::pg::ast::bms_iter(a.arg0.cast())
+                .find(|&x| x > a.index0)
+                .unwrap_or(-1)
         };
         SiftStatus::Ok
     }

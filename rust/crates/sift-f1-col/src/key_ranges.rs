@@ -2,16 +2,7 @@
 
 #[inline]
 pub fn range_of_key(bounds: &[i64], key: i64) -> usize {
-    let (mut lo, mut hi) = (0usize, bounds.len());
-    while lo < hi {
-        let mid = (lo + hi) / 2;
-        if key <= bounds[mid] {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo
+    bounds.partition_point(|&b| b < key)
 }
 
 /// Computes strictly-increasing upper range boundaries from a sorted sample.

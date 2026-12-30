@@ -47,8 +47,7 @@ impl SynthCandSet {
 
     fn first_for(&self, recs: &[SynthDelRec], tid: u64) -> u32 {
         let mut h = (fmix64(tid) as usize) & self.mask;
-        while self.slots[h] != 0
-            && recs[self.ord[(self.slots[h] - 1) as usize] as usize].tid != tid
+        while self.slots[h] != 0 && recs[self.ord[(self.slots[h] - 1) as usize] as usize].tid != tid
         {
             h = (h + 1) & self.mask;
         }

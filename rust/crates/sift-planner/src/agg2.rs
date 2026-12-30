@@ -87,23 +87,14 @@ pub(crate) const fn asof_qualifies(
 /// otherwise finds the first index where `(key[i], ts[i]) > (k, t)`.
 #[inline]
 pub fn asof_lower_bound(keys: &[i64], ts: &[i64], k: i64, t: i64, inclusive_above: bool) -> usize {
-    let mut lo = 0usize;
-    let mut hi = keys.len().min(ts.len());
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
+    sift_host::sort::partition_point_usize(0, keys.len().min(ts.len()), |mid| {
         let cmp = asof_cmp2(keys[mid], ts[mid], k, t);
-        let go_right = if inclusive_above {
+        if inclusive_above {
             cmp == Ordering::Less
         } else {
             cmp != Ordering::Greater
-        };
-        if go_right {
-            lo = mid + 1;
-        } else {
-            hi = mid;
         }
-    }
-    lo
+    })
 }
 
 /// Closed inclusive bounds `[lo, hi]` for a period dimension row after stepping open bounds inward.

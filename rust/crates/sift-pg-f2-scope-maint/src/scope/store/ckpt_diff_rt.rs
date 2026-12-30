@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 sift_f2b_hook_checkpoint_diff_free(&raw mut d);
                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
             }
-            ptr::copy_nonoverlapping(d.members, p, tk as usize);
+            sift_pg_base::guard::copy_opt(d.members, p, tk as usize);
             p
         } else {
             ptr::null_mut()

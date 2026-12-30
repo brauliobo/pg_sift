@@ -59,12 +59,7 @@ pub(super) fn map_leaves(heap: *const sift_abi::HostRel, base: &mut CDerivedBase
                 *base.leaf.add(att as usize) = (*att_first.add(a as usize)) as i16;
             }
         }
-        let mut bit = -1;
-        loop {
-            bit = bms_next(base.required.cast(), bit);
-            if bit < 0 {
-                break;
-            }
+        for bit in sift_pg_base::pg::ast::bms_iter(base.required.cast()) {
             let att = bit + PDL_FIRST_LOW_ATTNO;
             if att <= 0 || *base.leaf.add(att as usize) < 0 {
                 return false;
@@ -86,12 +81,7 @@ pub(super) fn required_columns(
     leaf: *const i16,
 ) -> Result<String, SiftError> {
     let mut out = String::new();
-    let mut bit = -1;
-    loop {
-        bit = bms_next(required, bit);
-        if bit < 0 {
-            break;
-        }
+    for bit in unsafe { sift_pg_base::pg::ast::bms_iter(required.cast()) } {
         let att = bit + PDL_FIRST_LOW_ATTNO;
         if !leaf.is_null() && att > 0 && unsafe { *leaf.add(att as usize) } >= 0 {
             continue;

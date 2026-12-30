@@ -54,8 +54,9 @@ fn roundtrip_1_to_16_epochs_and_reject_corrupt() {
     }
 
     // Reject > SCOPE_PART_EPOCHS_MAX on encode.
-    let too_many: Vec<ScopePartEpochEntry> =
-        (0..=(SCOPE_PART_EPOCHS_MAX as u32)).map(sample_epoch).collect();
+    let too_many: Vec<ScopePartEpochEntry> = (0..=(SCOPE_PART_EPOCHS_MAX as u32))
+        .map(sample_epoch)
+        .collect();
     assert!(encode_part_epochs(&too_many, 0).is_err());
 
     // Reject corrupt magic, bad version, truncated buffer, and trailing bytes.
@@ -147,5 +148,8 @@ fn monolithic_format_25_auto_upgrade_to_epoch0() {
 
     // Unbounded monolithic epoch 0 matches any valid day window.
     let unbounded = monolithic_as_epoch0(1, 500, 0, 100, 100, 200, 300, 400, i32::MIN, i32::MAX);
-    assert_eq!(select_overlapping_epochs(&[unbounded], -10_000, 10_000), vec![0]);
+    assert_eq!(
+        select_overlapping_epochs(&[unbounded], -10_000, 10_000),
+        vec![0]
+    );
 }

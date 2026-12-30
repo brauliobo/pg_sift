@@ -425,8 +425,8 @@ fn unnest_xtest_bitmasks_and_two_stream() {
 
 #[test]
 fn xtest_dedup_and_complement_pair_nulls() {
-    let make_conj = |vcol: usize, kcol: Option<usize>, op: i32, text: Option<&[u8]>, ival: i64| {
-        XTestConj {
+    let make_conj =
+        |vcol: usize, kcol: Option<usize>, op: i32, text: Option<&[u8]>, ival: i64| XTestConj {
             vcol,
             kcol,
             op: op as u32,
@@ -437,8 +437,7 @@ fn xtest_dedup_and_complement_pair_nulls() {
             nmatch: 0,
             match_code: 0,
             lut: Vec::new(),
-        }
-    };
+        };
 
     let mut eng = XTestEngine::new(6);
     let specs = [

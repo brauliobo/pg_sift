@@ -306,18 +306,12 @@ impl<'a> JsonbContainer<'a> {
         if !self.is_object() {
             return Ok(None);
         }
-        let mut lo = 0usize;
-        let mut hi = self.count;
-        while lo < hi {
-            let mid = lo + ((hi - lo) >> 1);
-            let k = self.object_key_at(mid)?;
-            match cmp_jsonb_key(k, key) {
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-                Ordering::Equal => return Ok(Some(self.object_val_at(mid)?)),
-            }
+        match sift_host::sort::try_binary_search_u64(0, self.count as u64, |mid| {
+            Ok(cmp_jsonb_key(self.object_key_at(mid as usize)?, key))
+        })? {
+            Ok(mid) => Ok(Some(self.object_val_at(mid as usize)?)),
+            Err(_) => Ok(None),
         }
-        Ok(None)
     }
 
     pub fn array_iter(&self) -> JsonbArrayIter<'a> {

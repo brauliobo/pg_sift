@@ -414,18 +414,11 @@ unsafe fn mpost_lookup_in_part(
         if p.block_count == 0 || member < p.member_lo || member > p.member_hi {
             return Ok(LookupStatus::Absent);
         }
-        let mut lo = 0u32;
-        let mut hi = p.block_count;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid))
+        let lo = sift_host::sort::try_partition_point_usize_err(0, p.block_count as usize, |mid| {
+            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid as u32))
                 .map_err(|e| crate::status_of(err, Err(e)))?;
-            if blk.first_member <= member {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(blk.first_member <= member)
+        })? as u32;
         if lo == 0 {
             return Ok(LookupStatus::Absent);
         }

@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         }
         let mut rings = SiftScopeTopKDescC::default();
         if meta.ntopk_rings > 1 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 meta.hdr.reserved.as_ptr().cast::<u8>(),
                 (&raw mut rings).cast::<u8>(),
                 size_of::<SiftScopeTopKDescC>(),

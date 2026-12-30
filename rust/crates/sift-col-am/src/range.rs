@@ -14,19 +14,10 @@ pub(crate) fn count_below_fn(
     inclusive: bool,
     mut at: impl FnMut(u32) -> SiftBound,
 ) -> u32 {
-    let mut lo = 0u32;
-    let mut hi = n;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let elem = at(mid);
-        let c = elem.cmp_bytes(key);
-        if c < 0 || (inclusive && c == 0) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, n as usize, |mid| {
+        let c = at(mid as u32).cmp_bytes(key);
+        c < 0 || (inclusive && c == 0)
+    }) as u32
 }
 
 /// Computes the contiguous partition span `[first, last)` overlapping `keys`.

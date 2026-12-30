@@ -155,7 +155,8 @@ fn via_group_run_matches_seek_replay_with_duplicates_and_benchmarks_speedup() {
 
         let mut sp_opt = MockSpool::new(rows.clone());
         let t_opt = Instant::now();
-        let opt_pairs = probe_via_materialized(&mut sp_opt, keys_for_grp, reverse, VIA_GRP_ENTS_CAP);
+        let opt_pairs =
+            probe_via_materialized(&mut sp_opt, keys_for_grp, reverse, VIA_GRP_ENTS_CAP);
         let opt_us = t_opt.elapsed().as_micros();
 
         assert_eq!(

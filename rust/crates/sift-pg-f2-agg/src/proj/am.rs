@@ -1,5 +1,5 @@
 use crate::common::{
-    bms_is_subset, bms_next_member, get_rel_relam, sift_agg_arms_noted, sift_derived_proj_orderable,
+    bms_is_subset, get_rel_relam, sift_agg_arms_noted, sift_derived_proj_orderable,
 };
 use crate::consts::{
     FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_INDEX, SIFT_DERIVED_HAS_WHERE_EXC,
@@ -406,12 +406,8 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         let base_leaf: *const i16 = base.leaf;
         let leaf_attno: *const i16 =
             (*base_store.cast::<sift_pg_table::types::CSiftF2Store>()).leaf_attno;
-        let (mut pbl, mut bit) = (0u64, -1);
-        loop {
-            bit = bms_next_member(pr.cast(), bit);
-            if bit < 0 {
-                break;
-            }
+        let mut pbl = 0u64;
+        for bit in sift_pg_base::pg::ast::bms_iter(pr.cast()) {
             let att_idx = (bit + FIRST_LOW_INVALID_HEAP_ATTNO) as usize;
             let lf = (*base_leaf.add(att_idx)) as usize;
             pbl |= sift_cd_att_bit(*leaf_attno.add(lf));

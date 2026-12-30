@@ -143,23 +143,16 @@ pub(super) unsafe fn sorted_bound(
     upper: bool,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let mut lo = 0u32;
-        let mut hi = (*l).n;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let ord = sorted_cmp(l, mid, key)?;
-            let go_right = if upper {
-                ord != Ordering::Greater
-            } else {
-                ord == Ordering::Less
-            };
-            if go_right {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(lo)
+        Ok(
+            sift_host::sort::try_partition_point_usize(0, (*l).n as usize, |mid| {
+                let ord = sorted_cmp(l, mid as u32, key)?;
+                Ok(if upper {
+                    ord != Ordering::Greater
+                } else {
+                    ord == Ordering::Less
+                })
+            })? as u32,
+        )
     }
 }
 pub(super) unsafe fn sorted_range(

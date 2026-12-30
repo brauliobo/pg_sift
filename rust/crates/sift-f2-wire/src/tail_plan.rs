@@ -121,22 +121,16 @@ pub fn pick_cut(
     if require_end && !holds_end {
         return None;
     }
-    let mut hi = hw;
-    while lo < hi {
-        let mid = lo.midpoint(hi);
+    let mut lo = sift_host::sort::partition_point_u64(u64::from(lo), u64::from(hw), |mid| {
         let mut moving = 0u64;
         for p in part {
             if moving > free_blocks {
                 break;
             }
-            moving += p.move_blocks(mid);
+            moving += p.move_blocks(mid as u32);
         }
-        if moving > free_blocks {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+        moving > free_blocks
+    }) as u32;
     let mut raised = true;
     while raised {
         raised = false;

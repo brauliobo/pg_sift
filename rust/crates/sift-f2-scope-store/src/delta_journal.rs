@@ -192,7 +192,10 @@ impl ScopeDeltaJournalHeader {
         comp_flag: u16,
         crc32c: u32,
     ) -> Option<Self> {
-        if base_part_gen == 0 || raw_len == 0 || (comp_flag & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0 {
+        if base_part_gen == 0
+            || raw_len == 0
+            || (comp_flag & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) != 0
+        {
             return None;
         }
         let sec_len = (SIFT_SCOPE_DJ_HDR_LEN as u64) + (comp_len as u64);
@@ -255,7 +258,8 @@ impl ScopeDeltaJournalHeader {
             return None;
         }
         let u16_at = |o: usize| u16::from_le_bytes([bytes[o], bytes[o + 1]]);
-        let u32_at = |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
+        let u32_at =
+            |o: usize| u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
         let u64_at = |o: usize| {
             u64::from_le_bytes([
                 bytes[o],

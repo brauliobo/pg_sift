@@ -18,15 +18,7 @@ pub fn gallop_lower_bound<T: Ord>(arr: &[T], mut lo: usize, want: T) -> usize {
         hi = (hi + step).min(n);
         step *= 2;
     }
-    while lo < hi {
-        let m = lo + (hi - lo) / 2;
-        if arr[m] < want {
-            lo = m + 1;
-        } else {
-            hi = m;
-        }
-    }
-    lo
+    lo + arr[lo..hi].partition_point(|x| *x < want)
 }
 
 /// Matches sorted `keys` on block `blk` against page offsets `ko`,

@@ -82,27 +82,23 @@ pub unsafe fn sift_rs_col_gorder_strrank(
             return Ok((*g).nvals);
         }
         gmem_sort(&mut *g, d as u32, err)?;
-        let mut lo = *(*g).bstart.add(d as usize);
-        let mut hi = *(*g).bstart.add(d as usize + 1);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let mut cmp = 0;
-            check_status(cgord_str_order_try(
-                *(*g).str_arr.add(mid as usize),
-                *(*g).len.add(mid as usize),
-                s,
-                len,
-                (*g).collid,
-                &mut cmp,
-                err,
-            ))?;
-            if if after { cmp <= 0 } else { cmp < 0 } {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        Ok(lo)
+        let lo = *(*g).bstart.add(d as usize) as usize;
+        let hi = *(*g).bstart.add(d as usize + 1) as usize;
+        Ok(
+            sift_host::sort::try_partition_point_usize_err(lo, hi, |mid| {
+                let mut cmp = 0;
+                check_status(cgord_str_order_try(
+                    *(*g).str_arr.add(mid),
+                    *(*g).len.add(mid),
+                    s,
+                    len,
+                    (*g).collid,
+                    &mut cmp,
+                    err,
+                ))?;
+                Ok(if after { cmp <= 0 } else { cmp < 0 })
+            })? as u32,
+        )
     }
 }
 pub unsafe fn sift_col_gorder_cuts(

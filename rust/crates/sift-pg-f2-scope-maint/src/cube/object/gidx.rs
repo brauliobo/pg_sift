@@ -18,17 +18,11 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
             let lo = parts.partition_point(|p| p.base_granule_idx + p.ngranules <= gidx);
             parts.get(lo).copied()
         } else {
-            let (mut lo, mut hi) = (0u32, mv.hdr().nparts);
             let mut entry = SiftScopePartMapEntryC::default();
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
+            let lo = crate::cube::common::lower_bound_u32(mv.hdr().nparts, |mid| {
                 let part = &*part_at(mr, mid, &mut entry)?;
-                if part.base_granule_idx + part.ngranules <= gidx {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+                Ok(part.base_granule_idx + part.ngranules <= gidx)
+            })?;
             if lo == mv.hdr().nparts {
                 None
             } else {
@@ -319,15 +313,7 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
             *hit_out = false;
             return Ok(());
         }
-        let (mut lo, mut hi) = (0usize, vals.len());
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if vals[mid] < nr.member_lo {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let mut lo = vals.partition_point(|&v| v < nr.member_lo);
         if nr.bloom_len == 0 {
             *hit_out = lo < vals.len() && vals[lo] <= nr.member_hi;
             return Ok(());
@@ -352,27 +338,20 @@ unsafe fn month_cell(
     month: i32,
     cell: &mut SiftScopeMonthCellC,
 ) -> Result<bool, sift_host::SiftError> {
-    let (mut lo, mut hi) = (0u32, nmonths);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        unsafe {
-            sift_f2a_bytes_read(
-                ptr::from_ref(s),
-                off + u64::from(mid) * (size_of::<SiftScopeMonthCellC>() as u64),
-                size_of::<SiftScopeMonthCellC>() as u64,
-                ptr::from_mut(cell).cast(),
-            )
-        }?;
-        if cell.month_id == month {
-            return Ok(true);
-        }
-        if cell.month_id < month {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    Ok(false)
+    Ok(
+        sift_host::sort::try_binary_search_u64(0, u64::from(nmonths), |mid| {
+            unsafe {
+                sift_f2a_bytes_read(
+                    ptr::from_ref(s),
+                    off + mid * (size_of::<SiftScopeMonthCellC>() as u64),
+                    size_of::<SiftScopeMonthCellC>() as u64,
+                    ptr::from_mut(cell).cast(),
+                )
+            }?;
+            Ok(cell.month_id.cmp(&month))
+        })?
+        .is_ok(),
+    )
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     m: *const SiftScopeMetaC,

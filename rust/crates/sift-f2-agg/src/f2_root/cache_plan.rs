@@ -314,18 +314,11 @@ pub fn scope_ord_position<T>(scopes: &[T], ord: i32, ord_of: impl Fn(&T) -> u16)
     if scopes.is_empty() {
         return (if ord == 0 { 0 } else { -1 }, 0);
     }
-    let mut lo = 0usize;
-    let mut hi = scopes.len();
     let mut steps = 0u64;
-    while lo < hi {
-        let m = lo + ((hi - lo) >> 1);
+    let lo = scopes.partition_point(|s| {
         steps += 1;
-        if i32::from(ord_of(&scopes[m])) < ord {
-            lo = m + 1;
-        } else {
-            hi = m;
-        }
-    }
+        i32::from(ord_of(s)) < ord
+    });
     steps += 1;
     let pos = if lo < scopes.len() && i32::from(ord_of(&scopes[lo])) == ord {
         lo as i32

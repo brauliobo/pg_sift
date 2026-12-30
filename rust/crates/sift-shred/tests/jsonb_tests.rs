@@ -1,8 +1,5 @@
 use sift_abi::hash::fmix64;
-use sift_shred::{
-    crc32c,
-    sift_term_hash64,
-};
+use sift_shred::{crc32c, sift_term_hash64};
 
 #[test]
 fn crc32c_known_vectors() {

@@ -414,21 +414,20 @@ pub(super) unsafe fn monthmap_granules_inner(
             monthmap_header(m, r).map_err(|e| crate::status_of(err, Err(e)))?;
         let hsz = size_of::<SiftScopeMonthMapHeaderC>() as u64;
         let bsz = size_of::<SiftScopeMonthBucketC>() as u64;
-        let mut lo = 0u32;
-        let mut hi = u32::from(h.nmonths);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let mut hit = None;
+        let _ = sift_host::sort::try_binary_search_u64_err(0, u64::from(h.nmonths), |mid| {
             let b: SiftScopeMonthBucketC =
-                crate::f2::cube::read_pod(monthmap_sec, base + hsz + u64::from(mid) * bsz)
+                crate::f2::cube::read_pod(monthmap_sec, base + hsz + mid * bsz)
                     .map_err(|e| crate::status_of(err, Err(e)))?;
-            match b.month_id.cmp(&month) {
-                Ordering::Equal => {
-                    return bucket_granules(monthmap_sec, base, &h, &b, out, max)
-                        .map_err(|e| crate::status_of(err, Err(e)));
-                }
-                Ordering::Greater => lo = mid + 1,
-                Ordering::Less => hi = mid,
+            let ord = month.cmp(&b.month_id);
+            if ord == Ordering::Equal {
+                hit = Some(b);
             }
+            Ok(ord)
+        })?;
+        if let Some(b) = hit {
+            return bucket_granules(monthmap_sec, base, &h, &b, out, max)
+                .map_err(|e| crate::status_of(err, Err(e)));
         }
         Ok(0)
     }

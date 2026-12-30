@@ -194,16 +194,7 @@ pub(crate) unsafe fn f2a_fit_cube_if_ok(
 }
 #[inline]
 pub(crate) fn f2a_lower_bound(len: u32, key: u32, end_at: impl Fn(u32) -> u32) -> u32 {
-    let (mut lo, mut hi) = (0u32, len);
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if end_at(mid) <= key {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, len as usize, |mid| end_at(mid as u32) <= key) as u32
 }
 /// C-ABI mirror of `SiftScopePartSource` (64 bytes, `col/f2/cube/int.h`).
 #[repr(C)]

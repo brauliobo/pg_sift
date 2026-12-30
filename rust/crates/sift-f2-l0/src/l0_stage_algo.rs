@@ -248,17 +248,7 @@ pub fn stage_dels_lower_bound(
     key_lo: &[u8; SIFT_BOUND_BYTES],
     key_at: impl Fn(usize) -> [u8; SIFT_BOUND_BYTES],
 ) -> usize {
-    let mut lo = 0usize;
-    let mut hi = n;
-    while lo < hi {
-        let m = lo + ((hi - lo) >> 1);
-        if key_at(m).as_slice() < key_lo.as_slice() {
-            lo = m + 1;
-        } else {
-            hi = m;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, n, |m| key_at(m).as_slice() < key_lo.as_slice())
 }
 
 /// Returns `(to, nupdates)` for the contiguous run of staged deletes starting at `from`

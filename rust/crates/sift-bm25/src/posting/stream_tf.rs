@@ -113,17 +113,12 @@ impl PostStreamState {
         let mut sp = cur_sp;
         if self.nlist_restart > 0 {
             let tkey = (u64::from(target) << SIFT_GROUP_SHIFT) << self.list_ob;
-            let mut lo = if self.list_span_idx > 0 { cur_sp } else { 0 };
-            let mut hi = self.nlist_restart;
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
-                let rec = self.read_list_restart(host, mid)?;
-                if rec.prev_key < tkey {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+            let start = if self.list_span_idx > 0 { cur_sp } else { 0 };
+            let lo = sift_host::sort::try_partition_point_u64(
+                u64::from(start),
+                u64::from(self.nlist_restart),
+                |mid| Ok(self.read_list_restart(host, mid as u32)?.prev_key < tkey),
+            )? as u32;
             if lo > sp {
                 sp = lo;
             }
@@ -165,8 +160,7 @@ impl PostStreamState {
         host: &mut H,
         gidx: u32,
     ) -> Result<Option<CTfCkpt>, SiftError> {
-        let mut lo = 0u32;
-        let mut hi = self.ntf_ckpts;
+        let hi = self.ntf_ckpts;
         if hi == 0 {
             return Ok(None);
         }
@@ -178,19 +172,17 @@ impl PostStreamState {
                 return Ok(Some(ck));
             }
         }
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            host.read_bytes(self.tf_ckpts + u64::from(mid) * 24, &mut raw)?;
+        let mut found = None;
+        let _ = sift_host::sort::try_binary_search_u64(0, u64::from(hi), |mid| {
+            host.read_bytes(self.tf_ckpts + mid * 24, &mut raw)?;
             let ck = decode_tf_ckpt(&raw);
-            if ck.group_idx < gidx {
-                lo = mid + 1;
-            } else if ck.group_idx > gidx {
-                hi = mid;
-            } else {
-                return Ok(Some(ck));
+            let ord = ck.group_idx.cmp(&gidx);
+            if ord == core::cmp::Ordering::Equal {
+                found = Some(ck);
             }
-        }
-        Ok(None)
+            Ok(ord)
+        })?;
+        Ok(found)
     }
 
     pub fn group_all_tf1<H: PostStreamHost>(

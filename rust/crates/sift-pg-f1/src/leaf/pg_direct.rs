@@ -124,7 +124,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) resname(te0: *mut c_void) -> (*mut Expr, *mut c_char) => { let te = te0.cast::<pg_sys::TargetEntry>(); (pg_sys::pg_tle_expr(te).cast(), pg_sys::pg_tle_resname(te).cast()) };
     pub(crate) bms_is_member(num: i32, sc: *mut PgBitmapset) -> bool => pg_externs::bms_is_member(num, sc);
     pub(crate) bms_is_empty(ptr: *mut c_void) -> bool => ast::bms_is_empty(ptr.cast());
-    pub(crate) bms_next_member(atts: *mut PgBitmapset, an: i32) -> i32 => pg_externs::bms_next_member(atts, an);
     #[cfg(feature = "testing")]
     pub(crate) scan_get_current_statement_start_timestamp() -> (i64, *mut HostMemCtx, u64) => { let top = pg_externs::TopMemoryContext; (pg_externs::GetCurrentStatementStartTimestamp(), top, pg_externs::MemoryContextMemAllocated(top, true) as u64) };
     pub(crate) attname(ptr: *mut HostRel, attno: i64) -> *mut c_char => reader_attname(pg_sys::pg_relation_desc(ptr.cast()).cast(), attno);

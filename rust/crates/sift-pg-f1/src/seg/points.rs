@@ -759,22 +759,16 @@ pub unsafe fn sift_rs_cseg_point_has(
                 return Ok(());
             }
             let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
-            let (mut lo, mut hi) = (0u32, cnt);
-            while lo < hi {
-                let mid = lo + (hi - lo) / 2;
+            let lo = sift_host::sort::try_partition_point_usize(0, cnt as usize, |mid| {
                 let mut v = 0u32;
                 seg_read_impl(
                     seg,
-                    base + u64::from(off + 1 + mid) * 4,
+                    base + u64::from(off + 1 + mid as u32) * 4,
                     4,
                     (&raw mut v).cast(),
                 )?;
-                if v < row {
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
+                Ok(v < row)
+            })? as u32;
             if lo < cnt {
                 let mut v = 0u32;
                 seg_read_impl(

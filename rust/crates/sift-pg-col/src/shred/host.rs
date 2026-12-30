@@ -304,37 +304,29 @@ pub unsafe fn sift_r3_jb_get_key(
             }
             let ch = cont.cast::<u32>().add(1);
             let data = ch.add((2 * n) as usize).cast::<u8>();
-            let (mut lo, mut hi) = (0u32, n);
             let kslice = sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize);
-            while lo < hi {
-                let mid = lo + ((hi - lo) >> 1);
-                let je = *ch.add(mid as usize);
-                let off = fast_jb_off(ch, mid);
+            match sift_host::sort::binary_search_usize(0, n as usize, |mid| {
+                let je = *ch.add(mid);
+                let off = fast_jb_off(ch, mid as u32);
                 let kl = if (je & JENTRY_HAS_OFF) != 0 {
                     (je & JENTRY_OFFLENMASK).wrapping_sub(off)
                 } else {
                     je & JENTRY_OFFLENMASK
                 };
-                let cmp = if kl != len as u32 {
+                if kl != len as u32 {
                     kl.cmp(&(len as u32))
                 } else {
                     sift_pg_base::guard::opt_slice(data.add(off as usize), len.max(0) as usize)
                         .cmp(kslice)
-                };
-                match cmp {
-                    core::cmp::Ordering::Equal => {
-                        let voff = fast_jb_off(ch, n + mid);
-                        if fast_jb_fill(*ch.add((n + mid) as usize), data, voff, jbv_buf, out) {
-                            return Ok(true);
-                        }
-                        break;
-                    }
-                    core::cmp::Ordering::Less => lo = mid + 1,
-                    core::cmp::Ordering::Greater => hi = mid,
                 }
-            }
-            if lo >= hi {
-                return Ok(false);
+            }) {
+                Ok(mid) => {
+                    let voff = fast_jb_off(ch, n + mid as u32);
+                    if fast_jb_fill(*ch.add(n as usize + mid), data, voff, jbv_buf, out) {
+                        return Ok(true);
+                    }
+                }
+                Err(_) => return Ok(false),
             }
         }
         host_out(false, |o, eb| {

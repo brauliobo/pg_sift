@@ -187,24 +187,25 @@ impl<'a> EmPackCtx<'a> {
             crate::cube::pool::sift_scpool_find_source(self.raw.cast(), off, len, self.old_ctree)
         }
     }
-    fn emit_raw(&mut self, mut lo: u64, hi: u64, is_cube: bool) -> Result<(), SiftError> {
+    fn emit_raw(&mut self, start: u64, end: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
-        while lo < hi {
-            let n = (hi - lo).min(max_step) as u32;
-            if let Some(src_off) = self.find_source(self.em_start + lo, u64::from(n))
+        let mut pos = start;
+        while pos < end {
+            let n = (end - pos).min(max_step) as u32;
+            if let Some(src_off) = self.find_source(self.em_start + pos, u64::from(n))
                 && src_off >= self.old_em_start
             {
                 let old_s = self.old_span_at(src_off - self.old_em_start, n, false);
-                if self.try_reuse_span(old_s, lo, n, 0)? {
-                    lo += u64::from(n);
+                if self.try_reuse_span(old_s, pos, n, 0)? {
+                    pos += u64::from(n);
                     continue;
                 }
             }
-            self.emit_span(lo, n, None, 0)?;
+            self.emit_span(pos, n, None, 0)?;
             if is_cube {
                 count_member_cubes_reencoded(1);
             }
-            lo += u64::from(n);
+            pos += u64::from(n);
         }
         Ok(())
     }

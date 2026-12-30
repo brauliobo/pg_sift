@@ -538,17 +538,11 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
             *found_out = false;
             h
         };
-        let (mut lo, mut hi) = (0u64, hr.nblocks);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+        let lo = sift_host::sort::try_partition_point_u64(0, hr.nblocks, |mid| {
             let mut b = SiftPairBlockV2C::default();
             pck2_read_block(s, hr, mid, &mut b)?;
-            if b.first_member <= member {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+            Ok(b.first_member <= member)
+        })?;
         if lo == 0 {
             return Ok(());
         }

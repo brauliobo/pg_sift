@@ -106,29 +106,11 @@ pub fn win_tail_tie_first(zones: &[WinZoneEntry]) -> u32 {
     if n <= 1 {
         return 0;
     }
-    let mut lo = 0usize;
-    let mut hi = n - 1;
     let last = zones[n - 1];
     if last.has_null {
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if zones[mid].has_null {
-                hi = mid;
-            } else {
-                lo = mid + 1;
-            }
-        }
-        return lo as u32;
+        return zones[..n - 1].partition_point(|z| !z.has_null) as u32;
     }
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if zones[mid].max >= last.max {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    lo as u32
+    zones[..n - 1].partition_point(|z| z.max < last.max) as u32
 }
 
 /// Maps a `pg_catalog` window function name to `SiftWinxKind` (`x_glue.c`).

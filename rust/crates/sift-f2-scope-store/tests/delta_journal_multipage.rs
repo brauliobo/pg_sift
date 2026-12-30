@@ -260,12 +260,21 @@ fn scpool_clamp_inline_limit_caps_at_max_inline() {
     const PG_MAX_ALLOC: u64 = 0x3fff_ffff;
     assert_eq!(SIFT_SCOPE_POOL_MAX_INLINE, (PG_MAX_ALLOC / 2) - 1);
 
-    assert_eq!(scpool_clamp_inline_limit(FOUR_GIB), SIFT_SCOPE_POOL_MAX_INLINE);
+    assert_eq!(
+        scpool_clamp_inline_limit(FOUR_GIB),
+        SIFT_SCOPE_POOL_MAX_INLINE
+    );
     assert!(scpool_clamp_inline_limit(FOUR_GIB) <= SIFT_SCOPE_POOL_MAX_INLINE);
-    assert_eq!(scpool_clamp_inline_limit(u64::MAX), SIFT_SCOPE_POOL_MAX_INLINE);
+    assert_eq!(
+        scpool_clamp_inline_limit(u64::MAX),
+        SIFT_SCOPE_POOL_MAX_INLINE
+    );
 
     assert_eq!(scpool_clamp_inline_limit(0), 0);
-    assert_eq!(scpool_clamp_inline_limit(64 * 1024 * 1024), 64 * 1024 * 1024);
+    assert_eq!(
+        scpool_clamp_inline_limit(64 * 1024 * 1024),
+        64 * 1024 * 1024
+    );
     assert_eq!(
         scpool_clamp_inline_limit(SIFT_SCOPE_POOL_MAX_INLINE),
         SIFT_SCOPE_POOL_MAX_INLINE

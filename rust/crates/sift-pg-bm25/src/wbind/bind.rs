@@ -528,7 +528,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                             *tf_dst.add(idx) = best[ti as usize];
                         }
                         if nf > 0 {
-                            ptr::copy_nonoverlapping(doc.field_dl, fdl_dst, nf);
+                            sift_pg_base::guard::copy_opt(doc.field_dl, fdl_dst, nf);
                         }
                         *r = CWbufTfs {
                             dl: doc.dl,

@@ -72,7 +72,8 @@ pub fn estimate_fold_members_bytes(
         0
     };
 
-    base.saturating_add(all_dim_bytes).saturating_add(time_bytes)
+    base.saturating_add(all_dim_bytes)
+        .saturating_add(time_bytes)
 }
 
 /// Decides whether to pre-fold per-member cubes before distributing to keys.

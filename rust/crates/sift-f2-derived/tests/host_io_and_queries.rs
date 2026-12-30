@@ -518,12 +518,7 @@ impl DerivedRecReader for CountingReader {
     }
 }
 
-fn make_compact_raw_rec(
-    src_gen: u64,
-    derived_gen: u64,
-    granule: u32,
-    ngranules: u32,
-) -> [u8; 384] {
+fn make_compact_raw_rec(src_gen: u64, derived_gen: u64, granule: u32, ngranules: u32) -> [u8; 384] {
     let mut r = DerivedRecord::default();
     r.link.src_gen = src_gen;
     r.link.derived_gen = derived_gen;
@@ -637,10 +632,7 @@ fn v4_cow_20k_records_lz4_incremental_publish_parity_and_perf() {
     // shifting leaf boundaries.
     let mut shifted_recs = new_recs;
     shifted_recs.drain(500..520);
-    shifted_recs.insert(
-        10_000,
-        make_compact_raw_rec(5_005, 500_001, 0, 1),
-    );
+    shifted_recs.insert(10_000, make_compact_raw_rec(5_005, 500_001, 0, 1));
     shifted_recs.sort_by_key(|raw| {
         let r = DerivedRecord::decode(raw).expect("decode");
         (r.link.src_gen, r.granule, r.link.derived_gen)
@@ -803,7 +795,14 @@ fn v4_cow_50k_slice_vs_callback_parity_and_bench() {
 fn v4_leaf_hash_backward_compat_and_auto_upgrade() {
     const N: usize = 4_000;
     let old_recs: Vec<[u8; 384]> = (0..N)
-        .map(|i| make_compact_raw_rec(((i / 20) + 1) as u64 * 10, 1_000 + i as u64, (i % 20) as u32, 1))
+        .map(|i| {
+            make_compact_raw_rec(
+                ((i / 20) + 1) as u64 * 10,
+                1_000 + i as u64,
+                (i % 20) as u32,
+                1,
+            )
+        })
         .collect();
     let mut new_recs = old_recs.clone();
     for &idx in &[10usize, 2_500usize] {
@@ -818,7 +817,10 @@ fn v4_leaf_hash_backward_compat_and_auto_upgrade() {
     let meta = default_v4_meta(N);
     let mut host = MemPageHost::default();
     let lz4 = CountingLz4::default();
-    let mut st = VecStream { items: old_recs.clone(), pos: 0 };
+    let mut st = VecStream {
+        items: old_recs.clone(),
+        pos: 0,
+    };
     let w_v2 = write_v4_dir_stream_io(&mut host, &mut st, &lz4, &meta, 300, true).expect("v2");
     let (r_v2, out_v2) = read_v4_all(&mut host, &lz4, w_v2.root_blk, 300, N);
     assert_eq!(r_v2.root.v4_flags, V4_FLAG_LEAF_HASH);
@@ -838,8 +840,14 @@ fn v4_leaf_hash_backward_compat_and_auto_upgrade() {
     assert!(r_leg.leaf_hashes.is_none());
     assert_eq!(out_leg, old_recs);
 
-    let mut cur = CountingReader { items: new_recs.clone(), get_raw_calls: 0 };
-    let mut prev = CountingReader { items: old_recs, get_raw_calls: 0 };
+    let mut cur = CountingReader {
+        items: new_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let mut prev = CountingReader {
+        items: old_recs,
+        get_raw_calls: 0,
+    };
     let w_up = write_v4_dir_io(
         &mut host,
         &mut cur,
@@ -860,7 +868,10 @@ fn v4_leaf_hash_backward_compat_and_auto_upgrade() {
     assert_eq!(out_up, new_recs);
 
     let mut wire = [0u8; DerivedRootV4::WIRE_SIZE];
-    let bad = DerivedRootV4 { v4_flags: 1 << 1, ..DerivedRootV4::default() };
+    let bad = DerivedRootV4 {
+        v4_flags: 1 << 1,
+        ..DerivedRootV4::default()
+    };
     bad.encode(&mut wire).expect("encode");
     assert!(DerivedRootV4::decode(&wire).is_err());
 }
@@ -872,7 +883,14 @@ fn v4_leaf_hash_50k_cow_vs_legacy_bench() {
         0, 500, 4_000, 9_999, 15_000, 20_500, 25_000, 30_000, 35_000, 40_000, 45_000, 49_999,
     ];
     let old_recs: Vec<[u8; 384]> = (0..N)
-        .map(|i| make_compact_raw_rec(((i / 25) + 1) as u64 * 10, 1_000 + i as u64, (i % 25) as u32, 1))
+        .map(|i| {
+            make_compact_raw_rec(
+                ((i / 25) + 1) as u64 * 10,
+                1_000 + i as u64,
+                (i % 25) as u32,
+                1,
+            )
+        })
         .collect();
     let mut new_recs = old_recs.clone();
     for &idx in &MUTATED {
@@ -887,7 +905,10 @@ fn v4_leaf_hash_50k_cow_vs_legacy_bench() {
     let meta = default_v4_meta(N);
     let mut host_v2 = MemPageHost::default();
     let lz4 = CountingLz4::default();
-    let mut st = VecStream { items: old_recs.clone(), pos: 0 };
+    let mut st = VecStream {
+        items: old_recs.clone(),
+        pos: 0,
+    };
     let w_old = write_v4_dir_stream_io(&mut host_v2, &mut st, &lz4, &meta, 400, true).expect("old");
     let (r_old, _) = read_v4_all(&mut host_v2, &lz4, w_old.root_blk, 400, N);
     let nleaves = r_old.leaf_ends.len();
@@ -898,8 +919,14 @@ fn v4_leaf_hash_50k_cow_vs_legacy_bench() {
     };
     downgrade_v4_root_to_v0_flags(&mut host_leg, w_old.root_blk, 400);
 
-    let mut cur_leg = CountingReader { items: new_recs.clone(), get_raw_calls: 0 };
-    let mut prev_leg = CountingReader { items: old_recs.clone(), get_raw_calls: 0 };
+    let mut cur_leg = CountingReader {
+        items: new_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let mut prev_leg = CountingReader {
+        items: old_recs.clone(),
+        get_raw_calls: 0,
+    };
     let t_leg = Instant::now();
     let w_leg = write_v4_dir_io(
         &mut host_leg,
@@ -915,8 +942,14 @@ fn v4_leaf_hash_50k_cow_vs_legacy_bench() {
     .expect("legacy cow");
     let leg_ms = t_leg.elapsed().as_secs_f64() * 1000.0;
 
-    let mut cur_v2 = CountingReader { items: new_recs.clone(), get_raw_calls: 0 };
-    let mut prev_v2 = CountingReader { items: old_recs, get_raw_calls: 0 };
+    let mut cur_v2 = CountingReader {
+        items: new_recs.clone(),
+        get_raw_calls: 0,
+    };
+    let mut prev_v2 = CountingReader {
+        items: old_recs,
+        get_raw_calls: 0,
+    };
     let t_v2 = Instant::now();
     let w_v2 = write_v4_dir_io(
         &mut host_v2,
@@ -939,7 +972,10 @@ fn v4_leaf_hash_50k_cow_vs_legacy_bench() {
 
     assert_eq!(w_v2.reused_pages, w_leg.reused_pages);
     assert_eq!(w_v2.reused_pages, (nleaves - MUTATED.len()) as u64);
-    assert!(prev_leg.get_raw_calls > 40_000, "legacy should read old leaf bodies");
+    assert!(
+        prev_leg.get_raw_calls > 40_000,
+        "legacy should read old leaf bodies"
+    );
     assert!(
         prev_v2.get_raw_calls <= nleaves + 64,
         "V4_FLAG_LEAF_HASH should avoid old-leaf body reads: got {}",
