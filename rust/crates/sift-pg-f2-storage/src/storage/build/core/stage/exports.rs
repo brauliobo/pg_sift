@@ -244,7 +244,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                     sift_r3_stage_del_hash_build(ended, nended, &mut dh)?;
                 }
                 let flush_res = (|| -> Result<(), SiftError> {
-                    let cur_lo = 0;
+                    let mut cur_lo = 0;
                     for p in 0..st.nparts {
                         if cur_lo >= rb.n {
                             break;
@@ -265,11 +265,12 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                         } else {
                             (hi - cur_lo).max(1) as usize
                         };
-                        for cur_lo in (cur_lo..hi).step_by(step) {
-                            let n = (hi - cur_lo).min(step as c_int);
+                        for lo in (cur_lo..hi).step_by(step) {
+                            let n = (hi - lo).min(step as c_int);
                             check_host(sift_host_check_interrupts(&mut eb), &eb)?;
-                            store_run(st, rb, &dh, p, cur_lo, n, epoch_perm)?;
+                            store_run(st, rb, &dh, p, lo, n, epoch_perm)?;
                         }
+                        cur_lo = cur_lo.max(hi);
                     }
                     Ok(())
                 })();

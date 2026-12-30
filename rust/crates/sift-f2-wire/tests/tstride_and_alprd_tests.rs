@@ -39,10 +39,10 @@ fn tstride_build_encode_decode_roundtrip() {
 
 #[test]
 fn alprd_sample_and_encode() {
-    let vals: Vec<f64> = (0..100).map(|i| 100.0 + (i as f64) * 0.25).collect();
-    let mut samp = [0.0f64; 32];
-    let sn = f8_take_sample_slice(&vals, &mut samp, 4);
-    assert_eq!(sn, 32);
+    let vals: Vec<f64> = (0..200).map(|i| 100.0 + (i as f64) * 0.25).collect();
+    let mut samp = [0.0f64; 128];
+    let sn = f8_take_sample_slice(&vals, &mut samp, 32);
+    assert_eq!(sn, 128);
     assert_eq!(samp[0], 100.0);
     let dict = [vals[0].to_bits() >> 56; 8].map(|x| x as u16);
     let body = encode_alp_rd_body(&vals, 8, 0, &dict, 1);

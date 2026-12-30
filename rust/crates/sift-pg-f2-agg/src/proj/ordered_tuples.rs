@@ -598,5 +598,5 @@ unsafe fn private_relation(index: *mut HostRel, err: *mut SiftErrBuf) -> Option<
             err,
         )
     };
-    (status == SiftStatus::Ok).then_some(result.cast())
+    (status == SiftStatus::Ok && !result.is_null()).then_some(result.cast())
 }

@@ -112,14 +112,14 @@ pub(super) unsafe fn tags_make(
 ) -> Result<*mut c_void, SiftError> {
     host_out(ptr::null_mut(), |out, eb| unsafe {
         if arg_hop == 2 {
-            ffi::sift_sc_lazy_tags(arg_att as i16, arg_keys, out.cast(), eb)
+            ffi::sift_sc_lazy_tags(arg_att as i16, arg_keys, ptr::from_mut(out).cast(), eb)
         } else {
             ffi::sift_sc_tags(
                 arg_att as i16,
                 arg_keys.cast(),
                 arg_count as u32,
                 arg_km.cast(),
-                out.cast(),
+                ptr::from_mut(out).cast(),
                 eb,
             )
         }

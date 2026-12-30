@@ -104,7 +104,8 @@ pub(crate) unsafe fn pp_agg_key_bin(
 ) -> Option<*const u8> {
     let mut result = spec;
     (unsafe { leaf::preaggregate::agg_key_bin_107_0((&raw mut result).cast(), u0, err) }
-        == SiftStatus::Ok)
+        == SiftStatus::Ok
+        && !result.is_null())
         .then_some(result.cast_const())
 }
 
@@ -133,7 +134,8 @@ pub(crate) unsafe fn pp_preagg_part_open_section(
     let mut result = rel;
     (unsafe {
         leaf::preaggregate::preagg_part_open_section((&raw mut result).cast(), part.cast(), u0, err)
-    } == SiftStatus::Ok)
+    } == SiftStatus::Ok
+        && !result.is_null())
         .then_some(result)
 }
 
@@ -144,7 +146,8 @@ pub(crate) unsafe fn pp_preagg_cond_open(
 ) -> Option<*mut u8> {
     let mut result = rel;
     (unsafe { leaf::preaggregate::preagg_cond_open((&raw mut result).cast(), part.cast(), err) }
-        == SiftStatus::Ok)
+        == SiftStatus::Ok
+        && !result.is_null())
         .then_some(result)
 }
 
@@ -163,7 +166,8 @@ fn rel_out_ptr(
     mut result: *mut u8,
     call: impl FnOnce(*mut *mut HostRel) -> SiftStatus,
 ) -> Option<*const u8> {
-    (call((&raw mut result).cast()) == SiftStatus::Ok).then_some(result.cast_const())
+    (call((&raw mut result).cast()) == SiftStatus::Ok && !result.is_null())
+        .then_some(result.cast_const())
 }
 
 #[inline]
@@ -208,7 +212,7 @@ fn void_out_ptr(
     mut result: *mut u8,
     call: impl FnOnce(*mut *mut c_void) -> SiftStatus,
 ) -> Option<*mut u8> {
-    (call((&raw mut result).cast()) == SiftStatus::Ok).then_some(result)
+    (call((&raw mut result).cast()) == SiftStatus::Ok && !result.is_null()).then_some(result)
 }
 
 pub(crate) unsafe fn pp_preagg_packed_dv(
@@ -236,7 +240,7 @@ pub(crate) unsafe fn pp_preagg_packed_dv(
 
 pub(crate) unsafe fn pp_f2_store_open_owner(rel: *mut u8, err: *mut SiftErrBuf) -> Option<*mut u8> {
     let (st, a) = unsafe { leaf::primitives::F2StoreOpen223::new(rel.cast()).with_status(err) };
-    (st == SiftStatus::Ok).then_some(a.arg0.cast())
+    (st == SiftStatus::Ok && !a.arg0.is_null()).then_some(a.arg0.cast())
 }
 
 pub(crate) unsafe fn pp_f2_deletes_heard(
@@ -343,7 +347,7 @@ pub(crate) unsafe fn pp_plan_cache_get(
     } else {
         p
     };
-    Some(out_p.cast())
+    (!out_p.is_null()).then_some(out_p.cast())
 }
 
 pub(crate) unsafe fn pp_agg_qual_plan_optional(
@@ -482,7 +486,8 @@ pub(crate) unsafe fn pp_delta_changes(
     err: *mut SiftErrBuf,
 ) -> Option<*const u8> {
     let mut result = reader;
-    (unsafe { leaf::preaggregate::changes((&raw mut result).cast(), u0, err) } == SiftStatus::Ok)
+    (unsafe { leaf::preaggregate::changes((&raw mut result).cast(), u0, err) } == SiftStatus::Ok
+        && !result.is_null())
         .then_some(result.cast_const())
 }
 
@@ -771,5 +776,5 @@ pub(crate) unsafe fn pp_relation_get_descr(
         }
         .with_status(err)
     };
-    (st == SiftStatus::Ok).then_some(a.arg1.cast())
+    (st == SiftStatus::Ok && !a.arg1.is_null()).then_some(a.arg1.cast())
 }

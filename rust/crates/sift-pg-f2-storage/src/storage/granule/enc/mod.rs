@@ -47,7 +47,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 const SIFT_WRAP_MIN: c_int = 512;
 const SIFT_WRAP_HOT_MIN: c_int = 2048;
-const SIFT_F8_SAMPLE_WINS: usize = 4;
+const SIFT_F8_SAMPLE_WINS: usize = sift_f2_wire::alprd_encode::F8_SAMPLE_WINS;
 const SIFT_F8_SAMPLE_WIN: usize = 32;
 const SIFT_F8_SAMPLE: usize = SIFT_F8_SAMPLE_WINS * SIFT_F8_SAMPLE_WIN;
 const SIFT_F8_BSS_WIN: usize = 64;

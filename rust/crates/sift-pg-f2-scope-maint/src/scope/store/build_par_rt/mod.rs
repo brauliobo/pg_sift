@@ -357,26 +357,10 @@ unsafe extern "C" fn par_cleanup_cb(arg: *mut c_void) {
         }
     }
 }
-unsafe fn init_handoff_writer(
-    out: *mut CHandoffWriter,
-    sh: *mut ParShared,
-    who: i32,
-    pfx: &str,
-    cx: *mut sift_abi::HostMemCtx,
-    hpb: *mut c_void,
-) {
-    let cname = sift_pg_base::cstr::cstring_lossy(format!("{pfx}.{who}"));
-    unsafe {
-        sift_handoff_writer_init(
-            out.cast(),
-            handoff_slot(sh, who).cast(),
-            (*sh).handoff_slot,
-            (*sh).fileset.as_mut_ptr().cast(),
-            cname.as_ptr(),
-            cx,
-        );
-        sift_handoff_writer_set_budget(out.cast(), hpb.cast());
-    }
+fn format_handoff_name(buf: &mut [u8; 32], pfx: &str, who: i32) {
+    use std::io::Write;
+    let mut cur = &mut buf[..31];
+    let _ = write!(cur, "{pfx}.{who}");
 }
 pub(super) unsafe fn participate(
     storage: &CScopeStorageFull,
@@ -519,8 +503,18 @@ pub(super) unsafe fn participate(
     } else {
         "scope"
     };
+    let mut name_buf = [0u8; 32];
+    format_handoff_name(&mut name_buf, pfx, who);
     unsafe {
-        init_handoff_writer(out, sh, who, pfx, cx, (&raw mut hpb).cast());
+        sift_handoff_writer_init(
+            out.cast(),
+            handoff_slot(sh, who).cast(),
+            (*sh).handoff_slot,
+            (*sh).fileset.as_mut_ptr().cast(),
+            name_buf.as_ptr().cast(),
+            cx,
+        );
+        sift_handoff_writer_set_budget(out.cast(), (&raw mut hpb).cast());
     }
     if !wc.is_null() {
         unsafe { (*wc).out = out };

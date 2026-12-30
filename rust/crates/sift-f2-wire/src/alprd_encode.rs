@@ -1,7 +1,7 @@
 //! Pure-Rust ALP-RD float8 bit-packing and strided sample extraction
 //! (`#![forbid(unsafe_code)]`).
 
-pub const F8_SAMPLE_WINS: usize = 8;
+pub const F8_SAMPLE_WINS: usize = 4;
 pub const ALPRD_HAS_EXC_FLAG: u8 = 1;
 
 pub fn f8_take_sample_slice(vals: &[f64], samp: &mut [f64], win: usize) -> u32 {
