@@ -274,7 +274,7 @@ pub(crate) unsafe fn preagg_begin_inner(
             par.ddata = alloc_aligned_rs(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?;
             par.scratch = pg_alloc_cur(SIFT_PAG_DIST_BM_BITS * size_of::<i64>(), false).cast();
         }
-        par.totals = sift_agg_totals_begin(spec.cast(), g, first, vet, vis, stats.cast()).cast();
+        par.totals = sift_agg_totals_begin(spec.cast(), g, first, vet, vis, stats.cast())?.cast();
         Ok(pa)
     }
 }

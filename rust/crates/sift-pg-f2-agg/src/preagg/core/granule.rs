@@ -547,7 +547,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(arg: *mut c_void, o: *const
             }
             if try_stored_inner(pa, o)?
                 || sift_agg_preagg_count(par.spec.cast(), par.group, o)?
-                || sift_agg_totals_try_granule(par.totals.cast(), o)
+                || sift_agg_totals_try_granule(par.totals.cast(), o)?
             {
                 (*par.stats).grans_preagg += 1;
                 return Ok(true);
