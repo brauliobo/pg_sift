@@ -208,14 +208,6 @@ pub fn mcxt_cur() -> *mut HostMemCtx {
     unsafe { CurrentMemoryContext }
 }
 #[inline]
-pub fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe {
-        let old = CurrentMemoryContext;
-        CurrentMemoryContext = cx;
-        old
-    }
-}
-#[inline]
 pub fn mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     u64_p(fast_parent(opaque(cx)))
 }

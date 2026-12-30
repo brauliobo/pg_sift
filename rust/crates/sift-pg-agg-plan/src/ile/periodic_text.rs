@@ -583,10 +583,7 @@ unsafe fn text_row_cb(
     unsafe {
         let rc = &*arg.cast::<TextRecheckCtx>();
         let t = &*rc.t;
-        let mut o = [core::ptr::null_mut::<sift_abi::PgNode>(); 8];
-        let st0 = native::sift_ile_switch(t.tmp as *mut _, o.as_mut_ptr().cast());
-        sift_pg_base::try_status!(st0);
-        let old = o[0];
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.tmp);
         let mut ro = [0u64; 8];
         let st = native::sift_ile_visibility(
             1,
@@ -602,8 +599,8 @@ unsafe fn text_row_cb(
             ro.as_mut_ptr(),
             err,
         );
+        drop(_mcxt);
         let mut dummy = [0u64; 8];
-        let _ = native::sift_ile_switch(old.cast(), dummy.as_mut_ptr());
         let _ = native::sift_ile_reset(2, (t.tmp) as usize as u64, 0, dummy.as_mut_ptr(), err);
         if st == SiftStatus::Ok {
             *ok_out = ro[0] != 0;

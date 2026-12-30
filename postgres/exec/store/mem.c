@@ -535,10 +535,6 @@ static inline uint64 ile_stmt(int k, void *p) {
 	return 0;
 }
 static const SiftHybridStore agg_text_store = {.host = SIFT_HYB_HOST_TABLE};
-SiftStatus sift_ile_switch(MemoryContextData *arg0, uint64 *out) {
-	out[0] = (U(MemoryContextSwitchTo(arg0)));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_alloc(MemoryContext ctx, uint64 size, bool zero, uint64 *out, SiftErrBuf *err)
 {
 	SiftStatus	status;

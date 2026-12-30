@@ -61,13 +61,15 @@ fn deconstruct_in_cxt<'a>(
     cxt: *mut sift_abi::PgNode,
     d: u64,
 ) -> Result<(&'a [usize], &'a [bool], u64), SiftError> {
-    let old = crate::plan::host::pg::switch(cxt);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
     let arr = ast::array_info(d)?;
-    let _ = crate::plan::host::pg::switch(old);
+    drop(_mcxt);
     // SAFETY: `arr.values` and `arr.nulls` hold `arr.count` elements from `deconstruct_array` in `cxt`.
+    let values: *const usize = arr.values.cast();
+    let nulls: *const bool = arr.nulls.cast();
     Ok((
-        unsafe { opt_slice(arr.values.cast::<usize>(), arr.count) },
-        unsafe { opt_slice(arr.nulls.cast::<bool>(), arr.count) },
+        unsafe { opt_slice(values, arr.count) },
+        unsafe { opt_slice(nulls, arr.count) },
         u64::from(arr.elem_type),
     ))
 }

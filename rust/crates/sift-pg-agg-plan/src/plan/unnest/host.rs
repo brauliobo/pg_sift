@@ -99,7 +99,6 @@ pub(crate) mod requests {
     request!(PlanInput { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(PlanOutput { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(PlanAction { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(SwitchContext { arg0: *mut sift_abi::PgNode });
     request!(Allocate { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
     request!(Datum { arg0: *mut sift_abi::PgNode, u64s: [u64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
     request!(Array { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], i64s: [i64;4], f64s: [f64;4], u32s: [u32;8], i32s: [i32;8] });
@@ -310,11 +309,6 @@ pub(crate) fn jb_iter_next(
     r.arg0 = it;
     r.arg1 = out_jbv;
     r.execute()
-}
-pub fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    let mut r = requests::SwitchContext::default();
-    r.arg0 = cx.cast();
-    Ok(r.execute()?.arg0.cast())
 }
 pub fn mcxt_alloc(
     cx: *mut HostMemCtx,

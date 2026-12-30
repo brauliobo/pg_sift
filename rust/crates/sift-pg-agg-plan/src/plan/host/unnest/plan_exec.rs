@@ -309,13 +309,6 @@ impl requests::PlanAction {
         Ok(r)
     }
 }
-impl requests::SwitchContext {
-    pub fn execute(self) -> Result<Self, SiftError> {
-        let mut r = self;
-        r.arg0 = pg::switch(r.arg0);
-        Ok(r)
-    }
-}
 impl requests::Allocate {
     pub fn execute(self) -> Result<Self, SiftError> {
         let mut r = self;

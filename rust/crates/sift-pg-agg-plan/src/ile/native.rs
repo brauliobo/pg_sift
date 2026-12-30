@@ -574,7 +574,6 @@ leaf!(
 );
 leaf!(sift_ile_subtransaction(arg0: Ptr, arg1: Ptr), err; subtransaction_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_superset(arg0: u64, arg1: Ptr, arg2: Ptr), err; superset -> u64 = |out| out[0]);
-leaf!(sift_ile_switch(arg0: Ptr); switch_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_text(arg0: Ptr), err; text_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_time_limits(); time_limits_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_timestamp(arg0: u64), err; timestamp_raw -> LeafOutput = |out| out);

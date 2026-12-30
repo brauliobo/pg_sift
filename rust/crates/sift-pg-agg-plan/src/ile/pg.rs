@@ -381,9 +381,6 @@ pub fn pg_alloc_in(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
 }
-pub fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(native::switch_ptr(cx as *mut _)?.cast())
-}
 pub(super) fn raise_cte_level(rte: *mut sift_abi::PgNode, by: u64) {
     fd_set(
         rte,
