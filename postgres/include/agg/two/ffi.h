@@ -76,7 +76,6 @@ typedef struct SiftTournOps
 	void		(*frontier_next) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 	void		(*scan) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 } SiftTournOps;
-#define sift_tourn_create ((SiftTournament *(*)(MemoryContext cxt, const SiftTournSpec *spec, uint64 max_bytes, SiftMorselQueue *queue)) sift_vtbl_agg_exec_host_pg[191])
 #define sift_tourn_free ((void (*)(SiftTournament *t)) sift_vtbl_agg_exec_host_pg[193])
 extern void sift_tourn_page_frontier(SiftTournament *t, uint32 capacity);
 #define sift_tourn_push ((bool (*)(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1)) sift_vtbl_agg_exec_host_pg[197])
