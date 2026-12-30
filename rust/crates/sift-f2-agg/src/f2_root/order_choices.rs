@@ -105,10 +105,10 @@ pub const fn tier_of_level(level: u8) -> u32 {
 pub fn top_k_encodings(
     counts: &[u64],
     k: usize,
-    out_enc: &mut [u16],
-    out_cnt: &mut [u64],
+    dst_enc: &mut [u16],
+    dst_cnt: &mut [u64],
 ) -> usize {
-    let limit = k.min(out_enc.len()).min(out_cnt.len());
+    let limit = k.min(dst_enc.len()).min(dst_cnt.len());
     let mut used = [false; ENC_SLOTS];
     let n = counts.len().min(ENC_SLOTS);
     let mut shown = 0usize;
@@ -123,8 +123,8 @@ pub fn top_k_encodings(
             break;
         };
         used[b] = true;
-        out_enc[shown] = b as u16;
-        out_cnt[shown] = counts[b];
+        dst_enc[shown] = b as u16;
+        dst_cnt[shown] = counts[b];
         shown += 1;
     }
     shown

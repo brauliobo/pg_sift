@@ -239,10 +239,8 @@ fn raising_lookup<H: PgAstHost>(h: &mut H, rte: u64) -> Result<Option<Vec<i32>>,
     if !is_raising_lookup_shape(true, true, sqi[0]) || !one_row_query(h, s)? {
         return Ok(None);
     }
-    let ntl = h.list_len(sqi[3])?;
     let mut raising = Vec::new();
-    for i in 0..ntl {
-        let te = h.list_nth(sqi[3], i)?;
+    for te in h.list_items(sqi[3])? {
         let tf = h.ast().target_fields(te)?;
         if tf[2] == 0 && h.ast().may_raise(tf[0])? {
             if tf[3] != 0 {
@@ -289,9 +287,7 @@ fn inline_in<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bool, H::Error>
     }
     if is_fromless {
         let stl = h.qinfo(ri[1])?[3];
-        let ntl = h.list_len(stl)?;
-        for i in 0..ntl {
-            let te = h.list_nth(stl, i)?;
+        for te in h.list_items(stl)? {
             let tf = h.ast().target_fields(te)?;
             if h.ast().may_raise(tf[0])? {
                 raising.push(tf[1] as i32);
@@ -431,9 +427,7 @@ fn elem_null_fails_on<H: PgAstHost>(
         return Ok(false);
     }
     let conjs = h.ast().ands_implicit(quals)?;
-    let n = h.list_len(conjs)?;
-    for i in 0..n {
-        let c = h.list_nth(conjs, i)?;
+    for c in h.list_items(conjs)? {
         if !h.ast().nonstrict(c)? {
             let vnos = h.ast().pull_varnos(c)?;
             let has = h.bms_has(vnos, elem_rti)?;
@@ -548,9 +542,7 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
     }
     let is_each = mc[1] != 0;
     if ojk == JOIN_KIND_LEFT && !is_each {
-        let ntl = h.list_len(sqi[3])?;
-        for i in 0..ntl {
-            let te = h.list_nth(sqi[3], i)?;
+        for te in h.list_items(sqi[3])? {
             let expr = h.ast().target_fields(te)?[0];
             if !expr_null_without_elem(h, expr, elem_rti, dim_rti)? {
                 return Ok(false);
@@ -586,26 +578,21 @@ fn walk_mappings<H: PgAstHost>(h: &mut H, stack: &mut Vec<u64>, q: u64) -> Resul
     stack.insert(0, q);
     let qi = h.qinfo(q)?;
     let qi2 = h.qinfo2(q)?;
-    let nctes = h.list_len(qi2[1])?;
-    for i in 0..nctes {
-        let cte = h.list_nth(qi2[1], i)?;
+    for cte in h.list_items(qi2[1])? {
         let cq = h.ast().cte_fields(cte, 0)?[1];
         if cq != 0 {
             found |= walk_mappings(h, stack, cq)?;
         }
     }
-    let nrt = h.list_len(qi[1])?;
-    for i in 0..nrt {
-        let rte = h.list_nth(qi[1], i)?;
+    for rte in h.list_items(qi[1])? {
         let ri = h.ast().rte_fields(rte)?;
         if (ri[0] & 0xF) == RK_SUBQUERY && ri[1] != 0 {
             found |= walk_mappings(h, stack, ri[1])?;
         }
     }
     let sls = h.ext1(LATC_COLLECT_SUBLINKS, q)?;
-    let ns = h.list_len(sls)?;
-    for i in 0..ns {
-        found |= walk_mappings(h, stack, h.list_nth(sls, i)?)?;
+    for item in h.list_items(sls)? {
+        found |= walk_mappings(h, stack, item)?;
     }
     h.list_free(sls)?;
     if is_joined_rows(qi[0]) && qi[2] != 0 {
@@ -830,15 +817,13 @@ pub fn run_drop_level<H: PgAstHost>(h: &mut H, q: u64) -> Result<(), H::Error> {
     if (qi[0] & QF_SELECT) == 0 || (qi[0] & QF_ROWMARKS) != 0 {
         return Ok(());
     }
-    let nctes = h.list_len(qi2[1])?;
-    for i in 0..nctes {
-        let cq = h.ast().cte_fields(h.list_nth(qi2[1], i)?, 0)?[1];
+    for item in h.list_items(qi2[1])? {
+        let cq = h.ast().cte_fields(item, 0)?[1];
         run_drop_level(h, cq)?;
     }
     if qi2[0] == 0 {
-        let nrt = h.list_len(qi[1])?;
-        for i in 0..nrt {
-            let ri = h.ast().rte_fields(h.list_nth(qi[1], i)?)?;
+        for item in h.list_items(qi[1])? {
+            let ri = h.ast().rte_fields(item)?;
             if (ri[0] & 0xF) == RK_SUBQUERY && (ri[0] & RF_SEC_BARRIER) == 0 {
                 run_drop_level(h, ri[1])?;
             }
@@ -846,9 +831,8 @@ pub fn run_drop_level<H: PgAstHost>(h: &mut H, q: u64) -> Result<(), H::Error> {
     }
     if (qi[0] & QF_SUBLINKS) != 0 {
         let sls = h.ext_u64(LATC_COLLECT_SUBLINKS, q, 0, 1)?;
-        let ns = h.list_len(sls)?;
-        for i in 0..ns {
-            run_drop_level(h, h.list_nth(sls, i)?)?;
+        for item in h.list_items(sls)? {
+            run_drop_level(h, item)?;
         }
         h.list_free(sls)?;
     }

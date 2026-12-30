@@ -58,24 +58,24 @@ pub(crate) fn fill_max_tree(maxes: &[u64], leaves: u32, tree_max: &mut [u64]) {
 /// Builds sorted `GranSlotC`s and max-tree from `SiftGranuleDesc`s (`gran_index`).
 pub fn build_gran_interval_from_gdir(
     gdir: &[GranuleDescC],
-    slots_out: &mut [GranSlotC],
-    tree_max_out: &mut [u64],
+    slots_dst: &mut [GranSlotC],
+    tree_max_dst: &mut [u64],
     leaves: u32,
 ) {
-    let n = gdir.len().min(slots_out.len());
+    let n = gdir.len().min(slots_dst.len());
     for g in 0..n {
-        slots_out[g] = GranSlotC {
+        slots_dst[g] = GranSlotC {
             tid_min: gdir[g].tid_min,
             tid_max: gdir[g].tid_max,
             gid: g as u32,
             pad: 0,
         };
     }
-    sift_host::sort::sort_unstable_by(&mut slots_out[..n], &mut |a, b| {
+    sift_host::sort::sort_unstable_by(&mut slots_dst[..n], &mut |a, b| {
         a.tid_min.cmp(&b.tid_min).then(a.gid.cmp(&b.gid))
     });
-    let maxes: Vec<u64> = slots_out[..n].iter().map(|s| s.tid_max).collect();
-    fill_max_tree(&maxes, leaves, tree_max_out);
+    let maxes: Vec<u64> = slots_dst[..n].iter().map(|s| s.tid_max).collect();
+    fill_max_tree(&maxes, leaves, tree_max_dst);
 }
 
 /// Queries the granule interval tree for granules overlapping `[lo, hi]` and
@@ -86,7 +86,7 @@ pub fn query_gran_interval(
     leaves: u32,
     lo: u64,
     hi: u64,
-    gids_out: &mut [u32],
+    gids_dst: &mut [u32],
 ) -> usize {
     let first = slots.partition_point(|s| s.tid_min <= hi);
     if first == 0 || leaves == 0 || tree_max.len() < 2 || tree_max[1] < lo {
@@ -105,8 +105,8 @@ pub fn query_gran_interval(
         }
         if node >= leaves {
             let idx = (node - leaves) as usize;
-            if idx < slots.len() && count < gids_out.len() {
-                gids_out[count] = slots[idx].gid;
+            if idx < slots.len() && count < gids_dst.len() {
+                gids_dst[count] = slots[idx].gid;
                 count += 1;
             }
             continue;
@@ -117,7 +117,7 @@ pub fn query_gran_interval(
         stack[sp] = (2 * node + 1, mid, to);
         sp += 1;
     }
-    gids_out[..count].sort_unstable();
+    gids_dst[..count].sort_unstable();
     count
 }
 
@@ -125,32 +125,32 @@ pub fn query_gran_interval(
 /// `loose_out` (`tid_max == 0`), returning `(nslots, nloose)`.
 pub fn build_tid_index_slots(
     raw: &[TidSlotC],
-    slots_out: &mut [TidSlotC],
-    loose_out: &mut [TidSlotC],
+    slots_dst: &mut [TidSlotC],
+    loose_dst: &mut [TidSlotC],
 ) -> (usize, usize) {
     let mut n = 0usize;
     let mut nloose = 0usize;
     for &s in raw {
         if s.tid_max != 0 {
-            if n < slots_out.len() {
-                slots_out[n] = s;
+            if n < slots_dst.len() {
+                slots_dst[n] = s;
                 n += 1;
             }
-        } else if nloose < loose_out.len() {
-            loose_out[nloose] = s;
+        } else if nloose < loose_dst.len() {
+            loose_dst[nloose] = s;
             nloose += 1;
         }
     }
-    sift_host::sort::sort_unstable_by(&mut slots_out[..n], &mut |a, b| {
+    sift_host::sort::sort_unstable_by(&mut slots_dst[..n], &mut |a, b| {
         a.tid_min.cmp(&b.tid_min).then(a.tid_max.cmp(&b.tid_max))
     });
     (n, nloose)
 }
 
 /// Builds the max-tree directly from sorted `TidSlotC`s.
-pub fn fill_tid_slots_tree(slots: &[TidSlotC], leaves: u32, tree_max_out: &mut [u64]) {
+pub fn fill_tid_slots_tree(slots: &[TidSlotC], leaves: u32, tree_max_dst: &mut [u64]) {
     let maxes: Vec<u64> = slots.iter().map(|s| s.tid_max).collect();
-    fill_max_tree(&maxes, leaves, tree_max_out);
+    fill_max_tree(&maxes, leaves, tree_max_dst);
 }
 
 #[inline]
@@ -183,7 +183,7 @@ pub struct InvalidHashHit;
 pub fn validate_dedup_hash_hits_gdir(
     hits: &[TidHashHitC],
     gdir: &[GranuleDescC],
-    gids_out: &mut [u32],
+    gids_dst: &mut [u32],
 ) -> Result<usize, InvalidHashHit> {
     let mut n = 0usize;
     for h in hits {
@@ -196,8 +196,8 @@ pub fn validate_dedup_hash_hits_gdir(
         if r < base || r - base >= u64::from(gdir[g].nrows) {
             return Err(InvalidHashHit);
         }
-        if (n == 0 || gids_out[n - 1] != h.granule_id) && n < gids_out.len() {
-            gids_out[n] = h.granule_id;
+        if (n == 0 || gids_dst[n - 1] != h.granule_id) && n < gids_dst.len() {
+            gids_dst[n] = h.granule_id;
             n += 1;
         }
     }

@@ -286,18 +286,18 @@ pub const fn topn_tournament_rows(limit: i64, offset: i64, max_k: i64) -> Option
 pub fn topn_partition_payload(
     attnos: &[i16],
     key_att: &[i16],
-    keycol_out: &mut [i32],
-    payload_out: &mut [i16],
-    payload_pos_out: &mut [i32],
+    keycol_dst: &mut [i32],
+    payload_dst: &mut [i16],
+    payload_pos_dst: &mut [i32],
 ) -> usize {
     let nkeys = key_att.len();
     let mut npay = 0usize;
     for (i, &att) in attnos.iter().enumerate() {
         let k = key_att.iter().position(|&ka| ka == att).unwrap_or(nkeys);
-        keycol_out[i] = (k + 1) as i32;
+        keycol_dst[i] = (k + 1) as i32;
         if k == nkeys {
-            payload_out[npay] = att;
-            payload_pos_out[npay] = i as i32;
+            payload_dst[npay] = att;
+            payload_pos_dst[npay] = i as i32;
             npay += 1;
         }
     }

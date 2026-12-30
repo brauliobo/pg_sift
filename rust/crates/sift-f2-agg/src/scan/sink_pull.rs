@@ -201,10 +201,10 @@ pub fn fill_jtype_slice(
     off: u16,
     cnt: u16,
     jbase: u8,
-    valid_out: &mut [u64],
+    valid_dst: &mut [u64],
     mut emit: impl FnMut(usize, Option<&'static str>),
 ) -> bool {
-    valid_out.fill(0);
+    valid_dst.fill(0);
     let mut all = true;
     let base = usize::from(off);
     for j in 0..usize::from(cnt) {
@@ -216,7 +216,7 @@ pub fn fill_jtype_slice(
         let tag = tags.get(base + j).copied().unwrap_or(0);
         let name = jtype_name(tag, isnull, jbase, SIFT_COLTAG_NUMBER, SIFT_COLTAG_BOOLEAN);
         if name.is_some() {
-            valid_out[j >> 6] |= 1u64 << (j & 63);
+            valid_dst[j >> 6] |= 1u64 << (j & 63);
         } else {
             all = false;
         }

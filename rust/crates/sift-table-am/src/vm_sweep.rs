@@ -956,10 +956,10 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
         host.store_counts(true, av, af, tot, sf, cf)?;
     }
     if plan.floor > 0 && !skip_indexes && (nindexes == 0 || (vm_on && (!ofl || already_swept))) {
-        let mut occ = Vec::with_capacity(plan.clean.len() + plan.unfit.len());
-        for sp in &plan.clean {
-            occ.push(VmGapRange::new(sp.lo as u32, sp.hi as u32));
-        }
+        let mut occ: Vec<_> = (&plan.clean)
+            .into_iter()
+            .map(|sp| VmGapRange::new(sp.lo as u32, sp.hi as u32))
+            .collect();
         for &(lo, hi) in &plan.unfit {
             occ.push(VmGapRange::new(lo as u32, hi as u32));
         }

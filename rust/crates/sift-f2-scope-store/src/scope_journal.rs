@@ -72,12 +72,8 @@ pub fn merge_two_path_changed(
     let mut b = 0usize;
 
     for (i, &m) in members.iter().enumerate() {
-        while a < k0_keys.len() && k0_keys[a] < m {
-            a += 1;
-        }
-        while b < k2_keys.len() && k2_keys[b] < m {
-            b += 1;
-        }
+        a += k0_keys[a..].iter().take_while(|&&v| v < m).count();
+        b += k2_keys[b..].iter().take_while(|&&v| v < m).count();
         let from_0 = a < k0_keys.len() && k0_keys[a] == m;
         let from_2 = b < k2_keys.len() && k2_keys[b] == m;
         added[i] = (from_0 && k0_added[a]) || (via_added && from_2 && k2_added[b]);

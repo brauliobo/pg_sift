@@ -127,8 +127,9 @@ pub(crate) fn plan_star_join_agg(
             return;
         }
 
-        let (fact_keys, dim_keys, has_residual) =
-            extract_join_keys(ir, fact.rti, dim.rti, &mut residual_pair_quals);
+        let (fact_keys, dim_keys, pair_residuals) = extract_join_keys(ir, fact.rti, dim.rti);
+        let has_residual = !pair_residuals.is_empty();
+        residual_pair_quals.extend(pair_residuals);
         if fact_keys.is_empty() {
             trace.record(
                 RefusalRecord::new(
@@ -532,11 +533,10 @@ fn extract_join_keys(
     ir: &QueryIr,
     fact_rti: u32,
     dim_rti: u32,
-    residual_out: &mut Vec<QualId>,
-) -> (Vec<i16>, Vec<i16>, bool) {
+) -> (Vec<i16>, Vec<i16>, Vec<QualId>) {
     let mut fact_keys = Vec::new();
     let mut dim_keys = Vec::new();
-    let mut has_residual = false;
+    let mut residual = Vec::new();
 
     for (idx, q) in ir.quals.iter().enumerate() {
         if !q.is_join_clause
@@ -576,11 +576,10 @@ fn extract_join_keys(
                 }
             }
         }
-        has_residual = true;
-        residual_out.push(QualId(idx as u32));
+        residual.push(QualId(idx as u32));
     }
 
-    (fact_keys, dim_keys, has_residual)
+    (fact_keys, dim_keys, residual)
 }
 
 pub(crate) fn check_cost_against_normal(

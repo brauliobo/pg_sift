@@ -222,8 +222,8 @@ impl MergeGroupsState {
         dict_len: &impl Fn(u16) -> Option<u32>,
         existing_cells_len: u64,
         existing_dist_len: u64,
-        cells_out: &mut Vec<u8>,
-        dist_out: &mut Vec<u8>,
+        cells_dst: &mut Vec<u8>,
+        dist_dst: &mut Vec<u8>,
     ) -> Option<u32> {
         let cell_size = self.cd.cell_size() as u64;
         let groups_bytes = (self.groups.len() as u64) * cell_size;
@@ -283,9 +283,9 @@ impl MergeGroupsState {
         let ng = self.groups.len() as u32;
         for grp in &self.groups {
             grp.cell
-                .encode_aos_into(&self.cd, WireLayout::Compact, cells_out);
+                .encode_aos_into(&self.cd, WireLayout::Compact, cells_dst);
         }
-        dist_out.extend_from_slice(&local_dist);
+        dist_dst.extend_from_slice(&local_dist);
         self.reset();
         Some(ng)
     }
@@ -365,8 +365,8 @@ pub fn pack_subtracted_cells(
     ncells: usize,
     existing_dist_len: u32,
     read_dist: &mut impl FnMut(PreaggDistRef) -> Result<Vec<u8>, SiftError>,
-    cells_out: &mut Vec<u8>,
-    dist_out: &mut Vec<u8>,
+    cells_dst: &mut Vec<u8>,
+    dist_dst: &mut Vec<u8>,
 ) -> Result<Option<(u32, u8)>, SiftError> {
     let cell_size = cd.cell_size();
     if cell_size == 0 || cells_raw.len() < ncells * cell_size {
@@ -407,13 +407,13 @@ pub fn pack_subtracted_cells(
             } else {
                 let dbytes = read_dist(*r)?;
                 let off = dist_cur;
-                dist_out.extend_from_slice(&dbytes);
+                dist_dst.extend_from_slice(&dbytes);
                 dist_cur = dist_cur.wrapping_add(dbytes.len() as u32);
                 r.off = off;
                 r.mode = mode;
             }
         }
-        cell.encode_aos_into(cd, WireLayout::Compact, cells_out);
+        cell.encode_aos_into(cd, WireLayout::Compact, cells_dst);
         nlive += 1;
     }
     Ok(Some((nlive, new_flags)))

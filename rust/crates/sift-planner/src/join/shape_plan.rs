@@ -632,12 +632,10 @@ pub fn make_dims_plan(inp: &MakeDimsInput) -> Option<MakeDimsOutput> {
 
     rest.difference_assign(&filtering);
     rest.difference_assign(&funcs);
-    let mut new_funcs = Vec::new();
-    for &r in rest.as_slice() {
-        if dim_function(&inp.rels, &rest, r) {
-            new_funcs.push(r);
-        }
-    }
+    let new_funcs: Vec<_> = (rest.as_slice())
+        .into_iter()
+        .filter_map(|&r| (dim_function(&inp.rels, &rest, r)).then(|| r))
+        .collect();
     for r in new_funcs {
         funcs.insert(r);
     }

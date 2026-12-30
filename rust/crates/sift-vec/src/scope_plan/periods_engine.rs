@@ -121,9 +121,7 @@ pub fn run_periods_begin<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
         return Ok(());
     }
     let fact_br = h.ext_u64(PE_PLAN_LISTS, p, 0, 2)?;
-    let n = h.slist_len(fact_br)?;
-    for i in 0..n {
-        let ri = h.slist_nth(fact_br, i)?;
+    for ri in h.slist_items(fact_br)? {
         let clause = h.snode(ri, SN_RESTRICTINFO)?[0];
         if h.sexpr_bool(SE_IS_OR, clause, 0)? {
             let _ = h.ext0(PE_SET_PERIOD_OR, p, clause, 0)?;
@@ -134,12 +132,9 @@ pub fn run_periods_begin<H: ScopeHost>(h: &H, p: u64) -> Result<(), H::Error> {
 }
 
 fn values_all_safe<H: ScopeHost>(h: &H, vlists: u64) -> Result<bool, H::Error> {
-    let nr = h.slist_len(vlists)?;
-    for r in 0..nr {
-        let row = h.slist_nth(vlists, r)?;
-        let nc = h.slist_len(row)?;
-        for c in 0..nc {
-            if h.stag(h.slist_nth(row, c)?)? != ST_CONST {
+    for row in h.slist_items(vlists)? {
+        for item in h.slist_items(row)? {
+            if h.stag(item)? != ST_CONST {
                 return Ok(false);
             }
         }
@@ -234,10 +229,8 @@ pub fn run_period_rel_rows<H: ScopeHost>(h: &H, root: u64, rel: u64) -> Result<u
             return Ok(0);
         }
     }
-    let nr = h.slist_len(vlists)?;
     let mut rows = 0u64;
-    for r in 0..nr {
-        let vrow = h.slist_nth(vlists, r)?;
+    for vrow in h.slist_items(vlists)? {
         let mut out_row = 0u64;
         for &m in &col_map {
             let item = match m {
@@ -346,8 +339,7 @@ fn or_periods_vec<H: ScopeHost>(h: &H, period_or: u64) -> Result<Vec<u64>, H::Er
     let args = h.snode(period_or, SN_BOOLEXPR)?[0];
     let n = h.slist_len(args)?;
     let mut out = Vec::with_capacity(n as usize);
-    for i in 0..n {
-        let arm = h.slist_nth(args, i)?;
+    for arm in h.slist_items(args)? {
         if h.sexpr_bool(SE_IS_AND, arm, 0)? {
             out.push(h.snode(arm, SN_BOOLEXPR)?[0]);
         } else {
@@ -358,10 +350,8 @@ fn or_periods_vec<H: ScopeHost>(h: &H, period_or: u64) -> Result<Vec<u64>, H::Er
 }
 
 fn values_row_labels<H: ScopeHost>(h: &H, pexprs: u64, vrow: u64) -> Result<u64, H::Error> {
-    let n = h.slist_len(pexprs)?;
     let mut lbls = 0u64;
-    for i in 0..n {
-        let e = h.slist_nth(pexprs, i)?;
+    for e in h.slist_items(pexprs)? {
         let att = h.svar(e)?[1] as i32;
         let c = h.slist_nth(vrow, att - 1)?;
         if c == 0 || h.stag(c)? != ST_CONST || h.sexpr_type(c)?.0 != h.sexpr_type(e)?.0 {
@@ -509,8 +499,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
             }
             let nr = h.slist_len(rows)?;
             let mut pv = Vec::with_capacity(nr as usize);
-            for i in 0..nr {
-                let row = h.slist_nth(rows, i)?;
+            for row in h.slist_items(rows)? {
                 let mq = h.ext0(PE_VALUES_MUTATE, p, row, 0)?;
                 if mq[0] == 0 || mq[1] == 0 {
                     return Ok(false);
@@ -525,8 +514,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
         if periods.is_empty() {
             return Ok(false);
         }
-        for i in 0..npexprs {
-            let e = h.slist_nth(pexprs, i)?;
+        for e in h.slist_items(pexprs)? {
             if !(period_rel != 0 && is_period_values_label(h, p, period_relid, e)?) {
                 has_case = true;
             }
@@ -534,9 +522,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
         let mut cmp_proc_ok = false;
         for (idx, &quals) in periods.iter().enumerate() {
             let _ = h.ext(PE_PLAN_SET_LISTS, p, 0, 0, &[0, 0, 0, 0], &[], &mut [])?;
-            let nq = h.slist_len(quals)?;
-            for qi in 0..nq {
-                let q = h.slist_nth(quals, qi)?;
+            for q in h.slist_items(quals)? {
                 if h.stag(q)? != ST_OPEXPR || h.ext2(PE_COMPILE_WINDOW_QUAL, p, q)? == 0 {
                     return Ok(false);
                 }
@@ -587,8 +573,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
                 if nq == 0 {
                     return Ok(false);
                 }
-                for qi in 0..nq {
-                    let q = h.slist_nth(qlist, qi)?;
+                for q in h.slist_items(qlist)? {
                     if h.stag(q)? != ST_OPEXPR || h.ext2(PE_COMPILE_WINDOW_QUAL, p, q)? == 0 {
                         return Ok(false);
                     }
@@ -644,8 +629,7 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
                 ns
             };
             let mut cur: Vec<(TimeSpan, Vec<u64>)> = vec![(norm, Vec::new())];
-            for pi in 0..npexprs {
-                let e = h.slist_nth(pexprs, pi)?;
+            for e in h.slist_items(pexprs)? {
                 if period_rel != 0 && is_period_values_label(h, p, period_relid, e)? {
                     let att = h.svar(e)?[1] as i32;
                     let c = h.slist_nth(vrow, att - 1)?;

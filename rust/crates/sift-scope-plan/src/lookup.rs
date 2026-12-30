@@ -115,9 +115,9 @@ pub fn compile_lookup_keys(
     dims: &[LayoutDimDesc],
     in_keys: &[LookupKeyCompileIn],
     dim_mask: &mut u32,
-    out_keys: &mut [LookupKeyCompileOut],
+    dst_keys: &mut [LookupKeyCompileOut],
 ) -> bool {
-    if out_keys.len() < in_keys.len() {
+    if dst_keys.len() < in_keys.len() {
         return false;
     }
     for (i, k) in in_keys.iter().enumerate() {
@@ -125,7 +125,7 @@ pub fn compile_lookup_keys(
             if !map_each {
                 return false;
             }
-            out_keys[i] = LookupKeyCompileOut {
+            dst_keys[i] = LookupKeyCompileOut {
                 kind: LKEY_MAP_KEY,
                 dim: -1,
             };
@@ -133,7 +133,7 @@ pub fn compile_lookup_keys(
             if !has_entity_month || !has_dsets {
                 return false;
             }
-            out_keys[i] = LookupKeyCompileOut {
+            dst_keys[i] = LookupKeyCompileOut {
                 kind: LKEY_MEMBER,
                 dim: -1,
             };
@@ -151,7 +151,7 @@ pub fn compile_lookup_keys(
             if d < 0 {
                 return false;
             }
-            out_keys[i] = LookupKeyCompileOut {
+            dst_keys[i] = LookupKeyCompileOut {
                 kind: k.kind,
                 dim: d,
             };

@@ -77,26 +77,23 @@ pub(crate) fn decode_five_bins_flat(
         true
     }
     let nstreams = SIFT_PAG_NBINS - usize::from(elide_b.is_some());
-    let decode_streams = |sp: &mut Span<'_>,
-                          bv: &mut Vec<u64>,
-                          stride: usize,
-                          sel_p: Option<&[u32]>|
-     -> bool {
-        let len = nstreams * stride;
-        if bv.len() < len {
-            bv.resize(len, 0);
-        }
-        for stream in bv[..len].chunks_exact_mut(stride) {
-            let ok = match sel_p {
-                Some(s) => get_sub_vec_sparse(sp, np, false, s, stream),
-                None => get_sub_vec(sp, np, false, stream),
-            };
-            if !ok {
-                return false;
+    let decode_streams =
+        |sp: &mut Span<'_>, bv: &mut Vec<u64>, stride: usize, sel_p: Option<&[u32]>| -> bool {
+            let len = nstreams * stride;
+            if bv.len() < len {
+                bv.resize(len, 0);
             }
-        }
-        true
-    };
+            for stream in bv[..len].chunks_exact_mut(stride) {
+                let ok = match sel_p {
+                    Some(s) => get_sub_vec_sparse(sp, np, false, s, stream),
+                    None => get_sub_vec(sp, np, false, stream),
+                };
+                if !ok {
+                    return false;
+                }
+            }
+            true
+        };
     if let Some(sel_sl) = sel
         && sel_sl.len() * 2 < np
     {
@@ -204,8 +201,8 @@ pub(crate) fn decode_five_bins_flat(
                         if flag != 0 {
                             if is_sel {
                                 let $tot = if totals_sparse { totals[si] } else { totals[i] };
-                                let $dst = &mut aos_blk
-                                    [si * csize + bins_off..si * csize + bins_off + 20];
+                                let $dst =
+                                    &mut aos_blk[si * csize + bins_off..si * csize + bins_off + 20];
                                 if $p >= np || !$body {
                                     return false;
                                 }
@@ -221,9 +218,15 @@ pub(crate) fn decode_five_bins_flat(
                     }
                 } else {
                     assert!(np == n);
-                    for (si, (cell, &idx_u)) in aos_blk.chunks_exact_mut(csize).zip(sel_sl).enumerate() {
+                    for (si, (cell, &idx_u)) in
+                        aos_blk.chunks_exact_mut(csize).zip(sel_sl).enumerate()
+                    {
                         let $p = idx_u as usize;
-                        let $tot = if totals_sparse { totals[si] } else { totals[$p] };
+                        let $tot = if totals_sparse {
+                            totals[si]
+                        } else {
+                            totals[$p]
+                        };
                         let $dst = &mut cell[bins_off..bins_off + 20];
                         if !$body {
                             return false;
@@ -522,6 +525,28 @@ fn read_dist_opt_subvec(
     Some(cv)
 }
 
+fn read_dist_lens_and_cnts(
+    sp: &mut Span<'_>,
+    np: usize,
+    sel_k: Option<usize>,
+    has_lens: bool,
+    all_inline_u32: bool,
+    scratch: &mut DecodeScratch,
+) -> Option<(Option<u64>, Option<u64>)> {
+    let sel_p = sel_k.map(|k| &scratch.float_sc.sel_p[..k]);
+    let const_len = if has_lens {
+        read_dist_opt_subvec(sp, np, sel_p, &mut scratch.tmp3)?
+    } else {
+        Some(0)
+    };
+    let const_cnt = if all_inline_u32 {
+        Some(1)
+    } else {
+        read_dist_opt_subvec(sp, np, sel_p, &mut scratch.tmp4)?
+    };
+    sp.is_empty().then_some((const_len, const_cnt))
+}
+
 pub(super) fn unpack_dist_stream_flat(
     layout: &AosCellLayout,
     data: &[u8],
@@ -574,27 +599,17 @@ pub(super) fn unpack_dist_stream_flat(
         if !get_sub_vec_sparse(&mut sp, np, all_inline_i64, sel_p, &mut scratch.tmp2[..k]) {
             return false;
         }
-        let const_len = if has_lens {
-            let Some(cl) = read_dist_opt_subvec(&mut sp, np, Some(sel_p), &mut scratch.tmp3) else {
-                return false;
-            };
-            cl
-        } else {
-            Some(0)
-        };
-        let const_cnt = if all_inline_u32 {
-            Some(1)
-        } else {
-            let Some(cc) = read_dist_opt_subvec(&mut sp, np, Some(sel_p), &mut scratch.tmp4) else {
-                return false;
-            };
-            cc
-        };
-        if !sp.is_empty() {
+        let Some((const_len, const_cnt)) =
+            read_dist_lens_and_cnts(&mut sp, np, Some(k), has_lens, all_inline_u32, scratch)
+        else {
             return false;
-        }
-        let (modes, offs, lens, cnts) =
-            (&scratch.tmp, &scratch.tmp2[..k], &scratch.tmp3, &scratch.tmp4);
+        };
+        let (modes, offs, lens, cnts) = (
+            &scratch.tmp,
+            &scratch.tmp2[..k],
+            &scratch.tmp3,
+            &scratch.tmp4,
+        );
         for (ki, (&si_u, &p_u)) in scratch
             .float_sc
             .sel_si
@@ -631,27 +646,22 @@ pub(super) fn unpack_dist_stream_flat(
     if !get_sub_vec(&mut sp, np, all_inline_i64, &mut scratch.tmp2[..np]) {
         return false;
     }
-    let const_len = if !all_inline_i64 && !all_inline_u32 {
-        let Some(cl) = read_dist_opt_subvec(&mut sp, np, None, &mut scratch.tmp3) else {
-            return false;
-        };
-        cl
-    } else {
-        Some(0)
-    };
-    let const_cnt = if all_inline_u32 {
-        Some(1)
-    } else {
-        let Some(cc) = read_dist_opt_subvec(&mut sp, np, None, &mut scratch.tmp4) else {
-            return false;
-        };
-        cc
-    };
-    if !sp.is_empty() {
+    let Some((const_len, const_cnt)) = read_dist_lens_and_cnts(
+        &mut sp,
+        np,
+        None,
+        !all_inline_i64 && !all_inline_u32,
+        all_inline_u32,
+        scratch,
+    ) else {
         return false;
-    }
-    let (modes, offs, lens, cnts) =
-        (&scratch.tmp, &scratch.tmp2[..np], &scratch.tmp3, &scratch.tmp4);
+    };
+    let (modes, offs, lens, cnts) = (
+        &scratch.tmp,
+        &scratch.tmp2[..np],
+        &scratch.tmp3,
+        &scratch.tmp4,
+    );
     let write_one = |cell: &mut [u8], idx: usize| {
         write_dist_at(
             cell,

@@ -150,7 +150,7 @@ pub(crate) fn and_align_lim<H: CurHost>(
     h: &mut H,
     kids: &[usize],
     target: &mut u32,
-    mask_out: &mut [u64; 4],
+    mask_dst: &mut [u64; 4],
     limit: u32,
 ) -> Result<i32, H::Err> {
     let k = kids.len();
@@ -166,7 +166,7 @@ pub(crate) fn and_align_lim<H: CurHost>(
             return Ok(-1);
         }
         *target = gid;
-        *mask_out = kid_pages(h, kids[0], gid, limit)?;
+        *mask_dst = kid_pages(h, kids[0], gid, limit)?;
         let mut i = 1usize;
         while i < k {
             gid = peek_gid_lim(h, kids[i], *target, limit)?;
@@ -181,9 +181,9 @@ pub(crate) fn and_align_lim<H: CurHost>(
             }
             let pg = kid_pages(h, kids[i], gid, limit)?;
             for j in 0..4 {
-                mask_out[j] &= pg[j];
+                mask_dst[j] &= pg[j];
             }
-            if pages_empty(*mask_out) {
+            if pages_empty(*mask_dst) {
                 break;
             }
             i += 1;

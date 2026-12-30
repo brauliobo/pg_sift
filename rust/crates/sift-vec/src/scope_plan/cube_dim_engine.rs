@@ -291,9 +291,8 @@ pub fn run_lc_prepare_where<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Erro
         return Ok(false);
     }
     let br = ctx[1];
-    let n = h.slist_len(br)?;
-    for i in 0..n {
-        let ri = h.snode(h.slist_nth(br, i)?, SN_RESTRICTINFO)?;
+    for item in h.slist_items(br)? {
+        let ri = h.snode(item, SN_RESTRICTINFO)?;
         if ri[1] != 0 || run_compile_lc_pred(h, p, ri[0], true)?.is_none() {
             return Ok(false);
         }
@@ -532,9 +531,8 @@ pub fn run_map_arg_chain<H: ScopeHost>(h: &H, mut e: u64) -> Result<(u64, u64), 
                 let mut seg = 0u64;
                 if atag == ST_ARRAYEXPR {
                     let elems = h.snode(a_in, SN_ARRAYEXPR)?[0];
-                    let ne = h.slist_len(elems)?;
-                    for i in 0..ne {
-                        let ks = h.ext0(DE_MAP_TEXT_CONST, h.slist_nth(elems, i)?, 1, 0)?;
+                    for item in h.slist_items(elems)? {
+                        let ks = h.ext0(DE_MAP_TEXT_CONST, item, 1, 0)?;
                         if ks[0] == 0 {
                             return Ok((0, 0));
                         }

@@ -160,8 +160,8 @@ fn all_from_inner_sources<H: UnionCollapseHost>(
     jointree: PgPtr,
 ) -> Result<bool, H::Error> {
     let fromlist = host.join_info(jointree).a;
-    for i in 0..host.list_len(fromlist) {
-        if !inner_sources(host, host.list_nth(fromlist, i))? {
+    for item in host.list_items(fromlist) {
+        if !inner_sources(host, item)? {
             return Ok(false);
         }
     }
@@ -210,8 +210,8 @@ fn cte_col_in_outer_quals<H: UnionCollapseHost>(
             return Ok(true);
         }
     }
-    for i in 0..host.list_len(qi.ctes) {
-        let cte = host.cte_info(host.list_nth(qi.ctes, i));
+    for item in host.list_items(qi.ctes) {
+        let cte = host.cte_info(item);
         if cte.ctequery.is_some()
             && host.node_kind(cte.ctequery) == PG_NODE_QUERY
             && cte_col_in_outer_quals(host, cte.ctequery, ctename, attno, cur_depth)?
@@ -219,8 +219,8 @@ fn cte_col_in_outer_quals<H: UnionCollapseHost>(
             return Ok(true);
         }
     }
-    for i in 0..host.list_len(qi.rtable) {
-        let rte = host.rte_info(host.list_nth(qi.rtable, i));
+    for item in host.list_items(qi.rtable) {
+        let rte = host.rte_info(item);
         if rte.kind == PG_RTE_SUBQUERY
             && rte.subquery.is_some()
             && cte_col_in_outer_quals(host, rte.subquery, ctename, attno, cur_depth)?
@@ -244,8 +244,8 @@ fn check_matching_inputs<H: UnionCollapseHost>(
     let first = arms[0];
     let fqi = host.query_info(first);
     let ffrom = host.join_info(fqi.jointree).a;
-    for i in 0..host.list_len(fqi.rtable) {
-        let r = host.rte_info(host.list_nth(fqi.rtable, i));
+    for item in host.list_items(fqi.rtable) {
+        let r = host.rte_info(item);
         if (r.flags & (PG_RTE_SEC_QUALS | PG_RTE_TABLESAMPLE | PG_RTE_SEC_BARRIER)) != 0
             || (r.kind == PG_RTE_RELATION && (r.flags & PG_RTE_FOREIGN_TABLE) != 0)
         {
@@ -418,10 +418,10 @@ fn collapse_union_query<H: UnionCollapseHost>(
     let first_jt = host.query_info(first).jointree;
     let all_inner = all_from_inner_sources(host, first_jt)?;
     let (fact_relid, fact_part_or_inh) = host.fact_rel_info(first, key.key_varno)?;
-    let mut cflags = Vec::with_capacity(common_quals.len());
-    for &cq in &common_quals {
-        cflags.push(host.inspect_common_qual(&stack, first, cq, key.key_varno, all_inner)?);
-    }
+    let cflags: Vec<_> = (&common_quals)
+        .into_iter()
+        .map(|&cq| Ok(host.inspect_common_qual(&stack, first, cq, key.key_varno, all_inner)?))
+        .collect::<Result<_, _>>()?;
     let gplan = plan_guarded_quals(&cflags, fact_part_or_inh);
     if !gplan.ok {
         return Ok(None);
@@ -518,15 +518,14 @@ fn adjust_cte_refs<H: UnionCollapseHost>(
     host.check_stack_and_int()?;
     parents.push(q);
     let qi = host.query_info(q);
-    for i in 0..host.list_len(qi.rtable) {
-        let rte = host.rte_info(host.list_nth(qi.rtable, i));
+    for item in host.list_items(qi.rtable) {
+        let rte = host.rte_info(item);
         if rte.kind == PG_RTE_CTE && (rte.flags & PG_RTE_SELF_REF) == 0 {
             let level = (parents.len() as isize) - 1 - (rte.ctelevelsup as isize);
             if level >= 0 && (level as usize) < ref_depth {
                 let owner = parents[level as usize];
                 let ctes = host.query_info(owner).ctes;
-                for j in 0..host.list_len(ctes) {
-                    let cte = host.list_nth(ctes, j);
+                for cte in host.list_items(ctes) {
                     if host.cte_info(cte).name == rte.ctename {
                         host.add_cte_refcount(cte, delta);
                         break;
@@ -537,8 +536,8 @@ fn adjust_cte_refs<H: UnionCollapseHost>(
             adjust_cte_refs(host, rte.subquery, parents, ref_depth, delta)?;
         }
     }
-    for i in 0..host.list_len(qi.ctes) {
-        let cte = host.cte_info(host.list_nth(qi.ctes, i));
+    for item in host.list_items(qi.ctes) {
+        let cte = host.cte_info(item);
         if cte.ctequery.is_some() && host.node_kind(cte.ctequery) == PG_NODE_QUERY {
             adjust_cte_refs(host, cte.ctequery, parents, ref_depth, delta)?;
         }
@@ -561,8 +560,7 @@ fn walk_union_ctes<H: UnionCollapseHost>(
     host.check_stack_and_int()?;
     w.parents.push(q);
     let qi = host.query_info(q);
-    for i in 0..host.list_len(qi.ctes) {
-        let cte_ptr = host.list_nth(qi.ctes, i);
+    for cte_ptr in host.list_items(qi.ctes) {
         let cte = host.cte_info(cte_ptr);
         if cte.recursive
             || cte.refcount == 0

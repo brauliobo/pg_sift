@@ -112,10 +112,9 @@ where
         return Ok(0);
     }
     let mut pos = vec![0u32; ns];
-    let mut cur: Vec<Option<(i64, R)>> = Vec::with_capacity(ns);
-    for s in 0..ns {
-        cur.push(read_next(s, 0)?);
-    }
+    let mut cur: Vec<Option<(i64, R)>> = (0..ns)
+        .map(|s| Ok(read_next(s, 0)?))
+        .collect::<Result<_, _>>()?;
     let mut group: Vec<(usize, u32, R)> = Vec::with_capacity(ns);
     let mut dst_ord = 0u32;
     if ns <= 4 {

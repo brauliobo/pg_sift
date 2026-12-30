@@ -106,10 +106,10 @@ fn key_mutator<H: PlanTailHost>(h: &H, n: u64, w: &mut KeyWalk) -> Result<u64, H
         }
         _ => {
             let kids = h.walk_children(n, 1, 0)?;
-            let mut out = Vec::with_capacity(kids.len());
-            for k in kids {
-                out.push(key_mutator(h, k, w)?);
-            }
+            let out: Vec<_> = (kids)
+                .into_iter()
+                .map(|k| Ok(key_mutator(h, k, w)?))
+                .collect::<Result<_, _>>()?;
             h.mutate_children(n, &out)
         }
     }

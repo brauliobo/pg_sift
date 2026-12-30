@@ -56,20 +56,18 @@ pub trait GsetHost: PgAstRead {
 }
 
 fn collect_group_refs<H: GsetHost>(host: &H, gclause: PgPtr) -> Vec<u32> {
-    let n = host.list_len(gclause);
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        out.push(host.sgc_ref(host.list_nth(gclause, i)));
-    }
+    let out: Vec<_> = (host.list_items(gclause))
+        .into_iter()
+        .map(|item| host.sgc_ref(item))
+        .collect();
     out
 }
 
 fn collect_int_list<H: GsetHost>(host: &H, list: PgPtr) -> Vec<u32> {
-    let n = host.list_len(list);
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        out.push(host.list_nth_int(list, i) as u32);
-    }
+    let out: Vec<_> = (host.list_ints(list))
+        .into_iter()
+        .map(|item| item as u32)
+        .collect();
     out
 }
 
@@ -121,11 +119,10 @@ fn extract_expr_list<H: GsetHost>(
     graph: &mut GsetPruneGraph,
     list: PgPtr,
 ) -> Result<Vec<u32>, H::Error> {
-    let n = host.list_len(list);
-    let mut ids = Vec::with_capacity(n);
-    for i in 0..n {
-        ids.push(extract_expr(host, graph, host.list_nth(list, i))?);
-    }
+    let ids: Vec<_> = (host.list_items(list))
+        .into_iter()
+        .map(|item| Ok(extract_expr(host, graph, item)?))
+        .collect::<Result<_, _>>()?;
     Ok(ids)
 }
 
@@ -190,8 +187,8 @@ fn extract_join<H: GsetHost>(
         PG_NODE_FROM_EXPR => {
             let n = host.list_len(ji.a);
             let mut kids = Vec::with_capacity(n);
-            for i in 0..n {
-                if let Some(cid) = extract_join(host, graph, host.list_nth(ji.a, i))? {
+            for item in host.list_items(ji.a) {
+                if let Some(cid) = extract_join(host, graph, item)? {
                     kids.push(cid);
                 }
             }
@@ -303,18 +300,17 @@ fn extract_query<H: GsetHost>(
     if passthrough_safe || prune_eligible {
         let nt = host.list_len(qi.tlist);
         ir.targets.reserve(nt);
-        for i in 0..nt {
-            let te = host.list_nth(qi.tlist, i);
+        for te in host.list_items(qi.tlist) {
             ir.targets
                 .push(host.target_info(q, te, passthrough_safe, prune_eligible)?);
         }
     }
     if passthrough_safe && has_window {
-        for i in 0..host.list_len(qi.wclause) {
-            let part = host.wc_partition(host.list_nth(qi.wclause, i));
+        for item in host.list_items(qi.wclause) {
+            let part = host.wc_partition(item);
             let mut pairs = Vec::new();
-            for j in 0..host.list_len(part) {
-                let (rti, att) = host.window_plain_var(q, host.list_nth(part, j))?;
+            for item in host.list_items(part) {
+                let (rti, att) = host.window_plain_var(q, item)?;
                 if rti > 0 && att > 0 {
                     pairs.push((rti, att));
                 }
@@ -328,9 +324,8 @@ fn extract_query<H: GsetHost>(
         let ns = host.list_len(sets);
         if ns > 0 && ns < GSET_PRUNE_MAX_SETS {
             expanded_ptr = sets;
-            for i in 0..ns {
-                ir.expanded_sets
-                    .push(collect_int_list(host, host.list_nth(sets, i)));
+            for item in host.list_items(sets) {
+                ir.expanded_sets.push(collect_int_list(host, item));
             }
             ir.group_clause_refs = collect_group_refs(host, qi.gclause);
         }
@@ -378,8 +373,8 @@ fn extract_query<H: GsetHost>(
     }
 
     let mut ctes = Vec::new();
-    for i in 0..host.list_len(qi.ctes) {
-        let cte = host.cte_info(host.list_nth(qi.ctes, i));
+    for item in host.list_items(qi.ctes) {
+        let cte = host.cte_info(item);
         let body_query_id =
             if cte.ctequery.is_some() && host.node_kind(cte.ctequery) == PG_NODE_QUERY {
                 Some(extract_query(host, graph, q_ptrs, cte.ctequery)?)

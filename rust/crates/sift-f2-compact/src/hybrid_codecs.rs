@@ -149,9 +149,7 @@ pub fn build_union_str_dict<'a>(
         let mut ident = true;
         let mut j = 0usize;
         for (i, &key) in strings.iter().enumerate() {
-            while j < all.len() && all[j] < key {
-                j += 1;
-            }
+            j += all[j..].iter().take_while(|&&v| v < key).count();
             if j == all.len() || all[j] != key {
                 return Err(UnsortedInputDict { part_idx: p });
             }

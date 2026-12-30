@@ -178,10 +178,8 @@ pub(crate) fn collect_keyed_cte_roots<H: LateralMemoHost>(
     keys: PgPtr,
 ) -> Result<Vec<PgPtr>, H::Err> {
     let rt = h.query_rtable(keys)?;
-    let n = h.list_len(rt)?;
     let mut owners = Vec::new();
-    for i in 0..n {
-        let rte = h.list_nth(rt, i)?;
+    for rte in h.list_items(rt)? {
         let info = h.rte_info(0, rte)?;
         if info.kind != RTEK_CTE {
             continue;
@@ -208,8 +206,7 @@ pub(crate) fn keys_has_deferred_srf<H: LateralMemoHost>(
         return Ok(false);
     }
     let rt = h.query_rtable(keys)?;
-    for i in 0..h.list_len(rt)? {
-        let rte = h.list_nth(rt, i)?;
+    for rte in h.list_items(rt)? {
         let info = h.rte_info(0, rte)?;
         if info.lateral && info.kind == RTEK_FUNCTION && h.rtf_has_deferred_loc(info.functions)? {
             return Ok(true);

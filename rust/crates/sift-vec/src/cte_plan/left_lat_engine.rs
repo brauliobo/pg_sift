@@ -12,9 +12,8 @@ fn lhs_in_seen<H: PgAstHost>(h: &H, seen: u64, lhs: u64) -> Result<bool, H::Erro
     if lhs == 0 {
         return Ok(false);
     }
-    let sl = h.list_len(seen)?;
-    for k in 0..sl {
-        if h.ast().equal(lhs, h.list_nth(seen, k)?)? {
+    for item in h.list_items(seen)? {
+        if h.ast().equal(lhs, item)? {
             return Ok(true);
         }
     }
@@ -29,9 +28,7 @@ pub fn run_quals_ec_safe<H: PgAstHost>(
     mut seen: u64,
 ) -> Result<(bool, u64), H::Error> {
     let conjs = h.ast().ands_implicit(quals)?;
-    let n = h.list_len(conjs)?;
-    for i in 0..n {
-        let c = h.list_nth(conjs, i)?;
+    for c in h.list_items(conjs)? {
         let t = h.tag(c)?;
         if t == TAG_CONST {
             let cf = h.ast().const_fields(c)?;
@@ -118,9 +115,8 @@ pub fn run_from_contains_rti<H: PgAstHost>(h: &mut H, n: u64, rti: u32) -> Resul
     }
     if t == TAG_FROM {
         let fl = h.ast().from_fields(n)?[0];
-        let len = h.list_len(fl)?;
-        for i in 0..len {
-            if run_from_contains_rti(h, h.list_nth(fl, i)?, rti)? {
+        for item in h.list_items(fl)? {
+            if run_from_contains_rti(h, item, rti)? {
                 return Ok(true);
             }
         }
@@ -149,9 +145,7 @@ pub fn run_lat_join_after_uncond<H: PgAstHost>(
         if !allow_where && ff[1] != 0 {
             return Ok(false);
         }
-        let len = h.list_len(ff[0])?;
-        for i in 0..len {
-            let item = h.list_nth(ff[0], i)?;
+        for item in h.list_items(ff[0])? {
             if run_from_contains_rti(h, item, rti)? {
                 return run_lat_join_after_uncond(h, item, rti, allow_where);
             }

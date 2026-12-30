@@ -95,8 +95,8 @@ pub fn tseries_pack_null_aware(
     sum_nulls: &[&[bool]],
     key_vals: &[&[i64]],
     key_nulls: &[&[bool]],
-    sum_out: &mut [&mut [u64]],
-    key_out: &mut [&mut [u64]],
+    sum_dst: &mut [&mut [u64]],
+    key_dst: &mut [&mut [u64]],
 ) -> Result<(), TSeriesPackErr> {
     let mut i = 0usize;
     for (w, &word) in active.iter().enumerate() {
@@ -113,17 +113,17 @@ pub fn tseries_pack_null_aware(
                 if sum_nulls[m][r] {
                     return Err(TSeriesPackErr::NullInSummedCol);
                 }
-                sum_out[m][i] = sum_vals[m][r] as u64;
+                sum_dst[m][i] = sum_vals[m][r] as u64;
             }
             for j in 0..key_vals.len() {
                 if key_nulls[j][r] {
-                    key_out[j][i] = TSERIES_NULL_WORD;
+                    key_dst[j][i] = TSERIES_NULL_WORD;
                 } else {
                     let word = (key_vals[j][r] as u64) ^ TSERIES_SIGN_BIT;
                     if word == TSERIES_NULL_WORD {
                         return Err(TSeriesPackErr::KeyCollidesWithNullWord);
                     }
-                    key_out[j][i] = word;
+                    key_dst[j][i] = word;
                 }
             }
             i += 1;

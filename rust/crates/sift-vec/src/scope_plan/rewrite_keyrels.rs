@@ -135,10 +135,9 @@ fn plain_subselect<H: ScopeHost>(h: &H, q: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     let tlist = qi[3];
-    let nt = h.slist_len(tlist)?;
     let mut nonjunk = 0i32;
-    for i in 0..nt {
-        if h.snode(h.slist_nth(tlist, i)?, SN_TLE)?[2] == 0 {
+    for item in h.slist_items(tlist)? {
+        if h.snode(item, SN_TLE)?[2] == 0 {
             nonjunk += 1;
         }
     }
@@ -150,9 +149,7 @@ fn plain_subselect<H: ScopeHost>(h: &H, q: u64) -> Result<bool, H::Error> {
 
 fn output_of<H: ScopeHost>(h: &H, q: u64) -> Result<u64, H::Error> {
     let tlist = h.squery(q, 0)?[3];
-    let nt = h.slist_len(tlist)?;
-    for i in 0..nt {
-        let te = h.slist_nth(tlist, i)?;
+    for te in h.slist_items(tlist)? {
         if h.snode(te, SN_TLE)?[2] == 0 {
             return Ok(te);
         }
@@ -189,11 +186,9 @@ fn key_column<H: ScopeHost>(
     let setop = h.squery(sq, 1)?[0];
     if setop != 0 {
         let srt = sqi[1];
-        let nr = h.slist_len(srt)?;
         let mut all = true;
         let mut arms = 0i32;
-        for i in 0..nr {
-            let arm = h.slist_nth(srt, i)?;
+        for arm in h.slist_items(srt)? {
             let ai = h.srte(arm, 0)?;
             if (ai[0] & 0xF) == 2 && ai[1] != 0 {
                 let arm_q = ai[1];
@@ -243,11 +238,9 @@ pub fn run_scope_rewrite<H: ScopeRewrite>(
             continue;
         }
         let conj = h.sexpr_u64(SE_ANDS_IMPLICIT, jt_quals, 0)?;
-        let nc = h.slist_len(conj)?;
         let mut out_quals = 0u64;
         let mut any = false;
-        for ci in 0..nc {
-            let c = h.slist_nth(conj, ci)?;
+        for c in h.slist_items(conj)? {
             let tag = h.stag(c)?;
             let mut repl = 0u64;
             if tag == ST_SCALAR_ARRAY_OP {
@@ -351,8 +344,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
         let (ec, flags, members) = h.eclass(ecs, i)?;
         let nm = h.slist_len(members)?;
         let mut ec_rels = 0u64;
-        for mi in 0..nm {
-            let em = h.slist_nth(members, mi)?;
+        for em in h.slist_items(members)? {
             let vnos = h.sexpr_u64(SE_PULL_VARNOS, root, h.sec(em, 2)?[0])?;
             ec_rels = h.sbms_union(ec_rels, vnos)?;
         }
@@ -447,10 +439,8 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
         return Ok(None);
     }
     let gexprs_all = h.ext1(KR_GROUP_EXPRS, root)?;
-    let ng = h.slist_len(gexprs_all)?;
     let mut grp_exprs = 0u64;
-    for i in 0..ng {
-        let g = h.slist_nth(gexprs_all, i)?;
+    for g in h.slist_items(gexprs_all)? {
         let vnos = h.sexpr_u64(SE_PULL_VARNOS, root, g)?;
         let ov = h.sbms_overlap(vnos, krels)?;
         if !ov {
@@ -556,9 +546,7 @@ where
         if left != 0 {
             stack.push(left);
         }
-        let nk = h.slist_len(kids)?;
-        for i in 0..nk {
-            let k = h.slist_nth(kids, i)?;
+        for k in h.slist_items(kids)? {
             if k != 0 {
                 stack.push(k);
             }
@@ -573,9 +561,8 @@ where
 pub fn run_stmt_has<H: ScopeHost>(h: &H, ps: u64, test_kind: i32) -> Result<bool, H::Error> {
     let info = h.ext0(HO_PLAN_STEP, ps, 0, 0)?;
     let mut seeds = vec![info[0]];
-    let ns = h.slist_len(info[1])?;
-    for i in 0..ns {
-        seeds.push(h.slist_nth(info[1], i)?);
+    for item in h.slist_items(info[1])? {
+        seeds.push(item);
     }
     Ok(walk_plan_tree(h, &seeds, |host, plan| {
         let s = host.ext0(HO_PLAN_STEP, plan, 0, 1 + test_kind)?;
@@ -646,11 +633,11 @@ pub fn run_scope_placed<H: ScopeHost>(h: &H, ps: u64) -> Result<i32, H::Error> {
             continue;
         }
         let mut st = find_sublink_type(h, plan_tree, id)?;
-        for j in 0..ns {
+        for item in h.slist_items(subplans)? {
             if st >= 0 {
                 break;
             }
-            st = find_sublink_type(h, h.slist_nth(subplans, j)?, id)?;
+            st = find_sublink_type(h, item, id)?;
         }
         return Ok(if st == ARRAY_SUBLINK as i32 { 2 } else { 3 });
     }

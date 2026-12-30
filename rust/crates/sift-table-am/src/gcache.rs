@@ -27,18 +27,16 @@ impl Hasher for FxHasher {
     }
 
     #[inline]
-    fn write(&mut self, mut bytes: &[u8]) {
-        while bytes.len() >= 8 {
-            let w = u64::from_ne_bytes(bytes[..8].try_into().unwrap());
-            self.add(w);
-            bytes = &bytes[8..];
+    fn write(&mut self, bytes: &[u8]) {
+        let (chunks, mut rest) = bytes.as_chunks::<8>();
+        for &c in chunks {
+            self.add(u64::from_ne_bytes(c));
         }
-        if bytes.len() >= 4 {
-            let w = u32::from_ne_bytes(bytes[..4].try_into().unwrap());
-            self.add(u64::from(w));
-            bytes = &bytes[4..];
+        if let Some((first4, tail)) = rest.split_first_chunk::<4>() {
+            self.add(u64::from(u32::from_ne_bytes(*first4)));
+            rest = tail;
         }
-        for &b in bytes {
+        for &b in rest {
             self.add(u64::from(b));
         }
     }

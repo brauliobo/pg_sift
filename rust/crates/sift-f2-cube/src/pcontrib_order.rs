@@ -197,9 +197,7 @@ pub fn splice_pcontrib_entries(
             out.extend_from_slice(&old[cur..lo]);
             untouched_spans += 1;
         }
-        while pi < pat.len() && pat[pi].key_ord < ord {
-            pi += 1;
-        }
+        pi += pat[pi..].iter().take_while(|v| v.key_ord < ord).count();
         while pi < pat.len() && pat[pi].key_ord == ord {
             let mut e = pat[pi];
             e.cube_off = e.cube_off.saturating_add(blob_delta);

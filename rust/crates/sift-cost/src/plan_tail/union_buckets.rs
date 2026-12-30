@@ -192,10 +192,10 @@ fn rewrite_outer_agg_expr<H: PlanTailHost>(
         return Ok(v);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let mut out = Vec::with_capacity(kids.len());
-    for k in kids {
-        out.push(rewrite_outer_agg_expr(h, k, inner_aggs, nulled_bms)?);
-    }
+    let out: Vec<_> = (kids)
+        .into_iter()
+        .map(|k| Ok(rewrite_outer_agg_expr(h, k, inner_aggs, nulled_bms)?))
+        .collect::<Result<_, _>>()?;
     h.mutate_children(n, &out)
 }
 

@@ -139,22 +139,22 @@ pub fn semi_once_filter(
 }
 
 /// Extracts matched dimension rows for pairs kept by `mask`.
-pub fn mark_kept_extract(mask: &[u64], dim_row: &[u32], out_match: &mut [u32]) {
-    let m = dim_row.len().min(out_match.len());
+pub fn mark_kept_extract(mask: &[u64], dim_row: &[u32], dst_match: &mut [u32]) {
+    let m = dim_row.len().min(dst_match.len());
     for i in 0..m {
         let kept = ((mask[i >> 6] >> (i & 63)) & 1) != 0;
-        out_match[i] = if kept { dim_row[i] } else { 0 };
+        dst_match[i] = if kept { dim_row[i] } else { 0 };
     }
 }
 
 /// Collects active fact row indices whose `hit[r]` is 0 (`keep_unmatched`).
-pub fn collect_unmatched_rows(active: &[u64], n: u32, hit: &[u8], out_idx: &mut Vec<u32>) {
-    out_idx.clear();
+pub fn collect_unmatched_rows(active: &[u64], n: u32, hit: &[u8], dst_idx: &mut Vec<u32>) {
+    dst_idx.clear();
     let lim = (n as usize).min(hit.len());
     for r in 0..lim {
         let on = ((active[r >> 6] >> (r & 63)) & 1) != 0;
         if on && hit[r] == 0 {
-            out_idx.push(r as u32);
+            dst_idx.push(r as u32);
         }
     }
 }
@@ -178,12 +178,12 @@ pub fn gather_pre_match_rows(
     n_raw: u16,
     root_idx: &[u16],
     pre_match: &[u32],
-    out_match: &mut [u32],
+    dst_match: &mut [u32],
 ) {
-    let lim = (n_raw as usize).min(root_idx.len()).min(out_match.len());
+    let lim = (n_raw as usize).min(root_idx.len()).min(dst_match.len());
     for i in 0..lim {
         let on = ((mask[i >> 6] >> (i & 63)) & 1) != 0;
-        out_match[i] = if on {
+        dst_match[i] = if on {
             pre_match.get(root_idx[i] as usize).copied().unwrap_or(0)
         } else {
             0
@@ -384,7 +384,7 @@ pub trait PipeHost {
         probe_tok: usize,
         cur_tok: usize,
         mark_and_skip: bool,
-        out_idx: &mut [u32; VEC_LEN],
+        dst_idx: &mut [u32; VEC_LEN],
     ) -> (u32, usize);
     fn expand_end(&mut self, cur_tok: usize);
 

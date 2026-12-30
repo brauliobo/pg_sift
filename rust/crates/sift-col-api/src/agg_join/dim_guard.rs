@@ -483,10 +483,9 @@ pub(crate) fn load_join_dim_info<H: JoinHost>(
     let gm = h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, 0, 300)?;
     let rels_bms = gm[0];
     let nkeys = ((gm[1] >> 16) & 0xff) as usize;
-    let mut keys = Vec::with_capacity(nkeys);
-    for k in 0..nkeys {
-        keys.push(h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, k as u64, 301)?[0]);
-    }
+    let keys: Vec<_> = (0..nkeys)
+        .map(|k| Ok(h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, k as u64, 301)?[0]))
+        .collect::<Result<_, _>>()?;
     Ok(GuardDimInfo {
         rels: h.bms_read(rels_bms)?,
         rels_bms,

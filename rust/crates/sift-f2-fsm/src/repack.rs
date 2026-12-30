@@ -312,12 +312,11 @@ fn walk_list_via<H: RepackHost>(
     cls: u16,
     max_steps: usize,
     what: &str,
-    pages_out: &mut Vec<u32>,
-    entries_out: &mut Vec<SiftFsmExtent>,
-) -> Result<u32, SiftError> {
+) -> Result<(Vec<u32>, Vec<SiftFsmExtent>), SiftError> {
     let mut blk = head;
     let mut steps = 0usize;
-    let mut tail = INVALID_BLK;
+    let mut pages = Vec::new();
+    let mut entries = Vec::new();
     while blk != INVALID_BLK {
         host.check_interrupts()?;
         if steps >= max_steps {
@@ -329,12 +328,11 @@ fn walk_list_via<H: RepackHost>(
         steps += 1;
         let buf = host.read_list_page(blk, cls)?;
         let page = FsmListPage::decode(&buf, cls)?;
-        pages_out.push(blk);
-        entries_out.extend_from_slice(&page.entries);
-        tail = blk;
+        pages.push(blk);
+        entries.extend_from_slice(&page.entries);
         blk = page.next_blk;
     }
-    Ok(tail)
+    Ok((pages, entries))
 }
 
 /// Walks any FSM class, quarantine, or structural list via a page-reading callback
@@ -524,16 +522,12 @@ pub fn repack_lists<H: RepackHost>(
         }
 
         let dir = load_slab_dir_via(host, &root, max_pages)?;
-        let mut pages: Vec<u32> = Vec::new();
-        let mut q_entries: Vec<SiftFsmExtent> = Vec::new();
-        walk_list_via(
+        let (mut pages, q_entries) = walk_list_via(
             host,
             root.meta.quarantine_head,
             SIFT_FSM_CLASS_QUEUE,
             max_pages,
             "the allocator quarantine",
-            &mut pages,
-            &mut q_entries,
         )?;
 
         let mut pending: Vec<SiftFsmExtent> = Vec::new();
@@ -601,16 +595,14 @@ pub fn repack_lists<H: RepackHost>(
         let mut listed: Vec<(u32, u32)> = Vec::new();
         if !meta_only {
             for (k, lp) in listed_pages.iter_mut().enumerate() {
-                let mut cls_entries = Vec::new();
-                walk_list_via(
+                let (cls_pages, cls_entries) = walk_list_via(
                     host,
                     root.meta.class_head[k],
                     k as u16,
                     max_pages,
                     "an allocator class",
-                    lp,
-                    &mut cls_entries,
                 )?;
+                *lp = cls_pages;
                 listed.extend(cls_entries.into_iter().map(|e| (e.start, e.nblocks)));
             }
         }

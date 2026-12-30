@@ -313,21 +313,21 @@ pub fn lazy_col_to_key_and_range_ok(
     idx_col: &[i16],
     key_cls: &[u32],
     last_indopt: i16,
-    col_to_key_out: &mut [u8],
+    col_to_key_dst: &mut [u8],
 ) -> (bool, usize) {
     let nk = (nkeys.max(0) as usize).min(STAR_MAX_KEYS);
     for k in 0..nk {
         if k < idx_col.len() {
             let pos = (idx_col[k] as i32) - 1 - nconst;
-            if pos >= 0 && (pos as usize) < col_to_key_out.len() {
-                col_to_key_out[pos as usize] = k as u8;
+            if pos >= 0 && (pos as usize) < col_to_key_dst.len() {
+                col_to_key_dst[pos as usize] = k as u8;
             }
         }
     }
-    if dir != SCAN_DIR_FORWARD || nk < 1 || nk > col_to_key_out.len() {
+    if dir != SCAN_DIR_FORWARD || nk < 1 || nk > col_to_key_dst.len() {
         return (false, 0);
     }
-    let last_k = col_to_key_out[nk - 1] as usize;
+    let last_k = col_to_key_dst[nk - 1] as usize;
     let ok = last_k < key_cls.len()
         && key_cls[last_k] == STAR_SSC_INT
         && (last_indopt & PG_INDOPTION_DESC) == 0;

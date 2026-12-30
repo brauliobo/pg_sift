@@ -263,7 +263,7 @@ pub fn map_group_dist_aggs(
     dist_nn_meas: &[i32],
     vtypes: &[u32],
     seen: &mut [bool],
-    out_aggs: &mut [i32],
+    dst_aggs: &mut [i32],
 ) -> usize {
     let naggs = [
         dist_mode.len(),
@@ -297,7 +297,7 @@ pub fn map_group_dist_aggs(
         ) == key
         {
             *slot = true;
-            if let Some(dst) = out_aggs.get_mut(n) {
+            if let Some(dst) = dst_aggs.get_mut(n) {
                 *dst = k as i32;
                 n += 1;
             }

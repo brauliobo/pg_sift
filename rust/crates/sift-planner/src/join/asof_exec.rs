@@ -95,26 +95,26 @@ pub fn asof_plan_costs(
 pub(crate) fn asof_dedup_fetch(
     is_dim: &[bool],
     col_attno: &[i16],
-    fetch_out: &mut [i16],
-    fetch_at_out: &mut [i32],
+    fetch_dst: &mut [i16],
+    fetch_at_dst: &mut [i32],
 ) -> i32 {
     let nout = is_dim
         .len()
         .min(col_attno.len())
-        .min(fetch_out.len())
-        .min(fetch_at_out.len());
+        .min(fetch_dst.len())
+        .min(fetch_at_dst.len());
     let mut nfetch = 0usize;
     for i in 0..nout {
-        fetch_at_out[i] = -1;
+        fetch_at_dst[i] = -1;
         if !is_dim[i] {
             continue;
         }
         let att = col_attno[i];
-        if let Some(j) = (0..nfetch).find(|&j| fetch_out[j] == att) {
-            fetch_at_out[i] = j as i32;
+        if let Some(j) = (0..nfetch).find(|&j| fetch_dst[j] == att) {
+            fetch_at_dst[i] = j as i32;
         } else {
-            fetch_out[nfetch] = att;
-            fetch_at_out[i] = nfetch as i32;
+            fetch_dst[nfetch] = att;
+            fetch_at_dst[i] = nfetch as i32;
             nfetch += 1;
         }
     }
@@ -126,21 +126,21 @@ pub(crate) fn asof_dedup_fetch(
 pub fn asof_decode_plan_cols(
     ints: &[i32],
     nout: usize,
-    dim_out: &mut [bool],
-    col_out: &mut [i16],
-    fetch_out: &mut [i16],
-    fetch_at_out: &mut [i32],
+    dim_dst: &mut [bool],
+    col_dst: &mut [i16],
+    fetch_dst: &mut [i16],
+    fetch_at_dst: &mut [i32],
 ) -> (bool, i32) {
     let mut at = 13usize;
-    let n = nout.min(dim_out.len()).min(col_out.len());
+    let n = nout.min(dim_dst.len()).min(col_dst.len());
     for i in 0..n {
         if at + 1 < ints.len() {
-            dim_out[i] = ints[at] != 0;
-            col_out[i] = ints[at + 1] as i16;
+            dim_dst[i] = ints[at] != 0;
+            col_dst[i] = ints[at + 1] as i16;
         }
         at += 2;
     }
-    let nfetch = asof_dedup_fetch(&dim_out[..n], &col_out[..n], fetch_out, fetch_at_out);
+    let nfetch = asof_dedup_fetch(&dim_dst[..n], &col_dst[..n], fetch_dst, fetch_at_dst);
     let lookahead = ints.get(at).copied().unwrap_or(0) != 0;
     (lookahead, nfetch)
 }
@@ -173,15 +173,15 @@ pub fn asof_pack_dim_batch(
     tv: IntColSlice<'_>,
     t_valid: Option<&[u64]>,
     generation: u64,
-    out_key: &mut [i64],
-    out_ts: &mut [i64],
-    out_tag: &mut [u64],
-    out_kvalid: &mut [u64],
-    out_tvalid: &mut [u64],
+    dst_key: &mut [i64],
+    dst_ts: &mut [i64],
+    dst_tag: &mut [u64],
+    dst_kvalid: &mut [u64],
+    dst_tvalid: &mut [u64],
 ) -> u32 {
-    out_kvalid.fill(0);
-    out_tvalid.fill(0);
-    let cap = out_key.len().min(out_ts.len()).min(out_tag.len()) as u32;
+    dst_kvalid.fill(0);
+    dst_tvalid.fill(0);
+    let cap = dst_key.len().min(dst_ts.len()).min(dst_tag.len()) as u32;
     let mut n = 0u32;
     let gen_hi = generation << 32;
     for r in 0..n_raw {
@@ -195,14 +195,14 @@ pub fn asof_pack_dim_batch(
         }
         let ni = n as usize;
         let ri = r as usize;
-        out_key[ni] = kv.get(ri);
-        out_ts[ni] = tv.get(ri);
-        out_tag[ni] = gen_hi | u64::from(r);
+        dst_key[ni] = kv.get(ri);
+        dst_ts[ni] = tv.get(ri);
+        dst_tag[ni] = gen_hi | u64::from(r);
         if opt_bit_at(k_valid, r) {
-            out_kvalid[(n >> 6) as usize] |= 1u64 << (n & 63);
+            dst_kvalid[(n >> 6) as usize] |= 1u64 << (n & 63);
         }
         if opt_bit_at(t_valid, r) {
-            out_tvalid[(n >> 6) as usize] |= 1u64 << (n & 63);
+            dst_tvalid[(n >> 6) as usize] |= 1u64 << (n & 63);
         }
         n += 1;
     }
@@ -219,21 +219,21 @@ pub fn asof_scatter_row(
     fact_nulls: &[bool],
     dim_vals: &[u64],
     dim_nulls: &[bool],
-    out_vals: &mut [u64],
-    out_nulls: &mut [bool],
+    dst_vals: &mut [u64],
+    dst_nulls: &mut [bool],
 ) {
     let n = is_dim
         .len()
         .min(col.len())
         .min(fetch_at.len())
-        .min(out_vals.len())
-        .min(out_nulls.len());
+        .min(dst_vals.len())
+        .min(dst_nulls.len());
     for i in 0..n {
         if is_dim[i] {
             let fi = fetch_at[i] as usize;
             let is_null = !hit_found || dim_nulls.get(fi).copied().unwrap_or(true);
-            out_nulls[i] = is_null;
-            out_vals[i] = if is_null {
+            dst_nulls[i] = is_null;
+            dst_vals[i] = if is_null {
                 0
             } else {
                 dim_vals.get(fi).copied().unwrap_or(0)
@@ -241,8 +241,8 @@ pub fn asof_scatter_row(
         } else {
             let ci = (col[i] - 1) as usize;
             let is_null = fact_nulls.get(ci).copied().unwrap_or(true);
-            out_nulls[i] = is_null;
-            out_vals[i] = if is_null {
+            dst_nulls[i] = is_null;
+            dst_vals[i] = if is_null {
                 0
             } else {
                 fact_vals.get(ci).copied().unwrap_or(0)

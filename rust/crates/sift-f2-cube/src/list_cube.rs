@@ -889,10 +889,10 @@ pub fn merge_list_cubes(
     }
     for (ri, r) in readers.iter().enumerate() {
         let dict = r.read_dict()?;
-        let mut smap = Vec::with_capacity(dict.len());
-        for s in dict {
-            smap.push(builder.intern_bytes(s).unwrap_or(-2));
-        }
+        let smap: Vec<_> = (dict)
+            .into_iter()
+            .map(|s| builder.intern_bytes(s).unwrap_or(-2))
+            .collect();
         for ki in 0..r.hdr.nkeys {
             let ke = r.key_entry(ki)?;
             let cells = r.read_key(ke.scope_key, host)?;

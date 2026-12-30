@@ -192,11 +192,13 @@ fn put_blk_dict<H: Host>(
         return Ok(None);
     }
     let dict: Vec<i64> = sorted.iter().map(|&b| i64::from(b)).collect();
-    let mut idx = Vec::with_capacity(blk.len());
-    for &b in blk {
-        let pos = sorted.partition_point(|&x| x < b);
-        idx.push(pos as i64);
-    }
+    let idx: Vec<_> = (blk)
+        .into_iter()
+        .map(|&b| {
+            let pos = sorted.partition_point(|&x| x < b);
+            pos as i64
+        })
+        .collect();
     cc_blob_put_ints(out, &dict, opt, host)?;
     cc_blob_put_ints(out, &idx, opt, host)?;
     Ok(Some(sorted.len() as u16))
@@ -337,10 +339,9 @@ fn put_offsets<H: Host>(
     opt: &ChunkOpts,
     host: &H,
 ) -> Result<u8, SiftError> {
-    let mut miss = Vec::with_capacity(offs.len());
-    for i in 0..offs.len() {
-        miss.push(zigzag(offs[i] - offset_guess(blk, offs, i)) as i64);
-    }
+    let miss: Vec<_> = (0..offs.len())
+        .map(|i| zigzag(offs[i] - offset_guess(blk, offs, i)) as i64)
+        .collect();
     let mut raw = Vec::new();
     let mut guessed = Vec::new();
     cc_blob_put_ints(&mut raw, offs, opt, host)?;

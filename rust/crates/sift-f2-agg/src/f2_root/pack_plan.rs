@@ -20,7 +20,7 @@ pub fn filter_pack_candidates(
     from_blks: &[u32],
     lens: &[u16],
     page_payload: u32,
-    keep_out: &mut [i32],
+    keep_dst: &mut [i32],
 ) -> usize {
     let n = from_blks.len().min(lens.len());
     let mut order: Vec<usize> = (0..n).collect();
@@ -39,8 +39,8 @@ pub fn filter_pack_candidates(
         }
         if from_i == INVALID_BLOCK_NUMBER || live < half_payload {
             for &idx in &order[i..j] {
-                if keep < keep_out.len() {
-                    keep_out[keep] = idx as i32;
+                if keep < keep_dst.len() {
+                    keep_dst[keep] = idx as i32;
                     keep += 1;
                 }
             }
@@ -73,7 +73,7 @@ pub struct PackSlotGroup {
 
 /// Groups batch slots `0..part_ids.len()` by `part_id` and sorts groups in ascending `part_id`
 /// order (`pack.c:group_slots`).
-pub fn group_pack_slots(part_ids: &[u64], groups_out: &mut [PackSlotGroup]) -> usize {
+pub fn group_pack_slots(part_ids: &[u64], groups_dst: &mut [PackSlotGroup]) -> usize {
     let n = part_ids.len().min(SIFT_PACKED_MAX_SLOTS);
     let mut grouped = [false; SIFT_PACKED_MAX_SLOTS];
     let mut ng = 0usize;
@@ -82,7 +82,7 @@ pub fn group_pack_slots(part_ids: &[u64], groups_out: &mut [PackSlotGroup]) -> u
         if grouped[i] {
             continue;
         }
-        if ng >= groups_out.len() {
+        if ng >= groups_dst.len() {
             break;
         }
         let mut g = PackSlotGroup {
@@ -97,10 +97,10 @@ pub fn group_pack_slots(part_ids: &[u64], groups_out: &mut [PackSlotGroup]) -> u
                 g.n += 1;
             }
         }
-        groups_out[ng] = g;
+        groups_dst[ng] = g;
         ng += 1;
     }
-    sift_host::sort::sort_by_key(&mut groups_out[..ng], |g| g.part_id);
+    sift_host::sort::sort_by_key(&mut groups_dst[..ng], |g| g.part_id);
     ng
 }
 
@@ -137,18 +137,18 @@ pub fn summarize_pack_bins(
     lens: &[u16],
     assigned: &[i32],
     nbins: usize,
-    used_out: &mut [u32],
-    counts_out: &mut [i32],
+    used_dst: &mut [u32],
+    counts_dst: &mut [i32],
 ) {
-    for b in 0..nbins.min(used_out.len()).min(counts_out.len()) {
-        used_out[b] = SIFT_PACKED_PAGE_HDR_BYTES;
-        counts_out[b] = 0;
+    for b in 0..nbins.min(used_dst.len()).min(counts_dst.len()) {
+        used_dst[b] = SIFT_PACKED_PAGE_HDR_BYTES;
+        counts_dst[b] = 0;
     }
     for (&len, &bin) in lens.iter().zip(assigned.iter()) {
         if bin >= 0 && (bin as usize) < nbins {
             let b = bin as usize;
-            used_out[b] = maxalign(used_out[b]) + u32::from(len);
-            counts_out[b] += 1;
+            used_dst[b] = maxalign(used_dst[b]) + u32::from(len);
+            counts_dst[b] += 1;
         }
     }
 }
@@ -172,7 +172,7 @@ pub fn match_swap_candidates(
     slots: &[i32],
     live_gens: &[u64],
     live_blks: &[u32],
-    matched_out: &mut [PackSwapMatch],
+    matched_dst: &mut [PackSwapMatch],
 ) -> usize {
     let mut nupd = 0usize;
     for &slot in slots {
@@ -191,8 +191,8 @@ pub fn match_swap_candidates(
         if p >= live_blks.len() || live_blks[p] != blk {
             continue;
         }
-        if nupd < matched_out.len() {
-            matched_out[nupd] = PackSwapMatch {
+        if nupd < matched_dst.len() {
+            matched_dst[nupd] = PackSwapMatch {
                 slot_idx: slot,
                 live_part_idx: p as i32,
                 release_blk: if cand_from[s] == INVALID_BLOCK_NUMBER {

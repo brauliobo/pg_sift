@@ -30,12 +30,9 @@ pub fn bits_dead(words: Option<&[u64]>, row: u16) -> bool {
 
 /// Returns all row indices `[0..nrows)` whose bit is set in `words`.
 pub fn collect_set_bit_rows(words: &[u64], nrows: u16) -> Vec<u16> {
-    let mut rows = Vec::new();
-    for r in 0..nrows {
-        if bits_dead(Some(words), r) {
-            rows.push(r);
-        }
-    }
+    let rows: Vec<_> = (0..nrows)
+        .filter_map(|r| (bits_dead(Some(words), r)).then(|| r))
+        .collect();
     rows
 }
 

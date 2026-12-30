@@ -222,9 +222,10 @@ pub(crate) fn build_epoch_buckets(
         let mut first = start;
         while first < end {
             let mut last = first + 1;
-            while last < end && items[last].level == items[first].level {
-                last += 1;
-            }
+            last += items[last..end]
+                .iter()
+                .take_while(|v| v.level == items[first].level)
+                .count();
             if items[first].level > 0 {
                 let closed = max_ep.is_some_and(|m| items[first].pure && items[first].ep < m);
                 buckets.push(EpochBucketSlice {

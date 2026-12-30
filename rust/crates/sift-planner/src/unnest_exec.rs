@@ -174,11 +174,11 @@ pub fn unnest_any(
     hits: Option<&[u64]>,
     parent_mask: Option<&[u64]>,
     doc_valid: Option<&[u64]>,
-    true_out: &mut [u64],
-    known_out: &mut [u64],
+    true_dst: &mut [u64],
+    known_dst: &mut [u64],
 ) {
-    true_out.fill(0);
-    known_out.fill(0);
+    true_dst.fill(0);
+    known_dst.fill(0);
     for p in 0..n_parents {
         if !opt_bit_at(parent_mask, p) || !opt_bit_at(doc_valid, p) {
             continue;
@@ -188,8 +188,8 @@ pub fn unnest_any(
         let hit = next_elem(hits, from, to) < to;
         let w = (p >> 6) as usize;
         let b = p & 63;
-        known_out[w] |= 1u64 << b;
-        true_out[w] |= u64::from(hit) << b;
+        known_dst[w] |= 1u64 << b;
+        true_dst[w] |= u64::from(hit) << b;
     }
 }
 
@@ -324,10 +324,10 @@ pub fn unnest_semi(
     elem_mask: Option<&[u64]>,
     poison: Option<&[u64]>,
     doc_valid: Option<&[u64]>,
-    hit_out: &mut [u64],
+    hit_dst: &mut [u64],
     mut fallback: Option<&mut [u64]>,
 ) -> u32 {
-    hit_out.fill(0);
+    hit_dst.fill(0);
     let mut n = 0u32;
     let mut p = next_elem(parent_mask, 0, n_parents);
     while p < n_parents {
@@ -339,7 +339,7 @@ pub fn unnest_semi(
             let from = offsets[p as usize];
             let to = offsets[(p + 1) as usize];
             if next_elem(elem_mask, from, to) < to {
-                hit_out[(p >> 6) as usize] |= 1u64 << (p & 63);
+                hit_dst[(p >> 6) as usize] |= 1u64 << (p & 63);
                 n += 1;
             }
         }

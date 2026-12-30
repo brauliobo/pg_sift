@@ -84,7 +84,11 @@ fn bp_encode(vals: &[u64], bw: u8, out: &mut Vec<u8>) {
                     dst[pos..pos + 8].copy_from_slice(&acc.to_le_bytes());
                     pos += 8;
                     bits -= 64;
-                    acc = if bits > 0 { v >> (u32::from(bw) - bits) } else { 0 };
+                    acc = if bits > 0 {
+                        v >> (u32::from(bw) - bits)
+                    } else {
+                        0
+                    };
                 }
             }
             if bits > 0 {
@@ -105,7 +109,23 @@ pub(crate) fn load_le_u64_partial(src: &[u8]) -> u64 {
 
 #[inline(always)]
 pub(crate) fn load_le_u64(src: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes(src[off..off + 8].try_into().unwrap())
+    u64::from_le_bytes([
+        src[off],
+        src[off + 1],
+        src[off + 2],
+        src[off + 3],
+        src[off + 4],
+        src[off + 5],
+        src[off + 6],
+        src[off + 7],
+    ])
+}
+
+#[inline(always)]
+pub(crate) fn load_le_u128(src: &[u8], off: usize) -> u128 {
+    let lo = load_le_u64(src, off);
+    let hi = load_le_u64(src, off + 8);
+    u128::from(lo) | (u128::from(hi) << 64)
 }
 
 #[inline(always)]
@@ -113,7 +133,11 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
     let (blocks, rem) = out.as_chunks_mut::<8>();
     let mask = (1u64 << WIDTH) - 1;
     if WIDTH < 8 {
-        let fast = if src.len() >= 8 { ((src.len() - 8) / WIDTH + 1).min(blocks.len()) } else { 0 };
+        let fast = if src.len() >= 8 {
+            ((src.len() - 8) / WIDTH + 1).min(blocks.len())
+        } else {
+            0
+        };
         let unpack = |packed: u64, dst: &mut [u64]| {
             for (i, v) in dst.iter_mut().enumerate() {
                 *v = base.wrapping_add((packed >> (i * WIDTH)) & mask);
@@ -129,7 +153,11 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
             unpack(load_le_u64_partial(&src[blocks.len() * WIDTH..]), rem);
         }
     } else {
-        let fast = if src.len() >= 16 { ((src.len() - 16) / WIDTH + 1).min(blocks.len()) } else { 0 };
+        let fast = if src.len() >= 16 {
+            ((src.len() - 16) / WIDTH + 1).min(blocks.len())
+        } else {
+            0
+        };
         let unpack = |lo: u64, hi: u64, dst: &mut [u64]| {
             for (i, v) in dst.iter_mut().enumerate() {
                 let bit = i * WIDTH;
@@ -149,11 +177,19 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
         }
         for (b, block) in blocks[fast..].iter_mut().enumerate() {
             let off = (fast + b) * WIDTH;
-            unpack(load_le_u64(src, off), load_le_u64_partial(&src[off + 8..]), block);
+            unpack(
+                load_le_u64(src, off),
+                load_le_u64_partial(&src[off + 8..]),
+                block,
+            );
         }
         if !rem.is_empty() {
             let rest = &src[blocks.len() * WIDTH..];
-            let hi = if rest.len() > 8 { load_le_u64_partial(&rest[8..]) } else { 0 };
+            let hi = if rest.len() > 8 {
+                load_le_u64_partial(&rest[8..])
+            } else {
+                0
+            };
             unpack(load_le_u64_partial(rest), hi, rem);
         }
     }
@@ -162,16 +198,24 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
 #[inline(never)]
 fn bp_decode_for_wide(src: &[u8], bw: u8, base: u64, out: &mut [u64]) {
     if bw == 24 {
-        let fast = if src.len() >= 4 { ((src.len() - 4) / 3 + 1).min(out.len()) } else { 0 };
+        let fast = if src.len() >= 4 {
+            ((src.len() - 4) / 3 + 1).min(out.len())
+        } else {
+            0
+        };
         for (i, slot) in out[..fast].iter_mut().enumerate() {
             let off = i * 3;
-            let raw = u32::from_le_bytes(src[off..off + 4].try_into().unwrap()) & 0x00FF_FFFF;
+            let raw = u32::from_le_bytes([src[off], src[off + 1], src[off + 2], src[off + 3]])
+                & 0x00FF_FFFF;
             *slot = base.wrapping_add(u64::from(raw));
         }
         for (i, slot) in out[fast..].iter_mut().enumerate() {
             let off = (fast + i) * 3;
             *slot = base.wrapping_add(u64::from(u32::from_le_bytes([
-                src[off], src[off + 1], src[off + 2], 0,
+                src[off],
+                src[off + 1],
+                src[off + 2],
+                0,
             ])));
         }
         return;
@@ -206,8 +250,7 @@ fn bp_decode_for_wide(src: &[u8], bw: u8, base: u64, out: &mut [u64]) {
     if bw <= 56 {
         wide_loop!(8, |w: &[u8], sh: usize| load_le_u64(w, 0) >> sh);
     } else {
-        wide_loop!(16, |w: &[u8], sh: usize| (u128::from_le_bytes(w[..16].try_into().unwrap())
-            >> sh) as u64);
+        wide_loop!(16, |w: &[u8], sh: usize| (load_le_u128(w, 0) >> sh) as u64);
     }
 }
 
@@ -239,7 +282,8 @@ fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]
             let ((sc, sr), (oc, or)) = (src.as_chunks::<16>(), out.as_chunks_mut::<8>());
             for (o, c) in oc.iter_mut().zip(sc) {
                 for i in 0..8 {
-                    o[i] = u64::from(u16::from_le_bytes([c[i * 2], c[i * 2 + 1]])).wrapping_add(base);
+                    o[i] =
+                        u64::from(u16::from_le_bytes([c[i * 2], c[i * 2 + 1]])).wrapping_add(base);
                 }
             }
             or.iter_mut().zip(sr.chunks_exact(2)).for_each(|(o, c)| {
@@ -251,12 +295,12 @@ fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]
             for (o, c) in oc.iter_mut().zip(sc) {
                 for i in 0..8 {
                     let p = i * 4;
-                    o[i] = u64::from(u32::from_le_bytes(c[p..p + 4].try_into().unwrap()))
+                    o[i] = u64::from(u32::from_le_bytes([c[p], c[p + 1], c[p + 2], c[p + 3]]))
                         .wrapping_add(base);
                 }
             }
             or.iter_mut().zip(sr.chunks_exact(4)).for_each(|(o, c)| {
-                *o = u64::from(u32::from_le_bytes(c[..4].try_into().unwrap())).wrapping_add(base);
+                *o = u64::from(u32::from_le_bytes([c[0], c[1], c[2], c[3]])).wrapping_add(base);
             });
         }
         64 => {
@@ -325,16 +369,25 @@ fn bp_decode_delta_for(
                 v = v.wrapping_add(u64::from(b).wrapping_add(dmin_u));
                 *o = v;
             }),
-            16 => deltas.iter_mut().zip(src.chunks_exact(2)).for_each(|(o, c)| {
-                v = v.wrapping_add(u64::from(u16::from_le_bytes([c[0], c[1]])).wrapping_add(dmin_u));
-                *o = v;
-            }),
-            _ => deltas.iter_mut().zip(src.chunks_exact(4)).for_each(|(o, c)| {
-                v = v.wrapping_add(
-                    u64::from(u32::from_le_bytes(c[..4].try_into().unwrap())).wrapping_add(dmin_u),
-                );
-                *o = v;
-            }),
+            16 => deltas
+                .iter_mut()
+                .zip(src.chunks_exact(2))
+                .for_each(|(o, c)| {
+                    v = v.wrapping_add(
+                        u64::from(u16::from_le_bytes([c[0], c[1]])).wrapping_add(dmin_u),
+                    );
+                    *o = v;
+                }),
+            _ => deltas
+                .iter_mut()
+                .zip(src.chunks_exact(4))
+                .for_each(|(o, c)| {
+                    v = v.wrapping_add(
+                        u64::from(u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                            .wrapping_add(dmin_u),
+                    );
+                    *o = v;
+                }),
         }
         return true;
     }
@@ -602,7 +655,9 @@ pub fn encode_u64(vals: &[u64], is_signed: bool, allow_exc: bool, out: &mut Vec<
 
 #[inline(always)]
 fn decode_rle<const SIGNED: bool>(sp: &mut Span<'_>, n: usize, out: &mut [u64]) -> bool {
-    let Some(nruns) = sp.read_varint32().map(|v| v as usize) else { return false };
+    let Some(nruns) = sp.read_varint32().map(|v| v as usize) else {
+        return false;
+    };
     if nruns == 0 || nruns > n {
         return false;
     }
@@ -614,7 +669,9 @@ fn decode_rle<const SIGNED: bool>(sp: &mut Span<'_>, n: usize, out: &mut [u64]) 
             pair
         } else {
             let mut sub = Span::new(&data[p..]);
-            let (Some(rv), Some(rr)) = (sub.read_varint(), sub.read_varint32()) else { return false };
+            let (Some(rv), Some(rr)) = (sub.read_varint(), sub.read_varint32()) else {
+                return false;
+            };
             p += sub.pos();
             (rv, rr as usize)
         };
@@ -638,7 +695,12 @@ fn decode_rle<const SIGNED: bool>(sp: &mut Span<'_>, n: usize, out: &mut [u64]) 
 }
 
 #[inline(always)]
-pub(crate) fn decode_omit_or_const(codec: u8, sp: &mut Span<'_>, is_signed: bool, out: &mut [u64]) -> Option<()> {
+pub(crate) fn decode_omit_or_const(
+    codec: u8,
+    sp: &mut Span<'_>,
+    is_signed: bool,
+    out: &mut [u64],
+) -> Option<()> {
     if codec == SIFT_SOA_CODEC_OMIT {
         out.fill(0);
         sp.is_empty().then_some(())
@@ -653,23 +715,37 @@ pub(crate) fn decode_omit_or_const(codec: u8, sp: &mut Span<'_>, is_signed: bool
 
 /// Decodes a `u64` vector encoded by [`encode_u64`] (`sift_soa_decode_u64`).
 pub fn decode_u64(codec: u8, data: &[u8], n: usize, is_signed: bool, out: &mut [u64]) -> bool {
-    out.len() >= n && (if n == 0 { data.is_empty() } else { decode_u64_inner(codec, data, is_signed, &mut out[..n]).is_some() })
+    out.len() >= n
+        && (if n == 0 {
+            data.is_empty()
+        } else {
+            decode_u64_inner(codec, data, is_signed, &mut out[..n]).is_some()
+        })
 }
 
 fn decode_u64_inner(codec: u8, data: &[u8], is_signed: bool, out: &mut [u64]) -> Option<()> {
     let (n, mut sp) = (out.len(), Span::new(data));
     let dec = |v: u64| if is_signed { unzigzag(v) as u64 } else { v };
     match codec {
-        SIFT_SOA_CODEC_OMIT | SIFT_SOA_CODEC_CONST => decode_omit_or_const(codec, &mut sp, is_signed, out),
-        SIFT_SOA_CODEC_RLE => {
-            (if is_signed { decode_rle::<true>(&mut sp, n, out) } else { decode_rle::<false>(&mut sp, n, out) }).then_some(())
+        SIFT_SOA_CODEC_OMIT | SIFT_SOA_CODEC_CONST => {
+            decode_omit_or_const(codec, &mut sp, is_signed, out)
         }
+        SIFT_SOA_CODEC_RLE => (if is_signed {
+            decode_rle::<true>(&mut sp, n, out)
+        } else {
+            decode_rle::<false>(&mut sp, n, out)
+        })
+        .then_some(()),
         SIFT_SOA_CODEC_FOR_BP => {
             let (base, bw) = (dec(sp.read_varint()?), sp.read_u8()?);
             (bp_decode_for(&mut sp, n, bw, base, out) && sp.is_empty()).then_some(())
         }
         SIFT_SOA_CODEC_DELTA_FOR => {
-            let (first, dmin_u, bw) = (dec(sp.read_varint()?), unzigzag(sp.read_varint()?) as u64, sp.read_u8()?);
+            let (first, dmin_u, bw) = (
+                dec(sp.read_varint()?),
+                unzigzag(sp.read_varint()?) as u64,
+                sp.read_u8()?,
+            );
             (bp_decode_delta_for(&mut sp, n, bw, first, dmin_u, out) && sp.is_empty()).then_some(())
         }
         SIFT_SOA_CODEC_WIDTH_EXC => {
@@ -709,15 +785,21 @@ pub(crate) fn put_sub_vec(out: &mut Vec<u8>, vals: &[u64], is_signed: bool, allo
 }
 
 pub(crate) fn skip_sub_vec(sp: &mut Span<'_>) -> bool {
-    let Some(codec) = sp.read_u8() else { return false };
+    let Some(codec) = sp.read_u8() else {
+        return false;
+    };
     if codec == SIFT_SOA_CODEC_OMIT {
         return true;
     }
-    sp.read_varint32().and_then(|len| sp.take(len as usize)).is_some()
+    sp.read_varint32()
+        .and_then(|len| sp.take(len as usize))
+        .is_some()
 }
 
 pub(crate) fn get_sub_vec(sp: &mut Span<'_>, n: usize, is_signed: bool, out: &mut [u64]) -> bool {
-    let Some(codec) = sp.read_u8() else { return false };
+    let Some(codec) = sp.read_u8() else {
+        return false;
+    };
     if codec == SIFT_SOA_CODEC_OMIT {
         return if out.len() < n {
             false
@@ -740,11 +822,21 @@ pub(crate) fn put_meas_head(
     rows: Option<&[u64]>,
 ) {
     let alias = rows.is_some_and(|r| r == cnt);
-    let has_ext = flg.iter().any(|&f| ((f as u32) & SIFT_PM_EXTREMA_MASK) != 0);
+    let has_ext = flg
+        .iter()
+        .any(|&f| ((f as u32) & SIFT_PM_EXTREMA_MASK) != 0);
     out.push(
         mflags
-            | if alias { SIFT_SOA_MEAS_CNT_ALIAS_ROWS } else { 0 }
-            | if has_ext { SIFT_SOA_MEAS_SPLIT_EXTREMA } else { 0 },
+            | if alias {
+                SIFT_SOA_MEAS_CNT_ALIAS_ROWS
+            } else {
+                0
+            }
+            | if has_ext {
+                SIFT_SOA_MEAS_SPLIT_EXTREMA
+            } else {
+                0
+            },
     );
     if !alias {
         put_sub_vec(out, cnt, false, false);
@@ -758,8 +850,12 @@ pub(crate) fn put_meas_head(
         for &raw in flg {
             let f = raw as u32;
             lo.push(u64::from(f & !SIFT_PM_EXTREMA_MASK));
-            nmin.push(u64::from((f >> SIFT_PM_COUNT_SHIFT_MIN) & SIFT_PM_COUNT_MASK));
-            nmax.push(u64::from((f >> SIFT_PM_COUNT_SHIFT_MAX) & SIFT_PM_COUNT_MASK));
+            nmin.push(u64::from(
+                (f >> SIFT_PM_COUNT_SHIFT_MIN) & SIFT_PM_COUNT_MASK,
+            ));
+            nmax.push(u64::from(
+                (f >> SIFT_PM_COUNT_SHIFT_MAX) & SIFT_PM_COUNT_MASK,
+            ));
         }
         put_sub_vec(out, &lo, false, false);
         put_sub_vec(out, &nmin, false, false);

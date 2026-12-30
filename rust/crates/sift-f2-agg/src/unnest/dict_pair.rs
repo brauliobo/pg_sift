@@ -50,7 +50,7 @@ pub fn dict_pair_lookup_batch(
     attr_vals: &[i64],
     pair_ht: &mut [DictPairSlot],
     pair_used: &mut u32,
-    match_out: &mut [u32],
+    match_dst: &mut [u32],
     uniq_attr: &mut [i64],
     uniq_code: &mut [u32],
     uniq_slot: &mut [u32],
@@ -65,7 +65,7 @@ pub fn dict_pair_lookup_batch(
     let ovf_mask = ovf_ht.len() - 1;
     let ht_mask = pair_ht.len().saturating_sub(1);
 
-    let limit = m.min(pidx.len()).min(codes_out.len()).min(match_out.len());
+    let limit = m.min(pidx.len()).min(codes_out.len()).min(match_dst.len());
     for i in 0..limit {
         let pr = pidx[i] as usize;
         let code = codes_out[i];
@@ -82,7 +82,7 @@ pub fn dict_pair_lookup_batch(
             code < dict_n
         };
         if !a_ok || !e_ok {
-            match_out[i] = 0;
+            match_dst[i] = 0;
             continue;
         }
         let aval = attr_vals[pr];
@@ -141,7 +141,7 @@ pub fn dict_pair_lookup_batch(
                     miss_uid[nmiss] = ent.dim_row as u16;
                     nmiss += 1;
                 } else {
-                    match_out[i] = ent.dim_row;
+                    match_dst[i] = ent.dim_row;
                     has_multi |= ent.multi != 0;
                 }
                 break;
@@ -166,7 +166,7 @@ pub fn dict_pair_finish_batch(
     miss_row: &[u16],
     miss_uid: &[u16],
     pair_ht: &mut [DictPairSlot],
-    match_out: &mut [u32],
+    match_dst: &mut [u32],
 ) -> bool {
     let mut has_multi = false;
     let nuniq = mmatch.len().min(uniq_slot.len());
@@ -192,8 +192,8 @@ pub fn dict_pair_finish_batch(
     for j in 0..nmiss {
         let r = miss_row[j] as usize;
         let uid = miss_uid[j] as usize;
-        if r < match_out.len() && uid < mmatch.len() {
-            match_out[r] = mmatch[uid];
+        if r < match_dst.len() && uid < mmatch.len() {
+            match_dst[r] = mmatch[uid];
         }
     }
     has_multi
@@ -215,13 +215,13 @@ pub fn gather_1key_dim_matches(
     dim_row: &[u32],
     dim_multi: &[u8],
     codes_out: &[u32],
-    match_out: &mut [u32],
+    match_dst: &mut [u32],
 ) -> bool {
     let mut has_multi = false;
-    let m = codes_out.len().min(match_out.len());
+    let m = codes_out.len().min(match_dst.len());
     for i in 0..m {
         let c = codes_out[i] as usize;
-        match_out[i] = dim_row.get(c).copied().unwrap_or(0);
+        match_dst[i] = dim_row.get(c).copied().unwrap_or(0);
         if dim_multi.get(c).copied().unwrap_or(0) != 0 {
             has_multi = true;
         }

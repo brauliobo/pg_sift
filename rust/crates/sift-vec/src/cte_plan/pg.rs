@@ -119,6 +119,15 @@ pub(crate) trait PgAstExt: PgAstHost {
         self.ast().nth(l, i)
     }
 
+    fn list_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
+        let n = self.list_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n.max(0) as usize);
+        for i in 0..n {
+            out.push(self.list_nth(l, i)?);
+        }
+        Ok(out)
+    }
+
     fn list_append(&self, l: u64, p: u64) -> Result<u64, Self::Error> {
         self.ast().append(l, p)
     }

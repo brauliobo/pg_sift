@@ -345,10 +345,9 @@ fn rewrite_level<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     }
     let mut arms_list = ar[1];
     let n_arms = host.len_of(arms_list)?;
-    let mut arms = Vec::with_capacity(n_arms);
-    for i in 0..n_arms {
-        arms.push(host.nth_ptr(arms_list, i)?);
-    }
+    let arms: Vec<_> = (0..n_arms)
+        .map(|i| Ok(host.nth_ptr(arms_list, i)?))
+        .collect::<Result<_, _>>()?;
 
     let clauses = if distinct {
         distinct_clause

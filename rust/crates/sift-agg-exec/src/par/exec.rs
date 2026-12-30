@@ -104,9 +104,10 @@ pub fn radix_test_verify(
         let mut lo = 0usize;
         while lo < n {
             let mut hi = lo;
-            while hi < n && rows[hi].id == rows[lo].id {
-                hi += 1;
-            }
+            hi += rows[hi..n]
+                .iter()
+                .take_while(|v| v.id == rows[lo].id)
+                .count();
             if j < got.len() && got[j].id == rows[lo].id {
                 let o = &got[j];
                 j += 1;

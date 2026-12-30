@@ -108,8 +108,8 @@ fn check_topk_ties<H: FlatRewriteHost>(
     let Some((eqs, rest)) = run_split_ties(host, s)? else {
         return Ok(None);
     };
-    for i in 0..host.list_len(eqs) {
-        let Some((inner, _)) = run_key_equality(host, host.list_nth(eqs, i))? else {
+    for item in host.list_items(eqs) {
+        let Some((inner, _)) = run_key_equality(host, item)? else {
             return Ok(None);
         };
         if !is_topk_tie_type(host.var_info(inner).vartype) {
@@ -324,8 +324,8 @@ pub fn find_join_for_rti<H: FlatRewriteHost>(host: &H, jt: PgPtr, rti: u32) -> P
     }
     let ji = host.join_info(jt);
     if ji.kind == PG_NODE_FROM_EXPR {
-        for i in 0..host.list_len(ji.a) {
-            let found = find_join_for_rti(host, host.list_nth(ji.a, i), rti);
+        for item in host.list_items(ji.a) {
+            let found = find_join_for_rti(host, item, rti);
             if found.is_some() {
                 return found;
             }

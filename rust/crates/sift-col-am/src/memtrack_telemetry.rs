@@ -132,10 +132,9 @@ impl MemTrace {
             return;
         }
         if self.samples.len() == TRACE_SAMPLES {
-            let mut next = Vec::with_capacity(TRACE_SAMPLES / 2);
-            for i in 0..(TRACE_SAMPLES / 2) {
-                next.push(self.samples[2 * i].clone());
-            }
+            let next: Vec<_> = (0..(TRACE_SAMPLES / 2))
+                .map(|i| self.samples[2 * i].clone())
+                .collect();
             self.samples = next;
             self.stride *= 2;
             if !seq.is_multiple_of(self.stride) {

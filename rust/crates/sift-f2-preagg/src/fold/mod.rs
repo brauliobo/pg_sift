@@ -617,8 +617,8 @@ impl GranFoldAcc {
         dicts: &[Option<u32>],
         unfolded: &mut u64,
         slack: u64,
-        cells_out: &mut Vec<u8>,
-        dist_out: &mut Vec<u8>,
+        cells_dst: &mut Vec<u8>,
+        dist_dst: &mut Vec<u8>,
         dist_base: u32,
     ) -> (u32, u8) {
         if !self.rollup_kept(unfolded, slack) {
@@ -736,9 +736,9 @@ impl GranFoldAcc {
                 sketches,
                 dists,
             };
-            cell.encode_aos_into(&self.cd, WireLayout::Compact, cells_out);
+            cell.encode_aos_into(&self.cd, WireLayout::Compact, cells_dst);
         }
-        dist_out.extend_from_slice(&local_dist);
+        dist_dst.extend_from_slice(&local_dist);
         (self.groups.len() as u32, cflags)
     }
     /// Folds one granule into this reusable accumulator, resetting any prior group state.
@@ -751,8 +751,8 @@ impl GranFoldAcc {
         selected: Option<&[bool]>,
         unfolded: &mut u64,
         slack: u64,
-        cells_out: &mut Vec<u8>,
-        dist_out: &mut Vec<u8>,
+        cells_dst: &mut Vec<u8>,
+        dist_dst: &mut Vec<u8>,
         dist_base: u32,
         probes_out: &mut u64,
     ) -> Option<(u32, u8)> {
@@ -771,7 +771,7 @@ impl GranFoldAcc {
                 row_count,
                 ..PreaggGroupHdr::default()
             };
-            hdr.encode_into(WireLayout::Compact, cells_out);
+            hdr.encode_into(WireLayout::Compact, cells_dst);
             return Some((1, 0));
         }
         self.reset();
@@ -791,7 +791,7 @@ impl GranFoldAcc {
             .collect();
         let dict_lens: Vec<Option<u32>> = dicts.iter().map(|d| d.map(|dt| dt.len())).collect();
         Some(self.emit(
-            &shapes, &dict_lens, unfolded, slack, cells_out, dist_out, dist_base,
+            &shapes, &dict_lens, unfolded, slack, cells_dst, dist_dst, dist_base,
         ))
     }
 }
@@ -808,14 +808,14 @@ pub fn fold_cube_granule<H: Host>(
     opts: FoldCubeOpts,
     unfolded: &mut u64,
     slack: u64,
-    cells_out: &mut Vec<u8>,
-    dist_out: &mut Vec<u8>,
+    cells_dst: &mut Vec<u8>,
+    dist_dst: &mut Vec<u8>,
     dist_base: u32,
     probes_out: &mut u64,
 ) -> Option<(u32, u8)> {
     let mut acc = GranFoldAcc::new(*cd, sketches.to_vec(), opts);
     acc.fold_granule(
-        host, cols, nrows, dicts, selected, unfolded, slack, cells_out, dist_out, dist_base,
+        host, cols, nrows, dicts, selected, unfolded, slack, cells_dst, dist_dst, dist_base,
         probes_out,
     )
 }

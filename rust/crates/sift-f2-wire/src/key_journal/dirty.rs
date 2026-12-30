@@ -237,9 +237,7 @@ fn sort_dedup(v: &mut Vec<i64>) {
 fn all_sorted_covered(need: &[i64], have: &[i64]) -> bool {
     let mut j = 0usize;
     for &x in need {
-        while j < have.len() && have[j] < x {
-            j += 1;
-        }
+        j += have[j..].iter().take_while(|&&v| v < x).count();
         if j == have.len() || have[j] != x {
             return false;
         }

@@ -16,29 +16,29 @@ pub fn pack_valid_and_nan_bits(
     isnull: &[bool],
     tags: Option<&[u8]>,
     is_numeric: bool,
-    valid_out: &mut [u64],
-    nan_out: &mut [u64],
+    valid_dst: &mut [u64],
+    nan_dst: &mut [u64],
 ) -> (bool, bool, bool) {
     let valid_bits = any_null_slice(isnull);
     if !valid_bits {
         return (false, false, false);
     }
-    valid_out.fill(0);
+    valid_dst.fill(0);
     for (i, &nl) in isnull.iter().enumerate() {
         if !nl {
-            valid_out[i >> 6] |= 1u64 << (i & 63);
+            valid_dst[i >> 6] |= 1u64 << (i & 63);
         }
     }
     let mut nans = false;
     let mut bad_num = false;
     if is_numeric && let Some(ts) = tags {
-        nan_out.fill(0);
+        nan_dst.fill(0);
         for (i, (&nl, &tag)) in isnull.iter().zip(ts.iter()).enumerate() {
             if nl && tag == SIFT_COLTAG_NUMBER {
                 bad_num = true;
             }
             if nl && tag == SIFT_COLTAG_UNSURE {
-                nan_out[i >> 6] |= 1u64 << (i & 63);
+                nan_dst[i >> 6] |= 1u64 << (i & 63);
                 nans = true;
             }
         }

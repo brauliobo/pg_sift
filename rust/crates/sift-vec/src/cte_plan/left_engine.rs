@@ -96,8 +96,7 @@ pub(crate) fn run_values_multi<H: PgAstHost>(
         let col = att - 1;
         let mut first = 0u64;
         let mut col_multi = false;
-        for r in 0..nrows {
-            let row = h.list_nth(vlists, r)?;
+        for row in h.list_items(vlists)? {
             let rlen = h.list_len(row)?;
             if col < 0 || col >= rlen {
                 continue;
@@ -153,9 +152,7 @@ pub fn run_rte_subquery<H: PgAstHost>(
         if lvl < stack.len() {
             let owner = stack[lvl];
             let ctes = h.qinfo2(owner)?[1];
-            let n = h.list_len(ctes)?;
-            for i in 0..n {
-                let cte = h.list_nth(ctes, i)?;
+            for cte in h.list_items(ctes)? {
                 let ci = h.ast().cte_fields(cte, ri[3])?;
                 let cf = ci[0];
                 if (cf & 8) != 0
@@ -264,8 +261,7 @@ pub fn run_left_nonempty_walk<H: PgAstHost>(
                 if nv == 0 {
                     map_ok = false;
                 }
-                for i in 0..nv {
-                    let v = h.list_nth(vars, i)?;
+                for v in h.list_items(vars)? {
                     let vf = h.ast().var_fields(v)?;
                     if vf[2] != 0 || vf[0] as i32 != inner_rti || (vf[1] as i32) <= 0 {
                         map_ok = false;
@@ -343,10 +339,8 @@ pub fn run_grouped_barrier<H: PgAstHost>(
     }
     let fl = h.ast().from_fields(qi[2])?[0];
     let inner_rti = h.ast().range_ref(h.list_nth(fl, 0)?)?;
-    let ntl = h.list_len(qi[3])?;
     let mut seen = BTreeSet::new();
-    for i in 0..ntl {
-        let te = h.list_nth(qi[3], i)?;
+    for te in h.list_items(qi[3])? {
         let tf = h.ast().target_fields(te)?;
         if tf[2] != 0 {
             continue;
@@ -486,8 +480,7 @@ pub(crate) fn run_resolve_const_var<H: PgAstHost>(
             return Ok(None);
         }
         let mut first: Option<ConstInfo> = None;
-        for r in 0..nrows {
-            let row = h.list_nth(vlists, r)?;
+        for row in h.list_items(vlists)? {
             if attno > h.list_len(row)? {
                 return Ok(None);
             }
@@ -678,11 +671,9 @@ pub fn run_left_spine_ok<H: PgAstHost>(
     let lrels = h.ast().relids_jt(larg)?;
     let rrels = h.ast().relids_jt(rarg)?;
     let conjs = h.ast().ands_implicit(fq)?;
-    let nconj = h.list_len(conjs)?;
     let mut tracked = BTreeSet::new();
     let mut ok = true;
-    for i in 0..nconj {
-        let c = h.list_nth(conjs, i)?;
+    for c in h.list_items(conjs)? {
         let vnos = h.ast().pull_varnos(c)?;
         let both = h.bms_overlap(vnos, lrels)? && h.bms_overlap(vnos, rrels)?;
         h.bms_free(vnos)?;
@@ -694,10 +685,8 @@ pub fn run_left_spine_ok<H: PgAstHost>(
             continue;
         }
         let qvars = h.ast().pull_vars(c)?;
-        let nv = h.list_len(qvars)?;
         let mut has_lvar = false;
-        for k in 0..nv {
-            let v = h.list_nth(qvars, k)?;
+        for v in h.list_items(qvars)? {
             let vf = h.ast().var_fields(v)?;
             if vf[2] == 0 && vf[0] as i32 == l_rti {
                 if (vf[1] as i32) <= 0 {

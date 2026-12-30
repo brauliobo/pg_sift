@@ -113,7 +113,7 @@ pub fn collect_live_delta_masks(
     changed: &[u64],
     ignored: Option<&[u64]>,
     nrows: usize,
-    rows_out: &mut [u16],
+    rows_dst: &mut [u16],
     mut append_out: Option<&mut [u16]>,
 ) -> Result<(usize, usize, u64), u32> {
     let words = nrows
@@ -138,10 +138,10 @@ pub fn collect_live_delta_masks(
             let b = mask.trailing_zeros() as usize;
             let r = (w * 64 + b) as u16;
             mask &= mask - 1;
-            if n >= rows_out.len() {
+            if n >= rows_dst.len() {
                 return Err(2);
             }
-            rows_out[n] = r;
+            rows_dst[n] = r;
             n += 1;
             if (((changed[w] & !dead[w]) >> b) & 1) != 0 {
                 if let Some(ref mut aout) = append_out {
@@ -197,7 +197,7 @@ pub fn match_companion_dims(
     pcube_kind_mask: u8,
     filter_phys: i32,
     filter_kind: u8,
-    dim_map_out: &mut [i32],
+    dim_map_dst: &mut [i32],
 ) -> Option<i32> {
     if (cand_flags & pcube_kind_mask) != (base_flags & pcube_kind_mask)
         || cand_leaves.len() != base_leaves.len() + 1
@@ -216,8 +216,8 @@ pub fn match_companion_dims(
         if hit < 0 {
             return None;
         }
-        if d < dim_map_out.len() {
-            dim_map_out[d] = hit;
+        if d < dim_map_dst.len() {
+            dim_map_dst[d] = hit;
         }
         used |= 1u32 << (hit as u32);
     }

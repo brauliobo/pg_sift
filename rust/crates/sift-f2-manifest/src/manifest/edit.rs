@@ -114,12 +114,10 @@ pub fn drop_parts_from_slice(
             expired_remote.push(g);
         }
     }
-    let mut kept = Vec::with_capacity(parts.len().saturating_sub(drop_gens.len()));
-    for (i, &p) in parts.iter().enumerate() {
-        if !gone[i] {
-            kept.push(p);
-        }
-    }
+    let kept: Vec<_> = (parts.iter().enumerate())
+        .into_iter()
+        .filter_map(|(i, &p)| (!gone[i]).then(|| p))
+        .collect();
     Ok(DropPartsOutcome {
         kept,
         dropped,

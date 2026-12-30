@@ -618,13 +618,13 @@ pub fn two_init_dist_slots(
     bin_mask: &[u8],
     dist_cap: &[u32],
     set_slot: &mut [i8],
-    out_dim: &mut [u8],
-    out_bin: &mut [u8],
-    out_cap: &mut [u32],
+    dst_dim: &mut [u8],
+    dst_bin: &mut [u8],
+    dst_cap: &mut [u32],
 ) -> usize {
     set_slot.fill(-1);
     let mut nsets = 0usize;
-    let max_sets = out_dim.len().min(out_bin.len()).min(out_cap.len());
+    let max_sets = dst_dim.len().min(dst_bin.len()).min(dst_cap.len());
     for j in 0..naggs
         .min(dist_mode.len())
         .min(dist_idx.len())
@@ -645,9 +645,9 @@ pub fn two_init_dist_slots(
             }
             let flat = du * 6 + b;
             if flat < set_slot.len() && set_slot[flat] < 0 && nsets < max_sets {
-                out_dim[nsets] = du as u8;
-                out_bin[nsets] = b as u8;
-                out_cap[nsets] = dist_cap[j];
+                dst_dim[nsets] = du as u8;
+                dst_bin[nsets] = b as u8;
+                dst_cap[nsets] = dist_cap[j];
                 set_slot[flat] = nsets as i8;
                 nsets += 1;
             }

@@ -144,10 +144,10 @@ fn key_ref<H: PlanTailHost>(h: &H, n: u64, k: &mut KeyRef) -> Result<u64, H::Err
         return Ok(n);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let mut out = Vec::with_capacity(kids.len());
-    for ch in kids {
-        out.push(key_ref(h, ch, k)?);
-    }
+    let out: Vec<_> = (kids)
+        .into_iter()
+        .map(|ch| Ok(key_ref(h, ch, k)?))
+        .collect::<Result<_, _>>()?;
     h.mutate_children(n, &out)
 }
 
@@ -271,10 +271,10 @@ fn sub_var<H: PlanTailHost>(
         }
         _ => {
             let kids = h.walk_children(n, 1, 0)?;
-            let mut out = Vec::with_capacity(kids.len());
-            for k in kids {
-                out.push(sub_var(h, relid, sub_tlist, k, ok)?);
-            }
+            let out: Vec<_> = (kids)
+                .into_iter()
+                .map(|k| Ok(sub_var(h, relid, sub_tlist, k, ok)?))
+                .collect::<Result<_, _>>()?;
             h.mutate_children(n, &out)
         }
     }
@@ -495,7 +495,7 @@ fn order_alternatives<H: PlanTailHost>(
     root: u64,
     cp: u64,
     wanted: &[u64],
-    out_paths: &mut Vec<u64>,
+    dst_paths: &mut Vec<u64>,
 ) -> Result<(), H::Error> {
     let rows_bits = h.ext(ORD_EXT_OP, cp, 0, 0, OrderPlanOp::PathSub as i32, &[1], &[])?[0];
     if f64::from_bits(rows_bits) < 2.0 {
@@ -510,7 +510,7 @@ fn order_alternatives<H: PlanTailHost>(
         if want_items(h, bg[1], bg[2] as usize, &wants)? {
             let np = h.ext3(ORD_EXT_OP, root, cp, pks, OrderPlanOp::OrderedCopy as i32)?;
             if np != 0 {
-                out_paths.push(np);
+                dst_paths.push(np);
             }
         }
         let _ = h.ext0(ORD_EXT_OP, 0, 0, 0, OrderPlanOp::BuildEnd as i32)?;

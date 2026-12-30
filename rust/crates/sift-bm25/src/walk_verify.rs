@@ -543,9 +543,11 @@ pub fn walk_term_prefix(
         if !block_start {
             let lim = p.len().min(term.len());
             let mut sh = 0usize;
-            while sh < lim && p[sh] == term[sh] {
-                sh += 1;
-            }
+            sh += p[sh..lim]
+                .iter()
+                .zip(&term[sh..lim])
+                .take_while(|(x, y)| x == y)
+                .count();
             return Some(sh);
         }
     }

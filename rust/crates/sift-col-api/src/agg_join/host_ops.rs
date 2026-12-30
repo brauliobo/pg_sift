@@ -25,7 +25,7 @@ pub fn found_pay_cols_match(pcols: &[i16], kcol0: i16) -> bool {
 /// Collects unkept changed keys that need parent heap verification into `probe_out`.
 ///
 /// Returns `Some(nprobe)` if within [`FOUND_MAX_PROBES`], or `None` if too many keys changed.
-pub fn found_collect_probes(keys: &[i64], kept: &[bool], probe_out: &mut [i64]) -> Option<u32> {
+pub fn found_collect_probes(keys: &[i64], kept: &[bool], probe_dst: &mut [i64]) -> Option<u32> {
     let n = keys.len().min(kept.len());
     let mut np = 0u32;
     for i in 0..n {
@@ -33,8 +33,8 @@ pub fn found_collect_probes(keys: &[i64], kept: &[bool], probe_out: &mut [i64]) 
             if np >= FOUND_MAX_PROBES {
                 return None;
             }
-            if (np as usize) < probe_out.len() {
-                probe_out[np as usize] = keys[i];
+            if (np as usize) < probe_dst.len() {
+                probe_dst[np as usize] = keys[i];
             }
             np += 1;
         }
@@ -47,7 +47,7 @@ pub fn found_filter_present(
     keys: &[i64],
     kept: &[bool],
     probed_ok: &[bool],
-    present_out: &mut [i64],
+    present_dst: &mut [i64],
 ) -> u32 {
     let n = keys.len().min(kept.len());
     let mut j = 0usize;
@@ -60,8 +60,8 @@ pub fn found_filter_present(
             j += 1;
             ok
         };
-        if keep && out_n < present_out.len() {
-            present_out[out_n] = keys[i];
+        if keep && out_n < present_dst.len() {
+            present_dst[out_n] = keys[i];
             out_n += 1;
         }
     }

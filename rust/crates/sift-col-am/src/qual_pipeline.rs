@@ -12,6 +12,24 @@ const PARAM_EXTERN: u8 = 0;
 pub trait QualPipeHost {
     fn list_len(&self, l: u64) -> Result<usize, SiftError>;
     fn list_nth(&self, l: u64, i: usize) -> Result<u64, SiftError>;
+
+    #[inline]
+    fn list_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        let n = self.list_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for item in self.list_items(l)? {
+            out.push(item);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_pair(&self, l: u64) -> Result<Option<(u64, u64)>, SiftError> {
+        if self.list_len(l)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+    }
     fn node_tag(&self, n: u64) -> Result<u64, SiftError>;
     fn peel(&self, n: u64) -> Result<u64, SiftError>;
     fn expr_type(&self, e: u64) -> Result<u32, SiftError>;
@@ -80,8 +98,7 @@ pub fn run_bq_open(host: &impl QualPipeHost, quals: u64, ordered: bool) -> Resul
     if ordered {
         let mut has_exec = false;
         let mut all = Vec::with_capacity(nq);
-        for i in 0..nq {
-            let c = host.list_nth(quals, i)?;
+        for c in host.list_items(quals)? {
             has_exec |= host.bq_has_exec(c)?;
             all.push(c);
         }
@@ -347,11 +364,9 @@ pub fn run_specialize_optional(
 
 /// Safe Rust orchestration of `sift_agg_split_quals`.
 pub fn run_split_quals(host: &impl QualPipeHost, quals: u64) -> Result<bool, SiftError> {
-    let nq = host.list_len(quals)?;
     let mut machine = Vec::new();
     let mut texts = Vec::new();
-    for i in 0..nq {
-        let cl = host.list_nth(quals, i)?;
+    for cl in host.list_items(quals)? {
         match host.split_check_clause(cl)? {
             1 => machine.push(cl),
             2 => texts.push(cl),

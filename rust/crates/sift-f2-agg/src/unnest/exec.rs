@@ -57,14 +57,14 @@ pub fn mask_and_any(dst: &mut [u64], keep: &[u64], words: usize) -> bool {
 pub fn split_heap_mask(
     bs_mask: &mut [u64],
     heap_in: &[u64],
-    heap_out: &mut [u64],
+    heap_dst: &mut [u64],
     n: usize,
 ) -> u16 {
     let words = n.div_ceil(64);
     let mut active = 0u16;
     for w in 0..words {
         let h = bs_mask[w] & heap_in[w];
-        heap_out[w] = h;
+        heap_dst[w] = h;
         bs_mask[w] &= !h;
         active += bs_mask[w].count_ones() as u16;
     }
@@ -466,9 +466,9 @@ pub fn coalesce_active_spans_based(
     hi_total: u32,
     pmask: &[u64],
     doc_valid: Option<&[u64]>,
-    out_spans: &mut Vec<(u32, u32)>,
+    dst_spans: &mut Vec<(u32, u32)>,
 ) {
-    out_spans.clear();
+    dst_spans.clear();
     let pwords = n_parents.div_ceil(64);
     let mut cur: Option<(u32, u32)> = None;
     for w in 0..pwords {
@@ -487,14 +487,14 @@ pub fn coalesce_active_spans_based(
                 None => cur = Some((wlo, whi)),
                 Some((cl, ch)) if wlo <= ch => cur = Some((cl, ch.max(whi))),
                 Some(prev) => {
-                    out_spans.push(prev);
+                    dst_spans.push(prev);
                     cur = Some((wlo, whi));
                 }
             }
         }
     }
     if let Some(last) = cur {
-        out_spans.push(last);
+        dst_spans.push(last);
     }
 }
 
@@ -505,9 +505,9 @@ pub fn coalesce_active_spans(
     hi_total: u32,
     pmask: &[u64],
     doc_valid: Option<&[u64]>,
-    out_spans: &mut Vec<(u32, u32)>,
+    dst_spans: &mut Vec<(u32, u32)>,
 ) {
-    coalesce_active_spans_based(offsets, 0, n_parents, hi_total, pmask, doc_valid, out_spans);
+    coalesce_active_spans_based(offsets, 0, n_parents, hi_total, pmask, doc_valid, dst_spans);
 }
 
 /// Returns the complementary comparison operator for non-NULL values, if any.
@@ -571,10 +571,7 @@ impl XTestItem {
             && self.parts.len() == other.parts.len()
             && self.parts.iter().zip(&other.parts).all(|(a, b)| {
                 a.conj.len() == b.conj.len()
-                    && a.conj
-                        .iter()
-                        .zip(&b.conj)
-                        .all(|(x, y)| x.same_predicate(y))
+                    && a.conj.iter().zip(&b.conj).all(|(x, y)| x.same_predicate(y))
             })
     }
 

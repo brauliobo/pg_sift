@@ -232,9 +232,7 @@ fn route_exists_key<H: ScopeHost>(
         return Ok(None);
     }
     let mut seeds: Vec<VarRef> = Vec::new();
-    let nq = h.slist_len(quals)?;
-    for i in 0..nq {
-        let q = h.slist_nth(quals, i)?;
+    for q in h.slist_items(quals)? {
         if h.stag(q)? != ST_OPEXPR || h.ext1(RM_INT_EQ_OP, q)? == 0 {
             continue;
         }
@@ -276,10 +274,9 @@ fn route_query_key<H: ScopeHost>(
     }
     let qi = h.squery(d, 0)?;
     let tlist = qi[3];
-    let nt = h.slist_len(tlist)?;
     let mut te_expr = 0u64;
-    for i in 0..nt {
-        let tf = h.snode(h.slist_nth(tlist, i)?, SN_TLE)?;
+    for item in h.slist_items(tlist)? {
+        let tf = h.snode(item, SN_TLE)?;
         if tf[2] == 0 && tf[1] as i16 == out_att {
             te_expr = tf[0];
             break;
@@ -310,11 +307,9 @@ fn route_query_key_vars<H: ScopeHost>(
     depth: i32,
 ) -> Result<Option<u64>, H::Error> {
     let mut eq: Vec<VarRef> = seeds.iter().copied().take(32).collect();
-    let nq = h.slist_len(quals)?;
     loop {
         let mut changed = false;
-        for i in 0..nq {
-            let q = h.slist_nth(quals, i)?;
+        for q in h.slist_items(quals)? {
             if h.stag(q)? != ST_OPEXPR || h.ext1(RM_INT_EQ_OP, q)? == 0 {
                 continue;
             }
@@ -353,8 +348,7 @@ fn route_query_key_vars<H: ScopeHost>(
             {
                 continue;
             }
-            for i in 0..nq {
-                let q = h.slist_nth(quals, i)?;
+            for q in h.slist_items(quals)? {
                 let kc = h.ext(
                     RM_KEY_CLAUSE,
                     q,
@@ -376,8 +370,7 @@ fn route_query_key_vars<H: ScopeHost>(
             }
         }
     }
-    for i in 0..nq {
-        let q = h.slist_nth(quals, i)?;
+    for q in h.slist_items(quals)? {
         if h.stag(q)? != ST_SUBLINK {
             continue;
         }
@@ -462,11 +455,9 @@ pub(crate) fn run_equal_att<H: ScopeHost>(
         if flags & 6 != 0 {
             continue;
         }
-        let nm = h.slist_len(members)?;
         let mut found_var = 0u64;
         let mut has_fact = false;
-        for mi in 0..nm {
-            let em = h.slist_nth(members, mi)?;
+        for em in h.slist_items(members)? {
             let pv = h.sexpr_u64(SE_PLAIN_VAR, h.sec(em, 2)?[0], 0)?;
             if pv == 0 {
                 continue;

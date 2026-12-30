@@ -266,18 +266,14 @@ pub fn sorted_subset_with_dirty(
             continue;
         }
         prev = Some(m);
-        while di < changed.len() && changed[di] < m {
-            di += 1;
-        }
+        di += changed[di..].iter().take_while(|&&v| v < m).count();
         if di < changed.len() && changed[di] == m {
             if !check_dirty(m) {
                 return false;
             }
             continue;
         }
-        while ci < cover.len() && cover[ci] < m {
-            ci += 1;
-        }
+        ci += cover[ci..].iter().take_while(|&&v| v < m).count();
         if ci < cover.len() && cover[ci] == m {
             continue;
         }

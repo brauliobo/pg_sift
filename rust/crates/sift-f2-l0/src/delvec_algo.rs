@@ -34,8 +34,8 @@ pub fn dv_gran_merge_union(
     g_xmax: &[(u32, u32)],
     t_rows: &[u16],
     t_xmax: &[(u32, u32)],
-    out_rows: &mut [u16],
-    out_xmax: &mut [(u32, u32)],
+    dst_rows: &mut [u16],
+    dst_xmax: &mut [(u32, u32)],
 ) -> usize {
     let mut a = 0usize;
     let mut i = 0usize;
@@ -46,12 +46,12 @@ pub fn dv_gran_merge_union(
             if i < t_rows.len() && g_rows[a] == t_rows[i] {
                 i += 1;
             }
-            out_rows[k] = g_rows[a];
-            out_xmax[k] = g_xmax[a];
+            dst_rows[k] = g_rows[a];
+            dst_xmax[k] = g_xmax[a];
             a += 1;
         } else {
-            out_rows[k] = t_rows[i];
-            out_xmax[k] = t_xmax[i];
+            dst_rows[k] = t_rows[i];
+            dst_xmax[k] = t_xmax[i];
             i += 1;
         }
         k += 1;
@@ -67,7 +67,7 @@ pub fn dv_decode_granule_rows(
     payload_off: u32,
     ndead: usize,
     nr: u32,
-    out_rows: &mut [u16],
+    dst_rows: &mut [u16],
 ) -> Result<(), DvDecodeErr> {
     let end = bytes.len() as u64;
     let poff = payload_off as usize;
@@ -75,12 +75,12 @@ pub fn dv_decode_granule_rows(
         if ndead as u32 != nr {
             return Err(DvDecodeErr::AllDeadCnt);
         }
-        for (r, dst) in out_rows.iter_mut().take(ndead).enumerate() {
+        for (r, dst) in dst_rows.iter_mut().take(ndead).enumerate() {
             *dst = r as u16;
         }
     } else if kind == DV_KIND_ARRAY16 && (payload_off as u64) + (ndead as u64) * 2 <= end {
         let src = &bytes[poff..poff + ndead * 2];
-        for (dst, ch) in out_rows.iter_mut().take(ndead).zip(src.chunks_exact(2)) {
+        for (dst, ch) in dst_rows.iter_mut().take(ndead).zip(src.chunks_exact(2)) {
             *dst = u16::from_ne_bytes([ch[0], ch[1]]);
         }
     } else if kind == DV_KIND_BITMAP && (payload_off as u64) + SIFT_DV_BITMAP_BYTES as u64 <= end {
@@ -94,7 +94,7 @@ pub fn dv_decode_granule_rows(
                 let bit = w.trailing_zeros();
                 let row = (wi as u32) * 64 + bit;
                 if (k as usize) < ndead {
-                    out_rows[k as usize] = row as u16;
+                    dst_rows[k as usize] = row as u16;
                 }
                 last = row;
                 k += 1;
@@ -113,8 +113,8 @@ pub fn dv_decode_granule_rows(
     }
 
     for r in 0..ndead {
-        let cur = out_rows[r];
-        if (cur as u32) >= nr || (r > 0 && cur <= out_rows[r - 1]) {
+        let cur = dst_rows[r];
+        if (cur as u32) >= nr || (r > 0 && cur <= dst_rows[r - 1]) {
             return Err(DvDecodeErr::BadRow);
         }
     }
@@ -129,7 +129,7 @@ pub fn dv_decode_granule_xmax(
     single: bool,
     rle: bool,
     ndead: usize,
-    out_xmax: &mut [(u32, u32)],
+    dst_xmax: &mut [(u32, u32)],
 ) -> Result<(), DvDecodeErr> {
     if xmax_off == 0 {
         return Ok(());
@@ -160,7 +160,7 @@ pub fn dv_decode_granule_xmax(
             );
         }
         let idx_start = pal_start + (nu as usize) * 8;
-        for (dst, &ix) in out_xmax
+        for (dst, &ix) in dst_xmax
             .iter_mut()
             .take(ndead)
             .zip(&bytes[idx_start..idx_start + ndead])
@@ -182,11 +182,11 @@ pub fn dv_decode_granule_xmax(
             u32::from_ne_bytes([s[0], s[1], s[2], s[3]]),
             u32::from_ne_bytes([s[4], s[5], s[6], s[7]]),
         );
-        for dst in out_xmax.iter_mut().take(ndead) {
+        for dst in dst_xmax.iter_mut().take(ndead) {
             *dst = entry;
         }
     } else {
-        for (dst, ch) in out_xmax
+        for (dst, ch) in dst_xmax
             .iter_mut()
             .take(ndead)
             .zip(bytes[xoff..xoff + ndead * 8].chunks_exact(8))

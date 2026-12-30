@@ -71,8 +71,8 @@ pub(crate) fn run_eval_series_row<H: PgAstHost>(
     if !(2..=3).contains(&na) {
         return Ok((false, false, true, false, 0, 0));
     }
-    for i in 0..na {
-        if h.tag(h.list_nth(args, i)?)? != TAG_CONST {
+    for item in h.list_items(args)? {
+        if h.tag(item)? != TAG_CONST {
             return Ok((false, false, true, false, 0, 0));
         }
     }
@@ -218,14 +218,10 @@ fn eval_values_targetlist<H: PgAstHost>(
     inner_rows: u64,
 ) -> Result<u64, H::Error> {
     let mut rows_out = 0u64;
-    let nr = h.list_len(inner_rows)?;
     let tl = h.qinfo(q)?[3];
-    let ntl = h.list_len(tl)?;
-    for r in 0..nr {
-        let row = h.list_nth(inner_rows, r)?;
+    for row in h.list_items(inner_rows)? {
         let mut mrow = 0u64;
-        for t in 0..ntl {
-            let te = h.list_nth(tl, t)?;
+        for te in h.list_items(tl)? {
             let tf = h.ast().target_fields(te)?;
             if tf[2] != 0 {
                 continue;
@@ -374,15 +370,12 @@ pub fn run_values_query_inspect<H: PgAstHost>(
     }
     let mut any_nonempty = false;
     let mut total_emitted = 0i32;
-    let nrows = h.list_len(values_rows)?;
-    let ntl = h.list_len(qi[3])?;
     let series_ff = if series_fn != 0 {
         h.ast().function_fields(series_fn)?
     } else {
         [0; 4]
     };
-    for r in 0..nrows {
-        let row = h.list_nth(values_rows, r)?;
+    for row in h.list_items(values_rows)? {
         let mut row_nonempty = series_fn == 0;
         let mut row_multi = false;
         let mut first = 0u64;
@@ -392,10 +385,9 @@ pub fn run_values_query_inspect<H: PgAstHost>(
             if sr[0] == 0 || h.tag(sr[1])? != TAG_LIST {
                 return Ok((false, false, false));
             }
-            let na = h.list_len(sr[1])?;
             let mut args_folded = 0u64;
-            for ai in 0..na {
-                let af = h.ext0(SEXT_FOLD_VALUES, h.list_nth(sr[1], ai)?, 0, 0)?;
+            for item in h.list_items(sr[1])? {
+                let af = h.ext0(SEXT_FOLD_VALUES, item, 0, 0)?;
                 if af[0] == 0 {
                     return Ok((false, false, false));
                 }
@@ -412,8 +404,7 @@ pub fn run_values_query_inspect<H: PgAstHost>(
             second = se;
             any_nonempty |= row_nonempty;
         }
-        for ti in 0..ntl {
-            let te = h.list_nth(qi[3], ti)?;
+        for te in h.list_items(qi[3])? {
             let expr = h.ast().target_fields(te)?[0];
             let has_s = series_fn != 0 && h.ext1(SEXT_FIND_SRF, expr)? > 0;
             if has_s {
@@ -605,10 +596,8 @@ pub fn run_series_multi_ok<H: PgAstHost>(
     } else {
         h.ast().range_function(rtf)?
     };
-    let nrows = h.list_len(values_lists)?;
     let mut total = 0i32;
-    for r in 0..nrows {
-        let row = h.list_nth(values_lists, r)?;
+    for row in h.list_items(values_lists)? {
         let er = h.ext(
             SEXT_SERIES_EVAL_FN,
             eval_target,

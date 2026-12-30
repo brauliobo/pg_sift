@@ -738,28 +738,28 @@ pub fn read_term_chunk(
     nf: usize,
     first_byte: u8,
     cursor: &mut InvTermCursor,
-    keys_out: &mut [u64],
-    tf_out: &mut [u8],
-    dl_out: &mut [u16],
-    pos_out: &mut Vec<u8>,
-    plen_out: &mut [u32],
+    keys_dst: &mut [u64],
+    tf_dst: &mut [u8],
+    dl_dst: &mut [u16],
+    pos_dst: &mut Vec<u8>,
+    plen_dst: &mut [u32],
 ) -> usize {
     let n = (cursor.left as usize)
         .min(INV_CHUNK)
-        .min(keys_out.len())
-        .min(tf_out.len())
-        .min(dl_out.len());
-    pos_out.clear();
+        .min(keys_dst.len())
+        .min(tf_dst.len())
+        .min(dl_dst.len());
+    pos_dst.clear();
     for i in 0..n {
         let (ord, tf) = slice_read_posting(blocks, cursor);
         if cursor.haspos {
-            let start = pos_out.len();
-            slice_copy_pos_record(blocks, cursor, pos_out);
-            plen_out[i] = (pos_out.len() - start) as u32;
+            let start = pos_dst.len();
+            slice_copy_pos_record(blocks, cursor, pos_dst);
+            plen_dst[i] = (pos_dst.len() - start) as u32;
         }
-        keys_out[i] = doc_key(docs[ord as usize]);
-        tf_out[i] = tf;
-        dl_out[i] = posting_dl(first_byte, nf, docs, fdl, ord);
+        keys_dst[i] = doc_key(docs[ord as usize]);
+        tf_dst[i] = tf;
+        dl_dst[i] = posting_dl(first_byte, nf, docs, fdl, ord);
     }
     cursor.left -= n as u32;
     n

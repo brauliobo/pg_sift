@@ -21,9 +21,7 @@ use crate::soa_read::aos::{
     AosCellLayout, DecodeScratch, copy_within_cells, decode_five_bins_flat, put_u32_le, put_u64_le,
     read_five_bins_at, write_five_bins_le, write_measure_at, write_measures_into_aos,
 };
-use crate::wire::{
-    PreaggBins, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, Span, corrupt,
-};
+use crate::wire::{PreaggBins, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, Span, corrupt};
 
 #[allow(clippy::too_many_arguments)]
 fn write_mixed_cells(
@@ -472,8 +470,7 @@ fn unpack_fact_body_streams_flat(
                     }
                 }
             } else if !has_enum_nn {
-                for ((cell, &code), &cnt_u) in
-                    aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
+                for ((cell, &code), &cnt_u) in aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
                 {
                     let h = if code > 0 {
                         dict[(code as usize) - 1]
@@ -484,8 +481,7 @@ fn unpack_fact_body_streams_flat(
                     put_u32_le(cell, c_off, cnt_u as u32);
                 }
             } else if nn_eq {
-                for ((cell, &code), &cnt_u) in
-                    aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
+                for ((cell, &code), &cnt_u) in aos_blk.chunks_exact_mut(csize).zip(codes).zip(cnts)
                 {
                     let h = if code > 0 {
                         dict[(code as usize) - 1]

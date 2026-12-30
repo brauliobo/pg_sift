@@ -73,9 +73,9 @@ pub fn solve_disjoint_arms(
     cells: &[DisjointCell<'_>],
     cell_types: &[u32],
     text_bytes_eq: &[bool],
-    out_disjoint: &mut [bool],
+    dst_disjoint: &mut [bool],
 ) {
-    for d in out_disjoint.iter_mut().take(narms) {
+    for d in dst_disjoint.iter_mut().take(narms) {
         *d = false;
     }
     if narms <= 1 || nkeys == 0 {
@@ -84,7 +84,7 @@ pub fn solve_disjoint_arms(
     if cells.len() < narms * nkeys
         || cell_types.len() < narms * nkeys
         || text_bytes_eq.len() < nkeys
-        || out_disjoint.len() < narms
+        || dst_disjoint.len() < narms
     {
         return;
     }
@@ -112,7 +112,7 @@ pub fn solve_disjoint_arms(
                 break;
             }
         }
-        out_disjoint[a] = all_sep;
+        dst_disjoint[a] = all_sep;
     }
 }
 
@@ -171,9 +171,9 @@ pub const fn need_combined_dim_slot(ndims: i32, dim0_kind: i32) -> bool {
 /// Computes cumulative column offsets for outer dimensions (`two_begin`).
 /// Returns the total column count.
 #[must_use]
-pub fn compute_dim_offsets(ncols: &[i32], offs_out: &mut [i32]) -> i32 {
+pub fn compute_dim_offsets(ncols: &[i32], offs_dst: &mut [i32]) -> i32 {
     let mut total = 0i32;
-    for (&nc, off) in ncols.iter().zip(offs_out.iter_mut()) {
+    for (&nc, off) in ncols.iter().zip(offs_dst.iter_mut()) {
         *off = total;
         total += nc;
     }
@@ -244,18 +244,18 @@ pub fn build_preagg_arm_order(
     has_pair: bool,
     pair_a0: i32,
     pair_a1: i32,
-    order_out: &mut [i32],
+    order_dst: &mut [i32],
 ) -> usize {
     let mut n = 0usize;
-    if has_pair && order_out.len() >= 2 {
-        order_out[0] = pair_a0;
-        order_out[1] = pair_a1;
+    if has_pair && order_dst.len() >= 2 {
+        order_dst[0] = pair_a0;
+        order_dst[1] = pair_a1;
         n = 2;
     }
     for a in 0..narms {
         let ai = a as i32;
-        if (!has_pair || (ai != pair_a0 && ai != pair_a1)) && n < order_out.len() {
-            order_out[n] = ai;
+        if (!has_pair || (ai != pair_a0 && ai != pair_a1)) && n < order_dst.len() {
+            order_dst[n] = ai;
             n += 1;
         }
     }

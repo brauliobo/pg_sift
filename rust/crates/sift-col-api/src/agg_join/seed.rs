@@ -266,10 +266,9 @@ pub fn seed_dims<H: JoinHost>(
     if init[0] == 0 {
         return Ok(false);
     }
-    let mut dim_modes = Vec::with_capacity(hdr.nd);
-    for d in 0..hdr.nd {
-        dim_modes.push(h.shape_dim(sh, d)?.mode);
-    }
+    let dim_modes: Vec<_> = (0..hdr.nd)
+        .map(|d| Ok(h.shape_dim(sh, d)?.mode))
+        .collect::<Result<_, _>>()?;
     let mut ext_no_fanout = true;
     let mut ext_on_keeps_fact = false;
     let budget = h.ext0(SD_EXT_STAR_BUDGET, 0, 0, hdr.nd as i32)?[0];

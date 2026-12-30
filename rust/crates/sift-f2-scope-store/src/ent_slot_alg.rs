@@ -88,12 +88,10 @@ pub fn select_tail_ring_topk(vals: &[i64], nulls: &[u8], max: usize, out: &mut [
 
 /// Collects non-null member IDs, sorts ascending, and deduplicates in place.
 pub fn dedup_nonnull_i64(vals: &[i64], nulls: &[u8]) -> Vec<i64> {
-    let mut out = Vec::with_capacity(vals.len());
-    for (&v, &nl) in vals.iter().zip(nulls.iter()) {
-        if nl == 0 {
-            out.push(v);
-        }
-    }
+    let mut out: Vec<_> = (vals.iter().zip(nulls.iter()))
+        .into_iter()
+        .filter_map(|(&v, &nl)| (nl == 0).then(|| v))
+        .collect();
     out.sort_unstable();
     out.dedup();
     out
@@ -286,7 +284,7 @@ pub fn plan_chunk_project(
 pub fn match_single_day_measures(
     scope_phys_meas: &[i32],
     cube_meas_leaves: &[u16],
-    out_idx: &mut [i32],
+    dst_idx: &mut [i32],
 ) -> bool {
     for (m, &phys) in scope_phys_meas.iter().enumerate() {
         if phys < 0 {
@@ -296,7 +294,7 @@ pub fn match_single_day_measures(
         let Some(pos) = cube_meas_leaves.iter().position(|&l| l == target) else {
             return false;
         };
-        out_idx[m] = pos as i32;
+        dst_idx[m] = pos as i32;
     }
     true
 }

@@ -48,6 +48,24 @@ pub trait ExprNumHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError>;
     fn list_len(&self, l: u64) -> Result<usize, SiftError>;
     fn list_nth(&self, l: u64, i: usize) -> Result<u64, SiftError>;
+
+    #[inline]
+    fn list_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        let n = self.list_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for item in self.list_items(l)? {
+            out.push(item);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_pair(&self, l: u64) -> Result<Option<(u64, u64)>, SiftError> {
+        if self.list_len(l)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+    }
     fn equal(&self, a: u64, b: u64) -> Result<bool, SiftError>;
     fn expr_type(&self, e: u64) -> Result<u32, SiftError>;
     fn expr_coll(&self, e: u64) -> Result<u32, SiftError>;
@@ -332,9 +350,8 @@ fn collect_and(host: &impl ExprNumHost, e: u64, out: &mut Vec<u64>) -> Result<()
     if host.node_tag(e)? == TAG_BOOLEXPR {
         let (bop, args) = host.bool_info(e)?;
         if bop == AND_EXPR {
-            let n = host.list_len(args)?;
-            for i in 0..n {
-                collect_and(host, host.list_nth(args, i)?, out)?;
+            for item in host.list_items(args)? {
+                collect_and(host, item, out)?;
             }
             return Ok(());
         }

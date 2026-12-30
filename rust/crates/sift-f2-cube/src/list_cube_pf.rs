@@ -150,10 +150,7 @@ impl SiftScopeListCubePfCell {
         if need > b.len() {
             return Err(SiftError::corrupt_data("truncated SLPF member_ords"));
         }
-        let mut member_ords = Vec::with_capacity(n_ords);
-        for i in 0..n_ords {
-            member_ords.push(le::u32_at(b, bo + i * 4));
-        }
+        let member_ords: Vec<_> = (0..n_ords).map(|i| le::u32_at(b, bo + i * 4)).collect();
         *off += need;
         Ok(Self {
             group_idx,
@@ -570,15 +567,13 @@ impl<'a> PfReader<'a> {
         if mem_end > raw.len() {
             return Err(SiftError::corrupt_data("truncated SLPF members"));
         }
-        let mut members = Vec::with_capacity(nmembers);
-        for i in 0..nmembers {
-            members.push(le::i64_at(raw, off + i * 8));
-        }
+        let members: Vec<_> = (0..nmembers)
+            .map(|i| le::i64_at(raw, off + i * 8))
+            .collect();
         off = mem_end;
-        let mut cells = Vec::with_capacity(ke.ncells as usize);
-        for _ in 0..ke.ncells {
-            cells.push(SiftScopeListCubePfCell::decode(raw, &mut off)?);
-        }
+        let cells: Vec<_> = (0..ke.ncells)
+            .map(|_| SiftScopeListCubePfCell::decode(raw, &mut off))
+            .collect::<Result<_, _>>()?;
         Ok(Some(SiftScopeListCubePfKey { members, cells }))
     }
 }

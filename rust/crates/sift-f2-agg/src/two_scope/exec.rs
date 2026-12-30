@@ -434,12 +434,12 @@ impl TwoScopeDimCollector {
     }
 
     fn extract_out_key(&self, keys: &[i64], dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP]) -> Vec<i64> {
-        let mut key = Vec::with_capacity(self.out_dim_mask.count_ones() as usize);
-        for (d, &slot) in dim_slot.iter().enumerate() {
-            if ((self.out_dim_mask >> d) & 1) != 0 && slot >= 0 {
-                key.push(keys[slot as usize]);
-            }
-        }
+        let key: Vec<_> = (dim_slot.iter().enumerate())
+            .into_iter()
+            .filter_map(|(d, &slot)| {
+                (((self.out_dim_mask >> d) & 1) != 0 && slot >= 0).then(|| keys[slot as usize])
+            })
+            .collect();
         key
     }
 

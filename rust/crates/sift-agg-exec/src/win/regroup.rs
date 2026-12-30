@@ -614,7 +614,7 @@ impl WinRegroup {
     }
 
     /// Tracks monotonic partition IDs across spilled peer-change columns (`spill_batch`).
-    pub fn advance_spill_peers(&mut self, peer_cols: &[&[i64]], m: usize, opart_out: &mut [i64]) {
+    pub fn advance_spill_peers(&mut self, peer_cols: &[&[i64]], m: usize, opart_dst: &mut [i64]) {
         for i in 0..m {
             let mut chg = !self.spill_have_prev;
             for (k, col) in peer_cols.iter().enumerate().take(self.n_part) {
@@ -627,7 +627,7 @@ impl WinRegroup {
                 self.spill_part_id += 1;
             }
             self.spill_have_prev = true;
-            opart_out[i] = self.spill_part_id;
+            opart_dst[i] = self.spill_part_id;
         }
     }
 }

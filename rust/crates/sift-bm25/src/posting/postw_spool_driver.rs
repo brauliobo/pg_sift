@@ -4,15 +4,13 @@
 use crate::varint::align4;
 use sift_host::SiftError;
 
-use crate::SIFT_BLKS_PER_SB;
 use crate::bitmap::{BlobKind, EncodeOpts, encode_blob, tid_gid};
 use crate::posting::posblk::SIFT_POS_EVERY;
 use crate::posting::postw_driver::{
     EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot, TermSpoolState,
 };
 use crate::posting::postw_logic::{
-    CGroupScore, CTfCkpt, CWinDirEnt, group_score, plan_spool_end, stage_list_tf_restarts,
-    tf_above_one,
+    CWinDirEnt, group_score, plan_spool_end, stage_list_tf_restarts, tf_above_one,
 };
 use crate::posting::{
     SIFT_BMW128_SIZE, SIFT_GROUPED_MIN_DF, SIFT_LIST_RESTART_STEP, SIFT_POST_WINDOW,
@@ -153,11 +151,7 @@ impl PostwDriver {
                 sp.win_row_prefix = sp.nrows;
                 sp.win_max_bound = 0;
             }
-            let mut gs = CGroupScore::default();
-            let mut ckpt = CTfCkpt::default();
-            let mut has_ckpt = false;
-            let mut row = [0u8; SIFT_BLKS_PER_SB];
-            let (j, has_row) = group_score(
+            let res = group_score(
                 &self.keys[..upto],
                 &self.tf[..upto],
                 &self.bound[..upto],
@@ -166,12 +160,10 @@ impl PostwDriver {
                 sp.ng,
                 &mut sp.nnib,
                 &mut sp.nesc,
-                &mut gs,
-                &mut row,
-                &mut ckpt,
-                &mut has_ckpt,
             );
-            if has_row {
+            let j = res.next;
+            let gs = res.gs;
+            if let Some(row) = res.row {
                 host.spool_write(SpoolSlot::Rows, &row)?;
                 sp.nrows += 1;
             }
@@ -182,7 +174,7 @@ impl PostwDriver {
             gs_raw[9] = gs.flags;
             gs_raw[10..12].copy_from_slice(&gs.blk_mask.to_le_bytes());
             host.spool_write(SpoolSlot::Gs, &gs_raw)?;
-            if has_ckpt {
+            if let Some(ckpt) = res.ckpt {
                 let mut ck_raw = [0u8; 24];
                 ck_raw[0..4].copy_from_slice(&ckpt.group_idx.to_le_bytes());
                 for c in 0..3 {

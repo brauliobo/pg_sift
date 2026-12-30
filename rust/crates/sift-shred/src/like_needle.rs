@@ -352,9 +352,11 @@ fn twoway_mismatch(fold: bool, x: &[u8], h: &[u8], mut i: usize) -> usize {
             }
             i += 8;
         }
-        while i < m && x[i] == h[i] {
-            i += 1;
-        }
+        i += x[i..m]
+            .iter()
+            .zip(&h[i..m])
+            .take_while(|(x, y)| x == y)
+            .count();
         return i;
     }
     while i < m && x[i] == ascii_lower(h[i]) {

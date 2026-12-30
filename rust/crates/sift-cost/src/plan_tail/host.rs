@@ -205,10 +205,10 @@ pub trait PlanTailHost {
             return Ok(repl);
         }
         let kids: Vec<u64> = self.walk_children(node, 1, 0)?.collect();
-        let mut out = Vec::with_capacity(kids.len());
-        for k in kids {
-            out.push(self.mutate_expr(k, f)?);
-        }
+        let out: Vec<_> = (kids)
+            .into_iter()
+            .map(|k| self.mutate_expr(k, f))
+            .collect::<Result<_, _>>()?;
         self.mutate_children(node, &out)
     }
     fn visit_children(

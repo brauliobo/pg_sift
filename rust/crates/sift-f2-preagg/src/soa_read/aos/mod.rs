@@ -6,8 +6,8 @@
 //! per-cell inner `Vec`s, or re-encoding AoS bytes.
 
 mod args;
-pub(crate) use args::{AosCellLayout, DecodeScratch};
 pub use args::SoaAosUnpackResult;
+pub(crate) use args::{AosCellLayout, DecodeScratch};
 pub(crate) mod compact_aos;
 mod prefilter;
 mod streams;
@@ -333,9 +333,8 @@ fn decode_block_aos(
             if let Some(sel_sl) = sel {
                 if rows_sparse {
                     if flags_or == 0 {
-                        for (cell, &rv) in aos_blk
-                            .chunks_exact_mut(csize)
-                            .zip(&scratch.rows[..nsel])
+                        for (cell, &rv) in
+                            aos_blk.chunks_exact_mut(csize).zip(&scratch.rows[..nsel])
                         {
                             put_u64_le(cell, 0, rv);
                             for &(off, flags) in defs {
@@ -409,61 +408,59 @@ fn decode_block_aos(
                 }
                 let key_off = 16 + d * 8;
                 assert!(key_off + 8 <= csize);
-                let (vals, vals_sparse): (&[u64], bool) =
-                    if (sparse_dim_mask & (1u16 << d)) != 0 {
-                        (&scratch.bound_dims[d][..nsel], true)
-                    } else if (decoded_dim_mask & (1u16 << d)) != 0 {
-                        (&scratch.bound_dims[d][..n], false)
-                    } else {
-                        let Some(se) = resolve_stream_fast(
-                            entries,
-                            id_to_idx,
-                            payload,
-                            str_dim(d),
-                            verified,
-                            stats,
-                        )?
-                        else {
-                            continue;
-                        };
-                        if se.codec == SIFT_SOA_CODEC_OMIT {
-                            if se.len != 0 {
-                                return Err(corrupt("invalid soa dim stream"));
-                            }
-                            continue;
-                        }
-                        let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
-                        if let Some(sel_sl) = sel
-                            && use_sparse
-                        {
-                            ensure_len(&mut scratch.tmp, nsel);
-                            if !decode_u64_sparse(
-                                se.codec,
-                                &payload[se.off..se.off + se.len],
-                                n,
-                                !uns,
-                                sel_sl,
-                                &mut scratch.tmp[..nsel],
-                            ) {
-                                return Err(corrupt("invalid soa dim stream"));
-                            }
-                            (&scratch.tmp[..nsel], true)
-                        } else {
-                            ensure_len(&mut scratch.tmp, n);
-                            if !decode_u64(
-                                se.codec,
-                                &payload[se.off..se.off + se.len],
-                                n,
-                                !uns,
-                                &mut scratch.tmp[..n],
-                            ) {
-                                return Err(corrupt("invalid soa dim stream"));
-                            }
-                            (&scratch.tmp[..n], false)
-                        }
+                let (vals, vals_sparse): (&[u64], bool) = if (sparse_dim_mask & (1u16 << d)) != 0 {
+                    (&scratch.bound_dims[d][..nsel], true)
+                } else if (decoded_dim_mask & (1u16 << d)) != 0 {
+                    (&scratch.bound_dims[d][..n], false)
+                } else {
+                    let Some(se) = resolve_stream_fast(
+                        entries,
+                        id_to_idx,
+                        payload,
+                        str_dim(d),
+                        verified,
+                        stats,
+                    )?
+                    else {
+                        continue;
                     };
-                if vals_sparse {
-                    let sel_sl = sel.unwrap();
+                    if se.codec == SIFT_SOA_CODEC_OMIT {
+                        if se.len != 0 {
+                            return Err(corrupt("invalid soa dim stream"));
+                        }
+                        continue;
+                    }
+                    let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
+                    if let Some(sel_sl) = sel
+                        && use_sparse
+                    {
+                        ensure_len(&mut scratch.tmp, nsel);
+                        if !decode_u64_sparse(
+                            se.codec,
+                            &payload[se.off..se.off + se.len],
+                            n,
+                            !uns,
+                            sel_sl,
+                            &mut scratch.tmp[..nsel],
+                        ) {
+                            return Err(corrupt("invalid soa dim stream"));
+                        }
+                        (&scratch.tmp[..nsel], true)
+                    } else {
+                        ensure_len(&mut scratch.tmp, n);
+                        if !decode_u64(
+                            se.codec,
+                            &payload[se.off..se.off + se.len],
+                            n,
+                            !uns,
+                            &mut scratch.tmp[..n],
+                        ) {
+                            return Err(corrupt("invalid soa dim stream"));
+                        }
+                        (&scratch.tmp[..n], false)
+                    }
+                };
+                if let Some(sel_sl) = sel.filter(|_| vals_sparse) {
                     if (flags_or & (1u64 << d)) == 0 {
                         for (cell, &val) in aos_blk.chunks_exact_mut(csize).zip(vals) {
                             put_u64_le(cell, key_off, val);
@@ -732,7 +729,16 @@ where
             (bm.ncells as usize, &payload[s..s + bm.block_len as usize])
         })
     });
-    decode_aos_blocks_into(cd, &layout, kept_cells, max_blk_cells, iter, spec, stats, alloc_buf)
+    decode_aos_blocks_into(
+        cd,
+        &layout,
+        kept_cells,
+        max_blk_cells,
+        iter,
+        spec,
+        stats,
+        alloc_buf,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -100,12 +100,9 @@ pub fn partition_fused_arms(kept_raw: &[bool], detached: &[bool]) -> (Vec<bool>,
     } else {
         vec![false; n]
     };
-    let mut alone = Vec::new();
-    for i in 0..n {
-        if !final_kept[i] && !detached[i] {
-            alone.push(i);
-        }
-    }
+    let alone: Vec<_> = (0..n)
+        .filter_map(|i| (!final_kept[i] && !detached[i]).then(|| i))
+        .collect();
     (final_kept, alone, multi)
 }
 

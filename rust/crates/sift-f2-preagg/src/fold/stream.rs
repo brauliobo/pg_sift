@@ -150,25 +150,25 @@ impl StreamFoldState {
         unfolded: &mut u64,
         slack: u64,
         cells_per_cube: &mut [Vec<u8>],
-        dist_out: &mut Vec<u8>,
-        ncells_out: &mut [u32],
-        cflags_out: &mut [u8],
+        dist_dst: &mut Vec<u8>,
+        ncells_dst: &mut [u32],
+        cflags_dst: &mut [u8],
     ) {
         for k in 0..self.cubes.len() {
             let elems = self.cubes[k].elem_row_total();
             self.cube_elems[k] += elems;
-            let dist_base = dist_out.len() as u32;
+            let dist_base = dist_dst.len() as u32;
             let (nc, cf) = self.cubes[k].emit(
                 &self.shape,
                 &self.dict_lens,
                 unfolded,
                 slack,
                 &mut cells_per_cube[k],
-                dist_out,
+                dist_dst,
                 dist_base,
             );
-            ncells_out[k] = nc;
-            cflags_out[k] |= cf;
+            ncells_dst[k] = nc;
+            cflags_dst[k] |= cf;
         }
     }
 }

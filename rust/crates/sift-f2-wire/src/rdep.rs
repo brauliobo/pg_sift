@@ -589,11 +589,12 @@ impl<'a> RdepDir<'a> {
         {
             return Err(corrupt("RDEP directory offsets are invalid"));
         }
-        let mut entries = Vec::with_capacity(hdr.nentries as usize);
-        for i in 0..(hdr.nentries as usize) {
-            let off = hdr.entries_off as usize + i * RdepEntry::WIRE_SIZE;
-            entries.push(RdepEntry::decode(&data[off..off + RdepEntry::WIRE_SIZE])?);
-        }
+        let entries: Vec<_> = (0..(hdr.nentries as usize))
+            .map(|i| {
+                let off = hdr.entries_off as usize + i * RdepEntry::WIRE_SIZE;
+                RdepEntry::decode(&data[off..off + RdepEntry::WIRE_SIZE])
+            })
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             hdr,
             entries,

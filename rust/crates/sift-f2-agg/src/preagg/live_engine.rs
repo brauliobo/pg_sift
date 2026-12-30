@@ -70,14 +70,14 @@ pub fn collect_live_delta_with_prior(
     changed: &[u64],
     ignored: &[u64],
     nrows: usize,
-    rows_out: &mut [u16],
+    rows_dst: &mut [u16],
     mut row_changed: impl FnMut(u16) -> bool,
 ) -> Result<(u16, u16, u64), u32> {
     let nwords = nrows.div_ceil(64);
     let mut n = 0usize;
     let mut add = 0usize;
     let mut ign = 0u64;
-    let cap = rows_out.len();
+    let cap = rows_dst.len();
     for w in 0..nwords {
         let pw = prior.get(w).copied().unwrap_or(0);
         let dw = dead.get(w).copied().unwrap_or(0);
@@ -99,7 +99,7 @@ pub fn collect_live_delta_with_prior(
             if n >= cap {
                 return Err(2);
             }
-            rows_out[n] = r;
+            rows_dst[n] = r;
             n += 1;
             if !is_dead {
                 add += 1;
@@ -179,14 +179,14 @@ pub fn compute_live_overlay_reserve(
 }
 
 /// Collects non-dead rows from `rows` into `insert` for non-partial live overlay.
-pub fn filter_non_dead_rows(rows: &[u16], dead: &[u64], insert_out: &mut [u16]) -> usize {
+pub fn filter_non_dead_rows(rows: &[u16], dead: &[u64], insert_dst: &mut [u16]) -> usize {
     let mut ni = 0usize;
     for &r in rows {
         let w = (r as usize) >> 6;
         let b = (r as usize) & 63;
         let is_dead = w < dead.len() && ((dead[w] >> b) & 1) != 0;
-        if !is_dead && ni < insert_out.len() {
-            insert_out[ni] = r;
+        if !is_dead && ni < insert_dst.len() {
+            insert_dst[ni] = r;
             ni += 1;
         }
     }

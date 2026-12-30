@@ -100,8 +100,9 @@ impl RunMergeHeap {
             return;
         }
         if new_ord == u32::MAX {
-            let last = self.data.pop().unwrap();
-            if !self.data.is_empty() {
+            if let Some(last) = self.data.pop()
+                && !self.data.is_empty()
+            {
                 self.sift_down(0, last);
             }
         } else {
@@ -114,7 +115,7 @@ impl RunMergeHeap {
     #[inline]
     pub fn pop_min(&mut self) -> Option<(u32, usize)> {
         let top = self.data.first().copied()?;
-        let last = self.data.pop().unwrap();
+        let last = self.data.pop()?;
         if !self.data.is_empty() {
             self.sift_down(0, last);
         }
@@ -126,7 +127,7 @@ impl RunMergeHeap {
     pub fn pop_if_ord(&mut self, ord: u32) -> Option<usize> {
         let top = self.data.first().copied()?;
         if ((top >> 32) as u32) == ord {
-            let last = self.data.pop().unwrap();
+            let last = self.data.pop()?;
             if !self.data.is_empty() {
                 self.sift_down(0, last);
             }

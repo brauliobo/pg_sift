@@ -125,7 +125,7 @@ pub fn add_prep(
     k1: f32,
     b: f32,
     avgdl: f32,
-    bound_out: &mut [u8],
+    bound_dst: &mut [u8],
     open_start_io: &mut u32,
 ) -> i32 {
     let mut last_key = prev_key;
@@ -140,7 +140,7 @@ pub fn add_prep(
             return 2;
         }
         let edl = if field_length_unknown { 0 } else { dl[i] };
-        bound_out[i] = bound_u8(k1, b, avgdl, u32::from(t), u32::from(edl));
+        bound_dst[i] = bound_u8(k1, b, avgdl, u32::from(t), u32::from(edl));
         if staged && has_prev && tid_gid(key) != tid_gid(last_key) {
             *open_start_io = n_before + (i as u32);
         }
@@ -184,6 +184,13 @@ pub fn bmw_add_batch(
     }
 }
 
+pub(crate) struct GroupScoreOut {
+    pub(crate) next: usize,
+    pub(crate) gs: CGroupScore,
+    pub(crate) row: Option<[u8; SIFT_BLKS_PER_SB]>,
+    pub(crate) ckpt: Option<CTfCkpt>,
+}
+
 /// Computes one superblock group's score, optional 16-byte block-bound row, and optional
 /// Format 11 TF checkpoint starting at index `i`.
 #[allow(clippy::too_many_arguments)]
@@ -196,11 +203,7 @@ pub(crate) fn group_score(
     gidx: u32,
     nib_io: &mut u32,
     esc_io: &mut u32,
-    gs_out: &mut CGroupScore,
-    row_out: &mut [u8; SIFT_BLKS_PER_SB],
-    ckpt_out: &mut CTfCkpt,
-    has_ckpt_out: &mut bool,
-) -> (usize, bool) {
+) -> GroupScoreOut {
     let mut blk = [0u8; SIFT_BLKS_PER_SB];
     let mut blk_mask = 0u16;
     let mut tf1 = true;
@@ -233,7 +236,7 @@ pub(crate) fn group_score(
     let cnt = k - i;
     let max_bound = blk.iter().copied().max().unwrap_or(0);
     let mut flags = if tf1 { SIFT_GS_ALL_TF1 } else { 0 };
-    let mut has_ckpt = false;
+    let mut ckpt = None;
 
     if fmt11 && !tf1 && cnt >= SIFT_TF_CKPT_MIN {
         let r = [cnt / 4, cnt / 2, (3 * cnt) / 4];
@@ -257,24 +260,27 @@ pub(crate) fn group_score(
                 ci += 1;
             }
         }
-        *ckpt_out = ck;
-        has_ckpt = true;
+        ckpt = Some(ck);
     }
-    *has_ckpt_out = has_ckpt;
 
-    let has_row = cnt >= SIFT_BLKBOUND_MIN;
-    if has_row {
+    let row = if cnt >= SIFT_BLKBOUND_MIN {
         flags |= SIFT_GS_BLKBOUND;
-        *row_out = blk;
-    }
-    *gs_out = CGroupScore {
-        nib_base,
-        esc_base,
-        bound: max_bound,
-        flags,
-        blk_mask: if fmt11 { blk_mask } else { 0 },
+        Some(blk)
+    } else {
+        None
     };
-    (k, has_row)
+    GroupScoreOut {
+        next: k,
+        gs: CGroupScore {
+            nib_base,
+            esc_base,
+            bound: max_bound,
+            flags,
+            blk_mask: if fmt11 { blk_mask } else { 0 },
+        },
+        row,
+        ckpt,
+    }
 }
 
 /// Counts superblock groups, block-bound rows, and Format 11 dense TF checkpoints.
@@ -314,8 +320,8 @@ pub(crate) fn fill_groups(
     tf: &[u8],
     bound: &[u8],
     fmt11: bool,
-    gs_out: &mut [CGroupScore],
-    rows_out: &mut [u8],
+    gs_dst: &mut [CGroupScore],
+    rows_dst: &mut [u8],
     mut windir_out: Option<&mut [CWinDirEnt]>,
     mut ckpts_out: Option<&mut [CTfCkpt]>,
 ) {
@@ -336,35 +342,23 @@ pub(crate) fn fill_groups(
             win_row_prefix = nrows as u32;
             win_max_bound = 0;
         }
-        let mut row = [0u8; SIFT_BLKS_PER_SB];
-        let mut ckpt = CTfCkpt::default();
-        let mut has_ckpt = false;
-        let (j, has_row) = group_score(
-            keys,
-            tf,
-            bound,
-            i,
-            fmt11,
-            g as u32,
-            &mut nib,
-            &mut esc,
-            &mut gs_out[g],
-            &mut row,
-            &mut ckpt,
-            &mut has_ckpt,
-        );
-        if has_row {
+        let res = group_score(keys, tf, bound, i, fmt11, g as u32, &mut nib, &mut esc);
+        let j = res.next;
+        gs_dst[g] = res.gs;
+        if let Some(row) = res.row {
             let off = nrows * SIFT_BLKS_PER_SB;
-            rows_out[off..off + SIFT_BLKS_PER_SB].copy_from_slice(&row);
+            rows_dst[off..off + SIFT_BLKS_PER_SB].copy_from_slice(&row);
             nrows += 1;
         }
-        if has_ckpt && let Some(ref mut ck) = ckpts_out {
+        if let Some(ckpt) = res.ckpt
+            && let Some(ref mut ck) = ckpts_out
+        {
             ck[nckpts] = ckpt;
             nckpts += 1;
         }
         if let Some(ref mut wd) = windir_out {
             win_last_gid = tid_gid(keys[i]);
-            let gb = gs_out[g].bound;
+            let gb = gs_dst[g].bound;
             if gb > win_max_bound {
                 win_max_bound = gb;
             }
@@ -866,14 +860,14 @@ pub(crate) fn stage_list_tf_restarts(
     tf: &[u8],
     nib_io: &mut u32,
     esc_io: &mut u32,
-    out_pairs: &mut Vec<[u32; 2]>,
+    dst_pairs: &mut Vec<[u32; 2]>,
 ) {
-    out_pairs.clear();
+    dst_pairs.clear();
     let step = SIFT_LIST_RESTART_STEP as u64;
     for (i, &t) in tf.iter().enumerate() {
         let rank = nstaged + (i as u64);
         if rank > 0 && rank.is_multiple_of(step) {
-            out_pairs.push([*nib_io, *esc_io]);
+            dst_pairs.push([*nib_io, *esc_io]);
         }
         if t > 1 {
             *nib_io += 1;

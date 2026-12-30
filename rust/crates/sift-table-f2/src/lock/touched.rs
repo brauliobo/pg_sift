@@ -362,10 +362,7 @@ impl<S: TouchedStorage> TouchedCore<S> {
     }
 
     pub fn take_spill_batch(&mut self) -> Vec<TouchedSpillRec> {
-        let mut batch = Vec::with_capacity(self.ntouched);
-        for i in 0..self.ntouched {
-            batch.push(self.rec_at(i));
-        }
+        let batch: Vec<_> = (0..self.ntouched).map(|i| self.rec_at(i)).collect();
         self.ntouched = 0;
         if let Some(first) = self.subs.first_mut() {
             first.head = -1;

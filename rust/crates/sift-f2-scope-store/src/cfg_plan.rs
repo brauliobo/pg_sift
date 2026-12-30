@@ -288,7 +288,7 @@ pub fn apply_null_filter_rows(
     prev_excluded: Option<&[u8]>,
     row_valid: &[bool],
     row_tags: Option<&[u8]>,
-    excluded_out: &mut [u8],
+    excluded_dst: &mut [u8],
 ) -> Result<bool, UnsupportedNullTag> {
     let mut any = false;
     for i in 0..row_valid.len() {
@@ -296,7 +296,7 @@ pub fn apply_null_filter_rows(
         let matched = eval_null_match(col_type, is_table, want_null, !row_valid[i], tag)?;
         let prev = prev_excluded.is_some_and(|ex| ex[i] != 0);
         let ex = prev || !matched;
-        excluded_out[i] = u8::from(ex);
+        excluded_dst[i] = u8::from(ex);
         if !ex {
             any = true;
         }

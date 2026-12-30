@@ -545,10 +545,9 @@ fn deserialize_subcol(
     validate_slice_bounds(u64::from(name_off), name_len, key_names_len, "subcol name")?;
 
     if zones_only {
-        let mut zones = Vec::with_capacity(ng);
-        for _ in 0..ng {
-            zones.push(DynZone::read_le(r)?);
-        }
+        let zones: Vec<_> = (0..ng)
+            .map(|_| DynZone::read_le(r))
+            .collect::<Result<_, _>>()?;
         return Ok(DynSubcol {
             name_off,
             name_len,
@@ -649,10 +648,9 @@ fn deserialize_subcol(
         variants.push(vs);
     }
 
-    let mut zones = Vec::with_capacity(ng);
-    for _ in 0..ng {
-        zones.push(DynZone::read_le(r)?);
-    }
+    let zones: Vec<_> = (0..ng)
+        .map(|_| DynZone::read_le(r))
+        .collect::<Result<_, _>>()?;
 
     Ok(DynSubcol {
         name_off,

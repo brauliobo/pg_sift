@@ -514,7 +514,7 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
 /// Retracts sorted `taken` integer values from an encoded distinct set
 /// (`sift_preagg_distinct_retract`). Returns `(new_ref, saturated_touched)`.
 pub(crate) fn retract_int_distinct(
-    out_dist: &mut Vec<u8>,
+    dst_dist: &mut Vec<u8>,
     r: &PreaggDistRef,
     bytes: &[u8],
     taken: &[i64],
@@ -552,7 +552,7 @@ pub(crate) fn retract_int_distinct(
             "retracted distinct value not present in set",
         ));
     }
-    let new_ref = write_sorted_int_set(out_dist, kept);
+    let new_ref = write_sorted_int_set(dst_dist, kept);
     Ok((new_ref, sat_touched))
 }
 

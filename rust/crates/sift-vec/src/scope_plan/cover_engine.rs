@@ -163,9 +163,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
             return Ok(None);
         }
         let mut joined = false;
-        let nq = h.slist_len(quals)?;
-        for i in 0..nq {
-            let q = h.slist_nth(quals, i)?;
+        for q in h.slist_items(quals)? {
             let qtag = h.stag(q)?;
             if qtag == ST_SUBLINK || h.sexpr_bool(SE_CONTAIN_SUBPLANS, q, 0)? {
                 return Ok(None);
@@ -209,9 +207,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
             return Ok(None);
         }
         let mut sl = 0u64;
-        let nq = h.slist_len(quals)?;
-        for i in 0..nq {
-            let q = h.slist_nth(quals, i)?;
+        for q in h.slist_items(quals)? {
             if h.stag(q)? == ST_SUBLINK {
                 if sl != 0 {
                     return Ok(None);
@@ -247,9 +243,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
         if !check_sublink_eq(h, slf[2], m, leg_via_join, ste_resno)? {
             return Ok(None);
         }
-        let nsq = h.slist_len(s_quals)?;
-        for i in 0..nsq {
-            let q = h.slist_nth(s_quals, i)?;
+        for q in h.slist_items(s_quals)? {
             if !is_not_null(h, q, g, leg_member)? {
                 on_group = h.slist_append(on_group, q)?;
             }
@@ -259,9 +253,7 @@ pub fn run_nested_arm<H: ScopeHost>(h: &H, b: u64, leg: u64) -> Result<Option<u6
     let mut kexpr = 0u64;
     let mut kclause = 0u64;
     let mut group_rest = 0u64;
-    let nog = h.slist_len(on_group)?;
-    for i in 0..nog {
-        let q = h.slist_nth(on_group, i)?;
+    for q in h.slist_items(on_group)? {
         let kc = h.ext(CV_KEY_CLAUSE, q, 0, g, &[], &[i32::from(leg_key)], &mut [])?;
         if kc[0] != 0 {
             if kexpr != 0 && h.sexpr_eq(q, kclause)? {
@@ -337,9 +329,8 @@ pub fn run_match_mat_cte<H: ScopeHost>(
     }
     let dim_rte = h.slist_nth(dqi[1], dim_rti - 1)?;
     let dim_oid = h.srte(dim_rte, 1)?[0] as u32;
-    let nq = h.slist_len(quals)?;
-    for i in 0..nq {
-        let q = h.slist_nth(quals, i)?;
+    let qual_items = h.slist_items(quals)?;
+    for &q in &qual_items {
         if h.stag(q)? != ST_SUBLINK && h.sexpr_bool(SE_CONTAIN_SUBPLANS, q, 0)? {
             return Ok(None);
         }
@@ -348,10 +339,8 @@ pub fn run_match_mat_cte<H: ScopeHost>(
     let leg0_rel = leg0_info[0] as u32;
     let leg0_member = (leg0_info[2] & 0xFFFF) as i16;
     let tlist = dqi[3];
-    let nt = h.slist_len(tlist)?;
 
-    for i in 0..nq {
-        let q = h.slist_nth(quals, i)?;
+    for (i, &q) in qual_items.iter().enumerate() {
         if h.stag(q)? != ST_SUBLINK {
             continue;
         }
@@ -374,11 +363,10 @@ pub fn run_match_mat_cte<H: ScopeHost>(
             continue;
         }
         let mut inner_filtered = false;
-        for j in 0..nq {
+        for (j, &jq) in qual_items.iter().enumerate() {
             if j == i {
                 continue;
             }
-            let jq = h.slist_nth(quals, j)?;
             let is_pk_nn = h.stag(jq)? == ST_NULLTEST
                 && h.ext(
                     CV_IS_NOT_NULL,
@@ -396,8 +384,8 @@ pub fn run_match_mat_cte<H: ScopeHost>(
             }
         }
         let mut cand_d_att = 0i16;
-        for ti in 0..nt {
-            let te = h.snode(h.slist_nth(tlist, ti)?, SN_TLE)?;
+        for item in h.slist_items(tlist)? {
+            let te = h.snode(item, SN_TLE)?;
             if te[2] == 0
                 && h.ext(
                     CV_IS_VAR_ATT,
@@ -556,7 +544,6 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
     let ctx = h.ext0(CV_COVER_SEMI_CTX, root, 0, 0)?;
     let (used, eq_classes, join_info_list) = (ctx[0], ctx[1], ctx[2]);
     let nec = h.slist_len(eq_classes)?;
-    let nsj = h.slist_len(join_info_list)?;
     let mut best = CoverBest::empty();
 
     for eci in 0..nec {
@@ -572,8 +559,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
         let mut nother = 0i32;
         let mut cur = CoverBest::empty();
 
-        for mi in 0..nm {
-            let em = h.slist_nth(members, mi)?;
+        for em in h.slist_items(members)? {
             let em_expr = h.sec(em, 2)?[0];
             let pv = h.sexpr_u64(crate::scope_plan::SE_PLAIN_VAR, em_expr, 0)?;
             if pv == 0 {
@@ -609,8 +595,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
             let rel_rows = f64::from_bits(rok[2]);
 
             let mut other_ec = false;
-            for oei in 0..nec {
-                let oec = h.slist_nth(eq_classes, oei)?;
+            for oec in h.slist_items(eq_classes)? {
                 if oec == ec {
                     continue;
                 }
@@ -622,8 +607,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
                 }
             }
             if !other_ec {
-                for sji in 0..nsj {
-                    let sj = h.slist_nth(join_info_list, sji)?;
+                for sj in h.slist_items(join_info_list)? {
                     let sjf = h.snode(sj, SN_SPECIAL_JOIN)?;
                     if h.sbms_has(sjf[1], varno as i32)?
                         && (sjf[0] != 4 || h.sbms_count(sjf[1])? != 1)
@@ -662,9 +646,7 @@ pub fn run_cover_semi<H: ScopeHost>(h: &H, root: u64, rels: u64) -> Result<(u32,
 
 /// Matches `sift_agg_scope_outer_join`.
 pub fn run_outer_join<H: ScopeHost>(h: &H, join_info_list: u64) -> Result<bool, H::Error> {
-    let n = h.slist_len(join_info_list)?;
-    for i in 0..n {
-        let sj = h.slist_nth(join_info_list, i)?;
+    for sj in h.slist_items(join_info_list)? {
         let jt = h.snode(sj, SN_SPECIAL_JOIN)?[0];
         // JOIN_INNER == 0, JOIN_SEMI == 4
         if jt != 0 && jt != 4 {

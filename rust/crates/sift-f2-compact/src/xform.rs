@@ -775,12 +775,10 @@ where
             newly_named,
         });
     }
-    let mut kept_dir = Vec::with_capacity(nkeep);
-    for (i, &k) in keep.iter().enumerate() {
-        if k {
-            kept_dir.push(rv.dir[i]);
-        }
-    }
+    let kept_dir: Vec<_> = (keep.iter().enumerate())
+        .into_iter()
+        .filter_map(|(i, &k)| (k).then(|| rv.dir[i]))
+        .collect();
     let (_, kept_out_idx) = prune_compact_out_idx(&keep, &rv.out_idx);
     Ok(PrunePlanOut {
         changed: true,

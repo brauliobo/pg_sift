@@ -204,8 +204,7 @@ pub fn numimg_from_text(raw: &[u8]) -> Option<(Vec<u8>, i32)> {
     dst.push(((biased >> 16) as u8) ^ inv);
     dst.push(((biased >> 8) as u8) ^ inv);
     dst.push((biased as u8) ^ inv);
-    let mut i = 0usize;
-    while i < nd {
+    for i in (0..nd).step_by(2) {
         let d0 = u32::from(dig(lead + i) - b'0');
         let d1 = if i + 1 < nd {
             u32::from(dig(lead + i + 1) - b'0')
@@ -213,7 +212,6 @@ pub fn numimg_from_text(raw: &[u8]) -> Option<(Vec<u8>, i32)> {
             0
         };
         dst.push(((d0 * 10 + d1 + 1) as u8) ^ inv);
-        i += 2;
     }
     if neg {
         dst.push(0xFF);
@@ -373,7 +371,7 @@ pub enum NumImgDigits {
 
 /// Extracts decimal digits (`0..=9`) of a finite numeric image into `dig_out`.
 #[must_use]
-pub fn numimg_digits(img: &[u8], dig_out: &mut [u8]) -> NumImgDigits {
+pub fn numimg_digits(img: &[u8], dig_dst: &mut [u8]) -> NumImgDigits {
     if img.is_empty() {
         return NumImgDigits::InvalidOrSpecial;
     }
@@ -389,13 +387,13 @@ pub fn numimg_digits(img: &[u8], dig_out: &mut [u8]) -> NumImgDigits {
     };
     let end = img.len() - usize::from(info.kind == SIFT_NIMG_NEG);
     let np = (end - 4) as u32;
-    if (2 * np as usize) > dig_out.len() {
+    if (2 * np as usize) > dig_dst.len() {
         return NumImgDigits::InvalidOrSpecial;
     }
     for k in 0..(np as usize) {
         let pair = (img[4 + k] ^ info.inv) - 1;
-        dig_out[2 * k] = pair / 10;
-        dig_out[2 * k + 1] = pair % 10;
+        dig_dst[2 * k] = pair / 10;
+        dig_dst[2 * k + 1] = pair % 10;
     }
     NumImgDigits::Finite {
         neg: info.kind == SIFT_NIMG_NEG,

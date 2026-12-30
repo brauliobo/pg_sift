@@ -271,7 +271,9 @@ macro_rules! dispatch_span_matcher {
                 let $pred = |v: u64| v.wrapping_sub(lo_u) <= span;
                 $run
             }
-            SpanMatcher::TwoSpans { lo0, w0, lo1, w1, .. } => {
+            SpanMatcher::TwoSpans {
+                lo0, w0, lo1, w1, ..
+            } => {
                 let (lo0, w0, lo1, w1) = (*lo0, *w0, *lo1, *w1);
                 let $pred = |v: u64| v.wrapping_sub(lo0) <= w0 || v.wrapping_sub(lo1) <= w1;
                 $run
@@ -347,7 +349,9 @@ fn filter_vals<const HAS_NULLS: bool>(
                     filter_vals_active(vals, sel, |v| v.wrapping_sub(lo_u) <= span)
                 }
             }
-            SpanMatcher::TwoSpans { lo0, w0, lo1, w1, .. } => {
+            SpanMatcher::TwoSpans {
+                lo0, w0, lo1, w1, ..
+            } => {
                 let (lo0, w0, lo1, w1) = (*lo0, *w0, *lo1, *w1);
                 if !*sel_active {
                     filter_vals_dense_branchless(vals, sel_active, sel, |v| {
@@ -589,20 +593,106 @@ fn prefilter_block_dims_inner(
             };
         } else {
             let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
-            let se =
-                resolve_stream_fast(entries, id_to_idx, payload, str_dim(d), verified, stats)?;
-            let is_omit = match se {
-                None => true,
+            let se = resolve_stream_fast(entries, id_to_idx, payload, str_dim(d), verified, stats)?;
+            let active_se = match se {
+                None => None,
                 Some(e) if e.codec == SIFT_SOA_CODEC_OMIT => {
                     if e.len != 0 {
                         return Err(corrupt("invalid soa dim stream"));
                     }
-                    true
+                    None
                 }
-                Some(_) => false,
+                Some(e) => Some(e),
             };
 
-            if is_omit {
+            if let Some(se) = active_se {
+                if sel_active && nsel * 2 < n {
+                    ensure_len(&mut scratch.tmp, nsel);
+                    if !decode_u64_sparse(
+                        se.codec,
+                        &payload[se.off..se.off + se.len],
+                        n,
+                        !uns,
+                        &sel[..nsel],
+                        &mut scratch.tmp[..nsel],
+                    ) {
+                        return Err(corrupt("invalid soa dim stream"));
+                    }
+                    let save_d = ((spec.dim_mask & (1u16 << d)) != 0).then_some(d);
+                    if let Some(sd) = save_d {
+                        ensure_len(&mut scratch.bound_dims[sd], nsel);
+                    }
+                    let vals = &scratch.tmp[..nsel];
+                    let flags = if has_nulls { &scratch.flags[..n] } else { &[] };
+                    let matcher = scratch.dim_matchers[d].matcher();
+                    nsel = if has_nulls {
+                        filter_vals_sparse::<true>(
+                            vals,
+                            flags,
+                            null_bit,
+                            !b.require_nonnull,
+                            matcher,
+                            sel,
+                            save_d,
+                            &mut scratch.bound_dims,
+                            sparse_dim_mask,
+                        )
+                    } else {
+                        filter_vals_sparse::<false>(
+                            vals,
+                            flags,
+                            null_bit,
+                            true,
+                            matcher,
+                            sel,
+                            save_d,
+                            &mut scratch.bound_dims,
+                            sparse_dim_mask,
+                        )
+                    };
+                    if save_d.is_some() {
+                        sparse_dim_mask |= 1u16 << d;
+                    }
+                } else {
+                    ensure_len(&mut scratch.bound_dims[d], n);
+                    if !decode_u64(
+                        se.codec,
+                        &payload[se.off..se.off + se.len],
+                        n,
+                        !uns,
+                        &mut scratch.bound_dims[d][..n],
+                    ) {
+                        return Err(corrupt("invalid soa dim stream"));
+                    }
+                    decoded_dim_mask |= 1u16 << d;
+                    let vals = &scratch.bound_dims[d][..n];
+                    let flags = if has_nulls { &scratch.flags[..n] } else { &[] };
+                    let matcher = scratch.dim_matchers[d].matcher();
+                    nsel = if has_nulls {
+                        filter_vals::<true>(
+                            n,
+                            vals,
+                            flags,
+                            null_bit,
+                            !b.require_nonnull,
+                            matcher,
+                            &mut sel_active,
+                            sel,
+                        )
+                    } else {
+                        filter_vals::<false>(
+                            n,
+                            vals,
+                            flags,
+                            null_bit,
+                            true,
+                            matcher,
+                            &mut sel_active,
+                            sel,
+                        )
+                    };
+                }
+            } else {
                 zero_dim_mask |= 1u16 << d;
                 let zero_ok = scratch.dim_matchers[d].matcher().matches_key(0);
                 let keep_null = !b.require_nonnull;
@@ -624,93 +714,6 @@ fn prefilter_block_dims_inner(
                 } else if !zero_ok {
                     nsel = 0;
                 }
-            } else if sel_active && nsel * 2 < n {
-                let se = se.unwrap();
-                ensure_len(&mut scratch.tmp, nsel);
-                if !decode_u64_sparse(
-                    se.codec,
-                    &payload[se.off..se.off + se.len],
-                    n,
-                    !uns,
-                    &sel[..nsel],
-                    &mut scratch.tmp[..nsel],
-                ) {
-                    return Err(corrupt("invalid soa dim stream"));
-                }
-                let save_d = ((spec.dim_mask & (1u16 << d)) != 0).then_some(d);
-                if let Some(sd) = save_d {
-                    ensure_len(&mut scratch.bound_dims[sd], nsel);
-                }
-                let vals = &scratch.tmp[..nsel];
-                let flags = if has_nulls { &scratch.flags[..n] } else { &[] };
-                let matcher = scratch.dim_matchers[d].matcher();
-                nsel = if has_nulls {
-                    filter_vals_sparse::<true>(
-                        vals,
-                        flags,
-                        null_bit,
-                        !b.require_nonnull,
-                        matcher,
-                        sel,
-                        save_d,
-                        &mut scratch.bound_dims,
-                        sparse_dim_mask,
-                    )
-                } else {
-                    filter_vals_sparse::<false>(
-                        vals,
-                        flags,
-                        null_bit,
-                        true,
-                        matcher,
-                        sel,
-                        save_d,
-                        &mut scratch.bound_dims,
-                        sparse_dim_mask,
-                    )
-                };
-                if save_d.is_some() {
-                    sparse_dim_mask |= 1u16 << d;
-                }
-            } else {
-                let se = se.unwrap();
-                ensure_len(&mut scratch.bound_dims[d], n);
-                if !decode_u64(
-                    se.codec,
-                    &payload[se.off..se.off + se.len],
-                    n,
-                    !uns,
-                    &mut scratch.bound_dims[d][..n],
-                ) {
-                    return Err(corrupt("invalid soa dim stream"));
-                }
-                decoded_dim_mask |= 1u16 << d;
-                let vals = &scratch.bound_dims[d][..n];
-                let flags = if has_nulls { &scratch.flags[..n] } else { &[] };
-                let matcher = scratch.dim_matchers[d].matcher();
-                nsel = if has_nulls {
-                    filter_vals::<true>(
-                        n,
-                        vals,
-                        flags,
-                        null_bit,
-                        !b.require_nonnull,
-                        matcher,
-                        &mut sel_active,
-                        sel,
-                    )
-                } else {
-                    filter_vals::<false>(
-                        n,
-                        vals,
-                        flags,
-                        null_bit,
-                        true,
-                        matcher,
-                        &mut sel_active,
-                        sel,
-                    )
-                };
             }
         }
 

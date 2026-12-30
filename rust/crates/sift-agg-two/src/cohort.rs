@@ -403,7 +403,7 @@ where
 
 /// Builds the element-column leaf mapping between arm 0 and arm 1 (`sift_two_pair_rollup_ok`).
 /// Returns `(identity, map[..leaves0.len()])`.
-pub fn build_pair_elem_map(leaves0: &[i32], leaves1: &[i32], map_out: &mut [i32]) -> bool {
+pub fn build_pair_elem_map(leaves0: &[i32], leaves1: &[i32], map_dst: &mut [i32]) -> bool {
     let mut identity = leaves0.len() == leaves1.len();
     for (c0, &l0) in leaves0.iter().enumerate() {
         let hit = if l0 >= 0 {
@@ -414,7 +414,7 @@ pub fn build_pair_elem_map(leaves0: &[i32], leaves1: &[i32], map_out: &mut [i32]
         } else {
             -1
         };
-        map_out[c0] = hit;
+        map_dst[c0] = hit;
         if hit != c0 as i32 {
             identity = false;
         }

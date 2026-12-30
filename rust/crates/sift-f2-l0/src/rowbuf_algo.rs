@@ -43,9 +43,9 @@ pub fn build_int_keyed_perm(
     vals: &[i64],
     flags: u8,
     cmp_rows: impl Fn(usize, usize) -> Ordering,
-    perm_out: &mut [i32],
+    perm_dst: &mut [i32],
 ) {
-    let n = perm_out.len();
+    let n = perm_dst.len();
     let mut keyed: Vec<(i64, i32)> = Vec::with_capacity(n);
     for row in 0..n {
         keyed.push((
@@ -57,17 +57,17 @@ pub fn build_int_keyed_perm(
         a.0.cmp(&b.0)
             .then_with(|| cmp_rows(a.1 as usize, b.1 as usize))
     });
-    for (dst, &(_, row)) in perm_out.iter_mut().zip(keyed.iter()) {
+    for (dst, &(_, row)) in perm_dst.iter_mut().zip(keyed.iter()) {
         *dst = row;
     }
 }
 
 /// Builds a generic sort permutation `perm_out` over `0..perm_out.len()`.
-pub fn build_generic_perm(cmp_rows: impl Fn(usize, usize) -> Ordering, perm_out: &mut [i32]) {
-    for (row, dst) in perm_out.iter_mut().enumerate() {
+pub fn build_generic_perm(cmp_rows: impl Fn(usize, usize) -> Ordering, perm_dst: &mut [i32]) {
+    for (row, dst) in perm_dst.iter_mut().enumerate() {
         *dst = row as i32;
     }
-    sift_host::sort::sort_unstable_by(&mut perm_out[..], &mut |&a, &b| {
+    sift_host::sort::sort_unstable_by(&mut perm_dst[..], &mut |&a, &b| {
         cmp_rows(a as usize, b as usize)
     });
 }

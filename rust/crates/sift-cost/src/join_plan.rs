@@ -334,8 +334,8 @@ pub fn eval_equivalence_class(
     shape: &JoinShapeIr,
     std_ec_ops: bool,
     members: &[EcMemberIr],
-    key_dims_out: &mut [i32],
-    key_mems_out: &mut [i32],
+    key_dims_dst: &mut [i32],
+    key_mems_dst: &mut [i32],
 ) -> (u8, i32, i32, usize) {
     if members.len() < 2 {
         return (1, -1, ROLE_NONE, 0);
@@ -402,9 +402,9 @@ pub fn eval_equivalence_class(
         if mode != MODE_INNER_EQUI && mode != MODE_SEMI_EQUI {
             return (0, probe_idx, probe_role, 0);
         }
-        if nout < key_dims_out.len() && nout < key_mems_out.len() {
-            key_dims_out[nout] = d;
-            key_mems_out[nout] = i as i32;
+        if nout < key_dims_dst.len() && nout < key_mems_dst.len() {
+            key_dims_dst[nout] = d;
+            key_mems_dst[nout] = i as i32;
             nout += 1;
         }
     }

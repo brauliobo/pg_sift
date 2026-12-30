@@ -160,10 +160,9 @@ pub(crate) fn write_extlist<H: PartHost, A: PageAlloc>(
         return Ok((INVALID_BLOCK_NUMBER, Vec::new()));
     }
     let npages = extents.len().div_ceil(SIFT_EXTLIST_CAP);
-    let mut blks = Vec::with_capacity(npages);
-    for _ in 0..npages {
-        blks.push(alloc.alloc_meta_page()?);
-    }
+    let blks: Vec<_> = (0..npages)
+        .map(|_| alloc.alloc_meta_page())
+        .collect::<Result<_, _>>()?;
     let mut staged: Vec<(u32, [u8; SIFT_RS_BLCKSZ])> = Vec::with_capacity(npages);
     for (p, chunk) in extents.chunks(SIFT_EXTLIST_CAP).enumerate() {
         let mut page = [0u8; BLCKSZ];

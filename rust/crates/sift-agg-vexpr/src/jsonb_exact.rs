@@ -396,8 +396,7 @@ fn check_coalesce_all<H: JsonbExactHost>(
     mut f: impl FnMut(&mut H, PgPtr) -> Result<bool, H::Err>,
 ) -> Result<bool, H::Err> {
     let args = h.coalesce_args(e)?;
-    for i in 0..h.list_len(args)? {
-        let a = h.list_nth(args, i)?;
+    for a in h.list_items(args)? {
         if !f(h, a)? {
             return Ok(false);
         }
@@ -861,8 +860,7 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
                 });
             }
         }
-        for i in 0..nrt {
-            let rte = h.list_nth(rt, i)?;
+        for rte in h.list_items(rt)? {
             let rinfo = h.rte_info(0, rte)?;
             if rinfo.kind != RTEK_FUNCTION {
                 continue;
@@ -897,8 +895,7 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
     }
 
     let mut children = Vec::new();
-    for i in 0..nrt {
-        let rte = h.list_nth(rt, i)?;
+    for rte in h.list_items(rt)? {
         let rinfo = h.rte_info(0, rte)?;
         if rinfo.kind == RTEK_CTE
             && !rinfo.self_reference
@@ -906,8 +903,7 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
         {
             let owner = h.list_nth(cur_stack, rinfo.ctelevelsup as usize)?;
             let ctes = h.query_ctelist(owner)?;
-            for j in 0..h.list_len(ctes)? {
-                let cte = h.list_nth(ctes, j)?;
+            for cte in h.list_items(ctes)? {
                 let (cname, rec, cq) = h.cte_info(cte)?;
                 if !rec && cq != 0 && h.cstr_eq(cname, rinfo.ctename)? {
                     let sub_stk = h.list_copy_tail(cur_stack, rinfo.ctelevelsup as usize)?;

@@ -129,7 +129,7 @@ impl DsmDir {
     pub fn collect_idle_warm_build(
         &self,
         build: &[u8],
-        out_indices: &mut [usize; DSM_DIR_ENTRIES],
+        dst_indices: &mut [usize; DSM_DIR_ENTRIES],
     ) -> Option<usize> {
         let mut n = 0usize;
         for (i, e) in self.ent.iter().enumerate() {
@@ -141,7 +141,7 @@ impl DsmDir {
                 return None;
             }
             if users != 0 {
-                out_indices[n] = i;
+                dst_indices[n] = i;
                 n += 1;
             }
         }

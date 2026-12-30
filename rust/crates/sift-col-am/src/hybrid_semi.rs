@@ -14,6 +14,24 @@ pub trait SemiPlanHost {
     fn and_list(&self, quals: u64) -> Result<u64, SiftError>;
     fn list_len(&self, list: u64) -> Result<usize, SiftError>;
     fn list_nth(&self, list: u64, idx: usize) -> Result<u64, SiftError>;
+
+    #[inline]
+    fn list_items(&self, list: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        let n = self.list_len(list)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for item in self.list_items(list)? {
+            out.push(item);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_pair(&self, list: u64) -> Result<Option<(u64, u64)>, SiftError> {
+        if self.list_len(list)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.list_nth(list, 0)?, self.list_nth(list, 1)?)))
+    }
     fn node_tag(&self, node: u64) -> Result<u64, SiftError>;
     fn peel(&self, node: u64) -> Result<u64, SiftError>;
     fn copy_node(&self, node: u64) -> Result<u64, SiftError>;
@@ -93,9 +111,7 @@ fn simple_subquery(
 }
 
 fn join_clause(host: &impl SemiPlanHost, quals: u64) -> Result<Option<(u64, u64, u64)>, SiftError> {
-    let n = host.list_len(quals)?;
-    for i in 0..n {
-        let q = host.list_nth(quals, i)?;
+    for q in host.list_items(quals)? {
         if host.node_tag(q)? != TAG_OPEXPR {
             continue;
         }
@@ -147,11 +163,9 @@ fn any_clause(
         return Ok(None);
     }
     let tlist = host.query_tlist(sub)?;
-    let nt = host.list_len(tlist)?;
     let mut found = 0u64;
     let mut count = 0usize;
-    for i in 0..nt {
-        let te = host.list_nth(tlist, i)?;
+    for te in host.list_items(tlist)? {
         let (ex, junk) = host.te_info(te)?;
         if junk {
             continue;
@@ -214,14 +228,10 @@ fn exists_key_set(
     if cap < 1 {
         return Ok(0);
     }
-    let nsq = host.list_len(sub_quals)?;
-    let mut rest = Vec::with_capacity(nsq);
-    for i in 0..nsq {
-        let q = host.list_nth(sub_quals, i)?;
-        if !is_exists || q != join_op {
-            rest.push(q);
-        }
-    }
+    let rest: Vec<_> = (host.list_items(sub_quals)?)
+        .into_iter()
+        .filter_map(|q| (!is_exists || q != join_op).then(|| q))
+        .collect();
     let (outer_varno, outer_attno, outer_lsup, _) = host.var_info(outer)?;
     if outer_lsup != u16::from(is_exists) || !host.rest_outer_refs_and_quiet(&rest)? {
         return Ok(0);
@@ -248,10 +258,8 @@ fn exists_key_set(
 pub fn run_exists_as_arrays(host: &impl SemiPlanHost, parse: u64) -> Result<u64, SiftError> {
     let raw_quals = host.query_quals(parse)?;
     let quals = host.and_list(raw_quals)?;
-    let nq = host.list_len(quals)?;
     let mut has_sl = false;
-    for i in 0..nq {
-        let q = host.list_nth(quals, i)?;
+    for q in host.list_items(quals)? {
         if host.node_tag(q)? == TAG_SUBLINK {
             let (st, _, _) = host.sublink_info(q)?;
             if st == SUBLINK_EXISTS || st == SUBLINK_ANY {
@@ -283,8 +291,7 @@ pub fn run_exists_as_arrays(host: &impl SemiPlanHost, parse: u64) -> Result<u64,
     let mut orig_vec = Vec::with_capacity(naq);
     let mut set_vec = Vec::with_capacity(naq);
     let mut changed = false;
-    for i in 0..naq {
-        let q = host.list_nth(aquals, i)?;
+    for q in host.list_items(aquals)? {
         let set = if host.node_tag(q)? == TAG_SUBLINK {
             exists_key_set(host, alt, q, naq as i32)?
         } else {

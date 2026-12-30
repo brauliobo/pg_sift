@@ -385,11 +385,13 @@ fn distinct_sorted(v: &[i64], st: &CcStats, limit: usize) -> Option<(Vec<i64>, V
                 out.push(mn.wrapping_add(off as u64) as i64);
             }
         }
-        let mut codes = Vec::with_capacity(n);
-        for &val in v {
-            let idx = (val as u64).wrapping_sub(mn) as usize;
-            codes.push(i64::from(seen[idx]));
-        }
+        let codes: Vec<_> = (v)
+            .into_iter()
+            .map(|&val| {
+                let idx = (val as u64).wrapping_sub(mn) as usize;
+                i64::from(seen[idx])
+            })
+            .collect();
         return Some((out, codes));
     }
 

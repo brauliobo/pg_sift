@@ -35,21 +35,21 @@ pub struct ProbeSlotRunC {
 /// into `recs_out`, and returns contiguous per-partition runs (`apply_probe_dead`).
 pub fn sort_and_group_probe_hits(
     hits: &mut [ProbeDeadHitC],
-    recs_out: &mut [PendDelRecC],
+    recs_dst: &mut [PendDelRecC],
 ) -> Vec<ProbeSlotRunC> {
     sift_host::sort::sort_unstable_by(&mut hits[..], &mut |a, b| {
         a.part_slot
             .cmp(&b.part_slot)
             .then(a.rec.tid.cmp(&b.rec.tid))
     });
-    let n = hits.len().min(recs_out.len());
+    let n = hits.len().min(recs_dst.len());
     let mut runs = Vec::new();
     let mut s0 = 0usize;
     while s0 < n {
         let pslot = hits[s0].part_slot;
         let mut s1 = s0;
         while s1 < n && hits[s1].part_slot == pslot {
-            recs_out[s1] = hits[s1].rec;
+            recs_dst[s1] = hits[s1].rec;
             s1 += 1;
         }
         runs.push(ProbeSlotRunC {
@@ -86,9 +86,10 @@ pub fn probe_same_tid_end(entries: &[ProbeEntryC], start: usize, limit: usize) -
     }
     let tid = entries[start].tid;
     let mut next = start + 1;
-    while next < lim && entries[next].tid == tid {
-        next += 1;
-    }
+    next += entries[next..lim]
+        .iter()
+        .take_while(|v| v.tid == tid)
+        .count();
     next
 }
 

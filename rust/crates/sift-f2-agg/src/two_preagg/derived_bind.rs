@@ -299,7 +299,7 @@ pub fn bind_derived_dims(
     inp: &BindDimsInput<'_>,
     part_flags: u32,
     nn_cands: &[NnCheckCubeCand<'_>],
-    cdim_out: &mut [i32],
+    cdim_dst: &mut [i32],
 ) -> Option<BindDimsResult> {
     let want_kind = if inp.is_map {
         SIFT_PCUBE_ELEMENTS
@@ -333,8 +333,8 @@ pub fn bind_derived_dims(
         .elem_leaves
         .len()
         .min(inp.elem_vtypes.len())
-        .min(cdim_out.len());
-    for (c, slot) in cdim_out.iter_mut().take(nel).enumerate() {
+        .min(cdim_dst.len());
+    for (c, slot) in cdim_dst.iter_mut().take(nel).enumerate() {
         *slot = -1;
         if ((req_dims >> (c as u32)) & 1) == 0 {
             continue;

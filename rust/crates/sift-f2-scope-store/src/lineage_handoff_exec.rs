@@ -505,10 +505,14 @@ pub fn execute_plan_handoff_map(
     }
     let old_owners: Option<Vec<u64>> = match old_owner_bytes {
         Some(ob) if ob.len() >= np * 8 => {
-            let mut v = Vec::with_capacity(np);
-            for i in 0..np {
-                v.push(u64::from_le_bytes(ob[i * 8..(i + 1) * 8].try_into().ok()?));
-            }
+            let v: Vec<_> = (0..np)
+                .map(|i| {
+                    ob[i * 8..(i + 1) * 8]
+                        .try_into()
+                        .ok()
+                        .map(u64::from_le_bytes)
+                })
+                .collect::<Option<_>>()?;
             Some(v)
         }
         _ => None,

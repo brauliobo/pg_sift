@@ -41,8 +41,8 @@ pub fn decode_join_plan_ints(
     key_inner: &mut [i16],
     ktyp_outer: &mut [u32],
     ktyp_inner: &mut [u32],
-    out_inner: &mut [bool],
-    out_resno: &mut [i16],
+    dst_inner: &mut [bool],
+    dst_resno: &mut [i16],
 ) -> Option<JoinPlanHeader> {
     if ints.len() < 4 {
         return None;
@@ -76,13 +76,13 @@ pub fn decode_join_plan_ints(
     }
     let no = nout as usize;
     let end = nout_at.checked_add(1)?.checked_add(no.checked_mul(2)?)?;
-    if end > ints.len() || out_inner.len() < no || out_resno.len() < no {
+    if end > ints.len() || dst_inner.len() < no || dst_resno.len() < no {
         return None;
     }
     for i in 0..no {
         let base = nout_at + 1 + i * 2;
-        out_inner[i] = ints[base] != 0;
-        out_resno[i] = ints[base + 1] as i16;
+        dst_inner[i] = ints[base] != 0;
+        dst_resno[i] = ints[base + 1] as i16;
     }
     Some(JoinPlanHeader {
         join_type,

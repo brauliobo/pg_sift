@@ -242,7 +242,7 @@ pub fn star_order_build_dims(
     has_scope_summary: &[bool],
     modes: &[u32],
     plan_costs: &[f64],
-    order_out: &mut [i32],
+    order_dst: &mut [i32],
 ) -> usize {
     let mut norder = 0usize;
     for d in 0..ndims {
@@ -254,18 +254,18 @@ pub fn star_order_build_dims(
         let cd = if sd { plan_costs[d] } else { 0.0 };
         let mut pos = norder;
         while pos > 0 {
-            let p = order_out[pos - 1] as usize;
+            let p = order_dst[pos - 1] as usize;
             let bnd_p = has_scope_summary[p];
             let sp = !any_raises && p < nmain && star_emptied_by_dim(modes[p]);
             let cp = if sp { plan_costs[p] } else { 0.0 };
             if (!bnd_d && bnd_p) || (bnd_d == bnd_p && ((sd && !sp) || (sd && sp && cd < cp))) {
-                order_out[pos] = order_out[pos - 1];
+                order_dst[pos] = order_dst[pos - 1];
                 pos -= 1;
             } else {
                 break;
             }
         }
-        order_out[pos] = d as i32;
+        order_dst[pos] = d as i32;
         norder += 1;
     }
     norder

@@ -29,9 +29,7 @@ pub fn absorb_fresh_dead_rows(
     let mut out = Vec::new();
     let mut dj = 0usize;
     for (di, &r) in dg_rows.iter().enumerate() {
-        while dj < absorbed_old.len() && absorbed_old[dj] < r {
-            dj += 1;
-        }
+        dj += absorbed_old[dj..].iter().take_while(|&&v| v < r).count();
         let already = dj < absorbed_old.len() && absorbed_old[dj] == r;
         if !already && dg_settled[di] {
             out.push(r);
@@ -57,9 +55,7 @@ pub fn absorb_fresh_dead_rows(
 pub fn verify_absorbed_subset(absorbed_rows: &[u16], dg_rows: &[u16]) -> Option<u16> {
     let mut d = 0usize;
     for &r in absorbed_rows {
-        while d < dg_rows.len() && dg_rows[d] < r {
-            d += 1;
-        }
+        d += dg_rows[d..].iter().take_while(|&&v| v < r).count();
         if d >= dg_rows.len() || dg_rows[d] != r {
             return Some(r);
         }
@@ -496,12 +492,10 @@ pub fn select_delta_patch_rows(
             sel[row_ord as usize] = true;
         }
     }
-    let mut rows = Vec::new();
-    for (ri, &s) in sel.iter().enumerate() {
-        if s {
-            rows.push(ri as u16);
-        }
-    }
+    let rows: Vec<_> = (sel.iter().enumerate())
+        .into_iter()
+        .filter_map(|(ri, &s)| (s).then(|| ri as u16))
+        .collect();
     Ok(rows)
 }
 
@@ -586,9 +580,10 @@ pub fn scope_refs_superseded_pairs(
     let mut pairs = Vec::new();
     let mut j = 0usize;
     for (i, o) in old.iter().enumerate() {
-        while j < refs.len() && refs[j].scope_ord < o.scope_ord {
-            j += 1;
-        }
+        j += refs[j..]
+            .iter()
+            .take_while(|v| v.scope_ord < o.scope_ord)
+            .count();
         if j == refs.len()
             || refs[j].scope_ord != o.scope_ord
             || (o.flags & held_flag) == 0

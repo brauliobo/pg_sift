@@ -330,24 +330,32 @@ pub fn scatter_copy<T: Copy>(rows: &[u16], vals: &[T], dst: &mut [T]) {
 /// Collects row indices in `0..n` whose value is an exception payload (`view.c`).
 pub fn collect_exc_rows(isnull: &[bool], tags: &[u8]) -> Vec<u32> {
     let n = isnull.len().min(tags.len());
-    let mut out = Vec::new();
-    for r in 0..n {
-        if isnull[r] && (COLTAG_STRING..=COLTAG_ARRAY).contains(&tags[r]) {
-            out.push(r as u32);
-        }
-    }
+    let out: Vec<_> = (0..n)
+        .filter_map(|r| {
+            (isnull[r] && (COLTAG_STRING..=COLTAG_ARRAY).contains(&tags[r])).then(|| r as u32)
+        })
+        .collect();
     out
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum ChunkCodecClass {
+    Const,
+    For,
+    Pack,
+    Inline,
+    Codec,
 }
 
 /// Maps `SiftChunkRef.enc` to the 5-bucket codec class (`f2_codec_class`).
 #[inline]
-pub(crate) const fn chunk_codec_class(enc: u16) -> usize {
+pub(crate) const fn chunk_codec_class(enc: u16) -> ChunkCodecClass {
     match enc & 0x00FF {
-        4 | 9 => 0,
-        2 | 3 => 1,
-        10 | 15 => 2,
-        6 | 18 => 3,
-        _ => 4,
+        4 | 9 => ChunkCodecClass::Const,
+        2 | 3 => ChunkCodecClass::For,
+        10 | 15 => ChunkCodecClass::Pack,
+        6 | 18 => ChunkCodecClass::Inline,
+        _ => ChunkCodecClass::Codec,
     }
 }
 
@@ -418,11 +426,11 @@ pub fn census_granule_hdrs(
             let enc = u16_at(buf, ref_off + 8);
             lc.bytes += i64::from(len);
             match chunk_codec_class(enc) {
-                0 => lc.nconst += 1,
-                1 => lc.nfor += 1,
-                2 => lc.npack += 1,
-                3 => lc.ninline += 1,
-                _ => lc.ncodec += 1,
+                ChunkCodecClass::Const => lc.nconst += 1,
+                ChunkCodecClass::For => lc.nfor += 1,
+                ChunkCodecClass::Pack => lc.npack += 1,
+                ChunkCodecClass::Inline => lc.ninline += 1,
+                ChunkCodecClass::Codec => lc.ncodec += 1,
             }
         }
     }

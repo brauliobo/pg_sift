@@ -370,10 +370,7 @@ impl<B: FoldSpillBackend> FoldBTree<B> {
     /// Reads the sorted `want` keys and `next` leaf id of leaf page `leaf_id`.
     pub fn leaf_keys(&mut self, leaf_id: u32) -> Result<(Vec<u64>, u32), SiftError> {
         let p = self.load_page_mut(leaf_id, false)?;
-        let mut keys = Vec::with_capacity(p.n);
-        for e in &p.items[..p.n] {
-            keys.push(e.key.start);
-        }
+        let keys: Vec<_> = (&p.items[..p.n]).into_iter().map(|e| e.key.start).collect();
         Ok((keys, p.next))
     }
 

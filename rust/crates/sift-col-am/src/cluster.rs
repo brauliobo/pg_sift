@@ -65,9 +65,7 @@ fn order_correlation(p: &mut [Probe]) -> Option<f64> {
     let mut i = 0usize;
     while i < n {
         let mut j = i;
-        while j < n && p[j].mid == p[i].mid {
-            j += 1;
-        }
+        j += p[j..n].iter().take_while(|v| v.mid == p[i].mid).count();
         let avg_rank = ((i + j - 1) as f64) / 2.0;
         for slot in &mut p[i..j] {
             slot.rank = avg_rank;

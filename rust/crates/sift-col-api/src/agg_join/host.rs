@@ -413,10 +413,9 @@ pub trait JoinHost {
 
     fn list_oids(&self, list_ptr: u64) -> Result<Vec<u32>, Self::Error> {
         let n = self.list_len(list_ptr)?;
-        let mut out = Vec::with_capacity(n);
-        for i in 0..n {
-            out.push(self.pg(AggJoinOp::ListNthOid as u32, list_ptr, 0, i as i32)?[0] as u32);
-        }
+        let out: Vec<_> = (0..n)
+            .map(|i| Ok(self.pg(AggJoinOp::ListNthOid as u32, list_ptr, 0, i as i32)?[0] as u32))
+            .collect::<Result<_, _>>()?;
         Ok(out)
     }
 

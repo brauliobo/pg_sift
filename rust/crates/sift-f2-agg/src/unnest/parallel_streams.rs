@@ -361,12 +361,10 @@ pub fn sorted_u64_contains(gens: &[u64], gen_id: u64) -> bool {
 
 /// Intersects sorted `u64` generation slices across all non-alone arms (`arms.c`).
 pub fn intersect_skip_gens(first: &[u64], others: &[&[u64]]) -> Vec<u64> {
-    let mut out = Vec::new();
-    for &g in first {
-        if others.iter().all(|list| sorted_u64_contains(list, g)) {
-            out.push(g);
-        }
-    }
+    let out: Vec<_> = (first)
+        .into_iter()
+        .filter_map(|&g| (others.iter().all(|list| sorted_u64_contains(list, g))).then(|| g))
+        .collect();
     out
 }
 

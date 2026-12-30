@@ -11,9 +11,9 @@ pub fn month_in_plan(months: &[i32], m: i32) -> bool {
 
 /// Initializes a dense active-row selection bitmap for `n` rows (`two_preagg.c:prep_batch_sel`).
 #[inline]
-pub fn fill_dense_sel_mask(n: u32, mask_out: &mut [u64]) {
-    let words = (n as usize).div_ceil(64).min(mask_out.len());
-    for (w, dst) in mask_out.iter_mut().take(words).enumerate() {
+pub fn fill_dense_sel_mask(n: u32, mask_dst: &mut [u64]) {
+    let words = (n as usize).div_ceil(64).min(mask_dst.len());
+    for (w, dst) in mask_dst.iter_mut().take(words).enumerate() {
         let rem = n & 63;
         *dst = if w + 1 < words || rem == 0 {
             u64::MAX

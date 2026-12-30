@@ -51,10 +51,8 @@ impl<'a> IntReader<'a> {
         f: impl Fn([i32; K]) -> T,
     ) -> Result<Vec<T>, SpecCodecError> {
         let slice = self.take(n.checked_mul(K).ok_or(err)?, err)?;
-        Ok(slice
-            .chunks_exact(K)
-            .map(|c| f(c.try_into().unwrap()))
-            .collect())
+        let (chunks, _) = slice.as_chunks::<K>();
+        Ok(chunks.iter().copied().map(f).collect())
     }
 }
 

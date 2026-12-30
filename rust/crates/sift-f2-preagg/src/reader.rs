@@ -334,10 +334,10 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
             let ng = self.hdr.ngranules as usize;
             let mut raw = vec![0u8; (ng + 1) * 4];
             self.source.read_at(u64::from(cd.gran_dir_off), &mut raw)?;
-            let mut dir = Vec::with_capacity(ng + 1);
-            for chunk in raw.chunks_exact(4) {
-                dir.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-            }
+            let dir: Vec<_> = (raw.chunks_exact(4))
+                .into_iter()
+                .map(|chunk| u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+                .collect();
             if dir[0] != 0 {
                 return Err(corrupt("the start of a cube's cell directory"));
             }

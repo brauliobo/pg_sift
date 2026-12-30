@@ -112,10 +112,10 @@ pub fn find_smallest_parent_set(
 }
 
 /// Maps each key index in `to_kidx` to its position in `from_kidx`.
-pub fn map_set_key_positions(from_kidx: &[i32], to_kidx: &[i32], pos_out: &mut [i32]) {
+pub fn map_set_key_positions(from_kidx: &[i32], to_kidx: &[i32], pos_dst: &mut [i32]) {
     for (i, &tk) in to_kidx.iter().enumerate() {
         if let Some(p) = from_kidx.iter().position(|&fk| fk == tk) {
-            pos_out[i] = p as i32;
+            pos_dst[i] = p as i32;
         }
     }
 }

@@ -322,7 +322,7 @@ pub fn bagg_extract_active_rows(
     n: u16,
     active_mask: Option<&[u64]>,
     dst_valid: &mut [u64],
-    rows_out: &mut [u16],
+    rows_dst: &mut [u16],
 ) -> u16 {
     dst_valid.fill(0);
     let nwords = (n as usize).div_ceil(64);
@@ -346,8 +346,8 @@ pub fn bagg_extract_active_rows(
         while bits != 0 {
             let b = bits.trailing_zeros();
             let r = (w * 64 + b as usize) as u16;
-            if out_len < rows_out.len() {
-                rows_out[out_len] = r;
+            if out_len < rows_dst.len() {
+                rows_dst[out_len] = r;
                 out_len += 1;
             }
             bits &= bits - 1;

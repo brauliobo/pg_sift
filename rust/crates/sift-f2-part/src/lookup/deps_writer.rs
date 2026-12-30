@@ -630,14 +630,12 @@ impl DepsWriterEngine {
             self.mark_candidate(dst_g);
             return SlotAppendData::default();
         }
-        let mut fks = Vec::with_capacity(gd.n_fks as usize);
-        for i in 0..(gd.n_fks as usize) {
-            fks.push(le::i64_at(span, GRAN_DEPS_BYTES + i * 8));
-        }
-        let mut maps = Vec::with_capacity(gd.n_maps as usize);
-        for i in 0..(gd.n_maps as usize) {
-            maps.push(le::i64_at(span, GRAN_DEPS_BYTES + fks_sz + i * 8));
-        }
+        let fks: Vec<_> = (0..(gd.n_fks as usize))
+            .map(|i| le::i64_at(span, GRAN_DEPS_BYTES + i * 8))
+            .collect();
+        let maps: Vec<_> = (0..(gd.n_maps as usize))
+            .map(|i| le::i64_at(span, GRAN_DEPS_BYTES + fks_sz + i * 8))
+            .collect();
         let refs_slice = &span[prefix..];
         let spool_bytes = self.add_granule(
             dst_g,
@@ -665,12 +663,11 @@ impl DepsWriterEngine {
 
     /// Returns candidate-only granule indices in `0..ng` (to record in `RdepBuilder`).
     pub fn candidate_granules(&self, ng: u32) -> Vec<u32> {
-        let mut out = Vec::new();
-        for g in 0..ng.min(self.slots.len() as u32) {
-            if (self.slots[g as usize].flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0 {
-                out.push(g);
-            }
-        }
+        let out: Vec<_> = (0..ng.min(self.slots.len() as u32))
+            .filter_map(|g| {
+                ((self.slots[g as usize].flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0).then(|| g)
+            })
+            .collect();
         out
     }
 

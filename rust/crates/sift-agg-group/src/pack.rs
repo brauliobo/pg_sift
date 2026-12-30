@@ -11,7 +11,7 @@ pub const PACK_MAX_KEYS: usize = 12;
 /// Plans fixed-width inline key packing (`sift_pack_plan`), writing `shift[i]` offsets.
 /// Returns `true` when all `nk` keys (`2..=PACK_MAX_KEYS`) fit in `<= PACK_MAX_BYTES`.
 #[must_use]
-pub fn inline_pack_plan(widths: &[u8], shifts_out: &mut [u8]) -> bool {
+pub fn inline_pack_plan(widths: &[u8], shifts_dst: &mut [u8]) -> bool {
     let nk = widths.len();
     if !(2..=PACK_MAX_KEYS).contains(&nk) {
         return false;
@@ -21,7 +21,7 @@ pub fn inline_pack_plan(widths: &[u8], shifts_out: &mut [u8]) -> bool {
         if !matches!(w, 1 | 2 | 4 | 8) {
             return false;
         }
-        shifts_out[i] = (at * 8) as u8;
+        shifts_dst[i] = (at * 8) as u8;
         at += usize::from(w);
     }
     at <= PACK_MAX_BYTES

@@ -346,12 +346,10 @@ fn order_by_seen(items: &[u64], seen: &[u64]) -> Vec<u64> {
     if items.len() < 2 {
         return items.to_vec();
     }
-    let mut out = Vec::with_capacity(items.len());
-    for &ri in seen {
-        if items.contains(&ri) {
-            out.push(ri);
-        }
-    }
+    let out: Vec<_> = (seen)
+        .into_iter()
+        .filter_map(|&ri| (items.contains(&ri)).then(|| ri))
+        .collect();
     out
 }
 

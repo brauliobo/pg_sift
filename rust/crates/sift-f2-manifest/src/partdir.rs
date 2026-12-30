@@ -273,7 +273,7 @@ fn walk_partdir_checked<H: Host>(
     parent_key: Option<&SiftPartDirKey>,
     visited: &mut HashSet<BlockNo>,
     blocks: &mut Vec<BlockNo>,
-    entries_out: &mut Vec<SiftPartitionEntry>,
+    entries: &mut Vec<SiftPartitionEntry>,
 ) -> Result<(), SiftError> {
     check_interrupts(host)?;
     if !visited.insert(blk) {
@@ -286,7 +286,10 @@ fn walk_partdir_checked<H: Host>(
     let page = read_partdir_page(host, rel, blk, level)?;
 
     match page {
-        PartDirPage::Leaf { hdr, entries } => {
+        PartDirPage::Leaf {
+            hdr,
+            entries: leaf_entries,
+        } => {
             check_partdir_node_fences(
                 blk,
                 "leaf",
@@ -294,10 +297,10 @@ fn walk_partdir_checked<H: Host>(
                 hdr.pack_count,
                 parent_blk,
                 parent_key,
-                &entries,
+                &leaf_entries,
                 |e| &e.key_lo,
             )?;
-            entries_out.extend_from_slice(&entries);
+            entries.extend_from_slice(&leaf_entries);
         }
         PartDirPage::Interior { hdr, keys } => {
             check_partdir_node_fences(
@@ -320,7 +323,7 @@ fn walk_partdir_checked<H: Host>(
                     Some(k),
                     visited,
                     blocks,
-                    entries_out,
+                    entries,
                 )?;
             }
         }

@@ -88,26 +88,26 @@ pub fn collect_col_deferred_leaves(
     jtype: bool,
     lane_leaves: &[i32],
     mut view_needs_load: impl FnMut(i32, bool) -> bool,
-    out_leaves: &mut [i32],
+    dst_leaves: &mut [i32],
 ) -> usize {
-    if col_leaf < 0 || out_leaves.is_empty() {
+    if col_leaf < 0 || dst_leaves.is_empty() {
         return 0;
     }
     let mut nl = 0usize;
     if jmember > 0 && member_group >= 0 && !member_length {
         if view_needs_load(member_group, false) {
-            out_leaves[nl] = member_group;
+            dst_leaves[nl] = member_group;
             nl += 1;
         }
     } else {
         let need_xpay = json && !jtype;
-        if view_needs_load(col_leaf, need_xpay) && nl < out_leaves.len() {
-            out_leaves[nl] = col_leaf;
+        if view_needs_load(col_leaf, need_xpay) && nl < dst_leaves.len() {
+            dst_leaves[nl] = col_leaf;
             nl += 1;
         }
         for &lf in lane_leaves {
-            if lf >= 0 && view_needs_load(lf, false) && nl < out_leaves.len() {
-                out_leaves[nl] = lf;
+            if lf >= 0 && view_needs_load(lf, false) && nl < dst_leaves.len() {
+                dst_leaves[nl] = lf;
                 nl += 1;
             }
         }
@@ -120,14 +120,14 @@ pub fn aggregate_raise_masks(
     n: usize,
     ncols: usize,
     where_only: bool,
-    rows_out: &mut [u64],
+    rows_dst: &mut [u64],
     mut where_out: Option<&mut [u64]>,
     mut col_info: impl FnMut(
         usize,
     )
         -> Option<(bool, [u64; sift_vec::VEC_WORDS], [u64; sift_vec::VEC_WORDS])>,
 ) {
-    let nwords = n.div_ceil(64).min(rows_out.len()).min(sift_vec::VEC_WORDS);
+    let nwords = n.div_ceil(64).min(rows_dst.len()).min(sift_vec::VEC_WORDS);
     for k in 0..ncols {
         let Some((is_where, col_raises, cast_mask)) = col_info(k) else {
             continue;
@@ -137,7 +137,7 @@ pub fn aggregate_raise_masks(
         }
         for w in 0..nwords {
             let hit = col_raises[w] & cast_mask[w];
-            rows_out[w] |= hit;
+            rows_dst[w] |= hit;
             if let Some(ref mut wh) = where_out
                 && is_where
                 && w < wh.len()

@@ -178,16 +178,16 @@ pub fn pack_minmax_active(
     isnull: &[bool],
     ivals: Option<&[i64]>,
     fvals: Option<&[f64]>,
-    has_out: &mut [u64],
-    val_out: &mut [u64],
+    has_dst: &mut [u64],
+    val_dst: &mut [u64],
 ) {
     for_each_active_row(n, active, |r, i| {
         if isnull[r] {
-            has_out[i] = 0;
-            val_out[i] = 0;
+            has_dst[i] = 0;
+            val_dst[i] = 0;
         } else {
-            has_out[i] = 1;
-            val_out[i] = if let Some(fs) = fvals {
+            has_dst[i] = 1;
+            val_dst[i] = if let Some(fs) = fvals {
                 fs[r].to_bits()
             } else if let Some(is) = ivals {
                 is[r] as u64
@@ -204,20 +204,20 @@ pub fn pack_dist_i64_active(
     active: &[u64],
     isnull: &[bool],
     ivals: &[i64],
-    val_out: &mut [u64],
-    vnull_out: &mut [u8],
+    val_dst: &mut [u64],
+    vnull_dst: &mut [u8],
 ) {
     for_each_active_row(n, active, |r, i| {
-        val_out[i] = ivals[r] as u64;
-        vnull_out[i] = u8::from(isnull[r]);
+        val_dst[i] = ivals[r] as u64;
+        vnull_dst[i] = u8::from(isnull[r]);
     });
 }
 
 /// Packs active row `tid` (`(job << 16) | r`) (`rows_fill`).
-pub fn pack_rows_tids(n: u32, active: &[u64], job: u32, tid_out: &mut [u64]) {
+pub fn pack_rows_tids(n: u32, active: &[u64], job: u32, tid_dst: &mut [u64]) {
     let hi = u64::from(job) << 16;
     for_each_active_row(n, active, |r, i| {
-        tid_out[i] = hi | (r as u64);
+        tid_dst[i] = hi | (r as u64);
     });
 }
 
@@ -227,12 +227,12 @@ pub fn pack_rows_i64_key(
     active: &[u64],
     isnull: &[bool],
     ivals: &[i64],
-    key_out: &mut [i64],
-    null_out: &mut [bool],
+    key_dst: &mut [i64],
+    null_dst: &mut [bool],
 ) {
     for_each_active_row(n, active, |r, i| {
-        key_out[i] = ivals[r];
-        null_out[i] = isnull[r];
+        key_dst[i] = ivals[r];
+        null_dst[i] = isnull[r];
     });
 }
 
@@ -254,7 +254,7 @@ pub fn unpack_grp_keys(
     has_knulls: bool,
     row_keys: &[u64],
     str_lens: &[u32],
-    out_keys: &mut [i64],
+    dst_keys: &mut [i64],
 ) -> u64 {
     let kn = if has_knulls { row_keys[nk] } else { 0 };
     let mut nl = 0u64;
@@ -266,7 +266,7 @@ pub fn unpack_grp_keys(
         } else if ((kn >> i) & 1) != 0 {
             nl |= 1u64 << i;
         } else {
-            out_keys[i] = (row_keys[i] ^ PAR_SIGN_FLIP) as i64;
+            dst_keys[i] = (row_keys[i] ^ PAR_SIGN_FLIP) as i64;
         }
     }
     nl
@@ -329,7 +329,7 @@ pub fn decode_dist_keys(
     ds_kw: usize,
     rk: &[u64],
     str_len: u32,
-    out_keys: &mut [i64],
+    dst_keys: &mut [i64],
 ) -> (u64, Option<usize>) {
     let kn = if dist_knulls { rk[ds_kw - 1] } else { 0 };
     let mut nl = 0u64;
@@ -348,7 +348,7 @@ pub fn decode_dist_keys(
             if ((kn >> i) & 1) != 0 {
                 nl |= 1u64 << i;
             } else {
-                out_keys[i] = v;
+                dst_keys[i] = v;
             }
         }
     }
@@ -443,7 +443,7 @@ pub fn unpack_pin_word_keys(
     strs_mask: u32,
     row_keys: &[u64],
     str_lens: &[u32],
-    out_keys: &mut [i64],
+    dst_keys: &mut [i64],
 ) -> u64 {
     let mut nl = 0u64;
     for i in 0..nk {
@@ -457,7 +457,7 @@ pub fn unpack_pin_word_keys(
             nl |= 1u64 << i;
         }
         if !is_str {
-            out_keys[i] = if is_null {
+            dst_keys[i] = if is_null {
                 0
             } else {
                 (row_keys[i] ^ PAR_SIGN_FLIP) as i64
@@ -542,19 +542,19 @@ pub fn prep_ts_bin_slice(
     cnt: usize,
     active_words: &[u64],
     isnull: &[bool],
-    mask_out: &mut [u64],
-    valid_out: &mut [u64],
+    mask_dst: &mut [u64],
+    valid_dst: &mut [u64],
 ) -> u16 {
     let words = cnt.div_ceil(64);
-    mask_out.fill(0);
-    valid_out.fill(0);
-    mask_out[..words].copy_from_slice(&active_words[..words]);
+    mask_dst.fill(0);
+    valid_dst.fill(0);
+    mask_dst[..words].copy_from_slice(&active_words[..words]);
     let rem = cnt & 63;
     if rem != 0 {
-        mask_out[words - 1] &= (1u64 << rem) - 1;
+        mask_dst[words - 1] &= (1u64 << rem) - 1;
     }
     let mut n_active = 0u16;
-    for &w in mask_out.iter().take(words) {
+    for &w in mask_dst.iter().take(words) {
         n_active += w.count_ones() as u16;
     }
     if n_active == 0 {
@@ -562,7 +562,7 @@ pub fn prep_ts_bin_slice(
     }
     for (i, &nul) in isnull.iter().enumerate().take(cnt) {
         if !nul {
-            valid_out[i >> 6] |= 1u64 << (i & 63);
+            valid_dst[i >> 6] |= 1u64 << (i & 63);
         }
     }
     n_active

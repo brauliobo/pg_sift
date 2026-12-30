@@ -172,24 +172,24 @@ pub fn count_live_words(live: &[u64], n_rows: usize) -> u64 {
 
 /// Deduplicates leaf indices for aggregate calls into `leaf_out` and records per-agg slot in `at_out`.
 /// Returns the number of unique non-negative leaves.
-pub fn dedup_agg_leaves(raw_leaves: &[i32], leaf_out: &mut [i32], at_out: &mut [i32]) -> usize {
+pub fn dedup_agg_leaves(raw_leaves: &[i32], leaf_dst: &mut [i32], at_dst: &mut [i32]) -> usize {
     let mut nleaf = 0usize;
     for (j, &lf) in raw_leaves.iter().enumerate() {
         if lf < 0 {
-            at_out[j] = -1;
+            at_dst[j] = -1;
             continue;
         }
-        let pos = leaf_out[..nleaf].iter().position(|&x| x == lf);
+        let pos = leaf_dst[..nleaf].iter().position(|&x| x == lf);
         let idx = match pos {
             Some(k) => k,
             None => {
                 let k = nleaf;
-                leaf_out[k] = lf;
+                leaf_dst[k] = lf;
                 nleaf += 1;
                 k
             }
         };
-        at_out[j] = idx as i32;
+        at_dst[j] = idx as i32;
     }
     nleaf
 }

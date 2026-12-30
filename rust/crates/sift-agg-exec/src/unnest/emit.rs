@@ -31,10 +31,10 @@ pub fn eval_arith_pairs(
     in_valid: &[Option<&[u64]>],
     in_f64_data: &[Option<&[f64]>],
     in_i64_data: &[Option<&[i64]>],
-    out_data: &mut [f64],
-    out_valid: &mut [u64],
+    dst_data: &mut [f64],
+    dst_valid: &mut [u64],
 ) -> Result<(), ArithErr> {
-    out_valid.fill(0);
+    dst_valid.fill(0);
     let nin = in_f64.len();
     for r in 0..m {
         if ((obs_mask[r >> 6] >> (r & 63)) & 1) == 0 {
@@ -101,8 +101,8 @@ pub fn eval_arith_pairs(
                 sp += 1;
             }
         }
-        out_data[r] = st[0];
-        out_valid[r >> 6] |= 1u64 << (r & 63);
+        dst_data[r] = st[0];
+        dst_valid[r >> 6] |= 1u64 << (r & 63);
     }
     Ok(())
 }

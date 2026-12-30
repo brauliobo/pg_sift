@@ -142,9 +142,11 @@ impl DictWriterState {
             }
             if self.nblk != 0 {
                 let lim = self.prev.len().min(term.len());
-                while shared < lim && self.prev[shared] == term[shared] {
-                    shared += 1;
-                }
+                shared += self.prev[shared..lim]
+                    .iter()
+                    .zip(&term[shared..lim])
+                    .take_while(|(x, y)| x == y)
+                    .count();
             }
         }
         let inl = (meta.flags & SIFT_TERM_INLINE) != 0;

@@ -475,15 +475,15 @@ pub fn group_order_sort_attnos(
     natts: i32,
     has_expr: &[bool],
     ord_pos: &[i32],
-    att_out: &mut [i16],
+    att_dst: &mut [i16],
 ) {
     let mut extra = natts;
-    for i in 0..att_out.len().min(has_expr.len()).min(ord_pos.len()) {
+    for i in 0..att_dst.len().min(has_expr.len()).min(ord_pos.len()) {
         if has_expr[i] {
             extra += 1;
-            att_out[i] = extra as i16;
+            att_dst[i] = extra as i16;
         } else {
-            att_out[i] = (ord_pos[i] + 1) as i16;
+            att_dst[i] = (ord_pos[i] + 1) as i16;
         }
     }
 }

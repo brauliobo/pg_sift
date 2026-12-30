@@ -216,9 +216,7 @@ fn case_expr_ok<H: ScopeHost>(
         return Ok(false);
     }
     let mut ttype = 0u32;
-    let nw = h.slist_len(args)?;
-    for i in 0..nw {
-        let cw = h.slist_nth(args, i)?;
+    for cw in h.slist_items(args)? {
         let wf = h.snode(cw, SN_CASEWHEN)?;
         let (rtag, res) = h.strip_relabel(wf[1])?;
         if res == 0 || rtag != ST_CONST {
@@ -411,9 +409,8 @@ fn derived_label_walk<H: ScopeHost>(
                 return Ok(false);
             }
             if fid == F_JSONB_BUILD_OBJECT_ANY || fid == F_JSONB_BUILD_OBJECT_EMPTY {
-                let len = h.slist_len(args)?;
-                for i in 0..len {
-                    let at = h.sexpr_type(h.slist_nth(args, i)?)?.0;
+                for item in h.slist_items(args)? {
+                    let at = h.sexpr_type(item)?.0;
                     let base = h.sexpr_bool(SE_GUC_INDEP_IO, u64::from(at), 0)?;
                     if !guc_indep_jsonb_arg(base, at) {
                         return Ok(false);
@@ -463,9 +460,8 @@ fn walk_list<H: ScopeHost>(
     l: u64,
     specs: &mut Vec<CaseShiftSpecRs>,
 ) -> Result<bool, H::Error> {
-    let n = h.slist_len(l)?;
-    for i in 0..n {
-        if !derived_label_walk(h, p, period_relid, h.slist_nth(l, i)?, specs)? {
+    for item in h.slist_items(l)? {
+        if !derived_label_walk(h, p, period_relid, item, specs)? {
             return Ok(false);
         }
     }
@@ -633,8 +629,7 @@ fn refine_span_with_ce<H: ScopeHost>(
     let nw = h.slist_len(args)?;
     let mut arms = Vec::with_capacity(nw as usize);
     let mut arm_results = Vec::with_capacity(nw as usize);
-    for i in 0..nw {
-        let cw = h.slist_nth(args, i)?;
+    for cw in h.slist_items(args)? {
         let wf = h.snode(cw, SN_CASEWHEN)?;
         let mut tt = time_type;
         let (rc, arm) = case_arm_span(h, p, wf[0], &mut tt)?;

@@ -153,6 +153,44 @@ pub trait PgAstHost {
     fn list_nth(&mut self, l: PgPtr, i: usize) -> Result<PgPtr, Self::Err>;
     fn list_nth_int(&mut self, l: PgPtr, i: usize) -> Result<i32, Self::Err>;
     fn list_nth_oid(&mut self, l: PgPtr, i: usize) -> Result<u32, Self::Err>;
+
+    #[inline]
+    fn list_items(&mut self, l: PgPtr) -> Result<sift_host::StackVec<PgPtr, 16>, Self::Err> {
+        let n = self.list_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for i in 0..n {
+            out.push(self.list_nth(l, i)?);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_ints(&mut self, l: PgPtr) -> Result<sift_host::StackVec<i32, 16>, Self::Err> {
+        let n = self.list_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for i in 0..n {
+            out.push(self.list_nth_int(l, i)?);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_oids(&mut self, l: PgPtr) -> Result<sift_host::StackVec<u32, 16>, Self::Err> {
+        let n = self.list_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for i in 0..n {
+            out.push(self.list_nth_oid(l, i)?);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_pair(&mut self, l: PgPtr) -> Result<Option<(PgPtr, PgPtr)>, Self::Err> {
+        if self.list_len(l)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+    }
     fn list_append(&mut self, l: PgPtr, p: PgPtr) -> Result<PgPtr, Self::Err>;
     fn list_append_unique_ptr(&mut self, l: PgPtr, p: PgPtr) -> Result<PgPtr, Self::Err>;
     fn list_member_ptr(&mut self, l: PgPtr, p: PgPtr) -> Result<bool, Self::Err>;

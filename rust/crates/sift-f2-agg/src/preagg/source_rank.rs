@@ -255,7 +255,7 @@ pub fn select_and_sort_visible_parts(
     cands: &[VisiblePartCand],
     att_bloom: u64,
     is_index_host: bool,
-    out_indices: &mut [u32],
+    dst_indices: &mut [u32],
 ) -> usize {
     let mut kept = 0usize;
     for (i, c) in cands.iter().enumerate() {
@@ -264,13 +264,13 @@ pub fn select_and_sort_visible_parts(
             && (att_bloom == 0 || (c.cd_bloom & att_bloom) == 0)
             && !c.meets_pend
             && !(is_index_host && c.seg_has_pdel_and_cd)
-            && kept < out_indices.len()
+            && kept < dst_indices.len()
         {
-            out_indices[kept] = i as u32;
+            dst_indices[kept] = i as u32;
             kept += 1;
         }
     }
-    sift_host::sort::sort_by_key(&mut out_indices[..kept], |&idx| {
+    sift_host::sort::sort_by_key(&mut dst_indices[..kept], |&idx| {
         cands[idx as usize].part_gen
     });
     kept
@@ -421,7 +421,7 @@ pub fn live_parts_need_overlay(parts: &[LivePartCheck], is_global_record: bool) 
 pub fn collect_global_member_skips(
     parts: &[LivePartCheck],
     members: usize,
-    skip_out: &mut [u64],
+    skip_dst: &mut [u64],
 ) -> Option<(usize, u64)> {
     if members == 0 || members > parts.len() {
         return None;
@@ -432,10 +432,10 @@ pub fn collect_global_member_skips(
         if (p.rec_flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0 {
             continue;
         }
-        if nskip >= skip_out.len() {
+        if nskip >= skip_dst.len() {
             return None;
         }
-        skip_out[nskip] = p.part_gen;
+        skip_dst[nskip] = p.part_gen;
         nskip += 1;
         ng += u64::from(p.ngranules);
     }

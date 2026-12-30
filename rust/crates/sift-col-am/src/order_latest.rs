@@ -36,6 +36,24 @@ pub trait LatestHost {
     fn q_quals_implicit(&mut self, q: u64) -> Result<u64, SiftError>;
     fn list_len(&mut self, list: u64) -> Result<usize, SiftError>;
     fn list_nth(&mut self, list: u64, idx: usize) -> Result<u64, SiftError>;
+
+    #[inline]
+    fn list_items(&mut self, list: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        let n = self.list_len(list)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for item in self.list_items(list)? {
+            out.push(item);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_pair(&mut self, list: u64) -> Result<Option<(u64, u64)>, SiftError> {
+        if self.list_len(list)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.list_nth(list, 0)?, self.list_nth(list, 1)?)))
+    }
     fn node_is_rtr(&mut self, node: u64) -> Result<Option<u32>, SiftError>;
     fn node_is_inner_join(&mut self, node: u64) -> Result<Option<(u64, u64)>, SiftError>;
     fn rte_subquery_non_lateral(
@@ -150,19 +168,15 @@ impl CutPlan {
         rn: u64,
         cut_kind: i32,
     ) -> Result<bool, SiftError> {
-        let np = host.list_len(part_clause)?;
-        for i in 0..np {
-            let sgc = host.list_nth(part_clause, i)?;
+        for sgc in host.list_items(part_clause)? {
             let key = host.sgc_expr(sgc, tlist)?;
             if !host.expr_equal_image(key)? {
                 return Ok(false);
             }
             self.keys.push(key);
         }
-        let nt = host.list_len(tlist)?;
         let mut junk = false;
-        for i in 0..nt {
-            let te = host.list_nth(tlist, i)?;
+        for te in host.list_items(tlist)? {
             let (expr, resjunk, _) = host.te_info(te)?;
             if resjunk {
                 junk = true;
@@ -188,9 +202,7 @@ fn dense_text_cut(
     rn: u64,
 ) -> Result<bool, SiftError> {
     let mut text = false;
-    let np = host.list_len(part_clause)?;
-    for i in 0..np {
-        let sgc = host.list_nth(part_clause, i)?;
+    for sgc in host.list_items(part_clause)? {
         let expr = host.sgc_expr(sgc, tlist)?;
         let (typid, typmod, teq) = host.expr_type_mod_texteq(expr)?;
         if !topk_tie_safe(typid, typmod, teq) {
@@ -198,19 +210,15 @@ fn dense_text_cut(
         }
         text |= typid == TEXTOID || typid == VARCHAROID;
     }
-    let no = host.list_len(order_clause)?;
-    for i in 0..no {
-        let sgc = host.list_nth(order_clause, i)?;
+    for sgc in host.list_items(order_clause)? {
         let expr = host.sgc_expr(sgc, tlist)?;
         let (typid, typmod, teq) = host.expr_type_mod_texteq(expr)?;
         if !topk_tie_safe(typid, typmod, teq) {
             return Ok(false);
         }
     }
-    let nt = host.list_len(tlist)?;
     let mut payload = 0i32;
-    for i in 0..nt {
-        let te = host.list_nth(tlist, i)?;
+    for te in host.list_items(tlist)? {
         let (_, _, sgref) = host.te_info(te)?;
         if te != rn
             && !host.has_sgref(sgref, part_clause)?
@@ -320,10 +328,8 @@ pub fn run_window_cut(host: &mut impl LatestHost, q: u64) -> Result<bool, SiftEr
         return Ok(false);
     }
     let fromlist = host.q_fromlist(q)?;
-    let nf = host.list_len(fromlist)?;
     let mut changed = false;
-    for i in 0..nf {
-        let item = host.list_nth(fromlist, i)?;
+    for item in host.list_items(fromlist)? {
         changed |= cut_in(host, q, item)?;
     }
     Ok(changed)
@@ -336,10 +342,8 @@ pub fn run_first_value_distinct(host: &mut impl LatestHost, q: u64) -> Result<bo
     else {
         return Ok(false);
     };
-    let nt = host.list_len(tlist)?;
     let mut outputs = Vec::new();
-    for i in 0..nt {
-        let te = host.list_nth(tlist, i)?;
+    for te in host.list_items(tlist)? {
         let (expr, resjunk, sgref) = host.te_info(te)?;
         if resjunk || host.has_sgref(sgref, part_clause)? {
             continue;
@@ -352,17 +356,13 @@ pub fn run_first_value_distinct(host: &mut impl LatestHost, q: u64) -> Result<bo
     if outputs.is_empty() {
         return Ok(false);
     }
-    let np = host.list_len(part_clause)?;
-    for i in 0..np {
-        let sgc = host.list_nth(part_clause, i)?;
+    for sgc in host.list_items(part_clause)? {
         let sgref = host.sgc_ref(sgc)?;
         if !host.has_sgref(sgref, distinct_clause)? {
             return Ok(false);
         }
     }
-    let ns = host.list_len(sort_clause)?;
-    for i in 0..ns {
-        let sgc = host.list_nth(sort_clause, i)?;
+    for sgc in host.list_items(sort_clause)? {
         let sgref = host.sgc_ref(sgc)?;
         if !host.has_sgref(sgref, part_clause)? {
             return Ok(false);
@@ -380,10 +380,8 @@ pub fn run_topk_limit(
     let Some((k, tlist, sort_clause)) = host.topk_precheck(q)? else {
         return Ok((0, None));
     };
-    let nt = host.list_len(tlist)?;
     let mut image = true;
-    for i in 0..nt {
-        let te = host.list_nth(tlist, i)?;
+    for te in host.list_items(tlist)? {
         let (expr, resjunk, _) = host.te_info(te)?;
         if !host.expr_is_plain_var(expr)? {
             return Ok((0, None));

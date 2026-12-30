@@ -246,11 +246,11 @@ pub fn dv_match_prefix_granule(
     prefix_sel: &[u64],
     p_sel: &mut usize,
     p_dec: &mut u32,
-    matches_out: &mut Vec<i32>,
-    missing_out: &mut Vec<u16>,
+    matches_dst: &mut Vec<i32>,
+    missing_dst: &mut Vec<u16>,
 ) {
-    matches_out.clear();
-    missing_out.clear();
+    matches_dst.clear();
+    missing_dst.clear();
     for &row in rows {
         let key = ((u64::from(g) << 16) | u64::from(row)) << 1;
         let mut res = -1i32;
@@ -273,9 +273,9 @@ pub fn dv_match_prefix_granule(
                 *p_dec += 1;
             }
         }
-        matches_out.push(res);
+        matches_dst.push(res);
         if res == -1 {
-            missing_out.push(row);
+            missing_dst.push(row);
         }
     }
 }

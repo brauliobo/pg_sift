@@ -47,12 +47,12 @@ pub fn find_dev_part(parts: &[TopNDevPart], gen_id: u64) -> Option<usize> {
 }
 
 /// Fills `order_out[0..n]` with indices sorted by `(part_gens[i], granules[i])`.
-pub fn sort_dev_row_order(part_gens: &[u64], granules: &[u32], order_out: &mut [u32]) {
-    let n = part_gens.len().min(granules.len()).min(order_out.len());
-    for (i, slot) in order_out.iter_mut().take(n).enumerate() {
+pub fn sort_dev_row_order(part_gens: &[u64], granules: &[u32], order_dst: &mut [u32]) {
+    let n = part_gens.len().min(granules.len()).min(order_dst.len());
+    for (i, slot) in order_dst.iter_mut().take(n).enumerate() {
         *slot = i as u32;
     }
-    sift_host::sort::sort_by(&mut order_out[..n], &mut |&a, &b| {
+    sift_host::sort::sort_by(&mut order_dst[..n], &mut |&a, &b| {
         let ai = a as usize;
         let bi = b as usize;
         part_gens[ai]

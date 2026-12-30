@@ -183,12 +183,12 @@ pub fn select_overlapping_epochs(
     if lo_day > hi_day {
         return Vec::new();
     }
-    let mut selected = Vec::with_capacity(epochs.len());
-    for (i, ep) in epochs.iter().enumerate() {
-        if ep.min_day <= ep.max_day && ep.max_day >= lo_day && ep.min_day <= hi_day {
-            selected.push(i);
-        }
-    }
+    let selected: Vec<_> = (epochs.iter().enumerate())
+        .into_iter()
+        .filter_map(|(i, ep)| {
+            (ep.min_day <= ep.max_day && ep.max_day >= lo_day && ep.min_day <= hi_day).then(|| i)
+        })
+        .collect();
     selected
 }
 

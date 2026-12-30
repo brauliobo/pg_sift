@@ -36,17 +36,17 @@ pub(crate) fn bitmap_count_and_select_ranks(
     sp: &mut Span<'_>,
     n: usize,
     sel: &[u32],
-    out_si: &mut Vec<u32>,
-    out_p: &mut Vec<u32>,
+    dst_si: &mut Vec<u32>,
+    dst_p: &mut Vec<u32>,
 ) -> Option<usize> {
     let src = sp.take(n.div_ceil(8))?;
-    out_si.clear();
-    out_p.clear();
+    dst_si.clear();
+    dst_p.clear();
     if n == 0 {
         return Some(0);
     }
-    out_si.reserve(sel.len());
-    out_p.reserve(sel.len());
+    dst_si.reserve(sel.len());
+    dst_p.reserve(sel.len());
     let (full, rem_bits, mut np, mut si, sel_len) = (n >> 6, n & 63, 0u32, 0usize, sel.len());
     for w_idx in 0..full + usize::from(rem_bits > 0) {
         let w = if w_idx < full {
@@ -67,8 +67,8 @@ pub(crate) fn bitmap_count_and_select_ranks(
         }
         if w == u64::MAX {
             while si < sel_len && (sel[si] as usize) < word_end {
-                out_si.push(si as u32);
-                out_p.push(np + ((sel[si] as u32) & 63));
+                dst_si.push(si as u32);
+                dst_p.push(np + ((sel[si] as u32) & 63));
                 si += 1;
             }
             np += 64;
@@ -95,8 +95,8 @@ pub(crate) fn bitmap_count_and_select_ranks(
             }
             prev = local;
             if (rem & 1) != 0 {
-                out_si.push(si as u32);
-                out_p.push(rank);
+                dst_si.push(si as u32);
+                dst_p.push(rank);
             }
             si += 1;
         }
@@ -379,19 +379,19 @@ fn unpack_f8_vec_impl<'a>(
             if let Some(s) = sel {
                 for (slot, &idx) in out.iter_mut().zip(s) {
                     let p = idx as usize * 8;
-                    *slot = f64::from_bits(u64::from_le_bytes(raw[p..p + 8].try_into().unwrap()));
+                    *slot = f64::from_bits(super::codec::load_le_u64(raw, p));
                 }
             } else {
                 let (rc, rr) = raw.as_chunks::<32>();
                 let (oc, or) = out.as_chunks_mut::<4>();
                 for (o, c) in oc.iter_mut().zip(rc) {
-                    o[0] = f64::from_bits(u64::from_le_bytes(c[0..8].try_into().unwrap()));
-                    o[1] = f64::from_bits(u64::from_le_bytes(c[8..16].try_into().unwrap()));
-                    o[2] = f64::from_bits(u64::from_le_bytes(c[16..24].try_into().unwrap()));
-                    o[3] = f64::from_bits(u64::from_le_bytes(c[24..32].try_into().unwrap()));
+                    o[0] = f64::from_bits(super::codec::load_le_u64(c, 0));
+                    o[1] = f64::from_bits(super::codec::load_le_u64(c, 8));
+                    o[2] = f64::from_bits(super::codec::load_le_u64(c, 16));
+                    o[3] = f64::from_bits(super::codec::load_le_u64(c, 24));
                 }
                 for (slot, c) in or.iter_mut().zip(rr.chunks_exact(8)) {
-                    *slot = f64::from_bits(u64::from_le_bytes(c[..8].try_into().unwrap()));
+                    *slot = f64::from_bits(super::codec::load_le_u64(c, 0));
                 }
             }
             Some(F8Decoded::Slice(&buf[..out_len]))

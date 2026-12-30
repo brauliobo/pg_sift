@@ -187,10 +187,9 @@ fn union_of_rows<H: PlanHost>(
             return Ok(0);
         }
         let nc = host.len_of(c)?;
-        let mut row = Vec::with_capacity(nc);
-        for i in 0..nc {
-            row.push(host.nth_ptr(c, i)?);
-        }
+        let row: Vec<_> = (0..nc)
+            .map(|i| Ok(host.nth_ptr(c, i)?))
+            .collect::<Result<_, _>>()?;
         cols_vecs.push(row);
         cols_list = host.push_ptr(cols_list, c)?;
     }
@@ -203,10 +202,10 @@ fn union_of_rows<H: PlanHost>(
     let (col_types, col_colls) = (ti[0], ti[1]);
     let mut col_cases = Vec::with_capacity(ncols as usize);
     for col in 0..(ncols as usize) {
-        let mut vals = Vec::with_capacity(cols_vecs.len());
-        for row in &cols_vecs {
-            vals.push(host.br0(BR_NODE_META, row[col], 1, 0)?[0]);
-        }
+        let vals: Vec<_> = (&cols_vecs)
+            .into_iter()
+            .map(|row| Ok(host.br0(BR_NODE_META, row[col], 1, 0)?[0]))
+            .collect::<Result<_, _>>()?;
         let ty = host.nth_oid(col_types, col)?;
         let cl = host.nth_oid(col_colls, col)?;
         col_cases.push(by_arm_case(host, &vals, ty, cl)?);

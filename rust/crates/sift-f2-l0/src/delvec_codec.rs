@@ -43,10 +43,9 @@ pub fn check_v2_coverage(
     if crc != cov.bitmap_crc {
         return Err(corrupt("v2 deletion vector coverage bitmap CRC mismatch"));
     }
-    let mut words = Vec::with_capacity(cov.nwords as usize);
-    for w in 0..cov.nwords as usize {
-        words.push(read_u64(bm_slice, w * 8)?);
-    }
+    let words: Vec<_> = (0..cov.nwords as usize)
+        .map(|w| read_u64(bm_slice, w * 8))
+        .collect::<Result<_, _>>()?;
     Ok((expect_off, Some(words)))
 }
 

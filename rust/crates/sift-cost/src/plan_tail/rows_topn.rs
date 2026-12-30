@@ -157,10 +157,10 @@ pub(crate) fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64
         return Ok(h.ext1(RT_EXT_OP, n, RowsTopnOp::WindowAggref as i32)?);
     }
     let kids = h.walk_children(n, 1, 0)?;
-    let mut out = Vec::with_capacity(kids.len());
-    for k in kids {
-        out.push(run_rows_window_aggs(h, k)?);
-    }
+    let out: Vec<_> = (kids)
+        .into_iter()
+        .map(|k| Ok(run_rows_window_aggs(h, k)?))
+        .collect::<Result<_, _>>()?;
     h.mutate_children(n, &out)
 }
 

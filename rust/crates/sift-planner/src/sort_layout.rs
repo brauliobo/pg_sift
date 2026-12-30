@@ -62,10 +62,8 @@ pub const fn bsort_log2_depth(mut n: u64) -> i32 {
 pub fn bsort_bytes_prefix_k0(data: &[u8]) -> u64 {
     let n = data.len().min(8);
     let mut k0 = 0u64;
-    let mut i = 0usize;
-    while i < n {
+    for i in 0..n {
         k0 |= u64::from(data[i]) << (56 - 8 * i);
-        i += 1;
     }
     k0
 }

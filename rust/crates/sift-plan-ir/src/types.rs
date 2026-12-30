@@ -98,11 +98,13 @@ impl IdSet {
     }
 
     pub fn difference(&self, other: &Self) -> Self {
-        let mut words = Vec::with_capacity(self.words.len());
-        for (i, &a) in self.words.iter().enumerate() {
-            let b = other.words.get(i).copied().unwrap_or(0);
-            words.push(a & !b);
-        }
+        let words: Vec<_> = (self.words.iter().enumerate())
+            .into_iter()
+            .map(|(i, &a)| {
+                let b = other.words.get(i).copied().unwrap_or(0);
+                a & !b
+            })
+            .collect();
         Self { words }
     }
 

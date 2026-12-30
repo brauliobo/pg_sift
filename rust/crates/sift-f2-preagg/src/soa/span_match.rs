@@ -238,9 +238,9 @@ impl SpanMatcher {
             Self::All => true,
             Self::Empty => false,
             Self::Range { lo_u, span, .. } => ku.wrapping_sub(*lo_u) <= *span,
-            Self::TwoSpans { lo0, w0, lo1, w1, .. } => {
-                ku.wrapping_sub(*lo0) <= *w0 || ku.wrapping_sub(*lo1) <= *w1
-            }
+            Self::TwoSpans {
+                lo0, w0, lo1, w1, ..
+            } => ku.wrapping_sub(*lo0) <= *w0 || ku.wrapping_sub(*lo1) <= *w1,
             Self::PointHash {
                 slots,
                 shift,
@@ -317,7 +317,10 @@ impl SpanMatcher {
             } => {
                 let mn = ord_key(min_key, *uns);
                 let mx = ord_key(max_key, *uns);
-                if mx < sorted_ord[0] || mn > *sorted_ord.last().unwrap() {
+                let Some(&last) = sorted_ord.last() else {
+                    return false;
+                };
+                if mx < sorted_ord[0] || mn > last {
                     return false;
                 }
                 let idx = sorted_ord.partition_point(|&k| k < mn);
@@ -338,7 +341,10 @@ impl SpanMatcher {
             Self::SortedSpans { spans_ord, uns, .. } => {
                 let mn = ord_key(min_key, *uns);
                 let mx = ord_key(max_key, *uns);
-                if mx < spans_ord[0].0 || mn > spans_ord.last().unwrap().1 {
+                let Some(&(_, last_hi)) = spans_ord.last() else {
+                    return false;
+                };
+                if mx < spans_ord[0].0 || mn > last_hi {
                     return false;
                 }
                 let idx = spans_ord.partition_point(|&(_, hi)| hi < mn);

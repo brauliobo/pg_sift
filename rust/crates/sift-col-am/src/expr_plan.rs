@@ -50,6 +50,24 @@ pub trait ExprPlanHost {
     fn peel(&self, n: u64) -> Result<u64, SiftError>;
     fn list_len(&self, l: u64) -> Result<usize, SiftError>;
     fn list_nth(&self, l: u64, idx: usize) -> Result<u64, SiftError>;
+
+    #[inline]
+    fn list_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        let n = self.list_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n);
+        for item in self.list_items(l)? {
+            out.push(item);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn list_pair(&self, l: u64) -> Result<Option<(u64, u64)>, SiftError> {
+        if self.list_len(l)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+    }
     fn expr_type(&self, n: u64) -> Result<u32, SiftError>;
     fn base_type(&self, t: u32) -> Result<u32, SiftError>;
     fn children(&self, n: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError>;
@@ -340,9 +358,7 @@ pub fn run_coal_plan_init(
         return Ok(out);
     }
     let mut all_simple = true;
-    let na = host.list_len(args)?;
-    for i in 0..na {
-        let mut a = host.list_nth(args, i)?;
+    for mut a in host.list_items(args)? {
         while a != 0 && host.node_tag(a)? == TAG_RELABEL {
             let (inner, res_ty) = host.relabel_info(a)?;
             let t1 = host.base_type(host.expr_type(inner)?)?;

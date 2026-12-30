@@ -161,7 +161,8 @@ pub fn read_price_compute(i: ReadPriceIn) -> (f64, f64) {
         } else {
             i.nperiods.max(1)
         });
-        let probe_pages = (cands * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
+        let probe_pages =
+            (cands * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
         let probe_page_cost = page.max(i.random_page_cost * 0.25);
         let probe_cpu = cands * SCOPE_DIST_DAY_CPU_OPS_PER_ENT * i.cpu_operator_cost * periods;
         total += probe_pages * probe_page_cost + probe_cpu;
@@ -247,11 +248,9 @@ pub fn candidate_cost_total(read_total: f64, pages: f64, has_key_rows: bool, key
 /// Computes `sift_agg_scope_take_child` via [`ScopeHost`].
 pub fn run_take_child<H: ScopeHost>(h: &H, out_rel: u64, limit: f64) -> Result<u64, H::Error> {
     let plist = h.ext1(PA_PATH_INFO, out_rel)?;
-    let n = h.slist_len(plist)?;
     let mut best = 0u64;
     let mut best_c = 0.0f64;
-    for i in 0..n {
-        let p = h.slist_nth(plist, i)?;
+    for p in h.slist_items(plist)? {
         let info = h.ext0(PA_PATH_INFO, p, 0, 1)?;
         let is_scope_cp = (info[0] & 1) != 0;
         if is_scope_cp {
@@ -280,11 +279,9 @@ pub(crate) fn run_scope_sift_fallback<H: ScopeHost>(
     max_cost: f64,
 ) -> Result<u64, H::Error> {
     let plist = h.ext1(PA_PATH_INFO, out_rel)?;
-    let n = h.slist_len(plist)?;
     let mut best = 0u64;
     let mut best_cost = 0.0f64;
-    for i in 0..n {
-        let cand = h.slist_nth(plist, i)?;
+    for cand in h.slist_items(plist)? {
         let tag = h.stag(cand)?;
         if tag != ST_CUSTOMPATH && tag != ST_GATHERPATH {
             continue;
@@ -322,9 +319,7 @@ pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64) -> Result<boo
     }
     let normal = f64::from_bits(st[1]);
     let plist = h.ext1(PA_PATH_INFO, out_rel)?;
-    let n = h.slist_len(plist)?;
-    for i in 0..n {
-        let path = h.slist_nth(plist, i)?;
+    for path in h.slist_items(plist)? {
         let info = h.ext0(PA_PATH_INFO, path, 0, 1)?;
         let is_scope_cp = (info[0] & 1) != 0;
         let total = f64::from_bits(info[2]);
@@ -345,11 +340,9 @@ pub fn run_detach_summary_paths<H: ScopeHost>(h: &H, out_rel: u64) -> Result<(u6
     let prev_skip = st[0];
     let normal = f64::from_bits(st[1]);
     let plist = h.ext1(PA_PATH_INFO, out_rel)?;
-    let n = h.slist_len(plist)?;
     let mut to_detach = Vec::new();
     let mut skip_preagg = false;
-    for i in 0..n {
-        let path = h.slist_nth(plist, i)?;
+    for path in h.slist_items(plist)? {
         let info = h.ext0(PA_PATH_INFO, path, 0, 1)?;
         if (info[0] & 1) == 0 {
             continue;
@@ -383,9 +376,7 @@ pub fn run_reattach_summary_paths<H: ScopeHost>(
 ) -> Result<(), H::Error> {
     let nan_float_sum = detached != 0 && h.ext_u64(PA_DETACH_STATE, root, out_rel, 3)? != 0;
     let _ = h.ext0(PA_DETACH_STATE, prev_skip, 0, 2)?;
-    let n = h.slist_len(detached)?;
-    for i in 0..n {
-        let cp = h.slist_nth(detached, i)?;
+    for cp in h.slist_items(detached)? {
         let fb_info = h.ext0(PA_PATH_INFO, cp, 0, 5)?;
         let old_fb = fb_info[0];
         let old_cost = f64::from_bits(fb_info[1]);
@@ -406,9 +397,7 @@ pub fn run_pathkey_is_month_asc<H: ScopeHost>(
     ec_members: u64,
 ) -> Result<bool, H::Error> {
     let (_, target) = h.strip_relabel(month_expr)?;
-    let n = h.slist_len(ec_members)?;
-    for i in 0..n {
-        let em = h.slist_nth(ec_members, i)?;
+    for em in h.slist_items(ec_members)? {
         let (_, em_expr) = h.strip_relabel(h.sec(em, 2)?[0])?;
         if h.sexpr_eq(em_expr, target)? {
             return Ok(true);

@@ -307,6 +307,15 @@ pub trait ScopeHostExt: ScopeHost {
     fn ext_u64(&self, op: u32, a: u64, b: u64, c: i32) -> Result<u64, Self::Error> {
         Ok(self.ext0(op, a, b, c)?[0])
     }
+
+    fn slist_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
+        let n = self.slist_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n.max(0) as usize);
+        for i in 0..n {
+            out.push(self.slist_nth(l, i)?);
+        }
+        Ok(out)
+    }
 }
 
 impl<T: ScopeHost> ScopeHostExt for T {}

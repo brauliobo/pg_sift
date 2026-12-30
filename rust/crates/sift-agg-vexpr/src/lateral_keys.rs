@@ -133,16 +133,14 @@ pub fn outer_cols_match<H: PgAstHost>(
     }
     let np = h.list_len(probes)?;
     let mut pvars = Vec::with_capacity(np);
-    for i in 0..np {
-        let p = h.list_nth(probes, i)?;
+    for p in h.list_items(probes)? {
         if h.expr_kind(p)? != EK_VAR {
             return Ok(false);
         }
         let vi = h.var_info(p)?;
         pvars.push((vi.varno, vi.varattno));
     }
-    for i in 0..nc {
-        let c = h.list_nth(cols, i)?;
+    for c in h.list_items(cols)? {
         let vi = h.var_info(c)?;
         if !pvars
             .iter()
@@ -176,10 +174,8 @@ fn filter_rte_ok<H: LateralKeysHost>(h: &mut H, root: PgPtr, rte: PgPtr) -> Resu
                 return Ok(false);
             }
             let ctes = h.root_parse_ctelist(owner)?;
-            let n = h.list_len(ctes)?;
             let mut found = 0u64;
-            for i in 0..n {
-                let c = h.list_nth(ctes, i)?;
+            for c in h.list_items(ctes)? {
                 let (cname, _, _) = h.cte_info(c)?;
                 if h.cstr_eq(cname, ri.ctename)? {
                     found = c;
@@ -244,9 +240,7 @@ fn tie_ok<H: LateralKeysHost>(
         return Ok(false);
     }
     let joins = h.pull_var_clause(clause)?;
-    let n = h.list_len(joins)?;
-    for i in 0..n {
-        let v = h.list_nth(joins, i)?;
+    for v in h.list_items(joins)? {
         let vi = h.var_info(v)?;
         if vi.varlevelsup != 0 || !h.bms_is_member(vi.varno, all)? {
             return Ok(false);
@@ -275,8 +269,7 @@ pub(crate) fn keys_add_scope_rel<H: LateralKeysHost>(
         return Ok(());
     }
     let sjs = h.root_join_info_list(root)?;
-    for i in 0..h.list_len(sjs)? {
-        let sj = h.list_nth(sjs, i)?;
+    for sj in h.list_items(sjs)? {
         let (jtype, syn_rh, _, _, _) = h.sj_info(sj)?;
         if jtype != JOIN_INNER && jtype != JOIN_SEMI && h.bms_is_member(r as u32, syn_rh)? {
             return Ok(());
@@ -305,8 +298,7 @@ pub(crate) fn keys_add_scope_rel<H: LateralKeysHost>(
     if h.rinfos_may_raise(rs.baserestrictinfo)? {
         return Ok(());
     }
-    for i in 0..h.list_len(rs.baserestrictinfo)? {
-        let rinfo = h.list_nth(rs.baserestrictinfo, i)?;
+    for rinfo in h.list_items(rs.baserestrictinfo)? {
         let (cl, _, _) = h.rinfo_info(rinfo)?;
         if h.node_volatile(cl)? || h.node_has_subplans(cl)? || h.node_has_param(cl)? {
             return Ok(());
@@ -325,8 +317,7 @@ pub(crate) fn keys_add_scope_rel<H: LateralKeysHost>(
         return Ok(());
     }
     let mut all = 0u64;
-    for i in 0..h.list_len(*rels)? {
-        let prev = h.list_nth(*rels, i)?;
+    for prev in h.list_items(*rels)? {
         let prs = h.rel_snap(prev)?;
         if (prs.relid as usize) < sz && h.root_simple_rel(root, prs.relid as usize)? != 0 {
             all = h.bms_add_members(all, prs.relids)?;
@@ -337,8 +328,7 @@ pub(crate) fn keys_add_scope_rel<H: LateralKeysHost>(
     let eqs = h.gen_join_implied_eqs(root, all, diff, rel)?;
     let ties = h.list_concat(eqs, rs.joininfo)?;
     let mut has_tie = false;
-    for i in 0..h.list_len(ties)? {
-        let rinfo = h.list_nth(ties, i)?;
+    for rinfo in h.list_items(ties)? {
         if tie_ok(h, all, rs.relids, rinfo)? {
             has_tie = true;
             break;
@@ -386,15 +376,13 @@ fn rel_connects_to_reached<H: LateralKeysHost>(
     map[cand_relid as usize] = 1;
     let eqs = h.gen_join_implied_eqs(root, with_rel, reached, cand)?;
     let mut connected = false;
-    for i in 0..h.list_len(eqs)? {
-        let ri = h.list_nth(eqs, i)?;
+    for ri in h.list_items(eqs)? {
         if clause_connects_rel(h, ri, cand_relid, reached, with_rel, map)? {
             connected = true;
         }
     }
     if !connected {
-        for i in 0..h.list_len(cand_joininfo)? {
-            let ri = h.list_nth(cand_joininfo, i)?;
+        for ri in h.list_items(cand_joininfo)? {
             if clause_connects_rel(h, ri, cand_relid, reached, with_rel, map)? {
                 connected = true;
             }
@@ -416,8 +404,7 @@ pub(crate) fn key_filter_rels<H: LateralKeysHost>(
     let sz = h.root_rel_array_size(root)?;
     let mut map = vec![0u32; sz.max(1)];
     let mut reached = 0u64;
-    for i in 0..h.list_len(rels)? {
-        let rel = h.list_nth(rels, i)?;
+    for rel in h.list_items(rels)? {
         let rs = h.rel_snap(rel)?;
         let rid = rs.relid as usize;
         if rid > 0 && rid < sz && h.root_simple_rel(root, rid)? != 0 {
@@ -426,7 +413,6 @@ pub(crate) fn key_filter_rels<H: LateralKeysHost>(
         }
     }
     let sjs = h.root_join_info_list(root)?;
-    let nsj = h.list_len(sjs)?;
     let oj_rels = h.root_outer_join_rels(root)?;
     for d in 0..at {
         let dim = h.shape_dim(sh, d)?;
@@ -437,8 +423,7 @@ pub(crate) fn key_filter_rels<H: LateralKeysHost>(
             continue;
         }
         let mut unsafe_sj = false;
-        for j in 0..nsj {
-            let sj = h.list_nth(sjs, j)?;
+        for sj in h.list_items(sjs)? {
             let (jtype, _, min_rh, min_lh, ojrelid) = h.sj_info(sj)?;
             if jtype != JOIN_SEMI
                 && (h.bms_overlap(min_rh, dim.rels)?
@@ -532,8 +517,7 @@ pub fn keys_rows<H: LateralKeysHost>(
     }
     let sz = h.root_rel_array_size(root)?;
     let mut keys = 1.0f64;
-    for i in 0..h.list_len(cols)? {
-        let c = h.list_nth(cols, i)?;
+    for c in h.list_items(cols)? {
         let vi = h.var_info(c)?;
         if (vi.varno as usize) >= sz || h.root_simple_rel(root, vi.varno as usize)? == 0 {
             keys *= DEFAULT_NUM_DISTINCT;
@@ -569,8 +553,7 @@ fn filter_dim_ok<H: LateralKeysHost>(
     if !filter_rte_ok(h, root, rte)? {
         return Ok(false);
     }
-    for i in 0..h.list_len(rs.baserestrictinfo)? {
-        let ri = h.list_nth(rs.baserestrictinfo, i)?;
+    for ri in h.list_items(rs.baserestrictinfo)? {
         let (cl, _, _) = h.rinfo_info(ri)?;
         if h.node_may_raise(cl)? || h.node_volatile(cl)? {
             return Ok(false);
@@ -602,8 +585,7 @@ pub(crate) fn keys_filter_dims<H: LateralKeysHost>(
         }
     }
     let mut have = 0u64;
-    for i in 0..h.list_len(rels)? {
-        let rel = h.list_nth(rels, i)?;
+    for rel in h.list_items(rels)? {
         let rs = h.rel_snap(rel)?;
         have = h.bms_add_members(have, rs.relids)?;
     }
@@ -696,8 +678,7 @@ pub fn key_rels<H: LateralKeysHost>(
 ) -> Result<PgPtr, H::Err> {
     let (fact, _) = h.shape_meta(sh)?;
     let mut rels = h.list_append(0, fact)?;
-    for i in 0..h.list_len(cols)? {
-        let c = h.list_nth(cols, i)?;
+    for c in h.list_items(cols)? {
         let rel = key_rel(h, root, sh, at, c)?;
         if rel == 0 {
             return Ok(0);
@@ -726,17 +707,14 @@ pub fn key_rels<H: LateralKeysHost>(
 pub fn key_ties<H: LateralKeysHost>(h: &mut H, root: PgPtr, rels: PgPtr) -> Result<PgPtr, H::Err> {
     let sz = h.root_rel_array_size(root)?;
     let mut all = 0u64;
-    let n = h.list_len(rels)?;
-    for i in 0..n {
-        let rel = h.list_nth(rels, i)?;
+    for rel in h.list_items(rels)? {
         let rs = h.rel_snap(rel)?;
         if (rs.relid as usize) < sz && h.root_simple_rel(root, rs.relid as usize)? != 0 {
             all = h.bms_add_members(all, rs.relids)?;
         }
     }
     let mut ties = 0u64;
-    for i in 0..n {
-        let rel = h.list_nth(rels, i)?;
+    for rel in h.list_items(rels)? {
         let rs = h.rel_snap(rel)?;
         if (rs.relid as usize) >= sz || h.root_simple_rel(root, rs.relid as usize)? == 0 {
             continue;
@@ -744,8 +722,7 @@ pub fn key_ties<H: LateralKeysHost>(h: &mut H, root: PgPtr, rels: PgPtr) -> Resu
         let diff = h.bms_difference(all, rs.relids)?;
         let eqs = h.gen_join_implied_eqs(root, all, diff, rel)?;
         let joins = h.list_concat(eqs, rs.joininfo)?;
-        for j in 0..h.list_len(joins)? {
-            let ri = h.list_nth(joins, j)?;
+        for ri in h.list_items(joins)? {
             let (clause, req, _) = h.rinfo_info(ri)?;
             if h.bms_is_subset(req, all)?
                 && !h.node_may_raise(clause)?

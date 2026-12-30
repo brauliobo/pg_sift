@@ -30,10 +30,9 @@ fn decode_epoch_slice(raw: &[u8], count: usize) -> Option<Vec<SiftDerivedEpoch>>
     if raw.len() != count * EPOCH_BYTES {
         return None;
     }
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        out.push(SiftDerivedEpoch::decode(&raw[i * EPOCH_BYTES..(i + 1) * EPOCH_BYTES]).ok()?);
-    }
+    let out: Vec<_> = (0..count)
+        .map(|i| SiftDerivedEpoch::decode(&raw[i * EPOCH_BYTES..(i + 1) * EPOCH_BYTES]).ok())
+        .collect::<Option<_>>()?;
     Some(out)
 }
 

@@ -141,11 +141,12 @@ pub fn star_coalesce_ranges(ranges: &mut [(i64, i64)], max_ranges: usize) -> usi
         return 1;
     }
     let ngaps = nr - 1;
-    let mut gaps: Vec<(u64, usize)> = Vec::with_capacity(ngaps);
-    for i in 0..ngaps {
-        let gap = (ranges[i + 1].0 as u64).wrapping_sub(ranges[i].1 as u64);
-        gaps.push((gap, i));
-    }
+    let mut gaps: Vec<(u64, usize)> = (0..ngaps)
+        .map(|i| {
+            let gap = (ranges[i + 1].0 as u64).wrapping_sub(ranges[i].1 as u64);
+            (gap, i)
+        })
+        .collect();
     sift_host::sort::sort_unstable_by(&mut gaps[..], &mut |a, b| {
         b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1))
     });

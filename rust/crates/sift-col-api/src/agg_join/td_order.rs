@@ -667,10 +667,9 @@ pub fn prep_test_dim<H: JoinHost>(
         return Ok((false, false));
     }
 
-    let mut dims_meta = Vec::with_capacity(hdr.nmain);
-    for d in 0..hdr.nmain {
-        dims_meta.push(h.shape_dim(sh, d)?);
-    }
+    let dims_meta: Vec<_> = (0..hdr.nmain)
+        .map(|d| Ok(h.shape_dim(sh, d)?))
+        .collect::<Result<_, _>>()?;
 
     let mut scheds: Vec<TdSched> = Vec::with_capacity(raising_tds.len());
     let mut any_post_drop = false;
@@ -804,10 +803,10 @@ pub fn prep_test_dim<H: JoinHost>(
 
     // Pack schedule inputs and invoke existing Rust scheduler via TD_EXT_SCHEDULE
     let nt = scheds.len();
-    let mut in_u64 = Vec::with_capacity(hdr.nmain + nt);
-    for &am in &after[..hdr.nmain] {
-        in_u64.push(am as u64);
-    }
+    let mut in_u64: Vec<_> = (&after[..hdr.nmain])
+        .into_iter()
+        .map(|&am| am as u64)
+        .collect();
     for ts in &scheds {
         in_u64.push((ts.pre_mask as u64) | (if ts.has_post_drop { 1u64 << 32 } else { 0 }));
     }

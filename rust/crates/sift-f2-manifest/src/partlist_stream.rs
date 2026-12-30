@@ -333,12 +333,10 @@ pub fn read_partlist_with(
                 gen_idx.insert(a.part_gen, idx);
             }
         }
-        let mut kept = Vec::with_capacity(entry.nparts as usize);
-        for (i, p) in parts.into_iter().enumerate() {
-            if !dead[i] {
-                kept.push(p);
-            }
-        }
+        let kept: Vec<_> = (parts.into_iter().enumerate())
+            .into_iter()
+            .filter_map(|(i, p)| (!dead[i]).then(|| p))
+            .collect();
         parts = kept;
     }
 

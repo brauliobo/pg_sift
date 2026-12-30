@@ -100,7 +100,7 @@ pub fn reuse_fixed_stream_check(
     own_types: &[u32],
     one_names: &[&[u8]],
     one_types: &[u32],
-    map_out: &mut [i32],
+    map_dst: &mut [i32],
 ) -> bool {
     if nfixed != 1 || own_fn != fn_kind || !same_array {
         return false;
@@ -110,7 +110,7 @@ pub fn reuse_fixed_stream_check(
     }
     if one_names.len() != one_types.len()
         || own_names.len() != own_types.len()
-        || map_out.len() < one_names.len()
+        || map_dst.len() < one_names.len()
     {
         return false;
     }
@@ -122,7 +122,7 @@ pub fn reuse_fixed_stream_check(
         else {
             return false;
         };
-        map_out[c] = found as i32;
+        map_dst[c] = found as i32;
     }
     for (&oname, &otyp) in own_names.iter().zip(own_types.iter()) {
         if otyp == TEXTOID || otyp == JSONBOID {

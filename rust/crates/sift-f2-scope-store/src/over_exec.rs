@@ -59,12 +59,9 @@ pub fn permute_column_in_place(col: &mut [u8], width: usize, perm: &[u32]) {
 
 /// Builds `run_first[0..=nruns]` from a member-sorted `members` slice.
 pub fn compute_run_first(members: &[i64]) -> Vec<u32> {
-    let mut run_first = Vec::with_capacity(members.len() + 1);
-    for i in 0..members.len() {
-        if i == 0 || members[i] != members[i - 1] {
-            run_first.push(i as u32);
-        }
-    }
+    let mut run_first: Vec<_> = (0..members.len())
+        .filter_map(|i| (i == 0 || members[i] != members[i - 1]).then(|| i as u32))
+        .collect();
     run_first.push(members.len() as u32);
     run_first
 }
@@ -98,9 +95,10 @@ pub fn select_key_runs<E>(
     let mut c = 0usize;
     for &run in &key_run[first..last] {
         let member = members[run_first[run as usize] as usize];
-        while c < pair_changed.len() && pair_changed[c] < member {
-            c += 1;
-        }
+        c += pair_changed[c..]
+            .iter()
+            .take_while(|&&v| v < member)
+            .count();
         if c == pair_changed.len() || pair_changed[c] != member {
             out.push(run);
         }
@@ -164,9 +162,7 @@ pub fn live_granule_rows(nrows: u32, gone: &[u16]) -> Vec<u16> {
     let mut gi = 0usize;
     for r in 0..nrows {
         let ru = r as u16;
-        while gi < gone.len() && gone[gi] < ru {
-            gi += 1;
-        }
+        gi += gone[gi..].iter().take_while(|&&v| v < ru).count();
         if gi < gone.len() && gone[gi] == ru {
             gi += 1;
         } else {
@@ -393,15 +389,13 @@ pub fn slab_bounds_meets_span(
     if span.all || time_leaf < 0 || l0_flags == 0 {
         return true;
     }
-    let mut i = 0usize;
-    while i < 2 {
+    for i in 0..2 {
         if i32::from(time_cols[i]) - 1 == time_leaf
             && (l0_flags & has_time_flags[i]) != 0
             && !span_meets_scaled(span, time_min[i], time_max[i], time_unit)
         {
             return false;
         }
-        i += 1;
     }
     true
 }

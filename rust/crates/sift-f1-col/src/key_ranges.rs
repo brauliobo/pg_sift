@@ -60,9 +60,7 @@ pub fn isolate_ranges(
     while i < ksample.len() {
         let mut j = i;
         let k = ksample[i];
-        while j < ksample.len() && ksample[j] == k {
-            j += 1;
-        }
+        j += ksample[j..].iter().take_while(|&&v| v == k).count();
         runs.push(KeyRun {
             key: k,
             count: (j - i) as u32,

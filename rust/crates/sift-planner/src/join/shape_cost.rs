@@ -25,10 +25,10 @@ pub(crate) fn resolve_fact_probe_atts(
     fact_relid: u32,
     dims: &[ProbeAttDim],
     allow_range: bool,
-    atts_out: &mut [i16],
+    atts_dst: &mut [i16],
 ) {
-    let nd = dims.len().min(atts_out.len());
-    for (d, slot) in atts_out.iter_mut().enumerate().take(nd) {
+    let nd = dims.len().min(atts_dst.len());
+    for (d, slot) in atts_dst.iter_mut().enumerate().take(nd) {
         let jd = &dims[d];
         let mode_ok = jd.mode == SAGG_J_INNER_EQUI
             || jd.mode == SAGG_J_SEMI_EQUI
@@ -84,7 +84,7 @@ pub fn resolve_fact_probe_atts_flat(
     probe0_attno: &[i16],
     probe0_role: &[i32],
     allow_range: bool,
-    atts_out: &mut [i16],
+    atts_dst: &mut [i16],
 ) {
     let nd = modes
         .len()
@@ -108,7 +108,7 @@ pub fn resolve_fact_probe_atts_flat(
             probe0_role: probe0_role[i],
         })
         .collect();
-    resolve_fact_probe_atts(fact_relid, &dims, allow_range, atts_out);
+    resolve_fact_probe_atts(fact_relid, &dims, allow_range, atts_dst);
 }
 
 /// Pure predicate matching `existence_dim` in `shape.c`.

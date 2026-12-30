@@ -101,11 +101,11 @@ pub fn match_reused_partlists(
     src_ht: Option<(&[u32], u32)>,
     new_part_ids: &[u64],
     new_gens: &[u64],
-    match_out: &mut [i32],
-    reused_out: &mut [bool],
+    match_dst: &mut [i32],
+    reused_dst: &mut [bool],
 ) {
-    match_out.fill(-1);
-    reused_out.fill(false);
+    match_dst.fill(-1);
+    reused_dst.fill(false);
     if src_part_ids.is_empty() {
         return;
     }
@@ -115,8 +115,8 @@ pub fn match_reused_partlists(
                 && k < src_gens.len()
                 && src_gens[k] == new_gens[i]
             {
-                match_out[i] = k as i32;
-                reused_out[k] = true;
+                match_dst[i] = k as i32;
+                reused_dst[k] = true;
             }
         }
         return;
@@ -124,8 +124,8 @@ pub fn match_reused_partlists(
     for i in 0..new_part_ids.len() {
         for k in 0..src_part_ids.len() {
             if src_part_ids[k] == new_part_ids[i] && src_gens[k] == new_gens[i] {
-                match_out[i] = k as i32;
-                reused_out[k] = true;
+                match_dst[i] = k as i32;
+                reused_dst[k] = true;
                 break;
             }
         }
@@ -216,17 +216,17 @@ pub fn match_next_scope_maps(
     old_gens: &[u64],
     new_ords: &[u16],
     new_gens: &[u64],
-    out_old_idx: &mut [i32],
+    dst_old_idx: &mut [i32],
 ) {
-    out_old_idx.fill(-1);
+    dst_old_idx.fill(-1);
     let mut k = 0usize;
     let nold = old_loaded.len().min(old_ords.len()).min(old_gens.len());
-    for i in 0..new_ords.len().min(new_gens.len()).min(out_old_idx.len()) {
+    for i in 0..new_ords.len().min(new_gens.len()).min(dst_old_idx.len()) {
         while k < nold && (!old_loaded[k] || old_ords[k] < new_ords[i]) {
             k += 1;
         }
         if k < nold && old_ords[k] == new_ords[i] && old_gens[k] == new_gens[i] {
-            out_old_idx[i] = k as i32;
+            dst_old_idx[i] = k as i32;
             k += 1;
         }
     }

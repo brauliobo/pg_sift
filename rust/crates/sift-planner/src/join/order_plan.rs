@@ -149,16 +149,16 @@ pub fn td_schedule_dims(
     base_after: &[u32],
     pre_masks: &[u32],
     has_post_drop: &[bool],
-    order_out: &mut [i32],
-    pos_out: &mut [i32],
-    stages_out: &mut [i32],
+    order_dst: &mut [i32],
+    pos_dst: &mut [i32],
+    stages_dst: &mut [i32],
 ) -> Option<i32> {
     let mut after = [0u32; 32];
     after[..nmain].copy_from_slice(&base_after[..nmain]);
     let nt = pre_masks
         .len()
         .min(has_post_drop.len())
-        .min(stages_out.len());
+        .min(stages_dst.len());
     for t in 0..nt {
         if !has_post_drop[t] {
             continue;
@@ -174,22 +174,22 @@ pub fn td_schedule_dims(
             }
         }
     }
-    if !topo_sort_main_dims(nmain, &after, order_out, pos_out) {
+    if !topo_sort_main_dims(nmain, &after, order_dst, pos_dst) {
         return None;
     }
     let mut min_stage = nmain as i32;
     for t in 0..nt {
         if !has_post_drop[t] {
-            stages_out[t] = nmain as i32;
+            stages_dst[t] = nmain as i32;
             continue;
         }
         let mut stage = 0i32;
-        for (d, &p) in pos_out.iter().enumerate().take(nmain) {
+        for (d, &p) in pos_dst.iter().enumerate().take(nmain) {
             if ((pre_masks[t] >> d) & 1) != 0 {
                 stage = stage.max(p + 1);
             }
         }
-        stages_out[t] = stage;
+        stages_dst[t] = stage;
         min_stage = min_stage.min(stage);
     }
     Some(min_stage)

@@ -66,8 +66,7 @@ fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
                 for (o, &i) in out[..safe].iter_mut().zip(&sel[..safe]) {
                     let bit = i as usize * width;
                     let b = bit >> 3;
-                    let raw = (u128::from_le_bytes(src[b..b + 16].try_into().unwrap()) >> (bit & 7))
-                        as u64;
+                    let raw = (super::codec::load_le_u128(src, b) >> (bit & 7)) as u64;
                     *o = base.wrapping_add(raw & mask);
                 }
                 for (o, &i) in out[safe..].iter_mut().zip(&sel[safe..]) {
@@ -75,7 +74,8 @@ fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
                     let b = bit >> 3;
                     let mut tail = [0u8; 16];
                     tail[..src.len() - b].copy_from_slice(&src[b..]);
-                    *o = base.wrapping_add(((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask);
+                    *o =
+                        base.wrapping_add(((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask);
                 }
             }
         }
@@ -125,17 +125,16 @@ fn decode_u64_sparse_inner(
             }
             let (data, mut p, mut pos, mut si) = (sp.rest(), 0usize, 0usize, 0usize);
             for _ in 0..nruns {
-                let (raw_v, run) =
-                    if p + 2 <= data.len() && data[p] < 0x80 && data[p + 1] < 0x80 {
-                        let pair = (u64::from(data[p]), usize::from(data[p + 1]));
-                        p += 2;
-                        pair
-                    } else {
-                        let mut sub = Span::new(&data[p..]);
-                        let pair = (sub.read_varint()?, sub.read_varint32()? as usize);
-                        p += sub.pos();
-                        pair
-                    };
+                let (raw_v, run) = if p + 2 <= data.len() && data[p] < 0x80 && data[p + 1] < 0x80 {
+                    let pair = (u64::from(data[p]), usize::from(data[p + 1]));
+                    p += 2;
+                    pair
+                } else {
+                    let mut sub = Span::new(&data[p..]);
+                    let pair = (sub.read_varint()?, sub.read_varint32()? as usize);
+                    p += sub.pos();
+                    pair
+                };
                 if run == 0 || run > n - pos {
                     return None;
                 }
@@ -302,8 +301,7 @@ fn decode_u64_sparse_inner(
                             let lim = target.min(safe);
                             while k < lim {
                                 let b = bit >> 3;
-                                let raw = (u128::from_le_bytes(src[b..b + 16].try_into().unwrap())
-                                    >> (bit & 7)) as u64;
+                                let raw = (super::codec::load_le_u128(src, b) >> (bit & 7)) as u64;
                                 val = val.wrapping_add(raw & mask);
                                 bit += width;
                                 k += 1;

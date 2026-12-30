@@ -132,8 +132,7 @@ pub fn find_tagged_index(
     mut matches: impl FnMut(usize) -> bool,
 ) -> Option<usize> {
     let want = u64::from(want_tag).wrapping_mul(TAG_ONES);
-    let mut w = 0usize;
-    while w < n {
+    for w in (0..n).step_by(8) {
         let word = if w + 8 <= tags.len() {
             let mut buf = [0u8; 8];
             buf.copy_from_slice(&tags[w..w + 8]);
@@ -154,7 +153,6 @@ pub fn find_tagged_index(
             }
             hit &= hit - 1;
         }
-        w += 8;
     }
     None
 }

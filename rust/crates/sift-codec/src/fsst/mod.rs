@@ -303,23 +303,23 @@ impl FsstTable {
         &self,
         enc: &[u8],
         off: &[u32],
-        out_bytes: &mut Vec<u8>,
-        out_off: &mut Vec<u32>,
+        dst_bytes: &mut Vec<u8>,
+        dst_off: &mut Vec<u32>,
     ) -> Result<(), SiftError> {
         if off.is_empty() {
             return Err(corrupt("FSST batch offsets empty"));
         }
-        out_off.clear();
-        out_off.reserve(off.len());
-        out_off.push(out_bytes.len() as u32);
+        dst_off.clear();
+        dst_off.reserve(off.len());
+        dst_off.push(dst_bytes.len() as u32);
         for pair in off.windows(2) {
             let s = pair[0] as usize;
             let e = pair[1] as usize;
             if e < s || e > enc.len() {
                 return Err(corrupt("FSST batch offsets invalid or out of bounds"));
             }
-            self.decode(&enc[s..e], out_bytes)?;
-            out_off.push(out_bytes.len() as u32);
+            self.decode(&enc[s..e], dst_bytes)?;
+            dst_off.push(dst_bytes.len() as u32);
         }
         Ok(())
     }

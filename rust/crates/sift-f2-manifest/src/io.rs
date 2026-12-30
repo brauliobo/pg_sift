@@ -131,11 +131,12 @@ pub(crate) fn decode_fixed_entries<T, F>(
 where
     F: FnMut(&[u8]) -> Result<T, SiftError>,
 {
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        let off = hdr_size + i * item_size;
-        out.push(decode(&payload[off..off + item_size])?);
-    }
+    let out: Vec<_> = (0..count)
+        .map(|i| {
+            let off = hdr_size + i * item_size;
+            decode(&payload[off..off + item_size])
+        })
+        .collect::<Result<_, _>>()?;
     Ok(out)
 }
 
@@ -368,10 +369,11 @@ pub fn decode_extlist_page(
             "Block {blk}: the extent list of part {part_gen} is damaged."
         )));
     }
-    let mut out = Vec::with_capacity(cnt);
-    for i in 0..cnt {
-        let off = SIFT_EXTLIST_HDR_SIZE + i * 8;
-        out.push((le::u32_at(payload, off), le::u32_at(payload, off + 4)));
-    }
+    let out: Vec<_> = (0..cnt)
+        .map(|i| {
+            let off = SIFT_EXTLIST_HDR_SIZE + i * 8;
+            (le::u32_at(payload, off), le::u32_at(payload, off + 4))
+        })
+        .collect();
     Ok((next_blk, out))
 }

@@ -252,9 +252,7 @@ pub fn rte_numeric_path_checked<H: JsonbCheckHost>(
     path: PgPtr,
 ) -> Result<bool, H::Err> {
     let conjs = h.rte_check_conjuncts(rte)?;
-    let n = h.list_len(conjs)?;
-    for i in 0..n {
-        let conj = h.list_nth(conjs, i)?;
+    for conj in h.list_items(conjs)? {
         if path_check_matches(h, conj, attno, path)?
             || (h.list_len(path)? > 0 && is_typeof_match(h, conj, attno, path, "number")?)
         {
@@ -281,9 +279,7 @@ pub fn rte_typeof_path_checked<H: JsonbCheckHost>(
         return Ok(false);
     }
     let conjs = h.rte_check_conjuncts(rte)?;
-    let n = h.list_len(conjs)?;
-    for i in 0..n {
-        let conj = h.list_nth(conjs, i)?;
+    for conj in h.list_items(conjs)? {
         if typeof_expr_conj_matches(h, conj, attno, path, want_type)? {
             return Ok(true);
         }
@@ -412,9 +408,7 @@ pub fn query_has_jsonb_srf<H: JsonbCheckHost>(h: &mut H, q: PgPtr) -> Result<boo
         return Ok(false);
     }
     let rt = h.query_rtable(q)?;
-    let n = h.list_len(rt)?;
-    for i in 0..n {
-        let rte = h.list_nth(rt, i)?;
+    for rte in h.list_items(rt)? {
         let info = h.rte_info(0, rte)?;
         if info.kind == RTEK_SUBQUERY
             && info.subquery != 0
@@ -455,9 +449,7 @@ pub fn strip_checked_srfs_query<H: JsonbCheckHost>(
     let copied = h.list_copy(stack)?;
     let cur_stack = h.list_cons(q, copied)?;
     let rt = h.query_rtable(q)?;
-    let n = h.list_len(rt)?;
-    for i in 0..n {
-        let rte = h.list_nth(rt, i)?;
+    for rte in h.list_items(rt)? {
         let info = h.rte_info(0, rte)?;
         if info.kind == RTEK_SUBQUERY && info.subquery != 0 {
             strip_checked_srfs_query(h, info.subquery, cur_stack, cx)?;

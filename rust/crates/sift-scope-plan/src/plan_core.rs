@@ -79,10 +79,10 @@ pub const fn rows_counted_ok(
 pub fn order_like_target_perm(
     target_matches: &[i32],
     cols_in: &[i32],
-    perm_out: &mut [i32],
-    cols_out: &mut [i32],
+    perm_dst: &mut [i32],
+    cols_dst: &mut [i32],
 ) -> usize {
-    let ncols = cols_in.len().min(perm_out.len()).min(cols_out.len());
+    let ncols = cols_in.len().min(perm_dst.len()).min(cols_dst.len());
     if ncols == 0 {
         return 0;
     }
@@ -93,16 +93,16 @@ pub fn order_like_target_perm(
             let i = idx as usize;
             if !taken[i] {
                 taken[i] = true;
-                perm_out[n] = i as i32;
-                cols_out[n] = cols_in[i];
+                perm_dst[n] = i as i32;
+                cols_dst[n] = cols_in[i];
                 n += 1;
             }
         }
     }
     for i in 0..ncols {
         if !taken[i] {
-            perm_out[n] = i as i32;
-            cols_out[n] = cols_in[i];
+            perm_dst[n] = i as i32;
+            cols_dst[n] = cols_in[i];
             n += 1;
         }
     }

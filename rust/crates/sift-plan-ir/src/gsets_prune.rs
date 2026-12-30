@@ -290,7 +290,7 @@ impl GsetPruneGraph {
         out
     }
 
-    fn collect_rti_quals(&self, node_id: u32, rti: u32, quals_out: &mut Vec<u32>) -> bool {
+    fn collect_rti_quals(&self, node_id: u32, rti: u32, quals: &mut Vec<u32>) -> bool {
         let Some(node) = self.join_nodes.get(node_id as usize) else {
             return false;
         };
@@ -298,9 +298,9 @@ impl GsetPruneGraph {
             GsetJoinNode::RangeTblRef { rti: ref_rti } => *ref_rti == rti,
             GsetJoinNode::From { children, qual } => {
                 for &child in children {
-                    if self.collect_rti_quals(child, rti, quals_out) {
+                    if self.collect_rti_quals(child, rti, quals) {
                         if let Some(q) = qual {
-                            quals_out.push(*q);
+                            quals.push(*q);
                         }
                         return true;
                     }
@@ -313,19 +313,19 @@ impl GsetPruneGraph {
                 rarg,
                 qual,
             } => {
-                if self.collect_rti_quals(*larg, rti, quals_out) {
+                if self.collect_rti_quals(*larg, rti, quals) {
                     if let Some(q) = qual
                         && matches!(kind, GsetJoinKind::Inner | GsetJoinKind::Right)
                     {
-                        quals_out.push(*q);
+                        quals.push(*q);
                     }
                     return true;
                 }
-                if self.collect_rti_quals(*rarg, rti, quals_out) {
+                if self.collect_rti_quals(*rarg, rti, quals) {
                     if let Some(q) = qual
                         && matches!(kind, GsetJoinKind::Inner | GsetJoinKind::Left)
                     {
-                        quals_out.push(*q);
+                        quals.push(*q);
                     }
                     return true;
                 }
@@ -467,12 +467,10 @@ impl GsetPruneGraph {
             return None;
         }
 
-        let mut kept_indices = Vec::new();
-        for (idx, set) in q.expanded_sets.iter().enumerate() {
-            if req_refs.iter().all(|r| set.contains(r)) {
-                kept_indices.push(idx as u32);
-            }
-        }
+        let kept_indices: Vec<_> = (q.expanded_sets.iter().enumerate())
+            .into_iter()
+            .filter_map(|(idx, set)| (req_refs.iter().all(|r| set.contains(r))).then(|| idx as u32))
+            .collect();
         if kept_indices.is_empty() || kept_indices.len() == q.expanded_sets.len() {
             return None;
         }

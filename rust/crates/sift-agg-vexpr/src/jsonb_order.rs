@@ -371,8 +371,7 @@ fn filter_quiet<H: JsonOrderHost>(
     if m.has_ext && m.ext_jexpr != 0 && h.contain_leaked_vars(m.ext_jexpr)? {
         return Ok(false);
     }
-    for i in 0..h.list_len(m.pgexpr_list)? {
-        let item = h.list_nth(m.pgexpr_list, i)?;
+    for item in h.list_items(m.pgexpr_list)? {
         let expr = h.list_nth(item, 0)?;
         if h.expr_kind(expr)? == EK_OP {
             let oi = h.op_or_func_info(expr)?;
@@ -416,9 +415,7 @@ fn filter_arm_always<H: JsonOrderHost>(
 ) -> Result<bool, H::Err> {
     if h.expr_kind(q)? == EK_BOOL_OR {
         let args = h.bool_args(q)?;
-        let n = h.list_len(args)?;
-        for i in 0..n {
-            let arm = h.list_nth(args, i)?;
+        for arm in h.list_items(args)? {
             if !filter_arm_always(h, p, ext_nrcol, arm, guarded)? {
                 return Ok(false);
             }
@@ -453,8 +450,7 @@ fn filter_leaves<H: JsonOrderHost>(
         if !all.leaves.is_subset(&alw.leaves) {
             let mut arms_ok = conj_ok && filter_quiet(h, m, (i + 1) as i32)?;
             if arms_ok {
-                for j in 0..h.list_len(quals)? {
-                    let q = h.list_nth(quals, j)?;
+                for q in h.list_items(quals)? {
                     if !filter_arm_always(h, p, m.ext_nrcol, q, guarded)? {
                         arms_ok = false;
                         break;
@@ -506,8 +502,7 @@ fn join_exprs_computed<H: JsonOrderHost>(
     exprs: PgPtr,
     allow_lazy: bool,
 ) -> Result<bool, H::Err> {
-    for i in 0..h.list_len(exprs)? {
-        let e = h.list_nth(exprs, i)?;
+    for e in h.list_items(exprs)? {
         if !h.expr_short_circuits(e)? {
             continue;
         }
@@ -625,10 +620,8 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
             other.insert(rd);
         }
     }
-    let npg = h.list_len(m.pgexpr_list)?;
     for pass in 0..2 {
-        for idx in 0..npg {
-            let item = h.list_nth(m.pgexpr_list, idx)?;
+        for item in h.list_items(m.pgexpr_list)? {
             let expr = h.list_nth(item, 0)?;
             let ints = h.list_nth(item, 1)?;
             let mut alw = ReadAcc {
@@ -669,8 +662,7 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
     let mut all_casts_batch = m.has_xseed && m.xseed_unnest && m.raise_after_quals;
     let nbase = h.list_len(m.base_rinfos)?;
     let mut base_rinfos = Vec::with_capacity(nbase);
-    for i in 0..nbase {
-        let ri = h.list_nth(m.base_rinfos, i)?;
+    for ri in h.list_items(m.base_rinfos)? {
         base_rinfos.push(ri);
         let (pseudo, clause, _, is_batch, _) = h.ri_info(p, ri)?;
         if pseudo {
@@ -813,8 +805,7 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
         if !m.raise_after_quals {
             return Ok(false);
         }
-        for i in 0..nvqual {
-            let q = h.list_nth(m.vqual_list, i)?;
+        for q in h.list_items(m.vqual_list)? {
             let mut lr = ReadAcc::plain();
             expr_leaves_acc(h, p, m.ext_nrcol, q, &mut lr)?;
             if lr.leaves.is_empty() && h.contain_leaked_vars(q)? {

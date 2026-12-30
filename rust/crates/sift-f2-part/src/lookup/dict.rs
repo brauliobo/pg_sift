@@ -82,16 +82,16 @@ pub fn extract_bypass_column(
     isnull: Option<&[bool]>,
     tags: Option<&[u8]>,
     nrows: usize,
-    bnull_out: &mut [bool],
-    bval_out: &mut [i64],
+    bnull_dst: &mut [bool],
+    bval_dst: &mut [i64],
 ) {
-    let n = nrows.min(bnull_out.len()).min(bval_out.len());
+    let n = nrows.min(bnull_dst.len()).min(bval_dst.len());
     for row in 0..n {
         let is_n = isnull.is_some_and(|sl| sl[row]);
         let tag = tags.map_or(0, |sl| sl[row]);
         let bypass = key_row_present(is_n, tag);
-        bnull_out[row] = !bypass;
-        bval_out[row] = i64::from(bypass);
+        bnull_dst[row] = !bypass;
+        bval_dst[row] = i64::from(bypass);
     }
 }
 

@@ -320,10 +320,10 @@ fn eval_dim_guards<H: JoinHost>(
         nmain: eff_nmain,
         nodes: Vec::new(),
     };
-    let mut roots = Vec::with_capacity(paths.len());
-    for p in paths {
-        roots.push(flatten_guard_path(h, &mut cx, p)?);
-    }
+    let roots: Vec<_> = (paths)
+        .into_iter()
+        .map(|p| Ok(flatten_guard_path(h, &mut cx, p)?))
+        .collect::<Result<_, _>>()?;
     let need_blk = h.ext0(DG_EXT_GUARD_TREE_META, root, 0, 6)?[0] != 0;
     let mut node_u64 = Vec::with_capacity(cx.nodes.len() * 2);
     for n in &cx.nodes {
@@ -351,10 +351,9 @@ pub fn shape_dim_guards<H: JoinHost>(
     d: usize,
 ) -> Result<(bool, u32, u32), H::Error> {
     let hdr = h.shape_hdr(sh)?;
-    let mut dims = Vec::with_capacity(hdr.nd);
-    for i in 0..hdr.nd {
-        dims.push(load_shape_guard_dim(h, sh, i)?);
-    }
+    let dims: Vec<_> = (0..hdr.nd)
+        .map(|i| Ok(load_shape_guard_dim(h, sh, i)?))
+        .collect::<Result<_, _>>()?;
     let dim_rels_bms = dims[d].rels_bms;
     eval_dim_guards(h, root, out, dim_rels_bms, dims, hdr.eff_nmain())
 }
@@ -373,10 +372,9 @@ pub fn raw_dim_guards<H: JoinHost>(
         let gm = h.ext0(DG_EXT_GUARD_TREE_META, dims_ptr, 0, 100 + i as i32)?;
         let rels_bms = gm[0];
         let nkeys = ((gm[1] >> 16) & 0xff) as usize;
-        let mut keys = Vec::with_capacity(nkeys);
-        for k in 0..nkeys {
-            keys.push(h.ext0(DG_EXT_GUARD_TREE_META, dims_ptr, k as u64, 200 + i as i32)?[0]);
-        }
+        let keys: Vec<_> = (0..nkeys)
+            .map(|k| Ok(h.ext0(DG_EXT_GUARD_TREE_META, dims_ptr, k as u64, 200 + i as i32)?[0]))
+            .collect::<Result<_, _>>()?;
         dims.push(GuardDimInfo {
             rels: h.bms_read(rels_bms)?,
             rels_bms,

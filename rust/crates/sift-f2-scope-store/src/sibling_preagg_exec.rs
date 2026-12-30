@@ -326,11 +326,12 @@ fn decode_group_input(cell: &[u8], cfg: &PreaggGranWireCfg) -> Option<PreaggGrou
     }
     let row_count = u64::from_le_bytes(cell[0..8].try_into().ok()?);
     let dim_null_mask = u16::from_le_bytes(cell[8..10].try_into().ok()?);
-    let mut keys = Vec::with_capacity(cfg.cd_ndims);
-    for d in 0..cfg.cd_ndims {
-        let ko = 16 + d * 8;
-        keys.push(i64::from_le_bytes(cell[ko..ko + 8].try_into().ok()?));
-    }
+    let keys: Vec<_> = (0..cfg.cd_ndims)
+        .map(|d| {
+            let ko = 16 + d * 8;
+            cell[ko..ko + 8].try_into().ok().map(i64::from_le_bytes)
+        })
+        .collect::<Option<_>>()?;
     let mut meas_bad = false;
     for m in 0..cfg.scope_nmeas {
         let mi = cfg.meas_map[m];
@@ -458,11 +459,9 @@ pub fn decode_preagg_gran_cells(
     if cfg.cell_size == 0 || raw_cells.len() < ncells.checked_mul(cfg.cell_size)? {
         return None;
     }
-    let mut groups = Vec::with_capacity(ncells);
-    for c in 0..ncells {
-        let cell = &raw_cells[c * cfg.cell_size..(c + 1) * cfg.cell_size];
-        groups.push(decode_group_input(cell, cfg)?);
-    }
+    let groups: Vec<_> = (0..ncells)
+        .map(|c| decode_group_input(&raw_cells[c * cfg.cell_size..(c + 1) * cfg.cell_size], cfg))
+        .collect::<Option<_>>()?;
     let dmap_usize: Vec<usize> = cfg.dim_map[..cfg.scope_ndims]
         .iter()
         .map(|&v| v.max(0) as usize)

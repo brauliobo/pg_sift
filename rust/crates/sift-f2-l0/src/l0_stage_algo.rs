@@ -294,9 +294,7 @@ pub fn stage_subxid_runs(subxids: &[u32]) -> Vec<(u32, usize)> {
     while r < subxids.len() {
         let sub = subxids[r];
         let mut end = r + 1;
-        while end < subxids.len() && subxids[end] == sub {
-            end += 1;
-        }
+        end += subxids[end..].iter().take_while(|&&v| v == sub).count();
         runs.push((sub, end - r));
         r = end;
     }

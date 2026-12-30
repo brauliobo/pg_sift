@@ -501,11 +501,12 @@ pub struct PreaggCell {
 
 impl PreaggCell {
     pub fn empty_for_cube(cd: &PreaggCubeDesc) -> Self {
-        let mut measures = Vec::with_capacity(usize::from(cd.nmeasures));
-        for m in 0..usize::from(cd.nmeasures) {
-            let mk = cd.meas_kind_at(m).unwrap_or(MeasKind::Int64);
-            measures.push(PreaggMeasure::default_for_kind(mk));
-        }
+        let measures: Vec<_> = (0..usize::from(cd.nmeasures))
+            .map(|m| {
+                let mk = cd.meas_kind_at(m).unwrap_or(MeasKind::Int64);
+                PreaggMeasure::default_for_kind(mk)
+            })
+            .collect();
         let has_bins = cd.bin_meas != 0;
         let per_fact = (cd.flags & SIFT_PCUBE_PER_FACT) != 0;
         let has_enum = per_fact && (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0;

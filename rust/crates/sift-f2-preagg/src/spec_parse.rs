@@ -397,10 +397,9 @@ pub fn find_missing_corr_dict_strings<'a>(
 
 /// Computes `old_dict -> new_dict` code remap by binary-searching each old entry in sorted `new_dict`.
 pub fn build_dict_remap(old_dict: &[&[u8]], new_dict: &[&[u8]]) -> Option<Vec<u32>> {
-    let mut remap = Vec::with_capacity(old_dict.len());
-    for &entry in old_dict {
-        let idx = new_dict.binary_search(&entry).ok()?;
-        remap.push(idx as u32);
-    }
+    let remap: Vec<_> = old_dict
+        .iter()
+        .map(|&entry| new_dict.binary_search(&entry).ok().map(|idx| idx as u32))
+        .collect::<Option<_>>()?;
     Some(remap)
 }

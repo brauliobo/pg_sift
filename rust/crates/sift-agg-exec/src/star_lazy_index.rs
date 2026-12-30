@@ -24,8 +24,8 @@ pub fn match_index_keys_at<F>(
     key_attnum: &[i16],
     key_typid: &[u32],
     key_coll: &[u32],
-    idx_col_out: &mut [i16],
-    eq_proc_out: &mut [u32],
+    idx_col_dst: &mut [i16],
+    eq_proc_dst: &mut [u32],
     mut resolve_eq_proc: F,
 ) -> bool
 where
@@ -37,8 +37,8 @@ where
         || indcollation.len() < offset + nkeys
         || key_typid.len() < nkeys
         || key_coll.len() < nkeys
-        || idx_col_out.len() < nkeys
-        || eq_proc_out.len() < nkeys
+        || idx_col_dst.len() < nkeys
+        || eq_proc_dst.len() < nkeys
         || nkeys > 32
     {
         return false;
@@ -61,8 +61,8 @@ where
             if proc == 0 {
                 continue;
             }
-            idx_col_out[k] = (ic + 1) as i16;
-            eq_proc_out[k] = proc;
+            idx_col_dst[k] = (ic + 1) as i16;
+            eq_proc_dst[k] = proc;
             used |= 1u32 << c;
             found = true;
             break;

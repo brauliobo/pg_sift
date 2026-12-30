@@ -263,20 +263,20 @@ pub struct DeriveVecBits<'a> {
 pub fn combine_derive_validity(
     used: &[DeriveVecBits<'_>],
     n: usize,
-    out_valid: &mut [u64; VEC_WORDS],
+    dst_valid: &mut [u64; VEC_WORDS],
     out_nan: &mut [u64; VEC_WORDS],
 ) -> (bool, bool) {
     let words = n.div_ceil(64).min(VEC_WORDS);
     let mut known = [0u64; VEC_WORDS];
     let mut nan_any = [0u64; VEC_WORDS];
-    *out_valid = [0u64; VEC_WORDS];
-    for w in out_valid.iter_mut().take(words) {
+    *dst_valid = [0u64; VEC_WORDS];
+    for w in dst_valid.iter_mut().take(words) {
         *w = !0u64;
     }
     if (n & 63) != 0 && words > 0 {
-        out_valid[words - 1] = (1u64 << (n & 63)) - 1;
+        dst_valid[words - 1] = (1u64 << (n & 63)) - 1;
     }
-    known[..words].copy_from_slice(&out_valid[..words]);
+    known[..words].copy_from_slice(&dst_valid[..words]);
 
     let mut all_valid = true;
     for u in used {
@@ -287,7 +287,7 @@ pub fn combine_derive_validity(
             let nan = u.nan.and_then(|s| s.get(w).copied()).unwrap_or(0);
             if let Some(vs) = u.valid {
                 let vw = vs.get(w).copied().unwrap_or(0);
-                out_valid[w] &= vw;
+                dst_valid[w] &= vw;
                 known[w] &= vw | nan;
             }
             nan_any[w] |= nan;

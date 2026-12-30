@@ -621,9 +621,7 @@ pub fn write_v4_dir_io<
         )?
     };
 
-    let (out_v4_flags, out_fan) = if validate
-        && let Some((_, om)) = &old_meta
-    {
+    let (out_v4_flags, out_fan) = if validate && let Some((_, om)) = &old_meta {
         (om.v4_flags, om.fan)
     } else {
         (V4_FLAG_LEAF_HASH, V4_BRANCH_CAP_V2)
@@ -654,10 +652,9 @@ pub fn write_v4_dir_io<
                 allow_lz4,
             );
         }
-        let mut buf = Vec::with_capacity(meta.nrecords);
-        for i in 0..meta.nrecords {
-            buf.push(cur.get_raw(i)?);
-        }
+        let buf: Vec<_> = (0..meta.nrecords)
+            .map(|i| cur.get_raw(i))
+            .collect::<Result<_, _>>()?;
         let (packed, bytes) =
             pack_raw_records_scratch(&mut scratch, &buf, V4_ROOT_LEAF_PAYLOAD, allow_lz4, lz4)?;
         return write_single_v4_root_leaf(
@@ -739,9 +736,15 @@ pub fn write_v4_dir_io<
         flush_batch(host, &mut pending_blks, &mut pending_imgs)?;
     }
 
-    let old_branch_arg = old_meta
-        .as_ref()
-        .map(|(o, om)| (om.count.as_slice(), om.offset.as_slice(), om.levels, om.fan, o.blocks));
+    let old_branch_arg = old_meta.as_ref().map(|(o, om)| {
+        (
+            om.count.as_slice(),
+            om.offset.as_slice(),
+            om.levels,
+            om.fan,
+            o.blocks,
+        )
+    });
     write_v4_branches(
         host,
         meta,

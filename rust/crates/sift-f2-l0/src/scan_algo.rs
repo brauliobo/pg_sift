@@ -516,16 +516,16 @@ pub fn apply_dead_to_live(
     active: &[u64],
     dead: Option<&[u64]>,
     nwords: usize,
-    live_out: &mut [u64],
+    live_dst: &mut [u64],
 ) {
-    let nw = nwords.min(active.len()).min(live_out.len());
+    let nw = nwords.min(active.len()).min(live_dst.len());
     match dead {
         Some(dl) => {
             for w in 0..nw.min(dl.len()) {
-                live_out[w] = active[w] & !dl[w];
+                live_dst[w] = active[w] & !dl[w];
             }
         }
-        None => live_out[..nw].copy_from_slice(&active[..nw]),
+        None => live_dst[..nw].copy_from_slice(&active[..nw]),
     }
 }
 
@@ -702,20 +702,20 @@ pub fn extract_mask_rows(
     tids: &[u64],
     nrows: usize,
     mut is_pdel: impl FnMut(u64) -> bool,
-    out_rows: &mut [u16],
+    dst_rows: &mut [u16],
     mut out_yes: Option<&mut [bool]>,
 ) -> usize {
     let nw = nrows.div_ceil(64).min(mask.len());
     let mut cnt = 0usize;
     for (w, &word) in mask.iter().take(nw).enumerate() {
         let mut bits = word;
-        while bits != 0 && cnt < out_rows.len() {
+        while bits != 0 && cnt < dst_rows.len() {
             let tz = bits.trailing_zeros() as usize;
             let r = w * 64 + tz;
             if r < nrows {
                 let skip = r < tids.len() && is_pdel(tids[r]);
                 if !skip {
-                    out_rows[cnt] = r as u16;
+                    dst_rows[cnt] = r as u16;
                     if let Some(ref mut dy) = out_yes
                         && cnt < dy.len()
                     {
@@ -737,11 +737,11 @@ pub fn filter_slab_live_rows(
     tids: &[u64],
     bmask: Option<&[u64]>,
     mut is_pdel: impl FnMut(u64) -> bool,
-    out_rows: &mut [i32],
+    dst_rows: &mut [i32],
 ) -> usize {
     let mut cnt = 0usize;
     for (r, &tid) in tids.iter().enumerate() {
-        if cnt >= out_rows.len() {
+        if cnt >= dst_rows.len() {
             break;
         }
         if is_pdel(tid) {
@@ -753,7 +753,7 @@ pub fn filter_slab_live_rows(
                 continue;
             }
         }
-        out_rows[cnt] = r as i32;
+        dst_rows[cnt] = r as i32;
         cnt += 1;
     }
     cnt

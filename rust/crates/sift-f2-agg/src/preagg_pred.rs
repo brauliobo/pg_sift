@@ -132,10 +132,10 @@ pub fn vq_intersect_spans(
     a_lo: &[i64],
     a_hi: &[i64],
     b: &[VqSpan],
-    out_lo: &mut [i64],
-    out_hi: &mut [i64],
+    dst_lo: &mut [i64],
+    dst_hi: &mut [i64],
 ) -> Option<usize> {
-    let max_spans = out_lo.len().min(out_hi.len());
+    let max_spans = dst_lo.len().min(dst_hi.len());
     let na = a_lo.len().min(a_hi.len());
     let mut tmp = Vec::with_capacity(max_spans);
     let (mut ia, mut ib) = (0usize, 0usize);
@@ -156,8 +156,8 @@ pub fn vq_intersect_spans(
     }
     let m = vq_merge_spans(&mut tmp);
     for (i, sp) in tmp.iter().take(m).enumerate() {
-        out_lo[i] = sp.lo;
-        out_hi[i] = sp.hi;
+        dst_lo[i] = sp.lo;
+        dst_hi[i] = sp.hi;
     }
     Some(m)
 }

@@ -348,10 +348,9 @@ fn read_fact_enum_header(
     if dict_n > n * SIFT_PAG_ENUM_SLOTS || dict_n > sp.remaining() / 8 {
         return Err(corrupt("invalid fact enum dict size"));
     }
-    let mut dict = Vec::with_capacity(dict_n);
-    for _ in 0..dict_n {
-        dict.push(sp.read_u64_le().ok_or_else(|| corrupt("fact enum dict"))?);
-    }
+    let dict: Vec<_> = (0..dict_n)
+        .map(|_| sp.read_u64_le().ok_or_else(|| corrupt("fact enum dict")))
+        .collect::<Result<_, _>>()?;
     Ok((slot_mask, nn_eq_cnt_mask, dict))
 }
 

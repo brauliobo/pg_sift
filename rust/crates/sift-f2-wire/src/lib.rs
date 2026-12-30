@@ -145,7 +145,7 @@ macro_rules! impl_seq_wire_codec {
             pub fn decode(src: &[u8]) -> Self {
                 let mut r = $crate::le::WireReader::raw(src);
                 Self {
-                    $($field: r.read().unwrap(),)*
+                    $($field: r.read().unwrap_or_default(),)*
                 }
             }
         }

@@ -366,9 +366,8 @@ pub fn run_key_filter<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
     let mut nkeys = 0i32;
     let mut other = false;
 
-    let no = h.slist_len(outer)?;
-    for i in 0..no {
-        let clause = h.snode(h.slist_nth(outer, i)?, SN_RESTRICTINFO)?[0];
+    for item in h.slist_items(outer)? {
+        let clause = h.snode(item, SN_RESTRICTINFO)?[0];
         if let Some(r) = key_clause(h, p, key_type, leg_key, clause, false)? {
             rhs = r;
             nkeys += 1;
@@ -379,9 +378,7 @@ pub fn run_key_filter<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> {
             }
         }
     }
-    let ni = h.slist_len(inner)?;
-    for i in 0..ni {
-        let q = h.slist_nth(inner, i)?;
+    for q in h.slist_items(inner)? {
         if let Some(r) = key_clause(h, p, key_type, leg_key, q, true)? {
             rhs = r;
             nkeys += 1;
@@ -494,9 +491,8 @@ pub fn run_bin_filter<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
         }
         let mut acc = if boolop == 0 { 63 } else { 0 };
         let mut m0 = -1i32;
-        let narg = h.slist_len(be[0])?;
-        for i in 0..narg {
-            let Some((m, bm)) = run_bin_filter(h, p, h.slist_nth(be[0], i)?)? else {
+        for item in h.slist_items(be[0])? {
+            let Some((m, bm)) = run_bin_filter(h, p, item)? else {
                 return Ok(None);
             };
             if m0 >= 0 && m != m0 {

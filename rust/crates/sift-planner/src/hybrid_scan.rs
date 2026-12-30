@@ -260,8 +260,8 @@ pub fn hybrid_fold_partition_masks(
     live_in: &[u64],
     maybe_in: Option<&[u64]>,
     recheck_all: bool,
-    live_out: &mut [u64],
-    maybe_out: &mut [u64],
+    live_dst: &mut [u64],
+    maybe_dst: &mut [u64],
 ) {
     for w in 0..live_in.len() {
         let m = if recheck_all {
@@ -271,8 +271,8 @@ pub fn hybrid_fold_partition_masks(
         } else {
             0
         };
-        maybe_out[w] = m;
-        live_out[w] = live_in[w] & !m;
+        maybe_dst[w] = m;
+        live_dst[w] = live_in[w] & !m;
     }
 }
 

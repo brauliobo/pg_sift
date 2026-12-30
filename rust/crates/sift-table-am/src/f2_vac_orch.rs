@@ -263,11 +263,12 @@ pub fn run_vac_full<H: F2VacFullHost>(host: &mut H) -> Result<(), H::Err> {
                 host.vac_collect_part(i)?;
             }
             let (idef, asw) = host.vac_flush_orphans()?;
-            let mut ord: Vec<(i32, u64)> = Vec::with_capacity(init.nparts.max(0) as usize);
-            for i in 0..init.nparts {
-                let oldest = host.vac_part_oldest(i)?;
-                ord.push((i, oldest));
-            }
+            let mut ord: Vec<(i32, u64)> = (0..init.nparts)
+                .map(|i| {
+                    let oldest = host.vac_part_oldest(i)?;
+                    Ok((i, oldest))
+                })
+                .collect::<Result<_, _>>()?;
             sort_parts_by_held(&mut ord);
             let mut set = init.old_fx;
             let mut pub_fx = ord.first().map_or(init.old_fx, |x| x.1);
@@ -399,9 +400,7 @@ pub fn select_granule_dead_rows(
     }
     let mut dv_pos = 0usize;
     for r in 0..nrows {
-        while dv_pos < dv_rows.len() && dv_rows[dv_pos] < r {
-            dv_pos += 1;
-        }
+        dv_pos += dv_rows[dv_pos..].iter().take_while(|&&v| v < r).count();
         let dv_dead = dv_pos < dv_rows.len()
             && dv_rows[dv_pos] == r
             && dv_xmax_removable(dv_xmaxs[dv_pos], old_x, &mut xid_did_commit);

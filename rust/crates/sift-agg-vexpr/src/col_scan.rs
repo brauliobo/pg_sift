@@ -136,8 +136,7 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
             if n == 0 {
                 return Ok(false);
             }
-            for i in 0..n {
-                let sub = h.list_nth(args, i)?;
+            for sub in h.list_items(args)? {
                 if !is_index_opfamily_clause(h, root, ix, sub, relid)? {
                     return Ok(false);
                 }

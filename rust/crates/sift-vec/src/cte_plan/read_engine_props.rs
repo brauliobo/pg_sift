@@ -33,9 +33,7 @@ impl ReadEngine {
         }
         let owner = self.stack[lvl];
         let ctes = h.qinfo2(owner)?[1];
-        let n = h.list_len(ctes)?;
-        for i in 0..n {
-            let cte = h.list_nth(ctes, i)?;
+        for cte in h.list_items(ctes)? {
             if (h.ast().cte_fields(cte, rte)?[0] & 8) != 0 {
                 return Ok(cte);
             }

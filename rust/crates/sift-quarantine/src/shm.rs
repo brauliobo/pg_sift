@@ -261,7 +261,7 @@ pub fn collect_rows_slices<T: QuarSlot>(
     shared_spill: Option<&[QuarKey]>,
     local_entries: Option<&[T]>,
     my_db: u32,
-    copy_out: &mut [T],
+    copy_dst: &mut [T],
     mut foreign_out: Option<&mut [T]>,
     mut spill_out: Option<&mut [QuarKey]>,
 ) -> (usize, usize, usize) {
@@ -275,8 +275,8 @@ pub fn collect_rows_slices<T: QuarSlot>(
                 continue;
             }
             if e.key().db == my_db {
-                if n < copy_out.len() {
-                    copy_out[n] = e;
+                if n < copy_dst.len() {
+                    copy_dst[n] = e;
                     n += 1;
                 }
             } else if let Some(ref mut fout) = foreign_out
@@ -293,8 +293,8 @@ pub fn collect_rows_slices<T: QuarSlot>(
         }
     } else if let Some(local) = local_entries {
         for &e in local {
-            if e.is_used() && e.key().db == my_db && n < copy_out.len() {
-                copy_out[n] = e;
+            if e.is_used() && e.key().db == my_db && n < copy_dst.len() {
+                copy_dst[n] = e;
                 n += 1;
             }
         }

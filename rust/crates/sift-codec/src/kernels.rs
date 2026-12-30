@@ -701,7 +701,7 @@ fn range_le_bytes<const W: usize>(src: &[u8], n: u32, lo: u64, span: u64, bits: 
                 1 => u64::from(c[0]),
                 2 => u64::from(u16::from_le_bytes([c[0], c[1]])),
                 4 => u64::from(u32::from_le_bytes([c[0], c[1], c[2], c[3]])),
-                _ => u64::from_le_bytes(c.try_into().unwrap()),
+                _ => u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]),
             };
             if v.wrapping_sub(l) & mask <= s {
                 m |= 1u64 << bit;

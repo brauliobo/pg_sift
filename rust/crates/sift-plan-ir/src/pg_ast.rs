@@ -198,6 +198,32 @@ pub trait PgAstRead {
     fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr;
     fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32;
     fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32;
+
+    #[inline]
+    fn list_items(&self, list: PgPtr) -> sift_host::StackVec<PgPtr, 16> {
+        (0..self.list_len(list))
+            .map(|i| self.list_nth(list, i))
+            .collect()
+    }
+
+    #[inline]
+    fn list_ints(&self, list: PgPtr) -> sift_host::StackVec<i32, 16> {
+        (0..self.list_len(list))
+            .map(|i| self.list_nth_int(list, i))
+            .collect()
+    }
+
+    #[inline]
+    fn list_oids(&self, list: PgPtr) -> sift_host::StackVec<u32, 16> {
+        (0..self.list_len(list))
+            .map(|i| self.list_nth_oid(list, i))
+            .collect()
+    }
+
+    #[inline]
+    fn list_pair(&self, list: PgPtr) -> Option<(PgPtr, PgPtr)> {
+        (self.list_len(list) == 2).then(|| (self.list_nth(list, 0), self.list_nth(list, 1)))
+    }
     fn bms_member(&self, bms: PgPtr, x: i32) -> bool;
     fn bms_empty(&self, bms: PgPtr) -> bool;
     fn bms_members(&self, bms: PgPtr) -> Vec<u32>;

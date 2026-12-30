@@ -419,9 +419,10 @@ impl GenSortState {
         let mut need_fb = false;
         for sid in 0..ng {
             let st = pos;
-            while pos < band.len() && band[pos].sid == sid as u32 {
-                pos += 1;
-            }
+            pos += band[pos..]
+                .iter()
+                .take_while(|v| v.sid == sid as u32)
+                .count();
             let g = bg[sid];
             if !g.active {
                 continue;

@@ -542,11 +542,9 @@ pub fn unpack_granule(cd: &PreaggCubeDesc, wire: &[u8]) -> Result<Vec<PreaggCell
     if ncells == 0 || (ncells as usize) > wire.len() {
         return Err(corrupt("invalid compact granule cell count"));
     }
-    let mut out = Vec::with_capacity(ncells as usize);
-    for _ in 0..ncells {
-        let c = unpack_cell(cd, &mut sp).ok_or_else(|| corrupt("malformed compact cell record"))?;
-        out.push(c);
-    }
+    let out: Vec<_> = (0..ncells)
+        .map(|_| unpack_cell(cd, &mut sp).ok_or_else(|| corrupt("malformed compact cell record")))
+        .collect::<Result<_, _>>()?;
     if !sp.is_empty() {
         return Err(corrupt("trailing bytes in compact granule"));
     }

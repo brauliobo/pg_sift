@@ -235,13 +235,12 @@ le::impl_wire_codec!(SiftColDeltaDirHdr, SIFT_CDDIR_HDR_SIZE, {
 impl SiftColDeltaDirHdr {
     #[inline]
     pub fn decode_le(b: &[u8]) -> Self {
-        Self::decode(b).expect("SiftColDeltaDirHdr slice >= 48 bytes")
+        Self::decode(b).unwrap_or_default()
     }
 
     #[inline]
     pub fn encode_le(self, b: &mut [u8]) {
-        self.encode(b)
-            .expect("SiftColDeltaDirHdr slice >= 48 bytes");
+        let _ = self.encode(b);
     }
 }
 
@@ -271,7 +270,7 @@ le::impl_wire_codec!(SiftColDeltaDirEntry, SIFT_CDDIR_ENTRY_SIZE, {
 impl SiftColDeltaDirEntry {
     #[inline]
     pub fn decode_le(b: &[u8]) -> Self {
-        Self::decode(b).expect("SiftColDeltaDirEntry slice >= 32 bytes")
+        Self::decode(b).unwrap_or_default()
     }
 }
 

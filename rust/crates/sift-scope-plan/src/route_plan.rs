@@ -216,42 +216,42 @@ pub fn rank_and_combine_routes(
     shares: &[f64],
     onces: &[bool],
     needs_join_share: &[bool],
-    order_out: &mut [i32],
+    order_dst: &mut [i32],
 ) -> (f64, bool) {
     let n = shares
         .len()
         .min(onces.len())
         .min(needs_join_share.len())
-        .min(order_out.len());
-    for (i, slot) in order_out.iter_mut().enumerate().take(n) {
+        .min(order_dst.len());
+    for (i, slot) in order_dst.iter_mut().enumerate().take(n) {
         *slot = i as i32;
     }
     for i in 1..n {
-        let cur = order_out[i];
+        let cur = order_dst[i];
         let cs = shares[cur as usize];
         let co = onces[cur as usize];
         let mut j = i;
         while j > 0 {
-            let prev = order_out[j - 1] as usize;
+            let prev = order_dst[j - 1] as usize;
             if route_cand_better(cs, co, shares[prev], onces[prev]) {
-                order_out[j] = order_out[j - 1];
+                order_dst[j] = order_dst[j - 1];
                 j -= 1;
             } else {
                 break;
             }
         }
-        order_out[j] = cur;
+        order_dst[j] = cur;
     }
     if n == 0 {
         return (1.0, false);
     }
-    let first = order_out[0] as usize;
+    let first = order_dst[0] as usize;
     if needs_join_share[first] {
         return (-1.0, true);
     }
     let mut share = shares[first];
     let mut clear_why = false;
-    for &idx in order_out.iter().take(n).skip(1) {
+    for &idx in order_dst.iter().take(n).skip(1) {
         let ns = shares[idx as usize];
         if ns < 1.0 {
             share = if share < 1.0 { share * ns } else { ns };

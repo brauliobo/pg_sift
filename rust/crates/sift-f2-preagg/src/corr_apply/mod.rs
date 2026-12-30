@@ -221,7 +221,7 @@ fn corr_dist_add_one(
     ref_in: PreaggDistRef,
     bytes: &[u8],
     val: i64,
-    out_dist: &mut Vec<u8>,
+    dst_dist: &mut Vec<u8>,
 ) -> Option<PreaggDistRef> {
     let mode = ref_in.mode & SIFT_PDIST_MODE_MASK;
     if mode == SIFT_PDIST_OVERFLOW {
@@ -241,7 +241,7 @@ fn corr_dist_add_one(
         }
         Err(idx) => pairs.insert(idx, (val, 1)),
     }
-    let mut kept = write_sorted_int_set(out_dist, pairs);
+    let mut kept = write_sorted_int_set(dst_dist, pairs);
     kept.mode |= SIFT_PDIST_PATCHED;
     Some(kept)
 }

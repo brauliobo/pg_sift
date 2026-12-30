@@ -316,11 +316,12 @@ pub fn run_piped_keeps_fact<H: PlanHost>(host: &H, p: u64) -> Result<bool, H::Er
         return Ok(false);
     }
     let ndims = pi[3] as usize;
-    let mut dims = Vec::with_capacity(ndims);
-    for d in 0..ndims {
-        let dr = host.ext0(CL_PIPED_INFO, p, d as u64, 1)?;
-        dims.push((dr[0], dr[1] != 0, dr[2] != 0, dr[3] != 0));
-    }
+    let dims: Vec<_> = (0..ndims)
+        .map(|d| {
+            let dr = host.ext0(CL_PIPED_INFO, p, d as u64, 1)?;
+            Ok((dr[0], dr[1] != 0, dr[2] != 0, dr[3] != 0))
+        })
+        .collect::<Result<_, _>>()?;
     Ok(piped_dims_keep_fact(&dims))
 }
 

@@ -206,8 +206,8 @@ impl WinSpillCodec {
         &self,
         payload: &[u8],
         out_tag: &mut u64,
-        out_states: &mut [u8],
-        out_cells: &mut [&mut [u8]],
+        dst_states: &mut [u8],
+        dst_cells: &mut [&mut [u8]],
         mut restore_datum: FR,
         mut alloc_long_str: FS,
     ) -> Result<(), E>
@@ -220,25 +220,25 @@ impl WinSpillCodec {
         for c in 0..self.ncols {
             let st = payload[pos];
             pos += 1;
-            out_states[c] = st;
+            dst_states[c] = st;
             let esz = self.esz[c];
-            out_cells[c][..esz].fill(0);
+            dst_cells[c][..esz].fill(0);
             if st != CELL_VALUE {
                 continue;
             }
             if self.types[c] == VEC_DATUM && !self.typbyval[c] {
                 let (d, consumed) = restore_datum(c, &payload[pos..])?;
-                out_cells[c][..8].copy_from_slice(&d.to_ne_bytes());
+                dst_cells[c][..8].copy_from_slice(&d.to_ne_bytes());
                 pos += consumed;
             } else {
-                out_cells[c][..esz].copy_from_slice(&payload[pos..pos + esz]);
+                dst_cells[c][..esz].copy_from_slice(&payload[pos..pos + esz]);
                 pos += esz;
                 if self.types[c] == VEC_STRVIEW {
-                    let slen = u32::from_ne_bytes(out_cells[c][0..4].try_into().unwrap_or([0; 4]))
+                    let slen = u32::from_ne_bytes(dst_cells[c][0..4].try_into().unwrap_or([0; 4]))
                         as usize;
                     if slen > INLINE_STR_MAX {
                         let ptr_u64 = alloc_long_str(c, &payload[pos..pos + slen])?;
-                        out_cells[c][8..16].copy_from_slice(&ptr_u64.to_ne_bytes());
+                        dst_cells[c][8..16].copy_from_slice(&ptr_u64.to_ne_bytes());
                         pos += slen;
                     }
                 }
@@ -256,7 +256,7 @@ impl WinSpillCodec {
         codes: &[i16],
         vals: &[u64],
         nulls: &[bool],
-        out_peers: &mut [i64],
+        dst_peers: &mut [i64],
         mut key_eq_cb: FEq,
         mut reset_prev_cx: FReset,
         mut copy_prev_cb: FCopy,
@@ -293,7 +293,7 @@ impl WinSpillCodec {
                     self.changes[k] += 1;
                 }
             }
-            out_peers[k] = self.changes[k];
+            dst_peers[k] = self.changes[k];
         }
         reset_prev_cx();
         for k in 0..n {

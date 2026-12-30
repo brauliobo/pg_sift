@@ -207,8 +207,7 @@ pub fn run_needs_materialization<H: CteHoistHost>(
     }
     let nd = host.list_len(deps);
     let mut dep_flags = Vec::with_capacity(nd);
-    for i in 0..nd {
-        let dep = host.list_nth(deps, i);
+    for dep in host.list_items(deps) {
         let ci = host.cte_info(dep);
         if ci.ctequery.is_some()
             && host.node_kind(ci.ctequery) == PG_NODE_QUERY
@@ -234,8 +233,7 @@ pub fn run_hoistable_cte_ref<H: CteHoistHost>(
     let mut sib_state = 0u8;
     if owner.is_some() {
         let ctes = host.query_info(owner).ctes;
-        for i in 0..host.list_len(ctes) {
-            let sib = host.list_nth(ctes, i);
+        for sib in host.list_items(ctes) {
             if sib == target {
                 break;
             }
@@ -358,8 +356,8 @@ fn find_cte_owner<H: CteHoistHost>(host: &H, ancestors: PgPtr, dep: PgPtr) -> Op
     for d in 0..n {
         let q = host.list_nth(ancestors, d);
         let ctes = host.query_info(q).ctes;
-        for j in 0..host.list_len(ctes) {
-            if host.list_nth(ctes, j) == dep {
+        for item in host.list_items(ctes) {
+            if item == dep {
                 return Some((q, d as i32));
             }
         }
@@ -438,8 +436,8 @@ fn collect_unnullable_refs<H: CteHoistHost>(
 }
 
 fn list_contains_ptr<H: CteHoistHost>(host: &H, list: PgPtr, ptr: PgPtr) -> bool {
-    for i in 0..host.list_len(list) {
-        if host.list_nth(list, i) == ptr {
+    for item in host.list_items(list) {
+        if item == ptr {
             return true;
         }
     }
@@ -457,8 +455,8 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
     safe_queries: PgPtr,
 ) -> Result<Option<(PgPtr, bool)>, H::Error> {
     let mut extra = PgPtr::default();
-    for i in 0..host.list_len(safe_queries) {
-        extra = host.list_append(extra, host.list_nth(safe_queries, i))?;
+    for item in host.list_items(safe_queries) {
+        extra = host.list_append(extra, item)?;
     }
     if !raises_below {
         return Ok(Some((extra, false)));
@@ -474,8 +472,7 @@ pub fn run_prepare_safe_queries<H: CteHoistHost>(
 
     let nd = host.list_len(deps);
     let mut dep_ptrs = Vec::with_capacity(nd);
-    for i in 0..nd {
-        let dep = host.list_nth(deps, i);
+    for dep in host.list_items(deps) {
         let ci = host.cte_info(dep);
         let dq = if ci.ctequery.is_some() && host.node_kind(ci.ctequery) == PG_NODE_QUERY {
             ci.ctequery
@@ -607,8 +604,8 @@ fn collect_hoisted_ids<H: CteHoistHost>(
     }
     host.check_stack_and_int()?;
     let qi = host.query_info(q);
-    for i in 0..host.list_len(qi.ctes) {
-        let ci = host.cte_info(host.list_nth(qi.ctes, i));
+    for item in host.list_items(qi.ctes) {
+        let ci = host.cte_info(item);
         if let Some(rest) = ci.name.strip_prefix("sift_hoisted_")
             && let Ok(v) = rest.parse::<i32>()
             && v > 0
@@ -672,8 +669,7 @@ pub fn run_hoist_in_body_and_deps<H: CteHoistHost>(
     let mut used = Vec::new();
     collect_hoisted_ids(host, top, &mut used)?;
     hoist_query_sublinks(host, owner, target, true, &mut used, hoisted)?;
-    for i in 0..host.list_len(deps) {
-        let dep = host.list_nth(deps, i);
+    for dep in host.list_items(deps) {
         let ci = host.cte_info(dep);
         if ci.ctequery.is_none() || host.node_kind(ci.ctequery) != PG_NODE_QUERY {
             continue;
@@ -712,19 +708,19 @@ pub fn run_resolve_uncond_reach_ctes<H: CteHoistHost>(
         ec.push(host.list_nth(mat_edge_ctes, i));
         eo.push(ed.len() as u32);
         let dl = host.list_nth(mat_edge_deps, i);
-        for j in 0..host.list_len(dl) {
-            ed.push(host.list_nth(dl, j));
+        for item in host.list_items(dl) {
+            ed.push(item);
         }
     }
     eo.push(ed.len() as u32);
 
     let mut go = Vec::with_capacity(n_groups + 1);
     let mut gc = Vec::new();
-    for i in 0..n_groups {
+    for elem in host.list_items(need_uncond_groups) {
         go.push(gc.len() as u32);
-        let grp = host.list_nth(need_uncond_groups, i);
-        for j in 0..host.list_len(grp) {
-            gc.push(host.list_nth(grp, j));
+        let grp = elem;
+        for item in host.list_items(grp) {
+            gc.push(item);
         }
     }
     go.push(gc.len() as u32);

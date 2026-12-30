@@ -354,11 +354,10 @@ pub fn rollup_map_dims(
         }
         kdim.push(pos as i32);
     }
-    let mut pdim = Vec::with_capacity(pred_leaves.len());
-    for &pl in pred_leaves {
-        let pos = rollup_dims.iter().position(|&d| d == pl)?;
-        pdim.push(pos as i32);
-    }
+    let pdim: Vec<_> = pred_leaves
+        .iter()
+        .map(|&pl| rollup_dims.iter().position(|&d| d == pl).map(|p| p as i32))
+        .collect::<Option<_>>()?;
     Some((kdim, pdim))
 }
 

@@ -278,10 +278,10 @@ pub fn gather_dict_fixed(
     dict_valid: Option<&[u64]>,
     codes_out: &[u32],
     width: usize,
-    out_data: &mut [u8],
-    out_valid: &mut [u64; VEC_WORDS],
+    dst_data: &mut [u8],
+    dst_valid: &mut [u64; VEC_WORDS],
 ) -> bool {
-    out_valid.fill(0);
+    dst_valid.fill(0);
     let mut all_valid = true;
     for (i, &code) in codes_out.iter().enumerate() {
         let cu = code as usize;
@@ -289,11 +289,11 @@ pub fn gather_dict_fixed(
         let dst_off = i * width;
         if ok {
             let src_off = cu * width;
-            out_data[dst_off..(dst_off + width)]
+            dst_data[dst_off..(dst_off + width)]
                 .copy_from_slice(&dict_data[src_off..(src_off + width)]);
-            out_valid[i >> 6] |= 1u64 << (i & 63);
+            dst_valid[i >> 6] |= 1u64 << (i & 63);
         } else {
-            out_data[dst_off..(dst_off + width)].fill(0);
+            dst_data[dst_off..(dst_off + width)].fill(0);
             all_valid = false;
         }
     }

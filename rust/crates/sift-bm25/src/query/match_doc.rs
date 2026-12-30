@@ -44,9 +44,7 @@ pub fn wild_match(pat: &[u8], term: &[u8]) -> bool {
         t = st;
         p = saved_p;
     }
-    while p < pat.len() && pat[p] == b'*' {
-        p += 1;
-    }
+    p += pat[p..].iter().take_while(|&&v| v == b'*').count();
     p == pat.len()
 }
 

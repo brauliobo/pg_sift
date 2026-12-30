@@ -337,10 +337,10 @@ pub fn policy_for_columns(
         }
     }
 
-    let mut out = Vec::with_capacity(colnames.len());
-    for &name in colnames {
-        out.push(by_col.get(name).copied().unwrap_or(def));
-    }
+    let out: Vec<_> = (colnames)
+        .into_iter()
+        .map(|&name| by_col.get(name).copied().unwrap_or(def))
+        .collect();
     Ok((out, def))
 }
 

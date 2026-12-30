@@ -44,10 +44,10 @@ fn collect_deferred_walk<H: CteHoistHost>(
     q: PgPtr,
     deferred_set: &HashSet<PgPtr>,
     seen: &mut HashSet<PgPtr>,
-    fences_out: &mut PgPtr,
-) -> Result<(), H::Error> {
+    mut fences: PgPtr,
+) -> Result<PgPtr, H::Error> {
     if q.is_none() || !seen.insert(q) {
-        return Ok(());
+        return Ok(fences);
     }
     host.check_stack_and_int()?;
     let f_rtes: Vec<PgPtr> = list_ptrs(host, host.query_info(q).rtable)
@@ -64,13 +64,13 @@ fn collect_deferred_walk<H: CteHoistHost>(
             }
         } else {
             let df = host.make_deferred_fence(&f_rtes, &fes, &locs)?;
-            *fences_out = host.list_append(*fences_out, df)?;
+            fences = host.list_append(fences, df)?;
         }
     }
     for child in collect_child_queries(host, q, true)? {
-        collect_deferred_walk(host, child, deferred_set, seen, fences_out)?;
+        fences = collect_deferred_walk(host, child, deferred_set, seen, fences)?;
     }
-    Ok(())
+    Ok(fences)
 }
 
 /// Runs `sift_cte_collect_deferred_fences`.
@@ -83,13 +83,9 @@ pub fn run_collect_deferred_fences<H: CteHoistHost>(
     if root.is_none() || n == 0 {
         return Ok(PgPtr::default());
     }
-    let set: HashSet<PgPtr> = (0..n)
-        .map(|i| host.list_nth(deferred_fence_rtes, i))
-        .collect();
+    let set: HashSet<PgPtr> = host.list_items(deferred_fence_rtes).into_iter().collect();
     let mut seen = HashSet::new();
-    let mut fences = PgPtr::default();
-    collect_deferred_walk(host, root, &set, &mut seen, &mut fences)?;
-    Ok(fences)
+    collect_deferred_walk(host, root, &set, &mut seen, PgPtr::default())
 }
 
 /// Runs `sift_cte_tag_deferred_fences`.
@@ -100,16 +96,16 @@ pub fn run_tag_deferred_fences<H: CteHoistHost>(host: &mut H, fences: PgPtr, ski
         }
         let (_, fes, _) = host.deferred_fence_parts(host.list_nth(fences, idx));
         let loc = deferred_fence_tag_loc(idx as i32);
-        for j in 0..host.list_len(fes) {
-            host.set_funcexpr_loc(host.list_nth(fes, j), loc);
+        for item in host.list_items(fes) {
+            host.set_funcexpr_loc(item, loc);
         }
     }
 }
 
 /// Runs `sift_cte_restore_deferred_fences`.
 pub fn run_restore_deferred_fences<H: CteHoistHost>(host: &mut H, fences: PgPtr) {
-    for idx in 0..host.list_len(fences) {
-        let (_, fes, locs) = host.deferred_fence_parts(host.list_nth(fences, idx));
+    for item in host.list_items(fences) {
+        let (_, fes, locs) = host.deferred_fence_parts(item);
         let n = host.list_len(fes).min(host.list_len(locs));
         for j in 0..n {
             host.set_funcexpr_loc(host.list_nth(fes, j), host.list_nth_int(locs, j));
@@ -149,8 +145,8 @@ pub fn run_wrap_deferred_fences<H: CteHoistHost>(
             continue;
         }
         let (rtes, _, _) = host.deferred_fence_parts(host.list_nth(fences, idx));
-        for j in 0..host.list_len(rtes) {
-            host.wrap_rte_offset_zero(host.list_nth(rtes, j))?;
+        for item in host.list_items(rtes) {
+            host.wrap_rte_offset_zero(item)?;
         }
     }
     Ok(())

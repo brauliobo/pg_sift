@@ -21,8 +21,8 @@ pub fn run_iso_date_cast_bounds(
         widen(c);
     } else if arg != 0 && host.node_tag(arg)? == TAG_CASEEXPR {
         let (cargs, defres) = host.case_info(arg)?;
-        for i in 0..host.list_len(cargs)? {
-            let res = host.casewhen_result(host.list_nth(cargs, i)?)?;
+        for item in host.list_items(cargs)? {
+            let res = host.casewhen_result(item)?;
             let Some(c) = host.const_iso_date(res)? else {
                 return Ok(None);
             };
@@ -111,8 +111,8 @@ pub fn date_in_range_depth(
     let tag = host.node_tag(n)?;
     if tag == TAG_CASEEXPR {
         let (cargs, defres) = host.case_info(n)?;
-        for i in 0..host.list_len(cargs)? {
-            let res = host.casewhen_result(host.list_nth(cargs, i)?)?;
+        for item in host.list_items(cargs)? {
+            let res = host.casewhen_result(item)?;
             if !date_in_range_depth(host, res, lo, hi, allow_inf, quals, rtable, depth + 1)? {
                 return Ok(false);
             }

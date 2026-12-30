@@ -314,9 +314,10 @@ pub fn plan_contrib_level_buckets(
     while ci < ncur {
         let mut pm: i32 = -1;
         let mut len = 0usize;
-        while pi < prev_hi.len() && prev_hi[pi] < cur_bounds[ci].0 {
-            pi += 1;
-        }
+        pi += prev_hi[pi..]
+            .iter()
+            .take_while(|&&v| v < cur_bounds[ci].0)
+            .count();
         if pi < prev_hi.len() && cur_bounds[ci].0 <= prev_hi[pi] {
             let fence_hi = prev_hi[pi];
             let is_last_prev = pi + 1 == prev_hi.len();

@@ -86,8 +86,7 @@ impl<'a> WireCur<'a> {
     #[inline]
     pub fn get_var128(&mut self) -> u128 {
         let mut v = 0u128;
-        let mut shift = 0u32;
-        while shift < 133 {
+        for shift in (0..133).step_by(7) {
             let b = self.get_u8();
             if shift < 128 {
                 v |= u128::from(b & 0x7F) << shift;
@@ -98,7 +97,6 @@ impl<'a> WireCur<'a> {
             if self.bad {
                 return 0;
             }
-            shift += 7;
         }
         self.bad = true;
         0

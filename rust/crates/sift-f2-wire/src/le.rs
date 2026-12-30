@@ -247,6 +247,21 @@ impl<'a> WireReader<'a> {
     }
 
     #[inline]
+    pub fn array<const N: usize>(&mut self) -> Result<[u8; N], SiftError> {
+        let end = self
+            .pos
+            .checked_add(N)
+            .ok_or_else(|| SiftError::corrupt_data("wire field offset overflow"))?;
+        let arr: [u8; N] = self
+            .buf
+            .get(self.pos..end)
+            .and_then(|s| s.try_into().ok())
+            .ok_or_else(|| SiftError::corrupt_data("truncated wire field"))?;
+        self.pos = end;
+        Ok(arr)
+    }
+
+    #[inline]
     pub fn skip(&mut self, n: usize) {
         self.pos += n;
     }
@@ -324,7 +339,7 @@ macro_rules! impl_prim_seq_field {
             impl WireSeqField for $ty {
                 #[inline]
                 fn read_seq(r: &mut WireReader<'_>) -> Result<Self, SiftError> {
-                    Ok(<$ty>::from_le_bytes(r.slice($size).try_into().unwrap()))
+                    Ok(<$ty>::from_le_bytes(r.array::<$size>()?))
                 }
                 #[inline]
                 fn write_seq(&self, w: &mut WireWriter<'_>) -> Result<(), SiftError> {

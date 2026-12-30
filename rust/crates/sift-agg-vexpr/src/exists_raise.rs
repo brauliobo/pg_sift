@@ -115,8 +115,7 @@ fn left_dim_referenced_by_emptying<H: ExistsRaiseHost>(
         if h.dim_probe_overlaps(root, sh, d, left_rels)? {
             return Ok(true);
         }
-        for i in 0..h.list_len(jd.on)? {
-            let ri = h.list_nth(jd.on, i)?;
+        for ri in h.list_items(jd.on)? {
             let (_, _, _, clause_relids) = h.ri_extra(root, 0, ri, 0)?;
             if h.bms_overlap(clause_relids, left_rels)? {
                 return Ok(true);
@@ -188,8 +187,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         }
     }
 
-    for i in 0..nrels {
-        let rel = h.list_nth(rels, i)?;
+    for rel in h.list_items(rels)? {
         let rs = h.rel_snap(rel)?;
         if rs.rtekind == RTEK_FUNCTION {
             continue;
@@ -203,8 +201,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         {
             return Ok(false);
         }
-        for j in 0..h.list_len(rs.baserestrictinfo)? {
-            let ri = h.list_nth(rs.baserestrictinfo, j)?;
+        for ri in h.list_items(rs.baserestrictinfo)? {
             let (is_this_or_clone, _, _, _) = h.ri_extra(root, ss.fact, ri, this_sp)?;
             if is_this_or_clone {
                 continue;
@@ -245,8 +242,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         if jd.lateral || !h.bms_is_subset(d_base, included)? {
             return Ok(false);
         }
-        for j in 0..h.list_len(jd.on)? {
-            let ri = h.list_nth(jd.on, j)?;
+        for ri in h.list_items(jd.on)? {
             if !clause_in_keys(h, ri, &map, included)? {
                 return Ok(false);
             }
@@ -268,16 +264,14 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
             && rel != ss.elem
             && !h.is_test_dim_elem(sh, rel)?
         {
-            for j in 0..h.list_len(rs.baserestrictinfo)? {
-                let ri = h.list_nth(rs.baserestrictinfo, j)?;
+            for ri in h.list_items(rs.baserestrictinfo)? {
                 let (_, is_pushed, is_this, _) = h.ri_extra(root, ss.fact, ri, this_sp)?;
                 if is_pushed && !is_this {
                     return Ok(false);
                 }
             }
         }
-        for j in 0..h.list_len(rs.joininfo)? {
-            let ri = h.list_nth(rs.joininfo, j)?;
+        for ri in h.list_items(rs.joininfo)? {
             let (is_this_or_clone, is_pushed, _, crelids) =
                 h.ri_extra(root, ss.fact, ri, this_sp)?;
             if is_this_or_clone {
@@ -306,8 +300,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
     }
 
     let ecs = h.root_eq_classes(root)?;
-    for i in 0..h.list_len(ecs)? {
-        let ec = h.list_nth(ecs, i)?;
+    for ec in h.list_items(ecs)? {
         let (skip, ec_relids, ec_sources, has_vol, ec_members) = h.ec_info(ec)?;
         if skip || h.bms_is_subset(ec_relids, ub_rels)? {
             continue;
@@ -315,8 +308,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         if has_vol {
             return Ok(false);
         }
-        for j in 0..h.list_len(ec_sources)? {
-            let ri = h.list_nth(ec_sources, j)?;
+        for ri in h.list_items(ec_sources)? {
             let (is_this_or_clone, _, _, _) = h.ri_extra(root, ss.fact, ri, this_sp)?;
             if is_this_or_clone {
                 continue;
@@ -328,8 +320,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
                 return Ok(false);
             }
         }
-        for j in 0..h.list_len(ec_members)? {
-            let em = h.list_nth(ec_members, j)?;
+        for em in h.list_items(ec_members)? {
             let (is_child, em_relids, em_expr) = h.em_info(em)?;
             if is_child {
                 continue;
@@ -347,8 +338,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         }
     }
 
-    for i in 0..nrels {
-        let rel = h.list_nth(rels, i)?;
+    for rel in h.list_items(rels)? {
         let rs = h.rel_snap(rel)?;
         if rs.rtekind == RTEK_FUNCTION
             || (rs.relid as usize) >= arr_sz
@@ -359,8 +349,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         let outer = h.bms_difference(included, rs.relids)?;
         let eqs = h.gen_join_implied_eqs(root, included, outer, rel)?;
         h.bms_free(outer)?;
-        for j in 0..h.list_len(eqs)? {
-            let ri = h.list_nth(eqs, j)?;
+        for ri in h.list_items(eqs)? {
             if !clause_in_keys(h, ri, &map, included)? {
                 return Ok(false);
             }

@@ -131,10 +131,10 @@ pub fn parse_base_tail(hdr: &RemotePartHeader, tail: &[u8]) -> TierResult<Vec<Re
             "the range table of the object has the wrong footer or checksum",
         ));
     }
-    let mut ranges = Vec::with_capacity(hdr.nranges as usize);
-    for chunk in tail[..table_len].chunks_exact(RemoteRange::WIRE_SIZE) {
-        ranges.push(RemoteRange::decode(chunk));
-    }
+    let ranges: Vec<_> = (tail[..table_len].chunks_exact(RemoteRange::WIRE_SIZE))
+        .into_iter()
+        .map(|chunk| RemoteRange::decode(chunk))
+        .collect();
     validate_ranges(&ranges, hdr.stream_len, true)?;
     Ok(ranges)
 }

@@ -529,12 +529,9 @@ pub fn eval_meta_batch_take(
 
 /// Expands a taken pool `(lo, mask)` window into block numbers (`meta_batch_record` in `slab.c`).
 pub fn expand_pool_window(lo: u32, mask: u32, pool_span: u32) -> Vec<u32> {
-    let mut out = Vec::with_capacity(mask.count_ones() as usize);
-    for i in 0..pool_span {
-        if (mask & (1u32 << i)) != 0 {
-            out.push(lo.saturating_add(i));
-        }
-    }
+    let out: Vec<_> = (0..pool_span)
+        .filter_map(|i| ((mask & (1u32 << i)) != 0).then(|| lo.saturating_add(i)))
+        .collect();
     out
 }
 

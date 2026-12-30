@@ -346,9 +346,7 @@ pub fn resolve_placed_rows(
     let mut out = Vec::with_capacity(want.len());
     let mut j = 0usize;
     for &w in want {
-        while j < placed.len() && placed[j].tid < w {
-            j += 1;
-        }
+        j += placed[j..].iter().take_while(|v| v.tid < w).count();
         if j < placed.len() && placed[j].tid == w {
             out.push(Some(placed[j]));
             j += 1;
