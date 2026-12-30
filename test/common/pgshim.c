@@ -7,6 +7,7 @@
 #include <sched.h>
 #include <setjmp.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -802,38 +803,92 @@ __attribute__((weak)) ResourceOwner ResourceOwnerCreate(ResourceOwner parent, co
 __attribute__((weak)) void ResourceOwnerRelease(ResourceOwner owner, ResourceReleasePhase phase, bool isCommit, bool isTopLevel) {}
 __attribute__((weak)) void ResourceOwnerDelete(ResourceOwner owner) {}
 
+/*
+ * The shared memory of the server: mapped before main, so that every process a test forks sees the same segments at the same addresses, and one outlives the process that made it. A segment
+ * is never unmapped or reused: the pages of the region that nothing touches cost nothing.
+ */
+#define PGSHIM_SHMEM_BYTES	((size_t) 4 << 30)
+#define PGSHIM_SHMEM_PAGE	4096
+
 typedef struct PgShimNamedDsm
 {
 	char name[64];
 	void *addr;
 } PgShimNamedDsm;
-static PgShimNamedDsm pgshim_named_dsm[8];
 
+typedef struct PgShimDsmSeg
+{
+	dsm_handle handle;
+	_Atomic(void *) addr;
+} PgShimDsmSeg;
+
+typedef struct PgShimShmem
+{
+	atomic_size_t used;
+	atomic_uint nsegs;
+	atomic_flag named_lock;
+	PgShimNamedDsm named[64];
+	PgShimDsmSeg segs[1024];
+} PgShimShmem;
+
+static PgShimShmem *pgshim_shmem;
+
+__attribute__((constructor)) static void
+pgshim_shmem_map(void)
+{
+	void	   *p = mmap(NULL, PGSHIM_SHMEM_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+
+	if (p == MAP_FAILED)
+	{
+		perror("pgshim: shared memory");
+		abort();
+	}
+	pgshim_shmem = p;
+	atomic_store(&pgshim_shmem->used, TYPEALIGN(PGSHIM_SHMEM_PAGE, sizeof(PgShimShmem)));
+}
+
+static void *
+pgshim_shmem_alloc(size_t size)
+{
+	size_t		at = atomic_load(&pgshim_shmem->used);
+
+	do
+		if (size > PGSHIM_SHMEM_BYTES - PGSHIM_SHMEM_PAGE - at)
+			return NULL;
+	while (!atomic_compare_exchange_weak(&pgshim_shmem->used, &at, at + TYPEALIGN(PGSHIM_SHMEM_PAGE, size)));
+	return (char *) pgshim_shmem + at;
+}
+
+/* The named segment, made on the first call; its lock is held on return, so that no other process sees it before its init */
 static void *
 pgshim_named_dsm_get(const char *name, size_t size, bool *found)
 {
-	if (found != NULL)
-		*found = false;
+	PgShimNamedDsm *free_slot = NULL;
+
+	while (atomic_flag_test_and_set(&pgshim_shmem->named_lock))
+		sched_yield();
+	*found = false;
 	if (name == NULL || size == 0)
 		return NULL;
-	for (int i = 0; i < (int) lengthof(pgshim_named_dsm); i++)
-		if (pgshim_named_dsm[i].addr != NULL && strcmp(pgshim_named_dsm[i].name, name) == 0)
-		{
-			if (found != NULL)
-				*found = true;
-			return pgshim_named_dsm[i].addr;
-		}
-	for (int i = 0; i < (int) lengthof(pgshim_named_dsm); i++)
-		if (pgshim_named_dsm[i].addr == NULL)
-		{
-			void	   *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	for (int i = 0; i < (int) lengthof(pgshim_shmem->named); i++)
+	{
+		PgShimNamedDsm *n = &pgshim_shmem->named[i];
 
-			if (p == MAP_FAILED)
-				return NULL;
-			strlcpy(pgshim_named_dsm[i].name, name, sizeof(pgshim_named_dsm[i].name));
-			return pgshim_named_dsm[i].addr = p;
+		if (n->addr == NULL)
+		{
+			free_slot = n;
+			break;
 		}
-	return NULL;
+		if (strcmp(n->name, name) == 0)
+		{
+			*found = true;
+			return n->addr;
+		}
+	}
+	if (free_slot == NULL || (free_slot->addr = pgshim_shmem_alloc(size)) == NULL)
+		return NULL;
+	strlcpy(free_slot->name, name, sizeof(free_slot->name));
+	return free_slot->addr;
 }
 
 __attribute__((weak)) void *
@@ -852,38 +907,32 @@ GetNamedDSMSegment(const char *name, size_t size, void (*init_callback) (void *)
 #else
 		init_callback(p);
 #endif
+	atomic_flag_clear(&pgshim_shmem->named_lock);
 	if (found != NULL)
 		*found = existed;
 	return p;
 }
 
-typedef struct PgShimDsmSeg
-{
-	dsm_handle handle;
-	void *addr;
-} PgShimDsmSeg;
-static PgShimDsmSeg pgshim_dsm_segs[32];
-
 __attribute__((weak)) dsm_segment *
 dsm_create(Size size, int flags)
 {
-	for (int i = 0; i < (int) lengthof(pgshim_dsm_segs); i++)
-		if (pgshim_dsm_segs[i].addr == NULL)
-		{
-			void	   *p = mmap(NULL, size > 0 ? size : 1, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	void	   *p = pgshim_shmem_alloc(Max(size, 1));
+	unsigned	i = p != NULL ? atomic_fetch_add(&pgshim_shmem->nsegs, 1) : 0;
 
-			if (p == MAP_FAILED)
-				return NULL;
-			pgshim_dsm_segs[i].handle = (dsm_handle) (i + 1);
-			pgshim_dsm_segs[i].addr = p;
-			return (dsm_segment *) &pgshim_dsm_segs[i];
-		}
-	return NULL;
+	if (p == NULL || i >= lengthof(pgshim_shmem->segs))
+		return NULL;
+	pgshim_shmem->segs[i].handle = (dsm_handle) (i + 1);
+	atomic_store(&pgshim_shmem->segs[i].addr, p);
+	return (dsm_segment *) &pgshim_shmem->segs[i];
 }
 
-__attribute__((weak)) dsm_segment *dsm_find_mapping(dsm_handle h) { return h >= 1 && h <= lengthof(pgshim_dsm_segs) && pgshim_dsm_segs[h - 1].addr != NULL ? (dsm_segment *) &pgshim_dsm_segs[h - 1] : NULL; }
+__attribute__((weak)) dsm_segment *
+dsm_find_mapping(dsm_handle h)
+{
+	return h >= 1 && h <= lengthof(pgshim_shmem->segs) && atomic_load(&pgshim_shmem->segs[h - 1].addr) != NULL ? (dsm_segment *) &pgshim_shmem->segs[h - 1] : NULL;
+}
 __attribute__((weak)) dsm_segment *dsm_attach(dsm_handle h) { return dsm_find_mapping(h); }
-__attribute__((weak)) void *dsm_segment_address(dsm_segment *seg) { return seg != NULL ? ((PgShimDsmSeg *) seg)->addr : NULL; }
+__attribute__((weak)) void *dsm_segment_address(dsm_segment *seg) { return seg != NULL ? atomic_load(&((PgShimDsmSeg *) seg)->addr) : NULL; }
 __attribute__((weak)) dsm_handle dsm_segment_handle(dsm_segment *seg) { return seg != NULL ? ((PgShimDsmSeg *) seg)->handle : DSM_HANDLE_INVALID; }
 __attribute__((weak)) void dsm_detach(dsm_segment *seg) {}
 __attribute__((weak)) void dsm_pin_mapping(dsm_segment *seg) {}
