@@ -6,7 +6,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_spec_unpack(l: *const sift_abi::PgList, params: *mut sift_abi::handles::ParamListInfoData) -> *mut crate::abi::spec::CSiftAggSpec;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_xdim_key_col(xd: *const crate::abi::spec::CSiftAggXDim, k: core::ffi::c_int) -> crate::shared::exec_vexpr_expr_str::CSiftAggCol;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_base_rel_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rel_sources_alloc(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, n_out: *mut core::ffi::c_int) -> *mut crate::shared::ile_keys_src::CSiftAggRelSource;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_rel_sources_alloc(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, n_out: *mut core::ffi::c_int) -> *mut crate::shared::ile_keys_src::CSiftAggRelSource;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_rescan_child(node: *mut sift_abi::handles::PlanState, child: *mut sift_abi::handles::PlanState);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_close(rel: *mut sift_abi::HostRel, is_table: bool, lm: core::ffi::c_int);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_enter(source: *mut sift_abi::HostRel, is_table: bool, snap: *mut sift_abi::HostSnap);

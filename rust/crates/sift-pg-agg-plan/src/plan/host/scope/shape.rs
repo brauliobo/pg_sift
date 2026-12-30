@@ -15,6 +15,7 @@ use crate::ile::safety::{agg_aggref_raises, agg_aggref_trans_raises};
 use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
+use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
@@ -73,12 +74,12 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
         2 | 6 => {
             let mut result: c_int = 0;
             let (left, right, out) = (a.root, a.relation, (&raw mut result).cast::<c_void>());
-            let f = if sub == 2 {
-                sift_agg_rel_sources_alloc as *mut PgNode
+            a.root = if sub == 2 {
+                planner::pg_try(|| unsafe { sift_agg_rel_sources_alloc(left.cast(), right.cast(), out.cast()) })?.cast()
             } else {
-                sift_agg_doc_present_var as *mut PgNode
+                let var = sift_agg_doc_present_var as *mut PgNode;
+                invoke::ptr_ptr_ptr_ptr(var, left.cast(), right.cast(), out.cast())?.cast()
             };
-            a.root = invoke::ptr_ptr_ptr_ptr(f, left.cast(), right.cast(), out.cast())?.cast();
             a.kind = i64::from(result);
         }
         4 => {

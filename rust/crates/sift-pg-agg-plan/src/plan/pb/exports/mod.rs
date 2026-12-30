@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_agg_plan_base_relids(
     let r: *mut sift_abi::PgNode = r.cast();
     planner_entry(|| crate::plan::pb::core::plan_base_relids_rs(r.cast(), l)).cast()
 }
-pub unsafe extern "C" fn sift_agg_plan_shape(
+pub unsafe fn sift_agg_plan_shape(
     r: *mut sift_abi::PgNode,
     i: *mut sift_abi::PgNode,
     o: *mut sift_abi::PgNode,

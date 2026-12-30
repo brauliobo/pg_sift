@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_rel_sources_alloc(
+pub unsafe fn sift_agg_rel_sources_alloc(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     n_out: *mut c_int,

@@ -14,6 +14,7 @@ use crate::hooks::{
 };
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::periodic_text::sift_agg_search_key_first;
+use crate::plan::bridge::pg::planner;
 use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_next};
 use crate::plan::host::client::{fd_get, fd_set, list_ptr, node_tags, read};
 use crate::plan::host::client::{fd_ptr, field_pointer};
@@ -55,7 +56,7 @@ pub fn plan_shape(
     sub: i64,
 ) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
-    let ok = (sub == 0 || invoke::bool_ptr_ptr_ptr(sift_agg_plan_shape as *mut sift_abi::PgNode, a0, a1, a2)? != 0)
+    let ok = (sub == 0 || planner::pg_try(|| unsafe { sift_agg_plan_shape(a0, a1, a2) })?)
         && !a3.is_null()
         && invoke::bool_ptr_ptr_ptr_bool(
             sift_hybrid_par_shape_ok as *mut sift_abi::PgNode,

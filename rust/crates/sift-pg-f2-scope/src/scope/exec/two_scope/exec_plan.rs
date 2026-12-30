@@ -108,7 +108,7 @@ unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftErr
     }
 }
 
-pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAggSpec) -> bool {
     unsafe { pg_global::result_out(false, |ok| eligible_impl(inner_spec).map(|v| *ok = v)) }
 }
 

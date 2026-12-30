@@ -312,7 +312,7 @@ pub(super) unsafe fn inspect_path(
                     && {
                         let rt = &*is_r.route.cast::<crate::shared::plan::scope_route_cache::CSiftAggScopeRoute>();
                         if !rt.keys.is_null() && rt.summary_oid != 0 {
-                            let f: unsafe extern "C" fn(*const CSiftAggSpec) -> bool =
+                            let f: unsafe fn(*const CSiftAggSpec) -> bool =
                                 crate::abi::pg_leaves::fn_ptr((*(*ops).jsonb).two_scope_eligible.cast());
                             c_try(|| f(is))?
                         } else {
