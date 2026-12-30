@@ -1,6 +1,6 @@
 use crate::bmw128::sift_live2_bounds_checksum;
 use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
-use crate::host::{host_alloc_arr_checked, pg_mcxt_current, pg_pfree};
+use crate::host::{host_alloc_arr_checked, pg_mcxt_current, pg_pfree, unwrap_or_raise};
 use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::livebounds_walk::{
     SiftLive2BoundEntry, sift_rs_verify_live2_bounds, sift_rs_verify_live2_page,
@@ -105,29 +105,27 @@ pub(super) fn verify_live2(w: &mut Walk) {
         let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
         crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
-        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
+        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
         let dbytes = (h.nsb as usize).div_ceil(8);
         let dirty = host_alloc_arr_checked::<u8>(pg_mcxt_current(), dbytes, false, false);
         let dirty_raw = dirty.cast::<c_void>();
-        crate::host::unwrap_or_raise(seg_live2_dirty(&l, &h, dirty));
+        unwrap_or_raise(seg_live2_dirty(&l, &h, dirty));
         let mut anydirty = false;
         for i in 0..dbytes {
             anydirty |= *dirty.add(i) != 0;
         }
-        let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
+        let l2 = unwrap_or_raise(live2_rs(&mut *seg));
         (*l2).rok = false;
         let (mut dead, mut dead_dl, mut rowbytes) = (0u64, 0u64, 0u64);
         for i in 0..i64::from((*dm).nsb) {
-            let r =
-                crate::query_api::checked_res(|eb| docref_rs(&mut *seg, &mut *dm, i as u32, eb));
+            let r = unwrap_or_raise(docref_rs(&mut *seg, &mut *dm, i as u32));
             let sb = r.sb;
             let idx = (sb - (*(*seg).hdr).sb_lo) as usize;
-            crate::query_api::checked_res(|eb| {
-                load_sb_rs(&mut *seg, &mut *dm, i, eb)?;
-                index_sb_rs(&mut *seg, &mut *dm, eb)
-            });
+            unwrap_or_raise(
+                load_sb_rs(&mut *seg, &mut *dm, i).and_then(|()| index_sb_rs(&mut *seg, &mut *dm)),
+            );
             (*l2).rok = false;
-            let rows = crate::query_api::checked_res(|eb| live2_rows_rs(&mut *seg, sb, eb));
+            let rows = unwrap_or_raise(live2_rows_rs(&mut *seg, sb));
             let pages_match = if rows.is_null() {
                 false
             } else {
@@ -151,8 +149,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 let om = (*dm)
                     .om
                     .add(usize::from((*(*dm).ix).maskidx[p]) * SIFT_OFFMASK_WORDS);
-                let mut eb = SiftErrBuf::default();
-                let dl = dl_row_of(dm, p as i32, &mut eb);
+                let dl = dl_row_of(dm, p as i32);
                 if !sift_rs_verify_live2_page(
                     om,
                     opt_slice(

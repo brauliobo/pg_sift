@@ -6,7 +6,7 @@ use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
-use crate::host::{bm25_raise, check_interrupts, pg_alloc, pg_alloc_aligned};
+use crate::host::{bm25_raise, check_interrupts_err, pg_alloc, pg_alloc_aligned, unwrap_or_raise};
 use crate::query_api::check_r3 as raise_r3_if_err;
 use crate::query_api::{
     sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf,
@@ -100,8 +100,8 @@ unsafe fn phrase_match_rs(
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    if let Err(st) = check_interrupts(err) {
-        return st;
+    if let Err(e) = check_interrupts_err() {
+        return unsafe { sift_pg_base::guard::write_error(err, &e) };
     }
     // SAFETY: `c` and `ph` are valid for the duration of the phrase match.
     unsafe {
@@ -243,10 +243,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
                 if g.is_null() {
                     break;
                 }
-                let mut eb = SiftErrBuf::default();
-                if let Err(st) = check_interrupts(&mut eb) {
-                    raise_r3_if_err(st, &eb);
-                }
+                unwrap_or_raise(check_interrupts_err());
                 if phrase_group(pc, g) {
                     (*c).state = 1;
                     return &raw const (*c).g;

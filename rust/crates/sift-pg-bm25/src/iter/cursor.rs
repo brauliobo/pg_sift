@@ -3,12 +3,13 @@ use crate::eval_abi::{
     eval_andnot_cursor, eval_cs_append, eval_op_cursor, eval_phrase_cursor,
     eval_post_open_blob_or_seg,
 };
-use crate::host::pg_check_stack;
-use crate::status::status_ok;
+use crate::host::{alloc_typed, check_stack_err, res_to_status};
 use crate::views::{Bm25PlanView, EvalNodeView};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 unsafe fn leaf_cursor_rs(
     p: &mut CSiftPlan,
     s: usize,
@@ -16,9 +17,8 @@ unsafe fn leaf_cursor_rs(
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: caller guarantees `p`, `cs`, `ic`, `cx`, and `err` are valid.
+) -> Result<*mut c_void, SiftError> {
+    // SAFETY: caller guarantees `p`, `cs`, `ic`, and `cx` are valid.
     unsafe {
         let pv = Bm25PlanView::from_ref(p);
         let lv = pv.leaf_view(leaf_idx).unwrap_or_else(|| {
@@ -27,8 +27,8 @@ unsafe fn leaf_cursor_rs(
         let terms_slice = lv.seg_terms(s);
         let nt = terms_slice.len();
         let alloc_n = nt.max(1);
-        let kid = crate::host::host_alloc_typed::<*mut c_void>(cx, alloc_n, false, false, err)?;
-        let pc = crate::host::host_alloc_typed::<*mut c_void>(cx, alloc_n, false, false, err)?;
+        let kid = alloc_typed::<*mut c_void>(cx, alloc_n, false, false)?;
+        let pc = alloc_typed::<*mut c_void>(cx, alloc_n, false, false)?;
         let narrowed = !cs.is_null() && !(*cs).leafor.is_null() && lv.raw.scoring && nt > 1;
         let seg = pv.segs[s];
         for (i, t) in terms_slice.iter().enumerate() {
@@ -36,23 +36,12 @@ unsafe fn leaf_cursor_rs(
             *pc.add(i) = pci;
             *kid.add(i) = crate::posting_api::sift_post_cursor(pci.cast()).cast();
             if !cs.is_null() && !narrowed {
-                crate::host::res_val_to_status(
-                    eval_cs_append(&raw mut (*cs).posting, pci, cx),
-                    err,
-                )?;
+                eval_cs_append(&raw mut (*cs).posting, pci, cx)?;
             }
         }
         let mut orc = ptr::null_mut();
         if nt > 0 {
-            status_ok(eval_op_cursor(
-                cs,
-                cx,
-                EN_OR,
-                kid,
-                nt as i32,
-                &raw mut orc,
-                err,
-            ))?;
+            host_result!(eval_op_cursor(cs, cx, EN_OR, kid, nt as i32, &raw mut orc))?;
         }
         if !cs.is_null() && !(*cs).leafpc.is_null() {
             *(*cs).leafpc.add(leaf_idx) = pc;
@@ -70,18 +59,16 @@ unsafe fn all_cursor_rs(
     s: usize,
     cs: *mut CSegCurs,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         let mut c = ptr::null_mut();
-        status_ok(crate::seg_live_api::seg_live_cursor_new_rs(
+        host_result!(crate::seg_live_api::seg_live_cursor_new_rs(
             *p.seg.add(s),
             cx,
-            &raw mut c,
-            err,
+            &raw mut c
         ))?;
         if !cs.is_null() {
-            crate::host::res_val_to_status(eval_cs_append(&raw mut (*cs).ops, c, cx), err)?;
+            eval_cs_append(&raw mut (*cs).ops, c, cx)?;
         }
         Ok(c)
     }
@@ -95,12 +82,11 @@ unsafe fn make_phrase_cursor_rs(
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
         let c = eval_phrase_cursor(p, s, ph, kid, ic, cx);
         if !cs.is_null() && !c.is_null() && c != kid {
-            crate::host::res_val_to_status(eval_cs_append(&raw mut (*cs).ops, c, cx), err)?;
+            eval_cs_append(&raw mut (*cs).ops, c, cx)?;
         }
         Ok(c)
     }
@@ -112,11 +98,10 @@ pub(crate) unsafe fn seg_cursor_rs(
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    // SAFETY: caller guarantees `p`, `n`, `cs`, `ic`, `cx`, and `err` are valid.
+) -> Result<*mut c_void, SiftError> {
+    // SAFETY: caller guarantees `p`, `n`, `cs`, `ic`, and `cx` are valid.
     unsafe {
-        status_ok(pg_check_stack(err))?;
+        check_stack_err()?;
         let Some(nv) = EvalNodeView::from_raw(n) else {
             return Ok(ptr::null_mut());
         };
@@ -124,37 +109,33 @@ pub(crate) unsafe fn seg_cursor_rs(
             return Ok(ptr::null_mut());
         }
         if nv.kind() == EN_ALL {
-            return all_cursor_rs(p, s, cs, cx, err);
+            return all_cursor_rs(p, s, cs, cx);
         }
         if nv.kind() == EN_NOT {
-            let c = seg_cursor_rs(p, s, nv.children[0], cs, ic, cx, err)?;
-            let all = all_cursor_rs(p, s, cs, cx, err)?;
+            let c = seg_cursor_rs(p, s, nv.children[0], cs, ic, cx)?;
+            let all = all_cursor_rs(p, s, cs, cx)?;
             if c.is_null() {
                 return Ok(all);
             }
             let mut out = ptr::null_mut();
-            let st = eval_andnot_cursor(cs, cx, all, c, &raw mut out, err);
-            return if st == SiftStatus::Ok {
-                Ok(out)
-            } else {
-                Err(st)
-            };
+            host_result!(eval_andnot_cursor(cs, cx, all, c, &raw mut out))?;
+            return Ok(out);
         }
         if nv.kind() == EN_LEAF {
-            let lc = leaf_cursor_rs(p, s, nv.leaf(), cs, ic, cx, err)?;
+            let lc = leaf_cursor_rs(p, s, nv.leaf(), cs, ic, cx)?;
             if nv.phrase() < 0 {
                 return Ok(lc);
             }
-            return make_phrase_cursor_rs(p, s as i32, nv.phrase(), lc, cs, ic, cx, err);
+            return make_phrase_cursor_rs(p, s as i32, nv.phrase(), lc, cs, ic, cx);
         }
         let nch = nv.children.len();
-        let pos = crate::host::host_alloc_typed::<*mut c_void>(cx, nch + 1, false, false, err)?;
-        let neg = crate::host::host_alloc_typed::<*mut c_void>(cx, nch.max(1), false, false, err)?;
+        let pos = alloc_typed::<*mut c_void>(cx, nch + 1, false, false)?;
+        let neg = alloc_typed::<*mut c_void>(cx, nch.max(1), false, false)?;
         let (mut npos, mut nneg, mut dead, mut required) = (0usize, 0usize, false, false);
         for &k in nv.children {
             let isnot = (*k).kind == EN_NOT && nv.kind() == EN_AND;
             required |= nv.kind() == EN_AND && !isnot;
-            let c = seg_cursor_rs(p, s, if isnot { *(*k).child } else { k }, cs, ic, cx, err)?;
+            let c = seg_cursor_rs(p, s, if isnot { *(*k).child } else { k }, cs, ic, cx)?;
             if c.is_null() && nv.kind() == EN_AND && !isnot {
                 if cs.is_null() {
                     return Ok(ptr::null_mut());
@@ -172,38 +153,36 @@ pub(crate) unsafe fn seg_cursor_rs(
             }
         }
         if nv.kind() == EN_AND && !required && !dead {
-            *pos.add(npos) = all_cursor_rs(p, s, cs, cx, err)?;
+            *pos.add(npos) = all_cursor_rs(p, s, cs, cx)?;
             npos += 1;
         }
         if npos == 0 || dead {
             return Ok(ptr::null_mut());
         }
         let mut c = ptr::null_mut();
-        status_ok(eval_op_cursor(
+        host_result!(eval_op_cursor(
             cs,
             cx,
             nv.kind(),
             pos,
             npos as i32,
-            &raw mut c,
-            err,
+            &raw mut c
         ))?;
         if nv.phrase() >= 0 {
-            c = make_phrase_cursor_rs(p, s as i32, nv.phrase(), c, cs, ic, cx, err)?;
+            c = make_phrase_cursor_rs(p, s as i32, nv.phrase(), c, cs, ic, cx)?;
         }
         if nneg > 0 {
             let mut neg_or = ptr::null_mut();
-            status_ok(eval_op_cursor(
+            host_result!(eval_op_cursor(
                 cs,
                 cx,
                 EN_OR,
                 neg,
                 nneg as i32,
-                &raw mut neg_or,
-                err,
+                &raw mut neg_or
             ))?;
             let mut out = ptr::null_mut();
-            status_ok(eval_andnot_cursor(cs, cx, c, neg_or, &raw mut out, err))?;
+            host_result!(eval_andnot_cursor(cs, cx, c, neg_or, &raw mut out))?;
             c = out;
         }
         Ok(c)
@@ -220,40 +199,40 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        (|| -> Result<(), SiftStatus> {
-            let plan = &mut *p;
-            let root = seg_cursor_rs(plan, s as usize, plan.root, cs, ic, cx, err)?;
-            if root.is_null() || plan.score_root.is_null() {
-                *out = root;
-                return Ok(());
-            }
-            let mut guard = CSegCurs {
-                posting: (*cs).posting,
-                ops: (*cs).ops,
-                leafpc: ptr::null_mut(),
-                leafor: ptr::null_mut(),
-            };
-            let kids = crate::host::host_alloc_typed::<*mut c_void>(cx, 2, false, false, err)?;
-            *kids = root;
-            let sc = seg_cursor_rs(
-                plan,
-                s as usize,
-                plan.score_root,
-                &raw mut guard,
-                ptr::null(),
-                cx,
-                err,
-            )?;
-            *kids.add(1) = sc;
-            (*cs).ops = guard.ops;
-            (*cs).posting = guard.posting;
-            if sc.is_null() {
-                *out = ptr::null_mut();
-                return Ok(());
-            }
-            crate::status::status_ok(eval_op_cursor(cs, cx, EN_AND, kids, 2, out, err))
-        })()
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+        res_to_status(
+            (|| -> Result<(), SiftError> {
+                let plan = &mut *p;
+                let root = seg_cursor_rs(plan, s as usize, plan.root, cs, ic, cx)?;
+                if root.is_null() || plan.score_root.is_null() {
+                    *out = root;
+                    return Ok(());
+                }
+                let mut guard = CSegCurs {
+                    posting: (*cs).posting,
+                    ops: (*cs).ops,
+                    leafpc: ptr::null_mut(),
+                    leafor: ptr::null_mut(),
+                };
+                let kids = alloc_typed::<*mut c_void>(cx, 2, false, false)?;
+                *kids = root;
+                let sc = seg_cursor_rs(
+                    plan,
+                    s as usize,
+                    plan.score_root,
+                    &raw mut guard,
+                    ptr::null(),
+                    cx,
+                )?;
+                *kids.add(1) = sc;
+                (*cs).ops = guard.ops;
+                (*cs).posting = guard.posting;
+                if sc.is_null() {
+                    *out = ptr::null_mut();
+                    return Ok(());
+                }
+                host_result!(eval_op_cursor(cs, cx, EN_AND, kids, 2, out))
+            })(),
+            err,
+        )
     }
 }

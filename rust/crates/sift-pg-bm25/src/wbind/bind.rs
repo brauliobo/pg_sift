@@ -5,14 +5,13 @@ use crate::eval_abi::{
     eval_wbuf_finish, eval_wbuf_has_field_totals, eval_wbuf_next, eval_wbuf_open,
     sift_key_from_tid,
 };
-use crate::host::{check_interrupts, pg_alloc, pg_pfree, set_err};
+use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
-use crate::status::status_ok;
 use crate::views::{Bm25PlanView, EvalNodeView, QNodeView};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 const SIFT_MAX_TF: u32 = 255;
 #[inline]
@@ -70,8 +69,7 @@ unsafe fn ensure_mtab_ent(
     mcxt: *mut sift_abi::HostMemCtx,
     key: &[u8],
     slot: &mut *mut CWbufTermEnt,
-    _err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) {
     unsafe {
         if slot.is_null() {
             let mut kbuf = [0u8; SIFT_MAX_TERM_BYTES + 1];
@@ -79,7 +77,6 @@ unsafe fn ensure_mtab_ent(
             *slot = eval_mtab_inc(&raw mut lf.mtab, mcxt, kbuf.as_ptr(), 0, false);
         }
         (**slot).df += 1;
-        Ok(())
     }
 }
 unsafe extern "C" fn wbuf_page_ok_cb(arg: *mut c_void, bloom: *const u64, nwords: c_int) -> bool {
@@ -297,7 +294,7 @@ unsafe fn wbuf_phrase_holds(
         false
     }
 }
-pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
     unsafe {
         let nl = p.nleaves.max(0) as usize;
         let tab = wbuf_tab_build(p);
@@ -328,29 +325,24 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
             }
             let entry = eval_dir_seg(dir, *p.wbufno.add(wi));
             let use_filter = !(fields && !eval_wbuf_has_field_totals(entry));
-            let reader = crate::host::res_val_to_status(
-                eval_wbuf_open(
-                    index,
-                    entry,
-                    p.mcxt,
-                    if use_filter { Some(filter_cb) } else { None },
-                    core::ptr::from_mut(p).cast(),
-                    p.nphr > 0,
-                ),
-                err,
+            let reader = eval_wbuf_open(
+                index,
+                entry,
+                p.mcxt,
+                if use_filter { Some(filter_cb) } else { None },
+                core::ptr::from_mut(p).cast(),
+                p.nphr > 0,
             )?;
             let mut doc = <CSiftWbufDoc as FromZeros>::new_zeroed();
             let mut seen = 0u64;
-            let scan_res = (|| -> Result<(), SiftStatus> {
+            let scan_res = (|| -> Result<(), SiftError> {
                 loop {
-                    let ok =
-                        crate::host::res_val_to_status(eval_wbuf_next(reader, &raw mut doc), err)?;
-                    if !ok {
+                    if !eval_wbuf_next(reader, &raw mut doc)? {
                         break;
                     }
                     seen += 1;
                     if (seen & 1023) == 0 {
-                        check_interrupts(err)?;
+                        check_interrupts_err()?;
                     }
                     if doc.deleted {
                         dead_docs += 1;
@@ -378,7 +370,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                         let (mut tptr, mut pptr) = (doc.terms, doc.pos);
                         for j in 0..(doc.nterms as usize) {
                             if (j & 1023) == 1023 {
-                                check_interrupts(err)?;
+                                check_interrupts_err()?;
                             }
                             let tlen = usize::from(*doc.len.add(j));
                             let tslice = sift_pg_base::guard::opt_slice(tptr, tlen);
@@ -395,7 +387,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                                     }
                                     let lf = &mut *p.leaves.add(ku);
                                     if lf.scoring && p.scoring {
-                                        ensure_mtab_ent(lf, p.mcxt, tslice, &mut ent[ku], err)?;
+                                        ensure_mtab_ent(lf, p.mcxt, tslice, &mut ent[ku]);
                                         if best[ku] == 0 {
                                             touched.push(k);
                                         }
@@ -454,7 +446,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                                 if !hit[gi] {
                                     hit[gi] = true;
                                     if counts {
-                                        ensure_mtab_ent(lf, p.mcxt, ntext, &mut ent[gi], err)?;
+                                        ensure_mtab_ent(lf, p.mcxt, ntext, &mut ent[gi]);
                                     }
                                 }
                                 if counts {
@@ -506,9 +498,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                         let sz = size_of::<CWbufTfs>()
                             + nf * size_of::<u16>()
                             + nt * (size_of::<i32>() + 1);
-                        let mut raw_t = ptr::null_mut();
-                        status_ok(pg_alloc(p.mcxt, sz, false, false, &raw mut raw_t, err))?;
-                        let r = raw_t.cast::<CWbufTfs>();
+                        let r = pg_alloc_res::<CWbufTfs>(p.mcxt, sz, false, false)?;
                         let leaf_dst = r.add(1).cast::<i32>();
                         let fdl_dst = leaf_dst.add(nt).cast::<u16>();
                         let tf_dst = fdl_dst.add(nf).cast::<u8>();
@@ -552,7 +542,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
                 &raw mut rsum,
             );
             scan_res?;
-            crate::host::res_val_to_status(fin_res, err)?;
+            fin_res?;
             ndocs += rn;
             sum_dl += rsum;
         }
@@ -573,17 +563,9 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
             hits.truncate(k);
         }
         if !hits.is_empty() {
-            let mut raw_h = ptr::null_mut();
-            status_ok(pg_alloc(
-                p.mcxt,
-                hits.len() * size_of::<CWbufHit>(),
-                false,
-                true,
-                &raw mut raw_h,
-                err,
-            ))?;
-            sift_pg_base::guard::write_slice(raw_h.cast(), hits.as_ref());
-            p.mhit = raw_h.cast();
+            let raw_h = alloc_typed::<CWbufHit>(p.mcxt, hits.len(), false, true)?;
+            sift_pg_base::guard::write_slice(raw_h, hits.as_ref());
+            p.mhit = raw_h;
             p.nmhit = hits.len() as i64;
         }
         p.wbuf_ndocs = ndocs - dead_docs;
@@ -592,15 +574,9 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<()
     }
     Ok(())
 }
-pub(crate) fn import_wbuf_rs(
-    p: &mut CSiftPlan,
-    h: &CSharedBind,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(crate) fn import_wbuf_rs(p: &mut CSiftPlan, h: &CSharedBind) -> Result<(), SiftError> {
     if h.nleaves != p.nleaves {
-        return Err(set_err(
-            err,
-            SiftStatus::ErrInvariant,
+        return Err(SiftError::invariant(
             "sift: parallel participants bound different queries",
         ));
     }
@@ -611,16 +587,7 @@ pub(crate) fn import_wbuf_rs(
         p.wbuf_fdocs = h.wbuf_fdocs;
         p.wbuf_fsum = h.wbuf_fsum;
         p.nmhit = h.nmhit;
-        let mut raw_h = ptr::null_mut();
-        status_ok(pg_alloc(
-            p.mcxt,
-            (h.nmhit.max(1) as usize) * size_of::<CWbufHit>(),
-            false,
-            true,
-            &raw mut raw_h,
-            err,
-        ))?;
-        p.mhit = raw_h.cast();
+        p.mhit = alloc_typed::<CWbufHit>(p.mcxt, h.nmhit.max(1) as usize, false, true)?;
         for i in 0..(h.nmhit as usize) {
             let sh = ptr::read_unaligned(at.cast::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());

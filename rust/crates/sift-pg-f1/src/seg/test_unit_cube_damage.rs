@@ -257,22 +257,19 @@ fn status_is_expected_refusal(st: SiftStatus) -> bool {
         SiftStatus::ErrCorruptData | SiftStatus::ErrCorruptIndex | SiftStatus::ErrUnsupported
     )
 }
-fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftStatus> {
+fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftError> {
     unsafe {
         d.flags |= u32::from(c.flags) | (1u32 << (8 + u32::from(c.enc)));
         d.sound &= chunk_sound(c);
         if c.n > (1u32 << 20) {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::uninit_header();
         if c.enc == SIFT_COLENC_STRS {
             let (mut off, mut bytes) = (ptr::null_mut(), ptr::null_mut());
-            let st = sift_rs_cchunk_strs(c, d.cx, &mut off, &mut bytes, eb.as_mut_ptr());
-            st.into_result()?;
+            host_result!(sift_rs_cchunk_strs(c, d.cx, &mut off, &mut bytes))?;
         } else {
             let mut out = vec![0i64; c.n as usize + SIFT_COL_PAD / 8];
-            let st = sift_rs_cchunk_decode(c, out.as_mut_ptr(), eb.as_mut_ptr());
-            st.into_result()?;
+            host_result!(sift_rs_cchunk_decode(c, out.as_mut_ptr()))?;
         }
         Ok(())
     }
@@ -283,7 +280,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
         let _ = sift_host_pg_mcxt_reset(d.cx, eb.as_mut_ptr());
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(d.cx);
         d.sound = true;
-        let res = (|| -> Result<bool, SiftStatus> {
+        let res = (|| -> Result<bool, SiftError> {
             let mut c = SiftCChunkC::default();
             match d.section {
                 1 => {
@@ -305,14 +302,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     let ncols = (*d.sc).ncols as usize;
                     for col in 0..ncols {
                         let mut has = false;
-                        let st = sift_rs_cunit_chunk(
-                            &vv,
-                            col as i32,
-                            &raw mut c,
-                            &mut has,
-                            eb.as_mut_ptr(),
-                        );
-                        st.into_result()?;
+                        host_result!(sift_rs_cunit_chunk(&vv, col as i32, &raw mut c, &mut has))?;
                         if has {
                             let end = *vv.chunk_off.add(col) + *vv.chunk_len.add(col);
                             d.needed = d.needed.max(end);
@@ -321,8 +311,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                         }
                     }
                     let mut keys = vec![0u64; vv.nrows as usize + 1];
-                    let st = sift_rs_cunit_keys(&vv, 7, keys.as_mut_ptr(), eb.as_mut_ptr());
-                    st.into_result()?;
+                    host_result!(sift_rs_cunit_keys(&vv, 7, keys.as_mut_ptr()))?;
                     for r in 1..(vv.nrows as usize) {
                         d.sound &= keys[r - 1] < keys[r];
                     }
@@ -364,8 +353,8 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
         drop(_old_mcxt);
         match res {
             Ok(ok) => ok,
-            Err(st) => {
-                d.sound = status_is_expected_refusal(st);
+            Err(e) => {
+                d.sound = status_is_expected_refusal(e.status());
                 false
             }
         }

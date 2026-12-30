@@ -2,7 +2,7 @@ use crate::eval_abi::{
     CEvalNode, CSiftFilter, CSiftPlan, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOT, EN_OR,
     eval_leaf_ub_weight,
 };
-use crate::host::check_interrupts;
+use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
 use crate::rank_abi::{
     CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound,
@@ -15,7 +15,7 @@ use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use std::collections::BinaryHeap;
 #[derive(Copy, Clone, Eq, PartialEq)]
 struct MinGid {
@@ -174,11 +174,7 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
         u32::MAX
     }
 }
-pub(crate) unsafe fn term_bound_find_rs(
-    t: &RkTerm,
-    gid: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*const CSiftGroupBounds, SiftStatus> {
+pub(crate) unsafe fn term_bound_find_rs(t: &RkTerm, gid: u32) -> *const CSiftGroupBounds {
     unsafe {
         let lo = if !t.gb.is_null() {
             sift_pg_base::guard::opt_slice(t.gb, t.ngb.max(0) as usize)
@@ -187,14 +183,14 @@ pub(crate) unsafe fn term_bound_find_rs(
             rank_post_window_seek(t.pc, 0, gid) as i32
         };
         if lo >= t.ngb {
-            return Ok(ptr::null());
+            return ptr::null();
         }
-        let b = rank_group_bound(t, lo, err)?;
-        Ok(if !b.is_null() && (*b).gid == gid {
+        let b = rank_group_bound(t, lo);
+        if !b.is_null() && (*b).gid == gid {
             b
         } else {
             ptr::null()
-        })
+        }
     }
 }
 #[inline]
@@ -220,8 +216,7 @@ pub(crate) unsafe fn leaf_bound_at_rs(
     leaf: usize,
     gid: u32,
     ub: &mut [f32; SIFT_BLKS_PER_SB],
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> bool {
     ub.fill(0.0);
     unsafe {
         let first = rs.first[leaf];
@@ -230,7 +225,7 @@ pub(crate) unsafe fn leaf_bound_at_rs(
         let mut any = false;
         for j in 0..nt {
             let t = &rs.term[first + j];
-            let gb = term_bound_find_rs(t, gid, err)?;
+            let gb = term_bound_find_rs(t, gid);
             if gb.is_null() {
                 continue;
             }
@@ -238,7 +233,7 @@ pub(crate) unsafe fn leaf_bound_at_rs(
             let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &(*gb).blk_bound);
             ub_accum_max(ub, &bb, t.ubw);
         }
-        Ok(any)
+        any
     }
 }
 unsafe fn tree_present(
@@ -337,8 +332,7 @@ unsafe fn leaf_bounds_list(
     p: &CSiftPlan,
     rs: &RankSeg,
     leaf: usize,
-    err: *mut SiftErrBuf,
-) -> Result<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>, SiftStatus> {
+) -> Result<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>, SiftError> {
     unsafe {
         let l = &*p.leaves.add(leaf);
         let nt = *l.nterms.add(rs.s) as usize;
@@ -361,7 +355,7 @@ unsafe fn leaf_bounds_list(
             let mut out = Vec::with_capacity(n.max(0) as usize);
             for j in 0..(n.max(0) as usize) {
                 if (j & 1023) == 0 {
-                    check_interrupts(err)?;
+                    check_interrupts_err()?;
                 }
                 let gb = &*g.add(j);
                 let bb = term_blk_bounds(seg, rs.has_live_bounds, post_off, gb.gid, &gb.blk_bound);
@@ -392,7 +386,7 @@ unsafe fn leaf_bounds_list(
         let mut hit = Vec::with_capacity(nt);
         while let Some(top) = heap.peek().copied() {
             if (out.len() & 1023) == 0 {
-                check_interrupts(err)?;
+                check_interrupts_err()?;
             }
             let gid = top.gid;
             hit.clear();
@@ -434,10 +428,7 @@ unsafe fn leaf_bounds_list(
         Ok(out)
     }
 }
-pub(crate) unsafe fn rank_materialize_units_rs(
-    r: &mut Ranker,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(crate) unsafe fn rank_materialize_units_rs(r: &mut Ranker) -> Result<(), SiftError> {
     unsafe {
         let p = &*r.plan;
         let nl = p.nleaves as usize;
@@ -457,13 +448,13 @@ pub(crate) unsafe fn rank_materialize_units_rs(
                         break;
                     }
                     if (steps & 1023) == 0 {
-                        check_interrupts(err)?;
+                        check_interrupts_err()?;
                     }
                     steps = steps.wrapping_add(1);
                     for (l, slot) in ubp.iter_mut().enumerate() {
                         if (*p.leaves.add(l)).scoring {
                             let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
-                            *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf, err)? {
+                            *slot = if leaf_bound_at_rs(p, &r.seg[s], l, gid, &mut buf) {
                                 Some(buf)
                             } else {
                                 None
@@ -480,8 +471,8 @@ pub(crate) unsafe fn rank_materialize_units_rs(
                 let mut lubs: Vec<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>> = Vec::with_capacity(nl);
                 for l in 0..nl {
                     if (*p.leaves.add(l)).scoring {
-                        check_interrupts(err)?;
-                        lubs.push(leaf_bounds_list(p, &r.seg[s], l, err)?);
+                        check_interrupts_err()?;
+                        lubs.push(leaf_bounds_list(p, &r.seg[s], l)?);
                     } else {
                         lubs.push(Vec::new());
                     }
@@ -500,7 +491,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(
                 let mut steps = 0u32;
                 while let Some(top) = heap.peek().copied() {
                     if (steps & 1023) == 0 {
-                        check_interrupts(err)?;
+                        check_interrupts_err()?;
                     }
                     steps = steps.wrapping_add(1);
                     let gid = top.gid;
@@ -550,13 +541,10 @@ pub(crate) unsafe fn rank_materialize_units_rs(
     }
     Ok(())
 }
-pub(crate) unsafe fn rank_sort_units_rs(
-    r: &mut Ranker,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(crate) unsafe fn rank_sort_units_rs(r: &mut Ranker) -> Result<(), SiftError> {
     unsafe {
         if !r.units_built {
-            rank_materialize_units_rs(r, err)?;
+            rank_materialize_units_rs(r)?;
         }
         if !r.by_maxub && r.nunit > 1 {
             let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit.max(0) as usize);

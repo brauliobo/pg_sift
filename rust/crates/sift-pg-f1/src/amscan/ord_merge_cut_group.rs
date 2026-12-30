@@ -4,27 +4,26 @@ use crate::amscan::{
     SiftOrdMergeC, SiftOrdPendC, gdead_stat_add, noskip_enabled,
 };
 use crate::c::sift_host_limit_get;
-use crate::seg::SiftCGOrdBufC;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-const GORD_PEND_MAX: i64 = 1 << 20;
+use crate::common::{palloc_typed, palloc0_typed, pg_alloc_aligned, pg_free, pg_realloc};
 use crate::scan::gorder::{
     sift_rs_col_gorder_before, sift_rs_col_gorder_exact, sift_rs_col_gorder_group_at,
     sift_rs_col_gorder_head, sift_rs_col_gorder_seek, sift_rs_col_gorder_str,
     sift_rs_col_gorder_strrank,
 };
-use crate::scan::{alloc_in_try, check_status, palloc_try, palloc0_try, pfree_try, repalloc_try};
+use crate::scan::status_out;
+use crate::seg::SiftCGOrdBufC;
+use core::ffi::{c_char, c_int};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::host_result;
+const GORD_PEND_MAX: i64 = 1 << 20;
 const GORD_SKIP_LEFT: i64 = 32;
 const GORD_SKIP_PASSES: c_int = 3;
 const GORD_TEXT_SKIP_MIN: u32 = 2048;
-unsafe fn ordm_group_load(
-    g: &mut SiftOrdMergeC,
-    c: *mut OrdMergeCurC,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+unsafe fn ordm_group_load(g: &mut SiftOrdMergeC, c: *mut OrdMergeCurC) -> Result<bool, SiftError> {
     unsafe {
         while (*c).gnext < (*c).ngrp {
             let gi = if g.desc {
@@ -32,8 +31,7 @@ unsafe fn ordm_group_load(
             } else {
                 (*c).gnext
             };
-            let (gval, vs, ve, ns, ne) =
-                sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, gi, err)?;
+            let (gval, vs, ve, ns, ne) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, gi)?;
             (*c).gval = gval;
             (*c).ns = ns;
             (*c).ne = ne;
@@ -51,14 +49,13 @@ unsafe fn ordm_group_load(
 pub(crate) unsafe fn ordm_group_next_impl(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         loop {
             if (*c).pos < (*c).end {
                 let p = (*c).pos;
                 (*c).pos += 1;
-                let (_, a) = cur_at_impl(g, c, p, err)?;
+                let (_, a) = cur_at_impl(g, c, p)?;
                 (*c).have = true;
                 (*c).cls = 1;
                 (*c).k = (*c).gval;
@@ -71,7 +68,7 @@ pub(crate) unsafe fn ordm_group_next_impl(
                 (*c).end = (*c).ne;
                 continue;
             }
-            if !ordm_group_load(&mut *(g), c, err)? {
+            if !ordm_group_load(&mut *g, c)? {
                 (*c).have = false;
                 (*c).region = 2;
                 return Ok(());
@@ -84,17 +81,20 @@ unsafe fn gm_before(
     c: *mut OrdMergeCurC,
     v: i64,
     groups: &mut u32,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, SiftError> {
     unsafe {
-        let idx = sift_host::sort::try_partition_point_usize_err(0, (*c).ngrp as usize, |mid| {
-            let (grp, ..) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, mid as u32, err)?;
-            Ok(if g.desc { grp <= v } else { grp < v })
-        })? as u32;
+        let idx = sift_host::sort::try_partition_point_usize_err::<SiftError>(
+            0,
+            (*c).ngrp as usize,
+            |mid| {
+                let (grp, ..) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, mid as u32)?;
+                Ok(if g.desc { grp <= v } else { grp < v })
+            },
+        )? as u32;
         let prefix = if idx >= (*c).ngrp {
             (*c).entries
         } else {
-            let (_, vs, _, ns, _) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, idx, err)?;
+            let (_, vs, _, ns, _) = sift_rs_col_gorder_group_at(g.src, (*c).src, g.leaf, idx)?;
             vs + (ns - (*c).values)
         };
         *groups = if g.desc { (*c).ngrp - idx } else { idx };
@@ -111,24 +111,17 @@ unsafe fn pend_push(
     key: i64,
     cur: c_int,
     check: bool,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         if g.npend == g.cpend {
             g.cpend = (g.cpend * 2).max(1024);
             let bytes = g.cpend as usize * size_of::<SiftOrdPendC>();
-            let mut np = ptr::null_mut();
-            if g.pend.is_null() {
-                check_status(alloc_in_try(g.cxt, bytes, &mut np, err))?;
+            let np = if g.pend.is_null() {
+                pg_alloc_aligned(g.cxt, bytes, 8, false)?
             } else {
-                check_status(repalloc_try(
-                    (g.pend as *mut u8).cast(),
-                    bytes,
-                    &mut np,
-                    err,
-                ))?;
-            }
-            g.pend = np as *mut SiftOrdPendC;
+                pg_realloc(g.pend.cast(), bytes)?
+            };
+            g.pend = np.cast::<SiftOrdPendC>();
         }
         *g.pend.add(g.npend as usize) = SiftOrdPendC {
             tid,
@@ -140,11 +133,7 @@ unsafe fn pend_push(
         Ok(())
     }
 }
-unsafe fn ordm_group_skip(
-    g: *mut SiftOrdMergeC,
-    k: u32,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+unsafe fn ordm_group_skip(g: *mut SiftOrdMergeC, k: u32) -> Result<u32, SiftError> {
     unsafe {
         let ncur = (*g).ncur as usize;
         for i in 0..ncur {
@@ -157,12 +146,10 @@ unsafe fn ordm_group_skip(
             return Ok(0);
         }
         let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) as u32;
-        let mut tp = ptr::null_mut();
-        check_status(palloc_try(ncur * size_of::<u32>(), &mut tp, &mut *err))?;
-        let take = tp as *mut u32;
-        let mut addr_p: *mut c_void = core::ptr::null_mut();
+        let take = palloc_typed::<u32>(ncur)?;
+        let mut addr: *mut u64 = ptr::null_mut();
         let mut room = 0u32;
-        let body = (|| -> Result<u32, SiftStatus> {
+        let body = (|| -> Result<u32, SiftError> {
             let c0 = *(*g).cur;
             let (mut lo, hi) = (0u32, (*c0).ngrp - 1);
             let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
@@ -172,30 +159,24 @@ unsafe fn ordm_group_skip(
                                 ve: &mut u32,
                                 ns: &mut u32,
                                 ne: &mut u32|
-             -> Result<i64, SiftStatus> {
+             -> Result<i64, SiftError> {
                 let gi = if (*g).desc { (*c).ngrp - 1 - ord } else { ord };
                 let (grp, vs_v, ve_v, ns_v, ne_v) =
-                    sift_rs_col_gorder_group_at((*g).src, (*c).src, (*g).leaf, gi, &mut *err)?;
+                    sift_rs_col_gorder_group_at((*g).src, (*c).src, (*g).leaf, gi)?;
                 *vs = vs_v;
                 *ve = ve_v;
                 *ns = ns_v;
                 *ne = ne_v;
                 Ok(grp)
             };
-            lo = sift_host::sort::try_partition_point_u64_err(
+            lo = sift_host::sort::try_partition_point_u64_err::<SiftError>(
                 u64::from(lo) + 1,
                 u64::from(hi) + 1,
                 |mid| {
                     let grp = group_at_ord(c0, mid as u32, &mut vs, &mut ve, &mut ns, &mut ne)?;
                     let (mut n, mut tmp) = (0u32, 0u32);
                     for i in 0..ncur {
-                        n = n.saturating_add(gm_before(
-                            &mut *(g),
-                            *(*g).cur.add(i),
-                            grp,
-                            &mut tmp,
-                            &mut *err,
-                        )?);
+                        n = n.saturating_add(gm_before(&mut *g, *(*g).cur.add(i), grp, &mut tmp)?);
                     }
                     Ok(n <= k)
                 },
@@ -207,7 +188,7 @@ unsafe fn ordm_group_skip(
             let v = group_at_ord(c0, lo, &mut vs, &mut ve, &mut ns, &mut ne)?;
             for i in 0..ncur {
                 let mut t = 0u32;
-                let _ = gm_before(&mut *(g), *(*g).cur.add(i), v, &mut t, &mut *err)?;
+                let _ = gm_before(&mut *g, *(*g).cur.add(i), v, &mut t)?;
                 *take.add(i) = t;
             }
             let mut total = 0u32;
@@ -222,22 +203,16 @@ unsafe fn ordm_group_skip(
                     if m > room {
                         room = m.max(room * 2);
                         let bytes = room as usize * size_of::<u64>();
-                        if addr_p.is_null() {
-                            check_status(palloc_try(bytes, &mut addr_p, &mut *err))?;
+                        addr = if addr.is_null() {
+                            pg_alloc_aligned(ptr::null_mut(), bytes, 8, false)?
                         } else {
-                            let mut np = ptr::null_mut();
-                            check_status(repalloc_try(addr_p, bytes, &mut np, &mut *err))?;
-                            addr_p = np;
+                            pg_realloc(addr.cast(), bytes)?
                         }
+                        .cast::<u64>();
                     }
-                    let (addr, mut stp) = (addr_p as *mut u64, ptr::null_mut());
-                    check_status(palloc_try(
-                        m.max(1) as usize * size_of::<c_int>(),
-                        &mut stp,
-                        &mut *err,
-                    ))?;
-                    let (st_arr, mut stuck) = (stp as *mut c_int, false);
-                    let grp_res = (|| -> Result<(), SiftStatus> {
+                    let st_arr = palloc_typed::<c_int>(m.max(1) as usize)?;
+                    let mut stuck = false;
+                    let grp_res = (|| -> Result<(), SiftError> {
                         for e in 0..m {
                             if stuck {
                                 break;
@@ -247,16 +222,10 @@ unsafe fn ordm_group_skip(
                             } else {
                                 ns + (e - (ve - vs))
                             };
-                            let (_, a) = cur_at_impl(g, c, p, &mut *err)?;
+                            let (_, a) = cur_at_impl(g, c, p)?;
                             *addr.add(e as usize) = a;
                             let mut ex = SIFT_GORD_UNKNOWN;
-                            check_status(sift_rs_col_gorder_exact(
-                                (*g).src,
-                                (*c).src,
-                                a,
-                                &mut ex,
-                                &mut *err,
-                            ))?;
+                            host_result!(sift_rs_col_gorder_exact((*g).src, (*c).src, a, &mut ex))?;
                             *st_arr.add(e as usize) = ex;
                             stuck = ex == SIFT_GORD_UNKNOWN
                                 || (ex == SIFT_GORD_CHECK && (*g).npend + m > pend_max);
@@ -266,21 +235,14 @@ unsafe fn ordm_group_skip(
                                 if ex == SIFT_GORD_EXACT {
                                     total += 1;
                                 } else if ex == SIFT_GORD_CHECK {
-                                    pend_push(
-                                        &mut *(g),
-                                        *addr.add(e),
-                                        grp,
-                                        i as c_int,
-                                        true,
-                                        &mut *err,
-                                    )?;
+                                    pend_push(&mut *g, *addr.add(e), grp, i as c_int, true)?;
                                 }
                             }
                             (*c).gskip = n + 1;
                         }
                         Ok(())
                     })();
-                    let _ = pfree_try(stp, &mut *err);
+                    pg_free(st_arr);
                     grp_res?;
                     if stuck {
                         break;
@@ -289,14 +251,12 @@ unsafe fn ordm_group_skip(
             }
             Ok(total)
         })();
-        if !addr_p.is_null() {
-            let _ = pfree_try(addr_p, &mut *err);
-        }
-        let _ = pfree_try(tp, &mut *err);
+        pg_free(addr);
+        pg_free(take);
         body
     }
 }
-unsafe fn seek_far(g: &mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn seek_far(g: &mut SiftOrdMergeC) -> Result<(), SiftError> {
     unsafe {
         for i in 0..g.ncur as usize {
             let c = *g.cur.add(i);
@@ -305,7 +265,7 @@ unsafe fn seek_far(g: &mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result<(), Si
             }
             (*c).lazy = false;
             let mut out = 0u32;
-            check_status(sift_rs_col_gorder_seek(
+            host_result!(sift_rs_col_gorder_seek(
                 g.src,
                 (*c).src,
                 g.leaf,
@@ -314,8 +274,7 @@ unsafe fn seek_far(g: &mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result<(), Si
                 g.far,
                 !g.desc,
                 ptr::null_mut(),
-                &mut out,
-                err,
+                &mut out
             ))?;
             if g.desc {
                 (*c).vs = out;
@@ -331,14 +290,13 @@ unsafe fn skip_count(
     v: i64,
     k: u32,
     clo: *mut u32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut total = 0u64;
         for i in 0..g.ncur as usize {
             let c = *g.cur.add(i);
             let (mut lo, mut hi, mut ok) = (0u32, 0u32, false);
-            check_status(sift_rs_col_gorder_before(
+            host_result!(sift_rs_col_gorder_before(
                 g.src,
                 (*c).src,
                 g.leaf,
@@ -349,8 +307,7 @@ unsafe fn skip_count(
                 &mut lo,
                 &mut hi,
                 (*c).buf.cast(),
-                &mut ok,
-                err,
+                &mut ok
             ))?;
             if !ok {
                 lo = 0;
@@ -369,12 +326,11 @@ unsafe fn cur_before_str(
     c: &OrdMergeCurC,
     s: *const c_char,
     len: u32,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, SiftError> {
     unsafe {
-        let rank = sift_rs_col_gorder_strrank(g.src, c.src, g.leaf, s, len, g.desc, err)?;
+        let rank = sift_rs_col_gorder_strrank(g.src, c.src, g.leaf, s, len, g.desc)?;
         let mut pos = 0u32;
-        check_status(sift_rs_col_gorder_seek(
+        host_result!(sift_rs_col_gorder_seek(
             g.src,
             c.src,
             g.leaf,
@@ -383,8 +339,7 @@ unsafe fn cur_before_str(
             rank as i64,
             false,
             ptr::null_mut(),
-            &mut pos,
-            err,
+            &mut pos
         ))?;
         Ok(if g.desc { c.ve - pos } else { pos - c.vs })
     }
@@ -394,16 +349,15 @@ unsafe fn cur_nth_str(
     c: *mut OrdMergeCurC,
     m: u32,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, SiftError> {
     unsafe {
         let p = if (*g).desc {
             (*c).ve - 1 - m
         } else {
             (*c).vs + m
         };
-        let (key, _) = cur_at_impl(g, c, p, err)?;
-        super::ord_merge::copy_gorder_str(g, c, key, dst, err)
+        let (key, _) = cur_at_impl(g, c, p)?;
+        super::ord_merge::copy_gorder_str(g, c, key, dst)
     }
 }
 unsafe fn text_cut(
@@ -412,12 +366,11 @@ unsafe fn text_cut(
     len: u32,
     k: u32,
     clo: *mut u32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut total = 0u64;
         for i in 0..(*g).ncur as usize {
-            let v = cur_before_str(&*(g), &*(*(*g).cur.add(i)), s, len, err)?;
+            let v = cur_before_str(&*g, &*(*(*g).cur.add(i)), s, len)?;
             *clo.add(i) = v;
             total += v as u64;
         }
@@ -430,21 +383,21 @@ unsafe fn text_skip(
     clo: *mut u32,
     rounds: c_int,
     resume: bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         const FRAC: [f64; 3] = [0.9, 0.5, 0.2];
         let ncur = (*g).ncur as usize;
-        let (mut cand_p, mut tmp_p, mut clen_p) =
-            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        let mut ord_p = ptr::null_mut();
-        check_status(palloc_try(ncur * SIFT_CGORD_STR_MAX, &mut cand_p, err))?;
-        check_status(palloc_try(ncur * size_of::<u32>(), &mut tmp_p, err))?;
-        check_status(palloc_try(ncur * size_of::<u32>(), &mut clen_p, err))?;
-        check_status(palloc_try(ncur * size_of::<c_int>(), &mut ord_p, err))?;
-        let (cand, tmp, clen) = (cand_p as *mut u8, tmp_p as *mut u32, clen_p as *mut u32);
-        let ord = ord_p as *mut c_int;
-        let body = (|| -> Result<bool, SiftStatus> {
+        let (mut cand, mut tmp, mut clen, mut ord) = (
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
+        let body = (|| -> Result<bool, SiftError> {
+            cand = palloc_typed::<u8>(ncur * SIFT_CGORD_STR_MAX)?;
+            tmp = palloc_typed::<u32>(ncur)?;
+            clen = palloc_typed::<u32>(ncur)?;
+            ord = palloc_typed::<c_int>(ncur)?;
             if !resume {
                 sift_pg_base::zero::zero_slice(clo, ncur);
             }
@@ -473,7 +426,7 @@ unsafe fn text_skip(
                             continue;
                         }
                         *clen.add(nc) =
-                            cur_nth_str(g, c, q as u32, cand.add(nc * SIFT_CGORD_STR_MAX), err)?;
+                            cur_nth_str(g, c, q as u32, cand.add(nc * SIFT_CGORD_STR_MAX))?;
                         *ord.add(nc) = nc as c_int;
                         nc += 1;
                     }
@@ -510,7 +463,6 @@ unsafe fn text_skip(
                         *clen.add(oi),
                         k,
                         tmp,
-                        err,
                     )? {
                         let mut t2 = 0u32;
                         for j in 0..ncur {
@@ -529,49 +481,37 @@ unsafe fn text_skip(
             }
             Ok(total > 0)
         })();
-        let _ = pfree_try(cand_p, err);
-        let _ = pfree_try(tmp_p, err);
-        let _ = pfree_try(clen_p, err);
-        let _ = pfree_try(ord_p, err);
+        pg_free(cand);
+        pg_free(tmp);
+        pg_free(clen);
+        pg_free(ord);
         body
     }
 }
-unsafe fn num_skip(
-    g: *mut SiftOrdMergeC,
-    k: u32,
-    clo: *mut u32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+unsafe fn num_skip(g: *mut SiftOrdMergeC, k: u32, clo: *mut u32) -> Result<bool, SiftError> {
     unsafe {
         if !skip_count(
-            &mut *(g),
+            &mut *g,
             if (*g).desc { i64::MAX } else { i64::MIN },
             k,
             ptr::null_mut(),
-            err,
         )? {
             return Ok(false);
         }
         let lo = if (*g).desc {
-            sift_host::sort::try_partition_point_u64_err(0, u64::MAX, |mid| {
+            sift_host::sort::try_partition_point_u64_err::<SiftError>(0, u64::MAX, |mid| {
                 let v = mid.wrapping_add(i64::MIN as u64) as i64;
-                Ok(!skip_count(&mut *(g), v, k, ptr::null_mut(), err)?)
+                Ok(!skip_count(&mut *g, v, k, ptr::null_mut())?)
             })?
-        } else if skip_count(&mut *(g), i64::MAX, k, ptr::null_mut(), err)? {
+        } else if skip_count(&mut *g, i64::MAX, k, ptr::null_mut())? {
             u64::MAX
         } else {
-            sift_host::sort::try_partition_point_u64_err(1, u64::MAX, |mid| {
+            sift_host::sort::try_partition_point_u64_err::<SiftError>(1, u64::MAX, |mid| {
                 let v = mid.wrapping_add(i64::MIN as u64) as i64;
-                skip_count(&mut *(g), v, k, ptr::null_mut(), err)
+                skip_count(&mut *g, v, k, ptr::null_mut())
             })? - 1
         };
-        let _ = skip_count(
-            &mut *(g),
-            lo.wrapping_add(i64::MIN as u64) as i64,
-            k,
-            clo,
-            err,
-        )?;
+        let _ = skip_count(&mut *g, lo.wrapping_add(i64::MIN as u64) as i64, k, clo)?;
         Ok(true)
     }
 }
@@ -582,152 +522,150 @@ pub unsafe fn sift_rs_ordm_skip(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = (|| -> Result<u32, SiftStatus> {
-            if noskip_enabled()
-                || (*g).started
-                || (*g).ends
-                || !(*g).in_arr.is_null()
-                || k == 0
-                || (*g).ncur == 0
-                || ((*g).collid != 0 && k < GORD_TEXT_SKIP_MIN)
-            {
-                return Ok(0);
-            }
-            if (*g).gm {
-                return if (*g).collid == 0 && (*g).ncur > 0 {
-                    ordm_group_skip(g, k, err)
-                } else {
-                    Ok(0)
-                };
-            }
-            let ncur = (*g).ncur as usize;
-            for i in 0..ncur {
-                let c = *(*g).cur.add(i);
-                if (*c).sk != 0 || ((*g).nulls_first && (*c).ne > (*c).ns && !(*g).bounded) {
+        status_out(
+            (|| -> Result<u32, SiftError> {
+                if noskip_enabled()
+                    || (*g).started
+                    || (*g).ends
+                    || !(*g).in_arr.is_null()
+                    || k == 0
+                    || (*g).ncur == 0
+                    || ((*g).collid != 0 && k < GORD_TEXT_SKIP_MIN)
+                {
                     return Ok(0);
                 }
-            }
-            seek_far(&mut *(g), err)?;
-            let (mut clo_p, mut done_p) = (ptr::null_mut(), ptr::null_mut());
-            check_status(palloc_try(ncur * size_of::<u32>(), &mut clo_p, err))?;
-            check_status(palloc0_try(ncur * size_of::<u32>(), &mut done_p, err))?;
-            let (clo, done) = (clo_p as *mut u32, done_p as *mut u32);
-            let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) as u32;
-            let body = (|| -> Result<u32, SiftStatus> {
-                let (mut total, mut stuck) = (0u32, false);
-                let passes = if (*g).collid != 0 {
-                    GORD_SKIP_PASSES
-                } else {
-                    1
-                };
-                for pass in 0..passes {
-                    if stuck {
-                        break;
-                    }
-                    let left = k as i64 - total as i64 - (*g).npend as i64;
-                    if pass > 0 && left < GORD_SKIP_LEFT {
-                        break;
-                    }
-                    let mut taken = 0u32;
-                    for i in 0..ncur {
-                        taken += *done.add(i);
-                    }
-                    sift_pg_base::guard::copy_opt(done, clo, ncur);
-                    let ok = if (*g).collid != 0 {
-                        text_skip(
-                            g,
-                            taken + left as u32,
-                            clo,
-                            if pass == 0 { 8 } else { 1 },
-                            pass > 0,
-                            err,
-                        )?
+                if (*g).gm {
+                    return if (*g).collid == 0 && (*g).ncur > 0 {
+                        ordm_group_skip(g, k)
                     } else {
-                        num_skip(g, taken + left as u32, clo, err)?
+                        Ok(0)
                     };
-                    if !ok {
-                        break;
+                }
+                let ncur = (*g).ncur as usize;
+                for i in 0..ncur {
+                    let c = *(*g).cur.add(i);
+                    if (*c).sk != 0 || ((*g).nulls_first && (*c).ne > (*c).ns && !(*g).bounded) {
+                        return Ok(0);
                     }
-                    for i in 0..ncur {
-                        if *clo.add(i) < *done.add(i) {
-                            stuck = true;
+                }
+                seek_far(&mut *g)?;
+                let clo = palloc_typed::<u32>(ncur)?;
+                let done = match palloc0_typed::<u32>(ncur) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        pg_free(clo);
+                        return Err(e);
+                    }
+                };
+                let pend_max = sift_host_limit_get(c"skip_pending".as_ptr(), GORD_PEND_MAX) as u32;
+                let body = (|| -> Result<u32, SiftError> {
+                    let (mut total, mut stuck) = (0u32, false);
+                    let passes = if (*g).collid != 0 {
+                        GORD_SKIP_PASSES
+                    } else {
+                        1
+                    };
+                    for pass in 0..passes {
+                        if stuck {
+                            break;
                         }
-                    }
-                    if stuck {
-                        break;
+                        let left = k as i64 - total as i64 - (*g).npend as i64;
+                        if pass > 0 && left < GORD_SKIP_LEFT {
+                            break;
+                        }
+                        let mut taken = 0u32;
+                        for i in 0..ncur {
+                            taken += *done.add(i);
+                        }
+                        sift_pg_base::guard::copy_opt(done, clo, ncur);
+                        let ok = if (*g).collid != 0 {
+                            text_skip(
+                                g,
+                                taken + left as u32,
+                                clo,
+                                if pass == 0 { 8 } else { 1 },
+                                pass > 0,
+                            )?
+                        } else {
+                            num_skip(g, taken + left as u32, clo)?
+                        };
+                        if !ok {
+                            break;
+                        }
+                        for i in 0..ncur {
+                            if *clo.add(i) < *done.add(i) {
+                                stuck = true;
+                            }
+                        }
+                        if stuck {
+                            break;
+                        }
+                        for i in 0..ncur {
+                            let c = *(*g).cur.add(i);
+                            let mut n = *done.add(i);
+                            let target = *clo.add(i);
+                            for step in n..target {
+                                let p = if (*g).desc {
+                                    (*c).ve - 1 - step
+                                } else {
+                                    (*c).vs + step
+                                };
+                                if !cur_addr_ok(&*(*c).buf.cast::<SiftCGOrdBufC>(), p) {
+                                    host_result!(sift_rs_col_gorder_head(
+                                        (*g).src,
+                                        (*c).src,
+                                        (*g).leaf,
+                                        p,
+                                        u32::MAX,
+                                        (*c).buf.cast()
+                                    ))?;
+                                }
+                                let gb = &*(*c).buf.cast::<SiftCGOrdBufC>();
+                                let idx = (p - gb.at) as usize;
+                                let a = gb.addr[idx];
+                                let mut ex = SIFT_GORD_UNKNOWN;
+                                host_result!(sift_rs_col_gorder_exact(
+                                    (*g).src,
+                                    (*c).src,
+                                    a,
+                                    &mut ex
+                                ))?;
+                                if ex == SIFT_GORD_EXACT {
+                                    total += 1;
+                                } else if ex == SIFT_GORD_UNKNOWN
+                                    || (ex == SIFT_GORD_CHECK && (*g).npend >= pend_max)
+                                {
+                                    break;
+                                } else if ex == SIFT_GORD_CHECK {
+                                    let kv = if gb.compact { 0 } else { gb.key[idx] };
+                                    pend_push(&mut *g, a, kv, i as c_int, !gb.compact)?;
+                                }
+                                n = step + 1;
+                            }
+                            stuck |= n < target;
+                            *done.add(i) = n;
+                        }
                     }
                     for i in 0..ncur {
                         let c = *(*g).cur.add(i);
-                        let mut n = *done.add(i);
-                        let target = *clo.add(i);
-                        for step in n..target {
-                            let p = if (*g).desc {
-                                (*c).ve - 1 - step
-                            } else {
-                                (*c).vs + step
-                            };
-                            if !cur_addr_ok(&*(*c).buf.cast::<SiftCGOrdBufC>(), p) {
-                                check_status(sift_rs_col_gorder_head(
-                                    (*g).src,
-                                    (*c).src,
-                                    (*g).leaf,
-                                    p,
-                                    u32::MAX,
-                                    (*c).buf.cast(),
-                                    err,
-                                ))?;
-                            }
-                            let gb = &*(*c).buf.cast::<SiftCGOrdBufC>();
-                            let idx = (p - gb.at) as usize;
-                            let a = gb.addr[idx];
-                            let mut ex = SIFT_GORD_UNKNOWN;
-                            check_status(sift_rs_col_gorder_exact(
-                                (*g).src,
-                                (*c).src,
-                                a,
-                                &mut ex,
-                                err,
-                            ))?;
-                            if ex == SIFT_GORD_EXACT {
-                                total += 1;
-                            } else if ex == SIFT_GORD_UNKNOWN
-                                || (ex == SIFT_GORD_CHECK && (*g).npend >= pend_max)
-                            {
-                                break;
-                            } else if ex == SIFT_GORD_CHECK {
-                                let kv = if gb.compact { 0 } else { gb.key[idx] };
-                                pend_push(&mut *(g), a, kv, i as c_int, !gb.compact, err)?;
-                            }
-                            n = step + 1;
+                        let d = *done.add(i);
+                        if (*g).desc {
+                            (*c).ve -= d;
+                        } else {
+                            (*c).vs += d;
                         }
-                        stuck |= n < target;
-                        *done.add(i) = n;
+                        (*c).sk = d;
+                        gdead_stat_add(d as u64);
                     }
-                }
-                for i in 0..ncur {
-                    let c = *(*g).cur.add(i);
-                    let d = *done.add(i);
-                    if (*g).desc {
-                        (*c).ve -= d;
-                    } else {
-                        (*c).vs += d;
-                    }
-                    (*c).sk = d;
-                    gdead_stat_add(d as u64);
-                }
-                Ok(total)
-            })();
-            let _ = pfree_try(clo_p, err);
-            let _ = pfree_try(done_p, err);
-            body
-        })();
-        match res {
-            Ok(v) => {
-                *out = v;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+                    Ok(total)
+                })();
+                pg_free(clo);
+                pg_free(done);
+                body
+            })(),
+            out,
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_ordm_pend_str(
@@ -739,13 +677,13 @@ pub unsafe fn sift_rs_ordm_pend_str(
 ) -> SiftStatus {
     unsafe {
         let src_i = (*(*(*g).cur.add((*p).cur as usize))).src;
-        match sift_rs_col_gorder_str((*g).src, src_i, (*g).leaf, (*p).key, err) {
+        match sift_rs_col_gorder_str((*g).src, src_i, (*g).leaf, (*p).key) {
             Ok((l, s)) => {
                 *len = l;
                 *out = s;
                 SiftStatus::Ok
             }
-            Err(st) => st,
+            Err(e) => crate::scan::err_to_status(e, err),
         }
     }
 }
@@ -755,9 +693,7 @@ pub fn sift_ordm_pending(g: &SiftOrdMergeC, n: &mut u32) -> *const SiftOrdPendC 
 }
 pub unsafe fn sift_ordm_pending_done(g: *mut SiftOrdMergeC) {
     unsafe {
-        if !(*g).pend.is_null() {
-            crate::common::pg_free((*g).pend as *mut u8);
-        }
+        pg_free((*g).pend);
         (*g).pend = ptr::null_mut();
         (*g).npend = 0;
         (*g).cpend = 0;

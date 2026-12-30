@@ -4,8 +4,8 @@ use crate::dict_api::CSiftDict;
 use crate::dict_read_api::{sift_dict_fst_bytes, sift_dict_scan};
 use crate::fielddl_api::{sift_seg_doc_field_dl, sift_seg_field_avgdl_ref, sift_seg_verify_fields};
 use crate::host::{
-    check_interrupts, host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current,
-    pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
+    check_interrupts_err, host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current,
+    pg_mcxt_delete, pg_mcxt_reset, pg_pfree, unwrap_or_raise,
 };
 use crate::livebounds_walk::{
     SiftDfClassStats, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class,
@@ -118,16 +118,14 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
 pub(super) unsafe fn walk_corrupt(seg: *mut CSiftSegment, msg: &str) -> ! {
     unsafe { walk_corrupt_fmt(seg, format_args!("{msg}")) }
 }
-pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int, eb: &mut SiftErrBuf) -> *const u16 {
+pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int) -> *const u16 {
     unsafe {
         let p = page as usize;
         if (*dm).dlcode == 0 {
             return (*(*dm).ix).rows[p].cast::<u16>();
         }
         if (((*dm).xdone[p >> 6] >> (p & 63)) & 1) == 0 {
-            if let Err(st) = expand_row_rs(&mut *dm, p, eb) {
-                check_r3(st, &*eb);
-            }
+            unwrap_or_raise(expand_row_rs(&mut *dm, p));
         }
         (*dm).xdl.add((*(*dm).ix).xoff[p] as usize)
     }
@@ -151,16 +149,14 @@ pub(super) struct Walk {
     pub(super) nslots: u32,
 }
 fn walk_docs(w: &mut Walk) {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = w.seg;
-        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
+        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
         let mut sum = 0u64;
         for i in 0..i64::from((*dm).nsb) {
-            crate::query_api::checked_res(|eb| {
-                load_sb_rs(&mut *seg, &mut *dm, i, eb)?;
-                index_sb_rs(&mut *seg, &mut *dm, eb)
-            });
+            unwrap_or_raise(
+                load_sb_rs(&mut *seg, &mut *dm, i).and_then(|()| index_sb_rs(&mut *seg, &mut *dm)),
+            );
             (*w.st).parts.docmap_presence += (*dm).reclen;
             for p in 0..SIFT_SB_PAGES {
                 let ix = &*(*dm).ix;
@@ -169,7 +165,7 @@ fn walk_docs(w: &mut Walk) {
                     .add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
                 let blk = (*dm).current.sb * (SIFT_SB_PAGES as u32) + (p as u32);
                 let row = if !ix.rows[p].is_null() {
-                    dl_row_of(dm, p as i32, &mut eb)
+                    dl_row_of(dm, p as i32)
                 } else {
                     ptr::null()
                 };
@@ -196,9 +192,7 @@ fn walk_docs(w: &mut Walk) {
                     }
                 }
             }
-            if let Err(ist) = check_interrupts(&mut eb) {
-                check_r3(ist, &eb);
-            }
+            unwrap_or_raise(check_interrupts_err());
         }
         let h = &*(*seg).hdr;
         if w.ndocs != h.ndocs || sum != h.sum_dl {
@@ -348,7 +342,7 @@ unsafe extern "C" fn walk_term_cb(
             let (mut n, mut prev) = (0u32, 0u64);
             let cur = sift_post_cursor(c);
             let nf = if (*w).verify {
-                crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb))
+                unwrap_or_raise(seg_nfields_rs(&mut *seg))
             } else {
                 0
             };
@@ -450,9 +444,7 @@ unsafe extern "C" fn walk_term_cb(
                     *(*w).gdl.add(j) = dl_v;
                     if field_term {
                         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                        let _ = crate::query_api::checked_res(|eb| {
-                            seg_docs_next_rs(&mut *seg, (*g).gid, &mut dc, eb)
-                        });
+                        let _ = unwrap_or_raise(seg_docs_next_rs(&mut *seg, (*g).gid, &mut dc));
                         let f = c_int::from(first_b - SIFT_FIELD_BASE);
                         let page = (((tid >> 16) as usize) & (SIFT_SB_PAGES - 1)) as i32;
                         *bdl.add(j) = sift_seg_doc_field_dl(
@@ -630,7 +622,7 @@ pub unsafe extern "C" fn sift_seg_walk(
             Some(walk_term_cb),
             (&raw mut w).cast(),
         );
-        if verify && crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb)) > 0 {
+        if verify && unwrap_or_raise(seg_nfields_rs(&mut *seg)) > 0 {
             sift_seg_verify_fields(seg);
         }
         if (*st_out).nterms != (*(*seg).hdr).nterms {
@@ -643,7 +635,7 @@ pub unsafe extern "C" fn sift_seg_walk(
                 ),
             );
         }
-        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
+        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
         sift_rs_walk_finalize_parts(
             &raw mut (*st_out).parts,
             s[SIFT_SEC_DOCMAP].off,

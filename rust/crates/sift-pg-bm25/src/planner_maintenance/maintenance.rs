@@ -14,7 +14,9 @@ use crate::consts::MAX_RANGES;
 use crate::dispatch::eval::eval_dir_k1_b;
 use crate::dispatch::live::{pg_analyzer_cfg_from_index, pg_dir_segs};
 use crate::fielddl_api::sift_seg_index_nfields;
-use crate::host::{check_interrupts, pg_mcxt_current, pg_mem_sample, pg_repalloc};
+use crate::host::{
+    check_interrupts_err, pg_mcxt_current, pg_mem_sample, pg_repalloc, unwrap_or_raise,
+};
 use crate::index_access::build::io::fmt_cstr_buf;
 use crate::index_access::build::ranges::{
     ranges_close_impl, ranges_publish_impl, ranges_stitch_impl,
@@ -139,11 +141,8 @@ unsafe extern "C" fn heal_docs_cb(
 ) {
     unsafe {
         let h = &mut *arg.cast::<HealCtx>();
-        let mut eb = SiftErrBuf::default();
         for i in 0..(n.max(0) as usize) {
-            if let Err(ist) = check_interrupts(&mut eb) {
-                check_st(ist, &eb);
-            }
+            unwrap_or_raise(check_interrupts_err());
             let k = *keys.add(i);
             let tid = CItemPointerData::new((k >> 16) as u32, (k & 0xFFFF) as u16);
             let mut terms = ptr::null_mut();
@@ -396,7 +395,6 @@ pub(super) fn finish_promotion(
     pg_try(|| unsafe {
         let sealed = &*sealed.cast::<SiftSegEntry>();
         mem_assert_within_opt(tracker);
-        let mut eb = SiftErrBuf::default();
         let info = host::sort_stats(index, sort);
         let mut rf = CSiftScoreRef {
             k1: info.k1 as f32,
@@ -445,9 +443,7 @@ pub(super) fn finish_promotion(
             if !sift_doc_next((&raw mut dc).cast()) {
                 break;
             }
-            if let Err(ist) = check_interrupts(&mut eb) {
-                check_st(ist, &eb);
-            }
+            unwrap_or_raise(check_interrupts_err());
             let (mut terms, mut nt, mut dl) = (dc.terms, dc.nterms as c_int, u32::from(dc.dl));
             let mut len: c_int = 0;
             let tid = CItemPointerData::new((dc.key >> 16) as u32, (dc.key & 0xFFFF) as u16);

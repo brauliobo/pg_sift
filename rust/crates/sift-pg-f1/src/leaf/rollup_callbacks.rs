@@ -325,10 +325,9 @@ pub(crate) unsafe fn read_snapshot(
                 eb,
             )
         })?;
-        let mut eb = SiftErrBuf::default();
         let CpgDirRead {
             snap, segs, nsegs, ..
-        } = cpg_dir_read(index, &mut eb).map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+        } = cpg_dir_read(index)?;
         Ok(RollupSnapshot {
             schema: rc.2.cast(),
             policy: rc.3.cast(),
@@ -378,13 +377,12 @@ pub(crate) unsafe fn refresh_segment_op(
         crate::maint::sift_test_col_refresh_sleep_armed
             .store(0, core::sync::atomic::Ordering::Relaxed);
         res?;
-        let mut eb = SiftErrBuf::default();
         let CpgDirRead {
             snap: after,
             segs: asegs,
             nsegs: ansegs,
             ..
-        } = cpg_dir_read(index, &mut eb).map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+        } = cpg_dir_read(index)?;
         let mut bn = 0;
         let bsegs = sift_r3_dir_segs(snap.cast(), &mut bn);
         let new_gen = sift_rs_col_rollup_new_gen(bsegs, bn, asegs, ansegs);

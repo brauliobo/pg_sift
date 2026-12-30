@@ -231,83 +231,51 @@ pub fn allocset_create(
     })
 }
 
-/// Allocates `count` items of type `T` via `scan::palloc_try`.
+/// Allocates `count` items of type `T` in `CurrentMemoryContext` via `pg_alloc_aligned`.
 ///
 /// # Safety
-/// `err` must be a valid writable `SiftErrBuf`.
+/// Must be called on a PostgreSQL backend thread with an active `CurrentMemoryContext`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn palloc_typed<T>(count: usize, err: &mut SiftErrBuf) -> Result<*mut T, SiftStatus> {
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates `count * size_of::<T>()` bytes under `SIFT_HOST_TRY`.
-    let st = unsafe { crate::scan::palloc_try(count * core::mem::size_of::<T>(), &mut raw, err) };
-    if st == SiftStatus::Ok {
-        Ok(raw.cast::<T>())
-    } else {
-        Err(st)
-    }
+pub unsafe fn palloc_typed<T>(count: usize) -> Result<*mut T, SiftError> {
+    // SAFETY: forwarded from caller.
+    unsafe { alloc_in_typed(ptr::null_mut(), count) }
 }
 
-/// Allocates `count` zeroed items of type `T` via `scan::palloc0_try`.
+/// Allocates `count` zeroed items of type `T` in `CurrentMemoryContext` via `pg_alloc_aligned`.
 ///
 /// # Safety
-/// `err` must be a valid writable `SiftErrBuf`.
+/// Must be called on a PostgreSQL backend thread with an active `CurrentMemoryContext`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn palloc0_typed<T>(count: usize, err: &mut SiftErrBuf) -> Result<*mut T, SiftStatus> {
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates `count * size_of::<T>()` zeroed bytes under `SIFT_HOST_TRY`.
-    let st = unsafe { crate::scan::palloc0_try(count * core::mem::size_of::<T>(), &mut raw, err) };
-    if st == SiftStatus::Ok {
-        Ok(raw.cast::<T>())
-    } else {
-        Err(st)
-    }
+pub unsafe fn palloc0_typed<T>(count: usize) -> Result<*mut T, SiftError> {
+    // SAFETY: forwarded from caller.
+    unsafe { alloc_zero_in_typed(ptr::null_mut(), count) }
 }
 
-/// Allocates `count` items of type `T` in `cx` via `scan::alloc_in_try`.
+/// Allocates `count` items of type `T` in `cx` via `pg_alloc_aligned`.
 ///
 /// # Safety
-/// `cx` and `err` must be valid.
+/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn alloc_in_typed<T>(
-    cx: *mut HostMemCtx,
-    count: usize,
-    err: &mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates `count * size_of::<T>()` bytes in `cx` under `SIFT_HOST_TRY`.
-    let st =
-        unsafe { crate::scan::alloc_in_try(cx, count * core::mem::size_of::<T>(), &mut raw, err) };
-    if st == SiftStatus::Ok {
-        Ok(raw.cast::<T>())
-    } else {
-        Err(st)
-    }
+pub unsafe fn alloc_in_typed<T>(cx: *mut HostMemCtx, count: usize) -> Result<*mut T, SiftError> {
+    // SAFETY: `cx` is null or valid `MemoryContext`.
+    unsafe { pg_alloc_aligned(cx, count * core::mem::size_of::<T>(), 8, false) }.map(|p| p.cast())
 }
 
-/// Allocates `count` zeroed items of type `T` in `cx` via `scan::alloc_zero_in_try`.
+/// Allocates `count` zeroed items of type `T` in `cx` via `pg_alloc_aligned`.
 ///
 /// # Safety
-/// `cx` and `err` must be valid.
+/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn alloc_zero_in_typed<T>(
     cx: *mut HostMemCtx,
     count: usize,
-    err: &mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
-    let mut raw = ptr::null_mut();
-    // SAFETY: allocates `count * size_of::<T>()` zeroed bytes in `cx` under `SIFT_HOST_TRY`.
-    let st = unsafe {
-        crate::scan::alloc_zero_in_try(cx, count * core::mem::size_of::<T>(), &mut raw, err)
-    };
-    if st == SiftStatus::Ok {
-        Ok(raw.cast::<T>())
-    } else {
-        Err(st)
-    }
+) -> Result<*mut T, SiftError> {
+    // SAFETY: `cx` is null or valid `MemoryContext`.
+    unsafe { pg_alloc_aligned(cx, count * core::mem::size_of::<T>(), 8, true) }.map(|p| p.cast())
 }
 
 pub use sift_abi::align::align8;

@@ -81,14 +81,7 @@ pub(crate) unsafe fn adopt_prep(
 ) -> Result<AdoptPrepOut, SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
-        let mut eb = SiftErrBuf::default();
-        let cx = crate::leaf::helpers::cpg_mcxt_create_child(
-            cur,
-            c"sift_col adopt partitions",
-            true,
-            &mut eb,
-        )
-        .map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+        let cx = crate::leaf::helpers::create_context(cur, c"sift_col adopt partitions", true)?;
         let guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut out = AdoptPrepOut {
             cx,
@@ -343,10 +336,9 @@ pub(crate) unsafe fn net_refresh_begin(
         {
             return Ok(None);
         }
-        let mut eb = SiftErrBuf::default();
         let CpgDirRead {
             snap, segs, nsegs, ..
-        } = cpg_dir_read(index, &mut eb).map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+        } = cpg_dir_read(index)?;
         let cxc = pg::run(|eb| pg::raw::maint_segment_cx(eb))?;
         Ok(Some((cxc.cast(), segs, nsegs, snap)))
     }
@@ -375,10 +367,9 @@ pub(crate) unsafe fn reap_overflow_begin(
             crate::col::pg_prim::sift_cpg_slot_create(heap, o, eb)
         })?;
         let nblocks = host_out(0u32, |o, eb| sift_cpg_rel_nblocks(heap, o, eb))?;
-        let mut eb = SiftErrBuf::default();
         let CpgDirRead {
             snap, segs, nsegs, ..
-        } = cpg_dir_read(index, &mut eb).map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+        } = cpg_dir_read(index)?;
         let ord_p = host_out(ptr::null_mut(), |o, eb| {
             sift_cpg_palloc(
                 ptr::null_mut(),

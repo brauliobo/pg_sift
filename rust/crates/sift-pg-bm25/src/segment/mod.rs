@@ -1,4 +1,4 @@
-use super::host::{pg_alloc_aligned, pg_pfree};
+use super::host::{alloc_aligned, alloc_typed, pg_pfree, res_out_to_status};
 use super::seg_abi::{
     CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_BM25_SEGFMT_MAX, SIFT_MAX_FIELDS, SIFT_SEC_DICT,
     SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FMT11,
@@ -7,12 +7,12 @@ use super::seg_abi::{
     seg_sr_release,
 };
 use crate::SiftSegEntry;
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 mod attrs;
 mod docmap;
 mod rows;
@@ -30,17 +30,12 @@ pub(crate) use rows::{
 };
 pub(super) const ATTR_POINT_READS: c_int = 16;
 pub(super) const ATTR_POINT_MIN: usize = 8192;
-#[inline]
-pub(crate) unsafe fn seg_corrupt(
-    seg: &CSiftSegment,
-    msg: &core::ffi::CStr,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::host::res_to_status(
-            seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr()),
-            err,
-        )
+#[cold]
+#[inline(never)]
+pub(crate) unsafe fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) -> SiftError {
+    match unsafe { seg_corrupt_msg(seg.index, seg.entry.seg_gen, msg.as_ptr()) } {
+        Err(e) => e,
+        Ok(()) => SiftError::corrupt_index(msg.to_string_lossy()),
     }
 }
 pub(super) unsafe fn seg_read_rs(
@@ -48,9 +43,8 @@ pub(super) unsafe fn seg_read_rs(
     off: u64,
     len: usize,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
-    unsafe { crate::host::res_val_to_status(seg_sr_read(&raw mut seg.sr, off, len, dst), err) }
+) -> Result<(), SiftError> {
+    unsafe { seg_sr_read(&raw mut seg.sr, off, len, dst) }
 }
 pub(super) unsafe fn window_grow(
     mcxt: *mut sift_abi::HostMemCtx,
@@ -59,23 +53,14 @@ pub(super) unsafe fn window_grow(
     need: usize,
     elem_size: usize,
     pad: usize,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     let bytes = need.saturating_mul(elem_size).saturating_add(pad);
-    let mut nb = ptr::null_mut();
     unsafe {
-        status_ok(pg_alloc_aligned(
-            mcxt,
-            bytes,
-            SIFT_SIMD_ALIGN,
-            false,
-            &raw mut nb,
-            err,
-        ))?;
+        let nb = alloc_aligned::<u8>(mcxt, bytes, SIFT_SIMD_ALIGN, false)?;
         if !(*buf).is_null() {
             pg_pfree(*buf);
         }
-        *buf = nb.cast();
+        *buf = nb;
         *cap = need;
     }
     Ok(())
@@ -144,8 +129,8 @@ pub unsafe fn sift_rs_r3_seg_open(
 ) -> SiftStatus {
     unsafe {
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
-        let res = (|| -> Result<*mut CSiftSegment, SiftStatus> {
-            let raw = crate::host::host_alloc_typed::<CSiftSegment>(mcxt, 1, true, false, err)?;
+        let res = (|| -> Result<*mut CSiftSegment, SiftError> {
+            let raw = alloc_typed::<CSiftSegment>(mcxt, 1, true, false)?;
             let seg = &mut *raw;
             let ent = *entry;
             seg.index = index;
@@ -153,15 +138,12 @@ pub unsafe fn sift_rs_r3_seg_open(
             seg.mcxt = mcxt;
             seg.fmt = ent.format.max(SIFT_SEGFMT_RANKBITS);
             if ent.kind != SIFT_SEG_IMMUTABLE {
-                return Err(seg_corrupt(seg, c"The segment is not immutable.", err));
+                return Err(seg_corrupt_err(seg, c"The segment is not immutable."));
             }
             if ent.format > SIFT_BM25_SEGFMT_MAX {
-                return Err(crate::host::res_to_status(
-                    seg_bad_format_err(index, ent.format, SIFT_BM25_SEGFMT_MAX),
-                    err,
-                ));
+                seg_bad_format_err(index, ent.format, SIFT_BM25_SEGFMT_MAX)?;
             }
-            seg.hdr = crate::host::res_val_to_status(seg_read_header(index, entry), err)?;
+            seg.hdr = seg_read_header(index, entry)?;
             seg.uncached = once;
             let h = &*seg.hdr;
             let avg_ok = h.avgdl_ref > 0.0 || (h.avgdl_ref == 0.0 && h.sum_dl == 0);
@@ -175,29 +157,23 @@ pub unsafe fn sift_rs_r3_seg_open(
                 || !avg_ok
                 || h.live_npages == 0
             {
-                return Err(crate::host::res_to_status(
-                    seg_corrupt_hdr(
-                        seg.index,
-                        seg.entry.seg_gen,
-                        h.seg_gen,
-                        h.ndocs,
-                        h.sb_lo,
-                        h.sb_hi,
-                        h.avgdl_ref,
-                    ),
-                    err,
-                ));
+                seg_corrupt_hdr(
+                    seg.index,
+                    seg.entry.seg_gen,
+                    h.seg_gen,
+                    h.ndocs,
+                    h.sb_lo,
+                    h.sb_hi,
+                    h.avgdl_ref,
+                )?;
             }
             let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
-            crate::host::res_val_to_status(
-                seg_sr_init(
-                    &raw mut seg.sr,
-                    index,
-                    ext_ptr,
-                    h.nextents as i32,
-                    ent.seg_gen,
-                ),
-                err,
+            seg_sr_init(
+                &raw mut seg.sr,
+                index,
+                ext_ptr,
+                h.nextents as i32,
+                ent.seg_gen,
             )?;
             let (size, s) = (
                 u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64),
@@ -209,29 +185,20 @@ pub unsafe fn sift_rs_r3_seg_open(
                 || s[SIFT_SEC_DICT].off != s[SIFT_SEC_POSTINGS].off + s[SIFT_SEC_POSTINGS].len
                 || h.dictroot_off + u64::from(h.dictroot_n) * (size_of::<u64>() as u64) > size
             {
-                return Err(seg_corrupt(seg, c"Sections do not tile the stream.", err));
+                return Err(seg_corrupt_err(seg, c"Sections do not tile the stream."));
             }
-            seg.dict = crate::host::res_val_to_status(
-                seg_dict_open(
-                    &raw mut seg.sr,
-                    seg.hdr,
-                    seg.fmt >= SIFT_SEGFMT_F21,
-                    seg.fmt >= SIFT_SEGFMT_FMT11,
-                    seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
-                    mcxt,
-                ),
-                err,
+            seg.dict = seg_dict_open(
+                &raw mut seg.sr,
+                seg.hdr,
+                seg.fmt >= SIFT_SEGFMT_F21,
+                seg.fmt >= SIFT_SEGFMT_FMT11,
+                seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
+                mcxt,
             )?;
             seg_sr_release(&raw mut seg.sr);
             Ok(raw)
         })();
         drop(_old_mcxt);
-        match res {
-            Ok(p) => {
-                *out = p;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        res_out_to_status(res, out, err)
     }
 }

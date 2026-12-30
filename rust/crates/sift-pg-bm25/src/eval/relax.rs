@@ -5,17 +5,19 @@ use crate::eval_abi::{
     SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX, SQ_TERM, eval_dict_scan_matcher, eval_dir_seg,
     eval_matcher_match, eval_term_encode_field,
 };
-use crate::host::{check_interrupts, pg_alloc, pg_check_stack, pg_repalloc};
+use crate::host::{
+    alloc_typed, check_interrupts_err, check_stack_err, host_grow_typed, pg_alloc_res, repalloc_res,
+};
 use crate::liveness::{seg_lookup_rs, seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{
     CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release,
 };
 use crate::segment::sift_rs_r3_seg_open;
-use crate::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 #[repr(transparent)]
 struct SyncEvalNode(CEvalNode);
@@ -42,20 +44,18 @@ pub(super) struct Place {
 pub(super) fn state_segment(
     st: &mut CSiftIndexState,
     i: usize,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CSiftSegment, SiftStatus> {
+) -> Result<*mut CSiftSegment, SiftError> {
     unsafe {
         let slot = st.priv_segs.add(i);
         if (*slot).is_null() {
             let entry = eval_dir_seg(st.dir, i as i32);
             let mut seg = ptr::null_mut();
-            status_ok(sift_rs_r3_seg_open(
+            host_result!(sift_rs_r3_seg_open(
                 st.index,
                 entry,
                 st.mcxt,
                 false,
-                &raw mut seg,
-                err,
+                &raw mut seg
             ))?;
             seg_sr_release(&raw mut (*seg).sr);
             *slot = seg;
@@ -68,29 +68,20 @@ pub(super) unsafe fn en_make(
     kind: c_int,
     nchild: c_int,
     child: *mut *mut CEvalNode,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CEvalNode, SiftStatus> {
+) -> Result<*mut CEvalNode, SiftError> {
     unsafe {
         if nchild == 1 && kind != EN_NOT {
             return Ok(*child);
         }
-        let mut raw = ptr::null_mut();
-        status_ok(pg_alloc(
-            p.mcxt,
-            size_of::<CEvalNode>(),
-            false,
-            false,
-            &raw mut raw,
-            err,
-        ))?;
-        *raw.cast::<CEvalNode>() = CEvalNode {
+        let raw = alloc_typed::<CEvalNode>(p.mcxt, 1, false, false)?;
+        *raw = CEvalNode {
             kind,
             leaf: -1,
             nchild,
             child,
             phrase: -1,
         };
-        Ok(raw.cast())
+        Ok(raw)
     }
 }
 unsafe fn en_leaf(
@@ -99,12 +90,11 @@ unsafe fn en_leaf(
     at: Place,
     phrase: *const CSiftQNode,
     field: u8,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CEvalNode, SiftStatus> {
+) -> Result<*mut CEvalNode, SiftError> {
     unsafe {
-        let n = en_make(p, EN_LEAF, 0, ptr::null_mut(), err)?;
+        let n = en_make(p, EN_LEAF, 0, ptr::null_mut())?;
         if p.nleaves == p.maxleaves {
-            crate::host::host_grow_typed(p.mcxt, &mut p.leaves, &mut p.maxleaves, 8, false, err)?;
+            host_grow_typed(p.mcxt, &mut p.leaves, &mut p.maxleaves, 8, false)?;
         }
         let slot = p.leaves.add(p.nleaves as usize);
         sift_pg_base::zero::zero_slice(slot, 1);
@@ -129,31 +119,23 @@ unsafe fn term_leaf(
     len: c_int,
     at: Place,
     phrase: *const CSiftQNode,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CEvalNode, SiftStatus> {
+) -> Result<*mut CEvalNode, SiftError> {
     unsafe {
-        let t = &mut *crate::host::host_alloc_typed::<CSiftQNode>(p.mcxt, 1, true, false, err)?;
+        let t = &mut *alloc_typed::<CSiftQNode>(p.mcxt, 1, true, false)?;
         t.kind = SQ_TERM as i32;
         t.boost = n.boost;
         t.text = text;
         t.textlen = len;
-        en_leaf(p, t, at, phrase, n.field, err)
+        en_leaf(p, t, at, phrase, n.field)
     }
 }
-fn indexed_leaf(
-    p: &mut CSiftPlan,
-    n: &CSiftQNode,
-    at: Place,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CEvalNode, SiftStatus> {
+fn indexed_leaf(p: &mut CSiftPlan, n: &CSiftQNode, at: Place) -> Result<*mut CEvalNode, SiftError> {
     let cap = ((n.textlen as usize) + 2).max(SIFT_MAX_TERM_BYTES + 1);
-    let mut raw = ptr::null_mut();
     unsafe {
-        status_ok(pg_alloc(p.mcxt, cap, false, false, &raw mut raw, err))?;
-        let term = raw.cast::<u8>();
+        let term = pg_alloc_res::<u8>(p.mcxt, cap, false, false)?;
         if n.kind == SQ_TERM as i32 {
             let len = eval_term_encode_field(term, n.field, n.text.cast(), n.textlen);
-            return term_leaf(p, n, term.cast(), len, at, ptr::null(), err);
+            return term_leaf(p, n, term.cast(), len, at, ptr::null());
         }
         let mut len = 0usize;
         if n.field != 0 {
@@ -167,15 +149,7 @@ fn indexed_leaf(
             term.add(len),
             n.textlen.max(0) as usize,
         );
-        let e = term_leaf(
-            p,
-            n,
-            term.cast(),
-            (len as i32) + n.textlen,
-            at,
-            ptr::null(),
-            err,
-        )?;
+        let e = term_leaf(p, n, term.cast(), (len as i32) + n.textlen, at, ptr::null())?;
         (*p.leaves.add((*e).leaf as usize)).gram = true;
         Ok(e)
     }
@@ -186,13 +160,11 @@ fn relax_phrase(
     at: Place,
     over: bool,
     positions: bool,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CEvalNode, SiftStatus> {
+) -> Result<*mut CEvalNode, SiftError> {
     let nt = n.nterms.max(0) as usize;
     unsafe {
-        let kids =
-            crate::host::host_alloc_typed::<*mut CEvalNode>(p.mcxt, nt.max(1), false, false, err)?;
-        let leaf = crate::host::host_alloc_typed::<c_int>(p.mcxt, nt.max(1), false, false, err)?;
+        let kids = alloc_typed::<*mut CEvalNode>(p.mcxt, nt.max(1), false, false)?;
+        let leaf = alloc_typed::<c_int>(p.mcxt, nt.max(1), false, false)?;
         let mut seen: std::collections::HashMap<&[u8], usize> =
             std::collections::HashMap::with_capacity(nt);
         let mut nk = 0usize;
@@ -208,30 +180,22 @@ fn relax_phrase(
             }
             seen.insert(bytes, i);
             let k = if n.field != 0 {
-                let mut fbuf = ptr::null_mut();
-                status_ok(pg_alloc(
-                    p.mcxt,
-                    (tlen as usize) + 1,
-                    false,
-                    false,
-                    &raw mut fbuf,
-                    err,
-                ))?;
-                let flen = eval_term_encode_field(fbuf.cast(), n.field, tptr.cast(), tlen);
-                term_leaf(p, n, fbuf.cast(), flen, at, n, err)?
+                let fbuf = pg_alloc_res::<u8>(p.mcxt, (tlen as usize) + 1, false, false)?;
+                let flen = eval_term_encode_field(fbuf, n.field, tptr.cast(), tlen);
+                term_leaf(p, n, fbuf.cast(), flen, at, n)?
             } else {
-                term_leaf(p, n, tptr, tlen, at, n, err)?
+                term_leaf(p, n, tptr, tlen, at, n)?
             };
             *kids.add(nk) = k;
             *leaf.add(i) = (*k).leaf;
             nk += 1;
         }
-        let and = en_make(p, EN_AND, nk as i32, kids, err)?;
+        let and = en_make(p, EN_AND, nk as i32, kids)?;
         if !positions {
             return Ok(and);
         }
         if p.nphr == p.phrcap {
-            crate::host::host_grow_typed(p.mcxt, &mut p.phr, &mut p.phrcap, 4, false, err)?;
+            host_grow_typed(p.mcxt, &mut p.phr, &mut p.phrcap, 4, false)?;
         }
         let ph_idx = p.nphr;
         *p.phr.add(ph_idx as usize) = CPhraseCheck {
@@ -255,24 +219,15 @@ fn relax_phrase(
         Ok(and)
     }
 }
-pub(crate) unsafe fn eval_matcher_check(
-    matcher: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    _err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    Ok(unsafe { eval_matcher_match(matcher, term, len) })
-}
 pub(super) unsafe fn relax(
     p: &mut CSiftPlan,
     n_ptr: *const CSiftQNode,
     over: bool,
     at: Place,
     sure: bool,
-    err: &mut SiftErrBuf,
-) -> Result<*mut CEvalNode, SiftStatus> {
+) -> Result<*mut CEvalNode, SiftError> {
     unsafe {
-        status_ok(pg_check_stack(err))?;
+        check_stack_err()?;
         let n = &*n_ptr;
         match n.kind as u32 {
             SQ_NOTHING => Ok((&raw const NOTHING_NODE.0).cast_mut()),
@@ -287,42 +242,33 @@ pub(super) unsafe fn relax(
                         required: false,
                     },
                     sure,
-                    err,
                 )?;
                 if (*e).kind == EN_NOTHING {
                     Ok((&raw const ALL_NODE.0).cast_mut())
                 } else if (*e).kind == EN_ALL {
                     Ok((&raw const NOTHING_NODE.0).cast_mut())
                 } else {
-                    let kid = crate::host::host_alloc_typed::<*mut CEvalNode>(
-                        p.mcxt, 1, false, false, err,
-                    )?;
+                    let kid = alloc_typed::<*mut CEvalNode>(p.mcxt, 1, false, false)?;
                     *kid = e;
-                    en_make(p, EN_NOT, 1, kid, err)
+                    en_make(p, EN_NOT, 1, kid)
                 }
             }
             SQ_PHRASE => {
                 if sure {
                     if over {
-                        relax_phrase(p, n, at, over, false, err)
+                        relax_phrase(p, n, at, over, false)
                     } else {
                         Ok((&raw const NOTHING_NODE.0).cast_mut())
                     }
                 } else {
                     p.recheck |= !(at.required && at.positive);
-                    relax_phrase(p, n, at, over, true, err)
+                    relax_phrase(p, n, at, over, true)
                 }
             }
             SQ_AND | SQ_OR => {
                 let is_and = n.kind == SQ_AND as i32;
                 let nch = n.nchild.max(0) as usize;
-                let kids = crate::host::host_alloc_typed::<*mut CEvalNode>(
-                    p.mcxt,
-                    nch.max(1),
-                    false,
-                    false,
-                    err,
-                )?;
+                let kids = alloc_typed::<*mut CEvalNode>(p.mcxt, nch.max(1), false, false)?;
                 let (mut nk, mut any_all) = (0usize, false);
                 for i in 0..nch {
                     let e = relax(
@@ -334,7 +280,6 @@ pub(super) unsafe fn relax(
                             required: at.required && is_and,
                         },
                         sure,
-                        err,
                     )?;
                     if (*e).kind == EN_NOTHING && is_and {
                         return Ok((&raw const NOTHING_NODE.0).cast_mut());
@@ -352,7 +297,7 @@ pub(super) unsafe fn relax(
                         (&raw const NOTHING_NODE.0).cast_mut()
                     });
                 }
-                en_make(p, if is_and { EN_AND } else { EN_OR }, nk as i32, kids, err)
+                en_make(p, if is_and { EN_AND } else { EN_OR }, nk as i32, kids)
             }
             SQ_TERM | SQ_PREFIX => {
                 let is_idx = if n.kind == SQ_TERM as i32 {
@@ -361,29 +306,26 @@ pub(super) unsafe fn relax(
                     n.gram
                 };
                 if is_idx {
-                    indexed_leaf(p, n, at, err)
+                    indexed_leaf(p, n, at)
                 } else {
-                    en_leaf(p, n, at, ptr::null(), n.field, err)
+                    en_leaf(p, n, at, ptr::null(), n.field)
                 }
             }
-            _ => en_leaf(p, n, at, ptr::null(), n.field, err),
+            _ => en_leaf(p, n, at, ptr::null(), n.field),
         }
     }
 }
-pub(super) unsafe fn complement_branch(
-    n: *const CEvalNode,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+pub(super) unsafe fn complement_branch(n: *const CEvalNode) -> Result<bool, SiftError> {
     unsafe {
-        status_ok(pg_check_stack(err))?;
+        check_stack_err()?;
         let node = &*n;
         match node.kind {
             EN_ALL => Ok(true),
-            EN_NOT => Ok(!complement_branch(*node.child, err)?),
+            EN_NOT => Ok(!complement_branch(*node.child)?),
             EN_AND | EN_OR => {
                 let is_or = node.kind == EN_OR;
                 for i in 0..(node.nchild as usize) {
-                    if complement_branch(*node.child.add(i), err)? == is_or {
+                    if complement_branch(*node.child.add(i))? == is_or {
                         return Ok(is_or);
                     }
                 }
@@ -409,27 +351,24 @@ struct ExpandCtx {
     tail_none: f64,
     tail_postings: f64,
     tail_terms: f64,
-    err: *mut SiftErrBuf,
-    status: SiftStatus,
+    err: Option<SiftError>,
 }
 unsafe fn expand_add(
     e: &mut ExpandCtx,
     term: *const u8,
     len: c_int,
     info: &SiftTermInfo,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let mcxt = (*e.plan).mcxt;
         if e.n == e.cap {
             let ncap = (e.cap * 2).max(4);
             let bytes = (ncap as usize) * size_of::<CLeafTerm>();
-            let mut nb = ptr::null_mut();
-            status_ok(if e.terms.is_null() {
-                pg_alloc(mcxt, bytes, false, false, &raw mut nb, e.err)
+            e.terms = if e.terms.is_null() {
+                pg_alloc_res(mcxt, bytes, false, false)?
             } else {
-                pg_repalloc(e.terms.cast(), bytes, false, &raw mut nb, e.err)
-            })?;
-            e.terms = nb.cast();
+                repalloc_res(e.terms, bytes, false)?
+            };
             e.cap = ncap;
         }
         let slot = e.terms.add(e.n as usize);
@@ -437,31 +376,15 @@ unsafe fn expand_add(
         sift_pg_base::zero::zero_slice(slot, 1);
         (*slot).len = len;
         (*slot).info = *info;
-        let mut tbuf = ptr::null_mut();
-        status_ok(pg_alloc(
-            mcxt,
-            (len.max(0) as usize).max(1),
-            false,
-            false,
-            &raw mut tbuf,
-            e.err,
-        ))?;
+        let tbuf = pg_alloc_res::<u8>(mcxt, (len.max(0) as usize).max(1), false, false)?;
         if len > 0 {
-            sift_pg_base::guard::copy_opt(term, tbuf.cast(), len.max(0) as usize);
+            sift_pg_base::guard::copy_opt(term, tbuf, len.max(0) as usize);
         }
         (*slot).term = tbuf.cast();
         if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
-            let mut pbuf = ptr::null_mut();
-            status_ok(pg_alloc(
-                mcxt,
-                info.pos_len as usize,
-                false,
-                false,
-                &raw mut pbuf,
-                e.err,
-            ))?;
-            sift_pg_base::guard::copy_opt(info.inline_pos, pbuf.cast(), info.pos_len as usize);
-            (*slot).info.inline_pos = pbuf.cast();
+            let pbuf = pg_alloc_res::<u8>(mcxt, info.pos_len as usize, false, false)?;
+            sift_pg_base::guard::copy_opt(info.inline_pos, pbuf, info.pos_len as usize);
+            (*slot).info.inline_pos = pbuf;
         }
     }
     Ok(())
@@ -474,39 +397,34 @@ unsafe extern "C" fn expand_visit_cb(
 ) -> bool {
     unsafe {
         let e = &mut *arg.cast::<ExpandCtx>();
-        if e.status != SiftStatus::Ok {
+        if e.err.is_some() {
             return false;
         }
         if (e.n & 1023) == 0
-            && let Err(st) = check_interrupts(e.err)
+            && let Err(err) = check_interrupts_err()
         {
-            e.status = st;
+            e.err = Some(err);
             return false;
         }
         if len > 0 && *term == 0 {
             return true;
         }
-        match eval_matcher_check(e.matcher, term, len, e.err) {
-            Ok(true) => {}
-            Ok(false) => return true,
-            Err(st) => {
-                e.status = st;
-                return false;
-            }
+        if !eval_matcher_match(e.matcher, term, len) {
+            return true;
         }
         if !e.live_in.is_null() {
-            match seg_term_live_rs(&mut *e.live_in, info, e.err) {
+            match seg_term_live_rs(&mut *e.live_in, info) {
                 Ok(true) => {}
                 Ok(false) => return true,
-                Err(st) => {
-                    e.status = st;
+                Err(err) => {
+                    e.err = Some(err);
                     return false;
                 }
             }
         }
         let mut live_info = *info;
-        if let Err(st) = seg_term_stats_rs(&mut *e.seg, &mut live_info, e.err) {
-            e.status = st;
+        if let Err(err) = seg_term_stats_rs(&mut *e.seg, &mut live_info) {
+            e.err = Some(err);
             return false;
         }
         if c_int::from(live_info.max_bound) < e.min_bound {
@@ -524,8 +442,8 @@ unsafe extern "C" fn expand_visit_cb(
             e.tail_terms += 1.0;
             return true;
         }
-        if let Err(st) = expand_add(e, term, len, &live_info) {
-            e.status = st;
+        if let Err(err) = expand_add(e, term, len, &live_info) {
+            e.err = Some(err);
             return false;
         }
         true
@@ -540,8 +458,7 @@ pub(crate) unsafe fn expand_bounded_rs(
     limit: c_int,
     min_bound: c_int,
     left_out: Option<&mut u8>,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let seg = *p.seg.add(s);
         let mut e = ExpandCtx {
@@ -560,8 +477,7 @@ pub(crate) unsafe fn expand_bounded_rs(
             tail_none: 1.0,
             tail_postings: 0.0,
             tail_terms: 0.0,
-            err,
-            status: SiftStatus::Ok,
+            err: None,
         };
         if l.m.is_null() {
             let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
@@ -570,15 +486,14 @@ pub(crate) unsafe fn expand_bounded_rs(
                 (*l.node).text.cast(),
                 (*l.node).textlen,
                 &raw mut info,
-                err,
             )? {
                 expand_add(&mut e, (*l.node).text.cast(), (*l.node).textlen, &info)?;
             }
         } else {
             eval_dict_scan_matcher((*seg).dict, l.m, expand_visit_cb, (&raw mut e).cast());
-            if e.status != SiftStatus::Ok {
+            if let Some(err) = e.err.take() {
                 seg_sr_release(&raw mut (*seg).sr);
-                return Err(e.status);
+                return Err(err);
             }
         }
         seg_sr_release(&raw mut (*seg).sr);

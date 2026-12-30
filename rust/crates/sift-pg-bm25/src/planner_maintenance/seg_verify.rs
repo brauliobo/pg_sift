@@ -30,14 +30,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::highlight::SeenBlocks;
 use sift_host::SiftError;
-#[inline]
-fn run_eb<T>(f: impl FnOnce(&mut SiftErrBuf) -> Result<T, SiftStatus>) -> Result<T, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    f(&mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))
-}
 use sift_pg_base::abi::consts::SIFT_SB_PAGES;
 use sift_pg_base::zero::FromZeros;
 /* ---- Verification (`sift.verify` / `sift_bm25_check`) ---- */
@@ -149,11 +143,11 @@ fn verify_disjoint_pair(
             if sb > hi {
                 break;
             }
-            let ok_a = run_eb(|eb| seg_docs_next_rs(&mut *seg_a, sb, &mut da, eb))?;
+            let ok_a = seg_docs_next_rs(&mut *seg_a, sb, &mut da)?;
             if !ok_a || da.sb > hi {
                 break;
             }
-            let ok_b = run_eb(|eb| seg_docs_next_rs(&mut *seg_b, da.sb, &mut db, eb))?;
+            let ok_b = seg_docs_next_rs(&mut *seg_b, da.sb, &mut db)?;
             if ok_b && db.sb == da.sb {
                 for p in 0..SIFT_SB_PAGES {
                     if ((da.pagemask[p / 64] & db.pagemask[p / 64]) >> (p % 64)) & 1 == 0 {
@@ -161,8 +155,8 @@ fn verify_disjoint_pair(
                     }
                     let mut pa = [0u64; SIFT_OFFMASK_WORDS];
                     let mut pb = [0u64; SIFT_OFFMASK_WORDS];
-                    run_eb(|eb| seg_page_live_rs(&mut *seg_a, &da, p, pa.as_mut_ptr(), eb))?;
-                    run_eb(|eb| seg_page_live_rs(&mut *seg_b, &db, p, pb.as_mut_ptr(), eb))?;
+                    seg_page_live_rs(&mut *seg_a, &da, p, pa.as_mut_ptr())?;
+                    seg_page_live_rs(&mut *seg_b, &db, p, pb.as_mut_ptr())?;
                     for w in 0..SIFT_OFFMASK_WORDS {
                         if (pa[w] & pb[w]) != 0 {
                             return Err(SiftError::corrupt_index(format!(
@@ -250,7 +244,7 @@ pub(crate) fn verify_step_segment(
                     if sb > hi || clash {
                         break;
                     }
-                    let ok = run_eb(|eb| seg_docs_next_rs(&mut *seg, sb, &mut dc, eb))?;
+                    let ok = seg_docs_next_rs(&mut *seg, sb, &mut dc)?;
                     if !ok || dc.sb > hi {
                         break;
                     }
@@ -259,7 +253,7 @@ pub(crate) fn verify_step_segment(
                             continue;
                         }
                         let mut live = [0u64; SIFT_OFFMASK_WORDS];
-                        run_eb(|eb| seg_page_live_rs(&mut *seg, &dc, p, live.as_mut_ptr(), eb))?;
+                        seg_page_live_rs(&mut *seg, &dc, p, live.as_mut_ptr())?;
                         if live.iter().any(|&w| w != 0)
                             && seen.merge_block(dc.sb * (SIFT_SB_PAGES as u32) + (p as u32), &live)
                         {

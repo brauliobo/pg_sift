@@ -27,7 +27,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::shm::bm25_eval_par::{
     CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
@@ -338,24 +338,20 @@ pub unsafe fn sift_state_open_shared(
 pub(crate) unsafe fn bind_field_totals_rs(
     p: *mut CSiftPlan,
     shared: *const CSharedBind,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !(*p).scoring || (*p).fmask == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !shared.is_null() {
             let h = shared;
             (*p).seg_fdocs = (*h).seg_fdocs;
             (*p).seg_fsum = (*h).seg_fsum;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         for s in 0..((*p).nsegs as usize) {
             let seg = *(*p).seg.add(s);
-            let nf = match seg_nfields_rs(&mut *seg, eb) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let nf = seg_nfields_rs(&mut *seg)?;
             if nf == 0 {
                 seg_sr_release(&raw mut (*seg).sr);
                 continue;
@@ -363,17 +359,15 @@ pub(crate) unsafe fn bind_field_totals_rs(
             let mut sums = [0u64; SIFT_MAX_FIELDS];
             let (mut n, mut sum_dl) = (0u64, 0u64);
             sift_seg_live_field_sums(seg, sums.as_mut_ptr());
-            let res2 = seg_live_totals_rs(&mut *seg, &mut n, &mut sum_dl, eb);
+            let res2 = seg_live_totals_rs(&mut *seg, &mut n, &mut sum_dl);
             seg_sr_release(&raw mut (*seg).sr);
-            if let Err(st2) = res2 {
-                return st2;
-            }
+            res2?;
             (*p).seg_fdocs += n;
             for (f, &sum_f) in sums.iter().enumerate().take(nf as usize) {
                 (*p).seg_fsum[f] += sum_f;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
@@ -405,7 +399,7 @@ pub unsafe fn sift_leaf_ub_weight(
         let mut avg = (*p).stats.avgdl;
         let mut ref_v = f64::from((*(*seg).hdr).avgdl_ref);
         if (*l).field != 0 {
-            let nf = crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb));
+            let nf = crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg));
             if nf >= c_int::from((*l).field) {
                 let fi = usize::from((*l).field) - 1;
                 avg = f64::from((*p).bmf[fi].avgdl);

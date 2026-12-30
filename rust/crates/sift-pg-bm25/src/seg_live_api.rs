@@ -1,5 +1,5 @@
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-use crate::host::host_alloc_cur_pair;
+use crate::host::{alloc_cur_pair, res_to_status, unwrap_or_raise};
 use crate::liveness::{
     seg_live_mask_rs, seg_live_rank_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs,
     sift_rs_r3_count_dead, sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
@@ -63,18 +63,17 @@ pub(crate) unsafe fn seg_live_cursor_new_rs(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (lc, buf) = match host_alloc_cur_pair::<LiveCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, err)
-        {
-            Ok(pair) => pair,
-            Err(st) => return st,
-        };
-        (*lc).c.seek = Some(live_seek);
-        (*lc).c.buf = buf;
-        (*lc).c.ub1 = 255;
-        (*lc).c.u.op.est = (*(*seg).hdr).ndocs;
-        (*lc).seg = seg;
-        *out = (&raw mut (*lc).c).cast();
-        SiftStatus::Ok
+        res_to_status(
+            alloc_cur_pair::<LiveCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN).map(|(lc, buf)| {
+                (*lc).c.seek = Some(live_seek);
+                (*lc).c.buf = buf;
+                (*lc).c.ub1 = 255;
+                (*lc).c.u.op.est = (*(*seg).hdr).ndocs;
+                (*lc).seg = seg;
+                *out = (&raw mut (*lc).c).cast();
+            }),
+            err,
+        )
     }
 }
 /* ---- Liveness & Livestream C-ABI entrypoints ---- */
@@ -83,7 +82,7 @@ pub unsafe fn sift_seg_live_rows(
     sb: u32,
     legacy: &mut SiftGrp,
 ) -> *const SiftGrp {
-    crate::query_api::checked_res(|eb| unsafe { seg_live_rows_rs(seg, sb, legacy, eb) })
+    unwrap_or_raise(unsafe { seg_live_rows_rs(seg, sb, legacy) })
 }
 pub unsafe extern "C" fn sift_seg_live_mask(
     seg: *mut CSiftSegment,
@@ -91,7 +90,7 @@ pub unsafe extern "C" fn sift_seg_live_mask(
     page: c_int,
     mask: *mut u64,
 ) -> c_int {
-    crate::query_api::checked_res(|eb| unsafe { seg_live_mask_rs(&mut *seg, sb, page, mask, eb) })
+    unwrap_or_raise(unsafe { seg_live_mask_rs(&mut *seg, sb, page, mask) })
 }
 pub unsafe extern "C" fn sift_seg_page_live(
     seg: *mut CSiftSegment,
@@ -99,9 +98,7 @@ pub unsafe extern "C" fn sift_seg_page_live(
     page: c_int,
     live: *mut u64,
 ) {
-    crate::query_api::checked_res(|eb| unsafe {
-        seg_page_live_rs(&mut *seg, &*dc, page as usize, live, eb)
-    });
+    unwrap_or_raise(unsafe { seg_page_live_rs(&mut *seg, &*dc, page as usize, live) });
 }
 pub unsafe fn sift_seg_lookup(
     seg: *mut CSiftSegment,
@@ -109,12 +106,10 @@ pub unsafe fn sift_seg_lookup(
     len: c_int,
     info: &mut SiftTermInfo,
 ) -> bool {
-    crate::query_api::checked_res(|eb| unsafe {
-        seg_lookup_rs(&mut *seg, term.cast::<u8>(), len, info, eb)
-    })
+    unwrap_or_raise(unsafe { seg_lookup_rs(&mut *seg, term.cast::<u8>(), len, info) })
 }
 pub unsafe extern "C" fn sift_seg_live_rank(seg: *mut CSiftSegment, key: u64) -> i64 {
-    crate::query_api::checked_res(|eb| unsafe { seg_live_rank_rs(&mut *seg, key, eb) })
+    unwrap_or_raise(unsafe { seg_live_rank_rs(&mut *seg, key) })
 }
 pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -> bool {
     let mut ok = false;

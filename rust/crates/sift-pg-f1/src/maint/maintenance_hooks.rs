@@ -309,11 +309,9 @@ pub(crate) unsafe fn dv_settle_begin_rs(
             )
         })?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt);
-        let mut eb = SiftErrBuf::default();
-        let dir = cpg_dir_read(index, &mut eb);
+        let dir = cpg_dir_read(index);
         drop(_old_mcxt);
-        let CpgDirRead { segs, nsegs, .. } =
-            dir.map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+        let CpgDirRead { segs, nsegs, .. } = dir?;
         let rs = sift_rs_dv_settle_new(index, cxt, segcx, segs, nsegs);
         let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, false)?;
         *st_p = DvSettleC {

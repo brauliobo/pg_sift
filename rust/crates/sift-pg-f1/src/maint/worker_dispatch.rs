@@ -431,9 +431,7 @@ pub(super) unsafe fn directory_segments(
     column: bool,
 ) -> Result<CpgDirRead, SiftError> {
     if !column {
-        let mut eb = SiftErrBuf::default();
-        return unsafe { cpg_dir_read(index, &mut eb) }
-            .map_err(|st| crate::guard::err_from_buf(st, &eb));
+        return unsafe { cpg_dir_read(index) };
     }
     let snap = host_out(ptr::null_mut(), |out, eb| unsafe {
         sift_rs_col_dir_read(index, 0, false, ptr::null(), out, eb)
@@ -527,14 +525,14 @@ pub(crate) unsafe fn sql_status_aux(
             let heap = crate::common::host_out(ptr::null_mut(), |o, eb| {
                 sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, o, eb)
             })?;
-            let mut eb = SiftErrBuf::default();
-            let CpgDirRead { snap, meta, .. } = match cpg_dir_read(index, &mut eb) {
+            let CpgDirRead { snap, meta, .. } = match cpg_dir_read(index) {
                 Ok(d) => d,
-                Err(st) => {
+                Err(e) => {
                     sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
-                    return Err(crate::guard::err_from_buf(st, &eb));
+                    return Err(e);
                 }
             };
+            let mut eb = SiftErrBuf::default();
             let (_, rc) = pg::raw::col_index_ref(index.cast(), &mut eb);
             let (_, tc) = pg::raw::pgstat_fetch_stat_tabentry(heap.cast(), &mut eb);
             let env = pg::worker_env();
@@ -728,9 +726,12 @@ pub(crate) unsafe fn worker_fail_sweep(
     cut: bool,
 ) -> Result<i64, sift_host::SiftError> {
     unsafe {
+        let idx = crate::leaf::helpers::b2_start_xact_open_index(
+            u64::from(indexoid),
+            i64::from(ROW_EXCLUSIVE_LOCK),
+        )?;
         let mut freed = 0i64;
         sift_pg_base::guard::call_host(|eb| {
-            let idx = crate::f1_b2_xact_open_rx!(indexoid, eb);
             if !idx.is_null() {
                 let q = pg::index_state(idx.cast());
                 if q.1 && pg::recovery_in_progress() == 0 {

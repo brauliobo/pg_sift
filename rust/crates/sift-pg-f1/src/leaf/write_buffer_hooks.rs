@@ -137,22 +137,7 @@ pub(crate) unsafe fn invalidate_plans_try(heapoid: u32) -> Result<(), SiftError>
     pg::run(|err| unsafe { pg::raw::cache_invalidate_relcache_by_relid(u64::from(heapoid), err) })
 }
 unsafe fn dir_read_res(index: *mut HostRel) -> Result<CpgDirRead, SiftError> {
-    crate::common::host_out(
-        CpgDirRead {
-            snap: ptr::null_mut(),
-            segs: ptr::null_mut(),
-            nsegs: 0,
-            ver: 0,
-            meta: ptr::null_mut(),
-        },
-        |out, err| match unsafe { cpg_dir_read(index, err) } {
-            Ok(d) => {
-                *out = d;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        },
-    )
+    unsafe { cpg_dir_read(index) }
 }
 pub(crate) unsafe fn flag_overflow_try(
     index: *mut HostRel,

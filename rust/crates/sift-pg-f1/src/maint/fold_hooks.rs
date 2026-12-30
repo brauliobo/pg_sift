@@ -330,10 +330,9 @@ pub(crate) unsafe fn sift_r3_fold_clear(st_p: *mut c_void, n: u32) -> Result<(),
         let f = &mut *st_p.cast::<Fold>();
         f.n = n;
         host_result!(sift_r3_mem_assert_within(&mut f.mt))?;
-        let mut eb = SiftErrBuf::default();
         let CpgDirRead {
             snap, segs, nsegs, ..
-        } = cpg_dir_read(f.index, &mut eb).map_err(|st| crate::guard::err_from_buf(st, &eb))?;
+        } = cpg_dir_read(f.index)?;
         let mut ord = vec![0; nsegs.max(1) as usize];
         let nn =
             crate::table::col::live::sift_rs_dir_clear_order(segs.cast(), nsegs, ord.as_mut_ptr());

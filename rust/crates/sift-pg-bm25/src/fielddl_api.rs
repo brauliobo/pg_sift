@@ -50,7 +50,7 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     {
         unsafe {
             if (*seg).fmt >= SIFT_SEGFMT_FIELDDL {
-                crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb))
+                crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg))
             } else {
                 crate::host::unwrap_or_raise(pg_seg_index_nfields_pg((*seg).index))
             }
@@ -95,9 +95,7 @@ pub(crate) unsafe fn doc_rank_local(
 }
 impl FieldDlHost for FdlCtx {
     fn docs_next(&mut self, sb: u32) -> Result<Option<(u32, bool)>, SiftError> {
-        let ok = crate::host::call_res(|eb| unsafe {
-            seg_docs_next_rs(&mut *self.seg, sb, &mut self.dc, eb)
-        })?;
+        let ok = unsafe { seg_docs_next_rs(&mut *self.seg, sb, &mut self.dc)? };
         Ok(ok.then_some((self.dc.sb, self.dc.dirty)))
     }
 
@@ -106,26 +104,23 @@ impl FieldDlHost for FdlCtx {
         p: i32,
         out: &mut [u64; SIFT_OFFMASK_WORDS],
     ) -> Result<bool, SiftError> {
-        crate::host::call_res(|eb| unsafe {
+        unsafe {
             seg_page_rs(
                 &mut *self.seg,
                 &self.dc,
                 p as usize,
                 out.as_mut_ptr(),
                 ptr::null_mut(),
-                eb,
             )
-        })
+        }
     }
 
     fn page_live(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError> {
-        crate::host::call_res(|eb| unsafe {
-            seg_page_live_rs(&mut *self.seg, &self.dc, p as usize, out.as_mut_ptr(), eb)
-        })
+        unsafe { seg_page_live_rs(&mut *self.seg, &self.dc, p as usize, out.as_mut_ptr()) }
     }
 
     fn load_block_field_dl(&mut self, b: i32, want: u32, f: i32) -> Result<(), SiftError> {
-        crate::host::call_res(|eb| unsafe {
+        unsafe {
             seg_block_field_dl_rs(
                 &mut *self.seg,
                 &self.dc,
@@ -133,9 +128,8 @@ impl FieldDlHost for FdlCtx {
                 want,
                 f as usize,
                 self.rows.as_mut_ptr(),
-                eb,
             )
-        })
+        }
     }
 
     fn block_field_dl_row(&self, pg: usize) -> Option<&[u16]> {
@@ -149,7 +143,7 @@ impl FieldDlHost for FdlCtx {
     }
 
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
-        let dm = crate::host::call_res(|eb| unsafe { indexed_rs(&mut *self.seg, &self.dc, eb) })?;
+        let dm = unsafe { indexed_rs(&mut *self.seg, &self.dc)? };
         Ok(unsafe { doc_rank_local(&raw const self.dc, dm, p, off) })
     }
 
@@ -172,14 +166,14 @@ impl FieldDlHost for FdlCtx {
 pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *mut u64) {
     let mut eb = SiftErrBuf::default();
     unsafe {
-        let nf = crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb));
-        crate::query_api::checked_res(|eb| seg_field_sums_rs(&mut *seg, sum_dl, eb));
+        let nf = crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg));
+        crate::host::unwrap_or_raise(seg_field_sums_rs(&mut *seg, sum_dl));
         if ((*seg).entry.flags & SIFT_SEG_DIRTY) == 0 {
             return;
         }
         if (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
             let l = seg_live_of(&*seg);
-            let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
+            let l2 = crate::host::unwrap_or_raise(live2_rs(&mut *seg));
             let mut dead = [0u64; SIFT_MAX_FIELDS];
             let ok = crate::host::unwrap_or_raise(pg_live2_dead_fields(
                 &l,
@@ -195,7 +189,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
         }
         let mut ndocs: u64 = 0;
         let mut sum: u64 = 0;
-        crate::query_api::checked_res(|eb| seg_live_totals_rs(&mut *seg, &mut ndocs, &mut sum, eb));
+        crate::host::unwrap_or_raise(seg_live_totals_rs(&mut *seg, &mut ndocs, &mut sum));
         if ndocs < (*(*seg).hdr).ndocs {
             let mut obj = ptr::null_mut();
             let mut handle = ptr::null_mut();
@@ -262,9 +256,11 @@ unsafe extern "C" fn legacy_term_cb(
                 let k = sift_grp_tids(g, ptr::null(), (*lf).tids);
                 sift_post_group_tf(c, (*lf).tf);
                 let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                let has = crate::query_api::checked_res(|eb| {
-                    seg_docs_next_rs(&mut *(*lf).seg, (*g).gid, &mut dc, eb)
-                });
+                let has = crate::host::unwrap_or_raise(seg_docs_next_rs(
+                    &mut *(*lf).seg,
+                    (*g).gid,
+                    &mut dc,
+                ));
                 if !has || dc.sb != (*g).gid {
                     let msg = format!("sift: a posting lies in SB {}, which has no docs", (*g).gid);
                     eb.status = SiftStatus::ErrInvariant as u32;
@@ -272,7 +268,7 @@ unsafe extern "C" fn legacy_term_cb(
                     drop(msg);
                     check_r3(SiftStatus::ErrInvariant, &eb);
                 }
-                let dm = crate::query_api::checked_res(|eb| indexed_rs(&mut *(*lf).seg, &dc, eb));
+                let dm = crate::host::unwrap_or_raise(indexed_rs(&mut *(*lf).seg, &dc));
                 for j in 0..(k as usize) {
                     let key = *(*lf).tids.add(j);
                     let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
@@ -357,7 +353,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
 }
 pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_int) -> f32 {
     unsafe {
-        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
+        let dm = crate::host::unwrap_or_raise(docmap_rs(&mut *seg));
         let ft = (*dm).ft;
         if ft.is_null() || (field as u32) >= (*ft).nfields {
             return (*(*seg).hdr).avgdl_ref;
@@ -376,24 +372,21 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
 ) -> u16 {
     unsafe {
         if !legacy.is_null() {
-            let dm = crate::query_api::checked_res(|eb| indexed_rs(&mut *seg, &*dc, eb));
+            let dm = crate::host::unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
             let rank = doc_rank_local(dc, dm, page, off) as usize;
             return *legacy.add(rank * (nf as usize) + (field as usize));
         }
         let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
         let blk = (page / (SIFT_BLK_PAGES as i32)) as usize;
         let pg = (page % (SIFT_BLK_PAGES as i32)) as usize;
-        crate::query_api::checked_res(|eb| {
-            seg_block_field_dl_rs(
-                &mut *seg,
-                &*dc,
-                blk,
-                1u32 << pg,
-                field as usize,
-                rows.as_mut_ptr(),
-                eb,
-            )
-        });
+        crate::host::unwrap_or_raise(seg_block_field_dl_rs(
+            &mut *seg,
+            &*dc,
+            blk,
+            1u32 << pg,
+            field as usize,
+            rows.as_mut_ptr(),
+        ));
         *rows[pg].add(off as usize)
     }
 }
@@ -408,7 +401,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
 ) {
     unsafe {
         if !legacy.is_null() {
-            let dm = crate::query_api::checked_res(|eb| indexed_rs(&mut *seg, &*dc, eb));
+            let dm = crate::host::unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
             let rank = doc_rank_local(dc, dm, page, off) as usize;
             sift_pg_base::guard::copy_opt(
                 legacy.add(rank * (nf as usize)),
@@ -421,17 +414,14 @@ pub(crate) unsafe fn sift_seg_doc_fields(
         let pg = (page % (SIFT_BLK_PAGES as i32)) as usize;
         for f in 0..nf {
             let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
-            crate::query_api::checked_res(|eb| {
-                seg_block_field_dl_rs(
-                    &mut *seg,
-                    &*dc,
-                    blk,
-                    1u32 << pg,
-                    f as usize,
-                    rows.as_mut_ptr(),
-                    eb,
-                )
-            });
+            crate::host::unwrap_or_raise(seg_block_field_dl_rs(
+                &mut *seg,
+                &*dc,
+                blk,
+                1u32 << pg,
+                f as usize,
+                rows.as_mut_ptr(),
+            ));
             *out.add(f as usize) = *rows[pg].add(off as usize);
         }
     }
@@ -439,11 +429,11 @@ pub(crate) unsafe fn sift_seg_doc_fields(
 pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
     let mut eb = SiftErrBuf::default();
     unsafe {
-        let nf = crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb));
+        let nf = crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg));
         let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current());
         let mut stored = [0u64; SIFT_MAX_FIELDS];
-        crate::query_api::checked_res(|eb| seg_field_sums_rs(&mut *seg, stored.as_mut_ptr(), eb));
-        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
+        crate::host::unwrap_or_raise(seg_field_sums_rs(&mut *seg, stored.as_mut_ptr()));
+        let dm = crate::host::unwrap_or_raise(docmap_rs(&mut *seg));
         let mut fctx = FdlCtx::new(seg, nf);
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_fdl_verify(

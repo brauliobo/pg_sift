@@ -5,7 +5,8 @@ use super::{
 };
 use crate::SiftTermInfo;
 use crate::host::{
-    check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, set_err,
+    alloc_typed, check_interrupts_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
+    res_out_to_status, res_to_status, set_err,
 };
 use crate::liveness::{seg_live_totals_rs, seg_page_live_rs};
 use crate::seg_abi::{
@@ -19,6 +20,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub(super) fn term_close(c: &mut CSiftSegCursor) {
     unsafe {
         if !c.s.w.is_null() {
@@ -32,10 +34,7 @@ pub(super) fn term_close(c: &mut CSiftSegCursor) {
         c.pr = ptr::null_mut();
     }
 }
-pub(super) unsafe fn term_open(
-    c: &mut CSiftSegCursor,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(super) unsafe fn term_open(c: &mut CSiftSegCursor) -> Result<(), SiftError> {
     unsafe {
         let pool = &mut *c.pool;
         let w = if !pool.free.is_null() {
@@ -44,13 +43,11 @@ pub(super) unsafe fn term_open(
             head
         } else {
             if pool.made >= pool.want {
-                return Err(set_err(
-                    err,
-                    SiftStatus::ErrInvariant,
+                return Err(SiftError::invariant(
                     "sift: merge inputs exceed their planned overlap depth",
                 ));
             }
-            let nw = work_new_rs(pool.cxt, err)?;
+            let nw = work_new_rs(pool.cxt)?;
             pool.made += 1;
             nw
         };
@@ -73,20 +70,13 @@ pub unsafe fn sift_rs_r3_seg_cursor(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut cxt = ptr::null_mut();
-        let st = pg_mcxt_create(
-            pg_mcxt_current(),
-            c"sift cursor".as_ptr(),
-            true,
-            &raw mut cxt,
-            err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        let cxt = match mcxt_create(pg_mcxt_current(), c"sift cursor", true) {
+            Ok(c) => c,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
+        };
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
-        let res = (|| -> Result<*mut CSiftSegCursor, SiftStatus> {
-            let raw = crate::host::host_alloc_typed::<CSiftSegCursor>(cxt, 1, true, false, err)?;
+        let res = (|| -> Result<*mut CSiftSegCursor, SiftError> {
+            let raw = alloc_typed::<CSiftSegCursor>(cxt, 1, true, false)?;
             let c = &mut *raw;
             c.cxt = cxt;
             c.pool = pool;
@@ -98,29 +88,20 @@ pub unsafe fn sift_rs_r3_seg_cursor(
             } else {
                 ptr::null_mut()
             };
-            doccache_init_rs(&mut c.s.dc, seg, cxt, 0, shared, err)?;
+            doccache_init_rs(&mut c.s.dc, seg, cxt, 0, shared)?;
             c.page = SIFT_SB_PAGES as i32;
             c.wd = SIFT_OFFMASK_WORDS as i32;
             c.next_sb = (*(*seg).hdr).sb_lo;
             if !pool.is_null() {
-                c.dit = crate::host::res_val_to_status(
-                    seg_dict_iter_new((*seg).dict, lo, lolen, cxt),
-                    err,
-                )?;
+                c.dit = seg_dict_iter_new((*seg).dict, lo, lolen, cxt)?;
             }
             Ok(raw)
         })();
         drop(_old_mcxt);
-        match res {
-            Ok(p) => {
-                *out = p;
-                SiftStatus::Ok
-            }
-            Err(st) => {
-                pg_mcxt_delete(cxt);
-                st
-            }
+        if res.is_err() {
+            pg_mcxt_delete(cxt);
         }
+        res_out_to_status(res, out, err)
     }
 }
 pub unsafe fn sift_rs_r3_seg_cursor_doc(
@@ -132,97 +113,90 @@ pub unsafe fn sift_rs_r3_seg_cursor_doc(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let c = &mut *c;
-        let seg = &mut *c.s.seg;
-        if c.s.nf > 0 && c.s.legacy.is_null() && seg.fmt < SIFT_SEGFMT_FIELDDL {
-            c.s.legacy = seg_legacy_field_dl(seg, c.s.nf, c.cxt);
-        }
-        while c.m == 0 {
-            c.wd += 1;
-            if (c.wd as usize) < SIFT_OFFMASK_WORDS {
-                c.m = c.live[c.wd as usize];
-                continue;
-            }
-            c.page += 1;
-            while (c.page as usize) < SIFT_SB_PAGES {
-                let p = c.page as usize;
-                if ((c.ch.pagemask[p / 64] >> (p % 64)) & 1) != 0 {
-                    break;
+        res_out_to_status(
+            (|| -> Result<bool, SiftError> {
+                let c = &mut *c;
+                let seg = &mut *c.s.seg;
+                if c.s.nf > 0 && c.s.legacy.is_null() && seg.fmt < SIFT_SEGFMT_FIELDDL {
+                    c.s.legacy = seg_legacy_field_dl(seg, c.s.nf, c.cxt);
                 }
-                c.page += 1;
-            }
-            if (c.page as usize) < SIFT_SB_PAGES {
-                if let Err(st) = seg_page_rs(
-                    seg,
-                    &c.ch,
-                    c.page as usize,
-                    c.live.as_mut_ptr(),
-                    &raw mut c.row,
-                    err,
-                ) {
-                    return st;
+                while c.m == 0 {
+                    c.wd += 1;
+                    if (c.wd as usize) < SIFT_OFFMASK_WORDS {
+                        c.m = c.live[c.wd as usize];
+                        continue;
+                    }
+                    c.page += 1;
+                    while (c.page as usize) < SIFT_SB_PAGES {
+                        let p = c.page as usize;
+                        if ((c.ch.pagemask[p / 64] >> (p % 64)) & 1) != 0 {
+                            break;
+                        }
+                        c.page += 1;
+                    }
+                    if (c.page as usize) < SIFT_SB_PAGES {
+                        seg_page_rs(
+                            seg,
+                            &c.ch,
+                            c.page as usize,
+                            c.live.as_mut_ptr(),
+                            &raw mut c.row,
+                        )?;
+                        if c.ch.dirty {
+                            seg_page_live_rs(seg, &c.ch, c.page as usize, c.live.as_mut_ptr())?;
+                        }
+                        c.wd = 0;
+                        c.m = c.live[0];
+                        continue;
+                    }
+                    if c.docs_started {
+                        c.next_sb = c.ch.sb + 1;
+                    }
+                    let sb_hi = (*seg.hdr).sb_hi;
+                    let got = if c.next_sb > sb_hi {
+                        false
+                    } else {
+                        seg_docs_next_rs(seg, c.next_sb, &mut c.ch)?
+                    };
+                    if !got {
+                        sift_seg_release_sb(seg);
+                        return Ok(false);
+                    }
+                    c.docs_started = true;
+                    c.ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
+                    c.page = -1;
+                    c.wd = SIFT_OFFMASK_WORDS as i32;
+                    check_interrupts_err()?;
                 }
-                if c.ch.dirty
-                    && let Err(st) =
-                        seg_page_live_rs(seg, &c.ch, c.page as usize, c.live.as_mut_ptr(), err)
-                {
-                    return st;
+                let o = (c.wd as usize) * 64 + c.m.trailing_zeros() as usize;
+                c.m &= c.m - 1;
+                let k = (u64::from(c.ch.sb * (SIFT_SB_PAGES as u32) + (c.page as u32)) << 16)
+                    | ((o + 1) as u64);
+                *key = k;
+                if seg.first_live == 0 {
+                    seg.first_live = k;
                 }
-                c.wd = 0;
-                c.m = c.live[0];
-                continue;
-            }
-            if c.docs_started {
-                c.next_sb = c.ch.sb + 1;
-            }
-            let sb_hi = (*seg.hdr).sb_hi;
-            let got = if c.next_sb > sb_hi {
-                false
-            } else {
-                match seg_docs_next_rs(seg, c.next_sb, &mut c.ch, err) {
-                    Ok(b) => b,
-                    Err(st) => return st,
+                *dl = *c.row.add(o);
+                if c.s.nf > 0 {
+                    seg_doc_fields(
+                        seg,
+                        &raw const c.ch,
+                        c.page,
+                        o as i32,
+                        c.s.legacy,
+                        c.s.nf,
+                        c.fdl.as_mut_ptr(),
+                    );
+                    *fdl = c.fdl.as_ptr();
+                } else {
+                    *fdl = ptr::null();
                 }
-            };
-            if !got {
-                sift_seg_release_sb(seg);
-                *out_ok = false;
-                return SiftStatus::Ok;
-            }
-            c.docs_started = true;
-            c.ch.dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
-            c.page = -1;
-            c.wd = SIFT_OFFMASK_WORDS as i32;
-            if let Err(st) = check_interrupts(err) {
-                return st;
-            }
-        }
-        let o = (c.wd as usize) * 64 + c.m.trailing_zeros() as usize;
-        c.m &= c.m - 1;
-        let k = (u64::from(c.ch.sb * (SIFT_SB_PAGES as u32) + (c.page as u32)) << 16)
-            | ((o + 1) as u64);
-        *key = k;
-        if seg.first_live == 0 {
-            seg.first_live = k;
-        }
-        *dl = *c.row.add(o);
-        if c.s.nf > 0 {
-            seg_doc_fields(
-                seg,
-                &raw const c.ch,
-                c.page,
-                o as i32,
-                c.s.legacy,
-                c.s.nf,
-                c.fdl.as_mut_ptr(),
-            );
-            *fdl = c.fdl.as_ptr();
-        } else {
-            *fdl = ptr::null();
-        }
-        *out_ok = true;
+                Ok(true)
+            })(),
+            out_ok,
+            err,
+        )
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_seg_cursor_term(
     c: *mut CSiftSegCursor,
@@ -241,42 +215,34 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
                 "sift: a merge input left its postings unread",
             );
         }
-        loop {
-            let ok = match seg_dict_iter_next(c.dit, term, len, &raw mut c.found) {
-                Ok(v) => v,
-                Err(e) => return sift_pg_base::guard::write_error(err, &e),
-            };
-            if !ok {
-                *out_ok = false;
-                return SiftStatus::Ok;
-            }
-            let b0 = **term;
-            c.s.field = if sift_field_term(b0, c.s.nf.max(0) as usize) {
-                c_int::from(b0 - SIFT_FIELD_BASE)
-            } else {
-                -1
-            };
-            let mut live = true;
-            if c.s.dirty && (c.found.flags & SIFT_TERM_POS) == 0 {
-                if let Err(st) = term_open(c, err) {
-                    return st;
-                }
-                let cnt = match stream_live_count(&mut c.s, c.pc, err) {
-                    Ok(n) => n,
-                    Err(st) => {
-                        term_close(c);
-                        return st;
+        res_out_to_status(
+            (|| -> Result<bool, SiftError> {
+                loop {
+                    if !seg_dict_iter_next(c.dit, term, len, &raw mut c.found)? {
+                        return Ok(false);
                     }
-                };
-                term_close(c);
-                live = cnt != 0;
-            }
-            if live {
-                *info = c.found;
-                *out_ok = true;
-                return SiftStatus::Ok;
-            }
-        }
+                    let b0 = **term;
+                    c.s.field = if sift_field_term(b0, c.s.nf.max(0) as usize) {
+                        c_int::from(b0 - SIFT_FIELD_BASE)
+                    } else {
+                        -1
+                    };
+                    let mut live = true;
+                    if c.s.dirty && (c.found.flags & SIFT_TERM_POS) == 0 {
+                        term_open(c)?;
+                        let cnt = stream_live_count(&mut c.s, c.pc);
+                        term_close(c);
+                        live = cnt? != 0;
+                    }
+                    if live {
+                        *info = c.found;
+                        return Ok(true);
+                    }
+                }
+            })(),
+            out_ok,
+            err,
+        )
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -291,76 +257,70 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let c = &mut *c;
-        if c.s.w.is_null() {
-            if c.s.field >= 0 && c.s.legacy.is_null() && (*c.s.seg).fmt < SIFT_SEGFMT_FIELDDL {
-                c.s.legacy = seg_legacy_field_dl(c.s.seg, c.s.nf, c.cxt);
-            }
-            if let Err(st) = term_open(c, err) {
-                return st;
-            }
-        }
-        while c.ri == c.s.n {
-            c.s.n = 0;
-            c.ri = 0;
-            if c.g.is_null() || (c.w as usize) == STREAM_SLICES {
-                if !c.g.is_null() {
-                    c.group_rank += c.rank;
+        res_out_to_status(
+            (|| -> Result<bool, SiftError> {
+                let c = &mut *c;
+                if c.s.w.is_null() {
+                    if c.s.field >= 0
+                        && c.s.legacy.is_null()
+                        && (*c.s.seg).fmt < SIFT_SEGFMT_FIELDDL
+                    {
+                        c.s.legacy = seg_legacy_field_dl(c.s.seg, c.s.nf, c.cxt);
+                    }
+                    term_open(c)?;
                 }
-                if let Err(st) = check_interrupts(err) {
-                    return st;
+                while c.ri == c.s.n {
+                    c.s.n = 0;
+                    c.ri = 0;
+                    if c.g.is_null() || (c.w as usize) == STREAM_SLICES {
+                        if !c.g.is_null() {
+                            c.group_rank += c.rank;
+                        }
+                        check_interrupts_err()?;
+                        let cur = crate::posting_api::sift_post_cursor(c.pc.cast()).cast();
+                        c.g = seg_cur_next(cur);
+                        if c.g.is_null() {
+                            term_close(c);
+                            return Ok(false);
+                        }
+                        stream_group_tf(&mut c.s, c.pc, &*c.g)?;
+                        c.w = 0;
+                        c.rank = 0;
+                    }
+                    let docs = &*sbdocs_get_rs(&mut c.s.dc, (*c.g).gid)?;
+                    let w_idx = c.w as usize;
+                    c.w += 1;
+                    let added = stream_slice_add(
+                        &mut c.s,
+                        &*c.g,
+                        docs,
+                        w_idx,
+                        c.rank,
+                        c.group_rank,
+                        ptr::null_mut(),
+                    )?;
+                    c.rank += added;
                 }
-                let cur = crate::posting_api::sift_post_cursor(c.pc.cast()).cast();
-                c.g = seg_cur_next(cur);
-                if c.g.is_null() {
-                    term_close(c);
-                    *out_ok = false;
-                    return SiftStatus::Ok;
+                let (sw, ri) = (&*c.s.w, c.ri as usize);
+                *key = *sw.keys.add(ri);
+                *tf = *sw.tf.add(ri);
+                *dl = *sw.dl.add(ri);
+                if (c.found.flags & SIFT_TERM_POS) != 0 {
+                    if c.pr.is_null() {
+                        c.pr = seg_post_pos_reader(c.pc.cast(), sw.tcxt);
+                    }
+                    *rec = seg_post_pos_record(c.pr, *sw.plen.add(ri), len);
+                } else {
+                    *rec = ptr::null();
+                    *len = 0;
                 }
-                if let Err(st) = stream_group_tf(&mut c.s, c.pc, &*c.g, err) {
-                    return st;
-                }
-                c.w = 0;
-                c.rank = 0;
-            }
-            let docs = match sbdocs_get_rs(&mut c.s.dc, (*c.g).gid, err) {
-                Ok(d) => &*d,
-                Err(st) => return st,
-            };
-            let w_idx = c.w as usize;
-            c.w += 1;
-            let added = match stream_slice_add(
-                &mut c.s,
-                &*c.g,
-                docs,
-                w_idx,
-                c.rank,
-                c.group_rank,
-                ptr::null_mut(),
-                err,
-            ) {
-                Ok(k) => k,
-                Err(st) => return st,
-            };
-            c.rank += added;
-        }
-        let (sw, ri) = (&*c.s.w, c.ri as usize);
-        *key = *sw.keys.add(ri);
-        *tf = *sw.tf.add(ri);
-        *dl = *sw.dl.add(ri);
-        if (c.found.flags & SIFT_TERM_POS) != 0 {
-            if c.pr.is_null() {
-                c.pr = seg_post_pos_reader(c.pc.cast(), sw.tcxt);
-            }
-            *rec = seg_post_pos_record(c.pr, *sw.plen.add(ri), len);
-        } else {
-            *rec = ptr::null();
-            *len = 0;
-        }
-        c.ri += 1;
-        *out_ok = true;
+                c.ri += 1;
+                Ok(true)
+            })(),
+            out_ok,
+            err,
+        )
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_seg_live_stats(
     seg: *mut CSiftSegment,
@@ -371,9 +331,7 @@ pub unsafe fn sift_rs_r3_seg_live_stats(
     unsafe {
         let s = &mut *seg;
         if (s.entry.flags & SIFT_SEG_DIRTY) == 0 || s.fmt >= SIFT_SEGFMT_LIVEROWS {
-            return seg_live_totals_rs(s, ndocs, sum_dl, err)
-                .err()
-                .unwrap_or(SiftStatus::Ok);
+            return res_to_status(seg_live_totals_rs(s, ndocs, sum_dl), err);
         }
         let mut c = ptr::null_mut();
         let st = sift_rs_r3_seg_cursor(s, ptr::null_mut(), ptr::null(), 0, &raw mut c, &mut *err);

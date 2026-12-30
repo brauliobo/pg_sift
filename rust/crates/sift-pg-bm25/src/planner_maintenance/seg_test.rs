@@ -19,7 +19,6 @@ use crate::segment::{
 use crate::walk_api::CSiftSegStats;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_host::SiftError;
@@ -218,9 +217,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
                         let mut ab = <CSiftAttrBlock as FromZeros>::new_zeroed();
                         loop {
-                            let mut eb = SiftErrBuf::default();
-                            let ok = seg_docs_next_rs(&mut *seg, sb, &mut dc, &mut eb)
-                                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+                            let ok = seg_docs_next_rs(&mut *seg, sb, &mut dc)?;
                             if !ok {
                                 break;
                             }
@@ -229,16 +226,13 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                     continue;
                                 }
                                 let mut pres = [0u64; SIFT_OFFMASK_WORDS];
-                                let mut eb = SiftErrBuf::default();
                                 let pok = seg_page_rs(
                                     &mut *seg,
                                     &dc,
                                     pg,
                                     pres.as_mut_ptr(),
                                     ptr::null_mut(),
-                                    &mut eb,
-                                )
-                                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+                                )?;
                                 if !pok {
                                     continue;
                                 }
@@ -374,15 +368,8 @@ pub(crate) fn sql_test_blob_op(
                     }
                     let seg = open_seg_rs(index, e, cxt, false)?;
                     let mut info = SiftTermInfo::default();
-                    let mut eb = SiftErrBuf::default();
-                    let lr = seg_lookup_rs(
-                        &mut *seg,
-                        term.as_ptr(),
-                        term.len() as i32,
-                        &raw mut info,
-                        &mut eb,
-                    )
-                    .map_err(|st| SiftError::from_err_buf(st, &eb));
+                    let lr =
+                        seg_lookup_rs(&mut *seg, term.as_ptr(), term.len() as i32, &raw mut info);
                     if !matches!(lr, Ok(true)) || (info.flags & SIFT_TERM_INLINE) != 0 {
                         sift_seg_close(seg);
                         lr?;

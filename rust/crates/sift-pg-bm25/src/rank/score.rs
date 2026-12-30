@@ -1,6 +1,6 @@
 use crate::bm25_kern::SiftAttrCodes;
 use crate::eval_abi::{CSiftFilterSB, CSiftPlan, CSiftTidBridgeSB};
-use crate::host::{check_interrupts, pg_mcxt_delete};
+use crate::host::{check_interrupts_err, pg_mcxt_delete};
 use crate::kernels::sift_kern;
 use crate::liveness::seg_page_mask_live_rs;
 use crate::rank::terms::{
@@ -21,13 +21,13 @@ use crate::segment::{
     seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs, sift_rs_r3_seg_attr_ncols,
     sift_rs_r3_seg_block_attr, sift_seg_attr_page_mask,
 };
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 fn attr_code(ab: &CSiftAttrBlock, v: i64) -> u64 {
@@ -129,8 +129,7 @@ unsafe fn tighten_dirty_block(
     dc: &CSiftDocChunk,
     b: usize,
     wk: &mut RankWork,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let seg = *p.seg.add(rs.s);
         let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
@@ -158,8 +157,8 @@ unsafe fn tighten_dirty_block(
                                     need_out: *mut bool,
                                     out_b: &mut u8,
                                     wk: &mut RankWork|
-                 -> Result<(), SiftStatus> {
-                    let st = rank_deadkeys_tighten(
+                 -> Result<(), SiftError> {
+                    host_result!(rank_deadkeys_tighten(
                         seg,
                         dc,
                         b as i32,
@@ -173,18 +172,12 @@ unsafe fn tighten_dirty_block(
                         tf_ptr,
                         wk.zero.as_ptr(),
                         need_out,
-                        out_b,
-                        err,
-                    );
-                    if st != SiftStatus::Ok {
-                        Err(st)
-                    } else {
-                        Ok(())
-                    }
+                        out_b
+                    ))
                 };
                 call_tighten(ptr::null(), &raw mut need_tf, &mut new_b, wk)?;
                 if need_tf {
-                    let tf_ptr = term_block_tf(t, b, &mut wk.blk_tf, err)?;
+                    let tf_ptr = term_block_tf(t, b, &mut wk.blk_tf)?;
                     call_tighten(tf_ptr, ptr::null_mut(), &mut new_b, wk)?;
                     t.eff_bb[b] = new_b;
                     rs.has_live_bounds = true;
@@ -235,8 +228,7 @@ unsafe fn score_mask_and_select(
     theta: f32,
     use_cand: bool,
     wk: &mut RankWork,
-    err: *mut SiftErrBuf,
-) -> Result<c_int, SiftStatus> {
+) -> Result<c_int, SiftError> {
     unsafe {
         let kern = &*sift_kern.load(AtomOrd::Acquire);
         let mask_ptr: *const [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES] = if use_cand {
@@ -248,10 +240,10 @@ unsafe fn score_mask_and_select(
         for i in 0..nl {
             if (*p.leaves.add(i)).scoring {
                 if (i & 63) == 0 {
-                    check_interrupts(err)?;
+                    check_interrupts_err()?;
                 }
                 let sc_p = wk.scores.as_mut_ptr();
-                leaf_accum(p, rs, i, b, mask_ptr, sc_p, wk, err)?;
+                leaf_accum(p, rs, i, b, mask_ptr, sc_p, wk)?;
             }
         }
         Ok((kern.select_gt)(
@@ -275,10 +267,9 @@ pub(crate) unsafe fn score_block_rs(
     b: usize,
     theta: f32,
     live: u32,
-    err: *mut SiftErrBuf,
-) -> Result<c_int, SiftStatus> {
+) -> Result<c_int, SiftError> {
     unsafe {
-        check_interrupts(err)?;
+        check_interrupts_err()?;
         let p = &*r.plan;
         let seg = *p.seg.add(s);
         let nl = p.nleaves as usize;
@@ -334,7 +325,7 @@ pub(crate) unsafe fn score_block_rs(
         }
         if p.nattrs > 0 {
             let mut ncols = 0;
-            status_ok(sift_rs_r3_seg_attr_ncols(seg, &raw mut ncols, err))?;
+            host_result!(sift_rs_r3_seg_attr_ncols(seg, &raw mut ncols))?;
             let mut want_a = res_pages(&wk.res);
             let kern = &*sift_kern.load(AtomOrd::Acquire);
             for t in 0..(p.nattrs as usize) {
@@ -346,14 +337,13 @@ pub(crate) unsafe fn score_block_rs(
                     continue;
                 }
                 let mut ab = <CSiftAttrBlock as FromZeros>::new_zeroed();
-                status_ok(sift_rs_r3_seg_block_attr(
+                host_result!(sift_rs_r3_seg_block_attr(
                     seg,
                     dc,
                     b as i32,
                     want_a,
                     at.col,
-                    &raw mut ab,
-                    err,
+                    &raw mut ab
                 ))?;
                 if ab.norows {
                     continue;
@@ -394,11 +384,11 @@ pub(crate) unsafe fn score_block_rs(
         let want = res_pages(&wk.res);
         if want == 0 {
             if dc.dirty || dead_hit {
-                tighten_dirty_block(p, rs, dc, b, wk, err)?;
+                tighten_dirty_block(p, rs, dc, b, wk)?;
             }
             return Ok(0);
         }
-        seg_block_dl_rs(&mut *seg, dc, b, want, wk.dl.as_mut_ptr(), err)?;
+        seg_block_dl_rs(&mut *seg, dc, b, want, wk.dl.as_mut_ptr())?;
         let mut any = false;
         for pg in 0..SIFT_BLK_PAGES {
             if wk.dl[pg].is_null() {
@@ -411,14 +401,13 @@ pub(crate) unsafe fn score_block_rs(
                     dc,
                     b * SIFT_BLK_PAGES + pg,
                     wk.res[pg].as_mut_ptr(),
-                    err,
                 )? != 0;
             }
             any |= cand_pg;
         }
         if !any {
             if dc.dirty || dead_hit {
-                tighten_dirty_block(p, rs, dc, b, wk, err)?;
+                tighten_dirty_block(p, rs, dc, b, wk)?;
             }
             return Ok(0);
         }
@@ -431,7 +420,7 @@ pub(crate) unsafe fn score_block_rs(
             &raw const p.bm,
         );
         if p.fmask != 0 {
-            let seg_nf = seg_nfields_rs(&mut *seg, err)?;
+            let seg_nf = seg_nfields_rs(&mut *seg)?;
             let kept = seg_nf > 0;
             for f in 0..(p.nfields as usize) {
                 if ((p.fmask >> f) & 1) == 0 {
@@ -442,7 +431,7 @@ pub(crate) unsafe fn score_block_rs(
                     continue;
                 }
                 let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
-                seg_block_field_dl_rs(&mut *seg, dc, b, want, f, rows.as_mut_ptr(), err)?;
+                seg_block_field_dl_rs(&mut *seg, dc, b, want, f, rows.as_mut_ptr())?;
                 for rp in &mut rows {
                     if rp.is_null() {
                         *rp = wk.zero.as_ptr();
@@ -467,11 +456,11 @@ pub(crate) unsafe fn score_block_rs(
             let mut survived = true;
             for k in 0..(n - 1) {
                 if (k & 63) == 0 {
-                    check_interrupts(err)?;
+                    check_interrupts_err()?;
                 }
                 let res_ptr = &raw const wk.res;
                 let part_ptr = wk.part.as_mut_ptr();
-                leaf_accum(p, rs, r.ord[k] as usize, b, res_ptr, part_ptr, wk, err)?;
+                leaf_accum(p, rs, r.ord[k] as usize, b, res_ptr, part_ptr, wk)?;
                 let thr = (f64::from(theta) - r.rest[k] - f64::from(margin)) as f32;
                 if (kern.prune_gt)(
                     wk.res[0].as_mut_ptr(),
@@ -489,7 +478,7 @@ pub(crate) unsafe fn score_block_rs(
             } else {
                 let res_ptr = &raw const wk.res;
                 let part_ptr = wk.part.as_mut_ptr();
-                leaf_accum(p, rs, r.ord[n - 1] as usize, b, res_ptr, part_ptr, wk, err)?;
+                leaf_accum(p, rs, r.ord[n - 1] as usize, b, res_ptr, part_ptr, wk)?;
                 let is_canon = (1..n).all(|k| r.ord[k] >= r.ord[k - 1]);
                 if is_canon {
                     (kern.select_gt)(
@@ -518,15 +507,15 @@ pub(crate) unsafe fn score_block_rs(
                             let sl = usize::from(wk.slot[j]);
                             *cand_flat.add(sl / 64) |= 1u64 << (sl % 64);
                         }
-                        score_mask_and_select(p, rs, nl, b, theta, true, wk, err)?
+                        score_mask_and_select(p, rs, nl, b, theta, true, wk)?
                     }
                 }
             }
         } else {
-            score_mask_and_select(p, rs, nl, b, theta, false, wk, err)?
+            score_mask_and_select(p, rs, nl, b, theta, false, wk)?
         };
         if dc.dirty || dead_hit {
-            tighten_dirty_block(p, rs, dc, b, wk, err)?;
+            tighten_dirty_block(p, rs, dc, b, wk)?;
         }
         Ok(nsel)
     }
@@ -542,8 +531,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
     bsb: *const CSiftTidBridgeSB,
     gp: &mut *const SiftGrp,
     pages: &mut [u64; 4],
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> bool {
     unsafe {
         let p = &*r.plan;
         let seg = *p.seg.add(s);
@@ -552,7 +540,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             if !rank_bridge_intersect_pages(bsb, (*fs).pages.as_ptr(), cand.as_mut_ptr()) {
                 rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
                 *gp = ptr::null();
-                return Ok(false);
+                return false;
             }
             cand.as_ptr()
         } else if !fs.is_null() {
@@ -590,7 +578,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
                         continue;
                     }
                     if !t.located {
-                        term_locate_bound(seg, rs.has_live_bounds, t, gid, err)?;
+                        term_locate_bound(seg, rs.has_live_bounds, t, gid);
                     }
                     if t.bb.is_null() {
                         continue;
@@ -655,7 +643,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         if !have && !bsb.is_null() {
             rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
         }
-        Ok(have)
+        have
     }
 }
 /* ---- Direct C-ABI lifecycle/setter exports ---- */

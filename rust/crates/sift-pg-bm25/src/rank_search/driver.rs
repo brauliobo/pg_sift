@@ -4,7 +4,9 @@ use super::topk::{
     rank_unit_stg, rank_units_rs, rank_wbuf_rs, tie_add, tie_spill,
 };
 use crate::eval_abi::{eval_call_verify, sift_key_from_tid, sift_key_to_tid};
-use crate::host::{check_interrupts, pg_mcxt_reset, pg_pfree};
+use crate::host::{
+    check_interrupts_err, pg_mcxt_reset, pg_pfree, res_out_to_status, res_to_status,
+};
 use crate::kernels::{SiftHit, sift_kern_topk_sort, sift_kern_topk_theta};
 use crate::liveness::seg_live_rank_rs;
 use crate::rank_abi::{
@@ -16,20 +18,20 @@ use crate::rank_abi::{
 use crate::rank_bounds::rank_widen_rs;
 use crate::rank_stream::{rank_par_seg_plan_rs, unit_stream_open_range_rs};
 use crate::seg_abi::CItemPointerData;
-use crate::status::status_ok;
 use crate::tail::{sift_plan_remember_theta, sift_rs_r3_plan_tail_settled};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 struct ParMergeCtx {
     r: *mut Ranker,
     out: *mut c_void,
     npub: i64,
     kth: f32,
     ptheta: f32,
-    err: *mut SiftErrBuf,
-    status: SiftStatus,
+    err: Option<SiftError>,
 }
 unsafe extern "C" fn par_spill_next_cb(
     arg: *mut c_void,
@@ -47,7 +49,7 @@ unsafe extern "C" fn par_spill_next_cb(
                 {
                     Ok(v) => v,
                     Err(e) => {
-                        ctx.status = sift_pg_base::guard::write_error(ctx.err, &e);
+                        ctx.err = Some(e);
                         break;
                     }
                 };
@@ -76,14 +78,14 @@ unsafe extern "C" fn par_merge_emit_cb(arg: *mut c_void, h: *const CSiftParHit) 
             ctx.kth = hr.score;
         }
         if let Err(e) = rank_hitspill_put(ctx.out, hr.key, hr.root, hr.score) {
-            ctx.status = sift_pg_base::guard::write_error(ctx.err, &e);
+            ctx.err = Some(e);
             return false;
         }
         r.nhit += 1;
         true
     }
 }
-unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
     unsafe {
         let shared = !r.par.is_null() && !r.searched;
         r.hot.clear();
@@ -113,9 +115,9 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             r.par_active = true;
             if crate::dispatch::par::par_claim_wbuf_raw(r.par.cast()) {
                 if (*r.plan).complement {
-                    rank_units_rs(r, &mut stg, err)?;
+                    rank_units_rs(r, &mut stg)?;
                 } else {
-                    rank_wbuf_rs(r, &mut stg, err)?;
+                    rank_wbuf_rs(r, &mut stg)?;
                 }
                 crate::par_api::sift_par_raise_theta(
                     r.par.cast(),
@@ -135,17 +137,15 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                     let nc = nchunks as u64;
                     let lo = u64::from(h.sb_lo) + (windows * c / nc) * width;
                     let hi = u64::from(h.sb_lo) + span.min((windows * (c + 1) / nc) * width);
-                    if lo < hi
-                        && unit_stream_open_range_rs(r, s, lo as u32, (hi - 1) as u32, &[], err)?
-                    {
+                    if lo < hi && unit_stream_open_range_rs(r, s, lo as u32, (hi - 1) as u32, &[]) {
                         loop {
                             let theta = rank_theta_rs(r, &stg.tk);
                             let Some(u) =
-                                crate::rank_stream::unit_stream_next_theta_rs(r, s, theta, err)?
+                                crate::rank_stream::unit_stream_next_theta_rs(r, s, theta)?
                             else {
                                 break;
                             };
-                            rank_unit_stg(r, &u, &mut stg, err)?;
+                            rank_unit_stg(r, &u, &mut stg)?;
                         }
                     }
                 }
@@ -163,10 +163,10 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                         if !reachable {
                             break;
                         }
-                        check_interrupts(err)?;
+                        check_interrupts_err()?;
                         let unit = *r.unit_ptr.add(u as usize);
                         if unit.maxub > rank_theta_rs(r, &stg.tk) {
-                            rank_unit_stg(r, &unit, &mut stg, err)?;
+                            rank_unit_stg(r, &unit, &mut stg)?;
                         } else {
                             reachable = false;
                             for sk in u..hi {
@@ -179,7 +179,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             }
             r.par_active = false;
         } else {
-            rank_units_rs(r, &mut stg, err)?;
+            rank_units_rs(r, &mut stg)?;
         }
         let theta_final = sift_kern_topk_theta(&raw const stg.tk);
         (*r.plan).stats.theta = theta_final;
@@ -200,34 +200,26 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             if c.score != stg.hits[0].score {
                 continue;
             }
-            check_interrupts(err)?;
+            check_interrupts_err()?;
             let mut tid = sift_key_to_tid(c.key);
             let mut doc = ptr::null_mut();
             (*r.plan).stats.candidates += 1;
             let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(r.tmpcx);
             r.verify_seg = c.seg;
-            let mut ok = false;
-            let st = if let Some(vcb) = r.verify {
-                match eval_call_verify(vcb, r.arg, &raw mut tid, false, &raw mut doc) {
-                    Ok(v) => {
-                        ok = v;
-                        SiftStatus::Ok
-                    }
-                    Err(e) => sift_pg_base::guard::write_error(err, &e),
-                }
+            let vres = if let Some(vcb) = r.verify {
+                eval_call_verify(vcb, r.arg, &raw mut tid, false, &raw mut doc)
             } else {
-                SiftStatus::Ok
+                Ok(false)
             };
             r.verify_seg = -1;
             drop(_old_mcxt);
             pg_mcxt_reset(r.tmpcx);
-            st.into_result()?;
-            if !ok {
+            if !vres? {
                 continue;
             }
             (*r.plan).stats.verified += 1;
             let vis = sift_key_from_tid(tid);
-            if tie_add(r, &mut stg, vis, c.key, c.score, err)? && vis != c.key {
+            if tie_add(r, &mut stg, vis, c.key, c.score)? && vis != c.key {
                 r.hot.insert(vis, c.key);
             }
         }
@@ -235,27 +227,24 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             let need =
                 ((stg.tk.n as usize) + stg.ties.len() + stg.ties.capacity()) * size_of::<SiftHit>();
             if !rank_fits(need) {
-                tie_spill(r, &mut stg, err)?;
+                tie_spill(r, &mut stg)?;
             }
         }
         if !r.spill.is_null() {
             for i in 0..(stg.tk.n as usize) {
                 let h = stg.hits[i];
                 let root = hot_take(r, h.key);
-                crate::host::res_val_to_status(
-                    rank_hitspill_put(r.spill, h.key, root, h.score),
-                    err,
-                )?;
+                rank_hitspill_put(r.spill, h.key, root, h.score)?;
             }
             r.nhit += stg.tk.n;
-            crate::host::res_val_to_status(rank_hitspill_finish(r.spill), err)?;
+            rank_hitspill_finish(r.spill)?;
             r.hit.clear();
         } else {
             sift_kern_topk_sort(&raw mut stg.tk);
             stg.hits.truncate(stg.tk.n as usize);
             if !stg.ties.is_empty() {
                 sift_host::sort::sort_by_key(&mut stg.ties[..], |h| h.key);
-                rank_budget(&stg, (stg.hits.len() + stg.ties.len()) as i64, err)?;
+                rank_budget(&stg, (stg.hits.len() + stg.ties.len()) as i64)?;
                 stg.hits.extend_from_slice(&stg.ties);
             }
             r.nhit = stg.hits.len() as i64;
@@ -273,22 +262,20 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 } else {
                     f32::NEG_INFINITY
                 },
-                err,
-                status: SiftStatus::Ok,
+                err: None,
             };
             let mut emitter = false;
             if !r.spill.is_null() {
-                let st = rank_par_stream_finish(
+                let res = host_result!(rank_par_stream_finish(
                     r.par,
                     par_spill_next_cb,
                     (&raw mut sctx).cast(),
-                    &raw mut emitter,
-                    err,
-                );
-                if sctx.status != SiftStatus::Ok {
-                    return Err(sctx.status);
+                    &raw mut emitter
+                ));
+                if let Some(e) = sctx.err.take() {
+                    return Err(e);
                 }
-                st.into_result()?;
+                res?;
             } else {
                 let mine: Vec<CSiftParHit> = r
                     .hit
@@ -316,10 +303,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 && (!r.spill.is_null()
                     || crate::par_api::sift_par_needs_stream(r.par.cast(), wm_hits))
                 && {
-                    out_sp = crate::host::res_val_to_status(
-                        rank_hitspill_begin((*r.plan).mcxt, rank_work_mem_kb() / 2, true),
-                        err,
-                    )?;
+                    out_sp = rank_hitspill_begin((*r.plan).mcxt, rank_work_mem_kb() / 2, true)?;
                     !out_sp.is_null()
                 };
             if use_stream {
@@ -330,11 +314,10 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                     npub: 0,
                     kth: 0.0,
                     ptheta: f32::NEG_INFINITY,
-                    err,
-                    status: SiftStatus::Ok,
+                    err: None,
                 };
                 r.nhit = 0;
-                let st = rank_par_merge_stream(
+                let merge_res = host_result!(rank_par_merge_stream(
                     r.par,
                     if !in_sp.is_null() {
                         Some(par_spill_next_cb)
@@ -343,34 +326,26 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                     },
                     (&raw mut sctx).cast(),
                     par_merge_emit_cb,
-                    (&raw mut ectx).cast(),
-                    err,
-                );
+                    (&raw mut ectx).cast()
+                ));
                 if !in_sp.is_null() {
                     rank_hitspill_end(in_sp);
                 }
-                if sctx.status != SiftStatus::Ok {
+                if let Some(e) = sctx.err.take().or_else(|| ectx.err.take()) {
                     rank_hitspill_end(out_sp);
-                    return Err(sctx.status);
+                    return Err(e);
                 }
-                if ectx.status != SiftStatus::Ok {
+                if let Err(e) = merge_res {
                     rank_hitspill_end(out_sp);
-                    return Err(ectx.status);
-                }
-                if st != SiftStatus::Ok {
-                    rank_hitspill_end(out_sp);
-                    return Err(st);
+                    return Err(e);
                 }
                 r.spill = out_sp;
                 r.spill_ready = false;
-                crate::host::res_val_to_status(rank_hitspill_finish(r.spill), err)?;
+                rank_hitspill_finish(r.spill)?;
                 r.hit.clear();
                 r.complete = r.ties || r.nhit < r.big_k;
             } else {
-                let (n, all_p) = crate::host::res_val_to_status(
-                    crate::par_api::par_collect_res(r.par.cast()),
-                    err,
-                )?;
+                let (n, all_p) = crate::par_api::par_collect_res(r.par.cast())?;
                 let all = sift_pg_base::guard::opt_slice_mut(all_p, n.max(0) as usize);
                 sift_host::sort::sort_by(&mut all[..], &mut |a, b| {
                     if a.score != b.score {
@@ -392,7 +367,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 r.complete = r.ties || n < r.big_k;
                 if let Err(e) = rank_budget_check(nh * size_of::<SiftHit>()) {
                     pg_pfree(all_p);
-                    return Err(sift_pg_base::guard::write_error(err, &e));
+                    return Err(e);
                 }
                 r.hit.clear();
                 r.hit.reserve(nh);
@@ -418,29 +393,28 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
     }
     Ok(())
 }
-unsafe fn rank_search_rs(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_search_rs(r: &mut Ranker) -> Result<(), SiftError> {
     unsafe {
         (*r.plan).stats.searches += 1;
-        rank_search_once(r, err)?;
+        rank_search_once(r)?;
         if r.deferred {
             let (mut settled, theta) = (false, (*r.plan).stats.theta);
-            status_ok(sift_rs_r3_plan_tail_settled(
+            host_result!(sift_rs_r3_plan_tail_settled(
                 &*r.plan,
                 theta,
-                &raw mut settled,
-                err,
+                &raw mut settled
             ))?;
             if settled {
                 rank_stat_inc(STAT_TAIL_SETTLED, 1);
             } else {
                 rank_stat_inc(STAT_TAIL_WIDENED, 1);
-                rank_widen_rs(r, theta, err)?;
+                rank_widen_rs(r, theta)?;
                 r.floor = if !r.par.is_null() || (*r.plan).rescore {
                     f32::NEG_INFINITY
                 } else {
                     theta
                 };
-                rank_search_once(r, err)?;
+                rank_search_once(r)?;
                 r.floor = f32::NEG_INFINITY;
             }
         }
@@ -450,7 +424,7 @@ unsafe fn rank_search_rs(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), Sif
     }
     Ok(())
 }
-unsafe fn rank_ensure(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_ensure(r: &mut Ranker) -> Result<(), SiftError> {
     if !r.searched {
         r.big_k = if r.k > 0 { r.k } else { i64::MAX };
     } else if r.pos >= r.nhit && !r.complete {
@@ -467,7 +441,7 @@ unsafe fn rank_ensure(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), SiftSt
     } else {
         return Ok(());
     }
-    unsafe { rank_search_rs(r, err) }
+    unsafe { rank_search_rs(r) }
 }
 /* ---- Direct infallible C-ABI exports ---- */
 pub fn sift_rank_next_k(k: i64) -> i64 {
@@ -494,31 +468,28 @@ pub unsafe fn sift_rs_r3_rank_dead_tid(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rk = &*r;
-        let key = sift_key_from_tid(*tid);
-        let p = &*rk.plan;
-        if rk.verify_seg >= 0 {
-            let seg = *p.seg.add(rk.verify_seg as usize);
-            let rank = match seg_live_rank_rs(&mut *seg, key, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            if rank >= 0 {
-                crate::caches_api::sift_deadkeys_note(seg, key);
-                return SiftStatus::Ok;
-            }
-        }
-        for &seg in sift_pg_base::guard::opt_slice(p.seg, p.nsegs.max(0) as usize) {
-            let rank = match seg_live_rank_rs(&mut *seg, key, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            if rank >= 0 {
-                crate::caches_api::sift_deadkeys_note(seg, key);
-            }
-        }
+        res_to_status(
+            (|| -> Result<(), SiftError> {
+                let rk = &*r;
+                let key = sift_key_from_tid(*tid);
+                let p = &*rk.plan;
+                if rk.verify_seg >= 0 {
+                    let seg = *p.seg.add(rk.verify_seg as usize);
+                    if seg_live_rank_rs(&mut *seg, key)? >= 0 {
+                        crate::caches_api::sift_deadkeys_note(seg, key);
+                        return Ok(());
+                    }
+                }
+                for &seg in sift_pg_base::guard::opt_slice(p.seg, p.nsegs.max(0) as usize) {
+                    if seg_live_rank_rs(&mut *seg, key)? >= 0 {
+                        crate::caches_api::sift_deadkeys_note(seg, key);
+                    }
+                }
+                Ok(())
+            })(),
+            err,
+        )
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_rank_next(
     r: *mut Ranker,
@@ -528,34 +499,33 @@ pub unsafe fn sift_rs_r3_rank_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rk = &mut *r;
-        if let Err(st) = rank_ensure(rk, &mut *err) {
-            return st;
-        }
-        if rk.pos >= rk.nhit {
-            *out_ok = false;
-            return SiftStatus::Ok;
-        }
-        let hit = if !rk.spill.is_null() {
-            match rank_spill_head(rk, &mut *err) {
-                Ok(h) => h,
-                Err(st) => return st,
-            }
-        } else {
-            rk.hit[rk.pos as usize]
-        };
-        let key = if rk.spill.is_null() {
-            *rk.hot.get(&hit.key).unwrap_or(&hit.key)
-        } else {
-            hit.key
-        };
-        *tid = sift_key_to_tid(key);
-        *score = hit.score;
-        rk.pos += 1;
-        rk.spill_ready = false;
-        *out_ok = true;
+        res_out_to_status(
+            (|| -> Result<bool, SiftError> {
+                let rk = &mut *r;
+                rank_ensure(rk)?;
+                if rk.pos >= rk.nhit {
+                    return Ok(false);
+                }
+                let hit = if !rk.spill.is_null() {
+                    rank_spill_head(rk)?
+                } else {
+                    rk.hit[rk.pos as usize]
+                };
+                let key = if rk.spill.is_null() {
+                    *rk.hot.get(&hit.key).unwrap_or(&hit.key)
+                } else {
+                    hit.key
+                };
+                *tid = sift_key_to_tid(key);
+                *score = hit.score;
+                rk.pos += 1;
+                rk.spill_ready = false;
+                Ok(true)
+            })(),
+            out_ok,
+            err,
+        )
     }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_rank_max_score(
     rk: &mut Ranker,
@@ -563,19 +533,19 @@ pub unsafe fn sift_rs_r3_rank_max_score(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if let Err(st) = rank_ensure(rk, err) {
-            return st;
-        }
-        *out_score = if rk.nhit == 0 {
-            0.0
-        } else if !rk.spill.is_null() {
-            match rank_spill_head(rk, err) {
-                Ok(h) => h.score,
-                Err(st) => return st,
-            }
-        } else {
-            rk.hit[0].score
-        };
+        res_out_to_status(
+            (|| -> Result<f32, SiftError> {
+                rank_ensure(rk)?;
+                Ok(if rk.nhit == 0 {
+                    0.0
+                } else if !rk.spill.is_null() {
+                    rank_spill_head(rk)?.score
+                } else {
+                    rk.hit[0].score
+                })
+            })(),
+            out_score,
+            err,
+        )
     }
-    SiftStatus::Ok
 }

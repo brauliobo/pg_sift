@@ -1,7 +1,8 @@
 use super::eval_abi::{CSiftPlan, CTopTerms};
-use super::host::check_interrupts;
+use super::host::{check_interrupts_err, res_out_to_status, res_to_status};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 mod blended_df;
 mod widen;
 pub(crate) use blended_df::{
@@ -57,30 +58,27 @@ pub unsafe fn sift_rs_r3_plan_tail_settled(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = (|| -> Result<bool, SiftStatus> {
-            if plan.ndeferred == 0 {
-                return Ok(true);
-            }
-            let sum = seg_ub_sums(plan, err)?;
-            for i in 0..(plan.nleaves as usize) {
-                if !(*plan.leaves.add(i)).deferred {
-                    continue;
+        res_out_to_status(
+            (|| -> Result<bool, SiftError> {
+                if plan.ndeferred == 0 {
+                    return Ok(true);
                 }
-                for s in 0..(plan.nsegs as usize) {
-                    if !seg_settled(plan, i, s, theta, &sum, err)? {
-                        return Ok(false);
+                let sum = seg_ub_sums(plan)?;
+                for i in 0..(plan.nleaves as usize) {
+                    if !(*plan.leaves.add(i)).deferred {
+                        continue;
+                    }
+                    for s in 0..(plan.nsegs as usize) {
+                        if !seg_settled(plan, i, s, theta, &sum) {
+                            return Ok(false);
+                        }
                     }
                 }
-            }
-            Ok(true)
-        })();
-        match res {
-            Ok(settled) => {
-                *out = settled;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+                Ok(true)
+            })(),
+            out,
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_r3_plan_widen(
@@ -89,27 +87,28 @@ pub unsafe fn sift_rs_r3_plan_widen(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        (|| -> Result<(), SiftStatus> {
-            let plan = &mut *p;
-            if plan.ndeferred == 0 {
-                return Ok(());
-            }
-            let sum = seg_ub_sums(plan, err)?;
-            for i in 0..(plan.nleaves as usize) {
-                if !(*plan.leaves.add(i)).deferred {
-                    continue;
+        res_to_status(
+            (|| -> Result<(), SiftError> {
+                let plan = &mut *p;
+                if plan.ndeferred == 0 {
+                    return Ok(());
                 }
-                for s in 0..(plan.nsegs as usize) {
-                    check_interrupts(err)?;
-                    if !seg_settled(plan, i, s, theta, &sum, err)? {
-                        widen_seg(plan, i, s, theta, true, &sum, err)?;
+                let sum = seg_ub_sums(plan)?;
+                for i in 0..(plan.nleaves as usize) {
+                    if !(*plan.leaves.add(i)).deferred {
+                        continue;
+                    }
+                    for s in 0..(plan.nsegs as usize) {
+                        check_interrupts_err()?;
+                        if !seg_settled(plan, i, s, theta, &sum) {
+                            widen_seg(plan, i, s, theta, true, &sum)?;
+                        }
                     }
                 }
-            }
-            Ok(())
-        })()
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_r3_plan_warm_begin(
@@ -119,51 +118,47 @@ pub unsafe fn sift_rs_r3_plan_warm_begin(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let plan = &mut *p;
-        let mut sum: Option<Vec<f64>> = None;
-        let mut widened = false;
-        for i in 0..(plan.nleaves as usize) {
-            let l_ptr = plan.leaves.add(i);
-            if !(*l_ptr).warm {
-                continue;
-            }
-            if k <= 0 || k > (*l_ptr).warm_k {
-                for j in 0..(plan.nleaves as usize) {
-                    let lj = &mut *plan.leaves.add(j);
-                    if lj.warm {
-                        let mut tt = CTopTerms {
-                            e: 0,
-                            n: 0,
-                            t: ptr::null_mut(),
-                        };
-                        if let Err(st) = tail_weigh_top_rs(plan, lj, &mut tt, None, err) {
-                            return st;
+        res_out_to_status(
+            (|| -> Result<bool, SiftError> {
+                let plan = &mut *p;
+                let mut sum: Option<Vec<f64>> = None;
+                let mut widened = false;
+                for i in 0..(plan.nleaves as usize) {
+                    let l_ptr = plan.leaves.add(i);
+                    if !(*l_ptr).warm {
+                        continue;
+                    }
+                    if k <= 0 || k > (*l_ptr).warm_k {
+                        for j in 0..(plan.nleaves as usize) {
+                            let lj = &mut *plan.leaves.add(j);
+                            if lj.warm {
+                                let mut tt = CTopTerms {
+                                    e: 0,
+                                    n: 0,
+                                    t: ptr::null_mut(),
+                                };
+                                tail_weigh_top_rs(plan, lj, &mut tt, None)?;
+                                tail_top_install_rs(plan, lj, &mut tt, lj.wide_w)?;
+                                lj.warm = false;
+                            }
                         }
-                        if let Err(st) = tail_top_install_rs(plan, lj, &mut tt, lj.wide_w, err) {
-                            return st;
+                    } else {
+                        (*l_ptr).warm = false;
+                        let warm_theta = (*l_ptr).warm_theta;
+                        if sum.is_none() {
+                            sum = Some(seg_ub_sums(plan)?);
                         }
-                        lj.warm = false;
+                        let sref = sum.as_deref().unwrap_or(&[]);
+                        for s in 0..(plan.nsegs as usize) {
+                            widen_seg(plan, i, s, warm_theta, false, sref)?;
+                        }
+                        widened = true;
                     }
                 }
-            } else {
-                (*l_ptr).warm = false;
-                let warm_theta = (*l_ptr).warm_theta;
-                if sum.is_none() {
-                    match seg_ub_sums(plan, err) {
-                        Ok(s) => sum = Some(s),
-                        Err(st) => return st,
-                    }
-                }
-                let sref = sum.as_deref().unwrap_or(&[]);
-                for s in 0..(plan.nsegs as usize) {
-                    if let Err(st) = widen_seg(plan, i, s, warm_theta, false, sref, err) {
-                        return st;
-                    }
-                }
-                widened = true;
-            }
-        }
-        *out_widened = widened;
+                Ok(widened)
+            })(),
+            out_widened,
+            err,
+        )
     }
-    SiftStatus::Ok
 }

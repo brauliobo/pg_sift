@@ -1,4 +1,5 @@
 use crate::SiftTermInfo;
+use crate::host::{alloc_aligned, alloc_typed, host_ensure_aligned_buf};
 use crate::kernels::sift_kern;
 use crate::seg_abi::{
     CDocMap, CLive2, CSiftDocChunk, CSiftLive2Dead, CSiftLive2HeaderData, CSiftLive2RegionData,
@@ -9,7 +10,7 @@ use crate::seg_abi::{
     sift_key_block,
 };
 use crate::segment::{
-    docmap_rs, indexed_rs, loaded_rs, note_sb_dirty, seg_corrupt, seg_docs_rs, seg_page_rs,
+    docmap_rs, indexed_rs, loaded_rs, note_sb_dirty, seg_corrupt_err, seg_docs_rs, seg_page_rs,
     seg_sb_dirty_rs,
 };
 use core::ffi::c_int;
@@ -17,32 +18,28 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 const PAGE_RANK_WORDS: usize = SIFT_MAX_OFFSET.div_ceil(64);
 pub(super) const SIFT_DEAD_RECOUNT_PCT: u64 = 5;
-pub(crate) unsafe fn live2_rs(
-    seg: &mut CSiftSegment,
-    err: *mut SiftErrBuf,
-) -> Result<*mut CLive2, SiftStatus> {
+pub(crate) unsafe fn live2_rs(seg: &mut CSiftSegment) -> Result<*mut CLive2, SiftError> {
     if !seg.l2.is_null() {
         return Ok(seg.l2);
     }
     unsafe {
         let l = seg_live_of(seg);
-        let raw = crate::host::host_alloc_typed::<CLive2>(seg.mcxt, 1, true, false, err)?;
+        let raw = alloc_typed::<CLive2>(seg.mcxt, 1, true, false)?;
         let l2 = &mut *raw;
-        crate::host::res_val_to_status(seg_live2_header(&raw const l, &raw mut l2.h), err)?;
-        let nfields = crate::segment::seg_nfields_rs(seg, err)?;
+        seg_live2_header(&raw const l, &raw mut l2.h)?;
+        let nfields = crate::segment::seg_nfields_rs(seg)?;
         let has_fl = (seg.fmt >= SIFT_SEGFMT_FIELDLIVE && seg.fmt < SIFT_SEGFMT_F21)
             || (seg.fmt >= SIFT_SEGFMT_F21 && nfields > 0);
         let dirty_off = live2_dirty_start(&l2.h);
         if has_fl != (dirty_off != size_of::<CSiftLive2HeaderData>() as u64) {
-            return Err(seg_corrupt(
+            return Err(seg_corrupt_err(
                 seg,
                 c"The liveness field sums do not match segment format.",
-                err,
             ));
         }
         seg.l2 = raw;
@@ -64,10 +61,9 @@ pub(super) fn grp_row(g: &SiftGrp, page: usize) -> *const u8 {
 pub(crate) unsafe fn live2_rows_rs(
     seg: &mut CSiftSegment,
     sb: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*const SiftGrp, SiftStatus> {
+) -> Result<*const SiftGrp, SiftError> {
     unsafe {
-        let l2 = &mut *live2_rs(seg, err)?;
+        let l2 = &mut *live2_rs(seg)?;
         if !l2.rok || l2.rsb != sb {
             let l = seg_live_of(seg);
             let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
@@ -76,36 +72,28 @@ pub(crate) unsafe fn live2_rows_rs(
                 return Ok(ptr::null());
             }
             let mut len = 0u64;
-            l2.rstart = crate::host::res_val_to_status(
-                seg_live2_region(&raw const l, &raw const l2.h, sb - sb_lo, &raw mut len),
-                err,
-            )?;
+            l2.rstart = seg_live2_region(&raw const l, &raw const l2.h, sb - sb_lo, &raw mut len)?;
             if len == 0 {
                 return Ok(ptr::null());
             }
             let r_sz = size_of::<CSiftLive2RegionData>() as u64;
             let max_len = r_sz + (SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>()) as u64;
             if len < r_sz || len > max_len {
-                return Err(seg_corrupt(
+                return Err(seg_corrupt_err(
                     seg,
                     c"Live rows region has invalid length.",
-                    err,
                 ));
             }
             let need = (len as usize) + 24;
-            crate::host::host_ensure_aligned_buf(
+            host_ensure_aligned_buf(
                 seg.mcxt,
                 &mut l2.rbuf,
                 &mut l2.rcap,
                 need,
                 4096,
                 SIFT_SIMD_ALIGN,
-                err,
             )?;
-            crate::host::res_val_to_status(
-                seg_live_copy(&raw const l, l2.rstart, len as usize, l2.rbuf.add(24)),
-                err,
-            )?;
+            seg_live_copy(&raw const l, l2.rstart, len as usize, l2.rbuf.add(24))?;
             let r = &*l2.rbuf.add(24).cast::<CSiftLive2RegionData>();
             let mut pc_pages = 0u32;
             for w in &r.pages {
@@ -119,10 +107,9 @@ pub(crate) unsafe fn live2_rows_rs(
                 || len != r_sz + u64::from(r.np) * u64::from(r.w)
                 || r.np != pc_pages
             {
-                return Err(seg_corrupt(
+                return Err(seg_corrupt_err(
                     seg,
                     c"Live rows region header is inconsistent.",
-                    err,
                 ));
             }
             l2.grp = SiftGrp {
@@ -145,10 +132,9 @@ pub(super) unsafe fn live2_mask(
     sb: u32,
     page: usize,
     mask: *mut u64,
-    err: *mut SiftErrBuf,
-) -> Result<c_int, SiftStatus> {
+) -> Result<c_int, SiftError> {
     unsafe {
-        let g_ptr = live2_rows_rs(seg, sb, err)?;
+        let g_ptr = live2_rows_rs(seg, sb)?;
         let (row, nw) = if g_ptr.is_null() {
             (ptr::null::<u64>(), 0usize)
         } else {
@@ -171,8 +157,8 @@ pub(super) unsafe fn live2_mask(
 unsafe fn sum_grp_page_masks(
     g: &SiftGrp,
     pages: *const u64,
-    mut count_page: impl FnMut(usize, *mut u64) -> Result<c_int, SiftStatus>,
-) -> Result<u64, SiftStatus> {
+    mut count_page: impl FnMut(usize, *mut u64) -> Result<c_int, SiftError>,
+) -> Result<u64, SiftError> {
     let (mut off, mut n) = (g.off, 0u64);
     unsafe {
         for wd in 0..SIFT_PAGEMASK_WORDS {
@@ -195,10 +181,9 @@ unsafe fn live2_count(
     seg: &mut CSiftSegment,
     g: &SiftGrp,
     pages: *const u64,
-    err: &mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
+) -> Result<u64, SiftError> {
     unsafe {
-        let rows_ptr = live2_rows_rs(seg, g.gid, err)?;
+        let rows_ptr = live2_rows_rs(seg, g.gid)?;
         if rows_ptr.is_null() {
             return Ok(0);
         }
@@ -214,17 +199,14 @@ unsafe fn live2_count(
                 crate::chunk::sift_grp_and_count(g, rows_ptr) as u32
             ));
         }
-        sum_grp_page_masks(g, pages, |page, mask| {
-            live2_mask(seg, g.gid, page, mask, err)
-        })
+        sum_grp_page_masks(g, pages, |page, mask| live2_mask(seg, g.gid, page, mask))
     }
 }
 unsafe fn live_sb_bits(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     dc: &CSiftDocChunk,
-    err: *mut SiftErrBuf,
-) -> Result<*const u8, SiftStatus> {
+) -> Result<*const u8, SiftError> {
     unsafe {
         if !dm.live_ok || dm.live_sb != dc.sb {
             let l = seg_live_of(seg);
@@ -233,19 +215,15 @@ unsafe fn live_sb_bits(
             let pad = (PAGE_RANK_WORDS + 1) * size_of::<u64>();
             dm.live_ok = false;
             dm.live_om_ok = false;
-            crate::host::host_ensure_aligned_buf(
+            host_ensure_aligned_buf(
                 seg.mcxt,
                 &mut dm.live_bits,
                 &mut dm.live_cap,
                 len + pad,
                 1024,
                 SIFT_SIMD_ALIGN,
-                err,
             )?;
-            crate::host::res_val_to_status(
-                seg_live_copy(&raw const l, first, len, dm.live_bits),
-                err,
-            )?;
+            seg_live_copy(&raw const l, first, len, dm.live_bits)?;
             sift_pg_base::guard::opt_slice_mut(dm.live_bits.add(len), pad).fill(0);
             dm.live_sb = dc.sb;
             dm.live_ok = true;
@@ -258,14 +236,13 @@ pub(crate) unsafe fn seg_page_mask_live_rs(
     dc: &CSiftDocChunk,
     page: usize,
     mask: *mut u64,
-    err: *mut SiftErrBuf,
-) -> Result<c_int, SiftStatus> {
+) -> Result<c_int, SiftError> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
-            return live2_mask(seg, dc.sb, page, mask, err);
+            return live2_mask(seg, dc.sb, page, mask);
         }
-        let dm = &mut *indexed_rs(seg, dc, err)?;
-        let bits = live_sb_bits(seg, dm, dc, err)?.cast::<u64>();
+        let dm = &mut *indexed_rs(seg, dc)?;
+        let bits = live_sb_bits(seg, dm, dc)?.cast::<u64>();
         let ix = &*dm.ix;
         let nw = if !ix.rows[page].is_null() {
             (ix.rowlen[page] as usize).div_ceil(64)
@@ -292,20 +269,18 @@ unsafe fn live_sb_offsets(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     dc: &CSiftDocChunk,
-    err: &mut SiftErrBuf,
-) -> Result<*const u64, SiftStatus> {
+) -> Result<*const u64, SiftError> {
     unsafe {
-        let bits = live_sb_bits(seg, dm, dc, err)?.cast::<u64>();
+        let bits = live_sb_bits(seg, dm, dc)?.cast::<u64>();
         if dm.live_om_ok {
             return Ok(dm.live_om);
         }
         if dm.live_om.is_null() {
-            dm.live_om = crate::host::host_alloc_aligned_typed::<u64>(
+            dm.live_om = alloc_aligned::<u64>(
                 seg.mcxt,
                 SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
                 SIFT_SIMD_ALIGN,
                 false,
-                err,
             )?;
         }
         let (nw, np, rows) = (dm.nwmax as usize, dm.np as usize, dm.live_om);
@@ -331,18 +306,17 @@ pub(crate) unsafe fn seg_live_rows_rs(
     seg: &mut CSiftSegment,
     sb: u32,
     legacy: *mut SiftGrp,
-    err: &mut SiftErrBuf,
-) -> Result<*const SiftGrp, SiftStatus> {
+) -> Result<*const SiftGrp, SiftError> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
-            return live2_rows_rs(seg, sb, err);
+            return live2_rows_rs(seg, sb);
         }
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if !seg_docs_rs(seg, sb, &mut dc, err)? {
+        if !seg_docs_rs(seg, sb, &mut dc)? {
             return Ok(ptr::null());
         }
-        let dm = &mut *loaded_rs(seg, &dc, err)?;
-        let off = live_sb_offsets(seg, dm, &dc, err)?;
+        let dm = &mut *loaded_rs(seg, &dc)?;
+        let off = live_sb_offsets(seg, dm, &dc)?;
         *legacy = SiftGrp {
             gid: sb,
             w: (dm.nwmax * 8) as u32,
@@ -359,17 +333,16 @@ pub(crate) unsafe fn seg_live_count_rs(
     seg: &mut CSiftSegment,
     g: &SiftGrp,
     pages: *const u64,
-    err: &mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
+) -> Result<u64, SiftError> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
-            return live2_count(seg, g, pages, err);
+            return live2_count(seg, g, pages);
         }
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if !seg_docs_rs(seg, g.gid, &mut dc, err)? {
+        if !seg_docs_rs(seg, g.gid, &mut dc)? {
             return Ok(0);
         }
-        let dm = &mut *loaded_rs(seg, &dc, err)?;
+        let dm = &mut *loaded_rs(seg, &dc)?;
         let (mut sel, mut same) = (0u32, true);
         for wd in 0..SIFT_PAGEMASK_WORDS {
             let pw = *pages.add(wd);
@@ -383,17 +356,17 @@ pub(crate) unsafe fn seg_live_count_rs(
                 gid: dc.sb,
                 w: (dm.nwmax * 8) as u32,
                 pages: [0; 4],
-                off: live_sb_offsets(seg, dm, &dc, err)?.cast(),
+                off: live_sb_offsets(seg, dm, &dc)?.cast(),
                 base: 0,
                 n: 0,
             };
             rows.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
             return Ok(u64::from(
-                crate::chunk::sift_grp_and_count(g, (&raw const rows)) as u32,
+                crate::chunk::sift_grp_and_count(g, &raw const rows) as u32,
             ));
         }
         sum_grp_page_masks(g, pages, |page, mask| {
-            seg_page_mask_live_rs(seg, &dc, page, mask, err)
+            seg_page_mask_live_rs(seg, &dc, page, mask)
         })
     }
 }
@@ -402,11 +375,10 @@ pub(crate) unsafe fn seg_page_live_rs(
     dc: &CSiftDocChunk,
     page: usize,
     live: *mut u64,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
-        if seg_page_rs(seg, dc, page, live, ptr::null_mut(), err)? && dc.dirty {
-            seg_page_mask_live_rs(seg, dc, page, live, err)?;
+        if seg_page_rs(seg, dc, page, live, ptr::null_mut())? && dc.dirty {
+            seg_page_mask_live_rs(seg, dc, page, live)?;
         }
     }
     Ok(())
@@ -415,12 +387,11 @@ pub(crate) unsafe fn seg_live_totals_rs(
     seg: &mut CSiftSegment,
     ndocs: *mut u64,
     sum_dl: *mut u64,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let (mut n, mut s) = ((*seg.hdr).ndocs, (*seg.hdr).sum_dl);
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS && (seg.entry.flags & SIFT_SEG_DIRTY) != 0 {
-            let h = (*live2_rs(seg, err)?).h;
+            let h = (*live2_rs(seg)?).h;
             n -= u64::from(h.ndead);
             s -= h.dead_dl;
         }
@@ -429,19 +400,15 @@ pub(crate) unsafe fn seg_live_totals_rs(
     }
     Ok(())
 }
-pub(super) unsafe fn live2_key(
-    seg: &mut CSiftSegment,
-    key: u64,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+pub(super) unsafe fn live2_key(seg: &mut CSiftSegment, key: u64) -> Result<bool, SiftError> {
     let blk = sift_key_block(key);
     let off = (key & 0xFFFF) as i32 - 1;
     let sb = sift_block_sb(blk);
     unsafe {
-        if !seg_sb_dirty_rs(seg, sb, err)? {
+        if !seg_sb_dirty_rs(seg, sb)? {
             return Ok(true);
         }
-        let g = live2_rows_rs(seg, sb, err)?;
+        let g = live2_rows_rs(seg, sb)?;
         if g.is_null() {
             return Ok(false);
         }
@@ -460,8 +427,7 @@ pub(super) unsafe fn live2_key(
 pub(crate) unsafe fn seg_term_stats_rs(
     seg: &mut CSiftSegment,
     info: &mut SiftTermInfo,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     info.ldf = info.df;
     if seg.fmt < SIFT_SEGFMT_LIVEROWS || (seg.entry.flags & SIFT_SEG_DIRTY) == 0 {
         return Ok(());
@@ -469,11 +435,8 @@ pub(crate) unsafe fn seg_term_stats_rs(
     unsafe {
         if info.slot >= 0 {
             let l = seg_live_of(seg);
-            let kh = (*live2_rs(seg, err)?).h;
-            let dead = crate::host::res_val_to_status(
-                seg_live2_dead(&raw const l, &raw const kh, info.slot as u32),
-                err,
-            )?;
+            let kh = (*live2_rs(seg)?).h;
+            let dead = seg_live2_dead(&raw const l, &raw const kh, info.slot as u32)?;
             info.ldf -= info.df.min(dead);
             if kh.tbl_ndead < kh.ndead && info.ldf > 0 {
                 let ndocs = (*seg.hdr).ndocs;
@@ -487,7 +450,7 @@ pub(crate) unsafe fn seg_term_stats_rs(
             }
         } else {
             for i in 0..(info.df as usize) {
-                if !live2_key(seg, info.inline_keys[i], err)? {
+                if !live2_key(seg, info.inline_keys[i])? {
                     info.ldf -= 1;
                 }
             }
@@ -500,16 +463,12 @@ pub(super) unsafe fn delete_ranks(
     sb: u32,
     dead: *const u64,
     nd: c_int,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let l = seg_live_of(seg);
-        crate::host::res_val_to_status(seg_mark_dirty(seg.index, &raw mut seg.entry), err)?;
-        crate::host::res_val_to_status(
-            seg_live_clear(&raw const l, sb - (*seg.hdr).sb_lo, dead, nd),
-            err,
-        )?;
-        let dm = &mut *docmap_rs(seg, err)?;
+        seg_mark_dirty(seg.index, &raw mut seg.entry)?;
+        seg_live_clear(&raw const l, sb - (*seg.hdr).sb_lo, dead, nd)?;
+        let dm = &mut *docmap_rs(seg)?;
         dm.live_ok = false;
         dm.live_om_ok = false;
         note_sb_dirty(seg, sb);
@@ -522,22 +481,18 @@ pub(super) unsafe fn delete_bits2(
     bits: *const u64,
     nd: c_int,
     dead: &mut CSiftLive2Dead,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let l = seg_live_of(seg);
-        crate::host::res_val_to_status(seg_mark_dirty(seg.index, &raw mut seg.entry), err)?;
-        let l2 = &mut *live2_rs(seg, err)?;
-        crate::host::res_val_to_status(
-            seg_live2_clear(
-                &raw const l,
-                &raw const l2.h,
-                sb - (*seg.hdr).sb_lo,
-                bits,
-                nd,
-                dead,
-            ),
-            err,
+        seg_mark_dirty(seg.index, &raw mut seg.entry)?;
+        let l2 = &mut *live2_rs(seg)?;
+        seg_live2_clear(
+            &raw const l,
+            &raw const l2.h,
+            sb - (*seg.hdr).sb_lo,
+            bits,
+            nd,
+            dead,
         )?;
         l2.rok = false;
         l2.h.ndead += nd as u32;

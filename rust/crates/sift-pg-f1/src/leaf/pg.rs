@@ -30,14 +30,6 @@ use sift_abi::{
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{CSiftDirSnapshot, CSiftKeyMap};
 #[inline]
-pub(crate) fn checked<T>((status, value): (SiftStatus, T)) -> Result<T, SiftStatus> {
-    if status == SiftStatus::Ok {
-        Ok(value)
-    } else {
-        Err(status)
-    }
-}
-#[inline]
 pub(crate) fn run<T: Default>(
     call: impl FnOnce(&mut SiftErrBuf) -> (SiftStatus, T),
 ) -> Result<T, SiftError> {

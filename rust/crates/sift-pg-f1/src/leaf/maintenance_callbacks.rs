@@ -393,11 +393,11 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     let index = core::ptr::with_exposed_provenance_mut::<c_void>(oc as usize);
     let CpgDirRead {
         snap, segs, nsegs, ..
-    } = match unsafe { cpg_dir_read(index.cast(), err) } {
+    } = match unsafe { cpg_dir_read(index.cast()) } {
         Ok(d) => d,
-        Err(st) => {
+        Err(e) => {
             unsafe { sift_cpg_index_close(index.cast(), 0) };
-            return st;
+            return unsafe { crate::guard::write_error(err, &e) };
         }
     };
     let mut out_st = SiftStatus::Ok;

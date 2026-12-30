@@ -5,7 +5,7 @@ use crate::eval_abi::{
     eval_cur_seek_eq, eval_phrases_hold, eval_posctx_bind_leaf, eval_posctx_create,
     eval_tidbridge_block_mask, eval_tidbridge_probe_tid,
 };
-use crate::host::{check_interrupts, pg_alloc};
+use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, res_out_to_status};
 use crate::liveness::seg_live_mask_rs;
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS,
@@ -16,14 +16,14 @@ use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols,
     sift_seg_attr_page_mask,
 };
-use crate::status::status_ok;
 use crate::views::{Bm25PlanView, FilterView};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB {
@@ -107,13 +107,12 @@ unsafe fn iter_merge(
     g: &SiftGrp,
     sure: bool,
     mut bridge: Option<&mut BridgeMask>,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let p = &*it.plan;
         let seg = *p.seg.add(s);
         let dirty =
-            ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(&mut *seg, g.gid, err)?;
+            ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(&mut *seg, g.gid)?;
         let pos = !sure && p.npleaf > 0;
         let decided = !sure && !it.som.is_null() && (p.segheap.is_null() || !*p.segheap.add(s));
         let fs = iter_filter_sb(it);
@@ -121,30 +120,29 @@ unsafe fn iter_merge(
         let mut attr = [<CSiftAttrBlock as FromZeros>::new_zeroed(); SIFT_ATTR_MAXCOLS];
         let mut ncols = 0;
         if p.nattrs > 0 {
-            status_ok(sift_rs_r3_seg_attr_ncols(seg, &raw mut ncols, err))?;
+            host_result!(sift_rs_r3_seg_attr_ncols(seg, &raw mut ncols))?;
         }
         let mut cur_block = -1i32;
         if ncols > 0 {
             let mut excl = false;
-            status_ok(sift_rs_r3_seg_attr_excludes(
+            host_result!(sift_rs_r3_seg_attr_excludes(
                 seg,
                 g.gid,
                 p.attrs,
                 p.nattrs,
-                &raw mut excl,
-                err,
+                &raw mut excl
             ))?;
             if excl {
                 seg_sr_release(&raw mut (*seg).sr);
                 return Ok(());
             }
-            seg_docs_rs(&mut *seg, g.gid, &mut dc, err)?;
+            seg_docs_rs(&mut *seg, g.gid, &mut dc)?;
         }
         if pos {
             let ic = &*it.curs.add(s);
             for &lf in sift_pg_base::guard::opt_slice(p.pleaf, p.npleaf as usize) {
                 let pc = *(*ic.leafpc.add(lf as usize));
-                status_ok(eval_posctx_bind_leaf(it.pos, lf, pc.cast(), g.gid, err))?;
+                host_result!(eval_posctx_bind_leaf(it.pos, lf, pc.cast(), g.gid))?;
             }
         }
         let mut off = g.off;
@@ -185,8 +183,7 @@ unsafe fn iter_merge(
                     continue;
                 }
                 if dirty {
-                    let _ =
-                        seg_live_mask_rs(&mut *seg, g.gid, page as i32, mask.as_mut_ptr(), err)?;
+                    let _ = seg_live_mask_rs(&mut *seg, g.gid, page as i32, mask.as_mut_ptr())?;
                 }
                 if ncols > 0 {
                     let b = (page / SIFT_BLK_PAGES) as i32;
@@ -200,7 +197,6 @@ unsafe fn iter_merge(
                                     b,
                                     col,
                                     &mut attr[col as usize],
-                                    err,
                                 )?;
                             }
                         }
@@ -320,8 +316,7 @@ fn iter_filter_seek(it: &mut CSiftMatchIter, sb: u32) -> bool {
 pub(crate) unsafe fn iter_find_sb_rs(
     it: &mut CSiftMatchIter,
     sbp: &mut u32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         loop {
             let mut sb = u32::MAX;
@@ -329,10 +324,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
                 && it.next_sb >= it.sb_end
             {
                 let (mut lo, mut hi) = (0u32, 0u32);
-                let ok = crate::host::res_val_to_status(
-                    eval_call_next_range(nr_cb, it.range_arg, &raw mut lo, &raw mut hi),
-                    err,
-                )?;
+                let ok = eval_call_next_range(nr_cb, it.range_arg, &raw mut lo, &raw mut hi)?;
                 if !ok {
                     return Ok(false);
                 }
@@ -398,7 +390,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
                     continue;
                 }
             }
-            check_interrupts(err)?;
+            check_interrupts_err()?;
             *sbp = sb;
             return Ok(true);
         }
@@ -422,97 +414,73 @@ fn iter_next_page(it: &CSiftMatchIter) -> usize {
 pub(crate) unsafe fn iter_begin_rs(
     plan: *mut CSiftPlan,
     zero: bool,
-    err: *mut SiftErrBuf,
-) -> Result<*mut CSiftMatchIter, SiftStatus> {
+) -> Result<*mut CSiftMatchIter, SiftError> {
     unsafe {
         let p = &mut *plan;
-        status_ok(crate::tail::sift_rs_r3_plan_widen(
-            plan,
-            f32::NEG_INFINITY,
-            err,
-        ))?;
+        host_result!(crate::tail::sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY))?;
         let cx = p.mcxt;
-        let raw = crate::host::host_alloc_typed::<CSiftMatchIter>(cx, 1, true, false, err)?;
+        let raw = alloc_typed::<CSiftMatchIter>(cx, 1, true, false)?;
         let it = &mut *raw;
         it.plan = plan;
         it.zero = zero;
         let ns = (p.nsegs.max(1)) as usize;
-        it.root = crate::host::host_alloc_typed::<*mut c_void>(cx, ns, true, false, err)?;
-        it.grp = crate::host::host_alloc_typed::<*const SiftGrp>(cx, ns, true, false, err)?;
-        it.om = crate::host::host_alloc_aligned_typed::<u64>(
+        it.root = alloc_typed::<*mut c_void>(cx, ns, true, false)?;
+        it.grp = alloc_typed::<*const SiftGrp>(cx, ns, true, false)?;
+        it.om = alloc_aligned::<u64>(
             cx,
             SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
             SIFT_SIMD_ALIGN,
             false,
-            err,
         )?
         .cast();
         if p.nattrs > 0 {
-            it.aom = crate::host::host_alloc_typed::<u64>(
-                cx,
-                SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
-                false,
-                false,
-                err,
-            )?
-            .cast();
+            it.aom =
+                alloc_typed::<u64>(cx, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS, false, false)?.cast();
         }
         it.page = SIFT_SB_PAGES as i32;
         it.sb_end = u32::MAX;
         if p.nphr > 0 {
             it.pos = eval_posctx_create(plan);
-            it.curs = crate::host::host_alloc_typed::<CIterCurs>(cx, ns, true, false, err)?;
+            it.curs = alloc_typed::<CIterCurs>(cx, ns, true, false)?;
         }
         if p.heap {
-            it.som = crate::host::host_alloc_aligned_typed::<u64>(
+            it.som = alloc_aligned::<u64>(
                 cx,
                 SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
                 SIFT_SIMD_ALIGN,
                 false,
-                err,
             )?
             .cast();
-            it.sure = crate::host::host_alloc_typed::<*mut c_void>(cx, ns, true, false, err)?;
+            it.sure = alloc_typed::<*mut c_void>(cx, ns, true, false)?;
         }
-        status_ok(crate::eval::sift_rs_r3_plan_prefetch_blobs(plan, err))?;
+        host_result!(crate::eval::sift_rs_r3_plan_prefetch_blobs(plan))?;
         for s in 0..(p.nsegs as usize) {
             let ic = if !it.curs.is_null() {
-                let mut lpc = ptr::null_mut();
-                status_ok(pg_alloc(
-                    cx,
-                    (p.nleaves.max(1) as usize) * size_of::<*mut *mut c_void>(),
-                    true,
-                    false,
-                    &raw mut lpc,
-                    err,
-                ))?;
-                (*it.curs.add(s)).leafpc = lpc.cast();
+                (*it.curs.add(s)).leafpc =
+                    alloc_typed::<*mut *mut c_void>(cx, p.nleaves.max(1) as usize, true, false)?;
                 (*it.curs.add(s)).pos = it.pos;
                 it.curs.add(s).cast_const()
             } else {
                 ptr::null()
             };
-            let mut rc = seg_cursor_rs(p, s, p.root, ptr::null_mut(), ic, cx, err)?;
+            let mut rc = seg_cursor_rs(p, s, p.root, ptr::null_mut(), ic, cx)?;
             if !rc.is_null() && zero {
-                let scored =
-                    seg_cursor_rs(p, s, p.score_root, ptr::null_mut(), ptr::null(), cx, err)?;
+                let scored = seg_cursor_rs(p, s, p.score_root, ptr::null_mut(), ptr::null(), cx)?;
                 if !scored.is_null() {
                     let mut an = ptr::null_mut();
-                    status_ok(eval_andnot_cursor(
+                    host_result!(eval_andnot_cursor(
                         ptr::null_mut(),
                         cx,
                         rc,
                         scored,
-                        &raw mut an,
-                        err,
+                        &raw mut an
                     ))?;
                     rc = an;
                 }
             }
             *it.root.add(s) = rc;
             if !it.sure.is_null() && !p.sure.is_null() && *p.segheap.add(s) {
-                *it.sure.add(s) =
-                    seg_cursor_rs(p, s, p.sure, ptr::null_mut(), ptr::null(), cx, err)?;
+                *it.sure.add(s) = seg_cursor_rs(p, s, p.sure, ptr::null_mut(), ptr::null(), cx)?;
             }
             seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
@@ -522,13 +490,12 @@ pub(crate) unsafe fn iter_begin_rs(
 pub(crate) unsafe fn iter_next_rs(
     it: &mut CSiftMatchIter,
     out: &mut CSiftPageMatch,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut page = iter_next_page(it);
         if page == SIFT_SB_PAGES {
             let (mut loaded_sb, mut sb) = (false, 0u32);
-            while iter_find_sb_rs(it, &mut sb, err)? {
+            while iter_find_sb_rs(it, &mut sb)? {
                 let p = &mut *it.plan;
                 let mut bmask = if !p.bridge.is_null() {
                     Some(BridgeMask {
@@ -554,9 +521,9 @@ pub(crate) unsafe fn iter_next_rs(
                         } else {
                             ptr::null()
                         };
-                        iter_merge(it, s, &*g, false, bmask.as_mut(), err)?;
+                        iter_merge(it, s, &*g, false, bmask.as_mut())?;
                         if !sg.is_null() {
-                            iter_merge(it, s, &*sg, true, bmask.as_mut(), err)?;
+                            iter_merge(it, s, &*sg, true, bmask.as_mut())?;
                         }
                     }
                 }
@@ -626,15 +593,7 @@ pub unsafe fn sift_rs_r3_iter_begin(
     out: &mut *mut CSiftMatchIter,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        match iter_begin_rs(plan, zero, err) {
-            Ok(it) => {
-                *out = it;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
+    unsafe { res_out_to_status(iter_begin_rs(plan, zero), out, err) }
 }
 pub unsafe fn sift_rs_r3_iter_next(
     it: &mut CSiftMatchIter,
@@ -642,13 +601,5 @@ pub unsafe fn sift_rs_r3_iter_next(
     out_ok: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        match iter_next_rs(&mut *it, &mut *out, err) {
-            Ok(ok) => {
-                *out_ok = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    }
+    unsafe { res_out_to_status(iter_next_rs(&mut *it, &mut *out), out_ok, err) }
 }

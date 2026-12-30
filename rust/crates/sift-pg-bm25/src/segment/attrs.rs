@@ -1,7 +1,8 @@
 use super::docmap::{docmap_rs, docref_rs};
 use super::rows::{indexed_rs, sb_search_rs};
-use super::{ATTR_POINT_MIN, ATTR_POINT_READS, seg_corrupt, seg_read_rs, window_grow};
+use super::{ATTR_POINT_MIN, ATTR_POINT_READS, seg_corrupt_err, seg_read_rs, window_grow};
 use crate::guard::opt_slice;
+use crate::host::{alloc_typed, res_out_to_status, res_to_status};
 use crate::seg_abi::{
     CDocMap, CSiftAttrBlock, CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftAttrTest,
     CSiftDocChunk, CSiftDocSBRef, CSiftSegment, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN,
@@ -15,13 +16,13 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 unsafe fn attr_dir_ref(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     i: i64,
     col: usize,
-    err: *mut SiftErrBuf,
-) -> Result<*const u8, SiftStatus> {
+) -> Result<*const u8, SiftError> {
     let stride = if dm.azones {
         size_of::<CSiftAttrDirEntry>()
     } else {
@@ -40,29 +41,20 @@ unsafe fn attr_dir_ref(
                 && !segcache_has(&raw const seg.sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
         {
             dm.areads += 1;
-            seg_read_rs(
-                seg,
-                off + pos as u64,
-                stride,
-                (&raw mut dm.atmp).cast(),
-                err,
-            )?;
+            seg_read_rs(seg, off + pos as u64, stride, (&raw mut dm.atmp).cast())?;
             return Ok((&raw const dm.atmp).cast());
         }
         let (mut dir, mut handle) = (ptr::null_mut(), ptr::null_mut());
-        let hit = crate::host::res_val_to_status(
-            segcache_get(
-                seg,
-                SIFT_SEGCACHE_ATTRDIR,
-                off,
-                bytes,
-                &raw mut dir,
-                &raw mut handle,
-            ),
-            err,
+        let hit = segcache_get(
+            seg,
+            SIFT_SEGCACHE_ATTRDIR,
+            off,
+            bytes,
+            &raw mut dir,
+            &raw mut handle,
         )?;
         if !hit {
-            seg_read_rs(seg, off, bytes, dir.cast(), err)?;
+            seg_read_rs(seg, off, bytes, dir.cast())?;
             if !handle.is_null() {
                 segcache_ready(handle);
             }
@@ -76,17 +68,16 @@ unsafe fn attr_ref(
     dm: &mut CDocMap,
     i: i64,
     col: usize,
-    err: *mut SiftErrBuf,
-) -> Result<CSiftAttrRef, SiftStatus> {
+) -> Result<CSiftAttrRef, SiftError> {
     unsafe {
-        let p = attr_dir_ref(seg, dm, i, col, err)?;
+        let p = attr_dir_ref(seg, dm, i, col)?;
         let a = ptr::read_unaligned(p.cast::<CSiftAttrRef>());
         if a.off < dm.recs_end
             || (a.len as usize) < size_of::<CSiftAttrColHdr>()
             || (a.off & 3) != 0
             || a.off.saturating_add(u64::from(a.len)) > dm.dir_off
         {
-            return Err(seg_corrupt(seg, c"INCLUDE record is outside records.", err));
+            return Err(seg_corrupt_err(seg, c"INCLUDE record is outside records."));
         }
         Ok(a)
     }
@@ -95,15 +86,14 @@ unsafe fn attr_load(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     col: usize,
-    err: *mut SiftErrBuf,
-) -> Result<CSiftAttrColHdr, SiftStatus> {
+) -> Result<CSiftAttrColHdr, SiftError> {
     let i = dm.cur;
     if dm.acur[col] == i {
         return Ok(dm.ahdr[col]);
     }
     dm.acur[col] = -1;
     unsafe {
-        let a = attr_ref(seg, dm, i, col, err)?;
+        let a = attr_ref(seg, dm, i, col)?;
         if (a.len as usize) > dm.arecap[col] {
             let cap = (a.len as usize).max(4096);
             window_grow(
@@ -113,25 +103,18 @@ unsafe fn attr_load(
                 cap,
                 1,
                 SIFT_KERN_PAD,
-                err,
             )?;
         }
-        seg_read_rs(seg, a.off, a.len as usize, dm.arec[col].cast(), err)?;
+        seg_read_rs(seg, a.off, a.len as usize, dm.arec[col].cast())?;
         sift_pg_base::guard::opt_slice_mut(dm.arec[col].add(a.len as usize), SIFT_KERN_PAD).fill(0);
         let h = ptr::read_unaligned(dm.arec[col].cast::<CSiftAttrColHdr>());
         dm.ahdr[col] = h;
         if (h.flags & SIFT_ATTR_NOROWS) == 0 {
             if h.width == 0 || (h.width > SIFT_ATTR_MAXWIDTH && h.width != SIFT_ATTR_RAW) {
-                return Err(seg_corrupt(seg, c"INCLUDE record has invalid width.", err));
+                return Err(seg_corrupt_err(seg, c"INCLUDE record has invalid width."));
             }
             if dm.arow[col].is_null() {
-                dm.arow[col] = crate::host::host_alloc_typed::<u32>(
-                    seg.mcxt,
-                    SIFT_SB_PAGES,
-                    false,
-                    false,
-                    err,
-                )?;
+                dm.arow[col] = alloc_typed::<u32>(seg.mcxt, SIFT_SB_PAGES, false, false)?;
             }
             let ix = &*dm.ix;
             let mut off = size_of::<CSiftAttrColHdr>() as u64;
@@ -144,10 +127,9 @@ unsafe fn attr_load(
                 off += attr_row_bytes(ix.rowlen[p] as usize, h.width);
             }
             if off > u64::from(a.len) {
-                return Err(seg_corrupt(
+                return Err(seg_corrupt_err(
                     seg,
                     c"INCLUDE record rows exceed record length.",
-                    err,
                 ));
             }
         }
@@ -295,13 +277,7 @@ pub unsafe fn sift_rs_r3_seg_attr_ncols(
             *out = 0;
             return SiftStatus::Ok;
         }
-        match docmap_rs(s, err) {
-            Ok(dm) => {
-                *out = (*dm).ncols as i32;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        res_out_to_status(docmap_rs(s).map(|dm| (*dm).ncols as i32), out, err)
     }
 }
 pub unsafe fn sift_rs_r3_seg_attr_excludes(
@@ -313,58 +289,56 @@ pub unsafe fn sift_rs_r3_seg_attr_excludes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = (|| -> Result<bool, SiftStatus> {
-            let s = &mut *seg;
-            if s.fmt < SIFT_SEGFMT_ATTR {
-                return Ok(false);
-            }
-            let dm = &mut *docmap_rs(s, err)?;
-            let i = sb_search_rs(s, dm, sb, err)?;
-            if i == i64::from(dm.nsb) || docref_rs(s, dm, i as u32, err)?.sb != sb {
-                return Ok(false);
-            }
-            for k in 0..(n.max(0) as usize) {
-                let t = &*tests.add(k);
-                if t.col < 0 || (t.col as u32) >= dm.ncols {
-                    continue;
+        res_out_to_status(
+            (|| -> Result<bool, SiftError> {
+                let s = &mut *seg;
+                if s.fmt < SIFT_SEGFMT_ATTR {
+                    return Ok(false);
                 }
-                let h = if dm.azones {
-                    let p = attr_dir_ref(s, dm, i, t.col as usize, err)?;
-                    ptr::read_unaligned(p.add(size_of::<CSiftAttrRef>()).cast::<CSiftAttrColHdr>())
-                } else {
-                    let a = attr_ref(s, dm, i, t.col as usize, err)?;
-                    let mut hdr = CSiftAttrColHdr::default();
-                    seg_read_rs(
-                        s,
-                        a.off,
-                        size_of::<CSiftAttrColHdr>(),
-                        (&raw mut hdr).cast(),
-                        err,
-                    )?;
-                    hdr
-                };
-                if (h.flags & (SIFT_ATTR_NOROWS | SIFT_ATTR_NOUNK)) == SIFT_ATTR_NOUNK {
-                    let hi = if h.width == SIFT_ATTR_RAW {
-                        h.unk as i64
-                    } else if h.unk < 2 {
-                        -1
+                let dm = &mut *docmap_rs(s)?;
+                let i = sb_search_rs(s, dm, sb)?;
+                if i == i64::from(dm.nsb) || docref_rs(s, dm, i as u32)?.sb != sb {
+                    return Ok(false);
+                }
+                for k in 0..(n.max(0) as usize) {
+                    let t = &*tests.add(k);
+                    if t.col < 0 || (t.col as u32) >= dm.ncols {
+                        continue;
+                    }
+                    let h = if dm.azones {
+                        let p = attr_dir_ref(s, dm, i, t.col as usize)?;
+                        ptr::read_unaligned(
+                            p.add(size_of::<CSiftAttrRef>()).cast::<CSiftAttrColHdr>(),
+                        )
                     } else {
-                        (h.base as u64).wrapping_add(h.unk).wrapping_sub(2) as i64
+                        let a = attr_ref(s, dm, i, t.col as usize)?;
+                        let mut hdr = CSiftAttrColHdr::default();
+                        seg_read_rs(
+                            s,
+                            a.off,
+                            size_of::<CSiftAttrColHdr>(),
+                            (&raw mut hdr).cast(),
+                        )?;
+                        hdr
                     };
-                    if zone_fails(t, h.base, hi) {
-                        return Ok(true);
+                    if (h.flags & (SIFT_ATTR_NOROWS | SIFT_ATTR_NOUNK)) == SIFT_ATTR_NOUNK {
+                        let hi = if h.width == SIFT_ATTR_RAW {
+                            h.unk as i64
+                        } else if h.unk < 2 {
+                            -1
+                        } else {
+                            (h.base as u64).wrapping_add(h.unk).wrapping_sub(2) as i64
+                        };
+                        if zone_fails(t, h.base, hi) {
+                            return Ok(true);
+                        }
                     }
                 }
-            }
-            Ok(false)
-        })();
-        match res {
-            Ok(v) => {
-                *out = v;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+                Ok(false)
+            })(),
+            out,
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_r3_seg_block_attr(
@@ -377,28 +351,30 @@ pub unsafe fn sift_rs_r3_seg_block_attr(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        (|| -> Result<(), SiftStatus> {
-            let s = &mut *seg;
-            let dm = &mut *indexed_rs(s, &*dc, err)?;
-            let h = attr_load(s, dm, col as usize, err)?;
-            let ab = &mut *out;
-            ab.base = h.base;
-            ab.unk = h.unk;
-            ab.width = c_int::from(h.width);
-            ab.norows = (h.flags & SIFT_ATTR_NOROWS) != 0;
-            let ix = &*dm.ix;
-            for pg in 0..SIFT_BLK_PAGES {
-                let page = (block as usize) * SIFT_BLK_PAGES + pg;
-                ab.row[pg] = if !ab.norows && ((want >> pg) & 1) != 0 && !ix.rows[page].is_null() {
-                    dm.arec[col as usize].add(*dm.arow[col as usize].add(page) as usize)
-                } else {
-                    ptr::null()
-                };
-                ab.nslots[pg] = c_int::from(ix.rowlen[page]);
-            }
-            Ok(())
-        })()
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+        res_to_status(
+            (|| -> Result<(), SiftError> {
+                let s = &mut *seg;
+                let dm = &mut *indexed_rs(s, &*dc)?;
+                let h = attr_load(s, dm, col as usize)?;
+                let ab = &mut *out;
+                ab.base = h.base;
+                ab.unk = h.unk;
+                ab.width = c_int::from(h.width);
+                ab.norows = (h.flags & SIFT_ATTR_NOROWS) != 0;
+                let ix = &*dm.ix;
+                for pg in 0..SIFT_BLK_PAGES {
+                    let page = (block as usize) * SIFT_BLK_PAGES + pg;
+                    ab.row[pg] =
+                        if !ab.norows && ((want >> pg) & 1) != 0 && !ix.rows[page].is_null() {
+                            dm.arec[col as usize].add(*dm.arow[col as usize].add(page) as usize)
+                        } else {
+                            ptr::null()
+                        };
+                    ab.nslots[pg] = c_int::from(ix.rowlen[page]);
+                }
+                Ok(())
+            })(),
+            err,
+        )
     }
 }

@@ -131,15 +131,12 @@ unsafe fn open_conn_ctx<T>(
     mcxt: *mut HostMemCtx,
     register: bool,
 ) -> Result<(*mut c_void, *mut T, (*mut sift_abi::HostSnap, bool)), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let heap = unsafe { crate::leaf::helpers::b1_open_rel(indrelid, &mut eb) }
-        .map_err(|st| crate::common::err_from_buf(st, &eb))?;
-    let ptr_t = match unsafe { crate::leaf::helpers::cpg_palloc_typed::<T>(mcxt, 1, true, &mut eb) }
-    {
+    let heap = unsafe { crate::leaf::helpers::b1_open_rel(indrelid) }?;
+    let ptr_t = match unsafe { crate::leaf::helpers::cpg_palloc_typed::<T>(mcxt, 1, true) } {
         Ok(p) => p,
-        Err(st) => {
+        Err(e) => {
             unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
-            return Err(crate::common::err_from_buf(st, &eb));
+            return Err(e);
         }
     };
     let sc = pg::run(|err| unsafe {

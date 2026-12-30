@@ -406,24 +406,8 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
                     let ncap = (*cap * 2).max(1024);
                     let fk_bytes = (ncap as usize) * size_of::<i64>();
                     let nl_bytes = ((ncap as usize).div_ceil(64)) * size_of::<u64>();
-                    let new_fk = crate::common::host_out(ptr::null_mut(), |p, err| {
-                        match crate::leaf::helpers::cpg_grow_huge((*fk).cast(), fk_bytes, err) {
-                            Ok(v) => {
-                                *p = v;
-                                sift_abi::SiftStatus::Ok
-                            }
-                            Err(st) => st,
-                        }
-                    })?;
-                    let new_nl = crate::common::host_out(ptr::null_mut(), |p, err| {
-                        match crate::leaf::helpers::cpg_grow_huge((*nulls).cast(), nl_bytes, err) {
-                            Ok(v) => {
-                                *p = v;
-                                sift_abi::SiftStatus::Ok
-                            }
-                            Err(st) => st,
-                        }
-                    })?;
+                    let new_fk = crate::leaf::helpers::cpg_grow_huge((*fk).cast(), fk_bytes)?;
+                    let new_nl = crate::leaf::helpers::cpg_grow_huge((*nulls).cast(), nl_bytes)?;
                     *cap = ncap;
                     *fk = new_fk.cast();
                     *nulls = new_nl.cast();

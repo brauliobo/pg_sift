@@ -1,4 +1,4 @@
-use crate::abi::ws::allocset_create;
+use crate::common::{alloc_in_typed, alloc_zero_in_typed, allocset_create, palloc_typed, pg_free};
 use crate::consts::{SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_PAD};
 use crate::core::{SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
 use crate::leaf::scan_visibility::cgord_str_order_try;
@@ -14,24 +14,24 @@ use crate::scan::{
     GORDBUF_OFF_ADDR, GORDBUF_OFF_AFROM, GORDBUF_OFF_AN, GORDBUF_OFF_AT, GORDBUF_OFF_CM,
     GORDBUF_OFF_COMPACT, GORDBUF_OFF_KEY, GORDBUF_OFF_KFROM, GORDBUF_OFF_KN, GORDBUF_OFF_ROWS,
     GORDBUF_OFF_STORED, GOrdPairC, GOrdTextC, SIFT_CGORD_ROWS, SIFT_COLO_NOWBUF,
-    SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, SiftCGOrdCutsC, SiftCGOrdWantC, alloc_in_try,
-    alloc_zero_in_try, bit_test, cbatch_dead, cchunk_decode_try, check_status, collate_is_c,
-    cseg_dead_fits, cseg_dirty_units_try, cseg_gorder_before_try, cseg_gorder_collation,
-    cseg_gorder_compact, cseg_gorder_ends_try, cseg_gorder_fill_try, cseg_gorder_group,
-    cseg_gorder_group_at_try, cseg_gorder_grouped_by, cseg_gorder_has, cseg_gorder_info_try,
-    cseg_gorder_ngroups, cseg_gorder_range_try, cseg_gorder_seek_try, cseg_gorder_slot,
-    cseg_gorder_str_try, cseg_gorder_strrank_try, cseg_keyed, cseg_unit_dead_try, cseg_unit_sb,
-    cseg_unit_view_try, jitter, palloc_try, pfree_try, sb_pages, sift_cpg_rel_nblocks,
-    vis_has_heap, vis_sb_mask_try,
+    SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, SiftCGOrdCutsC, SiftCGOrdWantC, bit_test,
+    cbatch_dead, cchunk_decode_try, collate_is_c, cseg_dead_fits, cseg_dirty_units_try,
+    cseg_gorder_before_try, cseg_gorder_collation, cseg_gorder_compact, cseg_gorder_ends_try,
+    cseg_gorder_fill_try, cseg_gorder_group, cseg_gorder_group_at_try, cseg_gorder_grouped_by,
+    cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_range_try,
+    cseg_gorder_seek_try, cseg_gorder_slot, cseg_gorder_str_try, cseg_gorder_strrank_try,
+    cseg_keyed, cseg_unit_dead_try, cseg_unit_sb, cseg_unit_view_try, jitter, sb_pages,
+    sift_cpg_rel_nblocks, status_of, status_out, vis_has_heap, vis_sb_mask_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SiftSegEntryC;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLK_SCALAR;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 #[inline]
 unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
     unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
@@ -54,7 +54,7 @@ fn gord_prefix(s: &[u8]) -> i64 {
     }
     (p ^ 0x8000_0000_0000_0000u64) as i64
 }
-unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32) -> Result<(), SiftError> {
     unsafe {
         if *g.bdone.add(b as usize) {
             return Ok(());
@@ -70,7 +70,7 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
             }
         } else {
             let (ent, collid) = (g.ent, g.collid);
-            let mut failed: Option<SiftStatus> = None;
+            let mut failed: Option<SiftError> = None;
             sift_host::sort::sort_by(
                 crate::guard::opt_slice_mut(g.raw.add(from), to - from),
                 &mut |x, y| {
@@ -83,10 +83,10 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
                     let a = &*ent.add(x.tid as usize);
                     let b_ent = &*ent.add(y.tid as usize);
                     let mut cmp = 0;
-                    let st =
-                        cgord_str_order_try(a.s, a.len, b_ent.s, b_ent.len, collid, &mut cmp, err);
-                    if st != SiftStatus::Ok {
-                        failed = Some(st);
+                    if let Err(e) = host_result!(cgord_str_order_try(
+                        a.s, a.len, b_ent.s, b_ent.len, collid, &mut cmp
+                    )) {
+                        failed = Some(e);
                         return Ordering::Equal;
                     }
                     if cmp != 0 {
@@ -96,8 +96,8 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
                     }
                 },
             );
-            if let Some(st) = failed {
-                return Err(st);
+            if let Some(e) = failed {
+                return Err(e);
             }
             let mut run = from as i64;
             for i in from..to {
@@ -123,12 +123,7 @@ unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result
         Ok(())
     }
 }
-unsafe fn gmem_sort_range(
-    g: *mut ColGOrdMemC,
-    from: u32,
-    to: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn gmem_sort_range(g: *mut ColGOrdMemC, from: u32, to: u32) -> Result<(), SiftError> {
     unsafe {
         if from >= to || (*g).nb == 0 {
             return Ok(());
@@ -139,17 +134,12 @@ unsafe fn gmem_sort_range(
             if bstart[b as usize] >= to {
                 break;
             }
-            gmem_sort(&mut *(g), b, err)?;
+            gmem_sort(&mut *g, b)?;
         }
         Ok(())
     }
 }
-unsafe fn gmem_rank(
-    g: *mut ColGOrdMemC,
-    key: i64,
-    after: bool,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+unsafe fn gmem_rank(g: *mut ColGOrdMemC, key: i64, after: bool) -> Result<u32, SiftError> {
     unsafe {
         if key < (*g).kmin {
             return Ok(0);
@@ -159,7 +149,7 @@ unsafe fn gmem_rank(
             return Ok((*g).nvals);
         }
         let b = d as u32;
-        gmem_sort(&mut *(g), b, err)?;
+        gmem_sort(&mut *g, b)?;
         let lo = *(*g).bstart.add(b as usize) as usize;
         let hi = *(*g).bstart.add(b as usize + 1) as usize;
         Ok(sift_host::sort::partition_point_usize(lo, hi, |mid| {
@@ -173,8 +163,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
     mcxt: *mut HostMemCtx,
     pv: *mut GOrdPairC,
     nv: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let pairs = sift_pg_base::guard::opt_slice(pv, nv as usize);
         let mut kmin = pairs.first().map_or(0, |p| p.key);
@@ -194,9 +183,9 @@ pub(crate) unsafe fn gmem_ranges_impl(
             ((range >> (*g).shift) as u32) + 1
         };
         let nb = (*g).nb as usize;
-        (*g).bstart = crate::common::alloc_zero_in_typed::<u32>(mcxt, nb + 2, err)?;
-        (*g).bdone = crate::common::alloc_zero_in_typed::<bool>(mcxt, nb + 1, err)?;
-        (*g).raw = crate::common::alloc_in_typed::<GOrdPairC>(mcxt, nv as usize + 1, err)?;
+        (*g).bstart = alloc_zero_in_typed::<u32>(mcxt, nb + 2)?;
+        (*g).bdone = alloc_zero_in_typed::<bool>(mcxt, nb + 1)?;
+        (*g).raw = alloc_in_typed::<GOrdPairC>(mcxt, nv as usize + 1)?;
         let bucket = |key: i64| ((key as u64).wrapping_sub(kmin as u64) >> (*g).shift) as usize;
         let cnt = (*g).bstart.add(1);
         for p in pairs {
@@ -219,10 +208,10 @@ pub(crate) unsafe fn gmem_ranges_impl(
         *(*g).bstart = 0;
         for b in 0..nb as u32 {
             if *(*g).bstart.add(b as usize + 1) - *(*g).bstart.add(b as usize) <= 1 {
-                gmem_sort(&mut *(g), b, err)?;
+                gmem_sort(&mut *g, b)?;
             }
         }
-        let _ = pfree_try((pv as *mut u8).cast(), err);
+        pg_free(pv);
         Ok(())
     }
 }
@@ -232,25 +221,13 @@ pub(crate) unsafe fn gord_mem_text_impl(
     collid: u32,
     v_idx: usize,
     mc: *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let bytes = collate_is_c(collid);
         let n = gord_mem_rows_impl(src) as usize;
-        let (mut entp, mut pvp, mut pnp) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        check_status(alloc_in_try(
-            mc,
-            (n + 1) * size_of::<GOrdTextC>(),
-            &mut entp,
-            err,
-        ))?;
-        check_status(palloc_try((n + 1) * size_of::<GOrdPairC>(), &mut pvp, err))?;
-        check_status(palloc_try((n + 1) * size_of::<u64>(), &mut pnp, err))?;
-        let (ent, pv, pn) = (
-            entp as *mut GOrdTextC,
-            pvp as *mut GOrdPairC,
-            pnp as *mut u64,
-        );
+        let ent = alloc_in_typed::<GOrdTextC>(mc, n + 1)?;
+        let pv = palloc_typed::<GOrdPairC>(n + 1)?;
+        let pn = palloc_typed::<u64>(n + 1)?;
         let (mut nv, mut nn) = (0u32, 0u32);
         let total = (*src).nmem + (*src).ngb;
         for i in 0..total {
@@ -265,8 +242,8 @@ pub(crate) unsafe fn gord_mem_text_impl(
                     continue;
                 }
                 if bit_test(col_v.ovf, r) || (kr & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF {
-                    let _ = pfree_try(pvp, err);
-                    let _ = pfree_try(pnp, err);
+                    pg_free(pv);
+                    pg_free(pn);
                     return Ok(false);
                 }
                 if bit_test(col_v.nulls, r) {
@@ -280,8 +257,8 @@ pub(crate) unsafe fn gord_mem_text_impl(
                         &mut slen,
                     );
                     if slen > SIFT_COL_DICT_MAX_ENTRY {
-                        let _ = pfree_try(pvp, err);
-                        let _ = pfree_try(pnp, err);
+                        pg_free(pv);
+                        pg_free(pn);
                         return Ok(false);
                     }
                     *ent.add(nv as usize) = GOrdTextC {
@@ -330,27 +307,27 @@ pub(crate) unsafe fn gord_mem_text_impl(
             };
         }
         sift_host::sort::sort_unstable(crate::guard::opt_slice_mut(pn, nn as usize));
-        let g = crate::common::alloc_zero_in_typed::<ColGOrdMemC>(mc, 1, err)?;
+        let g = alloc_zero_in_typed::<ColGOrdMemC>(mc, 1)?;
         (*g).leaf = leaf;
         (*g).gleaf = -1;
         (*g).plen = plen;
         (*g).pre = if nv > 0 { (*ent).s } else { ptr::null() };
         (*g).n = nv + nn;
         (*g).nvals = nv;
-        (*g).key = crate::common::alloc_in_typed::<i64>(mc, (*g).n as usize + 1, err)?;
-        (*g).tid = crate::common::alloc_in_typed::<u64>(mc, (*g).n as usize + 1, err)?;
-        (*g).str_arr = crate::common::alloc_in_typed::<*const c_char>(mc, nv as usize + 1, err)?;
-        (*g).len = crate::common::alloc_in_typed::<u32>(mc, nv as usize + 1, err)?;
+        (*g).key = alloc_in_typed::<i64>(mc, (*g).n as usize + 1)?;
+        (*g).tid = alloc_in_typed::<u64>(mc, (*g).n as usize + 1)?;
+        (*g).str_arr = alloc_in_typed::<*const c_char>(mc, nv as usize + 1)?;
+        (*g).len = alloc_in_typed::<u32>(mc, nv as usize + 1)?;
         (*g).ent = ent;
         (*g).bytes = bytes;
         (*g).collid = collid;
-        gmem_ranges_impl(g, mc, pv, nv, err)?;
+        gmem_ranges_impl(g, mc, pv, nv)?;
         for i in 0..nn as usize {
             *(*g).key.add(nv as usize + i) = 0;
             *(*g).tid.add(nv as usize + i) = *pn.add(i);
         }
         (*src).gmem[v_idx] = g;
-        let _ = pfree_try(pnp, err);
+        pg_free(pn);
         Ok(true)
     }
 }
@@ -397,38 +374,27 @@ unsafe fn ensure_src_cx(
     mcxt: *mut HostMemCtx,
     cx_p: *mut *mut HostMemCtx,
     name: &'static core::ffi::CStr,
-    err: &mut SiftErrBuf,
-) -> Result<*mut HostMemCtx, SiftStatus> {
+) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         if (*cx_p).is_null() {
-            check_status(allocset_create(mcxt, name.as_ptr(), cx_p, err))?;
+            *cx_p = allocset_create(mcxt, name)?;
         }
         Ok(*cx_p)
     }
 }
 pub(crate) unsafe fn gorder_cx_impl(
     src: *mut crate::abi::src::SiftColSourceC,
-    err: &mut SiftErrBuf,
-) -> Result<*mut HostMemCtx, SiftStatus> {
-    unsafe {
-        ensure_src_cx(
-            (*src).mcxt,
-            &raw mut (*src).gcx,
-            c"sift col global order",
-            err,
-        )
-    }
+) -> Result<*mut HostMemCtx, SiftError> {
+    unsafe { ensure_src_cx((*src).mcxt, &raw mut (*src).gcx, c"sift col global order") }
 }
 unsafe fn gexact_cx_impl(
     src: *mut crate::abi::src::SiftColSourceC,
-    err: &mut SiftErrBuf,
-) -> Result<*mut HostMemCtx, SiftStatus> {
+) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         ensure_src_cx(
             (*src).mcxt,
             &raw mut (*src).gxcx,
             c"sift col unit exactness",
-            err,
         )
     }
 }
@@ -436,23 +402,19 @@ unsafe fn gorder_view(
     cur: *mut ColCursorC,
     col: c_int,
     want: *const SiftCGOrdWantC,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let seg = (*cur).seg;
         let (mut entries, mut values, mut head, mut vtotal) = (0u32, 0u32, 0u32, 0u32);
         let mut gends = false;
-        try_res(
-            cseg_gorder_ends_try(
-                seg,
-                col,
-                &mut entries,
-                &mut values,
-                &mut head,
-                &mut vtotal,
-                &mut gends,
-            ),
-            err,
+        cseg_gorder_ends_try(
+            seg,
+            col,
+            &mut entries,
+            &mut values,
+            &mut head,
+            &mut vtotal,
+            &mut gends,
         )?;
         (*cur).gends = gends;
         if !gends {
@@ -465,18 +427,15 @@ unsafe fn gorder_view(
         if !(*want).desc {
             let at = if (*want).has_lo {
                 let mut a = 0u32;
-                try_res(
-                    cseg_gorder_seek_try(
-                        seg,
-                        col,
-                        0,
-                        values,
-                        (*want).lo,
-                        false,
-                        ptr::null_mut(),
-                        &mut a,
-                    ),
-                    err,
+                cseg_gorder_seek_try(
+                    seg,
+                    col,
+                    0,
+                    values,
+                    (*want).lo,
+                    false,
+                    ptr::null_mut(),
+                    &mut a,
                 )?;
                 a
             } else {
@@ -491,18 +450,15 @@ unsafe fn gorder_view(
         } else {
             let at = if (*want).has_hi {
                 let mut a = 0u32;
-                try_res(
-                    cseg_gorder_seek_try(
-                        seg,
-                        col,
-                        0,
-                        values,
-                        (*want).hi,
-                        true,
-                        ptr::null_mut(),
-                        &mut a,
-                    ),
-                    err,
+                cseg_gorder_seek_try(
+                    seg,
+                    col,
+                    0,
+                    values,
+                    (*want).hi,
+                    true,
+                    ptr::null_mut(),
+                    &mut a,
                 )?;
                 a
             } else {
@@ -537,8 +493,7 @@ unsafe fn gorder_all(
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
     nvals: &mut c_int,
     collid: u32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         *gleaf = -1;
         *nvals = 0;
@@ -555,23 +510,17 @@ unsafe fn gorder_all(
                 return Ok(false);
             }
             let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-            try_res(
-                cseg_gorder_info_try(seg, slot, &mut entries, &mut values, &mut has),
-                err,
-            )?;
+            cseg_gorder_info_try(seg, slot, &mut entries, &mut values, &mut has)?;
             if !has && !grouped {
                 let (mut head, mut vtotal) = (0u32, 0u32);
-                try_res(
-                    cseg_gorder_ends_try(
-                        seg,
-                        slot,
-                        &mut entries,
-                        &mut values,
-                        &mut head,
-                        &mut vtotal,
-                        &mut has,
-                    ),
-                    err,
+                cseg_gorder_ends_try(
+                    seg,
+                    slot,
+                    &mut entries,
+                    &mut values,
+                    &mut head,
+                    &mut vtotal,
+                    &mut has,
                 )?;
             }
             if !has || cseg_gorder_collation(seg, slot) != collid {
@@ -612,8 +561,7 @@ unsafe fn gorder_all(
 unsafe fn gorder_by_group(
     src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
-    err: &mut SiftErrBuf,
-) -> Result<c_int, SiftStatus> {
+) -> Result<c_int, SiftError> {
     unsafe {
         let sv = crate::abi::F1SourceView::from_ref(&*src);
         let ncols = sv.schema().map_or(0, |s| s.ncols()) as c_int;
@@ -628,12 +576,9 @@ unsafe fn gorder_by_group(
                 if !cseg_gorder_has(seg, a) {
                     continue;
                 }
-                all = super::ggroups_gfree::seg_gorder_covers_all(
-                    seg,
-                    a,
-                    |_| cseg_gorder_grouped_by(seg, a, col),
-                    err,
-                )?;
+                all = super::ggroups_gfree::seg_gorder_covers_all(seg, a, |_| {
+                    cseg_gorder_grouped_by(seg, a, col)
+                })?;
                 if !all {
                     break;
                 }
@@ -660,124 +605,120 @@ pub unsafe fn sift_rs_col_gorder_open(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = (|| -> Result<c_int, SiftStatus> {
-            (*src).galeaf1 = 0;
-            let flags: u32 = (*src).flags;
-            let schema: *const SiftColSchema = (*src).schema;
-            if (flags & (COLO_TABLE | SIFT_COLO_NOWBUF)) != 0
-                || (*(*schema).cols.add(col as usize)).kind != SIFT_COLK_SCALAR
-            {
-                return Ok(-1);
-            }
-            let nseg: c_int = (*src).nseg;
-            let segs: *mut ColCursorC = (*src).seg;
-            let mut nfree = 0;
-            for i in 0..nseg as usize {
-                let gf = !cseg_gorder_has((*segs.add(i)).seg, col);
-                (*segs.add(i)).gfree = gf;
-                nfree += c_int::from(gf);
-            }
-            if nfree == nseg {
-                nfree = 0;
-                for i in 0..nseg as usize {
-                    (*segs.add(i)).gfree = false;
-                }
-            }
-            let (mut gleaf, mut nv) = (-1, 0);
-            let mut vals = [0i64; SIFT_GORD_PIN_MAX];
-            let ok_grp = npin > 0
-                && gorder_all(
-                    src, col, true, npin, pinleaf, pinval, &mut gleaf, &mut vals, &mut nv, collid,
-                    err,
-                )?;
-            if !ok_grp
-                && !gorder_all(
-                    src, col, false, npin, pinleaf, pinval, &mut gleaf, &mut vals, &mut nv, collid,
-                    err,
-                )?
-            {
-                let a = if npin == 0
-                    && collid == 0
-                    && !want.is_null()
-                    && (*want).bygroup
-                    && !((*want).has_lo || (*want).has_hi)
+        status_out(
+            (|| -> Result<c_int, SiftError> {
+                (*src).galeaf1 = 0;
+                let flags: u32 = (*src).flags;
+                let schema: *const SiftColSchema = (*src).schema;
+                if (flags & (COLO_TABLE | SIFT_COLO_NOWBUF)) != 0
+                    || (*(*schema).cols.add(col as usize)).kind != SIFT_COLK_SCALAR
                 {
-                    gorder_by_group(src, col, err)?
-                } else {
-                    -1
-                };
-                if a < 0 {
                     return Ok(-1);
                 }
-                (*src).galeaf1 = a + 1;
-                nv = 0;
-                gleaf = -1;
-                nfree = 0;
+                let nseg: c_int = (*src).nseg;
+                let segs: *mut ColCursorC = (*src).seg;
+                let mut nfree = 0;
                 for i in 0..nseg as usize {
-                    let gf = !cseg_gorder_has((*segs.add(i)).seg, a);
+                    let gf = !cseg_gorder_has((*segs.add(i)).seg, col);
                     (*segs.add(i)).gfree = gf;
                     nfree += c_int::from(gf);
                 }
-            }
-            (*src).gpin_leaf = gleaf;
-            let gpin_n = nv.max(1);
-            (*src).gpin_n = gpin_n;
-            if nv > 0 {
-                sift_pg_base::guard::copy_opt(
-                    vals.as_ptr(),
-                    (*src).gpin_vals.as_mut_ptr(),
-                    nv.max(0) as usize,
-                );
-            }
-            *grouped = gleaf;
-            for i in 0..nseg as usize {
-                if !(*segs.add(i)).gfree
-                    && !gorder_view(segs.add(i), gorder_slot(src, i as i32, col), want, err)?
-                {
-                    return Ok(-1);
+                if nfree == nseg {
+                    nfree = 0;
+                    for i in 0..nseg as usize {
+                        (*segs.add(i)).gfree = false;
+                    }
                 }
-            }
-            if (*src).mem_partial {
-                return Ok(-1);
-            }
-            if !(*src).mem_loaded {
-                check_status(crate::guard::run_ffi(err, || sift_rs_scan_load_wbuf(src)))?;
-            }
-            if nfree == 0 {
-                (*src).ngb = 0;
-                (*src).gfsrc = false;
-            } else if !gord_mem_load_impl(src, col, gleaf, rows as u64, collid, err)? {
-                return Ok(-1);
-            }
-            let has_mem = gord_mem_rows_impl(src) > 0 || (*src).nmem > 0;
-            let gper = nseg + c_int::from((*src).gfsrc) + c_int::from(has_mem);
-            (*src).gper = gper;
-            if has_mem {
-                let gpin_vals = (*src).gpin_vals.as_ptr();
-                for v in 0..gpin_n {
-                    if !gord_mem_impl(
-                        src,
-                        col,
-                        rows as u64,
-                        gleaf,
-                        *gpin_vals.add(v as usize),
-                        v,
+                let (mut gleaf, mut nv) = (-1, 0);
+                let mut vals = [0i64; SIFT_GORD_PIN_MAX];
+                let ok_grp = npin > 0
+                    && gorder_all(
+                        src, col, true, npin, pinleaf, pinval, &mut gleaf, &mut vals, &mut nv,
                         collid,
-                        err,
-                    )? {
+                    )?;
+                if !ok_grp
+                    && !gorder_all(
+                        src, col, false, npin, pinleaf, pinval, &mut gleaf, &mut vals, &mut nv,
+                        collid,
+                    )?
+                {
+                    let a = if npin == 0
+                        && collid == 0
+                        && !want.is_null()
+                        && (*want).bygroup
+                        && !((*want).has_lo || (*want).has_hi)
+                    {
+                        gorder_by_group(src, col)?
+                    } else {
+                        -1
+                    };
+                    if a < 0 {
+                        return Ok(-1);
+                    }
+                    (*src).galeaf1 = a + 1;
+                    nv = 0;
+                    gleaf = -1;
+                    nfree = 0;
+                    for i in 0..nseg as usize {
+                        let gf = !cseg_gorder_has((*segs.add(i)).seg, a);
+                        (*segs.add(i)).gfree = gf;
+                        nfree += c_int::from(gf);
+                    }
+                }
+                (*src).gpin_leaf = gleaf;
+                let gpin_n = nv.max(1);
+                (*src).gpin_n = gpin_n;
+                if nv > 0 {
+                    sift_pg_base::guard::copy_opt(
+                        vals.as_ptr(),
+                        (*src).gpin_vals.as_mut_ptr(),
+                        nv.max(0) as usize,
+                    );
+                }
+                *grouped = gleaf;
+                for i in 0..nseg as usize {
+                    if !(*segs.add(i)).gfree
+                        && !gorder_view(segs.add(i), gorder_slot(src, i as i32, col), want)?
+                    {
                         return Ok(-1);
                     }
                 }
-            }
-            Ok(gper * gpin_n)
-        })();
-        match res {
-            Ok(v) => {
-                *out = v;
-                SiftStatus::Ok
-            }
-            Err(s) => s,
-        }
+                if (*src).mem_partial {
+                    return Ok(-1);
+                }
+                if !(*src).mem_loaded {
+                    sift_rs_scan_load_wbuf(src)?;
+                }
+                if nfree == 0 {
+                    (*src).ngb = 0;
+                    (*src).gfsrc = false;
+                } else if !gord_mem_load_impl(src, col, gleaf, rows as u64, collid)? {
+                    return Ok(-1);
+                }
+                let has_mem = gord_mem_rows_impl(src) > 0 || (*src).nmem > 0;
+                let gper = nseg + c_int::from((*src).gfsrc) + c_int::from(has_mem);
+                (*src).gper = gper;
+                if has_mem {
+                    let gpin_vals = (*src).gpin_vals.as_ptr();
+                    for v in 0..gpin_n {
+                        if !gord_mem_impl(
+                            src,
+                            col,
+                            rows as u64,
+                            gleaf,
+                            *gpin_vals.add(v as usize),
+                            v,
+                            collid,
+                        )? {
+                            return Ok(-1);
+                        }
+                    }
+                }
+                Ok(gper * gpin_n)
+            })(),
+            out,
+            err,
+        )
     }
 }
 mod ops;

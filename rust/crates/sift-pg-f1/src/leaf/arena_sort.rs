@@ -267,17 +267,7 @@ pub(crate) unsafe fn seal_limit_try(
 ) -> Result<u32, SiftError> {
     // SAFETY: caller passes valid index relation.
     unsafe {
-        let mut dir = None;
-        sift_pg_base::guard::call_host(|err| match cpg_dir_read(index, err) {
-            Ok(d) => {
-                dir = Some(d);
-                sift_abi::SiftStatus::Ok
-            }
-            Err(st) => st,
-        })?;
-        let Some(dir) = dir else {
-            return Ok(limit_pages);
-        };
+        let dir = cpg_dir_read(index)?;
         let mut limit = limit_pages;
         let mut res = Ok(());
         for e in sift_pg_base::guard::opt_slice(dir.segs, dir.nsegs.max(0) as usize) {
@@ -414,24 +404,13 @@ pub(crate) unsafe fn arena_slot_alive_try(
     if index.is_null() {
         return Ok(false);
     }
-    let mut dir = None;
-    let read_res =
-        sift_pg_base::guard::call_host(|err| match unsafe { cpg_dir_read(index.cast(), err) } {
-            Ok(d) => {
-                dir = Some(d);
-                sift_abi::SiftStatus::Ok
-            }
-            Err(st) => st,
-        });
-    if let Err(e) = read_res {
-        // SAFETY: closes relation opened by `arena_relation`.
-        unsafe { sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK) };
-        return Err(e);
-    }
-    let Some(dir) = dir else {
-        // SAFETY: closes relation opened by `arena_relation`.
-        unsafe { sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK) };
-        return Ok(false);
+    let dir = match unsafe { cpg_dir_read(index.cast()) } {
+        Ok(d) => d,
+        Err(e) => {
+            // SAFETY: closes relation opened by `arena_relation`.
+            unsafe { sift_cpg_rel_close(index.cast(), ACCESS_SHARE_LOCK) };
+            return Err(e);
+        }
     };
     let mut alive = false;
     for e in unsafe { sift_pg_base::guard::opt_slice(dir.segs, dir.nsegs.max(0) as usize) } {

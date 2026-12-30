@@ -9,7 +9,6 @@ pub(crate) use crate::bm25_kern::SIFT_KERN_SLOTS;
 pub(crate) use crate::posting::SIFT_POST_WINDOW;
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
 use std::collections::HashMap;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
@@ -372,16 +371,12 @@ pub(crate) use crate::dispatch::stats::rank_note_stream;
 pub(crate) use crate::dispatch::stats::rank_stat_inc;
 pub(crate) use crate::rank_direct::*;
 #[inline]
-pub(crate) unsafe fn rank_group_bound(
-    t: &RkTerm,
-    i: c_int,
-    _err: *mut SiftErrBuf,
-) -> Result<*const CSiftGroupBounds, SiftStatus> {
+pub(crate) unsafe fn rank_group_bound(t: &RkTerm, i: c_int) -> *const CSiftGroupBounds {
     unsafe {
         if !t.gb.is_null() {
-            return Ok(t.gb.add(i as usize));
+            return t.gb.add(i as usize);
         }
-        Ok(rank_post_window_bound(t.pc, i as u32))
+        rank_post_window_bound(t.pc, i as u32)
     }
 }
 #[inline]

@@ -1,5 +1,5 @@
 use crate::eval_abi::{CSiftPlan, sum_ub_slack};
-use crate::host::check_interrupts;
+use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
 use crate::rank_abi::{
     BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_cur_rewind_list, rank_offmask_and,
@@ -10,12 +10,12 @@ use crate::seg_abi::{
     CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, seg_post_group_tf,
 };
 use crate::segment::seg_nfields_rs;
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_core::bm25::simd::SiftGrp;
 const BLK_TF_LAZY_MAX: c_int = 3;
 pub(super) const STAT_BRIDGE_DOCMAP_SKIPS: c_int = 1;
@@ -29,16 +29,14 @@ pub(crate) unsafe fn term_locate_bound(
     has_live_bounds: bool,
     t: &mut RkTerm,
     gid: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) {
     unsafe {
-        t.bb = term_bound_find_rs(t, gid, err)?;
+        t.bb = term_bound_find_rs(t, gid);
         t.located = true;
         if !t.bb.is_null() {
             t.eff_bb = term_blk_bounds(seg, has_live_bounds, t.post_off, gid, &(*t.bb).blk_bound);
         }
     }
-    Ok(())
 }
 pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     let mut pm = (g.pages[b / 4] >> ((b % 4) * 16)) & 0xffff;
@@ -177,8 +175,7 @@ pub(super) unsafe fn term_block_tf(
     t: &mut RkTerm,
     b: usize,
     blk_tf: &mut [u8; crate::rank_abi::BLK_SLOTS + SIFT_KERN_PAD],
-    err: *mut SiftErrBuf,
-) -> Result<*const u8, SiftStatus> {
+) -> Result<*const u8, SiftError> {
     unsafe {
         if !t.based {
             term_bases(t);
@@ -200,13 +197,12 @@ pub(super) unsafe fn term_block_tf(
         if t.tf_whole {
             return Ok(t.tf.as_ptr().add(rank as usize));
         }
-        status_ok(rank_post_block_tf(
+        host_result!(rank_post_block_tf(
             t.gc,
             rank,
             cnt,
             total_n,
-            blk_tf.as_mut_ptr(),
-            err,
+            blk_tf.as_mut_ptr()
         ))?;
         t.nblk_tf += 1;
         Ok(blk_tf.as_ptr())
@@ -222,12 +218,11 @@ pub(crate) unsafe fn block_terms_rs(
     b: usize,
     theta: f32,
     ub: &mut [f32],
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     let nl = p.nleaves as usize;
     unsafe {
         let seg = *p.seg.add(rs.s);
-        let seg_nf = seg_nfields_rs(&mut *seg, err)?;
+        let seg_nf = seg_nfields_rs(&mut *seg)?;
         for (i, ub_i) in ub.iter_mut().enumerate().take(nl) {
             *ub_i = 0.0;
             let l = &*p.leaves.add(i);
@@ -385,8 +380,7 @@ pub(super) unsafe fn leaf_accum(
     cand_in: *const BlockMask,
     dst: *mut f32,
     wk: &mut RankWork,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let l = &*p.leaves.add(leaf);
         let nt = *l.nterms.add(rs.s) as usize;
@@ -450,7 +444,7 @@ pub(super) unsafe fn leaf_accum(
         let mut is_first = true;
         for j in 0..nt {
             if (j & 63) == 0 {
-                check_interrupts(err)?;
+                check_interrupts_err()?;
             }
             let t = &mut rs.term[first + j];
             if !t.act || !term_has(t, b) {
@@ -474,7 +468,7 @@ pub(super) unsafe fn leaf_accum(
             } else {
                 wk.leafbuf.as_mut_ptr()
             };
-            let tf_ptr = term_block_tf(t, b, &mut wk.blk_tf, err)?;
+            let tf_ptr = term_block_tf(t, b, &mut wk.blk_tf)?;
             (kern.bm25_sel)(
                 out_ptr,
                 wk.tm[0].as_ptr(),

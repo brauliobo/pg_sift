@@ -31,7 +31,7 @@ use crate::dispatch::pos_text_slice;
 use crate::entry::doc_api::sift_bm25_unique_terms;
 use crate::host::pg_mcxt_current;
 #[cfg(feature = "testing")]
-use crate::host::{check_interrupts, pg_alloc, pg_alloc_aligned};
+use crate::host::{check_interrupts_err, pg_alloc, pg_alloc_aligned, unwrap_or_raise};
 use crate::index_access::doc::{
     sift_bm25_assemble_doc, sift_bm25_doc_keys, sift_bm25_keys_doc, sift_bm25_keys_unique,
 };
@@ -509,9 +509,7 @@ pub(super) fn blob_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<BlobStat
                 if cnt > SIFT_GRP_MAXTIDS as u64 || grps > limit {
                     crate::dispatch::sift_codec_corrupt(c"cursor does not end".as_ptr());
                 }
-                if let Err(ist) = check_interrupts(&mut eb) {
-                    check_st(ist, &eb);
-                }
+                unwrap_or_raise(check_interrupts_err());
                 sift_post_group_tf(pc, tf);
                 for i in 0..(cnt as usize) {
                     tfsum += u64::from(*tf.add(i));

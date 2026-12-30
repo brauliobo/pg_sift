@@ -13,7 +13,7 @@ use crate::analyze_doc::{
 use crate::c::sift_host_limit_get;
 use crate::consts::{SIFT_ANALYZER_KEYWORD, SIFT_FIELD_SEP, SIFT_STEM_NONE, SIFT_STEM_TS};
 use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop,
+    check_interrupts_err, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, rs_register_drop,
 };
 use crate::query_api::{
     check_bm25, check_r3, copy_c_field, is_utf8, max_term_bytes, read_bm25_limits,
@@ -322,9 +322,9 @@ unsafe fn analyze_source_inner(
             if base >= len {
                 break;
             }
-            if let Err(st) = check_interrupts(eb) {
+            if let Err(e) = check_interrupts_err() {
                 pg_pfree(dyn_buf);
-                return st;
+                return sift_pg_base::guard::write_error(eb, &e);
             }
             let mut chunk = buf;
             let take = (len - base).min(cap);
@@ -432,9 +432,9 @@ unsafe fn analyze_source_inner(
                 if !has_next {
                     break;
                 }
-                if let Err(ist) = check_interrupts(eb) {
+                if let Err(e) = check_interrupts_err() {
                     pg_pfree(dyn_buf);
-                    return ist;
+                    return sift_pg_base::guard::write_error(eb, &e);
                 }
                 let before = section;
                 if nfields > 0 {

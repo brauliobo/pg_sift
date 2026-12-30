@@ -10,7 +10,8 @@ use crate::eval_api::{
     sift_state_query,
 };
 use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close,
+    check_interrupts_err, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close,
+    unwrap_or_raise,
 };
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aHybridBatch;
@@ -129,7 +130,6 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
             let mcxt = pg_mcxt_current();
-            let mut eb = SiftErrBuf::default();
             for i in 0..(nsegs.max(0) as usize) {
                 let en = segs.add(i);
                 if (*en).kind == SIFT_SEG_IMMUTABLE {
@@ -138,9 +138,7 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
                 let r = sift_wbuf_open(st.index, en, mcxt, None, ptr::null_mut());
                 let mut doc = CSiftWbufDoc::zero();
                 while sift_wbuf_next(r, &mut doc) {
-                    if let Err(ist) = check_interrupts(&mut eb) {
-                        check_st(ist, &eb);
-                    }
+                    unwrap_or_raise(check_interrupts_err());
                     if doc.deleted || doc.nterms == 0 {
                         continue;
                     }

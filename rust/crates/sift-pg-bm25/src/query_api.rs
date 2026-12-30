@@ -85,16 +85,8 @@ pub(crate) fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     check_r3(status, &err);
 }
 #[inline]
-pub(crate) fn checked_res<T>(call: impl FnOnce(&mut SiftErrBuf) -> Result<T, SiftStatus>) -> T {
-    let mut err = SiftErrBuf::default();
-    match call(&mut err) {
-        Ok(v) => v,
-        Err(st) => unsafe { pg_raise_err(st, &err) },
-    }
-}
-#[inline]
 pub(crate) fn checked_result(call: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    unsafe { checked_call(|err| crate::guard::run_ffi(err, call)) }
+    crate::host::unwrap_or_raise(call());
 }
 pub(crate) fn copy_c_field(dst: &mut [u8], len_out: &mut u32, s: &str) {
     let bytes = s.as_bytes();

@@ -2,7 +2,7 @@ use super::units::{cand_sb_count_rs, rank_materialize_units_rs, unit_cmp_rs};
 use crate::eval_abi::{
     CIterCurs, CSegCurs, CSiftPlan, EN_AND, EN_LEAF, eval_leaf_ub_weight, eval_posctx_create,
 };
-use crate::host::check_interrupts;
+use crate::host::{alloc_typed, check_interrupts_err, mcxt_create, res_to_status};
 use crate::iter::{seg_cursor_rs, sift_rs_r3_seg_rank_cursor};
 use crate::rank_abi::{
     BLK_SLOTS, CUnit, RankSeg, RankWork, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_BATCH_BMW,
@@ -11,7 +11,6 @@ use crate::rank_abi::{
     rank_work_mem_kb,
 };
 use crate::seg_abi::{SIFT_SEGFMT_F21, SIFT_TERM_INLINE, seg_sr_release};
-use crate::status::status_ok;
 use crate::tail::{
     sift_plan_tail_doomed, sift_rs_r3_plan_tail_settled, sift_rs_r3_plan_warm_begin,
     sift_rs_r3_plan_widen,
@@ -20,10 +19,12 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use std::collections::HashMap;
 const RANK_SKEW: f32 = 2.5;
 const STAT_INVERTED_SEGS: c_int = 0;
-unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves.max(0) as usize;
@@ -35,12 +36,10 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
             has_live_bounds: rank_has_live_bounds(seg),
             ..RankSeg::default()
         };
-        rs.cs.leafpc =
-            crate::host::host_alloc_typed::<*mut *mut c_void>(mcxt, nl.max(1), true, false, err)?;
-        rs.cs.leafor =
-            crate::host::host_alloc_typed::<*mut c_void>(mcxt, nl.max(1), true, false, err)?;
+        rs.cs.leafpc = alloc_typed::<*mut *mut c_void>(mcxt, nl.max(1), true, false)?;
+        rs.cs.leafor = alloc_typed::<*mut c_void>(mcxt, nl.max(1), true, false)?;
         let ic = if p.nphr > 0 && !*p.segheap.add(s) {
-            let ic_p = crate::host::host_alloc_typed::<CIterCurs>(mcxt, 1, false, false, err)?;
+            let ic_p = alloc_typed::<CIterCurs>(mcxt, 1, false, false)?;
             *ic_p = CIterCurs {
                 leafpc: rs.cs.leafpc,
                 pos: r.phrpos,
@@ -50,14 +49,13 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
             ptr::null()
         };
         let mut root = ptr::null_mut();
-        status_ok(sift_rs_r3_seg_rank_cursor(
+        host_result!(sift_rs_r3_seg_rank_cursor(
             p,
             s as i32,
             &raw mut rs.cs,
             ic,
             mcxt,
-            &raw mut root,
-            err,
+            &raw mut root
         ))?;
         rs.root = root.cast();
         if root.is_null() {
@@ -68,16 +66,10 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
             let mut cs2 = CSegCurs {
                 posting: rs.cs.posting,
                 ops: rs.cs.ops,
-                leafpc: crate::host::host_alloc_typed::<*mut *mut c_void>(
-                    mcxt,
-                    nl.max(1),
-                    true,
-                    false,
-                    err,
-                )?,
+                leafpc: alloc_typed::<*mut *mut c_void>(mcxt, nl.max(1), true, false)?,
                 leafor: ptr::null_mut(),
             };
-            let ic2_p = crate::host::host_alloc_typed::<CIterCurs>(mcxt, 1, false, false, err)?;
+            let ic2_p = alloc_typed::<CIterCurs>(mcxt, 1, false, false)?;
             *ic2_p = CIterCurs {
                 leafpc: cs2.leafpc,
                 pos: r.phrpos,
@@ -90,8 +82,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
             {
                 let lf0 = *ph.leaf as usize;
                 if (*p.leaves.add(lf0)).optional == i as i32 {
-                    rs.phrase_score[i] =
-                        seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt, err)?;
+                    rs.phrase_score[i] = seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt)?;
                 }
             }
             rs.cs.ops = cs2.ops;
@@ -330,7 +321,7 @@ fn choose_mode_fast(r: &Ranker) -> c_int {
         SIFT_RM_BATCH_BMW
     }
 }
-pub(crate) unsafe fn rank_open_rs(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub(crate) unsafe fn rank_open_rs(r: &mut Ranker) -> Result<(), SiftError> {
     unsafe {
         let p = &*r.plan;
         let ns = p.nsegs.max(0) as usize;
@@ -341,32 +332,27 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker, err: &mut SiftErrBuf) -> Resul
         r.units_built = false;
         r.by_maxub = false;
         r.windowed = false;
-        status_ok(crate::eval::sift_rs_r3_plan_prefetch_blobs(r.plan, err))?;
+        host_result!(crate::eval::sift_rs_r3_plan_prefetch_blobs(r.plan))?;
         for s in 0..ns {
-            check_interrupts(err)?;
-            rank_open_seg(r, s, err)?;
+            check_interrupts_err()?;
+            rank_open_seg(r, s)?;
             seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
         }
         r.mode = choose_mode_fast(r);
     }
     Ok(())
 }
-pub(crate) unsafe fn rank_widen_rs(
-    r: &mut Ranker,
-    theta: f32,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(crate) unsafe fn rank_widen_rs(r: &mut Ranker, theta: f32) -> Result<(), SiftError> {
     unsafe {
-        status_ok(sift_rs_r3_plan_widen(r.plan, theta, err))?;
+        host_result!(sift_rs_r3_plan_widen(r.plan, theta))?;
         let mut settled = false;
-        status_ok(sift_rs_r3_plan_tail_settled(
+        host_result!(sift_rs_r3_plan_tail_settled(
             &*r.plan,
             f32::NEG_INFINITY,
-            &raw mut settled,
-            err,
+            &raw mut settled
         ))?;
         r.deferred = !settled;
-        rank_open_rs(r, err)
+        rank_open_rs(r)
     }
 }
 pub unsafe fn sift_rs_r3_rank_begin(
@@ -378,103 +364,98 @@ pub unsafe fn sift_rs_r3_rank_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        (|| -> Result<(), SiftStatus> {
-            let p = &*plan;
-            let tmpcx = crate::host::host_mcxt_create(p.mcxt, c"sift candidate", false, err)?;
-            let mut wk = RankWork::new_boxed();
-            for f in 0..(p.nfields as usize) {
-                if p.scoring && ((p.fmask >> f) & 1) != 0 {
-                    wk.fknorm[f] = Some(Box::new(crate::rank_abi::AlignedF32Block(
-                        [0.0f32; BLK_SLOTS],
-                    )));
+        res_to_status(
+            (|| -> Result<(), SiftError> {
+                let p = &*plan;
+                let tmpcx = mcxt_create(p.mcxt, c"sift candidate", false)?;
+                let mut wk = RankWork::new_boxed();
+                for f in 0..(p.nfields as usize) {
+                    if p.scoring && ((p.fmask >> f) & 1) != 0 {
+                        wk.fknorm[f] = Some(Box::new(crate::rank_abi::AlignedF32Block(
+                            [0.0f32; BLK_SLOTS],
+                        )));
+                    }
                 }
-            }
-            let nl = p.nleaves.max(1) as usize;
-            let mut r = Box::new(Ranker {
-                plan,
-                verify,
-                arg,
-                tmpcx,
-                seg: Vec::new(),
-                unit_own: Vec::new(),
-                unit_ptr: ptr::null_mut(),
-                nunit: 0,
-                units_built: false,
-                windowed: false,
-                floor: f32::NEG_INFINITY,
-                deferred: false,
-                mode: SIFT_RM_BATCH_BMW,
-                by_maxub: false,
-                wk,
-                leafub: vec![0.0; nl],
-                ord: vec![0; nl],
-                rest: vec![0.0; nl],
-                kids_scratch: Vec::new(),
-                leaf_has: vec![false; nl],
-                ubp: vec![None; nl],
-                k,
-                big_k: 0,
-                hit: Vec::new(),
-                hot: HashMap::new(),
-                nhit: 0,
-                pos: 0,
-                spill_all: false,
-                spill: ptr::null_mut(),
-                spill_ok: false,
-                spill_ready: false,
-                spill_head: crate::kernels::SiftHit { key: 0, score: 0.0 },
-                searched: false,
-                fb_read0: 0,
-                fb_kept0: 0,
-                dropping: false,
-                fb_read: 0,
-                fb_kept: 0,
-                fb_want: 0,
-                complete: false,
-                ties: false,
-                group_floor: ptr::null_mut(),
-                par: ptr::null_mut(),
-                par_active: false,
-                par_seg: false,
-                phrpos: ptr::null_mut(),
-                verify_seg: -1,
-                posok: false,
-            });
-            if p.nphr > 0 {
-                r.phrpos = eval_posctx_create(plan);
-            }
-            if p.complement {
-                status_ok(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err))?;
-                if p.score_root.is_null() {
-                    *out_r = Box::into_raw(r);
-                    return Ok(());
-                }
-            } else {
-                let mut warmed = false;
-                status_ok(sift_rs_r3_plan_warm_begin(
+                let nl = p.nleaves.max(1) as usize;
+                let mut r = Box::new(Ranker {
                     plan,
+                    verify,
+                    arg,
+                    tmpcx,
+                    seg: Vec::new(),
+                    unit_own: Vec::new(),
+                    unit_ptr: ptr::null_mut(),
+                    nunit: 0,
+                    units_built: false,
+                    windowed: false,
+                    floor: f32::NEG_INFINITY,
+                    deferred: false,
+                    mode: SIFT_RM_BATCH_BMW,
+                    by_maxub: false,
+                    wk,
+                    leafub: vec![0.0; nl],
+                    ord: vec![0; nl],
+                    rest: vec![0.0; nl],
+                    kids_scratch: Vec::new(),
+                    leaf_has: vec![false; nl],
+                    ubp: vec![None; nl],
                     k,
-                    &raw mut warmed,
-                    &mut *err,
-                ))?;
-                if !warmed && (k <= 0 || sift_plan_tail_doomed(&*plan)) {
-                    status_ok(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err))?;
+                    big_k: 0,
+                    hit: Vec::new(),
+                    hot: HashMap::new(),
+                    nhit: 0,
+                    pos: 0,
+                    spill_all: false,
+                    spill: ptr::null_mut(),
+                    spill_ok: false,
+                    spill_ready: false,
+                    spill_head: crate::kernels::SiftHit { key: 0, score: 0.0 },
+                    searched: false,
+                    fb_read0: 0,
+                    fb_kept0: 0,
+                    dropping: false,
+                    fb_read: 0,
+                    fb_kept: 0,
+                    fb_want: 0,
+                    complete: false,
+                    ties: false,
+                    group_floor: ptr::null_mut(),
+                    par: ptr::null_mut(),
+                    par_active: false,
+                    par_seg: false,
+                    phrpos: ptr::null_mut(),
+                    verify_seg: -1,
+                    posok: false,
+                });
+                if p.nphr > 0 {
+                    r.phrpos = eval_posctx_create(plan);
                 }
-            }
-            let mut settled = false;
-            status_ok(sift_rs_r3_plan_tail_settled(
-                &*plan,
-                f32::NEG_INFINITY,
-                &raw mut settled,
-                &mut *err,
-            ))?;
-            r.deferred = !settled;
-            rank_open_rs(&mut r, &mut *err)?;
-            *out_r = Box::into_raw(r);
-            Ok(())
-        })()
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+                if p.complement {
+                    host_result!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY))?;
+                    if p.score_root.is_null() {
+                        *out_r = Box::into_raw(r);
+                        return Ok(());
+                    }
+                } else {
+                    let mut warmed = false;
+                    host_result!(sift_rs_r3_plan_warm_begin(plan, k, &raw mut warmed))?;
+                    if !warmed && (k <= 0 || sift_plan_tail_doomed(&*plan)) {
+                        host_result!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY))?;
+                    }
+                }
+                let mut settled = false;
+                host_result!(sift_rs_r3_plan_tail_settled(
+                    &*plan,
+                    f32::NEG_INFINITY,
+                    &raw mut settled
+                ))?;
+                r.deferred = !settled;
+                rank_open_rs(&mut r)?;
+                *out_r = Box::into_raw(r);
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_r3_rank_parallel(
@@ -483,46 +464,49 @@ pub unsafe fn sift_rs_r3_rank_parallel(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let r = &mut *r;
-        let p = &*r.plan;
-        if p.complement {
-            r.par = par;
-            crate::par_api::sift_par_attach(par.cast());
-            if crate::par_api::sift_par_units_claim(par.cast()) {
-                crate::par_api::sift_par_units_publish(par.cast(), 0);
-            } else {
-                crate::par_api::sift_par_units_attach(par.cast(), &raw mut r.nunit);
-            }
-            return SiftStatus::Ok;
-        }
-        if r.deferred
-            && let Err(st) = rank_widen_rs(r, f32::NEG_INFINITY, err)
-        {
-            return st;
-        }
-        r.par = par;
-        crate::par_api::sift_par_attach(par.cast());
-        let f21 = p.nsegs > 0
-            && !(*(*p.seg)).hdr.is_null()
-            && (*(*p.seg)).entry.format >= SIFT_SEGFMT_F21;
-        if r.windowed || f21 {
-            r.par_seg = true;
-            return SiftStatus::Ok;
-        }
-        if crate::par_api::sift_par_units_claim(par.cast()) {
-            if let Err(st) = rank_materialize_units_rs(r, err) {
-                return st;
-            }
-            if r.nunit > 1 {
-                let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit.max(0) as usize);
-                sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
-            }
-            crate::par_api::sift_par_units_publish(par.cast(), r.nunit);
-        } else {
-            r.unit_ptr = crate::par_api::sift_par_units_attach(par.cast(), &raw mut r.nunit).cast();
-            r.units_built = true;
-        }
-        r.by_maxub = true;
+        res_to_status(
+            (|| -> Result<(), SiftError> {
+                let r = &mut *r;
+                let p = &*r.plan;
+                if p.complement {
+                    r.par = par;
+                    crate::par_api::sift_par_attach(par.cast());
+                    if crate::par_api::sift_par_units_claim(par.cast()) {
+                        crate::par_api::sift_par_units_publish(par.cast(), 0);
+                    } else {
+                        crate::par_api::sift_par_units_attach(par.cast(), &raw mut r.nunit);
+                    }
+                    return Ok(());
+                }
+                if r.deferred {
+                    rank_widen_rs(r, f32::NEG_INFINITY)?;
+                }
+                r.par = par;
+                crate::par_api::sift_par_attach(par.cast());
+                let f21 = p.nsegs > 0
+                    && !(*(*p.seg)).hdr.is_null()
+                    && (*(*p.seg)).entry.format >= SIFT_SEGFMT_F21;
+                if r.windowed || f21 {
+                    r.par_seg = true;
+                    return Ok(());
+                }
+                if crate::par_api::sift_par_units_claim(par.cast()) {
+                    rank_materialize_units_rs(r)?;
+                    if r.nunit > 1 {
+                        let sl =
+                            sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit.max(0) as usize);
+                        sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
+                    }
+                    crate::par_api::sift_par_units_publish(par.cast(), r.nunit);
+                } else {
+                    r.unit_ptr =
+                        crate::par_api::sift_par_units_attach(par.cast(), &raw mut r.nunit).cast();
+                    r.units_built = true;
+                }
+                r.by_maxub = true;
+                Ok(())
+            })(),
+            err,
+        )
     }
-    SiftStatus::Ok
 }

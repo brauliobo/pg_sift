@@ -417,9 +417,8 @@ unsafe fn col_source_alloc_rs(
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     flags: u32,
-    err: &mut SiftErrBuf,
-) -> Result<*mut SiftColSourceC, SiftStatus> {
-    let (st, c) = unsafe {
+) -> Result<*mut SiftColSourceC, sift_host::SiftError> {
+    let c = pg::run(|err| unsafe {
         pg::raw::memory_context_alloc_aligned(
             mcxt.cast(),
             heap.cast(),
@@ -428,8 +427,7 @@ unsafe fn col_source_alloc_rs(
             schema.cast_mut().cast(),
             err,
         )
-    };
-    st.into_result()?;
+    })?;
     Ok(c as usize as *mut SiftColSourceC)
 }
 #[allow(clippy::too_many_arguments)]
@@ -445,80 +443,74 @@ pub(crate) unsafe fn open_table_pg_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let src_ptr = match col_source_alloc_rs(
-            rel,
-            rel.cast(),
-            schema,
-            mcxt,
-            SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE,
-            err,
-        ) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-        let mut nsegs = 0;
-        let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-        let shash = (*schema).hash;
-        let mut nseg = 0usize;
-        for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            let lay = *layouts.add(i);
-            if e.kind == SIFT_SEG_IMMUTABLE
-                && (e.flags & SIFT_SEG_SCOPE) == 0
-                && (*lay).hash == shash
+        crate::guard::run_ffi(err, || {
+            let src_ptr = col_source_alloc_rs(
+                rel,
+                rel.cast(),
+                schema,
+                mcxt,
+                SIFT_COLO_NOWBUF | SIFT_COLO_NOCHECKS | COLO_TABLE,
+            )?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+            let mut nsegs = 0;
+            let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
+            let shash = (*schema).hash;
+            let mut nseg = 0usize;
+            for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
+                .iter()
+                .enumerate()
             {
-                nseg += 1;
+                let lay = *layouts.add(i);
+                if e.kind == SIFT_SEG_IMMUTABLE
+                    && (e.flags & SIFT_SEG_SCOPE) == 0
+                    && (*lay).hash == shash
+                {
+                    nseg += 1;
+                }
             }
-        }
-        let src = &mut *src_ptr;
-        src.dir = dir.cast();
-        let mut seg_raw = ptr::null_mut();
-        let st = sift_cpg_palloc(
-            ptr::null_mut(),
-            nseg.max(1) * size_of::<ColCursorC>(),
-            true,
-            &mut seg_raw,
-            err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        src.seg = seg_raw.cast();
-        for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            let lay = *layouts.add(i);
-            if e.kind == SIFT_SEG_IMMUTABLE
-                && (e.flags & SIFT_SEG_SCOPE) == 0
-                && (*lay).hash == shash
+            let src = &mut *src_ptr;
+            src.dir = dir.cast();
+            let seg_raw = crate::common::host_out(ptr::null_mut(), |o, eb| {
+                sift_cpg_palloc(
+                    ptr::null_mut(),
+                    nseg.max(1) * size_of::<ColCursorC>(),
+                    true,
+                    o,
+                    eb,
+                )
+            })?;
+            src.seg = seg_raw.cast();
+            for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
+                .iter()
+                .enumerate()
             {
-                let mut seg_p = ptr::null_mut();
-                let st = sift_rs_cseg_open(rel, e, mcxt, &mut seg_p, err);
-                if st != SiftStatus::Ok {
-                    return st;
+                let lay = *layouts.add(i);
+                if e.kind == SIFT_SEG_IMMUTABLE
+                    && (e.flags & SIFT_SEG_SCOPE) == 0
+                    && (*lay).hash == shash
+                {
+                    let seg_p = crate::common::host_out(ptr::null_mut(), |o, eb| {
+                        sift_rs_cseg_open(rel, e, mcxt, o, eb)
+                    })?;
+                    if (*(*seg_p).schema).hash != shash {
+                        return sift_pg_base::guard::call_host(|eb| {
+                            invariant_fail_try(
+                                c"sift_table: a segment holds another layout than its directory entry names".as_ptr(),
+                                eb,
+                            )
+                        });
+                    }
+                    (*src.seg.add(src.nseg as usize)).seg = seg_p;
+                    src.nseg += 1;
                 }
-                if (*(*seg_p).schema).hash != shash {
-                    return
-                    invariant_fail_try(
-                        c"sift_table: a segment holds another layout than its directory entry names".as_ptr(),
-                        err,
-                    )
-                ;
-                }
-                (*src.seg.add(src.nseg as usize)).seg = seg_p;
-                src.nseg += 1;
             }
-        }
-        sift_col_segments_opened += i64::from(src.nseg);
-        src.visibility = *vis;
-        src.heap_sbs = heap_sbs;
-        src.cnt.segments = src.nseg as u64;
-        *out = src_ptr.cast();
-        SiftStatus::Ok
+            sift_col_segments_opened += i64::from(src.nseg);
+            src.visibility = *vis;
+            src.heap_sbs = heap_sbs;
+            src.cnt.segments = src.nseg as u64;
+            *out = src_ptr.cast();
+            Ok(())
+        })
     }
 }
 #[allow(clippy::too_many_arguments)]

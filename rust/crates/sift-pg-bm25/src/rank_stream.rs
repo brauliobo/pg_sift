@@ -1,5 +1,5 @@
 use super::eval_abi::{CSiftPlan, EN_AND, EN_LEAF, sum_ub_slack};
-use super::host::{check_interrupts, set_err};
+use super::host::check_interrupts_err;
 use super::kernels::{SiftTopK, sift_kern, sift_kern_topk_theta};
 use super::rank_abi::{
     CUnit, LeafBoundCur, RANK_SEED, RankSeg, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_CONJUNCTIVE,
@@ -13,24 +13,19 @@ use super::rank_bounds::{
 use super::seg_abi::{CSiftSegment, SIFT_BLKS_PER_SB};
 use core::ffi::c_int;
 use core::sync::atomic::Ordering as AtomOrd;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SEED_CONJ_SAMPLES: usize = 256;
 const RANK_STREAM_SEED_WINS: usize = 2;
 const STAT_BMW_WINDOW_SKIPS: c_int = 9;
 const PHASE_UNIT_STREAM_BATCH: c_int = 1;
-unsafe fn gb_lower(
-    t: &RkTerm,
-    pos: c_int,
-    target: u32,
-    _err: *mut SiftErrBuf,
-) -> Result<c_int, SiftStatus> {
+unsafe fn gb_lower(t: &RkTerm, pos: c_int, target: u32) -> c_int {
     unsafe {
         if t.gb.is_null() {
-            return Ok(rank_post_window_seek(t.pc, pos as u32, target) as i32);
+            return rank_post_window_seek(t.pc, pos as u32, target) as i32;
         }
         let n = t.ngb;
         if pos >= n || (*t.gb.add(pos as usize)).gid >= target {
-            return Ok(pos);
+            return pos;
         }
         let mut lo = pos;
         let mut step: c_int = 1;
@@ -47,27 +42,18 @@ unsafe fn gb_lower(
                 hi = mid;
             }
         }
-        Ok(hi)
+        hi
     }
 }
-unsafe fn lbcur_settle(
-    c: &mut LeafBoundCur,
-    terms: &[RkTerm],
-    start: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn lbcur_settle(c: &mut LeafBoundCur, terms: &[RkTerm], start: u32) {
     let mut min_g = u32::MAX;
     unsafe {
         for i in 0..c.nterms {
             let t = &terms[c.first_term + i];
-            let pos = if start != 0 {
-                gb_lower(t, 0, start, err)?
-            } else {
-                0
-            };
+            let pos = if start != 0 { gb_lower(t, 0, start) } else { 0 };
             c.tpos[i] = pos;
             if pos < t.ngb {
-                let g = (*rank_group_bound(t, pos, err)?).gid;
+                let g = (*rank_group_bound(t, pos)).gid;
                 if g < min_g {
                     min_g = g;
                 }
@@ -75,16 +61,10 @@ unsafe fn lbcur_settle(
         }
     }
     c.cur_gid = min_g;
-    Ok(())
 }
-unsafe fn lbcur_advance_to(
-    c: &mut LeafBoundCur,
-    terms: &[RkTerm],
-    target: u32,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn lbcur_advance_to(c: &mut LeafBoundCur, terms: &[RkTerm], target: u32) {
     if c.cur_gid >= target {
-        return Ok(());
+        return;
     }
     let mut min_g = u32::MAX;
     unsafe {
@@ -92,12 +72,12 @@ unsafe fn lbcur_advance_to(
             let t = &terms[c.first_term + i];
             let mut pos = c.tpos[i];
             if pos < t.ngb {
-                let mut g = (*rank_group_bound(t, pos, err)?).gid;
+                let mut g = (*rank_group_bound(t, pos)).gid;
                 if g < target {
-                    pos = gb_lower(t, pos, target, err)?;
+                    pos = gb_lower(t, pos, target);
                     c.tpos[i] = pos;
                     g = if pos < t.ngb {
-                        (*rank_group_bound(t, pos, err)?).gid
+                        (*rank_group_bound(t, pos)).gid
                     } else {
                         u32::MAX
                     };
@@ -109,7 +89,6 @@ unsafe fn lbcur_advance_to(
         }
     }
     c.cur_gid = min_g;
-    Ok(())
 }
 unsafe fn lbcur_ub(
     seg: *mut CSiftSegment,
@@ -117,8 +96,7 @@ unsafe fn lbcur_ub(
     c: &LeafBoundCur,
     terms: &[RkTerm],
     gid: u32,
-    err: *mut SiftErrBuf,
-) -> Result<[f32; SIFT_BLKS_PER_SB], SiftStatus> {
+) -> [f32; SIFT_BLKS_PER_SB] {
     let mut ub = [0.0f32; SIFT_BLKS_PER_SB];
     unsafe {
         let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
@@ -128,19 +106,19 @@ unsafe fn lbcur_ub(
             if pos >= t.ngb {
                 continue;
             }
-            let b = &*rank_group_bound(t, pos, err)?;
+            let b = &*rank_group_bound(t, pos);
             if b.gid != gid {
                 continue;
             }
             let bb = term_blk_bounds(seg, has_live_bounds, t.post_off, gid, &b.blk_bound);
             if c.nterms == 1 {
                 ub_accum(ub.as_mut_ptr(), bb.as_ptr(), t.ubw, SIFT_BLKS_PER_SB as i32);
-                return Ok(ub);
+                return ub;
             }
             crate::rank_bounds::units::ub_accum_max(&mut ub, &bb, t.ubw);
         }
     }
-    Ok(ub)
+    ub
 }
 unsafe fn gb_seed_entry(
     seg: *mut CSiftSegment,
@@ -254,8 +232,7 @@ unsafe fn unit_at(
     rs: &RankSeg,
     gid: u32,
     ubp: &mut Vec<Option<[f32; SIFT_BLKS_PER_SB]>>,
-    err: *mut SiftErrBuf,
-) -> Result<Option<CUnit>, SiftStatus> {
+) -> Option<CUnit> {
     let nl = p.nleaves as usize;
     ubp.resize(nl, None);
     ubp.fill(None);
@@ -263,12 +240,12 @@ unsafe fn unit_at(
         for (i, slot) in ubp.iter_mut().enumerate() {
             if (*p.leaves.add(i)).scoring {
                 let mut buf = [0.0f32; SIFT_BLKS_PER_SB];
-                if leaf_bound_at_rs(p, rs, i, gid, &mut buf, err)? {
+                if leaf_bound_at_rs(p, rs, i, gid, &mut buf) {
                     *slot = Some(buf);
                 }
             }
         }
-        Ok(unit_make_rs(p, rs.s, gid, ubp))
+        unit_make_rs(p, rs.s, gid, ubp)
     }
 }
 fn term_win_max_bound(t: &RkTerm, wi: u32) -> c_int {
@@ -287,10 +264,9 @@ unsafe fn lbcur_skip_windows(
     other_max: f64,
     slack: f64,
     theta: f32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> bool {
     if theta == f32::NEG_INFINITY || c.cur_gid == u32::MAX {
-        return Ok(false);
+        return false;
     }
     let mut skipped = 0u64;
     let mut min_g = u32::MAX;
@@ -299,7 +275,7 @@ unsafe fn lbcur_skip_windows(
             let t = &terms[c.first_term + i];
             let mut pos = c.tpos[i];
             if pos < t.ngb {
-                let g = (*rank_group_bound(t, pos, err)?).gid;
+                let g = (*rank_group_bound(t, pos)).gid;
                 if g == c.cur_gid {
                     loop {
                         if pos >= t.ngb {
@@ -319,7 +295,7 @@ unsafe fn lbcur_skip_windows(
                     c.tpos[i] = pos;
                 }
                 if pos < t.ngb {
-                    let ng = (*rank_group_bound(t, pos, err)?).gid;
+                    let ng = (*rank_group_bound(t, pos)).gid;
                     if ng < min_g {
                         min_g = ng;
                     }
@@ -330,39 +306,38 @@ unsafe fn lbcur_skip_windows(
     if skipped > 0 {
         c.cur_gid = min_g;
         rank_stat_inc(STAT_BMW_WINDOW_SKIPS, skipped);
-        return Ok(true);
+        return true;
     }
-    Ok(false)
+    false
 }
 unsafe fn stream_aligned_gid(
     st: &mut UnitStream,
     terms: &[RkTerm],
     nleaves: c_int,
     theta: f32,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> u32 {
     let slack = sum_ub_slack(nleaves);
     unsafe {
         loop {
             let mut gid = 0u32;
             for &rk in &st.req {
                 let c = &mut st.cur[rk];
-                lbcur_skip_windows(c, terms, st.seg_ub_d - f64::from(c.lmax), slack, theta, err)?;
+                lbcur_skip_windows(c, terms, st.seg_ub_d - f64::from(c.lmax), slack, theta);
                 if c.cur_gid > gid {
                     gid = c.cur_gid;
                 }
             }
             if gid == u32::MAX {
-                return Ok(u32::MAX);
+                return u32::MAX;
             }
             let mut same = true;
             for &rk in &st.req {
                 let c = &mut st.cur[rk];
-                lbcur_advance_to(c, terms, gid, err)?;
+                lbcur_advance_to(c, terms, gid);
                 same &= c.cur_gid == gid;
             }
             if same {
-                return Ok(gid);
+                return gid;
             }
         }
     }
@@ -372,13 +347,10 @@ unsafe fn stream_union_gid(
     terms: &[RkTerm],
     nleaves: c_int,
     theta: f32,
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, SiftError> {
     let slack = sum_ub_slack(nleaves);
     if st.pivot > 0 && st.below * slack > f64::from(theta) {
-        return Err(set_err(
-            err,
-            SiftStatus::ErrInvariant,
+        return Err(SiftError::invariant(
             "sift: threshold of a search fell below pivot",
         ));
     }
@@ -403,16 +375,13 @@ unsafe fn stream_union_gid(
                 return Ok(u32::MAX);
             }
             let other_max = st.seg_ub_d - f64::from(st.cur[min_k].lmax);
-            if !lbcur_skip_windows(&mut st.cur[min_k], terms, other_max, slack, theta, err)? {
+            if !lbcur_skip_windows(&mut st.cur[min_k], terms, other_max, slack, theta) {
                 return Ok(min_gid);
             }
         }
     }
 }
-pub(crate) unsafe fn rank_seed_units_rs(
-    r: &mut Ranker,
-    err: *mut SiftErrBuf,
-) -> Result<Vec<CUnit>, SiftStatus> {
+pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
     unsafe {
         let p = &*r.plan;
         let (nl, ns) = (p.nleaves as usize, p.nsegs as usize);
@@ -481,7 +450,7 @@ pub(crate) unsafe fn rank_seed_units_rs(
                     if !take {
                         continue;
                     }
-                    if let Some(u) = unit_at(p, &r.seg[s], gid, &mut r.ubp, err)? {
+                    if let Some(u) = unit_at(p, &r.seg[s], gid, &mut r.ubp) {
                         push_seed(&mut ent, (u.maxub, s as u32, gid));
                     }
                 }
@@ -500,20 +469,19 @@ pub(crate) unsafe fn rank_seed_units_rs(
                         .stream
                         .take()
                         .unwrap_or_else(|| make_stream(p, &r.seg[s], r.mode));
-                    let res = (|| -> Result<(), SiftStatus> {
-                        if st.dead {
-                            return Ok(());
-                        }
+                    if !st.dead {
                         let terms = &r.seg[s].term;
                         for c in &mut st.cur {
-                            lbcur_settle(c, terms, 0, err)?;
+                            lbcur_settle(c, terms, 0);
                         }
                         let mut lo = u32::MAX;
                         let mut hi = 0u32;
+                        let mut valid = true;
                         for (k, &rk) in st.req.iter().enumerate() {
                             let c = &st.cur[rk];
                             if c.cur_gid == u32::MAX {
-                                return Ok(());
+                                valid = false;
+                                break;
                             }
                             lo = if lo == u32::MAX {
                                 c.cur_gid
@@ -529,44 +497,40 @@ pub(crate) unsafe fn rank_seed_units_rs(
                             }
                             hi = if k == 0 { chi } else { hi.min(chi) };
                         }
-                        if lo > hi {
-                            return Ok(());
-                        }
-                        let stride = (hi - lo) / (SEED_CONJ_SAMPLES as u32) + 1;
-                        let seg = *p.seg.add(s);
-                        let hlb = r.seg[s].has_live_bounds;
-                        r.ubp.resize(nl, None);
-                        for _ in 0..SEED_CONJ_SAMPLES {
-                            let gid = stream_aligned_gid(
-                                &mut st,
-                                terms,
-                                p.nleaves,
-                                f32::NEG_INFINITY,
-                                err,
-                            )?;
-                            if gid == u32::MAX {
-                                break;
-                            }
-                            r.ubp.fill(None);
-                            for c in &mut st.cur {
-                                lbcur_advance_to(c, terms, gid, err)?;
-                                if c.cur_gid == gid {
-                                    r.ubp[c.leaf] = Some(lbcur_ub(seg, hlb, c, terms, gid, err)?);
+                        if valid && lo <= hi {
+                            let stride = (hi - lo) / (SEED_CONJ_SAMPLES as u32) + 1;
+                            let seg = *p.seg.add(s);
+                            let hlb = r.seg[s].has_live_bounds;
+                            r.ubp.resize(nl, None);
+                            for _ in 0..SEED_CONJ_SAMPLES {
+                                let gid = stream_aligned_gid(
+                                    &mut st,
+                                    terms,
+                                    p.nleaves,
+                                    f32::NEG_INFINITY,
+                                );
+                                if gid == u32::MAX {
+                                    break;
                                 }
+                                r.ubp.fill(None);
+                                for c in &mut st.cur {
+                                    lbcur_advance_to(c, terms, gid);
+                                    if c.cur_gid == gid {
+                                        r.ubp[c.leaf] = Some(lbcur_ub(seg, hlb, c, terms, gid));
+                                    }
+                                }
+                                if let Some(u) = unit_make_rs(p, s, gid, &r.ubp) {
+                                    push_seed(&mut ent, (u.maxub, s as u32, gid));
+                                }
+                                if gid > u32::MAX - stride {
+                                    break;
+                                }
+                                let rk0 = st.req[0];
+                                lbcur_advance_to(&mut st.cur[rk0], terms, gid + stride);
                             }
-                            if let Some(u) = unit_make_rs(p, s, gid, &r.ubp) {
-                                push_seed(&mut ent, (u.maxub, s as u32, gid));
-                            }
-                            if gid > u32::MAX - stride {
-                                break;
-                            }
-                            let rk0 = st.req[0];
-                            lbcur_advance_to(&mut st.cur[rk0], terms, gid + stride, err)?;
                         }
-                        Ok(())
-                    })();
+                    }
                     r.seg[s].stream = Some(st);
-                    res?;
                     continue;
                 }
             }
@@ -624,7 +588,7 @@ pub(crate) unsafe fn rank_seed_units_rs(
             let lo = wi * SIFT_POST_WINDOW as u32;
             let hi = (lo + SIFT_POST_WINDOW as u32).min(t.ngb as u32);
             for g in lo..hi {
-                let b = &*rank_group_bound(t, g as i32, err)?;
+                let b = &*rank_group_bound(t, g as i32);
                 push_seed(
                     &mut ent,
                     gb_seed_entry(seg, hlb, t, s, b.bound, b.gid, &b.blk_bound),
@@ -635,11 +599,11 @@ pub(crate) unsafe fn rank_seed_units_rs(
         ent.dedup_by_key(|&mut (_, s, gid)| (s, gid));
         let mut out = Vec::with_capacity(ent.len());
         for (_, s, gid) in ent {
-            if let Some(u) = unit_at(p, &r.seg[s as usize], gid, &mut r.ubp, err)? {
+            if let Some(u) = unit_at(p, &r.seg[s as usize], gid, &mut r.ubp) {
                 out.push(u);
             }
         }
-        Ok(out)
+        out
     }
 }
 pub(crate) unsafe fn unit_stream_open_range_rs(
@@ -648,10 +612,9 @@ pub(crate) unsafe fn unit_stream_open_range_rs(
     sb_lo: u32,
     sb_hi: u32,
     seed: &[CUnit],
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> bool {
     if r.seg[s].root.is_null() {
-        return Ok(false);
+        return false;
     }
     unsafe {
         let p = &*r.plan;
@@ -673,20 +636,19 @@ pub(crate) unsafe fn unit_stream_open_range_rs(
         } else {
             let terms = &r.seg[s].term;
             for c in &mut st.cur {
-                lbcur_settle(c, terms, sb_lo, err)?;
+                lbcur_settle(c, terms, sb_lo);
             }
         }
         let ok = !st.dead;
         r.seg[s].stream = Some(st);
-        Ok(ok)
+        ok
     }
 }
 pub(crate) unsafe fn unit_stream_next_theta_rs(
     r: &mut Ranker,
     s: usize,
     theta: f32,
-    err: *mut SiftErrBuf,
-) -> Result<Option<CUnit>, SiftStatus> {
+) -> Result<Option<CUnit>, SiftError> {
     unsafe {
         let Some(mut st) = r.seg[s].stream.take() else {
             return Ok(None);
@@ -697,18 +659,18 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
         let inv = r.seg[s].inverted;
         let nl = p.nleaves as usize;
         r.ubp.resize(nl, None);
-        let res = (|| -> Result<Option<CUnit>, SiftStatus> {
+        let res = (|| -> Result<Option<CUnit>, SiftError> {
             loop {
-                check_interrupts(err)?;
+                check_interrupts_err()?;
                 if st.exhausted || st.seg_ub <= theta {
                     return Ok(None);
                 }
                 let gid = if inv {
                     cand_iter_next_rs(&mut st.cand)
                 } else if !st.req.is_empty() {
-                    stream_aligned_gid(&mut st, &r.seg[s].term, p.nleaves, theta, err)?
+                    stream_aligned_gid(&mut st, &r.seg[s].term, p.nleaves, theta)
                 } else {
-                    stream_union_gid(&mut st, &r.seg[s].term, p.nleaves, theta, err)?
+                    stream_union_gid(&mut st, &r.seg[s].term, p.nleaves, theta)?
                 };
                 if gid == u32::MAX || gid > st.sb_hi {
                     return Ok(None);
@@ -725,16 +687,16 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
                 let made = if seeded {
                     None
                 } else if inv {
-                    unit_at(p, &r.seg[s], gid, &mut r.ubp, err)?
+                    unit_at(p, &r.seg[s], gid, &mut r.ubp)
                 } else {
                     let terms = &r.seg[s].term;
                     r.ubp.fill(None);
                     let mut ub = st.below;
                     for k in st.pivot..st.cur.len() {
                         let c = &mut st.cur[k];
-                        lbcur_advance_to(c, terms, gid, err)?;
+                        lbcur_advance_to(c, terms, gid);
                         if c.cur_gid == gid {
-                            let arr = lbcur_ub(seg, hlb, c, terms, gid, err)?;
+                            let arr = lbcur_ub(seg, hlb, c, terms, gid);
                             ub += f64::from(ub_max(&arr));
                             r.ubp[c.leaf] = Some(arr);
                         }
@@ -744,9 +706,9 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
                     } else {
                         for k in 0..st.pivot {
                             let c = &mut st.cur[k];
-                            lbcur_advance_to(c, terms, gid, err)?;
+                            lbcur_advance_to(c, terms, gid);
                             if c.cur_gid == gid {
-                                r.ubp[c.leaf] = Some(lbcur_ub(seg, hlb, c, terms, gid, err)?);
+                                r.ubp[c.leaf] = Some(lbcur_ub(seg, hlb, c, terms, gid));
                             }
                         }
                         unit_make_rs(p, s, gid, &r.ubp)
@@ -758,7 +720,7 @@ pub(crate) unsafe fn unit_stream_next_theta_rs(
                     let terms = &r.seg[s].term;
                     for k in st.pivot..st.cur.len() {
                         if st.cur[k].cur_gid <= gid {
-                            lbcur_advance_to(&mut st.cur[k], terms, gid + 1, err)?;
+                            lbcur_advance_to(&mut st.cur[k], terms, gid + 1);
                         }
                     }
                 }
@@ -779,14 +741,13 @@ pub(crate) unsafe fn unit_stream_batch_rs(
     s: usize,
     tk: &SiftTopK,
     size: usize,
-    err: *mut SiftErrBuf,
-) -> Result<Vec<CUnit>, SiftStatus> {
+) -> Result<Vec<CUnit>, SiftError> {
     unsafe {
         rank_visit_phase(PHASE_UNIT_STREAM_BATCH);
         let theta = sift_kern_topk_theta(tk);
         let mut batch = Vec::with_capacity(size);
         while batch.len() < size {
-            let Some(u) = unit_stream_next_theta_rs(r, s, theta, err)? else {
+            let Some(u) = unit_stream_next_theta_rs(r, s, theta)? else {
                 break;
             };
             batch.push(u);

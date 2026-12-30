@@ -297,11 +297,7 @@ unsafe fn make_prefix_probe(
 }
 unsafe fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
     let (mut ndocs, mut sum_dl) = (0u64, 0u64);
-    call_host(|eb| unsafe {
-        seg_live_totals_rs(seg, &mut ndocs, &mut sum_dl, eb)
-            .err()
-            .unwrap_or(sift_abi::SiftStatus::Ok)
-    })?;
+    unsafe { seg_live_totals_rs(seg, &mut ndocs, &mut sum_dl)? };
     Ok(ndocs)
 }
 #[allow(clippy::too_many_arguments)]

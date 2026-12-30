@@ -1,6 +1,6 @@
 use core::ffi::{c_int, c_void};
-use sift_abi::SiftStatus;
 use sift_abi::pg::BLCKSZ;
+use sift_host::SiftError;
 const TOAST_PGLZ_COMPRESSION_ID: c_int = 0;
 pub type PlainToastReadFn =
     unsafe extern "C" fn(arg: *mut c_void, dst: *mut u8, len: c_int) -> bool;
@@ -16,10 +16,10 @@ struct ToastDecoder<R, W> {
 }
 impl<R, W> ToastDecoder<R, W>
 where
-    R: FnMut(*mut u8, i32) -> Result<bool, SiftStatus>,
-    W: FnMut(*const u8, i32) -> Result<(), SiftStatus>,
+    R: FnMut(*mut u8, i32) -> Result<bool, SiftError>,
+    W: FnMut(*const u8, i32) -> Result<(), SiftError>,
 {
-    fn advance(&mut self, n: i32) -> Result<(), SiftStatus> {
+    fn advance(&mut self, n: i32) -> Result<(), SiftError> {
         self.off += n;
         let rem = self.off % (BLCKSZ as i32);
         if rem == 0 || self.off == self.len {
@@ -28,7 +28,7 @@ where
         }
         Ok(())
     }
-    unsafe fn literals(&mut self, mut count: i32) -> Result<bool, SiftStatus> {
+    unsafe fn literals(&mut self, mut count: i32) -> Result<bool, SiftError> {
         if count > self.len - self.off {
             return Ok(false);
         }
@@ -50,7 +50,7 @@ where
         }
         Ok(true)
     }
-    unsafe fn matches(&mut self, distance: i32, mut count: i32) -> Result<bool, SiftStatus> {
+    unsafe fn matches(&mut self, distance: i32, mut count: i32) -> Result<bool, SiftError> {
         if distance <= 0 || distance > self.off.min(self.mask as i32) || count > self.len - self.off
         {
             return Ok(false);
@@ -72,7 +72,7 @@ where
         }
         Ok(true)
     }
-    unsafe fn decode_pglz(&mut self) -> Result<bool, SiftStatus> {
+    unsafe fn decode_pglz(&mut self) -> Result<bool, SiftError> {
         while self.off < self.len {
             let mut control = 0u8;
             if !(self.read)(&raw mut control, 1)? {
@@ -109,7 +109,7 @@ where
         }
         Ok(true)
     }
-    fn lz4_count(&mut self, mut count: i32) -> Result<i32, SiftStatus> {
+    fn lz4_count(&mut self, mut count: i32) -> Result<i32, SiftError> {
         loop {
             let mut extra = 0u8;
             if !(self.read)(&raw mut extra, 1)? || count > self.len - self.off - i32::from(extra) {
@@ -121,7 +121,7 @@ where
             }
         }
     }
-    unsafe fn decode_lz4(&mut self) -> Result<bool, SiftStatus> {
+    unsafe fn decode_lz4(&mut self) -> Result<bool, SiftError> {
         let mut matched = false;
         loop {
             let mut token = 0u8;
@@ -158,9 +158,9 @@ where
 pub(crate) fn decode_toast_stream(
     codec: c_int,
     len: c_int,
-    mut read_fn: impl FnMut(&mut [u8]) -> Result<bool, sift_host::SiftError>,
-    mut write_fn: impl FnMut(&[u8]) -> Result<(), sift_host::SiftError>,
-) -> Result<bool, sift_host::SiftError> {
+    mut read_fn: impl FnMut(&mut [u8]) -> Result<bool, SiftError>,
+    mut write_fn: impl FnMut(&[u8]) -> Result<(), SiftError>,
+) -> Result<bool, SiftError> {
     unsafe {
         let win = if codec == TOAST_PGLZ_COMPRESSION_ID {
             4096usize
@@ -169,30 +169,12 @@ pub(crate) fn decode_toast_stream(
         };
         let mut history = vec![0u8; win];
         let mut chunk = vec![0u8; BLCKSZ];
-        let mut saved_err: Option<sift_host::SiftError> = None;
-        let err_slot = &raw mut saved_err;
         let mut dec = ToastDecoder {
-            read: |dst: *mut u8, n: i32| -> Result<bool, SiftStatus> {
-                let slice = crate::guard::opt_slice_mut(dst, n.max(0) as usize);
-                match read_fn(slice) {
-                    Ok(ok) => Ok(ok),
-                    Err(e) => {
-                        let st = e.status();
-                        *err_slot = Some(e);
-                        Err(st)
-                    }
-                }
+            read: |dst: *mut u8, n: i32| -> Result<bool, SiftError> {
+                read_fn(crate::guard::opt_slice_mut(dst, n.max(0) as usize))
             },
-            write: |src: *const u8, n: i32| -> Result<(), SiftStatus> {
-                let slice = crate::guard::opt_slice(src, n.max(0) as usize);
-                match write_fn(slice) {
-                    Ok(()) => Ok(()),
-                    Err(e) => {
-                        let st = e.status();
-                        *err_slot = Some(e);
-                        Err(st)
-                    }
-                }
+            write: |src: *const u8, n: i32| -> Result<(), SiftError> {
+                write_fn(crate::guard::opt_slice(src, n.max(0) as usize))
             },
             history: history.as_mut_ptr(),
             chunk: chunk.as_mut_ptr(),
@@ -200,26 +182,16 @@ pub(crate) fn decode_toast_stream(
             off: 0,
             len,
         };
-        let decoded = if codec == TOAST_PGLZ_COMPRESSION_ID {
-            dec.decode_pglz()
+        let ok = if codec == TOAST_PGLZ_COMPRESSION_ID {
+            dec.decode_pglz()?
         } else {
-            dec.decode_lz4()
+            dec.decode_lz4()?
         };
-        match decoded {
-            Err(st) => Err(saved_err.unwrap_or_else(|| {
-                sift_host::SiftError::invariant(format!("toast decode error ({st:?})"))
-            })),
-            Ok(false) => Ok(false),
-            Ok(true) => {
-                let mut extra = 0u8;
-                match (dec.read)(&raw mut extra, 1) {
-                    Err(st) => Err(saved_err.unwrap_or_else(|| {
-                        sift_host::SiftError::invariant(format!("toast decode error ({st:?})"))
-                    })),
-                    Ok(has_extra) => Ok(!has_extra),
-                }
-            }
+        if !ok {
+            return Ok(false);
         }
+        let mut extra = 0u8;
+        Ok(!(dec.read)(&raw mut extra, 1)?)
     }
 }
 pub unsafe extern "C" fn sift_toast_decode(
@@ -234,8 +206,8 @@ pub unsafe extern "C" fn sift_toast_decode(
 ) -> bool {
     unsafe {
         let mut dec = ToastDecoder {
-            read: |dst: *mut u8, n: i32| -> Result<bool, SiftStatus> { Ok(read_fn(input, dst, n)) },
-            write: |src: *const u8, n: i32| -> Result<(), SiftStatus> {
+            read: |dst: *mut u8, n: i32| -> Result<bool, SiftError> { Ok(read_fn(input, dst, n)) },
+            write: |src: *const u8, n: i32| -> Result<(), SiftError> {
                 write_fn(output, src, n);
                 Ok(())
             },
