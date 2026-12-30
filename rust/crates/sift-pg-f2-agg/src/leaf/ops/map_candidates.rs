@@ -156,10 +156,10 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
             let attno = leaf_attno[lu];
             let mut al =
                 leaf::primitives::F2StoreAttrLeaves::new(i32::from(attno), store_m.cast());
-            let _ = pg_try(|eb| unsafe { al.call(eb) });
+            pg_try(|eb| unsafe { al.call(eb) })?;
             if al.index0 == 1 {
                 let mut dl = leaf::primitives::BmsDelMember::new(leaf, rel.cast());
-                let _ = pg_try(|eb| unsafe { dl.call(eb) });
+                pg_try(|eb| unsafe { dl.call(eb) })?;
                 rel = dl.arg0.cast();
             }
         }
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
             let mut attno = att + FIRST_LOW_INVALID_HEAP_ATTNUM;
             if attno > 0 && map_idx {
                 let mut fk = leaf::primitives::RelationGetDescr212::new(attno, base_v.cast());
-                let _ = pg_try(|eb| unsafe { fk.call(eb) });
+                pg_try(|eb| unsafe { fk.call(eb) })?;
                 attno = if fk.index1 > 0 { fk.index1 } else { 0 };
             }
             if attno > 0 {
@@ -528,12 +528,15 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
             ..Default::default()
         };
         let dkind = crate::preagg::core::host::sift_derived_kind(rm.oid1);
-        let pred_ok = rm.flag2
-            && dkind == SIFT_AM_PREAGG as u32
-            && pg_try(|eb| unsafe { pb.call(eb) }).is_ok()
-            && pb.oid0 == base_oid
-            && pg_try(|eb| unsafe { imp.call(eb) }).is_ok()
-            && imp.flag0;
+        let mut pred_ok = rm.flag2 && dkind == SIFT_AM_PREAGG as u32;
+        if pred_ok {
+            pg_try(|eb| unsafe { pb.call(eb) })?;
+            pred_ok = pb.oid0 == base_oid;
+        }
+        if pred_ok {
+            pg_try(|eb| unsafe { imp.call(eb) })?;
+            pred_ok = imp.flag0;
+        }
         if pred_ok {
             let mut pr = leaf::preaggregate::DerivedBound::new(
                 5,
@@ -575,8 +578,8 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
         Ok(())
     })();
     let mut cl = leaf::primitives::IndexClose::new(1, derived.cast());
-    let _ = pg_try(|eb| unsafe { cl.call(eb) });
-    res?;
+    let close_res = pg_try(|eb| unsafe { cl.call(eb) });
+    res.and(close_res)?;
     Ok(ok)
 }
 pub(crate) unsafe fn sift_pg_map_stored_candidates(

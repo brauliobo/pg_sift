@@ -72,8 +72,8 @@ pub unsafe fn sift_rs_map_month_day_pair(
         let da_res = pg_try(|eb| unsafe { da.call(eb) });
         let def = da.arg0;
         let mut cl = leaf::primitives::IndexClose::new(1, idx_rel.cast());
-        let _ = pg_try(|eb| unsafe { cl.call(eb) });
-        da_res?;
+        let cl_res = pg_try(|eb| unsafe { cl.call(eb) });
+        da_res.and(cl_res)?;
         if !def.is_null() {
             let def_r = unsafe { &*def.cast::<crate::preagg::core::abi::CSiftPreaggIndexSpec>() };
             if def_r.plan.ncubes > 0
@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
                 && def_r.group_leaf == group_leaf
             {
                 let mut ma = leaf::preaggregate::PreaggPlanIsMonthOnly::new(def.cast());
-                let _ = pg_try(|eb| unsafe { ma.call(eb) });
+                pg_try(|eb| unsafe { ma.call(eb) })?;
                 if month_oid == 0 && ma.flag0 {
                     month_oid = ix_oid;
                 } else if day_oid == 0 && !ma.flag0 {
@@ -97,7 +97,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
         let vl = unsafe { *veto_io };
         for check_oid in [month_oid, day_oid] {
             let mut va = leaf::preaggregate::PreaggVetoReason::new(check_oid, vl.cast());
-            let _ = pg_try(|eb| unsafe { va.call(eb) });
+            pg_try(|eb| unsafe { va.call(eb) })?;
             if !va.arg0.is_null()
                 && unsafe { core::ffi::CStr::from_ptr(va.arg0.cast::<c_char>()).to_bytes() }
                     == b"cube_cost_exceeds_raw"
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
                     .unwrap_or(ptr::null_mut())
                     .cast(),
             );
-            let _ = pg_try(|eb| unsafe { iv.call(eb) });
+            pg_try(|eb| unsafe { iv.call(eb) })?;
             let oid = iv.index0 as u32;
             if oid == month_oid || oid == day_oid {
                 continue;

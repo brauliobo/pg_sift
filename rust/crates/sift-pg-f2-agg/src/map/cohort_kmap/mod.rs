@@ -474,11 +474,13 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     }
                     Ok(())
                 })();
-                if heap != base {
-                    let _ = sift_f2pg_two_rel_close(heap);
-                }
-                let _ = sift_f2pg_two_rel_close(base);
-                body_res
+                let heap_res = if heap != base {
+                    sift_f2pg_two_rel_close(heap)
+                } else {
+                    Ok(())
+                };
+                let base_res = sift_f2pg_two_rel_close(base);
+                body_res.and(heap_res).and(base_res)
             };
             run_ffi(err, _f)
         };

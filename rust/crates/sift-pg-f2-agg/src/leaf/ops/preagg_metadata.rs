@@ -224,12 +224,12 @@ pub(crate) unsafe fn pp_index_advice(
     pg_try(|eb| unsafe { a.call(eb) })?;
     let b = a.arg0;
     let mut rm = leaf::primitives::RelationGetDescr::new(b.cast());
-    let _ = pg_try(|eb| unsafe { rm.call(eb) });
+    let rm_res = pg_try(|eb| unsafe { rm.call(eb) });
     let mut adv = leaf::preaggregate::AggIndexAdvice::new(b.cast(), spec);
     let res = pg_try(|eb| unsafe { adv.call(eb) });
     let mut close = leaf::primitives::RelationClose::new(b.cast());
-    let _ = pg_try(|eb| unsafe { close.call(eb) });
-    res?;
+    let close_res = pg_try(|eb| unsafe { close.call(eb) });
+    rm_res.and(res).and(close_res)?;
     Ok((adv.arg0.cast(), if rm.flag1 { rm.oid2 } else { relid }))
 }
 
