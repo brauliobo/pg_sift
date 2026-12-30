@@ -7,7 +7,7 @@ use crate::record::DerivedRecord;
 
 pub const SOURCE_PART_BYTES: u64 = 320;
 pub const DIRTY_RANGE_BYTES: u64 = 16;
-pub(crate) const PREAGG_RANGE_BYTES: u64 = 48;
+pub const PREAGG_RANGE_BYTES: u64 = 48;
 pub(crate) const PAG_AGG_CAP: u64 = 64 << 20;
 pub(crate) const PAG_EXPLICIT_SLACK: u64 = 16 << 20;
 const RECORD_BYTES: u64 = DerivedRecord::WIRE_SIZE as u64;
@@ -106,6 +106,13 @@ pub fn build_shape(
         record_cap: record_cap as u32,
         batched,
     })
+}
+
+/// The granules `first..end` of range `at` when `nranges` participants split one part.
+#[must_use]
+pub const fn range_span(ngranules: u32, nranges: u32, at: u32) -> (u32, u32) {
+    let (n, parts, at) = (ngranules as u64, nranges as u64, at as u64);
+    ((at * n / parts) as u32, ((at + 1) * n / parts) as u32)
 }
 
 /// Bytes of the range buffer and of the whole shared part area of a full build.

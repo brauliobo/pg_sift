@@ -1,7 +1,7 @@
 use sift_f2_derived::parallel::{
     BuildSpec, DEFER_BUDGET, DEFER_CURSOR, PartDisp, PartPlanFlags, ResumeSplit, ScanAction, ScanPart,
     SiftDerivedRefreshScan, SourceShape, build_bytes, build_shape, dirty_layout, dirty_record_cap,
-    parallel_resume_allowed, part_disp, plan_resume_split, single_part_preagg_by_range_ok,
+    parallel_resume_allowed, part_disp, plan_resume_split, range_span, single_part_preagg_by_range_ok,
 };
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor;
 
@@ -33,6 +33,15 @@ fn one_large_part_splits_by_range_and_many_parts_by_part() {
     assert_eq!(range, 1 << 18);
     assert!(total > range);
     assert_eq!(build_bytes(many, 3, 1 << 20, 0).0, 0);
+}
+
+#[test]
+fn ranges_cover_the_part_without_gaps() {
+    for (ngranules, nranges) in [(2, 2), (7, 3), (64, 5), (u32::MAX, 9)] {
+        let spans: Vec<_> = (0..nranges).map(|at| range_span(ngranules, nranges, at)).collect();
+        assert_eq!((spans[0].0, spans[spans.len() - 1].1), (0, ngranules));
+        assert!(spans.iter().all(|s| s.0 < s.1) && spans.windows(2).all(|w| w[0].1 == w[1].0));
+    }
 }
 
 #[test]
