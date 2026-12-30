@@ -94,16 +94,17 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Check the workspace
-        run: cargo check --manifest-path rust/Cargo.toml --workspace
+      # --all-targets: a test that does not compile checks nothing
+      - name: Check the workspace and its tests
+        run: cargo check --manifest-path rust/Cargo.toml --workspace --all-targets
 
-      - name: Check the PostgreSQL library
+      - name: Check the PostgreSQL library and its tests
         if: ${{ !cancelled() }}
-        run: cargo check --manifest-path rust/Cargo.toml -p sift-ffi --features host-pg,testing
+        run: cargo check --manifest-path rust/Cargo.toml --workspace --all-targets --no-default-features --features sift-ffi/host-pg,sift-ffi/testing
 
-      - name: Check the embedded library
+      - name: Check the embedded library and its tests
         if: ${{ !cancelled() }}
-        run: cargo check --manifest-path rust/Cargo.toml -p sift-ffi --no-default-features --features host-embed
+        run: cargo check --manifest-path rust/Cargo.toml -p sift-ffi --all-targets --no-default-features --features host-embed
 
       - name: Unit tests of the crates without unsafe code
         if: ${{ !cancelled() }}
