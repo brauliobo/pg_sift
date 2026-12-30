@@ -1,0 +1,182 @@
+name: ci-fast
+
+# The short answer for every push to 6.0, in about 10 minutes: the Rust and quick checks, one PostgreSQL 18 build, the smoke and behavior tests in both formats, and the regression tests the
+# changes since the last green run of this workflow can break, within a time budget. ci.yml is the broad run. The Rust archive is built by ci-rust.yml under the cache keys of ci.yml, so the
+# run of ci.yml that starts later on the same sources takes it from the cache.
+on:
+  push:
+    branches: ['6.0']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+# a run in progress finishes; of the pushes that wait behind it GitHub keeps the newest, and its base is the last green run, so no change is skipped
+concurrency:
+  group: ci-fast-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Checks and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTFLAGS: -D warnings
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Lints
+        run: >-
+          scripts/lint.sh rust-format rust-hygiene rust-dedup rust-ffi-safety rust-abi plan-areas-files focus errors messages locks guards pg-catch raw-alloc mem-growth leak-hooks complexity
+          one-statement-per-line file-size sql-parts format-isolation test-budget test-hygiene test-settings tap-sleeps expected-oracle codec-bytes pipefail-grep
+
+      - name: Check the workspace
+        if: ${{ !cancelled() }}
+        run: cargo check --manifest-path rust/Cargo.toml --workspace
+
+      - name: Check the PostgreSQL library
+        if: ${{ !cancelled() }}
+        run: cargo check --manifest-path rust/Cargo.toml -p sift-ffi --features host-pg,testing
+
+      - name: Check the embedded library
+        if: ${{ !cancelled() }}
+        run: cargo check --manifest-path rust/Cargo.toml -p sift-ffi --no-default-features --features host-embed
+
+      - name: Unit tests of the crates without unsafe code
+        if: ${{ !cancelled() }}
+        run: |
+          mapfile -t crates < <(grep -l '^#!\[forbid(unsafe_code)\]' rust/crates/*/src/lib.rs | cut -d/ -f3)
+          (( ${#crates[@]} > 0 ))
+          cargo test --manifest-path rust/Cargo.toml --no-fail-fast --quiet "${crates[@]/#/-p=}"
+
+  rust:
+    name: Rust
+    uses: ./.github/workflows/ci-rust.yml
+    with:
+      arm: false
+      flavors: '["testing"]'
+
+  postgresql:
+    name: PostgreSQL 18 ${{ matrix.suite }}
+    needs: rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [smoke, affected]
+    env:
+      CCACHE_COMPRESS: 1
+      CCACHE_COMPRESSLEVEL: 1
+      CCACHE_COMPILERCHECK: content
+      CCACHE_MAXSIZE: 500M
+      # the measured seconds of the tests of `affected`; they run on every core of the runner
+      AFFECTED_SECONDS: 400
+    steps:
+      # `affected` compares with the last green run, which can be any ancestor (commits and trees only)
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: ${{ matrix.suite == 'affected' && 0 || 1 }}
+          filter: ${{ matrix.suite == 'affected' && 'blob:none' || '' }}
+
+      - uses: ./.github/actions/apt-limits
+
+      - id: day
+        run: |
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+          echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+
+      - name: Cache the apt packages
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/apt-debs
+          key: apt-pg18-${{ runner.os }}-${{ runner.arch }}-${{ steps.day.outputs.day }}
+          restore-keys: |
+            apt-pg18-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install PostgreSQL 18
+        timeout-minutes: 5
+        run: |
+          scripts/build/pgdg-repo.sh
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache zstd lld
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+
+      - uses: ./.github/actions/rust-lib
+        with:
+          artifacts: testing
+
+      - name: Key of the compiler cache
+        id: ccache
+        run: echo "prefix=ccache-pg18-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-" >> "$GITHUB_OUTPUT"
+
+      # restored only: ci-pg-build.yml keeps it
+      - name: Cache the compiler
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.prefix }}restore
+          restore-keys: |
+            ${{ steps.ccache.outputs.prefix }}
+
+      - name: Build
+        env:
+          SIFT_SRC_DIR: ${{ runner.temp }}/sift-src
+          SIFT_SKIP_BUILD_CHECKS: 1
+        run: |
+          scripts/ci/build.sh "$RUNNER_TEMP/bin" testing
+          echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-testing" >> "$GITHUB_ENV"
+
+      - name: Smoke and behavior tests
+        if: ${{ matrix.suite == 'smoke' }}
+        env:
+          SIFT_TMP: ${{ runner.temp }}/smoke
+        run: scripts/pgtest.sh smoke
+
+      - name: Behavior tests in Format 1
+        if: ${{ !cancelled() && matrix.suite == 'smoke' && env.SIFT_PREBUILT_ROOT != '' }}
+        env:
+          SIFT_TMP: ${{ runner.temp }}/behavior-f1
+          SIFT_FORMAT: 1
+        run: scripts/pgtest.sh behavior
+
+      - name: Regression tests of the changes
+        if: ${{ matrix.suite == 'affected' }}
+        timeout-minutes: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCOPE: diff
+          SIFT_TMP: ${{ runner.temp }}/affected
+        run: |
+          base=$(scripts/ci/base.sh ci-fast.yml)
+          scripts/ci.sh affected --regress "$AFFECTED_SECONDS" "$base" > "$RUNNER_TEMP/tests"
+          mapfile -t tests < "$RUNNER_TEMP/tests"
+          echo "${#tests[@]} regression tests for the changes since $base" | tee -a "$GITHUB_STEP_SUMMARY"
+          (( ${#tests[@]} )) || exit 0
+          scripts/pgtest.sh start
+          scripts/pgtest.sh regress "${tests[@]}"
+          scripts/pgtest.sh stop
+
+      - name: Keep the logs of a failed run
+        if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-fast-${{ matrix.suite }}-logs
+          path: |
+            ${{ runner.temp }}/*/postgres.log
+            ${{ runner.temp }}/*/regress/**/regression.diffs
+            ${{ runner.temp }}/*/regress/**/*.report
+            ${{ runner.temp }}/*/par/**/regression.diffs
+            ${{ runner.temp }}/*/par/*.log
+            ${{ runner.temp }}/bin/build-*.log
+          if-no-files-found: ignore
+          retention-days: 7

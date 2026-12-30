@@ -4,6 +4,7 @@
 #   scripts/ci.sh [quick]             (make check)
 #   scripts/ci.sh affected [--list|--github] [BASE]   quick, only the jobs the diff against BASE (default origin/main, with the working tree) can break
 #                                     (scripts/ci/areas.tsv; --list prints them, --github the outputs of the workflow's `changes` job)
+#   scripts/ci.sh affected --regress SECS [BASE]   the regression tests of that diff the smoke does not run, changed ones first, then the cheapest, up to SECS measured seconds (ci-fast.yml)
 #   scripts/ci.sh stop [DIR]          ends the run of the scratch directory DIR (default $SIFT_CI_TMP) by the pid it recorded in DIR/run.pid, never by a name
 #   scripts/ci.sh --times [RESULTS]   the per-job wall and CPU seconds of a kept run (KEEP=1), longest first
 #   scripts/ci.sh --profile JOB [--json|--tsv]   the seconds of each phase of one job (scripts/bench/pdtm.py profile): the statements of installcheck-X, the commands of tap-shell-X

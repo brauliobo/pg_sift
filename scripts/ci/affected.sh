@@ -101,12 +101,25 @@ compat_push_affected() {
 		echo '^$'
 	fi
 }
+# regress_within SECS REGEX FILE...: the regression tests REGEX picks and the smoke does not run, the ones FILE... change first, then the cheapest, up to SECS measured seconds
+regress_within() {
+	local secs=$1 re=$2 f t
+	local -A skip=() changed=()
+	source "$REPO/scripts/ci/weights.sh"
+	shift 2
+	while IFS= read -r t; do skip[$t]=1; done < <(cat "$REPO/scripts/ci/smoke.txt" "$REPO/scripts/ci/behavior.txt")
+	for f; do [[ $f =~ ^test/(sql|expected)/(.+)\.(sql|out)$ ]] && changed[${BASH_REMATCH[2]}]=1; done
+	for t in $(tests sql .sql); do
+		[[ -z ${skip[$t]:-} && installcheck-$t =~ $re ]] && printf '%s\t%s\t%s\n' "$(( ! ${changed[$t]:-0} ))" "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}" "$t"
+	done | LC_ALL=C sort -t$'\t' -k1,1n -k2,2n -k3,3 | awk -F'\t' -v secs="$secs" '{ total += $2 } total > secs { exit } { print $3 }'
+}
 if [[ $MODE == affected ]]; then
 	shift
 	OUT=pick
 	FOCUS=
 	[[ ${1:-} == --focus ]] && { FOCUS=1; shift; }
 	[[ ${1:-} == --list || ${1:-} == --github ]] && { OUT=${1#--}; shift; }
+	[[ ${1:-} == --regress ]] && { OUT=regress; SECS=$2; shift 2; }
 	BASE=${1:-origin/main}
 	if [[ $BASE == all ]]; then RE=. FASTRE=.
 	elif [[ $BASE == --files ]]; then   # for tests of the map: the jobs of named files (--focus: FILE:FUNCTION tokens)
@@ -134,6 +147,7 @@ if [[ $MODE == affected ]]; then
 			FASTRE=$RE
 		fi
 	fi
+	if [[ $OUT == regress ]]; then regress_within "$SECS" "$RE" ${FILES[@]+"${FILES[@]}"}; exit; fi
 	# the canaries of an area (scripts/perf/gate.py) are a few seconds each: a pull request runs the ones its files are mapped to
 	[[ $FASTRE == . ]] || FASTRE+='|^perf-gate-'
 	mapfile -t JOBS_ALL < <(env -u SIFT_CI_JOBS -u SIFT_CI_AFFECTED -u SIFT_CI_SHARD SIFT_CI_AFFECTED="$RE" SIFT_CI_PG_MAJOR=18 "$0" --plan quick | cut -d' ' -f1)

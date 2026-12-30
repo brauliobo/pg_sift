@@ -782,10 +782,10 @@ tap_slot() {
 	SIFT_TMP=$TMP/tap-slot/$SLOT SIFT_PORT=$((PORT + 10 * SLOT)) SIFT_PORT_MAX=$((PORT + 10 * SLOT + 9)) "$REPO/scripts/run/budget.sh" tap "$2"
 }
 
-# behavior: the fast end-to-end tests of scripts/ci/behavior.txt in one run
+# behavior: the fast end-to-end tests of scripts/ci/behavior.txt in one run; Format 1 has none of col/f2 (scripts/ci/format1-skip.txt)
 behavior() {
 	local tests
-	mapfile -t tests <"$REPO/scripts/ci/behavior.txt" || return 1
+	mapfile -t tests < <(if [[ $SIFT_FORMAT == 1 ]]; then grep -v '^col/f2/'; else cat; fi <"$REPO/scripts/ci/behavior.txt")
 	regress "${tests[@]}"
 }
 
