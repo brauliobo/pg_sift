@@ -10,8 +10,7 @@
 
 pub use crate::core_gscan_engine::{SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_SELF, SIFT_TBL_DEL_UPDATED};
 use sift_abi::align::align8;
-use sift_abi::bytes::u16_at;
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use std::collections::HashMap;
 
@@ -34,7 +33,9 @@ const TBL_HDR_NROWS_OFF: usize = 4;
 const TBL_HDR_FLAGS_OFF: usize = 6;
 const TBL_HDR_SLOT_OFF: usize = 16;
 const TBL_REC_ALIGN: usize = 4;
+const TBL_REC_FLAGS_OFF: usize = 12;
 const TBL_REC_INLINE_LEN_OFF: usize = 14;
+const MINIMAL_TUPLE_HDR_SIZE: usize = 15;
 
 // ============================================================================
 // 1. Per-relation cache & `rd_amcache` retirement state machine (`core_pg.c`)
@@ -283,12 +284,25 @@ pub fn find_page_rec_offset(
         ));
     }
     let inline_len = usize::from(u16_at(data, slot + TBL_REC_INLINE_LEN_OFF));
-    if inline_len > room - slot - TBL_REC_HDR_SIZE {
+    let row_len = u32_at(data, slot) as usize;
+    let overflow = u16_at(data, slot + TBL_REC_FLAGS_OFF) & SIFT_TBL_REC_OVF != 0;
+    if inline_len > room - slot - TBL_REC_HDR_SIZE || (!overflow && row_len > inline_len) {
         return Err(SiftError::corrupt_other_data(
             "sift_table write buffer page holds a record that reaches past the page".to_owned(),
         ));
     }
     Ok(Some(PG_PAGE_HDR_SIZE + slot))
+}
+
+/// Checks that the length a stored minimal tuple (`t_len`) states is the length of the bytes that hold it.
+pub fn check_minimal_tuple(tuple: &[u8]) -> Result<(), SiftError> {
+    if tuple.len() < MINIMAL_TUPLE_HDR_SIZE || u32_at(tuple, 0) as usize != tuple.len() {
+        return Err(SiftError::corrupt_other_data(format!(
+            "sift_table write buffer row of {} bytes holds a tuple of another length",
+            tuple.len()
+        )));
+    }
+    Ok(())
 }
 
 /// Computes the index into a `SiftTblVerPage`'s `(xmin, cmin)` arrays for

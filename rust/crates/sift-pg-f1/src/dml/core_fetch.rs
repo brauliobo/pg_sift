@@ -31,7 +31,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
-use sift_table_f1::relcache::{F1OverflowPlan, plan_overflow_write};
+use sift_table_f1::relcache::{F1OverflowPlan, check_minimal_tuple, plan_overflow_write};
 pub(crate) fn write_overflow_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -172,6 +172,7 @@ pub(crate) fn rec_tuple_rs(
             None,
         ));
     }
+    check_minimal_tuple(&mt)?;
     Ok(crate::table::f2::pg::expand_tuple(mt.as_mut_ptr().cast())?.cast())
 }
 pub(crate) fn rowver_init(rv: &mut CSiftTblRowVer, tid: CItemPointerData, rec: &CSiftTblRec) {

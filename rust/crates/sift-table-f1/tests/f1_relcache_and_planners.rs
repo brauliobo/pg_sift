@@ -1,7 +1,7 @@
 use sift_abi::SIFT_RS_BLCKSZ;
-use sift_f1_store::enc::SIFT_TBL_PAGE_OVFDATA;
+use sift_f1_store::enc::{SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_OVF};
 use sift_f1_store::wire::SiftPageType;
-use sift_table_f1::relcache::find_page_rec_offset;
+use sift_table_f1::relcache::{check_minimal_tuple, find_page_rec_offset};
 
 fn make_wbuf_page(gen_id: u64, nrows: u16, flags: u16, slot1: u16, inline_len: u16) -> Vec<u8> {
     let mut pg = vec![0u8; SIFT_RS_BLCKSZ];
@@ -42,4 +42,46 @@ fn page_rec_offset_validates_bounds_alignment_and_flags() {
 
     let too_many = make_wbuf_page(42, 400, 0, 600, 32);
     assert!(find_page_rec_offset(&too_many, 42, 350).is_err());
+}
+
+fn page_with_row_len(row_len: u32, rec_flags: u16, inline_len: u16) -> Vec<u8> {
+    let mut page = make_wbuf_page(42, 1, 0, 600, inline_len);
+    page[624..628].copy_from_slice(&row_len.to_le_bytes());
+    page[636..638].copy_from_slice(&rec_flags.to_le_bytes());
+    page
+}
+
+#[test]
+fn inline_row_cannot_be_longer_than_its_stored_bytes() {
+    for (row_len, flags, inline_len, found) in [
+        (32, 0, 32, true),
+        (33, 0, 32, false),
+        (8192, 0, 32, false),
+        (u32::MAX, 0, 0, false),
+        (9000, SIFT_TBL_REC_OVF, 0, true),
+    ] {
+        let page = page_with_row_len(row_len, flags, inline_len);
+        assert_eq!(
+            find_page_rec_offset(&page, 42, 1).is_ok(),
+            found,
+            "row_len {row_len} flags {flags}"
+        );
+    }
+}
+
+#[test]
+fn minimal_tuple_length_matches_its_bytes() {
+    let tuple = |stated: u32, held: usize| {
+        let mut bytes = vec![0u8; held];
+        bytes[..4].copy_from_slice(&stated.to_le_bytes());
+        bytes
+    };
+    assert!(check_minimal_tuple(&tuple(32, 32)).is_ok());
+    for (stated, held) in [(33, 32), (8192, 32), (31, 32), (8, 8)] {
+        assert!(
+            check_minimal_tuple(&tuple(stated, held)).is_err(),
+            "stated {stated} held {held}"
+        );
+    }
+    assert!(check_minimal_tuple(&[]).is_err());
 }
