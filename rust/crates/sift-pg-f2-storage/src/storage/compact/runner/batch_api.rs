@@ -16,6 +16,7 @@ use crate::host::{
     CSiftLineageFoldBuf, sift_derived_request_for_base, sift_maint_step_active, sift_maint_worker_budget_bytes,
     sift_mem_budget_bytes, sift_mem_end, sift_mem_init_sub, sift_mem_used,
 };
+use crate::manifest::batch::{ManifestBatchHandle, batch_committed};
 use crate::storage::compact::runner::compact_api::sift_compact_batch_write;
 use crate::storage::compact::runner::pg_try::{
     CSiftCompactBatch, CSiftCompactChunk, CommitLockGuard, DepHintGuard, McxtOwnedGuard, McxtSwitchGuard,
@@ -322,7 +323,7 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
             sift_f2c_compact_visit(34);
             let br = &mut *b;
             let slots = br.bridge_slots;
-            let committed = crate::manifest::batch::sift_manifest_batch_committed(br.list.cast());
+            let committed = batch_committed(br.list.cast::<ManifestBatchHandle>().as_ref());
             br.committed = committed;
             pg_try_void(move || sift_f2c_bridge_slots_finish(slots.cast(), committed))?;
             if !committed {

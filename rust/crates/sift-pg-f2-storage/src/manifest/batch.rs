@@ -96,8 +96,8 @@ pub unsafe fn sift_rs_mf_batch_flush_final(
         Ok(())
     }
 }
-pub unsafe fn sift_manifest_batch_committed(b: *const SiftManifestBatch) -> bool {
-    unsafe { b.cast::<ManifestBatchHandle>().as_ref() }.is_some_and(|h| unsafe { ptr::read_volatile(&h.committed) })
+pub fn batch_committed(batch: Option<&ManifestBatchHandle>) -> bool {
+    batch.is_some_and(|h| unsafe { ptr::read_volatile(&h.committed) })
 }
 pub unsafe fn sift_rs_mf_batch_state(
     ptr: *mut ManifestBatchHandle,
