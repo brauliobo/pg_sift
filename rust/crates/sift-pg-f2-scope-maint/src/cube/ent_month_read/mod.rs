@@ -14,7 +14,8 @@ use crate::f2::cube::cube::{
     sift_rs_f2a_scube_merge, sift_scope_shape_compatible, sift_scube_free,
 };
 use crate::f2::cube::cubewire::{
-    sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn, sift_rs_f2a_scube_write,
+    scube_fold_bytes_into, sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_read_leaf_nn,
+    sift_rs_f2a_scube_write,
 };
 use crate::f2::cube::dirty::mm_zero;
 use crate::f2::cube::ent_month_day::{
@@ -32,9 +33,32 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::sec_hdr_cache::{SecHdrCache, SecHdrKey};
 
+#[derive(Clone, Copy, Default)]
+struct EmCurHint {
+    sec_p: usize,
+    sec_arg: usize,
+    sec_off: u64,
+    sec_len: u64,
+    entries_off: u64,
+    nentries: u32,
+    last_eid: i64,
+    last_at: u32,
+}
+
 sift_pg_base::pg_backend_local! {
     static EM_HDR_CACHE: RefCell<SecHdrCache<SiftScopeEntityMonthHeaderC>> =
         const { RefCell::new(SecHdrCache::new()) };
+    static EM_CUR_HINT: RefCell<EmCurHint> = const { RefCell::new(EmCurHint {
+        sec_p: 0,
+        sec_arg: 0,
+        sec_off: 0,
+        sec_len: 0,
+        entries_off: 0,
+        nentries: 0,
+        last_eid: 0,
+        last_at: 0,
+    }) };
+    static EM_CUBE_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 pub mod cursor;
 pub(crate) mod merge_sec;
@@ -363,6 +387,29 @@ pub unsafe fn sift_rs_f2a_em_nentries(
         Ok(())
     }
 }
+#[inline]
+unsafe fn read_em_entry_fast(
+    sec: *const SiftScopeSectionC,
+    entries_off: u64,
+    idx: u32,
+    out: &mut SiftScopeEntityMonthEntryC,
+) -> Result<(), sift_host::SiftError> {
+    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+    let off = entries_off + u64::from(idx) * esz;
+    unsafe {
+        let sr = &*sec;
+        if !sr.p.is_null() && off <= sr.len && esz <= sr.len - off {
+            sift_pg_base::guard::copy_opt(
+                sr.p.add(off as usize).cast::<u8>(),
+                ptr::from_mut(out).cast::<u8>(),
+                esz as usize,
+            );
+            return Ok(());
+        }
+        sift_f2a_bytes_read(sec, off, esz, ptr::from_mut(out).cast())
+    }
+}
+
 pub unsafe fn sift_rs_f2a_em_find_entity(
     sec: *const SiftScopeSectionC,
     hdr: &SiftScopeEntityMonthHeaderC,
@@ -377,25 +424,89 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
         if hr.nentries == 0 {
             return Ok(());
         }
+        let sr = &*sec;
+        let hint_pos = EM_CUR_HINT.with(|c| {
+            c.try_borrow().ok().and_then(|h| {
+                if h.nentries == hr.nentries
+                    && h.entries_off == hr.entries_off
+                    && h.sec_p == sr.p.addr()
+                    && h.sec_arg == sr.arg.addr()
+                    && h.sec_off == sr.off
+                    && h.sec_len == sr.len
+                    && entity_id >= h.last_eid
+                    && h.last_at <= hr.nentries
+                {
+                    Some((h.last_eid, h.last_at))
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some((last_eid, mut at)) = hint_pos {
+            if entity_id == last_eid {
+                *pos_out = at;
+                return Ok(());
+            }
+            let mut e = SiftScopeEntityMonthEntryC::default();
+            let mut found = false;
+            for _ in 0..16 {
+                if at >= hr.nentries {
+                    found = true;
+                    break;
+                }
+                read_em_entry_fast(sec, hr.entries_off, at, &mut e)?;
+                if e.entity_id >= entity_id {
+                    found = true;
+                    break;
+                }
+                at += 1;
+            }
+            if found {
+                *pos_out = at;
+                EM_CUR_HINT.with(|c| {
+                    if let Ok(mut h) = c.try_borrow_mut() {
+                        h.last_eid = entity_id;
+                        h.last_at = at;
+                    }
+                });
+                return Ok(());
+            }
+        }
         let lo = crate::cube::common::lower_bound_u32(hr.nfences, |mid| {
-            let mut fv = 0i64;
-            sift_f2a_bytes_read(
-                sec,
-                hr.fences_off + u64::from(mid) * 8,
-                8,
-                ptr::from_mut(&mut fv).cast(),
-            )?;
+            let foff = hr.fences_off + u64::from(mid) * 8;
+            let fv = if !sr.p.is_null() && foff <= sr.len && 8 <= sr.len - foff {
+                let s = sift_pg_base::guard::opt_slice(sr.p.add(foff as usize).cast::<u8>(), 8);
+                i64::from_ne_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
+            } else {
+                let mut v = 0i64;
+                sift_f2a_bytes_read(sec, foff, 8, ptr::from_mut(&mut v).cast())?;
+                v
+            };
             Ok(fv < entity_id)
         })?;
         let f = lo.saturating_sub(1);
         let start = f * EM_FENCE;
         let hi = hr.nentries.min(start + EM_FENCE);
-        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-        *pos_out = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
-            let e: SiftScopeEntityMonthEntryC =
-                crate::f2::cube::read_pod(sec, hr.entries_off + (mid as u64) * esz)?;
+        let pos = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
+            let mut e = SiftScopeEntityMonthEntryC::default();
+            read_em_entry_fast(sec, hr.entries_off, mid as u32, &mut e)?;
             Ok(e.entity_id < entity_id)
         })? as u32;
+        *pos_out = pos;
+        EM_CUR_HINT.with(|c| {
+            if let Ok(mut h) = c.try_borrow_mut() {
+                *h = EmCurHint {
+                    sec_p: sr.p.addr(),
+                    sec_arg: sr.arg.addr(),
+                    sec_off: sr.off,
+                    sec_len: sr.len,
+                    entries_off: hr.entries_off,
+                    nentries: hr.nentries,
+                    last_eid: entity_id,
+                    last_at: pos,
+                };
+            }
+        });
         Ok(())
     }
 }

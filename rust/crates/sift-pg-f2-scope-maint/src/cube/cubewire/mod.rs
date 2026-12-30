@@ -447,8 +447,10 @@ pub unsafe fn sift_rs_f2a_scube_write(
     unsafe { sift_rs_f2a_scube_write_ex(out, a, ptr::null_mut(), 2) }
 }
 pub mod dump;
+pub(crate) mod fold;
 pub(crate) mod read;
 pub(crate) use dump::scube_read_slice;
 pub use dump::*;
+pub(crate) use fold::scube_fold_bytes_into;
 pub use read::*;
 pub(crate) use read::{scube_read_ext_inner, scube_read_header_inner};

@@ -25,6 +25,11 @@ pub(crate) fn decode_ext_tail(
     }
 }
 use super::*;
+use core::cell::RefCell;
+
+sift_pg_base::pg_backend_local! {
+    static SCUBE_READ_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
 unsafe fn get_columns(
     c: &mut WireCurC,
     a: *mut SiftScopeCubeAccC,
@@ -344,15 +349,14 @@ pub(crate) unsafe fn scube_read_header_inner(
         if (len as usize) < size_of::<u16>() || off > slen || u64::from(len) > slen - off {
             return Ok(false);
         }
-        let mut flags = 0u16;
-        sift_f2a_bytes_read(s, off, 2, ptr::from_mut(&mut flags).cast())?;
+        let mut hbuf = [0u8; 32];
+        let take = (len as usize).min(hbuf.len());
+        sift_f2a_bytes_read(s, off, take as u64, hbuf.as_mut_ptr().cast())?;
+        let flags = u16::from_ne_bytes([hbuf[0], hbuf[1]]);
         if (flags & SIFT_SCUBE_COMPACT) != 0 {
             if (flags & !SIFT_SCUBE_KNOWN) != 0 || (flags & SIFT_SCUBE_LZ4) != 0 {
                 return Ok(false);
             }
-            let mut hbuf = [0u8; 32];
-            let take = (len as usize).min(hbuf.len());
-            sift_f2a_bytes_read(s, off, take as u64, hbuf.as_mut_ptr().cast())?;
             let mut c = WireCurC::from_raw(hbuf.as_ptr().add(2).cast::<c_char>(), take - 2);
             *h = SiftScopeCubeHeaderC::default();
             h.flags = flags;
@@ -394,7 +398,15 @@ pub(crate) unsafe fn scube_read_header_inner(
             if len < hsz {
                 return Ok(false);
             }
-            sift_f2a_bytes_read(s, off, u64::from(hsz), ptr::from_mut(h).cast())?;
+            if (hsz as usize) <= take {
+                sift_pg_base::guard::copy_opt(
+                    hbuf.as_ptr(),
+                    ptr::from_mut(h).cast::<u8>(),
+                    hsz as usize,
+                );
+            } else {
+                sift_f2a_bytes_read(s, off, u64::from(hsz), ptr::from_mut(h).cast())?;
+            }
             *hdr_len = hsz;
         }
         if (h.flags & !SIFT_SCUBE_KNOWN) != 0
@@ -546,7 +558,75 @@ pub(crate) unsafe fn scube_read_ext_inner(
         let read_tail = (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) != 0
             || (want_d != 0 && (h.flags & SIFT_SCUBE_DSET_FRAME) != 0);
         let view_len = if read_tail { len } else { h.comp_len };
-        let (owned, p) = crate::f2::cube::bytes_view(s, off + u64::from(hlen), u64::from(view_len))
+        let pay_off = off + u64::from(hlen);
+        // Fast prefix-read path for non-in-memory inline uncompressed cubes when
+        // only leaves or dim0 are needed: avoids reading/decompressing the unused
+        // tail of multi-dim cubes from chunked storage and avoids palloc/pfree.
+        if (*s).p.is_null()
+            && !read_tail
+            && (h.flags & (SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS))
+                == 0
+            && h.comp_len == h.raw_len
+            && (h.nrollups == 0 || !m.is_null())
+        {
+            let ndall = u32::from(h.ndims) + u32::from(h.nrollups);
+            let want_g = crate::f2::cube::extrema::need_group_mask(
+                need,
+                u32::from(h.ndims),
+                u32::from(h.nrollups),
+            );
+            let prefix_len = if want_g == 0 && h.raw_len > 4096 {
+                4096u32
+            } else if want_g == 1 && ndall > 1 && h.raw_len > 8192 {
+                8192u32
+            } else {
+                h.raw_len
+            };
+            let mut scratch = Vec::new();
+            let got = SCUBE_READ_SCRATCH.with(|cell| {
+                let mut guard = cell.try_borrow_mut();
+                let buf: &mut Vec<u8> = match guard.as_deref_mut() {
+                    Ok(v) => v,
+                    Err(_) => &mut scratch,
+                };
+                buf.resize(prefix_len as usize, 0);
+                sift_f2a_bytes_read(s, pay_off, u64::from(prefix_len), buf.as_mut_ptr())
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
+                if get_payload(
+                    buf.as_ptr().cast::<c_char>(),
+                    prefix_len,
+                    &h,
+                    a,
+                    m,
+                    want_d,
+                    need,
+                ) {
+                    return Ok(true);
+                }
+                if prefix_len < h.raw_len {
+                    buf.resize(h.raw_len as usize, 0);
+                    sift_f2a_bytes_read(
+                        s,
+                        pay_off + u64::from(prefix_len),
+                        u64::from(h.raw_len - prefix_len),
+                        buf.as_mut_ptr().add(prefix_len as usize),
+                    )
+                    .map_err(|e| crate::status_of(err, Err(e)))?;
+                    return Ok(get_payload(
+                        buf.as_ptr().cast::<c_char>(),
+                        h.raw_len,
+                        &h,
+                        a,
+                        m,
+                        want_d,
+                        need,
+                    ));
+                }
+                Ok(false)
+            })?;
+            return Ok(got);
+        }
+        let (owned, p) = crate::f2::cube::bytes_view(s, pay_off, u64::from(view_len))
             .map_err(|e| crate::status_of(err, Err(e)))?;
         let mut ok = if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             if h.comp_len == h.raw_len {

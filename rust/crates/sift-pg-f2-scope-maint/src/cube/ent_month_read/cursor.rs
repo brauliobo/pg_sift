@@ -15,14 +15,13 @@ fn em_next_entry(
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
     *found_out = false;
-    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
     while *at < hdr.nentries {
         unsafe {
-            sift_f2a_bytes_read(
+            read_em_entry_fast(
                 ptr::from_ref(&mv.raw().entity_month),
-                hdr.entries_off + u64::from(*at) * esz,
-                esz,
-                ptr::from_mut(e).cast(),
+                hdr.entries_off,
+                *at,
+                e,
             )
         }?;
         *at += 1;
@@ -64,32 +63,55 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
             month_lo,
             month_hi,
             |hdr, e| {
-                if !bytes_fit(
-                    &mr.entity_month,
-                    hdr.cubes_off + e.cube_off,
-                    u64::from(e.cube_len),
-                ) {
+                let em_sec = &mr.entity_month;
+                let cube_off = hdr.cubes_off + e.cube_off;
+                let cube_len = u64::from(e.cube_len);
+                if !bytes_fit(em_sec, cube_off, cube_len) {
                     return Ok(true);
                 }
-                let (owned, bytes) = crate::f2::cube::bytes_view(
-                    ptr::from_ref(&mr.entity_month),
-                    hdr.cubes_off + e.cube_off,
-                    u64::from(e.cube_len),
-                )?;
-                let mut c = SiftScopeCubeAccC::default();
-                let mut rok = false;
-                let r = sift_rs_f2a_scube_read_bytes(
-                    bytes, e.cube_len, &raw mut c, true, true, &mut rok,
-                );
-                pfree(owned);
-                r?;
-                if rok {
-                    if !any {
-                        *out = c;
-                        any = true;
-                    } else {
-                        em_merge_cube(out, &raw mut c)?;
+                let mut process_bytes = |bytes: *const c_char| -> Result<(), SiftError> {
+                    if any {
+                        if let Some(folded_ok) = scube_fold_bytes_into(bytes, e.cube_len, out) {
+                            if folded_ok {
+                                em_clear_leaf_top2(out);
+                            }
+                            return Ok(());
+                        }
                     }
+                    let mut c = SiftScopeCubeAccC::default();
+                    let mut rok = false;
+                    sift_rs_f2a_scube_read_bytes(
+                        bytes, e.cube_len, &raw mut c, true, true, &mut rok,
+                    )?;
+                    if rok {
+                        if !any {
+                            *out = c;
+                            any = true;
+                        } else {
+                            em_merge_cube(out, &raw mut c)?;
+                        }
+                    }
+                    Ok(())
+                };
+                if !em_sec.p.is_null() {
+                    process_bytes(em_sec.p.add(cube_off as usize))?;
+                } else {
+                    let mut fallback_buf = Vec::new();
+                    EM_CUBE_SCRATCH.with(|cell| {
+                        let mut guard = cell.try_borrow_mut();
+                        let buf: &mut Vec<u8> = match guard.as_deref_mut() {
+                            Ok(v) => v,
+                            Err(_) => &mut fallback_buf,
+                        };
+                        buf.resize(e.cube_len as usize, 0);
+                        sift_f2a_bytes_read(
+                            ptr::from_ref(em_sec),
+                            cube_off,
+                            cube_len,
+                            buf.as_mut_ptr(),
+                        )?;
+                        process_bytes(buf.as_ptr().cast::<c_char>())
+                    })?;
                 }
                 Ok(true)
             },
