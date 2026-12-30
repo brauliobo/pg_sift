@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     let idx_k = kk;
                     kk += 1;
                     if (0..nc).all(|c| ust[c * exact_cnt + idx_k] != 0) {
-                        slot = host.fill_unit(gr.isnull, lead_val, &uv, &ust, exact_cnt, idx_k);
+                        slot = host.fill_unit(gr.isnull, lead_val, &uv, &ust, exact_cnt, idx_k)?;
                     }
                 }
                 if need_row && slot.is_null() {

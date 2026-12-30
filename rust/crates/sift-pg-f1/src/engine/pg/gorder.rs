@@ -412,10 +412,10 @@ impl WalkHost {
         ust_sl: &[u8],
         m: usize,
         kk: usize,
-    ) -> *mut HostSlot {
+    ) -> Result<*mut HostSlot, SiftError> {
         unsafe {
-            let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.uslot);
-            let _ = rs.try_call();
+            let rs =
+                pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.uslot).try_run()?;
             let vals: *mut usize = rs.p1.cast();
             let nulls: *mut bool = rs.p2.cast();
             let natts = rs.i32s_2 as usize;
@@ -437,10 +437,9 @@ impl WalkHost {
                         key_datum(uc.typid, uv_sl[at])
                     };
                 }
-                let mut rsv =
-                    pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.uslot, b2: true);
-                let _ = rsv.try_call();
-                self.uslot.cast()
+                pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: self.uslot, b2: true)
+                    .try_run()?;
+                Ok(self.uslot.cast())
             }
         }
     }
