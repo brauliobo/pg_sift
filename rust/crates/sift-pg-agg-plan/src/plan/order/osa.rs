@@ -41,11 +41,11 @@ unsafe extern "C" fn drop_osa_mode_cb(p: *mut c_void) {
 unsafe extern "C" fn drop_osa_ship_cb(p: *mut c_void) {
     unsafe { osa_ship_drop_inner(p.cast()) };
 }
-struct ModeCbCtx {
+struct ModeCbCtx<'a> {
     m: *mut RsAggMode,
     agen: *mut sift_abi::PgNode,
     ga: *mut sift_abi::PgNode,
-    accs: *mut *mut CAggAcc,
+    accs: &'a [*mut CAggAcc],
 }
 #[inline]
 fn mode_canonical(m: &RsAggMode, v: usize) -> usize {
@@ -65,7 +65,7 @@ unsafe extern "C" fn mode_cb(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let ctx = &*arg.cast::<ModeCbCtx>();
+            let ctx = &*arg.cast::<ModeCbCtx<'_>>();
             let (m, mut res) = (&*ctx.m, 0u64);
             match op {
                 OSA_MODE_HASH => {
@@ -103,7 +103,7 @@ unsafe extern "C" fn mode_cb(
                     ca::weighted(false, c, ctx.ga, b, a as u32)?;
                 }
                 OSA_MODE_KEEP => {
-                    let acc = *ctx.accs.add(a as usize);
+                    let acc = ctx.accs[a as usize];
                     ca::keep(ctx.agen, ctx.ga, acc.cast(), b)?;
                 }
                 _ => {}
@@ -155,25 +155,26 @@ pub fn mode_free_res(m: *mut RsAggMode) {
         if m.is_null() {
             return;
         }
-        let (own, cx) = ((*m).own, (*m).cx);
+        let mode = &*m;
+        let (own, cx) = (mode.own, mode.cx);
         owned_drop(own);
         sift_r3_mcxt_delete(cx);
         pg_free(m.cast());
     }
 }
-fn mode_context(ga: *mut sift_abi::PgNode) -> Result<ModeCbCtx, SiftError> {
+fn mode_context(ga: *mut sift_abi::PgNode) -> Result<ModeCbCtx<'static>, SiftError> {
     Ok(ModeCbCtx {
         m: ga_mode_info(ga.cast())?.arg1.cast(),
         agen: ptr::null_mut(),
         ga,
-        accs: ptr::null_mut(),
+        accs: &[],
     })
 }
 fn mode_spill_res(ga: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
         let mut ctx = mode_context(ga)?;
         let m = ctx.m;
-        let tbl = (*m).tbl;
+        let tbl = (&*m).tbl;
         (osa_mode_spill_run(tbl.cast(), (&raw mut ctx).cast(), mode_cb))?;
         mode_free_res(m);
         ca::gen_info(false, 2, ga, ptr::null_mut(), 0)?;
@@ -189,7 +190,7 @@ pub fn mode_take_count_res(
     unsafe {
         let mut ctx = mode_context(ga)?;
         let m = ctx.m;
-        let (tbl, mut kept) = ((*m).tbl, false);
+        let (tbl, mut kept) = ((&*m).tbl, false);
         (osa_mode_count_run(
             tbl.cast(),
             (&raw mut ctx).cast(),
@@ -221,9 +222,9 @@ pub unsafe fn agg_mode_finish(
             m,
             agen: agen.cast(),
             ga: ga.cast(),
-            accs,
+            accs: opt_slice(accs, nsid as usize),
         };
-        let tbl = (*m).tbl;
+        let tbl = (&*m).tbl;
         osa_mode_finish_run(tbl.cast(), (&raw mut ctx).cast(), mode_cb, nsid)
     }
 }
@@ -334,12 +335,12 @@ pub unsafe fn agg_osa_put(
 ) -> Result<bool, SiftError> {
     unsafe {
         let info = ga_mode_info(ga)?;
-        let (h, header) = (&mut *info.arg2.cast::<RsOsaHeld>(), (*buf).len);
+        let (h, header) = (&mut *info.arg2.cast::<RsOsaHeld>(), (&*buf).len);
         let mut file = 0i32;
         let mut off = 0i64;
         let mut left = 0u64;
         if !osa_ship_pos_get_inner(h.rs.cast(), sid, &mut file, &mut off, &mut left) {
-            (*out).v1 = 0;
+            (&mut *out).v1 = 0;
             return Ok(false);
         }
         sift_pg_base::c::buffile_seek(h.pairs, file, off, 0)?;
@@ -362,11 +363,11 @@ pub unsafe fn agg_osa_put(
             let room = crate::plan::node::direct::hbytes_room_raw(buf.cast(), u64::from(len))?;
             {
                 sift_pg_base::c::buffile_read_exact(h.pairs, room.cast::<u8>(), len as usize)?;
-                (*buf).len += len as usize;
+                (&mut *buf).len += len as usize;
             }
             npairs += 1;
             left -= 1;
-            if left == 0 || ((*buf).len - header) >= OSA_RECORD_BYTES {
+            if left == 0 || ((&*buf).len - header) >= OSA_RECORD_BYTES {
                 break;
             }
         }
@@ -374,9 +375,9 @@ pub unsafe fn agg_osa_put(
         {
             buffile_tell(h.pairs, &mut file, &mut no);
             osa_ship_pos_set_inner(h.rs.cast(), sid, file, no, left, true);
-            let dst = (*buf).buf.add(header);
+            let dst = (&*buf).buf.add(header);
             sift_pg_base::guard::copy_opt((&raw const npairs).cast::<u8>(), dst, 4);
-            (*out).v1 = 1;
+            (&mut *out).v1 = 1;
         }
         Ok(left > 0)
     }
@@ -391,7 +392,7 @@ pub unsafe fn agg_osa_take(
         let info = ga_mode_info(ga)?;
         let ginfo = ca::gen_info(true, 0, agen.cast(), ptr::null_mut(), 0)?;
         let (tmp_ec, tmp_ptm) = (ginfo.arg2, ginfo.arg3);
-        let mut v1 = ((*dst).v1) as u64;
+        let mut v1 = (&*dst).v1 as u64;
         let (mut nsid, mut sid) = (info.oid5, 0u32);
         let npairs = osa_ship_take_hdr_inner(
             opt_slice(tail.cast::<u8>(), 4),
@@ -399,7 +400,7 @@ pub unsafe fn agg_osa_take(
             &mut nsid,
             &mut sid,
         );
-        (*dst).v1 = v1 as i64;
+        (&mut *dst).v1 = v1 as i64;
         ca::gen_info(false, 4, ga.cast(), ptr::null_mut(), nsid)?;
         tail = tail.add(4);
         for _ in 0..npairs {
@@ -416,7 +417,7 @@ pub unsafe fn agg_osa_take(
                 let (_, val_u64, _) =
                     ca::serialize(false, tail.add(12) as *mut sift_abi::PgNode, 0, 0, 1)?;
                 let value = val_u64 as usize;
-                (*dst).aux += count;
+                (&mut *dst).aux += count;
                 let cur_mode = ga_mode_info(ga)?.arg1;
                 let taken = if !cur_mode.is_null() {
                     mode_take_count_res(ga.cast(), sid, value, count)?

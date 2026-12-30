@@ -2,6 +2,7 @@ pub use self::{
     qual_promote_op_ok as sift_rs_qual_promote_op_ok,
     qual_promote_saop_ok as sift_rs_qual_promote_saop_ok,
 };
+use crate::plan::bridge::support::initialized_slot;
 use crate::plan::pb::misc::sift_text_qual_holds;
 use sift_abi::agg::SVEC_DICT32;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
@@ -71,16 +72,11 @@ pub unsafe fn apply_bq_text_qual(
                 let holds = if is_dict {
                     let d = &*vec_r.dict.cast::<CSiftGranuleDict>();
                     let c = core::ptr::read_unaligned(vec_r.data.cast::<u32>().add(row)) as usize;
-                    let off0 = *d.off.add(c);
-                    let off1 = *d.off.add(c + 1);
-                    sift_text_qual_holds(
-                        q.cast(),
-                        d.bytes.add(off0 as usize).cast::<u8>(),
-                        off1 - off0,
-                    )
+                    let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
+                    sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
                 } else {
                     {
-                        let sv = &*vec_r.data.cast::<CSiftStrView>().add(row);
+                        let sv = initialized_slot(vec_r.data.cast::<CSiftStrView>(), row);
                         let bytes = sv.as_bytes();
                         sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
                     }

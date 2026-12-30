@@ -33,7 +33,7 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn pipe_level_of_direct(p: *mut CSiftAggPipe, l: c_int) -> *mut CSiftAggPipeBatch {
     unsafe {
-        let cur = *(*p).lvl.as_ptr().add(l as usize);
+        let cur = (&*p).lvl[l as usize];
         if !cur.is_null() {
             return cur;
         }
@@ -213,15 +213,16 @@ impl PipeHost for PipeBridge {
         unsafe {
             let p = self.pipe;
             let b = pipe_level_of_direct(p, 0);
+            let batch = &mut *b;
             let nfact = self.p().nfact.max(0) as usize;
             let (fptrs, dst) = (
                 opt_slice(fact as *const *const CSiftVec, nfact),
-                opt_slice_mut((*b).vec, nfact),
+                opt_slice_mut(batch.vec, nfact),
             );
             for i in 0..nfact {
                 dst[i] = *fptrs[i];
             }
-            (*b).bs = bs as *mut CSiftBatchSel;
+            batch.bs = bs as *mut CSiftBatchSel;
             Ok(b as usize)
         }
     }
@@ -306,7 +307,9 @@ impl PipeHost for PipeBridge {
         unsafe {
             let batch = &mut *(b as *mut CSiftAggPipeBatch);
             let bs = &mut *batch.bs;
-            let row_ptr = (*batch.vec.add(slot)).data.cast::<i64>();
+            let row_ptr = opt_slice(batch.vec, p.nslots as usize)[slot]
+                .data
+                .cast::<i64>();
             let rows = opt_slice(row_ptr, bs.n_raw as usize);
             let seen = opt_slice_mut(p.semi_seen, VEC_WORDS);
             let (active, all) = semi_once_filter(&mut bs.mask, bs.n_raw, rows, seen);
@@ -342,18 +345,19 @@ impl PipeHost for PipeBridge {
             let bs = &mut *batch.bs;
             let fslot = p.fslot[d][0] as usize;
             let found_slot = p.found_slot[d] as usize;
+            let vectors = opt_slice_mut(batch.vec, p.nslots as usize);
             sift_agg_found_apply(
                 p.found[d].cast(),
-                &*batch.vec.add(found_slot),
-                &*batch.vec.add(fslot),
+                &vectors[found_slot],
+                &vectors[fslot],
                 &mut *bs,
             );
-            let npay = (*(*p.spec).ext).dim[d].npay.max(0) as usize;
+            let spec = &*p.spec;
+            let ext = &*spec.ext;
+            let npay = ext.dim[d].npay.max(0) as usize;
             let pay0 = p.pay_slot[d] as usize;
-            let src_vec = *batch.vec.add(fslot);
-            for c in 0..npay {
-                *batch.vec.add(pay0 + c) = src_vec;
-            }
+            let src_vec = vectors[fslot];
+            vectors[pay0..pay0 + npay].fill(src_vec);
             update_bs_count(bs)
         }
     }
@@ -361,8 +365,9 @@ impl PipeHost for PipeBridge {
         let p = self.pipe;
         unsafe {
             let batch = b as *mut CSiftAggPipeBatch;
-            let n = u32::from((*(*batch).bs).n_raw);
-            sift_agg_pipe_null_payload(p, d as i32, (*p).dim[d], batch, n);
+            let selection = &*(&*batch).bs;
+            let n = u32::from(selection.n_raw);
+            sift_agg_pipe_null_payload(p, d as i32, self.p().dim[d], batch, n);
         }
     }
     fn probe_prepare(&mut self, d: usize, b: usize) -> Result<(usize, u16), Self::Err> {
@@ -375,9 +380,9 @@ impl PipeHost for PipeBridge {
                 (
                     bs.n_raw,
                     bs.mask.as_ptr(),
-                    ((*dim).shape.nkeys.max(0) as usize).min(SIFT_STAR_MAX_KEYS),
-                    (*pipe_ptr).nparts[d],
-                    (*pipe_ptr).part[d],
+                    ((&*dim).shape.nkeys.max(0) as usize).min(SIFT_STAR_MAX_KEYS),
+                    self.p().nparts[d],
+                    self.p().part[d],
                     batch.vec,
                 )
             };
@@ -410,7 +415,7 @@ impl PipeHost for PipeBridge {
                         let w = (r >> 6) as usize;
                         let bit = 1u64 << (r & 63);
                         if (bs.mask[w] & bit) != 0
-                            && sift_star_probe_part(&(*dim).shape, pr_ptr, r, nparts) != part
+                            && sift_star_probe_part(&(&*dim).shape, pr_ptr, r, nparts) != part
                         {
                             bs.mask[w] &= !bit;
                         }
@@ -447,11 +452,11 @@ impl PipeHost for PipeBridge {
                 p.r#match
             };
             sift_star_apply(dim, match_ptr, ptr::null(), bs.n_raw, bs.mask.as_mut_ptr());
-            if !(*dim).matched.is_null() {
+            if !(&*dim).matched.is_null() {
                 sift_agg_lookup_mark(&*dim, opt_slice(match_ptr, u32::from(bs.n_raw) as usize));
             }
             let active = update_bs_count(bs);
-            if active == 0 || mode_only_marks((*dim).shape.mode as i32) {
+            if active == 0 || mode_only_marks((&*dim).shape.mode as i32) {
                 return false;
             }
             sift_agg_pipe_gather_payload(
@@ -485,7 +490,7 @@ impl PipeHost for PipeBridge {
         let cur_ptr = &mut self.cursors[cur_tok] as *mut CSiftStarCursor;
         unsafe {
             let p = &*pipe_ptr;
-            let pr_n = (*pr_ptr).n;
+            let pr_n = self.probes[probe_tok].n;
             while !sift_star_cursor_done(&*cur_ptr, pr_n) {
                 let m = sift_star_expand(
                     dim,
@@ -500,10 +505,10 @@ impl PipeHost for PipeBridge {
                     return (0, 0);
                 }
                 if mark_and_skip {
-                    if !(*dim).matched.is_null() {
+                    if !(&*dim).matched.is_null() {
                         sift_agg_lookup_mark(&*dim, opt_slice(p.dim_row, m as usize));
                     }
-                    if mode_only_marks((*dim).shape.mode as i32) {
+                    if mode_only_marks((&*dim).shape.mode as i32) {
                         continue;
                     }
                 }
@@ -595,21 +600,25 @@ impl PipeHost for PipeBridge {
         let pipe_ptr = self.pipe;
         let dim = dim_ptr as *const CSiftStarDim;
         unsafe {
-            let p = &*pipe_ptr;
-            let m = sift_agg_lookup_unmatched(&*dim, next_pos, p.dim_row, VEC_LEN as u32);
+            let dim_row = self.p().dim_row;
+            let m = sift_agg_lookup_unmatched(&*dim, next_pos, dim_row, VEC_LEN as u32);
             if m == 0 {
                 return 0;
             }
             let nb = pipe_level_of_direct(pipe_ptr, (d + 1) as i32);
+            let p = self.p();
             let pay_d = p.pay_slot[d].max(0) as usize;
+            let batch = &mut *nb;
+            let data = opt_slice(batch.data, pay_d);
+            let vectors = opt_slice_mut(batch.vec, pay_d);
             let types = opt_slice(p.r#type, pay_d);
             for (s, &ty) in types.iter().enumerate() {
-                let valid = (*nb).valid.add(s * VEC_WORDS);
+                let valid = batch.valid.add(s * VEC_WORDS);
                 sift_pg_base::guard::opt_slice_mut(valid, VEC_WORDS).fill(0);
-                let data_ptr = *(*nb).data.add(s);
+                let data_ptr = data[s];
                 let w = sift_gather_width(ty);
                 sift_pg_base::guard::opt_slice_mut(data_ptr.cast::<u8>(), VEC_LEN * w).fill(0);
-                *(*nb).vec.add(s) = CSiftVec {
+                vectors[s] = CSiftVec {
                     data: data_ptr.cast(),
                     valid,
                     nan: ptr::null_mut(),
@@ -625,12 +634,13 @@ impl PipeHost for PipeBridge {
                     typbyval: false,
                 };
             }
-            sift_agg_pipe_gather_payload(pipe_ptr, d as i32, dim, nb, p.dim_row, m);
-            fill_active_mask(&mut (*nb).own.mask, m);
-            (*nb).own.n_raw = m as u16;
-            (*nb).own.n_active = m as u16;
-            (*nb).own.all_active = true;
-            (*nb).own.has_sel = false;
+            sift_agg_pipe_gather_payload(pipe_ptr, d as i32, dim, nb, dim_row, m);
+            let own = &mut (&mut *nb).own;
+            fill_active_mask(&mut own.mask, m);
+            own.n_raw = m as u16;
+            own.n_active = m as u16;
+            own.all_active = true;
+            own.has_sel = false;
             nb as usize
         }
     }

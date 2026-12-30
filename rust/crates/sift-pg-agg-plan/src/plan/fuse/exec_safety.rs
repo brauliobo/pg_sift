@@ -189,11 +189,8 @@ fn cols_may_raise(
         if child.is_null() || col_idx.is_null() || ops.is_null() {
             return Ok(true);
         }
-        for (i, &att) in (guard::opt_slice(col_idx, ncols.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
-            let op = *ops.add(i);
+        let cols = guard::opt_slice(col_idx, ncols as usize);
+        for (&att, &op) in cols.iter().zip(guard::opt_slice(ops, cols.len())) {
             let (ok, typ) = ca::target_info(3, child.cast_mut(), i32::from(att))?;
             if !ok || win_op_raises(op)? || type_user_compared(typ)? {
                 return Ok(true);
@@ -503,7 +500,7 @@ impl FusePlanHost for RsFusePlanHost {
                         if bad {
                             break;
                         }
-                        let hop = unsafe { *hops.add(i) };
+                        let hop = unsafe { guard::opt_slice(hops, nkeys as usize)[i] };
                         let et = native_ast::expr_type(e as *const _)? as u32;
                         if win_op_raises(hop)? || type_user_compared(et)? {
                             bad = true;

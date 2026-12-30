@@ -273,7 +273,7 @@ impl CardStatsSource for BorrowedCardStatsView<'_> {
                     && !cp.is_null()
                     && g < self.sample.len()
                 {
-                    map_zone(unsafe { *cp.add(g) })
+                    map_zone(unsafe { sift_pg_base::guard::opt_slice(cp, self.sample.len())[g] })
                 } else {
                     CardZone::UNBOUNDED
                 }

@@ -217,9 +217,9 @@ pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
             })?;
             let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
             let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
-            let f = fifo.cast::<stream_exec::CSiftAggFifo>();
-            (*f).row_cx = rcx;
-            (*f).store = ts.cast();
+            let f = &mut *fifo.cast::<stream_exec::CSiftAggFifo>();
+            f.row_cx = rcx;
+            f.store = ts.cast();
             Ok(())
         })();
         drop(_old_mcxt);
@@ -362,8 +362,8 @@ pub(crate) fn overflow_error(wide: bool) -> Result<(), SiftError> {
 #[inline]
 pub(crate) fn group_gen_combine(g: Ptr, idx: i32, dst: Ptr, src: Ptr) -> Result<(), SiftError> {
     unsafe {
-        let g = g.cast::<CSiftAggGroup>();
-        c_try(|| agg_gen_combine((*g).r#gen.cast(), idx, dst.cast(), src.cast_const().cast()))
+        let g = &*g.cast::<CSiftAggGroup>();
+        c_try(|| agg_gen_combine(g.r#gen.cast(), idx, dst.cast(), src.cast_const().cast()))
     }
 }
 
@@ -374,7 +374,8 @@ pub(crate) fn group_init_extras(g: Ptr) -> Result<(), SiftError> {
         c_try(|| {
             group_dist_init(gp);
             crate::hooks::group_filter_init(g.cast());
-            crate::hooks::sift_hbytes_init(&raw mut (*gp).kbuf, (*gp).cx);
+            let group = &mut *gp;
+            crate::hooks::sift_hbytes_init(&raw mut group.kbuf, group.cx);
         })
     }
 }
@@ -383,8 +384,9 @@ pub(crate) fn group_init_extras(g: Ptr) -> Result<(), SiftError> {
 pub(crate) fn group_init_gen(g: Ptr, spec: Ptr) -> Result<(), SiftError> {
     unsafe {
         let gp = g.cast::<CSiftAggGroup>();
-        (*gp).r#gen =
-            c_try(|| agg_gen_new(spec.cast_const().cast(), (*gp).cx.cast(), (*gp).budget))?.cast();
+        let group = &mut *gp;
+        group.r#gen =
+            c_try(|| agg_gen_new(spec.cast_const().cast(), group.cx.cast(), group.budget))?.cast();
         Ok(())
     }
 }
@@ -395,7 +397,8 @@ pub(crate) fn group_finish(g: Ptr, gen_only: bool) -> Result<(), SiftError> {
         let gp = g.cast::<CSiftAggGroup>();
         c_try(|| {
             if gen_only {
-                agg_gen_finish((*gp).r#gen.cast(), g.cast());
+                let generator = (&*gp).r#gen;
+                agg_gen_finish(generator.cast(), g.cast());
             } else {
                 group_bulk_settle(gp);
                 group_sets_settle(gp);
@@ -407,12 +410,12 @@ pub(crate) fn group_finish(g: Ptr, gen_only: bool) -> Result<(), SiftError> {
 #[inline]
 pub(crate) fn group_gen_cleanup(g: Ptr, free: bool) -> Result<(), SiftError> {
     unsafe {
-        let gp = g.cast::<CSiftAggGroup>();
+        let gp = &*g.cast::<CSiftAggGroup>();
         c_try(|| {
             if free {
-                agg_gen_free((*gp).r#gen.cast());
+                agg_gen_free(gp.r#gen.cast());
             } else {
-                agg_gen_unbound((*gp).r#gen.cast());
+                agg_gen_unbound(gp.r#gen.cast());
             }
         })
     }
@@ -451,7 +454,7 @@ pub(crate) fn ht_init_radix(ht: Ptr, shape: Ptr, cap: u32) -> Result<(), SiftErr
         let sh = &*shape.cast::<CSiftRadixShape>();
         c_try(|| {
             crate::hooks::sift_ht_init_ex(h, cap, sh.wide_key, sh.ext_stride, sh.ext_dist_off);
-            (*h).inline_ext = sh.inline_ext;
+            (&mut *h).inline_ext = sh.inline_ext;
         })
     }
 }
@@ -566,10 +569,10 @@ pub(crate) fn ht_upsert_wide_lazy(
 ) -> Result<(Ptr, bool), SiftError> {
     let mut inserted = false;
     let slot = unsafe {
-        let sp = set.cast::<CAggSet>();
+        let sp = &mut *set.cast::<CAggSet>();
         c_try(|| {
             sift_ht_upsert_wide_lazy(
-                &raw mut (*sp).ht,
+                &raw mut sp.ht,
                 hash,
                 kdata.cast_const().cast(),
                 klen,
@@ -585,32 +588,32 @@ pub(crate) fn ht_upsert_wide_lazy(
 #[inline]
 pub(crate) fn ht_reserve_batch(set: Ptr, n: u32) -> Result<(), SiftError> {
     unsafe {
-        let sp = set.cast::<CAggSet>();
-        c_try(|| sift_ht_reserve_batch(&raw mut (*sp).ht, n))
+        let sp = &mut *set.cast::<CAggSet>();
+        c_try(|| sift_ht_reserve_batch(&raw mut sp.ht, n))
     }
 }
 
 #[inline]
 pub(crate) fn ht_upsert_batch(g: Ptr, set: Ptr, n: u16) -> Result<(), SiftError> {
     unsafe {
-        let gp = g.cast::<CSiftAggGroup>();
-        let sp = set.cast::<CAggSet>();
+        let gp = &mut *g.cast::<CSiftAggGroup>();
+        let sp = &mut *set.cast::<CAggSet>();
         c_try(|| {
-            if !(*sp).tlht.is_null() {
+            if !sp.tlht.is_null() {
                 sift_tlht_upsert_batch(
-                    (*sp).tlht.cast(),
-                    (*gp).hash.as_ptr(),
-                    (*gp).ikey.as_ptr().cast(),
+                    sp.tlht.cast(),
+                    gp.hash.as_ptr(),
+                    gp.ikey.as_ptr().cast(),
                     u32::from(n),
-                    (*gp).slots.as_mut_ptr(),
+                    gp.slots.as_mut_ptr(),
                 );
             } else {
                 sift_ht_upsert_batch(
-                    &raw mut (*sp).ht,
-                    (*gp).hash.as_ptr(),
-                    (*gp).ikey.as_ptr(),
+                    &raw mut sp.ht,
+                    gp.hash.as_ptr(),
+                    gp.ikey.as_ptr(),
                     u32::from(n),
-                    (*gp).slots.as_mut_ptr(),
+                    gp.slots.as_mut_ptr(),
                 );
             }
         })
@@ -620,16 +623,16 @@ pub(crate) fn ht_upsert_batch(g: Ptr, set: Ptr, n: u16) -> Result<(), SiftError>
 #[inline]
 pub(crate) fn str_batch_upsert(g: Ptr, set: Ptr, keyvec: Ptr, n: u16) -> Result<(), SiftError> {
     unsafe {
-        let gp = g.cast::<CSiftAggGroup>();
-        let sp = set.cast::<CAggSet>();
+        let gp = &mut *g.cast::<CSiftAggGroup>();
+        let sp = &mut *set.cast::<CAggSet>();
         c_try(|| {
             sift_str_batch_upsert(
-                &raw mut (*sp).ht,
+                &raw mut sp.ht,
                 keyvec.cast(),
-                (*gp).sel.as_ptr(),
+                gp.sel.as_ptr(),
                 n,
-                (*gp).hash.as_mut_ptr(),
-                (*gp).slots.as_mut_ptr(),
+                gp.hash.as_mut_ptr(),
+                gp.slots.as_mut_ptr(),
             )
         })
     }
@@ -638,16 +641,16 @@ pub(crate) fn str_batch_upsert(g: Ptr, set: Ptr, keyvec: Ptr, n: u16) -> Result<
 #[inline]
 pub(crate) fn ht_presize(set: Ptr, cap: u32) -> Result<(), SiftError> {
     unsafe {
-        let sp = set.cast::<CAggSet>();
-        c_try(|| sift_ht_presize(&raw mut (*sp).ht, cap))
+        let sp = &mut *set.cast::<CAggSet>();
+        c_try(|| sift_ht_presize(&raw mut sp.ht, cap))
     }
 }
 
 #[inline]
 pub(crate) fn wide_batch_init(g: Ptr, n: u16) -> Result<(), SiftError> {
     unsafe {
-        let gp = g.cast::<CSiftAggGroup>();
-        c_try(|| sift_wide_batch_init(&raw mut (*gp).wb, (*gp).cx, n))
+        let gp = &mut *g.cast::<CSiftAggGroup>();
+        c_try(|| sift_wide_batch_init(&raw mut gp.wb, gp.cx, n))
     }
 }
 
@@ -655,20 +658,20 @@ pub(crate) fn wide_batch_init(g: Ptr, n: u16) -> Result<(), SiftError> {
 pub(crate) fn wide_dict_upsert(g: Ptr, set: Ptr, keyvec: Ptr, n: u16) -> Result<bool, SiftError> {
     let mut handled = false;
     unsafe {
-        let gp = g.cast::<CSiftAggGroup>();
-        let sp = set.cast::<CAggSet>();
+        let gp = &mut *g.cast::<CSiftAggGroup>();
+        let sp = &mut *set.cast::<CAggSet>();
         call_host(|err| {
             sift_rs_wide_dict_upsert(SiftRsWideDictUpsertArgs {
-                wb: &raw mut (*gp).wb,
-                cx: (*gp).cx,
-                ht: &raw mut (*sp).ht,
-                kidx: (*sp).kidx.as_ptr(),
-                nk: (*sp).nk,
+                wb: &raw mut gp.wb,
+                cx: gp.cx,
+                ht: &raw mut sp.ht,
+                kidx: sp.kidx.as_ptr(),
+                nk: sp.nk,
                 keyvec: keyvec.cast(),
-                sel: (*gp).sel.as_ptr(),
+                sel: gp.sel.as_ptr(),
                 n,
-                hash: (*gp).hash.as_mut_ptr(),
-                slots: (*gp).slots.as_mut_ptr(),
+                hash: gp.hash.as_mut_ptr(),
+                slots: gp.slots.as_mut_ptr(),
                 handled_out: &mut handled,
                 err,
             })
@@ -685,15 +688,15 @@ pub(crate) fn wide_batch_build_upsert(
     n: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let gp = g.cast::<CSiftAggGroup>();
-        let sp = set.cast::<CAggSet>();
+        let gp = &mut *g.cast::<CSiftAggGroup>();
+        let sp = &mut *set.cast::<CAggSet>();
         call_host(|err| {
             let st = sift_rs_wide_batch_build(
-                &raw mut (*gp).wb,
-                (*sp).kidx.as_ptr(),
-                (*sp).nk,
+                &raw mut gp.wb,
+                sp.kidx.as_ptr(),
+                sp.nk,
                 keyvec.cast(),
-                (*gp).sel.as_ptr(),
+                gp.sel.as_ptr(),
                 n,
                 err,
             );
@@ -701,10 +704,10 @@ pub(crate) fn wide_batch_build_upsert(
                 return st;
             }
             sift_rs_wide_batch_upsert(
-                &raw mut (*sp).ht,
-                &raw mut (*gp).wb,
+                &raw mut sp.ht,
+                &raw mut gp.wb,
                 n,
-                (*gp).slots.as_mut_ptr(),
+                gp.slots.as_mut_ptr(),
                 err,
             )
         })
@@ -839,7 +842,7 @@ pub(crate) fn cohort_info(state: Ptr, cohort: Ptr) -> (Ptr, i32, bool) {
     unsafe {
         let st = agg_state_tail(state.cast());
         let c = &mut *cohort.cast::<fuse_scope::CSiftAggFuseCohort>();
-        let unnest = !(*st.spec).ext.is_null() && (*(*st.spec).ext).unnest;
+        let unnest = (&*st.spec).ext.as_ref().is_some_and(|ext| ext.unnest);
         ((&raw mut c.budget).cast(), c.narms, unnest)
     }
 }
@@ -848,7 +851,9 @@ pub(crate) fn cohort_info(state: Ptr, cohort: Ptr) -> (Ptr, i32, bool) {
 pub(crate) fn cohort_arm_owner(cohort: Ptr, idx: i32) -> Ptr {
     unsafe {
         let arms = scope::cohort_arms_ptr(cohort.cast());
-        ((*(*arms.add(idx as usize))).owner).cast()
+        let count = (&*cohort.cast::<fuse_scope::CSiftAggFuseCohort>()).narms;
+        let arm = sift_pg_base::guard::opt_slice(arms, count as usize)[idx as usize];
+        (&*arm).owner.cast()
     }
 }
 
@@ -872,6 +877,6 @@ pub(crate) fn state_attach_cohort(state: Ptr, gcx: Ptr, budget: Ptr, group: Ptr)
 #[inline]
 pub(crate) fn cohort_mark_ran(cohort: Ptr) {
     unsafe {
-        (*cohort.cast::<fuse_scope::CSiftAggFuseCohort>()).ran = true;
+        (&mut *cohort.cast::<fuse_scope::CSiftAggFuseCohort>()).ran = true;
     }
 }

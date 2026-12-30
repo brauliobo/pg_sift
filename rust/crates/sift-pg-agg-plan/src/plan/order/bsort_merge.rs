@@ -16,6 +16,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::check_interrupts;
 use sift_planner::sort_layout::{
@@ -60,7 +61,7 @@ pub unsafe fn read_pod<T>(file: *mut sift_abi::HostBufFile, out: &mut T) -> Resu
     unsafe {
         host_result!(sift_host_buffile_read_exact(
             file,
-            ptr::addr_of_mut!(*out).cast::<u8>(),
+            ptr::from_mut(out).cast::<u8>(),
             size_of::<T>(),
         ))
     }
@@ -69,7 +70,7 @@ unsafe fn write_pod<T>(file: *mut sift_abi::HostBufFile, val: &T) -> Result<(), 
     unsafe {
         host_result!(sift_host_buffile_write(
             file,
-            ptr::addr_of!(*val).cast::<u8>(),
+            ptr::from_ref(val).cast::<u8>(),
             size_of::<T>(),
         ))
     }
@@ -136,7 +137,7 @@ pub unsafe fn bsort_spill_current_run(s: &mut CSiftBlockSort) -> Result<(), Sift
         let mut tape = s.tape;
         start_run(s, &tape);
         let mut out_run = s.output;
-        for &e in sift_pg_base::guard::opt_slice(s.entries, emit_n.max(0) as usize) {
+        for &e in opt_slice(s.entries, emit_n.max(0) as usize) {
             write_run_record(
                 s.is_tuple,
                 &mut tape,
@@ -162,7 +163,7 @@ pub unsafe fn bsort_try_prune_bound(s: &mut CSiftBlockSort) -> Result<bool, Sift
         }
         bsort_sort_in_memory(s)?;
         let (keep, mut need) = (s.bound as u64, 0u64);
-        for &e in sift_pg_base::guard::opt_slice(s.entries, keep.max(0) as usize) {
+        for &e in opt_slice(s.entries, keep.max(0) as usize) {
             need += maxalign(u64::from(e.len_flags & BSORT_LEN_MASK));
         }
         let new_cap = need.max(BSORT_INIT_ARENA);
@@ -171,8 +172,7 @@ pub unsafe fn bsort_try_prune_bound(s: &mut CSiftBlockSort) -> Result<bool, Sift
         }
         let new_arena = bsort_alloc_in_cx(s, new_cap as usize, false)?;
         let mut off = 0u64;
-        for i in 0..keep {
-            let e = &mut *s.entries.add(i as usize);
+        for e in opt_slice_mut(s.entries, keep as usize) {
             let len = e.len_flags & BSORT_LEN_MASK;
             if len > 0 {
                 sift_pg_base::guard::copy_opt(
@@ -194,7 +194,7 @@ pub unsafe fn bsort_try_prune_bound(s: &mut CSiftBlockSort) -> Result<bool, Sift
 }
 unsafe fn mrun_fill(s: &mut CSiftBlockSort, idx: usize) -> Result<(), SiftError> {
     unsafe {
-        let r = &mut *s.mruns.add(idx);
+        let r = &mut opt_slice_mut(s.mruns, s.nmruns as usize)[idx];
         let want = u64::from(r.buf_cap).min(r.run.bytes) as u32;
         r.buf_pos = 0;
         if want == 0 {
@@ -228,13 +228,13 @@ unsafe fn mrun_read_bytes(
     unsafe {
         while n > 0 {
             let avail = {
-                let r = &*s.mruns.add(idx);
+                let r = &opt_slice(s.mruns, s.nmruns as usize)[idx];
                 r.buf_len - r.buf_pos
             };
             let avail = if avail == 0 {
                 mrun_fill(s, idx)?;
                 let a2 = {
-                    let r = &*s.mruns.add(idx);
+                    let r = &opt_slice(s.mruns, s.nmruns as usize)[idx];
                     r.buf_len - r.buf_pos
                 };
                 if a2 == 0 {
@@ -248,7 +248,7 @@ unsafe fn mrun_read_bytes(
             };
             let take = n.min(avail);
             {
-                let r = &mut *s.mruns.add(idx);
+                let r = &mut opt_slice_mut(s.mruns, s.nmruns as usize)[idx];
                 sift_pg_base::guard::copy_opt(r.buf.add(r.buf_pos as usize), dst, take as usize);
                 r.buf_pos += take;
                 dst = dst.add(take as usize);
@@ -280,7 +280,7 @@ pub unsafe fn row_buffer(
 unsafe fn mrun_advance(s: &mut CSiftBlockSort, idx: usize) -> Result<bool, SiftError> {
     unsafe {
         let has_row = {
-            let r = &mut *s.mruns.add(idx);
+            let r = &mut opt_slice_mut(s.mruns, s.nmruns as usize)[idx];
             if r.run.nrows == 0 {
                 false
             } else {
@@ -312,12 +312,12 @@ unsafe fn mrun_advance(s: &mut CSiftBlockSort, idx: usize) -> Result<bool, SiftE
         };
         let len = lf & BSORT_LEN_MASK;
         let (old_buf, mut cur_cap) = {
-            let r = &*s.mruns.add(idx);
+            let r = &opt_slice(s.mruns, s.nmruns as usize)[idx];
             (r.cur_row, r.cur_cap)
         };
         let cur_row = row_buffer(s, old_buf, &mut cur_cap, len)?;
         {
-            let r = &mut *s.mruns.add(idx);
+            let r = &mut opt_slice_mut(s.mruns, s.nmruns as usize)[idx];
             r.cur_len_flags = lf;
             r.cur_k0 = k0;
             r.cur_row = cur_row;
@@ -332,8 +332,8 @@ unsafe fn mrun_advance(s: &mut CSiftBlockSort, idx: usize) -> Result<bool, SiftE
 unsafe fn mrun_cmp(s: &mut CSiftBlockSort, ia: u32, ib: u32) -> Result<i32, SiftError> {
     unsafe {
         let (ar, alf, ak0, br, blf, bk0) = {
-            let a = &*s.mruns.add(ia as usize);
-            let b = &*s.mruns.add(ib as usize);
+            let a = &opt_slice(s.mruns, s.nmruns as usize)[ia as usize];
+            let b = &opt_slice(s.mruns, s.nmruns as usize)[ib as usize];
             (
                 a.cur_row as *const u8,
                 a.cur_len_flags,
@@ -359,21 +359,21 @@ unsafe fn mrun_cmp(s: &mut CSiftBlockSort, ia: u32, ib: u32) -> Result<i32, Sift
 }
 unsafe fn heap_sift_down(s: &mut CSiftBlockSort, mut i: u32) -> Result<(), SiftError> {
     unsafe {
+        let heap = opt_slice_mut(s.heap, s.heap_n as usize);
         while 2 * i + 1 < s.heap_n {
             let l = 2 * i + 1;
             let (r, mut best) = (l + 1, l);
             if r < s.heap_n {
-                let (hr, hl) = (*s.heap.add(r as usize), *s.heap.add(l as usize));
+                let (hr, hl) = (heap[r as usize], heap[l as usize]);
                 if mrun_cmp(s, hr, hl)? < 0 {
                     best = r;
                 }
             }
-            let (hi_val, hb_val) = (*s.heap.add(i as usize), *s.heap.add(best as usize));
+            let (hi_val, hb_val) = (heap[i as usize], heap[best as usize]);
             if mrun_cmp(s, hi_val, hb_val)? <= 0 {
                 break;
             }
-            *s.heap.add(i as usize) = hb_val;
-            *s.heap.add(best as usize) = hi_val;
+            heap.swap(i as usize, best as usize);
             i = best;
         }
         Ok(())
@@ -400,12 +400,12 @@ pub unsafe fn heap_init_runs(s: &mut CSiftBlockSort, nruns: u32) -> Result<(), S
             let mut run = BsRun::default();
             read_pod(s.tape.headers, &mut run)?;
             s.stats.read += size_of::<BsRun>() as u64;
-            let r = &mut *s.mruns.add(i as usize);
+            let r = &mut opt_slice_mut(s.mruns, s.nmruns as usize)[i as usize];
             r.run = run;
             r.buf_cap = s.stats.input_buffer as u32;
             r.buf = buf_base.add((i as usize) * stride);
             if mrun_advance(s, i as usize)? {
-                *s.heap.add(s.heap_n as usize) = i;
+                opt_slice_mut(s.heap, nruns as usize)[s.heap_n as usize] = i;
                 s.heap_n += 1;
             }
         }
@@ -420,8 +420,8 @@ pub unsafe fn heap_init_runs(s: &mut CSiftBlockSort, nruns: u32) -> Result<(), S
 }
 pub unsafe fn bsort_heap_free_runs(s: &mut CSiftBlockSort) {
     unsafe {
-        for i in 0..s.nmruns {
-            let cur = (*s.mruns.add(i as usize)).cur_row;
+        for run in opt_slice(s.mruns, s.nmruns as usize) {
+            let cur = run.cur_row;
             if !cur.is_null() {
                 sift_apc_bsort_pfree(cur.cast());
             }
@@ -445,7 +445,8 @@ pub unsafe fn heap_next_row(
             } else {
                 s.heap_n -= 1;
                 if s.heap_n > 0 {
-                    *s.heap = *s.heap.add(s.heap_n as usize);
+                    let heap = opt_slice_mut(s.heap, s.nmruns as usize);
+                    heap[0] = heap[s.heap_n as usize];
                     heap_sift_down(s, 0)?;
                 }
             }
@@ -456,7 +457,7 @@ pub unsafe fn heap_next_row(
         s.stats.merge_rows += 1;
         s.heap_top_run = *s.heap;
         s.heap_pop_pending = true;
-        let r = &*s.mruns.add(s.heap_top_run as usize);
+        let r = &opt_slice(s.mruns, s.nmruns as usize)[s.heap_top_run as usize];
         Ok(Some((r.cur_row as *const u8, r.cur_len_flags, r.cur_k0)))
     }
 }

@@ -156,7 +156,7 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(())
     }
     fn bq_machine_runs_one(&self, clause: u64) -> Result<bool, SiftError> {
-        bq_machine_runs(unsafe { (*self.bq).in_ptr.cast() }, clause)
+        bq_machine_runs(unsafe { (&*self.bq).in_ptr.cast() }, clause)
     }
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
@@ -180,7 +180,7 @@ impl QualPipeHost for S1QualPipeHost {
         }
     }
     fn bq_machine_probe_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
-        let in_ptr = unsafe { (*self.bq).in_ptr };
+        let in_ptr = unsafe { (&*self.bq).in_ptr };
         let tr = crate::plan::host::pg::small_context(
             self.cx,
             c"sift batch qual probe".as_ptr().cast(),
@@ -572,7 +572,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                 pass = heads.mask;
             } else {
                 let sl = st.slot as usize;
-                let ctype = (*bq.in_ptr).col[sl].r#type;
+                let ctype = (&*bq.in_ptr).col[sl].r#type;
                 bq.col[sl] = *bq.src[sl];
                 bq.col[sl].r#type = ctype;
                 let _ = vexpr_filter_call(

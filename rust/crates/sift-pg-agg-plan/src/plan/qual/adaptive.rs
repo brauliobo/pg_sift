@@ -1,9 +1,8 @@
-use crate::c::sift_host_alloc;
+use crate::plan::bridge::host_alloc_in;
 use crate::plan::common::{c_slice, c_slice_mut};
 use core::ffi::c_int;
-use core::mem::{align_of, size_of};
+use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 pub use sift_pg_base::abi::agg_types::{SiftAdaptiveFilter, SiftConjunctInit, SiftConjunctState};
 use sift_vec::adapt::{
     AFILT_ALPHA, AFILT_EPOCH, AFILT_EXPLORE, AFILT_HYSTERESIS, AFILT_SAMPLE, AFILT_W_IO_COLD,
@@ -86,23 +85,12 @@ pub unsafe fn sift_afilt_init(
             return;
         };
         let alloc_n = n.max(1) as usize;
-        let mut eb = SiftErrBuf::default();
-        let order = sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            alloc_n * 4 * size_of::<c_int>(),
-            align_of::<c_int>(),
-            true,
-            &mut eb,
-        )
-        .cast::<c_int>();
-        let st = sift_host_alloc(
-            ptr::null_mut(),
+        let order =
+            host_alloc_in(ptr::null_mut(), alloc_n * 4 * size_of::<c_int>(), true).cast::<c_int>();
+        let st = host_alloc_in(
             ptr::null_mut(),
             alloc_n * size_of::<SiftConjunctState>(),
-            align_of::<SiftConjunctState>(),
             true,
-            &mut eb,
         )
         .cast::<SiftConjunctState>();
         let n_u = n.max(0) as usize;
@@ -242,7 +230,8 @@ pub unsafe fn sift_afilt_record(
         if slot < 0 || slot >= af_ref.n || rows_in == 0 || af_ref.st.is_null() {
             return;
         }
-        let s = &mut *af_ref.st.add(slot as usize);
+        let s =
+            &mut sift_pg_base::guard::opt_slice_mut(af_ref.st, af_ref.n as usize)[slot as usize];
         let blend = |old: f64, sample: f64, seen: bool| {
             if seen {
                 old + AFILT_ALPHA * (sample - old)
@@ -272,7 +261,8 @@ pub unsafe fn sift_afilt_skipped(af: *mut SiftAdaptiveFilter, slot: c_int) {
         if slot < 0 || slot >= af_ref.n || af_ref.st.is_null() {
             return;
         }
-        (*af_ref.st.add(slot as usize)).total_skipped += 1;
+        sift_pg_base::guard::opt_slice_mut(af_ref.st, af_ref.n as usize)[slot as usize]
+            .total_skipped += 1;
     }
 }
 pub unsafe fn sift_afilt_dense(af: *const SiftAdaptiveFilter) -> bool {

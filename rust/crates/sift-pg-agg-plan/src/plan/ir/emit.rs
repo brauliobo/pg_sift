@@ -177,7 +177,8 @@ pub fn plan_kept_dimensions(
         if !dim.is_null() {
             return Ok(dim);
         }
-        let (memo, join_origins) = ((*dw).memo, (*dw).join_origins);
+        let walker = &*dw;
+        let (memo, join_origins) = (walker.memo, walker.join_origins);
         let mut w = CCteWalk::with_memo(memo);
         w.join_origins = join_origins;
         let (kept_q, cx) = cte_prepare_variant(

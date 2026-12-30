@@ -63,13 +63,18 @@ pub unsafe fn group_new_run(
         let grp = &mut *g;
         let sp = &*grp.spec;
         let naggs = sp.naggs.max(0) as usize;
-        for j in 0..naggs {
-            *grp.off.add(j) = (j * size_of::<CAggAcc>()) as u32;
+        for (j, off) in sift_pg_base::guard::opt_slice_mut(grp.off, naggs)
+            .iter_mut()
+            .enumerate()
+        {
+            *off = (j * size_of::<CAggAcc>()) as u32;
         }
         grp.stride = (naggs.max(1) * size_of::<CAggAcc>()) as u32;
         grp.fold = sift_agg_spec_fold_set(spec.cast());
-        for j in 0..naggs {
-            let call = &*sp.agg.add(j);
+        for (j, call) in sift_pg_base::guard::opt_slice(sp.agg, naggs)
+            .iter()
+            .enumerate()
+        {
             grp.may_overflow |= group_call_may_overflow(sp.agg.add(j).cast());
             grp.merge_raises |= merge_may_raise(call.kind, call.arg.typid, exact_float());
         }
@@ -80,7 +85,7 @@ pub unsafe fn group_new_run(
             let mask = if sp.nsets == 0 {
                 all
             } else {
-                *sp.set_mask.add(s)
+                sift_pg_base::guard::opt_slice(sp.set_mask, sp.nsets as usize)[s]
             };
             st.owner = g;
             st.mask = mask;
@@ -93,7 +98,12 @@ pub unsafe fn group_new_run(
             st.packed = pack_plan_set(sp, st);
             st.wide = !st.packed
                 && (st.nk > 1
-                    || (st.nk == 1 && is_text_oid((*sp.key.add(st.kidx[0] as usize)).typid)));
+                    || (st.nk == 1
+                        && is_text_oid(
+                            sift_pg_base::guard::opt_slice(sp.key, sp.nkeys as usize)
+                                [st.kidx[0] as usize]
+                                .typid,
+                        )));
             st.plain_row = !sp.constant_groups;
             let mut sa = CGrpArgs {
                 g,
@@ -147,8 +157,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 sift_rs_group_mem_check(g.cast(), true)?;
             }
             grp.cur = 0;
-            for s in 0..(grp.nsets.max(0) as usize) {
-                let st = &mut *grp.set.add(s);
+            for st in sift_pg_base::guard::opt_slice_mut(grp.set, grp.nsets.max(0) as usize) {
                 st.emit_at = 0;
                 st.tlht_bucket = 0;
                 st.emitted = false;
@@ -273,7 +282,7 @@ pub(crate) unsafe fn tables_next_inner(
                     loop {
                         if !ht_ptr.is_null() {
                             st.emit_at = u64::from(ht_next_occupied(&*ht_ptr, st.emit_at as u32));
-                            if st.emit_at < u64::from((*ht_ptr).capacity) {
+                            if st.emit_at < u64::from((&*ht_ptr).capacity) {
                                 break;
                             }
                         }
@@ -292,7 +301,7 @@ pub(crate) unsafe fn tables_next_inner(
                     } else {
                         let slot_idx = st.emit_at as usize;
                         st.emit_at += 1;
-                        let slot_ptr = (*ht_ptr).slots.add(slot_idx);
+                        let slot_ptr = (&*ht_ptr).slots.add(slot_idx);
                         sift_rs_group_key_datums(
                             g.cast(),
                             set_ptr.cast(),
@@ -361,8 +370,7 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         if !grp.wb.buf.is_null() {
             sift_wide_batch_free(&mut grp.wb);
         }
-        for s in 0..(grp.nsets.max(0) as usize) {
-            let st = &mut *grp.set.add(s);
+        for st in sift_pg_base::guard::opt_slice_mut(grp.set, grp.nsets.max(0) as usize) {
             if !st.tlht.is_null() {
                 sift_tlht_destroy(st.tlht.cast::<CSiftTwoLevelHT>());
                 sift_host_free(st.tlht);

@@ -79,7 +79,8 @@ fn result_vec_type_of(t: u32) -> u32 {
 #[derive(Debug)]
 pub struct RustPgQual {
     x: *mut CSiftAggPgExpr,
-    slots: Vec<c_int>,
+    slots: Vec<usize>,
+    input_width: usize,
 }
 unsafe extern "C" fn drop_pgqual(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RustPgQual>()) };
@@ -214,14 +215,19 @@ pub fn pgqual_open(
                 "the scan decodes the columns of its batch quals",
             ));
         }
-        slots.push(sl);
+        slots.push(sl as usize);
     }
     let x = if !prepared.is_null() {
         prepared
     } else {
         pgqual_open_expr(cx, ptr::null_mut(), e.cast(), vars)?
     };
-    let raw = Box::into_raw(Box::new(RustPgQual { x, slots }));
+    let input_width = slots.iter().max().map_or(0, |slot| slot + 1);
+    let raw = Box::into_raw(Box::new(RustPgQual {
+        x,
+        slots,
+        input_width,
+    }));
     let _ = crate::plan::host::pg::own(cx, raw.cast(), (drop_pgqual as *const ()).cast())?;
     Ok(raw)
 }
@@ -236,17 +242,20 @@ pub fn pgqual_filter(
             return Ok(());
         }
         let mut inputs = [ptr::null::<CSiftVec>(); MAX_COLS];
+        let columns = sift_pg_base::guard::opt_slice(src, q.input_width);
         for (i, &sl) in q.slots.iter().enumerate() {
-            inputs[i] = *src.add(sl as usize);
+            inputs[i] = columns[sl];
         }
-        let (res_native, restype) = ((*q.x).res_native, (*q.x).restype);
+        let expr = &*q.x;
+        let (res_native, restype) = (expr.res_native, expr.restype);
         let rvt = if res_native {
             ast::type_native(u64::from(restype))?.1 as u32
         } else {
             SVEC_DATUM
         };
         expr_evaluate(q.x, inputs.as_ptr(), bs, rvt)?;
-        apply_pgqual_bool_mask(bs, (*q.x).isnull.as_ptr(), (*q.x).vals.as_ptr());
+        let expr = &*q.x;
+        apply_pgqual_bool_mask(bs, expr.isnull.as_ptr(), expr.vals.as_ptr());
         Ok(())
     }
 }
@@ -501,7 +510,7 @@ pub fn bq_open_rs(
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
     let prep = if !ex.is_null() {
-        unsafe { (*ex).qual.cast() }
+        unsafe { (&*ex).qual.cast() }
     } else {
         ptr::null_mut()
     };
@@ -529,7 +538,7 @@ pub fn bq_open_uncast_rs(
         return Ok(ptr::null_mut());
     }
     let prep = if !ex.is_null() {
-        unsafe { (*ex).qual_uncast.cast() }
+        unsafe { (&*ex).qual_uncast.cast() }
     } else {
         ptr::null_mut()
     };
@@ -561,7 +570,7 @@ pub fn bq_text(bq: *const RustBq, next: *mut c_int, attno: *mut i16) -> *const P
         while let Some(t) = bq.texts.get(*next as usize) {
             *next += 1;
             if t.clause_index < bq.first_unsafe || t.clause_index >= bq.end_unsafe {
-                let att = (*bq.in_ptr).col[t.slot as usize].attno;
+                let att = (&*bq.in_ptr).col[t.slot as usize].attno;
                 core::ptr::write_unaligned(attno, att);
                 return t.q_ptr.cast_const();
             }
@@ -849,9 +858,8 @@ pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
         }
         let rs = &mut *crate::pg::u64_ptr::<RustQualSource>(r.input);
         let out = &mut *crate::pg::u64_ptr::<CSiftAggBatchHead>(r.context);
-        for i in 0..(rs.inp.ncols as usize) {
-            rs.held[i] = *out.col.add(i);
-        }
+        let ncols = rs.inp.ncols as usize;
+        rs.held[..ncols].copy_from_slice(sift_pg_base::guard::opt_slice(out.col, ncols));
         let n = out.n;
         let words = usize::from(n).div_ceil(64);
         rs.sel.n_raw = n;

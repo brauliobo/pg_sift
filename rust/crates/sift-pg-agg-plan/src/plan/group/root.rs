@@ -121,12 +121,6 @@ fn copy_c_string(src: &str, dst: &mut [u8]) {
     dst[..n].copy_from_slice(&src.as_bytes()[..n]);
     dst[n] = 0;
 }
-#[inline]
-unsafe fn write_opt<T>(ptr: *mut T, val: T) {
-    if let Some(p) = unsafe { ptr.as_mut() } {
-        *p = val;
-    }
-}
 #[derive(Debug)]
 pub struct SiftRsStatsMissGetArgs {
     pub idx: c_int,
@@ -165,12 +159,12 @@ pub unsafe fn sift_rs_stats_miss_get(
             return false;
         };
         unsafe {
-            write_opt(rel_out, e.rel);
-            write_opt(table_out, e.table);
-            write_opt(fixable_out, e.fixable);
-            write_opt(index_only_out, e.index_only);
-            write_opt(scans_out, e.scans);
-            write_opt(units_out, e.units);
+            sift_pg_base::guard::write_opt(rel_out, e.rel);
+            sift_pg_base::guard::write_opt(table_out, e.table);
+            sift_pg_base::guard::write_opt(fixable_out, e.fixable);
+            sift_pg_base::guard::write_opt(index_only_out, e.index_only);
+            sift_pg_base::guard::write_opt(scans_out, e.scans);
+            sift_pg_base::guard::write_opt(units_out, e.units);
             copy_c_string(&e.slug, opt_slice_mut(slug_buf.cast::<u8>(), slug_cap));
             copy_c_string(
                 &e.advice,

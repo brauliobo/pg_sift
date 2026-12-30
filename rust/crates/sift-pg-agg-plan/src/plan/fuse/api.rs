@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_paths(spec: *mut CSiftAggSpec) {
                 )
             })
         });
-        (*spec).fuse_paths_flags = flags;
+        (&mut *spec).fuse_paths_flags = flags;
     }
 }
 pub unsafe extern "C" fn sift_agg_fuse_arm_ok(

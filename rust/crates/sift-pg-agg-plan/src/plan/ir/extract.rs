@@ -420,7 +420,7 @@ pub fn extract_query_ir_impl(
                     let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
                     let rti = (i + 1) as u32;
                     let srel = if !sra.is_null() && (rti as usize) < sra_sz {
-                        *sra.add(rti as usize)
+                        sift_pg_base::guard::opt_slice(sra, sra_sz)[rti as usize]
                     } else {
                         ptr::null()
                     };

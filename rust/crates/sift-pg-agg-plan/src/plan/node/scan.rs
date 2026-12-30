@@ -247,16 +247,8 @@ pub fn exec_begin_sources(a: &mut CExecArgs) -> Result<(), SiftError> {
         let nsources = a.i32_b;
         let spec = &*ca::alloc_sources(st.cast(), nsources)?.cast::<CSiftAggSpec>();
         for k in 0..(nsources.max(0) as usize) {
-            let oid = if spec.nparts > 0 {
-                *spec.part_index.add(k)
-            } else {
-                spec.relid
-            };
-            let is_tbl = if spec.nparts > 0 {
-                *spec.part_is_table.add(k)
-            } else {
-                spec.is_table
-            };
+            let oid = super::explain::spec_part_oid(spec, k);
+            let is_tbl = super::explain::spec_part_is_table(spec, k);
             ca::open_source(is_tbl, st.cast(), k as i32, oid)?;
         }
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
@@ -391,7 +383,7 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
         let ndims = if spec.ext.is_null() {
             0
         } else {
-            (*spec.ext).ndims
+            (&*spec.ext).ndims
         };
         let paths = if nsources > 0 && (pg_list_len(p1.chain_or_operators.cast())? as i32) > ndims {
             super::misc::sift_agg_numeric_paths(spec_ptr)

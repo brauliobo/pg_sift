@@ -387,7 +387,8 @@ pub unsafe extern "C" fn sift_agg_cells_month_key_ok(
     key_idx: c_int,
 ) -> bool {
     unsafe {
-        let k = &*(*spec).key.add(key_idx as usize);
+        let plan = &*spec;
+        let k = sift_pg_base::guard::opt_slice(plan.key, plan.nkeys as usize)[key_idx as usize];
         let (has_bin, status_ok, origin, stride_ok) = match sift_agg_key_bin(spec.cast(), key_idx) {
             None => (false, false, 0, false),
             Some((st, origin, stride_ok)) => (true, st == SDB_OK as i32, origin, stride_ok),
@@ -462,7 +463,8 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     xe.col_leaf[c] = -1;
                     xe.col_type[c] = t;
                     let sptr = crate::pg::node_ptr(string_value(snode));
-                    *names = planner::lappend_str((*names).cast(), sptr.cast())?.cast();
+                    let list = *names;
+                    *names = planner::lappend_str(list.cast(), sptr.cast())?.cast();
                     ncols = (c + 1) as i32;
                 }
                 xe.ncols = ncols;

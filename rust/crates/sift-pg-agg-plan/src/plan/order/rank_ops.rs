@@ -365,18 +365,16 @@ unsafe fn rank_explain_inner(
     node: *mut sift_abi::PgNode,
     ancestors: *mut sift_abi::PgNode,
     es: *mut PgExplainState,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut analyze, mut text_fmt) = (false, false);
-        st_try!(sift_rank_explain_keys(
+        sift_pg_base::host_result!(sift_rank_explain_keys(
             node,
             ancestors.cast(),
             es,
             &mut analyze,
-            &mut text_fmt,
-            eb
-        ));
+            &mut text_fmt
+        ))?;
         let mut info = CRankExplainInfo {
             done: false,
             has_ts: false,
@@ -392,7 +390,7 @@ unsafe fn rank_explain_inner(
         };
         sift_rs_rank_explain_info(sift_rank_state(node.cast()).cast(), &mut info);
         if !analyze || !info.done {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if info.has_ts {
             let m = if info.ts_spilled {
@@ -405,49 +403,39 @@ unsafe fn rank_explain_inner(
             } else {
                 c"distinct values"
             };
-            st_try!(explain_text(es, c"Sort Method".as_ptr(), m.as_ptr(), eb));
-            st_try!(explain_text(
-                es,
-                c"Sort Fallback".as_ptr(),
-                why.as_ptr(),
-                eb
-            ));
-            return explain_uint(
+            sift_pg_base::host_result!(explain_text(es, c"Sort Method".as_ptr(), m.as_ptr()))?;
+            sift_pg_base::host_result!(explain_text(es, c"Sort Fallback".as_ptr(), why.as_ptr()))?;
+            return sift_pg_base::host_result!(explain_uint(
                 es,
                 c"Sort Spill Bytes".as_ptr(),
                 ptr::null(),
                 info.ts_spilled_bytes,
-                eb,
-            );
+            ));
         }
         if info.prefix_keys < info.nkeys {
-            st_try!(explain_text(
+            sift_pg_base::host_result!(explain_text(
                 es,
                 c"Sort Method".as_ptr(),
-                c"Value ranks (prefix)".as_ptr(),
-                eb
-            ));
-            st_try!(explain_int(
+                c"Value ranks (prefix)".as_ptr()
+            ))?;
+            sift_pg_base::host_result!(explain_int(
                 es,
                 c"Prefix Sort Keys".as_ptr(),
                 ptr::null(),
-                i64::from(info.prefix_keys),
-                eb
-            ));
-            st_try!(explain_uint(
+                i64::from(info.prefix_keys)
+            ))?;
+            sift_pg_base::host_result!(explain_uint(
                 es,
                 c"Tie Groups".as_ptr(),
                 ptr::null(),
-                info.ntie_groups,
-                eb
-            ));
+                info.ntie_groups
+            ))?;
         } else {
-            st_try!(explain_text(
+            sift_pg_base::host_result!(explain_text(
                 es,
                 c"Sort Method".as_ptr(),
-                c"Value ranks".as_ptr(),
-                eb,
-            ));
+                c"Value ranks".as_ptr()
+            ))?;
         }
         let nk = (info.nkeys.max(0) as usize).min(RANK_MAX_KEYS);
         if text_fmt {
@@ -466,44 +454,41 @@ unsafe fn rank_explain_inner(
                 }
             }
             s.push('\0');
-            st_try!(explain_text(
+            sift_pg_base::host_result!(explain_text(
                 es,
                 c"Distinct Values Per Sort Key".as_ptr(),
-                s.as_ptr().cast::<c_char>(),
-                eb,
-            ));
+                s.as_ptr().cast::<c_char>()
+            ))?;
         } else {
             let grp = c"Distinct Values Per Sort Key".as_ptr();
-            st_try!(explain_group(true, es, grp, grp, true, eb));
+            sift_pg_base::host_result!(explain_group(true, es, grp, grp, true))?;
             for i in 0..nk {
                 let lbl = format!("Key {}\0", i + 1);
                 let lp = lbl.as_ptr().cast::<c_char>();
                 if info.key_kind[i] == 0 {
-                    st_try!(explain_uint(
+                    sift_pg_base::host_result!(explain_uint(
                         es,
                         lp,
                         ptr::null(),
-                        u64::from(info.key_nd[i]),
-                        eb
-                    ));
+                        u64::from(info.key_nd[i])
+                    ))?;
                 } else {
                     let txt = if info.key_kind[i] == 4 {
                         c"raw"
                     } else {
                         c"direct"
                     };
-                    st_try!(explain_text(es, lp, txt.as_ptr(), eb));
+                    sift_pg_base::host_result!(explain_text(es, lp, txt.as_ptr()))?;
                 }
             }
-            st_try!(explain_group(false, es, grp, grp, true, eb));
+            sift_pg_base::host_result!(explain_group(false, es, grp, grp, true))?;
         }
-        explain_int(
+        sift_pg_base::host_result!(explain_int(
             es,
             c"Sort Memory".as_ptr(),
             c"kB".as_ptr(),
             ((info.mem + 1023) / 1024) as i64,
-            eb,
-        )
+        ))
     }
 }
 pub unsafe extern "C" fn sift_tgv_rank_explain(
@@ -512,8 +497,6 @@ pub unsafe extern "C" fn sift_tgv_rank_explain(
     es: *mut PgExplainState,
 ) {
     unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            rank_explain_inner(node, ancestors.cast(), es, eb)
-        });
+        crate::plan::node::rs_void(|| rank_explain_inner(node, ancestors.cast(), es));
     }
 }

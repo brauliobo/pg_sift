@@ -93,7 +93,7 @@ impl BsOrder {
                 }
             }
             if !self.stop.is_null() {
-                return Ok((*self.stop).load(Ordering::Relaxed) != 0);
+                return Ok((&*self.stop).load(Ordering::Relaxed) != 0);
             }
             Ok(false)
         }

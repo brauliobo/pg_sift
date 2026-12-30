@@ -1,4 +1,4 @@
-use super::{SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 mod cat_run;
 mod exec_run;
 mod plan_run;
@@ -21,15 +21,10 @@ macro_rules! request {
         pub struct $name {
             $(pub $field: $ty,)*
         }
-        impl $name {
-            pub(crate) unsafe fn execute_raw(&mut self, $err: *mut SiftErrBuf) -> SiftStatus {
-                let $a = self;
-                unsafe { $call }
-            }
-        }
         impl Request for $name {
             fn execute(&mut self) -> Result<(), SiftError> {
-                unsafe { sift_pg_base::host_result!(self.execute_raw()) }
+                let $a = self;
+                crate::guard::call_host(|$err| unsafe { $call })
             }
         }
     };

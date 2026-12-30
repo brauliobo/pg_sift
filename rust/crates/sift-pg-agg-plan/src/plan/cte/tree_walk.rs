@@ -68,7 +68,7 @@ impl<V> DeepWalkState<V> {
         let idx = raw as usize;
         let ast = if idx < self.tags_len {
             // SAFETY: `idx < self.tags_len` and `self.tags_ptr` points to the static PG tag table.
-            unsafe { (*self.tags_ptr.add(idx))[0] }
+            unsafe { sift_pg_base::guard::opt_slice(self.tags_ptr, self.tags_len)[idx][0] }
         } else {
             0
         };
@@ -154,9 +154,7 @@ fn walk_list_rs<V: WalkVisitor>(
         );
         (len as usize, elems)
     };
-    for i in 0..len {
-        // SAFETY: `i < len` within the live PostgreSQL `List` element array.
-        let item = unsafe { *elems.add(i) };
+    for &item in unsafe { sift_pg_base::guard::opt_slice(elems, len) } {
         if !item.is_null() && deep_walk_rs(item, depth, cx) {
             return true;
         }
@@ -191,7 +189,7 @@ fn deep_walk_rs<V: WalkVisitor>(
             let idx = raw_tag as usize;
             let code = if idx < 1024 {
                 // SAFETY: `idx < 1024 == cx.rewrite_codes.len()`.
-                unsafe { *cx.rewrite_codes.as_ptr().add(idx) }
+                cx.rewrite_codes[idx]
             } else {
                 0
             };

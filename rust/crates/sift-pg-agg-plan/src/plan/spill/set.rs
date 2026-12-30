@@ -242,7 +242,7 @@ pub struct PutArg {
 pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
     unsafe {
         let a = &mut *arg.cast::<PutArg>();
-        if (*a.err).is_some() {
+        if (&*a.err).is_some() {
             return;
         }
         let slice = sift_pg_base::guard::opt_slice(rec, len as usize);
@@ -290,7 +290,7 @@ pub unsafe fn gspill_new_inner(
     Box::into_raw(sp).cast()
 }
 pub unsafe fn gspill_set_owned_inner(sp: *mut RsGroupSpill, slot: *mut sift_abi::HostSlot) {
-    unsafe { (*sp).owned_slot = slot.cast() };
+    unsafe { (&mut *sp).owned_slot = slot.cast() };
 }
 pub unsafe fn gspill_drop_mem_inner(p: *mut RsGroupSpill) {
     unsafe { sift_pg_base::guard::drop_raw_box(p) };
@@ -372,10 +372,10 @@ pub fn rec_len(rec: &[u8]) -> u32 {
     spill_rec_len(rec)
 }
 pub unsafe fn gspill_cxt_inner(sp: *const RsGroupSpill) -> *mut HostMemCtx {
-    unsafe { (*sp).cxt }
+    unsafe { (&*sp).cxt }
 }
 pub unsafe fn gspill_owned_inner(sp: *const RsGroupSpill) -> *mut sift_abi::PgNode {
-    unsafe { (*sp).owned_slot }
+    unsafe { (&*sp).owned_slot }
 }
 pub unsafe fn sift_gspill_bytes(sp: *const sift_abi::handles::SiftGroupSpill) -> u64 {
     unsafe { (*sp.cast::<RsGroupSpill>()).bytes }

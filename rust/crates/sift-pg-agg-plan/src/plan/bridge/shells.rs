@@ -6,6 +6,7 @@ use crate::plan::abi::star::{
 };
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::err_internal;
+use crate::plan::bridge::support::output_slots;
 use crate::plan::join::asof::{
     CSiftAsofHit, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
     SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_begin,
@@ -21,7 +22,7 @@ use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
@@ -145,8 +146,7 @@ pub unsafe fn probe_numeric_wire(
     wire_out: *mut *mut sift_abi::PgNode,
 ) -> bool {
     let (mut a1, mut a2, mut v2) = (ptr::null_mut(), ptr::null_mut(), 0);
-    let mut eb = SiftErrBuf::default();
-    let ok = unsafe {
+    let ok = call_host(|eb| unsafe {
         planner::sift_pg_plan_agg_numeric_nan(
             v.cast_mut(),
             &raw mut a1,
@@ -154,9 +154,9 @@ pub unsafe fn probe_numeric_wire(
             u64::from(r),
             u64::from(is_nan),
             &raw mut v2,
-            &mut eb,
+            eb,
         )
-    }
+    })
     .is_ok();
     unsafe {
         *wire_out = if ok { a1 } else { ptr::null_mut() };
@@ -220,10 +220,11 @@ pub unsafe extern "C" fn sift_asof_open(
         let s =
             pg_alloc_in(cx.cast(), size_of::<CSiftAsofStream>(), true)?.cast::<CSiftAsofStream>();
         unsafe {
-            (*s).spec = spec;
-            (*s).next = next;
-            (*s).retain = retain;
-            (*s).ctx = ctx;
+            let s = &mut *s;
+            s.spec = spec;
+            s.next = next;
+            s.retain = retain;
+            s.ctx = ctx;
         }
         out = s;
         Ok(())
@@ -260,32 +261,36 @@ pub unsafe extern "C" fn sift_asof_probe(
                         "asof join: the dim rows are not in the order of (k, ts)",
                     ));
                 }
+                let stream = &mut *s;
                 if step == SIFT_ASOF_ACT_NEED_RETAIN {
+                    let (retain, ctx) = (stream.retain, stream.ctx);
                     call_host(|e| {
                         planner::sift_pg_plan_sift_asof_retain(
-                            (*s).retain as *mut sift_abi::PgNode,
-                            (*s).ctx.cast(),
+                            retain as *mut sift_abi::PgNode,
+                            ctx.cast(),
                             retain_tag,
                             e,
                         )
                     })?;
                     continue;
                 }
+                let (next, ctx, batch) = (stream.next, stream.ctx, &raw mut stream.b);
                 let mut more = 0u64;
                 call_host(|e| {
                     planner::sift_pg_plan_sift_asof_next(
-                        (*s).next as *mut sift_abi::PgNode,
-                        (*s).ctx.cast(),
-                        (&raw mut (*s).b).cast(),
+                        next as *mut sift_abi::PgNode,
+                        ctx.cast(),
+                        batch.cast(),
                         &raw mut more,
                         e,
                     )
                 })?;
+                let s = &mut *s;
                 if more == 0 {
-                    (*s).eof = true;
-                    (*s).b.n = 0;
+                    s.eof = true;
+                    s.b.n = 0;
                 }
-                (*s).pos = 0;
+                s.pos = 0;
             }
         });
         hit
@@ -300,10 +305,10 @@ pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
 }
 pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
     unsafe {
-        let lazy = (*d).lazy;
+        let lazy = (&*d).lazy;
         if !lazy.is_null() {
             crate::plan::star::lazy::exec::sift_star_lazy_close(lazy.cast());
-            (*d).lazy = ptr::null_mut();
+            (&mut *d).lazy = ptr::null_mut();
         }
         sift_rs_star_dim_free_buffers(d);
     }
@@ -314,7 +319,7 @@ pub unsafe extern "C" fn sift_star_probe(
     match_out: *mut u32,
 ) -> u32 {
     unsafe {
-        if !(*d).lazy.is_null() {
+        if !(&*d).lazy.is_null() {
             return crate::plan::star::host::sift_star_lazy_probe(
                 d.cast_mut(),
                 p.cast_mut(),
@@ -330,11 +335,15 @@ pub unsafe fn extract_xdim_meta(
     has_found: &mut [bool; SIFT_STAR_MAX_DIMS],
 ) -> c_int {
     unsafe {
-        let (x, found) = (&*(*in_p).x, (*in_p).found);
+        let input = &*in_p;
+        let x = &*input.x;
         let ndims = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
-        for d in 0..ndims {
+        for (d, found) in sift_pg_base::guard::opt_slice(input.found, ndims)
+            .iter()
+            .enumerate()
+        {
             let xd = &x.dim[d];
-            has_found[d] = !(*found.add(d)).is_null();
+            has_found[d] = !found.is_null();
             meta[d].mode = xd.mode;
             meta[d].nkeys = xd.nkeys;
             let nk = (xd.nkeys as usize).min(SIFT_STAR_MAX_KEYS);
@@ -417,11 +426,18 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 fit,
                 raw.as_mut_ptr(),
             );
+            let capacity = nraw.max(0) as usize;
+            let slots = output_slots(slot, capacity);
+            let dims = output_slots(dim, capacity);
+            let keys = output_slots(key, capacity);
+            let pushes = output_slots(push, capacity);
+            let xdims = output_slots(xdim, capacity);
             let mut n = 0usize;
-            for item in raw.iter().take(nraw.max(0) as usize) {
+            for item in raw.iter().take(capacity) {
                 let di = item.dim_idx as usize;
                 let k = item.key_idx as usize;
-                let xd = &(*inp.x).dim[di];
+                let x = &*inp.x;
+                let xd = &x.dim[di];
                 let dm = inp.dim.add(di);
                 let mut out_p = item.push;
                 if fit {
@@ -456,17 +472,17 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
                 } else if out_p.kind == SSP_NONE {
                     continue;
                 }
-                *slot.add(n) = if src == SAGG_SRC_ATTR {
+                slots[n].write(if src == SAGG_SRC_ATTR {
                     xd.fatt[k]
                 } else {
                     xd.fslot[k]
-                };
-                if !xdim.is_null() {
-                    *xdim.add(n) = xd;
+                });
+                if !xdims.is_empty() {
+                    xdims[n].write(xd);
                 }
-                *dim.add(n) = dm;
-                *key.add(n) = item.key_idx;
-                *push.add(n) = out_p;
+                dims[n].write(dm);
+                keys[n].write(item.key_idx);
+                pushes[n].write(out_p);
                 n += 1;
             }
             count = n as c_int;

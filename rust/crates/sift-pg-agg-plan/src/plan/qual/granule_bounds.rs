@@ -315,7 +315,8 @@ fn bounds_of_res(
     } else if tag == 9 {
         if let Some((var, vals, cnt)) = scalar_array_ints(c, clause)? {
             if cnt > 0 {
-                let (lo, hi) = unsafe { (*vals, *vals.add(cnt - 1)) };
+                let values = unsafe { sift_pg_base::guard::opt_slice(vals, cnt) };
+                let (lo, hi) = (values[0], values[cnt - 1]);
                 bound_add(c, var, bounds, n, true, lo, true, hi)?;
             }
         }
@@ -387,7 +388,9 @@ fn range_add(out: &mut CSiftAggRangeSet, r: &CSiftAggRange) -> bool {
         };
     }
     if !agg_range_is_empty(&tmp[..nb]) {
-        unsafe { *out.range.add(out.nranges as usize) = *r };
+        let ranges =
+            unsafe { crate::plan::bridge::support::output_slots(out.range, SIFT_AGG_MAX_RANGES) };
+        ranges[out.nranges as usize].write(*r);
         out.nranges += 1;
     }
     true
@@ -427,17 +430,17 @@ fn ranges_of(
             let Some((var, vals, cnt)) = scalar_array_ints(c, d)? else {
                 return Ok(false);
             };
+            let values = sift_pg_base::guard::opt_slice(vals, cnt);
             if (out.nranges as usize) + cnt > SIFT_AGG_MAX_RANGES {
                 let mut r = zero_range();
                 if cnt > 0 {
-                    let (lo, hi) = (*vals, *vals.add(cnt - 1));
+                    let (lo, hi) = (values[0], values[cnt - 1]);
                     bound_add(c, var, &mut r.bound, &mut r.nbounds, true, lo, true, hi)?;
                 }
                 return Ok(range_add(out, &r));
             }
-            for i in 0..cnt {
+            for &v in values {
                 let mut r = zero_range();
-                let v = *vals.add(i);
                 bound_add(c, var, &mut r.bound, &mut r.nbounds, true, v, true, v)?;
                 if !range_add(out, &r) {
                     return Ok(false);

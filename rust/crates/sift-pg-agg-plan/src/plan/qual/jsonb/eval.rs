@@ -106,7 +106,7 @@ impl JqVarsHost for S1JqHost<'_> {
         }
         if col.typid == TEXTOID && !p.keys.is_empty() {
             let sch = rel_leaves_schema(self.rel)?;
-            let store = unsafe { (*(*sch).cols.add((col.jleaf - 1) as usize)).store };
+            let store = unsafe { leaf_columns(&*sch)[(col.jleaf - 1) as usize].store };
             return Ok(store != SIFT_COLS_STR);
         }
         Ok(false)
@@ -514,8 +514,10 @@ pub fn json_type_col(
         let vt = pg_fields::var_type(v) as u32;
         let sch = rel_leaves_schema(u64_p(rel))?;
         let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
-        if !sch.is_null() && leaf >= 0 && leaf < (*sch).ncols {
-            let att = i32::from((*(*sch).cols.add(leaf as usize)).attno);
+        if let Some(schema) = sch.as_ref()
+            && let Some(col) = leaf_columns(schema).get(leaf as usize)
+        {
+            let att = i32::from(col.attno);
             let is_type = (vatt >= SIFT_AGG_JTYPE_VATT && vatt < SIFT_AGG_JTEXT_VATT)
                 || (vatt >= SIFT_AGG_JPRES_VATT
                     && vatt < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN);

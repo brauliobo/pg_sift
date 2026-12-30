@@ -212,12 +212,13 @@ pub unsafe fn bsort_append_row(
         if len > 0 {
             sift_pg_base::guard::copy_opt(data, s.arena.add(s.arena_used as usize), len as usize);
         }
-        *s.entries.add(s.nrows as usize) = BsEntry {
+        let slots = crate::plan::bridge::support::output_slots(s.entries, s.entries_cap as usize);
+        slots[s.nrows as usize].write(BsEntry {
             k0,
             off: s.arena_used,
             len_flags,
             pad: 0,
-        };
+        });
         s.nrows += 1;
         s.arena_used += aligned;
         if aligned as u32 > s.row_bytes {
@@ -488,17 +489,17 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
     }
 }
 pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
-    unsafe { (*s).tape.nruns > 0 }
+    unsafe { (&*s).tape.nruns > 0 }
 }
 pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
-    unsafe { (*s).total_rows }
+    unsafe { (&*s).total_rows }
 }
 pub unsafe extern "C" fn sift_bsort_spilled_bytes(s: *const CSiftBlockSort) -> u64 {
-    unsafe { (*s).spilled_bytes }
+    unsafe { (&*s).spilled_bytes }
 }
 pub unsafe fn sift_bsort_set_bound(s: *mut CSiftBlockSort, bound: i64) {
-    unsafe { (*s).bound = bound };
+    unsafe { (&mut *s).bound = bound };
 }
 pub unsafe fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
-    unsafe { ptr::addr_of!((*s).stats) }
+    unsafe { ptr::from_ref(&(&*s).stats) }
 }

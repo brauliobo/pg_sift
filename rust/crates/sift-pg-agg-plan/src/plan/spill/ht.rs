@@ -162,7 +162,7 @@ pub(crate) fn genkey_reset_res(k_ptr: *mut RsGenKey) {
     let k = unsafe { &*k_ptr };
     unsafe {
         sift_r3_mcxt_reset(k.vcx.cast::<HostMemCtx>());
-        (*k.rs).reset();
+        (&mut *k.rs).reset();
     }
 }
 pub(crate) fn genkey_free_res(k_ptr: *mut RsGenKey) {

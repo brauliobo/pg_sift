@@ -224,7 +224,7 @@ pub(crate) fn date_to_ts(n0: i64, mut mode: u64) -> Result<(i64, i64, u64), Sift
 }
 pub(crate) fn text_datum_get_cstring(mut datum: u64) -> Result<*mut c_char, SiftError> {
     call_host(|e| unsafe { sift_pg_plan_text_datum_get_cstring(&raw mut datum, e) })?;
-    Ok(datum as usize as *mut c_char)
+    Ok(crate::pg::u64_ptr(datum))
 }
 pub(crate) fn datum_get_interval(v: u64) -> Result<Option<(i32, i32, i64)>, SiftError> {
     let (mut m, mut d, mut t, mut ok) = (0, 0, 0, 0);

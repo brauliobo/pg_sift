@@ -150,20 +150,21 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
                 u = 1;
                 return Ok(());
             }
-            let vals = vals_p.cast::<usize>();
-            let nulls = nulls_p.cast::<bool>();
             let n = n_i as usize;
+            let values: *const usize = vals_p.cast();
+            let vals = sift_pg_base::guard::opt_slice(values, n);
+            let nulls = sift_pg_base::guard::opt_slice(nulls_p.cast::<bool>(), n);
             for i in 0..n {
-                let mut seen = *nulls.add(i);
+                let mut seen = nulls[i];
                 for j in 0..i {
                     if seen {
                         break;
                     }
-                    if !*nulls.add(j) {
+                    if !nulls[j] {
                         seen = planner::pg_try(|| {
                             sift_pg_base::pg::externs::datumIsEqual(
-                                *vals.add(i),
-                                *vals.add(j),
+                                vals[i],
+                                vals[j],
                                 typbyval != 0,
                                 c_int::from(typlen as i16),
                             )
@@ -223,12 +224,15 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             };
             let body = (|| -> Result<(), SiftError> {
                 let specs = planner::scope_specs(summary)?.cast::<CScopeSpecsHead>();
-                let name = if !specs.is_null() && ord >= 0 && ord < (*specs).n {
-                    (*specs)
+                let name = if let Some(specs) = specs.as_ref()
+                    && ord >= 0
+                    && ord < specs.n
+                {
+                    specs
                         .s
                         .get(ord as usize)
-                        .filter(|p| !p.is_null())
-                        .map_or(c"?".as_ptr(), |&p| (*p).key_name)
+                        .and_then(|p| p.as_ref())
+                        .map_or(c"?".as_ptr(), |spec| spec.key_name)
                 } else {
                     c"?".as_ptr()
                 };
@@ -241,11 +245,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                         e,
                     )
                 })?;
-                explain_text(
-                    c"Scope Index",
-                    crate::pg::u64_const::<c_char>(fa_out),
-                    es,
-                )?;
+                explain_text(c"Scope Index", crate::pg::u64_const::<c_char>(fa_out), es)?;
                 if key_rel {
                     explain_text(c"Scope Keys From", c"Joined relations".as_ptr(), es)?;
                 }

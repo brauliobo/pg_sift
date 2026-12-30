@@ -1,4 +1,5 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
+use crate::plan::bridge::support::{initialized_slot, output_slots};
 
 use crate::plan::node::ca;
 use core::ffi::{c_int, c_void};
@@ -22,6 +23,7 @@ use sift_abi::ffi::CSiftI128;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
+use sift_pg_agg_exec::views::{DictView, VecView, VecViewMut};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 
 use sift_pg_agg_exec::abi::vec::CSiftUuid16;
@@ -38,12 +40,7 @@ pub struct CSiftBatchIter {
 
 #[inline]
 pub unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-    if v.nan.is_null() {
-        return false;
-    }
-    // SAFETY: `v.nan` covers at least `(r >> 6) + 1` words when non-null.
-    let w = unsafe { *v.nan.add(r >> 6) };
-    ((w >> (r & 63)) & 1) != 0
+    unsafe { VecView::with_len(v, r + 1) }.is_nan(r)
 }
 
 #[inline]
@@ -135,11 +132,11 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale)
             }
             SVEC_NUM128 => {
-                let x = *v.data.cast::<CSiftI128>().add(idx);
+                let x = *initialized_slot(v.data.cast::<CSiftI128>(), idx);
                 numeric_scaled(x.lo, x.hi, scale)
             }
             SVEC_STRVIEW => {
-                let sv = &*v.data.cast::<CSiftStrView>().add(idx);
+                let sv = initialized_slot(v.data.cast::<CSiftStrView>(), idx);
                 let bytes = sv.as_bytes();
                 if typid == BYTEAOID {
                     let total = 4 + bytes.len();
@@ -157,7 +154,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 }
             }
             SVEC_UUID => {
-                let u = *v.data.cast::<CSiftUuid16>().add(idx);
+                let u = *initialized_slot(v.data.cast::<CSiftUuid16>(), idx);
                 let out = pg_alloc_cx(ptr::null_mut(), 16, 4, false)?.cast::<u8>();
                 let mut raw = [0u8; 16];
                 raw[..8].copy_from_slice(&u.hi.to_be_bytes());
@@ -166,7 +163,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 Ok(out as usize)
             }
             SVEC_INTERVAL => {
-                let iv = *v.data.cast::<CSiftInterval16>().add(idx);
+                let iv = *initialized_slot(v.data.cast::<CSiftInterval16>(), idx);
                 let out = pg_alloc_cx(ptr::null_mut(), 16, 8, false)?.cast::<CSiftInterval16>();
                 *out = iv;
                 Ok(out as usize)
@@ -175,9 +172,8 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             SVEC_DICT32 => {
                 let d = &*v.dict.cast::<CSiftGranuleDict>();
                 let code = ptr::read_unaligned(v.data.cast::<u32>().add(idx)) as usize;
-                let (o0, o1) = (*d.off.add(code), *d.off.add(code + 1));
-                let p = d.bytes.cast::<u8>().add(o0 as usize);
-                cstring_text_datum(p, o1 - o0)
+                let bytes = DictView::new(d).entry(code);
+                cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
             }
             _ => Err(SiftError::invariant(
                 "a vector of a numeric product past 128 bits is not turned into datums",
@@ -211,7 +207,8 @@ pub(crate) fn result_put_res(typid: u32, data: *mut u8, r: u16, d: usize) -> Res
             }
             _ => {
                 let (p, len) = detoast_packed(d)?;
-                *data.cast::<CSiftStrView>().add(idx) = sift_vx_strview(p, len);
+                let value = sift_vx_strview(p, len);
+                output_slots(data.cast::<CSiftStrView>(), idx + 1)[idx].write(value);
             }
         }
         Ok(())
@@ -267,9 +264,8 @@ pub unsafe extern "C" fn sift_agg_dict_text(v: *const CSiftVec, r: u16) -> usize
             let vec = &*v;
             let d = &*vec.dict.cast::<CSiftGranuleDict>();
             let code = ptr::read_unaligned(vec.data.cast::<u32>().add(usize::from(r))) as usize;
-            let (o0, o1) = (*d.off.add(code), *d.off.add(code + 1));
-            let p = d.bytes.cast::<u8>().add(o0 as usize);
-            cstring_text_datum(p, o1 - o0)
+            let bytes = DictView::new(d).entry(code);
+            cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
         })
     }
 }
@@ -418,7 +414,8 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
                     ptr::write_unaligned(vec.data.cast::<f64>().add(idx), val);
                 }
                 SVEC_BOOL => {
-                    *vec.data.cast::<u8>().add(idx) = u8::from((d & 0xff) != 0);
+                    output_slots(vec.data.cast::<u8>(), idx + 1)[idx]
+                        .write(u8::from((d & 0xff) != 0));
                 }
                 SVEC_DATUM => {
                     let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;
@@ -428,7 +425,7 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
                     ptr::write_unaligned(vec.data.cast::<i64>().add(idx), d as i64);
                 }
             }
-            *vec.valid.add(idx >> 6) |= 1u64 << (idx & 63);
+            VecViewMut::with_len(vec, idx + 1).set_valid(idx, true);
             Ok(())
         });
     }

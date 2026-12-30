@@ -225,21 +225,21 @@ pub unsafe fn sift_rs_tourn_merge(
                 }
             }
             if !s.tie_spill.is_null() && s.tie_spilled > 0 {
-                host_call(|eb| sift_host_buffile_seek(s.tie_spill, 0, 0, SEEK_SET, eb))?;
+                crate::guard::call_host(|eb| {
+                    sift_host_buffile_seek(s.tie_spill, 0, 0, SEEK_SET, eb)
+                })?;
                 let host = CAbiHost;
                 for _ in 0..s.tie_spilled {
                     check_interrupts(&host)?;
                     let mut row = SiftTopNWinRow::default();
-                    let mut eb2 = SiftErrBuf::default();
-                    let st2 = sift_host_buffile_read_exact(
-                        s.tie_spill,
-                        (&raw mut row).cast::<u8>(),
-                        size_of::<SiftTopNWinRow>(),
-                        &mut eb2,
-                    );
-                    if !st2.is_ok() {
-                        return Err(SiftError::from_err_buf(st2, &eb2));
-                    }
+                    crate::guard::call_host(|eb| {
+                        sift_host_buffile_read_exact(
+                            s.tie_spill,
+                            (&raw mut row).cast::<u8>(),
+                            size_of::<SiftTopNWinRow>(),
+                            eb,
+                        )
+                    })?;
                     if let (_, Some(th)) = d.offer(row)? {
                         best_th = best_th.max(th);
                     }
@@ -253,18 +253,11 @@ pub unsafe fn sift_rs_tourn_merge(
         crate::guard::run_ffi(err, _f)
     }
 }
-fn host_call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = f(&mut eb);
-    if st.is_ok() {
-        Ok(())
-    } else {
-        Err(SiftError::from_err_buf(st, &eb))
-    }
-}
 fn seek_ties_start(tr: &SiftRsTournament) -> Result<(), SiftError> {
     if !tr.tie_spill.is_null() {
-        host_call(|eb| unsafe { sift_host_buffile_seek(tr.tie_spill, 0, 0, SEEK_SET, eb) })?;
+        crate::guard::call_host(|eb| unsafe {
+            sift_host_buffile_seek(tr.tie_spill, 0, 0, SEEK_SET, eb)
+        })?;
     }
     Ok(())
 }
@@ -306,7 +299,7 @@ pub unsafe fn sift_rs_tourn_next(
     } else if at - win_len < tie_len {
         *out_row = tr.tie[(at - win_len) as usize];
     } else if at - win_len - tie_len < tr.tie_spilled {
-        host_call(|eb| unsafe {
+        crate::guard::call_host(|eb| unsafe {
             sift_host_buffile_read_exact(
                 tr.tie_spill,
                 (out_row as *mut SiftTopNWinRow).cast::<u8>(),

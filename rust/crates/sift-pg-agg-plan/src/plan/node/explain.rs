@@ -123,7 +123,7 @@ pub fn emit_explain_ops(
 #[inline]
 pub unsafe fn spec_part_oid(spec: &CSiftAggSpec, k: usize) -> u32 {
     if spec.nparts > 0 {
-        unsafe { *spec.part_index.add(k) }
+        unsafe { opt_slice(spec.part_index, spec.nparts as usize)[k] }
     } else {
         spec.relid
     }
@@ -131,7 +131,7 @@ pub unsafe fn spec_part_oid(spec: &CSiftAggSpec, k: usize) -> u32 {
 #[inline]
 pub unsafe fn spec_part_is_table(spec: &CSiftAggSpec, k: usize) -> bool {
     if spec.nparts > 0 {
-        unsafe { *spec.part_is_table.add(k) }
+        unsafe { opt_slice(spec.part_is_table, spec.nparts as usize)[k] }
     } else {
         spec.is_table
     }
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
                 .enumerate()
             {
                 let e = pg_fields::target_expr(tle as *const _);
-                let col = &*spec.key.add(i);
+                let col = &opt_slice(spec.key, spec.nkeys as usize)[i];
                 let mut comp = col.derive > 0;
                 for bin in spec.bin.iter().take(spec.nbins.max(0) as usize) {
                     if !comp && bin.key == i as i32 {
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_agg_explain_sets(
         rs_void(|| {
             let (_, _, analyze, _) = explain_meta(es)?;
             if analyze && sift_agg_spec_fold_set(spec.cast()) >= 0 {
-                let nsets = (*spec).nsets;
+                let nsets = (&*spec).nsets;
                 explain_int(
                     es,
                     "Grouping Sets Derived From Finer Groups",

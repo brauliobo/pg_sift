@@ -13,7 +13,7 @@ use crate::plan::qual::jsonb::eval::keys_to_pg_list;
 use crate::plan::qual::jsonb::{
     BOOL_IS_FALSE, BOOL_IS_NOT_TRUE, IS_NOT_NULL_TEST, SIFT_AGG_IXPR_VATT, SIFT_AGG_JTYPE_VATT,
     VarsState, col_def_has_kinds, col_def_is_present, cstr_from_u64, cstring_text_datum, doc_of,
-    jq_run, rel_leaves_schema,
+    jq_run, leaf_columns, rel_leaves_schema,
 };
 use crate::plan::s1::ast;
 use crate::plan::s1::host::{PgMakeOpArgs, pg_make_const, pg_make_op};
@@ -143,13 +143,12 @@ impl Lower {
         if sch.is_null() {
             return Ok(-1);
         }
-        let (ncols, cols) = unsafe { ((*sch).ncols, (*sch).cols) };
+        let cols = unsafe { leaf_columns(&*sch) };
         let kstrs: Vec<&str> = path
             .iter()
             .map(|b| core::str::from_utf8(b).unwrap_or(""))
             .collect();
-        for c in 0..ncols {
-            let d = unsafe { &*cols.add(c as usize) };
+        for (c, d) in cols.iter().enumerate() {
             if i32::from(d.attno) == self.att
                 && !d.name.is_null()
                 && d.kind == SIFT_COLK_SCALAR
@@ -159,7 +158,7 @@ impl Lower {
                     format_leaf_path(cstr_from_u64(d.name as *mut sift_abi::PgNode), &kstrs)
                 && fmt == cstr_from_u64(d.path as *mut sift_abi::PgNode)
             {
-                return Ok(c);
+                return Ok(c as i32);
             }
         }
         Ok(-1)
@@ -230,7 +229,7 @@ impl Lower {
         }
         let sch = rel_leaves_schema(self.rel)?;
         let (store, ctype) = unsafe {
-            let d = &*(*sch).cols.add(leaf as usize);
+            let d = &leaf_columns(&*sch)[leaf as usize];
             (i32::from(d.store), i32::from(d.col_type))
         };
         match classify_scalar_lower(sift_col_am::qual_contains::ClassifyScalarLowerArgs {
@@ -401,11 +400,10 @@ impl Lower {
         let sch = rel_leaves_schema(self.rel)?;
         let mut pres = ptr::null_mut::<PgNode>();
         if !sch.is_null() {
-            let (ncols, cols) = unsafe { ((*sch).ncols, (*sch).cols) };
-            for c in 0..ncols {
-                let d = unsafe { &*cols.add(c as usize) };
+            let cols = unsafe { leaf_columns(&*sch) };
+            for (c, d) in cols.iter().enumerate() {
                 if i32::from(d.attno) == self.att && col_def_is_present(d) {
-                    pres = self.vatt(SIFT_AGG_JHELD_VATT, c, INT8OID)?.cast();
+                    pres = self.vatt(SIFT_AGG_JHELD_VATT, c as i32, INT8OID)?.cast();
                     break;
                 }
             }
@@ -501,7 +499,7 @@ impl Lower {
             }
             let sch = rel_leaves_schema(self.rel)?;
             let (store, ctype) = {
-                let d = &*(*sch).cols.add(leaf as usize);
+                let d = &leaf_columns(&*sch)[leaf as usize];
                 (i32::from(d.store), i32::from(d.col_type))
             };
             let Some(arms) = plan_path_exists_arms(lit_kind, ne, store, ctype, num_ok, iv) else {

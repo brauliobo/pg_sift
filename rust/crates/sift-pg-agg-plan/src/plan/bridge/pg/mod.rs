@@ -92,9 +92,10 @@ pub fn tlist_add(
     name: *mut sift_abi::PgNode,
     junk: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let resno = (list_len((*tlist).cast()) + 1) as i16;
+    let list = tlist.cast();
+    let resno = (list_len(list) + 1) as i16;
     let te = make_tlist_entry(expr, resno, name, junk)?;
-    *tlist = lappend((*tlist).cast(), te)?.cast();
+    *tlist = lappend(list, te)?.cast();
     Ok(crate::pg::node_ptr(te))
 }
 #[inline]

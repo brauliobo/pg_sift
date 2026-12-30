@@ -51,6 +51,9 @@ use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::pg::ast::list_iter_ptr;
+pub(super) fn has_unnest_seed(plan: &CAggPlan) -> bool {
+    unsafe { plan.xseed.as_ref() }.is_some_and(|seed| seed.unnest)
+}
 fn stable_op_rs(n: *mut PgNode) -> Result<bool, SiftError> {
     let t = tag_of(n);
     if t == TAG_CONST || t == TAG_PARAM {
@@ -114,7 +117,7 @@ fn doc_pres_of(p: *const CAggPlan, nt: *mut PgNode) -> Result<Option<(i32, i32)>
         let jbits = nodes::features(ap.ops.cast())[2];
         let exact_vals = (jbits & 1) != 0;
         let doc_pres = ((jbits >> 1) & 1) != 0;
-        let is_unnest = !ap.xseed.is_null() && (*ap.xseed).unnest;
+        let is_unnest = has_unnest_seed(ap);
         let nt0 = nodes::null_test(nt);
         let arg = crate::pg::node_ptr(nt0[1]);
         if !doc_pres || (!exact_vals && is_unnest) || nt0[2] != 0 || tag_of(arg) != TAG_VAR {
@@ -146,7 +149,8 @@ fn doc_pres_of(p: *const CAggPlan, nt: *mut PgNode) -> Result<Option<(i32, i32)>
         if va < SIFT_AGG_JHELD_VATT || leaf >= ncols {
             return Ok(None);
         }
-        let d = &*u2p::<SiftColDef>(si[2]).add(leaf as usize);
+        let cols = crate::guard::opt_slice(u2p::<SiftColDef>(si[2]), ncols as usize);
+        let d = &cols[leaf as usize];
         if !col_def_is_present(d) {
             return Ok(None);
         }
@@ -431,7 +435,7 @@ fn ql_ext_tail(
                             .cast();
                 }
                 3 | 4 => {
-                    let is_u = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
+                    let is_u = has_unnest_seed(ap);
                     let hd = ap.is_table
                         && is_u
                         && throwing::subplans(b_p)? == 0
@@ -498,7 +502,7 @@ fn ql_ext_tail(
                 let relid = nodes::relation(ap.rel.cast())[0] & 0xFFFF;
                 let _ = throwing::change_vars(cl, relid)?;
                 let mut jb = false;
-                if !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest } {
+                if has_unnest_seed(ap) {
                     let vs = throwing::var_clause(cl, PVC_RECURSE_PLACEHOLDERS as u64)?;
                     for v in unsafe { list_iter_ptr::<PgNode>(vs.cast()) } {
                         jb |= (nodes::var(v)[2] >> 32) as u32 == JSONBOID;
@@ -573,7 +577,7 @@ pub fn ql_ext_dispatch(
                 let ap = unsafe { &*p_ptr };
                 let amsearch =
                     ap.index.is_null() || ((nodes::index(ap.index.cast())[1] >> 36) & 1) != 0;
-                let is_u = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
+                let is_u = has_unnest_seed(ap);
                 let exact_v = !ap.ops.is_null() && (nodes::features(ap.ops.cast())[2] & 1) != 0;
                 out[0] = u64::from(ap.is_table)
                     | (u64::from(ap.in_filter) << 1)
@@ -592,7 +596,7 @@ pub fn ql_ext_dispatch(
             2 => out[0] = u64::from(tag_of(b_p) == TAG_PARAM && nodes::parameter(b_p)[0] == 0),
             3 => out[0] = u64::from(tag_of(b_p) == TAG_PARAM),
             _ => {
-                let inf = unsafe { (*p_ptr).in_filter };
+                let inf = unsafe { (&*p_ptr).in_filter };
                 let sb = stable_op_rs(b_p)?;
                 let t = tag_of(b_p);
                 let ok = if t == TAG_PARAM {
@@ -609,7 +613,7 @@ pub fn ql_ext_dispatch(
         },
         902 => {
             let mut col = zero_col();
-            let inf = unsafe { (*p_ptr).in_filter };
+            let inf = unsafe { (&*p_ptr).in_filter };
             let ok = (cols_api::plan_column_rs(a_p, b_p, c != 0, (&raw mut col).cast())?
                 && (col.jmember == 0 || inf))
                 || (inf
@@ -686,7 +690,7 @@ pub fn ql_ext_dispatch(
             crate::plan::host::client::list_replace(args, 0, iv);
             set::operator_args(q, args.cast(), in_u64[1]);
             set::operator_function(q, catalog::operator_info(in_u64[1])?[0]);
-            let a1 = list_nth((args).cast(), 1)?.cast::<c_void>();
+            let a1 = list_nth(args.cast(), 1)?;
             if tag_of(a1.cast()) == TAG_CONST && ((nodes::constant(a1.cast())[2] >> 32) & 1) == 0 {
                 let kc = nodes::constant(a1.cast());
                 let rt = base_type_oid(kc[0] as u32)?;
@@ -784,7 +788,7 @@ pub fn ql_ext_dispatch(
         }
         908 => {
             let ap = unsafe { &*p_ptr };
-            let is_u = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
+            let is_u = has_unnest_seed(ap);
             if is_u && !ap.is_table {
                 let rel = plan_rel_impl(p_ptr)?;
                 out[0] = (invoke::ptr_ptr_ptr(
@@ -822,7 +826,7 @@ pub fn ql_ext_dispatch(
             }
         }
         912 => {
-            let root = unsafe { (*p_ptr).root.cast::<c_void>() };
+            let root = unsafe { (&*p_ptr).root };
             out[0] = u64::from(unsafe_initplan_walk(
                 crate::pg::node_ptr(nodes::restriction(b)[0]),
                 root.cast(),
@@ -830,7 +834,7 @@ pub fn ql_ext_dispatch(
         }
         913 => {
             let ap = unsafe { &mut *p_ptr };
-            let root = ap.root.cast::<c_void>();
+            let root = ap.root;
             let rel = ap.rel;
             let r0 = nodes::relation(rel.cast());
             let relid = r0[0] & 0xFFFF;

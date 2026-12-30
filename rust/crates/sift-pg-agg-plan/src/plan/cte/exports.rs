@@ -50,11 +50,6 @@ use sift_plan_ir::cte::scan_driver::{
 use sift_plan_ir::cte::scope_driver::{run_cte_quiet_dimension, run_cte_scope_key};
 use sift_plan_ir::gsets_driver::{run_plain_grouping_sets, run_prune_grouping_sets};
 use sift_plan_ir::pg_ast::PgPtr;
-unsafe fn store<T>(out: *mut T, value: T) {
-    if !out.is_null() {
-        unsafe { out.write(value) };
-    }
-}
 pub unsafe extern "C" fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32 {
     planner_entry(|| Ok(adaptive_branch_rs(r.cast())))
 }
@@ -130,7 +125,7 @@ pub unsafe fn sift_cte_cols_read(
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
     let (columns, read_all) = child_cols_read(q, rti, all, u, ptr::null_mut(), false)?;
     unsafe {
-        store(ao.cast(), read_all);
+        sift_pg_base::guard::write_opt(ao.cast(), read_all);
     }
     Ok(columns.cast::<sift_abi::PgNode>())
 }
@@ -145,7 +140,7 @@ pub unsafe fn sift_cte_fold_consts(n: *mut sift_abi::PgNode, out: *mut sift_abi:
     planner_entry(|| {
         let (ok, value) = run_fold_consts(&mut PgCteHost, from_ptr(n), 0, 0)?;
         unsafe {
-            store(out.cast(), value.raw);
+            sift_pg_base::guard::write_opt(out.cast(), value.raw);
         }
         Ok(ok)
     })
@@ -252,8 +247,8 @@ pub unsafe fn sift_cte_prepare_safe_queries(
             return Ok(false);
         };
         unsafe {
-            store(es.cast(), queries.raw);
-            store(fw.cast(), rewritten);
+            sift_pg_base::guard::write_opt(es.cast(), queries.raw);
+            sift_pg_base::guard::write_opt(fw.cast(), rewritten);
         }
         Ok(true)
     })
@@ -308,16 +303,16 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
         )?;
         unsafe {
             if res.ok {
-                store(co.cast(), res.copies);
-                store(sa.cast(), res.serial_append);
+                sift_pg_base::guard::write_opt(co.cast(), res.copies);
+                sift_pg_base::guard::write_opt(sa.cast(), res.serial_append);
                 if let Some(full_join) = fj.cast::<bool>().as_mut() {
                     *full_join |= res.full_join_order;
                 }
-                store(fr.cast(), res.fence_rtes as *mut PgList);
-                store(dr.cast(), res.deferred_fence_rtes as *mut PgList);
+                sift_pg_base::guard::write_opt(fr.cast(), res.fence_rtes as *mut PgList);
+                sift_pg_base::guard::write_opt(dr.cast(), res.deferred_fence_rtes as *mut PgList);
             }
             if res.keep_mat {
-                store(mb.cast(), res.mat_barriers as *mut PgList);
+                sift_pg_base::guard::write_opt(mb.cast(), res.mat_barriers as *mut PgList);
             }
         }
         Ok(res.ok)
@@ -334,7 +329,7 @@ pub unsafe fn sift_cte_resolve_rte_values_rows(
         let outer = crate::plan::host::client::ptr_list_vec(oq.cast());
         let rows = crate::pg::u64_ptr::<PgList>(run_resolve_rte_values_rows_rs(q, r, &outer, d)?);
         unsafe {
-            store(ro.cast(), rows);
+            sift_pg_base::guard::write_opt(ro.cast(), rows);
         }
         Ok(!rows.is_null())
     })

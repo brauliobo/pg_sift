@@ -5,6 +5,7 @@ use crate::hooks::{
     sift_rs_group_dist_plain, vec_int_at,
 };
 use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
+use crate::plan::bridge::support::initialized_slot;
 use crate::plan::group::node::host_gen_plain;
 use core::ptr;
 use sift_abi::agg::{
@@ -45,7 +46,9 @@ fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
 fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
     unsafe {
         match cmp.r#type {
-            SVEC_BOOL => ord_u64_of_i64(i64::from(*cmp.data.cast::<u8>().add(r) != 0)),
+            SVEC_BOOL => {
+                ord_u64_of_i64(i64::from(*initialized_slot(cmp.data.cast::<u8>(), r) != 0))
+            }
             SVEC_I32 => {
                 let v = core::ptr::read_unaligned(cmp.data.cast::<i32>().add(r));
                 ord_u64_of_i64(i64::from(v))
@@ -65,11 +68,11 @@ fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError
     unsafe {
         let res = match v.r#type {
             SVEC_NUM256 => {
-                let limbs = &*v.data.cast::<[u64; 4]>().add(r);
+                let limbs = initialized_slot(v.data.cast::<[u64; 4]>(), r);
                 acc_wide_add_i256(acc, limbs)
             }
             SVEC_NUM128 => {
-                let s = *v.data.cast::<sift_abi::ffi::CSiftI128>().add(r);
+                let s = *initialized_slot(v.data.cast::<sift_abi::ffi::CSiftI128>(), r);
                 acc_wide_add_i128(acc, s.lo, s.hi)
             }
             _ => {
@@ -275,12 +278,16 @@ pub unsafe fn plain_batch_inner(
         let n_raw = bsel.n_raw;
         let nw = (n_raw as usize).div_ceil(64);
         for j in 0..naggs {
-            let (a_ptr, v_ptr, acc_ptr) = (spec.agg.add(j), *argvec.add(j), st.plain.add(j));
+            let (a_ptr, v_ptr, acc_ptr) = (
+                spec.agg.add(j),
+                opt_slice(argvec, naggs)[j],
+                st.plain.add(j),
+            );
             let a = &*a_ptr;
             let mut cnt = 0u16;
             let mut mk = group_filter_take(g.cast(), a_ptr.cast(), bs, &mut cnt);
             if a.kind == SAGG_COUNT_STAR {
-                (*acc_ptr).n += i64::from(cnt);
+                (&mut *acc_ptr).n += i64::from(cnt);
                 continue;
             }
             if a.kind == SAGG_GROUPING {
@@ -301,7 +308,7 @@ pub unsafe fn plain_batch_inner(
                 continue;
             }
             if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN {
-                let (v2_ptr, mks) = (*argvec.add(naggs + j), opt_slice(mk, nw));
+                let (v2_ptr, mks) = (opt_slice(argvec, naggs * 2)[naggs + j], opt_slice(mk, nw));
                 for_each_set_row(mks, n_raw, |r| {
                     fold_row_inner(g, a_ptr, acc_ptr, v_ptr, v2_ptr, r as u16)
                 })?;
@@ -320,14 +327,14 @@ pub unsafe fn plain_batch_inner(
                 write_acc(&mut *acc_ptr, acc);
             }
             if kind_distinct(a.kind) {
-                let slot = (*grp.dslot.add(j)) as usize;
+                let slot = opt_slice(grp.dslot, naggs)[j] as usize;
                 let fused_idx = if group_dist_tiers(grp) {
-                    *grp.dfused.add(slot)
+                    opt_slice(grp.dfused, grp.ndist as usize)[slot]
                 } else {
                     -1
                 };
                 if fused_idx >= 0 {
-                    if *grp.dfused_arm.add(slot) == 0 {
+                    if opt_slice(grp.dfused_arm, grp.ndist as usize)[slot] == 0 {
                         sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(
                             g, set, fused_idx, bs, argvec
                         ))?;

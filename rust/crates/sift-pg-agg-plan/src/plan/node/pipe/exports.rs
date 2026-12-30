@@ -13,7 +13,7 @@ pub unsafe extern "C" fn sift_agg_pipe_dim_slot(
     dim: c_int,
     pay: c_int,
 ) -> c_int {
-    unsafe { (*p).pay_slot[dim as usize] + pay }
+    unsafe { (&*p).pay_slot[dim as usize] + pay }
 }
 pub unsafe extern "C" fn sift_agg_pipe_take_emit(
     p: *mut CSiftAggPipe,
@@ -21,15 +21,17 @@ pub unsafe extern "C" fn sift_agg_pipe_take_emit(
     emit_arg: *mut *mut c_void,
 ) {
     unsafe {
-        (*p).sink = *emit;
-        (*p).sink_arg = *emit_arg;
+        let p = &mut *p;
+        p.sink = *emit;
+        p.sink_arg = *emit_arg;
         *emit = ptr::null();
     }
 }
 pub unsafe extern "C" fn sift_agg_pipe_semi_reset(p: *mut CSiftAggPipe) {
     unsafe {
-        if !(*p).semi_seen.is_null() {
-            sift_pg_base::guard::opt_slice_mut((*p).semi_seen, VEC_WORDS).fill(0);
+        let seen = (&*p).semi_seen;
+        if !seen.is_null() {
+            sift_pg_base::guard::opt_slice_mut(seen, VEC_WORDS).fill(0);
         }
     }
 }

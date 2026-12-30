@@ -34,12 +34,12 @@ use self::ca::Request;
 pub use crate::abi::consts::{
     RECORDOID, SAGG_SRC_ATTR, SIFT_STAR_MAX_DIMS, SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR,
 };
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+
 pub use crate::plan::consts::{
     DEFAULT_COLLATION_OID, FIRST_NORMAL_OBJECT_ID, PG_CATALOG_NAMESPACE,
     SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM,
 };
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::ptr;
 pub use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
 pub use sift_abi::agg::{
@@ -54,7 +54,7 @@ pub use sift_abi::pg::{
     BOOLOID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
@@ -120,43 +120,20 @@ pub fn pg_alloc_cx(
     align: usize,
     zero: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let sz = bytes.max(1);
-    let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, &mut eb) };
-    if ptr.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(ptr.cast())
+    Ok(sift_pg_base::pg::palloc_aligned_in_checked(cx, bytes, align, zero)?.cast())
 }
 #[inline]
 pub fn pg_realloc(
     ptr: *mut sift_abi::PgNode,
     new_bytes: usize,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let out = unsafe { sift_host_realloc(ptr.cast(), ptr::null_mut(), new_bytes.max(1), &mut eb) };
-    if out.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(out.cast())
+    Ok(unsafe { sift_pg_base::pg::repalloc_checked(ptr.cast(), new_bytes)? }.cast())
 }
 #[inline]
 pub fn pg_free(ptr: *mut sift_abi::PgNode) {
-    if !ptr.is_null() {
-        unsafe { sift_host_free(ptr) };
-    }
+    unsafe { sift_pg_base::guard::free_opt(ptr) }
 }
-pub fn pg_strdup_cx(cx: *mut sift_abi::HostMemCtx, s: &str) -> Result<*mut c_char, SiftError> {
-    let n = s.len();
-    let p = pg_alloc_cx(cx, n + 1, 1, false)?.cast::<u8>();
-    unsafe {
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(s.as_ptr(), p, n);
-        }
-        *p.add(n) = 0;
-    }
-    Ok(p.cast::<c_char>())
-}
+pub use sift_pg_base::pg::pstrdup_in_checked as pg_strdup_cx;
 #[inline]
 pub fn pg_mcxt_register(
     cx: *mut sift_abi::HostMemCtx,

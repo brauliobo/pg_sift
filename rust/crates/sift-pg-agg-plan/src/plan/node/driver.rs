@@ -62,7 +62,7 @@ unsafe fn spec_star_rank(spec: *const CSiftAggSpec, has_star: bool) -> i32 {
         if !has_star || spec.is_null() {
             return -1;
         }
-        let ext = (*spec).ext;
+        let ext = (&*spec).ext;
         if ext.is_null() {
             return -1;
         }
@@ -88,7 +88,7 @@ pub unsafe fn exec_fusable_spec(
             return false;
         };
         let has_ext = !sp.ext.is_null();
-        let unnest = has_ext && (*sp.ext).unnest;
+        let unnest = sp.ext.as_ref().is_some_and(|ext| ext.unnest);
         let src_ok = fusable_source_ok(
             has_ext,
             unnest,
@@ -135,8 +135,8 @@ pub unsafe fn exec_project_row_out(
                 vals[i] = crate::hooks::sift_agg_rows_key(rows, o.at, &mut nulls[i]);
             } else {
                 let at = o.at.max(0) as usize;
-                vals[i] = *totals.add(at);
-                nulls[i] = *totals_null.add(at);
+                vals[i] = opt_slice(totals, sp.naggs as usize)[at];
+                nulls[i] = opt_slice(totals_null, sp.naggs as usize)[at];
             }
         }
     }

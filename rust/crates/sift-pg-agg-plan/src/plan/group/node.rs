@@ -41,8 +41,9 @@ pub unsafe extern "C" fn sift_ca_shape_merge(
 ) {
     unsafe {
         rs_void(|| {
-            let g = (*sh).ctx as *mut CSiftAggGroup;
-            let spec = &*(*g).spec;
+            let g = (&*sh).ctx as *mut CSiftAggGroup;
+            let group = &*g;
+            let spec = &*group.spec;
             let naggs = spec.naggs.max(0) as usize;
             for j in 0..naggs {
                 group_merge_acc_run(
@@ -103,7 +104,8 @@ pub fn host_compact_batch(a: &mut CGrpArgs) -> Result<(), SiftError> {
 pub fn host_genkeys_apply(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
-        let (gk, frozen) = ((*g_ptr).gkeys.cast::<RsAggGenKeys>(), (*g_ptr).frozen);
+        let group = &*g_ptr;
+        let (gk, frozen) = (group.gkeys.cast::<RsAggGenKeys>(), group.frozen);
         let out = genkeys_apply_res(
             gk,
             a.ptr_a.cast::<CSiftBatchSel>(),
@@ -137,7 +139,7 @@ pub fn host_update_genkeys_loop(a: &mut CGrpArgs) -> Result<(), SiftError> {
             all_active: false,
             has_sel: false,
         };
-        let gk = (*g_ptr).gkeys.cast::<RsAggGenKeys>();
+        let gk = (&*g_ptr).gkeys.cast::<RsAggGenKeys>();
         while genkeys_slice_res(
             gk,
             bs_ptr,
@@ -159,8 +161,8 @@ pub fn host_update_genkeys_loop(a: &mut CGrpArgs) -> Result<(), SiftError> {
 }
 pub fn host_hbytes_put_str(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
-        let g_ptr = a.g;
-        let kbuf = (&raw mut (*g_ptr).kbuf).cast::<c_void>();
+        let group = &mut *a.g;
+        let kbuf = &raw mut group.kbuf;
         let len_v = a.u32_a;
         crate::plan::node::hbytes_put(kbuf.cast(), (&raw const len_v).cast(), 4)?;
         crate::plan::node::hbytes_put(kbuf.cast(), a.ptr_a.cast_const().cast(), len_v)
@@ -174,15 +176,14 @@ pub fn host_code_upsert_slot(a: &mut CGrpArgs) -> Result<(), SiftError> {
         let (g_ptr, set_ptr) = (a.g, a.set);
         let d = &*a.ptr_a.cast::<CSiftGranuleDict>();
         let null = a.u32_a == d.n;
-        (*g_ptr).kbuf.len = 0;
+        (&mut *g_ptr).kbuf.len = 0;
         if !null {
-            let o0 = *d.off.add(a.u32_a as usize);
-            let o1 = *d.off.add(a.u32_a as usize + 1);
-            let p = d.bytes.add(o0 as usize);
-            group_append_key_str_run(g_ptr, p, o1 - o0)?;
+            let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(a.u32_a as usize);
+            group_append_key_str_run(g_ptr, bytes.as_ptr().cast(), bytes.len() as u32)?;
         }
         let (kdata, klen) = {
-            let kb = &(*g_ptr).kbuf;
+            let group = &*g_ptr;
+            let kb = &group.kbuf;
             (kb.buf, kb.len as u32)
         };
         let kslice = if klen == 0 {
@@ -246,7 +247,7 @@ pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
             a.ptr_a.cast(),
             a.u32_a as u16,
         )? {
-            a.ptr_b = (*g_ptr).hash.as_mut_ptr().cast();
+            a.ptr_b = (&mut *g_ptr).hash.as_mut_ptr().cast();
         } else {
             crate::plan::node::direct::wide_batch_build_upsert(
                 g_ptr.cast(),
@@ -254,7 +255,7 @@ pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
                 a.ptr_a.cast(),
                 a.u32_a as u16,
             )?;
-            a.ptr_b = (*g_ptr).wb.hash.cast();
+            a.ptr_b = (&*g_ptr).wb.hash.cast();
         }
         Ok(())
     }
@@ -263,7 +264,7 @@ pub fn host_scan_sink(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
         ca::phase(0)?;
-        if !(*g_ptr).r#gen.is_null() {
+        if !(&*g_ptr).r#gen.is_null() {
             crate::plan::node::direct::group_gen_cleanup(g_ptr.cast(), false)?;
         }
         Ok(())
@@ -297,9 +298,10 @@ pub fn host_new_group(a: &mut CGrpArgs) -> Result<(), SiftError> {
             g.tx.cx = cx.cast::<HostMemCtx>();
             g.dist_off = SIFT_HT_NO_EXT;
             crate::plan::node::direct::group_init_extras(ng.cast())?;
-            let naggs = (*spec).naggs.max(1) as usize;
+            let spec = &*spec;
+            let naggs = spec.naggs.max(1) as usize;
             g.off = pg_alloc_cx(ptr::null_mut(), naggs * size_of::<u32>(), 4, false)?.cast();
-            g.nsets = (*spec).nsets.max(1);
+            g.nsets = spec.nsets.max(1);
             g.set = pg_alloc_cx(
                 ptr::null_mut(),
                 (g.nsets as usize) * size_of::<CAggSet>(),
@@ -332,7 +334,7 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
         }
         if g.spill_overflow || g.merge_raises {
             for s in 0..(g.nsets.max(0) as usize) {
-                let sp = (*g.set.add(s)).spill;
+                let sp = crate::guard::opt_slice(g.set, g.nsets as usize)[s].spill;
                 if sp.is_null() {
                     continue;
                 }
@@ -363,8 +365,7 @@ pub fn host_free_host(a: &mut CGrpArgs) -> Result<(), SiftError> {
         if !g.r#gen.is_null() {
             crate::plan::node::direct::group_gen_cleanup(g_ptr.cast(), true)?;
         }
-        for s in 0..(g.nsets.max(0) as usize) {
-            let set = &mut *g.set.add(s);
+        for set in crate::guard::opt_slice(g.set, g.nsets.max(0) as usize) {
             if !set.spill.is_null() {
                 if !set.it.is_null() {
                     gspill_iter_end_res(set.it.cast());
@@ -388,20 +389,14 @@ pub fn host_new_tail(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
         let spec = &*a.ptr_a.cast::<CSiftAggSpec>();
-        let mut has_gen = false;
-        for j in 0..(spec.naggs.max(0) as usize) {
-            let k = (*spec.agg.add(j)).kind;
-            if k == 16 || k == 17 {
-                has_gen = true;
-                break;
-            }
-        }
+        let calls = crate::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let has_gen = calls.iter().any(|call| matches!(call.kind, 16 | 17));
         if has_gen {
             crate::plan::node::direct::group_init_gen(g_ptr.cast(), a.ptr_a.cast())?;
         }
         let g = &*g_ptr;
         if !g.gkeys.is_null() {
-            let est = u64::from((*g.spec).groups_est);
+            let est = u64::from((&*g.spec).groups_est);
             let rem = g.budget.saturating_sub(g.dist_budget);
             genkeys_presize_res(g.gkeys.cast::<RsAggGenKeys>(), est, rem);
         }
@@ -411,13 +406,17 @@ pub fn host_new_tail(a: &mut CGrpArgs) -> Result<(), SiftError> {
 pub fn host_gen_plain(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
-        let ga = *(*(*g_ptr).r#gen.cast::<CAggGen>())
-            .agg
-            .add(a.i32_a as usize);
-        if (*ga).hll_vec {
+        let group = &*g_ptr;
+        let generator = &*group.r#gen.cast::<CAggGen>();
+        let spec = &*generator.spec;
+        let calls = crate::guard::opt_slice(generator.agg, spec.naggs as usize);
+        let ga = calls[a.i32_a as usize];
+        let call = &*ga;
+        if call.hll_vec {
             let av = a.ptr_b.cast::<*const CSiftVec>();
-            let col = (*(*ga).arg).col as usize;
-            let vec = *av.add((*ga).col[col].vec as usize);
+            let arg = &*call.arg;
+            let index = call.col[arg.col as usize].vec as usize;
+            let vec = crate::guard::opt_slice(av, index + 1)[index];
             sift_approx_fold_vec_plain(
                 ga.cast(),
                 a.ptr_a.cast(),
@@ -442,10 +441,9 @@ use super::genkeys::sift_agg_genkeys_spec as sift_agg_genkeys_spec_ref;
 pub fn host_gen_combine(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
-        let idx = a
-            .ptr_a
-            .cast::<CSiftAggCall>()
-            .offset_from((*(*g_ptr).spec).agg) as i32;
+        let group = &*g_ptr;
+        let spec = &*group.spec;
+        let idx = a.ptr_a.cast::<CSiftAggCall>().offset_from(spec.agg) as i32;
         crate::plan::node::direct::group_gen_combine(
             g_ptr.cast(),
             idx,
@@ -457,7 +455,7 @@ pub fn host_gen_combine(a: &mut CGrpArgs) -> Result<(), SiftError> {
 pub fn host_gen_reset_tmp(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
-        let ga = ca::gen_info(true, 0, (*g_ptr).r#gen.cast(), ptr::null_mut(), 0)?;
+        let ga = ca::gen_info(true, 0, (&*g_ptr).r#gen.cast(), ptr::null_mut(), 0)?;
         crate::plan::node::reset_expr(ga.arg2)
     }
 }

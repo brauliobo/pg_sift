@@ -62,8 +62,10 @@ pub unsafe fn gspill_iter_next_inner(
         iter.live = false;
         let mut out: *const CSiftSaltedHT = ptr::null();
         while iter.top >= 0 && out.is_null() {
-            if (*iter.sp).run.is_some() {
-                let is_dist = (*(*iter.sp).shape).ext_dist_off != SIFT_HT_NO_EXT;
+            let spill = &*iter.sp;
+            if spill.run.is_some() {
+                let shape = &*spill.shape;
+                let is_dist = shape.ext_dist_off != SIFT_HT_NO_EXT;
                 let live = if is_dist {
                     iter.sort_load_distinct()?
                 } else {
@@ -115,7 +117,8 @@ pub unsafe fn gspill_iter_next_inner(
                 if per_part && !s.files[p].is_null() {
                     sift_host_buffile_close(s.files[p]);
                     s.files[p] = ptr::null_mut();
-                    (*iter.sp).open_files = (*iter.sp).open_files.saturating_sub(1);
+                    let spill = &mut *iter.sp;
+                    spill.open_files = spill.open_files.saturating_sub(1);
                 } else if !per_part {
                     s.tail_fn[p] = -1;
                 }

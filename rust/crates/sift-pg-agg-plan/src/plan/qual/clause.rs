@@ -8,7 +8,7 @@ use crate::plan::expr::compile;
 use crate::plan::qual::predicate_map::{filter_num_map, filter_op_of, filter_pred_kind};
 use crate::plan::s1::ast;
 use crate::plan::s1::host::{pg_make_i32_const, pg_make_null_const};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
@@ -71,7 +71,7 @@ impl FBuild {
             )?;
             let nf = (*self.nfcols) as usize;
             for i in 0..nf {
-                let existing = self.fcol.add(i).cast::<c_void>();
+                let existing = self.fcol.add(i);
                 let same = ast::col_same(
                     existing.cast(),
                     (&col as *const CSiftAggCol) as *mut sift_abi::PgNode,
@@ -83,7 +83,7 @@ impl FBuild {
             if !self.add || nf >= SIFT_AGG_MAX_FCOLS {
                 return Ok(-1);
             }
-            *self.fcol.add(nf) = col;
+            sift_pg_base::guard::opt_slice_mut(self.fcol, SIFT_AGG_MAX_FCOLS)[nf] = col;
             *self.nfcols = (nf + 1) as i32;
             Ok(nf as i32)
         }
@@ -283,7 +283,9 @@ impl FBuild {
                 .cast::<CSiftPredValue>();
             p.set.values = vals_ptr;
             p.empty_array = n == 0;
-            let col_scale = (*self.fcol.add(p.vec as usize)).scale;
+            let col_scale = sift_pg_base::guard::opt_slice(self.fcol, *self.nfcols as usize)
+                [p.vec as usize]
+                .scale;
             let mut k = 0usize;
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
@@ -291,8 +293,10 @@ impl FBuild {
                 }
                 Ok(())
             };
-            for i in 0..n {
-                let (ev, is_nl) = (*el_ptr.add(i), *nl_ptr.add(i));
+            let elements = sift_pg_base::guard::opt_slice(el_ptr, n);
+            let nulls = sift_pg_base::guard::opt_slice(nl_ptr, n);
+            let values = crate::plan::bridge::support::output_slots(vals_ptr, n);
+            for (&ev, &is_nl) in elements.iter().zip(nulls) {
                 if is_nl && !use_or {
                     Self::set_no_row(p);
                     free_arr(df)?;
@@ -328,7 +332,7 @@ impl FBuild {
                 } else {
                     CSiftPredValue { s: one.s }
                 };
-                *vals_ptr.add(k) = pv;
+                values[k].write(pv);
                 k += 1;
             }
             free_arr(df)?;
@@ -453,7 +457,11 @@ impl FBuild {
                                     }
                                 } else {
                                     let cval = ast::const_value(a1.cast())?;
-                                    let sc = (*self.fcol.add(pred.vec as usize)).scale;
+                                    let sc = sift_pg_base::guard::opt_slice(
+                                        self.fcol,
+                                        *self.nfcols as usize,
+                                    )[pred.vec as usize]
+                                        .scale;
                                     ok =
                                         self.set_const(&mut pred, vtype, sc, ctype, false, cval)?;
                                 }

@@ -60,7 +60,8 @@ unsafe fn next_row_dir(
                     s.rpos.eof = true;
                     return Ok(None);
                 }
-                let e = *s.entries.add(s.rpos.idx as usize);
+                let e = sift_pg_base::guard::opt_slice(s.entries, s.nrows as usize)
+                    [s.rpos.idx as usize];
                 s.rpos.idx += 1;
                 return Ok(Some((
                     s.arena.add(e.off as usize) as *const u8,
@@ -78,7 +79,8 @@ unsafe fn next_row_dir(
                     return Ok(None);
                 }
             }
-            let e = *s.entries.add((s.rpos.idx - 1) as usize);
+            let e = sift_pg_base::guard::opt_slice(s.entries, s.nrows as usize)
+                [(s.rpos.idx - 1) as usize];
             return Ok(Some((
                 s.arena.add(e.off as usize) as *const u8,
                 e.len_flags & BSORT_LEN_MASK,

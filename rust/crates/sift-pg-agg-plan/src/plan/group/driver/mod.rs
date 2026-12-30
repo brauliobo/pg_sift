@@ -230,8 +230,8 @@ pub unsafe fn group_scan_sink_run(
         let grp = &mut *g;
         grp.dist_put = Some(put);
         grp.dist_arg = arg.cast();
-        for s in 0..(grp.nsets.max(0) as usize) {
-            (*grp.set.add(s)).cmp_off = true;
+        for set in sift_pg_base::guard::opt_slice_mut(grp.set, grp.nsets.max(0) as usize) {
+            set.cmp_off = true;
         }
         grp.dist_budget = 0;
         let mut ha = CGrpArgs {

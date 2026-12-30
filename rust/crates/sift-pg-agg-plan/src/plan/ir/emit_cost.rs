@@ -103,9 +103,7 @@ fn sum_leaves_rs(
     p: *const sift_abi::PgNode,
     kind: c_int,
     groups: f64,
-    startup: *mut f64,
-    total: *mut f64,
-) -> Result<f64, SiftError> {
+) -> Result<(f64, f64, f64), SiftError> {
     let mut pi = [ptr::null_mut::<PgList>(); 16];
     let _ = agg_plan_fields(p, pi.as_mut_ptr().cast());
     let part_leaves = pi[3].cast_const();
@@ -170,27 +168,28 @@ fn sum_leaves_rs(
         }
     }
     let cpu_op = f64::from_bits(relation_tuples_or_operator_cost(ptr::null()));
-    let mut rows = 0.0f64;
+    let (mut startup, mut total, mut rows) = (0.0, 0.0, 0.0);
     let _ = unsafe {
         sift_rs_price_partitioned_scan(crate::plan::cost::scope::SiftRsPricePartitionedScanArgs {
-            leaves: opt_slice(leaves.as_ptr(), (n as u32) as usize),
+            leaves: &leaves,
             nleaves: n as u32,
             all_alike: alike,
             has_start_prune: start_prune,
             start_prune_share: prune_share,
             cpu_operator_cost: cpu_op,
-            startup_out: startup,
-            total_out: total,
+            startup_out: &mut startup,
+            total_out: &mut total,
             rows_out: &mut rows,
         })
     };
-    Ok(rows)
+    Ok((startup, total, rows))
 }
 pub unsafe extern "C" fn sift_agg_partition_rows_cost(p: *const c_void, total: *mut f64) -> f64 {
     let mut rows = 0.0f64;
     crate::plan::bridge::support::pg_call(|| {
-        let mut startup = 0.0f64;
-        rows = sum_leaves_rs(p.cast(), 2, 0.0, &mut startup, total)?;
+        let (_, price, count) = sum_leaves_rs(p.cast(), 2, 0.0)?;
+        unsafe { crate::guard::write_opt(total, price) };
+        rows = count;
         Ok(())
     });
     rows
@@ -225,7 +224,7 @@ pub unsafe extern "C" fn sift_agg_plan_read_share(p: *const c_void, join_rows: f
         if key_runs > 0 {
             let v = sift_agg_rel_card_view(pi[6] as u32, pi[5] != 0);
             let granules = if !v.is_null() {
-                (*v).total_granules.max(1) as f64
+                (&*v).total_granules.max(1) as f64
             } else {
                 let gr = sift_f2d_granule_rows() as f64;
                 (f64::from_bits(pi[12]).max(1.0) / gr).ceil().max(1.0)
@@ -265,7 +264,7 @@ pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_ro
     let (mut open, mut scan) = (0.0f64, 0.0f64);
     crate::plan::bridge::support::pg_call(|| {
         if pi[3] != 0 {
-            let _ = sum_leaves_rs(p.cast(), 1, 0.0, &mut open, &mut scan)?;
+            (open, scan, _) = sum_leaves_rs(p.cast(), 1, 0.0)?;
         } else {
             (open, scan) = planner::agg_rows_source_scan_price(p as *mut sift_abi::PgNode, 0, 0)?;
         }
@@ -274,7 +273,7 @@ pub unsafe extern "C" fn sift_agg_plan_rows_scan_price(p: *const c_void, join_ro
     open + (scan - open) * unsafe { sift_agg_plan_read_share(p, join_rows) }
 }
 pub(crate) fn plan_scan_cost_impl(
-    p: *mut c_void,
+    p: *mut crate::plan::abi::rewrite::CAggPlan,
     groups: f64,
     startup: *mut f64,
     total: *mut f64,
@@ -282,12 +281,12 @@ pub(crate) fn plan_scan_cost_impl(
     unsafe {
         let mut pi = [0u64; 16];
         let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
-        if pi[3] != 0 {
-            let _ = sum_leaves_rs(p.cast_const().cast(), 0, groups, startup, total)?;
+        let (open, mut scan) = if pi[3] != 0 {
+            let (open, scan, _) = sum_leaves_rs(p.cast_const().cast(), 0, groups)?;
+            (open, scan)
         } else {
-            (*startup, *total) =
-                planner::agg_rows_source_scan_price(p.cast(), groups.to_bits(), 1)?;
-        }
+            planner::agg_rows_source_scan_price(p.cast(), groups.to_bits(), 1)?
+        };
         if pi[7] != 0 {
             let (mut touch_b, mut tc_b) = (0, 0);
             planner::call_host(|e| {
@@ -295,8 +294,9 @@ pub(crate) fn plan_scan_cost_impl(
             })?;
             let touch = f64::from_bits(touch_b);
             let tc = f64::from_bits(tc_b);
-            *total = (*total * touch + tc).max(*startup);
+            scan = (scan * touch + tc).max(open);
         }
+        (*startup, *total) = (open, scan);
         Ok(())
     }
 }
@@ -356,7 +356,8 @@ fn star_dim_bytes_and_reads(
     width: f64,
 ) -> Result<(f64, f64, f64), SiftError> {
     unsafe {
-        let (ndims, span) = ((*x).ndims, (*x).dim[d as usize].span);
+        let ext = &*x;
+        let (ndims, span) = (ext.ndims, ext.dim[d as usize].span);
         let budget = sift_agg_star_budget(ndims);
         let mut max_u = 0;
         planner::call_host(|e| planner::sift_pg_plan_limit(&raw mut max_u, e))?;
@@ -480,7 +481,8 @@ fn rank_sort_ok(
             if !keys_ok {
                 break;
             }
-            let (op, att) = (*sort_ops.add(i), *col_idx.add(i));
+            let op = opt_slice(sort_ops, num_cols as usize)[i];
+            let att = opt_slice(col_idx, num_cols as usize)[i];
             if op == 0 {
                 keys_ok = false;
                 break;

@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             let has_j = nodes::store_ops(ap.ops.cast())[2] != 0;
             let exact_v = (jbits & 1) != 0;
             let doc_pres = ((jbits >> 1) & 1) != 0;
-            let is_u = !ap.xseed.is_null() && (*ap.xseed).unnest;
+            let is_u = super::index_quals::has_unnest_seed(ap);
             if !has_j || !doc_pres || (!exact_v && is_u) {
                 return Ok(0);
             }

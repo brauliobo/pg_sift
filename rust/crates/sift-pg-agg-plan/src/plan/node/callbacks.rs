@@ -143,17 +143,18 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
     unsafe {
         rs_out(|| {
             sift_pipe_batch_reset(out);
-            while usize::from((*out).nrows) < SIFT_VEC_LEN {
+            while usize::from((&*out).nrows) < SIFT_VEC_LEN {
                 let slot = sift_ca_agg_exec(ctx.cast());
                 if !slot_has_row(slot.cast()) {
                     break;
                 }
                 ca::rescan_node(false, false, false, ctx.cast(), out.cast(), slot.cast())?;
             }
-            if (*out).nrows == 0 {
+            let batch = &mut *out;
+            if batch.nrows == 0 {
                 return Ok(false);
             }
-            sift_pipe_batch_finalize(&mut *out);
+            sift_pipe_batch_finalize(batch);
             Ok(true)
         })
     }

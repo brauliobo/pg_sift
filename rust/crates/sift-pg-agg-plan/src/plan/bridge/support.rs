@@ -1,4 +1,4 @@
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
+use crate::c::{sift_host_free, sift_host_realloc};
 use crate::ile::util;
 use crate::plan::abi::ir;
 use crate::plan::bridge::pg::planner_reads;
@@ -15,6 +15,16 @@ use sift_abi::HostMemCtx;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 #[inline]
+pub(crate) unsafe fn initialized_slot<'a, T>(ptr: *const T, index: usize) -> &'a T {
+    unsafe { &crate::guard::opt_slice(ptr.add(index), 1)[0] }
+}
+#[inline]
+pub(crate) unsafe fn output_slots<'a, T>(
+    ptr: *mut T,
+    len: usize,
+) -> &'a mut [core::mem::MaybeUninit<T>] {
+    unsafe { crate::guard::opt_slice_mut(ptr.cast(), len) }
+}
 pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     if p.is_null() {
         None
@@ -40,8 +50,7 @@ pub unsafe fn bit_at(m: *const u64, i: u32) -> bool {
     if m.is_null() {
         return true;
     }
-    let w = unsafe { *m.add((i >> 6) as usize) };
-    ((w >> (i & 63)) & 1) != 0
+    unsafe { sift_pg_agg_exec::win::stream::bit_at(m, i as usize) }
 }
 #[inline]
 pub unsafe fn host_free_ptr<T>(p: *mut T) {
@@ -89,8 +98,9 @@ pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
 pub unsafe fn sift_f2_tid(tid: *const sift_abi::PgNode) -> u64 {
     unsafe {
         let p = tid.cast::<u16>();
-        let blk = (u32::from(*p) << 16) | u32::from(*p.add(1));
-        let off = u64::from(*p.add(2));
+        let words = sift_pg_base::guard::opt_slice(p, 3);
+        let blk = (u32::from(words[0]) << 16) | u32::from(words[1]);
+        let off = u64::from(words[2]);
         (u64::from(blk) << 16) | off
     }
 }
@@ -98,10 +108,9 @@ pub unsafe fn sift_f2_tid(tid: *const sift_abi::PgNode) -> u64 {
 pub unsafe fn sift_bytes_free(b: *mut sift_abi::PgNode) {
     let bp = b.cast::<CSiftBytes>();
     unsafe {
-        if !(*bp).buf.is_null() {
-            sift_host_free((*bp).buf);
-        }
-        *bp = FromZeros::new_zeroed();
+        let bytes = &mut *bp;
+        sift_pg_base::guard::free_opt(bytes.buf);
+        *bytes = FromZeros::new_zeroed();
     }
 }
 pub use self::strip_relabel_node as sift_strip_relabel_const;
@@ -311,13 +320,7 @@ pub unsafe fn sift_agg_scope_route_same(
 ) -> bool {
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
 }
-pub unsafe fn host_alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> *mut sift_abi::PgNode {
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()).cast() }
-}
+pub use super::host_alloc_in;
 pub unsafe fn host_realloc_ptr(
     p: *mut sift_abi::PgNode,
     new_bytes: usize,

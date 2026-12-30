@@ -35,14 +35,14 @@ pub unsafe fn sift_gjoin_create(
     let j = pg_alloc_in(cx.cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
     let rs = sift_rs_gjoin_create(cx.cast(), jtype, hash_mem_bytes, est_build_bytes);
     let mut owned = 0;
-    let drop_fn =
-        ((sift_rs_gjoin_drop as unsafe extern "C" fn(*mut c_void) as usize) as *mut c_void).cast();
+    let drop_fn = sift_rs_gjoin_drop as *mut sift_abi::PgNode;
     planner::call_host(|e| unsafe {
         planner::sift_pg_plan_rs_own(cx, rs.cast(), drop_fn, &raw mut owned, e)
     })?;
     unsafe {
-        (*j).rs = rs;
-        (*j).owned = crate::pg::node_ptr(owned).cast();
+        let j = &mut *j;
+        j.rs = rs;
+        j.owned = crate::pg::node_ptr(owned).cast();
     }
     Ok(j)
 }
@@ -52,9 +52,10 @@ pub unsafe fn sift_gjoin_set_filter(
     ctx: *mut sift_abi::PgNode,
 ) {
     unsafe {
-        (*j).match_fn = fn_cb.cast();
-        (*j).match_ctx = ctx.cast();
-        sift_rs_gjoin_set_has_filter(&mut *(*j).rs, !fn_cb.is_null());
+        let j = &mut *j;
+        j.match_fn = fn_cb.cast();
+        j.match_ctx = ctx.cast();
+        sift_rs_gjoin_set_has_filter(&mut *j.rs, !fn_cb.is_null());
     }
 }
 pub unsafe fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
@@ -62,9 +63,11 @@ pub unsafe fn sift_gjoin_free(j: *mut CSiftGraceJoin) {
         return;
     }
     unsafe {
-        sift_rs_owned_drop((*j).owned.cast());
-        (*j).rs = ptr::null_mut();
-        (*j).owned = ptr::null_mut();
+        let owned = (&*j).owned;
+        sift_rs_owned_drop(owned.cast());
+        let join = &mut *j;
+        join.rs = ptr::null_mut();
+        join.owned = ptr::null_mut();
         sift_host_free(j);
     }
 }
@@ -74,8 +77,9 @@ pub unsafe fn sift_star_radix_new(
 ) -> Result<*mut CSiftStarRadix, SiftError> {
     let rx = pg_alloc_in(cx.cast(), size_of::<CSiftStarRadix>(), true)?.cast::<CSiftStarRadix>();
     unsafe {
-        (*rx).cx = cx.cast();
-        (*rx).nparts = 1;
+        let radix = &mut *rx;
+        radix.cx = cx.cast();
+        radix.nparts = 1;
     }
     Ok(rx)
 }
@@ -84,19 +88,17 @@ pub unsafe fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
         return;
     }
     unsafe {
-        if !(*rx).parts.is_null() {
-            spill_free((*rx).parts.cast());
+        let radix = &mut *rx;
+        for spill in [radix.parts, radix.nulls] {
+            if !spill.is_null() {
+                spill_free(spill.cast());
+            }
         }
-        if !(*rx).nulls.is_null() {
-            spill_free((*rx).nulls.cast());
+        sift_pg_base::guard::free_opt(radix.scan_buf);
+        if !radix.pend_cx.is_null() {
+            pg_mcxt_delete(radix.pend_cx);
         }
-        if !(*rx).scan_buf.is_null() {
-            sift_host_free((*rx).scan_buf);
-        }
-        if !(*rx).pend_cx.is_null() {
-            pg_mcxt_delete((*rx).pend_cx);
-        }
-        sift_bytes_free((&raw mut (*rx).rec).cast());
+        sift_bytes_free((&raw mut radix.rec).cast());
         sift_host_free(rx);
     }
 }
@@ -109,10 +111,11 @@ pub unsafe fn sift_star_radix_stream_nulls(
     ctx: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
+        let radix = &*rx;
         let cx =
-            planner::mem_allocset_create((*rx).cx.cast(), c"sift agg star NULL keys".as_ptr())?;
+            planner::mem_allocset_create(radix.cx.cast(), c"sift agg star NULL keys".as_ptr())?;
         let outer = sift_pg_base::pg::mcxt_current();
-        let nulls = (*rx).nulls;
+        let nulls = radix.nulls;
         let res = (|| -> Result<(), SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             spill_rewind(nulls.cast(), 0)?;
@@ -174,7 +177,7 @@ pub unsafe fn sift_agg_elems_rte(
                 eb,
             );
             if st.is_ok() {
-                (*out).r#fn = SAGG_E_ELEMS_TEXT;
+                (&mut *out).r#fn = SAGG_E_ELEMS_TEXT;
                 ok = v0 as u32 == JSONBOID && n1 == 1;
             }
             st
@@ -192,36 +195,40 @@ pub unsafe fn sift_agg_elems_seed(
     unsafe {
         let mut ok = false;
         crate::plan::bridge::support::pg_call(|| {
-            if !*(*r).json.add(att as usize) {
+            let leaves = &*r;
+            let index = att as usize;
+            if !crate::guard::opt_slice(leaves.json, index + 1)[index] {
                 return Ok(());
             }
             let gl = sift_agg_unnest_group_of(r, att, key);
-            (*e).group_leaf = gl;
+            let elem = &mut *e;
+            elem.group_leaf = gl;
             if gl < 0 {
                 return Ok(());
             }
             let cl = sift_agg_elems_leaf(r, att, gl);
-            (*e).col_leaf[0] = cl;
+            elem.col_leaf[0] = cl;
             if cl < 0 {
                 return Ok(());
             }
-            let col_ptr = (*(*r).schema)
+            let schema = &*leaves.schema;
+            let col_ptr = schema
                 .cols
                 .cast::<sift_pg_base::abi::SiftColDef>()
                 .add(cl as usize);
             let typ = sift_rs_un_select_elems_type(
-                (*e).r#fn,
+                elem.r#fn,
                 sift_agg_leaf_holds(TEXTOID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT2OID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT4OID, -1, col_ptr.cast()),
                 sift_agg_leaf_holds(INT8OID, -1, col_ptr.cast()),
             );
-            (*e).col_type[0] = typ;
+            elem.col_type[0] = typ;
             if typ == 0 {
                 return Ok(());
             }
             let a = planner::lappend_str(ptr::null_mut(), c"value".as_ptr())?;
-            (*e).ncols = 1;
+            elem.ncols = 1;
             *names = a.cast();
             ok = true;
             Ok(())
@@ -276,7 +283,7 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                             let mut first = [0; INDEX_MAX_KEYS];
                             let mut arrlen = [false; INDEX_MAX_KEYS];
                             for a_i in 0..nc {
-                                let f = *first_p.add(a_i + 1);
+                                let f = sift_pg_base::guard::opt_slice(first_p, nc + 1)[a_i + 1];
                                 first[a_i] = f;
                                 arrlen[a_i] = column_has_array_length(
                                     schema_p,
