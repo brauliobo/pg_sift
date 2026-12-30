@@ -267,8 +267,9 @@ pub unsafe fn sift_rs_f2a_smonth_get(
         }
         crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(&mut at, SMONTH_SORTED_MAX)?;
         tr.n += 1;
-        tr.e.add(at as usize).write(SiftScopeMonthEntryC { month_id, cube: SiftScopeCubeAccC::default() });
+        ptr::write_bytes(tr.e.add(at as usize), 0, 1);
         let ent = &mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize];
+        ent.month_id = month_id;
         scube_init_inner(&mut ent.cube, shape)?;
         tr.bytes += sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>();
         let new_n = tr.n;

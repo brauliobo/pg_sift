@@ -75,10 +75,12 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
                     )
                     .cast::<SiftScopeYearEntryC>();
                 }
-                let mut cube = SiftScopeCubeAccC::default();
-                scube_init_inner(&mut cube, shape)?;
-                yr_tbl.e.add(yr_tbl.n as usize).write(SiftScopeYearEntryC { year: yr, cube });
+                let idx = yr_tbl.n as usize;
+                ptr::write_bytes(yr_tbl.e.add(idx), 0, 1);
                 yr_tbl.n += 1;
+                let entry = &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)[idx];
+                entry.year = yr;
+                scube_init_inner(&mut entry.cube, shape)?;
             }
             let dst_cube =
                 &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1].cube;
