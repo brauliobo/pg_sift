@@ -26,6 +26,7 @@ use sift_abi::col::{
 use sift_abi::pg::USECS_PER_DAY as USECS_PER_DAY_I64;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_col_am::dictcache::DictKey;
+use sift_host::SiftError;
 use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::abi::SiftColDef;
@@ -33,18 +34,20 @@ use sift_pg_core::sys::root::col::abi::SiftColValue;
 pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
 pub(super) const USECS_PER_DAY_I128: i128 = USECS_PER_DAY_I64 as i128;
 pub(super) use crate::host::types::SiftCLensC;
-pub unsafe fn sift_flip7_types_desc_att_base_oid(desc: *const sift_abi::PgTupleDesc, attno: c_int) -> u32 {
+pub unsafe fn sift_flip7_types_desc_att_base_oid(
+    desc: *const sift_abi::PgTupleDesc,
+    attno: c_int,
+) -> Result<u32, SiftError> {
     let aq = unsafe { attribute_info(desc as *mut _, attno as i16) };
-    host_out(0u64, |o, eb| unsafe { access::sift_cm_base_type(u64::from(aq.type_oid), o, eb) }).unwrap_or(0) as u32
+    host_out(0u64, |o, eb| unsafe { access::sift_cm_base_type(u64::from(aq.type_oid), o, eb) }).map(|oid| oid as u32)
 }
 pub unsafe fn sift_flip7_types_desc_att_name(desc: *const sift_abi::PgTupleDesc, attno: c_int) -> *const c_char {
     let aq = unsafe { attribute_info(desc as *mut _, attno as i16) };
     aq.name
 }
-pub unsafe fn sift_flip7_types_format_type(typid: u32) -> *mut c_char {
+pub unsafe fn sift_flip7_types_format_type(typid: u32) -> Result<*mut c_char, SiftError> {
     host_out(ptr::null_mut(), |o, eb| unsafe { values::sift_cm_types_format_type(typid as u64, o, eb) })
-        .unwrap_or(ptr::null_mut())
-        .cast()
+        .map(|p| p.cast())
 }
 pub unsafe fn sift_flip7_types_att_info(att: *const c_void, base_oid: &mut u32, typmod: &mut i32) -> *const c_char {
     let (mut c_i0, mut c_p1, mut c_u0) = (0i64, ptr::null_mut(), 0u64);
@@ -73,27 +76,27 @@ pub unsafe fn sift_flip7_types_varlena_payload(d: usize, len_out: &mut u32) -> *
         p.add(4)
     }
 }
-pub unsafe fn sift_flip7_types_numeric_fits(scale: c_int, value: usize) -> bool {
+pub unsafe fn sift_flip7_types_numeric_fits(scale: c_int, value: usize) -> Result<bool, SiftError> {
     host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_fits(value as u64, scale as i64, o, eb) })
-        .unwrap_or(false)
 }
-pub unsafe fn sift_flip7_types_numeric_is_nan(value: usize) -> bool {
-    host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_is_nan(value as u64, o, eb) }).unwrap_or(false)
+pub unsafe fn sift_flip7_types_numeric_is_nan(value: usize) -> Result<bool, SiftError> {
+    host_out(false, |o, eb| unsafe { values::sift_cm_types_numeric_is_nan(value as u64, o, eb) })
 }
-pub unsafe fn sift_flip7_types_numeric_is_special_or_scale(value: usize, expected_scale: c_int) -> bool {
+pub unsafe fn sift_flip7_types_numeric_is_special_or_scale(
+    value: usize,
+    expected_scale: c_int,
+) -> Result<bool, SiftError> {
     host_out(false, |o, eb| unsafe {
         values::sift_cm_types_numeric_is_special_or_scale(value as u64, expected_scale as i64, o, eb)
     })
-    .unwrap_or(false)
 }
-pub unsafe fn sift_flip7_types_numeric_key_slow(scale: c_int, value: usize, round: c_int) -> i64 {
+pub unsafe fn sift_flip7_types_numeric_key_slow(scale: c_int, value: usize, round: c_int) -> Result<i64, SiftError> {
     host_out(0i64, |o, eb| unsafe {
         values::sift_cm_types_numeric_key_slow(value as u64, scale as i64, round as i64, o, eb)
     })
-    .unwrap_or(0)
 }
-pub unsafe fn sift_flip7_types_key_numeric(scale: c_int, key: i64) -> usize {
-    host_out(0u64, |o, eb| unsafe { values::sift_cm_types_key_numeric(key, scale as i64, o, eb) }).unwrap_or(0) as usize
+pub unsafe fn sift_flip7_types_key_numeric(scale: c_int, key: i64) -> Result<usize, SiftError> {
+    host_out(0u64, |o, eb| unsafe { values::sift_cm_types_key_numeric(key, scale as i64, o, eb) }).map(|d| d as usize)
 }
 pub unsafe fn sift_flip7_types_numeric_wide_key(
     scale: c_int,
@@ -101,15 +104,13 @@ pub unsafe fn sift_flip7_types_numeric_wide_key(
     round: c_int,
     hi: *mut i64,
     lo: *mut i64,
-) -> c_int {
+) -> Result<c_int, SiftError> {
     unsafe {
-        let Ok(c_res) = host_out(ptr::null_mut(), |o, eb| {
+        let c_res = host_out(ptr::null_mut(), |o, eb| {
             values::sift_cm_types_numeric_wide_key(value as u64, scale as i64, round as i64, o, eb)
-        }) else {
-            return 2;
-        };
+        })?;
         if c_res.is_null() {
-            return 2;
+            return Ok(2);
         }
         let txt = c_res.cast::<c_char>();
         let mut v = SiftW128C::default();
@@ -123,15 +124,15 @@ pub unsafe fn sift_flip7_types_numeric_wide_key(
         };
         *hi = val.hi;
         *lo = (val.lo ^ (1u64 << 63)) as i64;
-        match st {
+        Ok(match st {
             0 => 0,
             1 => 1,
             -1 => -1,
             _ => 2,
-        }
+        })
     }
 }
-pub unsafe fn sift_flip7_types_w128_numeric(hi: i64, lo: i64, scale: c_int) -> usize {
+pub unsafe fn sift_flip7_types_w128_numeric(hi: i64, lo: i64, scale: c_int) -> Result<usize, SiftError> {
     unsafe {
         let w = SiftW128C { lo: lo as u64, hi };
         let v = w.to_i128();
@@ -140,61 +141,58 @@ pub unsafe fn sift_flip7_types_w128_numeric(hi: i64, lo: i64, scale: c_int) -> u
         }
         let mut txt = [0; 96];
         sift_col_w128_to_decimal(w, scale, txt.as_mut_ptr());
-        host_out(0u64, |o, eb| values::sift_cm_types_w128_numeric(txt.as_mut_ptr().cast(), o, eb)).unwrap_or(0) as usize
+        host_out(0u64, |o, eb| values::sift_cm_types_w128_numeric(txt.as_mut_ptr().cast(), o, eb)).map(|d| d as usize)
     }
 }
-pub unsafe fn sift_flip7_types_numeric_image(value: usize, len: *mut u32, dscale: *mut i32) -> *mut u8 {
+pub unsafe fn sift_flip7_types_numeric_image(
+    value: usize,
+    len: *mut u32,
+    dscale: *mut i32,
+) -> Result<*mut u8, SiftError> {
     unsafe {
         let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
-        if call_host(|eb| values::sift_cm_types_numeric_image(value as u64, false, &mut c_p0, &mut c_i1, eb)).is_err()
-            || c_p0.is_null()
-        {
-            return ptr::null_mut();
-        }
+        call_host(|eb| values::sift_cm_types_numeric_image(value as u64, false, &mut c_p0, &mut c_i1, eb))?;
         let txt = c_p0.cast::<c_char>();
         let max_len = sift_pg_base::cstr::cstr_bytes(txt).len() + 16;
-        let Ok(img) =
-            host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(sift_cpg_mcxt_current().cast(), max_len, false, o, eb))
-        else {
-            sift_cpg_pfree(txt.cast());
-            return ptr::null_mut();
-        };
+        let img =
+            host_out(ptr::null_mut(), |o, eb| sift_cpg_palloc(sift_cpg_mcxt_current().cast(), max_len, false, o, eb))?;
         let mut dsc = 0i32;
         let n = sift_col_numimg_from_text(txt, img.cast(), &mut dsc);
         sift_cpg_pfree(txt.cast());
         *len = n;
         *dscale = dsc;
-        img.cast()
+        Ok(img.cast())
     }
 }
-pub unsafe fn sift_flip7_types_nan_numeric() -> usize {
-    host_out(0u64, |o, eb| unsafe { values::sift_cm_types_w128_numeric(c"NaN".as_ptr() as *mut _, o, eb) }).unwrap_or(0)
-        as usize
+pub unsafe fn sift_flip7_types_nan_numeric() -> Result<usize, SiftError> {
+    host_out(0u64, |o, eb| unsafe { values::sift_cm_types_w128_numeric(c"NaN".as_ptr() as *mut _, o, eb) })
+        .map(|d| d as usize)
 }
 pub unsafe fn sift_flip7_types_numeric_datum_detoast(
     d: usize,
     out_ptr: &mut *const c_char,
     out_len: &mut u32,
-) -> usize {
+) -> Result<usize, SiftError> {
     let (mut c_p0, mut c_u1, mut c_u2) = (ptr::null_mut(), 0u64, 0u64);
-    let _ = call_host(|eb| unsafe {
+    call_host(|eb| unsafe {
         values::sift_cm_types_numeric_datum_detoast(d as u64, &mut c_p0, &mut c_u1, &mut c_u2, eb)
-    });
+    })?;
     *out_ptr = c_p0.cast();
     *out_len = c_u1 as u32;
-    c_u2 as usize
+    Ok(c_u2 as usize)
 }
-pub unsafe fn sift_flip7_types_numeric_wide_datum(d: usize, scale: c_int, hi: &mut i64, lo: &mut i64) -> bool {
+pub unsafe fn sift_flip7_types_numeric_wide_datum(
+    d: usize,
+    scale: c_int,
+    hi: &mut i64,
+    lo: &mut i64,
+) -> Result<bool, SiftError> {
     unsafe {
-        if sift_flip7_types_numeric_is_nan(d) {
-            return false;
+        if sift_flip7_types_numeric_is_nan(d)? {
+            return Ok(false);
         }
         let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
-        if call_host(|eb| values::sift_cm_types_numeric_image(d as u64, true, &mut c_p0, &mut c_i1, eb)).is_err()
-            || c_p0.is_null()
-        {
-            return false;
-        }
+        call_host(|eb| values::sift_cm_types_numeric_image(d as u64, true, &mut c_p0, &mut c_i1, eb))?;
         let txt = c_p0.cast::<c_char>();
         let (nscale, mut wv) = (c_i1 as i32, SiftW128C::default());
         let ok = nscale == scale && sift_col_decimal_to_w128(txt, scale, &mut wv) == 0;
@@ -203,7 +201,7 @@ pub unsafe fn sift_flip7_types_numeric_wide_datum(d: usize, scale: c_int, hi: &m
             *hi = wv.hi;
             *lo = (wv.lo ^ (1u64 << 63)) as i64;
         }
-        ok
+        Ok(ok)
     }
 }
 #[unsafe(no_mangle)]
@@ -291,7 +289,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
     d: usize,
     name: bool,
     v: *mut SiftColValue,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let (ty, val) = ((*def).col_type, &mut *v);
         match ty {
@@ -303,28 +301,27 @@ pub unsafe fn sift_flip7_types_datum_to_values(
                     SIFT_COLT_MACADDR8 => 8,
                     _ => 12,
                 };
-                return;
+                return Ok(());
             }
             SIFT_COLT_FLOAT4 => {
                 val.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32));
-                return;
+                return Ok(());
             }
             SIFT_COLT_BYTEA | SIFT_COLT_VARLENA | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER => {}
             _ => {
                 if name {
                     val.v.s = d as *const c_char;
                     val.len = sift_pg_base::cstr::cstr_bytes(val.v.s).len() as u32;
-                    return;
+                    return Ok(());
                 }
                 let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
-                if call_host(|eb| access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, eb)).is_ok() {
-                    val.v.s = c_p0.cast();
-                    val.len = c_i1 as u32;
-                }
-                return;
+                call_host(|eb| access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, eb))?;
+                val.v.s = c_p0.cast();
+                val.len = c_i1 as u32;
+                return Ok(());
             }
         }
-        let _ = call_host(|eb| {
+        call_host(|eb| {
             values::sift_cm_types_datum_to_values(
                 (def as *mut u8).cast(),
                 v.cast(),
@@ -333,7 +330,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
                 attbyval,
                 eb,
             )
-        });
+        })
     }
 }
 unsafe extern "C" {

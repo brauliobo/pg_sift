@@ -107,7 +107,7 @@ pub(crate) fn value_out_rs(
             SIFT_COLS_INT => {
                 let iv = opt_slice(vec.i, i + 1)[i];
                 if def.col_type == SIFT_COLT_NUMERIC {
-                    return Ok(sift_flip7_types_key_numeric(c_int::from(def.scale), iv) as u64);
+                    return sift_flip7_types_key_numeric(c_int::from(def.scale), iv).map(|d| d as u64);
                 }
                 Ok(match attlen {
                     1 => (iv as i8 as u8) as u64,

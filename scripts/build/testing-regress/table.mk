@@ -125,6 +125,7 @@ TESTING_REGRESS += table/sysattr
 TESTING_REGRESS += table/tomb/legacy_header
 TESTING_REGRESS += table/tomb/log_limit
 TESTING_REGRESS += table/topn_tournament
+TESTING_REGRESS += table/unreadable_value_error
 TESTING_REGRESS += table/uuid_dict
 TESTING_REGRESS += table/vacuum/batches
 TESTING_REGRESS += table/vacuum/dead_span

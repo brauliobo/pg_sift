@@ -329,7 +329,7 @@ fn am_vec_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, Si
                 Ok(r as usize)
             }
             SIFT_COLT_FLOAT8 => Ok((*v.f.add(k)).to_bits() as usize),
-            SIFT_COLT_NUMERIC => Ok(sift_flip7_types_key_numeric(c_int::from(def.scale), *v.i.add(k))),
+            SIFT_COLT_NUMERIC => sift_flip7_types_key_numeric(c_int::from(def.scale), *v.i.add(k)),
             t => Err(inv_err(&format!("sift_col: no value of type {t} to return"))),
         }
     }
@@ -523,7 +523,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
                             if def.col_type != SIFT_COLT_NUMERIC {
                                 return Err(inv_err(&format!("sift_col: a value of column {a} overflowed the index")));
                             }
-                            *(*so).vals.add(slot_i) = sift_flip7_types_nan_numeric();
+                            *(*so).vals.add(slot_i) = sift_flip7_types_nan_numeric()?;
                         } else if !isnull {
                             *(*so).vals.add(slot_i) =
                                 if isstr { am_str_datum(def, &vec, k)? } else { am_vec_datum(def, &vec, k)? };
