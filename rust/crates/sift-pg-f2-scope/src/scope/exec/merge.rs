@@ -1,6 +1,6 @@
 use crate::f2::scope::common::{
-    Datum, Oid, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggDesc, ScopeSpecInfo,
-    pg_scope_phase_visit_merge_sort, read_agg_desc, read_spec_info,
+    Datum, Oid, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_SCOPE_LAYOUT_MEAS, ScopeSpecInfo, SpecView,
+    pg_scope_phase_visit_merge_sort, read_spec_info,
 };
 use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::cmp::Ordering;
@@ -137,20 +137,21 @@ fn fill_cube_dsets(
 pub(super) fn read_scope_agg_items(
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
-    let mut info = ScopeSpecInfo::default();
-    unsafe { read_spec_info(spec.cast(), ptr::null(), &mut info) };
-    let naggs = info.naggs.max(0) as usize;
-    let mut aggs = Vec::with_capacity(naggs);
-    for i in 0..naggs {
-        let mut ad = ScopeAggDesc::default();
-        unsafe { read_agg_desc(spec.cast(), i as i32, &mut ad) };
-        aggs.push(ScopeAggPlanItem {
+    // SAFETY: Caller guarantees `spec` is valid when non-null.
+    let Some(sv) = (unsafe { SpecView::from_opaque(spec) }) else {
+        return (ScopeSpecInfo::default(), Vec::new());
+    };
+    let info = sv.spec_info(None);
+    let aggs = sv
+        .agg_descs()
+        .into_iter()
+        .map(|ad| ScopeAggPlanItem {
             kind: ad.kind,
             fclause: ad.fclause,
             attno: ad.attno,
             is_map: ad.is_map,
-        });
-    }
+        })
+        .collect();
     (info, aggs)
 }
 pub unsafe fn sift_rs_scope_merge_begin(
@@ -268,21 +269,20 @@ pub unsafe fn sift_rs_scope_merge_add(
         }
         let nmeas = usize::from(m.shape.nmeas);
         let mut leaf = vec![SiftScopeLeafAggC::default(); nmeas.min(SIFT_SCOPE_LAYOUT_MEAS)];
-        let naggs = info.naggs.max(0) as usize;
-        for i in 0..naggs {
-            let mut ad = ScopeAggDesc::default();
-            read_agg_desc(spec.cast(), i as i32, &mut ad);
-            if !ad.is_map
-                && ad.kind != SAGG_COUNT_STAR
-                && (ad.kind != SAGG_COUNT_DISTINCT || ad.fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
-                && ad.attno >= 0
-            {
-                let att = ad.attno as usize;
-                if att < leaf.len() && !c.leaf.is_null() {
-                    let l = *c.leaf.add(att);
-                    leaf[att] = l;
-                    if (l.zflags & SIFT_SLA_FLOAT) != 0 {
-                        m.shape.float_meas.w[att / 64] |= 1u64 << (att & 63);
+        if let Some(sv) = SpecView::from_opaque(spec) {
+            for ad in sv.agg_descs() {
+                if !ad.is_map
+                    && ad.kind != SAGG_COUNT_STAR
+                    && (ad.kind != SAGG_COUNT_DISTINCT || ad.fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
+                    && ad.attno >= 0
+                {
+                    let att = ad.attno as usize;
+                    if att < leaf.len() && !c.leaf.is_null() {
+                        let l = *c.leaf.add(att);
+                        leaf[att] = l;
+                        if (l.zflags & SIFT_SLA_FLOAT) != 0 {
+                            m.shape.float_meas.w[att / 64] |= 1u64 << (att & 63);
+                        }
                     }
                 }
             }

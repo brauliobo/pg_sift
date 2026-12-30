@@ -302,7 +302,8 @@ pub unsafe fn sift_rs_scope_read_merged(
             crate::f2::scope::exec::run::pg::scube_free(&mut all);
             st?;
         } else {
-            let is_scalar = crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast());
+            let is_scalar = crate::f2::scope::exec::views::SpecView::from_opaque(sp)
+                .is_some_and(|v| v.is_scalar());
             if is_scalar {
                 pg_scope_add_row_cb(add_row, add_arg, scube_none(), 0, 0)?;
             }

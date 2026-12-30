@@ -1,6 +1,6 @@
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts, read_agg_desc,
-    read_spec_info, scope_rec_size, scope_rec_view,
+    Datum, ScopeAggAccC, ScopeSpecInfo, SpecView, check_interrupts, read_spec_info, scope_rec_size,
+    scope_rec_view,
 };
 use crate::f2::scope::exec::dimension_filter::{
     sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
@@ -10,9 +10,9 @@ use crate::f2::scope::exec::lookup_dist::{
     resolve_all_lookups,
 };
 use crate::f2::scope::exec::lookup_prep::{
-    LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SIFT_SCOPE_LAYOUT_MEAS,
-    pg_lookup_emit_bucket, pg_lookup_emit_zero, pg_scope_bucket_ok, pg_scope_ext_lookup_ptr,
-    pg_scope_read_member_cb, pg_scope_set_fallback, pg_scope_work_mem_half,
+    LookupAccum, LookupBucket, LookupState, SIFT_SCOPE_LAYOUT_MEAS, pg_lookup_emit_bucket,
+    pg_lookup_emit_zero, pg_scope_bucket_ok, pg_scope_ext_lookup_ptr, pg_scope_read_member_cb,
+    pg_scope_set_fallback, pg_scope_work_mem_half,
 };
 use crate::f2::scope::exec::map_each::{
     sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
@@ -57,20 +57,13 @@ impl LookupAccum {
                 *inexact = true;
                 return None;
             }
-            let mut aggs_desc = Vec::with_capacity(naggs);
-            let mut has_dist = false;
-            for j in 0..naggs {
-                let mut ad = ScopeAggDesc::default();
-                read_agg_desc(sp.cast(), j as i32, &mut ad);
-                has_dist |= ad.kind == SAGG_COUNT_DISTINCT;
-                aggs_desc.push(ad);
-            }
+            let spec_v = SpecView::from_ptr(sp.cast())?;
+            let aggs_desc = spec_v.agg_descs();
+            let has_dist = aggs_desc.iter().any(|ad| ad.kind == SAGG_COUNT_DISTINCT);
             let nlookups = info.nlookups.max(0) as usize;
             let mut lookup_specs = Vec::with_capacity(nlookups);
             for k in 0..nlookups {
-                let mut lk = LookupJoinSpec::default();
-                super::run::abi::read_lookup_join_spec(sp.cast(), k as i32, &mut lk);
-                lookup_specs.push(lk);
+                lookup_specs.push(spec_v.lookup_join_spec(k).unwrap_or_default());
             }
             let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
             let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
@@ -467,7 +460,7 @@ impl LookupAccum {
     ) -> SiftStatus {
         unsafe {
             if self.buckets.is_empty() {
-                if crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast()) {
+                if SpecView::from_opaque(sp).is_some_and(|v| v.is_scalar()) {
                     return crate::status_of(
                         err,
                         pg_lookup_emit_zero(sp.cast(), self.key, emit_fn, arg),

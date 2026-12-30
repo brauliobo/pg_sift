@@ -1,6 +1,4 @@
-use super::abi::{
-    SIFT_SMETA_DUAL_EXCL, spec_has_agg_kind, spec_has_member_lookup, spec_is_scalar, to_f2b_span,
-};
+use super::abi::{SIFT_SMETA_DUAL_EXCL, ScopeViewBorrowed, SpecView, to_f2b_span};
 use super::dim_fetch::read_cube;
 use super::time_member::read_member;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
@@ -12,7 +10,7 @@ use crate::scope::exec::run::core::{
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
     cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
-    scope_l2_find, scope_need, scope_root_at, scope_view, scube_free, scube_none, state_tail,
+    scope_l2_find, scope_need, scope_root_at, scube_free, scube_none, state_tail,
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::{SCOPE_LAYOUT_LC_STR, SiftScopeCubeAccC};
@@ -64,15 +62,14 @@ pub(super) unsafe fn lc_emit_group(
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
+        let spec_v = SpecView::new(sp);
+        let aggs_sl = spec_v.aggs();
         let old = switch_cx(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
             let ncols = sp.ncols.max(0) as usize;
             let mut v = vec![0usize; ncols.max(1)];
             let mut n = vec![false; ncols.max(1)];
-            for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-                .iter()
-                .enumerate()
-            {
+            for (i, &c) in spec_v.cols().iter().enumerate() {
                 if c == SCOPE_COL_KEY {
                     v[i] = scope_key_datum(sp.key_type, st.km.cast(), gk.scope_key)?;
                 } else if c == SCOPE_COL_MONTH {
@@ -85,9 +82,10 @@ pub(super) unsafe fn lc_emit_group(
                         let s = dict[sid as usize];
                         v[i] = cstring_to_text(s.as_ptr().cast(), s.len() as i32)?;
                     }
-                } else if c >= 0 && c < sp.naggs {
-                    let a = &*sp.agg.add(c as usize);
-                    let acc = &aggs[c as usize];
+                } else if let Ok(ci) = usize::try_from(c)
+                    && let Some(a) = aggs_sl.get(ci)
+                {
+                    let acc = &aggs[ci];
                     let att = a.arg.attno;
                     let is_count_out = att == LC_ATT_PF_FACT_COUNT
                         || att == LC_ATT_PF_DISTINCT_MEMBER
@@ -135,11 +133,13 @@ pub(super) unsafe fn build_lc_filters(
     sp: &crate::shared::CScopeSpec,
     dict: &[&[u8]],
 ) -> Vec<LcFilterDescC> {
-    let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(usize::from(sp.lc_nfilters));
-    for f in 0..usize::from(sp.lc_nfilters) {
-        let lf = sp.lc_filters[f];
+    let lc_filters = SpecView::new(sp).lc_filters();
+    let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(lc_filters.len());
+    for &lf in lc_filters {
         let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
+            // SAFETY: `sp.lc_filter_vals` is a valid PG string list indexed by `lf.val_idx`.
             let (s_p, s_len) = unsafe { list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx)) };
+            // SAFETY: `s_p` points to `s_len` valid bytes from PG string list.
             let s_sl = unsafe { crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize) };
             dict.iter()
                 .position(|&entry| entry == s_sl)
@@ -222,11 +222,13 @@ pub unsafe fn list_cube_run(
         } else {
             (i32::MIN, i32::MAX)
         };
-        let naggs = sp.naggs.max(0) as usize;
+        let spec_v = SpecView::new(sp);
+        let aggs_sl = spec_v.aggs();
+        let naggs = aggs_sl.len();
         let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(naggs);
         let mut need_pf = false;
         let mut need_elem = false;
-        for a in sift_pg_base::guard::opt_slice(sp.agg, naggs) {
+        for a in aggs_sl {
             if (LC_ATT_PF_VAL_BASE..LC_ATT_ELEM_VAL_NN_BASE).contains(&a.arg.attno) {
                 need_pf = true;
             } else {
@@ -254,8 +256,7 @@ pub unsafe fn list_cube_run(
             };
             let pfg = pf_groups[gi];
             let mut val_nn_null_mask = 0u8;
-            for f in 0..usize::from(sp.lc_nfilters) {
-                let lf = sp.lc_filters[f];
+            for &lf in spec_v.lc_filters() {
                 if lf.op == SLC_FLT_VAL_NOT_NULL {
                     let vidx = usize::from(lf.str_idx);
                     if vidx >= 2 {
@@ -294,7 +295,7 @@ pub unsafe fn list_cube_run(
                     return Ok(false);
                 }
             }
-            for &gs in &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)] {
+            for &gs in spec_v.lc_group_strs() {
                 if gs < 3 {
                     pf_str_mask |= 1u8 << gs;
                 }
@@ -362,7 +363,7 @@ pub unsafe fn list_cube_run(
                         ke.scope_key
                     };
                     st.keys_read += 1;
-                    let group_strs = &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)];
+                    let group_strs = spec_v.lc_group_strs();
                     if need_elem {
                         let Ok(cells) = slc_read_key_cells(&reader, sk) else {
                             st.inexact = true;
@@ -481,7 +482,7 @@ unsafe fn read_key(
             let res = add_row(st_ptr, &cube, key, 0);
             scube_free(&mut cube);
             res
-        } else if spec_is_scalar(st.spec) {
+        } else if SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar()) {
             add_row(st_ptr, &*scube_none(), 0, 0)
         } else {
             Ok(())
@@ -584,12 +585,16 @@ pub unsafe fn read_summary(
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
-        let sv = scope_view(sc);
-        let meta_flags = (*sv.meta).hdr.flags;
+        let spec_v = SpecView::new(sp);
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let Some(meta) = sv.meta else {
+            return Ok(false);
+        };
+        let meta_flags = sv.meta_flags();
         let need = scope_need(sc);
         let q = CSiftScopeQueryNeeds {
-            minmax: spec_has_agg_kind(st.spec, false),
-            distinct: spec_has_agg_kind(st.spec, true),
+            minmax: spec_v.has_agg_kind(false),
+            distinct: spec_v.has_agg_kind(true),
             dim_bins: sp.has_dim_usage && need.dim_bins,
             month: SIFT_SCOPE_NO_MONTH,
             has_need: true,
@@ -611,7 +616,7 @@ pub unsafe fn read_summary(
                 return Ok(false);
             }
         }
-        if sp.by_member || spec_has_member_lookup(sp) {
+        if sp.by_member || spec_v.has_member_lookup() {
             if sp.nlookups > 0 {
                 let kd = if st.emit_key && !keys.is_empty() {
                     scope_key_datum(sp.key_type, st.km.cast(), keys[0])?
@@ -694,7 +699,7 @@ pub unsafe fn read_summary(
                         break;
                     }
                     let mut rbuf = SiftScopeL2RootC::default();
-                    let r = scope_l2_find(&*sv.meta, k, &mut rbuf)?;
+                    let r = scope_l2_find(meta, k, &mut rbuf)?;
                     *ok = read_months_for(st_ptr, sc, r, k, &q, w)?;
                 }
                 Ok(())
@@ -769,7 +774,7 @@ pub unsafe fn read_summary(
             return Ok(ok && !st.inexact);
         }
         if !keys_bound && !sp.by_key {
-            let n_all = (*sv.meta).hdr.nkeys;
+            let n_all = sv.nkeys();
             return read_merged_call(st_ptr, sc, ptr::null(), n_all, &q, w);
         }
         if keys_listed && !sp.by_key {
@@ -777,7 +782,7 @@ pub unsafe fn read_summary(
         }
         if keys_bound {
             if keys.is_empty() {
-                if spec_is_scalar(st.spec) {
+                if spec_v.is_scalar() {
                     add_row(st_ptr, &*scube_none(), 0, 0)?;
                 }
                 return Ok(!st.inexact);
@@ -785,7 +790,7 @@ pub unsafe fn read_summary(
             let mut ok = true;
             for (i, &k) in keys.iter().enumerate() {
                 let mut rbuf = SiftScopeL2RootC::default();
-                let root = scope_l2_find(&*sv.meta, k, &mut rbuf)?;
+                let root = scope_l2_find(meta, k, &mut rbuf)?;
                 if !st.kr_vals.is_null() {
                     let (kv, kn) = (*st.kr_vals.add(i), *st.kr_nulls.add(i));
                     st.cur_kr_vals = kv;
@@ -806,13 +811,13 @@ pub unsafe fn read_summary(
         crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys(sc, &mut ak_p, &mut na)?;
         let _ak_guard = PfreeGuard(ak_p);
         let ak = crate::guard::opt_slice(ak_p, na as usize);
-        let n_meta = (*sv.meta).hdr.nkeys;
+        let n_meta = sv.nkeys();
         let (mut i, mut j) = (0u32, 0usize);
         let mut ok = true;
         while i < n_meta || j < ak.len() {
             let mut rbuf = SiftScopeL2RootC::default();
             let r = if i < n_meta {
-                scope_root_at(sv.meta, i, &mut rbuf)?
+                scope_root_at(sv.meta_ptr(), i, &mut rbuf)?
             } else {
                 ptr::null()
             };

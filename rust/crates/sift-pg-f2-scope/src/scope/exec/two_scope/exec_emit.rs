@@ -12,7 +12,7 @@ use crate::f2::scope::exec::run::pg::{
     fold_distinct_batch, fold_group_batch, free_expression_context, init_expr, list_nth,
     make_expression_context, make_tuple_slot, pg_alloc, pg_alloc_aligned, pg_mcxt_create,
     pg_mcxt_delete, pg_mcxt_reset, plan_arm_att_typid, reset_expression_context, scope_dict_text,
-    scope_view, spine_key_value, spine_next_group, two_base_type, two_const_unpack, two_slot_op,
+    spine_key_value, spine_next_group, two_base_type, two_const_unpack, two_slot_op,
     two_spine_next, type_ops,
 };
 use crate::host::agg_class_of_oid;
@@ -240,13 +240,16 @@ unsafe fn put_dim_val(
     v: &mut CSiftVec,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sv = scope_view(sc);
-        let kind = (*sv.meta).dim_desc[dim as usize].kind;
+        let sv = crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc);
+        let Some(meta) = sv.meta else {
+            return Ok(());
+        };
+        let kind = meta.dim_desc[dim as usize].kind;
         if kind == SIFT_SDIM_DICT {
             if gkey == SIFT_SCOPE_DIM_DICT_NULL {
                 return Ok(());
             }
-            if let Some(td) = scope_dict_text(sv.meta, gkey as u32)? {
+            if let Some(td) = scope_dict_text(sv.meta_ptr(), gkey as u32)? {
                 put_datum_vec(v, TEXTOID, td);
             }
         } else if gkey != SIFT_SCOPE_DIM_NULL {
@@ -322,7 +325,8 @@ unsafe fn build_probe_slot(
     let old = unsafe { switch_cx(cx) };
     let res = (|| -> Result<(), SiftError> {
         let ext = unsafe { &*tp.ext };
-        let sv = unsafe { scope_view(sc) };
+        // SAFETY: `sc` is a valid `HostScope` for the duration of `build_probe_slot`.
+        let sv = unsafe { crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc) };
         unsafe { two_slot_op(slot, -1, 0, 0)? };
         for s in 0..(ext.n_spine_keys.max(0) as usize) {
             let kp = &ext.spine_keys[s];
@@ -354,7 +358,8 @@ unsafe fn build_probe_slot(
             } else if kp.kind == STWO_KEY_ATTR {
                 let gv = g.dim_keys[tp.skbind[s].dim as usize];
                 if tp.skbind[s].is_str && gv != SIFT_SCOPE_DIM_DICT_NULL {
-                    set_val = unsafe { scope_dict_text(sv.meta, gv as u32)? };
+                    // SAFETY: `sv.meta_ptr()` is valid for this scope.
+                    set_val = unsafe { scope_dict_text(sv.meta_ptr(), gv as u32)? };
                 } else if !tp.skbind[s].is_str && gv != SIFT_SCOPE_DIM_NULL {
                     set_val = Some(int_key_datum(typid, gv));
                 }

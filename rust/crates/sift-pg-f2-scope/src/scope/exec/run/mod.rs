@@ -32,14 +32,14 @@ use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summa
 use crate::scope::exec::run::pg::{
     css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
     plan_keymap, rel_close, rel_info, rel_open, release_relation, repeatable_read_state,
-    scope_close, scope_open_summary, scope_view, scube_free, scube_none, start_memory_tracking,
-    state_tail, tz_is_utc,
+    scope_close, scope_open_summary, scube_free, scube_none, start_memory_tracking, state_tail,
+    tz_is_utc,
 };
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use ::core::ffi::c_void;
 use ::core::mem::size_of;
 use ::core::ptr;
-use abi::{spec_has_agg_kind, spec_is_scalar};
+use abi::{ScopeViewBorrowed, SpecView};
 use dim_fetch::{collect_active_fks, dim_ext_needed, dim_prepare_common};
 use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
@@ -269,12 +269,12 @@ unsafe fn read_one_source(
             if mode > st.mode {
                 st.mode = mode;
             }
-            let sv = scope_view(sc);
+            let sv = ScopeViewBorrowed::from_scope(sc);
             let keys_bound = sp.key_given || sp.key_rel;
             st.nkeys = if keys_bound || sp.topk {
                 os.keys.len() as i64
             } else {
-                i64::from((*sv.meta).hdr.nkeys)
+                i64::from(sv.nkeys())
             };
             if overflow && sp.nkey_rel_groups > 0 && !sp.by_key {
                 st.fallback = c"dimension groups exceed the scope limit".as_ptr();
@@ -403,7 +403,11 @@ unsafe fn read_open_sources(
             st.dset1_meas = d1m;
             sift_rs_scope_merge_emit_counted(merge.cast(), ptr::null(), st_ptr, ptr::null_mut())
                 .and_then(|()| {
-                    if d1m != -2 && !st.inexact && st.nrows == 0 && spec_is_scalar(st.spec) {
+                    if d1m != -2
+                        && !st.inexact
+                        && st.nrows == 0
+                        && SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar())
+                    {
                         emit_row(st_ptr, 0, 0, &*scube_none())?;
                     }
                     Ok(!st.inexact)
@@ -431,9 +435,9 @@ unsafe fn close_sources(
         for os in opened.iter_mut() {
             if !os.sc.is_null() {
                 if st.from_summary {
-                    let sv = scope_view(os.sc);
-                    if !sv.summary.is_null() {
-                        let _ = release_relation(sv.summary.cast());
+                    let sv = ScopeViewBorrowed::from_scope(os.sc);
+                    if !sv.raw().summary.is_null() {
+                        let _ = release_relation(sv.raw().summary.cast());
                     }
                 }
                 scope_close(os.sc);
@@ -468,8 +472,10 @@ unsafe fn finish_run(
         st.fallback = fallback;
     }
     if !st.from_summary && st.fallback.is_null() {
-        let has_dist = unsafe { spec_has_agg_kind(st.spec, true) };
-        let has_minmax = unsafe { spec_has_agg_kind(st.spec, false) };
+        // SAFETY: `st.spec` is a valid `CScopeSpec` pointer when non-null.
+        let spec_v = unsafe { SpecView::from_ptr(st.spec) };
+        let has_dist = spec_v.is_some_and(|v| v.has_agg_kind(true));
+        let has_minmax = spec_v.is_some_and(|v| v.has_agg_kind(false));
         let mut reason = ptr::null();
         let mut eb = SiftErrBuf::uninit_header();
         let _ =
@@ -665,7 +671,7 @@ unsafe fn scope_run_impl(
                 close_sources(st_ptr, saved, &mut opened[..nopened]);
                 run_res?;
             } else if from_summary && nscopes == 0 {
-                if spec_is_scalar(spec_p) {
+                if SpecView::from_ptr(spec_p).is_some_and(|v| v.is_scalar()) {
                     emit_row(st_ptr, 0, 0, &*scube_none())?;
                 }
                 from_summary = !st.inexact;

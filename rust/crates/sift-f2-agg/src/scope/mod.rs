@@ -6,6 +6,7 @@
 //! and partitioned window evaluation.
 
 pub mod exec;
+pub mod list_cube_overlay;
 pub mod merge_lookup;
 pub mod window_membership;
 

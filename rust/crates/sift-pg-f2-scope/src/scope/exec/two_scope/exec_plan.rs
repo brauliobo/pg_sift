@@ -13,14 +13,16 @@ use super::exec_collect::{
 };
 use super::exec_emit::{TwoSpoolBuf, two_scope_emit_groups};
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMetaC};
-use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL};
+use crate::f2::scope::exec::run::abi::{
+    CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL, ScopeViewBorrowed,
+};
 use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of, switch_cx};
 use crate::f2::scope::exec::run::pg::{
     PV_TWO_LEVEL, element_leaf_supported, f2s_pg_phase_visit, init_and_eval_expr, list_len,
     list_nth, load_scope_config, pair_layout_supported, pg_mcxt_create, pg_mcxt_delete,
     plan_arm_att_typid, rel_close, rel_open, scope_close, scope_dict_find, scope_l2_find,
-    scope_need, scope_open_storage, scope_readiness, scope_view, storage_read_step,
-    two_base_type_ex, two_cfg_meta_op, two_const_unpack, two_store_of,
+    scope_need, scope_open_storage, scope_readiness, storage_read_step, two_base_type_ex,
+    two_cfg_meta_op, two_const_unpack, two_store_of,
 };
 use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
@@ -416,18 +418,21 @@ unsafe fn level_impl(
             if !pe_ok {
                 return Ok(false);
             }
-            let sv = scope_view(sc);
+            let sv = ScopeViewBorrowed::from_scope(sc);
+            let Some(meta) = sv.meta else {
+                return Ok(false);
+            };
             for df in &mut tp.dflt {
                 let pr = &*tp.preds.add(df.pred_idx);
                 if pr.op == SIFT_COL_CMP_IN {
                     df.set = dim_set_init_preds(pr, sc, df.is_str)?;
                 } else if df.is_str && pr.op == SIFT_COL_CMP_EQ {
                     let pv = &*pr.vals;
-                    df.str_code = scope_dict_find(sv.meta, pv.v.s, pv.len)?;
+                    df.str_code = scope_dict_find(sv.meta_ptr(), pv.v.s, pv.len)?;
                     df.str_missing = df.str_code < 0;
                 }
             }
-            let meta_flags = (*sv.meta).hdr.flags;
+            let meta_flags = sv.meta_flags();
             let q = CSiftScopeQueryNeeds {
                 minmax: tp.need_minmax,
                 distinct: tp.need_dist_ent,
@@ -441,7 +446,7 @@ unsafe fn level_impl(
             *delta_mode_out = crate::f2::scope::store::delta::serve::sift_f2_scope_mode(sc)
                 == SIFT_SERVE_DELTA_CUBE;
             let mut rbuf = SiftScopeL2RootC::default();
-            let root = scope_l2_find(&*sv.meta, scope_key, &mut rbuf)?;
+            let root = scope_l2_find(meta, scope_key, &mut rbuf)?;
             if tp.has_month_key {
                 let mut inex = false;
                 tp.months = key_months(sc, root, scope_key, &q, None, &mut inex)?;

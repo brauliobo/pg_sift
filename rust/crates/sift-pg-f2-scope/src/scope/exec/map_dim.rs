@@ -1,6 +1,6 @@
 use crate::f2::scope::common::{
-    Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, check_interrupts,
-    pg_scope_phase_visit_map_dim, read_agg_desc, read_spec_info, scope_rec_size, scope_rec_view,
+    Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, SpecView,
+    check_interrupts, pg_scope_phase_visit_map_dim, read_spec_info, scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::dimension_filter::{
     sift_f2_scope_ext_cell_matches, sift_f2_scope_ext_filter_matches, sift_rs_scope_resolve_dim_out,
@@ -87,15 +87,12 @@ pub(super) fn group_datums_eq(
 }
 pub(super) fn read_aggs_desc(
     sp: *const sift_abi::handles::SiftAggSpec,
-    naggs: usize,
+    _naggs: usize,
 ) -> Vec<ScopeAggDesc> {
-    let mut aggs_desc = Vec::with_capacity(naggs);
-    for j in 0..naggs {
-        let mut ad = ScopeAggDesc::default();
-        unsafe { read_agg_desc(sp.cast(), j as i32, &mut ad) };
-        aggs_desc.push(ad);
-    }
-    aggs_desc
+    // SAFETY: Caller guarantees `sp` is valid when non-null.
+    unsafe { SpecView::from_opaque(sp) }
+        .map(|v| v.agg_descs())
+        .unwrap_or_default()
 }
 pub(super) fn setup_dim_view(
     sp: *const sift_abi::handles::SiftAggSpec,

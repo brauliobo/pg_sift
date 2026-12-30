@@ -218,7 +218,8 @@ pub(crate) unsafe fn emit_empty_map(
     emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
 ) -> Result<(), SiftError> {
-    if unsafe { crate::scope::exec::run::abi::spec_is_scalar(sp) } {
+    // SAFETY: Caller guarantees `sp` is valid when non-null.
+    if unsafe { crate::scope::exec::views::SpecView::from_ptr(sp) }.is_some_and(|v| v.is_scalar()) {
         unsafe { pg_scope_emit_zero_map(sp, key, emit_fn, arg) }
     } else {
         Ok(())

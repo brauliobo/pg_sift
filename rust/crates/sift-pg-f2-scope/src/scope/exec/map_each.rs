@@ -1,7 +1,6 @@
 use crate::f2::scope::common::{
-    DIST_FALLBACK_MAX_MEMBERS, Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeAggDesc,
-    ScopeSpecInfo, apply_merge_view, check_interrupts, leaf_to_merge_view, read_agg_desc,
-    read_spec_info,
+    DIST_FALLBACK_MAX_MEMBERS, Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeSpecInfo,
+    SpecView, apply_merge_view, check_interrupts, leaf_to_merge_view, read_spec_info,
 };
 use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
 use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
@@ -120,12 +119,13 @@ pub unsafe fn sift_f2_scope_dim_setup(
                 }
             }
         }
-        let naggs = info.naggs.max(0) as usize;
+        let Some(spec_v) = SpecView::from_opaque(sp) else {
+            return false;
+        };
         let mut needs_mm = false;
-        let mut agg_fclauses = Vec::with_capacity(naggs);
-        for j in 0..naggs {
-            let mut ad = ScopeAggDesc::default();
-            read_agg_desc(sp.cast(), j as i32, &mut ad);
+        let agg_descs = spec_v.agg_descs();
+        let mut agg_fclauses = Vec::with_capacity(agg_descs.len());
+        for ad in &agg_descs {
             agg_fclauses.push(ad.fclause);
             if ad.kind == 4 || ad.kind == 5 {
                 needs_mm = true;
@@ -215,15 +215,16 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
         } else {
             0
         };
-        for j in 0..info.naggs {
-            let mut ad = ScopeAggDesc::default();
-            read_agg_desc(sp.cast(), j, &mut ad);
+        let Some(spec_v) = SpecView::from_opaque(sp) else {
+            return;
+        };
+        for (j, ad) in spec_v.agg_descs().into_iter().enumerate() {
             if ad.kind == SAGG_COUNT_DISTINCT {
                 continue;
             }
             if ad.fclause != 0 {
                 let matched = sift_f2_scope_ext_filter_matches(
-                    sp, sc, dx, ext, j, ad.fclause, keys, dim_slot, inexact,
+                    sp, sc, dx, ext, j as i32, ad.fclause, keys, dim_slot, inexact,
                 );
                 if *inexact {
                     return;
@@ -611,15 +612,12 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 return SiftStatus::Ok;
             }
         }
-        let mut has_dist = false;
-        for j in 0..info.naggs {
-            let mut ad = ScopeAggDesc::default();
-            read_agg_desc(sp.cast(), j, &mut ad);
-            if ad.kind == SAGG_COUNT_DISTINCT {
-                has_dist = true;
-                break;
-            }
-        }
+        let spec_v = SpecView::from_opaque(sp);
+        let has_dist = spec_v.is_some_and(|v| {
+            v.agg_descs()
+                .iter()
+                .any(|ad| ad.kind == SAGG_COUNT_DISTINCT)
+        });
         let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         let ngroups =
@@ -749,7 +747,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             }
             emitted |= grp_emitted;
         }
-        if !emitted && crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast()) {
+        if !emitted && spec_v.is_some_and(|v| v.is_scalar()) {
             return crate::status_of(err, pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg));
         }
         SiftStatus::Ok

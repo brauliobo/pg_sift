@@ -11,3 +11,4 @@ pub mod read;
 pub mod run;
 pub mod spec_pack;
 pub mod two_scope;
+pub mod views;

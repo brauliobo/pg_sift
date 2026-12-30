@@ -368,7 +368,8 @@ pub unsafe fn scope_open_summary(
             info.has_dim_usage,
             &aggs,
         );
-        let need_dist = super::abi::spec_has_agg_kind(sp.cast(), true)
+        let need_dist = super::abi::SpecView::from_ptr(sp.cast())
+            .is_some_and(|v| v.has_agg_kind(true))
             || info.by_member
             || info.has_member_lookup;
         scope_open_plan(

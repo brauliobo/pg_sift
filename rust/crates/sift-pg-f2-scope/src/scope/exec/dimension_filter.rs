@@ -1,6 +1,6 @@
 use crate::f2::scope::common::{
-    Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, check_interrupts,
-    pg_scope_fclause_info, pg_scope_join_filter_match, read_dim_filter_desc, read_spec_info,
+    Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, ScopeViewBorrowed,
+    SpecView, check_interrupts, pg_scope_fclause_info, pg_scope_join_filter_match, read_spec_info,
     scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::core::sift_f2_scope_dim_set_match;
@@ -36,26 +36,87 @@ pub struct DimGroupMeta {
     pub null_val: Datum,
     pub null_isnull: bool,
 }
-unsafe fn load_dim_filter_desc(
-    sp: *const sift_abi::handles::SiftAggSpec,
-    sc: *const HostScope,
-    dx: *const u8,
-    f: i32,
+/// Borrowed safe view over a `PkTableView` open-addressed hash table.
+struct PkTableBorrowed<'a> {
+    n_out: usize,
+    pk_mask: u32,
+    used: &'a [u8],
+    keys: &'a [i64],
+    vals: &'a [Datum],
+    nulls: &'a [bool],
+}
+
+impl<'a> PkTableBorrowed<'a> {
+    /// Borrows slices from a raw `PkTableView` if all pointers and dimensions are valid.
+    ///
+    /// # Safety
+    /// Non-null pointers in `v` must be valid for `(pk_mask + 1)` (or `* n_out`) entries for `'a`.
+    unsafe fn from_raw(v: &'a PkTableView) -> Option<Self> {
+        if v.pk_used.is_null()
+            || v.pk_keys.is_null()
+            || v.pk_vals.is_null()
+            || v.pk_nulls.is_null()
+            || v.n_out <= 0
+        {
+            return None;
+        }
+        let n_out = v.n_out as usize;
+        let cap = (v.pk_mask as usize) + 1;
+        let val_len = cap.checked_mul(n_out)?;
+        // SAFETY: Caller guarantees arrays are sized for `cap` and `cap * n_out`.
+        unsafe {
+            Some(Self {
+                n_out,
+                pk_mask: v.pk_mask,
+                used: crate::guard::opt_slice(v.pk_used, cap),
+                keys: crate::guard::opt_slice(v.pk_keys, cap),
+                vals: crate::guard::opt_slice(v.pk_vals, val_len),
+                nulls: crate::guard::opt_slice(v.pk_nulls, val_len),
+            })
+        }
+    }
+
+    fn lookup(&self, pk: i64, attr_idx: i32, val_out: &mut Datum, null_out: &mut bool) -> bool {
+        let Ok(attr_u) = usize::try_from(attr_idx) else {
+            return false;
+        };
+        if attr_u >= self.n_out {
+            return false;
+        }
+        let mut h = (c_sift_fmix64(pk as u64) as u32) & self.pk_mask;
+        while self.used[h as usize] != 0 {
+            if self.keys[h as usize] == pk {
+                let idx = (h as usize) * self.n_out + attr_u;
+                *val_out = self.vals[idx];
+                *null_out = self.nulls[idx];
+                return true;
+            }
+            h = (h + 1) & self.pk_mask;
+        }
+        false
+    }
+}
+
+fn load_dim_filter_desc(
+    spec: Option<SpecView<'_>>,
+    sv: Option<&ScopeViewBorrowed<'_>>,
+    dx: Option<&crate::scope::exec::run::abi::CSiftScopeDimExec>,
+    f: usize,
 ) -> ScopeDimFilterDesc {
-    let mut flt = ScopeDimFilterDesc {
-        dim: 0,
-        op: 0,
-        neg: false,
-        ival: 0,
-        kind: 0,
-        str_code: 0,
-        str_missing: false,
-        join_keys: ptr::null(),
-        join_nkeys: 0,
-        set_ptr: ptr::null(),
-    };
-    unsafe { read_dim_filter_desc(sp.cast(), sc, dx.cast(), f, &mut flt) };
-    flt
+    spec.zip(sv)
+        .and_then(|(s, v)| s.dim_filter_desc(v, dx, f))
+        .unwrap_or(ScopeDimFilterDesc {
+            dim: 0,
+            op: 0,
+            neg: false,
+            ival: 0,
+            kind: 0,
+            str_code: 0,
+            str_missing: false,
+            join_keys: ptr::null(),
+            join_nkeys: 0,
+            set_ptr: ptr::null(),
+        })
 }
 struct PreparedDimEmit<'a> {
     info: &'a ScopeSpecInfo,
@@ -83,10 +144,15 @@ impl<'a> PreparedDimEmit<'a> {
                 .filter(|&s| s >= 0)
                 .max()
                 .unwrap_or(0) as usize;
+            let spec_v = SpecView::from_opaque(sp);
+            let sv = (!sc.is_null()).then(|| ScopeViewBorrowed::from_scope(sc));
+            let dx_ref = dx
+                .cast::<crate::scope::exec::run::abi::CSiftScopeDimExec>()
+                .as_ref();
             let nf = info.ndim_filters.max(0) as usize;
             let mut filters = Vec::with_capacity(nf);
-            for f in 0..info.ndim_filters {
-                filters.push(load_dim_filter_desc(sp, sc, dx, f));
+            for f in 0..nf {
+                filters.push(load_dim_filter_desc(spec_v, sv.as_ref(), dx_ref, f));
             }
             let mut fclause_info = Vec::with_capacity(aggs_desc.len());
             for (j, a) in aggs_desc.iter().enumerate() {
@@ -133,34 +199,9 @@ unsafe fn pk_lookup_view(
     val_out: &mut Datum,
     null_out: &mut bool,
 ) -> bool {
-    unsafe {
-        if v.pk_used.is_null()
-            || v.pk_keys.is_null()
-            || v.pk_vals.is_null()
-            || v.pk_nulls.is_null()
-            || v.n_out <= 0
-            || attr_idx < 0
-            || attr_idx >= v.n_out
-        {
-            return false;
-        }
-        let cap = (v.pk_mask as usize) + 1;
-        let (used, keys) = (
-            crate::guard::opt_slice(v.pk_used, cap),
-            crate::guard::opt_slice(v.pk_keys, cap),
-        );
-        let mut h = (c_sift_fmix64(pk as u64) as u32) & v.pk_mask;
-        while used[h as usize] != 0 {
-            if keys[h as usize] == pk {
-                let idx = (h as usize) * (v.n_out as usize) + (attr_idx as usize);
-                *val_out = *v.pk_vals.add(idx);
-                *null_out = *v.pk_nulls.add(idx);
-                return true;
-            }
-            h = (h + 1) & v.pk_mask;
-        }
-        false
-    }
+    // SAFETY: Caller guarantees `v` pointers are valid for its declared capacity.
+    unsafe { PkTableBorrowed::from_raw(v) }
+        .is_some_and(|tbl| tbl.lookup(pk, attr_idx, val_out, null_out))
 }
 pub unsafe fn sift_f2_scope_ext_pk_lookup(
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -179,53 +220,50 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
         pk_lookup_view(&v, pk, attr_idx, val_out, null_out)
     }
 }
-unsafe fn eval_one_dim_filter(
+fn eval_one_dim_filter(
     flt: &ScopeDimFilterDesc,
-    keys: *const i64,
-    dim_slot: *const i32,
+    keys: &[i64],
+    dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
 ) -> bool {
-    unsafe {
-        if dim_slot.is_null()
-            || keys.is_null()
-            || flt.dim < 0
-            || (flt.dim as usize) >= SIFT_SCOPE_DIMS_CAP
-        {
-            return false;
+    let Ok(dim_u) = usize::try_from(flt.dim) else {
+        return false;
+    };
+    let Some(&slot_i) = dim_slot.get(dim_u) else {
+        return false;
+    };
+    let Ok(slot) = usize::try_from(slot_i) else {
+        return false;
+    };
+    let Some(&v) = keys.get(slot) else {
+        return false;
+    };
+    // SAFETY: `flt.join_keys` has `join_nkeys` valid entries when non-null.
+    let jkeys = unsafe { crate::guard::opt_slice(flt.join_keys, flt.join_nkeys.max(0) as usize) };
+    match eval_dim_filter_cell(
+        flt.op,
+        flt.neg,
+        flt.ival,
+        flt.kind,
+        v,
+        flt.str_code,
+        flt.str_missing,
+        jkeys,
+        |inex| {
+            // SAFETY: `flt.set_ptr` points to a valid `SiftScopeDimSetC` for `SDFLT_IN_SET`.
+            unsafe { sift_f2_scope_dim_set_match(flt.set_ptr, flt.neg, flt.kind, v, inex) }
+        },
+    ) {
+        None => {
+            *inexact = true;
+            false
         }
-        let slot_i = *dim_slot.add(flt.dim as usize);
-        if slot_i < 0 {
-            return false;
-        }
-        let slot = slot_i as usize;
-        let v = *keys.add(slot);
-        let jkeys = crate::guard::opt_slice(flt.join_keys, flt.join_nkeys.max(0) as usize);
-        match eval_dim_filter_cell(
-            flt.op,
-            flt.neg,
-            flt.ival,
-            flt.kind,
-            v,
-            flt.str_code,
-            flt.str_missing,
-            jkeys,
-            |inex| sift_f2_scope_dim_set_match(flt.set_ptr, flt.neg, flt.kind, v, inex),
-        ) {
-            None => {
-                *inexact = true;
-                false
-            }
-            Some(b) => b,
-        }
+        Some(b) => b,
     }
 }
-unsafe fn cell_matches_prepared(
-    prep: &PreparedDimEmit<'_>,
-    keys: *const i64,
-    inexact: &mut bool,
-) -> bool {
+fn cell_matches_prepared(prep: &PreparedDimEmit<'_>, keys: &[i64], inexact: &mut bool) -> bool {
     for flt in &prep.filters {
-        if !unsafe { eval_one_dim_filter(flt, keys, prep.dim_slot.as_ptr(), inexact) } {
+        if !eval_one_dim_filter(flt, keys, &prep.dim_slot, inexact) {
             return false;
         }
     }
@@ -240,11 +278,22 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
     inexact: &mut bool,
 ) -> bool {
     unsafe {
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), sc, &mut info);
-        for f in 0..info.ndim_filters {
-            let flt = load_dim_filter_desc(sp, sc, dx.cast(), f);
-            if !eval_one_dim_filter(&flt, keys, dim_slot, inexact) {
+        if dim_slot.is_null() || keys.is_null() {
+            return false;
+        }
+        let spec_v = SpecView::from_opaque(sp);
+        let sv = (!sc.is_null()).then(|| ScopeViewBorrowed::from_scope(sc));
+        let dx_ref = dx
+            .cast::<crate::scope::exec::run::abi::CSiftScopeDimExec>()
+            .as_ref();
+        let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
+        ds.copy_from_slice(crate::guard::opt_slice(dim_slot, SIFT_SCOPE_DIMS_CAP));
+        let max_slot = ds.iter().copied().filter(|&s| s >= 0).max().unwrap_or(0) as usize;
+        let key_sl = crate::guard::opt_slice(keys, max_slot + 1);
+        let nf = spec_v.map_or(0, |v| v.dim_filters().len());
+        for f in 0..nf {
+            let flt = load_dim_filter_desc(spec_v, sv.as_ref(), dx_ref, f);
+            if !eval_one_dim_filter(&flt, key_sl, &ds, inexact) {
                 return false;
             }
         }
@@ -256,16 +305,14 @@ unsafe fn eval_fclause_with_info(
     dx: *const u8,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     fc: i32,
-    keys: *const i64,
+    key_sl: &[i64],
     ds: &[i32; SIFT_SCOPE_DIMS_CAP],
-    max_slot: usize,
     dim_kinds: &[u32; SIFT_SCOPE_DIMS_CAP],
     fc_code: i64,
     fc_missing: bool,
     inexact: &mut bool,
 ) -> bool {
     unsafe {
-        let key_sl = sift_pg_base::guard::opt_slice(keys, max_slot + 1);
         match eval_dim_fclause_cell(
             fc,
             !ext.is_null(),
@@ -291,7 +338,7 @@ unsafe fn filter_matches_prepared(
     prep: &PreparedDimEmit<'_>,
     j: usize,
     fc: i32,
-    keys: *const i64,
+    keys: &[i64],
     inexact: &mut bool,
 ) -> bool {
     let (fc_code, fc_missing) = prep.fclause_info.get(j).copied().unwrap_or((0, false));
@@ -303,7 +350,6 @@ unsafe fn filter_matches_prepared(
             fc,
             keys,
             &prep.dim_slot,
-            prep.max_slot,
             &prep.info.dim_kinds,
             fc_code,
             fc_missing,
@@ -331,6 +377,7 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
         let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
         ds.copy_from_slice(crate::guard::opt_slice(dim_slot, SIFT_SCOPE_DIMS_CAP));
         let max_slot = ds.iter().copied().filter(|&s| s >= 0).max().unwrap_or(0) as usize;
+        let key_sl = sift_pg_base::guard::opt_slice(keys, max_slot + 1);
         let (mut fc_code, mut fc_missing) = (0i64, false);
         if !ext.is_null() {
             pg_scope_fclause_info(ext, j, &mut fc_code, &mut fc_missing);
@@ -340,9 +387,8 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
             dx.cast(),
             ext,
             fc,
-            keys,
+            key_sl,
             &ds,
-            max_slot,
             &info.dim_kinds,
             fc_code,
             fc_missing,
@@ -502,7 +548,7 @@ fn ext_accumulate_aggs_prepared(
     prep: &PreparedDimEmit<'_>,
     aggs_desc: &[ScopeAggDesc],
     shape: SiftScopeShapeC,
-    keys: *const i64,
+    keys: &[i64],
     cnt: u64,
     gm: *const SiftScopeGroupMC,
     ge: *const SiftScopeGroupExtC,
@@ -514,6 +560,7 @@ fn ext_accumulate_aggs_prepared(
     *has_rows = true;
     for (j, a) in aggs_desc.iter().enumerate() {
         if a.fclause != 0 {
+            // SAFETY: `sp`, `dx`, `ext` are valid for this dimension-emit pass.
             let matched =
                 unsafe { filter_matches_prepared(sp, dx, ext, prep, j, a.fclause, keys, inexact) };
             if *inexact {
@@ -715,7 +762,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 if rv.cnt == 0 {
                     continue;
                 }
-                let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
+                let rv_keys =
+                    crate::guard::opt_slice(rv.keys, (prep.max_slot + 1).max(nk as usize));
+                let matched = cell_matches_prepared(&prep, rv_keys, &mut inex);
                 if inex {
                     *inexact = true;
                     return SiftStatus::Ok;
@@ -731,7 +780,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     &prep,
                     &aggs_desc,
                     c.shape,
-                    rv.keys,
+                    rv_keys,
                     rv.cnt,
                     rv.gm,
                     rv.ge,
@@ -801,8 +850,9 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     }
                 }
             }
+            let rv_keys = crate::guard::opt_slice(rv.keys, (prep.max_slot + 1).max(nk as usize));
             let b_idx = if ext.is_null() {
-                let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
+                let matched = cell_matches_prepared(&prep, rv_keys, &mut inex);
                 if inex {
                     *inexact = true;
                     return SiftStatus::Ok;
@@ -822,10 +872,10 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     *inexact = true;
                     return SiftStatus::Ok;
                 }
-                let gkey = *rv.keys.add(dslot_i as usize);
+                let gkey = rv_keys[dslot_i as usize];
                 find_or_insert_i64(&mut buckets, &mut ht, gkey, naggs)
             } else {
-                let matched = cell_matches_prepared(&prep, rv.keys, &mut inex);
+                let matched = cell_matches_prepared(&prep, rv_keys, &mut inex);
                 if inex {
                     *inexact = true;
                     return SiftStatus::Ok;
@@ -876,7 +926,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 &prep,
                 &aggs_desc,
                 c.shape,
-                rv.keys,
+                rv_keys,
                 rv.cnt,
                 rv.gm,
                 rv.ge,

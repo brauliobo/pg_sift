@@ -265,11 +265,13 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 return Err(e);
             }
         }
+        let spec_v = super::views::SpecView::from_opaque(sp);
         let mut tables = Vec::with_capacity(nlookups);
         let mut failed = false;
         for k in 0..nlookups {
-            let mut spec = LookupJoinSpec::default();
-            super::run::abi::read_lookup_join_spec(sp.cast(), k as i32, &mut spec);
+            let spec = spec_v
+                .and_then(|v| v.lookup_join_spec(k))
+                .unwrap_or_default();
             let nk = spec.nkeys.max(0) as usize;
             let no = spec.nout.max(0) as usize;
             let cap = 16usize;
@@ -385,9 +387,11 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         }
         let mut group_specs = Vec::with_capacity(nlg);
         for s in 0..nlg {
-            let mut gs = LookupGroupSpec::default();
-            super::run::abi::read_lookup_group_spec(sp.cast(), s as i32, &mut gs);
-            group_specs.push(gs);
+            group_specs.push(
+                spec_v
+                    .and_then(|v| v.lookup_group_spec(s))
+                    .unwrap_or_default(),
+            );
         }
         let mut group_null_val = vec![0usize; nlg];
         let mut group_null_isnull = vec![false; nlg];
@@ -409,8 +413,10 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             };
         // Consume expr_list in lookup_groups order to match lookup_append_nulls.
         for (s, gs) in group_specs.iter().enumerate() {
-            let mut lspec = LookupJoinSpec::default();
-            super::run::abi::read_lookup_join_spec(sp.cast(), gs.lookup, &mut lspec);
+            let lspec = usize::try_from(gs.lookup)
+                .ok()
+                .and_then(|k| spec_v.and_then(|v| v.lookup_join_spec(k)))
+                .unwrap_or_default();
             if !lspec.left {
                 continue;
             }

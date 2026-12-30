@@ -1,4 +1,4 @@
-use super::abi::{CPgInterval, SIFT_SCOPE_KEY_REL_MAX_KEYS, key_rel_group_at};
+use super::abi::{CPgInterval, SIFT_SCOPE_KEY_REL_MAX_KEYS, SpecView};
 use crate::abi::consts::{BT_GREATER_STRATEGY, DT_NOBEGIN, DT_NOEND, END_TIMESTAMP, MIN_TIMESTAMP};
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
@@ -172,8 +172,8 @@ pub unsafe fn scope_group_kr(
         let mut eq_f = Vec::with_capacity(nkg);
         let mut hash_f = Vec::with_capacity(nkg);
         let mut colls = Vec::with_capacity(nkg);
-        for c in 0..nkg {
-            let kg = key_rel_group_at(sp, c);
+        let key_rel_groups = SpecView::new(sp).key_rel_groups();
+        for kg in key_rel_groups.iter().take(nkg) {
             let (eq, hash, _, _, _) = type_ops(kg.r#type)?;
             eq_f.push(eq);
             hash_f.push(hash);

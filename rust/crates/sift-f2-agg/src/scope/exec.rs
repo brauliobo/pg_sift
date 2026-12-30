@@ -418,7 +418,7 @@ pub fn lc_dict_find(offs: &[u32], data: &[u8], needle: &[u8]) -> i32 {
 }
 
 #[inline]
-fn lc_eval_filter(f: LcFilterDescC, str_ids: &[i32; SIFT_SLC_MAX_STR]) -> bool {
+pub(crate) fn lc_eval_filter(f: LcFilterDescC, str_ids: &[i32; SIFT_SLC_MAX_STR]) -> bool {
     let idx = usize::from(f.str_idx);
     if idx >= SIFT_SLC_MAX_STR {
         return false;
@@ -462,7 +462,7 @@ pub const fn lc_bucket_of_ex(time_b: i32, grain: u32, is_day: bool) -> i32 {
 }
 
 #[inline]
-fn lc_kahan_add(sum: &mut f64, comp: &mut f64, v: f64) {
+pub(crate) fn lc_kahan_add(sum: &mut f64, comp: &mut f64, v: f64) {
     let t = *sum + v;
     if sum.abs() >= v.abs() {
         *comp += (*sum - t) + v;
@@ -516,7 +516,7 @@ pub struct FoldCellsArgs<'a0, 'a1, 'a2, 'a3> {
     pub agg_descs: &'a3 [LcAggDescC],
 }
 #[inline]
-fn lc_passes_where(filters: &[LcFilterDescC], str_id: &[i32; SIFT_SLC_MAX_STR]) -> bool {
+pub(crate) fn lc_passes_where(filters: &[LcFilterDescC], str_id: &[i32; SIFT_SLC_MAX_STR]) -> bool {
     filters
         .iter()
         .all(|f| !f.is_where || f.op == SLC_FLT_VAL_NOT_NULL || lc_eval_filter(*f, str_id))

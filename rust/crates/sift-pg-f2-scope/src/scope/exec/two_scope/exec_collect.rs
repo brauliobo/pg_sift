@@ -20,7 +20,7 @@ use crate::f2::scope::exec::run::abi::{
 use crate::f2::scope::exec::run::dim_fetch::read_cube;
 use crate::f2::scope::exec::run::pg::{
     PV_TWO_DIM, PV_TWO_FLAT, PV_TWO_PERIOD, PV_TWO_SPAN, PV_TWO_STAGE, f2s_pg_phase_visit,
-    pg_mcxt_reset, scope_entity_month_cube, scope_view, scube_dset_ids, scube_free, scube_merge,
+    pg_mcxt_reset, scope_entity_month_cube, scube_dset_ids, scube_free, scube_merge,
 };
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
@@ -205,13 +205,13 @@ unsafe fn ent_month_fallback_ok(
     spans: &[DaySpan],
 ) -> Option<(i32, i32)> {
     unsafe {
-        let sv = scope_view(sc);
-        let meta = &*sv.meta;
-        if sv.nchanged != 0
+        let sv = crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc);
+        let meta = sv.meta?;
+        if !sv.changed().is_empty()
             || (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0
             || meta.entity_month.len == 0
             || sv.any_dirty()
-            || !sv.added.is_null()
+            || sv.has_added()
             || c.shape.ndsets == 0
             || c.dset[0].is_null()
             || (*c.dset[0]).overflow
@@ -316,7 +316,7 @@ unsafe fn collect_dim_groups(
             let Some((mo_lo, mo_hi)) = ent_month_fallback_ok(sc, c, spans) else {
                 return Ok(false);
             };
-            let sv = scope_view(sc);
+            let sv = crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc);
             let mut nent = 0u32;
             let ids_p = scube_dset_ids(c, 0, &mut nent);
             let ids = crate::guard::opt_slice(ids_p, nent as usize);
@@ -324,7 +324,7 @@ unsafe fn collect_dim_groups(
                 check_interrupts_rs()?;
                 let mut ec = SiftScopeCubeAccC::default();
                 if !scope_entity_month_cube(
-                    sv.meta,
+                    sv.meta_ptr(),
                     eid,
                     mo_lo,
                     mo_hi,
@@ -395,13 +395,13 @@ unsafe fn collect_flat_group(
     unsafe {
         f2s_pg_phase_visit(PV_TWO_FLAT);
         let desc = make_collect_desc(tp, period_row, month_bucket);
-        let sv = scope_view(sc);
+        let sv = crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc);
         let mut g: TwoEmitGroupC = FromZeros::new_zeroed();
         let rc = sift_rs_two_scope_build_flat_group(
             c,
             &desc,
             tp.need_dist_ent,
-            sv.dset_filter_meas,
+            sv.dset_filter_meas(),
             &mut g,
         );
         if rc < 0 {
@@ -429,7 +429,7 @@ unsafe fn collect_flat_group(
                 check_interrupts_rs()?;
                 let mut ec = SiftScopeCubeAccC::default();
                 if !scope_entity_month_cube(
-                    sv.meta,
+                    sv.meta_ptr(),
                     eid,
                     mo_lo,
                     mo_hi,
