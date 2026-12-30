@@ -2,7 +2,7 @@
 """The product only shrinks: code lines (no blank lines, comments, tests or generated files) of each crate and each top directory of the C, against scripts/check/rust-loc.d.
 
   scripts/check/rust-loc.py [--base REV]          the gate, then the totals and their difference to REV
-  scripts/check/rust-loc.py --update              lower the rows to the tree; a row rises only for code moved from other rows of the same language
+  scripts/check/rust-loc.py --update              lower the rows that are over 200 lines too high; a row rises only for code that lines removed elsewhere pay for: any lines for Rust, only C for C
   scripts/check/rust-loc.py --raise UNIT "why"    raise one row; the reason stays in its file
   scripts/check/rust-loc.py --selftest
 
@@ -23,7 +23,8 @@ UNIT = re.compile(r"^rust/crates/([^/]+)/|^((?:postgres|include)(?:/[^/]+(?=/))?
 COMMENT = re.compile(rb"^[ \t]*/\*(?:[^*]|\*(?!/))*\*/[ \t]*$", re.M)
 CODE = re.compile(rb"^[ \t]*(?!//)\S", re.M)
 WHY = ("More code than the rows allow: delete the path it replaces, in the same commit. Only a bug fix, a new feature, sift-pg-sys, sift-pg-base or code moved from another crate\n"
-       'may raise a row: scripts/check/rust-loc.py --raise UNIT "why". Moved code needs no raise while the total of its language does not rise.')
+       'may raise a row: scripts/check/rust-loc.py --raise UNIT "why". Rust needs no raise when at least as many lines go elsewhere,\n'
+       "C or Rust; C needs none only when as many lines of C go.")
 LOWER = "Fewer lines: record them in this commit with scripts/check/rust-loc.py --update"
 
 
@@ -62,6 +63,7 @@ def count(root, rev=None):
 
 def is_c(unit): return unit.startswith(("postgres", "include"))
 def total(units, c): return sum(n for u, n in units.items() if is_c(u) == c)
+def paid(unit, units, rows): return sum(total(units, c) - total(rows, c) for c in ({True} if is_c(unit) else {True, False})) <= 0
 def row(root, unit): return Path(root) / ROWS / (unit.replace("/", ".") + ".tsv")
 def read_rows(root): return Counter({p.stem.replace(".", "/"): int(p.read_text().split("\n")[0]) for p in (Path(root) / ROWS).glob("*.tsv")})
 
@@ -76,18 +78,20 @@ def write(root, unit, lines, reason=""):
 def faults(units, rows):
     for unit in sorted(units.keys() | rows.keys()):
         now, was = units[unit], rows[unit]
-        if now > was and total(units, is_c(unit)) > total(rows, is_c(unit)):
+        if now > was and not paid(unit, units, rows):
             yield f"{unit}: {now:,} code lines, {now - was:,} more than its row"
         elif was - now > SLACK or was and not now:
             yield f"{unit}: {now:,} code lines, {was - now:,} fewer than its row"
 
 
 def update(root, units, rows):
-    for unit in units.keys() | rows.keys():
-        if not units[unit]:
-            row(root, unit).unlink()
-        elif units[unit] < rows[unit] or units[unit] > rows[unit] and total(units, is_c(unit)) <= total(rows, is_c(unit)):
+    """only the rows over SLACK, so that commits seldom share a row; when removed lines pay for a rise, all of them, so that they pay once"""
+    risen = {u for u in units if units[u] > rows[u] and paid(u, units, rows)}
+    for unit in risen | {u for u in rows if rows[u] - units[u] > (0 if risen else SLACK) or not units[u]}:
+        if units[unit]:
             write(root, unit, units[unit])
+        else:
+            row(root, unit).unlink()
 
 
 def summary(now, base, name):
@@ -124,6 +128,9 @@ def selftest():
         assert check() == [], "moved code needs a raise"
         put(a, "x();\n" * 700)
         assert check() == ["a"], "a large drop is not recorded"
+        update(root, count(root)[0], read_rows(root))
+        assert read_rows(root)["a"] == 700 and read_rows(root)["b"] == 2
+        write(root, "a", 1000)
         put(b, "y();\n" * 250)
         update(root, count(root)[0], read_rows(root))
         assert check() == [] and read_rows(root)["a"] == 700 and read_rows(root)["b"] == 250
@@ -131,6 +138,17 @@ def selftest():
         assert check() == ["postgres/am"], "Rust pays for C"
         raise_row(root, "postgres/am", "fix a crash")
         assert check() == [] and row(root, "postgres/am").read_text() == "2\n+1\tfix a crash\n"
+        put(a, "x();\n" * 650)
+        update(root, count(root)[0], read_rows(root))
+        assert read_rows(root)["a"] == 700, "a small drop is recorded"
+        put(a, "x();\n" * 700)
+        put("postgres/am/y.c", "")
+        put(b, "y();\n" * 252)
+        assert check() == ["postgres/am"], "C does not pay for Rust"
+        update(root, count(root)[0], read_rows(root))
+        assert check() == [] and read_rows(root)["b"] == 252
+        put(b, "y();\n" * 253)
+        assert check() == ["b"], "removed C pays twice"
         (Path(root) / b).unlink()
         assert check() == ["b"], "a deleted crate keeps its row"
         update(root, count(root)[0], read_rows(root))
