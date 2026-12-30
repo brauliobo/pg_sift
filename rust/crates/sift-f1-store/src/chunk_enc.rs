@@ -1,19 +1,12 @@
 //! Pure-Rust Format 1 chunk zone computation, bit-packed FOR/PACK codec
 //! encoding, and bitmap/tag serialization (`#![forbid(unsafe_code)]`).
 
+use crate::abi_consts::{
+    SIFT_COLENC_FOR, SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NAN,
+    SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW,
+};
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLTAG_JNULL};
 use sift_codec::f8_from_key;
-
-pub const COLENC_CONST: u8 = 0;
-pub const COLENC_FOR: u8 = 1;
-pub const COLENC_PACK: u8 = 2;
-
-pub const COLZ_CONST: u32 = 1 << 0;
-pub const COLZ_NOSUM: u32 = 1 << 1;
-pub const COLZ_NAN: u32 = 1 << 2;
-pub const COLZ_OVERFLOW: u32 = 1 << 3;
-pub const COLZ_INLINE: u32 = 1 << 4;
-pub const COLZ_JNULL: u32 = 1 << 5;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct ChunkZoneSummary {
@@ -43,7 +36,7 @@ pub const fn words_of(n: u32) -> usize {
 #[inline]
 pub const fn zone_jnull(kmask: u32) -> u32 {
     if ((kmask >> SIFT_COLTAG_JNULL) & 1) != 0 {
-        COLZ_JNULL
+        SIFT_COLZ_JNULL
     } else {
         0
     }
@@ -89,7 +82,7 @@ pub fn zone_keys_slice(
             let d = f8_from_key(k);
             z.sum_f += d;
             if d.is_nan() {
-                z.flags |= COLZ_NAN;
+                z.flags |= SIFT_COLZ_NAN;
             }
         }
     }
@@ -98,17 +91,17 @@ pub fn zone_keys_slice(
         z.min = mn;
         z.max = mx;
         if mn == mx {
-            z.flags |= COLZ_CONST;
+            z.flags |= SIFT_COLZ_CONST;
         }
     }
     let nosum = !((carry == 0 && (sum as i64) >= 0) || (carry == -1 && (sum as i64) < 0));
     z.sum_i = if nosum { 0 } else { sum as i64 };
     if nosum {
-        z.flags |= COLZ_NOSUM;
+        z.flags |= SIFT_COLZ_NOSUM;
     }
     if let Some(os) = ovf {
         if os.iter().any(|&w| w != 0) {
-            z.flags |= COLZ_OVERFLOW;
+            z.flags |= SIFT_COLZ_OVERFLOW;
         }
     }
     z
@@ -124,7 +117,7 @@ pub fn istr_zone_slice(
 ) -> ChunkZoneSummary {
     let mut z = ChunkZoneSummary {
         nvals: n,
-        flags: COLZ_INLINE,
+        flags: SIFT_COLZ_INLINE,
         set: [u64::MAX; 4],
         ..ChunkZoneSummary::default()
     };
@@ -147,14 +140,14 @@ pub fn istr_zone_slice(
     }
     if let Some(os) = ovf {
         if os.iter().any(|&w| w != 0) {
-            z.flags |= COLZ_OVERFLOW;
+            z.flags |= SIFT_COLZ_OVERFLOW;
         }
     }
     z
 }
 
 pub fn put_codec_payload(out: &mut Vec<u8>, enc: u8, bits: u8, u: &[u64], n: u32) {
-    if enc == COLENC_FOR {
+    if enc == SIFT_COLENC_FOR {
         for &val in &u[..n as usize] {
             match bits {
                 8 => out.push(val as u8),

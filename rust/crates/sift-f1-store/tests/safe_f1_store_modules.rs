@@ -1,6 +1,9 @@
+use sift_abi::col::{SIFT_COLS_F8, SIFT_COLS_INT};
+use sift_f1_store::abi_consts::{SIFT_COLZ_CONST, SIFT_COLZ_NAN, SIFT_COLZ_NOSUM};
 use sift_f1_store::chunk_codec::{
     bitmap_count_words, decode_for_i64, decode_for_sel_i64, istr_split_slice,
 };
+use sift_f1_store::chunk_enc::zone_keys_slice;
 use sift_f1_store::unit_find::{fill_addr_idx_first, gallop_lower_bound, match_page_hits};
 use sift_f1_store::ver_xstamp::{
     SIFT_XSTAMP_OPEN_MAX, cver_decode, cver_encode, xstamp_pack, xstamp_union, xwait_note,
@@ -91,4 +94,21 @@ fn ver_codec_and_xstamp_arithmetic() {
     assert_eq!(s1.next, 21);
     assert_eq!(s1.base, 18);
     assert_eq!(s1.open.count_ones(), 4);
+}
+
+#[test]
+fn chunk_enc_zone_flags_match_abi_consts() {
+    let z_const = zone_keys_slice(&[2, 2, 2, 2], None, None, 4, SIFT_COLS_INT);
+    assert_eq!(z_const.flags, SIFT_COLZ_CONST);
+    assert_eq!(z_const.flags & SIFT_COLZ_NOSUM, 0);
+    assert_eq!(z_const.sum_i, 8);
+
+    let z_ovf = zone_keys_slice(&[i64::MAX, 1], None, None, 2, SIFT_COLS_INT);
+    assert_eq!(z_ovf.flags, SIFT_COLZ_NOSUM);
+    assert_eq!(z_ovf.sum_i, 0);
+
+    let nan_bits = f64::NAN.to_bits() as i64;
+    let z_nan = zone_keys_slice(&[nan_bits, 0], None, None, 2, SIFT_COLS_F8);
+    assert_eq!(z_nan.flags & SIFT_COLZ_NAN, SIFT_COLZ_NAN);
+    assert_eq!(z_nan.flags & SIFT_COLZ_CONST, 0);
 }
