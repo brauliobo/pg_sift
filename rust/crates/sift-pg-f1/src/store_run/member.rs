@@ -3,7 +3,6 @@ use crate::abi::ws::{
     SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC, agg_json_exc_raise_try, agg_json_exc_read_try, const_val,
     f8_exact_int, list_last_str, list_length, list_path_prefix_eq_try, member_payload_try, sift_shred_held_int,
 };
-use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::store_run::elem::f1_strview_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -13,6 +12,7 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mem::alloc_typed_in;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1MemberC {
@@ -182,7 +182,7 @@ pub(crate) unsafe fn f1_member_new_impl(
     jsonb_cast: bool,
 ) -> Result<*mut SiftF1MemberC, SiftError> {
     unsafe {
-        let m = pg_alloc(cx, size_of::<SiftF1MemberC>(), 8, true)? as *mut SiftF1MemberC;
+        let m = alloc_typed_in::<SiftF1MemberC>(cx, 1, true)?;
         let vl = &*lay.leaf.add(value_leaf as usize);
         let group = vl.parent;
         let is_text = vl.vtype == SCV_CODE;

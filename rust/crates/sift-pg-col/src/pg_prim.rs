@@ -96,7 +96,7 @@ pub unsafe fn sift_cpg_buffile_close(f: *mut sift_abi::HostBufFile, err: *mut Si
 #[inline]
 pub unsafe fn palloc_in_res<T>(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(cx, bytes, zero, out, eb) })
-        .map(|p| p.cast())
+        .map(sift_pg_base::pg::mem::palloc_as)
 }
 #[inline]
 pub unsafe fn palloc_cur_res<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {

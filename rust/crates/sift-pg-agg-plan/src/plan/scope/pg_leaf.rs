@@ -3,7 +3,6 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_vec::scope_plan::ScopeHost;
@@ -244,10 +243,7 @@ pub fn collect_rtis(bms: u64) -> Result<Vec<i32>, SiftError> {
 }
 #[inline]
 pub fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    let bytes = n.max(1) * mem::size_of::<T>();
-    let cur = exec::current_context()?;
-    let p = exec::allocate(cur, bytes as u64, zero)?;
-    Ok(p.cast())
+    sift_pg_base::pg::mem::alloc_typed(n.max(1), zero)
 }
 #[inline]
 pub fn pg_free(ptr: *mut sift_abi::PgNode) -> Result<(), SiftError> {

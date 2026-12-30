@@ -23,7 +23,7 @@ use core::ptr;
 use sift_f2_l0::scan_algo::active_rows_sparse;
 use sift_f2_part::store::scan::{build_phys_col_bitmap, has_unsure_live_row, plan_ensure_want_chunks_into};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
+use sift_pg_base::{pg::mem::palloc_as, zero::FromZeros};
 fn leaf_has_col_delta(p: *const CSiftStorePart, leaf: usize) -> bool {
     unsafe {
         let gb = &*(*(*p).r).gb;
@@ -66,7 +66,7 @@ fn read_wide_blob_raw(
     Ok((op_data.cast(), op_bytes as u32))
 }
 fn alloc_typed<T>(cond: bool, gcx: *mut sift_abi::HostMemCtx, n: usize) -> Result<*mut T, SiftError> {
-    if cond { Ok(pg_alloc0(gcx, size_of::<T>() * n.max(1))?.cast()) } else { Ok(ptr::null_mut()) }
+    if cond { pg_alloc0(gcx, size_of::<T>() * n.max(1)).map(palloc_as) } else { Ok(ptr::null_mut()) }
 }
 fn selected_rows(rows: &[u16], n: usize) -> impl Iterator<Item = usize> + '_ {
     let dense = if rows.is_empty() { n } else { 0 };

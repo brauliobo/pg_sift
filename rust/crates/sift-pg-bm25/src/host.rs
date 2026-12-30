@@ -11,6 +11,7 @@ use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::guard::{call_host, host_out};
+use sift_pg_base::pg::mem::palloc_as;
 #[cold]
 #[inline(never)]
 pub(crate) fn raise_sift_err(e: SiftError) -> ! {
@@ -21,10 +22,7 @@ pub(crate) fn raise_sift_err(e: SiftError) -> ! {
 }
 #[inline]
 pub(crate) fn unwrap_or_raise<T>(res: Result<T, SiftError>) -> T {
-    match res {
-        Ok(v) => v,
-        Err(e) => raise_sift_err(e),
-    }
+    res.unwrap_or_else(|e| raise_sift_err(e))
 }
 #[inline]
 pub(crate) unsafe fn pg_alloc_res<T>(
@@ -33,7 +31,7 @@ pub(crate) unsafe fn pg_alloc_res<T>(
     zero: bool,
     huge: bool,
 ) -> Result<*mut T, SiftError> {
-    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc(cx, bytes, zero, huge, out, eb) }).map(|p| p.cast())
+    host_out(core::ptr::null_mut(), |out, eb| unsafe { pg_alloc(cx, bytes, zero, huge, out, eb) }).map(palloc_as)
 }
 #[inline]
 pub(crate) unsafe fn alloc_typed<T>(

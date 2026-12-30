@@ -156,7 +156,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
             SVEC_INTERVAL => {
                 let iv = *initialized_slot(v.data.cast::<CSiftInterval16>(), idx);
                 let out = pg_alloc_cx(ptr::null_mut(), 16, 8, false)?.cast::<CSiftInterval16>();
-                *out = iv;
+                ptr::write_unaligned(out, iv);
                 Ok(out as usize)
             }
             SVEC_DATUM => Ok(ptr::read_unaligned(v.data.cast::<usize>().add(idx))),

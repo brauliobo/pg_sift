@@ -19,6 +19,7 @@ use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::zero::FromZeros;
 const SEL_SPARSE: u64 = 8;
 #[unsafe(no_mangle)]
@@ -105,7 +106,7 @@ fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
             a.idx = ptr::null_mut();
             a.idxcap = 0;
             let new_cap = need.max(1024);
-            a.idx = pg_alloc(a.mcxt, (new_cap as usize) * size_of::<u32>(), 8, false)?.cast();
+            a.idx = alloc_typed_in::<u32>(a.mcxt, new_cap as usize, false)?;
             a.idxcap = new_cap;
         }
         sift_col_sel_idx(&a.sel, a.idx);
@@ -294,7 +295,7 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         let new_cap = need.max(4096);
         b.data = pg_alloc(cxt, new_cap * 8, 8, false)?.cast();
         b.isnull = pg_alloc(cxt, new_cap, 8, false)?.cast();
-        b.ovf = pg_alloc(cxt, col_nwords(new_cap) * size_of::<u64>(), 8, false)?.cast();
+        b.ovf = alloc_typed_in::<u64>(cxt, col_nwords(new_cap), false)?;
         b.cap = new_cap;
         Ok(())
     }

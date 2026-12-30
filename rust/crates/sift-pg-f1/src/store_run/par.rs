@@ -4,13 +4,13 @@ use crate::abi::ws::{
     rd_close_try, rd_has_zone, rd_next_try, rd_nsb_try, rd_open_try, rd_view_size, rd_zone_try,
 };
 use crate::common::invariant_err;
-use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::store_run::zone::{f1_key_scan_impl, f1_star_prunes_impl};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
+use sift_pg_base::pg::mem::alloc_typed_in;
 /// Layout-matched C-ABI mirror of `F1ParScan` used by thin C fold helpers.
 #[repr(C)]
 #[derive(Debug)]
@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
             ));
         }
         let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 parallel scan")?;
-        let s = pg_alloc(cx, size_of::<F1ParScanC>(), 8, true)? as *mut F1ParScanC;
+        let s = alloc_typed_in::<F1ParScanC>(cx, 1, true)?;
         let mut key_scan: SiftF1ScanC = if !index.is_null() {
             f1_key_scan_impl(index, keys.cast(), nkeys, spec.cast())?
         } else {
@@ -99,7 +99,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
         let src = rd_open_try(rd, heap, index, snap, cx, ptr::null())?;
         let nsb = rd_nsb_try(rd, src.cast())?;
         let bytes = rd_view_size(rd.cast(), src.cast());
-        let rref = pg_alloc(ptr::null_mut(), size_of::<CSiftParPartHdr>(), 8, true)? as *mut CSiftParPartHdr;
+        let rref = alloc_typed_in::<CSiftParPartHdr>(ptr::null_mut(), 1, true)?;
         (*rref).ngranules = nsb;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.refs = rref.cast();
@@ -111,7 +111,7 @@ pub(crate) unsafe fn f1_par_plan_impl(
         }
         let nstaged = bytes.div_ceil(size_of::<u64>()) as u32;
         out.nstaged = nstaged;
-        out.staged_dead = pg_alloc(ptr::null_mut(), (nstaged.max(1) as usize) * size_of::<u64>(), 8, true)? as *mut u64;
+        out.staged_dead = alloc_typed_in::<u64>(ptr::null_mut(), nstaged.max(1) as usize, true)?;
         if bytes > 0 {
             crate::leaf::pg::reader_view_export(rd.cast(), src, out.staged_dead.cast())?;
         }

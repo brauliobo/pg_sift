@@ -14,7 +14,6 @@ use crate::abi::ws::{
     srcfold_bounds_try, store_ops_register, table_relation_size_try,
 };
 use crate::common::invariant_err;
-use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::reader::f1_idx_open_keys_impl;
@@ -36,6 +35,7 @@ use sift_abi::pg::{
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_base::zero::FromZeros;
 const SIFT_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
 use crate::abi::consts_shared::{SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JTEXT_VATT};
@@ -241,9 +241,6 @@ fn with_f1_rel<T>(
         Ok(val)
     }
 }
-fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    Ok(unsafe { pg_alloc(ptr::null_mut(), n * size_of::<T>(), 8, zero)? } as *mut T)
-}
 pub(crate) unsafe fn sift_rs_f1_schema(
     relid: u32,
     is_table: bool,
@@ -256,7 +253,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
             let lay_ptr = rd_layout_try(rd, r.rel)?;
             let lay = &*lay_ptr;
             let natts = lay.natts as usize;
-            let atts = pg_alloc_typed::<SiftStoreAttC>(natts.max(1), true)?;
+            let atts = alloc_typed::<SiftStoreAttC>(natts.max(1), true)?;
             let atts_sl = sift_pg_base::guard::opt_slice_mut(atts, natts);
             let mut has_jsonb = false;
             for a in 1..=lay.natts {
@@ -298,14 +295,14 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 atts_sl[(a - 1) as usize] = sa;
             }
             let nleaves = lay.nleaves as usize;
-            let sc = pg_alloc(ptr::null_mut(), size_of::<SiftColSchema>(), 8, true)? as *mut SiftColSchema;
-            let cols = pg_alloc(ptr::null_mut(), nleaves.max(1) * size_of::<SiftColDef>(), 8, true)? as *mut SiftColDef;
+            let sc = alloc_typed::<SiftColSchema>(1, true)?;
+            let cols = alloc_typed::<SiftColDef>(nleaves.max(1), true)?;
             let (first, span, family, kinds, hints) = (
-                pg_alloc_typed::<c_int>(natts + 1, false)?,
-                pg_alloc_typed::<c_int>(natts + 1, true)?,
-                pg_alloc_typed::<u32>(natts + 1, true)?,
-                pg_alloc_typed::<c_int>(nleaves.max(1), false)?,
-                pg_alloc_typed::<u8>(nleaves.max(1), true)?,
+                alloc_typed::<c_int>(natts + 1, false)?,
+                alloc_typed::<c_int>(natts + 1, true)?,
+                alloc_typed::<u32>(natts + 1, true)?,
+                alloc_typed::<c_int>(nleaves.max(1), false)?,
+                alloc_typed::<u8>(nleaves.max(1), true)?,
             );
             sift_pg_base::zero::fill_bytes(first, 0xFF, natts + 1);
             (*sc).ncols = lay.nleaves;

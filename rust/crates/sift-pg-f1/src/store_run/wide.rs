@@ -13,6 +13,7 @@ use sift_f1_col::wide_num::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mem::alloc_typed_in;
 const INTERVAL_BYTES: usize = 16;
 fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
     unsafe {
@@ -26,7 +27,7 @@ fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         w.cap = 0;
         let new_cap = n.max(1024);
         let cap = new_cap as usize;
-        w.codes = pg_alloc(w.cxt, cap * size_of::<u32>(), 8, false)?.cast();
+        w.codes = alloc_typed_in::<u32>(w.cxt, cap, false)?;
         w.isnull = pg_alloc(w.cxt, cap, 8, false)?.cast();
         w.cap = new_cap;
         Ok(())
@@ -40,7 +41,7 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
             pg_free(w.slot);
             w.slot = core::ptr::null_mut();
             w.nslot = 0;
-            w.slot = pg_alloc(w.cxt, (nslot as usize) * size_of::<u32>(), 8, false)?.cast();
+            w.slot = alloc_typed_in::<u32>(w.cxt, nslot as usize, false)?;
             w.nslot = nslot;
         }
         sift_pg_base::zero::zero_slice(w.slot, w.nslot as usize);
@@ -49,8 +50,8 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
         if w.off.is_null() {
             w.dcap = 256;
             let dcap = w.dcap as usize;
-            w.off = pg_alloc(w.cxt, (dcap + 1) * size_of::<u32>(), 8, false)?.cast();
-            w.key = pg_alloc(w.cxt, dcap * 3 * size_of::<u64>(), 8, false)?.cast();
+            w.off = alloc_typed_in::<u32>(w.cxt, dcap + 1, false)?;
+            w.key = alloc_typed_in::<u64>(w.cxt, dcap * 3, false)?;
             w.bcap = 4096;
             w.bytes = pg_alloc(w.cxt, w.bcap, 8, false)?.cast();
         }

@@ -15,6 +15,7 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mem::alloc_typed_in;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1ElemsC {
@@ -118,7 +119,7 @@ pub(crate) unsafe fn f1_elems_new_impl(
     lay: &SiftSrcLayoutC,
 ) -> Result<*mut SiftF1ElemsC, SiftError> {
     unsafe {
-        let e_ptr = pg_alloc(cx, size_of::<SiftF1ElemsC>(), 8, true)? as *mut SiftF1ElemsC;
+        let e_ptr = alloc_typed_in::<SiftF1ElemsC>(cx, 1, true)?;
         let e = &mut *e_ptr;
         let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
         e.spec = *spec;

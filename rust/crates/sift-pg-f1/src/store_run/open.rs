@@ -1,4 +1,4 @@
-use crate::common::host_out;
+use crate::common::{host_out, pg_alloc_aligned as pg_alloc};
 use crate::store_run::*;
 use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn sift_rs_f1_close(base: *mut u8) -> Result<(), SiftError> {
@@ -130,7 +130,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
                 sp.mem_att[i] = gatt;
                 let w = if sift_f1_member_text(&*m) { size_of::<SiftStrViewC>() } else { size_of::<i64>() };
                 alloc_column(sp, i, w)?;
-                sp.raises[i] = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
+                sp.raises[i] = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
                 continue;
             }
             if (col_type as u32) == SVEC_DATUM {
@@ -227,15 +227,15 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
             alloc_column(sp, i, width)?;
             if !num_match.is_null() {
                 sp.jkind[i] = SIFT_F1_JSON_NUM_MATCH;
-                sp.unheld[i] = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
+                sp.unheld[i] = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
             } else if held {
                 sp.jkind[i] = SIFT_F1_JSON_HELD;
             } else if att >= JSON_LEAF_ATTR_BASE {
                 sp.jkind[i] = SIFT_F1_JSON_VALUE;
-                sp.unheld[i] = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
-                sp.raises[i] = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
+                sp.unheld[i] = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
+                sp.raises[i] = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
             } else if is_table && (lr.typid == FLOAT4OID || lr.typid == FLOAT8OID) {
-                sp.unheld[i] = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
+                sp.unheld[i] = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
             }
         }
         for m in 0..nmasks {
@@ -247,8 +247,8 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
             }
             let ml = input_leaf(sp, c_int::from(mask_in.attno), SAGG_C_BOOL as c_int)?;
             let slot = read_slot(sp, &*ml);
-            let mb = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
-            let mv = pg_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), 8, true)? as *mut u64;
+            let mb = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
+            let mv = alloc_typed_in::<u64>(ptr::null_mut(), SIFT_VEC_WORDS, true)?;
             sp.mask_leaf[m] = ml;
             sp.mask_read[m] = slot;
             sp.mbits[m] = mb;
@@ -287,7 +287,7 @@ pub(crate) unsafe fn f1_source_open_impl(
         let scan = if scan_ptr.is_null() { &none } else { &*scan_ptr };
         let cx =
             host_out(ptr::null_mut(), |output, err| allocset_create(parent, c"sift f1 source".as_ptr(), output, err))?;
-        let sp_ptr = pg_alloc(cx, size_of::<SiftF1SrcC>(), 8, true)?.cast::<SiftF1SrcC>();
+        let sp_ptr = alloc_typed_in::<SiftF1SrcC>(cx, 1, true)?;
         let sp = &mut *sp_ptr;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {

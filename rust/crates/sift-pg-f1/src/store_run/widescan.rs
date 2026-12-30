@@ -10,7 +10,7 @@ use crate::abi::ws::{
     sift_rs_col_sel_alloc, sift_rs_col_zone,
 };
 use crate::common::host_out;
-use crate::common::{invariant_err, pg_alloc_aligned as pg_alloc};
+use crate::common::invariant_err;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::table::col::api::SiftColDef;
@@ -24,6 +24,7 @@ use sift_f1_col::wide_num::{WideZone, wide_zone_keeps};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::zero::FromZeros;
 const NC_FINITE: c_int = 0;
 const NC_NAN: c_int = 1;
@@ -53,7 +54,7 @@ unsafe fn bits_or(dst: *mut u64, src: *const u64, nwords: usize) {
 }
 fn sel_copy_impl(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<*mut SiftColSelC, SiftError> {
     unsafe {
-        let s_ptr = pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? as *mut SiftColSelC;
+        let s_ptr = alloc_typed_in::<SiftColSelC>(ptr::null_mut(), 1, false)?;
         host_result!(sift_rs_col_sel_alloc(unit.src.cast(), base.n, s_ptr))?;
         let s = &mut *s_ptr;
         sift_pg_base::guard::copy_opt(base.bits, s.bits, base.nwords as usize);
@@ -427,7 +428,7 @@ unsafe fn numeric_cmp_test(
 ) -> Result<(), SiftError> {
     unsafe {
         let cls = num_class_try(d)?;
-        let v_ptr = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
+        let v_ptr = alloc_typed_in::<SiftColValueC>(mcxt, 1, true)?;
         let v = &mut *v_ptr;
         if cls != NC_FINITE {
             t.verdict = SPECIAL_VERDICT[(cls - NC_NAN) as usize][op as usize];
@@ -478,7 +479,7 @@ unsafe fn list_test(
 ) -> Result<(), SiftError> {
     unsafe {
         let cap = (nvals.max(1)) as usize;
-        let keys = pg_alloc(mcxt, cap * size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
+        let keys = alloc_typed_in::<SiftColValueC>(mcxt, cap, true)?;
         if nvals == 0 {
             t.verdict = if notin { SIFT_COLW_ALL } else { SIFT_COLW_NONE };
             return Ok(());
@@ -564,7 +565,7 @@ pub unsafe fn sift_rs_colw_test(
         } else if is_numeric_wide(def_ref) {
             numeric_cmp_test(t_ref, def_ref, op, *vals, mcxt)?;
         } else {
-            let v = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
+            let v = alloc_typed_in::<SiftColValueC>(mcxt, 1, true)?;
             let _ = exact_key(def_ref, *vals, &mut *v)?;
             set_test_pred(t_ref, def_ref, (SIFT_COL_CMP_EQ as i32) + op, 1, v, false);
         }

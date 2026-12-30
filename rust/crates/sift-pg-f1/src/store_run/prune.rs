@@ -12,6 +12,7 @@ use crate::reader::sift_f1_idx_colsource;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::mem::alloc_typed_in;
 #[inline]
 fn int_leaf(s: &SiftF1SrcC, slot: c_int) -> *const SiftSrcLeafC {
     let l = s.col_leaf[slot as usize];
@@ -60,13 +61,11 @@ unsafe fn set_entry(
 ) -> Result<bool, SiftError> {
     unsafe {
         let nranges = sift_srcfold_nranges(quals, set);
-        let kids = pg_alloc(ptr::null_mut(), (nranges.max(1) as usize) * size_of::<SiftSrcPruneC>(), 8, false)?
-            as *mut SiftSrcPruneC;
+        let kids = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), nranges.max(1) as usize, false)?;
         for i in 0..nranges {
             let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
             let nb = srcfold_range_try(quals.cast(), set, i, bd.as_mut_ptr())?;
-            let ands = pg_alloc(ptr::null_mut(), (nb.max(1) as usize) * size_of::<SiftSrcPruneC>(), 8, false)?
-                as *mut SiftSrcPruneC;
+            let ands = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), nb.max(1) as usize, false)?;
             let mut n: c_int = 0;
             for b in bd.iter().take(nb.max(0) as usize) {
                 let l = int_leaf(&*s, b.slot);
@@ -151,7 +150,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(s: *mut SiftF1SrcC, scan: &SiftF1Sc
         let (rd, src, quals, is_table) = (sp.rd, sp.src, sp.quals as *const u8, sp.r#in.is_table);
         let nsb = rd_nsb_try(rd, src)?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
-        let prune = pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<SiftSrcPruneC>(), 8, true)? as *mut SiftSrcPruneC;
+        let prune = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), cap.max(1), true)?;
         let prune_sl = sift_pg_base::guard::opt_slice_mut(prune, cap);
         let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nb: c_int = 0;

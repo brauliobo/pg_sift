@@ -63,6 +63,17 @@ pub fn alloc_typed_with<T>(
     Ok(ptr.cast::<T>())
 }
 
+/// Refuses, at compile time, a type that plain `palloc` memory (8-byte aligned) cannot hold: use [`alloc_typed_in`].
+pub const fn fits_palloc<T>() {
+    assert!(align_of::<T>() <= 8, "palloc memory is aligned to 8 bytes: allocate this type with alloc_typed_in");
+}
+
+/// Plain `palloc` memory as the values it was allocated for.
+pub fn palloc_as<S, T>(memory: *mut S) -> *mut T {
+    const { fits_palloc::<T>() };
+    memory.cast()
+}
+
 /// Allocates space for `count` elements of `T` in `cx` (or `CurrentMemoryContext`
 /// when null) with `align_of::<T>()` alignment and overflow protection.
 #[cfg(feature = "host-pg")]

@@ -7,7 +7,6 @@ use crate::abi::ws::{
     star_attr_pushes_try, text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try,
     zone_fold_run_try, zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
 };
-use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{host_out, invariant_err};
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::SiftSrcLayoutC;
@@ -18,6 +17,7 @@ use core::ptr;
 use sift_abi::pg::TEXTOID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::mem::alloc_typed_in;
 pub unsafe extern "C" fn sift_f1_spec_scan(
     scan: *const SiftF1ScanC,
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -96,8 +96,7 @@ unsafe fn str_key(lay: *const SiftSrcLayoutC, k: &ScanKeyDataC, out: &mut SiftSr
         if (sk_flags & SK_SEARCHARRAY as i32) != 0 {
             deconstruct_text_array_try(sk_arg, &mut vals, &mut nulls, &mut n)?;
         }
-        let strs =
-            pg_alloc(ptr::null_mut(), (n.max(1) as usize) * size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
+        let strs = alloc_typed_in::<SiftColValueC>(ptr::null_mut(), n.max(1) as usize, true)?;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.leaf = lr.id;
         out.strs = strs;
@@ -127,7 +126,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
     unsafe {
         let nprune: c_int = if spec.is_null() { 0 } else { (*(spec as *const SiftAggSpecC)).vqual_prune_n };
         let cap = (nkeys.max(0) as usize) + (nprune.max(0) as usize) + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS + 1;
-        let prunes = pg_alloc(ptr::null_mut(), cap * size_of::<SiftSrcPruneC>(), 8, true)? as *mut SiftSrcPruneC;
+        let prunes = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), cap, true)?;
         let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         scan.prunes = prunes;
         let lay = rd_layout_try(f1_idx_reader_ptr(), index)?;
@@ -214,8 +213,7 @@ pub(crate) unsafe fn f1_star_prunes_impl(
                 continue;
             }
             let nr = push[i].nranges.max(0) as usize;
-            let kids =
-                pg_alloc(ptr::null_mut(), nr.max(1) * size_of::<SiftSrcPruneC>(), 8, true)? as *mut SiftSrcPruneC;
+            let kids = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), nr.max(1), true)?;
             let kids_sl = sift_pg_base::guard::opt_slice_mut(kids, nr);
             for (kid, r) in kids_sl.iter_mut().zip(sift_pg_base::guard::opt_slice(push[i].ranges, nr)) {
                 kid.leaf = lr.id;
