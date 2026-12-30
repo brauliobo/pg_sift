@@ -23,7 +23,7 @@ pub const GRAIN_WEEK: u32 = 4;
 pub const SLC_FLT_EQ: u8 = 0;
 pub const SLC_FLT_NE: u8 = 1;
 pub const SLC_FLT_IS_NULL: u8 = 2;
-pub(crate) const SLC_FLT_IS_NOT_NULL: u8 = 3;
+pub const SLC_FLT_IS_NOT_NULL: u8 = 3;
 pub const SLC_FLT_VAL_NOT_NULL: u8 = 4;
 pub const SLC_FLT_ROLLUP_ARM: u8 = 5;
 
@@ -532,7 +532,7 @@ pub struct FoldCellsArgs<'a0, 'a1, 'a2, 'a3> {
     pub agg_descs: &'a3 [LcAggDescC],
 }
 #[inline]
-pub(crate) fn lc_passes_where(filters: &[LcFilterDescC], str_id: &[i32; SIFT_SLC_MAX_STR]) -> bool {
+pub fn lc_passes_where(filters: &[LcFilterDescC], str_id: &[i32; SIFT_SLC_MAX_STR]) -> bool {
     filters
         .iter()
         .all(|f| !f.is_where || f.op == SLC_FLT_VAL_NOT_NULL || lc_eval_filter(*f, str_id))
@@ -667,7 +667,11 @@ impl ListCubeExecTable {
         }
     }
 
-    pub fn fold_pf_cells(
+    pub fn fold_pf_cells(&mut self, args: FoldPfCellsArgs<'_, '_, '_, '_, '_>) -> bool {
+        self.fold_pf_cells_ex(args, false)
+    }
+
+    pub fn fold_pf_cells_ex(
         &mut self,
         FoldPfCellsArgs {
             scope_key,
@@ -686,6 +690,7 @@ impl ListCubeExecTable {
             agg_descs,
             val_nn_vidx,
         }: FoldPfCellsArgs<'_, '_, '_, '_, '_>,
+        skip_null_sub_dist_fact: bool,
     ) -> bool {
         let want_dist_mem = agg_descs
             .iter()
@@ -722,6 +727,9 @@ impl ListCubeExecTable {
             for (j, a) in agg_descs.iter().enumerate() {
                 let acc = &mut self.aggs[base + j];
                 if a.attno == LC_ATT_PF_FACT_COUNT {
+                    if skip_null_sub_dist_fact && a.fclause != 0 && c.str_id[1] < 0 {
+                        continue;
+                    }
                     let fc = match val_nn_vidx {
                         Some(v) if v < SIFT_SLC_MAX_VAL => c.val_fact_count[v],
                         _ => c.fact_count,

@@ -6,7 +6,8 @@ use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::matching::pairs::cte_query;
 use crate::plan::scope::periods::period_rel_rows;
-use crate::plan::scope::periods::window::compile_window_qual;
+use crate::plan::scope::periods::window::{compile_window_qual, const_day_int_val, const_interval_val};
+use crate::plan::scope::periods::PgInterval;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
@@ -16,6 +17,69 @@ use crate::plan::scope::pg_leaf::{
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
+
+pub(super) fn eval_to_const(expr: u64) -> Result<Option<u64>, SiftError> {
+    let (t, bare) = strip_relabel(expr)?;
+    if t == ST_CONST {
+        return Ok(Some(bare));
+    }
+    let folded = ptr_addr(nodes::eval_const(addr_ptr(expr))?);
+    let (ft, fbare) = strip_relabel(folded)?;
+    if ft == ST_CONST {
+        Ok(Some(fbare))
+    } else {
+        Ok(None)
+    }
+}
+
+pub(super) fn extract_const_rows(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::PgNode,
+) -> Result<Option<Vec<Vec<u64>>>, SiftError> {
+    if list_len(scope_pg::relation_base(rel)?.1)? != 0 {
+        return Ok(None);
+    }
+    let vlists = period_rel_rows(root, rel)?;
+    if vlists != 0 {
+        let nr = list_len(vlists)?;
+        if !(1..=16).contains(&nr) {
+            return Ok(None);
+        }
+        let mut rows = Vec::with_capacity(nr as usize);
+        for i in 0..nr {
+            let rlist = list_nth(vlists, i)?;
+            let nc = list_len(rlist)?;
+            let mut row = Vec::with_capacity(nc.max(0) as usize);
+            for j in 0..nc {
+                let Some(c) = eval_to_const(list_nth(rlist, j)?)? else {
+                    return Ok(None);
+                };
+                row.push(c);
+            }
+            if row.is_empty() || rows.first().is_some_and(|f: &Vec<u64>| f.len() != row.len()) {
+                return Ok(None);
+            }
+            rows.push(row);
+        }
+        return Ok(Some(rows));
+    }
+    extract_union_period_rows(root, rel)
+}
+
+pub(super) fn period_shifts_eq(
+    a: *const sift_abi::handles::Interval,
+    b: *const sift_abi::handles::Interval,
+    n: usize,
+) -> bool {
+    let pa: *const PgInterval = a.cast();
+    let pb: *const PgInterval = b.cast();
+    let (a_ps, b_ps) = unsafe { (crate::guard::opt_slice(pa, n), crate::guard::opt_slice(pb, n)) };
+    a_ps.len() == b_ps.len()
+        && a_ps
+            .iter()
+            .zip(b_ps.iter())
+            .all(|(x, y)| x.month == y.month && x.day == y.day && x.time == y.time)
+}
 
 fn append_list_copy(base: u64, extra: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
@@ -296,6 +360,29 @@ pub(super) unsafe fn compile_union_period_quals(
         pl.spec.nperiods = rows.len() as i32;
         pl.spec.nlabels = period_atts.len() as i32;
         pl.spec.grouped_const = true;
+        if !pl.period_shift_var.is_null() {
+            let sv = scope_pg::variable(ptr_addr(pl.period_shift_var), 0)?;
+            let satt = usize::try_from((sv[1] as i16) - 1).ok();
+            let Some(si) = satt else {
+                return Ok(false);
+            };
+            let arr = pg_alloc_typed::<PgInterval>(rows.len(), false)?;
+            let dst = opt_slice_mut(arr, rows.len());
+            for (i, row) in rows.iter().enumerate() {
+                let Some(&c) = row.get(si) else {
+                    return Ok(false);
+                };
+                let iv = const_interval_val(c, pl.period_shift_neg)?
+                    .or(const_day_int_val(c, pl.period_shift_neg)?);
+                let Some(iv) = iv else {
+                    return Ok(false);
+                };
+                dst[i] = iv;
+            }
+            pl.spec.period_shift = arr.cast();
+            pl.spec.has_period_shift = true;
+            pl.spec.month_shifted = true;
+        }
         Ok(true)
     }
 }

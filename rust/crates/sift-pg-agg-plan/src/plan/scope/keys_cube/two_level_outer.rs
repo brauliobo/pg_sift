@@ -281,7 +281,7 @@ unsafe fn compile_outer_agg(
                 OID_INT8,
                 0,
             );
-            call.fclause = 0;
+            call.fclause = i32::from(has_distinct);
         } else if is_star {
             call.kind = SAGG_COUNT;
             call.arg = plain_agg_col(LC_ATT_PF_FACT_COUNT, OID_INT8, 0);
@@ -323,7 +323,7 @@ unsafe fn compile_outer_agg(
                 | (SAGG_COUNT, false, InnerCol::FactId) => {
                     call.kind = SAGG_COUNT;
                     call.arg = plain_agg_col(LC_ATT_PF_FACT_COUNT, OID_INT8, 0);
-                    call.fclause = 0;
+                    call.fclause = i32::from(has_distinct);
                 }
                 (SAGG_COUNT_DISTINCT, true, InnerCol::MemberId) => {
                     call.kind = SAGG_COUNT;

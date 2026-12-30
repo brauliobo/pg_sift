@@ -1,15 +1,17 @@
 use super::two_level::{
-    AP_RTE_RELATION, InnerCol, SLC_FLT_VAL_NOT_NULL, ST_AGGREF, ST_VAR, addr_ptr,
-    cand_has_unsupported_features,
+    AP_RTE_RELATION, InnerCol, SLC_FLT_VAL_NOT_NULL, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr,
     classify_inner_aggref, compile_lc_pred_on, init_base_scope_plan, open_scope_candidate,
     ptr_addr, resolve_inner_folded, strip_oj_relids, union_period_col,
 };
 use super::two_level_lookup::{
-    find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str, outer_join_ok_for_lookup,
-    pairs_joined_for_lmap_rti, verify_lmap_not_null_filter,
+    LookupRels, find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str,
+    outer_join_ok_for_lookup, pairs_joined_for_lmap_rti, verify_lmap_not_null_filter,
+    verify_lookup_entity_join,
 };
-use super::two_level_periods::{compile_union_period_quals, find_period_rel};
-use super::two_level_union::{MappedArm, eval_to_const, extract_const_rows, non_resjunk_tlist};
+use super::two_level_periods::{
+    compile_union_period_quals, eval_to_const, extract_const_rows, find_period_rel,
+};
+use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use super::{lc_prepare_schema_ex, lc_var_col_idx};
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeOpsPrefix};
 use crate::plan::scope::compile::compile_fact_quals_rs;
@@ -19,27 +21,103 @@ use crate::plan::scope::match_driver::{
     sift_agg_scope_matches, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok,
 };
 use crate::plan::scope::periods::cover::{semi_ok, table_col_is_unique};
+use crate::plan::scope::periods::window::month_group;
 use crate::plan::scope::periods::{period_col, periods_begin};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, list_len, list_nth, rel_at, rte_fetch,
-    strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, expr_eq, list_len, list_nth, rel_at,
+    rte_fetch, strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
 use core::ptr;
+use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::JOIN_SEMI;
 
 pub(super) struct DirectArmResult {
     pub(super) cand: CScopePlan,
     pub(super) gi: u8,
     pub(super) inner_mask: u8,
     pub(super) val_nn_mask: u8,
+    pub(super) arm_str_nn_mask: u8,
     pub(super) cols: Vec<InnerCol>,
     pub(super) period_col_atts: Vec<i16>,
     pub(super) period_rows: Vec<Vec<u64>>,
     pub(super) period_rel_rti: u64,
+}
+
+fn arm_has_unsupported_features(cand: &CScopePlan) -> bool {
+    cand.spec.has_dim_usage
+        || cand.spec.ndim_filters > 0
+        || cand.spec.ngroup_dims > 0
+        || cand.spec.ndim_joins > 0
+        || cand.spec.by_member
+        || cand.spec.by_key
+        || cand.spec.nlookups > 0
+        || cand.spec.nbin_bands > 0
+        || cand.spec.nkey_rel_groups > 0
+        || (cand.spec.month_shifted && !cand.spec.by_month)
+        || cand.spec.map_each
+}
+
+fn find_unmapped_entity_rel(
+    subroot: *mut sift_abi::HostPlannerInfo,
+    rem: u64,
+    lc_lat: u64,
+) -> Result<Option<(*mut sift_abi::PgNode, i32)>, SiftError> {
+    let jinfo = scope_pg::planner_join_info(subroot.cast())?.1;
+    for er in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
+        if bms_is_member(er, lc_lat)? {
+            continue;
+        }
+        let rel = rel_at(subroot.cast(), er)?;
+        if rel.is_null() || list_len(scope_pg::relation_base(rel)?.1)? != 0 {
+            continue;
+        }
+        let rte = rte_fetch(subroot.cast(), er as u32)?;
+        let r0 = scope_pg::range_entry(rte)?;
+        if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 256)) != 0 {
+            continue;
+        }
+        let mut is_semi_rhs = false;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(jinfo) {
+            let sj = nodes::specialjoininfo_jointype_fields(item)?;
+            if sj.0 == JOIN_SEMI && bms_is_member(er, sj.1)? {
+                is_semi_rhs = true;
+                break;
+            }
+        }
+        if !is_semi_rhs {
+            return Ok(Some((rel, er)));
+        }
+    }
+    Ok(None)
+}
+
+fn lmap_str_nn_mask(
+    cand: &CScopePlan,
+    fid: u64,
+    lmap_rel: *mut sift_abi::PgNode,
+    lmap_rti: u64,
+) -> Result<u8, SiftError> {
+    let mut mask = 0u8;
+    let lji = scope_pg::relation_shape(lmap_rel)?.2;
+    for ri in crate::plan::scope::pg_leaf::list_ptrs(lji) {
+        let rinfo = nodes::restrict_info_fields(ri)?;
+        let (t, bare) = strip_relabel(rinfo.0)?;
+        if t == ST_NULLTEST {
+            let nt = nodes::nulltest_arg_fields(bare)?;
+            if nt.1 == 1
+                && nt.2 == 0
+                && let Some(sidx) = match_lookup_case_str(cand, nt.0, fid, lmap_rti)?
+            {
+                mask |= 1u8 << sidx;
+            }
+        }
+    }
+    Ok(mask)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -94,6 +172,7 @@ pub(super) unsafe fn compile_direct_arm(
 
         let lmap = find_lmap_subquery(subroot, lc_rti, rem)?;
         let mut entity_rel: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut entity_rti = 0i32;
         if let Some((_, lmap_rti, lmap_lat)) = lmap {
             if !outer_join_ok_for_lookup(subroot, lmap_rti)? {
                 return Ok(None);
@@ -112,6 +191,7 @@ pub(super) unsafe fn compile_direct_arm(
                     let r0 = scope_pg::range_entry(rte)?;
                     if (r0.0 & 0xF) == AP_RTE_RELATION && (r0.0 & (16 | 32 | 256)) == 0 {
                         entity_rel = rel;
+                        entity_rti = er;
                         rem = bms_del(rem, er)?;
                         break;
                     }
@@ -122,10 +202,9 @@ pub(super) unsafe fn compile_direct_arm(
         let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
         let mut period_rows: Vec<Vec<u64>> = Vec::new();
         let mut union_rows: Option<Vec<Vec<u64>>> = None;
-        if bms_count(rem)? == 3 {
-            let Some((pr, ur)) = find_period_rel(subroot, rem)? else {
-                return Ok(None);
-            };
+        if bms_count(rem)? >= 3
+            && let Some((pr, ur)) = find_period_rel(subroot, rem)?
+        {
             period_rel = pr;
             if let Some(urows) = ur {
                 period_rows = urows.clone();
@@ -136,6 +215,14 @@ pub(super) unsafe fn compile_direct_arm(
                 return Ok(None);
             }
             rem = bms_del(rem, scope_pg::relation_base(period_rel)?.0 as i32)?;
+        }
+        if bms_count(rem)? == 3
+            && entity_rel.is_null()
+            && let Some((erel, erti)) = find_unmapped_entity_rel(subroot, rem, lc_lat)?
+        {
+            entity_rel = erel;
+            entity_rti = erti;
+            rem = bms_del(rem, erti)?;
         }
         if bms_count(rem)? != 2 {
             return Ok(None);
@@ -161,6 +248,20 @@ pub(super) unsafe fn compile_direct_arm(
             {
                 continue;
             }
+            if !entity_rel.is_null()
+                && !verify_lookup_entity_join(
+                    subroot,
+                    f_rti,
+                    LookupRels {
+                        entity_rel,
+                        lmap_rel: ptr::null_mut(),
+                        entity_rti,
+                        lmap_rti: 0,
+                    },
+                )?
+            {
+                continue;
+            }
             let mut p = init_base_scope_plan(
                 tc,
                 subroot,
@@ -178,7 +279,8 @@ pub(super) unsafe fn compile_direct_arm(
             } else {
                 sift_agg_scope_pairs_joined(&mut p)
             };
-            if p.outer || !sift_agg_scope_pairs_ok(&mut p) || !joined_ok {
+            let pok = sift_agg_scope_pairs_ok(&mut p);
+            if p.outer || !pok || !joined_ok {
                 continue;
             }
             let ixs = scope_pg::relation_size(fact)?[2];
@@ -201,13 +303,13 @@ pub(super) unsafe fn compile_direct_arm(
                         cand.nlookup_rels = 1;
                     }
                     let mut matches = sift_agg_scope_matches(&mut cand, ord);
-                    cand.lookup_rels = ptr::null_mut();
-                    cand.nlookup_rels = 0;
                     if !matches {
                         reset_plan_spec(&mut cand, ord);
                         matches =
                             super::two_level_mat_cte::try_match_twoscope_mat_cte(&mut cand, ord)?;
                     }
+                    cand.lookup_rels = ptr::null_mut();
+                    cand.nlookup_rels = 0;
                     if !matches {
                         continue;
                     }
@@ -224,12 +326,15 @@ pub(super) unsafe fn compile_direct_arm(
                     let fid = f_rti as u64;
                     let mut arm_uses_lookup = false;
                     let mut matched_gi = -1i32;
+                    let mut arm_str_nn_mask = 0u8;
                     if let Some((lmap_rel, lmap_rti, _)) = lmap
                         && let Some(mgi) = lc_prepare_schema_ex(&mut cand, true, true)?
                         && verify_lmap_not_null_filter(&cand, fid, lmap_rel, lmap_rti as u64)?
                     {
                         arm_uses_lookup = true;
                         matched_gi = mgi;
+                        arm_str_nn_mask =
+                            lmap_str_nn_mask(&cand, fid, lmap_rel, lmap_rti as u64)?;
                     }
                     if !arm_uses_lookup {
                         let Some(rgi) = lc_prepare_schema_ex(&mut cand, false, true)? else {
@@ -253,6 +358,12 @@ pub(super) unsafe fn compile_direct_arm(
                         let flt = cand.spec.lc_filters[fidx as usize];
                         if flt.op == SLC_FLT_VAL_NOT_NULL {
                             val_nn_mask |= 1u8 << flt.str_idx;
+                        } else if !arm_uses_lookup
+                            && flt.op == SLC_FLT_IS_NOT_NULL
+                            && flt.is_where != 0
+                            && flt.str_idx < 3
+                        {
+                            arm_str_nn_mask |= 1u8 << flt.str_idx;
                         }
                     }
                     if !br_ok {
@@ -300,6 +411,9 @@ pub(super) unsafe fn compile_direct_arm(
                         if eval_to_const(ptr_addr(expr))?.is_some() {
                             continue;
                         }
+                        if month_group(&mut cand, expr)? {
+                            continue;
+                        }
                         if !cand.period_rel.is_null() && period_col(&mut cand, expr)? != 0 {
                             continue;
                         }
@@ -345,6 +459,12 @@ pub(super) unsafe fn compile_direct_arm(
                         if sub_i >= sub_ncols {
                             break;
                         }
+                        if arm_att == 0 {
+                            if let Some(c) = arm.const_cols.get(sub_i).copied().flatten() {
+                                cols[sub_i] = InnerCol::Const(c);
+                            }
+                            continue;
+                        }
                         let Some(&e) = arm_exprs.get((arm_att - 1) as usize) else {
                             continue;
                         };
@@ -361,6 +481,13 @@ pub(super) unsafe fn compile_direct_arm(
                         }
                         if let Some(c) = eval_to_const(e)? {
                             cols[sub_i] = InnerCol::Const(c);
+                            continue;
+                        }
+                        if (!cand.month_expr.is_null()
+                            && expr_eq(addr_ptr(e), cand.month_expr.cast())?)
+                            || month_group(&mut cand, addr_ptr(e))?
+                        {
+                            cols[sub_i] = InnerCol::Month;
                             continue;
                         }
                         if !cand.period_rel.is_null() {
@@ -431,7 +558,7 @@ pub(super) unsafe fn compile_direct_arm(
                     {
                         continue;
                     }
-                    if cand_has_unsupported_features(&cand) {
+                    if arm_has_unsupported_features(&cand) {
                         continue;
                     }
                     return Ok(Some(DirectArmResult {
@@ -439,6 +566,7 @@ pub(super) unsafe fn compile_direct_arm(
                         gi: matched_gi as u8,
                         inner_mask,
                         val_nn_mask,
+                        arm_str_nn_mask,
                         cols,
                         period_col_atts,
                         period_rows,
