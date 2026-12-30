@@ -13,7 +13,7 @@ use crate::preagg::live::{
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::sink::image::CSiftStrCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CSiftArrayLayout;
@@ -30,7 +30,7 @@ use sift_pg_f2_storage::storage::granule::core::{
     sift_rs_granule_point_f8, sift_rs_granule_point_ints,
 };
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_r3_granule_array_layout_valid;
-use sift_pg_table::col::api::SiftColSchema;
+use sift_pg_table::col::api::SiftColDef;
 #[inline]
 const fn preagg_trunc_stride(kind: u8) -> i64 {
     use sift_pg_f2_storage::consts::STRIDES;
@@ -53,15 +53,15 @@ struct ElemPatchLeaf {
     s: Vec<*const c_char>,
     slen: Vec<u32>,
 }
-struct ElemPatchRowCtx {
-    schema: *const SiftColSchema,
+struct ElemPatchRowCtx<'a> {
+    cols: &'a [SiftColDef],
     parent: c_int,
     leaves: Vec<ElemPatchLeaf>,
     elem_count: u32,
     has_elem: bool,
 }
-struct MatchGroupCtx {
-    schema: *const SiftColSchema,
+struct MatchGroupCtx<'a> {
+    cols: &'a [SiftColDef],
     parent: c_int,
     matched: bool,
 }
@@ -73,33 +73,23 @@ use crate::leaf::index_access::{
     sift_r3_pg_live_elem_point_str, sift_r3_pg_live_elem_walk_group,
     sift_r3_pg_live_elem_walk_row_patches,
 };
-fn elem_cube_parent(o: &CSiftF2GranOffer, cd: &CSiftPreaggCubeDesc) -> c_int {
+unsafe fn columns(offer: &CSiftF2GranOffer) -> &[SiftColDef] {
     unsafe {
-        if o.schema.is_null() {
-            return -1;
-        }
-        let sch = &*o.schema;
-        let (cols, mut parent) = (sch.cols, -1i32);
-        for d in 0..usize::from(cd.ndims) {
-            let leaf = i32::from(cd.dim_leaf[d]);
-            if leaf >= 0 && leaf < sch.ncols {
-                let p = (*cols.add(leaf as usize)).parent;
-                if p >= 0 {
-                    parent = i32::from(p);
-                }
-            }
-        }
-        for m in 0..usize::from(cd.nmeasures) {
-            let leaf = i32::from(cd.meas_leaf[m]);
-            if leaf >= 0 && leaf < sch.ncols {
-                let p = (*cols.add(leaf as usize)).parent;
-                if p >= 0 {
-                    parent = i32::from(p);
-                }
-            }
-        }
-        parent
+        offer
+            .schema
+            .as_ref()
+            .map_or(&[], |sch| opt_slice(sch.cols, sch.ncols.max(0) as usize))
     }
+}
+fn elem_cube_parent(cols: &[SiftColDef], cd: &CSiftPreaggCubeDesc) -> c_int {
+    cd.dim_leaf[..usize::from(cd.ndims)]
+        .iter()
+        .chain(&cd.meas_leaf[..usize::from(cd.nmeasures)])
+        .rev()
+        .filter_map(|&leaf| cols.get(usize::from(leaf)))
+        .map(|col| i32::from(col.parent))
+        .find(|&parent| parent >= 0)
+        .unwrap_or(-1)
 }
 unsafe extern "C" fn match_group_cb(
     leaf_idx: u16,
@@ -111,17 +101,12 @@ unsafe extern "C" fn match_group_cb(
     ctx: *mut c_void,
 ) {
     unsafe {
-        let mc = &mut *ctx.cast::<MatchGroupCtx>();
-        if !is_elem || mc.matched || mc.schema.is_null() {
-            return;
-        }
-        let sch = &*mc.schema;
-        if i32::from(leaf_idx) < sch.ncols {
-            let par = (*sch.cols.add(usize::from(leaf_idx))).parent;
-            if i32::from(par) == mc.parent {
-                mc.matched = true;
-            }
-        }
+        let mc = &mut *ctx.cast::<MatchGroupCtx<'_>>();
+        mc.matched |= is_elem
+            && mc
+                .cols
+                .get(usize::from(leaf_idx))
+                .is_some_and(|col| i32::from(col.parent) == mc.parent);
     }
 }
 pub(crate) unsafe fn elem_patch_matches_group_rs(
@@ -136,12 +121,13 @@ pub(crate) unsafe fn elem_patch_matches_group_rs(
         if !sift_r3_pg_live_elem_is_group_replace(p) {
             return Ok(false);
         }
-        let parent = elem_cube_parent(&*o, &*cd);
+        let cols = columns(&*o);
+        let parent = elem_cube_parent(cols, &*cd);
         if parent < 0 {
             return Ok(false);
         }
         let mut mc = MatchGroupCtx {
-            schema: (*o).schema,
+            cols,
             parent,
             matched: false,
         };
@@ -182,21 +168,15 @@ unsafe extern "C" fn collect_row_cb(
 ) {
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
-            let pc = &mut *ctx.cast::<ElemPatchRowCtx>();
+            let pc = &mut *ctx.cast::<ElemPatchRowCtx<'_>>();
             let lidx = usize::from(leaf_idx);
             if lidx >= pc.leaves.len() {
                 return;
             }
             let slot: usize;
             if is_elem {
-                if pc.schema.is_null() {
-                    return;
-                }
-                let sch = &*pc.schema;
-                if i32::from(leaf_idx) >= sch.ncols {
-                    return;
-                }
-                let par = (*sch.cols.add(lidx)).parent;
+                let Some(col) = pc.cols.get(lidx) else { return };
+                let par = col.parent;
                 if i32::from(par) != pc.parent {
                     return;
                 }
@@ -293,7 +273,26 @@ unsafe fn dict_code(
         extend_key_dict(&mut *kd.cast_mut(), needle, dict_cx)
     }
 }
-fn find_or_add_group(
+impl CSiftPreaggGroupHdr {
+    pub fn init_live_cell(
+        header: &mut MaybeUninit<Self>,
+        payload: &mut [MaybeUninit<u8>],
+        dim_null_mask: u16,
+        keys: &[i64],
+    ) {
+        let group = header.write(Self {
+            row_count: 0,
+            dim_null_mask,
+            flags: 0,
+            pad: 0,
+            pad2: 0,
+            keys: [0; SIFT_PREAGG_MAX_DIMS],
+        });
+        group.keys[..keys.len()].copy_from_slice(keys);
+        payload.fill(MaybeUninit::new(0));
+    }
+}
+unsafe fn find_or_add_group(
     cd: &CSiftPreaggCubeDesc,
     csize: usize,
     gran: &mut CLiveGran,
@@ -327,9 +326,11 @@ fn find_or_add_group(
             .byte_add((idx as usize) * csize)
             .cast::<CSiftPreaggGroupHdr>();
 
-        sift_pg_base::guard::opt_slice_mut(grp.cast::<u8>(), csize).fill(0);
-        (*grp).dim_null_mask = nullmask;
-        sift_pg_base::guard::copy_opt(key.as_ptr(), (*grp).keys.as_mut_ptr(), nd);
+        let payload = sift_pg_base::guard::opt_slice_mut(
+            grp.add(1).cast::<MaybeUninit<u8>>(),
+            csize - size_of::<CSiftPreaggGroupHdr>(),
+        );
+        CSiftPreaggGroupHdr::init_live_cell(&mut *grp.cast(), payload, nullmask, &key[..nd]);
 
         (grp, idx, true)
     }
@@ -429,7 +430,7 @@ unsafe fn load_base_elem_leaves(
     target_parent: c_int,
     row: u16,
     is_elem_leaf: impl Fn(usize) -> bool,
-    pctx: &mut ElemPatchRowCtx,
+    pctx: &mut ElemPatchRowCtx<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         if target_parent < 0 || v.is_null() {
@@ -437,17 +438,14 @@ unsafe fn load_base_elem_leaves(
         }
         let mut layout = CSiftArrayLayout::default();
         let mut layout_ok = false;
-        if sift_r3_granule_array_layout_valid(
+        sift_r3_granule_array_layout_valid(
             v.cast(),
             target_parent,
             ptr::addr_of_mut!(layout).cast(),
             ptr::null_mut(),
             &mut layout_ok,
-        )
-        .is_err()
-            || !layout_ok
-            || layout.offsets.is_null()
-        {
+        )?;
+        if !layout_ok || layout.offsets.is_null() {
             return Ok(false);
         }
         let r = usize::from(row);
@@ -526,13 +524,14 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
         let (offer, cd) = (&*o, &*cd_ptr);
         let ncols = sift_r3_pg_live_elem_part_ncols(offer).max(0) as usize;
         let per_fact = (cd.flags & SIFT_PCUBE_PER_FACT) != 0;
-        let target_parent = elem_cube_parent(offer, cd);
+        let cols = columns(offer);
+        let target_parent = elem_cube_parent(cols, cd);
         let mut leaves: Vec<ElemPatchLeaf> = Vec::with_capacity(ncols);
         for _ in 0..ncols {
             leaves.push(ElemPatchLeaf::default());
         }
         let mut pctx = ElemPatchRowCtx {
-            schema: offer.schema,
+            cols,
             parent: target_parent,
             leaves,
             elem_count: 0,
@@ -548,12 +547,9 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 eb,
             )
         })?;
-        let sch_opt = offer.schema.as_ref();
-        let is_elem_leaf = |leaf: usize| -> bool {
-            sch_opt.is_some_and(|sch| {
-                (leaf as i32) < sch.ncols
-                    && i32::from((*sch.cols.add(leaf)).parent) == target_parent
-            })
+        let is_elem_leaf = |leaf: usize| {
+            cols.get(leaf)
+                .is_some_and(|col| i32::from(col.parent) == target_parent)
         };
         for d in 0..usize::from(cd.ndims) {
             let leaf = usize::from(cd.dim_leaf[d]);
@@ -797,7 +793,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         continue;
                     }
                     let scale = if mk == SIFT_PMEAS_NUM64 {
-                        sch_opt.map_or(0, |sch| i16::from((*sch.cols.add(leaf)).scale))
+                        cols.get(leaf).map_or(0, |col| i16::from(col.scale))
                     } else {
                         0
                     };
