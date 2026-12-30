@@ -7,7 +7,7 @@ export LC_ALL=C
 
 link_options() {
 	local archive=$1 out=$2 list=$2.symbols names=(-gP --defined-only) prefix='' t
-	[[ $(uname) != Darwin ]] || { names=(-gUP); prefix=_; }
+	[[ $(uname) != Darwin ]] || { names=(-gUP --no-llvm-bc); prefix=_; }
 	t=$(mktemp -d); trap "rm -rf '$t'" RETURN
 	"${NM:-nm}" "${names[@]}" "$archive" 2>"$t/err" | awk 'NF >= 2 { print $1 }' | sort -u >"$t/all" || { cat "$t/err" >&2; return 1; }
 	sed -n "s/^${prefix}sift\.export\./$prefix/p" "$t/all" | sort -u >"$t/entries"
