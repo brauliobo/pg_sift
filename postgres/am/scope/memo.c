@@ -300,8 +300,6 @@ SIFT_PG_LEAF(sift_store_pg_callback, (uint32 arg_n0, bool *arg_b0, void *arg_p0,
 		((SiftLaneLinkFill) arg_p0) ((Page) arg_p1, (Page) arg_p2, arg_p3);
 	else if (arg_n0 == 8)
 		(*arg_b0) = arg_n1 > 1 ? (!arg_p1 || ((SiftTombKeepDv) arg_p1) ((SiftTomb *) arg_p2, arg_n1, arg_p3)) : ((SiftTombKeep) arg_p0) ((SiftTomb *) arg_p2, arg_p3);
-	else if (arg_n0 == 9)
-		((SiftRelocatePage) arg_p0) ((Page) arg_p1, (const SiftRelocMap *) arg_p2);
 	else if (arg_n0 == 10)
 		(*arg_b0) = ((SiftMetaMutator) arg_p0) ((SiftMetaPageData *) arg_p1, arg_p2);
 	else if (arg_n0 == 11)

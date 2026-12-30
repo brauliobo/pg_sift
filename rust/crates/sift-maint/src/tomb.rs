@@ -3,6 +3,7 @@
 //! (`src/core/f1/lane_tomb_pg*.c` -> `sift-maint`).
 
 use crate::tomb_alg::{TOMB_LOCK_KIND, TombRec};
+use sift_abi::bytes::{PageBytes, read_u16_le, read_u32_le, write_u16_le, write_u32_le};
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::xid::xid_follows;
 use sift_abi::xid::xid_is_normal;
@@ -25,17 +26,8 @@ pub(crate) const SIFT_MAX_OFFSET: u32 = 291;
 
 pub const SIFT_PJ_SUM_UNTAGGED: u32 = 0x0001;
 pub const SIFT_PJ_SUM_WIDE_XID: u32 = 0x0002;
-pub const SIFT_PJDIR_MAGIC: u32 = 0x504A_4431;
-pub const SIFT_PJDIR_VERSION: u16 = 1;
-pub const SIFT_PJDIR_V2_MAGIC: u32 = 0x504A_4432;
-pub const SIFT_PJDIR_V2_VERSION: u16 = 2;
 pub const SIFT_WBUFPAGE_PJDIR: u16 = 0x0040;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-pub(crate) const SIFT_PJDIR_INIT: u32 = 16;
-pub const SIFT_PJDIR_V2_INIT: u32 = 24;
-pub(crate) const SIFT_PJDIR_SUMMARY_BYTES: u32 = 56;
-pub(crate) const SIFT_PJDIR_CAP: u32 = (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
-pub(crate) const SIFT_PJDIR_V2_CAP: u32 = (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_V2_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
 
 pub const SNAPSHOT_MVCC: i32 = 0;
 pub const SNAPSHOT_SELF: i32 = 1;
@@ -276,7 +268,8 @@ pub fn mark_deleted_offsets<T: TombRec>(
     Ok(true)
 }
 
-/// Pair journal page summary (56 bytes wire equivalent).
+/// `PairJournalPageSummaryV1` (`src/core/f1/tomb/tomb.h`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PairJournalSummary {
     pub block: u32,
@@ -288,6 +281,7 @@ pub struct PairJournalSummary {
     pub flags: u32,
     pub tag_bits: [u64; 4],
 }
+const _: () = assert!(size_of::<PairJournalSummary>() == 56);
 
 /// Computes a `PairJournalSummary` over a page's tombstone entries.
 pub fn build_journal_summary<T: TombRec + TombExtra>(block: u32, next: u32, entries: &[T]) -> PairJournalSummary {
@@ -372,43 +366,6 @@ pub const fn tomb_chan_same(
         && (old_base == new_base || new_base == FROZEN_XID)
 }
 
-/// Validation result for a pair-journal directory page header.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum PjdirError {
-    Damaged,
-    BadChecksum,
-}
-
-/// Validates pair-journal directory page header fields; returns `Ok(is_v2)`.
-pub const fn validate_pjdir_header(
-    used: u32,
-    head_flags: u16,
-    magic: u32,
-    version: u16,
-    nrecs: u16,
-    v2_crc_ok: bool,
-) -> Result<bool, PjdirError> {
-    if used < SIFT_PJDIR_INIT || (head_flags & SIFT_WBUFPAGE_PJDIR) == 0 {
-        return Err(PjdirError::Damaged);
-    }
-    let v2 = if magic == SIFT_PJDIR_V2_MAGIC && version == SIFT_PJDIR_V2_VERSION {
-        true
-    } else if magic == SIFT_PJDIR_MAGIC && version == SIFT_PJDIR_VERSION {
-        false
-    } else {
-        return Err(PjdirError::Damaged);
-    };
-    let isz = if v2 { SIFT_PJDIR_V2_INIT } else { SIFT_PJDIR_INIT };
-    let cap = if v2 { SIFT_PJDIR_V2_CAP } else { SIFT_PJDIR_CAP };
-    if used < isz || (nrecs as u32) > cap || used < isz + (nrecs as u32) * SIFT_PJDIR_SUMMARY_BYTES {
-        return Err(PjdirError::Damaged);
-    }
-    if v2 && !v2_crc_ok {
-        return Err(PjdirError::BadChecksum);
-    }
-    Ok(v2)
-}
-
 /// Binary min-heap operations over run indices ordered by `(head_key(run), run)`.
 pub fn run_heap_sift_down(heap: &mut [u32], mut idx: usize, mut key_of: impl FnMut(u32) -> u64) {
     let n = heap.len();
@@ -460,26 +417,6 @@ pub(crate) const SEGHDR_NEXTENTS_OFF: usize = 128;
 pub(crate) const SEGHDR_EXTENTS_OFF: usize = 132;
 pub(crate) const PAGE_PD_LOWER_OFF: usize = 12;
 
-#[inline]
-fn read_u16_ne(buf: &[u8], off: usize) -> u16 {
-    u16::from_ne_bytes([buf[off], buf[off + 1]])
-}
-
-#[inline]
-fn write_u16_ne(buf: &mut [u8], off: usize, val: u16) {
-    buf[off..off + 2].copy_from_slice(&val.to_ne_bytes());
-}
-
-#[inline]
-fn read_u32_ne(buf: &[u8], off: usize) -> u32 {
-    u32::from_ne_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
-}
-
-#[inline]
-fn write_u32_ne(buf: &mut [u8], off: usize, val: u32) {
-    buf[off..off + 4].copy_from_slice(&val.to_ne_bytes());
-}
-
 /// Decoded `SiftSegHeaderData` header summary from an 8 KiB page buffer.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct SegHdrInfo {
@@ -491,18 +428,18 @@ pub struct SegHdrInfo {
 }
 
 /// Reads `SiftSegHeaderData` metadata and up to `max_extents` extents from an 8 KiB page buffer.
-pub fn seghdr_read_info(page: &[u8; 8192], max_extents: usize) -> (SegHdrInfo, Vec<(u32, u32)>) {
+pub fn seghdr_read_info(page: &PageBytes, max_extents: usize) -> (SegHdrInfo, Vec<(u32, u32)>) {
     let base = SIFT_PAGE_DATA_OFF;
-    let nextents = read_u32_ne(page, base + SEGHDR_NEXTENTS_OFF);
-    let live_first = read_u32_ne(page, base + SEGHDR_LIVE_FIRST_OFF);
-    let live_npages = read_u32_ne(page, base + SEGHDR_LIVE_NPAGES_OFF);
-    let pd_lower = read_u16_ne(page, PAGE_PD_LOWER_OFF) as u32;
+    let nextents = read_u32_le(page, base + SEGHDR_NEXTENTS_OFF);
+    let live_first = read_u32_le(page, base + SEGHDR_LIVE_FIRST_OFF);
+    let live_npages = read_u32_le(page, base + SEGHDR_LIVE_NPAGES_OFF);
+    let pd_lower = read_u16_le(page, PAGE_PD_LOWER_OFF) as u32;
     let used = pd_lower.saturating_sub(SIFT_PAGE_DATA_OFF as u32);
     let extents = if (nextents as usize) <= max_extents {
         (0..nextents as usize)
             .map(|i| {
                 let off = base + SEGHDR_EXTENTS_OFF + i * 8;
-                (read_u32_ne(page, off), read_u32_ne(page, off + 4))
+                (read_u32_le(page, off), read_u32_le(page, off + 4))
             })
             .collect()
     } else {
@@ -512,15 +449,15 @@ pub fn seghdr_read_info(page: &[u8; 8192], max_extents: usize) -> (SegHdrInfo, V
 }
 
 /// Rewrites `SiftSegHeaderData` extents (preserving optional mirror tail) in an 8 KiB page buffer.
-pub fn seghdr_rewrite_extents(page: &mut [u8; 8192], new_ext: &[(u32, u32)], set_live: bool, new_live_first: u32) {
+pub fn seghdr_rewrite_extents(page: &mut PageBytes, new_ext: &[(u32, u32)], set_live: bool, new_live_first: u32) {
     let base = SIFT_PAGE_DATA_OFF;
-    let old_nextents = read_u32_ne(page, base + SEGHDR_NEXTENTS_OFF) as usize;
-    let pd_lower = read_u16_ne(page, PAGE_PD_LOWER_OFF) as usize;
+    let old_nextents = read_u32_le(page, base + SEGHDR_NEXTENTS_OFF) as usize;
+    let pd_lower = read_u16_le(page, PAGE_PD_LOWER_OFF) as usize;
     let old_used = pd_lower.saturating_sub(base);
     let old_ext_end = SEGHDR_EXTENTS_OFF + old_nextents * 8;
     let mut tail_len = old_used.saturating_sub(old_ext_end);
     if set_live {
-        write_u32_ne(page, base + SEGHDR_LIVE_FIRST_OFF, new_live_first);
+        write_u32_le(page, base + SEGHDR_LIVE_FIRST_OFF, new_live_first);
     }
     let nlist = new_ext.len();
     if SEGHDR_EXTENTS_OFF + nlist * 8 + tail_len > SIFT_PAGE_PAYLOAD {
@@ -531,16 +468,16 @@ pub fn seghdr_rewrite_extents(page: &mut [u8; 8192], new_ext: &[(u32, u32)], set
         let src = base + old_ext_end;
         tail.extend_from_slice(&page[src..src + tail_len]);
     }
-    write_u32_ne(page, base + SEGHDR_NEXTENTS_OFF, nlist as u32);
+    write_u32_le(page, base + SEGHDR_NEXTENTS_OFF, nlist as u32);
     for (i, &(start, nblocks)) in new_ext.iter().enumerate() {
         let off = base + SEGHDR_EXTENTS_OFF + i * 8;
-        write_u32_ne(page, off, start);
-        write_u32_ne(page, off + 4, nblocks);
+        write_u32_le(page, off, start);
+        write_u32_le(page, off + 4, nblocks);
     }
     if tail_len > 0 {
         let dst = base + SEGHDR_EXTENTS_OFF + nlist * 8;
         page[dst..dst + tail_len].copy_from_slice(&tail);
     }
     let new_used = SEGHDR_EXTENTS_OFF + nlist * 8 + tail_len;
-    write_u16_ne(page, PAGE_PD_LOWER_OFF, (base + new_used) as u16);
+    write_u16_le(page, PAGE_PD_LOWER_OFF, (base + new_used) as u16);
 }

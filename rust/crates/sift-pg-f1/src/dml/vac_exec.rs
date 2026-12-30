@@ -1,6 +1,5 @@
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, NO_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_PAGE_DATA_OFFSET, SIFT_WK_TBL_SETTLE,
-    TBL_WBUF_HDR_PAGE_OFF,
 };
 use crate::dml::aux_bulk::key_order_vacuum_rs;
 use crate::dml::c_prims::{UnlockReleaseBuffer, dir_off, emit_pg_msg, ptr_at, rd_at, rel_off, wr_at};
@@ -8,11 +7,10 @@ use crate::dml::core::{close_wbuf_rs, dir_pressure_rs, maint_lock_rs, refresh_rs
 use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
 use crate::dml::leaf::{
     BLCKSZ, CSiftTblAbortScan, CSiftTblKeyRuns, CSiftTblMaintain, CSiftTblRec, CSiftTblSeg, DEFRAG_IDLE_TRIES,
-    DEFRAG_RELOCATE_BYTES, DEFRAG_TRIES, Q_F1_GUC_VAL, Q_F1_VAC_FIELDS, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER,
-    SIFT_SB_PAGES, SIFT_SEG_WBUF_SEALED, SIFT_TBL_OPT_ASYNC_PROMOTE, SIFT_TBL_OPT_AUTO_DEFRAG,
-    SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET, SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE, SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT,
-    SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES, SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_OVF, SIFT_TBL_SEG_WBUF,
-    SIFT_TBL_SETTLE_STEPS, VACUUM_CLOSE_PAGES,
+    DEFRAG_RELOCATE_BYTES, DEFRAG_TRIES, Q_F1_GUC_VAL, Q_F1_VAC_FIELDS, SIFT_SB_PAGES, SIFT_SEG_WBUF_SEALED,
+    SIFT_TBL_OPT_ASYNC_PROMOTE, SIFT_TBL_OPT_AUTO_DEFRAG, SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET,
+    SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE, SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT, SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES,
+    SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_SEG_WBUF, SIFT_TBL_SETTLE_STEPS, VACUUM_CLOSE_PAGES,
 };
 use crate::dml::maint_load::sift_rs_f1_vac_dead_over;
 use crate::dml::maint_orch::{promote_rs, settle_rs};
@@ -28,7 +26,6 @@ use crate::dml::vac::{
 };
 use crate::host::{sift_mem_trim_os, sift_scans_paid};
 use crate::pg::externs::IsInParallelMode;
-use crate::store::relocate::sift_store_relocated_block;
 use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
@@ -51,33 +48,6 @@ unsafe extern "C" {
     static sift_maintenance_naptime: c_int;
     static sift_maintenance_cost_delay: c_int;
     static sift_tbl_auto_defrag_max_active: c_int;
-}
-unsafe extern "C" fn relocate_page_cb(page: *mut c_void, map: *const c_void) {
-    unsafe {
-        let ptype: u16 = rd_at(page, BLCKSZ - 16);
-        let pgen: u64 = rd_at(page, BLCKSZ - 8);
-        if ptype == SIFT_PT_WBUFHEADER {
-            let npages: u32 = rd_at(page, TBL_WBUF_HDR_PAGE_OFF + 20);
-            let pages = ptr_at(page.cast(), TBL_WBUF_HDR_PAGE_OFF + 24).cast::<u32>();
-            for i in 0..npages as usize {
-                *pages.add(i) = sift_store_relocated_block(*pages.add(i), map.cast());
-            }
-        } else if ptype == SIFT_PT_WBUFDATA {
-            let flags: u16 = rd_at(page, SIFT_PAGE_DATA_OFFSET + 6);
-            if (flags & SIFT_TBL_PAGE_OVFDATA) != 0 {
-                let ovf: u32 = rd_at(page, SIFT_PAGE_DATA_OFFSET + 12);
-                wr_at(page, SIFT_PAGE_DATA_OFFSET + 12, sift_store_relocated_block(ovf, map.cast()));
-            } else {
-                let nr: u16 = rd_at(page, SIFT_PAGE_DATA_OFFSET + 4);
-                for i in 1..=u32::from(nr) {
-                    let rec = sift_tbl_page_rec(page.cast(), pgen, i).cast::<CSiftTblRec>().cast_mut();
-                    if !rec.is_null() && ((*rec).flags & SIFT_TBL_REC_OVF) != 0 {
-                        (*rec).aux = sift_store_relocated_block((*rec).aux, map.cast());
-                    }
-                }
-            }
-        }
-    }
 }
 use crate::dml::core::st_opts;
 fn batch_drain_rs(
@@ -337,7 +307,7 @@ fn relation_vacuum_rs(
                 refresh_rs(rel, st.cast())?;
             }
             let cap = crate::table::f2::leaf_fast::rewrite_cap()?.min(scap);
-            crate::table::f2::pg::recycle(rel, (relocate_page_cb as *mut u8).cast(), do_trunc, cap, elevel)?;
+            crate::table::f2::pg::recycle(rel, do_trunc, cap, elevel)?;
             for s in unsafe { dir_segs(st.cast()) } {
                 if seg_is_unfrozen(u32::from(s.kind), u32::from(s.flags), u32::from(s.format), s.reserved) {
                     batch.note_xid(s.reserved);
@@ -418,7 +388,7 @@ pub(crate) fn maintain_rs(
         let space_cap = if background { rw_cap.min(DEFRAG_RELOCATE_BYTES) } else { rw_cap };
         sift_maint_cut_nowait(true);
         let trunc = crate::table::f2::tuple::vacuum_truncate(rel.cast())? != 0;
-        crate::table::f2::pg::recycle(rel, (relocate_page_cb as *mut u8).cast(), trunc, space_cap, PG_DEBUG2 as i32)?;
+        crate::table::f2::pg::recycle(rel, trunc, space_cap, PG_DEBUG2 as i32)?;
         Ok(())
     })();
     sift_maint_cut_nowait(false);

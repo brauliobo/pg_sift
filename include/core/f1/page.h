@@ -419,7 +419,6 @@ extern void sift_store_clear_test_point(void);
 #define SIFT_DIR_TEST_UNLOCKED() ((void) 0)
 #define SIFT_CLEAR_TEST_POINT() ((void) 0)
 #endif
-typedef struct SiftRelocMap SiftRelocMap;
 typedef struct SiftCheck SiftCheck;
 typedef struct SiftErrCtx SiftErrCtx;
 typedef struct SiftF1VerifyOps

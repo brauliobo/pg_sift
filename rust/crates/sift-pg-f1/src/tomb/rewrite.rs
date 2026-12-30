@@ -5,16 +5,16 @@ use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_F2_FMT_2_4, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_DIR_LANE, SIFT_TOMB_HDR_OFF,
-    SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT, TombSwap, jdir_put_summary_rs,
-    jdir_validate_buf_rs, jpages_store_rs, pjdir_query, read_tomb_head, store_meta_minor_rs,
-    store_meta_upgrade_minor_rs, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr, tomb_jdir_init_page_rs, tomb_page_ptr,
+    SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT, TombSwap, jdir_checked,
+    jpages_store_rs, read_tomb_head, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs, tomb_ents_ptr,
+    tomb_hdr_ptr, tomb_page_ptr,
 };
 use sift_pg_base::pg_leaf;
-fn read_jdir_locked(rel: *mut sift_abi::HostRel, blk: u32, generation: u64) -> Result<LockedBuf, SiftError> {
+fn read_jdir_locked(rel: *mut sift_abi::HostRel, blk: u32, generation: u64) -> Result<(LockedBuf, Pjdir), SiftError> {
     let (b, p) = try_read_checked_buf(rel, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, generation)?;
     let guard = LockedBuf::new(b, p);
-    jdir_validate_buf_rs(rel, guard.buf, generation, blk)?;
-    Ok(guard)
+    let dir = jdir_checked(rel, &guard, generation, blk)?;
+    Ok((guard, dir))
 }
 fn read_tomb_head_guard(
     rel: *mut sift_abi::HostRel,
@@ -42,7 +42,7 @@ pub(crate) fn tomb_jdir_append_rs(
     log: *mut CSiftTombLog,
     generation: u64,
     header_blk: u32,
-    sum: &CPairJournalPageSummaryV1,
+    sum: &PairJournalSummary,
 ) -> Result<(), SiftError> {
     visit_phase(5);
     {
@@ -54,14 +54,10 @@ pub(crate) fn tomb_jdir_append_rs(
         }
         let dt = unsafe { (*lane_hdr_ptr(hb.page)).lanes[SIFT_TOMB_DIR_LANE].tail };
         if dt != INVALID_BLOCK_NUMBER {
-            let db = read_jdir_locked(rel, dt, generation)?;
-            let (v2, _, cap) = pjdir_query(db.page);
-            let nrecs = unsafe { (*lane_head_ptr(db.page)).nrecs };
-            if nrecs < cap {
+            let (db, mut dir) = read_jdir_locked(rel, dt, generation)?;
+            if !dir.is_full() {
                 drop(hb);
-                try_xlog_edit_one(rel, db.buf, 0, |dp| {
-                    jdir_put_summary_rs(dp, v2, nrecs, sum);
-                })?;
+                try_xlog_edit_one(rel, db.buf, 0, |dp| dir.push(dp, sum))?;
                 drop(db);
                 return jpages_store_rs(log, generation, sum);
             }
@@ -71,7 +67,7 @@ pub(crate) fn tomb_jdir_append_rs(
     let ndb = alloc_page_guard(rel, SIFT_PT_WBUFDATA, generation)?;
     let hb = read_tomb_head_guard(rel, header_blk, PG_BUF_EXCL, generation)?;
     let dt2 = unsafe { (*lane_hdr_ptr(hb.page)).lanes[SIFT_TOMB_DIR_LANE].tail };
-    let ob = if dt2 != INVALID_BLOCK_NUMBER { read_jdir_locked(rel, dt2, generation)? } else { LockedBuf::invalid() };
+    let ob = if dt2 != INVALID_BLOCK_NUMBER { read_jdir_locked(rel, dt2, generation)?.0 } else { LockedBuf::invalid() };
     let bufs = [ndb.buf, hb.buf, ob.buf];
     let mut xs = try_xlog_start(rel)?;
     let mut ps = [ptr::null_mut(); 3];
@@ -82,9 +78,8 @@ pub(crate) fn tomb_jdir_append_rs(
     }
     let [np, hwp, owp] = ps;
     let ndb_blk = buf_page_info(ndb.buf).blk;
-    tomb_jdir_init_page_rs(np, v2);
-    jdir_put_summary_rs(np, v2, 0, sum);
     unsafe {
+        Pjdir::create(&mut *np.cast(), v2, sum);
         if !owp.is_null() {
             (*lane_head_ptr(owp)).next = ndb_blk;
         }
@@ -146,7 +141,7 @@ pub(crate) unsafe fn tomb_prep_rs(
         if count == 0 {
             let first_kind = (*ents).kind;
             let sd = log.is_null() || (*log).keys.lineage != 0 || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
-            let mut sum = CPairJournalPageSummaryV1::default();
+            let mut sum = PairJournalSummary::default();
             if sd {
                 let cur_blk = buf_page_info(tail_buf.buf).blk;
                 let cp = buf_page_info(tail_buf.buf).page;
@@ -250,6 +245,7 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
     let nb = alloc_page_guard(rel, SIFT_PT_WBUFDATA, generation)?;
     let nb_blk = buf_page_info(nb.buf).blk;
     try_xlog_edit_two(rel, nb.buf, s.prev, |npg, pp| unsafe {
+        let npg = npg.as_mut_ptr();
         sift_lane_init_page(npg, SIFT_TOMB_PAGE_INIT);
         let tp = &mut *tomb_page_ptr(npg);
         if nent > 0 {
@@ -257,8 +253,8 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
             tp.nent = nent;
         }
         page_set_used(npg, (SIFT_TOMB_PAGE_INIT + tp.nent as usize * size_of::<CSiftTomb>()) as u32);
-        if !pp.is_null() {
-            (*tomb_page_ptr(pp)).next = nb_blk;
+        if let Some(pp) = pp {
+            (*tomb_page_ptr(pp.as_mut_ptr())).next = nb_blk;
         }
     })?;
     if s.prev != INVALID_BUFFER {
@@ -269,27 +265,22 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
                 let sum =
                     tomb_journal_make_summary(prev_blk, nb_blk, tomb_ents_ptr(prevp), (*tomb_page_ptr(prevp)).nent);
                 visit_phase(6);
-                let fits_cur = if s.dbuf != INVALID_BUFFER {
-                    let dp = buf_page_info(s.dbuf).page;
-                    let (_, _, cap) = pjdir_query(dp);
-                    (*lane_head_ptr(dp)).nrecs < cap
+                let open = if s.dbuf != INVALID_BUFFER {
+                    let info = buf_page_info(s.dbuf);
+                    let dir = Pjdir::read(&*info.page.cast()).map_err(|e| jdir_err(rel, info.blk, e))?;
+                    (!dir.is_full()).then_some(dir)
                 } else {
-                    false
+                    None
                 };
-                if fits_cur {
-                    let (v2, _, _) = pjdir_query(buf_page_info(s.dbuf).page);
-                    try_xlog_edit_one(rel, s.dbuf, 0, |dp| {
-                        let nr = (*lane_head_ptr(dp)).nrecs;
-                        jdir_put_summary_rs(dp, v2, nr, &sum);
-                    })?;
+                if let Some(mut dir) = open {
+                    try_xlog_edit_one(rel, s.dbuf, 0, |dp| dir.push(dp, &sum))?;
                 } else {
                     let ndb = alloc_page_guard(rel, SIFT_PT_WBUFDATA, generation)?;
                     let ndb_blk = buf_page_info(ndb.buf).blk;
                     try_xlog_edit_two(rel, ndb.buf, s.dbuf, |p2, op2| {
-                        tomb_jdir_init_page_rs(p2, dv2);
-                        jdir_put_summary_rs(p2, dv2, 0, &sum);
-                        if !op2.is_null() {
-                            (*lane_head_ptr(op2)).next = ndb_blk;
+                        Pjdir::create(p2, dv2, &sum);
+                        if let Some(op2) = op2 {
+                            (*lane_head_ptr(op2.as_mut_ptr())).next = ndb_blk;
                         }
                     })?;
                     if s.dbuf != INVALID_BUFFER {
@@ -325,7 +316,7 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
         let pbuf = unsafe { try_alloc_page(rel, SIFT_PT_WBUFDATA, generation)? };
         s.prev = pbuf;
         s.head = buf_page_info(pbuf).blk;
-        try_xlog_edit_one(rel, s.prev, 0, |pg| unsafe { sift_lane_init_page(pg, SIFT_TOMB_PAGE_INIT) })?;
+        try_xlog_edit_one(rel, s.prev, 0, |pg| unsafe { sift_lane_init_page(pg.as_mut_ptr(), SIFT_TOMB_PAGE_INIT) })?;
         s.np = 1;
     }
     let last = buf_page_info(s.prev).blk;
@@ -336,6 +327,7 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
         s.dbuf = INVALID_BUFFER;
     }
     let res = try_xlog_edit_one(rel, s.hb, 0, |hp| unsafe {
+        let hp = hp.as_mut_ptr();
         sift_lane_init_header(hp, generation, s.head, 1);
         let lh = &mut *lane_hdr_ptr(hp);
         lh.lanes[0].tail = last;

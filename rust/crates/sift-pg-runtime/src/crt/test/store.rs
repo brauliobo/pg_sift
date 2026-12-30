@@ -171,8 +171,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             maint_lock(idx.cast(), true)?;
             let cap = sift_vacuum_rewrite_cap();
             let mut freed = 0u32;
-            let res =
-                unsafe { sift_rs_f1_space_budget(idx.cast(), ptr::null(), PG_ELEVEL_DEBUG2 as i32, cap, &mut freed) };
+            let res = unsafe { sift_rs_f1_space_budget(idx.cast(), PG_ELEVEL_DEBUG2 as i32, cap, &mut freed) };
             let written = sift_store_space_written().wrapping_sub(before);
             maint_unlock(idx.cast(), true);
             close_rel(idx.cast(), PG_ACCESS_EXCLUSIVE_LOCK)?;

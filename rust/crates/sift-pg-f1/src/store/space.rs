@@ -273,7 +273,7 @@ pub(crate) fn dir_read_snap(rel: *mut HostRel) -> Result<DirSnapGuard, SiftError
         Ok(DirSnapGuard { snap: d.snap, hwm: d.hwm, backoff: d.in_backoff, segs, chain })
     }
 }
-fn space_relocate(rel: *mut HostRel, mut budget: u64, relocate_page: *const c_void) -> Result<(), SiftError> {
+fn space_relocate(rel: *mut HostRel, mut budget: u64) -> Result<(), SiftError> {
     unsafe {
         while budget > 0 {
             let dir = dir_read_snap(rel)?;
@@ -332,7 +332,7 @@ fn space_relocate(rel: *mut HostRel, mut budget: u64, relocate_page: *const c_vo
                 drop(dir2);
                 let Some(e) = e_opt else { continue };
                 let (_ext_v, raw_ext, nrel) = seg_extents(rel, &e)?;
-                let res = sift_f1s_run_move_step_try(rel, &e, raw_ext, nrel, limit, budget, relocate_page);
+                let res = sift_f1s_run_move_step_try(rel, &e, raw_ext, nrel, limit, budget);
                 crate::common::pg_free(raw_ext);
                 let (done, written, new_hdr) = res?;
                 if !done || written == 0 {
@@ -374,12 +374,7 @@ fn space_chain(rel: *mut HostRel) -> Result<u64, SiftError> {
         shrink_chain(rel, &chain_vec, lo)
     }
 }
-pub(crate) fn cut_locked(
-    rel: *mut HostRel,
-    relocate_page: *const c_void,
-    elevel: i32,
-    budget: u64,
-) -> Result<u32, SiftError> {
+pub(crate) fn cut_locked(rel: *mut HostRel, elevel: i32, budget: u64) -> Result<u32, SiftError> {
     unsafe {
         CUT_WHY.with(|c| c.set(SIFT_SHRINK_OPEN));
         let what = cut_what(rel);
@@ -393,7 +388,7 @@ pub(crate) fn cut_locked(
             if budget > 0 {
                 host_result!(sift_f1s_recycle_try(rel))?;
                 sift_f1s_space_test_point(1);
-                space_relocate(rel, budget, relocate_page)?;
+                space_relocate(rel, budget)?;
                 let cmoved = space_chain(rel)?;
                 SPACE_COPIED.with(|c| c.set(c.get() + cmoved));
             }
@@ -413,12 +408,7 @@ pub(crate) fn cut_locked(
         Ok(freed)
     }
 }
-pub(crate) fn space_budget_rs(
-    rel: *mut HostRel,
-    relocate_page: *const c_void,
-    elevel: i32,
-    mut budget: u64,
-) -> Result<u32, SiftError> {
+pub(crate) fn space_budget_rs(rel: *mut HostRel, elevel: i32, mut budget: u64) -> Result<u32, SiftError> {
     unsafe {
         if sift_xid_unassignable() {
             return Ok(0);
@@ -439,6 +429,6 @@ pub(crate) fn space_budget_rs(
             note_shrink(rel, SIFT_SHRINK_OPEN, false)?;
             return Ok(0);
         }
-        cut_locked(rel, relocate_page, elevel, budget)
+        cut_locked(rel, elevel, budget)
     }
 }

@@ -21,48 +21,6 @@ use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary,
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
-/// C-ABI `PairJournalPageSummaryV1` matching `src/core/f1/tomb/tomb.h` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPairJournalPageSummaryV1 {
-    pub block: u32,
-    pub next: u32,
-    pub min_xid: u32,
-    pub max_xid: u32,
-    pub nent: u16,
-    pub jcount: u16,
-    pub flags: u32,
-    pub tag_bits: [u64; 4],
-}
-const _: () = assert!(size_of::<CPairJournalPageSummaryV1>() == 56);
-impl CPairJournalPageSummaryV1 {
-    #[inline]
-    pub const fn to_rs(self) -> PairJournalSummary {
-        PairJournalSummary {
-            block: self.block,
-            next: self.next,
-            min_xid: self.min_xid,
-            max_xid: self.max_xid,
-            nent: self.nent,
-            jcount: self.jcount,
-            flags: self.flags,
-            tag_bits: self.tag_bits,
-        }
-    }
-    #[inline]
-    pub const fn from_rs(s: PairJournalSummary) -> Self {
-        Self {
-            block: s.block,
-            next: s.next,
-            min_xid: s.min_xid,
-            max_xid: s.max_xid,
-            nent: s.nent,
-            jcount: s.jcount,
-            flags: s.flags,
-            tag_bits: s.tag_bits,
-        }
-    }
-}
 /// C-ABI `SiftTombChan` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -77,10 +35,10 @@ pub unsafe fn tomb_journal_make_summary(
     next: u32,
     entries: *const CSiftTomb,
     n: u32,
-) -> CPairJournalPageSummaryV1 {
+) -> PairJournalSummary {
     sift_f1lt_visit_journal_summary();
     let sl = unsafe { opt_slice(entries, n as usize) };
-    CPairJournalPageSummaryV1::from_rs(build_journal_summary(block, next, as_tomb_slice(sl)))
+    build_journal_summary(block, next, as_tomb_slice(sl))
 }
 pub unsafe fn sift_rs_f1_tomb_chan_same(old: *const CSiftTombChan, neu: *const CSiftTombChan) -> bool {
     unsafe {

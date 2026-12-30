@@ -8,15 +8,14 @@ pub(crate) mod prelude {
     };
     pub(crate) use crate::lane::lane::{CSiftLaneData, sift_lane_init_header, sift_lane_init_page};
     pub(crate) use crate::lane::ops::{
-        CSiftLanePageHead, lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs, lane_read_header_rs,
-        try_lane_read_locked,
+        lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs, lane_read_header_rs, try_lane_read_locked,
     };
     pub(crate) use crate::store::freelist_ops::try_alloc_page;
     pub(crate) use crate::store::host::{
         PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO,
-        SIFT_WBUFPAGE_PJDIR, UnlockReleaseBuffer, buf_page_info, page_set_used, read_next_xid, rel_name_string,
-        try_check_page, try_check_page_loop_bound, try_edit_page_bytes, try_lock_page, try_raise_damage_data,
-        try_read_buf, try_read_checked_buf, try_rel_nblocks, try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish,
+        UnlockReleaseBuffer, buf_page_info, page_set_used, read_next_xid, rel_name_string, try_check_page,
+        try_check_page_loop_bound, try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf,
+        try_read_checked_buf, try_rel_nblocks, try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish,
         try_xlog_register, try_xlog_start, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::ops::{CSiftDirChange, CSiftDirSnapshot, try_dir_reload, try_meta_update};
@@ -26,12 +25,11 @@ pub(crate) mod prelude {
     pub(crate) use crate::tomb::abi::{
         CHotLink, CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur, CTombSortRunSet,
     };
-    pub(crate) use crate::tomb::journal::{CPjdirPageSnapshot, sift_rs_f1_jdir_validate};
+    pub(crate) use crate::tomb::journal::{CSiftJournalPages, jdir_err, jpages_store};
     pub(crate) use crate::tomb::runtime::sift_tomb_find_seg;
     pub(crate) use crate::tomb::tomb::{CSiftTomb, sift_rs_f1_tomb_fit_whole};
     pub(crate) use crate::tomb::write::{
-        CPairJournalPageSummaryV1, CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same,
-        tomb_journal_make_summary,
+        CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same, tomb_journal_make_summary,
     };
     pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
@@ -43,7 +41,8 @@ pub(crate) mod prelude {
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC};
     pub(crate) use sift_host::SiftError;
-    pub(crate) use sift_maint::tomb::SIFT_TOMB_CAP;
+    pub(crate) use sift_maint::pjdir::Pjdir;
+    pub(crate) use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP};
     pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 }
 use self::prelude::*;
@@ -54,6 +53,7 @@ pub(crate) use crate::tomb::rewrite::{
     f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs, f1tw_rewrite_finish_hdr_rs,
     f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
 };
+pub(crate) use sift_abi::format::SIFT_F2_FMT_2_4;
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 pub use sift_f1_store::tomb_ops_records::CSiftTombAppend;
 pub(crate) use sift_f1_store::tomb_ops_records::{
@@ -61,11 +61,6 @@ pub(crate) use sift_f1_store::tomb_ops_records::{
     SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT,
 };
 use sift_pg_base::pg_leaf;
-pub(crate) const SIFT_PJDIR_MAGIC: u32 = 0x504A_4431;
-pub(crate) const SIFT_PJDIR_V2_MAGIC: u32 = 0x504A_4432;
-pub(crate) const SIFT_PJDIR_VERSION: u16 = 1;
-pub(crate) const SIFT_PJDIR_V2_VERSION: u16 = 2;
-pub(crate) use sift_abi::format::SIFT_F2_FMT_2_4;
 #[cfg(feature = "testing")]
 pub static J_PAGES_READ: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -98,28 +93,6 @@ pub(crate) struct CSiftTombHdr {
 const _: () = assert!(size_of::<CSiftTombHdr>() == SIFT_TOMB_HDR_SIZE);
 const _: () = assert!(size_of::<CSiftTombAppend>() == 12);
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CSiftPairJrnlDirPage {
-    pub(crate) head: CSiftLanePageHead,
-    pub(crate) magic: u32,
-    pub(crate) version: u16,
-    pub(crate) reserved: u16,
-}
-#[repr(C)]
-pub(crate) struct JournalPageSlot {
-    pub(crate) generation: u64,
-    pub(crate) sum: CPairJournalPageSummaryV1,
-}
-#[repr(C)]
-pub(crate) struct SiftJournalPages {
-    pub(crate) generation: u64,
-    pub(crate) synced_published: u64,
-    pub(crate) dir_blk: u32,
-    pub(crate) dir_pos: u16,
-    pub(crate) _pad: u16,
-    pub(crate) page: [JournalPageSlot; 512],
-}
-#[repr(C)]
 pub(crate) struct TombSwap {
     pub(crate) old_gen: u64,
     pub(crate) fresh: CSiftSegEntry,
@@ -135,29 +108,6 @@ pub(crate) unsafe fn tomb_page_ptr(page: *mut u8) -> *mut CSiftTombPage {
 #[inline]
 pub(crate) unsafe fn tomb_ents_ptr(page: *mut u8) -> *mut CSiftTomb {
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT).cast() }
-}
-#[inline]
-pub(crate) unsafe fn pjdir_page_ptr(page: *mut u8) -> *mut CSiftPairJrnlDirPage {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET).cast() }
-}
-pub(crate) fn pjdir_query(page: *mut u8) -> (bool, bool, u16) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 21, p0: page);
-    unsafe { a.read() };
-    (a.b0, a.b1, a.n1 as u16)
-}
-pub(crate) fn pjdir_seal(page: *mut u8) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 22, p0: page);
-    unsafe { a.read() };
-}
-pub(crate) fn pjdir_geom(v2: bool) -> (usize, u16) {
-    let mut a = pg_leaf!(InspectRuntime; n0: 23, b0: v2);
-    unsafe { a.read() };
-    (a.n1 as usize, a.n2 as u16)
-}
-#[inline]
-pub(crate) unsafe fn pjdir_ents_ptr(page: *mut u8, v2: bool) -> *mut CPairJournalPageSummaryV1 {
-    let (init_b, _) = pjdir_geom(v2);
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET + init_b).cast() }
 }
 pub(crate) fn tomb_corrupt_rs(rel: *mut sift_abi::HostRel, detail: &str) -> Result<(), SiftError> {
     let rname = rel_name_string(rel);
@@ -408,44 +358,34 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
         Ok(())
     }
 }
-pub(crate) fn jdir_validate_buf_rs(
+pub(crate) fn jdir_checked(
     rel: *mut sift_abi::HostRel,
-    buf: i32,
+    page: &LockedBuf,
     generation: u64,
     blk: u32,
-) -> Result<(), SiftError> {
-    try_check_page(rel, buf, SIFT_PT_WBUFDATA, generation)?;
-    let info = buf_page_info(buf);
-    let (_v2, crc_ok, _) = pjdir_query(info.page);
-    let dp = unsafe { *pjdir_page_ptr(info.page) };
-    sift_rs_f1_jdir_validate(rel, blk, info.used, dp.head.flags, dp.magic, dp.version, dp.head.nrecs, crc_ok)
+) -> Result<Pjdir, SiftError> {
+    try_check_page(rel, page.buf, SIFT_PT_WBUFDATA, generation)?;
+    Pjdir::read(page.bytes()).map_err(|e| jdir_err(rel, blk, e))
 }
-pub(crate) unsafe fn f1lt_jdir_read_page_rs(
+/// Reads the entries from `from_pos` on, as many as fit `out`.
+pub(crate) fn f1lt_jdir_read_page_rs(
     rel: *mut sift_abi::HostRel,
     generation: u64,
     blk: u32,
     from_pos: u16,
-    ents_out: *mut CPairJournalPageSummaryV1,
-    cap_out: u16,
-) -> Result<CPjdirPageSnapshot, SiftError> {
-    unsafe {
-        let (b, p) = try_lane_read_locked(rel, blk, PG_BUF_SHARE as i32)?;
-        let _guard = LockedBuf::new(b, p);
-        jdir_validate_buf_rs(rel, b, generation, blk)?;
-        let (v2, _, _) = pjdir_query(p);
-        let dp = *pjdir_page_ptr(p);
-        let nr = dp.head.nrecs;
-        let ncopy = if from_pos < nr { (nr - from_pos).min(cap_out) } else { 0 };
-        if ncopy > 0 {
-            sift_pg_base::guard::copy_opt(pjdir_ents_ptr(p, v2).add(from_pos as usize), ents_out, ncopy as usize);
-        }
-        Ok(CPjdirPageSnapshot { nrecs: nr, next: dp.head.next, ..CPjdirPageSnapshot::default() })
-    }
+    out: &mut [PairJournalSummary],
+) -> Result<Pjdir, SiftError> {
+    let (b, p) = try_lane_read_locked(rel, blk, PG_BUF_SHARE as i32)?;
+    let page = LockedBuf::new(b, p);
+    let dir = jdir_checked(rel, &page, generation, blk)?;
+    let from = dir.entries(page.bytes()).skip(usize::from(from_pos));
+    out.iter_mut().zip(from).for_each(|(slot, e)| *slot = e);
+    Ok(dir)
 }
 pub(crate) fn jpages_store_rs(
     log: *mut CSiftTombLog,
     generation: u64,
-    s: &CPairJournalPageSummaryV1,
+    s: &PairJournalSummary,
 ) -> Result<(), SiftError> {
     if log.is_null() {
         return Ok(());
@@ -454,37 +394,12 @@ pub(crate) fn jpages_store_rs(
     unsafe {
         let l = &mut *log;
         if l.journal_pages.is_null() {
-            let p = crate::common::pg_alloc_aligned(l.cxt, size_of::<SiftJournalPages>(), 8, true)?;
-            (*p.cast::<SiftJournalPages>()).dir_blk = INVALID_BLOCK_NUMBER;
+            let p = crate::common::pg_alloc_aligned(l.cxt, size_of::<CSiftJournalPages>(), 8, true)?;
+            (*p.cast::<CSiftJournalPages>()).dir_blk = INVALID_BLOCK_NUMBER;
             l.journal_pages = p.cast();
         }
-        let jp = &mut *(l.journal_pages.cast::<SiftJournalPages>());
-        let sl = &mut jp.page[(s.block as usize) % 512];
-        sl.generation = generation;
-        sl.sum = *s;
+        let jp = &mut *(l.journal_pages.cast::<CSiftJournalPages>());
+        jpages_store(jp, generation, *s);
     }
     Ok(())
-}
-pub(crate) fn tomb_jdir_init_page_rs(p: *mut u8, v2: bool) {
-    let (init_b, _) = pjdir_geom(v2);
-    unsafe {
-        sift_lane_init_page(p, init_b);
-        let dp = &mut *pjdir_page_ptr(p);
-        dp.head.flags = SIFT_WBUFPAGE_PJDIR;
-        dp.magic = if v2 { SIFT_PJDIR_V2_MAGIC } else { SIFT_PJDIR_MAGIC };
-        dp.version = if v2 { SIFT_PJDIR_V2_VERSION } else { SIFT_PJDIR_VERSION };
-        dp.reserved = 0;
-    }
-    if v2 {
-        pjdir_seal(p);
-    }
-}
-pub(crate) fn jdir_put_summary_rs(dp: *mut u8, v2: bool, idx: u16, sum: &CPairJournalPageSummaryV1) {
-    let (init_b, _) = pjdir_geom(v2);
-    unsafe {
-        *pjdir_ents_ptr(dp, v2).add(idx as usize) = *sum;
-        (*lane_head_ptr(dp)).nrecs = idx + 1;
-    }
-    page_set_used(dp, (init_b + (idx as usize + 1) * size_of::<CPairJournalPageSummaryV1>()) as u32);
-    pjdir_seal(dp);
 }

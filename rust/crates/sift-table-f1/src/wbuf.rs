@@ -1,5 +1,14 @@
+//! Pages of a table write buffer: the header that lists the data pages, and the data pages.
+
+use crate::relcache::find_page_rec_offset;
 use sift_abi::align::align8;
+use sift_abi::bytes::{PageBytes, put_u16_at, put_u32_at, put_u64_at, u16_at, u32_at, u64_at};
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f1_store::dml_leaf_consts::SIFT_TBL_WBUF_MAGIC;
+use sift_f1_store::enc::{SIFT_TBL_MAX_WBUF_PAGES, SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_OVF};
 use sift_f1_store::wire::MAX_HEAP_TUPLES_PER_PAGE;
+use sift_host::SiftError;
+use sift_host::pg_consts::{SIFT_PAGE_DATA_OFFSET, TBL_WBUF_HDR_PAGE_OFF};
 
 /// Maximum offsets per virtual block (`SIFT_TBL_MAX_OFF`).
 pub const SIFT_TBL_MAX_OFF: u16 = MAX_HEAP_TUPLES_PER_PAGE;
@@ -26,4 +35,111 @@ pub fn path_zones_key(segs: &[sift_f1_store::dml_promote_gscan_wire_types::CF1Di
         let generation = if seg.kind == sift_abi::format::SIFT_SEG_IMMUTABLE { seg.gen_id } else { 0 };
         key.wrapping_mul(1_000_003).wrapping_add(generation)
     })
+}
+
+const HDR_VBASE: usize = TBL_WBUF_HDR_PAGE_OFF + 8;
+const HDR_VCAP: usize = TBL_WBUF_HDR_PAGE_OFF + 16;
+const HDR_NPAGES: usize = TBL_WBUF_HDR_PAGE_OFF + 20;
+const HDR_PAGES: usize = TBL_WBUF_HDR_PAGE_OFF + 24;
+/// `pd_lower` of a write buffer header: the page list always counts whole.
+const HDR_END: usize = HDR_PAGES + SIFT_TBL_MAX_WBUF_PAGES * 4;
+const PD_LOWER: usize = 12;
+
+const PAGE_NROWS: usize = SIFT_PAGE_DATA_OFFSET + 4;
+const PAGE_FLAGS: usize = SIFT_PAGE_DATA_OFFSET + 6;
+const PAGE_VBLOCK: usize = SIFT_PAGE_DATA_OFFSET + 8;
+const PAGE_OVF_NEXT: usize = SIFT_PAGE_DATA_OFFSET + 12;
+const REC_FLAGS: usize = 12;
+const REC_AUX: usize = 16;
+
+/// A write buffer header whose page list fits the page.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct WbufHeader {
+    pub vbase: u64,
+    pub vcap: u32,
+    pub npages: u32,
+}
+
+impl WbufHeader {
+    pub fn read(page: &PageBytes) -> Result<Self, SiftError> {
+        let hdr =
+            Self { vbase: u64_at(page, HDR_VBASE), vcap: u32_at(page, HDR_VCAP), npages: u32_at(page, HDR_NPAGES) };
+        let listed = hdr.npages.max(hdr.vcap);
+        if listed as usize > SIFT_TBL_MAX_WBUF_PAGES {
+            return Err(SiftError::corrupt_other_data(format!(
+                "The write buffer header lists {listed} pages, at most {SIFT_TBL_MAX_WBUF_PAGES} fit."
+            )));
+        }
+        Ok(hdr)
+    }
+
+    /// Writes the header of a write buffer whose first data page is `first`.
+    pub fn init(page: &mut PageBytes, vbase: u64, vcap: u32, first: u32) {
+        put_u32_at(page, TBL_WBUF_HDR_PAGE_OFF, SIFT_TBL_WBUF_MAGIC);
+        put_u64_at(page, HDR_VBASE, vbase);
+        put_u32_at(page, HDR_VCAP, vcap);
+        put_u32_at(page, HDR_NPAGES, 1);
+        put_u32_at(page, HDR_PAGES, first);
+        put_u16_at(page, PD_LOWER, HDR_END as u16);
+    }
+
+    pub const fn is_full(&self) -> bool {
+        self.npages >= self.vcap
+    }
+
+    pub fn blocks<'a>(&self, page: &'a PageBytes) -> impl Iterator<Item = u32> + 'a {
+        page[self.list()].chunks_exact(4).map(|b| u32_at(b, 0))
+    }
+
+    /// Appends the data page `blk` to a header that is not full; returns its virtual block.
+    pub fn push(&self, page: &mut PageBytes, blk: u32) -> u32 {
+        put_u32_at(page, HDR_PAGES + self.npages as usize * 4, blk);
+        put_u32_at(page, HDR_NPAGES, self.npages + 1);
+        self.vbase as u32 + self.npages
+    }
+
+    /// Moves the listed data pages.
+    pub fn relocate(
+        &self,
+        page: &mut PageBytes,
+        remap: impl Fn(u32) -> Result<u32, SiftError>,
+    ) -> Result<(), SiftError> {
+        page[self.list()].chunks_exact_mut(4).try_for_each(|b| remap_at(b, 0, &remap))
+    }
+
+    const fn list(&self) -> core::ops::Range<usize> {
+        HDR_PAGES..HDR_PAGES + self.npages as usize * 4
+    }
+}
+
+fn remap_at(bytes: &mut [u8], off: usize, remap: impl Fn(u32) -> Result<u32, SiftError>) -> Result<(), SiftError> {
+    let blk = remap(u32_at(bytes, off))?;
+    put_u32_at(bytes, off, blk);
+    Ok(())
+}
+
+/// Completes a zeroed data page of a write buffer.
+pub fn init_data_page(page: &mut PageBytes, vblock: u32, flags: u16) {
+    put_u32_at(page, PAGE_OVF_NEXT, INVALID_BLOCK_NUMBER);
+    put_u32_at(page, PAGE_VBLOCK, vblock);
+    put_u16_at(page, PAGE_FLAGS, flags);
+}
+
+/// Moves the overflow blocks a data page of `generation` references.
+pub fn relocate_data_page(
+    page: &mut PageBytes,
+    generation: u64,
+    remap: impl Fn(u32) -> Result<u32, SiftError>,
+) -> Result<(), SiftError> {
+    if u16_at(page, PAGE_FLAGS) & SIFT_TBL_PAGE_OVFDATA != 0 {
+        return remap_at(page, PAGE_OVF_NEXT, remap);
+    }
+    for off in 1..=u32::from(u16_at(page, PAGE_NROWS)) {
+        if let Some(rec) = find_page_rec_offset(page, generation, off)?
+            && u16_at(page, rec + REC_FLAGS) & SIFT_TBL_REC_OVF != 0
+        {
+            remap_at(page, rec + REC_AUX, &remap)?;
+        }
+    }
+    Ok(())
 }

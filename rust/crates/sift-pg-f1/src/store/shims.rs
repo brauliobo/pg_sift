@@ -49,8 +49,8 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::space_relocation::{
         cut_say_relocated_rs, cut_say_skipped_rs, cut_say_truncated_rs, f1i_verify_run_rs, f1s_cut_lock_rs,
         f1s_lock_for_cut_rs, f1s_note_shrink_rs, f1s_online_fallback_possible, f1s_orphan_sweep_rs,
-        f1s_read_checked_page_rs, f1s_remap_page_rs, f1s_run_chain_step_rs, f1s_run_move_step_rs,
-        f1s_run_shift_step_rs, f1s_run_shrink_step_rs, f1s_test_space_error_rs,
+        f1s_read_checked_page_rs, f1s_run_chain_step_rs, f1s_run_move_step_rs, f1s_run_shift_step_rs,
+        f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     };
     pub(crate) use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
     pub(crate) use crate::tomb::abi::CTombSortRunSet;
@@ -259,7 +259,6 @@ pub(crate) fn sift_f1s_wt_finish_try(wt: *mut c_void) -> Result<(), sift_host::S
     unsafe { a.try_call() }
 }
 pub(crate) use crate::store::shims::prelude::f1s_read_checked_page_rs as sift_f1s_read_checked_page_try;
-pub(crate) use crate::store::shims::prelude::f1s_remap_page_rs as sift_f1s_remap_page_try;
 pub(crate) fn sift_f1s_test_shrink_gate_try() -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(StoreGate; n0: 0);
     unsafe { a.try_call() }

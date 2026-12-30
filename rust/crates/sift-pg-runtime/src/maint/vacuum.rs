@@ -478,7 +478,7 @@ fn reclaim_space_impl(ops: *const sift_abi::HostMaintOps, index: *mut HostRel, e
     let cap = sift_vacuum_rewrite_cap();
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f1::store::entry::sift_maint_space_rounds(index, ptr::null(), elevel, cap);
+            sift_pg_f1::store::entry::sift_maint_space_rounds(index, elevel, cap);
         })
     }?;
     online_fallback_impl(ops, index, elevel)

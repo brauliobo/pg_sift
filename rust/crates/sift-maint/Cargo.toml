@@ -10,6 +10,7 @@ publish.workspace = true
 sift-abi = { workspace = true }
 sift-host = { workspace = true }
 sift-shm = { workspace = true }
+sift-simd = { workspace = true }
 
 [lints]
 workspace = true

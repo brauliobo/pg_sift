@@ -352,7 +352,7 @@ pg_try_res_fns! {
     };
     pub(super) vacuum_owes(ops: *const u8, info: *mut CIndexVacuumInfo) -> bool => sift_vacuum_owes(info, owed_space_cb, ops.cast());
     pub(super) maint_space_budget(index: *mut HostRel, elevel: i32, is_cut: bool) -> u64 => {
-        if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index, ptr::null(), elevel, 0)) }
+        if !is_cut { u64::from(sift_pg_f1::store::entry::sift_maint_space_budget(index, elevel, 0)) }
         else { u64::from(sift_pg_f1::store::entry::sift_maint_cut_released(index, elevel)) }
     };
     pub(super) get_latest_snapshot(use_active: bool) -> *mut HostSnap => {

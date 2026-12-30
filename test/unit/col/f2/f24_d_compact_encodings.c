@@ -1,9 +1,8 @@
 /*
  * test/unit/col/f2/f24_d_compact_encodings.c - unit tests for Format 2.4 Lane F24-D:
  *   1. Compact mixed-txn SEC_VERS (palette + bit-packed indices, 1/2/16/256/300 distinct pairs)
- *   2. PJD2 8-byte CRC32C header extension + PJD1 compat + CRC fault detection
- *   3. LDEP v2 base + bit-packed offsets for clustered entity IDs + explicit all-bypass header + v1 compat
- *   4. SMP2 tagged singleton granule encoding + SMP1 compat + exact-to-coarse avoidance
+ *   2. LDEP v2 base + bit-packed offsets for clustered entity IDs + explicit all-bypass header + v1 compat
+ *   3. SMP2 tagged singleton granule encoding + SMP1 compat + exact-to-coarse avoidance
  */
 #define SIFT_S49_STANDALONE 1
 
@@ -28,12 +27,6 @@ static inline uint64
 sift_vers_v2_indices_off(uint32 palette_n)
 {
 	return sizeof(SiftVersV2Hdr) + (uint64) palette_n * sizeof(SiftRowVer);
-}
-
-static inline PairJournalPageSummaryV1 *
-sift_pjdir_ents(Page page)
-{
-	return sift_pjdir_is_v2(page) ? SIFT_PJDIR_V2_ENTS(page) : SIFT_PJDIR_ENTS(page);
 }
 
 
@@ -167,67 +160,7 @@ test_compact_sec_vers(void)
 	pfree(decoded);
 }
 
-/* --- 2. PJD2 CRC32C Header Extension --- */
-static void
-test_pjd2_crc(void)
-{
-	PGAlignedBlock blk1,
-				blk2;
-	Page		p1 = blk1.data,
-				p2 = blk2.data;
-	PairJournalPageSummaryV1 sum = {
-		.block = 42,
-		.next = 43,
-		.min_xid = 100,
-		.max_xid = 200,
-		.nent = 12,
-		.jcount = 12,
-		.flags = 0,
-		.tag_bits = {1, 2, 4, 8}
-	};
-
-	/* PJD1 page */
-	memset(p1, 0, BLCKSZ);
-	((PageHeader) p1)->pd_lower = SizeOfPageHeaderData;
-	((PageHeader) p1)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
-	((PageHeader) p1)->pd_special = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
-	SiftPageSetUsed(p1, SIFT_PJDIR_INIT);
-	SIFT_PJDIR_PAGE(p1)->head.flags = SIFT_WBUFPAGE_PJDIR;
-	SIFT_PJDIR_PAGE(p1)->magic = SIFT_PJDIR_MAGIC;
-	SIFT_PJDIR_PAGE(p1)->version = SIFT_PJDIR_VERSION;
-	SIFT_CHECK(!sift_pjdir_is_v2(p1));
-	sift_pjdir_ents(p1)[0] = sum;
-	SiftLaneHead(p1)->nrecs = 1;
-	SIFT_CHECK(sift_pjdir_ents(p1)[0].block == 42);
-
-	/* PJD2 page */
-	memset(p2, 0, BLCKSZ);
-	((PageHeader) p2)->pd_lower = SizeOfPageHeaderData;
-	((PageHeader) p2)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
-	((PageHeader) p2)->pd_special = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
-	SiftPageSetUsed(p2, SIFT_PJDIR_V2_INIT);
-	SIFT_PJDIR_PAGE(p2)->head.flags = SIFT_WBUFPAGE_PJDIR;
-	SIFT_PJDIR_PAGE(p2)->magic = SIFT_PJDIR_V2_MAGIC;
-	SIFT_PJDIR_PAGE(p2)->version = SIFT_PJDIR_V2_VERSION;
-	SIFT_CHECK(sift_pjdir_is_v2(p2));
-	sift_pjdir_ents(p2)[0] = sum;
-	SiftLaneHead(p2)->nrecs = 1;
-	SiftPageSetUsed(p2, SIFT_PJDIR_V2_INIT + sizeof(sum));
-	sift_pjdir_seal(p2);
-	SIFT_CHECK(sift_pjdir_crc_ok(p2));
-
-	/* Flip 1 bit in payload -> CRC must fail */
-	sift_pjdir_ents(p2)[0].max_xid ^= 1;
-	SIFT_CHECK(!sift_pjdir_crc_ok(p2));
-	sift_pjdir_ents(p2)[0].max_xid ^= 1;
-	SIFT_CHECK(sift_pjdir_crc_ok(p2));
-
-	/* Flip 1 bit in CRC -> CRC must fail */
-	SIFT_PJDIR_V2_PAGE(p2)->crc32c ^= 1;
-	SIFT_CHECK(!sift_pjdir_crc_ok(p2));
-}
-
-/* --- 3. LDEP v2 Base + Bit-Packed Offsets + All-Bypass Header --- */
+/* --- 2. LDEP v2 Base + Bit-Packed Offsets + All-Bypass Header --- */
 static void
 test_ldep_v2(void)
 {
@@ -472,7 +405,7 @@ test_ldep_v2(void)
 	pfree(bp_v2);
 }
 
-/* --- 4. SMP2 Tagged Singleton Granule Encoding --- */
+/* --- 3. SMP2 Tagged Singleton Granule Encoding --- */
 typedef struct HitList
 {
 	int64		members[256];
@@ -597,7 +530,6 @@ main(void)
 {
 	pgshim_reset();
 	test_compact_sec_vers();
-	test_pjd2_crc();
 	test_ldep_v2();
 	test_smp2();
 	return 0;

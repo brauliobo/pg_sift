@@ -353,6 +353,7 @@ dependencies = [
  "sift-abi",
  "sift-host",
  "sift-shm",
+ "sift-simd",
 ]
 
 [[package]]

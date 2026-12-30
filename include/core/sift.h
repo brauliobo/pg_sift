@@ -411,8 +411,6 @@ extern int	sift_damage_report(Relation index);
 #define SIFT_DAMAGE_DATA(index, ...)	SIFT_DAMAGE_RECORD(index, ERRCODE_DATA_CORRUPTED, __VA_ARGS__)
 #define SIFT_DAMAGE_OTHER_DATA(...)		SIFT_DAMAGE_RAISE(ERRCODE_DATA_CORRUPTED, __VA_ARGS__)
 #define SIFT_DAMAGE_OTHER_INDEX(...)	SIFT_DAMAGE_RAISE(ERRCODE_INDEX_CORRUPTED, __VA_ARGS__)
-typedef struct SiftRelocMap SiftRelocMap;
-typedef void (*SiftRelocatePage) (Page page, const SiftRelocMap *map);
 #include "core/cpu.h"
 #define SIFT_SCOPE_MEAS_CAP		128
 #define SIFT_SCOPE_MEAS_WORDS	(SIFT_SCOPE_MEAS_CAP / 64)

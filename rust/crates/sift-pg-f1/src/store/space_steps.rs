@@ -62,7 +62,6 @@ pub(crate) unsafe fn space_move_rs(
             mv.limit,
             mv.budget,
             &mut fresh,
-            mv.relocate_page,
             &mut written,
         )?;
         mv.written = written;
@@ -194,10 +193,8 @@ pub unsafe fn f1s_run_move_step_rs(
     nrelease: i32,
     limit: u32,
     budget: u64,
-    relocate_page: *const c_void,
 ) -> Result<(bool, u64, u32), SiftError> {
-    let mut m =
-        CSpaceMove { entry, release, nrelease, limit, budget, written: 0, header: 0, _pad: 0, relocate_page, recut: 0 };
+    let mut m = CSpaceMove { entry, release, nrelease, limit, budget, written: 0, header: 0, _pad: 0, recut: 0 };
     let done = run_step_pg_op(rel, 0, ptr::from_mut(&mut m).cast())?;
     Ok((done, m.written, m.header))
 }

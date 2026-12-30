@@ -182,6 +182,7 @@ pub(crate) unsafe fn f1c_take_free_rs(
         let _guard = LockedBuf::new(buf, p);
         let mut start = 0u32;
         try_xlog_edit_one(index, buf, 0, |wp| {
+            let wp = wp.as_mut_ptr();
             let fl = wp.add(SIFT_PAGE_DATA_OFFSET);
             let mut cnt = ptr::read_unaligned(fl.add(4).cast::<u32>()) as usize;
             let arr = fl.add(8).cast::<CSiftFreeExtent>();

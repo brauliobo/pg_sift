@@ -267,6 +267,13 @@ impl LockedBuf {
         Self { buf: sift_abi::pg::INVALID_BUFFER, page: ptr::null_mut() }
     }
 
+    /// The page of the locked buffer.
+    #[inline]
+    pub fn bytes(&self) -> &sift_abi::bytes::PageBytes {
+        // SAFETY: the guard holds the pin and the content lock of a buffer, which maps one page.
+        unsafe { &*crate::store::host::buf_page_info(self.buf).page.cast() }
+    }
+
     #[inline]
     pub fn into_raw(mut self) -> (i32, *mut u8) {
         let out = (self.buf, self.page);

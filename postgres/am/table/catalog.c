@@ -320,11 +320,11 @@ SiftStatus sift_table_pg_lane_extents(Relation in_relation, const SiftSegEntry *
 	); }
 SiftStatus sift_table_pg_check_inspect(Oid in_oid, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_check_inspect(in_oid)); }
 SiftStatus sift_table_pg_tomb_rewrite(Relation in_relation, SiftTombLog *tomblog, SiftTombKeep tombkeep, void *in_arg, SiftErrBuf *err) { SIFT_LEAF_TRY((void)sift_tomb_rewrite(in_relation, tomblog, tombkeep, in_arg)); }
-SiftStatus sift_table_pg_recycle(Relation in_relation, SiftRelocatePage relocatepage, bool in_bool, uint64 in_amount, int in_number, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_table_pg_recycle(Relation in_relation, bool in_bool, uint64 in_amount, int in_number, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void)sift_recycle(in_relation);
 		(void)sift_maint_orphan_sweep(in_relation);
 		if (in_bool)
-			sift_maint_space_budget(in_relation, relocatepage, in_number, in_amount);
+			sift_maint_space_budget(in_relation, in_number, in_amount);
 	); }
 SiftStatus sift_table_pg_filter_mask(uint64 *in_uint64, SiftTidTest tidtest, void *in_arg, BlockNumber in_block, int *out_value, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(*out_value = sift_vis_filter_mask(in_block, in_uint64, tidtest, in_arg));

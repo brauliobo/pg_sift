@@ -181,10 +181,13 @@ pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind
             let hb_blk = buf_page_info(hb.buf).blk;
             let db_blk = buf_page_info(db.buf).blk;
             try_xlog_edit_two(rel, hb.buf, db.buf, |hp, dp| {
+                let hp = hp.as_mut_ptr();
                 sift_lane_init_header(hp, generation, db_blk, 1);
                 (*tomb_hdr_ptr(hp)).magic = SIFT_TOMB_MAGIC;
                 page_set_used(hp, (SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE) as u32);
-                sift_lane_init_page(dp, SIFT_TOMB_PAGE_INIT);
+                if let Some(dp) = dp {
+                    sift_lane_init_page(dp.as_mut_ptr(), SIFT_TOMB_PAGE_INIT);
+                }
             })?;
             *out = CSiftSegEntry {
                 generation,

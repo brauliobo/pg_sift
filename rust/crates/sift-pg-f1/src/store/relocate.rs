@@ -7,8 +7,8 @@ use crate::store::freelist::{
 };
 pub(crate) use crate::store::shims::{
     sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_new_gen_try, sift_f1s_read_checked_page_try,
-    sift_f1s_remap_page_try, sift_f1s_test_shrink_gate_try, sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try,
-    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
+    sift_f1s_test_shrink_gate_try, sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try, sift_f1s_wt_release_try,
+    sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
 };
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
@@ -22,38 +22,12 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 pub(crate) const SPACE_MIN_RUN_BLOCKS: u32 = 16;
 use crate::consts::SIFT_TBL_SEG_WBUF;
-/// C-ABI `SiftRelocMap` matching `src/core/f1/page.h` (opaque to external callers).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftRelocMap {
-    pub old: Vec<CSiftExtent>,
-    pub fresh: Vec<CSiftExtent>,
-    pub by_start: Vec<usize>,
-}
-impl CSiftRelocMap {
-    fn new(old: Vec<CSiftExtent>, fresh: Vec<CSiftExtent>) -> Self {
-        let mut by_start: Vec<usize> = (0..old.len()).collect();
-        sift_host::sort::sort_unstable_by_key(&mut by_start[..], |&i| old[i].start);
-        Self { old, fresh, by_start }
-    }
-    fn remap(&self, blk: u32) -> Result<u32, SiftError> {
-        if blk == INVALID_BLOCK_NUMBER {
-            return Ok(blk);
-        }
-        let lo = self.by_start.partition_point(|&i| self.old[i].start <= blk);
-        if lo > 0 {
-            let i = self.by_start[lo - 1];
-            if blk - self.old[i].start < self.old[i].nblocks {
-                return Ok(self.fresh[i].start + (blk - self.old[i].start));
-            }
-        }
-        Err(invariant_err("sift: relocation references a block outside its segment"))
-    }
-}
-pub unsafe fn sift_store_relocated_block(blk: u32, m: *const CSiftRelocMap) -> u32 {
-    let map = unsafe { &*m.cast::<CSiftRelocMap>() };
-    map.remap(blk).unwrap_or(INVALID_BLOCK_NUMBER)
-}
+use crate::store::host::visit_phase;
+use crate::tomb::journal::jdir_err;
+use sift_abi::bytes::{PageBytes, put_u64_at};
+use sift_maint::pjdir::Pjdir;
+use sift_maint::relocate::{RelocMap, relocate_lane_header, relocate_lane_link, relocate_segment_header};
+use sift_table_f1::wbuf::{WbufHeader, relocate_data_page};
 #[derive(Clone, Debug)]
 pub(crate) struct ShrinkSeg {
     pub ext: Vec<CSiftExtent>,
@@ -92,7 +66,7 @@ struct RelocPlan {
     source: Vec<CSiftExtent>,
     fresh: Vec<CSiftExtent>,
     data_at: usize,
-    map: CSiftRelocMap,
+    map: RelocMap,
 }
 fn relocation_plan(
     rel: *mut HostRel,
@@ -140,7 +114,7 @@ fn relocation_plan(
     if (immutable && source.len() - data_at > SIFT_MAX_EXTENTS) || !relocation_leaves_spare(&free, n, 0) {
         return Ok(None);
     }
-    let map = CSiftRelocMap::new(source.clone(), fresh.clone());
+    let map = RelocMap::new(source.clone(), fresh.clone());
     Ok(Some(RelocPlan { source, fresh, data_at, map }))
 }
 fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
@@ -156,6 +130,40 @@ fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
     }
     if data { SiftPageType::Data as u16 } else { SiftPageType::Live as u16 }
 }
+/// Gives the copy of block `blk` its new generation and block references.
+#[allow(clippy::too_many_arguments)]
+fn relocate_page(
+    rel: *mut HostRel,
+    entry: &CSiftSegEntry,
+    blk: u32,
+    ptype: u16,
+    generation: u64,
+    data: &[CSiftExtent],
+    map: &RelocMap,
+    page: &mut PageBytes,
+) -> Result<(), SiftError> {
+    put_u64_at(page, SIFT_BLCKSZ - 8, generation);
+    let rows = entry.flags & SIFT_TBL_SEG_WBUF != 0;
+    if ptype == SiftPageType::SegHeader as u16 {
+        relocate_segment_header(page, generation, data, map)?;
+    } else if ptype == SiftPageType::WbufHeader as u16 {
+        relocate_lane_header(page, generation, map)?;
+        if rows {
+            WbufHeader::read(page)?.relocate(page, |b| map.remap(b))?;
+        }
+    } else if ptype == SiftPageType::WbufData as u16 {
+        relocate_lane_link(page, map)?;
+        if Pjdir::is_dir(page) {
+            let dir = Pjdir::read(page).map_err(|e| jdir_err(rel, blk, e))?;
+            visit_phase(8);
+            dir.remap(page, |b| map.remap(b))?;
+        }
+        if rows {
+            relocate_data_page(page, generation, |b| map.remap(b))?;
+        }
+    }
+    Ok(())
+}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_relocate(
     rel: *mut HostRel,
@@ -166,7 +174,6 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
     limit: u32,
     budget: u64,
     entry_new_out: *mut CSiftSegEntry,
-    relocate_page: *const c_void,
     written_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -196,25 +203,12 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
         reserve_res?;
         let mut page = [0u8; SIFT_BLCKSZ];
         let data_ext = &plan.fresh[plan.data_at..];
-        let call_cb = !relocate_page.is_null() && (entry.flags & SIFT_TBL_SEG_WBUF) != 0;
         for i in 0..plan.source.len() {
             for j in 0..plan.source[i].nblocks {
                 let blk = plan.source[i].start + j;
                 let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
                 sift_f1s_read_checked_page_try(rel, blk, ptype, entry.generation, page.as_mut_ptr())?;
-                sift_pg_base::guard::call_host(|__err| {
-                    sift_f1s_remap_page_try(
-                        page.as_mut_ptr(),
-                        ptype,
-                        generation,
-                        if data_ext.is_empty() { ptr::null() } else { data_ext.as_ptr() },
-                        data_ext.len() as i32,
-                        (&raw const plan.map).cast::<c_void>(),
-                        relocate_page,
-                        call_cb,
-                        __err,
-                    )
-                })?;
+                relocate_page(rel, entry, blk, ptype, generation, data_ext, &plan.map, &mut page)?;
                 { sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr()) }?;
                 host_result!(sift_f1s_check_interrupts_try())?;
             }

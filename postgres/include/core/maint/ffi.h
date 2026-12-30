@@ -760,8 +760,8 @@ typedef struct SiftMaintInputs
 extern SiftMaintInputs sift_maint_inputs(Relation index, const SiftSegEntry *in, int n);
 extern void sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64 *old, int nold, const SiftSegEntry *neu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs);
 #define sift_maint_replace_partitions ((void (*)(Relation index, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs, int part_first, int part_n, const uint8 (*part_lo)[SIFT_BOUND_BYTES])) sift_vtbl_runtime_host_pg[66])
-extern BlockNumber sift_maint_space_budget(Relation rel, SiftRelocatePage relocate_page, int elevel, uint64 budget);
-extern void sift_maint_space_rounds(Relation rel, SiftRelocatePage relocate_page, int elevel, uint64 budget);
+extern BlockNumber sift_maint_space_budget(Relation rel, int elevel, uint64 budget);
+extern void sift_maint_space_rounds(Relation rel, int elevel, uint64 budget);
 #define sift_maint_rescan_database ((void (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_agg_plan_host_pg[362])
 extern PGDLLEXPORT void sift_maint_startup_rescan_main(Datum main_arg);
 #define SIFT_MAINT_DEFER_DBS_MAX 64

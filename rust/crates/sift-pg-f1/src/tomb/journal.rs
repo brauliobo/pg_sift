@@ -10,16 +10,16 @@ use crate::store::shims::{
 use crate::store::types::CSiftSegEntry;
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
-use crate::tomb::write::CPairJournalPageSummaryV1;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_maint::pjdir::PjdirError;
 use sift_maint::tomb::{
-    PjdirError, SIFT_PAGE_PAYLOAD, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle, should_skip_journal_page,
-    validate_pjdir_header,
+    PairJournalSummary, SIFT_PAGE_PAYLOAD, SIFT_TOMB_CAP, build_journal_summary, chain_step_is_cycle,
+    should_skip_journal_page,
 };
 use sift_pg_base::host_result;
 const JPAGES_SLOTS: usize = 512;
@@ -27,7 +27,7 @@ const JPAGES_SLOTS: usize = 512;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CJournalPageSlot {
     pub generation: u64,
-    pub sum: CPairJournalPageSummaryV1,
+    pub sum: PairJournalSummary,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -75,35 +75,18 @@ pub struct CSiftLaneIter {
 }
 const _: () = assert!(size_of::<CSiftLaneIter>() == 88);
 const _: () = assert!(size_of::<CItemPointerData>() == 6);
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPjdirPageSnapshot {
-    pub nrecs: u16,
-    pub next: u32,
-}
 #[inline]
-fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: CPairJournalPageSummaryV1) {
+pub(crate) fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: PairJournalSummary) {
     let sl = &mut pg.page[(sum.block as usize) % JPAGES_SLOTS];
     sl.generation = generation;
     sl.sum = sum;
 }
-#[allow(clippy::too_many_arguments)]
-pub fn sift_rs_f1_jdir_validate(
-    rel: *mut HostRel,
-    blk: u32,
-    used: u32,
-    head_flags: u16,
-    magic: u32,
-    version: u16,
-    nrecs: u16,
-    v2_crc_ok: bool,
-) -> Result<(), sift_host::SiftError> {
-    match validate_pjdir_header(used, head_flags, magic, version, nrecs, v2_crc_ok) {
-        Ok(_) => Ok(()),
-        Err(PjdirError::Damaged) => Err(tomb_corrupt(rel, &format!("Pair journal directory page {blk} is damaged."))),
-        Err(PjdirError::BadChecksum) => {
-            Err(tomb_corrupt(rel, &format!("Pair journal directory page {blk} has a bad checksum.")))
-        }
-    }
+pub(crate) fn jdir_err(rel: *mut HostRel, blk: u32, e: PjdirError) -> sift_host::SiftError {
+    let what = match e {
+        PjdirError::Damaged => "is damaged",
+        PjdirError::BadChecksum => "has a bad checksum",
+    };
+    tomb_corrupt(rel, &format!("Pair journal directory page {blk} {what}."))
 }
 pub(crate) unsafe fn sift_rs_f1_journal_begin(
     rel: *mut HostRel,
@@ -136,7 +119,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
         }
         if pg.dir_blk != INVALID_BLOCK_NUMBER && !(pg.dir_blk == t.dir_tail && pg.synced_published == t.published) {
             let (mut blk, mut vis) = (pg.dir_blk, 0u32);
-            let mut tmp_ents = [CPairJournalPageSummaryV1::default(); 150];
+            let mut tmp_ents = [PairJournalSummary::default(); 150];
             while blk != INVALID_BLOCK_NUMBER {
                 host_result!(sift_f1lt_check_interrupts_try())?;
                 vis = vis.saturating_add(1);
@@ -146,14 +129,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
                         return Err(tomb_corrupt(rel, "The pair journal directory chain forms a loop."));
                     }
                 }
-                let snap = sift_f1lt_jdir_read_page_try(
-                    rel,
-                    t.generation,
-                    blk,
-                    pg.dir_pos,
-                    tmp_ents.as_mut_ptr(),
-                    tmp_ents.len() as u16,
-                )?;
+                let snap = sift_f1lt_jdir_read_page_try(rel, t.generation, blk, pg.dir_pos, &mut tmp_ents)?;
                 let count = snap.nrecs.saturating_sub(pg.dir_pos) as usize;
                 for item in tmp_ents.iter().take(count) {
                     jpages_store(pg, t.generation, *item);
@@ -224,8 +200,14 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 let mut have = slot.generation == w.generation && slot.sum.block == w.block;
                 let mut sum = slot.sum;
                 if !have && w.dir_blk != INVALID_BLOCK_NUMBER {
-                    let mut single = CPairJournalPageSummaryV1::default();
-                    let snap = sift_f1lt_jdir_read_page_try(w.rel, w.generation, w.dir_blk, w.dir_pos, &mut single, 1)?;
+                    let mut single = PairJournalSummary::default();
+                    let snap = sift_f1lt_jdir_read_page_try(
+                        w.rel,
+                        w.generation,
+                        w.dir_blk,
+                        w.dir_pos,
+                        core::slice::from_mut(&mut single),
+                    )?;
                     if w.dir_pos >= snap.nrecs {
                         w.dir_blk = snap.next;
                         w.dir_pos = 0;
@@ -245,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                     && sum.nent > 0
                     && sum.next != INVALID_BLOCK_NUMBER
                     && u64::from(sum.nent) <= w.remaining
-                    && should_skip_journal_page(w.xmin, w.has_tags, tags_opt, &sum.to_rs())
+                    && should_skip_journal_page(w.xmin, w.has_tags, tags_opt, &sum)
                 {
                     w.remaining -= u64::from(sum.nent);
                     w.block = sum.next;
@@ -255,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 sift_f1lt_read_tomb_page_try(w.rel, w.generation, w.block, 0, false, w.remaining, &mut w.read)?;
                 let read_n = (w.read.nent as usize).min(SIFT_TOMB_CAP);
                 let rs_sum = build_journal_summary(w.block, w.read.next, as_tomb_slice(&w.read.entries[..read_n]));
-                jpages_store(pg, w.generation, CPairJournalPageSummaryV1::from_rs(rs_sum));
+                jpages_store(pg, w.generation, rs_sum);
                 w.read.nent = w.remaining.min(u64::from(w.read.nent)) as u32;
                 w.remaining -= u64::from(w.read.nent);
                 w.block = w.read.next;

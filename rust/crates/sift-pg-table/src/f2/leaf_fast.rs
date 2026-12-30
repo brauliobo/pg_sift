@@ -25,9 +25,7 @@ const MOVED_PARTITIONS_OFF: u16 = 0xFFFD;
 const MOVED_PARTITIONS_KEY: u64 = ((MOVED_PARTITIONS_BLK as u64) << 16) | (MOVED_PARTITIONS_OFF as u64);
 use crate::types::RELPERSISTENCE_TEMP;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_pg_base::abi::consts::{
-    BTREE_AM_OID, PG_NOTICE, SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET, TBL_WBUF_HDR_PAGE_OFF,
-};
+use sift_pg_base::abi::consts::{BTREE_AM_OID, PG_NOTICE, SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET};
 use sift_pg_base::abi::consts_shared::PG_LOG;
 pub static SIFT_TBL_LOAD_FROM_COPY: AtomicBool = AtomicBool::new(false);
 pub static SIFT_TBL_COALESCE: AtomicBool = AtomicBool::new(false);
@@ -534,26 +532,6 @@ pub fn page_space(page: *mut u8) -> Result<u64, SiftError> {
         let pd_lower: u16 = rd_at(page, pg_layout().page_lower);
         let used = u32::from(pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET as u16));
         Ok(u64::from((SIFT_PAGE_PAYLOAD as u32).saturating_sub(used)))
-    }
-}
-#[derive(Debug, Default)]
-pub struct WbufHeader {
-    pub pages: *mut c_void,
-    pub base: u64,
-    pub capacity: u64,
-    pub count: u64,
-    pub tail: u64,
-}
-pub fn wbuf_header(page: *mut u8) -> Result<WbufHeader, SiftError> {
-    unsafe {
-        let mut output: WbufHeader = Default::default();
-        let hp = page;
-        output.base = rd_at::<u64>(hp, TBL_WBUF_HDR_PAGE_OFF + 8);
-        output.capacity = u64::from(rd_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 16));
-        output.count = u64::from(rd_at::<u32>(hp, TBL_WBUF_HDR_PAGE_OFF + 20));
-        output.tail = u64::from(rd_at::<u32>(hp, 36));
-        output.pages = ptr_at(hp.cast(), TBL_WBUF_HDR_PAGE_OFF + 24);
-        Ok(output)
     }
 }
 pub fn statement_start() -> Result<(), SiftError> {

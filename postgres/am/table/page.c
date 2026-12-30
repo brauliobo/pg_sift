@@ -77,8 +77,6 @@
 #include "core/maint/ffi.h"
 #include "postgres/callbacks/am.h"
 static inline int64 sift_crun_key(const SiftColDef *def, int64 key) { return (def->store == SIFT_COLS_F4 || def->store == SIFT_COLS_F8) && key == -1 ? 0 : key; }
-static inline uint32 sift_pjdir_init_bytes(bool v2) { return v2 ? SIFT_PJDIR_V2_INIT : SIFT_PJDIR_INIT; }
-static inline uint32 sift_pjdir_cap(bool v2) { return v2 ? SIFT_PJDIR_V2_CAP : SIFT_PJDIR_CAP; }
 static inline bool sift_srun_active(const SiftSortRunSet *s) { return s->nruns > 0 || s->resowner != NULL; }
 static inline bool sift_tbl_seg_unfrozen(const SiftSegEntry *e) {
 	return e->kind == SIFT_SEG_IMMUTABLE && ((e->flags & SIFT_SEG_VERS) || (e->format < SIFT_COL_FORMAT_VERS && e->reserved != 0));
@@ -374,16 +372,7 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
 		(*arg_p1) = ((SiftTblRel *) (*arg_p0))->dir;
 	else if (arg_n0 == 20)
 		(*arg_b0) = sift_col_is_index((Relation) (*arg_p0)) && sift_col_key_cut(sift_col_rel((Relation) (*arg_p0)));
-	else if (arg_n0 == 21) {
-		(*arg_b0) = sift_pjdir_is_v2((Page) (*arg_p0));
-		(*arg_b1) = (*arg_b0) ? sift_pjdir_crc_ok((Page) (*arg_p0)) : true;
-		(*arg_n1) = sift_pjdir_cap((*arg_b0));
-	} else if (arg_n0 == 22)
-		sift_pjdir_seal((Page) (*arg_p0));
-	else if (arg_n0 == 23) {
-		(*arg_n1) = sift_pjdir_init_bytes((*arg_b0));
-		(*arg_n2) = sift_pjdir_cap((*arg_b0));
-	} else if (arg_n0 == 24)
+	else if (arg_n0 == 24)
 		(*arg_u0) = sizeof(SiftPageEdit);
 	else if (arg_n0 == 25)
 		(*arg_b0) = sift_srun_active((const SiftSortRunSet *) (*arg_p0));

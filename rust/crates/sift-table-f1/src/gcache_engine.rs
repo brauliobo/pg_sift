@@ -10,9 +10,9 @@ use sift_abi::xid::xid_is_normal;
 use std::collections::{HashMap, HashSet};
 
 use crate::mvcc::VerSum;
+use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
 
 pub const SIFT_TBL_FETCH_SCANS: usize = 256;
-pub(crate) const SIFT_TBL_MAX_WBUF_PAGES: usize = 1024;
 pub const SIFT_TBL_REC_DEAD: u16 = 0x0001;
 pub const SIFT_TBL_REC_SPEC: u16 = 0x0002;
 

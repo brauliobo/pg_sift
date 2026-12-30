@@ -381,7 +381,7 @@ pub(crate) fn f1lt_flag_chains_rs(
                 blk = head.next;
                 if (whole || blk == INVALID_BLOCK_NUMBER) && (head.flags & SIFT_WBUFPAGE_SEALED) == 0 {
                     try_xlog_edit_one(index, b, 0, |wp| {
-                        (*lane_head_ptr(wp)).flags |= SIFT_WBUFPAGE_SEALED;
+                        (*lane_head_ptr(wp.as_mut_ptr())).flags |= SIFT_WBUFPAGE_SEALED;
                     })?;
                 }
             }
@@ -402,7 +402,7 @@ pub(crate) fn f1lt_flag_chains_rs(
             let (hb, hp) = try_lane_read_locked(index, entry.header_blk, PG_BUF_EXCL as i32)?;
             let _guard = LockedBuf::new(hb, hp);
             try_xlog_edit_one(index, hb, 0, |wp| {
-                let hd = &mut *lane_hdr_ptr(wp);
+                let hd = &mut *lane_hdr_ptr(wp.as_mut_ptr());
                 for l in 0..SIFT_LANES {
                     if more[l] > 0 && hd.lanes[l].tail == hdr.lanes[l].tail {
                         hd.lanes[l].tail = last[l];

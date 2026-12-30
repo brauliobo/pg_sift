@@ -126,28 +126,14 @@ pub unsafe extern "C" fn sift_maint_buffer_above_shrink(rel: *mut HostRel) -> bo
 pub unsafe extern "C" fn sift_maint_shrink(rel: *mut HostRel, elevel: c_int) -> u64 {
     unsafe { pg_result_out(rel, 0, |t| sift_rs_f1_maint_shrink(rel, elevel, t)) }
 }
-pub unsafe extern "C" fn sift_maint_space_budget(
-    rel: *mut HostRel,
-    relocate_page: *const c_void,
-    elevel: c_int,
-    budget: u64,
-) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, 0, |f| {
-            sift_rs_f1_space_budget(rel, relocate_page, elevel, budget, f)
-        })
-    }
+pub unsafe extern "C" fn sift_maint_space_budget(rel: *mut HostRel, elevel: c_int, budget: u64) -> u32 {
+    unsafe { sift_pg_base::pg::frame::pg_result_out(rel, 0, |f| sift_rs_f1_space_budget(rel, elevel, budget, f)) }
 }
 pub unsafe extern "C" fn sift_maint_cut_released(rel: *mut HostRel, elevel: c_int) -> u32 {
     unsafe { pg_result_out(rel, 0, |f| sift_rs_f1_cut_released(rel, elevel, f)) }
 }
-pub unsafe extern "C" fn sift_maint_space_rounds(
-    rel: *mut HostRel,
-    relocate_page: *const c_void,
-    elevel: c_int,
-    budget: u64,
-) {
-    unsafe { pg_result(rel, || sift_rs_f1_space_rounds(rel, relocate_page, elevel, budget)) };
+pub unsafe extern "C" fn sift_maint_space_rounds(rel: *mut HostRel, elevel: c_int, budget: u64) {
+    unsafe { pg_result(rel, || sift_rs_f1_space_rounds(rel, elevel, budget)) };
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_f1_verify_run(

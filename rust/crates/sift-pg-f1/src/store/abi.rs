@@ -4,9 +4,10 @@ use crate::store::ops::prelude::*;
 use crate::store::ops::{
     CSiftDirChange, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS, SIFT_FREELIST_CAP, SIFT_META_OFF_ANALYZER_HASH,
     SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
-    dir_is_chained, dir_ptr, fl_used, meta_ptr, try_dir_read, try_lock_dir_alone, try_lock_meta, try_meta_update,
+    dir_is_chained, dir_ptr, fl_used, try_dir_read, try_lock_dir_alone, try_lock_meta, try_meta_update,
 };
 use crate::store::upd_run::{try_dir_update, try_store_update};
+use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn f1c_init_new_pages_rs(
     index: *mut sift_abi::HostRel,
@@ -98,11 +99,10 @@ pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
     set_hwm: bool,
     new_hwm: u32,
 ) -> Result<(), SiftError> {
-    try_xlog_edit_one(index, metabuf, 0, |mp| unsafe {
-        let m = meta_ptr(mp);
-        ptr::write_unaligned(m.add(SIFT_META_OFF_FL_HEAD).cast::<u32>(), new_head);
+    try_xlog_edit_one(index, metabuf, 0, |mp| {
+        put_u32_at(mp, SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_FL_HEAD, new_head);
         if set_hwm {
-            ptr::write_unaligned(m.add(SIFT_META_OFF_HWM).cast::<u32>(), new_hwm);
+            put_u32_at(mp, SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_HWM, new_hwm);
         }
     })
 }
@@ -144,9 +144,9 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
         return Ok(false);
     }
     try_xlog_edit_one(index, buf, GENERIC_XLOG_FULL_IMAGE as i64, |wp| {
-        page_init_img(wp, SIFT_PT_LIVE as u16, generation);
-        unsafe { sift_pg_base::guard::copy_opt(image.as_ptr(), wp.add(SIFT_PAGE_DATA_OFFSET), nb) };
-        page_set_used(wp, nbytes);
+        page_init_img(wp.as_mut_ptr(), SIFT_PT_LIVE as u16, generation);
+        wp[SIFT_PAGE_DATA_OFFSET..][..nb].copy_from_slice(&image[..nb]);
+        page_set_used(wp.as_mut_ptr(), nbytes);
     })?;
     Ok(true)
 }
@@ -373,11 +373,9 @@ pub(crate) fn f1c_rekey_layout_rs(index: *mut sift_abi::HostRel, mut hash: u32) 
 pub(crate) unsafe fn f1c_new_gen_rs(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_EXCL as i32)?, ptr::null_mut());
     let mut generation = 0u64;
-    try_xlog_edit_one(index, mb.buf, 0, |mp| unsafe {
-        let p = meta_ptr(mp).add(SIFT_META_OFF_NEXT_GEN).cast::<u64>();
-        let cur = ptr::read_unaligned(p);
-        ptr::write_unaligned(p, cur + 1);
-        generation = cur;
+    try_xlog_edit_one(index, mb.buf, 0, |mp| {
+        generation = u64_at(mp, SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_NEXT_GEN);
+        put_u64_at(mp, SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_NEXT_GEN, generation + 1);
     })?;
     Ok(generation)
 }

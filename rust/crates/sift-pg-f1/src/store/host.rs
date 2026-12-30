@@ -2,6 +2,7 @@ pub use STORE_ACCESS_SHARE_LOCK as PG_ACCESS_SHARE_LOCK;
 pub use STORE_NOTICE_LEVEL as PG_ELEVEL_NOTICE;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
+use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::handles::{SiftPageEdit, SiftSegEntry, SiftSortRunSet};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
@@ -36,7 +37,6 @@ pub use crate::abi::consts::SIFT_PT_SEGHEADER;
 pub(crate) use crate::abi::consts::SIFT_PT_WBUFDATA;
 pub use crate::abi::consts_shared::SIFT_PT_DATA;
 pub(crate) use crate::bm25::consts::SIFT_PT_WBUFHEADER;
-pub const SIFT_WBUFPAGE_PJDIR: u16 = 0x0040;
 pub(crate) use crate::bm25::consts::{SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF};
 sift_pg_base::pg_leaf!(StoreInterrupts, sift_store_pg_interrupts, call(err: *mut SiftErrBuf) -> SiftStatus,);
 sift_pg_base::pg_leaf!(StoreBlocks, sift_store_pg_blocks, call(err: *mut SiftErrBuf) -> SiftStatus, out n0: u32, in p0: *mut sift_abi::HostRel);
@@ -538,23 +538,25 @@ pub(crate) fn try_xlog_edit_one(
     rel: *mut HostRel,
     buf: i32,
     flags: i64,
-    f: impl FnOnce(*mut u8),
+    f: impl FnOnce(&mut PageBytes),
 ) -> Result<(), SiftError> {
     let mut xs = try_xlog_start(rel)?;
     let wp = try_xlog_register(&mut xs, buf, flags)?;
-    f(wp);
+    // SAFETY: the record holds one working copy of the page until it finishes.
+    f(unsafe { &mut *wp.cast() });
     try_xlog_finish(&mut xs)
 }
 pub(crate) fn try_xlog_edit_two(
     rel: *mut HostRel,
     b0: i32,
     b1: i32,
-    f: impl FnOnce(*mut u8, *mut u8),
+    f: impl FnOnce(&mut PageBytes, Option<&mut PageBytes>),
 ) -> Result<(), SiftError> {
     let mut xs = try_xlog_start(rel)?;
     let p0 = try_xlog_register(&mut xs, b0, 0)?;
     let p1 = if b1 != INVALID_BUFFER { try_xlog_register(&mut xs, b1, 0)? } else { ptr::null_mut() };
-    f(p0, p1);
+    // SAFETY: the record holds one working copy per registered buffer until it finishes.
+    unsafe { f(&mut *p0.cast(), p1.cast::<PageBytes>().as_mut()) };
     try_xlog_finish(&mut xs)
 }
 pub(crate) fn try_check_page_loop_bound(rel: *mut HostRel, vis: u32, buf: i32, msg: &str) -> Result<(), SiftError> {

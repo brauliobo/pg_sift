@@ -287,7 +287,7 @@ SiftStatus sift_pg_f1_maint_worker_stay(uint64 indexoid, int64 start, SiftErrBuf
 SiftStatus sift_pg_f1_col_options(void *ptr, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result =
 					(sift_col_options(ptr)->vacuum_truncate)
-						? (sift_maint_space_rounds(ptr, NULL, DEBUG1,
+						? (sift_maint_space_rounds(ptr, DEBUG1,
 												   (uint64) RelationGetNumberOfBlocks((Relation) ptr) * BLCKSZ),
 						   0)
 						: 0);

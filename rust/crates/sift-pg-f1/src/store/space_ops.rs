@@ -10,7 +10,6 @@ use crate::store::space::{
     sift_f1s_store_truncate_try, sift_f1s_unlock_rel, sift_vacuum_rewrite_cap, space_budget_rs, worth,
 };
 use core::cell::Cell;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS};
@@ -219,12 +218,11 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
 }
 pub unsafe fn sift_rs_f1_space_budget(
     rel: *mut HostRel,
-    relocate_page: *const c_void,
     elevel: i32,
     budget: u64,
     freed_out: *mut u32,
 ) -> Result<(), SiftError> {
-    let freed = space_budget_rs(rel, relocate_page, elevel, budget)?;
+    let freed = space_budget_rs(rel, elevel, budget)?;
     unsafe { *freed_out = freed };
     Ok(())
 }
@@ -235,17 +233,11 @@ pub(crate) unsafe fn sift_rs_f1_cut_released(
 ) -> Result<(), SiftError> {
     SPACE_COPIED.with(|c| c.set(0));
     CUT_BUSY.with(|c| c.set(false));
-    let freed =
-        if online_cut_wanted(rel) { online_cut(rel, elevel)? } else { cut_locked(rel, ptr::null(), elevel, 0)? };
+    let freed = if online_cut_wanted(rel) { online_cut(rel, elevel)? } else { cut_locked(rel, elevel, 0)? };
     unsafe { *freed_out = freed };
     Ok(())
 }
-pub(crate) fn sift_rs_f1_space_rounds(
-    rel: *mut HostRel,
-    relocate_page: *const c_void,
-    elevel: i32,
-    mut budget: u64,
-) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_f1_space_rounds(rel: *mut HostRel, elevel: i32, mut budget: u64) -> Result<(), SiftError> {
     let nb0 = rel_nblocks(rel)?;
     budget = budget.min(u64::from(nb0) * (SIFT_BLCKSZ as u64));
     let quantum = SPACE_QUANTUM.max(budget / (SPACE_ROUNDS as u64));
@@ -253,7 +245,7 @@ pub(crate) fn sift_rs_f1_space_rounds(
     let res = (|| -> Result<(), SiftError> {
         let mut copied = 0u64;
         for _ in 0..SPACE_ROUNDS {
-            let freed = space_budget_rs(rel, relocate_page, elevel, budget.saturating_sub(copied).min(quantum))?;
+            let freed = space_budget_rs(rel, elevel, budget.saturating_sub(copied).min(quantum))?;
             let round_copied = SPACE_COPIED.with(Cell::get);
             copied += round_copied;
             let nb = rel_nblocks(rel)?;

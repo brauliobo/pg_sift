@@ -135,7 +135,6 @@ pg_call!(tomb_rewrite(
 ) => sift_table_pg_tomb_rewrite);
 pg_call!(recycle(
     in_relation: *mut sift_abi::HostRel,
-    relocatepage: *mut c_void,
     in_bool: bool,
     in_amount: u64,
     in_number: i32
