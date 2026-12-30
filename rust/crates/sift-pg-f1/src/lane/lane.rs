@@ -83,7 +83,7 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
 ) -> i32 {
     unsafe {
         let (pg, bef) = (crate::guard::opt_slice(page, SIFT_BLCKSZ), crate::guard::opt_slice(before, headlen));
-        fn delta(after: &[u8], before_opt: Option<&[u8]>, off: usize, cap: usize, out: &mut Vec<[u16; 2]>) {
+        fn delta(after: &[u8], before_opt: Option<&[u8]>, off: usize, cap: usize, out: &mut [[u16; 2]]) -> usize {
             let changed = |i: usize| -> bool {
                 let b = before_opt.map_or(0, |s| s[i]);
                 after[i] != b
@@ -114,29 +114,28 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
                         }
                     }
                 }
-                out.push([(off + i) as u16, (end - i) as u16]);
+                out[nf] = [(off + i) as u16, (end - i) as u16];
                 nf += 1;
                 i = end;
             }
+            nf
         }
-        let mut frags: Vec<[u16; 2]> = Vec::with_capacity(EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS);
-        delta(&pg[..headlen], Some(bef), 0, EDIT_HEAD_FRAGS, &mut frags);
+        let frags = crate::guard::opt_slice_mut(frag_out, EDIT_HEAD_FRAGS + 1 + EDIT_APPEND_FRAGS);
+        let mut n = delta(&pg[..headlen], Some(bef), 0, EDIT_HEAD_FRAGS, frags);
         if extra_len > 0 {
             if extra_off + extra_len <= usize::from(old_lower) {
                 let ex = crate::guard::opt_slice(extra, extra_len);
-                delta(&pg[extra_off..extra_off + extra_len], Some(ex), extra_off, 1, &mut frags);
+                n += delta(&pg[extra_off..extra_off + extra_len], Some(ex), extra_off, 1, &mut frags[n..]);
             } else {
-                frags.push([extra_off as u16, extra_len as u16]);
+                frags[n] = [extra_off as u16, extra_len as u16];
+                n += 1;
             }
         }
         if new_lower > old_lower {
             let (lo, hi) = (usize::from(old_lower), usize::from(new_lower));
-            delta(&pg[lo..hi], None, lo, EDIT_APPEND_FRAGS, &mut frags);
+            n += delta(&pg[lo..hi], None, lo, EDIT_APPEND_FRAGS, &mut frags[n..]);
         }
-        for (idx, f) in frags.iter().enumerate() {
-            *frag_out.add(idx) = *f;
-        }
-        frags.len() as i32
+        n as i32
     }
 }
 pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
