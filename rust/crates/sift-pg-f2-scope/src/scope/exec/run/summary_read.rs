@@ -35,6 +35,7 @@ use sift_host::SiftError;
 use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_key};
 
 const SCOPE_COL_LC_STR: i32 = 7;
+const SLC_FLT_ROLLUP_ARM: u8 = 5;
 
 unsafe fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
     match restype {
@@ -136,6 +137,9 @@ pub(super) unsafe fn build_lc_filters(
     let lc_filters = SpecView::new(sp).lc_filters();
     let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(lc_filters.len());
     for &lf in lc_filters {
+        if lf.op == SLC_FLT_ROLLUP_ARM {
+            continue;
+        }
         let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
             // SAFETY: `sp.lc_filter_vals` is a valid PG string list indexed by `lf.val_idx`.
             let (s_p, s_len) = unsafe { list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx)) };
@@ -183,7 +187,20 @@ pub unsafe fn list_cube_run(
             return Ok(false);
         };
         let gi = usize::from(sp.lc_group_idx);
-        if gi >= reader.groups.len() || !reader.groups[gi].is_complete() {
+        let spec_v = SpecView::new(sp);
+        let mut rollup_arms: Vec<(u8, u8)> = Vec::new();
+        for &lf in spec_v.lc_filters() {
+            if lf.op == SLC_FLT_ROLLUP_ARM {
+                rollup_arms.push((lf.val_idx as u8, lf.str_idx));
+            }
+        }
+        if gi >= reader.groups.len()
+            || !reader.groups[gi].is_complete()
+            || rollup_arms.iter().any(|&(agi, _)| {
+                usize::from(agi) >= reader.groups.len()
+                    || !reader.groups[usize::from(agi)].is_complete()
+            })
+        {
             st.inexact = true;
             st.fallback = c"list cube section is missing or incomplete".as_ptr();
             return Ok(false);
@@ -222,7 +239,6 @@ pub unsafe fn list_cube_run(
         } else {
             (i32::MIN, i32::MAX)
         };
-        let spec_v = SpecView::new(sp);
         let aggs_sl = spec_v.aggs();
         let naggs = aggs_sl.len();
         let mut aggs: Vec<LcAggDescC> = Vec::with_capacity(naggs);
@@ -257,6 +273,9 @@ pub unsafe fn list_cube_run(
             let pfg = pf_groups[gi];
             let mut val_nn_null_mask = 0u8;
             for &lf in spec_v.lc_filters() {
+                if lf.op == SLC_FLT_ROLLUP_ARM {
+                    continue;
+                }
                 if lf.op == SLC_FLT_VAL_NOT_NULL {
                     let vidx = usize::from(lf.str_idx);
                     if vidx >= 2 {
@@ -322,7 +341,7 @@ pub unsafe fn list_cube_run(
         };
         let bound = sp.key_given || sp.key_rel;
         if !clean && !w.empty {
-            if (reader.groups[gi].complete & 2) != 0 {
+            if !rollup_arms.is_empty() || (reader.groups[gi].complete & 2) != 0 {
                 st.inexact = true;
                 st.fallback = c"list cube lookup group requires clean summary".as_ptr();
                 return Ok(false);
@@ -349,6 +368,51 @@ pub unsafe fn list_cube_run(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
         let res = (|| -> Result<bool, SiftError> {
             let flts = build_lc_filters(sp, &dict);
+            let group_strs = spec_v.lc_group_strs();
+            let arms: Vec<(u8, u8)> = if rollup_arms.is_empty() {
+                vec![(sp.lc_group_idx, pf_str_mask)]
+            } else {
+                rollup_arms.clone()
+            };
+            let check_sub_overlap =
+                arms.iter().any(|&(_, m)| m == 0b011) && arms.iter().any(|&(_, m)| m == 0b001);
+            let arm_plans: Vec<(u8, u8, Vec<u8>, Vec<LcFilterDescC>)> = arms
+                .iter()
+                .map(|&(agi, amask)| {
+                    let gstrs: Vec<u8> = if rollup_arms.is_empty() {
+                        group_strs.to_vec()
+                    } else {
+                        group_strs
+                            .iter()
+                            .map(|&gs| if gs < 3 && (amask & (1u8 << gs)) != 0 { gs } else { 255 })
+                            .collect()
+                    };
+                    let aflts: Vec<LcFilterDescC> = if agi == sp.lc_group_idx {
+                        flts.clone()
+                    } else {
+                        let pg = &reader.groups[gi];
+                        let ag = &reader.groups[usize::from(agi)];
+                        flts.iter()
+                            .map(|f| {
+                                let mut c = *f;
+                                if f.op != SLC_FLT_VAL_NOT_NULL
+                                    && usize::from(f.str_idx) < usize::from(pg.nstr)
+                                {
+                                    let leaf = pg.str_leaf[usize::from(f.str_idx)];
+                                    if let Some(pos) = ag.str_leaf[..usize::from(ag.nstr)]
+                                        .iter()
+                                        .position(|&l| l == leaf)
+                                    {
+                                        c.str_idx = pos as u8;
+                                    }
+                                }
+                                c
+                            })
+                            .collect()
+                    };
+                    (agi, amask, gstrs, aflts)
+                })
+                .collect();
             let mut tab = ListCubeExecTable::new(naggs.max(1));
             if !w.empty {
                 let niter = if bound {
@@ -368,7 +432,6 @@ pub unsafe fn list_cube_run(
                         ke.scope_key
                     };
                     st.keys_read += 1;
-                    let group_strs = spec_v.lc_group_strs();
                     if need_elem {
                         let Ok(cells) = slc_read_key_cells(&reader, sk) else {
                             st.inexact = true;
@@ -389,21 +452,25 @@ pub unsafe fn list_cube_run(
                                     val_max: c.val_max,
                                 })
                                 .collect();
-                            let elem_args = FoldCellsArgs {
-                                scope_key: sk,
-                                cells: &lc_cells,
-                                lc_group_idx: sp.lc_group_idx,
-                                ranged: w.ranged,
-                                first_month: t_lo,
-                                last_month: t_hi,
-                                by_key: sp.by_key,
-                                by_month: sp.by_month,
-                                grain: st.time_grain,
-                                group_strs,
-                                filters: &flts,
-                                agg_descs: &aggs,
-                            };
-                            tab.fold_cells_ex(elem_args, is_day);
+                            for &(agi, _, ref agstrs, ref aflts) in &arm_plans {
+                                tab.fold_cells_ex(
+                                    FoldCellsArgs {
+                                        scope_key: sk,
+                                        cells: &lc_cells,
+                                        lc_group_idx: agi,
+                                        ranged: w.ranged,
+                                        first_month: t_lo,
+                                        last_month: t_hi,
+                                        by_key: sp.by_key,
+                                        by_month: sp.by_month,
+                                        grain: st.time_grain,
+                                        group_strs: agstrs,
+                                        filters: aflts,
+                                        agg_descs: &aggs,
+                                    },
+                                    is_day,
+                                );
+                            }
                         }
                     }
                     if need_pf {
@@ -412,23 +479,38 @@ pub unsafe fn list_cube_run(
                             return Ok(false);
                         };
                         if let Some(pk) = pf_opt {
-                            let pf_args = FoldPfCellsArgs {
-                                scope_key: sk,
-                                members: &pk.members,
-                                cells: &pk.cells,
-                                lc_group_idx: sp.lc_group_idx,
-                                str_mask: pf_str_mask,
-                                ranged: w.ranged,
-                                lo_day: t_lo,
-                                hi_day: t_hi,
-                                by_key: sp.by_key,
-                                by_month: sp.by_month,
-                                grain: st.time_grain,
-                                group_strs,
-                                filters: &flts,
-                                agg_descs: &aggs,
-                            };
-                            tab.fold_pf_cells(pf_args);
+                            let (ranged, by_key, by_month, grain) =
+                                (w.ranged, sp.by_key, sp.by_month, st.time_grain);
+                            for &(agi, amask, ref agstrs, ref aflts) in &arm_plans {
+                                if check_sub_overlap
+                                    && amask == 0b011
+                                    && pk.cells.iter().any(|c| {
+                                        c.group_idx == agi
+                                            && c.str_mask == 0b011
+                                            && (!ranged || (c.day >= t_lo && c.day <= t_hi))
+                                            && c.str_id[1] < 0
+                                    })
+                                {
+                                    st.inexact = true;
+                                    return Ok(false);
+                                }
+                                tab.fold_pf_cells(FoldPfCellsArgs {
+                                    scope_key: sk,
+                                    members: &pk.members,
+                                    cells: &pk.cells,
+                                    lc_group_idx: agi,
+                                    str_mask: amask,
+                                    ranged,
+                                    lo_day: t_lo,
+                                    hi_day: t_hi,
+                                    by_key,
+                                    by_month,
+                                    grain,
+                                    group_strs: agstrs,
+                                    filters: aflts,
+                                    agg_descs: &aggs,
+                                });
+                            }
                         }
                     }
                 }
@@ -454,7 +536,11 @@ pub unsafe fn list_cube_run(
                         &dict,
                     )?;
                 }
-            } else if !sp.by_key && !sp.by_month && sp.lc_ngroup_strs == 0 && !sp.grouped_const {
+            } else if !sp.by_key
+                && !sp.by_month
+                && (sp.lc_ngroup_strs == 0 || arms.iter().any(|&(_, m)| m == 0))
+                && !sp.grouped_const
+            {
                 let gk = LcGroupKeyC {
                     scope_key: 0,
                     bucket: 0,

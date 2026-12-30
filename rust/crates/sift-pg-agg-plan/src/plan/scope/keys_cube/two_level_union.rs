@@ -1,0 +1,941 @@
+use super::two_level::{
+    InnerCol, KIND_PERIOD, RTE_KIND_SUBQUERY, SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL, ST_CONST,
+    ST_OPEXPR, ST_VAR, addr_ptr, ptr_addr, query_plain_agg_shape, query_plain_select_shape,
+    resolve_sub_var, strip_oj_relids, two_level_summary_covered,
+};
+use super::two_level_arm::{DirectArmResult, compile_direct_arm};
+use super::two_level_outer::walk_outer_expr_ex;
+use super::two_level_periods::{extract_union_period_rows, walk_union_all_rtrefs};
+use crate::plan::abi::scope::{
+    CScopeListCubeFilter, CScopePlan, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C,
+};
+use crate::plan::scope::compile::{KIND_LC_STR, scope_col_slot};
+use crate::plan::scope::periods::period_rel_rows;
+use crate::plan::scope::pg as scope_pg;
+use crate::plan::scope::pg::{cat, nodes};
+use crate::plan::scope::pg_leaf::{
+    TryAuxCtx, bms_count, bms_is_member, expr_eq, lappend, list_len, list_make1, list_nth,
+    pg_alloc_typed, rel_at, rte_fetch, strip_relabel, tag,
+};
+use crate::plan::scope::plan_driver::{
+    sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan,
+};
+use crate::plan::scope::plan_path::emit::add_path_parts;
+use core::ffi::c_void;
+use sift_host::SiftError;
+use sift_pg_base::abi::consts::JOIN_LEFT;
+use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
+
+const ST_RTREF: u64 = 34;
+const ST_SETOP: u64 = 48;
+
+struct OuterAd {
+    ad_rti: i32,
+    ad_join_att: i16,
+    sub_join_att: i16,
+    rows: Vec<Vec<u64>>,
+    left_join: bool,
+}
+
+pub(super) struct MappedArm {
+    pub(super) root: *mut sift_abi::HostPlannerInfo,
+    pub(super) col_map: Vec<i16>,
+}
+
+struct LabelTable {
+    nperiods: usize,
+    cols: Vec<(u64, Vec<u64>)>,
+}
+
+impl LabelTable {
+    fn new(nperiods: usize) -> Self {
+        Self {
+            nperiods,
+            cols: Vec::new(),
+        }
+    }
+
+    fn add_or_find(
+        &mut self,
+        cand: *mut CScopePlan,
+        expr: u64,
+        vals: Vec<u64>,
+    ) -> Result<Option<i32>, SiftError> {
+        if vals.len() != self.nperiods {
+            return Ok(None);
+        }
+        for (i, (e, _)) in self.cols.iter().enumerate() {
+            if expr_eq(addr_ptr(*e), addr_ptr(expr))? {
+                return Ok(Some(scope_col_slot(KIND_PERIOD, i as i32)));
+            }
+        }
+        let idx = self.cols.len() as i32;
+        self.cols.push((expr, vals));
+        let slot = scope_col_slot(KIND_PERIOD, idx);
+        unsafe { sift_rs_scope_plan_add_col(cand, addr_ptr(expr), slot) };
+        Ok(Some(slot))
+    }
+
+    fn build_period_labels(&self) -> Result<u64, SiftError> {
+        let mut labels_list = 0u64;
+        for p in 0..self.nperiods {
+            let mut row = 0u64;
+            for (_, vals) in &self.cols {
+                row = lappend(row, vals[p])?;
+            }
+            labels_list = lappend(labels_list, row)?;
+        }
+        Ok(labels_list)
+    }
+}
+
+pub(super) fn eval_to_const(expr: u64) -> Result<Option<u64>, SiftError> {
+    let (t, bare) = strip_relabel(expr)?;
+    if t == ST_CONST {
+        return Ok(Some(bare));
+    }
+    let folded = ptr_addr(nodes::eval_const(addr_ptr(expr))?);
+    let (ft, fbare) = strip_relabel(folded)?;
+    if ft == ST_CONST {
+        Ok(Some(fbare))
+    } else {
+        Ok(None)
+    }
+}
+
+pub(super) fn extract_const_rows(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::PgNode,
+) -> Result<Option<Vec<Vec<u64>>>, SiftError> {
+    if list_len(scope_pg::relation_base(rel)?.1)? != 0 {
+        return Ok(None);
+    }
+    let vlists = period_rel_rows(root, rel)?;
+    if vlists != 0 {
+        let nr = list_len(vlists)?;
+        if !(1..=16).contains(&nr) {
+            return Ok(None);
+        }
+        let mut rows = Vec::with_capacity(nr as usize);
+        for i in 0..nr {
+            let rlist = list_nth(vlists, i)?;
+            let nc = list_len(rlist)?;
+            let mut row = Vec::with_capacity(nc.max(0) as usize);
+            for j in 0..nc {
+                let Some(c) = eval_to_const(list_nth(rlist, j)?)? else {
+                    return Ok(None);
+                };
+                row.push(c);
+            }
+            if row.is_empty() || rows.first().is_some_and(|f: &Vec<u64>| f.len() != row.len()) {
+                return Ok(None);
+            }
+            rows.push(row);
+        }
+        return Ok(Some(rows));
+    }
+    extract_union_period_rows(root, rel)
+}
+
+pub(super) fn non_resjunk_tlist(tlist: u64) -> Result<Vec<u64>, SiftError> {
+    let nt = list_len(tlist)?;
+    let mut out = Vec::with_capacity(nt.max(0) as usize);
+    for i in 0..nt {
+        let tf = nodes::target_entry_fields(list_nth(tlist, i)?)?;
+        if tf.1 == 0 {
+            out.push(tf.0);
+        }
+    }
+    Ok(out)
+}
+
+fn match_var_eq_pair(clause: u64, r1: i32, r2: i32) -> Result<Option<(i16, i16)>, SiftError> {
+    let (t, bare) = strip_relabel(clause)?;
+    if t != ST_OPEXPR {
+        return Ok(None);
+    }
+    let op = nodes::op_expr_fields(bare)?;
+    if list_len(op.0)? != 2 {
+        return Ok(None);
+    }
+    let (lt, lb) = strip_relabel(list_nth(op.0, 0)?)?;
+    let (rt, rb) = strip_relabel(list_nth(op.0, 1)?)?;
+    if lt != ST_VAR || rt != ST_VAR {
+        return Ok(None);
+    }
+    let lv = scope_pg::variable(lb, 0)?;
+    let rv = scope_pg::variable(rb, 0)?;
+    if lv[2] != 0 || rv[2] != 0 {
+        return Ok(None);
+    }
+    let (l_rti, l_att) = (lv[0] as i32, lv[1] as i16);
+    let (r_rti, r_att) = (rv[0] as i32, rv[1] as i16);
+    if l_att <= 0 || r_att <= 0 {
+        return Ok(None);
+    }
+    if l_rti == r1 && r_rti == r2 {
+        Ok(Some((l_att, r_att)))
+    } else if l_rti == r2 && r_rti == r1 {
+        Ok(Some((r_att, l_att)))
+    } else {
+        Ok(None)
+    }
+}
+
+fn detect_outer_ad_and_sub(
+    root: *mut sift_abi::HostPlannerInfo,
+    rels: u64,
+) -> Result<Option<(i32, Option<OuterAd>)>, SiftError> {
+    let n = bms_count(rels)?;
+    if n == 1 {
+        let sub_rti = unsafe { sift_pg_base::pg::ast::bms_iter(rels as *const _) }
+            .next()
+            .unwrap_or(-1);
+        let sub_rel = rel_at(root.cast(), sub_rti)?;
+        if sub_rel.is_null() || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
+            return Ok(None);
+        }
+        let rte = rte_fetch(root.cast(), sub_rti as u32)?;
+        if (scope_pg::range_entry(rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
+            return Ok(None);
+        }
+        return Ok(Some((sub_rti, None)));
+    }
+    if n != 2 {
+        return Ok(None);
+    }
+    let mut it = unsafe { sift_pg_base::pg::ast::bms_iter(rels as *const _) };
+    let a = it.next().unwrap_or(-1);
+    let b = it.next().unwrap_or(-1);
+    for swap in 0..2 {
+        let (ad_rti, sub_rti) = if swap == 0 { (a, b) } else { (b, a) };
+        let ad_rel = rel_at(root.cast(), ad_rti)?;
+        let sub_rel = rel_at(root.cast(), sub_rti)?;
+        if ad_rel.is_null() || sub_rel.is_null() {
+            continue;
+        }
+        let sub_rte = rte_fetch(root.cast(), sub_rti as u32)?;
+        if (scope_pg::range_entry(sub_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY
+            || list_len(scope_pg::relation_base(sub_rel)?.1)? != 0
+        {
+            continue;
+        }
+        let Some(rows) = extract_const_rows(root, ad_rel)? else {
+            continue;
+        };
+        let jinfo = scope_pg::planner_join_info(root.cast())?.1;
+        let nj = list_len(jinfo)?;
+        let left_join = if nj == 0 {
+            false
+        } else if nj == 1 {
+            let sj = nodes::specialjoininfo_jointype_fields(list_nth(jinfo, 0)?)?;
+            if sj.0 == JOIN_LEFT
+                && bms_count(sj.1)? == 1
+                && bms_is_member(sub_rti, sj.1)?
+                && bms_count(sj.2)? == 1
+                && bms_is_member(sub_rti, sj.2)?
+            {
+                true
+            } else {
+                continue;
+            }
+        } else {
+            continue;
+        };
+
+        let mut join_pair: Option<(i16, i16)> = None;
+        let mut bad_qual = false;
+        let sub_ji = scope_pg::relation_shape(sub_rel)?.2;
+        for ri in crate::plan::scope::pg_leaf::list_ptrs(sub_ji) {
+            let rinfo = nodes::restrict_info_fields(ri)?;
+            if let Some(pair) = match_var_eq_pair(rinfo.0, ad_rti, sub_rti)? {
+                if join_pair.is_some() {
+                    bad_qual = true;
+                    break;
+                }
+                join_pair = Some(pair);
+            } else {
+                bad_qual = true;
+                break;
+            }
+        }
+        if bad_qual {
+            continue;
+        }
+        if join_pair.is_none() && !left_join {
+            let ecs = scope_pg::planner_join_info(root.cast())?.0;
+            for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
+                let e0 = scope_pg::equivalence(ec, 0)?;
+                if (e0[0] & 1) != 0 {
+                    continue;
+                }
+                let mems = scope_pg::equivalence(ec, 1)?[1];
+                let (mut a_att, mut s_att) = (0i16, 0i16);
+                for em in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+                    let em_expr = scope_pg::equivalence(em, 2)?[0];
+                    let (t, bare) = strip_relabel(em_expr)?;
+                    if t != ST_VAR {
+                        continue;
+                    }
+                    let v = scope_pg::variable(bare, 0)?;
+                    if v[2] != 0 {
+                        continue;
+                    }
+                    if v[0] as i32 == ad_rti {
+                        a_att = v[1] as i16;
+                    } else if v[0] as i32 == sub_rti {
+                        s_att = v[1] as i16;
+                    }
+                }
+                if a_att > 0 && s_att > 0 {
+                    join_pair = Some((a_att, s_att));
+                    break;
+                }
+            }
+        }
+        let Some((ad_join_att, sub_join_att)) = join_pair else {
+            continue;
+        };
+        let ja = (ad_join_att - 1) as usize;
+        if rows.iter().any(|r| ja >= r.len()) {
+            continue;
+        }
+        let mut keys_ok = true;
+        for (i, r) in rows.iter().enumerate() {
+            if scope_pg::constant(r[ja], 0)?[0] != 0 {
+                keys_ok = false;
+                break;
+            }
+            for prev in &rows[..i] {
+                if expr_eq(addr_ptr(prev[ja]), addr_ptr(r[ja]))? {
+                    keys_ok = false;
+                    break;
+                }
+            }
+            if !keys_ok {
+                break;
+            }
+        }
+        if !keys_ok {
+            continue;
+        }
+        return Ok(Some((
+            sub_rti,
+            Some(OuterAd {
+                ad_rti,
+                ad_join_att,
+                sub_join_att,
+                rows,
+                left_join,
+            }),
+        )));
+    }
+    Ok(None)
+}
+
+fn try_unwrap_select_star(
+    root: *mut sift_abi::HostPlannerInfo,
+    col_map: &[i16],
+) -> Result<Option<(*mut sift_abi::HostPlannerInfo, Vec<i16>)>, SiftError> {
+    let parse = scope_pg::planner_query(root.cast())?.0;
+    if !query_plain_select_shape(parse, false)? {
+        return Ok(None);
+    }
+    let base = strip_oj_relids(root, ptr_addr(scope_pg::planner_query(root.cast())?.1))?;
+    if bms_count(base)? != 1 {
+        return Ok(None);
+    }
+    let child_rti = unsafe { sift_pg_base::pg::ast::bms_iter(base as *const _) }
+        .next()
+        .unwrap_or(-1);
+    let child_rel = rel_at(root.cast(), child_rti)?;
+    if child_rel.is_null() || list_len(scope_pg::relation_base(child_rel)?.1)? != 0 {
+        return Ok(None);
+    }
+    let child_rte = rte_fetch(root.cast(), child_rti as u32)?;
+    if (scope_pg::range_entry(child_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
+        return Ok(None);
+    }
+    let child_subroot: *mut sift_abi::HostPlannerInfo =
+        addr_ptr(scope_pg::relation_size(child_rel)?[3]);
+    if child_subroot.is_null() {
+        return Ok(None);
+    }
+    let exprs = non_resjunk_tlist(scope_pg::query_shape(parse)?[3])?;
+    let mut new_map = Vec::with_capacity(col_map.len());
+    for &att in col_map {
+        let Some(&e) = exprs.get((att - 1) as usize) else {
+            return Ok(None);
+        };
+        let (t, bare) = strip_relabel(e)?;
+        if t != ST_VAR {
+            return Ok(None);
+        }
+        let v = scope_pg::variable(bare, 0)?;
+        if v[0] as i32 != child_rti || v[2] != 0 || (v[1] as i16) <= 0 {
+            return Ok(None);
+        }
+        new_map.push(v[1] as i16);
+    }
+    Ok(Some((child_subroot, new_map)))
+}
+
+fn collect_setop_leaves(
+    root: *mut sift_abi::HostPlannerInfo,
+    node: u64,
+    col_map: &[i16],
+    out: &mut Vec<MappedArm>,
+) -> Result<bool, SiftError> {
+    walk_union_all_rtrefs(node, &mut |rti| {
+        if out.len() >= 8 {
+            return Ok(false);
+        }
+        let rel = rel_at(root.cast(), rti)?;
+        if rel.is_null() {
+            return Ok(false);
+        }
+        let subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(rel)?[3]);
+        if subroot.is_null() {
+            return Ok(false);
+        }
+        collect_arms_rec(subroot, col_map, out)
+    })
+}
+
+fn collect_arms_rec(
+    root: *mut sift_abi::HostPlannerInfo,
+    col_map: &[i16],
+    out: &mut Vec<MappedArm>,
+) -> Result<bool, SiftError> {
+    if out.len() >= 8 {
+        return Ok(false);
+    }
+    let parse = scope_pg::planner_query(root.cast())?.0;
+    if parse.is_null() || nodes::volatile(parse)? != 0 {
+        return Ok(false);
+    }
+    let setop = scope_pg::query_clauses(parse)?.0;
+    if !setop.is_null() {
+        return collect_setop_leaves(root, ptr_addr(setop), col_map, out);
+    }
+    if let Some((child_root, child_map)) = try_unwrap_select_star(root, col_map)? {
+        return collect_arms_rec(child_root, &child_map, out);
+    }
+    if !query_plain_agg_shape(root)? {
+        return Ok(false);
+    }
+    out.push(MappedArm {
+        root,
+        col_map: col_map.to_vec(),
+    });
+    Ok(true)
+}
+
+fn collect_pulled_up_union_arms(
+    root: *mut sift_abi::HostPlannerInfo,
+    parent_rti: i32,
+    col_map: &[i16],
+    out: &mut Vec<MappedArm>,
+) -> Result<bool, SiftError> {
+    if out.len() >= 8 {
+        return Ok(false);
+    }
+    let rtable = scope_pg::query_shape(scope_pg::planner_query(root.cast())?.0)?[1];
+    let nrt = list_len(rtable)?;
+    let mut found = 0usize;
+    for rti in 1..=nrt {
+        let app = crate::plan::host::inspect::append_rel(root.cast(), rti as u64);
+        if app.is_null() {
+            continue;
+        }
+        let a0 = crate::plan::host::rewrite::append_relation(app);
+        if a0[0] != parent_rti as u64 {
+            continue;
+        }
+        let child_rel = rel_at(root.cast(), rti)?;
+        if child_rel.is_null() {
+            return Ok(false);
+        }
+        let tv = a0[2];
+        let mut child_map = Vec::with_capacity(col_map.len());
+        for &att in col_map {
+            if att < 1 || i32::from(att) > list_len(tv)? {
+                return Ok(false);
+            }
+            let te = list_nth(tv, i32::from(att) - 1)?;
+            let (t, bare) = strip_relabel(te)?;
+            if t != ST_VAR {
+                return Ok(false);
+            }
+            let v = scope_pg::variable(bare, 0)?;
+            if v[0] as i32 != rti || v[2] != 0 || (v[1] as i16) <= 0 {
+                return Ok(false);
+            }
+            child_map.push(v[1] as i16);
+        }
+        let child_subroot: *mut sift_abi::HostPlannerInfo =
+            addr_ptr(scope_pg::relation_size(child_rel)?[3]);
+        if !child_subroot.is_null() {
+            if !collect_arms_rec(child_subroot, &child_map, out)? {
+                return Ok(false);
+            }
+        } else if !collect_pulled_up_union_arms(root, rti, &child_map, out)? {
+            return Ok(false);
+        }
+        found += 1;
+    }
+    Ok(found > 0)
+}
+
+fn subquery_output_ncols(root: *mut sift_abi::HostPlannerInfo) -> Result<usize, SiftError> {
+    let mut cur = root;
+    for _ in 0..16 {
+        let parse = scope_pg::planner_query(cur.cast())?.0;
+        if parse.is_null() {
+            return Ok(0);
+        }
+        let setop = scope_pg::query_clauses(parse)?.0;
+        if setop.is_null() {
+            return Ok(non_resjunk_tlist(scope_pg::query_shape(parse)?[3])?.len());
+        }
+        let mut node = ptr_addr(setop);
+        while tag(node)? == ST_SETOP {
+            node = nodes::setoperationstmt_op_fields(addr_ptr(node))?[1];
+            if node == 0 {
+                return Ok(0);
+            }
+        }
+        if tag(node)? != ST_RTREF {
+            return Ok(0);
+        }
+        let rti = nodes::rangetblref_rtindex(node)? as i32;
+        let rel = rel_at(cur.cast(), rti)?;
+        if rel.is_null() {
+            return Ok(0);
+        }
+        cur = addr_ptr(scope_pg::relation_size(rel)?[3]);
+        if cur.is_null() {
+            return Ok(0);
+        }
+    }
+    Ok(0)
+}
+
+fn merge_arm_cols(
+    arms: &[DirectArmResult],
+    sub_ncols: usize,
+) -> Result<Option<Vec<InnerCol>>, SiftError> {
+    if arms.is_empty() {
+        return Ok(None);
+    }
+    let mut merged = arms[0].cols.clone();
+    for col_i in 0..sub_ncols {
+        let mut sidx_seen: Option<u8> = None;
+        let mut all_const_null_or_str = true;
+        for a in arms {
+            match a.cols[col_i] {
+                InnerCol::LcStr(s) => {
+                    if let Some(prev) = sidx_seen {
+                        if prev != s {
+                            all_const_null_or_str = false;
+                            break;
+                        }
+                    } else {
+                        sidx_seen = Some(s);
+                    }
+                }
+                InnerCol::Const(c) if scope_pg::constant(c, 0)?[0] != 0 => {}
+                _ => {
+                    all_const_null_or_str = false;
+                    break;
+                }
+            }
+        }
+        if all_const_null_or_str && let Some(s) = sidx_seen {
+            merged[col_i] = InnerCol::LcStr(s);
+            continue;
+        }
+        for a in &arms[1..] {
+            let same = match (merged[col_i], a.cols[col_i]) {
+                (InnerCol::FactId, InnerCol::FactId)
+                | (InnerCol::MemberId, InnerCol::MemberId)
+                | (InnerCol::Period(_), InnerCol::Period(_))
+                | (InnerCol::Other, InnerCol::Other) => true,
+                (InnerCol::FactAvg(x), InnerCol::FactAvg(y)) => x == y,
+                (InnerCol::ElemCount { fclause: x }, InnerCol::ElemCount { fclause: y }) => x == y,
+                (InnerCol::Const(x), InnerCol::Const(y)) => expr_eq(addr_ptr(x), addr_ptr(y))?,
+                _ => false,
+            };
+            if !same {
+                merged[col_i] = InnerCol::Other;
+                break;
+            }
+        }
+    }
+    Ok(Some(merged))
+}
+
+pub(super) fn try_two_level_union_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+    if !query_plain_agg_shape(tc.root)? {
+        return Ok(false);
+    }
+    let rels = strip_oj_relids(tc.root, ptr_addr(unsafe { (*tc.semi).rels }))?;
+    let Some((sub_rti, outer_ad)) = detect_outer_ad_and_sub(tc.root, rels)? else {
+        return Ok(false);
+    };
+    let sub_rel = rel_at(tc.root.cast(), sub_rti)?;
+    let subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(sub_rel)?[3]);
+    let (sub_ncols, arms) = if !subroot.is_null() {
+        let nc = subquery_output_ncols(subroot)?;
+        if nc == 0 {
+            return Ok(false);
+        }
+        let init_map: Vec<i16> = (1..=nc as i16).collect();
+        let mut a = Vec::new();
+        if !collect_arms_rec(subroot, &init_map, &mut a)? || a.is_empty() {
+            return Ok(false);
+        }
+        (nc, a)
+    } else {
+        let rtable = scope_pg::query_shape(scope_pg::planner_query(tc.root.cast())?.0)?[1];
+        let nrt = list_len(rtable)?;
+        let mut nc = 0usize;
+        for rti in 1..=nrt {
+            let app = crate::plan::host::inspect::append_rel(tc.root.cast(), rti as u64);
+            if !app.is_null() {
+                let a0 = crate::plan::host::rewrite::append_relation(app);
+                if a0[0] == sub_rti as u64 {
+                    nc = list_len(a0[2])?.max(0) as usize;
+                    break;
+                }
+            }
+        }
+        if nc == 0 {
+            return Ok(false);
+        }
+        let init_map: Vec<i16> = (1..=nc as i16).collect();
+        let mut a = Vec::new();
+        if !collect_pulled_up_union_arms(tc.root, sub_rti, &init_map, &mut a)? || a.is_empty() {
+            return Ok(false);
+        }
+        (nc, a)
+    };
+
+    let Some(arm0) = (unsafe { compile_direct_arm(tc, &arms[0], 0, -1, sub_ncols)? }) else {
+        return Ok(false);
+    };
+    let mut compiled = vec![arm0];
+    let mut arms_ok = true;
+    for arm in arms.iter().skip(1) {
+        let Some(mut ar) = (unsafe {
+            compile_direct_arm(
+                tc,
+                arm,
+                compiled[0].cand.spec.summary_oid,
+                compiled[0].cand.spec.ord,
+                sub_ncols,
+            )?
+        }) else {
+            arms_ok = false;
+            break;
+        };
+        let same = ar.cand.spec.relid == compiled[0].cand.spec.relid
+            && ar.cand.spec.has_cover_probe == compiled[0].cand.spec.has_cover_probe
+            && ar.cand.spec.cover_scope_ix == compiled[0].cand.spec.cover_scope_ix
+            && ar.cand.spec.cover_key == compiled[0].cand.spec.cover_key
+            && ar.cand.spec.nperiods == compiled[0].cand.spec.nperiods
+            && expr_eq(ar.cand.key_expr.cast(), compiled[0].cand.key_expr.cast())?
+            && expr_eq(ar.cand.lo_exprs.cast(), compiled[0].cand.lo_exprs.cast())?
+            && expr_eq(ar.cand.hi_exprs.cast(), compiled[0].cand.hi_exprs.cast())?
+            && expr_eq(ar.cand.lo_strats.cast(), compiled[0].cand.lo_strats.cast())?
+            && expr_eq(ar.cand.hi_strats.cast(), compiled[0].cand.hi_strats.cast())?;
+        let _ = crate::plan::host::scope::summary::scope_close((&raw mut ar.cand).cast());
+        if !same {
+            arms_ok = false;
+            break;
+        }
+        compiled.push(ar);
+    }
+    if !arms_ok {
+        let _ = crate::plan::host::scope::summary::scope_close((&raw mut compiled[0].cand).cast());
+        return Ok(false);
+    }
+
+    // Verify period alignment between `arm0` and `outer_ad` (if present).
+    let nperiods = compiled[0].cand.spec.nperiods.max(0) as usize;
+    if let Some(ref ad) = outer_ad {
+        if nperiods == 0 || ad.rows.len() != nperiods || compiled[0].period_rows.len() != nperiods {
+            let _ =
+                crate::plan::host::scope::summary::scope_close((&raw mut compiled[0].cand).cast());
+            return Ok(false);
+        }
+        let arm0_exprs = non_resjunk_tlist(
+            scope_pg::query_shape(scope_pg::planner_query(arms[0].root.cast())?.0)?[3],
+        )?;
+        let arm0_att = arms[0].col_map[(ad.sub_join_att - 1) as usize];
+        let Some(&pe) = arm0_exprs.get((arm0_att - 1) as usize) else {
+            let _ =
+                crate::plan::host::scope::summary::scope_close((&raw mut compiled[0].cand).cast());
+            return Ok(false);
+        };
+        let (pt, pbare) = strip_relabel(pe)?;
+        if pt != ST_VAR {
+            let _ =
+                crate::plan::host::scope::summary::scope_close((&raw mut compiled[0].cand).cast());
+            return Ok(false);
+        }
+        let pv = scope_pg::variable(pbare, 0)?;
+        let p_att = pv[1] as i16;
+        if pv[0] != compiled[0].period_rel_rti || pv[2] != 0 || p_att <= 0 {
+            let _ =
+                crate::plan::host::scope::summary::scope_close((&raw mut compiled[0].cand).cast());
+            return Ok(false);
+        }
+        let pa = (p_att - 1) as usize;
+        let ja = (ad.ad_join_att - 1) as usize;
+        for i in 0..nperiods {
+            if pa >= compiled[0].period_rows[i].len()
+                || !expr_eq(
+                    addr_ptr(compiled[0].period_rows[i][pa]),
+                    addr_ptr(ad.rows[i][ja]),
+                )?
+            {
+                let _ = crate::plan::host::scope::summary::scope_close(
+                    (&raw mut compiled[0].cand).cast(),
+                );
+                return Ok(false);
+            }
+        }
+    }
+
+    let mut union_inner_mask = 0u8;
+    let mut seen_masks = 0u16;
+    let val_nn_mask = compiled[0].val_nn_mask;
+    for ac in &compiled {
+        let bit = 1u16 << ac.inner_mask;
+        if (seen_masks & bit) != 0 || ac.val_nn_mask != val_nn_mask {
+            let _ =
+                crate::plan::host::scope::summary::scope_close((&raw mut compiled[0].cand).cast());
+            return Ok(false);
+        }
+        seen_masks |= bit;
+        union_inner_mask |= ac.inner_mask;
+    }
+    let Some(merged_cols) = merge_arm_cols(&compiled, sub_ncols)? else {
+        let _ = crate::plan::host::scope::summary::scope_close((&raw mut compiled[0].cand).cast());
+        return Ok(false);
+    };
+
+    let has_overall_arm = compiled.iter().any(|ac| ac.inner_mask == 0);
+    let arm_specs: Vec<(u8, u8)> = compiled.iter().map(|ac| (ac.gi, ac.inner_mask)).collect();
+    let arm0_period_col_atts = compiled[0].period_col_atts.clone();
+    let arm0_period_rows = compiled[0].period_rows.clone();
+    let mut cand = compiled.swap_remove(0).cand;
+    if arm_specs.len() > 1 {
+        if usize::from(cand.spec.lc_nfilters) + arm_specs.len() > SCOPE_MAX_LC_FILTERS_C {
+            let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+            return Ok(false);
+        }
+        for &(agi, amask) in &arm_specs {
+            let fidx = cand.spec.lc_nfilters as usize;
+            cand.spec.lc_filters[fidx] = CScopeListCubeFilter {
+                str_idx: amask,
+                op: SLC_FLT_ROLLUP_ARM,
+                is_where: 0,
+                val_idx: i16::from(agi),
+            };
+            cand.spec.lc_nfilters += 1;
+        }
+    }
+
+    // Compile outer GROUP BY and targetList against `tc.root`.
+    let mut labels = LabelTable::new(nperiods);
+    let outer_r6 = scope_pg::planner_query(tc.root.cast())?;
+    let outer_tl = scope_pg::query_shape(outer_r6.0)?[3];
+    let ong = list_len(ptr_addr(outer_r6.2))?;
+    let mut outer_mask = 0u8;
+    let mut grp_ok = true;
+    for gi in 0..ong {
+        let gexpr = cat::sort_expression(list_nth(ptr_addr(outer_r6.2), gi)?, outer_tl)?;
+        let gaddr = ptr_addr(gexpr);
+        if eval_to_const(gaddr)?.is_some() {
+            continue;
+        }
+        if let Some(ic) = resolve_sub_var(gaddr, sub_rti as u64, &merged_cols)? {
+            match ic {
+                InnerCol::LcStr(sidx) => {
+                    let Some(slot) = lc_assign_group_slot(
+                        &mut cand.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR],
+                        &mut cand.spec.lc_ngroup_strs,
+                        sidx,
+                    ) else {
+                        grp_ok = false;
+                        break;
+                    };
+                    unsafe {
+                        sift_rs_scope_plan_add_col(
+                            &mut cand,
+                            gexpr,
+                            scope_col_slot(KIND_LC_STR, slot),
+                        );
+                    }
+                    outer_mask |= 1u8 << sidx;
+                }
+                InnerCol::Period(pcol) => {
+                    if nperiods == 0 {
+                        grp_ok = false;
+                        break;
+                    }
+                    if outer_ad.is_none() {
+                        unsafe { sift_rs_scope_plan_add_col(&mut cand, gexpr, pcol) };
+                    } else {
+                        let (_, bare) = strip_relabel(gaddr)?;
+                        let att = scope_pg::variable(bare, 0)?[1] as i16;
+                        let pa = arm0_period_col_atts
+                            .get((att - 1) as usize)
+                            .copied()
+                            .unwrap_or(0);
+                        if pa <= 0 || arm0_period_rows.iter().any(|r| (pa - 1) as usize >= r.len())
+                        {
+                            grp_ok = false;
+                            break;
+                        }
+                        let vals: Vec<u64> =
+                            arm0_period_rows.iter().map(|r| r[(pa - 1) as usize]).collect();
+                        if labels.add_or_find(&mut cand, gaddr, vals)?.is_none() {
+                            grp_ok = false;
+                            break;
+                        }
+                    }
+                }
+                InnerCol::Const(c) if nperiods > 0 => {
+                    if labels
+                        .add_or_find(&mut cand, gaddr, vec![c; nperiods])?
+                        .is_none()
+                    {
+                        grp_ok = false;
+                        break;
+                    }
+                }
+                _ => {
+                    grp_ok = false;
+                    break;
+                }
+            }
+            continue;
+        }
+        if let Some(ref ad) = outer_ad {
+            let (t, bare) = strip_relabel(gaddr)?;
+            if t == ST_VAR {
+                let v = scope_pg::variable(bare, 0)?;
+                let att = v[1] as i16;
+                if v[0] as i32 == ad.ad_rti && v[2] == 0 && att >= 1 {
+                    let ci = (att - 1) as usize;
+                    if ad.rows.iter().all(|r| ci < r.len()) {
+                        let vals: Vec<u64> = ad.rows.iter().map(|r| r[ci]).collect();
+                        if labels.add_or_find(&mut cand, gaddr, vals)?.is_none() {
+                            grp_ok = false;
+                            break;
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        grp_ok = false;
+        break;
+    }
+
+    let mut where_mask = 0u8;
+    for f in 0..usize::from(cand.spec.lc_nfilters) {
+        let flt = cand.spec.lc_filters[f];
+        if flt.is_where != 0
+            && flt.op != SLC_FLT_VAL_NOT_NULL
+            && flt.op != SLC_FLT_ROLLUP_ARM
+            && flt.str_idx < 3
+        {
+            where_mask |= 1u8 << flt.str_idx;
+        }
+    }
+    if !grp_ok || (outer_mask | where_mask) != union_inner_mask {
+        let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+        return Ok(false);
+    }
+
+    let out_exprs = nodes::pathtarget_exprs(scope_pg::relation_paths(tc.out)?.0)?;
+    let mut out_ok = true;
+    for ei in 0..list_len(out_exprs)? {
+        let expr = list_nth(out_exprs, ei)?;
+        let ok = unsafe {
+            walk_outer_expr_ex(
+                &mut cand,
+                expr,
+                sub_rti as u64,
+                &merged_cols,
+                val_nn_mask,
+                &mut |var_node| {
+                    if nperiods > 0
+                        && let Some(InnerCol::Const(c)) =
+                            resolve_sub_var(var_node, sub_rti as u64, &merged_cols)?
+                    {
+                        return Ok(labels
+                            .add_or_find(&mut cand, var_node, vec![c; nperiods])?
+                            .is_some());
+                    }
+                    if let Some(ref ad) = outer_ad {
+                        let (t, bare) = strip_relabel(var_node)?;
+                        if t == ST_VAR {
+                            let v = scope_pg::variable(bare, 0)?;
+                            let att = v[1] as i16;
+                            if v[0] as i32 == ad.ad_rti && v[2] == 0 && att >= 1 {
+                                let ci = (att - 1) as usize;
+                                if ad.rows.iter().all(|r| ci < r.len()) {
+                                    let vals: Vec<u64> = ad.rows.iter().map(|r| r[ci]).collect();
+                                    return Ok(labels
+                                        .add_or_find(&mut cand, var_node, vals)?
+                                        .is_some());
+                                }
+                            }
+                        }
+                    }
+                    Ok(false)
+                },
+            )?
+        };
+        if !ok {
+            out_ok = false;
+            break;
+        }
+    }
+    if !out_ok || cand.spec.naggs == 0 {
+        let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+        return Ok(false);
+    }
+    if !two_level_summary_covered(&cand)? {
+        let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+        return Ok(false);
+    }
+
+    if !labels.cols.is_empty() {
+        cand.spec.period_labels = addr_ptr(labels.build_period_labels()?);
+        cand.spec.nlabels = labels.cols.len() as i32;
+    }
+    let left_join = outer_ad.as_ref().is_some_and(|ad| ad.left_join);
+    if left_join && has_overall_arm {
+        cand.spec.grouped_const = false;
+    }
+    cand.root = tc.root;
+    unsafe {
+        sift_rs_scope_plan_order_target_plan(&mut cand, addr_ptr(out_exprs));
+        let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
+        sift_pg_base::guard::copy_opt(&cand, copy, 1);
+        add_path_parts(
+            list_make1(ptr_addr(copy.cast::<c_void>()))?,
+            tc.input_rel,
+            tc.out,
+            tc.extra,
+        )?;
+        let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
+    }
+    Ok(true)
+}

@@ -77,6 +77,9 @@ pub fn drive_upper_paths<H: ScopePlanHost>(host: &mut H) {
             has_why = host.take_pair_why();
         }
     }
+    if host.try_multi_rel_strategies() {
+        return;
+    }
     if has_why {
         host.refuse_why();
     }

@@ -752,7 +752,38 @@ pub(crate) fn subquery_scope_upper_paths(
     output_rel: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    if read::relopt_subroot(input_rel).is_null() {
+    let mut ok = !read::relopt_subroot(input_rel).is_null();
+    if !ok {
+        let ir0 = nodes::relation(input_rel.cast());
+        let kind = ((ir0[0] >> 16) & 0xFF) as u32;
+        let relids = ir0[1] as usize as *mut sift_abi::PgNode;
+        if kind == RELOPT_JOINREL
+            && !relids.is_null()
+            && !relids_have_index_fast(root, relids)?
+        {
+            let words = unsafe { sift_pg_sys::pg_bitmap_words(relids.cast()) };
+            let wbits = core::mem::size_of_val(&words[0]) * 8;
+            'outer: for (wi, &w) in words.iter().enumerate() {
+                let mut rem = w;
+                while rem != 0 {
+                    let bit = rem.trailing_zeros() as usize;
+                    rem &= rem - 1;
+                    let rti = (wi * wbits + bit) as u64;
+                    let Ok(brel) = catalog::base_rel(root, rti) else {
+                        continue;
+                    };
+                    if !brel.is_null()
+                        && (!read::relopt_subroot(brel).is_null()
+                            || (nodes::rte(catalog::planner_rte(rti, root)?)[0] & 0xF) == 2)
+                    {
+                        ok = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+    }
+    if !ok {
         return Ok(());
     }
     for i in 0..sift_store_ops_count() {

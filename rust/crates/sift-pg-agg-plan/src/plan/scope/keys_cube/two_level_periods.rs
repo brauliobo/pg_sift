@@ -1,13 +1,16 @@
-use super::two_level::{RTE_KIND_SUBQUERY, ST_CONST, ST_OPEXPR, addr_ptr, ptr_addr};
+use super::two_level::{
+    RTE_KIND_SUBQUERY, ST_CONST, ST_OPEXPR, addr_ptr, ptr_addr, query_plain_select_shape,
+};
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::matching::pairs::cte_query;
+use crate::plan::scope::periods::period_rel_rows;
 use crate::plan::scope::periods::window::compile_window_qual;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    bms_is_member, expr_eq, lappend, list_concat, list_len, list_nth, list_nth_int,
-    pg_alloc_typed, rte_fetch, strip_relabel, tag,
+    bms_is_member, expr_eq, lappend, list_concat, list_len, list_nth, list_nth_int, pg_alloc_typed,
+    rel_at, rte_fetch, strip_relabel, tag,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -25,94 +28,113 @@ fn append_list_copy(base: u64, extra: u64) -> Result<u64, SiftError> {
     list_concat(out, extra)
 }
 
-fn collect_union_const_rows(
-    q: *mut sift_abi::PgNode,
-    n: u64,
-    rows: &mut Vec<Vec<u64>>,
-) -> Result<bool, SiftError> {
-    if n == 0 || rows.len() >= 16 {
+pub(super) fn walk_union_all_rtrefs<F>(n: u64, on_rti: &mut F) -> Result<bool, SiftError>
+where
+    F: FnMut(i32) -> Result<bool, SiftError>,
+{
+    if n == 0 {
         return Ok(false);
     }
     let t = tag(n)?;
     if t == ST_SETOP {
         let so = nodes::setoperationstmt_op_fields(addr_ptr(n))?;
-        // Require UNION ALL: bit 0 = SETOP_UNION, bit 1 = all.
         if (so[0] & 3) != 3 {
             return Ok(false);
         }
-        return Ok(collect_union_const_rows(q, so[1], rows)?
-            && collect_union_const_rows(q, so[2], rows)?);
+        return Ok(walk_union_all_rtrefs(so[1], on_rti)? && walk_union_all_rtrefs(so[2], on_rti)?);
     }
     if t != ST_RTREF {
         return Ok(false);
     }
-    let rti = nodes::rangetblref_rtindex(n)? as i32;
-    let rtable = scope_pg::query_shape(q)?[1];
-    if rti < 1 || rti > list_len(rtable)? {
-        return Ok(false);
+    on_rti(nodes::rangetblref_rtindex(n)? as i32)
+}
+
+pub(super) fn find_period_rel(
+    subroot: *mut sift_abi::HostPlannerInfo,
+    rem: u64,
+) -> Result<Option<(*mut sift_abi::PgNode, Option<Vec<Vec<u64>>>)>, SiftError> {
+    let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
+    let mut union_rows: Option<Vec<Vec<u64>>> = None;
+    for pr in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
+        let rel = rel_at(subroot.cast(), pr)?;
+        if !rel.is_null() {
+            if period_rel_rows(subroot, rel)? > 0 {
+                if !period_rel.is_null() {
+                    return Ok(None);
+                }
+                period_rel = rel;
+            } else if let Some(urows) = extract_union_period_rows(subroot, rel)? {
+                if !period_rel.is_null() {
+                    return Ok(None);
+                }
+                period_rel = rel;
+                union_rows = Some(urows);
+            }
+        }
     }
-    let rte: *mut sift_abi::PgNode = addr_ptr(list_nth(rtable, rti - 1)?);
-    let r0 = scope_pg::range_entry(rte)?;
-    if (r0.0 & 0xF) != RTE_KIND_SUBQUERY || (r0.0 & (256 | 32 | 16)) != 0 || r0.1 == 0 {
-        return Ok(false);
+    if period_rel.is_null() {
+        Ok(None)
+    } else {
+        Ok(Some((period_rel, union_rows)))
     }
-    let arm: *mut sift_abi::PgNode = addr_ptr(r0.1);
-    let feat = scope_pg::query_features(arm)?;
-    let clauses = scope_pg::query_clauses(arm)?;
-    let lim = scope_pg::query_limits(arm)?;
-    // Plain constant SELECT: no aggs, windows, SRFs, RLS, sublinks, CTEs,
-    // grouping, having, setop, limit/offset, rowMarks.
-    if (feat.0 & ((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6))) != 0
-        || feat.1 != 0
-        || feat.2 != 0
-        || feat.3 != 0
-        || !clauses.0.is_null()
-        || !clauses.1.is_null()
-        || !clauses.2.is_null()
-        || lim.0 != 0
-        || lim.1 != 0
-        || lim.3 != 0
-    {
-        return Ok(false);
-    }
-    let shape = scope_pg::query_shape(arm)?;
-    if shape[2] != 0 {
-        let fl = nodes::fromexpr_fromlist_fields(shape[2])?;
-        if !fl.0.is_null() || !fl.1.is_null() {
+}
+
+fn collect_union_const_rows(
+    q: *mut sift_abi::PgNode,
+    n: u64,
+    rows: &mut Vec<Vec<u64>>,
+) -> Result<bool, SiftError> {
+    walk_union_all_rtrefs(n, &mut |rti| {
+        if rows.len() >= 16 {
             return Ok(false);
         }
-    }
-    let tlist = shape[3];
-    let nt = list_len(tlist)?;
-    let mut row = Vec::with_capacity(nt.max(0) as usize);
-    for i in 0..nt {
-        let te = list_nth(tlist, i)?;
-        let tf = nodes::target_entry_fields(te)?;
-        if tf.1 != 0 {
-            continue;
+        let rtable = scope_pg::query_shape(q)?[1];
+        if rti < 1 || rti > list_len(rtable)? {
+            return Ok(false);
         }
-        let (et, bare) = strip_relabel(tf.0)?;
-        if et == ST_CONST {
-            row.push(bare);
-        } else {
-            let folded = ptr_addr(nodes::eval_const(addr_ptr(tf.0))?);
-            let (ft, fbare) = strip_relabel(folded)?;
-            if ft != ST_CONST {
+        let rte: *mut sift_abi::PgNode = addr_ptr(list_nth(rtable, rti - 1)?);
+        let r0 = scope_pg::range_entry(rte)?;
+        if (r0.0 & 0xF) != RTE_KIND_SUBQUERY || (r0.0 & (256 | 32 | 16)) != 0 || r0.1 == 0 {
+            return Ok(false);
+        }
+        let arm: *mut sift_abi::PgNode = addr_ptr(r0.1);
+        if !query_plain_select_shape(arm, true)? {
+            return Ok(false);
+        }
+        let shape = scope_pg::query_shape(arm)?;
+        if shape[2] != 0 {
+            let fl = nodes::fromexpr_fromlist_fields(shape[2])?;
+            if !fl.0.is_null() || !fl.1.is_null() {
                 return Ok(false);
             }
-            row.push(fbare);
         }
-    }
-    if row.is_empty() {
-        return Ok(false);
-    }
-    if let Some(first) = rows.first()
-        && first.len() != row.len()
-    {
-        return Ok(false);
-    }
-    rows.push(row);
-    Ok(true)
+        let tlist = shape[3];
+        let nt = list_len(tlist)?;
+        let mut row = Vec::with_capacity(nt.max(0) as usize);
+        for i in 0..nt {
+            let te = list_nth(tlist, i)?;
+            let tf = nodes::target_entry_fields(te)?;
+            if tf.1 != 0 {
+                continue;
+            }
+            let (et, bare) = strip_relabel(tf.0)?;
+            if et == ST_CONST {
+                row.push(bare);
+            } else {
+                let folded = ptr_addr(nodes::eval_const(addr_ptr(tf.0))?);
+                let (ft, fbare) = strip_relabel(folded)?;
+                if ft != ST_CONST {
+                    return Ok(false);
+                }
+                row.push(fbare);
+            }
+        }
+        if row.is_empty() || rows.first().is_some_and(|first| first.len() != row.len()) {
+            return Ok(false);
+        }
+        rows.push(row);
+        Ok(true)
+    })
 }
 
 /// Extract constant rows from a `UNION ALL` period relation (`RTE_SUBQUERY` or

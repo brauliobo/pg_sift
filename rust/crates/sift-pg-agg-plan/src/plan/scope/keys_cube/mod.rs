@@ -3,11 +3,17 @@ pub mod keys;
 #[cfg(feature = "host-pg")]
 mod two_level;
 #[cfg(feature = "host-pg")]
+mod two_level_arm;
+#[cfg(feature = "host-pg")]
 mod two_level_lookup;
+#[cfg(feature = "host-pg")]
+mod two_level_mat_cte;
 #[cfg(feature = "host-pg")]
 mod two_level_outer;
 #[cfg(feature = "host-pg")]
 mod two_level_periods;
+#[cfg(feature = "host-pg")]
+mod two_level_union;
 use crate::guard;
 use crate::plan::abi::scope::{
     CScopeListCubeFilter, CScopePlan, CSiftScopeLeg, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_COLS_C,

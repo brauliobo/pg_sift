@@ -2,7 +2,9 @@ use super::lc_var_col_idx;
 use super::two_level::{
     RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr,
 };
-use crate::plan::abi::scope::CScopePlan;
+use crate::plan::abi::scope::{
+    CScopeLookupKey, CScopeLookupRel, CScopePlan, SCOPE_LOOKUP_MAX_KEYS_C,
+};
 use crate::plan::consts::{F_JSONB_EXISTS, OID_TEXT};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
@@ -26,7 +28,7 @@ pub(super) struct LookupRels {
     pub(super) lmap_rti: i32,
 }
 
-fn outer_join_ok_for_lookup(
+pub(super) fn outer_join_ok_for_lookup(
     subroot: *mut sift_abi::HostPlannerInfo,
     lmap_rti: i32,
 ) -> Result<bool, SiftError> {
@@ -49,20 +51,31 @@ fn outer_join_ok_for_lookup(
     Ok(saw_lmap_left)
 }
 
-/// Detect `(entity_rel, lmap_rel)` for a `list_lookup` two-level query inside `subroot`.
-pub(super) fn detect_lookup_rels(
-    subroot: *mut sift_abi::HostPlannerInfo,
-    lc_rel: *mut sift_abi::PgNode,
-    rem: u64,
-) -> Result<Option<LookupRels>, SiftError> {
-    let lc_base = scope_pg::relation_base(lc_rel)?;
-    let lc_rti = lc_base.0 as i32;
-    let lc_lat = lc_base.2;
+pub(super) fn make_lookup_rel_slot(entity_rel: *mut sift_abi::PgNode) -> CScopeLookupRel {
+    let empty_key = CScopeLookupKey {
+        kind: 0,
+        dim: 0,
+        r#type: 0,
+        coll: 0,
+        pk_att: 0,
+        fk_att: 0,
+        opno: 0,
+        ec: ptr::null(),
+    };
+    CScopeLookupRel {
+        rel: entity_rel.cast(),
+        left: false,
+        nkeys: 0,
+        keys: [empty_key; SCOPE_LOOKUP_MAX_KEYS_C],
+    }
+}
 
-    // 1. Find lateral LEFT JOIN LIMIT 1 subquery (`lmap_rel`) referencing `lc_rel`.
-    let mut lmap_rel: *mut sift_abi::PgNode = ptr::null_mut();
-    let mut lmap_rti = 0i32;
-    let mut lmap_lat = 0u64;
+pub(super) fn find_lmap_subquery(
+    subroot: *mut sift_abi::HostPlannerInfo,
+    lc_rti: i32,
+    rem: u64,
+) -> Result<Option<(*mut sift_abi::PgNode, i32, u64)>, SiftError> {
+    let mut found: Option<(*mut sift_abi::PgNode, i32, u64)> = None;
     for r in unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) } {
         let rel = rel_at(subroot.cast(), r)?;
         if rel.is_null() {
@@ -70,7 +83,6 @@ pub(super) fn detect_lookup_rels(
         }
         let rte = rte_fetch(subroot.cast(), r as u32)?;
         let r0 = scope_pg::range_entry(rte)?;
-        // Lateral RTE_SUBQUERY without security quals/barriers.
         if (r0.0 & 0xF) != RTE_KIND_SUBQUERY || (r0.0 & 16) == 0 || (r0.0 & (32 | 256)) != 0 {
             continue;
         }
@@ -87,14 +99,28 @@ pub(super) fn detect_lookup_rels(
         if q.is_null() || scope_pg::query_limits(q)?.0 == 0 {
             continue;
         }
-        if !lmap_rel.is_null() {
+        if found.is_some() {
             return Ok(None);
         }
-        lmap_rel = rel;
-        lmap_rti = r;
-        lmap_lat = rb.2;
+        found = Some((rel, r, rb.2));
     }
-    if lmap_rel.is_null() || !outer_join_ok_for_lookup(subroot, lmap_rti)? {
+    Ok(found)
+}
+
+/// Detect `(entity_rel, lmap_rel)` for a `list_lookup` two-level query inside `subroot`.
+pub(super) fn detect_lookup_rels(
+    subroot: *mut sift_abi::HostPlannerInfo,
+    lc_rel: *mut sift_abi::PgNode,
+    rem: u64,
+) -> Result<Option<LookupRels>, SiftError> {
+    let lc_base = scope_pg::relation_base(lc_rel)?;
+    let lc_rti = lc_base.0 as i32;
+    let lc_lat = lc_base.2;
+
+    let Some((lmap_rel, lmap_rti, lmap_lat)) = find_lmap_subquery(subroot, lc_rti, rem)? else {
+        return Ok(None);
+    };
+    if !outer_join_ok_for_lookup(subroot, lmap_rti)? {
         return Ok(None);
     }
 
@@ -263,17 +289,18 @@ pub(super) fn match_lookup_case_str(
     Ok(Some(sidx as u8))
 }
 
-/// Verify that `p.pairs` is semi-joined to `p.fact` when `subroot` also carries
-/// the `JOIN_LEFT` to `lk.lmap_rti` (which `sift_agg_scope_pairs_joined` rejects).
-pub(super) fn pairs_joined_for_lookup(p: *mut CScopePlan, lk: LookupRels) -> Result<bool, SiftError> {
+pub(super) fn pairs_joined_for_lmap_rti(
+    p: *mut CScopePlan,
+    lmap_rti: i32,
+    require_semi: bool,
+) -> Result<bool, SiftError> {
     let pl = unsafe { &mut *p };
-    let f_id = scope_pg::relation_base(pl.fact.cast())?.0 as i32;
     let p_id = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
     let jinfo = scope_pg::planner_join_info(pl.root.cast())?.1;
     let mut has_semi = false;
     for item in crate::plan::scope::pg_leaf::list_ptrs(jinfo) {
         let sj = nodes::specialjoininfo_jointype_fields(item)?;
-        if sj.0 == JOIN_LEFT && bms_count(sj.2)? == 1 && bms_is_member(lk.lmap_rti, sj.2)? {
+        if sj.0 == JOIN_LEFT && bms_count(sj.2)? == 1 && bms_is_member(lmap_rti, sj.2)? {
             continue;
         }
         if sj.0 == JOIN_SEMI && bms_is_member(p_id, sj.1)? {
@@ -285,12 +312,41 @@ pub(super) fn pairs_joined_for_lookup(p: *mut CScopePlan, lk: LookupRels) -> Res
         }
         return Ok(false);
     }
-    let _ = f_id;
     let jt = scope_pg::query_shape(scope_pg::planner_query(pl.root.cast())?.0)?[2];
     let ws = crate::plan::scope::matching::pairs::written_semi(jt, p_id as u32)?;
     pl.semi = has_semi;
     pl.written_once = has_semi || ws;
-    Ok(has_semi || ws)
+    Ok(!require_semi || has_semi || ws)
+}
+
+/// Verify that `p.pairs` is semi-joined to `p.fact` when `subroot` also carries
+/// the `JOIN_LEFT` to `lk.lmap_rti` (which `sift_agg_scope_pairs_joined` rejects).
+pub(super) fn pairs_joined_for_lookup(p: *mut CScopePlan, lk: LookupRels) -> Result<bool, SiftError> {
+    pairs_joined_for_lmap_rti(p, lk.lmap_rti, true)
+}
+
+pub(super) fn verify_lmap_not_null_filter(
+    p: *const CScopePlan,
+    fact_rti: u64,
+    lmap_rel: *mut sift_abi::PgNode,
+    lmap_rti: u64,
+) -> Result<bool, SiftError> {
+    let lji = scope_pg::relation_shape(lmap_rel)?.2;
+    for ri in crate::plan::scope::pg_leaf::list_ptrs(lji) {
+        let rinfo = nodes::restrict_info_fields(ri)?;
+        let (t, bare) = strip_relabel(rinfo.0)?;
+        if t == ST_NULLTEST {
+            let nt = nodes::nulltest_arg_fields(bare)?;
+            // IS_NOT_NULL == 1, !argisrow
+            if nt.1 == 1
+                && nt.2 == 0
+                && match_lookup_case_str(p, nt.0, fact_rti, lmap_rti)? == Some(0)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Verify that `lmap_rel->joininfo` carries `CASE(...) IS NOT NULL` on slot 0
@@ -300,20 +356,5 @@ pub(super) fn verify_lookup_not_null_filter(
     fact_rti: u64,
     lk: LookupRels,
 ) -> Result<bool, SiftError> {
-    let lji = scope_pg::relation_shape(lk.lmap_rel)?.2;
-    for ri in crate::plan::scope::pg_leaf::list_ptrs(lji) {
-        let rinfo = nodes::restrict_info_fields(ri)?;
-        let (t, bare) = strip_relabel(rinfo.0)?;
-        if t == ST_NULLTEST {
-            let nt = nodes::nulltest_arg_fields(bare)?;
-            // IS_NOT_NULL == 1, !argisrow
-            if nt.1 == 1
-                && nt.2 == 0
-                && match_lookup_case_str(p, nt.0, fact_rti, lk.lmap_rti as u64)? == Some(0)
-            {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
+    verify_lmap_not_null_filter(p, fact_rti, lk.lmap_rel, lk.lmap_rti as u64)
 }

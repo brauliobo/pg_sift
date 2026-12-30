@@ -350,6 +350,20 @@ pub(super) unsafe fn walk_outer_expr(
     cols: &[InnerCol],
     val_nn_mask: u8,
 ) -> Result<bool, SiftError> {
+    unsafe { walk_outer_expr_ex(p, node, sub_rti, cols, val_nn_mask, &mut |_| Ok(false)) }
+}
+
+pub(super) unsafe fn walk_outer_expr_ex<F>(
+    p: *mut CScopePlan,
+    node: u64,
+    sub_rti: u64,
+    cols: &[InnerCol],
+    val_nn_mask: u8,
+    on_extra_var: &mut F,
+) -> Result<bool, SiftError>
+where
+    F: FnMut(u64) -> Result<bool, SiftError>,
+{
     unsafe {
         if node == 0 {
             return Ok(true);
@@ -360,18 +374,19 @@ pub(super) unsafe fn walk_outer_expr(
         }
         if t == ST_VAR {
             let pl = &*p;
-            return Ok(match resolve_sub_var(node, sub_rti, cols)? {
-                Some(InnerCol::LcStr(sidx)) => {
-                    pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx)
-                }
-                Some(InnerCol::Period(_)) => pl.spec.nperiods > 0,
-                Some(InnerCol::Month) => pl.spec.by_month,
-                _ => false,
-            });
+            return match resolve_sub_var(node, sub_rti, cols)? {
+                Some(InnerCol::LcStr(sidx)) => Ok(
+                    pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx),
+                ),
+                Some(InnerCol::Period(_)) => Ok(pl.spec.nperiods > 0),
+                Some(InnerCol::Month) => Ok(pl.spec.by_month),
+                Some(InnerCol::Const(_)) | None => on_extra_var(node),
+                _ => Ok(false),
+            };
         }
         let kids = cat::walk_expr_children(node)?;
         for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
-            if !walk_outer_expr(p, item, sub_rti, cols, val_nn_mask)? {
+            if !walk_outer_expr_ex(p, item, sub_rti, cols, val_nn_mask, on_extra_var)? {
                 return Ok(false);
             }
         }
