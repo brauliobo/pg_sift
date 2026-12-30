@@ -1,5 +1,5 @@
 //! Page stream access of an open segment.
-use crate::dispatch::io::{seg_sr_read, seg_sr_unlock};
+use crate::dispatch::io::seg_sr_read;
 use crate::dispatch::stats::pg_dict_stat;
 use crate::host::check_interrupts_err;
 use crate::seg_abi::CSiftStreamReader;
@@ -27,20 +27,11 @@ impl StreamRef {
         // SAFETY: `new` guarantees an open reader; `dst` is writable for its length.
         unsafe { seg_sr_read(self.0.as_ptr(), off, dst.len(), dst.as_mut_ptr().cast()) }
     }
-
-    pub(crate) fn unlock(&mut self) {
-        // SAFETY: `new` guarantees an open reader.
-        unsafe { seg_sr_unlock(self.0.as_ptr()) };
-    }
 }
 
 impl DictReadHost for StreamRef {
     fn read_stream(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         self.read(off, dst)
-    }
-
-    fn unlock_stream(&mut self) {
-        self.unlock();
     }
 
     fn check_interrupts(&mut self) -> Result<(), SiftError> {

@@ -263,7 +263,6 @@ impl DictReadHost for MemDictIo {
         dst.copy_from_slice(&self.stream[s..s + dst.len()]);
         Ok(())
     }
-    fn unlock_stream(&mut self) {}
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         Ok(())
     }

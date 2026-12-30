@@ -281,7 +281,6 @@ fn encode_entry_into(
 /// Host I/O hooks for `DictReaderState` and `DictIterState`.
 pub trait DictReadHost {
     fn read_stream(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError>;
-    fn unlock_stream(&mut self);
     fn check_interrupts(&mut self) -> Result<(), SiftError>;
     fn on_probe(&mut self) {}
     fn on_scan_block(&mut self) {}
@@ -359,7 +358,6 @@ impl DictReaderState {
                 }
             }
         }
-        host.unlock_stream();
         Ok(Self {
             dict_off,
             dict_len,
@@ -380,7 +378,6 @@ impl DictReaderState {
         if self.fmt64 {
             let mut raw = [0u8; 24];
             host.read_stream(self.idx_off + b * 24, &mut raw)?;
-            host.unlock_stream();
             let pfx = u64::from_le_bytes(raw[0..8].try_into().unwrap_or([0; 8]));
             let off = u64::from_le_bytes(raw[8..16].try_into().unwrap_or([0; 8]));
             let slot = u32::from_le_bytes(raw[16..20].try_into().unwrap_or([0; 4]));
@@ -388,7 +385,6 @@ impl DictReaderState {
         } else {
             let mut raw = [0u8; 16];
             host.read_stream(self.idx_off + b * 16, &mut raw)?;
-            host.unlock_stream();
             let pfx = u64::from_le_bytes(raw[0..8].try_into().unwrap_or([0; 8]));
             let off = u64::from(u32::from_le_bytes(raw[8..12].try_into().unwrap_or([0; 4])));
             let slot = u32::from_le_bytes(raw[12..16].try_into().unwrap_or([0; 4]));
@@ -414,7 +410,6 @@ impl DictReaderState {
         }
         buf.resize(len as usize, 0);
         host.read_stream(self.dict_off + off, buf)?;
-        host.unlock_stream();
         let head = decode_block_head(buf, off)?;
         let cur = DictBlockCursor {
             left: head.left,
@@ -611,7 +606,6 @@ impl DictIterState {
                 None => 0,
             };
             let (_, boff, slot_base) = dict.read_idx(host, blk)?;
-            host.unlock_stream();
             if let Some(b) = lo {
                 if b.len() > SIFT_MAX_TERM_BYTES + 1 {
                     return Err(SiftError::invariant(format!(
