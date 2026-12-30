@@ -10,11 +10,10 @@ pub unsafe fn sift_derived_list_stamps_current(
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::consts::SIFT_DERIVED_PAYLOAD_SLICE;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
-use crate::f2::storage::abi::mcxt_register_cb as MemoryContextRegisterResetCallback;
 use crate::f2::storage::abi::mcxt_reset_raw as MemoryContextReset;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::abi::{
-    CDerivedPayloadRange, PgMcxtCallback, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,
+    CDerivedPayloadRange, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,
 };
 use crate::f2::storage::common::{part_open_desc, sift_f2c_current_mem_ctx};
 use crate::f2::storage::lookup::raw_map::CDerivedListHdr;
@@ -509,18 +508,6 @@ pub unsafe fn sift_lookup_route_record_pruned(
         )
     }
 }
-unsafe extern "C" fn pcache_reset_cb(arg: *mut c_void) {
-    unsafe {
-        if arg.is_null() {
-            return;
-        }
-        let slot = &mut *arg.cast::<*mut PlanPayloadCache>();
-        if !(*slot).is_null() {
-            drop(Box::from_raw(*slot));
-            *slot = ptr::null_mut();
-        }
-    }
-}
 #[derive(Debug)]
 pub struct SiftLookupPlanPartArgs {
     pub index: *mut sift_abi::HostRel,
@@ -608,7 +595,7 @@ pub unsafe fn sift_lookup_plan_part(
         let mut covered = 0u32;
         let mut plan_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut payload_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-        let mut pcache_slot: *mut *mut PlanPayloadCache = ptr::null_mut();
+        let mut pcache: *mut PlanPayloadCache = ptr::null_mut();
         let (mut all_stamps_current, mut bail) = (true, false);
         let mut pos = sift_derived_lower(ledger, pgen);
         let mut rec = SiftDerivedRecord::default();
@@ -692,25 +679,14 @@ pub unsafe fn sift_lookup_plan_part(
                 payload_cx =
                     sift_mem_allocset_create(plan_cx, c"sift lookup impact payload".as_ptr())
                         .cast();
-                let saved = MemoryContextSwitchTo(plan_cx);
-                pcache_slot = crate::f2::storage::common::host_alloc_bytes(
-                    size_of::<*mut PlanPayloadCache>(),
-                    true,
-                )
-                .cast::<*mut PlanPayloadCache>();
-                *pcache_slot = Box::into_raw(Box::new(PlanPayloadCache::new()));
-                let cb =
-                    crate::f2::storage::common::host_alloc_bytes(size_of::<PgMcxtCallback>(), true)
-                        .cast::<PgMcxtCallback>();
-                cb.write(PgMcxtCallback {
-                    func: Some(pcache_reset_cb),
-                    arg: pcache_slot.cast(),
-                    next: ptr::null_mut(),
-                });
-                MemoryContextRegisterResetCallback(plan_cx, cb);
-                MemoryContextSwitchTo(saved);
+                let Ok((pc, _)) =
+                    sift_pg_base::pg::mcxt::pg_own_box(plan_cx, PlanPayloadCache::new())
+                else {
+                    MemoryContextDelete(plan_cx);
+                    return false;
+                };
+                pcache = pc;
             }
-            let pcache = *pcache_slot;
             let (found, mut view_ok, rdep_ready, mut phys_ng, mut base_es, mut base_ls) =
                 match (*pcache).get(range.payload_id) {
                     Some(e) => (

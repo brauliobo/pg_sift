@@ -16,7 +16,7 @@ use crate::f2::storage::col_delta::{
     sift_cd_pg_col_info, sift_cd_pg_diff_env_info, sift_cd_pg_horizon_pinned_try,
     sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try, sift_cd_pg_mcxt_op,
     sift_cd_pg_misc_hook, sift_cd_pg_rel_info, sift_cd_pg_stage_action_try,
-    sift_cd_pg_stage_fields, sift_cd_pg_stage_upd_prep_try, sift_host_mcxt_register_cb,
+    sift_cd_pg_stage_fields, sift_cd_pg_stage_upd_prep_try,
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
 use crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref;
@@ -44,17 +44,8 @@ pub unsafe extern "C" fn sift_rs_cd_remap_builds_take(misses_out: *mut i64, buil
 #[repr(C)]
 struct StageCacheBox {
     inner: *mut CdTxnStageCache,
+    own: *mut sift_abi::handles::SiftRsOwned,
     visit_cx: *mut sift_abi::HostMemCtx,
-}
-unsafe extern "C" fn stage_cache_release_cb(arg: *mut c_void) {
-    unsafe {
-        let b = &mut *arg.cast::<StageCacheBox>();
-        if !b.inner.is_null() {
-            drop(Box::from_raw(b.inner));
-            b.inner = ptr::null_mut();
-        }
-        b.visit_cx = ptr::null_mut();
-    }
 }
 unsafe fn stage_cache_box_of(
     st: *mut HostTransactionStage,
@@ -75,8 +66,6 @@ unsafe fn stage_cache_box_of(
         let top_cx = sift_cd_pg_mcxt_op(1, ptr::null_mut());
         let b = pg_alloc_in(top_cx, core::mem::size_of::<StageCacheBox>(), true)?
             .cast::<StageCacheBox>();
-        let inner = Box::into_raw(Box::new(CdTxnStageCache::new()));
-        (*b).inner = inner;
         let old_cx = sift_cd_pg_mcxt_op(2, top_cx);
         let mut vcx = ptr::null_mut();
         let mut veb = SiftErrBuf::default();
@@ -87,19 +76,12 @@ unsafe fn stage_cache_box_of(
         );
         let _ = sift_cd_pg_mcxt_op(2, old_cx);
         if vst != SiftStatus::Ok {
-            (*b).inner = ptr::null_mut();
-            drop(Box::from_raw(inner));
             return Err(err_from_buf(vst, &veb));
         }
+        let (inner, own) = sift_pg_base::pg::mcxt::pg_own_box(top_cx, CdTxnStageCache::new())?;
+        (*b).inner = inner;
+        (*b).own = own;
         (*b).visit_cx = vcx;
-        let mut eb = SiftErrBuf::default();
-        let cst = sift_host_mcxt_register_cb(top_cx, stage_cache_release_cb, b.cast(), &mut eb);
-        if cst != SiftStatus::Ok {
-            (*b).inner = ptr::null_mut();
-            (*b).visit_cx = ptr::null_mut();
-            drop(Box::from_raw(inner));
-            return Err(err_from_buf(cst, &eb));
-        }
         sift_cd_pg_stage_fields(
             st,
             true,
@@ -148,7 +130,14 @@ pub(crate) unsafe fn sift_cdi_cache_free(st: *mut HostTransactionStage) {
             ptr::null_mut(),
         );
         if !existing.is_null() {
-            stage_cache_release_cb(existing);
+            let b = &mut *existing.cast::<StageCacheBox>();
+            if !b.own.is_null() {
+                let own = b.own;
+                b.own = ptr::null_mut();
+                b.inner = ptr::null_mut();
+                crate::pg::externs::sift_rs_owned_drop(own);
+            }
+            b.visit_cx = ptr::null_mut();
             sift_cd_pg_stage_fields(
                 st,
                 true,

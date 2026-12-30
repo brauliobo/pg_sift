@@ -51,9 +51,8 @@ pub struct CDerivedListBuildView {
 }
 sift_pg_base::from_zeros!(CDerivedListBuildView);
 const _: () = assert!(size_of::<CDerivedListBuildView>() == 280);
+use crate::f2::storage::abi::SEC_LOOKUP_DEPS;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
-use crate::f2::storage::abi::mcxt_register_cb as MemoryContextRegisterResetCallback;
-use crate::f2::storage::abi::{PgMcxtCallback, SEC_LOOKUP_DEPS};
 use crate::f2::storage::common::{
     part_section_length, part_view_section, part_write, sift_f2c_current_mem_ctx,
 };
@@ -62,7 +61,6 @@ use crate::host::{DerivedOutputPrefix, sift_mem_allocset_create, sift_meta_resol
 #[derive(Debug)]
 pub struct SiftLookupRouteView {
     cx: *mut sift_abi::HostMemCtx,
-    cb: PgMcxtCallback,
     rs: *mut RouteViewEngine,
 }
 use self::part_section_length as sift_part_section_length;
@@ -76,18 +74,6 @@ use crate::f2::storage::compact::runner::adopt_api::sift_manifest_new_gen;
 use sift_pg_core::sys::runtime::spool::{
     sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled,
 };
-unsafe extern "C" fn route_view_reset_cb(arg: *mut c_void) {
-    unsafe {
-        if arg.is_null() {
-            return;
-        }
-        let rv = &mut *arg.cast::<SiftLookupRouteView>();
-        if !rv.rs.is_null() {
-            drop(Box::from_raw(rv.rs));
-            rv.rs = ptr::null_mut();
-        }
-    }
-}
 fn hdr_identity(h: &CDerivedListHdr, where_str: *const c_char) -> RouteHdrIdentity {
     let wbytes = if where_str.is_null() {
         None
@@ -183,13 +169,14 @@ pub(crate) unsafe fn lookup_route_open(
             )
             .cast::<SiftLookupRouteView>();
             (*rv).cx = cx.cast();
-            (*rv).rs = Box::into_raw(Box::new(RouteViewEngine::default()));
-            (*rv).cb = PgMcxtCallback {
-                func: Some(route_view_reset_cb),
-                arg: rv.cast(),
-                next: ptr::null_mut(),
+            let Ok((rs, _)) =
+                sift_pg_base::pg::mcxt::pg_own_box(cx.cast(), RouteViewEngine::default())
+            else {
+                pg_memctx_switch(saved);
+                MemoryContextDelete(cx.cast());
+                return ptr::null_mut();
             };
-            MemoryContextRegisterResetCallback(cx.cast(), &raw mut (*rv).cb);
+            (*rv).rs = rs;
             let mut item = SiftDerivedRecord::default();
             for i in 0..n {
                 let rec = sift_derived_get(ledger, first + i, &raw mut item);

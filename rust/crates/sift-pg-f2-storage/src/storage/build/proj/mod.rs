@@ -26,22 +26,6 @@ pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_r3_proj_own_try(
-    cx: *mut HostMemCtx,
-    ptr: *mut u8,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-    slot_out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let target = if cx.is_null() {
-            crate::f2::storage::abi::base::sift_f2d_current_mcxt()
-        } else {
-            cx
-        };
-        *slot_out = sift_rs_own(target, ptr.cast(), drop_fn);
-        Ok(())
-    }
-}
 pub(crate) use crate::f2::storage::root::stor::{
     sift_r3_proj_cursor_init_pg_try, sift_r3_proj_dv_dead, sift_r3_proj_load_slice_try,
     sift_r3_proj_load_whole_try, sift_r3_proj_load_window_try, sift_r3_proj_open_granule_try,
@@ -63,16 +47,13 @@ pub struct ProjCursor {
     win_lo: u16,
     state: ProjCursorState,
 }
-unsafe extern "C" fn drop_proj_cursor_cb(ptr: *mut c_void) {
-    unsafe {
-        if !ptr.is_null() {
-            let mut c = Box::from_raw(ptr.cast::<ProjCursor>());
-            if !c.one.is_null() {
-                sift_r3_proj_rowbuf_free(c.one);
-                c.one = ptr::null_mut();
-            }
-            c.own_slot = ptr::null_mut();
+impl Drop for ProjCursor {
+    fn drop(&mut self) {
+        if !self.one.is_null() {
+            unsafe { sift_r3_proj_rowbuf_free(self.one) };
+            self.one = ptr::null_mut();
         }
+        self.own_slot = ptr::null_mut();
     }
 }
 fn create_cursor_impl(
@@ -89,28 +70,24 @@ fn create_cursor_impl(
         sift_r3_proj_cursor_init_pg_try(
             rel, d, part_id, read_in, &mut read, &mut owned, &mut gcx, &mut io, &mut ng,
         )?;
-        let cur = Box::new(ProjCursor {
-            read,
+        let (raw, slot) = sift_pg_base::pg::mcxt::pg_own_box(
             owned,
-            gcx,
-            io,
-            spec: spec.cast(),
-            want: ptr::null(),
-            remap: ptr::null(),
-            one: ptr::null_mut(),
-            own_slot: ptr::null_mut(),
-            max_window: 0,
-            win_lo: 0,
-            state: ProjCursorState::new(ng, dead_only),
-        });
-        let raw = Box::into_raw(cur);
-        let mut slot = ptr::null_mut();
-        let own_res = sift_r3_proj_own_try(owned, raw.cast(), drop_proj_cursor_cb, &mut slot);
-        if let Err(e) = own_res {
-            drop(Box::from_raw(raw));
-            return Err(e);
-        }
-        (*raw).own_slot = slot;
+            ProjCursor {
+                read,
+                owned,
+                gcx,
+                io,
+                spec: spec.cast(),
+                want: ptr::null(),
+                remap: ptr::null(),
+                one: ptr::null_mut(),
+                own_slot: ptr::null_mut(),
+                max_window: 0,
+                win_lo: 0,
+                state: ProjCursorState::new(ng, dead_only),
+            },
+        )?;
+        (*raw).own_slot = slot.cast();
         Ok(raw)
     }
 }
@@ -390,8 +367,6 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
         let io = (*c).io;
         if !own_slot.is_null() {
             sift_r3_proj_unown(own_slot.cast());
-        } else {
-            drop_proj_cursor_cb(c.cast());
         }
         if !owned.is_null() {
             crate::f2::storage::common::pg_mcxt_delete(owned);
@@ -403,4 +378,3 @@ pub unsafe extern "C" fn sift_proj_cursor_close(c: *mut ProjCursor) {
         }
     }
 }
-use crate::host::sift_rs_own;

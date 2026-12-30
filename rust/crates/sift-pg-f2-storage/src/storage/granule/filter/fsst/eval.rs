@@ -246,11 +246,15 @@ pub(crate) fn granule_filter_ex_impl(
     unsafe {
         sift_pg_base::guard::write_opt(has_recheck, false);
         sift_r3_cfilt_shm_ensure();
-        let (col, hdr) = ((*cp.pred).col, &*v.hdr);
-        if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
+        let col = (*cp.pred).col;
+        let gv = crate::f2::storage::abi::GranuleViewRef::from_ref(v);
+        let Some(rf) = (col >= 0)
+            .then(|| gv.chunk_ref((col + 1) as usize))
+            .flatten()
+        else {
             return Ok(SIFT_CFILT_UNSUPPORTED);
-        }
-        let rf_flags = (*view_hdr_chunks(v).add((col + 1) as usize)).flags;
+        };
+        let rf_flags = rf.flags;
         if !cp.key_exists
             && (rf_flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_ELEMS)) != 0
         {

@@ -403,7 +403,11 @@ pub unsafe fn sift_f2_store_zones_exclude(
                 if zbase.is_null() {
                     continue;
                 }
-                let cdef = (*(*store).schema).cols.add(col as usize);
+                let Some(cdef) = crate::f2::storage::abi::ColSchemaRef::from_ptr((*store).schema)
+                    .and_then(|sv| sv.col_ptr(col as usize))
+                else {
+                    continue;
+                };
                 let exc_blk = pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?;
                 let pset = if psets.is_null() {
                     ptr::null_mut()

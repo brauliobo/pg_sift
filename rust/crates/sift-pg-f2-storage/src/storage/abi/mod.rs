@@ -8,6 +8,8 @@ pub mod granule_gp;
 #[cfg(feature = "host-pg")]
 pub mod structs;
 #[cfg(feature = "host-pg")]
+pub mod views;
+#[cfg(feature = "host-pg")]
 pub use crate::abi::consts::SIFT_MANIFEST_TIME_COLS;
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::abi::base::CGranuleDesc;
@@ -20,6 +22,8 @@ pub use sift_abi::format::SIFT_BOUND_BYTES;
 #[cfg(feature = "host-pg")]
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+#[cfg(feature = "host-pg")]
+pub use views::{ColSchemaRef, GranuleViewRef, PartDescRef, PartViewRef};
 /// C-ABI mirror of `SiftPartBuf` in `src/col/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

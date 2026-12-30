@@ -259,19 +259,20 @@ pub(crate) fn store_filter_compile(s: *mut CSiftStoreScan) -> Result<(), SiftErr
             };
             np.max(1)
         ];
+        let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
         for k in 0..np {
-            let (pr, d) = {
-                let pr = o.preds.add(k);
-                (pr, schema.cols.add((*pr).col as usize))
+            let pr = o.preds.add(k);
+            let Some(d) = sv.col((*pr).col as usize) else {
+                continue;
             };
             let comp_compiled = crate::storage::store::filter::compile_filter(
                 cf.add(k).cast(),
-                d.cast(),
+                core::ptr::from_ref(d).cast(),
                 pr.cast_mut().cast(),
             )?;
             cf_ok.add(k).write(comp_compiled);
             init[k].col = (*pr).col;
-            let d_store = (*d).store;
+            let d_store = d.store;
             (init[k].pass_prior, init[k].cpu_ns_row) = super::op_dispatch_scan::colop_prior(
                 (*pr).op,
                 if d_store == SIFT_COLS_INT { 0.3 } else { 2.0 },
@@ -340,11 +341,10 @@ impl PartFilter for StorePartHost {
             if ok && (*cf).str {
                 flags |= SIFT_BIND_CF_STR;
             }
+            let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema);
             if flags != 0
-                && sift_f2_undecided(
-                    (*(*s.store).schema).cols.add(pr.col as usize).cast(),
-                    core::ptr::from_ref(pr).cast(),
-                )
+                && let Some(cdef) = sv.and_then(|sv| sv.col_ptr(pr.col as usize))
+                && sift_f2_undecided(cdef.cast(), core::ptr::from_ref(pr).cast())
             {
                 flags |= SIFT_BIND_UNDECIDED;
             }
@@ -395,9 +395,12 @@ impl PartFilter for StorePartHost {
             let s = &*(*self.p).s;
             let r = &*(*self.p).r;
             let col = (*(*s.o).preds.add(pred)).col as usize;
+            let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+                .and_then(|sv| sv.col_ptr(col))
+                .unwrap_or(ptr::null());
             crate::storage::store::filter::skip_query(
                 r.skip.cast(),
-                (*(*s.store).schema).cols.add(col).cast(),
+                cdef.cast(),
                 r.phys_preds.add(pred).cast(),
                 (*r.cf.add(pred)).part.cast(),
                 s.psets.cast::<u8>().add(pred * SIFT_PRED_SET_BYTES).cast(),
@@ -708,8 +711,10 @@ impl GranuleFacts for StorePruneHost {
                 return Ok(ZoneAnswer::NoZones);
             }
             let pr = o.preds.add(pred);
-            let (cdef, pset, z) = (
-                (*(*s.store).schema).cols.add((*pr).col as usize),
+            let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+                .and_then(|sv| sv.col_ptr((*pr).col as usize))
+                .unwrap_or(ptr::null());
+            let (pset, z) = (
                 s.psets.byte_add(pred * SIFT_PRED_SET_BYTES).cast(),
                 zbase.add(self.g as usize),
             );

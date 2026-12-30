@@ -334,9 +334,9 @@ unsafe fn check_sections(
             derived_n: [0; 2],
             compact_vers: (part.hdr.fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0,
         };
-        let nsec = usize::from(part.hdr.nsec);
-        for i in 0..nsec {
-            let tag = (*part.secdir.add(i)).tag;
+        let pv = crate::f2::storage::abi::PartViewRef::from_ref(part);
+        for sec_entry in pv.secdir() {
+            let tag = sec_entry.tag;
             if !sift_aux_checked(tag) {
                 continue;
             }

@@ -2,8 +2,7 @@ use crate::c::sift_host_free;
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::abi::{
-    DERIVED_DICT_BYTES, PgMcxtCallback, SEC_LOOKUP_RAW_CUBE, SIFT_DICT_KIND_STR,
-    SIFT_PAG_BUDGET_SLACK, mcxt_register_cb as MemoryContextRegisterResetCallback,
+    DERIVED_DICT_BYTES, SEC_LOOKUP_RAW_CUBE, SIFT_DICT_KIND_STR, SIFT_PAG_BUDGET_SLACK,
     mcxt_reset_raw as MemoryContextReset,
 };
 use crate::f2::storage::common::host_alloc_bytes;
@@ -149,7 +148,6 @@ pub struct SiftLookupRawCubeBuild {
     base_ncols: c_int,
     n_raw: c_int,
     dict: [*mut LookupDictBuilder; 2],
-    dict_cb: PgMcxtCallback,
     budget: CPreaggBudget,
     pa: *mut CPreaggBuild,
     source_view: CPreaggPart,
@@ -164,18 +162,6 @@ unsafe fn sift_part_read_section(
     len: *mut u64,
 ) -> *mut c_char {
     unsafe { part_read_section(rel, part, tag, len) }
-}
-unsafe extern "C" fn raw_dicts_reset_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    let rc = unsafe { &mut *arg.cast::<SiftLookupRawCubeBuild>() };
-    for slot in &mut rc.dict {
-        if !slot.is_null() {
-            unsafe { drop(Box::from_raw(*slot)) };
-            *slot = ptr::null_mut();
-        }
-    }
 }
 unsafe fn raw_dict_intern(
     rc: *mut SiftLookupRawCubeBuild,
@@ -308,15 +294,15 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
             (*rc).raw_plan.ncubes = kept.len() as i32;
             (*rc).raw_plan.exempt = ex_mask;
         }
-        (*rc).dict_cb = PgMcxtCallback {
-            func: Some(raw_dicts_reset_cb),
-            arg: rc.cast(),
-            next: ptr::null_mut(),
-        };
-        MemoryContextRegisterResetCallback(cx, &raw mut (*rc).dict_cb);
         for i in 0..(n_raw as usize) {
-            (*rc).dict[i] =
-                Box::into_raw(Box::new(LookupDictBuilder::new(DERIVED_DICT_BYTES as u64)));
+            let Ok((d, _)) = sift_pg_base::pg::mcxt::pg_own_box(
+                cx,
+                LookupDictBuilder::new(DERIVED_DICT_BYTES as u64),
+            ) else {
+                pg_memctx_switch(old);
+                return ptr::null_mut();
+            };
+            (*rc).dict[i] = d;
         }
         (*rc).budget = CPreaggBudget {
             slack: SIFT_PAG_BUDGET_SLACK,

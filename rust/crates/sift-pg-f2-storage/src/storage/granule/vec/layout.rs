@@ -294,13 +294,15 @@ pub(super) fn vec_cursor_open_key_present_impl(
     unsafe {
         *(cur as *mut CGranVecCursor) = sift_pg_base::zero::FromZeros::new_zeroed();
         cur.cx = sift_r3_mcxt_current().cast();
-        let hdr = &*v.hdr;
-        if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
+        let gv = crate::f2::storage::abi::GranuleViewRef::from_ref(v);
+        let Some(rf) = (col >= 0)
+            .then(|| gv.chunk_ref((col + 1) as usize))
+            .flatten()
+        else {
             return Err(corrupt_err(format!(
                 "sift: column {col} is not in the granule"
             )));
-        }
-        let rf = &*view_hdr_chunks(v).add((col + 1) as usize);
+        };
         if (rf.enc & SIFT_ENC_KEY_ANY) == 0 {
             return Err(invalid_err(format!(
                 "sift: column {col} of the granule keeps no rows of a key"

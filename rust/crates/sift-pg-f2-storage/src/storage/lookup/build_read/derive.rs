@@ -1,8 +1,6 @@
 use super::{
-    CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs,
-    MemoryContextRegisterResetCallback, PgMcxtCallback, SiftDerivedListBuild,
-    refs_deduper_reset_cb, sift_derived_cache_entity, sift_derived_cache_prefetch_entities,
-    sift_derived_cache_probe,
+    CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs, SiftDerivedListBuild,
+    sift_derived_cache_entity, sift_derived_cache_prefetch_entities, sift_derived_cache_probe,
 };
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
@@ -47,13 +45,9 @@ pub(super) unsafe fn refs_init(refs: *mut LookupRefs, cx: *mut sift_abi::HostMem
     unsafe {
         *refs = sift_pg_base::zero::FromZeros::new_zeroed();
         (*refs).complete = true;
-        (*refs).deduper = Box::into_raw(Box::new(GranuleRefDeduper::new()));
-        (*refs).cb = PgMcxtCallback {
-            func: Some(refs_deduper_reset_cb),
-            arg: refs.cast(),
-            next: ptr::null_mut(),
-        };
-        MemoryContextRegisterResetCallback(cx, &raw mut (*refs).cb);
+        if let Ok((d, _)) = sift_pg_base::pg::mcxt::pg_own_box(cx, GranuleRefDeduper::new()) {
+            (*refs).deduper = d;
+        }
     }
 }
 pub(super) unsafe fn remember_ref(

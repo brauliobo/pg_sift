@@ -103,8 +103,12 @@ fn quals_match_cube(
         if leaf < 0 {
             return Ok(false);
         }
-        let d = unsafe { (*st.schema).cols.add(raw_leaf as usize) };
-        let dref = unsafe { &*d };
+        let Some(dref) = (unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr(st.schema) })
+            .and_then(|sv| sv.col(raw_leaf as usize))
+        else {
+            return Ok(false);
+        };
+        let d = core::ptr::from_ref(dref);
         let has_path = !dref.path.is_null() && unsafe { *dref.path != 0 };
         let row_dim = unsafe { sift_agg_preagg_row_dim(d.cast()) };
         let cls = agg_class(q.vartype)?;
@@ -670,9 +674,11 @@ pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> 
         let st = store_from_oid_impl(relid)?;
         unsafe {
             if (*st).nkey >= 1 {
-                Ok(c_int::from(
-                    (*(*(*st).schema).cols.add(usize::from((*st).key_cols[0]))).attno,
-                ))
+                Ok(
+                    crate::f2::storage::abi::ColSchemaRef::from_ptr((*st).schema)
+                        .and_then(|sv| sv.col(usize::from((*st).key_cols[0])))
+                        .map_or(0, |c| c_int::from(c.attno)),
+                )
             } else {
                 Ok(0)
             }

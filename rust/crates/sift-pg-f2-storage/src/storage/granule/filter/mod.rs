@@ -30,7 +30,7 @@ use crate::f2::storage::abi::granule_gp::{
     sift_fsst_encode_safe_prefix, sift_r3_arena_scoped, sift_r3_cfilt_shm_ensure,
     sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
     sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try,
-    sift_r3_f2_str_verdict_try, view_hdr_chunks,
+    sift_r3_f2_str_verdict_try,
 };
 use crate::f2::storage::codec::cfilt::cc::{sift_cf_set_i64_keys, sift_rs_cf_cc_filter_live};
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;

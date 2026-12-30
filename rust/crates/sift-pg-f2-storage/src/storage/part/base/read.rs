@@ -12,11 +12,10 @@ use crate::f2::storage::part::base::{
     SIFT_PART_FLAG_INLINE_STREAM, SIFT_SEC_DECOMP_MAX, SIFT_SEC_FLAG_BLOCKED,
     SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, part_decoded_slot,
     part_extents, part_extlist_pages, part_flags, part_header_blk, part_inline_len,
-    part_inline_payload, part_is_packed, part_nextlist_pages, part_nsec, part_pagestart,
-    part_part_gen, part_part_id, part_remote, part_secdir, part_stream_bytes, part_total_extents,
-    part_wide, sift_r3_part_crc32c, sift_r3_part_ios_exec_slices_try,
-    sift_r3_part_read_page_cached_try, sift_r3_part_read_single_req_try,
-    sift_r3_part_read_streamed_try,
+    part_inline_payload, part_is_packed, part_nextlist_pages, part_nsec, part_part_gen,
+    part_part_id, part_remote, part_secdir, part_stream_bytes, part_total_extents, part_wide,
+    sift_r3_part_crc32c, sift_r3_part_ios_exec_slices_try, sift_r3_part_read_page_cached_try,
+    sift_r3_part_read_single_req_try, sift_r3_part_read_streamed_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -312,49 +311,29 @@ pub unsafe extern "C" fn sift_part_section(
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
 ) -> *const CSecDirEntry {
-    unsafe {
-        let secdir = part_secdir(part);
-        let mut lo: c_int = 0;
-        let mut hi: c_int = i32::from(part_nsec(part)) - 1;
-        while lo <= hi {
-            let mid = (lo + hi) / 2;
-            let s = secdir.add(mid as usize);
-            let t = (*s).tag;
-            if t == tag {
-                return s;
-            }
-            if t < tag {
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        ptr::null()
-    }
+    let Some(pv) = (unsafe { crate::f2::storage::abi::PartViewRef::from_ptr(part) }) else {
+        return ptr::null();
+    };
+    pv.section(tag)
+        .map_or(ptr::null(), |s| s as *const CSecDirEntry)
 }
 pub unsafe extern "C" fn sift_part_page_block(
     part: *const sift_pg_col::host::types::CSiftPart,
     page: u64,
 ) -> u32 {
-    unsafe {
-        let total = part_total_extents(part);
-        if total == 0 {
-            return 0;
-        }
-        let ps = part_pagestart(part);
-        let exts = part_extents(part);
-        let (mut lo, mut hi) = (0u32, total - 1);
-        while lo < hi {
-            let mid = lo + ((hi - lo + 1) >> 1);
-            if *ps.add(mid as usize) <= page {
-                lo = mid;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        let ext = &*exts.add(lo as usize);
-        ext.start + (page - *ps.add(lo as usize)) as u32
+    let Some(pv) = (unsafe { crate::f2::storage::abi::PartViewRef::from_ptr(part) }) else {
+        return 0;
+    };
+    let ps = pv.pagestart();
+    let exts = pv.extents();
+    if ps.is_empty() || exts.is_empty() {
+        return 0;
     }
+    let idx = ps.partition_point(|&s| s <= page).saturating_sub(1);
+    let Some(ext) = exts.get(idx) else {
+        return 0;
+    };
+    ext.start + (page - ps[idx]) as u32
 }
 pub unsafe fn sift_part_slice_ranges(
     part: *const sift_pg_col::host::types::CSiftPart,

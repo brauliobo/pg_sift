@@ -171,8 +171,10 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
     rows: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let vhdr = (*v.cast::<CGranuleView>()).hdr;
-        let nrows = u32::from((*vhdr).nrows);
+        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(v) else {
+            return Ok(());
+        };
+        let nrows = u32::from(gv.nrows());
         let nw = (nrows as usize).div_ceil(64);
         if sift_pg_base::guard::opt_slice(rows, nw)
             .iter()
@@ -198,7 +200,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let index = prr.index;
         let lg_nchunks = lgr.nchunks;
         let lg_loaded = lgr.loaded;
-        let chunk_refs = vhdr.add(1).cast::<CChunkRef>();
+        let chunk_refs = gv.chunk_refs().as_ptr();
         let mut fused_preds: Vec<CCfiltPred> = Vec::with_capacity(npred.max(0) as usize);
         for (k, pk) in sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize)
             .iter()
@@ -229,7 +231,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             let len = if *lg_loaded.add(ch as usize) {
                 0
             } else {
-                ptr::read_unaligned(chunk_refs.add(ch as usize)).len
+                gv.chunk_ref(ch as usize).map_or(0, |r| r.len)
             };
             ord.push((idx, len));
         }
@@ -389,12 +391,18 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
             return Ok(());
         }
         let (elem, edn) = (prr.elem, prr.elem_dict_none);
-        let vhdr = (*v.cast::<CGranuleView>()).hdr;
-        let chunk_refs = vhdr.add(1).cast::<CChunkRef>();
-        for k in 0..(prr.nelem.max(0) as usize) {
-            let leaf = (*elem.add(k)).col;
-            let cref = ptr::read_unaligned(chunk_refs.add((leaf + 1) as usize));
-            if *edn.add(k)
+        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(v) else {
+            *verdict_out = SIFT_F2_ELEMS_MAYBE as i32;
+            return Ok(());
+        };
+        let elems = sift_pg_base::guard::opt_slice(elem, prr.nelem.max(0) as usize);
+        let edns = sift_pg_base::guard::opt_slice(edn, elems.len());
+        for (el, &is_none) in elems.iter().zip(edns.iter()) {
+            let leaf = el.col;
+            let Some(cref) = gv.chunk_ref((leaf + 1) as usize) else {
+                continue;
+            };
+            if is_none
                 && (cref.enc & SIFT_ENC_PART_DICT) != 0
                 && (cref.flags & SIFT_CHUNK_HAS_OVERFLOW) == 0
                 && !pr_has_exc(prr, g, leaf, true)

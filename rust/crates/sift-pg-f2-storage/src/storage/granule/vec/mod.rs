@@ -17,7 +17,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_VEC_ALIGN, SIFT_VEC_LEN, SIFT_VEC_PAD, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DICT32, SVEC_F64,
     SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW, SVEC_UUID, cc_cap32,
     chunk_keyp, chunk_zeroed, exc_mask_bytes, sift_cc_close, sift_cc_rs_handle,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, vec_cell_size, view_hdr_chunks, vstr_make,
+    sift_r3_mcxt_current, sift_r3_mcxt_switch, vec_cell_size, vstr_make,
 };
 use crate::f2::storage::codec::core::{sift_rs_cc_decode, sift_rs_cc_decode_range};
 use crate::f2::storage::common::{

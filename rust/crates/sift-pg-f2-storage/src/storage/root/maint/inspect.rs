@@ -227,16 +227,12 @@ unsafe fn stream_bytes(
     c: &mut Census,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let hdr = &(*part).hdr;
-        let (stream_len, nsec, ncols) = (
-            hdr.stream_bytes,
-            c_int::from(hdr.nsec),
-            c_int::from(hdr.ncols),
-        );
+        let pv = crate::f2::storage::abi::PartViewRef::from_ref(&*part);
+        let hdr = pv.hdr();
+        let (stream_len, ncols) = (hdr.stream_bytes, c_int::from(hdr.ncols));
         let mut pages = payload_pages(stream_len);
         let mut counted = 0u64;
-        for i in 0..nsec {
-            let s = &*(*part).secdir.add(i as usize);
+        for s in pv.secdir() {
             let mut got = s.len;
             if s.tag == SEC_GRANULES {
                 if c.exact {

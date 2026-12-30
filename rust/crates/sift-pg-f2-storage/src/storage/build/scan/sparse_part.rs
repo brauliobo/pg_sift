@@ -335,9 +335,11 @@ pub(crate) unsafe fn sparse_part_scan_impl(
         } else {
             ptr::null()
         };
+        let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema);
         let ord = sparse_pred_eval_order(info.npreds.max(0) as usize, |k| {
             let col = (*info.preds.add(k)).col as usize;
-            (*(*schema).cols.add(col)).store == SIFT_COLS_STR
+            sv.and_then(|s| s.col(col))
+                .is_some_and(|c| c.store == SIFT_COLS_STR)
         });
         for i in 0..ng as usize {
             check_interrupts()?;
@@ -424,7 +426,9 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 if !has_pred_z[i * np + k] {
                     continue;
                 }
-                let col_def = &*(*schema).cols.add(col as usize);
+                let Some(col_def) = sv.and_then(|s| s.col(col as usize)) else {
+                    continue;
+                };
                 let pset = info.psets.cast::<crate::host::CSiftPredSet>().add(k);
                 let zv = sift_f2_zone_verdict(
                     core::ptr::from_ref(col_def).cast(),

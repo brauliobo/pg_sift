@@ -322,16 +322,10 @@ pub(crate) fn store_granule_answered_impl(
             let exc_blk = if leaf < 0 {
                 true
             } else {
-                pg_exc_blocks_pred(
-                    rel,
-                    pin,
-                    (*(*s.store).schema).cols.add(col as usize).cast(),
-                    pr,
-                    exc,
-                    nexc,
-                    g,
-                    leaf,
-                )?
+                let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+                    .and_then(|sv| sv.col_ptr(col as usize))
+                    .unwrap_or(ptr::null());
+                pg_exc_blocks_pred(rel, pin, cdef.cast(), pr, exc, nexc, g, leaf)?
             };
             s.offer_zones.add(k).write(zptr.cast());
             s.offer_exceptions.add(k).write(exc_blk);

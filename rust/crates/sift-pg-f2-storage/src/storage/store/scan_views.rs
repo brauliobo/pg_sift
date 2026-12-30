@@ -266,15 +266,24 @@ fn sparse_decoded_view(
             && gb.patch.is_null();
         let old = pg_mcxt_switch(gcx);
         let res = (|| -> Result<CColView, SiftError> {
-            let cdef = (*(*s.store).schema).cols.add(leaf).cast();
-            let gview = (&raw const gb.view);
-            let mut v = decode_view_op(cdef, gview, phys, u32::from(gb.nrows), want_codes, rows)?;
+            let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+                .and_then(|sv| sv.col_ptr(leaf))
+                .unwrap_or(ptr::null());
+            let gview = &raw const gb.view;
+            let mut v = decode_view_op(
+                cdef.cast(),
+                gview,
+                phys,
+                u32::from(gb.nrows),
+                want_codes,
+                rows,
+            )?;
             if !v.dcode.is_null() && !v.tag.is_null() {
                 let has_blob = rows
                     .iter()
                     .any(|&r| *v.tag.add(usize::from(r)) == SIFT_COLTAG_WIDE_BLOB);
                 if has_blob {
-                    v = decode_view_op(cdef, gview, phys, u32::from(gb.nrows), false, rows)?;
+                    v = decode_view_op(cdef.cast(), gview, phys, u32::from(gb.nrows), false, rows)?;
                 }
             }
             if kind as u32 == SIFT_CELL_STR && v.dcode.is_null() && !v.tag.is_null() {
@@ -311,7 +320,11 @@ fn decoded_view(
     unsafe {
         let (s, o, gb, gcx) = (&*(*p).s, &*(*(*p).s).o, &*(*(*p).r).gb, (*(*p).r).gcx);
         let pu = phys as usize;
-        let cdef = &*(*(*s.store).schema).cols.add(leaf);
+        let Some(cdef) = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+            .and_then(|sv| sv.col(leaf))
+        else {
+            return Err(SiftError::invariant("leaf out of schema bounds"));
+        };
         if !rows.is_empty()
             && !(*gb.col_decoded.add(pu))
             && !leaf_has_col_delta(p, leaf)
@@ -458,10 +471,19 @@ fn element_view(p: *mut CSiftStorePart, leaf: usize, phys: c_int) -> Result<CCol
         let (s, o, gb, gcx) = (&*(*p).s, &*(*(*p).s).o, &*(*(*p).r).gb, (*(*p).r).gcx);
         let old = pg_mcxt_switch(gcx);
         let res = (|| -> Result<CColView, SiftError> {
-            let cdef = (*(*s.store).schema).cols.add(leaf).cast();
-            let gview = (&raw const gb.view);
+            let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+                .and_then(|sv| sv.col_ptr(leaf))
+                .unwrap_or(ptr::null());
+            let gview = &raw const gb.view;
             let want_codes = !o.dict_leaves.is_null() && *o.dict_leaves.add(leaf);
-            let mut v = decode_view_op(cdef, gview, phys, u32::from(gb.nrows), want_codes, &[])?;
+            let mut v = decode_view_op(
+                cdef.cast(),
+                gview,
+                phys,
+                u32::from(gb.nrows),
+                want_codes,
+                &[],
+            )?;
             pg_decode_payloads(gview, phys, &mut v)?;
             Ok(v)
         })();
@@ -521,7 +543,10 @@ fn leaf_view_for_phys(
 ) -> Result<CColView, SiftError> {
     unsafe {
         let s = &*(*p).s;
-        if (*(*(*s.store).schema).cols.add(leaf)).parent >= 0 {
+        let is_elem = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
+            .and_then(|sv| sv.col(leaf))
+            .is_some_and(|c| c.parent >= 0);
+        if is_elem {
             element_view(p, leaf, phys)
         } else if !map.is_null()
             && (*(*map).phys_kind.add(leaf)) as u32 == SIFT_CELL_INT
@@ -629,8 +654,11 @@ pub(crate) unsafe extern "C" fn store_deferred_load_elems(
         let chunk = phys + 1;
         let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &[chunk])?;
         let old = pg_mcxt_switch(r.gcx);
+        let cdef = unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema) }
+            .and_then(|sv| sv.col_ptr(leaf as usize))
+            .unwrap_or(ptr::null());
         let res = crate::storage::store::filter::decode_elems(
-            unsafe { (*(*s.store).schema).cols.add(leaf as usize).cast() },
+            cdef.cast(),
             unsafe { (&raw const (*r.gb).view).cast_mut() },
             elems.cast_mut().cast(),
             unsafe { r.views.add(leaf as usize).cast() },
@@ -736,7 +764,10 @@ pub(crate) fn store_scan_load_views(
             leaf as i32
         };
         if phys < 0 && leaf_is_path_impl(s.store, leaf as i32) {
-            let name = unsafe { (*(*(*s.store).schema).cols.add(leaf)).name };
+            let name =
+                unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema) }
+                    .and_then(|sv| sv.col(leaf))
+                    .map_or(ptr::null(), |c| c.name);
             crate::storage::store::filter::unsupported_column(name.cast_mut().cast())?;
         }
         let v = if phys < 0 {

@@ -44,10 +44,15 @@ fn scope_time_span(
                 ..Default::default()
             });
         }
-        let (attno, col_type) = {
-            let d = &*(*(*s).schema).cols.add(leaf as usize);
-            (c_int::from(d.attno), c_int::from(d.r#type))
+        let Some(d) = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s).schema)
+            .and_then(|sv| sv.col(leaf as usize))
+        else {
+            return Ok(CSiftScopeSpan {
+                all: true,
+                ..Default::default()
+            });
         };
+        let (attno, col_type) = (c_int::from(d.attno), c_int::from(d.r#type));
         let unit = if col_type == c_int::from(SIFT_COLT_DATE) {
             PG_USECS_PER_DAY
         } else {

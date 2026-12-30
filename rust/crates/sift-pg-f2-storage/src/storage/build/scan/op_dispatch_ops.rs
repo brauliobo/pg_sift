@@ -34,7 +34,9 @@ pub(super) fn scan_skip_query(
     unsafe {
         pg_try(move || {
             let info = CScanPgInfo::load(s);
-            let col_def = (*schema).cols.add(col as usize);
+            let col_def = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema)
+                .and_then(|sv| sv.col_ptr(col as usize))
+                .unwrap_or(ptr::null());
             let pset = info.psets.byte_add(pred_idx * 88);
             crate::f2::storage::root::trampolines::sift_skip_query(
                 skip,
@@ -280,7 +282,9 @@ pub(super) fn scan_decode_view(
         pg_try(move || {
             let vslot = views.add(leaf as usize);
             if (*vslot).isnull.is_null() {
-                let col_def = (*schema).cols.add(leaf as usize);
+                let col_def = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema)
+                    .and_then(|sv| sv.col_ptr(leaf as usize))
+                    .unwrap_or(ptr::null());
                 *vslot = crate::f2::storage::root::view::sift_f2_decode_view(
                     col_def.cast(),
                     gv.cast_mut(),
@@ -450,7 +454,9 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                     }
                 }
                 5 => {
-                    let col_def = (*a.schema).cols.add(a.k as usize);
+                    let col_def = crate::f2::storage::abi::ColSchemaRef::from_ptr(a.schema)
+                        .and_then(|sv| sv.col_ptr(a.k as usize))
+                        .unwrap_or(ptr::null());
                     a.b0 = if a.b1 {
                         crate::f2::storage::root::trampolines::sift_f2_exc_blocks_part_pred(
                             a.rel,

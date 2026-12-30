@@ -450,10 +450,10 @@ fn parse_part_impl(
         *part_inline_payload_mut(p) = payload;
         *part_inline_len_mut(p) = used;
         *part_secdir_mut(p) = secdir;
-        for i in 0..h.nsec as usize {
-            let s = &*secdir.add(i);
+        let sec_slice = crate::f2::storage::abi::PartViewRef::from_ref(&*p.cast()).secdir();
+        for (i, s) in sec_slice.iter().enumerate() {
             let inl = (s.flags & SIFT_SEC_FLAG_INLINE) != 0;
-            if i > 0 && s.tag <= (*secdir.add(i - 1)).tag {
+            if i > 0 && s.tag <= sec_slice[i - 1].tag {
                 return Err(corrupt_err(format!(
                     "The sections of the part are not in strict tag order at 0x{:04x}.",
                     s.tag

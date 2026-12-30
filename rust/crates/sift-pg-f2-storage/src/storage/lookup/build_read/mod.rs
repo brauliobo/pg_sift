@@ -49,10 +49,9 @@ unsafe fn sift_host_lookup_unavailable_cache(source: *const c_void) -> ! {
 }
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::mcxt_delete_raw as MemoryContextDelete;
-use crate::f2::storage::abi::mcxt_register_cb as MemoryContextRegisterResetCallback;
 use crate::f2::storage::abi::mcxt_reset_raw as MemoryContextReset;
 use crate::f2::storage::abi::{
-    DERIVED_DICT_BYTES, DerivedStrHdr, PgMcxtCallback, SEC_LOOKUP_RAW_CUBE, SIFT_PAG_BUDGET_SLACK,
+    DERIVED_DICT_BYTES, DerivedStrHdr, SEC_LOOKUP_RAW_CUBE, SIFT_PAG_BUDGET_SLACK,
 };
 use crate::f2::storage::common::{host_alloc_bytes, sift_f2c_current_mem_ctx};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
@@ -145,7 +144,6 @@ pub struct SiftDerivedListBuild {
     pub(super) decl: *const c_void,
     pub(super) ncols: c_int,
     pub(super) dict: [*mut LookupDictBuilder; 2],
-    dict_cb: PgMcxtCallback,
     pub(super) pa: *mut CPreaggBuild,
     pub(super) budget: CPreaggBudget,
     pub(super) skip: bool,
@@ -168,7 +166,6 @@ pub struct SiftDerivedListBuild {
 #[repr(C)]
 pub(super) struct LookupRefs {
     deduper: *mut GranuleRefDeduper,
-    cb: PgMcxtCallback,
     deps: SiftGranDepsBuf,
     complete: bool,
 }
@@ -189,28 +186,6 @@ pub unsafe fn sift_rs_lookup_bloom_union(
 #[inline]
 pub(super) fn dep_bytes(ng: u32) -> u64 {
     (u64::from(ng) + 7) / 8
-}
-unsafe extern "C" fn build_dicts_reset_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    let b = unsafe { &mut *arg.cast::<SiftDerivedListBuild>() };
-    for slot in &mut b.dict {
-        if !slot.is_null() {
-            unsafe { drop(Box::from_raw(*slot)) };
-            *slot = ptr::null_mut();
-        }
-    }
-}
-pub(super) unsafe extern "C" fn refs_deduper_reset_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    let refs = unsafe { &mut *arg.cast::<LookupRefs>() };
-    if !refs.deduper.is_null() {
-        unsafe { drop(Box::from_raw(refs.deduper)) };
-        refs.deduper = ptr::null_mut();
-    }
 }
 unsafe fn init_build_struct(
     cx: *mut sift_abi::HostMemCtx,
@@ -243,15 +218,14 @@ unsafe fn init_build_struct(
         );
         (*b).schema = schema.cast();
         (*b).ncols = ncols;
-        (*b).dict_cb = PgMcxtCallback {
-            func: Some(build_dicts_reset_cb),
-            arg: b.cast(),
-            next: ptr::null_mut(),
-        };
-        MemoryContextRegisterResetCallback(cx, &raw mut (*b).dict_cb);
         for i in 0..usize::from(meta.h.n_out) {
-            (*b).dict[i] =
-                Box::into_raw(Box::new(LookupDictBuilder::new(DERIVED_DICT_BYTES as u64)));
+            let Ok((d, _)) = sift_pg_base::pg::mcxt::pg_own_box(
+                cx,
+                LookupDictBuilder::new(DERIVED_DICT_BYTES as u64),
+            ) else {
+                return ptr::null_mut();
+            };
+            (*b).dict[i] = d;
         }
         b
     }

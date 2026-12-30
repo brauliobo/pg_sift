@@ -82,22 +82,13 @@ pub(crate) fn chunk_row_valid(c: &CChunk, row: usize) -> bool {
 }
 #[inline]
 fn chunk_ptr_checked(v: &CGranuleView, idx: c_int) -> Result<*const c_char, SiftError> {
-    unsafe {
-        let rf = &*view_hdr_chunks(v).add(idx as usize);
-        if !v.chunks.is_null() {
-            if rf.len == 0 {
-                return Ok(v.rec);
-            }
-            let p = *v.chunks.add(idx as usize);
-            if p.is_null() {
-                return Err(invalid_err(format!(
-                    "sift: chunk {idx} is not loaded in the granule view"
-                )));
-            }
-            return Ok(p);
-        }
-        Ok(v.rec.add(rf.off as usize))
-    }
+    crate::f2::storage::abi::GranuleViewRef::from_ref(v)
+        .chunk_ptr(idx as usize)
+        .ok_or_else(|| {
+            invalid_err(format!(
+                "sift: chunk {idx} is not loaded in the granule view"
+            ))
+        })
 }
 #[inline]
 fn body_holds(c: &CChunk, n: u64) -> Result<(), SiftError> {
@@ -444,14 +435,17 @@ pub(crate) fn chunk_open_impl(
     idx: c_int,
     c: &mut CChunk,
 ) -> Result<(), SiftError> {
+    let gv = crate::f2::storage::abi::GranuleViewRef::from_ref(v);
+    let Some(rf) = gv.chunk_ref(idx as usize) else {
+        return Err(corrupt_err(format!("sift: chunk {idx} is out of range")));
+    };
     unsafe {
-        let (hdr, rf) = (&*v.hdr, &*view_hdr_chunks(v).add(idx as usize));
         let mut p = chunk_ptr_checked(v, idx)?;
         let mut len = rf.len;
         let nrows = if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
             group_total(v, i32::from(rf.flags >> SIFT_CHUNK_GROUP_SHIFT))?
         } else {
-            i32::from(hdr.nrows)
+            i32::from(gv.nrows())
         };
         *c = chunk_zeroed();
         c.ref_ = rf as *const CChunkRef;

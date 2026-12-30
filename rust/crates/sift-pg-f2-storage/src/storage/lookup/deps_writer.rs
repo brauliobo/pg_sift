@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_LIST_DEPS;
-use crate::f2::storage::abi::mcxt_register_cb as MemoryContextRegisterResetCallback;
-use crate::f2::storage::abi::{DerivedStrHdr, PgMcxtCallback, SEC_LOOKUP_DEPS};
+use crate::f2::storage::abi::{DerivedStrHdr, SEC_LOOKUP_DEPS};
 use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr, sift_f2c_current_mem_ctx};
 use crate::f2::storage::derived::core::{
     SiftDepsRefIter, SiftDepsRefRec, sift_deps_ref_iter_init, sift_deps_ref_iter_next,
@@ -40,7 +39,7 @@ const VARINT_PUT_VISIT: c_int = 35;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftLookupDepsWriter {
-    cb: PgMcxtCallback,
+    own: *mut sift_abi::handles::SiftRsOwned,
     n_out: u16,
     spool: *mut c_void,
     spool_pos: u64,
@@ -50,18 +49,6 @@ use sift_pg_core::sys::runtime::spool::{
     sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind,
     sift_spool_seek, sift_spool_write,
 };
-unsafe extern "C" fn deps_writer_mcxt_reset(arg: *mut c_void) {
-    unsafe {
-        if arg.is_null() {
-            return;
-        }
-        let w = &mut *arg.cast::<SiftLookupDepsWriter>();
-        if !w.rs.is_null() {
-            drop(Box::from_raw(w.rs));
-            w.rs = ptr::null_mut();
-        }
-    }
-}
 fn slot_to_rs(s: &SiftLookupDepsSlot) -> DepsSlot {
     DepsSlot {
         fk_min: s.fk_min,
@@ -243,20 +230,14 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
         (*w).n_out = hr.n_out;
         (*w).spool = (sift_spool_budget(mem_cap as usize)).cast();
         let pooled = sift_format_version >= c_int::from(SIFT_F2_FMT_2_4);
-        let eng = Box::new(DepsWriterEngine::new(
-            ng,
-            hr.n_out,
-            pooled,
-            spec,
-            PG_MAX_ALLOC_SIZE as u64,
-        ));
-        (*w).rs = Box::into_raw(eng);
-        (*w).cb = PgMcxtCallback {
-            func: Some(deps_writer_mcxt_reset),
-            arg: w.cast(),
-            next: ptr::null_mut(),
+        let Ok((rs, own)) = sift_pg_base::pg::mcxt::pg_own_box(
+            sift_f2c_current_mem_ctx(),
+            DepsWriterEngine::new(ng, hr.n_out, pooled, spec, PG_MAX_ALLOC_SIZE as u64),
+        ) else {
+            return ptr::null_mut();
         };
-        MemoryContextRegisterResetCallback(sift_f2c_current_mem_ctx(), &raw mut (*w).cb);
+        (*w).rs = rs;
+        (*w).own = own;
         w
     }
 }
@@ -671,9 +652,11 @@ pub unsafe fn sift_deps_writer_close(w: *mut SiftLookupDepsWriter) {
             return;
         }
         let wr = &mut *w;
-        if !wr.rs.is_null() {
-            drop(Box::from_raw(wr.rs));
+        if !wr.own.is_null() {
+            let own = wr.own;
+            wr.own = ptr::null_mut();
             wr.rs = ptr::null_mut();
+            crate::pg::externs::sift_rs_owned_drop(own);
         }
         if !wr.spool.is_null() {
             let sp = wr.spool;

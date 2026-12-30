@@ -1,19 +1,18 @@
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_rs_call_out};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
 use crate::f2::storage::root::cache::{CPlanPartList, CSiftPlanSnapshot};
 use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try,
 };
 use crate::guard::run_ffi;
-use crate::host::sift_host_mcxt_register_cb;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
@@ -39,23 +38,25 @@ use crate::storage::root::scan::prims::{
 fn sift_r3_host_recovery_in_progress() -> bool {
     unsafe { crate::pg::externs::sift_r3_host_recovery_in_progress() }
 }
-unsafe extern "C" fn forget_slab_rows_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
+struct SlabRowGuard {
+    key: SlabKey,
+    rb: *mut c_void,
+}
+impl Drop for SlabRowGuard {
+    fn drop(&mut self) {
+        let (key, rb) = (self.key, self.rb);
+        SLAB_ROWS.with(|m| {
+            let mut map = m.borrow_mut();
+            if let Some(v) = map.get_mut(&key) {
+                if let Some(pos) = v.iter().rposition(|&p| p == rb) {
+                    v.remove(pos);
+                }
+                if v.is_empty() {
+                    map.remove(&key);
+                }
+            }
+        });
     }
-    let entry = unsafe { Box::from_raw(arg.cast::<(SlabKey, *mut c_void)>()) };
-    let (key, rb) = *entry;
-    SLAB_ROWS.with(|m| {
-        let mut map = m.borrow_mut();
-        if let Some(v) = map.get_mut(&key) {
-            if let Some(pos) = v.iter().rposition(|&p| p == rb) {
-                v.remove(pos);
-            }
-            if v.is_empty() {
-                map.remove(&key);
-            }
-        }
-    });
 }
 unsafe fn keep_rows(
     rel: *mut HostRel,
@@ -77,13 +78,7 @@ unsafe fn keep_rows(
             part_id,
             nrows,
         };
-        let raw = Box::into_raw(Box::new((key, rb))).cast();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_host_mcxt_register_cb(mcxt, forget_slab_rows_cb, raw, &mut eb);
-        if st != SiftStatus::Ok {
-            drop(Box::from_raw(raw.cast::<(SlabKey, *mut c_void)>()));
-            return Err(err_from_buf(st, &eb));
-        }
+        let _ = sift_pg_base::pg::mcxt::pg_own_box(mcxt, SlabRowGuard { key, rb })?;
         SLAB_ROWS.with(|m| {
             m.borrow_mut().entry(key).or_default().push(rb);
         });

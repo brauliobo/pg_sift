@@ -52,9 +52,12 @@ pub(crate) unsafe fn scan_sparse_rows_impl(
         }
         let info = CScanPgInfo::load(s);
         let cap = { (*gd).nrows } / SIFT_NULL_SPARSE_MAX_DIV as u16;
+        let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema);
         for k in 0..info.npreds.max(0) as usize {
             let (dec_k, exc_k, p) = (*decided.add(k), *exceptions.add(k), &*info.preds.add(k));
-            let d = &*(*schema).cols.add(p.col as usize);
+            let Some(d) = sv.and_then(|s| s.col(p.col as usize)) else {
+                continue;
+            };
             let mut mop = CScanOp {
                 schema,
                 k: p.col,

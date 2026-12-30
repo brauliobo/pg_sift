@@ -7,10 +7,8 @@ use crate::f2::storage::col_delta::{
     CCdOps, CD_LA_INDEXED_DIR, McxtRestoreGuard, cd_anchor_of, run_pg_out,
     sift_cd_pg_col_delta_point_try, sift_cd_pg_mcxt_op, sift_cd_pg_part_tail_read_captured_try,
     sift_cd_pg_rel_info, sift_cd_pg_remap_init_try, sift_cd_pg_xid_status, sift_col_delta_ops_make,
-    sift_f2_inval_hits, sift_host_mcxt_register_cb, sift_part_cd_appends,
-    sift_r3_host_alloc_exact_cx,
+    sift_f2_inval_hits, sift_part_cd_appends, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
 use crate::f2::storage::l0::gbuf::{sift_cache_adopt_in, sift_cache_commit, sift_cache_room};
 use crate::host::sift_cache_delete_context;
 use crate::host::{sift_cache_cx_bytes, sift_cache_limit_bytes, sift_cache_tick};
@@ -18,7 +16,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::col_delta::remap_cache::{
     CdRemapCache, CdRemapEntry, CdRemapKey, RemapWriters, remap_tid_bounds, tid_bloom_bits,
 };
@@ -409,13 +407,6 @@ struct RemapBuild {
     tid_max: u64,
     tid_bloom: u64,
 }
-unsafe extern "C" fn writers_abort_cb(arg: *mut c_void) {
-    let slot = unsafe { &mut *arg.cast::<*mut RemapWriters>() };
-    if !slot.is_null() {
-        unsafe { drop(Box::from_raw(*slot)) };
-        *slot = ptr::null_mut();
-    }
-}
 unsafe fn cd_remap_build(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
@@ -433,19 +424,20 @@ unsafe fn cd_remap_build(
             c"sift partition TID remaps".as_ptr(),
             &mut cx
         ))?;
-        let slot = pg_alloc_in(cx, core::mem::size_of::<*mut RemapWriters>(), true)?
-            .cast::<*mut RemapWriters>();
-        let w_raw = Box::into_raw(Box::new(RemapWriters::new()));
-        *slot = w_raw;
-        let mut cb_eb = SiftErrBuf::default();
-        let cst = sift_host_mcxt_register_cb(cx, writers_abort_cb, slot.cast(), &mut cb_eb);
-        if cst != SiftStatus::Ok {
-            *slot = ptr::null_mut();
-            drop(Box::from_raw(w_raw));
-
-            delete_cx(cx as usize);
-            return Err(err_from_buf(cst, &cb_eb));
-        }
+        let w_opt = match sift_pg_base::pg::mcxt::pg_own_box(cx, Some(RemapWriters::new())) {
+            Ok((w, _)) => w,
+            Err(e) => {
+                delete_cx(cx as usize);
+                return Err(e);
+            }
+        };
+        let w_raw: *mut RemapWriters = match (*w_opt).as_mut() {
+            Some(w) => w,
+            None => {
+                delete_cx(cx as usize);
+                return Err(SiftError::invariant("missing remap writers"));
+            }
+        };
         let map = {
             let _g = McxtRestoreGuard::switch_to(cx);
             let mut ops: CCdOps = FromZeros::new_zeroed();
@@ -459,10 +451,7 @@ unsafe fn cd_remap_build(
                 return Err(e);
             }
         };
-        let writers = {
-            *slot = ptr::null_mut();
-            *Box::from_raw(w_raw)
-        };
+        let writers = (*w_opt).take().unwrap_or_else(RemapWriters::new);
         let (mut tid_min, mut tid_max, mut tid_bloom) = (0u64, 0u64, 0u64);
         if !map.is_null() {
             let mref = &*map;

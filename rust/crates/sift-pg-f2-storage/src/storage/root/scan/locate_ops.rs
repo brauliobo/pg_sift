@@ -15,7 +15,6 @@ use crate::f2::storage::root::tail::prims::{
     sift_f2s3_tail_mcxt_alloc_in_try,
 };
 use crate::guard::{opt_slice, run_ffi};
-use crate::host::sift_host_mcxt_register_cb;
 use crate::storage::root::scan::loc::GranuleVisitor;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -301,11 +300,6 @@ unsafe fn visit_desc(
     }
 }
 /* ---- Direct C-ABI entrypoints ---- */
-unsafe extern "C" fn tid_scan_drop_cb(arg: *mut c_void) {
-    if !arg.is_null() {
-        unsafe { drop(Box::from_raw(arg.cast::<TidScan>())) };
-    }
-}
 pub unsafe fn tid_scan_open_res(
     rel: *mut HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -319,19 +313,16 @@ pub unsafe fn tid_scan_open_res(
         } else {
             (ptr::null_mut(), None)
         };
-        let raw = Box::into_raw(Box::new(TidScan {
-            rel,
-            store: store.cast(),
-            view,
-            index,
-            _owned_index: owned_index,
-        }));
-        let mut ceb = SiftErrBuf::default();
-        let st = sift_host_mcxt_register_cb(cx, tid_scan_drop_cb, raw.cast(), &mut ceb);
-        if st != SiftStatus::Ok {
-            drop(Box::from_raw(raw));
-            return Err(err_from_buf(st, &ceb));
-        }
+        let (raw, _slot) = sift_pg_base::pg::mcxt::pg_own_box(
+            cx,
+            TidScan {
+                rel,
+                store: store.cast(),
+                view,
+                index,
+                _owned_index: owned_index,
+            },
+        )?;
         Ok(raw)
     }
 }

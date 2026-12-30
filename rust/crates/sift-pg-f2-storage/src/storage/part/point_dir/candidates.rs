@@ -90,13 +90,17 @@ pub unsafe fn sift_rs_point_dir_open(
         Ok(())
     }
 }
-fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option<*const CColPred> {
+fn leaf_pred(
+    schema: crate::f2::storage::abi::ColSchemaRef<'_>,
+    leaf: usize,
+    preds: &[CColPred],
+) -> Option<*const CColPred> {
+    let dr = schema.col(leaf)?;
+    let d = ptr::from_ref(dr).cast::<u8>();
+    if dr.parent >= 0 || (dr.flags & SIFT_COLD_ASTEXT) != 0 {
+        return None;
+    }
     unsafe {
-        let dr = &*schema.cols.add(leaf);
-        let d = ptr::from_ref(dr).cast::<u8>();
-        if dr.parent >= 0 || (dr.flags & SIFT_COLD_ASTEXT) != 0 {
-            return None;
-        }
         if dr.lane != 0 && !sift_f2d_col_def_net_lane(d.cast()) {
             return None;
         }
@@ -123,20 +127,17 @@ fn leaf_pred(schema: &CSiftColSchema, leaf: usize, preds: &[CColPred]) -> Option
         None
     }
 }
-unsafe fn key_preds(
+fn key_preds(
     schema: &CSiftColSchema,
     col: &CPointCol,
     preds: &[CColPred],
     out: &mut [*const CColPred; SIFT_POINT_MAX_COMP],
 ) -> usize {
-    let (ncols, mut lookups) = (schema.ncols as usize, 1usize);
+    let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
+    let mut lookups = 1usize;
     for (i, slot) in out.iter_mut().enumerate().take(usize::from(col.nleaves)) {
         let leaf = usize::from(col.leaves[i]);
-        let Some(p) = (if leaf < ncols {
-            leaf_pred(schema, leaf, preds)
-        } else {
-            None
-        }) else {
+        let Some(p) = leaf_pred(sv, leaf, preds) else {
             return 0;
         };
         *slot = p;
