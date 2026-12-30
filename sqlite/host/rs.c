@@ -176,12 +176,6 @@ sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t nops)
 	return (kb * 1024U) / div;
 }
 
-void
-sift_host_mem_note_rust_delta(int64_t delta_bytes)
-{
-	(void) delta_bytes;
-}
-
 /* -------------------------------------------------------------------------
  * Page / Buffer I/O & XLog (overridden by mariadb/host/rs_store.c on MariaDB)
  * ------------------------------------------------------------------------- */

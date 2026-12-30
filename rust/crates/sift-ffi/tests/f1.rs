@@ -26,9 +26,6 @@ use sift_pg_f1::core::xstamp::{SiftXStampC, SiftXWaitC, sift_xstamp_pack, sift_x
 use sift_pg_f1::pagg::super_leaf::sift_cpagg_super_leaf;
 use sift_pg_f1::pagg::types::{SiftCAggC, SiftCSuperLeafC, sift_cpagg_cal_cell, sift_cpagg_cal_key_ok};
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 #[test]
 fn wide_decimal_w128_and_numimg_roundtrip() {
     let mut w = SiftW128C::default();

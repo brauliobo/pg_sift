@@ -4,9 +4,6 @@
 use core::ffi::CStr;
 use core::ptr;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 use sift_agg_exec::numavg_exact_pg;
 use sift_pg_agg_exec::abi::vec::{CSiftI128, CSiftInterval16};
 use sift_pg_agg_exec::consts::{BOOLOID, FLOAT8OID, INT4OID, SAGG_BOOL_OR, SAGG_STDDEV_SAMP};

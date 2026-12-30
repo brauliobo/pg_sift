@@ -41,9 +41,6 @@ use sift_pg_f2_storage::storage::preagg::soa::{
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
-#[unsafe(no_mangle)]
 extern "C" fn sift_f2c_fanout() -> i64 {
     4
 }

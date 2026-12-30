@@ -2,9 +2,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 use sift_pg_bm25::bm25_kern::SiftBm25;
 use sift_pg_bm25::kernels::{
     SiftHit, SiftTopK, sift_kern_bm25_init, sift_kern_bound_u8, sift_kern_topk_init, sift_kern_topk_push,

@@ -35,9 +35,6 @@ use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_two_stream_par_ar
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_unnest_dict_scatter_keep;
 use sift_pg_f2_storage::storage::cube::core::{SiftCI128A8, SiftScopeGroupBinsC, SiftScopeLeafAggC};
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 #[test]
 fn ffi_two_scope_and_scope_core() {
     let mut sp = [DaySpan { lo: 5, hi: 10 }, DaySpan { lo: 1, hi: 4 }];

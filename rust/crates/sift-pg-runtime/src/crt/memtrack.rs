@@ -1,6 +1,4 @@
-use super::{
-    PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit, sift_r3_host_xact_touch,
-};
+use super::{PhaseVisit, cstr_or_empty, set_err, sift_r3_host_now_us, sift_r3_host_phase_visit};
 use crate::abi::consts::{
     MAX_ALLOC_SIZE, SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_MAINT_MEM,
     SIFT_MEM_MIN_MAINT_BYTES, SIFT_MEM_MIN_QUERY_BYTES,
@@ -46,7 +44,6 @@ pub struct CMemGrant {
 pub use sift_pg_base::abi::engine::CMemTracker;
 thread_local! {
     static TRIM_ACCUM: Cell<usize> = const { Cell::new(0) };
-    static IDLE_FREED: Cell<usize> = const { Cell::new(0) };
     static IDLE_TRIM_AT: Cell<i64> = const { Cell::new(0) };
     static MAINT_SLICE_KB: Cell<i32> = const { Cell::new(0) };
     static TRIM_FREE_FLOOR: Cell<usize> = const { Cell::new(0) };
@@ -63,20 +60,7 @@ const fn mem_fits(limit: usize, held: usize, extra: usize) -> bool {
 fn share(raw: usize, participants: i32, operators: i32) -> usize {
     raw / (participants.max(1) as usize) / (operators.max(1) as usize)
 }
-pub extern "C" fn sift_mem_note_freed(freed: usize) {
-    let total = IDLE_FREED.with(|c| {
-        let next = c.get().wrapping_add(freed);
-        c.set(next);
-        next
-    });
-    if total >= TRIM_ACCUM_BYTES {
-        sift_r3_host_xact_touch();
-    }
-}
 pub(crate) fn sift_mem_idle_trim_due() -> bool {
-    if IDLE_FREED.with(Cell::get) < TRIM_ACCUM_BYTES {
-        return false;
-    }
     let now = unsafe { sift_r3_host_now_us() };
     let at = IDLE_TRIM_AT.with(|c| {
         if c.get() == 0 {
@@ -88,7 +72,6 @@ pub(crate) fn sift_mem_idle_trim_due() -> bool {
         return false;
     }
     IDLE_TRIM_AT.with(|c| c.set(now));
-    IDLE_FREED.with(|c| c.set(0));
     true
 }
 pub fn sift_maint_set_slice_kb(kb: i32) -> i32 {
@@ -439,7 +422,6 @@ pub unsafe extern "C" fn sift_mem_end(t: *mut CMemTracker) {
             tr.admitted_bytes = 0;
         }
         tr.root_cx = core::ptr::null_mut();
-        sift_mem_note_freed(freed);
         sift_mem_release_os(freed);
     }
 }
@@ -448,6 +430,12 @@ pub extern "C" fn sift_mem_trim_os() {
     TRIM_ACCUM.with(|c| c.set(0));
     let floor = if sift_r3_host_have_mallinfo2() { sift_r3_host_heap_free_bytes() } else { 0 };
     TRIM_FREE_FLOOR.with(|c| c.set(floor));
+}
+/// Free bytes include pages already given back, so this asks the C library even when their number has not grown.
+pub(crate) fn sift_mem_trim_idle(min_free_bytes: usize) {
+    if sift_r3_host_heap_free_bytes() >= min_free_bytes {
+        sift_mem_trim_os();
+    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_mem_trim_if_free(min_free_bytes: usize) {

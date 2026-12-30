@@ -272,7 +272,6 @@ extern void sift_mem_release_os(Size freed_bytes);
 extern void sift_mem_reset_release(MemoryContext cx);
 extern void sift_mem_delete_release(MemoryContext cx);
 extern void sift_mem_trim_os(void);
-#define sift_mem_note_freed ((void (*)(Size freed)) sift_vtbl_runtime_crt[27])
 extern void sift_mem_trim_if_free(Size min_free_bytes);
 typedef struct SiftRssReleaseReport SiftRssReleaseReport;
 static inline void

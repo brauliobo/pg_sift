@@ -352,12 +352,6 @@ size_t sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t n
 		: SIFT_BUDGET_WORK_MEM;
 	return (size_t) sift_mem_budget_bytes(cls, npart, nops);
 }
-void sift_host_mem_note_rust_delta(int64_t delta_bytes) {
-	if (delta_bytes < 0) {
-		Size		freed = (Size) (-(delta_bytes + 1)) + 1;
-		sift_mem_note_freed(freed);
-	}
-}
 SiftStatus sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out, SiftErrBuf *err)
 {
 	SiftStatus	st;

@@ -4,8 +4,7 @@ use super::cachebudget::{
 };
 use super::cachebudget_ops::compact_tracking;
 use super::memtrack::{
-    sift_mem_budget_bytes, sift_mem_idle_trim_due, sift_mem_note_freed, sift_mem_release_os, sift_mem_trim_if_free,
-    sift_mem_trim_os,
+    sift_mem_budget_bytes, sift_mem_idle_trim_due, sift_mem_release_os, sift_mem_trim_idle, sift_mem_trim_os,
 };
 use super::sift_r3_host_xact_touch;
 use crate::abi::consts::{SIFT_ADMIT_DENY, SIFT_ADMIT_SPILL, SIFT_BUDGET_WORK_MEM, SIFT_MEM_MIN_QUERY_BYTES};
@@ -90,7 +89,6 @@ pub unsafe fn sift_cache_cx_bytes(cx: *mut sift_abi::HostMemCtx) -> usize {
 fn note_reclaimed(before: usize, after: usize) {
     let f = before.saturating_sub(after);
     CACHE.with(|c| c.borrow_mut().reclaimed += f);
-    sift_mem_note_freed(f);
 }
 fn trim_reclaimed() {
     let rec = CACHE.with(|c| {
@@ -273,7 +271,7 @@ pub(crate) fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
         CACHE.with(|c| c.borrow_mut().reclaimed = 0);
         if sift_mem_idle_trim_due() {
             sift_colz_thread_fini();
-            sift_mem_trim_if_free(CACHE_IDLE_TRIM_FREE_BYTES);
+            sift_mem_trim_idle(CACHE_IDLE_TRIM_FREE_BYTES);
         }
         SiftStatus::Ok
     }

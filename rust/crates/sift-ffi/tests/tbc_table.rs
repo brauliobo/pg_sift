@@ -5,9 +5,6 @@ use core::sync::atomic::AtomicU64;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
-
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_hitspill_decode;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_hitspill_encode;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_bytes;

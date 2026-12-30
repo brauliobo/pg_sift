@@ -5,9 +5,6 @@
 use core::ffi::c_char;
 use core::ptr;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 use sift_pg_agg_exec::{CSiftVec, SVEC_I32, SVEC_I64};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarRange;
 use sift_pg_agg_plan::plan::bridge::support::CSiftArrayLayout;

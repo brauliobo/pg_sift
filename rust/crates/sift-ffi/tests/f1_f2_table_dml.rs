@@ -25,9 +25,6 @@ use sift_pg_f1::dml::tomb_dv::{
 use sift_pg_table::{col_delta_fold_group::sift_col_delta_fold_apply_group, types::CSiftRowBuf};
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]

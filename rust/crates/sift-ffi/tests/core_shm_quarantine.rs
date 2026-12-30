@@ -41,9 +41,6 @@ use sift_pg_runtime::runtime::shm_par::{
 use sift_quarantine::types::{QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL};
 use sift_shm::RelFileLocator;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
-
 #[test]
 fn abi_struct_sizes_and_offsets_match_c_headers() {
     assert_eq!(

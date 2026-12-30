@@ -55,9 +55,6 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
 static sift_preagg_refresh_stats: [core::sync::atomic::AtomicI64; 24] =
     [const { core::sync::atomic::AtomicI64::new(0) }; 24];
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]

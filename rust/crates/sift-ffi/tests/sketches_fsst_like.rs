@@ -42,9 +42,6 @@ use sift_rs::sift_rs_init;
 
 // Minimal C-host allocator stubs for testing KLL FFI without PostgreSQL/SQLite.
 // Stores `(size, align)` in a 16-byte header right before the returned pointer.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]

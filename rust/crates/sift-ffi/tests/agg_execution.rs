@@ -40,9 +40,6 @@ extern "C" fn repalloc_huge(_: *mut c_void, _: usize) -> *mut c_void {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_host_limit_get(_name: *const c_char, def: i64) -> i64 {
     def
 }

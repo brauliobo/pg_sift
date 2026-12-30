@@ -49,9 +49,6 @@ use sift_pg_runtime::sift_rs_cpu_rebind;
 use sift_rs::sift_rs_init;
 
 // Test-only host callback stubs (no PG/SQLite runtime needed).
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 /// # Safety
 /// Test-only `sift_host_alloc` stub storing `(size, align)` before the returned pointer.
 #[unsafe(no_mangle)]

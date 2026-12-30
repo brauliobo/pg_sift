@@ -84,7 +84,7 @@ pub enum PhaseVisit {
 pub(crate) use host::cache_prog::sift_r3_host_phase_visit;
 pub(crate) use host::runtime::sift_r3_host_xact_touch;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<64> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<63> = sift_pg_base::FnTable([
     catalog_callbacks::sift_cat_delete as *const (),
     catalog_callbacks::sift_cat_insert as *const (),
     catalog_callbacks::sift_cat_update as *const (),
@@ -112,7 +112,6 @@ pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<64> = sift_pg_base::FnTa
     horizon::sift_standby_replay_floor as *const (),
     memtrack::sift_mem_init_slice as *const (),
     memtrack::sift_mem_maint_kb as *const (),
-    memtrack::sift_mem_note_freed as *const (),
     memtrack::sift_mem_raw_bytes as *const (),
     memtrack::sift_mem_trim_os as *const (),
     memtrack::sift_mem_would_exceed as *const (),

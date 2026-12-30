@@ -50,7 +50,6 @@ $(OUT)/rs_shim.c: Makefile
 		'typedef void *SiftMcxt; extern SiftMcxt CurrentMemoryContext; extern void *MemoryContextAlloc(SiftMcxt cxt, size_t size); extern void *MemoryContextAllocZero(SiftMcxt cxt, size_t size); extern void pfree(void *ptr);' \
 		'void *sift_host_alloc(HostMemCtx *cx, HostMemTracker *tr, size_t bytes, size_t align, bool zero, SiftErrBuf *err) { SiftMcxt m = cx ? (SiftMcxt) cx : CurrentMemoryContext; (void) tr; (void) align; (void) err; return zero ? MemoryContextAllocZero(m, bytes) : MemoryContextAlloc(m, bytes); }' \
 		'void sift_host_free(void *ptr) { if (ptr) pfree(ptr); }' \
-		'void sift_host_mem_note_rust_delta(int64_t delta_bytes) { (void) delta_bytes; }' \
 		> $@.tmp && mv $@.tmp $@
 $(OUT)/rs_shim.o: $(OUT)/rs_shim.c $(INC)/core/span.h
 	@mkdir -p $(@D)

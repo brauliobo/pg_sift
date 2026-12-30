@@ -37,9 +37,6 @@ use sift_pg_table::row::state::{
     SiftRsRowSysattrFinalizeArgs, sift_rs_row_state_judge, sift_rs_row_sysattr_finalize,
 };
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 ///
 /// # Safety

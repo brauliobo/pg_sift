@@ -30,9 +30,6 @@ use sift_pg_runtime::root::tidbridge_probe::{
 };
 use sift_pg_runtime::root::{SIFT_BLK_PAGES, SIFT_OFFMASK_WORDS};
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]

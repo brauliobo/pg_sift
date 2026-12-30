@@ -1,9 +1,6 @@
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
-
 use sift_pg_bm25::blob::{
     sift_blob_check, sift_blob_kind, sift_encode, sift_encode_bound, sift_keylist_encode, sift_rs_blob_n,
     sift_tf_quant, sift_w_for,

@@ -203,7 +203,7 @@ typedef struct SiftXidHorizonCache
 	FullTransactionId horizon;
 	SiftXidSlot slots[SIFT_XID_CACHE_SIZE];
 } SiftXidHorizonCache;
-#define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[63])
+#define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[62])
 #define sift_xid_horizon_status ((SiftHorizonStatus (*)(SiftXidHorizonCache *c, TransactionId xid)) sift_vtbl_runtime_host_pg[124])
 typedef struct SiftMetaPageData SiftMetaPageData;
 typedef struct SiftMetaReads SiftMetaReads;
@@ -488,12 +488,12 @@ extern Oid	sift_maint_worker_connect(Datum main_arg, ErrorContextCallback *errct
 extern Relation sift_try_open_index(Oid indexoid, LOCKMODE lock);
 extern Relation sift_try_open_index_under(Oid indexoid, LOCKMODE table_lock, LOCKMODE index_lock);
 extern bool sift_maint_register_worker_oid(Oid indexoid, SiftWorkerKind kind, const char *subject);
-#define sift_worker_legacy_active ((int (*)(void)) sift_vtbl_runtime_crt[58])
+#define sift_worker_legacy_active ((int (*)(void)) sift_vtbl_runtime_crt[57])
 #ifdef SIFT_TESTING
 #define sift_worker_test_hold ((int (*)(int n)) sift_vtbl_runtime_host_pg_testing[21])
 #endif
 extern bool sift_worker_paced(void);
-#define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[61])
+#define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[60])
 #ifdef SIFT_TESTING
 #define sift_worker_queue_leave ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[20])
 #endif

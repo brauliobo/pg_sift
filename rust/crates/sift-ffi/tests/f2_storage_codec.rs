@@ -82,9 +82,6 @@ extern "C" fn sift_pg_raise_status(_frame: *mut c_void, status: SiftStatus, _err
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_budget_bytes(_budget_class: u8, _npart: i32, _nops: i32) -> usize {
     64 * 1024 * 1024
 }

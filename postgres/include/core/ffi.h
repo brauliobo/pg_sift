@@ -361,9 +361,9 @@ extern bool sift_explain_wanted(ExplainState *es);
 #endif
 #define SIFT_PROGRESS_UNITS 4096
 struct ExplainState;
-#define sift_progress_begin ((bool (*)(Relation index, SiftJob job)) sift_vtbl_runtime_crt[43])
-#define sift_progress_phase ((void (*)(Relation index, const char *phase)) sift_vtbl_runtime_crt[49])
-#define sift_progress_end ((void (*)(bool began)) sift_vtbl_runtime_crt[46])
+#define sift_progress_begin ((bool (*)(Relation index, SiftJob job)) sift_vtbl_runtime_crt[42])
+#define sift_progress_phase ((void (*)(Relation index, const char *phase)) sift_vtbl_runtime_crt[48])
+#define sift_progress_end ((void (*)(bool began)) sift_vtbl_runtime_crt[45])
 extern void sift_progress_end_more(bool began, bool more);
 extern bool sift_progress_notices;
 extern void sift_progress_build(Relation rel, Relation index, const char *phase);

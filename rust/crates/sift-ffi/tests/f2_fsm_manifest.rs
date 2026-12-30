@@ -40,9 +40,6 @@ use sift_pg_f2_storage::manifest::fsm::core::sift_rs_fsm_coalesce_and_cut;
 use sift_pg_f2_storage::manifest::fsm::core::sift_rs_fsm_release_guard_check_batch;
 use sift_pg_f2_storage::manifest::journal_pack::{sift_f2_journal_init_page, sift_rs_pack_assign_bins};
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
-
 #[test]
 fn fsm_root_slab_coalesce_and_guard_ffi() {
     let mut root_page = [0u8; SIFT_RS_BLCKSZ];

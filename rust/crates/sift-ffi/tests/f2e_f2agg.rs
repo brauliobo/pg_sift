@@ -70,9 +70,6 @@ pub extern "C" fn sift_host_realloc(
     sift_host_alloc(core::ptr::null_mut(), tracker, new_bytes, 8, true, err)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
-
 #[test]
 fn store_prune_and_pred_ext_basics() {
     let w = CSiftStoreTimeWindow { r#use: true, lo: 100, hi: 200 };

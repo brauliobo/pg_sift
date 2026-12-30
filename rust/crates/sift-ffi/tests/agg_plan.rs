@@ -32,9 +32,6 @@ use sift_pg_col::scope_options::{
 // ============================================================================
 
 #[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn sift_host_interrupt_pending() -> bool {
     false
 }

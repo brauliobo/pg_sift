@@ -3,9 +3,6 @@
 use core::ffi::CStr;
 use sift_pg_base::guard::opt_slice;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 use sift_pg_agg_plan::plan::abi::ir::SiftRsPgCostParams;
 use sift_pg_agg_plan::plan::cost::pricing::{
     SiftRsF6AggScanCostArgs, SiftRsF6GroupSpillCostArgs, sift_rs_f6_agg_scan_cost, sift_rs_f6_block_share,

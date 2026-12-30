@@ -37,9 +37,6 @@ use sift_pg_agg_exec::win::tseries::{
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, SVEC_I64};
 use sift_pg_agg_plan::plan::group::distinct_u64::SiftDuStats;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
-
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]

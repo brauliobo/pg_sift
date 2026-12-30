@@ -94,7 +94,6 @@ void	   *sift_host_realloc(void *ptr, HostMemTracker *tracker,
 void		sift_host_free(void *ptr);
 uint8_t		sift_host_mem_pressure(HostMemTracker *tracker, bool exact);
 size_t		sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t nops);
-void		sift_host_mem_note_rust_delta(int64_t delta_bytes);
 void		sift_host_pin_heap(void);
 SiftStatus sift_host_buf_read(HostRel *rel, uint32_t blkno, uint8_t lock_mode, HostBuf *out, SiftErrBuf *err);
 SiftStatus sift_host_buf_read_batch(HostRel *rel, const SiftHostBlockRead *reqs, uint32_t nreqs, HostBuf *outs, SiftErrBuf *err);

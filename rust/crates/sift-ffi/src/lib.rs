@@ -6,7 +6,6 @@ use sift_pg_runtime as sys;
 use sift_pg_table as table;
 
 mod agg;
-pub mod alloc;
 mod bm25_host_table;
 mod col;
 #[cfg(any(feature = "host-embed", feature = "testing"))]

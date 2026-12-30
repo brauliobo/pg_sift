@@ -75,11 +75,6 @@ use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 
 /// # Safety
-/// Test stub Rust memory tracker delta callback.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
-
-/// # Safety
 /// Test stub allocator.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_alloc(

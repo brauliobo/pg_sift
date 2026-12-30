@@ -38,9 +38,6 @@ use sift_pg_runtime::runtime::pacer::{
     sift_rs_pacer_worker_budget_bytes,
 };
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
-
 #[test]
 fn maint_pacer_horizon_standby_vacuum_crash_and_scheduler() {
     // 1. Pacer decision & delay & WAL rate

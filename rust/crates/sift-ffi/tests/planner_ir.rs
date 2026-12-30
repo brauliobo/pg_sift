@@ -6,8 +6,6 @@ use sift_pg_base::guard::opt_slice;
 
 use sift_plan_ir::pg_oid;
 
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 use sift_pg_agg_plan::plan::cost::scope::{
     SiftRsPartLeafPrice, SiftRsPricePartitionedScanArgs, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan,
     sift_rs_scope_dim_set_elem_ok, sift_rs_scope_readiness_refusal, sift_rs_scope_repair_reason,

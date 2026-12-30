@@ -34,12 +34,6 @@ pfree(void *p)
 	free(p);
 }
 
-void
-sift_host_mem_note_rust_delta(int64_t delta)
-{
-	(void) delta;
-}
-
 static int
 utf8_to_wchar(const char *s, pg_wchar *w)
 {

@@ -472,12 +472,6 @@ sift_host_mem_budget_bytes(uint8_t budget_class, int32_t npart, int32_t nops)
 	return (size_t) sift_mem_par_budget(cls, npart, nops);
 }
 
-void
-sift_host_mem_note_rust_delta(int64_t delta_bytes)
-{
-	(void) delta_bytes;
-}
-
 __attribute__((weak)) void
 sift_host_pin_heap(void)
 {
@@ -642,12 +636,6 @@ sift_host_free(void *ptr)
 	free(ptr);
 }
 #endif
-
-void
-sift_host_mem_note_rust_delta(int64_t delta_bytes)
-{
-	(void) delta_bytes;
-}
 
 void
 sift_host_pin_heap(void)
