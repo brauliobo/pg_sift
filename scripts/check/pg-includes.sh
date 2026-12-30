@@ -197,8 +197,19 @@ def save_cache(cache, stamp, passed):
     tmp.replace(cache)
 
 
+def makefile_file_cflags(root):
+    mk = root / 'Makefile'
+    if not mk.is_file():
+        return {}
+    out = {}
+    for m in re.finditer(r'^\$\(SIFT_OBJ\)\$\(PG\)/([^\s%]+)\.o:\s*override\s+CFLAGS\s*\+=\s*(.+)$', mk.read_text(), re.M):
+        out.setdefault(f'postgres/{m.group(1)}.c', []).extend(m.group(2).split())
+    return out
+
+
 def compile_failures(root, jobs, server, cache, file_info=None):
     _, pg_config, flags = server
+    file_cflags = makefile_file_cflags(root)
     with tempfile.TemporaryDirectory() as temp:
         gen = Path(temp)
         (gen / 'core').mkdir()
@@ -263,7 +274,7 @@ def compile_failures(root, jobs, server, cache, file_info=None):
             n, (label, (f, name, defs)) = item
             depfile = gen / f'{n}.d'
             depflags = ['-MD', '-MF', depfile, '-MT', 'deps'] if cache else []
-            r = subprocess.run([*cmd, *depflags, *defs, f], cwd=root, capture_output=True, text=True, errors='surrogateescape')
+            r = subprocess.run([*cmd, *depflags, *defs, *file_cflags.get(f, ()), f], cwd=root, capture_output=True, text=True, errors='surrogateescape')
             if r.returncode:
                 return label, (f, name, next((l for l in r.stderr.splitlines() if 'error' in l), r.stderr.strip())), []
             return label, None, dependencies(depfile.read_text(errors='surrogateescape'), root, gen) if cache else []

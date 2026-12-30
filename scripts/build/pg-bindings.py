@@ -15,6 +15,7 @@ Needs bindgen, clang and rustfmt: the Rust files are written in the layout of ru
 """
 import argparse
 import fnmatch
+import os
 import re
 import subprocess
 import sys
@@ -243,7 +244,7 @@ def main():
     parser.add_argument("include", nargs="+", type=Path)
     args = parser.parse_args()
     stale = 0
-    with tempfile.TemporaryDirectory() as work, ThreadPoolExecutor() as pool:
+    with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as work, ThreadPoolExecutor() as pool:
         results = list(pool.map(lambda include: generate(include.resolve(), work), args.include))
     for major, rust, check, _ in results:
         for path, text in ((DIR / f"pg{major}.rs", rust), (DIR / f"pg{major}_check.h", check)):

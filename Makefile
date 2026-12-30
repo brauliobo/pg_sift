@@ -230,9 +230,9 @@ $(SIFT_OBJ)$(PG)/%.o: override CFLAGS += -Wno-missing-prototypes
 SIFT_CODE_ID = $(shell $(SIFT_SRCDIR)/scripts/build/code-id.sh $(SIFT_SRCDIR) '$(filter -DSIFT_%,$(CPPFLAGS))')
 $(SIFT_GEN)/core/code_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_CODE_ID "$(SIFT_CODE_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
+$(SIFT_OBJ)$(PG)/rt/guard.o: override CFLAGS += -fexceptions
 # the file that includes them looks in the build directory first: a header another build left in include/core is never read
 ifneq ($(SIFT_OUT),)
-$(SIFT_OBJ)$(PG)/rt/guard.o: override CFLAGS += -fexceptions
 $(SIFT_OBJ)$(PG)/rt/hooks.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
 endif
 .PHONY: FORCE
