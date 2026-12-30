@@ -20,7 +20,8 @@ ROWS, SLACK = "scripts/check/rust-loc.d", 200
 SOURCE = re.compile(r"\.(rs|c|h|inc)$")
 TEST = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$")
 GENERATED = re.compile(r"^include/core/bounds/(gen|resources(/\w+)?)\.h$|/(choices_gen|bounds_eval)\.h$|^rust/crates/sift-pg-sys/bindings/")
-UNIT = re.compile(r"^rust/crates/([^/]+)/|^((?:postgres|include)(?:/[^/]+(?=/))?)/")
+C_ROOTS = ("postgres", "include", "sqlite", "mariadb")
+UNIT = re.compile(rf"^rust/crates/([^/]+)/|^((?:{'|'.join(C_ROOTS)})(?!/(?:bench|tools)/)(?:/[^/]+(?=/))?)/")
 COMMENT = re.compile(rb"^[ \t]*/\*(?:[^*]|\*(?!/))*\*/[ \t]*$", re.M)
 CODE = re.compile(rb"^[ \t]*(?!//)\S", re.M)
 WHY = ("More code than the rows allow: delete the path it replaces, in the same commit. Only a bug fix, a new feature, sift-pg-sys, sift-pg-base or code moved from another crate\n"
@@ -62,7 +63,7 @@ def count(root, rev=None):
     return units, tests
 
 
-def is_c(unit): return unit.startswith(("postgres", "include"))
+def is_c(unit): return unit.split("/")[0] in C_ROOTS
 def total(units, c): return sum(n for u, n in units.items() if is_c(u) == c)
 def paid(unit, units, rows): return sum(total(units, c) - total(rows, c) for c in ({True} if is_c(unit) else {True, False})) <= 0
 def row(root, unit): return Path(root) / ROWS / (unit.replace("/", ".") + ".tsv")
@@ -114,8 +115,12 @@ def selftest():
         put("rust/crates/sift-pg-sys/bindings/pg18.rs", "z();\n" * 9)
         put("postgres/x.c", "/* a */ int v;\n// b\n")
         put("postgres/am/y.c", "int w;\n")
+        put("sqlite/v.c", "int v;\n")
+        put("sqlite/host/h.c", "int h;\n" * 2)
+        for skipped in ("sqlite/bench/b.c", "mariadb/tools/t.c"):
+            put(skipped, "int s;\n")
         units, tests = count(root)
-        assert units == {"a": 1000, "b": 1, "postgres": 1, "postgres/am": 1} and tests == 7, (units, tests)
+        assert units == {"a": 1000, "b": 1, "postgres": 1, "postgres/am": 1, "sqlite": 1, "sqlite/host": 2} and tests == 7, (units, tests)
         git(root, "add", ".")
         assert count(root, git(root, "write-tree").decode().strip()) == (units, tests)
         for unit in units:
@@ -150,6 +155,8 @@ def selftest():
         assert check() == [] and read_rows(root)["b"] == 252
         put(b, "y();\n" * 253)
         assert check() == ["b"], "removed C pays twice"
+        put("sqlite/host/h.c", "int h;\n")
+        assert check() == [], "removed SQLite code does not pay for Rust"
         (Path(root) / b).unlink()
         assert check() == ["b"], "a deleted crate keeps its row"
         update(root, count(root)[0], read_rows(root))
