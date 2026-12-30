@@ -135,12 +135,8 @@ pub unsafe fn sift_strip_relabel(mut n: *mut sift_abi::PgNode) -> *mut sift_abi:
 }
 #[inline]
 pub fn sift_radix_parts(participants: c_int) -> u32 {
-    let mut p = 16u32;
     let target = (participants.max(0) as u32).saturating_mul(4);
-    while p < target && p < 128 {
-        p <<= 1;
-    }
-    p
+    target.max(16).min(128).next_power_of_two()
 }
 #[inline]
 pub unsafe fn sift_hbytes_init(b: *mut CSiftHugeBytes, cx: *mut HostMemCtx) {
@@ -177,14 +173,12 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
             });
         }
         if need > (*b).cap {
-            let mut ncap = (*b).cap.max(1024);
-            while ncap < need {
-                ncap = if ncap <= usize::MAX / 2 {
-                    ncap * 2
-                } else {
-                    need
-                };
-            }
+            let base = (*b).cap.max(1024);
+            let ncap = core::iter::successors(Some(base), |&c| {
+                Some(if c <= usize::MAX / 2 { c * 2 } else { need })
+            })
+            .find(|&c| c >= need)
+            .unwrap_or(need);
             (*b).cap = ncap;
             (*b).buf = if (*b).buf.is_null() {
                 MemoryContextAllocExtended((*b).cx, (*b).cap, MCXT_ALLOC_HUGE).cast()
@@ -273,7 +267,7 @@ pub unsafe fn sift_tslot_bytes(ts: *const c_void, len: *mut u32) -> *const c_cha
         if (s.pad & SIFT_TSLOT_INLINE) != 0 {
             (&raw const s.v0).cast::<c_char>()
         } else {
-            s.v0 as usize as *const c_char
+            crate::abi::pg_leaves::u64_p::<c_char>(s.v0).cast_const()
         }
     }
 }
@@ -361,7 +355,7 @@ pub unsafe fn sift_ht_wide_key(
     len: *mut u32,
 ) -> *const u8 {
     unsafe {
-        let r = (*slot).key[0] as usize as *const WideKeyHdr;
+        let r = crate::abi::pg_leaves::u64_p::<WideKeyHdr>((*slot).key[0]).cast_const();
         *len = (*r).len;
         (*r).bytes.as_ptr()
     }

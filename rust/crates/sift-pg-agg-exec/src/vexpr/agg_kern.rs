@@ -128,7 +128,9 @@ pub unsafe fn sift_aggk_hash_str_batch(
             inline[4..12].copy_from_slice(&s.u.to_le_bytes());
             agg_hash_lenpfx(&inline[..slen])
         } else {
-            let bytes = unsafe { crate::guard::opt_slice(s.u as usize as *const u8, slen) };
+            let bytes = unsafe {
+                crate::guard::opt_slice(core::ptr::with_exposed_provenance(s.u as usize), slen)
+            };
             agg_hash_lenpfx(bytes)
         };
         *out_h = hash1(hv);

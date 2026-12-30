@@ -1,10 +1,16 @@
 use crate::abi::vec::CSiftStrView;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::expr_lower::CSiftAggInput;
+use crate::test::leaves::{
+    check_attribute, check_bind, check_connect, check_disconnect, check_divide, check_estate,
+    check_execute, check_filter, check_free_estate, check_guards, check_hooks, check_input,
+    check_mcxt_create, check_mcxt_delete, check_output_info, check_qual, check_rel, check_restore,
+    check_rls, check_rows, check_store, check_upper, check_value,
+};
 use crate::test::pg::{
-    SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_string, form_tuple,
-    init_srf, make_i64_array, make_text_array, pg_datum_fmt, pg_op, pg_palloc_aligned, pg_raise,
-    read_i32_arr, read_text_arr, srf_put, str_to_text_datum,
+    TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf,
+    make_i64_array, make_text_array, pg_datum_fmt, pg_palloc_aligned, pg_raise, read_i32_arr,
+    read_text_arr, srf_put, str_to_text_datum,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -100,17 +106,11 @@ pub fn run_store_ops(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
     unsafe {
         let relid = fc_oid(fcinfo, 0)?;
         let is_table = fc_bool(fcinfo, 1)?;
-        let mut a = SiftTestPgArgs {
-            u0: u64::from(relid),
-            b0: is_table,
-            n0: 0,
-            ..Default::default()
-        };
-        pg_op(13, &mut a)?;
-        if a.p0.is_null() {
+        let store_p = check_store(relid, is_table)?;
+        if store_p.is_null() {
             return Ok((0, true));
         }
-        let ops = &*a.p0.cast::<CStoreOpsHead>();
+        let ops = &*store_p.cast::<CStoreOpsHead>();
         let name_s = sift_pg_base::cstr::cstr_lossy(ops.name);
         let mut schema: CStoreSchema = FromZeros::new_zeroed();
         if let Some(f) = ops.schema {
@@ -160,41 +160,23 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
         let is_table = fc_bool(fcinfo, 1)?;
         let (want, _) = read_i32_arr(fcinfo, 2)?;
         let (_, q_null, _) = fc_arg(fcinfo, 3)?;
-        let mut oa = SiftTestPgArgs {
-            u0: u64::from(relid),
-            b0: is_table,
-            n0: 0,
-            ..Default::default()
-        };
-        pg_op(13, &mut oa)?;
-        if oa.p0.is_null() {
+        let store_p = check_store(relid, is_table)?;
+        if store_p.is_null() {
             return Err(pg_raise(
                 0,
                 &format!("no storage format owns relation {relid}"),
             ));
         }
-        let ops = &*oa.p0.cast::<CStoreOpsHead>();
+        let ops = &*store_p.cast::<CStoreOpsHead>();
         let _estate_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let mut ea = SiftTestPgArgs {
-            n0: 2,
-            ..Default::default()
-        };
-        pg_op(13, &mut ea)?;
-        let (estate, _old_cx) = (ea.p0, ea.p1);
+        let (estate, _old_cx) = check_estate()?;
         let mut schema: CStoreSchema = FromZeros::new_zeroed();
         if let Some(f) = ops.schema {
             f(relid, is_table, &mut schema);
         }
         let in_buf = pg_palloc_aligned(10_632, 8, true)?;
         let inp = in_buf.cast::<CSiftAggInput>();
-        let mut ia = SiftTestPgArgs {
-            p0: in_buf,
-            u0: u64::from(relid),
-            b0: is_table,
-            n0: 1,
-            ..Default::default()
-        };
-        pg_op(13, &mut ia)?;
+        check_input(relid, is_table, in_buf.cast())?;
         let mut outfns = Vec::with_capacity(want.len());
         for (i, &att) in want.iter().enumerate() {
             let sa = &*schema.atts.add((att - 1) as usize);
@@ -214,22 +196,10 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
             col.r#type = sa.vec_type;
             col.scale = sa.scale;
             col.prec = sa.prec as u8;
-            let mut fa = SiftTestPgArgs {
-                n0: 10,
-                n1: sa.typid as i32,
-                ..Default::default()
-            };
-            pg_op(8, &mut fa)?;
-            outfns.push(fa.u0 as u32);
+            outfns.push(check_output_info(sa.typid as i32)?);
         }
         (*inp).ncols = want.len() as i32;
-        let mut ba = SiftTestPgArgs {
-            p0: in_buf,
-            p1: estate,
-            n0: 5,
-            ..Default::default()
-        };
-        pg_op(13, &mut ba)?;
+        check_bind(in_buf.cast(), estate)?;
         let quals_ptr = if !q_null {
             let qatt = fc_i32(fcinfo, 3)?;
             let qval = fc_i64(fcinfo, 4)?;
@@ -240,17 +210,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                 i32::from((*inp).keys[(qatt - 1) as usize])
             };
             let qb = pg_palloc_aligned(41_616, 8, true)?;
-            let mut qa = SiftTestPgArgs {
-                p0: in_buf,
-                p1: qb,
-                u0: u64::from(sa.typid),
-                i0: qval,
-                n0: 4,
-                n1: key_att,
-                ..Default::default()
-            };
-            pg_op(13, &mut qa)?;
-            if !qa.b0 {
+            if !check_qual(sa.typid, qval, key_att, in_buf.cast(), qb.cast())? {
                 return Err(pg_raise(
                     0,
                     &format!("the engine does not compile the qual on attribute {qatt}"),
@@ -261,7 +221,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
             ptr::null_mut()
         };
         let src = match ops.open {
-            Some(f) => f(estate, in_buf, quals_ptr, false),
+            Some(f) => f(estate.cast(), in_buf, quals_ptr, false),
             None => ptr::null_mut(),
         };
         let mut b: CStoreBatch = FromZeros::new_zeroed();
@@ -322,13 +282,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                                         let fv =
                                             core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
                                         if sa.typid == FLOAT4OID {
-                                            let mut fa = SiftTestPgArgs {
-                                                n0: 9,
-                                                f0: fv,
-                                                ..Default::default()
-                                            };
-                                            pg_op(8, &mut fa)?;
-                                            fa.u0
+                                            u64::from((fv as f32).to_bits())
                                         } else {
                                             fv.to_bits()
                                         }
@@ -336,14 +290,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
                                     SVEC_NUM64 => {
                                         let iv =
                                             core::ptr::read_unaligned(v.data.cast::<i64>().add(r));
-                                        let mut na = SiftTestPgArgs {
-                                            n0: 7,
-                                            i0: iv,
-                                            n1: i32::from(v.scale),
-                                            ..Default::default()
-                                        };
-                                        pg_op(8, &mut na)?;
-                                        na.u0
+                                        check_divide(iv, i32::from(v.scale))?
                                     }
                                     _ => core::ptr::read_unaligned(v.data.cast::<u64>().add(r)),
                                 };
@@ -407,12 +354,7 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
             cf(src);
         }
         drop(_estate_mcxt);
-        let mut ca = SiftTestPgArgs {
-            p0: estate,
-            n0: 3,
-            ..Default::default()
-        };
-        pg_op(13, &mut ca)?;
+        check_free_estate(estate)?;
         Ok((0, true))
     }
 }
@@ -434,11 +376,6 @@ static CARD_RESULT: Mutex<CardResult> = Mutex::new(CardResult {
     rows: 0.0,
     calls: 0,
 });
-fn dispatch_bridge_hook(n0: i32, en: i32, a: &mut SiftTestPgArgs) {
-    a.n0 = n0;
-    a.n1 = en;
-    let _ = pg_op(14, a);
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
     root: *mut sift_abi::HostPlannerInfo,
@@ -449,15 +386,14 @@ pub unsafe extern "C" fn sift_rs_bridge_upper_hook(
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
     if (en & 7) != 0 {
-        let mut a = SiftTestPgArgs {
-            p0: root.cast(),
-            p1: input_rel,
-            p2: output_rel,
-            p3: extra,
-            i0: i64::from(stage),
-            ..Default::default()
-        };
-        dispatch_bridge_hook(13, en, &mut a);
+        check_upper(
+            en,
+            root,
+            i64::from(stage),
+            input_rel.cast(),
+            output_rel.cast(),
+            extra,
+        );
     }
 }
 #[unsafe(no_mangle)]
@@ -468,92 +404,52 @@ pub unsafe extern "C" fn sift_rs_bridge_rel_hook(
     rte: *mut c_void,
 ) {
     let en = BRIDGE_ENABLED.load(Ordering::Relaxed);
-    if (en & 24) != 0 {
-        let mut a = SiftTestPgArgs {
-            p0: root.cast(),
-            p1: rel.cast(),
-            p2: rte,
-            u0: u64::from(rti),
-            ..Default::default()
-        };
-        dispatch_bridge_hook(14, en, &mut a);
-        if a.b1
-            && let Ok(mut g) = CARD_RESULT.lock()
-        {
-            g.npreds = a.i0 as i32;
-            g.nrest = a.i1 as i32;
-            g.pg_rows = a.f0;
-            g.replaced = a.b0;
-            g.rows = a.f1;
-            g.calls += 1;
-        }
+    if (en & 24) != 0
+        && let Ok((preds, rest, before, after, ok, found)) =
+            check_rel(en, root, rel.cast(), rte.cast(), u64::from(rti))
+        && found
+        && let Ok(mut g) = CARD_RESULT.lock()
+    {
+        g.npreds = preds as i32;
+        g.nrest = rest as i32;
+        g.pg_rows = before;
+        g.replaced = ok;
+        g.rows = after;
+        g.calls += 1;
     }
 }
 pub fn run_agg_guards(_fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
-    let mut a = SiftTestPgArgs {
-        n0: 15,
-        ..Default::default()
-    };
-    pg_op(14, &mut a)?;
-    Ok((a.n1 as u64, false))
+    Ok((check_guards()? as u64, false))
 }
 pub fn run_agg_query_rls(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let sql = fc_string(fcinfo, 0)?;
     let cs = CString::new(sql).unwrap_or_default();
-    let mut a = SiftTestPgArgs {
-        p0: cs.as_ptr().cast_mut().cast(),
-        n0: 6,
-        ..Default::default()
-    };
-    pg_op(14, &mut a)?;
-    Ok((u64::from(a.b0), false))
+    Ok((u64::from(check_rls(cs.as_ptr().cast_mut())?), false))
 }
 fn spi_run_lines(sql: &str, bridges: i32) -> TestResult<Vec<String>> {
     let was = BRIDGE_ENABLED.swap(bridges, Ordering::SeqCst);
-    let mut h_on = SiftTestPgArgs {
-        n0: 2,
-        b0: bridges == 0,
-        ..Default::default()
-    };
-    pg_op(14, &mut h_on)?;
+    check_hooks(bridges == 0)?;
     let cs = CString::new(sql).unwrap_or_default();
-    let mut ex = SiftTestPgArgs {
-        p0: cs.as_ptr().cast_mut().cast(),
-        n0: 4,
-        ..Default::default()
-    };
-    let res = pg_op(14, &mut ex);
+    let res = check_execute(cs.as_ptr().cast_mut());
     let mut lines = Vec::new();
-    if res.is_ok() {
-        for r in 0..ex.u0 {
+    if let Ok((nrows, ncols)) = res {
+        for r in 0..nrows {
             let mut line = String::new();
-            for c in 1..=ex.n1 {
-                let mut gv = SiftTestPgArgs {
-                    u0: r,
-                    n0: 5,
-                    n1: c,
-                    ..Default::default()
-                };
-                pg_op(14, &mut gv)?;
+            for c in 1..=ncols {
+                let val = check_value(r, c)?;
                 if c > 1 {
                     line.push('|');
                 }
-                if gv.p0.is_null() {
+                if val.is_null() {
                     line.push_str("NULL");
                 } else {
-                    line.push_str(&unsafe {
-                        sift_pg_base::cstr::cstr_lossy(gv.p0.cast::<c_char>())
-                    });
+                    line.push_str(&unsafe { sift_pg_base::cstr::cstr_lossy(val) });
                 }
             }
             lines.push(line);
         }
     }
-    let mut h_off = SiftTestPgArgs {
-        n0: 3,
-        ..Default::default()
-    };
-    let restored = pg_op(14, &mut h_off);
+    let restored = check_restore();
     BRIDGE_ENABLED.store(was, Ordering::SeqCst);
     res?;
     restored?;
@@ -581,13 +477,7 @@ pub fn run_agg_check(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
         m
     };
     let ordered = fc_bool(fcinfo, 3)?;
-    pg_op(
-        14,
-        &mut SiftTestPgArgs {
-            n0: 0,
-            ..Default::default()
-        },
-    )?;
+    check_connect()?;
     let plan = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), bridges)?;
     let needle = if node.is_empty() {
         "Custom Scan (Sift "
@@ -597,13 +487,7 @@ pub fn run_agg_check(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
     let found = plan.iter().any(|l| l.contains(needle));
     let mut with = spi_run_lines(&sql, bridges)?;
     let mut without = spi_run_lines(&sql, 0)?;
-    pg_op(
-        14,
-        &mut SiftTestPgArgs {
-            n0: 1,
-            ..Default::default()
-        },
-    )?;
+    check_disconnect()?;
     let verdict = if !node.is_empty() && !found {
         "the plan has no such node".to_owned()
     } else if node.is_empty() && found {
@@ -630,26 +514,13 @@ pub fn run_agg_check(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
     };
     Ok((str_to_text_datum(&verdict)?, false))
 }
-fn heap_value(
-    row: *mut c_void,
-    desc: *mut sift_abi::PgTupleDesc,
-    att: i32,
-) -> TestResult<Option<u64>> {
-    let mut a = SiftTestPgArgs {
-        p0: row,
-        p1: desc.cast(),
-        n0: 8,
-        n1: att,
-        ..Default::default()
-    };
-    pg_op(14, &mut a)?;
-    Ok((!a.b0).then_some(a.u0))
-}
 fn filter_ids(
     input: &crate::shared::plan::expr_lower::CSiftAggInput,
     prog: *const c_void,
     tcx: *mut sift_abi::HostMemCtx,
-    table: &SiftTestPgArgs,
+    desc: *mut sift_abi::PgTupleDesc,
+    rows_ptr: *mut sift_abi::handles::HeapTupleData,
+    nrows: u64,
     id_att: i32,
 ) -> TestResult<Vec<u64>> {
     use crate::abi::pg_leaves::c_try;
@@ -674,12 +545,15 @@ fn filter_ids(
         vecs.push(v);
     }
     let mut bools = vec![([0u64; VEC_WORDS], [0u64; VEC_WORDS]); masks.len()];
-    let rows =
-        unsafe { crate::guard::opt_slice(table.p1.cast::<*mut c_void>(), table.u1 as usize) };
+    let rows = unsafe {
+        crate::guard::opt_slice(
+            rows_ptr.cast::<*mut sift_abi::handles::HeapTupleData>(),
+            nrows as usize,
+        )
+    };
     let mut ids = Vec::new();
     for chunk in rows.chunks(VEC_LEN) {
-        let attr =
-            |row, key: i16| heap_value(row, table.p3.cast(), input.keys[key as usize - 1].into());
+        let attr = |row, key: i16| check_attribute(row, input.keys[key as usize - 1].into(), desc);
         for (v, col) in vecs.iter_mut().zip(cols) {
             v.len = chunk.len() as u16;
             let valid = unsafe { crate::guard::opt_slice_mut(v.valid, VEC_WORDS) };
@@ -744,7 +618,7 @@ fn filter_ids(
         }?;
         for (r, &row) in chunk.iter().enumerate() {
             if selected[r / 64] & (1 << (r % 64)) != 0 {
-                ids.extend(heap_value(row, table.p3.cast(), id_att)?);
+                ids.extend(check_attribute(row, id_att, desc)?);
             }
         }
     }
@@ -757,68 +631,34 @@ pub fn run_agg_filter(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
     let cs = CString::new(where_s).unwrap_or_default();
     let in_buf = pg_palloc_aligned(10_632, 8, true)?;
     let prog_buf = pg_palloc_aligned(41_616, 8, true)?;
-    let mut qa = SiftTestPgArgs {
-        p0: cs.as_ptr().cast_mut().cast(),
-        p1: in_buf,
-        p2: prog_buf,
-        u0: u64::from(indexoid),
-        u1: p_val,
-        b0: p_null,
-        n0: 9,
-        ..Default::default()
-    };
-    pg_op(14, &mut qa)?;
-    if !qa.b1 {
+    let (id_att, ok) = check_filter(
+        indexoid,
+        cs.as_ptr().cast_mut(),
+        p_val,
+        p_null,
+        in_buf.cast(),
+        prog_buf.cast(),
+    )?;
+    if !ok {
         return Ok((0, true));
     }
-    let id_att = qa.n1;
     let _estate_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut()) };
-    let mut ea = SiftTestPgArgs {
-        n0: 2,
-        ..Default::default()
-    };
-    pg_op(13, &mut ea)?;
-    let (estate, _old_cx) = (ea.p0, ea.p1);
+    let (estate, _old_cx) = check_estate()?;
     let mut keys = [0i16; 32];
-    let mut ca = SiftTestPgArgs {
-        n0: 3,
-        ..Default::default()
-    };
-    pg_op(9, &mut ca)?;
-    let tcx = ca.p0;
-    let mut la = SiftTestPgArgs {
-        p0: tcx,
-        p1: estate,
-        p2: keys.as_mut_ptr().cast(),
-        u0: u64::from(indexoid),
-        n0: 7,
-        ..Default::default()
-    };
-    pg_op(14, &mut la)?;
+    let tcx = check_mcxt_create()?;
+    let (desc, rows, nrows) = check_rows(indexoid, tcx, estate, keys.as_mut_ptr())?;
     let ids = filter_ids(
         unsafe { &*in_buf.cast() },
         prog_buf,
-        tcx.cast(),
-        &la,
+        tcx,
+        desc,
+        rows,
+        nrows,
         id_att,
     )?;
-    pg_op(
-        9,
-        &mut SiftTestPgArgs {
-            p0: tcx,
-            n0: 4,
-            ..Default::default()
-        },
-    )?;
+    check_mcxt_delete(tcx)?;
     drop(_estate_mcxt);
-    pg_op(
-        13,
-        &mut SiftTestPgArgs {
-            p0: estate,
-            n0: 3,
-            ..Default::default()
-        },
-    )?;
+    check_free_estate(estate)?;
     Ok((make_i64_array(&ids)?, false))
 }
 #[unsafe(no_mangle)]
@@ -830,21 +670,9 @@ pub fn run_agg_card(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, boo
     if let Ok(mut g) = CARD_RESULT.lock() {
         *g = CardResult::default();
     }
-    pg_op(
-        14,
-        &mut SiftTestPgArgs {
-            n0: 0,
-            ..Default::default()
-        },
-    )?;
+    check_connect()?;
     let _ = spi_run_lines(&format!("EXPLAIN (COSTS OFF) {sql}"), 16)?;
-    pg_op(
-        14,
-        &mut SiftTestPgArgs {
-            n0: 1,
-            ..Default::default()
-        },
-    )?;
+    check_disconnect()?;
     let r = CARD_RESULT.lock().map(|g| *g).unwrap_or_default();
     let vals = [
         r.npreds as u64,

@@ -92,7 +92,7 @@ unsafe fn agg_scan_source_inner(
         let index = si.p4;
         let estate = core::ptr::with_exposed_provenance_mut(si.u0 as usize);
         let group = core::ptr::with_exposed_provenance_mut(si.u1 as usize);
-        let stats = si.u2 as usize as *mut CSiftAggScanStats;
+        let stats = crate::abi::pg_leaves::u64_p::<CSiftAggScanStats>(si.u2);
         let unnest = si.b0;
         let zone_is_null = si.b1;
         let cx = scan_context_create(c"sift agg source".as_ptr())?;

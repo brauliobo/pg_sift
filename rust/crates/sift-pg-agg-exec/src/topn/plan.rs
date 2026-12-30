@@ -12,9 +12,9 @@ use crate::abi::pg_leaves::{
     agg_enabled, alloc_null_safe_cstr, c_try, contain_volatile_functions, copyObjectImpl,
     cstr_from_ptr, exprCollation, exprType, fast_string, fast_window_tag,
     get_equality_op_for_ordering_op, get_opcode, get_sortgroupclause_expr,
-    get_sortgroupref_clause_noerr, lappend, list_copy_head, list_len, list_nth_ptr, makeString,
-    mcxt_cur, node_fields, node_tag, plan_param, pwt_pg_entry, sift_path_disabled, sift_plan_init,
-    sift_strip_relabel, u64_p,
+    get_sortgroupref_clause_noerr, lappend, list_copy_head, list_iter_ptr, list_len, list_nth_ptr,
+    makeString, mcxt_cur, node_fields, node_tag, plan_param, pwt_pg_entry, sift_path_disabled,
+    sift_plan_init, sift_strip_relabel, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
 use crate::consts::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
@@ -52,9 +52,7 @@ pub unsafe extern "C" fn sift_agg_topn_desc(
             let head = c_try(|| list_copy_head(u64_p(qf[3]), nkeys))?;
             let tlist: *mut c_void = u64_p(qf[2]);
             let mut keys: *mut sift_abi::PgList = ptr::null_mut();
-            let nh = list_len(head);
-            for i in 0..nh {
-                let sgc = list_nth_ptr(head, i);
+            for sgc in list_iter_ptr::<u8>(head.cast()) {
                 let sf = node_fields(12, sgc)?;
                 let mut desc = false;
                 let _ = c_try(|| get_equality_op_for_ordering_op(sf[0] as u32, &raw mut desc))?;
@@ -110,9 +108,7 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
     unsafe {
         pwt_pg_entry(|| {
             let mut labels: *mut c_void = ptr::null_mut();
-            let nk = list_len(keys);
-            for i in 0..nk {
-                let k = list_nth_ptr(keys, i);
+            for k in list_iter_ptr::<u8>(keys.cast()) {
                 let s: *mut c_void = u64_p(fast_string(opaque(k)));
                 labels = c_try(|| lappend(labels.cast(), s))?.cast();
             }
@@ -251,10 +247,8 @@ unsafe fn outputs_may_raise(
     let qf = node_fields(20, q.cast())?;
     let tl: *const c_void = u64_p(qf[2]);
     let sc: *mut c_void = u64_p(qf[3]);
-    let n = list_len(tl.cast());
     unsafe {
-        for i in 0..n {
-            let te = list_nth_ptr(tl.cast(), i);
+        for te in list_iter_ptr::<u8>(tl.cast()) {
             let tef = node_fields(8, te)?;
             let sref = tef[2] as u32;
             if c_try(|| get_sortgroupref_clause_noerr(sref, sc.cast()))?.is_null()
@@ -396,9 +390,8 @@ unsafe fn uncast(n: *const c_void) -> Result<*const c_void, SiftError> {
             return Ok(n);
         }
         let args: *const sift_abi::PgList = u64_p(ff[2]);
-        let na = list_len(args);
-        for i in 1..na {
-            if node_tag(list_nth_ptr(args, i).cast()) != PWT_TAG_CONST {
+        for arg in list_iter_ptr::<u8>(args.cast()).skip(1) {
+            if node_tag(arg.cast()) != PWT_TAG_CONST {
                 return Ok(n);
             }
         }
@@ -407,9 +400,7 @@ unsafe fn uncast(n: *const c_void) -> Result<*const c_void, SiftError> {
 }
 unsafe fn pg_reads_in_order(out: *const sift_abi::HostRelOptInfo) -> Result<bool, SiftError> {
     let plist: *const c_void = u64_p(node_fields(18, out.cast())?[2]);
-    let n = list_len(plist.cast());
-    for i in 0..n {
-        let path = list_nth_ptr(plist.cast(), i);
+    for path in unsafe { list_iter_ptr::<u8>(plist.cast()) } {
         let mut cur: *const c_void = path.cast_const().cast();
         while matches!(
             node_tag(cur.cast()),
@@ -452,10 +443,8 @@ pub unsafe fn compile_keys(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let sc: *const c_void = u64_p(qf[3]);
     let tl: *mut c_void = u64_p(qf[2]);
     let relid = node_fields(17, p.rel.cast_const().cast())?[0] as u32;
-    let n = list_len(sc.cast());
     unsafe {
-        for i in 0..n {
-            let sgc = list_nth_ptr(sc.cast(), i);
+        for sgc in list_iter_ptr::<u8>(sc.cast()) {
             let sf = node_fields(12, sgc)?;
             let sortop = sf[0] as u32;
             let nf = sf[1] != 0;
@@ -505,12 +494,10 @@ pub unsafe fn tlist_pos(
     col: i32,
 ) -> Result<i32, SiftError> {
     let target = unsafe { sift_agg_input_attno(inp, col) };
-    let n = list_len(tlist);
-    for i in 0..n {
-        let te = list_nth_ptr(tlist, i);
+    for (i, te) in unsafe { list_iter_ptr::<u8>(tlist.cast()) }.enumerate() {
         let e: *const c_void = u64_p(node_fields(8, te)?[0]);
         if (node_fields(0, e.cast())?[1] as i64 as i32) == target {
-            return Ok(i);
+            return Ok(i as i32);
         }
     }
     Ok(-1)
@@ -521,9 +508,7 @@ pub unsafe fn compile_outputs(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let inv_tag = fast_window_tag(0) as i32;
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?.cast();
-        let n = list_len(p.scan_tlist);
-        for i in 0..n {
-            let te = list_nth_ptr(p.scan_tlist, i);
+        for te in list_iter_ptr::<u8>(p.scan_tlist.cast()) {
             let e: *const c_void = u64_p(node_fields(8, te)?[0]);
             if (node_fields(0, e.cast())?[1] as i64 as i16) <= 0 {
                 return Ok(false);
@@ -547,10 +532,8 @@ pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
     let rf = node_fields(17, p.rel.cast_const().cast())?;
     let relid = rf[0] as u32;
     let bri: *mut sift_abi::PgList = u64_p(rf[7]);
-    let n = list_len(bri);
     unsafe {
-        for i in 0..n {
-            let ri = list_nth_ptr(bri, i);
+        for ri in list_iter_ptr::<u8>(bri.cast()) {
             let rif = node_fields(13, ri)?;
             if rif[0] != 0 {
                 return Ok(false);

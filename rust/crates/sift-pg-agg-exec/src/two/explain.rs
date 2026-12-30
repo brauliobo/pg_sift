@@ -1,6 +1,6 @@
 use super::abi::state_tail;
 use super::ops_exec::find_arm_agg_st;
-use crate::abi::pg_leaves::{c_try, fast_string, list_len, list_nth_ptr, opaque, u64_p};
+use crate::abi::pg_leaves::{c_try, fast_string, list_nth_ptr, opaque, u64_p};
 use crate::abi::pg_sys::{ExplainPropertyList, ExplainPropertyText, lappend};
 use crate::abi::state::agg_state_tail;
 use core::ffi::{c_char, c_void};
@@ -44,8 +44,8 @@ pub(super) unsafe fn explain_labels(
         let es = explain;
         let (mut keys, mut aggs) = (ptr::null_mut(), ptr::null_mut());
         let klist = list_nth_ptr(st_p.labels.cast(), key_index as i32);
-        for i in 0..list_len(klist.cast()) {
-            let sv = u64_p::<c_void>(fast_string(opaque(list_nth_ptr(klist.cast(), i))));
+        for item in crate::abi::pg_leaves::list_iter_ptr::<u8>(klist.cast()) {
+            let sv = u64_p::<c_void>(fast_string(opaque(item)));
             keys = c_try(|| lappend(keys, sv))?;
         }
         c_try(|| {
@@ -57,8 +57,8 @@ pub(super) unsafe fn explain_labels(
             c_try(|| ExplainPropertyText(c"Intermediate Group Key".as_ptr(), cells, es))?;
         }
         let alist = list_nth_ptr(st_p.labels.cast(), agg_index as i32);
-        for i in 0..list_len(alist.cast()) {
-            let sv = u64_p::<c_void>(fast_string(opaque(list_nth_ptr(alist.cast(), i))));
+        for item in crate::abi::pg_leaves::list_iter_ptr::<u8>(alist.cast()) {
+            let sv = u64_p::<c_void>(fast_string(opaque(item)));
             aggs = c_try(|| lappend(aggs, sv))?;
         }
         if !aggs.is_null() {

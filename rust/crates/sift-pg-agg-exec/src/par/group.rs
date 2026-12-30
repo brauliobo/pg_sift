@@ -331,8 +331,7 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch)
         let words = (pgk_word_rec_size(&g.sp, false) / 8) as usize;
         let cnt_hi = w.local.cnt_hi;
         let n_rows = b.n as usize;
-        let mut base = 0usize;
-        while base < n_rows {
+        for base in (0..n_rows).step_by(WORDS_CHUNK) {
             let m = WORDS_CHUNK.min(n_rows - base);
             let mut h = [0u64; WORDS_CHUNK];
             for (i, hi) in h.iter_mut().enumerate().take(m) {
@@ -357,12 +356,10 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupWorker, b: &CSiftParGroupBatch)
                     *rec.add(n) = *b.arg[q].add(base + i);
                     n += 1;
                 }
-                while n < words {
-                    *rec.add(n) = 0;
-                    n += 1;
+                if n < words {
+                    crate::guard::opt_slice_mut(rec.add(n), words - n).fill(0);
                 }
             }
-            base += WORDS_CHUNK;
         }
         true
     }

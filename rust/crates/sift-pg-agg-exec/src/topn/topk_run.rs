@@ -3,7 +3,7 @@ use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::{CSiftAggSlot64, allocate};
 use crate::c::sift_host_free;
-use crate::common::{acc_count, ht_next_occupied};
+use crate::common::acc_count;
 use crate::consts::{SAGG_COUNT, SAGG_COUNT_STAR};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::compact_emit::{
@@ -260,15 +260,14 @@ impl GroupOffer {
                 result?;
             } else {
                 let ht = &(*set).ht;
-                let mut at = ht_next_occupied(ht, 0);
-                while at < ht.capacity {
+                let mut iter = crate::common::ht_occupied_iter(ht).peekable();
+                while iter.peek().is_some() {
                     check_interrupts()?;
                     let mut run = [ptr::null::<CSiftAggSlot64>(); TOPK_RUN];
                     let mut n = 0;
-                    while n < TOPK_RUN && at < ht.capacity {
+                    for at in iter.by_ref().take(TOPK_RUN) {
                         run[n] = ht.slots.add(at as usize);
                         n += 1;
-                        at = ht_next_occupied(ht, at + 1);
                     }
                     for &slot in &run[..n] {
                         self.group(r, slot, ptr::null(), sift_ht_ext_ptr(ht, slot).cast())?;

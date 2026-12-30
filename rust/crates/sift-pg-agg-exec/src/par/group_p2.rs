@@ -68,8 +68,8 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
                 return false;
             }
             let (cnt_hi, sum0, cw) = (c.cnt_hi, c.sum0 as usize, c.cw as usize);
-            let (cshift, p_off, mut base) = (c.cshift as u32, usize::from(f.partial), 0usize);
-            while base < nrec {
+            let (cshift, p_off) = (c.cshift as u32, usize::from(f.partial));
+            for base in (0..nrec).step_by(FOLD_CHUNK) {
                 let m = FOLD_CHUNK.min(nrec - base);
                 let mut h = [0u64; FOLD_CHUNK];
                 for (i, hi) in h.iter_mut().enumerate().take(m) {
@@ -91,7 +91,10 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
                         }
                     } else {
                         let mut q = 0usize;
-                        while q < nsum {
+                        loop {
+                            if q >= nsum {
+                                break;
+                            }
                             if ((sp.wide_sums >> q) & 1) != 0 {
                                 let lo = (*s.add(sum0 + q)).wrapping_add(*w.add(nk + p_off + q));
                                 let carry = u64::from(lo < *s.add(sum0 + q));
@@ -108,15 +111,15 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
                         }
                     }
                 }
-                base += FOLD_CHUNK;
             }
             return true;
         }
-        let mut off = 0u32;
-        while off < len {
+        let mut rem = crate::guard::opt_slice(b, len as usize);
+        while !rem.is_empty() {
             let mut r: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
-            off += pgk_parse(sp, f.partial, b.add(off as usize), &mut r, h32.as_mut_ptr());
+            let step = pgk_parse(sp, f.partial, rem.as_ptr(), &mut r, h32.as_mut_ptr()) as usize;
+            rem = &rem[step..];
             if !pgk_add(c, &*sp, &r, h32.as_ptr()) {
                 return false;
             }
@@ -208,17 +211,13 @@ unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bo
         let Some(emit) = g.hooks.emit else {
             return true;
         };
-        let mut off = 0u32;
-        while off < len {
+        let mut rem = crate::guard::opt_slice(b, len as usize);
+        while !rem.is_empty() {
             let mut row: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
-            off += pgk_parse(
-                &g.sp,
-                d.partial,
-                b.add(off as usize),
-                &mut row,
-                h32.as_mut_ptr(),
-            );
+            let step =
+                pgk_parse(&g.sp, d.partial, rem.as_ptr(), &mut row, h32.as_mut_ptr()) as usize;
+            rem = &rem[step..];
             emit(g.hooks.arg, d.worker, &row);
         }
         true

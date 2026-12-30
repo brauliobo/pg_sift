@@ -324,13 +324,11 @@ pub unsafe extern "C" fn sift_agg_two_upper_paths(
             return Ok(());
         }
         let (normal, groups) = super::ops::cheapest_cost(root, output_rel.cast())?;
-        let nc = list_len(cands.cast());
         let mut best: *mut c_void = ptr::null_mut();
         let mut best_cost = f64::INFINITY;
         let mut why: *mut c_char = ptr::null_mut();
         let mut why_code = AGG_REFUSE_NONE;
-        for i in 0..nc {
-            let cand = list_nth_ptr(cands.cast(), i);
+        for cand in crate::abi::pg_leaves::list_iter_ptr::<u8>(cands.cast()) {
             let mut t = CTwoPlan {
                 root,
                 input: input_rel,

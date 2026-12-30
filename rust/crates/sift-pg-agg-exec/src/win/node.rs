@@ -5,10 +5,10 @@ use crate::abi::par::PWT_TAG_VAR;
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExplainPropertyBool, c_try, check_interrupts, equal, fast_clear, fast_flags, fast_scan,
-    fast_set_state, fast_state, fast_store, fast_tuple, invariant_check, list_len, list_nth_i32,
-    list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields, node_tag, palloc0,
-    pwt_pg_entry, sift_agg_release_src_cx, sift_pwt_rescan, sift_win_partsort_open,
-    sift_work_budget, u64_p,
+    fast_set_state, fast_state, fast_store, fast_tuple, invariant_check, list_iter_ptr, list_len,
+    list_nth_i32, list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields,
+    node_tag, palloc0, pwt_pg_entry, sift_agg_release_src_cx, sift_pwt_rescan,
+    sift_win_partsort_open, sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
 use crate::guard::run_ffi;
@@ -309,9 +309,7 @@ unsafe fn window_start(
             let cx = st.cx;
             let bgt = sift_work_budget() / 4;
             let (av, na) = (st.attvar.as_ptr(), st.attvar.len() as i32);
-            c_try(|| {
-                sift_win_carry_open(cx, (&raw const inp).cast_mut().cast(), av.cast(), na, bgt)
-            })?
+            c_try(|| sift_win_carry_open(cx, (&raw mut inp).cast(), av.cast(), na, bgt))?
         };
         let mut open_in = inp;
         c_try(|| {
@@ -428,8 +426,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
             let mut attnos = Vec::with_capacity(nt);
             let mut attvar = Vec::with_capacity(nt);
             let mut entry = vec![-1i32; nt];
-            for (i, ent) in entry.iter_mut().enumerate() {
-                let te = list_nth_ptr(tlist.cast(), i as i32);
+            for (ent, te) in entry.iter_mut().zip(list_iter_ptr::<u8>(tlist.cast())) {
                 let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
                 if node_tag(expr.cast()) == PWT_TAG_VAR {
                     let vatt = node_fields(0, expr)?[1] as i64 as i16;
@@ -437,8 +434,7 @@ pub unsafe extern "C" fn sift_rs_pwt_win_begin(
                     attvar.push(expr as *const u8);
                     attnos.push(vatt);
                 } else {
-                    for f in 0..nf {
-                        let wf = list_nth_ptr(funcs.cast(), f as i32);
+                    for (f, wf) in list_iter_ptr::<u8>(funcs.cast()).take(nf).enumerate() {
                         if c_try(|| equal(wf.cast(), expr.cast()))? {
                             *ent = -1 - (f as i32);
                             break;

@@ -1,7 +1,7 @@
 use crate::abi::entry::sift_two_run_raw;
 use crate::abi::pg_leaves::{
-    c_try, fast_clear, fast_estate, fast_plan_state, fast_scan, fast_store, fast_tuple, list_len,
-    list_nth_ptr, mcxt_alloc, opaque, u64_p,
+    c_try, fast_clear, fast_estate, fast_plan_state, fast_scan, fast_store, fast_tuple,
+    list_iter_int, list_iter_ptr, list_len, list_nth_ptr, mcxt_alloc, opaque, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecShutdownNode, TTSOpsVirtual, list_concat_copy,
@@ -644,7 +644,7 @@ pub(super) unsafe fn compile_grouping(
     grouping: *mut u8,
 ) -> Result<bool, SiftError> {
     unsafe {
-        use crate::abi::pg_leaves::{list_nth_i32, node_fields};
+        use crate::abi::pg_leaves::node_fields;
         use sift_abi::agg::SAGG_GROUPING;
         use sift_abi::pg::INT4OID;
         let t = &*plan;
@@ -663,8 +663,12 @@ pub(super) unsafe fn compile_grouping(
         let mut keys = [0i32; SIFT_AGG_MAX_KEYS];
         if ok {
             let pgc = u64_p::<c_void>(node_fields(21, t.root.cast())?[0]);
-            for ri in 0..nargs {
-                let r = list_nth_i32(gfp.refs, ri) as u32;
+            for (ri, r) in list_iter_int(gfp.refs.cast())
+                .take(nargs as usize)
+                .enumerate()
+            {
+                let ri = ri as i32;
+                let r = r as u32;
                 let ki = super::ops::group_position(pgc.cast(), r)?;
                 if ki < 0 {
                     ok = false;
@@ -697,8 +701,11 @@ pub(super) unsafe fn dimension_widths(
     unsafe {
         let st_p = state_tail(state);
         let cps = two_custom_ps(state)?;
-        for d in 0..(st_p.ndims as usize) {
-            let td = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as c_int).cast()))?;
+        for (d, cp) in list_iter_ptr::<u8>(cps.cast())
+            .take(st_p.ndims as usize)
+            .enumerate()
+        {
+            let td = c_try(|| ExecGetResultType(cp.cast()))?;
             *st_p.dim_ncols.add(d) = sift_pg_base::sys::pg_tupdesc_natts(td.cast());
         }
         Ok(())
@@ -714,8 +721,8 @@ pub(super) unsafe fn init_slot(
         let cps = two_custom_ps(state)?;
         let td = c_try(|| CreateTemplateTupleDesc((width as c_int).max(1)))?;
         let mut att = 1i16;
-        for d in 0..(st_p.ndims as usize) {
-            let dt = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as c_int).cast()))?;
+        for cp in list_iter_ptr::<u8>(cps.cast()).take(st_p.ndims as usize) {
+            let dt = c_try(|| ExecGetResultType(cp.cast()))?;
             let natts = sift_pg_base::sys::pg_tupdesc_natts(dt.cast());
             for c in 0..natts {
                 c_try(|| TupleDescCopyEntry(td.cast(), att, dt.cast(), (c + 1) as i16))?;
@@ -784,8 +791,7 @@ pub(super) unsafe fn end_arms(state: *mut sift_abi::PgCustomScanState) -> Result
         let st_p = state_tail(state);
         let cps = two_custom_ps(state)?;
         let all = c_try(|| list_concat_copy(st_p.arms, cps.cast()))?;
-        for i in 0..list_len(all) {
-            let arm = list_nth_ptr(all, i);
+        for arm in list_iter_ptr::<u8>(all.cast()) {
             c_try(|| ExecEndNode(arm.cast()))?;
         }
         Ok(())
@@ -796,8 +802,7 @@ pub(super) unsafe fn shutdown_arms(
 ) -> Result<(), SiftError> {
     unsafe {
         let st_p = state_tail(state);
-        for i in 0..list_len(st_p.arms) {
-            let arm = list_nth_ptr(st_p.arms, i);
+        for arm in list_iter_ptr::<u8>(st_p.arms.cast()) {
             c_try(|| ExecShutdownNode(arm.cast()))?;
         }
         Ok(())
@@ -807,8 +812,7 @@ pub(super) unsafe fn rescan_arms(state: *mut sift_abi::PgCustomScanState) -> Res
     unsafe {
         let st_p = state_tail(state);
         let ps = u64_p::<c_void>(fast_plan_state(opaque(state)));
-        for i in 0..list_len(st_p.arms) {
-            let arm = list_nth_ptr(st_p.arms, i);
+        for arm in list_iter_ptr::<u8>(st_p.arms.cast()) {
             c_try(|| crate::host::sift_agg_rescan_child(ps.cast(), arm.cast()))?;
         }
         c_try(|| crate::abi::pg_leaves::sift_pwt_rescan(state))?;

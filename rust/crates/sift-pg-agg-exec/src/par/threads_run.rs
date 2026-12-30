@@ -160,9 +160,7 @@ unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
         let jobs = sift_pin_win_items(p.win.cast());
         let mut job = p.next_job;
         if let Some(skip_fn) = k.skip {
-            while job < jobs && skip_fn(p, job) {
-                job += 1;
-            }
+            job = (job..jobs).find(|&j| !skip_fn(p, j)).unwrap_or(jobs);
         }
         p.next_job = (job + 1).min(jobs);
         if job >= jobs {

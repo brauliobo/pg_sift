@@ -143,7 +143,7 @@ pub(super) unsafe fn calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
 pub unsafe fn key_typid(spec: *const CSiftAggSpec, k: i32) -> u32 {
     unsafe { (*(*spec).key.add(k as usize)).typid }
 }
-pub(crate) use crate::common::{ht_bytes, ht_next_occupied};
+pub(crate) use crate::common::ht_bytes;
 pub use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext;
 pub(super) use crate::par::fold::group_is_gen as is_gen_call;
 pub(super) use crate::par::fold::group_is_text_slot as is_text_slot;

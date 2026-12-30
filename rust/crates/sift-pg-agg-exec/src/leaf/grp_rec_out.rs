@@ -61,8 +61,8 @@ pub unsafe fn group_key_datums_rs(
                 for col in &pg_cols[..npg] {
                     let k = col.kidx as usize;
                     *values.add(k) = if col.is_text {
-                        crate::abi::pg_sys::cstring_to_text_with_len(
-                            col.sptr.cast_mut().cast(),
+                        sift_pg_base::pg::server::cstring_to_text_with_len(
+                            col.sptr.cast(),
                             col.slen as i32,
                         )
                         .addr() as u64
@@ -81,8 +81,8 @@ pub unsafe fn group_key_datums_rs(
 pub(super) unsafe fn text_datum(bytes: *const u8, len: u32) -> Result<u64, SiftError> {
     unsafe {
         c_try(|| {
-            crate::abi::pg_sys::cstring_to_text_with_len(bytes.cast_mut().cast(), len as i32)
-                as usize as u64
+            sift_pg_base::pg::server::cstring_to_text_with_len(bytes.cast(), len as i32) as usize
+                as u64
         })
     }
 }

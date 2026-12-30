@@ -75,14 +75,13 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
     if need > PG_MAX_ALLOC_SIZE {
         return None;
     }
-    let mut cap = cur.max(4096);
-    while cap < need {
-        if cap >= PG_MAX_ALLOC_SIZE / 2 {
-            cap = PG_MAX_ALLOC_SIZE;
-            break;
-        }
-        cap *= 2;
-    }
+    let cap = cur
+        .max(4096)
+        .max(
+            need.checked_next_power_of_two()
+                .unwrap_or(PG_MAX_ALLOC_SIZE),
+        )
+        .min(PG_MAX_ALLOC_SIZE);
     Some(cap)
 }
 #[cold]

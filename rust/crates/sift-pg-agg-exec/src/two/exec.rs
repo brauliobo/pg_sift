@@ -1,5 +1,5 @@
 use super::ops_exec;
-use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr, mcxt_alloc, mcxt_cur};
+use crate::abi::pg_leaves::{list_len, mcxt_alloc, mcxt_cur};
 use crate::common::{pg_run, pg_run_void};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_spill_parts,
@@ -129,19 +129,19 @@ unsafe fn sort_groups(st_ptr: *mut PgCustomScanState) -> Result<(), SiftError> {
         let mut op = Vec::with_capacity(n.max(1) as usize);
         let mut coll = Vec::with_capacity(n.max(1) as usize);
         let mut nf = Vec::with_capacity(n.max(1) as usize);
-        for i in 0..n {
-            let k = list_nth_ptr(st.sort.cast(), i);
-            att.push(list_nth_i32(k.cast(), 0) as i16);
-            op.push(list_nth_i32(k.cast(), 1) as u32);
-            coll.push(list_nth_i32(k.cast(), 2) as u32);
-            nf.push(list_nth_i32(k.cast(), 3) != 0);
+        for k in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.sort.cast()) {
+            let mut ki = crate::abi::pg_leaves::list_iter_int(k.cast());
+            att.push(ki.next().unwrap_or(0) as i16);
+            op.push(ki.next().unwrap_or(0) as u32);
+            coll.push(ki.next().unwrap_or(0) as u32);
+            nf.push(ki.next().unwrap_or(0) != 0);
         }
         super::ops_exec::sort_groups(
             st_ptr,
-            att.as_ptr().cast_mut().cast(),
-            op.as_ptr().cast_mut().cast(),
-            coll.as_ptr().cast_mut().cast(),
-            nf.as_ptr().cast_mut().cast(),
+            att.as_mut_ptr().cast(),
+            op.as_mut_ptr().cast(),
+            coll.as_mut_ptr().cast(),
+            nf.as_mut_ptr().cast(),
             i64::from(n),
         )
     }

@@ -196,7 +196,7 @@ pub fn opaque<T>(p: *const T) -> *mut u8 {
 }
 #[inline]
 pub fn u64_p<T>(v: u64) -> *mut T {
-    v as usize as *mut T
+    core::ptr::with_exposed_provenance_mut(v as usize)
 }
 #[inline]
 pub unsafe fn fn_ptr<F: Copy>(p: *const u8) -> F {
@@ -440,6 +440,7 @@ pub fn invariant_check(cond: bool, msg: &str) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_pwt_invariant(cm.as_ptr()))? };
     Err(SiftError::invariant(msg.to_owned()))
 }
+pub use sift_pg_base::pg::ast::{list_iter_int, list_iter_oid, list_iter_ptr};
 #[inline]
 pub fn list_len(l: *const sift_abi::PgList) -> i32 {
     unsafe { pg::pg_list_len(l.cast()) as i32 }
@@ -457,13 +458,6 @@ pub fn list_nth_i32(l: *const sift_abi::PgList, i: i32) -> i32 {
         .ok()
         .and_then(|idx| unsafe { pg::pg_list_nth_cell(l.cast(), idx) })
         .map_or(0, |c| unsafe { pg::pg_cell_int(c) })
-}
-#[inline]
-pub(crate) fn list_nth_oid(l: *const sift_abi::PgList, i: i32) -> u32 {
-    usize::try_from(i)
-        .ok()
-        .and_then(|idx| unsafe { pg::pg_list_nth_cell(l.cast(), idx) })
-        .map_or(0, |c| unsafe { pg::pg_cell_oid(c) })
 }
 #[inline]
 pub fn node_tag(n: *const sift_abi::PgNode) -> u64 {

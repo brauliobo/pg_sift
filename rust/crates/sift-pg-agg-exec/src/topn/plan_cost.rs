@@ -8,11 +8,11 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     alloc_null_safe_cstr, c_try, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr, fast_string,
     get_attavgwidth, get_sortgrouplist_exprs, get_typavgwidth, lappend, lappend_int, lcons,
-    list_copy_tail, list_len, list_nth_i32, list_nth_ptr, makeBoolConst, makeConst, makeFuncExpr,
-    makeString, node_fields, node_tag, palloc0, plan_distinct, plan_rte, plan_sort_cost,
-    plan_source_cost, pwt_pg_entry, sift_agg_arm_priced, sift_agg_arm_refused_by,
-    sift_agg_arm_used, sift_agg_refuse, sift_plan_copy, sift_plan_limit, sift_plan_qual_cost,
-    topn_path_methods, topn_plan_methods, u64_p,
+    list_copy_tail, list_iter_int, list_iter_ptr, list_len, list_nth_i32, list_nth_ptr,
+    makeBoolConst, makeConst, makeFuncExpr, makeString, node_fields, node_tag, palloc0,
+    plan_distinct, plan_rte, plan_sort_cost, plan_source_cost, pwt_pg_entry, sift_agg_arm_priced,
+    sift_agg_arm_refused_by, sift_agg_arm_used, sift_agg_refuse, sift_plan_copy, sift_plan_limit,
+    sift_plan_qual_cost, topn_path_methods, topn_plan_methods, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::win_topn::{CSiftAggTopNSpec, CSiftTournKey};
@@ -271,19 +271,22 @@ pub unsafe fn sift_agg_topn_spec_unpack(l: *const PgList) -> *mut CSiftAggTopNSp
             (*s).rti = list_nth_i32(ints.cast(), 1) as u32;
             (*s).nkeys = list_nth_i32(ints.cast(), 2);
             (*s).is_table = list_nth_i32(ints.cast(), 3) != 0;
-            for i in 0..((*s).nkeys as usize) {
-                let at = 4 + 6 * (i as i32);
-                (*s).key[i].attno = list_nth_i32(ints.cast(), at);
-                (*s).key[i].typid = list_nth_i32(ints.cast(), at + 1) as u32;
-                (*s).key[i].scale = list_nth_i32(ints.cast(), at + 2);
-                let ob = list_nth_i32(ints.cast(), at + 3);
+            let mut int_it = list_iter_int(ints.cast()).skip(4);
+            for (i, expr) in list_iter_ptr::<u8>(exprs.cast())
+                .take((*s).nkeys as usize)
+                .enumerate()
+            {
+                (*s).key[i].attno = int_it.next().unwrap_or(0);
+                (*s).key[i].typid = int_it.next().unwrap_or(0) as u32;
+                (*s).key[i].scale = int_it.next().unwrap_or(0);
+                let ob = int_it.next().unwrap_or(0);
                 (*s).order[i] = CSiftTournKey {
                     desc: (ob & 1) != 0,
                     nulls_first: ((ob >> 1) & 1) != 0,
                 };
-                (*s).sortop[i] = list_nth_i32(ints.cast(), at + 4) as u32;
-                (*s).collation[i] = list_nth_i32(ints.cast(), at + 5) as u32;
-                (*s).keyexpr[i] = (list_nth_ptr(exprs.cast(), i as i32)).cast();
+                (*s).sortop[i] = int_it.next().unwrap_or(0) as u32;
+                (*s).collation[i] = int_it.next().unwrap_or(0) as u32;
+                (*s).keyexpr[i] = expr.cast();
             }
             (*s).limit = list_nth_ptr(rest.cast(), 0).cast();
             (*s).offset = list_nth_ptr(rest.cast(), 1).cast();
@@ -395,10 +398,8 @@ unsafe fn offset_spec(cp: *const u8, offset: *mut u8) -> Result<*mut PgList, Sif
 }
 unsafe fn push_offsets(final_rel: *mut u8) -> Result<(), SiftError> {
     let plist: *const u8 = u64_p(node_fields(18, final_rel)?[2]);
-    let n = list_len(plist.cast());
     unsafe {
-        for i in 0..n {
-            let path = list_nth_ptr(plist.cast(), i);
+        for path in list_iter_ptr::<u8>(plist.cast()) {
             if node_tag(path.cast()) != PWT_TAG_LIMITPATH {
                 continue;
             }

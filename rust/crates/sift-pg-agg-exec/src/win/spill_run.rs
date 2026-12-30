@@ -611,7 +611,7 @@ pub unsafe fn sift_win_spill_read(
             fast_tuple(opaque((*sp).slot_out), opaque(tsf.as_mut_ptr()));
             let out_vals: *const u64 = u64_p(tsf[0]);
             let out_nulls: *const bool = u64_p(tsf[1]);
-            while i < m {
+            for idx in 0..m {
                 let payload = next_payload(&mut *(sp), &mut plen)?;
                 if payload.is_null() {
                     break;
@@ -623,7 +623,7 @@ pub unsafe fn sift_win_spill_read(
                 }
                 step_peers(
                     &*sp,
-                    i as usize,
+                    idx as usize,
                     &codes[..n],
                     &vals[..n],
                     &nulls[..n],
@@ -633,9 +633,9 @@ pub unsafe fn sift_win_spill_read(
                     &*(*sp).codec,
                     crate::guard::opt_slice(payload, plen),
                     &*out,
-                    i as usize,
+                    idx as usize,
                 )?;
-                i += 1;
+                i = idx + 1;
             }
             Ok(i)
         })

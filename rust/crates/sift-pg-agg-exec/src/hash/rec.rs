@@ -24,7 +24,7 @@ fn slot_key_bytes(ht: &CSiftSaltedHT, s: &CSiftAggSlot64) -> (*const u8, u32) {
         if !ht.key_is_wide {
             return (ptr::null(), 0);
         }
-        let wk = s.key[0] as usize as *const u32;
+        let wk = crate::abi::pg_leaves::u64_p::<u32>(s.key[0]).cast_const();
         let klen = *wk;
         let kb = wk.cast::<u8>().add(4);
         (kb, klen)
@@ -35,10 +35,9 @@ fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
         if len <= b.cap as usize {
             return Ok(());
         }
-        let mut cap = (b.cap as usize).max(512);
-        while cap < len {
-            cap = cap.saturating_mul(2);
-        }
+        let mut cap = (b.cap as usize)
+            .max(512)
+            .max(len.checked_next_power_of_two().unwrap_or(usize::MAX));
         if cap > PG_MAX_ALLOC_SIZE {
             if len > PG_MAX_ALLOC_SIZE {
                 return Err(SiftError::limit(

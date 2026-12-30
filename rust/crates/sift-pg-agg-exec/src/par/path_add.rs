@@ -9,10 +9,10 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::{
     add_path, agg_exact_float, c_try, contain_subplans, cpu_operator_cost,
     create_gather_merge_path, create_gather_path, create_projection_path, debug_parallel_query,
-    is_parallel_safe, lappend, list_len, list_nth_ptr, node_fields, node_tag, p_u64,
-    parallel_setup_cost, parallel_tuple_cost, pwt_pg_entry, sift_agg_ext_piped,
-    sift_agg_par_min_rows, sift_agg_spec_part_is_table, sift_agg_spec_part_oid, sift_mem_fits,
-    sift_parallel_scan, sift_plan_copy, sift_plan_keys, sift_plan_parallel, sift_plan_price, u64_p,
+    is_parallel_safe, lappend, list_iter_ptr, node_fields, node_tag, p_u64, parallel_setup_cost,
+    parallel_tuple_cost, pwt_pg_entry, sift_agg_ext_piped, sift_agg_par_min_rows,
+    sift_agg_spec_part_is_table, sift_agg_spec_part_oid, sift_mem_fits, sift_parallel_scan,
+    sift_plan_copy, sift_plan_keys, sift_plan_parallel, sift_plan_price, u64_p,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
@@ -107,10 +107,8 @@ pub unsafe extern "C" fn sift_agg_par_rows_serial_why(
     }
 }
 unsafe fn quals_subp(ri: *const sift_abi::PgList) -> Result<bool, SiftError> {
-    let n = list_len(ri.cast());
     let mut h = false;
-    for i in 0..n {
-        let x = list_nth_ptr(ri.cast(), i);
+    for x in unsafe { list_iter_ptr::<u8>(ri.cast()) } {
         let xf = node_fields(13, x)?;
         let cl: *mut u8 = u64_p(xf[1]);
         h |= unsafe { c_try(|| contain_subplans(cl.cast())) }?;
@@ -225,10 +223,9 @@ unsafe fn par_safe_ch(
     ext: *const crate::abi::spec::CSiftAggExt,
 ) -> Result<*mut c_void, SiftError> {
     let mut safe: *mut c_void = ptr::null_mut();
-    let n = list_len(cp.cast());
     unsafe {
-        for d in 0..n {
-            let ch = list_nth_ptr(cp.cast(), d);
+        for (d, ch) in list_iter_ptr::<u8>(cp.cast()).enumerate() {
+            let d = d as i32;
             let pr = !ext.is_null() && d < (*ext).ndims && (*ext).dim[d as usize].probed;
             let cf = node_fields(15, ch)?;
             let parent = u64_p(cf[1]);
@@ -244,10 +241,8 @@ unsafe fn par_safe_ch(
             };
             if best.is_null() {
                 let plist: *mut u8 = u64_p(prf[2]);
-                let np = list_len(plist.cast());
                 let mut best_cost = f64::INFINITY;
-                for i in 0..np {
-                    let p = list_nth_ptr(plist.cast(), i);
+                for p in list_iter_ptr::<u8>(plist.cast()) {
                     let pf = node_fields(15, p)?;
                     let tc = f64::from_bits(pf[7]);
                     if pf[4] != 0 && pf[3] == 0 && (best.is_null() || tc < best_cost) {
@@ -402,9 +397,8 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
                 }
                 ch = (par_safe_ch(root, ch.cast(), sp.ext)?).cast();
                 let mut ps = 1.0f64;
-                let nch = list_len(ch.cast());
-                for d in 0..nch {
-                    let c = list_nth_ptr(ch.cast(), d);
+                for (d, c) in list_iter_ptr::<u8>(ch.cast()).enumerate() {
+                    let d = d as i32;
                     let cf = node_fields(15, c)?;
                     let ce = node_fields(16, c)?;
                     let mut pt = 1.0f64;
@@ -547,9 +541,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             if !w_ser.is_null() {
                 return Ok(w_ser);
             }
-            let ngw = list_len(sp.gen_written.cast());
-            for i in 0..ngw {
-                let a = list_nth_ptr(sp.gen_written.cast(), i);
+            for a in list_iter_ptr::<u8>(sp.gen_written.cast()) {
                 let wg = c_try(|| sift_agg_gen_serial_why(root, a.cast()))?;
                 if !wg.is_null() {
                     return Ok(wg);
@@ -824,9 +816,7 @@ pub unsafe extern "C" fn sift_agg_join_parallel_safe(
             if c_try(|| agg_node_has_exec_param(check_list.cast()))? {
                 return Ok(false);
             }
-            let ngw = list_len((*sp).gen_written.cast());
-            for i in 0..ngw {
-                let a = list_nth_ptr((*sp).gen_written.cast(), i);
+            for a in list_iter_ptr::<u8>((*sp).gen_written.cast()) {
                 if !c_try(|| sift_agg_gen_serial_why(root, a.cast()))?.is_null() {
                     return Ok(false);
                 }
@@ -834,9 +824,7 @@ pub unsafe extern "C" fn sift_agg_join_parallel_safe(
             if !(*sp).ext.is_null() && (*(*sp).ext).unnest && (*sp).is_table {
                 return Ok(false);
             }
-            let ncp = list_len(cp.cast());
-            for i in 0..ncp {
-                let ch = list_nth_ptr(cp.cast(), i);
+            for ch in list_iter_ptr::<u8>(cp.cast()) {
                 let cf = node_fields(15, ch)?;
                 if cf[4] == 0 || cf[3] != 0 {
                     return Ok(false);

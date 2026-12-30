@@ -535,8 +535,7 @@ pub unsafe fn gpu_conn_resident(
         if cr.shm.is_null() && !sift_vk_fit_cache(cr.vk, tables) {
             return Ok(());
         }
-        let mut from = 0u32;
-        while from < n {
+        for from in (0..n).step_by(per as usize) {
             let take = per.min(n - from);
             if !cr.shm.is_null() {
                 resident_remote(
@@ -555,7 +554,6 @@ pub unsafe fn gpu_conn_resident(
                     resident.add(from as usize),
                 );
             }
-            from += per;
         }
         Ok(())
     }

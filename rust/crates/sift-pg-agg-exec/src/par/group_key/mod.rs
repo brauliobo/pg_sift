@@ -347,7 +347,10 @@ pub unsafe fn pgk_add(
             return true;
         }
         let mut m = 0usize;
-        while m < spec.nsum as usize {
+        loop {
+            if m >= spec.nsum as usize {
+                break;
+            }
             if ((spec.float_sums >> m) & 1) != 0 {
                 let mut dst = [0u64; 4];
                 let mut src = [0u64; 4];

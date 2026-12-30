@@ -305,8 +305,7 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
         let (total, stage_cap) = ((*s).job.wire_bytes, SIFT_GPU_STAGE_BYTES as u64);
         let first = stage_page_len(0, total, 0, stage_cap) as usize;
         sift_pg_base::guard::copy_opt(stage, dst_buf, first);
-        let mut off = first as u64;
-        while off < total {
+        for off in (first as u64..total).step_by(SIFT_GPU_STAGE_BYTES) {
             let mut handed = false;
             sift_rs_gpu_slot_handoff(s, gen_id, SIFT_GPU_S_REQ_PAGE, &mut handed)?;
             if !handed {
@@ -315,7 +314,6 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
             }
             let n = stage_page_len(off, total, 0, stage_cap) as usize;
             sift_pg_base::guard::copy_opt(stage, dst_buf.add(off as usize), n);
-            off += n as u64;
         }
         *ok_out = true;
     }
@@ -349,8 +347,9 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
             let (stage_cap, mut left) = (SIFT_GPU_STAGE_BYTES as u64, acc + cand + retry);
             let mut used = 0u64;
             for (src, total) in srcs {
+                let mut rem = total;
                 let mut off = 0u64;
-                while off < total {
+                while rem > 0 {
                     let n = stage_page_len(off, total, used, stage_cap);
                     sift_pg_base::guard::copy_opt(
                         src.add(off as usize),
@@ -358,6 +357,7 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
                         n as usize,
                     );
                     off += n;
+                    rem -= n;
                     left -= n;
                     used += n;
                     if used == stage_cap && left > 0 {

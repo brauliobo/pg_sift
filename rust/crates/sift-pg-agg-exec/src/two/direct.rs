@@ -205,10 +205,10 @@ fn direct_case(inp: &mut TwoDirectInput, c: u64, natts: i32) -> Result<u64, Sift
             return Ok(0);
         }
         inp.any = bop == 1;
-        for i in 0..n {
+        for b_arg in unsafe { crate::abi::pg_leaves::list_iter_ptr::<u8>(u64_p(bargs)) } {
             let idx = inp.ntests as usize;
             inp.ntests += 1;
-            if !direct_test(&mut inp.tests[idx], pg_list_nth(bargs, i), natts)? {
+            if !direct_test(&mut inp.tests[idx], p_u64(b_arg), natts)? {
                 return Ok(0);
             }
         }
@@ -233,9 +233,12 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
                 (len.max(1) as usize) * size_of::<TwoDirectInput>(),
             )?
             .cast::<TwoDirectInput>();
-            for i in 0..len {
-                let inp = &mut *out.add(i as usize);
-                let mut n = strip_relabel(pg_list_nth(p_u64(inputs), i))?;
+            for (i, inp_node) in crate::abi::pg_leaves::list_iter_ptr::<u8>(inputs.cast())
+                .take(len as usize)
+                .enumerate()
+            {
+                let inp = &mut *out.add(i);
+                let mut n = strip_relabel(p_u64(inp_node))?;
                 if node_tag(n)? == TAG_CASEEXPR {
                     n = direct_case(inp, n, natts)?;
                     if n == 0 {
@@ -483,8 +486,11 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                 let mut coll = Vec::with_capacity(n as usize);
                 let mut len = Vec::with_capacity(n as usize);
                 let mut byval = Vec::with_capacity(n as usize);
-                for k in 0..n {
-                    let e = pg_list_nth(p_u64(exprs), k);
+                for (k, e_ptr) in crate::abi::pg_leaves::list_iter_ptr::<u8>(exprs.cast())
+                    .take(n as usize)
+                    .enumerate()
+                {
+                    let e = p_u64(e_ptr);
                     let typid = native_ast::expr_type(e as *const _)? as u32;
                     let tc = pwt_type(typid, 0xA0, ptr::null_mut(), ptr::null_mut(), false)?;
                     let eq_oid = tc[1] as u32;

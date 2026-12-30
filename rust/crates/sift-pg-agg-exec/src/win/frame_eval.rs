@@ -227,12 +227,16 @@ unsafe fn init_ntile(
             ff.ntile_n = fn_spec.nth_val;
             ff.ntile_start = 0;
         } else {
-            let (cur, mut pos) = (fb.scratch, 0u64);
+            let cur = fb.scratch;
             sift_pg_base::guard::copy_opt(row0, cur, fb.row_size);
-            while pos < fb.nrows && (*frame_row_cell_ptr(cur, f)).null {
-                pos += 1;
-                if pos < fb.nrows {
-                    load_row_meta(fb, pos, cur)?;
+            let mut pos = fb.nrows;
+            for p in 0..fb.nrows {
+                if !(*frame_row_cell_ptr(cur, f)).null {
+                    pos = p;
+                    break;
+                }
+                if p + 1 < fb.nrows {
+                    load_row_meta(fb, p + 1, cur)?;
                 }
             }
             let ff = &mut *fb.func.add(f);

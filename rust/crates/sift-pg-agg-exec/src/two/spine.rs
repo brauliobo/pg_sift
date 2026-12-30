@@ -1,4 +1,4 @@
-use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_oid, list_nth_ptr};
+use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
 use crate::shared::externs as pg;
 use crate::two::abi::{
     CTwoDim, CTwoPlan, TWO_DIM_INNER, TWO_DIM_SEMI, pg_bms_add_member, pg_bms_is_member,
@@ -22,14 +22,14 @@ pub unsafe fn vars_side(
         let vars = pg_pull_vars(e.cast_const().cast(), false)?;
         let n = list_len(vars);
         let mut sides = Vec::with_capacity(n.max(0) as usize);
-        for idx in 0..n {
+        for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let mut s: c_int = -2;
             let super::abi::Variable {
                 level,
                 attribute,
                 relation,
                 ..
-            } = super::abi::variable(list_nth_ptr(vars, idx).cast());
+            } = super::abi::variable(v.cast());
             if level == 0 && attribute > 0 {
                 let varno = relation as u32;
                 if varno == t.srti {
@@ -77,8 +77,7 @@ unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<b
         let vars = pg_pull_vars(e.cast_const().cast(), false)?;
         let n = list_len(vars);
         let mut sides = Vec::with_capacity(n.max(0) as usize);
-        for idx in 0..n {
-            let v = list_nth_ptr(vars, idx);
+        for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let super::abi::Variable {
                 level, attribute, ..
             } = super::abi::variable(v.cast());
@@ -174,9 +173,7 @@ unsafe fn decompose_join(
     steps: &mut Vec<JoinStep>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut depth = 0usize;
-        while depth < 256 {
-            depth += 1;
+        for _ in 0..256 {
             let mut in_outer = false;
             let mut in_inner = false;
             let mut path_kind = 0;
@@ -250,10 +247,8 @@ unsafe fn dim_join(
     restrictlist: *const PgList,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let n = list_len(restrictlist);
         let dkind = (*t.dim.add(dim_idx as usize)).kind;
-        for i in 0..n {
-            let ri = list_nth_ptr(restrictlist, i);
+        for ri in crate::abi::pg_leaves::list_iter_ptr::<u8>(restrictlist.cast()) {
             let pushed_down = sift_pg_base::sys::pg_rinfo_is_pushed_down(ri.cast());
             let clause = sift_pg_base::sys::pg_rinfo_clause(ri.cast()).cast();
             let post = dkind != TWO_DIM_INNER && dkind != TWO_DIM_SEMI && pushed_down;
@@ -385,11 +380,9 @@ pub unsafe fn two_from(t: &mut CTwoPlan, cand: *mut c_void) -> Result<bool, Sift
         if base_relation {
             return Ok(true);
         }
-        let npaths = list_len(pathlist.cast());
         let mut best = CTwoPlan::default();
         let mut best_cost = -1.0f64;
-        for i in 0..npaths {
-            let p = list_nth_ptr(pathlist.cast(), i);
+        for p in crate::abi::pg_leaves::list_iter_ptr::<u8>(pathlist.cast()) {
             let mut trial = *t;
             if try_join_path(&mut trial, p.cast_const().cast())? {
                 let mut dcost = 0.0f64;
@@ -427,16 +420,14 @@ pub unsafe fn two_pack_dims(
         let mut tlists_v = Vec::with_capacity(ndims as usize);
         let mut offs_v = Vec::with_capacity(ndims as usize);
         let mut offset = 0;
-        for d in 0..ndims {
-            let entry = list_nth_ptr(raw_list.cast(), d);
+        for (entry, dp) in crate::abi::pg_leaves::list_iter_ptr::<u8>(raw_list.cast()).zip(
+            crate::abi::pg_leaves::list_iter_ptr::<u8>(custom_plans.cast()).skip(narms as usize),
+        ) {
             let il = list_nth_ptr(entry.cast(), 1);
             let mut r: *mut sift_abi::PgBitmapset = ptr::null_mut();
-            let nil = list_len(il.cast());
-            for k in 0..nil {
-                let m = list_nth_i32(il.cast(), k);
+            for m in crate::abi::pg_leaves::list_iter_int(il.cast()) {
                 r = pg_bms_add_member(r, m)?;
             }
-            let dp = list_nth_ptr(custom_plans, narms + d);
             let tl = sift_pg_base::sys::pg_plan_targetlist(dp.cast()).cast::<c_void>();
             rels_v.push(r);
             tlists_v.push(tl);
@@ -467,8 +458,8 @@ pub unsafe fn two_pack_dims(
         *inputs = mutate((*inputs).cast(), -1, false)?.cast();
         let post = mutate(post0.cast(), -1, false)?;
         let mut packed: *mut PgList = ptr::null_mut();
-        for d in 0..ndims {
-            let entry = list_nth_ptr(raw_list.cast(), d);
+        for (d, entry) in crate::abi::pg_leaves::list_iter_ptr::<u8>(raw_list.cast()).enumerate() {
+            let d = d as i32;
             let ops = list_nth_ptr(entry.cast(), 4);
             let mut ops4 = pg_lappend(ptr::null_mut(), list_nth_ptr(ops.cast(), 0))?;
             ops4 = pg_lappend(ops4, list_nth_ptr(ops.cast(), 1))?;
@@ -517,9 +508,7 @@ pub unsafe fn two_outer_parallel_safe(
             return Ok(false);
         }
         for dm in sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) {
-            let nops = list_len(dm.ops);
-            for k in 0..nops {
-                let op = list_nth_oid(dm.ops, k);
+            for op in crate::abi::pg_leaves::list_iter_oid(dm.ops.cast()) {
                 if !{ super::ops::hash_parallel_safe(op) }? {
                     return Ok(false);
                 }
@@ -541,9 +530,7 @@ pub unsafe fn two_outer_parallel_safe(
             }
         }
         if t.sorted {
-            let ns = list_len(t.sort.cast());
-            for i in 0..ns {
-                let s = list_nth_ptr(t.sort.cast(), i);
+            for s in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.sort.cast()) {
                 let op = list_nth_i32(s.cast(), 1) as u32;
                 if !{ super::ops::sort_parallel_safe(op) }? {
                     return Ok(false);

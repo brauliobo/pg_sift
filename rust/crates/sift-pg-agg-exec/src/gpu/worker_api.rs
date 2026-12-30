@@ -181,7 +181,7 @@ unsafe extern "C" fn worker_exit_cb(_code: c_int, arg: u64) {
             return;
         }
         let w = &mut *wp;
-        let shm = arg as usize as *mut CSiftGpuShm;
+        let shm = crate::abi::pg_leaves::u64_p::<CSiftGpuShm>(arg);
         let mut pid = 0;
         let _ = crate::shared::externs::sift_gpu_pg_pid(&raw mut pid);
         let my_pid = pid as u32;

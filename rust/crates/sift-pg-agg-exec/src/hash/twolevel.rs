@@ -57,7 +57,7 @@ unsafe fn copy_slot_into(
     unsafe {
         let slot_ref = &*s;
         if src.key_is_wide {
-            let wk = slot_ref.key[0] as usize as *const u32;
+            let wk = crate::abi::pg_leaves::u64_p::<u32>(slot_ref.key[0]).cast_const();
             let key =
                 table::InsertKey::Wide(wk.add(1).cast(), *wk, ptr::null(), 0, slot_ref.key[1]);
             table::ht_probe_insert(&mut *dst, slot_ref.hash64, key, false, &mut found, &mut ns)?;

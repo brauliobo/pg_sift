@@ -399,18 +399,14 @@ pub unsafe extern "C" fn sift_clause_eval(
         let npred = (cl.npred as usize)
             .min(SIFT_CLAUSE_MAX_PREDS)
             .min(cl.pred.len());
-        let mut i = 0usize;
-        while i < npred {
-            let Some(first_pred) = cl.pred.get(i) else {
-                break;
-            };
-            let group = first_pred.group;
+        for group_preds in cl
+            .pred
+            .get(..npred)
+            .unwrap_or_default()
+            .chunk_by(|a, b| a.group != 0 && a.group == b.group)
+        {
             let mut any = [0u64; VEC_WORDS];
-            loop {
-                let Some(p) = cl.pred.get(i) else {
-                    break;
-                };
-                i += 1;
+            for p in group_preds {
                 let v = VecView::with_len(&*(*vecs.add(p.vec as usize)), n_rows);
                 let (valid, nan) = (v.valid(), v.nan());
                 if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
@@ -472,10 +468,6 @@ pub unsafe extern "C" fn sift_clause_eval(
                             }
                         }
                     }
-                }
-                if !(group != 0 && i < npred && cl.pred.get(i).is_some_and(|np| np.group == group))
-                {
-                    break;
                 }
             }
             if !intersect_mask_live(words, &mut res, &any) {

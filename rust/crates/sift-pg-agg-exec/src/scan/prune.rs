@@ -173,18 +173,16 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
         if quals.is_null() {
             return Ok(());
         }
-        let n_ord = pg_list_len(ordered.cast())? as c_int;
         let (_, prune, rels, arr) =
             plan_prune_unit_rs(root, parent.cast(), subpaths.cast(), quals.cast())?;
         let sp = &mut *spec;
         sp.prune = prune.cast();
         sp.prune_rels = rels.cast();
         sp.prune_array = arr.cast();
-        for idx in 0..n_ord {
+        for ri in crate::abi::pg_leaves::list_iter_ptr::<u8>(ordered.cast()) {
             unsafe extern "C" {
                 fn list_make1_impl(t: c_int, d: *mut c_void) -> *mut sift_abi::PgList;
             }
-            let ri = crate::abi::pg_leaves::list_nth_ptr(ordered.cast(), idx);
             let rf = crate::abi::pg_leaves::node_fields(13, ri)?;
             let pseudo = rf[0] != 0;
             let cl = u64_p::<c_void>(rf[1]);
@@ -329,13 +327,11 @@ unsafe fn part_prune_keep_all_rs(
             ran = true;
         }
         if !prune_opt.is_null() {
-            let nopt = pg_list_len(prune_opt.cast())?;
-            for idx in 0..nopt {
+            for opt in crate::abi::pg_leaves::list_iter_ptr::<u8>(prune_opt.cast()) {
                 if ran && bms_is_empty(keep.cast())? {
                     break;
                 }
                 let (enabled, plan, rels, array) = {
-                    let opt = crate::abi::pg_leaves::list_nth_ptr(prune_opt.cast(), idx as c_int);
                     let mut css_i = [0u64; 9];
                     let _ = fast_scan(opaque(ps), opaque(css_i.as_mut_ptr()));
                     let params = u64_p::<c_void>(css_i[7]);

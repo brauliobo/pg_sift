@@ -9,8 +9,8 @@ use crate::abi::par::{
     SIFT_AGG_BQ_RELID, SIFT_AGG_IXPR_VATT, SIFT_COLTAG_UNKNOWN, SIFT_PAR_RING, SIFT_PAR_WORD_AGGS,
 };
 use crate::abi::pg_leaves::{
-    c_try, elog_str, get_func_namespace, get_opcode, get_opname, list_len, list_nth_ptr, mcxt_cur,
-    node_fields, node_tag, palloc, palloc0, pwt_pg_entry, u64_p,
+    c_try, elog_str, get_func_namespace, get_opcode, get_opname, list_iter_ptr, list_len,
+    list_nth_ptr, mcxt_cur, node_fields, node_tag, palloc, palloc0, pwt_pg_entry, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::{CParQual, CSiftAggPinCol, CSiftAggPinDesc, CSiftParCfg};
@@ -526,10 +526,12 @@ pub unsafe fn par_quals_of(
                 return Ok(false);
             }
             let mut tmp: CParQual = sift_pg_base::zero::FromZeros::new_zeroed();
-            for idx in 0..nq {
-                let cl = list_nth_ptr((*sp).vqual.cast(), idx);
+            for (idx, cl) in list_iter_ptr::<u8>((*sp).vqual.cast())
+                .take(nq as usize)
+                .enumerate()
+            {
                 let q = if !quals.is_null() {
-                    quals.add(idx as usize)
+                    quals.add(idx)
                 } else {
                     &raw mut tmp
                 };

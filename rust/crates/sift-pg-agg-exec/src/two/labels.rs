@@ -6,8 +6,8 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     alloc_null_safe_cstr, c_try, contain_volatile_functions, cstr_from_ptr, equal, exprCollation,
     exprType, fast_string, get_attname, get_sortgroupclause_expr, get_sortgroupclause_tle,
-    getBaseType, lappend, lappend_int, list_len, list_member, list_nth_ptr, makeString,
-    node_fields, node_tag, plan_rte, quote_identifier, u64_p,
+    getBaseType, lappend, lappend_int, list_iter_ptr, list_len, list_member, list_nth_ptr,
+    makeString, node_fields, node_tag, plan_rte, quote_identifier, u64_p,
 };
 use crate::abi::win_topn::{CTwoArm, CTwoPlan};
 use crate::consts::INT8OID;
@@ -60,9 +60,7 @@ unsafe fn elem_label(sub: *mut u8, vno: u64, vatt: i16) -> Result<String, SiftEr
             return Ok(format!("{}.{}", alias, colname));
         }
         let mut buf = expr_label(sub, (doc as *mut c_void).cast())?;
-        let np = list_len(path.cast());
-        for i in 0..np {
-            let key = list_nth_ptr(path.cast(), i);
+        for key in list_iter_ptr::<u8>(path.cast()) {
             let ks = cstr_from_ptr(u64_p(fast_string(opaque(key))));
             buf.push('.');
             buf.push_str(ks);
@@ -135,8 +133,7 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut u8, SiftError> {
     let mut keys: *mut u8 = ptr::null_mut();
     unsafe {
         let nk = (*(*t).spec).nkeys;
-        for i in 0..nk {
-            let te = list_nth_ptr((*t).scan_tlist, i);
+        for te in list_iter_ptr::<u8>((*t).scan_tlist.cast()).take(nk as usize) {
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
             let c = arm_col(&*(t), &*((*t).arm), e)?;
             let label = if node_tag(e.cast()) == PWT_TAG_VAR
@@ -168,8 +165,7 @@ unsafe fn outer_key(t: *const CTwoPlan, a: &CTwoArm, g: *mut u8) -> Result<bool,
     unsafe {
         let nk = (*(*t).spec).nkeys;
         let sg = stripped(g)?;
-        for i in 0..nk {
-            let te = list_nth_ptr((*t).scan_tlist, i);
+        for te in list_iter_ptr::<u8>((*t).scan_tlist.cast()).take(nk as usize) {
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
             let c = arm_col(&*(t), a, e)?;
             if !c.is_null() {
@@ -193,9 +189,7 @@ unsafe fn cells_label(t: *const CTwoPlan) -> Result<*mut c_char, SiftError> {
             let sub_q = node_fields(20, u64_p(sub_rt[0]))?;
             let gc: *mut u8 = u64_p(sub_f[2]);
             let tlist: *mut u8 = u64_p(sub_q[2]);
-            let ngc = list_len(gc.cast());
-            for i in 0..ngc {
-                let sgc = list_nth_ptr(gc.cast(), i);
+            for sgc in list_iter_ptr::<u8>(gc.cast()) {
                 let g = c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?;
                 if c_try(|| list_member((*a).id.cast(), g.cast()))?
                     || node_tag(stripped(g.cast())?.cast()) == PWT_TAG_CONST
@@ -257,10 +251,8 @@ unsafe fn cell_read(t: *const CTwoPlan, arg_in: *mut u8) -> Result<u8, SiftError
                         let sub_q = node_fields(20, u64_p(sub_rt[0]))?;
                         let gc: *mut u8 = u64_p(sub_f[2]);
                         let tlist: *mut u8 = u64_p(sub_q[2]);
-                        let ngc = list_len(gc.cast());
                         let mut grouped = false;
-                        for i in 0..ngc {
-                            let sgc = list_nth_ptr(gc.cast(), i);
+                        for sgc in list_iter_ptr::<u8>(gc.cast()) {
                             let ge = stripped(
                                 c_try(|| get_sortgroupclause_expr(sgc.cast(), tlist.cast()))?
                                     .cast(),
@@ -328,10 +320,12 @@ pub(super) unsafe fn sift_two_labels(
         let cl_s = cells_label(t)?;
         let cl = c_try(|| makeString(cl_s))?;
         let mut al: *mut u8 = ptr::null_mut();
-        let nk = (*(*t).spec).nkeys;
-        let na = (*(*t).spec).naggs;
-        for j in 0..na {
-            let te = list_nth_ptr((*t).scan_tlist, nk + j);
+        let nk = (*(*t).spec).nkeys as usize;
+        let na = (*(*t).spec).naggs as usize;
+        for te in list_iter_ptr::<u8>((*t).scan_tlist.cast())
+            .skip(nk)
+            .take(na)
+        {
             let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
             let lbl = agg_label(t, expr)?;
             let sn = c_try(|| makeString(lbl))?;
@@ -362,10 +356,7 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
         let proc_tl: *mut u8 = u64_p(rt_e[1]);
         let mut keys: *mut sift_abi::PgList = ptr::null_mut();
         let mut all_matched = true;
-        let nsc = list_len(sc.cast());
-        let nst = list_len((*t).scan_tlist);
-        for i in 0..nsc {
-            let sgc = list_nth_ptr(sc.cast(), i);
+        for sgc in list_iter_ptr::<u8>(sc.cast()) {
             let sf = node_fields(12, sgc)?;
             let sortop = sf[0] as u32;
             let nf = sf[1] != 0;
@@ -379,8 +370,7 @@ pub(super) unsafe fn sift_two_plan_sort(t: *mut CTwoPlan) -> Result<(), SiftErro
                 continue;
             }
             let mut matched: *mut u8 = ptr::null_mut();
-            for j in 0..nst {
-                let stle = list_nth_ptr((*t).scan_tlist, j);
+            for stle in list_iter_ptr::<u8>((*t).scan_tlist.cast()) {
                 let sexpr: *mut u8 = u64_p(node_fields(8, stle)?[0]);
                 if c_try(|| equal(sexpr.cast(), te_expr.cast()))? {
                     matched = stle;
@@ -453,9 +443,7 @@ pub(super) unsafe fn sift_two_dist_fuse_key(
         if bt != typid || c_try(|| contain_volatile_functions(base.cast()))? {
             return Ok(0);
         }
-        let n = list_len((*t).dist_bases.cast());
-        for i in 0..n {
-            let seen = list_nth_ptr((*t).dist_bases.cast(), i);
+        for (i, seen) in list_iter_ptr::<u8>((*t).dist_bases.cast()).enumerate() {
             if c_try(|| equal(seen.cast(), base.cast()))? {
                 return Ok((i + 1) as i16);
             }

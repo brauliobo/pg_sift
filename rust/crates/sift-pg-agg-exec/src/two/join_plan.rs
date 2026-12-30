@@ -117,8 +117,7 @@ pub unsafe fn two_fold_hashed(
             } else {
                 ptr::null_mut()
             };
-            for i in 0..narms {
-                let arm = list_nth_ptr(st.arms, i);
+            for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
                 while let Some(cell) = pg_exec_proc_node(arm)? {
                     crate::guard::call_host(|eb| {
                         crate::common::status(
@@ -153,8 +152,7 @@ pub unsafe fn two_fold_hashed(
         {
             return Ok(());
         }
-        for i in 0..narms {
-            let arm = list_nth_ptr(st.arms, i);
+        for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
             while let Some(cell) = pg_exec_proc_node(arm)? {
                 pg_hash_probe_each(hash, cell, |sp| {
                     two_fold_pair(st_ptr, fold, cell.cast(), sp.cast())
@@ -243,10 +241,8 @@ pub unsafe fn two_fold_arms(
 ) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let narms = list_len(st.arms);
         if st.ndims == 0 {
-            for i in 0..narms {
-                let arm = list_nth_ptr(st.arms, i);
+            for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
                 while let Some(cell) = pg_exec_proc_node(arm)? {
                     two_fold_pair(st_ptr, fold, cell.cast(), ptr::null_mut())?;
                 }
@@ -271,14 +267,11 @@ pub unsafe fn two_fold_arms(
         let mut hashes: Vec<*mut CTwoHash> = vec![ptr::null_mut(); nd];
         let mut none: *mut c_void = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
-            for (d, slot) in hashes.iter_mut().enumerate() {
-                *slot = super::hash::two_hash_new(
-                    list_nth_ptr(st.dims, d as c_int).cast(),
-                    list_nth_ptr(custom_ps.cast(), d as c_int).cast(),
-                    st.hash_cx,
-                    st.gcx,
-                    false,
-                )?;
+            for (slot, (dm, cp)) in hashes.iter_mut().zip(
+                crate::abi::pg_leaves::list_iter_ptr::<u8>(st.dims.cast())
+                    .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(custom_ps.cast())),
+            ) {
+                *slot = super::hash::two_hash_new(dm.cast(), cp.cast(), st.hash_cx, st.gcx, false)?;
             }
             // Empty INNER or SEMI dimension short-circuits before executing arms (matches PG HashJoin).
             for (d, &h) in hashes.iter().enumerate() {
@@ -290,8 +283,8 @@ pub unsafe fn two_fold_arms(
                     return Ok(());
                 }
             }
-            for i in 0..narms {
-                let arm = list_nth_ptr(st.arms, i);
+            for (i, arm) in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()).enumerate() {
+                let i = i as i32;
                 let disj = pg_bms_is_member(i, st.disjoint_arms);
                 let afold = if disj {
                     let new_fold = super::direct::new_fold(
@@ -378,8 +371,7 @@ pub unsafe fn two_explain_routes(
         let narms = list_len(st.arms);
         let mut routes = Vec::with_capacity(narms as usize);
         let mut keys = Vec::with_capacity(narms as usize);
-        for i in 0..narms {
-            let arm = list_nth_ptr(st.arms, i);
+        for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
             let Some(state) = (super::explain::arm_state(arm.cast()))? else {
                 continue;
             };
@@ -457,9 +449,7 @@ pub unsafe fn two_explain_arms(
         ex.spill_partitions += st.inner_spill_parts;
         ex.peak_mem_bytes = ex.peak_mem_bytes.max(st.inner_peak_bytes);
         ex.budget_mem_bytes = ex.budget_mem_bytes.max(st.inner_budget_bytes);
-        let narms = list_len(st.arms);
-        for i in 0..narms {
-            let arm = list_nth_ptr(st.arms, i);
+        for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(st.arms.cast()) {
             {
                 if let Some(state) = super::explain::arm_state(arm.cast())? {
                     sift_rs_two_accum_arm_stats(&mut ex, &state.stats);
@@ -624,7 +614,7 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void) -> bool {
                 y: plan_b.cast(),
                 pa: paths_a,
                 pb: paths_b,
-                estate: estate_addr as usize as *mut PgExecutorState,
+                estate: crate::abi::pg_leaves::u64_p(estate_addr as u64),
             };
             let npa = list_len(ctx.pa.cast());
             let npb = list_len(ctx.pb.cast());
@@ -766,8 +756,8 @@ pub unsafe fn two_pair_rollup_ok(
         if !comparable {
             return Ok(false);
         }
-        let leaves0 = left_leaves as usize as *const c_int;
-        let leaves1 = right_leaves as usize as *const c_int;
+        let leaves0 = crate::abi::pg_leaves::u64_p::<c_int>(left_leaves).cast_const();
+        let leaves1 = crate::abi::pg_leaves::u64_p::<c_int>(right_leaves).cast_const();
         let n0 = left_count as c_int;
         let n1 = right_count as c_int;
         let mut map = [0; SIFT_AGG_XELEM_COLS];

@@ -6,9 +6,9 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl,
-    exprType, fast_estate, get_commutator, getBaseType, lappend, list_len, list_nth_ptr, mcxt_cur,
-    node_fields, node_tag, palloc0, pwt_pg_entry, sift_plan_array, sift_plan_nulltest,
-    sift_plan_operator, table_open, u64_p,
+    exprType, fast_estate, get_commutator, getBaseType, lappend, list_iter_ptr, list_len,
+    list_nth_ptr, mcxt_cur, node_fields, node_tag, palloc0, pwt_pg_entry, sift_plan_array,
+    sift_plan_nulltest, sift_plan_operator, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{
@@ -239,9 +239,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             let _ = c_try(|| schema_fn(spec.indexoid, true, &raw mut schema))?;
             let mut indexqual: *mut c_void = ptr::null_mut();
             let mut vqual: *mut c_void = ptr::null_mut();
-            let ncl = list_len((*s).clauses);
-            for i in 0..ncl {
-                let clause = list_nth_ptr((*s).clauses, i);
+            for clause in list_iter_ptr::<u8>((*s).clauses.cast()) {
                 let iq = clause_to_indexqual(clause.cast(), spec.rti, &schema)?;
                 if !iq.is_null() {
                     indexqual = c_try(|| lappend(indexqual.cast(), iq))?.cast();
@@ -317,7 +315,10 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             })?;
             let (mut source, mut tid) = (0u32, 0u64);
             while c_try(|| sift_agg_rows_next(rows, &raw mut source, &raw mut tid))? {
-                let mut row = sift_pg_base::req!(CSiftTopNWinRow; tid);
+                let mut row = CSiftTopNWinRow {
+                    tid,
+                    ..Default::default()
+                };
                 for k in 0..(spec.nkeys as usize) {
                     let mut isnull = false;
                     let d = sift_agg_rows_key(rows, k as i32, &raw mut isnull);
@@ -396,9 +397,7 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
                 && !(*ops).order.is_null()
                 && (*(*ops).order).scan_rows.is_some();
             if use_pruned {
-                let ncl = list_len(clauses);
-                for i in 0..ncl {
-                    let cl = list_nth_ptr(clauses, i);
+                for cl in list_iter_ptr::<u8>(clauses.cast()) {
                     if c_try(|| sift_agg_pgexpr_exec(cl.cast()))? {
                         use_pruned = false;
                         break;

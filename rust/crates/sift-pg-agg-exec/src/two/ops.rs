@@ -163,7 +163,7 @@ pub(super) unsafe fn spine_expr_ok(
     expr: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
-        use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields};
+        use crate::abi::pg_leaves::node_fields;
         unsafe extern "C" {
             fn contain_agg_clause(clause: *mut sift_abi::PgNode) -> bool;
             fn contain_window_function(clause: *mut sift_abi::PgNode) -> bool;
@@ -183,8 +183,8 @@ pub(super) unsafe fn spine_expr_ok(
                 )
             })?;
             ok = !vars.is_null();
-            for i in 0..list_len(vars) {
-                let f = node_fields(0, list_nth_ptr(vars, i))?;
+            for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
+                let f = node_fields(0, v)?;
                 if f[0] as c_int != pg_layout().outer_var || f[2] != 0 || (f[1] as i64) < 1 {
                     ok = false;
                 }
@@ -244,7 +244,7 @@ pub(super) unsafe fn subquery_path(
     column_count: i64,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields, u64_p};
+        use crate::abi::pg_leaves::{list_len, node_fields, u64_p};
         let ptl = u64_p::<c_void>(node_fields(21, subroot.cast_const().cast())?[1]);
         let trivial = list_len(ptl.cast()) == column_count as c_int;
         let sp = c_try(|| {
@@ -258,8 +258,7 @@ pub(super) unsafe fn subquery_path(
             )
         })?;
         let pt = c_try(|| create_empty_pathtarget())?;
-        for i in 0..list_len(vars) {
-            let v = list_nth_ptr(vars, i);
+        for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             c_try(|| add_column_to_pathtarget(pt.cast(), v.cast(), 0))?;
         }
         c_try(|| set_pathtarget_cost_width(root, pt.cast()))?;
@@ -277,11 +276,10 @@ pub(super) fn group_index(
     Ok(i64::from(group_position(pgc, sort_ref as u32)?))
 }
 pub(super) fn group_position(pgc: *mut c_void, sort_ref: u32) -> Result<c_int, SiftError> {
-    use crate::abi::pg_leaves::{list_len, list_nth_ptr};
-    for idx in 0..list_len(pgc.cast()) {
-        let sgc = list_nth_ptr(pgc.cast(), idx);
+    for (idx, sgc) in unsafe { crate::abi::pg_leaves::list_iter_ptr::<u8>(pgc.cast()) }.enumerate()
+    {
         if crate::host::group_sort_ref(sgc.cast())? == sort_ref {
-            return Ok(idx);
+            return Ok(idx as c_int);
         }
     }
     Ok(-1)
@@ -291,15 +289,14 @@ pub(super) unsafe fn cheapest_cost(
     output_rel: *mut c_void,
 ) -> Result<(f64, f64), SiftError> {
     unsafe {
-        use crate::abi::pg_leaves::{list_len, list_nth_ptr, node_fields, u64_p};
+        use crate::abi::pg_leaves::{node_fields, u64_p};
         c_try(|| {
             crate::host::sift_agg_price_distinct_sorts(root, output_rel.cast());
         })?;
         let pl = u64_p::<c_void>(node_fields(18, output_rel.cast_const().cast())?[2]);
         let mut c = -1.0f64;
         let mut g = 1.0f64;
-        for idx in 0..list_len(pl.cast()) {
-            let p = list_nth_ptr(pl.cast(), idx);
+        for p in crate::abi::pg_leaves::list_iter_ptr::<u8>(pl.cast()) {
             let tc = path_total_get(p.cast());
             if c < 0.0 || tc < c {
                 c = tc;

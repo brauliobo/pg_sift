@@ -161,14 +161,14 @@ unsafe fn root_call(op: u32, a: u64, b: u64, c: u64) -> Result<u64, SiftError> {
     Ok(out[0])
 }
 pub unsafe fn pg_lappend(l: *mut PgList, datum: *mut u8) -> Result<*mut PgList, SiftError> {
-    Ok(unsafe {
+    Ok(crate::abi::pg_leaves::u64_p(unsafe {
         root_call(
             AstBridgeOp::ListAppend as u32,
             l as usize as u64,
             datum as usize as u64,
             0,
         )
-    }? as usize as *mut PgList)
+    }?))
 }
 pub unsafe fn pg_lappend_int(l: *mut PgList, val: c_int) -> Result<*mut PgList, SiftError> {
     unsafe { super::ops::append_int(l, val) }
@@ -177,20 +177,19 @@ pub unsafe fn pg_lappend_oid(l: *mut PgList, val: u32) -> Result<*mut PgList, Si
     unsafe { super::ops::append_oid(l, val) }
 }
 pub unsafe fn pg_list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
-    Ok(
-        unsafe { root_call(AstBridgeOp::ListCopy as u32, l as usize as u64, 0, 0) }? as usize
-            as *mut PgList,
-    )
+    Ok(crate::abi::pg_leaves::u64_p(unsafe {
+        root_call(AstBridgeOp::ListCopy as u32, l as usize as u64, 0, 0)
+    }?))
 }
 pub unsafe fn pg_list_concat(a: *mut u8, b: *const u8) -> Result<*mut PgList, SiftError> {
-    Ok(unsafe {
+    Ok(crate::abi::pg_leaves::u64_p(unsafe {
         root_call(
             AstBridgeOp::ListConcat as u32,
             a as usize as u64,
             b as usize as u64,
             0,
         )
-    }? as usize as *mut PgList)
+    }?))
 }
 pub unsafe fn pg_list_free(l: *mut PgList) {
     if !l.is_null() {
@@ -219,14 +218,14 @@ pub unsafe fn pg_bms_add_member(
     a: *mut PgBitmapset,
     x: c_int,
 ) -> Result<*mut PgBitmapset, SiftError> {
-    Ok(unsafe {
+    Ok(crate::abi::pg_leaves::u64_p(unsafe {
         root_call(
             AstBridgeOp::BmsOp as u32,
             a as usize as u64,
             x as i64 as u64,
             crate::shared::plan::bridge_ast::BMS_ADD_MEMBER,
         )
-    }? as usize as *mut PgBitmapset)
+    }?))
 }
 pub unsafe fn pg_bms_del_member(
     members: *mut PgBitmapset,

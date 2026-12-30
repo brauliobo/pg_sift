@@ -334,8 +334,14 @@ unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
             let b = ptr::read_unaligned(b_ptr.cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&b) && b.v1 == a.v1 {
                 let n = a.v1 as usize;
-                let s1 = crate::guard::opt_slice(b.v0 as usize as *const u8, n);
-                let s2 = crate::guard::opt_slice(a.v0 as usize as *const u8, n);
+                let s1 = crate::guard::opt_slice(
+                    crate::abi::pg_leaves::u64_p::<u8>(b.v0).cast_const(),
+                    n,
+                );
+                let s2 = crate::guard::opt_slice(
+                    crate::abi::pg_leaves::u64_p::<u8>(a.v0).cast_const(),
+                    n,
+                );
                 if s1 == s2 {
                     return i as i32;
                 }
@@ -390,9 +396,8 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             sift_r3_sp_hbytes_init_cur(out_ptr.cast())?;
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
-            let (cap, slots) = ((*ht).capacity, (*ht).slots);
-            let mut idx = ht_next_occupied(&*ht, 0);
-            while idx < cap {
+            let slots = (*ht).slots;
+            for idx in crate::common::ht_occupied_iter(&*ht) {
                 crate::guard::call_host(|eb| sift_host_check_interrupts(eb))?;
                 let s: *mut u8 = slots.add(idx as usize).cast();
                 let ext = ht_ext(ht, s.cast());
@@ -477,7 +482,6 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 hdr.put_u64(hash);
                 hdr.put_u64(nulls);
                 sift_r3_sp_own_put_cb(put_fn.cast(), arg.cast(), hash, out_buf, len32)?;
-                idx = ht_next_occupied(&*ht, idx + 1);
             }
             sift_r3_sp_hbytes_free(out_ptr.cast())
         }

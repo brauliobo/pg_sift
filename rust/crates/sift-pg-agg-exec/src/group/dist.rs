@@ -466,76 +466,66 @@ pub unsafe fn sift_rs_group_dist_plain(
         let slot = *(*g).dslot.add(j as usize) as u32;
         let row_key = dist_by_row(a);
         let has_put = (*g).dist_put.is_some();
-        if !has_put && (*set).nk == 0 && !row_key {
-            let mut vals = [0u64; VEC_LEN];
-            let mut n = 0usize;
-            let _ = crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
-                if vec_is_valid(v, r) {
-                    vals[n] = vec_int_at(v, r) as u64;
-                    n += 1;
-                }
-                Ok(())
-            });
-            if n > 0 {
-                return crate::common::status(flat_add(g, set, slot, vals.as_ptr(), n as u32), err);
-            }
-            return SiftStatus::Ok;
-        }
-        let mut d = ptr::null_mut();
-        if !has_put {
-            crate::try_status!(crate::common::status(
-                sift_rs_group_dist_dist_of(g, set, &mut d),
-                err
-            ));
-        }
-        let nxcols = a.nxcols;
-        if v.r#type == SVEC_DICT32 && nxcols == 0 {
-            let ds = match dict_slot(g, set, slot) {
-                Ok(ds) => ds,
-                Err(e) => return crate::guard::write_error(err, &e),
-            };
-            let kd = &*v.dict.cast::<CSiftKeyDict>();
-            let src = CSiftDictSrc {
-                r#gen: kd.gen_id,
-                n: kd.d.n,
-                off: kd.d.off,
-                bytes: kd.d.bytes.cast(),
-            };
-            let mut handled = false;
-            let valid_p = if v.all_valid { ptr::null() } else { v.valid };
-            let st = crate::common::status(
-                sift_r3_dist_dict_batch(
-                    ds,
-                    &src,
-                    v.data.cast(),
-                    take,
-                    valid_p,
-                    n_raw,
-                    &mut handled,
-                ),
-                err,
-            );
-            if !st.is_ok() || handled {
-                return st;
-            }
-        }
-        let ds = match dict_slot_of(g, set, slot) {
-            Ok(ds) => ds,
-            Err(e) => return crate::guard::write_error(err, &e),
-        };
-        (*ds).mixed = true;
-        crate::try_status!(crate::common::status(
-            crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
-                if nxcols == 0 && !vec_is_valid(v, r) {
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                if !has_put && (*set).nk == 0 && !row_key {
+                    let mut vals = [0u64; VEC_LEN];
+                    let mut n = 0usize;
+                    let _ =
+                        crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
+                            if vec_is_valid(v, r) {
+                                vals[n] = vec_int_at(v, r) as u64;
+                                n += 1;
+                            }
+                            Ok(())
+                        });
+                    if n > 0 {
+                        return flat_add(g, set, slot, vals.as_ptr(), n as u32);
+                    }
                     return Ok(());
                 }
-                if !has_put && !row_key {
-                    return sift_r3_dist_add_u64(d.cast(), slot, vec_int_at(v, r) as u64);
+                let mut d = ptr::null_mut();
+                if !has_put {
+                    sift_rs_group_dist_dist_of(g, set, &mut d)?;
                 }
-                sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16)
-            }),
+                let nxcols = a.nxcols;
+                if v.r#type == SVEC_DICT32 && nxcols == 0 {
+                    let ds = dict_slot(g, set, slot)?;
+                    let kd = &*v.dict.cast::<CSiftKeyDict>();
+                    let src = CSiftDictSrc {
+                        r#gen: kd.gen_id,
+                        n: kd.d.n,
+                        off: kd.d.off,
+                        bytes: kd.d.bytes.cast(),
+                    };
+                    let mut handled = false;
+                    let valid_p = if v.all_valid { ptr::null() } else { v.valid };
+                    sift_r3_dist_dict_batch(
+                        ds,
+                        &src,
+                        v.data.cast(),
+                        take,
+                        valid_p,
+                        n_raw,
+                        &mut handled,
+                    )?;
+                    if handled {
+                        return Ok(());
+                    }
+                }
+                let ds = dict_slot_of(g, set, slot)?;
+                (*ds).mixed = true;
+                crate::group::dist_ops::for_each_mask_bit(take, usize::from(n_raw), |r| {
+                    if nxcols == 0 && !vec_is_valid(v, r) {
+                        return Ok(());
+                    }
+                    if !has_put && !row_key {
+                        return sift_r3_dist_add_u64(d.cast(), slot, vec_int_at(v, r) as u64);
+                    }
+                    sift_r3_dist_plain_row(g, set, j, slot, row_key, argvec, r as u16)
+                })
+            })(),
             err,
-        ));
+        )
     }
-    SiftStatus::Ok
 }

@@ -645,7 +645,10 @@ pub unsafe fn run_scan(rc: &mut RunCtx<'_>, g0: u32, g1: u32) -> u32 {
         };
         write_init(rc);
         let (mut k, mut g, mut first) = (0usize, g0, true);
-        while g < g1 {
+        loop {
+            if g >= g1 {
+                break;
+            }
             if let Err(code) = drain_slot(rc, k) {
                 return code;
             }
@@ -718,8 +721,7 @@ pub fn read_result(rc: &mut RunCtx<'_>, bytes: u64) -> *const c_void {
         rc.vk.rbuf.resize(bytes as usize, 0);
         account_job_host(rc.vk, (bytes as i64) - (prev as i64));
     }
-    let mut off = 0u64;
-    while off < bytes {
+    for off in (0..bytes).step_by(rc.vk.hout.size as usize) {
         let n = (bytes - off).min(rc.vk.hout.size);
         if !read_out(rc, off, n) {
             return ptr::null();
@@ -731,7 +733,6 @@ pub fn read_result(rc: &mut RunCtx<'_>, bytes: u64) -> *const c_void {
                 n as usize,
             );
         }
-        off += n;
     }
     rc.vk.rbuf.as_ptr().cast()
 }

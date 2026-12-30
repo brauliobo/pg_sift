@@ -1,10 +1,10 @@
 use crate::abi::vec::CSiftI128;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::test::leaves::{check_eval, check_free, check_zone};
 use crate::test::pg::{
-    SiftTestPgArgs, TestResult, fc_arg, fc_string, init_srf, pg_datum_fmt, pg_jsonb_exists,
-    pg_numeric_is_nan, pg_op, pg_palloc_aligned, pg_raise, pg_read_jsonb_arr, pg_read_numeric_arr,
-    read_bool_arr, read_f64_arr, read_i32_arr, read_i64_arr, read_raw_arr, srf_put,
-    str_to_text_datum,
+    TestResult, fc_arg, fc_string, init_srf, pg_datum_fmt, pg_jsonb_exists, pg_numeric_is_nan,
+    pg_palloc_aligned, pg_raise, pg_read_jsonb_arr, pg_read_numeric_arr, read_bool_arr,
+    read_f64_arr, read_i32_arr, read_i64_arr, read_raw_arr, srf_put, str_to_text_datum,
 };
 use crate::test::win::fmt_scaled_i128;
 use crate::vexpr::compile::sift_vexpr_compile;
@@ -330,16 +330,11 @@ impl<'a> VxParser<'a> {
 }
 fn compile_vx_text(text: &str, prog: &mut CSiftVexprProg) -> TestResult<(bool, i32)> {
     unsafe {
-        let mut za = SiftTestPgArgs {
-            n0: 7,
-            ..Default::default()
-        };
-        pg_op(9, &mut za)?;
         let mut parser = VxParser {
             bytes: text.as_bytes(),
             pos: 0,
             pool: Vec::new(),
-            zone: za.p0,
+            zone: check_zone()?.cast(),
         };
         let root = parser.parse_expr()?;
         let ts_kind = if (*root).kind == SVX_DATE_TRUNC {
@@ -586,17 +581,13 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
             true_bits: ptr::null(),
             known_bits: ptr::null(),
         };
-        let mut ea = SiftTestPgArgs {
-            p0: (&raw const prog).cast_mut().cast(),
-            p1: (&raw const vin).cast_mut().cast(),
-            p2: active.as_mut_ptr().cast(),
-            p3: (&raw mut vout).cast(),
-            n0: 2,
-            n1: n as i32,
-            ..Default::default()
-        };
-        pg_op(11, &mut ea)?;
-        let vctx = ea.p0;
+        let vctx = check_eval(
+            (&raw mut prog).cast(),
+            (&raw const vin).cast_mut().cast(),
+            active.as_mut_ptr(),
+            n as i32,
+            (&raw mut vout).cast(),
+        )?;
         let res: TestResult<()> = (|| {
             for i in 0..n {
                 if ((active[i >> 6] >> (i & 63)) & 1) == 0 {
@@ -648,12 +639,7 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
             }
             Ok(())
         })();
-        let mut fa = SiftTestPgArgs {
-            p0: vctx,
-            n0: 3,
-            ..Default::default()
-        };
-        let _ = pg_op(11, &mut fa);
+        let _ = check_free(vctx);
         res?;
         Ok((0, false))
     }

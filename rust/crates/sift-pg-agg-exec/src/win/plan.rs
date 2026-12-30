@@ -7,10 +7,10 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::{
     agg_enabled, c_try, copyObjectImpl, cpu_operator_cost, cpu_tuple_cost, cstr_from_ptr,
     estimate_num_groups, fast_window_tag, get_equality_op_for_ordering_op, get_opname, getBaseType,
-    lappend, lappend_int, list_concat, list_copy, list_copy_head, list_copy_tail, list_len,
-    list_nth_i32, list_nth_ptr, makeConst, mcxt_cur, node_fields, node_tag, palloc0, pwt_pg_entry,
-    pwt_type, sift_agg_arm_refused_by, sift_collation_deterministic, u64_p, window_path_methods,
-    window_plan_methods,
+    lappend, lappend_int, list_concat, list_copy, list_copy_head, list_copy_tail, list_iter_ptr,
+    list_len, list_nth_i32, list_nth_ptr, makeConst, mcxt_cur, node_fields, node_tag, palloc0,
+    pwt_pg_entry, pwt_type, sift_agg_arm_refused_by, sift_collation_deterministic, u64_p,
+    window_path_methods, window_plan_methods,
 };
 use crate::abi::win_topn::{CSiftAggSplitQuals, CSiftWinFrameSpec};
 use crate::consts::INT8OID;
@@ -104,15 +104,12 @@ impl WinPlan {
 fn run_condition(p: &mut WinPlan) -> Result<bool, SiftError> {
     p.topk_func = -1;
     p.bound = ptr::null_mut();
-    let nf = list_len(p.funcs);
     unsafe {
-        for i in 0..nf {
-            let wf = list_nth_ptr(p.funcs, i);
+        for (i, wf) in list_iter_ptr::<u8>(p.funcs.cast()).enumerate() {
+            let i = i as i32;
             let wff = node_fields(9, wf)?;
             let rcs: *mut u8 = u64_p(wff[6]);
-            let nr = list_len(rcs.cast());
-            for j in 0..nr {
-                let rc = list_nth_ptr(rcs.cast(), j);
+            for rc in list_iter_ptr::<u8>(rcs.cast()) {
                 let rcf = node_fields(10, rc)?;
                 let opno = rcf[0] as u32;
                 let left = rcf[1] != 0;
@@ -219,10 +216,8 @@ fn private_of(p: &WinPlan) -> Result<*mut u8, SiftError> {
 }
 unsafe fn vars_of_tlist(tlist: *const PgList) -> Result<*mut u8, SiftError> {
     let mut vars: *mut PgList = ptr::null_mut();
-    let n = list_len(tlist);
     unsafe {
-        for i in 0..n {
-            let te = list_nth_ptr(tlist, i);
+        for te in list_iter_ptr::<u8>(tlist.cast()) {
             let e: *mut u8 = u64_p(node_fields(8, te)?[0]);
             if node_tag(e.cast()) == PWT_TAG_VAR {
                 vars = c_try(|| lappend(vars, e.cast()))?;
@@ -232,13 +227,10 @@ unsafe fn vars_of_tlist(tlist: *const PgList) -> Result<*mut u8, SiftError> {
     Ok(vars.cast())
 }
 fn planned_keep(p: &WinPlan, spec: &CSiftAggWindowSpec) -> u64 {
-    let len = list_len(p.bound);
-    let mut i = 0;
-    while i < len {
-        if node_tag(list_nth_ptr(p.bound, i).cast()) != PWT_TAG_CONST {
+    for cnode in unsafe { list_iter_ptr::<u8>(p.bound.cast()) }.step_by(2) {
+        if node_tag(cnode.cast()) != PWT_TAG_CONST {
             return 0;
         }
-        i += 2;
     }
     unsafe { window_keep(spec) }
 }
@@ -248,9 +240,7 @@ unsafe fn window_finish(p: &mut WinPlan, pathkeys: *mut u8, rows: f64) -> Result
         let relid = rf[0] as u32;
         let rel_rows = f64::from_bits(rf[5]);
         let bri: *mut u8 = u64_p(rf[7]);
-        let nbri = list_len(bri.cast());
-        for i in 0..nbri {
-            let ri = list_nth_ptr(bri.cast(), i);
+        for ri in list_iter_ptr::<u8>(bri.cast()) {
             let rif = node_fields(13, ri)?;
             if rif[0] != 0 {
                 return Ok(false);
@@ -420,9 +410,7 @@ unsafe fn common_shape(root: *mut HostPlannerInfo) -> Result<bool, SiftError> {
     Ok(en && qf[0] == PG_CMD_SELECT && (fl & (1 | 16 | 32 | 4 | 128 | 256)) == 0)
 }
 fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut u8, SiftError> {
-    let n = list_len(wcs);
-    for i in 0..n {
-        let wc = list_nth_ptr(wcs, i);
+    for wc in unsafe { list_iter_ptr::<u8>(wcs.cast()) } {
         if (node_fields(11, wc)?[0] as u32) == winref {
             return Ok(wc);
         }
@@ -435,10 +423,8 @@ unsafe fn collect_funcs(p: &mut WinPlan, wcs: *const PgList) -> Result<bool, Sif
     let wf_tag = fast_window_tag(1) as i32;
     unsafe {
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, wf_tag))?.cast();
-        let n = list_len(p.scan_tlist);
         let nwcs = list_len(wcs);
-        for i in 0..n {
-            let te = list_nth_ptr(p.scan_tlist, i);
+        for te in list_iter_ptr::<u8>(p.scan_tlist.cast()) {
             let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
             if node_tag(expr.cast()) == PWT_TAG_WINDOWFUNC {
                 let wff = node_fields(9, expr)?;
@@ -482,10 +468,8 @@ unsafe fn vars_any(
 ) -> Result<bool, SiftError> {
     let rf = node_fields(17, p.rel)?;
     let relid = rf[0] as u32;
-    let n = list_len(clauses);
     unsafe {
-        for i in 0..n {
-            let sgc = list_nth_ptr(clauses, i);
+        for sgc in list_iter_ptr::<u8>(clauses.cast()) {
             let v = clause_var(p.root, sgc.cast(), relid)?;
             if v.is_null() {
                 return Ok(false);
@@ -604,9 +588,7 @@ unsafe fn window_try(
 }
 unsafe fn cut_asked(output_rel: *const HostRelOptInfo) -> Result<bool, SiftError> {
     let exprs: *const PgList = u64_p(node_fields(18, output_rel.cast())?[1]);
-    let n = list_len(exprs);
-    for i in 0..n {
-        let e = list_nth_ptr(exprs, i);
+    for e in unsafe { list_iter_ptr::<u8>(exprs.cast()) } {
         if node_tag(e.cast()) == PWT_TAG_WINDOWFUNC && node_fields(9, e)?[6] != 0 {
             return Ok(true);
         }
@@ -727,9 +709,7 @@ unsafe fn distinct_try(
         let rf = node_fields(17, input_rel.cast())?;
         let inv_tag = fast_window_tag(0) as i32;
         p.scan_tlist = c_try(|| sift_agg_scan_tlist(u64_p(of[1]), rf[0] as u32, inv_tag))?.cast();
-        let n = list_len(p.scan_tlist);
-        for i in 0..n {
-            let te = list_nth_ptr(p.scan_tlist, i);
+        for te in list_iter_ptr::<u8>(p.scan_tlist.cast()) {
             let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
             if (node_fields(0, expr)?[1] as i64 as i16) <= 0 {
                 return Ok(false);

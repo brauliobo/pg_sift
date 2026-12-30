@@ -1,7 +1,5 @@
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::abi::vec::CSiftBatchSel;
 use crate::group::abi::{CAggSet, CSiftAggGroup, group_dist_tiers};
 use crate::group::cells::dist_nan;
@@ -83,8 +81,7 @@ pub(super) unsafe fn cells_dist_plain(
     argvec: *const *mut CSiftVec,
     bs: &CSiftBatchSel,
     filters: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g_ref = &*g;
         let spec = &*g_ref.spec;
@@ -110,10 +107,7 @@ pub(super) unsafe fn cells_dist_plain(
                 bs.mask.as_ptr()
             };
             if taken != 0 {
-                crate::try_status!(crate::common::status(
-                    dist_nan(g, set, agg, argvecs[agg_u], take, bs.n_raw, 0),
-                    err,
-                ));
+                dist_nan(g, set, agg, argvecs[agg_u], take, bs.n_raw, 0)?;
             }
             if f >= 0 {
                 let arms = dist_cell_arms(g_ref, f, aggs, i);
@@ -124,25 +118,22 @@ pub(super) unsafe fn cells_dist_plain(
                     } else {
                         ptr::null()
                     };
-                    crate::try_status!(crate::common::status(
-                        sift_r3_cells_dist_fused_plain_arms(
-                            g,
-                            set,
-                            f,
-                            argvecs[agg_u],
-                            arms,
-                            bs,
-                            frows,
-                        ),
-                        err,
-                    ));
+                    sift_r3_cells_dist_fused_plain_arms(
+                        g,
+                        set,
+                        f,
+                        argvecs[agg_u],
+                        arms,
+                        bs,
+                        frows,
+                    )?;
                 }
             } else if taken != 0 {
-                crate::try_status!(sift_r3_cells_dist_plain(
-                    g, set, agg, bs.n_raw, take, argvec, err
-                ));
+                crate::guard::call_host(|eb| {
+                    sift_r3_cells_dist_plain(g, set, agg, bs.n_raw, take, argvec, eb)
+                })?;
             }
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }

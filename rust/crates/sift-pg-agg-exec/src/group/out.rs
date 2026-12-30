@@ -261,7 +261,9 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
         if want == 0 {
             return 0;
         }
-        let mut p = (s.key[0] as usize as *const u8).add(4);
+        let mut p = crate::abi::pg_leaves::u64_p::<u8>(s.key[0])
+            .cast_const()
+            .add(4);
         let key_nulls = s.key[1];
         let kidx_ptr = set.kidx.as_ptr();
         let mut rem_want = want;

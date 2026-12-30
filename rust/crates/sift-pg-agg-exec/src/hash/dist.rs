@@ -94,11 +94,12 @@ fn arena_room(s: &mut CSiftDistSet, size: u64) -> Result<(), SiftError> {
             return Ok(());
         }
         if s.nchunk > 0 && s.arena_used + size <= DIST_CHUNK_MAX {
-            let mut cap = s.arena_cap.max(DIST_MIN_ARENA);
-            while cap < s.arena_used + size {
-                cap <<= 1;
-            }
-            cap = cap.min(DIST_CHUNK_MAX.max(s.arena_used + size));
+            let need = s.arena_used + size;
+            let cap = s
+                .arena_cap
+                .max(DIST_MIN_ARENA)
+                .max(need.next_power_of_two())
+                .min(DIST_CHUNK_MAX.max(need));
             let last = (s.nchunk - 1) as usize;
             let old_p = *s.chunk.add(last);
             let new_p = resize(old_p.cast(), cap as usize)?.cast::<u8>();

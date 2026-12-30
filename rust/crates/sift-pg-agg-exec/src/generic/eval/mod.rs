@@ -185,7 +185,11 @@ fn end_inputs(ga: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 fn begin_inputs(ga: *mut c_void, cx: *mut c_void, kb: c_int) -> Result<(), SiftError> {
-    let sort = gensort_begin(ga as usize as u64, cx as usize as u64, kb)? as usize as *mut c_void;
+    let sort = crate::abi::pg_leaves::u64_p::<c_void>(gensort_begin(
+        ga as usize as u64,
+        cx as usize as u64,
+        kb,
+    )?);
     let _ = crate::host::s1_open_mode_table(ga, sort, cx as usize as u64, kb as u32 as u64)?;
     Ok(())
 }
@@ -326,8 +330,8 @@ pub fn gen_keep_result(
             };
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dst_cx.cast());
             if to_file {
-                let exp =
-                    rlen == -1 && crate::host::s1_expanded(value as usize as *mut c_void)? != 0;
+                let exp = rlen == -1
+                    && crate::host::s1_expanded(crate::abi::pg_leaves::u64_p(value))? != 0;
                 let flat = if exp {
                     crate::host::s1_copy_datum(value, 0, i64::from(rlen as u16 as u64 as i16))?
                 } else {
@@ -349,9 +353,10 @@ pub fn gen_keep_result(
                     (&raw const n).cast_mut().cast(),
                     size_of::<usize>() as u64,
                 )?;
-                let _ = crate::host::s1_spill_write(rf, flat as usize as *mut c_void, n as u64)?;
+                let _ =
+                    crate::host::s1_spill_write(rf, crate::abi::pg_leaves::u64_p(flat), n as u64)?;
                 if exp {
-                    let _ = crate::host::s1_free(flat as usize as *mut c_void)?;
+                    let _ = crate::host::s1_free(crate::abi::pg_leaves::u64_p(flat))?;
                 }
                 value = (pos.0 << 32) | (pos.1 & 0xffff_ffff);
             } else {

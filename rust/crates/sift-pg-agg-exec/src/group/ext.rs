@@ -205,7 +205,7 @@ fn tslot_bytes(s: &CAggAcc) -> (*const u8, usize) {
     let ptr_b = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
         ptr::from_ref(&s.v0).cast::<u8>()
     } else {
-        s.v0 as usize as *const u8
+        crate::abi::pg_leaves::u64_p::<u8>(s.v0).cast_const()
     };
     (ptr_b, len)
 }
@@ -235,7 +235,7 @@ unsafe fn tslot_set(
             return Ok(());
         }
         let dst = if room >= len {
-            s.v0 as usize as *mut u8
+            crate::abi::pg_leaves::u64_p::<u8>(s.v0)
         } else {
             let old = if room != 0 {
                 core::ptr::with_exposed_provenance_mut(s.v0 as usize)
@@ -324,7 +324,7 @@ unsafe fn string_append(
         let dst = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
             ptr::from_mut(&mut s.v0).cast::<u8>()
         } else {
-            s.v0 as usize as *mut u8
+            crate::abi::pg_leaves::u64_p::<u8>(s.v0)
         };
         if seplen > 0 {
             sift_pg_base::guard::copy_opt(sep_b, dst.add(oldlen), seplen);

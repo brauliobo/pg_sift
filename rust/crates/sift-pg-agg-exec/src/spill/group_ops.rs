@@ -157,7 +157,6 @@ pub(crate) unsafe fn release_set_text(
         let spec = (*g).spec;
         let calls = calls(&*spec);
         let offsets = sift_pg_base::guard::opt_slice((*g).off, calls.len());
-        let cap = (*ht).capacity;
         let slots = (*ht).slots;
         let tx = (&raw mut (*g).tx).cast();
         for (call, &offset) in calls.iter().zip(offsets) {
@@ -165,8 +164,7 @@ pub(crate) unsafe fn release_set_text(
                 continue;
             }
             let jo = offset as usize;
-            let mut i = ht_next_occupied(&*ht, 0);
-            while i < cap {
+            for i in crate::common::ht_occupied_iter(&*ht) {
                 let s: *mut u8 = slots.add(i as usize).cast();
                 let ts = ptr::read(ht_ext(ht, s.cast()).add(jo).cast::<SiftTextSlot>());
                 if ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0 {
@@ -177,7 +175,6 @@ pub(crate) unsafe fn release_set_text(
                         0,
                     )?;
                 }
-                i = ht_next_occupied(&*ht, i + 1);
             }
         }
         Ok(())

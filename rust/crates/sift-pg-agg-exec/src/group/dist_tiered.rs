@@ -202,7 +202,10 @@ pub unsafe fn sift_rs_group_dist_fused_init(
             *dfused_arm.add(k) = -1;
         }
         let (mut cap, mut i) = (0i32, 0i32);
-        while i < nd {
+        loop {
+            if i >= nd {
+                break;
+            }
             let iu = i as usize;
             let ai = &*aggs.add(*dagg.add(iu) as usize);
             if *dfused.add(iu) >= 0 || !call_fusable(ai) {

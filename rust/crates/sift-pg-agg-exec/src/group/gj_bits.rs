@@ -67,7 +67,10 @@ impl RsGjBits {
 pub unsafe fn sift_rs_gj_bits_open(out: &mut *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut file = ptr::null_mut();
-        crate::try_status!(sift_host_buffile_create_temp(false, &mut file, err));
+        let st = sift_host_buffile_create_temp(false, &mut file, err);
+        if !st.is_ok() {
+            return st;
+        }
         let b = Box::new(RsGjBits {
             file,
             window: vec![0u8; GB_WINDOW_BYTES],

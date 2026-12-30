@@ -591,12 +591,9 @@ pub unsafe fn pipe_new_inner(
         let resid = direct::resid_new(cx, x)?;
         pr.resid = resid.cast();
         if !x.is_null() && !(*x).resid.is_null() && stop_dim > 0 {
-            let nc = pg_list_len((*x).resid.cast())?;
-            let mut cdims = vec![0i32; nc];
-            for (ci, slot) in cdims.iter_mut().enumerate().take(nc) {
-                let expr = pg_list_nth((*x).resid.cast(), ci)?;
-                let dimension = direct::resid_cond_dim(x, expr.cast())?;
-                *slot = dimension;
+            let mut cdims = Vec::with_capacity(pg_list_len((*x).resid.cast())?);
+            for expr in crate::abi::pg_leaves::list_iter_ptr::<u8>((*x).resid.cast()) {
+                cdims.push(direct::resid_cond_dim(x, expr.cast())?);
             }
             let sd = stop_dim.min(PIPE_MAX_DIMS);
             let below = compute_resid_below(sd, &dim_modes[..sd], &cdims);

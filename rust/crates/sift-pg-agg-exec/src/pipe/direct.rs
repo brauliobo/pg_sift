@@ -1,6 +1,6 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::pg_leaves::{
-    c_try, fn_ptr, invariant_check, list_len, list_nth_ptr, mcxt_alloc0, mcxt_create_small,
+    c_try, fn_ptr, invariant_check, list_iter_ptr, list_len, mcxt_alloc0, mcxt_create_small,
     mcxt_cur, node_fields,
 };
 use crate::abi::pg_sys::{exprType, get_typlenbyval, getBaseType, pull_var_clause};
@@ -54,8 +54,10 @@ pub(super) unsafe fn key_expr_new(
         let nin = list_len(vars);
         (*ke).nin = nin;
         let mut pin = [CSiftAggPgIn { typid: 0, scale: 0 }; SIFT_AGG_MAX_COLS];
-        for j in 0..(nin as usize) {
-            let v = list_nth_ptr(vars, j as i32);
+        for (j, v) in list_iter_ptr::<u8>(vars.cast())
+            .take(nin as usize)
+            .enumerate()
+        {
             let attno = node_fields(0, v)?[1] as i64;
             let col_idx = (attno - 1) as usize;
             let c = &x.rcol[col_idx];
@@ -149,10 +151,8 @@ pub(super) unsafe fn resid_cond_dim(
     unsafe {
         let x = &*ext;
         let vars = c_try(|| pull_var_clause(expr.cast(), pg_layout().pvc_recurse_placeholders))?;
-        let nvars = list_len(vars);
         let mut n = 0i32;
-        for j in 0..nvars {
-            let v = list_nth_ptr(vars, j);
+        for v in list_iter_ptr::<u8>(vars.cast()) {
             let attno = node_fields(0, v)?[1] as i64;
             let c = &x.rcol[(attno - 1) as usize];
             let d = if c.src == SAGG_SRC_ELEM {

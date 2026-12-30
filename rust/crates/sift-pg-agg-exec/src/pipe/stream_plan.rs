@@ -1,6 +1,6 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::misc::sift_agg_forced;
-use crate::common::{pg_alloc_in, pg_list_len, pg_list_nth, pg_run_void};
+use crate::common::{pg_alloc_in, pg_list_len, pg_run_void};
 use crate::guard::opt_slice;
 use crate::host::{
     agg_index_col, sift_agg_base_rel_ok, sift_agg_rel_card_view, sift_agg_rel_ordered,
@@ -248,10 +248,11 @@ pub unsafe fn stream_spec_read_key(a: &mut CStreamArgs) -> Result<(), SiftError>
         let mut ast = PgAstBridge;
         {
             let keys = ast.list_nth(cx.priv_list as usize as u64, PRIV_KEYS)?;
-            let k_ptr = ast.list_nth(keys, a.i32_a as usize)? as usize as *const c_void;
+            let k_ptr =
+                crate::abi::pg_leaves::u64_p::<c_void>(ast.list_nth(keys, a.i32_a as usize)?);
             let mut va = SiftCoreBArgs {
                 p0: cx.in_data.cast::<c_void>(),
-                p1: k_ptr.cast_mut(),
+                p1: k_ptr,
                 u0: 1,
                 ..SiftCoreBArgs::default()
             };
@@ -284,7 +285,7 @@ pub unsafe fn stream_spec_read_aggregate(a: &mut CStreamArgs) -> Result<(), Sift
         let mut ast = PgAstBridge;
         {
             let aggs = ast.list_nth(cx.priv_list as usize as u64, PRIV_AGGS)?;
-            let ar = ast.list_nth(aggs, a.i32_a as usize)? as usize as *mut c_void;
+            let ar = crate::abi::pg_leaves::u64_p::<c_void>(ast.list_nth(aggs, a.i32_a as usize)?);
             let mut ai = SiftCoreBArgs {
                 p0: ar,
                 p1: cx.in_data.cast::<c_void>(),
@@ -359,8 +360,9 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     let mut var_atts = [0i32; 16];
     let mut nvar = 0usize;
     let mut all_vars = ngc <= 16;
-    for i in 0..ngc {
-        let sgc = ast.list_nth(group_clause, i)? as usize as *mut c_void;
+    for sgc in unsafe {
+        crate::abi::pg_leaves::list_iter_ptr::<c_void>(crate::abi::pg_leaves::u64_p(group_clause))
+    } {
         let (e, eqop, desc, nulls_first) = sgc_expr(p.root, sgc)?;
         let kind = ast.expr_kind(e)?;
         let is_var = kind == EK_VAR;
@@ -407,7 +409,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
         p0: p.rel.cast(),
         p1: p.out,
         p2: p.extra,
-        p3: keys as usize as *mut c_void,
+        p3: crate::abi::pg_leaves::u64_p::<c_void>(keys),
         u0: u64::from(src.reloid),
         b0: src.is_table,
         ..SiftCoreBArgs::default()
@@ -529,14 +531,14 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
                     if !sift_agg_rel_ordered(rte_info.relid, true) {
                         return Ok(());
                     }
-                    let ngc = pg_list_len(group_clause as usize as *const sift_abi::PgList)?;
+                    let ngc = pg_list_len(crate::abi::pg_leaves::u64_p(group_clause))?;
                     if ngc <= 16 {
                         let mut va = [0i32; 16];
                         let mut nv = 0usize;
                         let mut av = true;
-                        for i in 0..ngc {
-                            let sgc =
-                                pg_list_nth(group_clause as usize as *const sift_abi::PgList, i)?;
+                        for sgc in crate::abi::pg_leaves::list_iter_ptr::<c_void>(
+                            crate::abi::pg_leaves::u64_p(group_clause),
+                        ) {
                             let (e, _, _, _) = sgc_expr(root, sgc)?;
                             if ast.expr_kind(e)? == EK_VAR {
                                 let vi = ast.var_info(e)?;

@@ -652,9 +652,7 @@ pub unsafe fn two_run_preagg(
                         if fold.is_null() {
                             fold = two_open_fold_inner(st_ptr)?;
                         }
-                        let nrem = list_len(rem_arms.cast());
-                        for ri in 0..nrem {
-                            let pend = list_nth_ptr(rem_arms.cast(), ri);
+                        for pend in crate::abi::pg_leaves::list_iter_ptr::<u8>(rem_arms.cast()) {
                             super::fold::two_fold_arm(fold, pend.cast(), hash.cast())?;
                         }
                         pg_list_free(rem_arms.cast());
@@ -688,8 +686,7 @@ pub unsafe fn two_run_preagg(
                         if fold.is_null() {
                             fold = two_open_fold_inner(st_ptr)?;
                         }
-                        for ri in 0..nrem {
-                            let arm = list_nth_ptr(rem_arms.cast(), ri);
+                        for arm in crate::abi::pg_leaves::list_iter_ptr::<u8>(rem_arms.cast()) {
                             super::fold::two_fold_arm(fold, arm.cast(), hash.cast())?;
                         }
                     }

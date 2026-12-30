@@ -1,7 +1,7 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT, SVEC_F64};
-use crate::common::{alloc_pg_bytes, ht_bytes, ht_next_occupied, vec_int_at, vec_is_valid};
+use crate::common::{ht_bytes, ht_occupied_iter, vec_int_at, vec_is_valid};
 use crate::consts::{AGG_KEYS_ALL, SAGG_AVG, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cmp::CSiftCompact;
@@ -101,9 +101,8 @@ pub(crate) unsafe fn sets_fold_into_rs(
         let mut pos = [0i32; SIFT_AGG_MAX_KEYS];
         sift_rs_group_sets_pos(from.cast(), to.cast(), pos.as_mut_ptr());
         let h = &*ht;
-        let mut i = ht_next_occupied(h, 0);
         let mut n = 0u32;
-        while i < h.capacity {
+        for i in ht_occupied_iter(h) {
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in = [CSiftAggStrIn {
                 p: ptr::null(),
@@ -155,7 +154,6 @@ pub(crate) unsafe fn sets_fold_into_rs(
                     sets_fold_spill_rs(g, to)?;
                 }
             }
-            i = ht_next_occupied(h, i + 1);
         }
         Ok(())
     }
@@ -602,26 +600,24 @@ pub unsafe fn sift_rs_group_compact_next(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let c = (*set).cmp;
-        let slot = sift_rs_compact_next_slot(&*c, &raw mut (*set).emit_at);
-        if slot.is_null() {
-            *acc_out = ptr::null();
-            return SiftStatus::Ok;
-        }
-        if (*c).emit_acc.is_null() {
-            let bytes = ((*(*g).spec).naggs as usize).max(1) * size_of::<CAggAcc>();
-            let mem = alloc_pg_bytes((*g).cx, bytes, 8, false, err);
-            if mem.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            (*c).emit_acc = mem.cast();
-        }
-        crate::try_status!(crate::common::status(
-            group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL),
-            err
-        ));
-        group_compact_acc(g.cast(), set.cast(), slot, (*c).emit_acc.cast());
-        *acc_out = (*c).emit_acc.cast();
-        SiftStatus::Ok
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let c = (*set).cmp;
+                let slot = sift_rs_compact_next_slot(&*c, &raw mut (*set).emit_at);
+                if slot.is_null() {
+                    *acc_out = ptr::null();
+                    return Ok(());
+                }
+                if (*c).emit_acc.is_null() {
+                    let bytes = ((*(*g).spec).naggs as usize).max(1) * size_of::<CAggAcc>();
+                    (*c).emit_acc = crate::common::pg_alloc_bytes((*g).cx, bytes, 8, false)?.cast();
+                }
+                group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL)?;
+                group_compact_acc(g.cast(), set.cast(), slot, (*c).emit_acc.cast());
+                *acc_out = (*c).emit_acc.cast();
+                Ok(())
+            })(),
+            err,
+        )
     }
 }

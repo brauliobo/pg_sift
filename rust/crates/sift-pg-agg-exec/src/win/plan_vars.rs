@@ -1,7 +1,7 @@
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_PARAM, PWT_TAG_VAR};
 use crate::abi::pg_leaves::{
     c_try, get_equality_op_for_ordering_op, get_sortgroupclause_expr, lappend, list_concat_copy,
-    list_len, list_nth_ptr, make_pathkeys_for_sortclauses, node_fields, node_tag, u64_p,
+    list_iter_ptr, list_len, make_pathkeys_for_sortclauses, node_fields, node_tag, u64_p,
 };
 use crate::consts::{INT4OID, INT8OID};
 use crate::host::sift_agg_vec_type;
@@ -53,10 +53,8 @@ pub unsafe fn vars_of(
 ) -> Result<bool, SiftError> {
     let rf = node_fields(17, p.rel.cast())?;
     let relid = rf[0] as u32;
-    let n = list_len(clauses);
     unsafe {
-        for i in 0..n {
-            let sgc = list_nth_ptr(clauses, i);
+        for sgc in list_iter_ptr::<u8>(clauses.cast()) {
             let v = clause_var(p.root, sgc.cast(), relid)?;
             if v.is_null() || !sort_is(sgc.cast(), reverse)? {
                 return Ok(false);
@@ -81,10 +79,9 @@ pub unsafe fn streamed_pathkeys(
     let wcf = node_fields(11, wc.cast())?;
     let pclause: *mut sift_abi::PgList = u64_p(wcf[1]);
     let oclause: *mut sift_abi::PgList = u64_p(wcf[2]);
-    let np = list_len(pclause.cast());
     unsafe {
-        for i in 0..np {
-            if !sort_is(list_nth_ptr(pclause.cast(), i).cast(), false)? {
+        for pc in list_iter_ptr::<u8>(pclause.cast()) {
+            if !sort_is(pc.cast(), false)? {
                 return Ok(ptr::null_mut());
             }
         }
@@ -99,9 +96,7 @@ pub unsafe fn streamed_pathkeys(
 }
 pub unsafe fn int_vars(vars: *const sift_abi::PgList) -> Result<bool, SiftError> {
     unsafe {
-        let n = list_len(vars);
-        for i in 0..n {
-            let v = list_nth_ptr(vars, i);
+        for v in list_iter_ptr::<u8>(vars.cast()) {
             let vf = node_fields(0, v)?;
             let mut c: CSiftAggInCol = FromZeros::new_zeroed();
             if !(sift_agg_vec_type(vf[3] as u32, vf[4] as i64 as i32, &raw mut c))

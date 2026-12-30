@@ -2,8 +2,8 @@ use crate::abi::par::SIFT_TOURN_MAX_KEYS;
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExecInitExpr, ExplainPropertyText, c_try, fast_clear, fast_flags, fast_phase, fast_plan_state,
-    fast_scan, fast_set_state, fast_state, list_len, list_nth_ptr, node_fields, pwt_pg_entry,
-    sift_pwt_rescan, u64_p,
+    fast_scan, fast_set_state, fast_state, list_iter_ptr, list_len, list_nth_ptr, node_fields,
+    pwt_pg_entry, sift_pwt_rescan, u64_p,
 };
 use crate::abi::win_topn::{CSiftAggGpu, CSiftAggSkipStats, CSiftAggTopNSource};
 use crate::gpu::query_api::sift_agg_gpu_explain;
@@ -48,8 +48,7 @@ pub unsafe extern "C" fn sift_rs_pwt_topn_begin(
             };
             let nattrs = list_len(tlist.cast()) as usize;
             let mut attnos = Vec::with_capacity(nattrs);
-            for i in 0..nattrs {
-                let te = list_nth_ptr(tlist.cast(), i as i32);
+            for te in list_iter_ptr::<u8>(tlist.cast()) {
                 let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
                 attnos.push(node_fields(0, expr)?[1] as i64 as i16);
             }

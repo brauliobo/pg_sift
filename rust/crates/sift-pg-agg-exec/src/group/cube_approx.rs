@@ -378,7 +378,7 @@ unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll {
     unsafe {
         let a = &*acc;
         if (a.n & AGGGEN_INIT) != 0 && (a.n & AGGGEN_NULL) == 0 {
-            return a.v0 as usize as *mut SiftHll;
+            return crate::abi::pg_leaves::u64_p::<SiftHll>(a.v0);
         }
         sift_host_approx_ensure_acc(ga.cast(), acc)
     }

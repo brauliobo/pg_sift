@@ -378,11 +378,11 @@ pub fn sift_rs_un_each_kind_slot(el: &mut CSiftAggXElem) -> c_int {
     if e.group_leaf < 0 {
         return -1;
     }
-    let mut at = 2usize;
     let nc = e.ncols.max(0) as usize;
-    while at < nc && !e.col_kind[at] {
-        at += 1;
-    }
+    let at = e.col_kind[2.min(nc)..nc]
+        .iter()
+        .position(|&k| k)
+        .map_or(nc, |off| 2 + off);
     if at == nc {
         if nc == SIFT_AGG_XELEM_COLS {
             return -1;

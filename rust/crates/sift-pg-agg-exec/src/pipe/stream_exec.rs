@@ -414,22 +414,25 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
             ..SiftCoreBArgs::default()
         };
         stream_begin_fifo(&mut set)?;
-        let nkeys = ast.list_len(keys)?;
-        let naggs = ast.list_len(aggs)?;
-        for i in 0..nt {
-            let te = ast.list_nth(tlist, i)?;
+        for (i, te) in
+            crate::abi::pg_leaves::list_iter_ptr::<u8>(crate::abi::pg_leaves::u64_p(tlist))
+                .take(nt)
+                .enumerate()
+        {
             let mut te_a = SiftCoreBArgs {
-                p0: (te as usize as *mut u8).cast(),
+                p0: te.cast(),
                 u0: 5,
                 ..SiftCoreBArgs::default()
             };
             stream_target_entry(&mut te_a)?;
             let expr = te_a.p0 as usize as u64;
             let is_agg = te_a.b0;
-            let (list, len) = if is_agg { (aggs, naggs) } else { (keys, nkeys) };
-            for j in 0..len {
-                let item = ast.list_nth(list, j)?;
-                if ast.equal_nodes(item, expr)? {
+            let list = if is_agg { aggs } else { keys };
+            for (j, item) in
+                crate::abi::pg_leaves::list_iter_ptr::<u8>(crate::abi::pg_leaves::u64_p(list))
+                    .enumerate()
+            {
+                if ast.equal_nodes(crate::abi::pg_leaves::p_u64(item), expr)? {
                     *sr.entry.add(i) = if is_agg {
                         -1 - (j as c_int)
                     } else {
@@ -448,7 +451,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let ints = ast.list_nth(priv_u, PRIV_INTS)?;
     let oid = ast.list_nth_int(ints, 0)? as u32;
     let is_tbl = ast.list_nth_int(ints, 2)? != 0;
-    let where_list = ast.list_nth(priv_u, PRIV_QUALS)? as usize as *mut u8;
+    let where_list = crate::abi::pg_leaves::u64_p::<u8>(ast.list_nth(priv_u, PRIV_QUALS)?);
     let mut in_data: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut op_a = SiftCoreBArgs {
         p0: st.node,

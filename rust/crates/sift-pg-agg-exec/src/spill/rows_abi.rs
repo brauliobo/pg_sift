@@ -204,7 +204,7 @@ pub unsafe fn strview_bytes(s: *const SiftStrView) -> *const u8 {
         if (*s).len <= 12 {
             s.cast::<u8>().add(4)
         } else {
-            (*s).u as usize as *const u8
+            crate::abi::pg_leaves::u64_p::<u8>((*s).u).cast_const()
         }
     }
 }

@@ -1,7 +1,7 @@
 use crate::abi::par::{SIFT_PAR_ITEMS_MIN, SIFT_PAR_WORD_AGGS, SIFT_ROWS_MORSELS};
 use crate::abi::pg_leaves::{
-    agg_exact_float, bms_add_member, c_try, debug_parallel_query, list_concat_copy, list_len,
-    list_nth_ptr, node_fields, parallel_setup_cost, parallel_tuple_cost, plan_rte, pull_var_clause,
+    agg_exact_float, bms_add_member, c_try, debug_parallel_query, list_concat_copy, list_iter_ptr,
+    list_len, node_fields, parallel_setup_cost, parallel_tuple_cost, plan_rte, pull_var_clause,
     pwt_pg_entry, pwt_statistic, sift_agg_elem_ord_slot, sift_card_col, sift_f2_granule_rows,
     sift_plan_price, sift_pwt_index_att, u64_p,
 };
@@ -276,10 +276,8 @@ pub unsafe fn scan_ms_of(
         let mut cols: *mut c_void = ptr::null_mut();
         let combined = c_try(|| list_concat_copy((*sp).indexqual.cast(), (*sp).vqual.cast()))?;
         let vars = c_try(|| pull_var_clause(combined.cast(), 0))?;
-        let nv = list_len(vars);
         let (_, _, index_var) = crate::host::pg_special_vars();
-        for i in 0..nv {
-            let v = list_nth_ptr(vars, i);
+        for v in list_iter_ptr::<u8>(vars.cast()) {
             let vf = node_fields(0, v)?;
             let varno = vf[0] as u32;
             let varattno = vf[1] as i64 as i16;

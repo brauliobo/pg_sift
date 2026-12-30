@@ -444,11 +444,11 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
                 let set = (*g).set.add(s);
                 group_compact_flush(g, set)?;
             }
-            let mut off = 0u32;
+            let mut rem = crate::guard::opt_slice(blk, len as usize);
             let special =
                 AGGREC_WIDE | AGGREC_DIST | AGGREC_PLAIN | AGGREC_DIST_INT | AGGREC_DATUM_KEYS;
-            while off < len {
-                let rp = blk.add(off as usize);
+            while !rem.is_empty() {
+                let rp = rem.as_ptr();
                 let h = &*rp.cast::<CSiftAggRecHdr>();
                 if (h.flags & special) != 0 || (*(*g).set.add(h.set_idx as usize)).ht.lock_at != 0 {
                     b.flush(l)?;
@@ -467,7 +467,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
                         b.flush(l)?;
                     }
                 }
-                off += h.len;
+                rem = &rem[h.len as usize..];
             }
             b.flush(l)?;
             if grps {

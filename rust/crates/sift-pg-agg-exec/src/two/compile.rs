@@ -1,4 +1,4 @@
-use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_ptr};
+use crate::abi::pg_leaves::list_len;
 use crate::abi::spec::CSiftAggCall;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::externs as pg;
@@ -117,18 +117,12 @@ unsafe fn add_arm(
             t.candidate = true;
         }
         let id = two_row_id(sub.cast())?;
-        let nv = list_len(vars);
         let mut cols: *mut sift_abi::PgList = ptr::null_mut();
-        for i in 0..nv {
+        for var in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
             let mut tle_target_expr = core::ptr::null_mut();
 
             crate::guard::call_host(|eb| {
-                pg::sift_two_pg_tle(
-                    sub.cast(),
-                    (list_nth_ptr(vars, i)).cast(),
-                    &mut tle_target_expr,
-                    eb,
-                )
+                pg::sift_two_pg_tle(sub.cast(), var.cast(), &mut tle_target_expr, eb)
             })?;
             let target_expr = tle_target_expr;
             if target_expr.is_null() {
@@ -187,10 +181,8 @@ unsafe fn collect_arms(
         *visited = pg_bms_add_member(*visited, parent_rti as c_int)?;
         let mut arl = core::ptr::null_mut();
         crate::guard::call_host(|_| pg::sift_two_pg_append_list(t.root.cast(), &mut arl))?;
-        let n = list_len(arl.cast());
         let mut found = false;
-        for i in 0..n {
-            let ai = list_nth_ptr(arl.cast(), i);
+        for ai in crate::abi::pg_leaves::list_iter_ptr::<u8>(arl.cast()) {
             let (mut parent_matches, mut valid_child, mut inherited) = (false, false, false);
             let (mut child, mut child_vars, mut child_index) =
                 (ptr::null_mut(), ptr::null_mut(), 0);
@@ -265,11 +257,9 @@ pub unsafe fn arms_of(t: &mut CTwoPlan) -> Result<bool, SiftError> {
 unsafe fn input_of(t: &mut CTwoPlan, e: *mut c_void) -> Result<c_int, SiftError> {
     unsafe {
         let e2 = two_phvs(e, t)?;
-        let n = list_len(t.inputs);
-        for i in 0..n {
-            let inp = list_nth_ptr(t.inputs, i);
+        for (i, inp) in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.inputs.cast()).enumerate() {
             if pg_equal(inp, e2.cast_const().cast())? {
-                return Ok(i + 1);
+                return Ok((i + 1) as i32);
             }
         }
         t.inputs = pg_lappend(t.inputs, e2.cast())?;
@@ -285,9 +275,8 @@ unsafe fn cell_expr_ok(t: &mut CTwoPlan, e: *mut c_void) -> Result<bool, SiftErr
             return Ok(false);
         }
         let vars = pg_pull_vars(e2.cast_const().cast(), false)?;
-        let n = list_len(vars);
-        for i in 0..n {
-            if two_side(t, list_nth_ptr(vars, i).cast())? < 0 {
+        for v in crate::abi::pg_leaves::list_iter_ptr::<u8>(vars.cast()) {
+            if two_side(t, v.cast())? < 0 {
                 return Ok(false);
             }
         }
@@ -324,9 +313,9 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         )?;
         (*t.spec).key = key_raw.cast::<CSiftAggCol>();
         t.sorted = !sets && has_sort;
-        let npgc = list_len(pgc.cast());
-        for idx in 0..nge {
-            let e = list_nth_ptr(t.group_exprs, idx);
+        let mut pgc_it = crate::abi::pg_leaves::list_iter_ptr::<u8>(pgc.cast());
+        for e in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.group_exprs.cast()).take(nge as usize)
+        {
             let non_null_constant = sift_pg_base::sys::pg_node_tag(e.cast())
                 == sift_pg_base::sys::pg_layout().t_const
                 && !sift_pg_base::sys::pg_const_isnull(e.cast());
@@ -358,8 +347,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             (*t.spec).nkeys += 1;
 
             super::ops::add_target(&mut t.scan_tlist, e.cast())?;
-            if idx < npgc {
-                let sgc = list_nth_ptr(pgc.cast(), idx);
+            if let Some(sgc) = pgc_it.next() {
                 let nf = sift_pg_base::sys::pg_sgc_nulls_first(sgc.cast());
                 let sortop = sift_pg_base::sys::pg_sgc_sortop(sgc.cast());
                 t.sorted &= sortop != 0;
@@ -393,13 +381,11 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             false,
         )?;
         (*t.spec).set_mask = raw.cast::<u32>();
-        for i in 0..nsets {
-            let set = list_nth_ptr(sets.cast(), i);
+        for set in crate::abi::pg_leaves::list_iter_ptr::<u8>(sets.cast()).take(nsets as usize) {
             let n = list_len(set.cast());
             let mut idxs = Vec::with_capacity(n.max(0) as usize);
-            for j in 0..n {
-                let sref = list_nth_i32(set.cast(), j) as u32;
-                idxs.push(key_index_of(t, sref)?);
+            for sref in crate::abi::pg_leaves::list_iter_int(set.cast()) {
+                idxs.push(key_index_of(t, sref as u32)?);
             }
             let mut mask = 0u32;
             if !{ sift_rs_two_build_set_mask(&idxs, &mut mask) } {
@@ -553,14 +539,12 @@ pub unsafe fn compile_aggs(
 ) -> Result<bool, SiftError> {
     unsafe {
         let all = pg_pull_vars(exprs.cast(), true)?;
-        let nall = list_len(all);
         let mut aggs: *mut c_void = ptr::null_mut();
         let (t_aggref, t_gfunc) = (
             sift_pg_base::sys::pg_layout().t_aggref,
             sift_pg_base::sys::pg_layout().t_groupingfunc,
         );
-        for i in 0..nall {
-            let n = list_nth_ptr(all, i);
+        for n in crate::abi::pg_leaves::list_iter_ptr::<u8>(all.cast()) {
             let nt = sift_pg_base::sys::pg_node_tag(n.cast());
             if (nt == t_aggref || nt == t_gfunc) && !{ pg_list_member(aggs.cast(), n) }? {
                 aggs = pg_lappend(aggs.cast(), n)?.cast();
@@ -580,12 +564,13 @@ pub unsafe fn compile_aggs(
             (*t.spec).agg = agg_raw.cast::<CSiftAggCall>();
             (*t.spec).func = func_raw.cast();
         }
-        for idx in 0..na {
-            let n = list_nth_ptr(aggs.cast(), idx);
+        for (idx, n) in crate::abi::pg_leaves::list_iter_ptr::<u8>(aggs.cast())
+            .take(na as usize)
+            .enumerate()
+        {
+            let idx = idx as i32;
             let mut in_tl = false;
-            let ntl = list_len(t.scan_tlist);
-            for k in 0..ntl {
-                let te = list_nth_ptr(t.scan_tlist, k);
+            for te in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.scan_tlist.cast()) {
                 let target_expr = sift_pg_base::sys::pg_tle_expr(te.cast());
                 if pg_equal(target_expr.cast(), n)? {
                     in_tl = true;

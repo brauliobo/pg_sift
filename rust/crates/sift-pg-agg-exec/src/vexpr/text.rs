@@ -29,30 +29,37 @@ pub unsafe fn sift_rs_text_recheck_page(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let page = &mut *pm;
-        if !page.recheck {
-            return SiftStatus::Ok;
-        }
-        let blk = page.blk;
-        for w in 0..SIFT_OFFMASK_WORDS {
-            let mut bits = page.offmask[w] & !page.sure[w];
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let mut matched = false;
-                crate::try_status!(recheck_fn(
-                    recheck_ctx,
-                    blk,
-                    (w * 64 + bit + 1) as i32,
-                    &mut matched,
-                    err,
-                ));
-                if !matched {
-                    page.offmask[w] &= !(1u64 << bit);
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let page = &mut *pm;
+                if !page.recheck {
+                    return Ok(());
                 }
-            }
-        }
-        SiftStatus::Ok
+                let blk = page.blk;
+                for w in 0..SIFT_OFFMASK_WORDS {
+                    let mut bits = page.offmask[w] & !page.sure[w];
+                    while bits != 0 {
+                        let bit = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let mut matched = false;
+                        crate::guard::call_host(|eb| {
+                            recheck_fn(
+                                recheck_ctx,
+                                blk,
+                                (w * 64 + bit + 1) as i32,
+                                &mut matched,
+                                eb,
+                            )
+                        })?;
+                        if !matched {
+                            page.offmask[w] &= !(1u64 << bit);
+                        }
+                    }
+                }
+                Ok(())
+            })(),
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_text_union_pick(

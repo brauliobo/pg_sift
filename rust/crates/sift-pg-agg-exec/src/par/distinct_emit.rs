@@ -157,8 +157,7 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
         let ctx = &*arg.cast::<DistInputCtx>();
         let (d, w) = (&*ctx.d, &*ctx.w);
         let rb = rec_bytes(d);
-        let mut at = 0usize;
-        while at < (len as usize) {
+        for at in (0..len as usize).step_by(rb) {
             let mut pair = CSiftDuPair::default();
             sift_pg_base::guard::copy_opt(bytes.add(at), ptr::from_mut(&mut pair).cast::<u8>(), rb);
             let mut direct = 0u64;
@@ -186,7 +185,6 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
                 pair.val,
                 str_val,
             );
-            at += rb;
         }
         true
     }

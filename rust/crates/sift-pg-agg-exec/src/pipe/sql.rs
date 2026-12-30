@@ -431,7 +431,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                 let aggcxt = approx_cxt_rs(fcinfo)?;
                 let (n0, v0) = fcinfo_arg_rs(fcinfo, 0)?;
                 let h = if !n0 {
-                    v0 as usize as *mut SiftHll
+                    crate::abi::pg_leaves::u64_p::<SiftHll>(v0)
                 } else {
                     approx_new_hll(aggcxt.cast())?
                 };
@@ -501,9 +501,9 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
                     let aggcxt = approx_cxt_rs(fcinfo)?;
                     approx_new_hll(aggcxt.cast())?
                 } else {
-                    v0 as usize as *mut SiftHll
+                    crate::abi::pg_leaves::u64_p::<SiftHll>(v0)
                 };
-                let src = v1 as usize as *const SiftHll;
+                let src = crate::abi::pg_leaves::u64_p::<SiftHll>(v1).cast_const();
                 sift_hll_merge(dst, src);
                 *isnull_out = false;
                 *out = dst as usize as u64;
@@ -575,7 +575,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_final(
                 let est = if n0 {
                     0
                 } else {
-                    sift_hll_estimate(v0 as usize as *mut SiftHll)
+                    sift_hll_estimate(crate::abi::pg_leaves::u64_p::<SiftHll>(v0))
                 };
                 *out = est;
                 Ok(())

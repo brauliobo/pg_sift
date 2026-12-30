@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_keytab_intern_hashed(
             crate::guard::opt_slice(key.p, key.len as usize)
         };
         if let Some(id) = keytab_probe(slots, ents, tab.ew as usize, key.h, kw, key.len, |ep_u64| {
-            let ep = ep_u64 as usize as *const u8;
+            let ep = crate::abi::pg_leaves::u64_p::<u8>(ep_u64).cast_const();
             crate::guard::opt_slice(ep, kbytes.len()) == kbytes
         }) {
             return id;

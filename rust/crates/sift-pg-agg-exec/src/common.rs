@@ -127,7 +127,9 @@ pub fn pg_list_len(list: *const sift_abi::PgList) -> Result<usize, SiftError> {
 }
 #[inline]
 pub fn pg_list_nth(list: *const sift_abi::PgList, idx: usize) -> Result<*mut c_void, SiftError> {
-    Ok((PgAstBridge.list_nth(list as usize as u64, idx)? as usize as *mut u8).cast())
+    Ok(crate::abi::pg_leaves::u64_p(
+        PgAstBridge.list_nth(list as usize as u64, idx)?,
+    ))
 }
 #[inline]
 pub fn pg_list_free(list: *mut sift_abi::PgList) -> Result<(), SiftError> {
@@ -433,14 +435,22 @@ pub(crate) unsafe fn status(result: Result<(), SiftError>, err: *mut SiftErrBuf)
     )
 }
 #[inline]
-pub(crate) fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, mut pos: u32) -> u32 {
-    while pos < ht.capacity {
-        let word = unsafe { ht.ctrl.add(pos as usize).cast::<u64>().read_unaligned() };
+pub(crate) fn ht_next_occupied(ht: &crate::abi::vec::CSiftSaltedHT, pos: u32) -> u32 {
+    for p in (pos..ht.capacity).step_by(8) {
+        let word = unsafe { ht.ctrl.add(p as usize).cast::<u64>().read_unaligned() };
         let occupied = u64::from_le(word) & 0x8080_8080_8080_8080;
         if occupied != 0 {
-            return (pos + occupied.trailing_zeros() / 8).min(ht.capacity);
+            return (p + occupied.trailing_zeros() / 8).min(ht.capacity);
         }
-        pos += 8;
     }
     ht.capacity
+}
+#[inline]
+pub(crate) fn ht_occupied_iter(
+    ht: &crate::abi::vec::CSiftSaltedHT,
+) -> impl Iterator<Item = u32> + '_ {
+    core::iter::successors(Some(ht_next_occupied(ht, 0)), move |&idx| {
+        Some(ht_next_occupied(ht, idx + 1))
+    })
+    .take_while(move |&idx| idx < ht.capacity)
 }

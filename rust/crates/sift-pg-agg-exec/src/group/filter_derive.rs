@@ -236,13 +236,16 @@ pub(crate) unsafe fn bind_filters(
     spec: *const crate::abi::spec::CSiftAggSpec,
     message: &str,
 ) -> Result<*mut CSiftClause, sift_host::SiftError> {
-    use crate::abi::pg_leaves::{c_try, invariant_check, list_nth_ptr, mcxt_alloc};
+    use crate::abi::pg_leaves::{c_try, invariant_check, mcxt_alloc};
     unsafe {
         let n = (*spec).nfilters;
         let clauses =
             mcxt_alloc(cx, n as usize * core::mem::size_of::<CSiftClause>())?.cast::<CSiftClause>();
-        for f in 0..n {
-            let q = list_nth_ptr((*spec).filter.cast(), f);
+        for (f, q) in crate::abi::pg_leaves::list_iter_ptr::<u8>((*spec).filter.cast())
+            .take(n as usize)
+            .enumerate()
+        {
+            let f = f as i32;
             let ok = c_try(|| {
                 crate::host::sift_agg_clause_bind(
                     cx.cast(),

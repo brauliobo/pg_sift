@@ -85,9 +85,8 @@ unsafe fn put_words(
             *dst.add(i) = r.sum[m];
             i += 1;
         }
-        while i < words {
-            *dst.add(i) = 0;
-            i += 1;
+        if i < words {
+            crate::guard::opt_slice_mut(dst.add(i), words - i).fill(0);
         }
         true
     }

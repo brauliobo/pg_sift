@@ -279,8 +279,11 @@ fn matches_order(
     let nkeys = order.nkeys.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     let norder = q.norder.clamp(0, SIFT_PROJ_MAX_COLS as i32) as usize;
     for i in 0..norder {
-        while j < eqs && q.order[i].leaf != order.key[j].leaf {
-            j += 1;
+        if j < eqs {
+            j += order.key[j..eqs]
+                .iter()
+                .take_while(|k| k.leaf != q.order[i].leaf)
+                .count();
         }
         if j >= nkeys || !same_order(q.order[i], order.key[j], backward) {
             return (false, includes_in);
@@ -557,9 +560,9 @@ fn sort_cost(
             if serve[i].serve == SPS_BASE {
                 continue;
             }
-            if let Some(mut li) = first_proj_link(links, bd.part_gen) {
-                while li < links.len() && links[li].src_gen == bd.part_gen {
-                    if let Some(pp) = find_proj_part(parts, links[li].proj_gen) {
+            if let Some(li) = first_proj_link(links, bd.part_gen) {
+                for link in links[li..].iter().take_while(|l| l.src_gen == bd.part_gen) {
+                    if let Some(pp) = find_proj_part(parts, link.proj_gen) {
                         let s = StreamCostIn {
                             rows: pp.nrows as f64,
                             bytes: pp.nbytes as f64,
@@ -571,7 +574,6 @@ fn sort_cost(
                         cost += stream_cost(input, q, &s);
                         served_rows += s.rows * s.prune;
                     }
-                    li += 1;
                 }
             }
             served += 1;

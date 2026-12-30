@@ -341,12 +341,11 @@ pub unsafe extern "C" fn sift_vk_resident_share(
         return 0.0;
     }
     let mut res = [0u8; 256];
-    let (mut hit, mut base) = (0u32, 0u32);
-    while base < n {
+    let mut hit = 0u32;
+    for base in (0..n).step_by(res.len()) {
         let take = (n - base).min(res.len() as u32);
         hit +=
             unsafe { sift_vk_resident_batch(vk, keys.add(base as usize), take, res.as_mut_ptr()) };
-        base += take;
     }
     f64::from(hit) / f64::from(n)
 }

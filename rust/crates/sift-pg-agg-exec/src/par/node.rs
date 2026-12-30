@@ -544,7 +544,17 @@ unsafe fn estimate_shape(
         (*pn).shape.leader_bytes = ldr;
         if !sift_agg_par_admit_fits((&raw const (*pn).shape).cast(), (*pn).plan_window) {
             (*pn).alone = true;
-            (*pn).shape = sift_pg_base::req!(CSiftAggParShape; strategy: SAGG_P_ROWS, n_parts: (*pn).plan.nrefs, part_ref_bytes: (*pn).plan.ref_bytes, n_children: (*pn).nsources as u32, n_staged_dead: (*pn).plan.nstaged, lookup_bytes: lkb, leader_bytes: ldr, mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64);
+            (*pn).shape = CSiftAggParShape {
+                strategy: SAGG_P_ROWS,
+                n_parts: (*pn).plan.nrefs,
+                part_ref_bytes: (*pn).plan.ref_bytes,
+                n_children: (*pn).nsources as u32,
+                n_staged_dead: (*pn).plan.nstaged,
+                lookup_bytes: lkb,
+                leader_bytes: ldr,
+                mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
+                ..Default::default()
+            };
             return Ok(sift_agg_par_dsm_size((&raw const (*pn).shape).cast()));
         }
         c_try(|| sift_agg_par_admit((&raw mut (*pn).shape).cast(), (*pn).plan_window))

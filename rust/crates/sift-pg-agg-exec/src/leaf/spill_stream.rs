@@ -168,7 +168,11 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
                     if acc.n > 0 && (pad & crate::spill::group_abi::SIFT_TSLOT_INLINE as i64) == 0 {
                         let len = acc.v1 as u32 as usize;
                         let dst = MemoryContextAlloc(tmp, len).cast::<u8>();
-                        sift_pg_base::guard::copy_opt(acc.v0 as usize as *const u8, dst, len);
+                        sift_pg_base::guard::copy_opt(
+                            crate::abi::pg_leaves::u64_p::<u8>(acc.v0).cast_const(),
+                            dst,
+                            len,
+                        );
                         *keep.add(s * (sp.naggs as usize) + j) = dst;
                     }
                 }

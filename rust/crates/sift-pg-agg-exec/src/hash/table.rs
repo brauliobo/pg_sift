@@ -73,13 +73,12 @@ pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: *const CSiftSaltedHT, mu
             }
             pos += 32;
         }
-        while pos < cap {
+        for pos in (pos..cap).step_by(16) {
             let m =
                 _mm_movemask_epi8(_mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>())) as u32;
             if m != 0 {
                 return (pos + m.trailing_zeros()).min(cap);
             }
-            pos += 16;
         }
         cap
     }
@@ -179,11 +178,8 @@ fn ht_find_empty(ht: &CSiftSaltedHT, hash: u64) -> u32 {
 }
 #[inline]
 fn ht_clamp_cap(min_slots: u32) -> u32 {
-    let (mut cap, clamped) = (SIFT_HT_MIN_SLOTS, min_slots.min(1u32 << 31));
-    while cap < clamped {
-        cap <<= 1;
-    }
-    cap
+    let clamped = min_slots.min(1u32 << 31);
+    clamped.max(SIFT_HT_MIN_SLOTS).next_power_of_two()
 }
 #[cold]
 #[inline(never)]
@@ -524,7 +520,8 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
                             if (*s).key[1] != nulls {
                                 false
                             } else {
-                                let wk = (*s).key[0] as usize as *const WideKeyHdr;
+                                let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>((*s).key[0])
+                                    .cast_const();
                                 let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                                 (*wk).len == len + tail_len
                                     && key_eq(at, bytes, len as usize)
@@ -707,7 +704,7 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
                 if (*s).key[1] != 0 {
                     false
                 } else {
-                    let wk = (*s).key[0] as usize as *const WideKeyHdr;
+                    let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>((*s).key[0]).cast_const();
                     let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                     (*wk).len == len + 4
                         && ptr::read_unaligned(at.cast::<u32>()) == len
@@ -779,7 +776,7 @@ pub(crate) unsafe fn prefetch_wide_key(t: &CSiftSaltedHT, hash: u64) {
     // `key[0]` stores the `*const WideKeyHdr` pointer. `_mm_prefetch` is non-faulting.
     unsafe {
         if (*t.ctrl.add(pos) & 0x80) != 0 {
-            let wk = (*t.slots.add(pos)).key[0] as usize as *const i8;
+            let wk = crate::abi::pg_leaves::u64_p::<i8>((*t.slots.add(pos)).key[0]).cast_const();
             _mm_prefetch(wk, _MM_HINT_T0);
         }
     }

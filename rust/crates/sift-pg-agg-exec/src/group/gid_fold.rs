@@ -266,8 +266,7 @@ unsafe fn gid_map_ptrs_ht<const HT_CAP: usize>(
         let mut ng = 0u32;
         let mut start = 0usize;
         if try_linear {
-            while start < pointers.len() {
-                let p = pointers[start];
+            for (idx, &p) in pointers.iter().enumerate() {
                 let mut found = None;
                 for bg in 0..(ng as usize) {
                     if *uniq.add(bg) == p {
@@ -286,9 +285,9 @@ unsafe fn gid_map_ptrs_ht<const HT_CAP: usize>(
                     }
                     None => break,
                 };
-                *gid_by_row.add(usize::from(rows[start])) = bg as u32;
+                *gid_by_row.add(usize::from(rows[idx])) = bg as u32;
                 *all_cnt.add(bg) += 1;
-                start += 1;
+                start = idx + 1;
             }
             if start == pointers.len() {
                 return ng;

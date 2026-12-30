@@ -103,8 +103,7 @@ unsafe fn bin_column(
             crate::guard::opt_slice_mut(valid_p, VEC_WORDS),
             crate::guard::opt_slice(c.isnull, n),
         );
-        let mut at = 0usize;
-        while at < n {
+        for at in (0..n).step_by(VEC_LEN) {
             let cnt = (n - at).min(VEC_LEN);
             let n_act = tseries_window_mask(&active[at / 64..], cnt, &mut bs.mask);
             bs.n_raw = cnt as u16;
@@ -112,7 +111,6 @@ unsafe fn bin_column(
             bs.has_sel = false;
             bs.n_active = n_act;
             if n_act == 0 {
-                at += VEC_LEN;
                 continue;
             }
             tseries_valid_from_isnull(&isnull_all[at..at + cnt], valid);
@@ -139,7 +137,6 @@ unsafe fn bin_column(
                 serial_err(err, c"a bin that raises is the scan's");
                 return ptr::null();
             }
-            at += VEC_LEN;
         }
         bins_p
     }

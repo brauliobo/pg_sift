@@ -132,7 +132,10 @@ pub fn sift_spill_nparts(expect_bytes: u64, budget_bytes: u64) -> u32 {
         .checked_div(budget_bytes)
         .map_or(u64::from(SIFT_SPILL_MAX_PARTS), |q| q + 1);
     let mut n = SIFT_SPILL_MIN_PARTS;
-    while n < SIFT_SPILL_MAX_PARTS && u64::from(n) < want.saturating_mul(2) {
+    for _ in 0..32 {
+        if n >= SIFT_SPILL_MAX_PARTS || u64::from(n) >= want.saturating_mul(2) {
+            break;
+        }
         n <<= 1;
     }
     n

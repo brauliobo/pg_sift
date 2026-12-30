@@ -24,9 +24,12 @@ use crate::group::dist::{group_dist_key_hash, group_key_equal};
 #[inline]
 fn fs_nparts(budget: u64) -> u32 {
     let mut n = if budget <= 64 * 1024 { 2u32 } else { 4u32 };
-    while n < SIFT_SPILL_MAX_PARTS
-        && (u64::from(n) * 2 * 8192 + u64::from((n * 2).min(4)) * 8200) * 2 <= budget
-    {
+    for _ in 0..32 {
+        if n >= SIFT_SPILL_MAX_PARTS
+            || (u64::from(n) * 2 * 8192 + u64::from((n * 2).min(4)) * 8200) * 2 > budget
+        {
+            break;
+        }
         n <<= 1;
     }
     n

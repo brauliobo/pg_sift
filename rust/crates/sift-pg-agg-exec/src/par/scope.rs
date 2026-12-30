@@ -10,7 +10,7 @@ use crate::abi::pg_leaves::{
     RegisterSnapshot, RestoreSnapshot, SerializeSnapshot, WaitForParallelWorkersToAttach,
     WaitForParallelWorkersToFinish, agg_exact_float, c_try, datumEstimateSpace, datumGetSize,
     datumRestore, datumSerialize, fast_mvcc, fast_relation, fast_size, fast_workers, index_open,
-    invariant_check, is_parallel_worker, list_len, list_nth_ptr, mcxt_alloc_huge, mcxt_cur,
+    invariant_check, is_parallel_worker, list_iter_ptr, list_nth_ptr, mcxt_alloc_huge, mcxt_cur,
     nodeToString, p_u64, palloc, par_worker_num, pwt_key_read, pwt_pg_entry, pwt_type,
     shm_toc_allocate, shm_toc_insert, shm_toc_lookup, sift_parallel_scan, sift_pwt_accum,
     sift_pwt_chunk, sift_pwt_end, sift_pwt_key_set, sift_pwt_keys, sift_pwt_search,
@@ -86,9 +86,7 @@ pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool
             {
                 return Ok(false);
             }
-            let npg = list_len(s.pgexpr.cast());
-            for i in 0..npg {
-                let it = list_nth_ptr(s.pgexpr.cast(), i);
+            for it in list_iter_ptr::<u8>(s.pgexpr.cast()) {
                 let first = list_nth_ptr(it.cast(), 0);
                 if c_try(|| sift_agg_pgexpr_exec(first.cast_const().cast()))? {
                     return Ok(false);
@@ -489,7 +487,7 @@ pub unsafe fn sift_agg_par_run(
                                         let tl = i32::from((*wt).typlen);
                                         let sz = c_try(|| datumGetSize(e.member, false, tl))?;
                                         sift_pg_base::guard::copy_opt(
-                                            e.member as usize as *const u8,
+                                            u64_p::<u8>(e.member).cast_const(),
                                             by.add(off),
                                             sz,
                                         );

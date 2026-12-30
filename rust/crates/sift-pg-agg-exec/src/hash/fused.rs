@@ -585,8 +585,7 @@ pub unsafe extern "C" fn sift_fused_add_batch(
         };
         let n_us = n as usize;
         let mut hashes_buf = [core::mem::MaybeUninit::<u64>::uninit(); FUSED_TILE];
-        let mut base = 0usize;
-        while base < n_us {
+        for base in (0..n_us).step_by(FUSED_TILE) {
             let m = FUSED_TILE.min(n_us - base);
             let hashes_ptr = hashes_buf.as_mut_ptr().cast::<u64>();
             let gp = gids.add(base);
@@ -596,7 +595,7 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                 *hashes_ptr.add(k) = du64_pair_hash(*vp.add(k), *gp.add(k));
             }
             let mut accepted = 0u64;
-            let mut i = 0usize;
+            let mut split_at = 0usize;
             if fd.bk.is_null() {
                 let mut tab = fd.tab;
                 let mut mask_cap = fd.cap - 1;
@@ -610,7 +609,8 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                         );
                     }
                 }
-                while i < m {
+                split_at = m;
+                for i in 0..m {
                     #[cfg(target_arch = "x86_64")]
                     if i + FUSED_AHEAD < m {
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
@@ -631,7 +631,7 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                             }
                             accepted += 1;
                             if !fd.bk.is_null() {
-                                i += 1;
+                                split_at = i + 1;
                                 break;
                             }
                             tab = fd.tab;
@@ -641,12 +641,11 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                             accepted += 1;
                         }
                     }
-                    i += 1;
                 }
             }
-            if i < m {
+            if split_at < m {
                 let mut thresh = (fd.radix_cap.saturating_mul(2)).max(fd.kept);
-                while i < m {
+                for i in split_at..m {
                     #[cfg(target_arch = "x86_64")]
                     if i + 8 < m {
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
@@ -673,7 +672,6 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                         }
                         accepted += 1;
                     }
-                    i += 1;
                 }
             }
             if accepted != 0
@@ -681,7 +679,6 @@ pub unsafe extern "C" fn sift_fused_add_batch(
             {
                 st.accepted += accepted;
             }
-            base += m;
         }
         n
     }

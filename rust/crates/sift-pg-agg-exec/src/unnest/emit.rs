@@ -348,7 +348,9 @@ pub unsafe fn sift_rs_un_emit_chunk(
                 };
             },
         );
-        sift_pg_base::try_status!(err_st);
+        if !err_st.is_ok() {
+            return err_st;
+        }
         *count_out = cnt;
         SiftStatus::Ok
     }
@@ -589,25 +591,29 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
     }: SiftRsUnEmitChunkBatchedArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let nel_u = nel as usize;
-        let words = nel_u.div_ceil(64);
-        let (buf, keep_s, late_s) = (
-            &mut *p.cast::<UnnestPairBuf>(),
-            (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words)),
-            (!late.is_null() && nel_u > 0).then(|| crate::guard::opt_slice(late, nel_u)),
-        );
-        for k in 0..nel_u {
-            if late_s.is_some_and(|l| !l[k].is_null()) {
-                crate::try_status!(flush_pair_buf_inner(buf, cb_ctx, flush_fn, err));
-                crate::try_status!(late_fn(cb_ctx, k as u32, err));
-            } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
-                crate::try_status!(crate::common::status(
-                    push_pair_buf_inner(buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn),
-                    err
-                ));
-            }
-        }
-        *count_out = unnest_count_keep_bits(keep_s, nel_u);
-        SiftStatus::Ok
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let nel_u = nel as usize;
+                let words = nel_u.div_ceil(64);
+                let (buf, keep_s, late_s) = (
+                    &mut *p.cast::<UnnestPairBuf>(),
+                    (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words)),
+                    (!late.is_null() && nel_u > 0).then(|| crate::guard::opt_slice(late, nel_u)),
+                );
+                for k in 0..nel_u {
+                    if late_s.is_some_and(|l| !l[k].is_null()) {
+                        crate::guard::call_host(|eb| {
+                            flush_pair_buf_inner(buf, cb_ctx, flush_fn, eb)
+                        })?;
+                        crate::guard::call_host(|eb| late_fn(cb_ctx, k as u32, eb))?;
+                    } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
+                        push_pair_buf_inner(buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn)?;
+                    }
+                }
+                *count_out = unnest_count_keep_bits(keep_s, nel_u);
+                Ok(())
+            })(),
+            err,
+        )
     }
 }

@@ -5,12 +5,12 @@ use crate::host::{
     sift_rs_tourn_push, sift_rs_tourn_stats,
 };
 use crate::shared::plan::order_tournament::SiftRsTournament;
+use crate::test::leaves::check_explain;
 use crate::test::pg::{
-    SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_string, form_tuple,
-    init_srf, pg_op, pg_raise, read_bool_arr, read_i64_arr, srf_put, str_to_text_datum,
+    TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_string, form_tuple, init_srf, pg_raise,
+    read_bool_arr, read_i64_arr, srf_put, str_to_text_datum,
 };
 use crate::win::plan_exports::{CSiftWinZone, sift_win_tail_tie_first};
-use core::ffi::c_char;
 use core::ptr;
 use sift_agg_exec::topn::tourn::{TournUnitKind, f64_order_i64};
 use sift_pg_base::zero::FromZeros;
@@ -20,94 +20,84 @@ use sift_planner::tourn_sched::{
 use std::sync::Mutex;
 static LAST_TOPN_STATS: Mutex<Option<SiftTournStats>> = Mutex::new(None);
 pub fn run_agg_explain(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
-    unsafe {
-        let scenario = fc_i32(fcinfo, 0)?;
-        let fmt = fc_string(fcinfo, 1)?;
-        let (_, v_null, nargs) = fc_arg(fcinfo, 2)?;
-        let verbose = nargs > 2 && !v_null && fc_bool(fcinfo, 2)?;
-        let mut st: CSiftAggExplainStats = FromZeros::new_zeroed();
-        let mut workers = 4i32;
-        match scenario {
-            1 => {
-                st.parts_scanned = 4;
-                st.parts_pruned_key = 188;
-                st.parts_pruned_time = 8;
-                st.l0_slabs_read = 1;
-                st.grans_scanned = 62;
-                st.grans_pruned_zone = 410;
-                st.grans_pruned_skip = 118;
-                st.grans_pruned_dict = 12;
-                st.grans_preagg = 48;
-                st.cfilt_grans_total = 62;
-                st.cfilt_grans_hit = 57;
-                st.cfilt_dict = 38;
-                st.cfilt_rle = 14;
-                st.cfilt_forbit = 8;
-                st.cfilt_fsst = 2;
-                st.late_mat_saved_bytes = 19_293_798;
-                st.aio_batches = 14;
-                st.aio_blocks = 112;
-                st.peak_mem_bytes = 2_936_012;
-                st.budget_mem_bytes = 4_194_304;
-                st.group_mode = c"Global accumulator".as_ptr();
-            }
-            2 => {
-                workers = 0;
-                st.scope_l2_hits = 1;
-                st.scope_topk_ring_rows = 20;
-                st.aio_batches = 1;
-                st.aio_blocks = 3;
-                st.peak_mem_bytes = 131_072;
-                st.budget_mem_bytes = 4_194_304;
-            }
-            3 => {
-                workers = 0;
-                st.bm25_hits = 312;
-                st.hybrid_col_grans = 4;
-                st.cfilt_grans_total = 4;
-                st.cfilt_grans_hit = 4;
-                st.cfilt_forbit = 4;
-                st.late_mat_saved_bytes = 1_258_291;
-                st.aio_batches = 2;
-                st.aio_blocks = 9;
-                st.peak_mem_bytes = 421_888;
-                st.budget_mem_bytes = 4_194_304;
-            }
-            _ => {
-                st.parts_scanned = 6;
-                st.parts_pruned_time = 194;
-                st.grans_scanned = 112;
-                st.grans_pruned_zone = 68;
-                st.grans_pruned_skip = 84;
-                st.cfilt_grans_total = 112;
-                st.cfilt_grans_hit = 99;
-                st.cfilt_rle = 44;
-                st.cfilt_forbit = 68;
-                st.sip_probes = 800_000;
-                st.sip_passed = 11_200;
-                st.sip_grans_pruned = 84;
-                st.sip_bytes = 65_536;
-                st.aio_batches = 22;
-                st.aio_blocks = 240;
-                st.peak_mem_bytes = 4_089_446;
-                st.budget_mem_bytes = 4_194_304;
-                st.spill_count = 1;
-                st.spill_bytes = 1_258_291;
-                st.group_mode = c"Hash table".as_ptr();
-                st.fallback_reason = c"Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)".as_ptr();
-            }
+    let scenario = fc_i32(fcinfo, 0)?;
+    let fmt = fc_string(fcinfo, 1)?;
+    let (_, v_null, nargs) = fc_arg(fcinfo, 2)?;
+    let verbose = nargs > 2 && !v_null && fc_bool(fcinfo, 2)?;
+    let mut st: CSiftAggExplainStats = FromZeros::new_zeroed();
+    let mut workers = 4i32;
+    match scenario {
+        1 => {
+            st.parts_scanned = 4;
+            st.parts_pruned_key = 188;
+            st.parts_pruned_time = 8;
+            st.l0_slabs_read = 1;
+            st.grans_scanned = 62;
+            st.grans_pruned_zone = 410;
+            st.grans_pruned_skip = 118;
+            st.grans_pruned_dict = 12;
+            st.grans_preagg = 48;
+            st.cfilt_grans_total = 62;
+            st.cfilt_grans_hit = 57;
+            st.cfilt_dict = 38;
+            st.cfilt_rle = 14;
+            st.cfilt_forbit = 8;
+            st.cfilt_fsst = 2;
+            st.late_mat_saved_bytes = 19_293_798;
+            st.aio_batches = 14;
+            st.aio_blocks = 112;
+            st.peak_mem_bytes = 2_936_012;
+            st.budget_mem_bytes = 4_194_304;
+            st.group_mode = c"Global accumulator".as_ptr();
         }
-        let mut a = SiftTestPgArgs {
-            p0: (&raw const st).cast_mut().cast(),
-            n0: workers,
-            b0: fmt == "json",
-            b1: verbose,
-            ..Default::default()
-        };
-        pg_op(10, &mut a)?;
-        let out = sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>());
-        Ok((str_to_text_datum(&out)?, false))
+        2 => {
+            workers = 0;
+            st.scope_l2_hits = 1;
+            st.scope_topk_ring_rows = 20;
+            st.aio_batches = 1;
+            st.aio_blocks = 3;
+            st.peak_mem_bytes = 131_072;
+            st.budget_mem_bytes = 4_194_304;
+        }
+        3 => {
+            workers = 0;
+            st.bm25_hits = 312;
+            st.hybrid_col_grans = 4;
+            st.cfilt_grans_total = 4;
+            st.cfilt_grans_hit = 4;
+            st.cfilt_forbit = 4;
+            st.late_mat_saved_bytes = 1_258_291;
+            st.aio_batches = 2;
+            st.aio_blocks = 9;
+            st.peak_mem_bytes = 421_888;
+            st.budget_mem_bytes = 4_194_304;
+        }
+        _ => {
+            st.parts_scanned = 6;
+            st.parts_pruned_time = 194;
+            st.grans_scanned = 112;
+            st.grans_pruned_zone = 68;
+            st.grans_pruned_skip = 84;
+            st.cfilt_grans_total = 112;
+            st.cfilt_grans_hit = 99;
+            st.cfilt_rle = 44;
+            st.cfilt_forbit = 68;
+            st.sip_probes = 800_000;
+            st.sip_passed = 11_200;
+            st.sip_grans_pruned = 84;
+            st.sip_bytes = 65_536;
+            st.aio_batches = 22;
+            st.aio_blocks = 240;
+            st.peak_mem_bytes = 4_089_446;
+            st.budget_mem_bytes = 4_194_304;
+            st.spill_count = 1;
+            st.spill_bytes = 1_258_291;
+            st.group_mode = c"Hash table".as_ptr();
+            st.fallback_reason = c"Stored aggregates skipped (join key filter on 'entity_id' cannot use the stored summary)".as_ptr();
+        }
     }
+    let out = check_explain(verbose, fmt == "json", (&raw mut st).cast(), workers)?;
+    Ok((str_to_text_datum(&out)?, false))
 }
 pub fn run_topn(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)> {
     let rsi = init_srf(fcinfo)?;

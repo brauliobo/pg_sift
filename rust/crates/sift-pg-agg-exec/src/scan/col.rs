@@ -2,7 +2,7 @@ use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
-use crate::common::{pg_alloc_in, pg_bms_next, pg_list_len, pg_list_nth, pg_run_void};
+use crate::common::{pg_alloc_in, pg_bms_next, pg_run_void};
 use crate::host::{sift_agg_input_holds, sift_agg_source_usable, sift_rs_col_scan_opfamily_clause};
 use crate::scan::direct::{
     alloc_column_sources, bind_column_state, check_column_clauses, column_state, column_type,
@@ -275,7 +275,6 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
         if !eligible {
             return Ok(());
         }
-        let n_rinfos = pg_list_len(rinfos)?;
         let mut sa = SiftCoreBArgs {
             p0: root.cast(),
             p1: rel,
@@ -290,13 +289,12 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                 continue;
             }
             let mut test_in = src.input;
-            let mut vexpr_clauses = ptr::null_mut();
-            let mut bq_clauses = ptr::null_mut();
-            let mut pushed_rinfos = ptr::null_mut();
+            let mut vexpr_clauses: *mut u8 = ptr::null_mut();
+            let mut bq_clauses: *mut u8 = ptr::null_mut();
+            let mut pushed_rinfos: *mut u8 = ptr::null_mut();
             let mut has_opfamily = false;
             let mut has_non_opfamily = false;
-            for c_idx in 0..n_rinfos {
-                let ri = pg_list_nth(rinfos, c_idx)?;
+            for ri in crate::abi::pg_leaves::list_iter_ptr::<c_void>(rinfos.cast()) {
                 let mut clause = ptr::null_mut();
                 let mut batch = ptr::null_mut();
                 if !c_try(|| {
@@ -314,17 +312,19 @@ pub unsafe extern "C" fn sift_agg_col_scan_rel_paths(
                 }
                 let mut b = PgAstBridge;
                 if batch.is_null() {
-                    vexpr_clauses = b
-                        .list_append(vexpr_clauses as usize as u64, clause as usize as u64)?
-                        as usize as *mut u8;
+                    vexpr_clauses = crate::abi::pg_leaves::u64_p(
+                        b.list_append(vexpr_clauses as usize as u64, clause as usize as u64)?,
+                    );
                 } else {
-                    bq_clauses = b.list_append(bq_clauses as usize as u64, batch as usize as u64)?
-                        as usize as *mut u8;
+                    bq_clauses = crate::abi::pg_leaves::u64_p(
+                        b.list_append(bq_clauses as usize as u64, batch as usize as u64)?,
+                    );
                 }
                 let mut opfam = false;
                 sift_rs_col_scan_opfamily_clause(root, src.ix, clause, relid, &mut opfam)?;
-                pushed_rinfos = b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?
-                    as usize as *mut u8;
+                pushed_rinfos = crate::abi::pg_leaves::u64_p(
+                    b.list_append(pushed_rinfos as usize as u64, ri as usize as u64)?,
+                );
                 has_opfamily |= opfam;
                 has_non_opfamily |= !opfam;
             }
@@ -471,8 +471,8 @@ unsafe fn col_scan_run_rs(ss: *mut u8, st: &mut ColScanStateRs) -> Result<(), Si
         let indexoid = b.list_nth_int(ints, 0)? as u32;
         let scanrelid = b.list_nth_int(ints, 1)? as u32;
         let cover = b.list_nth_int(ints, 2)? != 0;
-        let vexpr_clauses = b.list_nth(priv_p, 1)? as usize as *mut u8;
-        let raw_bq = b.list_nth(priv_p, 2)? as usize as *mut u8;
+        let vexpr_clauses = crate::abi::pg_leaves::u64_p::<u8>(b.list_nth(priv_p, 1)?);
+        let raw_bq = crate::abi::pg_leaves::u64_p::<u8>(b.list_nth(priv_p, 2)?);
         let mut in_data: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut bq_clauses = ptr::null_mut();
         let mut vexpr_ptr = ptr::null_mut();

@@ -51,7 +51,7 @@ unsafe fn keytab_intern_of(t: &mut CSiftKeyTab, e: *const u64) -> u32 {
         let k = CSiftTabKey {
             h: *e,
             w: e.add(SIFT_KEY_HEAD),
-            p: (*e.add(1)) as usize as *const u8,
+            p: crate::abi::pg_leaves::u64_p::<u8>(*e.add(1)).cast_const(),
             len: *e.add(2) as u32,
         };
         if (*t).direct_n != 0 {
@@ -74,7 +74,7 @@ unsafe fn dist_mm_offer_borrow(s: *mut u64, is_max: bool, p: *const u8, len: u32
             true
         } else {
             let cur_len = (cur_len1 - 1) as usize;
-            let cur_p = (*s) as usize as *const u8;
+            let cur_p = crate::abi::pg_leaves::u64_p::<u8>(*s).cast_const();
             let a = if len == 0 {
                 &[]
             } else {
@@ -206,8 +206,8 @@ impl P2 {
 unsafe extern "C" fn flat_chunk(arg: *mut c_void, data: *const u8, len: u32) -> bool {
     unsafe {
         let p = &mut *arg.cast::<P2>();
-        let (mut off, total) = (0usize, len as usize);
-        while off < total {
+        let total = len as usize;
+        for off in (0..total).step_by(DIST_TILE * 8) {
             let m = ((total - off) / 8).min(DIST_TILE);
             let vals = data.add(off).cast::<u64>();
             if !p.tab_room(m as u32) {
@@ -219,7 +219,6 @@ unsafe extern "C" fn flat_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
                 }
             }
             p.count += u64::from(sift_du64_dedup_slice(p.flat, p.cap, vals, m as u32));
-            off += m * 8;
         }
         true
     }
@@ -247,8 +246,8 @@ unsafe extern "C" fn agg_chunk(arg: *mut c_void, data: *const u8, len: u32) -> b
         let (nsum, nmm) = (usize::from(d.sp.nsum), u32::from(d.sp.nmm));
         let mm_max = u16::from(d.sp.mm_max);
         let pay_last = dist_pay_last(d);
-        let (words, mut off) = (1 + pay_last, 0usize);
-        while off < len as usize {
+        let words = 1 + pay_last;
+        for off in (0..len as usize).step_by(words * 8) {
             let rec = data.add(off).cast::<u64>();
             let e = keytab_at(src_keys, (*rec) as u32);
             let id = keytab_intern_of(&mut p.k2, e);
@@ -266,13 +265,12 @@ unsafe extern "C" fn agg_chunk(arg: *mut c_void, data: *const u8, len: u32) -> b
                     dist_mm_offer_borrow(
                         pay.add(mm_off),
                         ((mm_max >> m) & 1) != 0,
-                        (*s) as usize as *const u8,
+                        crate::abi::pg_leaves::u64_p::<u8>(*s).cast_const(),
                         (*s.add(1) - 1) as u32,
                     );
                 }
             }
             *keytab_pay(src_keys, e).add(pay_last) = u64::from(id);
-            off += words * 8;
         }
         true
     }
@@ -291,8 +289,8 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
         };
         let distinct = keytab_pay(tab, keytab_at(tab, 0)).add(pay_last);
         let (step, src_keys, src_vals) = (tab.ew as usize, &src.keys, &src.vals);
-        let (mut off, total) = (0usize, len as usize);
-        while off < total {
+        let total = len as usize;
+        for off in (0..total).step_by(DIST_TILE * size_of::<CSiftDuPair>()) {
             let m = ((total - off) / size_of::<CSiftDuPair>()).min(DIST_TILE);
             if !p.tab_room(m as u32) {
                 return false;
@@ -334,7 +332,6 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
                 *distinct.add(idx) += 1;
             }
             p.count += u64::from(fresh);
-            off += m * size_of::<CSiftDuPair>();
         }
         true
     }

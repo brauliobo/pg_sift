@@ -189,45 +189,48 @@ pub unsafe fn sift_rs_periodic_windows_ranges(
     }: SiftRsPeriodicWindowsRangesArgs<'_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let (h, rs) = (&*ops, &mut *out);
-        if ncut < 0 {
-            *ok_out = false;
-            return SiftStatus::Ok;
-        }
-        let cut_slice = cuts;
-        let mut ws = min;
-        if win != 0 {
-            crate::try_status!((h.window_start)(h.ctx, win, min, &mut ws, err));
-        }
-        let (mut ci, mut nwin, mut covered, mut ok) = (0usize, 0i64, 0.0f64, true);
-        while ok && ws <= max {
-            let mut next = max + 1;
-            if win != 0 {
-                crate::try_status!((h.window_next)(h.ctx, win, ws, &mut next, err));
-            }
-            while ci < cut_slice.len() && cut_slice[ci] <= ws {
-                ci += 1;
-            }
-            if ci < cut_slice.len() && cut_slice[ci] < next {
-                next = cut_slice[ci];
-            }
-            nwin += 1;
-            ok = nwin <= PERIODIC_MAX_WINDOWS && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
-            if ok {
-                crate::try_status!(crate::common::status(
-                    window_range(h, slot, ws, next - 1, min, max, rs, &mut covered),
-                    err
-                ));
-            }
-            ws = next;
-            (h.reset_calls)(h.ctx);
-        }
-        let kept = ok && covered * PERIODIC_SHARE <= (max as f64) - (min as f64) + 1.0;
-        if kept {
-            add_range(rs, slot, false, 0, true, min - 1);
-            add_range(rs, slot, true, max + 1, false, 0);
-        }
-        *ok_out = kept;
-        SiftStatus::Ok
+        crate::common::status(
+            (|| -> Result<(), sift_host::SiftError> {
+                let (h, rs) = (&*ops, &mut *out);
+                if ncut < 0 {
+                    *ok_out = false;
+                    return Ok(());
+                }
+                let cut_slice = cuts;
+                let mut ws = min;
+                if win != 0 {
+                    crate::guard::call_host(|eb| (h.window_start)(h.ctx, win, min, &mut ws, eb))?;
+                }
+                let (mut ci, mut nwin, mut covered, mut ok) = (0usize, 0i64, 0.0f64, true);
+                while ok && ws <= max {
+                    let mut next = max + 1;
+                    if win != 0 {
+                        crate::guard::call_host(|eb| {
+                            (h.window_next)(h.ctx, win, ws, &mut next, eb)
+                        })?;
+                    }
+                    ci += cut_slice[ci..].partition_point(|&c| c <= ws);
+                    if ci < cut_slice.len() && cut_slice[ci] < next {
+                        next = cut_slice[ci];
+                    }
+                    nwin += 1;
+                    ok = nwin <= PERIODIC_MAX_WINDOWS
+                        && i64::from(rs.nranges) < PERIODIC_MAX_WINDOWS;
+                    if ok {
+                        window_range(h, slot, ws, next - 1, min, max, rs, &mut covered)?;
+                    }
+                    ws = next;
+                    (h.reset_calls)(h.ctx);
+                }
+                let kept = ok && covered * PERIODIC_SHARE <= (max as f64) - (min as f64) + 1.0;
+                if kept {
+                    add_range(rs, slot, false, 0, true, min - 1);
+                    add_range(rs, slot, true, max + 1, false, 0);
+                }
+                *ok_out = kept;
+                Ok(())
+            })(),
+            err,
+        )
     }
 }

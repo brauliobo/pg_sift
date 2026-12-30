@@ -160,7 +160,10 @@ impl Part<'_> {
         let mut i = lo;
         let mut j = mid;
         let mut o = lo;
-        while i < mid && j < hi {
+        loop {
+            if i >= mid || j >= hi {
+                break;
+            }
             let take_j = unsafe { self.row_cmp(*src.add(j) as usize, *src.add(i) as usize) } < 0;
             unsafe {
                 *dst.add(o) = if take_j {
@@ -175,35 +178,28 @@ impl Part<'_> {
             }
             o += 1;
         }
-        while i < mid {
-            unsafe { *dst.add(o) = *src.add(i) };
-            i += 1;
-            o += 1;
+        if i < mid {
+            unsafe { sift_pg_base::guard::copy_opt(src.add(i), dst.add(o), mid - i) };
+            o += mid - i;
         }
-        while j < hi {
-            unsafe { *dst.add(o) = *src.add(j) };
-            j += 1;
-            o += 1;
+        if j < hi {
+            unsafe { sift_pg_base::guard::copy_opt(src.add(j), dst.add(o), hi - j) };
         }
     }
     unsafe fn sort_rows(&self, v: *mut u32, tmp: *mut u32, n: usize) {
         unsafe {
-            let mut i = 0usize;
-            while i < n {
+            for i in (0..n).step_by(RUN_LEN) {
                 self.insertion_sort(v.add(i), RUN_LEN.min(n - i));
-                i += RUN_LEN;
             }
             let mut from = v;
             let mut to = tmp;
-            let mut width = RUN_LEN;
-            while width < n {
-                let mut lo = 0usize;
-                while lo < n {
+            for width in
+                core::iter::successors(Some(RUN_LEN), |&w| w.checked_mul(2)).take_while(|&w| w < n)
+            {
+                for lo in (0..n).step_by(2 * width) {
                     self.merge(from, to, lo, (lo + width).min(n), (lo + 2 * width).min(n));
-                    lo += 2 * width;
                 }
                 core::mem::swap(&mut from, &mut to);
-                width *= 2;
             }
             if from != v {
                 sift_pg_base::guard::copy_opt(from, v, n);
@@ -425,13 +421,17 @@ impl Part<'_> {
         unsafe {
             let mut s = WinFold::default();
             let mut o = self.lo;
-            while o < self.hi {
-                let mut to = o + 1;
-                if fm.range_frame {
-                    while to < self.hi && *self.it.peer.add(to) == 0 {
-                        to += 1;
-                    }
+            loop {
+                if o >= self.hi {
+                    break;
                 }
+                let to = if fm.range_frame {
+                    (o + 1..self.hi)
+                        .find(|&t| *self.it.peer.add(t) != 0)
+                        .unwrap_or(self.hi)
+                } else {
+                    o + 1
+                };
                 let end_fold = if fm.range_frame { to } else { o + 1 };
                 for r in o..end_fold {
                     let row = (*self.it.perm.add(r)) as usize;
@@ -521,9 +521,8 @@ impl Part<'_> {
                     win_lo = lo;
                     win_hi = lo;
                 }
-                while win_hi <= hi {
-                    let k = win_hi;
-                    win_hi += 1;
+                for k in win_hi..=hi {
+                    win_hi = k + 1;
                     let row = (*self.it.perm.add(self.lo + k)) as usize;
                     if *(*self.it.arg_null.add(f)).add(row) != 0 {
                         continue;
@@ -565,9 +564,8 @@ impl Part<'_> {
                         }
                     }
                 }
-                while win_lo < lo {
-                    let k = win_lo;
-                    win_lo += 1;
+                for k in win_lo..lo {
+                    win_lo = k + 1;
                     let row = (*self.it.perm.add(self.lo + k)) as usize;
                     if *(*self.it.arg_null.add(f)).add(row) != 0 {
                         continue;

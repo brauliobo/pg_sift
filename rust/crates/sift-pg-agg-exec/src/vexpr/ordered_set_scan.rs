@@ -3,7 +3,7 @@ use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
 use crate::abi::pg_leaves::c_try;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
-use crate::common::{pg_list_len, pg_list_nth, pg_run, pg_run_void};
+use crate::common::{pg_list_len, pg_run, pg_run_void};
 use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_mode, sift_agg_group_spill_parts,
     sift_agg_group_spill_stats,
@@ -199,9 +199,7 @@ unsafe fn explain_doc_reads_inner(
                     }
                     let att = sift_pg_base::guard::cstr_or_empty(name);
                     buf.push_str(att);
-                    let plen = pg_list_len(path.cast())?;
-                    for pi in 0..plen {
-                        let elem = pg_list_nth(path.cast(), pi)?;
+                    for elem in crate::abi::pg_leaves::list_iter_ptr::<u8>(path.cast()) {
                         let ks =
                             sift_pg_base::guard::cstr_or_empty(sift_explain_string(elem.cast()));
                         buf.push_str("['");

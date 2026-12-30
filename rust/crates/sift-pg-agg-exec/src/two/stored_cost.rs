@@ -5,8 +5,9 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, estimate_num_groups, exprType, exprTypmod, fast_relation, get_typavgwidth, getBaseType,
-    list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, pg_type_len_byval, pwt_statistic,
-    relation_open, sift_plan_index_cost, sift_plan_width, sift_pwt_combinable, u64_p,
+    list_iter_int, list_iter_ptr, list_len, list_nth_ptr, node_fields, node_tag, pg_type_len_byval,
+    pwt_statistic, relation_open, sift_plan_index_cost, sift_plan_width, sift_pwt_combinable,
+    u64_p,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::CTwoPlan;
@@ -42,9 +43,7 @@ fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
                 return Ok(false);
             }
         }
-        let n = list_len(spec.genref.cast());
-        for i in 0..n {
-            let a = list_nth_ptr(spec.genref.cast(), i);
+        for a in list_iter_ptr::<u8>(spec.genref.cast()) {
             let af = node_fields(14, a)?;
             if af[4] != 0 || af[5] != 0 || af[2] != PG_AGGKIND_NORMAL {
                 return Ok(false);
@@ -217,9 +216,10 @@ unsafe fn two_arm_star_sel(
             let ext = &*(*spec).ext;
             let ncp = list_len(cpaths) as usize;
             let lim = (ext.ndims as usize).min(ncp);
-            for d in 0..lim {
-                let xd = &ext.dim[d];
-                let child = list_nth_ptr(cpaths, d as i32);
+            for (xd, child) in ext.dim[..lim]
+                .iter()
+                .zip(list_iter_ptr::<u8>(cpaths.cast()))
+            {
                 if star_keeps_fact(xd.mode)
                     || xd.mode == SAGG_J_RANGE_SMALL
                     || xd.nkeys != 1
@@ -308,12 +308,11 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
         let mut stored_specs = [ptr::null::<CSiftAggSpec>(); 64];
         let mut first_group: *const c_void = ptr::null();
         let mut nstored = 0usize;
-        let n = list_len(stored_arms);
-        for i in 0..n {
+        for si in list_iter_int(stored_arms.cast()) {
             if nstored >= stored_specs.len() {
                 break;
             }
-            let si = list_nth_i32(stored_arms, i) as usize;
+            let si = si as usize;
             let arm = &*(*t).arm.add(si);
             let mut g = ptr::null();
             let mut sp = ptr::null_mut();

@@ -473,8 +473,7 @@ pub unsafe fn sift_rs_par_ts_fill(
                 );
                 return false;
             }
-            let mut at = 0usize;
-            while at < (nrows as usize) {
+            for at in (0..nrows as usize).step_by(VEC_LEN) {
                 let cnt = VEC_LEN.min((nrows as usize) - at);
                 let act_w = crate::guard::opt_slice(act.add(at / 64), cnt.div_ceil(64));
                 let nul_s = crate::guard::opt_slice(c.isnull.add(at), cnt);
@@ -485,7 +484,6 @@ pub unsafe fn sift_rs_par_ts_fill(
                 let valid_s = crate::guard::opt_slice_mut(valid, VEC_WORDS);
                 bsr.n_active = prep_ts_bin_slice(cnt, act_w, nul_s, &mut bsr.mask, valid_s);
                 if bsr.n_active == 0 {
-                    at += VEC_LEN;
                     continue;
                 }
                 let mut inv = CSiftVec {
@@ -508,7 +506,6 @@ pub unsafe fn sift_rs_par_ts_fill(
                     );
                     return false;
                 }
-                at += VEC_LEN;
             }
             col[nc] = CSiftParCol {
                 v: bins,

@@ -1,7 +1,7 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::pg_leaves::{
-    fast_scan, fast_tag, list_len, list_nth_ptr, node_fields, opaque, u64_p,
+    fast_scan, fast_tag, list_iter_ptr, list_nth_ptr, node_fields, opaque, u64_p,
 };
 use crate::abi::pg_sys::FunctionCall2Coll;
 use crate::host::{sift_datebin_raise, sift_mem_allocset_create};
@@ -278,7 +278,7 @@ pub fn approx_text_bytes(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_text(a.u0, &mut a.p0, &mut a.u0)) }
 }
 pub fn approx_uuid_bytes(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    a.p0 = a.u0 as usize as *mut c_void;
+    a.p0 = u64_p(a.u0);
     Ok(())
 }
 pub fn approx_serialize(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
@@ -366,8 +366,7 @@ pub fn stream_paths_stageable(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 };
                 let pl = u64_p::<c_void>(node_fields(18, a.p1.cast_const().cast())?[2]);
                 let mut ok = true;
-                for i in 0..list_len(pl.cast()) {
-                    let path = list_nth_ptr(pl.cast(), i);
+                for path in list_iter_ptr::<u8>(pl.cast()) {
                     if fast_tag(opaque(path)) == 15 {
                         let pf = node_fields(16, path)?;
                         if u64_p::<c_void>(pf[3]).cast_const() == sift_agg_group_methods()

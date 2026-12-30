@@ -2,10 +2,11 @@ use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT, CSiftStrView};
 use crate::hash::table::sift_ht_destroy;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::test::leaves::{check_group, check_workers};
 use crate::test::pg::{
-    SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string,
-    form_tuple, init_srf, pg_check_interrupts, pg_op, pg_palloc_aligned, pg_raise, read_i32_arr,
-    read_i64_arr, read_text_arr, srf_put, str_to_text_datum,
+    TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf,
+    pg_check_interrupts, pg_palloc_aligned, pg_raise, read_i32_arr, read_i64_arr, read_text_arr,
+    srf_put, str_to_text_datum,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -390,17 +391,8 @@ pub fn run_agg_cost(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         n_ship: 0.0,
         qual_row: 0.0,
     };
-    let mut a = SiftTestPgArgs {
-        p0: (&raw mut inp).cast(),
-        n0: 0,
-        n1: workers,
-        f0: sel,
-        b0: par,
-        b1: store,
-        ..Default::default()
-    };
-    pg_op(11, &mut a)?;
-    let vals = [a.n1 as u64, a.f0.to_bits(), a.f1.to_bits()];
+    let (nw, startup, total) = check_workers((&raw mut inp).cast(), sel, par, store, workers)?;
+    let vals = [nw as u64, startup.to_bits(), total.to_bits()];
     let nulls = [false; 3];
     Ok((form_tuple(fcinfo, &vals, &nulls)?, false))
 }
@@ -498,8 +490,8 @@ pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, u8::from(barrier));
         sift_apipe_start(&mut p);
-        let (mut matched, mut div_first, mut from) = (0i64, false, 0usize);
-        while from < na {
+        let (mut matched, mut div_first) = (0i64, false);
+        for from in (0..na).step_by(64) {
             let rows = (na - from).min(64);
             let mut live = vec![true; rows];
             let mut n = 0u16;
@@ -539,7 +531,6 @@ pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             }
             matched += live.iter().filter(|&&b| b).count() as i64;
             sift_apipe_granule_done(&mut p, true);
-            from += 64;
         }
         let vals = [matched as u64, p.reorders as u64, u64::from(div_first)];
         let nulls = [false; 3];
@@ -716,13 +707,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         spec.key = key_col.as_mut_ptr();
         spec.naggs = naggs as i32;
         spec.agg = aggs.as_mut_ptr();
-        let mut a = SiftTestPgArgs {
-            p0: (&raw mut spec).cast(),
-            n0: 1,
-            ..Default::default()
-        };
-        pg_op(11, &mut a)?;
-        let g = a.p1;
+        let g = check_group((&raw mut spec).cast())?.cast::<c_void>();
         let kdata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
         let adata = pg_palloc_aligned(SIFT_VEC_LEN * 8 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
         let mut kvalid = [0u64; SIFT_VEC_WORDS];
@@ -760,8 +745,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         };
         let keyvec = [&mut kv as *mut CSiftVec];
         let mut argvec = vec![&mut av as *mut CSiftVec; 2 * naggs];
-        let mut at = 0usize;
-        while at < vals.len() {
+        for at in (0..vals.len()).step_by(batch) {
             let m = (vals.len() - at).min(batch);
             let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
             bs.n_raw = m as u16;
@@ -797,7 +781,6 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
                     false,
                 );
             }
-            at += batch;
         }
         let rsi = init_srf(fcinfo)?;
         sift_agg_group_finish(g.cast());

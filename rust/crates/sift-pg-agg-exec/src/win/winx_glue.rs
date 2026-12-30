@@ -3,9 +3,10 @@ use crate::abi::host_shims::sift_agg_scaled_numeric;
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_VAR};
 use crate::abi::pg_leaves::{
     DirectFunctionCall1Coll, DirectFunctionCall2Coll, c_try, ereport_err, exprType, int8_numeric,
-    int64_to_numeric, lappend, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_zeroed, node_fields,
-    node_tag, numeric_abs, numeric_div, numeric_int8, numeric_is_inf, numeric_is_nan, numeric_lt,
-    numeric_mul, numeric_round, numeric_scale, numeric_sqrt, palloc, palloc0, pwt_pg_entry, u64_p,
+    int64_to_numeric, lappend, list_iter_ptr, list_len, list_nth_ptr, mcxt_alloc,
+    mcxt_alloc_zeroed, node_fields, node_tag, numeric_abs, numeric_div, numeric_int8,
+    numeric_is_inf, numeric_is_nan, numeric_lt, numeric_mul, numeric_round, numeric_scale,
+    numeric_sqrt, palloc, palloc0, pwt_pg_entry, u64_p,
 };
 use crate::abi::vec::{SVEC_F64, SVEC_NUM64, SVEC_NUM128};
 use crate::abi::win_topn::{CSiftWinShape, CSiftWinShapeFunc};
@@ -72,9 +73,7 @@ pub unsafe fn sift_agg_winx_wanted(funcs: *const sift_abi::PgList, custom_frame:
     unsafe {
         pwt_pg_entry(|| {
             let mut want = false;
-            let n = list_len(funcs);
-            for i in 0..n {
-                let wf = list_nth_ptr(funcs, i);
+            for wf in list_iter_ptr::<u8>(funcs.cast()) {
                 let Some(kind) = kind_of(wf.cast_const().cast())? else {
                     return Ok(false);
                 };
@@ -339,8 +338,7 @@ pub unsafe fn sift_agg_winx_spec(
             (*out).res_typid = palloc(nf.max(1) * size_of::<u32>())?.cast();
             (*out).spec.nfuncs = nf as i32;
             (*out).spec.range_frame = range;
-            for f in 0..nf {
-                let wf = list_nth_ptr(funcs, f as i32);
+            for (f, wf) in list_iter_ptr::<u8>(funcs.cast()).take(nf).enumerate() {
                 if node_fields(9, wf)?[6] != 0 {
                     s.topk = true;
                 }
@@ -366,10 +364,8 @@ pub unsafe fn sift_agg_winx_filters(
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let n = list_len(funcs);
             let mut k = 0usize;
-            for i in 0..n {
-                let wf = list_nth_ptr(funcs, i);
+            for wf in list_iter_ptr::<u8>(funcs.cast()) {
                 let filt: *mut u8 = u64_p(node_fields(9, wf)?[5]);
                 if !filt.is_null() {
                     let flist = c_try(|| lappend(ptr::null_mut(), filt.cast()))?;

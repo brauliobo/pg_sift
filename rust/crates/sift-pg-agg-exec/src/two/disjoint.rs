@@ -1,4 +1,4 @@
-use crate::abi::pg_leaves::{list_len, list_nth_i32, list_nth_oid, list_nth_ptr};
+use crate::abi::pg_leaves::{list_len, list_nth_ptr};
 use crate::abi::pg_sys::{cpu_operator_cost, cpu_tuple_cost};
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::mcxt_pfree;
@@ -85,14 +85,19 @@ unsafe fn spine_join_keys_in_common(
         let ns = list_len(d.spine_keys);
         let nin = list_len(t.inputs);
         let spec = &*t.spec;
-        for s in 0..ns {
-            if list_nth_i32(d.null_safe, s) != 0 {
+        for (((ns_flag, sk), sk_coll), op) in
+            crate::abi::pg_leaves::list_iter_int(d.null_safe.cast())
+                .zip(crate::abi::pg_leaves::list_iter_ptr::<u8>(
+                    d.spine_keys.cast(),
+                ))
+                .zip(crate::abi::pg_leaves::list_iter_oid(d.colls.cast()))
+                .zip(crate::abi::pg_leaves::list_iter_oid(d.ops.cast()))
+                .take(ns as usize)
+        {
+            if ns_flag != 0 {
                 return Ok(false);
             }
-            let sk = list_nth_ptr(d.spine_keys, s);
             let (_, sk_type, _, _) = pg_expr_type_info(sk)?;
-            let sk_coll = list_nth_oid(d.colls, s);
-            let op = list_nth_oid(d.ops, s);
             let mut compatible = false;
 
             crate::guard::call_host(|eb| {
@@ -149,11 +154,9 @@ unsafe fn arm_id_attno(t: &CTwoPlan, arm_idx: c_int) -> Result<c_int, SiftError>
         if !non_nullable {
             return Ok(0);
         }
-        let nc = list_len(a.cols);
-        for c in 0..nc {
-            let col = list_nth_ptr(a.cols, c);
+        for (c, col) in crate::abi::pg_leaves::list_iter_ptr::<u8>(a.cols.cast()).enumerate() {
             if pg_equal(col, id_expr)? {
-                return Ok(c + 1);
+                return Ok((c + 1) as i32);
             }
         }
         Ok(0)
@@ -313,13 +316,13 @@ unsafe fn exec_spine_keys_in_common(
         if spine_keys.is_null() {
             return Ok(false);
         }
-        let ns = list_len(spine_keys.cast());
         let nin = list_len(inputs);
-        for s in 0..ns {
-            if list_nth_i32(null_safe.cast(), s) != 0 {
+        for (ns_flag, sk) in crate::abi::pg_leaves::list_iter_int(null_safe.cast()).zip(
+            crate::abi::pg_leaves::list_iter_ptr::<u8>(spine_keys.cast()),
+        ) {
+            if ns_flag != 0 {
                 return Ok(false);
             }
-            let sk = list_nth_ptr(spine_keys.cast(), s);
             let (_, sk_type, _, _) = pg_expr_type_info(sk)?;
             let sk_norm = pg_strip_nulling(sk)?;
             if !{

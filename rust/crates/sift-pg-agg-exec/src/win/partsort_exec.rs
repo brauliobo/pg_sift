@@ -242,10 +242,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
         }
         let i = ps.n;
         if i + 1 > ps.cap {
-            let mut cap = ps.cap.max(PS_MIN_CAP);
-            while cap < i + 1 {
-                cap *= 2;
-            }
+            let cap = ps.cap.max(PS_MIN_CAP).max((i + 1).next_power_of_two());
             resize(ps, cap)?;
         }
         let (idx, nc) = (i as usize, ps.spec.ncols as usize);

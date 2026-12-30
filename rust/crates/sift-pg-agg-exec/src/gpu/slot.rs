@@ -138,8 +138,7 @@ pub unsafe fn sift_rs_gpu_slot_claim(
     idx_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut waited = 0;
-        while waited < SLOT_WAIT_MS {
+        for _ in (0..SLOT_WAIT_MS).step_by(WAIT_SLICE_MS as usize) {
             for i in 0..SIFT_GPU_SLOTS {
                 let slot = &raw mut (*shm).slot[i];
                 if try_claim(slot, gen_out) {
@@ -148,7 +147,6 @@ pub unsafe fn sift_rs_gpu_slot_claim(
                 }
             }
             (sift_r3_gpu_wait_slice(WAIT_SLICE_MS, false))?;
-            waited += WAIT_SLICE_MS;
         }
         *idx_out = -1;
         Ok(())
@@ -340,11 +338,14 @@ pub unsafe fn sift_rs_gpu_slot_stream(
         }
         let bytes = parts[0].total + parts[1].total + parts[2].total;
         let mut part_rem = parts[0].total;
-        let (mut pi, mut off) = (0usize, 0u64);
-        while off < bytes {
+        let mut pi = 0usize;
+        for off in (0..bytes).step_by(SIFT_GPU_STAGE_BYTES) {
             let n = (bytes - off).min(SIFT_GPU_STAGE_BYTES as u64);
             let mut pos = 0u64;
-            while pos < n && pi < 3 {
+            loop {
+                if pos >= n || pi >= 3 {
+                    break;
+                }
                 if part_rem == 0 {
                     pi += 1;
                     if pi < 3 {
@@ -365,8 +366,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
                 pos += chunk;
                 part_rem -= chunk;
             }
-            off += n;
-            if off < bytes {
+            if off + n < bytes {
                 if !sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING) {
                     *ok_out = false;
                     return Ok(());
@@ -447,12 +447,10 @@ pub unsafe fn sift_rs_gpu_slot_result(
         } else {
             ptr::null()
         };
-        let mut off = 0u64;
-        while off < bytes {
+        for off in (0..bytes).step_by(SIFT_GPU_STAGE_BYTES) {
             let n = (bytes - off).min(SIFT_GPU_STAGE_BYTES as u64);
             sift_pg_base::guard::copy_opt(stage, data.add(off as usize), n as usize);
-            off += n;
-            if off < bytes {
+            if off + n < bytes {
                 if !sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING) {
                     *ok_out = false;
                     return Ok(());

@@ -137,10 +137,13 @@ pub unsafe extern "C" fn sift_pf_batch(plan: *mut CSiftPfPlan, max: u32, pages: 
     unsafe {
         let p = &mut *plan;
         let mut n = 0u32;
-        while n < max && p.cursor_run < p.nruns {
+        for slot in 0..max {
+            if p.cursor_run >= p.nruns {
+                break;
+            }
             let r = &*p.runs.add(p.cursor_run as usize);
-            *pages.add(n as usize) = r.first + u64::from(p.cursor_page);
-            n += 1;
+            *pages.add(slot as usize) = r.first + u64::from(p.cursor_page);
+            n = slot + 1;
             p.cursor_page += 1;
             if p.cursor_page == r.npages {
                 p.cursor_run += 1;

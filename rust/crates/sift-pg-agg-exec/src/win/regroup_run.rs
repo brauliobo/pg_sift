@@ -2,9 +2,9 @@ use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::par::PG_TC_CMP_PROC_FINFO;
 use crate::abi::pg_leaves::{
     FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datum_copy_try, datumGetSize,
-    getBaseType, invariant_check, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_aligned,
-    mcxt_alloc0, mcxt_create_small, pg_type_len_byval, pwt_pg_entry, pwt_type, sift_collate_is_c,
-    sift_rs_own, varstr_cmp,
+    getBaseType, invariant_check, list_iter_ptr, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0,
+    mcxt_create_small, pg_type_len_byval, pwt_pg_entry, pwt_type, sift_collate_is_c, sift_rs_own,
+    varstr_cmp,
 };
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
@@ -139,9 +139,7 @@ pub unsafe fn sift_win_regroup_fits(
     unsafe {
         pwt_pg_entry(|| {
             let mut inp = *input;
-            let nv = list_len(vars);
-            for i in 0..nv {
-                let v = list_nth_ptr(vars, i);
+            for v in list_iter_ptr::<u8>(vars.cast()) {
                 let _ = c_try(|| sift_agg_input_add_var(&raw mut inp, v.cast()))?;
             }
             if (inp.ncols as usize) >= SIFT_AGG_MAX_COLS {

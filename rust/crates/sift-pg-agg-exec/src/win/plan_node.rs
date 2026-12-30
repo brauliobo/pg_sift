@@ -1,7 +1,7 @@
 use crate::abi::par::PWT_TAG_CONST;
 use crate::abi::pg_leaves::{
-    c_try, getBaseType, list_len, list_nth_i32, list_nth_ptr, node_fields, node_tag, palloc0,
-    plan_param,
+    c_try, getBaseType, list_iter_int, list_iter_ptr, list_len, list_nth_i32, list_nth_ptr,
+    node_fields, node_tag, palloc0, plan_param,
 };
 use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_I64};
 use crate::abi::win_topn::CSiftWinFrameSpec;
@@ -77,9 +77,7 @@ unsafe fn add_keys(
 ) -> Result<bool, SiftError> {
     unsafe {
         *n = 0;
-        let len = list_len(vars);
-        for i in 0..len {
-            let v = list_nth_ptr(vars, i);
+        for v in list_iter_ptr::<u8>(vars.cast()) {
             let slot = key_slot(inp, v.cast_const().cast(), partsort)?;
             if slot < 0 {
                 return Ok(false);
@@ -141,14 +139,10 @@ unsafe fn bound_value(
     params: *mut c_void,
 ) -> Result<i64, SiftError> {
     let mut k = i64::MAX;
-    let len = list_len(bound.cast());
-    let mut i = 0;
-    while i < len {
-        let cnode = list_nth_ptr(bound.cast(), i);
-        let snode = list_nth_ptr(bound.cast(), i + 1);
+    let mut it = unsafe { list_iter_ptr::<u8>(bound.cast()) };
+    while let (Some(cnode), Some(snode)) = (it.next(), it.next()) {
         let sf = node_fields(1, snode)?;
         k = k.min(unsafe { cond_value(cnode.cast(), (sf[2] as i64) != 0, params.cast())? });
-        i += 2;
     }
     Ok(k)
 }
@@ -157,8 +151,11 @@ unsafe fn ps_order(ints: *const sift_abi::PgList, out: &mut CSiftAggWindowSpec) 
         if !out.partsort {
             return;
         }
-        for j in 0..(out.win.n_ord as usize) {
-            let fl = list_nth_i32(ints, 8 + (j as i32));
+        for (j, fl) in list_iter_int(ints.cast())
+            .skip(8)
+            .take(out.win.n_ord as usize)
+            .enumerate()
+        {
             *out.ps.ord.cast_mut().add(j) = CSiftWinPsKey {
                 slot: *out.ord_slot.add(j),
                 desc: (fl & 1) != 0,
@@ -250,18 +247,25 @@ pub unsafe fn build_window_spec(
             return Ok(true);
         }
         ps_order(ints.cast(), &mut *(out));
-        let nfr = list_len(frames.cast());
-        for f in 0..nfuncs {
-            let wf = list_nth_ptr(funcs.cast(), f);
-            let mut fr =
-                sift_pg_base::req!(CSiftWinFrameSpec; range: list_nth_i32(ints.cast(), 4) != 0);
-            if 4 * f + 3 < nfr {
-                fr.range = list_nth_i32(frames.cast(), 4 * f) != 0;
-                fr.rows_frame = list_nth_i32(frames.cast(), 4 * f + 1) != 0;
-                fr.frame_start = list_nth_i32(frames.cast(), 4 * f + 2);
-                fr.frame_end = list_nth_i32(frames.cast(), 4 * f + 3);
+        let default_range = list_nth_i32(ints.cast(), 4) != 0;
+        let mut fr_it = list_iter_int(frames.cast());
+        for (f, wf) in list_iter_ptr::<u8>(funcs.cast())
+            .take(nfuncs as usize)
+            .enumerate()
+        {
+            let mut fr = CSiftWinFrameSpec {
+                range: default_range,
+                ..Default::default()
+            };
+            if let (Some(r), Some(rf), Some(fs), Some(fe)) =
+                (fr_it.next(), fr_it.next(), fr_it.next(), fr_it.next())
+            {
+                fr.range = r != 0;
+                fr.rows_frame = rf != 0;
+                fr.frame_start = fs;
+                fr.frame_end = fe;
             }
-            if !sift_agg_win_func_spec(inp, wf.cast(), &raw const fr, out, f) {
+            if !sift_agg_win_func_spec(inp, wf.cast(), &raw const fr, out, f as i32) {
                 return Ok(false);
             }
         }

@@ -1,39 +1,43 @@
-use crate::test::pg::{SiftTestPgArgs, TestResult};
-use core::ffi::{CStr, c_int, c_void};
+use crate::guard::call_host;
+use crate::test::pg::TestResult;
+use core::ffi::{c_char, c_void};
+use core::ptr;
 use sift_abi::handles::{
     HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo, SiftAggExplainStats,
     SiftAggGroup, SiftAggInput, SiftAggSpec, SiftAggVexpr, SiftCostInputs, SiftParCoord,
     SiftStoreOps, SiftVexprCtx, SiftVexprIn, SiftVexprOut, SiftVexprProg, ZoneOff,
 };
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::pg_try_eb as try_test;
+use sift_abi::{
+    HostCallInfo, HostMemCtx, HostPlannerInfo, HostRelOptInfo, PgExecutorState, PgTupleDesc,
+    SiftErrBuf, SiftStatus,
+};
+use sift_pg_base::pg::pg_try_call;
+
 sift_pg_base::pg_extern! {
-    fn sift_check_arg(fc: *mut sift_abi::HostCallInfo, index: i32, count: *mut i32, isnull: *mut bool, value: *mut u64) -> SiftStatus;
+    pub(super) fn sift_check_arg(fc: *mut HostCallInfo, index: i32, count: *mut i32, isnull: *mut bool, value: *mut u64) -> SiftStatus;
     fn sift_check_rows_scanned(coord: *mut SiftParCoord, count: u64) -> SiftStatus;
     fn sift_check_groups_out(coord: *mut SiftParCoord, count: u64) -> SiftStatus;
-    fn sift_check_metadata(desc: *mut sift_abi::PgTupleDesc, att: i32, oid: *mut u64, typmod: *mut i64, length: *mut i64, byval: *mut bool) -> SiftStatus;
 }
 sift_pg_base::pg_status! {
-    fn sift_check_cstring(value: u64, result: *mut *mut core::ffi::c_char);
-    fn sift_check_unpack(value: u64, element: i32, values: *mut *mut u64, nulls: *mut *mut bool, count: *mut i32);
-    fn sift_check_srf(fc: *mut sift_abi::HostCallInfo, result: *mut *mut ReturnSetInfo);
-    fn sift_check_put(set: *mut ReturnSetInfo, values: *mut u64, nulls: *mut bool);
-    fn sift_check_record(fc: *mut sift_abi::HostCallInfo, values: *mut u64, nulls: *mut bool, result: *mut u64);
-    fn sift_check_array(values: *mut u64, nulls: *mut bool, count: i32, oid: i32, result: *mut u64);
-    fn sift_check_numeric(value: u64, result: *mut *mut core::ffi::c_char);
-    fn sift_check_timestamp(value: u64, result: *mut *mut core::ffi::c_char);
-    fn sift_check_timestamptz(value: u64, result: *mut *mut core::ffi::c_char);
-    fn sift_check_float(value: f64, result: *mut *mut core::ffi::c_char);
-    fn sift_check_output(oid: i32, value: u64, result: *mut *mut core::ffi::c_char);
-    fn sift_check_exists(value: u64, str: *mut core::ffi::c_char, result: *mut bool);
+    pub(super) fn sift_check_cstring(value: u64, result: *mut *mut c_char);
+    pub(super) fn sift_check_unpack(value: u64, element: i32, values: *mut *mut u64, nulls: *mut *mut bool, count: *mut i32);
+    pub(super) fn sift_check_srf(fc: *mut HostCallInfo, result: *mut *mut ReturnSetInfo);
+    pub(super) fn sift_check_put(set: *mut ReturnSetInfo, values: *mut u64, nulls: *mut bool);
+    pub(super) fn sift_check_record(fc: *mut HostCallInfo, values: *mut u64, nulls: *mut bool, result: *mut u64);
+    pub(super) fn sift_check_array(values: *mut u64, nulls: *mut bool, count: i32, oid: i32, result: *mut u64);
+    pub(super) fn sift_check_numeric(value: u64, result: *mut *mut c_char);
+    pub(super) fn sift_check_timestamp(value: u64, result: *mut *mut c_char);
+    pub(super) fn sift_check_timestamptz(value: u64, result: *mut *mut c_char);
+    pub(super) fn sift_check_float(value: f64, result: *mut *mut c_char);
+    pub(super) fn sift_check_output(oid: i32, value: u64, result: *mut *mut c_char);
+    pub(super) fn sift_check_exists(value: u64, str: *mut c_char, result: *mut bool);
     fn sift_check_divide(value: i64, scale: i32, result: *mut u64);
-    fn sift_check_scale(value: u64, scale: i32, result: *mut i64);
     fn sift_check_output_info(oid: i32, result: *mut u64);
     #[link_name = "sift_pg_check_interrupts"]
-    fn sift_check_interrupt();
-    pub(super) fn sift_check_error(code: i32, message: *mut core::ffi::c_char);
+    pub(super) fn sift_check_interrupt();
+    pub(super) fn sift_check_error(code: i32, message: *mut c_char);
     fn sift_check_zone(result: *mut *mut ZoneOff);
-    fn sift_check_explain(verbose: bool, json: bool, stats: *mut SiftAggExplainStats, count: i32, result: *mut *mut core::ffi::c_char);
+    fn sift_check_explain(verbose: bool, json: bool, stats: *mut SiftAggExplainStats, count: i32, result: *mut *mut c_char);
     fn sift_check_workers(input: *mut SiftCostInputs, rows: f64, parallel: bool, force: bool, max_workers: i32, workers: *mut i32, startup: *mut f64, total: *mut f64);
     fn sift_check_group(spec: *mut SiftAggSpec, result: *mut *mut SiftAggGroup);
     fn sift_check_eval(prog: *mut SiftVexprProg, input: *mut SiftVexprIn, mask: *mut u64, count: i32, out: *mut SiftVexprOut, result: *mut *mut SiftVexprCtx);
@@ -45,230 +49,335 @@ sift_pg_base::pg_status! {
     fn sift_check_drain(queues: *mut c_void, workers: i32, consume: *mut c_void, ctx: *mut c_void);
     fn sift_check_store(oid: u64, table: bool, result: *mut *mut SiftStoreOps);
     fn sift_check_input(oid: u64, table: bool, input: *mut SiftAggInput);
-    fn sift_check_estate(result: *mut *mut sift_abi::PgExecutorState, old: *mut *mut sift_abi::HostMemCtx);
+    fn sift_check_estate(result: *mut *mut PgExecutorState, old: *mut *mut HostMemCtx);
     fn sift_check_qual(oid: u64, value: i64, att: i32, input: *mut SiftAggInput, expr: *mut SiftAggVexpr, result: *mut bool);
-    fn sift_check_bind(input: *mut SiftAggInput, es: *mut sift_abi::PgExecutorState);
+    fn sift_check_bind(input: *mut SiftAggInput, es: *mut PgExecutorState);
     fn sift_check_connect();
     fn sift_check_disconnect();
     fn sift_check_hooks(remove: bool);
     fn sift_check_restore();
-    fn sift_check_execute(sql: *mut core::ffi::c_char, rows: *mut u64, cols: *mut i32);
-    fn sift_check_value(row: u64, col: i32, result: *mut *mut core::ffi::c_char);
-    fn sift_check_rls(sql: *mut core::ffi::c_char, result: *mut bool);
-    fn sift_check_rows(oid: u64, ctx: *mut sift_abi::HostMemCtx, es: *mut sift_abi::PgExecutorState, atts: *mut i16, desc: *mut *mut sift_abi::PgTupleDesc, count: *mut i32, result: *mut *mut sift_abi::handles::HeapTupleData, length: *mut u64);
-    fn sift_check_attribute(tuple: *mut HeapTupleData, att: i32, desc: *mut sift_abi::PgTupleDesc, isnull: *mut bool, value: *mut u64);
-    fn sift_check_filter(oid: u64, sql: *mut core::ffi::c_char, value: u64, isnull: bool, input: *mut SiftAggInput, expr: *mut SiftAggVexpr, att: *mut i32, ok: *mut bool);
-    fn sift_check_upper(mask: i32, root: *mut sift_abi::HostPlannerInfo, stage: i64, input: *mut sift_abi::HostRelOptInfo, output: *mut sift_abi::HostRelOptInfo, extra: *mut c_void);
-    fn sift_check_rel(mask: i32, root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rte: *mut RangeTblEntry, id: u64, preds: *mut i64, rest: *mut i64, before: *mut f64, after: *mut f64, ok: *mut bool, found: *mut bool);
+    fn sift_check_execute(sql: *mut c_char, rows: *mut u64, cols: *mut i32);
+    fn sift_check_value(row: u64, col: i32, result: *mut *mut c_char);
+    fn sift_check_rls(sql: *mut c_char, result: *mut bool);
+    fn sift_check_rows(oid: u64, ctx: *mut HostMemCtx, es: *mut PgExecutorState, atts: *mut i16, desc: *mut *mut PgTupleDesc, count: *mut i32, result: *mut *mut HeapTupleData, length: *mut u64);
+    fn sift_check_attribute(tuple: *mut HeapTupleData, att: i32, desc: *mut PgTupleDesc, isnull: *mut bool, value: *mut u64);
+    fn sift_check_filter(oid: u64, sql: *mut c_char, value: u64, isnull: bool, input: *mut SiftAggInput, expr: *mut SiftAggVexpr, att: *mut i32, ok: *mut bool);
+    fn sift_check_upper(mask: i32, root: *mut HostPlannerInfo, stage: i64, input: *mut HostRelOptInfo, output: *mut HostRelOptInfo, extra: *mut c_void);
+    fn sift_check_rel(mask: i32, root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, rte: *mut RangeTblEntry, id: u64, preds: *mut i64, rest: *mut i64, before: *mut f64, after: *mut f64, ok: *mut bool, found: *mut bool);
     fn sift_check_guards(result: *mut i32);
 }
-pub fn pg_op(op: u32, a: &mut SiftTestPgArgs) -> TestResult<()> {
-    crate::guard::call_host(|err| unsafe {
-        match (op, a.n0) {
-            (1, _) => sift_check_arg(a.p0.cast(), a.n0, &mut a.n1, &mut a.b0, &mut a.u0),
-            (2, 0) => sift_check_cstring(a.u0, (&raw mut a.p0).cast(), err),
-            (2, _) => try_test(err, || {
-                let p: *const core::ffi::c_char = a.p0.cast();
-                let s = if p.is_null() { c"" } else { CStr::from_ptr(p) };
-                a.u0 = crate::abi::pg_leaves::p_u64(
-                    sift_pg_base::pg::server::cstring_to_text_with_len(
-                        s.as_ptr(),
-                        s.to_bytes().len() as c_int,
-                    ),
-                );
-            }),
-            (3, _) => sift_check_unpack(
-                a.u0,
-                a.n0,
-                (&raw mut a.p0).cast(),
-                (&raw mut a.p1).cast(),
-                &mut a.n1,
-                err,
-            ),
-            (4, _) => sift_check_srf(a.p0.cast(), (&raw mut a.p1).cast(), err),
-            (5, _) => sift_check_put(a.p0.cast(), a.p1.cast(), a.p2.cast(), err),
-            (6, _) => sift_check_record(a.p0.cast(), a.p1.cast(), a.p2.cast(), &mut a.u0, err),
-            (7, _) => sift_check_array(a.p0.cast(), a.p1.cast(), a.n0, a.n1, &mut a.u0, err),
-            (8, 0) => sift_check_numeric(a.u0, (&raw mut a.p0).cast(), err),
-            (8, 1) => sift_check_timestamp(a.u0, (&raw mut a.p0).cast(), err),
-            (8, 2) => sift_check_timestamptz(a.u0, (&raw mut a.p0).cast(), err),
-            (8, 3) => sift_check_float(a.f0, (&raw mut a.p0).cast(), err),
-            (8, 4) => sift_check_output(a.n1, a.u0, (&raw mut a.p0).cast(), err),
-            (8, 5) => sift_check_exists(a.u0, a.p1.cast(), &mut a.b0, err),
-            (8, 6) => try_test(err, || {
-                a.b0 = crate::abi::pg_sys::numeric_is_nan(a.u0 as usize as *mut c_void);
-            }),
-            (8, 7) => sift_check_divide(a.i0, a.n1, &mut a.u0, err),
-            (8, 8) => sift_check_scale(a.u0, a.n1, &mut a.i0, err),
-            (8, 10) => sift_check_output_info(a.n1, &mut a.u0, err),
-            (8, _) => {
-                a.u0 = u64::from((a.f0 as f32).to_bits());
-                SiftStatus::Ok
-            }
-            (9, 0) => sift_check_interrupt(err),
-            (9, 1) => sift_check_error(a.n1, a.p0.cast(), err),
-            (9, 2) => try_test(err, || {
-                a.p0 = sift_pg_base::pg::server::MemoryContextAllocAligned(
-                    sift_pg_base::pg::mcxt_current(),
-                    a.u0 as usize,
-                    if a.u1 != 0 { a.u1 as usize } else { 8 },
-                    if a.b0 { 4 } else { 0 },
-                )
-                .cast();
-            }),
-            (9, 3) => sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(
-                sift_pg_base::pg::mcxt_current(),
-                c"sift test ctx".as_ptr(),
-                (&raw mut a.p0).cast(),
-                err,
-            ),
-            (9, 4) => sift_pg_base::pg::externs::sift_host_pg_mcxt_delete(a.p0.cast(), err),
-            (9, 6) => {
-                a.i0 = i64::from(sift_pg_base::pg::externs::work_mem);
-                SiftStatus::Ok
-            }
-            (9, 7) => sift_check_zone((&raw mut a.p0).cast(), err),
-            (9, _) => {
-                a.p0 = sift_pg_base::pg::mcxt_current().cast();
-                SiftStatus::Ok
-            }
-            (10, _) => {
-                sift_check_explain(a.b1, a.b0, a.p0.cast(), a.n0, (&raw mut a.p1).cast(), err)
-            }
-            (11, 0) => sift_check_workers(
-                a.p0.cast(),
-                a.f0,
-                a.b0,
-                a.b1,
-                a.n1,
-                &mut a.n1,
-                &mut a.f0,
-                &mut a.f1,
-                err,
-            ),
-            (11, 1) => sift_check_group(a.p0.cast(), (&raw mut a.p1).cast(), err),
-            (11, 2) => sift_check_eval(
-                a.p0.cast(),
-                a.p1.cast(),
-                a.p2.cast(),
-                a.n1,
-                a.p3.cast(),
-                (&raw mut a.p0).cast(),
-                err,
-            ),
-            (11, 3) => sift_check_free(a.p0.cast(), err),
-            (12, 0) => sift_check_launch(
-                a.n1,
-                a.u0,
-                a.u1,
-                a.u2,
-                a.i0,
-                a.i1,
-                a.p0.cast(),
-                (&raw mut a.p1).cast(),
-                &mut a.p2,
-                &mut a.p3,
-                &mut a.n1,
-                err,
-            ),
-            (12, 1) => sift_check_finish(
-                a.p1.cast(),
-                a.p2.cast(),
-                &mut a.u0,
-                &mut a.u1,
-                &mut a.u2,
-                &mut a.i0,
-                &mut a.i1,
-                err,
-            ),
-            (12, 2) => sift_check_attach(
-                a.p0,
-                a.p1,
-                (&raw mut a.p2).cast(),
-                &mut a.p3,
-                &mut a.u0,
-                err,
-            ),
-            (12, 3) => sift_check_detach(a.u0, err),
-            (12, 4) => sift_check_drain(a.p0, a.n1, a.p1, a.p2, err),
-            (12, 5) => sift_check_rows_scanned(a.p0.cast(), a.u0),
-            (12, 6) => sift_check_groups_out(a.p0.cast(), a.u0),
-            (13, 0) => sift_check_store(a.u0, a.b0, (&raw mut a.p0).cast(), err),
-            (13, 1) => sift_check_input(a.u0, a.b0, a.p0.cast(), err),
-            (13, 2) => sift_check_estate((&raw mut a.p0).cast(), (&raw mut a.p1).cast(), err),
-            (13, 3) => try_test(err, || {
-                sift_pg_base::pg::externs::FreeExecutorState(a.p0.cast());
-            }),
-            (13, 4) => sift_check_qual(a.u0, a.i0, a.n1, a.p0.cast(), a.p1.cast(), &mut a.b0, err),
-            (13, 5) => sift_check_bind(a.p0.cast(), a.p1.cast(), err),
-            (14, 0) => sift_check_connect(err),
-            (14, 1) => sift_check_disconnect(err),
-            (14, 2) => sift_check_hooks(a.b0, err),
-            (14, 3) => sift_check_restore(err),
-            (14, 4) => sift_check_execute(a.p0.cast(), &mut a.u0, &mut a.n1, err),
-            (14, 5) => sift_check_value(a.u0, a.n1, (&raw mut a.p0).cast(), err),
-            (14, 6) => sift_check_rls(a.p0.cast(), &mut a.b0, err),
-            (14, 7) => sift_check_rows(
-                a.u0,
-                a.p0.cast(),
-                a.p1.cast(),
-                a.p2.cast(),
-                (&raw mut a.p3).cast(),
-                &mut a.n1,
-                (&raw mut a.p1).cast(),
-                &mut a.u1,
-                err,
-            ),
-            (14, 8) => {
-                sift_check_attribute(a.p0.cast(), a.n1, a.p1.cast(), &mut a.b0, &mut a.u0, err)
-            }
-            (14, 9) => sift_check_filter(
-                a.u0,
-                a.p0.cast(),
-                a.u1,
-                a.b0,
-                a.p1.cast(),
-                a.p2.cast(),
-                &mut a.n1,
-                &mut a.b1,
-                err,
-            ),
-            (14, 10) => sift_check_metadata(
-                a.p0.cast(),
-                a.n1,
-                &mut a.u0,
-                &mut a.i0,
-                &mut a.i1,
-                &mut a.b0,
-            ),
-            (14, 11) => try_test(err, || {
-                a.p0 = sift_pg_base::pg::externs::get_rel_name(a.u0 as u32).cast();
-            }),
-            (14, 12) => try_test(err, || {
-                a.u0 = u64::from(sift_pg_base::pg::externs::get_atttype(
-                    a.u0 as u32,
-                    a.n1 as i16,
-                ));
-            }),
-            (14, 13) => {
-                sift_check_upper(a.n1, a.p0.cast(), a.i0, a.p1.cast(), a.p2.cast(), a.p3, err)
-            }
-            (14, 14) => sift_check_rel(
-                a.n1,
-                a.p0.cast(),
-                a.p1.cast(),
-                a.p2.cast(),
-                a.u0,
-                &mut a.i0,
-                &mut a.i1,
-                &mut a.f0,
-                &mut a.f1,
-                &mut a.b0,
-                &mut a.b1,
-                err,
-            ),
-            (14, 15) => sift_check_guards(&mut a.n1, err),
-            _ => sift_abi::SiftStatus::ErrInvalidParam,
-        }
-    })
+
+pub(super) fn check_divide(value: i64, scale: i32) -> TestResult<u64> {
+    let mut out = 0u64;
+    call_host(|err| unsafe { sift_check_divide(value, scale, &mut out, err) })?;
+    Ok(out)
+}
+pub(super) fn check_output_info(oid: i32) -> TestResult<u32> {
+    let mut out = 0u64;
+    call_host(|err| unsafe { sift_check_output_info(oid, &mut out, err) })?;
+    Ok(out as u32)
+}
+pub(super) fn check_mcxt_create() -> TestResult<*mut HostMemCtx> {
+    let mut ctx = ptr::null_mut();
+    call_host(|err| unsafe {
+        sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(
+            sift_pg_base::pg::mcxt_current(),
+            c"sift test ctx".as_ptr(),
+            &mut ctx,
+            err,
+        )
+    })?;
+    Ok(ctx)
+}
+pub(super) fn check_mcxt_delete(ctx: *mut HostMemCtx) -> TestResult<()> {
+    call_host(|err| unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_delete(ctx, err) })
+}
+pub(super) fn check_zone() -> TestResult<*mut ZoneOff> {
+    let mut out = ptr::null_mut();
+    call_host(|err| unsafe { sift_check_zone(&mut out, err) })?;
+    Ok(out)
+}
+pub(super) fn check_explain(
+    verbose: bool,
+    json: bool,
+    stats: *mut SiftAggExplainStats,
+    workers: i32,
+) -> TestResult<String> {
+    let mut out = ptr::null_mut();
+    call_host(|err| unsafe { sift_check_explain(verbose, json, stats, workers, &mut out, err) })?;
+    Ok(unsafe { sift_pg_base::cstr::cstr_lossy(out).into_owned() })
+}
+pub(super) fn check_workers(
+    input: *mut SiftCostInputs,
+    rows: f64,
+    parallel: bool,
+    force: bool,
+    max_workers: i32,
+) -> TestResult<(i32, f64, f64)> {
+    let (mut workers, mut startup, mut total) = (0i32, 0.0f64, 0.0f64);
+    call_host(|err| unsafe {
+        sift_check_workers(
+            input,
+            rows,
+            parallel,
+            force,
+            max_workers,
+            &mut workers,
+            &mut startup,
+            &mut total,
+            err,
+        )
+    })?;
+    Ok((workers, startup, total))
+}
+pub(super) fn check_group(spec: *mut SiftAggSpec) -> TestResult<*mut SiftAggGroup> {
+    let mut out = ptr::null_mut();
+    call_host(|err| unsafe { sift_check_group(spec, &mut out, err) })?;
+    Ok(out)
+}
+pub(super) fn check_eval(
+    prog: *mut SiftVexprProg,
+    input: *mut SiftVexprIn,
+    mask: *mut u64,
+    count: i32,
+    out: *mut SiftVexprOut,
+) -> TestResult<*mut SiftVexprCtx> {
+    let mut ctx = ptr::null_mut();
+    call_host(|err| unsafe { sift_check_eval(prog, input, mask, count, out, &mut ctx, err) })?;
+    Ok(ctx)
+}
+pub(super) fn check_free(ctx: *mut SiftVexprCtx) -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_free(ctx, err) })
+}
+pub(super) fn check_launch(
+    workers: i32,
+    coord_size: u64,
+    bytes: u64,
+    chunks: u64,
+    parts: i64,
+    batch: i64,
+    data: *mut u8,
+) -> TestResult<(*mut ParallelContext, *mut SiftParCoord, *mut c_void, i32)> {
+    let (mut ctx, mut shared, mut queues, mut launched) =
+        (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0i32);
+    call_host(|err| unsafe {
+        sift_check_launch(
+            workers,
+            coord_size,
+            bytes,
+            chunks,
+            parts,
+            batch,
+            data,
+            &mut ctx,
+            &mut shared,
+            &mut queues,
+            &mut launched,
+            err,
+        )
+    })?;
+    Ok((ctx, shared.cast(), queues, launched))
+}
+pub(super) fn check_finish(
+    ctx: *mut ParallelContext,
+    coord: *mut SiftParCoord,
+) -> TestResult<(u64, u64, u64, i64, i64)> {
+    let (mut rows, mut groups, mut chunks, mut parts, mut spills) = (0, 0, 0, 0, 0);
+    call_host(|err| unsafe {
+        sift_check_finish(
+            ctx,
+            coord,
+            &mut rows,
+            &mut groups,
+            &mut chunks,
+            &mut parts,
+            &mut spills,
+            err,
+        )
+    })?;
+    Ok((rows, groups, chunks, parts, spills))
+}
+pub(super) fn check_attach(
+    seg: *mut c_void,
+    toc: *mut c_void,
+) -> TestResult<(*mut SiftParCoord, *mut c_void, u64)> {
+    let (mut coord, mut data, mut queue) = (ptr::null_mut(), ptr::null_mut(), 0u64);
+    call_host(|err| unsafe {
+        sift_check_attach(seg, toc, &mut coord, &mut data, &mut queue, err)
+    })?;
+    Ok((coord, data, queue))
+}
+pub(super) fn check_detach(queue: u64) -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_detach(queue, err) })
+}
+pub(super) fn check_drain(
+    queues: *mut c_void,
+    workers: i32,
+    consume: *mut c_void,
+    ctx: *mut c_void,
+) -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_drain(queues, workers, consume, ctx, err) })
+}
+pub(super) fn check_rows_scanned(coord: *mut SiftParCoord, count: u64) {
+    let _ = unsafe { sift_check_rows_scanned(coord, count) };
+}
+pub(super) fn check_groups_out(coord: *mut SiftParCoord, count: u64) {
+    let _ = unsafe { sift_check_groups_out(coord, count) };
+}
+pub(super) fn check_store(oid: u32, table: bool) -> TestResult<*mut SiftStoreOps> {
+    let mut out = ptr::null_mut();
+    call_host(|err| unsafe { sift_check_store(u64::from(oid), table, &mut out, err) })?;
+    Ok(out)
+}
+pub(super) fn check_input(oid: u32, table: bool, input: *mut SiftAggInput) -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_input(u64::from(oid), table, input, err) })
+}
+pub(super) fn check_estate() -> TestResult<(*mut PgExecutorState, *mut HostMemCtx)> {
+    let (mut es, mut old) = (ptr::null_mut(), ptr::null_mut());
+    call_host(|err| unsafe { sift_check_estate(&mut es, &mut old, err) })?;
+    Ok((es, old))
+}
+pub(super) fn check_free_estate(es: *mut PgExecutorState) -> TestResult<()> {
+    unsafe { pg_try_call(|| sift_pg_base::pg::externs::FreeExecutorState(es)) }
+}
+pub(super) fn check_qual(
+    oid: u32,
+    value: i64,
+    att: i32,
+    input: *mut SiftAggInput,
+    expr: *mut SiftAggVexpr,
+) -> TestResult<bool> {
+    let mut ok = false;
+    call_host(|err| unsafe {
+        sift_check_qual(u64::from(oid), value, att, input, expr, &mut ok, err)
+    })?;
+    Ok(ok)
+}
+pub(super) fn check_bind(input: *mut SiftAggInput, es: *mut PgExecutorState) -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_bind(input, es, err) })
+}
+pub(super) fn check_connect() -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_connect(err) })
+}
+pub(super) fn check_disconnect() -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_disconnect(err) })
+}
+pub(super) fn check_hooks(remove: bool) -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_hooks(remove, err) })
+}
+pub(super) fn check_restore() -> TestResult<()> {
+    call_host(|err| unsafe { sift_check_restore(err) })
+}
+pub(super) fn check_execute(sql: *mut c_char) -> TestResult<(u64, i32)> {
+    let (mut rows, mut cols) = (0u64, 0i32);
+    call_host(|err| unsafe { sift_check_execute(sql, &mut rows, &mut cols, err) })?;
+    Ok((rows, cols))
+}
+pub(super) fn check_value(row: u64, col: i32) -> TestResult<*mut c_char> {
+    let mut out = ptr::null_mut();
+    call_host(|err| unsafe { sift_check_value(row, col, &mut out, err) })?;
+    Ok(out)
+}
+pub(super) fn check_rls(sql: *mut c_char) -> TestResult<bool> {
+    let mut out = false;
+    call_host(|err| unsafe { sift_check_rls(sql, &mut out, err) })?;
+    Ok(out)
+}
+pub(super) fn check_rows(
+    oid: u32,
+    ctx: *mut HostMemCtx,
+    es: *mut PgExecutorState,
+    atts: *mut i16,
+) -> TestResult<(*mut PgTupleDesc, *mut HeapTupleData, u64)> {
+    let (mut desc, mut count, mut rows, mut len) = (ptr::null_mut(), 0i32, ptr::null_mut(), 0u64);
+    call_host(|err| unsafe {
+        sift_check_rows(
+            u64::from(oid),
+            ctx,
+            es,
+            atts,
+            &mut desc,
+            &mut count,
+            &mut rows,
+            &mut len,
+            err,
+        )
+    })?;
+    Ok((desc, rows, len))
+}
+pub(super) fn check_attribute(
+    tuple: *mut HeapTupleData,
+    att: i32,
+    desc: *mut PgTupleDesc,
+) -> TestResult<Option<u64>> {
+    let (mut isnull, mut val) = (false, 0u64);
+    call_host(|err| unsafe { sift_check_attribute(tuple, att, desc, &mut isnull, &mut val, err) })?;
+    Ok((!isnull).then_some(val))
+}
+pub(super) fn check_filter(
+    oid: u32,
+    sql: *mut c_char,
+    value: u64,
+    isnull: bool,
+    input: *mut SiftAggInput,
+    expr: *mut SiftAggVexpr,
+) -> TestResult<(i32, bool)> {
+    let (mut att, mut ok) = (0i32, false);
+    call_host(|err| unsafe {
+        sift_check_filter(
+            u64::from(oid),
+            sql,
+            value,
+            isnull,
+            input,
+            expr,
+            &mut att,
+            &mut ok,
+            err,
+        )
+    })?;
+    Ok((att, ok))
+}
+pub(super) fn check_upper(
+    mask: i32,
+    root: *mut HostPlannerInfo,
+    stage: i64,
+    input: *mut HostRelOptInfo,
+    output: *mut HostRelOptInfo,
+    extra: *mut c_void,
+) {
+    let _ =
+        call_host(|err| unsafe { sift_check_upper(mask, root, stage, input, output, extra, err) });
+}
+pub(super) fn check_rel(
+    mask: i32,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
+    rte: *mut RangeTblEntry,
+    id: u64,
+) -> TestResult<(i64, i64, f64, f64, bool, bool)> {
+    let (mut preds, mut rest, mut before, mut after, mut ok, mut found) =
+        (0, 0, 0.0, 0.0, false, false);
+    call_host(|err| unsafe {
+        sift_check_rel(
+            mask,
+            root,
+            rel,
+            rte,
+            id,
+            &mut preds,
+            &mut rest,
+            &mut before,
+            &mut after,
+            &mut ok,
+            &mut found,
+            err,
+        )
+    })?;
+    Ok((preds, rest, before, after, ok, found))
+}
+pub(super) fn check_guards() -> TestResult<i32> {
+    let mut out = 0i32;
+    call_host(|err| unsafe { sift_check_guards(&mut out, err) })?;
+    Ok(out)
 }
