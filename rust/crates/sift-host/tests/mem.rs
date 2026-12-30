@@ -1,5 +1,4 @@
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_alloc::ArenaFull;
 use sift_host::SiftError;
 
 #[test]
@@ -11,11 +10,10 @@ fn error_roundtrips_through_err_buf() {
     let decoded = SiftError::from_buf_text(SiftStatus::from_u32(eb.status), &eb);
     assert_eq!(decoded, err);
 
-    let full: SiftError = ArenaFull { requested: 64, remaining: 16 }.into();
-    full.write_text_to_buf(&mut eb);
-    assert_eq!(eb.arg0, 64);
-    assert_eq!(eb.arg1, 16);
-    assert_eq!(SiftError::from_buf_text(SiftStatus::from_u32(eb.status), &eb), full);
+    let arena = SiftError::arena_full(64, 16);
+    arena.write_text_to_buf(&mut eb);
+    assert_eq!((eb.arg0, eb.arg1), (64, 16));
+    assert_eq!(SiftError::from_buf_text(SiftStatus::from_u32(eb.status), &eb), arena);
 
     let sql_err = SiftError::host_sqlstate(0x0500_0005, "temporary file size exceeds \"temp_file_limit\" (3072kB)");
     sql_err.write_text_to_buf(&mut eb);

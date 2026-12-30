@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use sift_abi::{HostMemTracker, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
-use sift_alloc::{ArenaFull, BudgetClass, MemPressure};
+use sift_alloc::{BudgetClass, MemPressure};
 
 pub mod adaptive_pipeline;
 pub mod agg_abi_types;
@@ -415,14 +415,6 @@ impl SiftError {
         })
         .with_detail(eb.detail_str())
         .with_hint(eb.hint_str())
-    }
-}
-
-impl From<ArenaFull> for SiftError {
-    #[cold]
-    #[inline(never)]
-    fn from(e: ArenaFull) -> Self {
-        Self::arena_full(u32::try_from(e.requested).unwrap_or(u32::MAX), u32::try_from(e.remaining).unwrap_or(u32::MAX))
     }
 }
 
