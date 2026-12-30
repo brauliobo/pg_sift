@@ -260,13 +260,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
             }
         })();
         sift_f2as_pg_scan_errctx(ptr::null_mut(), errctx.as_mut_ptr().cast(), false);
-        match res {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = result_to_status(err, Err(e));
-                false
-            }
-        }
+        crate::common::or_err(err, res, false)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(s: *mut c_void, err: &mut SiftErrBuf) {

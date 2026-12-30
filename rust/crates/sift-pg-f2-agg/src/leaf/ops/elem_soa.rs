@@ -446,11 +446,13 @@ pub(crate) unsafe fn sift_f2e_pg_soa_finish_batch(
 ) -> Result<(), SiftError> {
     let pb_m = pb.cast_mut();
     let mut a0 = leaf::preaggregate::Spec::new(pa, pb_m.cast());
-    pg_try(|eb| unsafe { a0.call(eb) })?;
     let mut a1 = leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_m.cast());
-    pg_try(|eb| unsafe { a1.call(eb) })?;
     let mut a2 = leaf::preaggregate::Vec::new(pa);
-    pg_try(|eb| unsafe { a2.call(eb) })?;
+    unsafe {
+        pg_try(|eb| a0.call(eb))?;
+        pg_try(|eb| a1.call(eb))?;
+        pg_try(|eb| a2.call(eb))?;
+    }
     let nk = a0.index1.max(0) as usize;
     let key_dim_p: *const c_int = a1.arg0.cast();
     let bin_out_p: *const *mut i64 = a2.arg8.cast();

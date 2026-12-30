@@ -263,13 +263,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(scan: *mut HostF2Scan, dir: c_int, err
             call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.cast(), s, t, &mut *eb))?;
             Ok(true)
         })();
-        match res {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = result_to_status(err, Err(e));
-                false
-            }
-        }
+        crate::common::or_err(err, res, false)
     }
 }
 pub(crate) unsafe fn scan_amendscan_impl(scan: *mut sift_abi::HostIndexScan, err: *mut SiftErrBuf) {
@@ -678,13 +672,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
                 )
             })
         })();
-        match res {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = result_to_status(err, Err(e));
-                false
-            }
-        }
+        crate::common::or_err(err, res, false)
     }
 }
 pub(crate) unsafe fn pa_zones_check_impl(

@@ -481,13 +481,7 @@ pub unsafe fn sift_r3_rs_pull_payload(
             if !pf::<*mut u8>(pull, OFF_TBL).is_null() {
                 pull_table_payload_impl(pull, i, at, len)
             } else {
-                match pull_index_payload_impl(pull, i, at, len) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        let _ = result_to_status(err, Err(e));
-                        ptr::null()
-                    }
-                }
+                crate::common::or_err(err, pull_index_payload_impl(pull, i, at, len), ptr::null())
             }
         })();
         finish_out(out, err, _res)
@@ -500,13 +494,7 @@ pub unsafe fn sift_r3_rs_pull_tag(p: *mut u8, i: c_int, row: u16, out: *mut u8, 
         let tag = if !pull_field::<*mut u8>(p.cast(), OFF_TBL).is_null() {
             pull_table_tag_impl(p, i, at)
         } else {
-            match pull_index_tag_impl(p, i, at) {
-                Ok(v) => v,
-                Err(e) => {
-                    let _ = result_to_status(err, Err(e));
-                    0
-                }
-            }
+            crate::common::or_err(err, pull_index_tag_impl(p, i, at), 0)
         };
         finish_out(out, err, tag)
     }

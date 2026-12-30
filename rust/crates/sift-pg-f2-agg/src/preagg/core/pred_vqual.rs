@@ -250,13 +250,7 @@ pub unsafe fn vqual_compile_inner(
     o: *const CSiftF2GranOffer,
     err: *mut sift_abi::SiftErrBuf,
 ) -> *mut CSiftPreaggVqual {
-    match unsafe { vqual_compile_res(spec, o) } {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = unsafe { crate::common::result_to_status(err, Err(e)) };
-            ptr::null_mut()
-        }
-    }
+    unsafe { crate::common::or_err(err, vqual_compile_res(spec, o), ptr::null_mut()) }
 }
 pub unsafe fn sift_agg_preagg_vqual_compile(
     spec: *const CSiftAggSpec,
