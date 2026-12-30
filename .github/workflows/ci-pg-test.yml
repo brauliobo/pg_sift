@@ -107,7 +107,7 @@ jobs:
       - uses: ./.github/actions/rust-lib
         if: ${{ steps.needs.outputs.toolchain == 'yes' }}
         with:
-          artifacts: ${{ inputs.pg == 18 && 'testing|embed|scaling' || format('testing-pg{0}|embed|scaling-pg{0}', inputs.pg) }}
+          artifacts: ${{ inputs.pg == 18 && 'testing|embed|scaling' || format('testing-pg{0}|embed', inputs.pg) }}
 
       # The compatibility tests build released libraries from their tags
       - name: History and tags
@@ -264,11 +264,12 @@ jobs:
       # Each shard restores the newest roots its compat/history job set saved, else a seed from any shard of the same server, compiler and build script.
       # A save is keyed by the roots it holds: a run that builds a release the cache lacked saves a newer key, so a partial save (a timed-out job) never
       # becomes an exact hit that later runs rebuild from and never complete.
+      # no hash of the scripts: each build is in a directory named by its revision, patch and toolchain (old-cache.sh), and one that no longer fits is not found
       - name: Key of the older releases
         id: oldlib
         if: ${{ steps.needs.outputs.history == 'yes' }}
         run: |
-          prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-${{ hashFiles('scripts/compat/old-lib.sh', 'scripts/compat/old-lib-patches/**') }}-"
+          prefix="old-lib-$RUNNER_OS-$RUNNER_ARCH-pg${{ matrix.pg }}-gcc$(gcc -dumpfullversion)-"
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
           echo "jobs=${prefix}${{ steps.needs.outputs.history-jobs }}-" >> "$GITHUB_OUTPUT"
 

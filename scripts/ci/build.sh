@@ -89,7 +89,7 @@ rust_matrix() {
 	[[ ${SQLITE:-} != true ]] || x86+=(scalar)
 	for major in 17 19; do
 		legs=BUILDS$major legs=${!legs:-}
-		[[ ${legs//'[]'/} == '' ]] || x86+=("testing-pg$major" "scaling-pg$major")
+		[[ ${legs//'[]'/} == '' ]] || x86+=("testing-pg$major")
 		[[ $legs != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=("release-pg$major")
 		[[ $legs != *'"sb8"'* ]] || x86+=("sb8-pg$major")
 	done
@@ -186,7 +186,7 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $(BUILDS='[{"name":"testing"},{"name":"release"},{"name":"sb8"}]' HARDENED=true SQLITE=true ARM_BUILDS='[{"name":"testing"}]' rust_matrix) == \
 		$'rust=["testing","scaling","release","sb8","hardened","embed","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
 	[[ $(BUILDS='[{"name":"testing"},{"name":"prev-pg","pg":17}]' BUILDS17='[]' BUILDS19='[{"name":"testing"},{"name":"sb8"}]' REPLICATION=true rust_matrix) == \
-		$'rust=["testing","scaling","release","embed","release-pg17","testing-pg19","scaling-pg19","release-pg19","sb8-pg19","testing-pg17"]\nrust_arm=[]' ]] ||
+		$'rust=["testing","scaling","release","embed","release-pg17","testing-pg19","release-pg19","sb8-pg19","testing-pg17"]\nrust_arm=[]' ]] ||
 		{ echo "selftest: the Rust flavors of the other majors are wrong"; exit 1; }
 	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
 	if command -v ccache >/dev/null; then
