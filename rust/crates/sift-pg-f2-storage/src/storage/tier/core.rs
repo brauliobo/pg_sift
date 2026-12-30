@@ -1,12 +1,15 @@
 pub use crate::f2::consts::SIFT_TIER_OK;
-use crate::f2::storage::common::host_palloc;
+pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND};
+use crate::f2::storage::common::host_palloc_slice;
 use core::ffi::c_char;
 use core::ptr;
 use sift_f2_tier::TierStatus;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
-pub use sift_f2_wire::tier_core_wire_types::{SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NO_CURL, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI, SiftTierPlanRangeC, SiftTierRawRangeC};
-pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND};
+pub use sift_f2_wire::tier_core_wire_types::{
+    SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NO_CURL,
+    SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI, SiftTierPlanRangeC, SiftTierRawRangeC,
+};
 /// C-ABI mirror of `SiftTierErr` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -37,23 +40,18 @@ pub fn map_tier_status(st: TierStatus) -> i32 {
 }
 pub unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str) -> i32 {
     if !err.is_null() {
-        let mut buf = [0u8; 224];
-        let b = msg.as_bytes();
-        let n = b.len().min(223);
-        buf[..n].copy_from_slice(&b[..n]);
-        unsafe {
-            (*err).code = code;
-            sift_pg_base::guard::copy_opt(
-                buf.as_ptr().cast::<c_char>(),
-                (*err).msg.as_mut_ptr(),
-                224,
-            );
+        let mut result = SiftTierErrC {
+            code,
+            msg: [0; 224],
+        };
+        for (dst, byte) in result.msg.iter_mut().zip(msg.bytes().take(223)) {
+            *dst = byte as c_char;
         }
+        unsafe { err.write(result) };
     }
     code
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len: usize) -> u32 {
+pub unsafe fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len: usize) -> u32 {
     if len == 0 || data.is_null() {
         return crc;
     }
@@ -61,39 +59,31 @@ pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len:
     crc32c_extend(crc, bytes)
 }
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */
-pub unsafe fn sift_tier_plan_ranges(
+pub fn sift_tier_plan_ranges(
     input: &[SiftTierRawRangeC],
     nin: i32,
     out: &mut *mut SiftTierPlanRangeC,
 ) -> i32 {
-    unsafe {
-        *out = ptr::null_mut();
-        if nin <= 0 || input.is_empty() {
-            return 0;
-        }
-        let raw_c = input;
-        let raw: Vec<RawRange> = raw_c.iter().map(|r| RawRange::new(r.off, r.len)).collect();
-        let plan = PrefetchPlan::plan_default(&raw);
-        if plan.ranges.is_empty() {
-            return 0;
-        }
-        let bytes = plan.ranges.len() * core::mem::size_of::<SiftTierPlanRangeC>();
-        let dst = host_palloc(bytes, false).cast::<SiftTierPlanRangeC>();
-        if dst.is_null() {
-            return 0;
-        }
-        for (i, r) in plan.ranges.iter().enumerate() {
-            ptr::write(
-                dst.add(i),
-                SiftTierPlanRangeC {
-                    off: r.off,
-                    len: r.len,
-                    useful_bytes: r.useful_bytes,
-                    gap_bytes: r.gap_bytes,
-                },
-            );
-        }
-        *out = dst;
-        plan.ranges.len() as i32
+    *out = ptr::null_mut();
+    if nin <= 0 || input.is_empty() {
+        return 0;
+    }
+    let raw: Vec<_> = input.iter().map(|r| RawRange::new(r.off, r.len)).collect();
+    let plan = PrefetchPlan::plan_default(&raw);
+    let ranges: Vec<_> = plan
+        .ranges
+        .into_iter()
+        .map(|r| SiftTierPlanRangeC {
+            off: r.off,
+            len: r.len,
+            useful_bytes: r.useful_bytes,
+            gap_bytes: r.gap_bytes,
+        })
+        .collect();
+    *out = host_palloc_slice(&ranges);
+    if out.is_null() {
+        0
+    } else {
+        ranges.len() as i32
     }
 }

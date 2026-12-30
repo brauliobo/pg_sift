@@ -8,29 +8,21 @@ use crate::f2::storage::tier::obj::{
 };
 use core::ffi::c_void;
 use core::ptr;
+use sift_f2_tier::TierError;
 use sift_f2_tier::obj::{
     ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root,
     ranges_cover,
 };
 use sift_f2_tier::wire::{RemoteFooter, RemotePartHeader, RemoteRange};
-unsafe fn publish_opt_converted<S, T: Copy + From<S>>(
-    src: Vec<S>,
-    dst: *mut *mut T,
-    err: *mut SiftTierErrC,
-) -> i32 {
-    unsafe {
-        if src.is_empty() || dst.is_null() {
-            return SIFT_TIER_OK;
-        }
-        let converted: Vec<T> = src.into_iter().map(T::from).collect();
-        let out = host_palloc_slice(&converted);
-        if out.is_null() {
-            return write_tier_err(err, SIFT_TIER_E_ARG, "out of memory");
-        }
-        *dst = out;
-        SIFT_TIER_OK
+
+fn copy_items<T: Copy>(items: &[T]) -> Result<*mut T, TierError> {
+    let out = host_palloc_slice(items);
+    if !items.is_empty() && out.is_null() {
+        return Err(TierError::arg("out of memory"));
     }
+    Ok(out)
 }
+
 pub unsafe fn sift_tier_obj_parse_header(
     buf: *const u8,
     hdr: *mut SiftRemotePartHeaderC,
@@ -44,7 +36,7 @@ pub unsafe fn sift_tier_obj_parse_header(
         sift_pg_base::guard::copy_opt(raw.as_ptr(), hdr.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
         match parse_header(raw) {
             Ok(parsed) => {
-                ptr::write(hdr, SiftRemotePartHeaderC::from(parsed));
+                ptr::write(hdr, parsed);
                 SIFT_TIER_OK
             }
             Err(e) => write_tier_err(err, map_tier_status(e.status), &e.msg),
@@ -61,21 +53,11 @@ pub unsafe fn sift_tier_obj_parse_tail(
         if tail.is_null() || ranges.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null tail argument");
         }
-        let h = RemotePartHeader::from(&*hdr);
-        let tail_len = (h.nranges as usize) * RemoteRange::WIRE_SIZE + RemoteFooter::WIRE_SIZE;
+        let tail_len = (hdr.nranges as usize) * RemoteRange::WIRE_SIZE + RemoteFooter::WIRE_SIZE;
         let tail_bytes = sift_pg_base::guard::opt_slice(tail.cast::<u8>(), tail_len);
         *ranges = ptr::null_mut();
-        match parse_base_tail(&h, tail_bytes) {
-            Ok(parsed) => {
-                if parsed.is_empty() {
-                    return SIFT_TIER_OK;
-                }
-                let converted: Vec<SiftRemoteRangeC> =
-                    parsed.into_iter().map(SiftRemoteRangeC::from).collect();
-                let out = host_palloc_slice(&converted);
-                if out.is_null() {
-                    return write_tier_err(err, SIFT_TIER_E_ARG, "out of memory");
-                }
+        match parse_base_tail(hdr, tail_bytes).and_then(|items| copy_items(&items)) {
+            Ok(out) => {
                 *ranges = out;
                 SIFT_TIER_OK
             }
@@ -112,15 +94,22 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
                 return write_tier_err(err, map_tier_status(e.status), &e.msg);
             }
         };
-        ptr::write(hdr, SiftRemotePartHeaderC::from(parsed.header));
-        ptr::write(rmeta, SiftRemoteRootMetaC::from(parsed.root_meta));
-        let st = publish_opt_converted(parsed.inline_ranges, inline_ranges, err);
-        if st != SIFT_TIER_OK {
-            return st;
+        hdr.write(parsed.header);
+        rmeta.write(SiftRemoteRootMetaC {
+            pad: 0,
+            ..parsed.root_meta
+        });
+        if !inline_ranges.is_null() {
+            match copy_items(&parsed.inline_ranges) {
+                Ok(out) => inline_ranges.write(out),
+                Err(e) => return write_tier_err(err, map_tier_status(e.status), &e.msg),
+            }
         }
-        let st = publish_opt_converted(parsed.root_entries, root_entries, err);
-        if st != SIFT_TIER_OK {
-            return st;
+        if !root_entries.is_null() {
+            match copy_items(&parsed.root_entries) {
+                Ok(out) => root_entries.write(out),
+                Err(e) => return write_tier_err(err, map_tier_status(e.status), &e.msg),
+            }
         }
         let img_ptr = host_palloc_copy(&parsed.image);
         if img_ptr.is_null() {
@@ -130,21 +119,12 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
         SIFT_TIER_OK
     }
 }
-unsafe fn publish_idx_items<S, T: Copy + From<S>>(
-    src: Vec<S>,
-    nentries: *mut u32,
-    items_out: &mut *mut c_void,
-    err: *mut SiftTierErrC,
-) -> i32 {
-    unsafe {
-        let count = src.len() as u32;
-        let mut out: *mut T = ptr::null_mut();
-        let st = publish_opt_converted(src, &mut out, err);
-        if st == SIFT_TIER_OK {
-            *nentries = count;
-            *items_out = out.cast();
+fn index_items(block: ParsedV2IdxBlock) -> Result<(u32, *mut c_void), TierError> {
+    match block {
+        ParsedV2IdxBlock::Leaf(ranges) => Ok((ranges.len() as u32, copy_items(&ranges)?.cast())),
+        ParsedV2IdxBlock::Interior(entries) => {
+            Ok((entries.len() as u32, copy_items(&entries)?.cast()))
         }
-        st
     }
 }
 
@@ -165,24 +145,16 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
             return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 idx block argument");
         }
         let raw = sift_pg_base::guard::opt_slice(buf.cast::<u8>(), len as usize);
-        match parse_v2_idx_block(raw, expected_level, expected_crc, stream_len) {
-            Ok(ParsedV2IdxBlock::Leaf(ranges)) => {
-                publish_idx_items::<_, SiftRemoteRangeC>(ranges, nentries, items_out, err)
-            }
-            Ok(ParsedV2IdxBlock::Interior(entries)) => {
-                publish_idx_items::<_, SiftRemoteIdxEntryC>(entries, nentries, items_out, err)
+        match parse_v2_idx_block(raw, expected_level, expected_crc, stream_len)
+            .and_then(index_items)
+        {
+            Ok((count, items)) => {
+                *nentries = count;
+                *items_out = items;
+                SIFT_TIER_OK
             }
             Err(e) => write_tier_err(err, map_tier_status(e.status), &e.msg),
         }
-    }
-}
-fn wire_range(r: &SiftRemoteRangeC) -> RemoteRange {
-    RemoteRange {
-        col: r.col,
-        granule: r.granule,
-        off: r.off,
-        len: r.len,
-        crc32c: r.crc32c,
     }
 }
 pub fn sift_tier_ranges_cover(
@@ -196,9 +168,7 @@ pub fn sift_tier_ranges_cover(
         *first = 0;
         return 0;
     }
-    let raw = ranges;
-    let wire: Vec<RemoteRange> = raw.iter().map(wire_range).collect();
-    let (start, count) = ranges_cover(&wire, off, len);
+    let (start, count) = ranges_cover(ranges, off, len);
     *first = start as u32;
     count as u32
 }

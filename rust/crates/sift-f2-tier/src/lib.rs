@@ -38,6 +38,7 @@ pub mod fc_shm;
 pub mod maint;
 pub mod nvmeseg;
 pub mod obj;
+pub mod writer;
 pub mod policy;
 pub mod prefetch;
 pub mod refs_cache;

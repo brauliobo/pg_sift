@@ -39,7 +39,11 @@ pub fn v2_index_plan(nranges: u32) -> (u16, u64, u32) {
 
 pub(crate) use sift_abi::bytes::range_within;
 
-fn validate_ranges(ranges: &[RemoteRange], stream_len: u64, as_corrupt: bool) -> TierResult<()> {
+pub(crate) fn validate_ranges(
+    ranges: &[RemoteRange],
+    stream_len: u64,
+    as_corrupt: bool,
+) -> TierResult<()> {
     let mut end = 0u64;
     for (i, r) in ranges.iter().enumerate() {
         if r.len == 0
@@ -47,13 +51,14 @@ fn validate_ranges(ranges: &[RemoteRange], stream_len: u64, as_corrupt: bool) ->
             || r.off < end
             || !range_within(r.off, u64::from(r.len), stream_len)
         {
-            let msg = format!(
-                "range {i} of the object is empty, oversized, overlaps, or lies outside its stream"
-            );
             return Err(if as_corrupt {
-                TierError::corrupt(msg)
+                TierError::corrupt(format!(
+                    "range {i} of the object is empty, oversized, overlaps, or lies outside its stream"
+                ))
             } else {
-                TierError::arg(msg)
+                TierError::arg(format!(
+                    "range {i} of the part is empty, longer than a read run, overlaps the one before or ends past the stream"
+                ))
             });
         }
         end = r.end();

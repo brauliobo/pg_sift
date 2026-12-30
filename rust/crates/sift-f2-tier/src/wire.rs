@@ -159,6 +159,7 @@ impl TierPartRef {
 
 /// 64-byte `.siftpart` header (`SiftRemotePartHeader`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(C)]
 pub struct RemotePartHeader {
     pub magic: u32,
     pub version: u16,
@@ -204,6 +205,7 @@ impl RemotePartHeader {
 
 /// 24-byte checksummed stream range (`SiftRemoteRange`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(C)]
 pub struct RemoteRange {
     pub col: u32,
     pub granule: u32,
@@ -245,6 +247,7 @@ sift_f2_wire::impl_seq_wire_codec!(tier RemoteFooter, 16, {
 
 /// 32-byte v2 hierarchical index entry (`SiftRemoteIdxEntry`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(C)]
 pub struct RemoteIdxEntry {
     pub first_off: u64,
     pub last_end: u64,
@@ -281,6 +284,7 @@ sift_f2_wire::impl_seq_wire_codec!(tier RemoteIdxBlockHdr, 16, {
 
 /// 32-byte v2 root metadata header (`SiftRemoteRootMeta`, magic `"SFR2"`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[repr(C)]
 pub struct RemoteRootMeta {
     pub magic: u32,
     pub index_levels: u16,
