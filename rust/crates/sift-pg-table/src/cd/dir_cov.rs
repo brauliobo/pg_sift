@@ -8,59 +8,8 @@ use sift_abi::SIFT_RS_BLCKSZ;
 use sift_pg_base::c::sift_host_stringinfo_len;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f2::col_delta::dir_cov;
-use sift_table_f2::col_delta::dir_cov::{CdCovItem, DIR_ENTRY_SIZE};
-/// C-ABI layout matching `SiftParCdViewHdr` (`src/table/f2/col_delta/ffi.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftParCdViewHdr {
-    pub magic: u32,
-    pub nentries: u32,
-    pub ncov: u32,
-    pub flags: u32,
-}
-const _: () = assert!(size_of::<CSiftParCdViewHdr>() == 16);
-impl CdCovItem for CSiftCdCoverage {
-    #[inline]
-    fn part_gen(self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn word_no(self) -> u32 {
-        self.word_no
-    }
-    #[inline]
-    fn page_ordinal(self) -> u16 {
-        self.page_ordinal
-    }
-    #[inline]
-    fn flags(self) -> u16 {
-        self.flags
-    }
-    #[inline]
-    fn granules(self) -> u64 {
-        self.granules
-    }
-    #[inline]
-    fn set_granules(&mut self, granules: u64) {
-        self.granules = granules;
-    }
-    #[inline]
-    fn from_parts(
-        part_gen: u64,
-        word_no: u32,
-        page_ordinal: u16,
-        flags: u16,
-        granules: u64,
-    ) -> Self {
-        Self {
-            part_gen,
-            word_no,
-            page_ordinal,
-            flags,
-            granules,
-        }
-    }
-}
+use sift_table_f2::col_delta::dir_cov::DIR_ENTRY_SIZE;
+pub use sift_table_f2::col_delta_abi::CSiftParCdViewHdr;
 pub fn sift_cddir_cov_sort_merge(cov: &mut [CSiftCdCoverage]) -> u32 {
     dir_cov::cov_sort_merge(cov) as u32
 }

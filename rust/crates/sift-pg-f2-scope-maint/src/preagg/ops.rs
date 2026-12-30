@@ -9,39 +9,7 @@ use sift_f2_preagg::merge_plan::{
 };
 pub use sift_pg_f2_storage::host::SiftPartDictC;
 const _: () = assert!(size_of::<SiftPartDictC>() == 40);
-/// C-ABI mirror of `SiftCompactLineageGran` in `src/col/f2/f2.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCompactLineageGranC {
-    pub src_idx: u32,
-    pub src_granule: u32,
-    pub flags: u32,
-    pub reserved: u32,
-}
-const _: () = assert!(size_of::<SiftCompactLineageGranC>() == 16);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggRangeC {
-    pub first: u32,
-    pub ngranules: u32,
-    pub granule_rows: u32,
-    pub flags: u32,
-    pub format_flags: u32,
-    pub _pad0: u32,
-    pub rows: u64,
-    pub len: u64,
-    pub buffer_offset: u64,
-}
-const _: () = assert!(size_of::<SiftPreaggRangeC>() == 48);
-#[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
-pub struct SiftWriteRangesPlanC {
-    pub whole_ngranules: u32,
-    pub whole_flags: u32,
-    pub complete: bool,
-    pub part_partials: bool,
-    pub should_merge: bool,
-}
+pub use sift_f2_preagg::ops_abi_types::{SiftCompactLineageGranC, SiftPreaggRangeC, SiftWriteRangesPlanC};
 #[inline]
 fn part_dict_entries(d: &SiftPartDictC) -> Vec<&[u8]> {
     let n = d.n as usize;

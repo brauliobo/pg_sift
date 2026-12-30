@@ -45,17 +45,7 @@ pub fn sift_rs_un_numeric_f8_needs_tiebreak(fv: f64) -> bool {
 pub fn sift_rs_un_numeric_f8_tiebreak(fv: f64, cmp: i32) -> f64 {
     numeric_f8_tiebreak(fv, cmp)
 }
-#[derive(Debug)]
-pub struct SiftRsUnTestDimOuterHdrOkArgs {
-    pub md: i32,
-    pub nmain: i32,
-    pub dim_rels_len: i32,
-    pub mode: u32,
-    pub first_row: bool,
-    pub probed: bool,
-    pub has_on: bool,
-    pub nkeys: i32,
-}
+pub use sift_agg_exec::unnest_join_wire_types::{SiftRsUnTestDimOuterHdrOkArgs, SiftRsUnTestDimOuterKeyOkArgs};
 pub fn sift_rs_un_test_dim_outer_hdr_ok(
     SiftRsUnTestDimOuterHdrOkArgs {
         md,
@@ -78,18 +68,6 @@ pub fn sift_rs_un_test_dim_outer_hdr_ok(
         has_on,
         nkeys,
     )
-}
-#[derive(Debug)]
-pub struct SiftRsUnTestDimOuterKeyOkArgs {
-    pub kx: i32,
-    pub kres: i32,
-    pub fsrc: u32,
-    pub fatt: i32,
-    pub fatt_is_json: bool,
-    pub ftype: u32,
-    pub has_relid: bool,
-    pub kvarno: u32,
-    pub kvarno_in_drel: bool,
 }
 pub fn sift_rs_un_test_dim_outer_key_ok(
     SiftRsUnTestDimOuterKeyOkArgs {

@@ -12,24 +12,7 @@ use sift_agg_two::plan::{
     two_guard_blocks_dim, two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim,
     two_plan_header_ok,
 };
-/// C-ABI mirror of `TwoGenKeyMeta` (`src/agg/two/cost.c`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTwoGenKeyMeta {
-    pub is_generic: bool,
-    pub is_text: bool,
-    pub typbyval: bool,
-    pub avg_width: i32,
-}
-/// C-ABI mirror of `TwoSummaryMemo` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTwoSummaryMemo {
-    pub oid: [u32; 32],
-    pub share: [f64; 32],
-    pub read_cost: [f64; 32],
-    pub n: c_int,
-}
+pub use sift_agg_exec::two_plan_bridges_wire_types::{CTwoGenKeyMeta, CTwoSummaryMemo};
 type DimCompatCb = unsafe fn(*mut c_void, c_int, c_int) -> bool;
 pub fn sift_rs_two_gen_fits_generic(
     keyed_sets: c_int,

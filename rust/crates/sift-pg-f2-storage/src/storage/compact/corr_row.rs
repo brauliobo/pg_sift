@@ -11,40 +11,8 @@ const SIFT_XFORM_CORR_PREAGG_ADD: u16 = 5;
 const SIFT_XFORM_CORR_F_DV: u16 = 1;
 const SIFT_XFORM_CORR_F_CD: u16 = 2;
 const SIFT_XFORM_F_COMPLETE_CORR: u16 = 64;
-const SIFT_CORR_VAL_NULL: u8 = 1;
-const SIFT_CORR_VAL_GROUP: u8 = 2;
-const SIFT_CORR_VAL_CHILD: u8 = 4;
-const SIFT_CORR_ROW_F_HAS_ELEMS: u16 = 1;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTransformCorrection {
-    pub consumer_identity: u64,
-    pub source_gen: u64,
-    pub src_granule: u32,
-    pub dst_idx: u16,
-    pub _pad0: u16,
-    pub dst_granule: u32,
-    pub kind: u16,
-    pub flags: u16,
-    pub payload_off: u32,
-    pub payload_len: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-struct CCorrRowHdr {
-    nvals: u16,
-    flags: u16,
-    str_bytes: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-struct CCorrVal {
-    leaf: u16,
-    kind: u8,
-    isnull: u8,
-    str_len: u32,
-    val: i64,
-}
+use sift_f2_compact::compact_corr_row_records::{CCorrRowHdr, CCorrVal, SIFT_CORR_ROW_F_HAS_ELEMS, SIFT_CORR_VAL_CHILD, SIFT_CORR_VAL_GROUP, SIFT_CORR_VAL_NULL};
+pub use sift_f2_compact::compact_corr_row_records::{CTransformCorrection};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CCorrRowBuf {

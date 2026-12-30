@@ -8,16 +8,7 @@ use sift_agg_vexpr::datebin::{
 };
 use sift_vec::VEC_LEN;
 use sift_vec::winvar::{winvar_f64_add, winvar_f64_final, winvar_int_add, winvar_int_final};
-/// C-ABI mirror of `SiftDateBin` in `src/agg/engine.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftDateBin {
-    pub stride_us: i64,
-    pub origin: i64,
-    pub date_source: bool,
-    pub out_date: bool,
-    pub stride_status: u32,
-}
+pub use sift_agg_exec::win_tseries_wire_types::{CSiftDateBin, CSiftU256, CSiftWinVarF64};
 use sift_f2_preagg::spec::calendar_trunc;
 pub unsafe fn sift_datebin_row(ts: i64, origin: i64, stride: i64, out: *mut i64) -> u32 {
     let Some(dst) = (unsafe { out.as_mut() }) else {
@@ -110,12 +101,6 @@ pub unsafe fn sift_datebin_batch_run(
         }
     }
 }
-/// C-ABI mirror of `SiftU256` (`src/agg/engine.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftU256 {
-    pub w: [u64; 4],
-}
 /// 8-byte aligned 128-bit integer (`SiftWinI128` / `SiftWinU128` in `x_var.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -139,14 +124,6 @@ impl CAlign8U128 {
     const fn from_i128(v: i128) -> Self {
         Self::from_u128(v as u128)
     }
-}
-/// C-ABI mirror of `SiftWinVarF64` (`src/agg/engine.h`, size 24, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWinVarF64 {
-    pub n: u64,
-    pub sx: f64,
-    pub sxx: f64,
 }
 /// C-ABI mirror of `SiftWinVarInt` (`src/agg/engine.h`).
 #[repr(C)]

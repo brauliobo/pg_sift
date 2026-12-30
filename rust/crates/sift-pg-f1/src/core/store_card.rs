@@ -96,14 +96,7 @@ pub struct SiftColZonesC {
     pub lo: *mut *mut i64,
     pub hi: *mut *mut i64,
 }
-/// C-ABI mirror of `SiftCardMcv` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCardMcvC {
-    pub val_or_hash: u64,
-    pub freq: f32,
-    pub flags: u32,
-}
+pub use sift_f1_store::core_store_card_wire_types::{SiftCardMcvC, SiftSampleGranuleC};
 /// C-ABI mirror of `SiftColCardStats` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -135,18 +128,6 @@ impl Default for SiftColCardStatsC {
     fn default() -> Self {
         FromZeros::new_zeroed()
     }
-}
-/// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSampleGranuleC {
-    pub part_idx: u32,
-    pub nrows: u16,
-    pub pad: u16,
-    pub weight: f32,
-    pub pad2: u32,
-    pub tid_min: u64,
-    pub tid_max: u64,
 }
 /// C-ABI mirror of `SiftCardStatsView` (`src/agg/ext.h`).
 #[repr(C)]

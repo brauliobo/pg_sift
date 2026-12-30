@@ -10,17 +10,7 @@ use sift_gpu::scan_exec::{
 use sift_gpu::scan_plan::GpuTopnCand;
 use sift_gpu::vk_types::SIFT_VK_RETRY_WORDS;
 use sift_host::SiftError;
-/// C-ABI mirror of `SiftGpuCand` (`src/agg/ext.h`, size 32).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftGpuCand {
-    pub key: i64,
-    pub isnull: bool,
-    pub part_id: u32,
-    pub part_gen: u64,
-    pub granule: u32,
-    pub row: u32,
-}
+pub use sift_gpu::gpu_scan_abi_types::{CGpuAccSlot, CGpuJobMeta, CSiftGpuCand};
 /// C-ABI mirror of `SiftGpuRun` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -98,29 +88,6 @@ pub struct CGpuPlanView {
     pub zmax: *const i64,
     pub zrange: *const bool,
     pub why: *const c_char,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CGpuJobMeta {
-    pub mode: u32,
-    pub finish: u32,
-    pub partial: bool,
-    pub nkeys: u32,
-    pub naggs: u32,
-    pub nops: u32,
-    pub npool: u32,
-    pub est_groups: u64,
-    pub tables: u64,
-    pub host_budget: u64,
-    pub dense_kmin: [i64; 2],
-    pub dense_span: [u32; 2],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CGpuAccSlot {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

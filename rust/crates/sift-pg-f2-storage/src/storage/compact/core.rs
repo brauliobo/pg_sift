@@ -328,18 +328,7 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
         out
     }
 }
-/// C-ABI mirror of `SiftCompactCut` in `src/col/f2/f2.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftCompactCut {
-    pub slot: c_int,
-    pub at: i64,
-    pub tier: bool,
-    pub epoch_kind: u32,
-    pub epoch_mult: u32,
-    pub time_unit: i64,
-}
-const _: () = assert!(core::mem::size_of::<SiftCompactCut>() == 40);
+pub use sift_f2_compact::compact_core_wire_types::{SiftCompactCut, SiftCompactL0Pressure};
 /// C-ABI mirror of `SiftCompactGroup` in `src/col/f2/f2.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -351,19 +340,6 @@ pub struct SiftCompactGroup {
     pub drain_l1: bool,
 }
 const _: () = assert!(core::mem::size_of::<SiftCompactGroup>() == 24);
-/// C-ABI mirror of `SiftCompactL0Pressure` in `src/col/f2/f2.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftCompactL0Pressure {
-    pub total_l0: u64,
-    pub npartitions: u32,
-    pub max_part_l0: u32,
-    pub partitions_with_pair: u32,
-    pub target_part_id: u64,
-    pub aggregate_crowded: bool,
-    pub partition_pressured: bool,
-}
-const _: () = assert!(core::mem::size_of::<SiftCompactL0Pressure>() == 40);
 #[inline]
 fn eff_limit(limit: unsafe extern "C" fn() -> i64, fallback: u64) -> u64 {
     let v = unsafe { limit() };

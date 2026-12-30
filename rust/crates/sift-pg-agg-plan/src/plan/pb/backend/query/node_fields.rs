@@ -178,11 +178,7 @@ pub fn window(p0: *mut sift_abi::PgNode) -> Window {
         options: fo as i64,
     }
 }
-#[derive(Clone, Copy, Debug)]
-pub struct WindowFunction {
-    pub function: u64,
-    pub reference: u64,
-}
+pub use sift_plan_ir::pb_backend_query_node_fields_wire_types::{AggCallInfo, RefuseCandInfo, WindowFunction};
 pub fn window_function(p0: *mut sift_abi::PgNode) -> WindowFunction {
     let wf = fd_get(p0, FD_WINDOWFUNC_WINFNOID);
     let wr = fd_get(p0, FD_WINDOWFUNC_WINREF);
@@ -308,14 +304,6 @@ pub fn set_tid_range(p0: *mut sift_abi::PgNode, lo: u64, hi: u64) {
     fd_set(p0, FD_SIFTAGGSPEC_TID_LO, lo);
     fd_set(p0, FD_SIFTAGGSPEC_TID_HI, hi);
 }
-#[derive(Clone, Copy, Debug, Default)]
-pub struct RefuseCandInfo {
-    pub index_oid: u64,
-    pub am_oid: u64,
-    pub ordinal: i64,
-    pub coverage: f64,
-    pub linked_ratio: f64,
-}
 pub fn refuse_cand_info(p0: *mut sift_abi::PgNode) -> RefuseCandInfo {
     let io_ = fd_get(p0, FD_SIFTREFUSALCANDIDATE_INDEXOID);
     let am = fd_get(p0, FD_SIFTREFUSALCANDIDATE_AMOID);
@@ -369,12 +357,6 @@ pub fn write_text_qual(
     fd_set(p0, FD_SIFTTEXTQUAL_SHAPE, shape);
     fd_set_ptr(p0, FD_SIFTTEXTQUAL_BYTES, p1);
     fd_set(p0, FD_SIFTTEXTQUAL_LEN, len & 0xFFFF_FFFF);
-}
-#[derive(Clone, Copy, Debug, Default)]
-pub struct AggCallInfo {
-    pub kind: u64,
-    pub arg_type: u64,
-    pub json_leaf: i64,
 }
 pub fn agg_call_info(p0: *mut sift_abi::PgNode) -> AggCallInfo {
     let k = fd_get(p0, FD_SIFTAGGCALL_KIND);

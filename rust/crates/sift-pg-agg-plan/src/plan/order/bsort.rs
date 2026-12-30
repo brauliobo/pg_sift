@@ -17,27 +17,10 @@ use sift_planner::sort_layout::{
     BSORT_EXACT_BLOCK, BSORT_INIT_ARENA, BSORT_INIT_ENTRIES, BSORT_K0_NULL_FLAG, BSORT_LEN_MASK,
     BSORT_TAPE_BYTES, bsort_bytes_cmp_slices, bsort_bytes_prefix_k0, bsort_clamp_budget, maxalign,
 };
-pub const BSORT_PHASE_GROW_RUN_BUFFER: u32 = 0;
-pub const BSORT_PHASE_RUN_ROOM: u32 = 1;
-pub const BSORT_PHASE_FINISH_RUN: u32 = 2;
-pub const BSORT_PHASE_WRITE_RUN_RECORD: u32 = 3;
-pub const BSORT_PHASE_SPILL_CURRENT_RUN: u32 = 4;
-pub const BSORT_PHASE_ROW_BUFFER: u32 = 5;
-pub const BSORT_PHASE_HEAP_INIT_RUNS: u32 = 6;
-pub const BSORT_PHASE_MERGE_GROUP: u32 = 7;
-pub const BSORT_PHASE_MATERIALIZE_RANDOM: u32 = 8;
-pub const BSORT_PHASE_MERGE_RUNS: u32 = 9;
-pub const BSORT_PHASE_READ_RANDOM_ROW: u32 = 10;
+pub use sift_plan_ir::order_bsort_wire_types::{BSORT_PHASE_FINISH_RUN, BSORT_PHASE_GROW_RUN_BUFFER, BSORT_PHASE_HEAP_INIT_RUNS, BSORT_PHASE_MATERIALIZE_RANDOM, BSORT_PHASE_MERGE_GROUP, BSORT_PHASE_MERGE_RUNS, BSORT_PHASE_READ_RANDOM_ROW, BSORT_PHASE_ROW_BUFFER, BSORT_PHASE_RUN_ROOM, BSORT_PHASE_SPILL_CURRENT_RUN, BSORT_PHASE_WRITE_RUN_RECORD, BsRandHdr};
 pub use sift_pg_agg_exec::shared::plan::order_bsort::{
     BsEntry, BsMergeRun, BsRandPos, BsRun, BsTape, CSiftBsStats, SiftBsRawCmp,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct BsRandHdr {
-    pub prev_fileno: i32,
-    pub len: u32,
-    pub prev_offset: i64,
-}
 pub use crate::plan::order::host::{
     sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell,
     sift_apc_bsort_clear_slot, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem,

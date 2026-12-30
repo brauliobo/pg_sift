@@ -35,60 +35,7 @@ pub use sift_pg_col::host::types::{
     SetsLeafC, SiftColFillC, SiftColSBRefC, SiftSectionRefC, SiftSegHeaderDataC, SuperHeaderC,
     VersUnitC, ZoneArraysC,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftMemTrackerC {
-    pub _head: [u64; 3],
-    pub budget: usize,
-    pub _tail: [u64; 10],
-}
-/// C-ABI mirror of `VersHeader` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct VersHeaderC {
-    pub magic: u32,
-    pub version: u32,
-    pub nsb: u32,
-    pub flags: u32,
-    pub min_xid: u32,
-    pub max_xid: u32,
-    pub blob_bytes: u64,
-}
-/// C-ABI mirror of `LstHeader` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct LstHeaderC {
-    pub magic: u32,
-    pub ncols: u32,
-    pub nsb: u32,
-    pub nsample: u32,
-    pub len: u64,
-}
-/// C-ABI mirror of `LstLeaf` (80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct LstLeafC {
-    pub nvals: f64,
-    pub nnull: f64,
-    pub sum: f64,
-    pub span: f64,
-    pub nzone: f64,
-    pub novf: f64,
-    pub min: i64,
-    pub max: i64,
-    pub sample_off: u64,
-    pub flags: u32,
-    pub pad: u32,
-}
-/// C-ABI mirror of `SetsHeader` / `RunsHeader` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SetsHeaderC {
-    pub magic: u32,
-    pub version: u32,
-    pub nleaves: u32,
-    pub nsb: u32,
-}
+pub use sift_f1_store::abi_bm_abi_types::{LstHeaderC, LstLeafC, SetsHeaderC, SiftMemTrackerC, VersHeaderC};
 pub use crate::core::mirror::{MirrorHeaderC, MirrorRangeC};
 pub type SiftColFirstUnitFn = Option<unsafe fn(*mut c_void, *const SiftColBatchC)>;
 const _: () = assert!(size_of::<SiftColSBRefC>() == 32);
@@ -98,14 +45,8 @@ const _: () = assert!(size_of::<SiftSectionRefC>() == 16);
 const _: () = assert!(size_of::<SiftSegHeaderDataC>() == 136);
 const _: () = assert!(offset_of!(SiftSegHeaderDataC, nextents) == 128);
 const _: () = assert!(SEG_HDR_EXTENTS_OFF == 132);
-const _: () = assert!(size_of::<SiftMemTrackerC>() == 112);
-const _: () = assert!(offset_of!(SiftMemTrackerC, budget) == 24);
-const _: () = assert!(size_of::<VersHeaderC>() == 32);
 const _: () = assert!(size_of::<VersUnitC>() == 32);
-const _: () = assert!(size_of::<LstHeaderC>() == 24);
-const _: () = assert!(size_of::<LstLeafC>() == 80);
 const _: () = assert!(size_of::<SuperHeaderC>() == 32);
-const _: () = assert!(size_of::<SetsHeaderC>() == 16);
 const _: () = assert!(size_of::<SetsLeafC>() == 24);
 const _: () = assert!(size_of::<MirrorHeaderC>() == 24);
 const _: () = assert!(size_of::<MirrorRangeC>() == 16);

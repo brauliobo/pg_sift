@@ -8,6 +8,24 @@
 //!
 //! 100% safe Rust (`#![forbid(unsafe_code)]`) with zero `f32::mul_add` / `f64::mul_add`.
 
+pub mod test_suites_records;
+pub mod test_store_records;
+pub mod two_plan_bridges_wire_types;
+pub mod two_bridge_wire_types;
+pub mod unnest_plan_wire_types;
+pub mod unnest_join_wire_types;
+pub mod abi_vec_wire_types;
+pub mod win_tseries_wire_types;
+pub mod win_stream_wire_types;
+pub mod win_plan_exports_wire_types;
+pub mod win_datebin_wire_types;
+pub mod filter_sip_wire_types;
+pub mod filter_periodic_wire_types;
+pub mod spill_rows_wire_types;
+pub mod par_exec_bridges_wire_types;
+pub mod f2_proj_abi_types;
+pub mod shared_plan_order_bsort_abi_types;
+pub mod shared_plan_ir_shape_refuse_abi_types;
 pub mod abi_consts;
 pub mod agg_tail;
 pub mod argext;
@@ -29,6 +47,7 @@ pub mod topn_scan;
 pub mod tseries_fast;
 pub mod unnest;
 pub mod win;
+pub mod win_datebin_calc;
 pub mod win_topn_abi_types;
 
 pub use sip::{

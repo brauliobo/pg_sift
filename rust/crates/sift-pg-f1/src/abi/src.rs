@@ -23,27 +23,10 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 pub use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
-pub const SIFT_F1_MAX_TEXT_TESTS: usize = 8;
+pub use sift_f1_store::abi_src_abi_types::{SIFT_F1_MAX_TEXT_TESTS, ScanKeyDataC, SiftColIndexStatsC, SiftRingC};
 pub const SIFT_TOMB_MEMO: usize = 4;
 pub const SIFT_F1_MAX_READ: usize =
     SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + SIFT_F1_MAX_ELEM_ARRAYS * (SIFT_F1_MAX_ELEM_COLS + 1);
-/// C-ABI mirror of `SiftColIndexStats` (`src/col/api/meta.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColIndexStatsC {
-    pub nrows: u64,
-    pub nsegments: u32,
-    pub nwbuf: u32,
-    pub wbuf_ovf: u32,
-    pub wbuf_jnull: u32,
-    pub wbuf_ovf_rows: u64,
-    pub bytes: u64,
-    pub nunits: u32,
-    pub keyed_frac: f64,
-    pub allvisible_frac: f64,
-    pub clean_frac: f64,
-    pub heap_pages: u32,
-}
 /// C-ABI mirror of `SiftDirSnapshot` (`src/core/f1/page.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -209,24 +192,6 @@ pub struct SiftAggSpecC {
     pub tid_lo: u64,
     pub tid_hi: u64,
     pub _tail: [u64; 4],
-}
-/// C-ABI mirror of PostgreSQL `ScanKeyData` (`access/skey.h`, 72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ScanKeyDataC {
-    pub sk_flags: c_int,
-    pub sk_attno: i16,
-    pub sk_strategy: u16,
-    pub sk_subtype: u32,
-    pub sk_collation: u32,
-    pub _sk_func: [u64; 6],
-    pub sk_argument: usize,
-}
-/// C-ABI mirror of `SiftRing` (`src/core/ring.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftRingC {
-    pub count: u32,
 }
 /// C-ABI mirror of `SiftTombMemo` (`src/core/f1/tomb/tomb.h`).
 #[repr(C)]

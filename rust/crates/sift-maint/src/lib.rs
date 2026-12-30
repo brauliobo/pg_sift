@@ -5,12 +5,19 @@
 //!
 //! Built entirely in `#![forbid(unsafe_code)]` Rust over `sift-shm` and `sift-quarantine`.
 
+pub mod crt_host_pg_syms_records;
+pub mod crt_reads_records;
+pub mod csys_sql_status_records;
+pub mod csys_sql_api_wire_types;
+pub mod maint_core_abi_types;
+pub mod maint_inspect_abi_types;
 pub mod cache_limit;
 pub mod crash;
 pub mod crash_fs;
 pub mod explain;
 pub mod format_ux;
 pub mod horizon;
+pub mod horizon_holds;
 pub mod horizon_ring;
 pub mod maint_shm_consts;
 pub mod maint_shm_types;
@@ -18,10 +25,12 @@ pub mod orch;
 pub mod pacer;
 pub mod pacer_telemetry;
 pub mod pick_alg;
+pub mod progress_abi_types;
 pub mod progress_consts;
 pub mod progress_fmt;
 pub mod sched;
 pub mod sched_abi_types;
+pub mod shm_defer;
 pub mod standby;
 pub mod step_acct;
 pub mod step_fsm;

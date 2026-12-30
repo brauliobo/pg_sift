@@ -35,28 +35,9 @@ pub struct CCardShmKey {
     pub pad: u8,
 }
 const _: () = assert!(size_of::<CCardShmKey>() == 80);
-/// C-ABI mirror of `SiftSampleGranule` (`src/agg/ext.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftSampleGranule {
-    pub part_idx: u32,
-    pub nrows: u16,
-    pub pad: u16,
-    pub weight: f32,
-    pub pad2: u32,
-    pub tid_min: u64,
-    pub tid_max: u64,
-}
+pub use sift_f2_agg::stats_card_shm_wire_types::{CSiftPlanCardPart, CSiftSampleGranule};
 use sift_abi::ffi::CSiftCardZone;
 use sift_abi::{HostRel, SiftErrBuf};
-/// C-ABI mirror of `SiftPlanCardPart` (`src/col/f2/meta.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPlanCardPart {
-    pub part_gen: u64,
-    pub header_blk: u32,
-    pub pad: u32,
-}
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CardShmData {

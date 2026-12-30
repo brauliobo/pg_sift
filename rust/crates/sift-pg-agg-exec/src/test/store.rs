@@ -23,18 +23,7 @@ use sift_abi::pg::{FLOAT4OID, INT2OID};
 use sift_pg_base::zero::FromZeros;
 use std::ffi::CString;
 use std::sync::Mutex;
-#[repr(C)]
-struct CStoreAtt {
-    attno: i16,
-    _pad0: i16,
-    typid: u32,
-    typmod: i32,
-    vec_type: u32,
-    scale: i16,
-    prec: i16,
-    is_wide: bool,
-    _pad1: [u8; 3],
-}
+use sift_agg_exec::test_store_records::{CStoreAtt, CStoreStats, CardResult};
 #[repr(C)]
 struct CStoreSchema {
     natts: c_int,
@@ -43,14 +32,6 @@ struct CStoreSchema {
     _rest: [u8; 48],
 }
 sift_pg_base::from_zeros!(CStoreSchema);
-#[repr(C)]
-#[derive(Default)]
-struct CStoreStats {
-    live_rows: f64,
-    stored_bytes: u64,
-    allvis_frac: f64,
-    _rest: [u8; 16],
-}
 #[repr(C)]
 struct CStoreOpsHead {
     name: *const c_char,
@@ -359,15 +340,6 @@ pub fn run_store_rows(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, b
     }
 }
 static BRIDGE_ENABLED: AtomicI32 = AtomicI32::new(0);
-#[derive(Copy, Clone, Default)]
-struct CardResult {
-    npreds: i32,
-    nrest: i32,
-    replaced: bool,
-    pg_rows: f64,
-    rows: f64,
-    calls: i32,
-}
 static CARD_RESULT: Mutex<CardResult> = Mutex::new(CardResult {
     npreds: 0,
     nrest: 0,

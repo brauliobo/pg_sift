@@ -152,18 +152,7 @@ pub(crate) fn write_tree(
         x.finish()
     }
 }
-#[derive(Default)]
-pub(crate) struct RootPeek {
-    pub qblocks: u64,
-    pub min_xid: u64,
-    pub qhead: u32,
-    pub struct_blocks: u64,
-    pub struct_head: u32,
-    pub root_lsn: u64,
-    pub has_fence: bool,
-    pub fence_epoch: u64,
-    pub fence_lsn: u64,
-}
+pub(crate) use sift_f2_manifest::manifest_fsm_tree_records::{RootPeek, StructHeadPeek};
 pub(crate) fn peek_root(rel: *mut sift_abi::HostRel) -> Result<RootPeek, SiftError> {
     let buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
     let root = buf.page;
@@ -195,15 +184,6 @@ pub(crate) fn peek_root(rel: *mut sift_abi::HostRel) -> Result<RootPeek, SiftErr
         }
     }
     Ok(out)
-}
-#[derive(Default)]
-pub(crate) struct StructHeadPeek {
-    pub floor: u64,
-    pub first_epoch: u64,
-    pub page_lsn: u64,
-    pub pflags: u16,
-    pub needs_wal_live: bool,
-    pub replayed: u64,
 }
 pub(crate) fn peek_struct_head(
     rel: *mut sift_abi::HostRel,

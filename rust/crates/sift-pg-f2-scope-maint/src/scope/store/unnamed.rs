@@ -124,12 +124,7 @@ pub unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel) {
     });
 }
 /* ---- xstats.c ---- */
-#[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
-pub struct CSiftXsCache {
-    pub hit: u64,
-    pub miss: u64,
-}
+pub use sift_f2_scope_store::store_unnamed_wire_types::{CParBgPolicyEnv, CSiftXsCache};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeExecStats {
@@ -391,19 +386,6 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
     }
 }
 /* ---- par_build.c ---- */
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CParBgPolicyEnv {
-    pub standalone: bool,
-    pub blocked: bool,
-    pub paced: bool,
-    pub max_parallel_maint: i32,
-    pub max_parallel: i32,
-    pub rel_pw: i32,
-    pub maint_async_enabled: bool,
-    pub diag_configured_max: i32,
-    pub diag_effective_max: i32,
-}
 use crate::scope::store::dj_rt::{
     sift_pg_par_bg_env as sift_f2b_hook_par_bg_env,
     sift_pg_par_maint_ok as sift_f2b_hook_par_maint_ok,

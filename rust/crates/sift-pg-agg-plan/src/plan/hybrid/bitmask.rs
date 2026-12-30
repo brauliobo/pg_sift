@@ -18,14 +18,7 @@ pub struct CSiftMatchKeys {
     pub word: c_int,
 }
 sift_pg_base::from_zeros!(CSiftMatchKeys);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CHybridRow {
-    pub key: u64,
-    pub score: f32,
-    pub value_at: usize,
-    pub need_heap: bool,
-}
+pub use sift_plan_ir::hybrid_bitmask_wire_types::{CHybridParTotals, CHybridRow};
 #[repr(C)]
 #[derive(Debug)]
 pub struct CHybridParHdr {
@@ -42,16 +35,6 @@ pub struct CHybridParHdr {
     pub rows_agg: AtomicU64,
     pub heap_vet_rows: AtomicU64,
     pub workers_ran: AtomicU64,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CHybridParTotals {
-    pub chunks: u64,
-    pub bridge_tids: u64,
-    pub grans_seen: u64,
-    pub grans_skipped: u64,
-    pub rows_agg: u64,
-    pub heap_vet_rows: u64,
-    pub workers_ran: u64,
 }
 #[inline]
 pub const fn sift_hybrid_tid_of_core(key: u64) -> CItemPointerData {

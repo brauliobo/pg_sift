@@ -1,7 +1,24 @@
 #![forbid(unsafe_code)]
 
+pub mod col_gorder_meta_records;
+pub mod leaf_page_smp_records;
+pub mod leaf_ddl_records;
+pub mod am_util_records;
+pub mod types_storage_wire_types;
+pub mod types_engine_wire_types;
+pub mod col_gorder_read_wire_types;
+pub mod leaf_dispatch_cd_wire_types;
+pub mod f2_leaf_wire_types;
+pub mod cd_dir_cov_pg_wire_types;
+pub mod common_wire_types;
+pub mod types_scan_layout_abi_types;
+pub mod col_dict_ser_abi_types;
+pub mod f2_leaf_fast_abi_types;
+pub mod row_pack_abi_types;
+pub mod cd_xlog_abi_types;
 pub mod blob;
 pub mod col_delta;
+pub mod col_delta_abi;
 pub mod lock;
 pub mod manifest_abi_types;
 pub mod options;

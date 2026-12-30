@@ -29,29 +29,9 @@ use sift_abi::{HostF1Log, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::ffi::CString;
-pub(super) const ORPHAN_SHM_SLOTS: usize = 64;
-pub(super) const ORPHAN_PENDING_XIDS: usize = 8;
-pub(super) const ORPHAN_CLAIM_LEASE_US: i64 = 30 * 1_000_000;
+pub(crate) use sift_f1_store::track_transaction_hooks_records::{OrphanDbSlotC};
+pub(super) use sift_f1_store::track_transaction_hooks_records::{ORPHAN_CLAIM_LEASE_US, ORPHAN_PENDING_XIDS, ORPHAN_SHM_SLOTS, OrphanShmC};
 pub(super) const ERRCODE_TRIGGER_PROTOCOL: u32 = crate::abi::consts::ERRCODE_TRIGGER_VIOLATED;
-#[repr(C)]
-pub(crate) struct OrphanDbSlotC {
-    pub(crate) db: u32,
-    pub(crate) state: u32,
-    pub(crate) worker_pid: i32,
-    pub(crate) procno: i32,
-    pub(crate) claim_ts: i64,
-    pub(crate) seq: u64,
-    pub(crate) fired_at: i64,
-    pub(crate) xids: [u32; ORPHAN_PENDING_XIDS],
-    pub(crate) nxids: c_int,
-    pub(crate) _pad: u32,
-}
-#[repr(C)]
-pub(super) struct OrphanShmC {
-    pub(crate) lock: u8,
-    pub(crate) _pad: [u8; 7],
-    pub(crate) slots: [OrphanDbSlotC; ORPHAN_SHM_SLOTS],
-}
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct HearPlanC {

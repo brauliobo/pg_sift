@@ -5,25 +5,7 @@ use sift_table_f1::promote_gscan_engine::{
     F1AuxHost, F1DirSegMeta, F1GScanNav, F1GScanNavHost, SealedPageRecs, plan_bulk_copy_segments,
     plan_verify_segments, run_promote_sealed,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1DirSegMeta {
-    pub gen_id: u64,
-    pub flags: u32,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub format: u32,
-    pub kind: u8,
-    pub _pad: [u8; 7],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1RecMeta {
-    pub off: u16,
-    pub flags: u16,
-    pub xmin: u32,
-    pub cmin: u32,
-}
+pub use sift_f1_store::dml_promote_gscan_wire_types::{CF1DirSegMeta, CF1RecMeta};
 #[derive(Copy, Clone, Debug)]
 pub struct CF1AuxIo {
     pub i0: c_int,

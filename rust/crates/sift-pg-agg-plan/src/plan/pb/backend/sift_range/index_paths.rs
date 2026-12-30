@@ -24,16 +24,7 @@ pub fn add_relation_paths(
     )?;
     Ok(())
 }
-#[derive(Debug, Default)]
-pub struct CostSettingsResult {
-    pub slot64_bytes: u64,
-    pub acc_bytes: u64,
-    pub relid: u64,
-    pub is_table: u64,
-    pub keys: i64,
-    pub aggregates: i64,
-    pub hash_limit: f64,
-}
+pub use sift_plan_ir::pb_backend_sift_range_index_paths_wire_types::{ColumnEstimateResult, CostSettingsResult, JsonLeafResult};
 pub fn cost_settings(spec: *mut sift_abi::PgNode) -> Result<CostSettingsResult, SiftError> {
     let g7 = snapshot::store_settings();
     let hm = pg::hash_limit()?;
@@ -294,13 +285,6 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
     }
     Ok(res)
 }
-#[derive(Debug, Default)]
-pub struct ColumnEstimateResult {
-    pub kind: u64,
-    pub default_estimate: u64,
-    pub distinct: f64,
-    pub width: f64,
-}
 pub fn column_estimate(
     root: *mut sift_abi::PgNode,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -354,12 +338,6 @@ pub fn column_estimate(
         result = ColumnEstimateResult::default();
     };
     Ok(result)
-}
-#[derive(Debug, Default)]
-pub struct JsonLeafResult {
-    pub is_json: u64,
-    pub leaf: i64,
-    pub weight: f64,
 }
 pub fn json_leaf(spec: *mut sift_abi::PgNode, attribute: i64) -> Result<JsonLeafResult, SiftError> {
     let (mut ap, at) = (

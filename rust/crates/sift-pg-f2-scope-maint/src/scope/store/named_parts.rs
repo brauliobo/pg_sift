@@ -8,30 +8,9 @@ use sift_f2_scope_store::named_parts::{
 };
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-const BRIDGE_MAX_OLD: usize = 32;
-const BRIDGE_MAX_NEW: usize = 8;
+use sift_f2_scope_store::store_named_parts_records::{BRIDGE_MAX_NEW, BRIDGE_MAX_OLD};
+pub use sift_f2_scope_store::store_named_parts_records::{CBridgeRecord, CPlanPartition};
 const NO_DEAD: u32 = u32::MAX;
-/// Exact C ABI mirror of `F2bBridgeRecord` (408 bytes).
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub struct CBridgeRecord {
-    pub part_id: u64,
-    pub old_gens: [u64; BRIDGE_MAX_OLD],
-    pub new_gens: [u64; BRIDGE_MAX_NEW],
-    pub new_sigs: [u64; BRIDGE_MAX_NEW],
-    pub handle: u32,
-    pub nold: u32,
-    pub nnew: u32,
-    pub found: bool,
-}
-/// Exact C ABI mirror of `F2bPlanPartition` (16 bytes).
-#[derive(Copy, Clone, Debug)]
-#[repr(C)]
-pub struct CPlanPartition {
-    pub part_id: u64,
-    pub nparts: u32,
-    pub has_col_delta: bool,
-}
 /// Exact C ABI mirror of `SiftBridgeDeletes` (`src/col/f2/cube/int.h`, 16 bytes).
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]

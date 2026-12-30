@@ -44,30 +44,8 @@ use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub(crate) const SIFT_DIR_WIDE_MAX_I32: i32 = crate::consts::SIFT_DIR_WIDE_MAX as i32;
-pub(crate) const SIFT_COL_BUILD_RUNS: u64 = 121;
-pub(crate) const SIFT_COL_SCAN_LEAVES: i32 = 64;
-pub(crate) const SIFT_SCAN_KINDS: i32 = 2;
-pub(crate) const SCOPE_ROWS_FACTOR: u64 = 2;
-pub(crate) const F1_ROWFILE_BLOCK_MIN: usize = 1 << 10;
-pub(crate) const F1_ROWFILE_BLOCK_MAX: usize = 32 << 10;
-pub(crate) const SIFT_TEST_PHASE_COL_BUILD_SCAN: i32 = 2;
-pub(crate) const SIFT_TEST_PHASE_COL_BUILD_WRITE: i32 = 3;
-pub(crate) const SIFT_TEST_PHASE_COL_TAIL: i32 = 4;
-pub(crate) const F1_PROGRESS_SUBPHASE: i32 = 10;
-pub(crate) const F1_PROGRESS_TUPLES_DONE: i32 = 12;
-pub(crate) const PROGRESS_SCAN_BLOCKS_TOTAL: i32 = 15;
-pub(crate) const PROGRESS_SCAN_BLOCKS_DONE: i32 = 16;
+pub(crate) use sift_f1_store::build_pg_ops_records::{BuildEnvInfo, F1_PROGRESS_SUBPHASE, F1_PROGRESS_TUPLES_DONE, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN, PROGRESS_SCAN_BLOCKS_DONE, PROGRESS_SCAN_BLOCKS_TOTAL, SCOPE_ROWS_FACTOR, SIFT_COL_BUILD_RUNS, SIFT_COL_SCAN_LEAVES, SIFT_SCAN_KINDS, SIFT_TEST_PHASE_COL_BUILD_SCAN, SIFT_TEST_PHASE_COL_BUILD_WRITE, SIFT_TEST_PHASE_COL_TAIL};
 pub(crate) use crate::wbuf::StringInfoDataC;
-#[derive(Copy, Clone)]
-pub(crate) struct BuildEnvInfo {
-    pub maintenance_work_mem: i32,
-    pub nbuffers: i32,
-    pub min_parallel_table_scan_size: i32,
-    pub journal_empty: bool,
-    pub col_building: u32,
-    pub max_alloc_size: usize,
-    pub scan_sum_off: usize,
-}
 pub(crate) unsafe fn build_env_info() -> BuildEnvInfo {
     let r = unsafe { pg::build_env_info() };
     let (maintenance_work_mem, nbuffers, min_parallel_table_scan_size, ..) = r;

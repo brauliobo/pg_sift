@@ -10,22 +10,10 @@ use sift_maint::step_policy::{
 use sift_maint::types::{MAINT_SLOTS, MaintMode};
 use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
 use sift_pg_core::sys::runtime::maint::sched::SIFT_MAINT_REL_BUCKETS;
-pub const SIFT_MAINT_REL_OBS: usize = 512;
-pub const SIFT_MAINT_HISTORY_SLOTS: usize = 256;
+pub use sift_maint::maint_inspect_abi_types::{CRssReleaseReport, SIFT_MAINT_HISTORY_SLOTS, SIFT_MAINT_REL_OBS, SiftMaintHistoryNoteStepArgs};
 pub use crate::plan::consts::SIFT_MK_DERIVED_REFRESH_BYTE as SIFT_MK_DERIVED_REFRESH;
 pub use crate::plan::maint_types::{CMaintHistoryEntry, CMaintObsView, CMaintRelObs};
 pub use sift_pg_base::abi::consts::SIFT_MEM_SOFT_PCT;
-/// C-ABI mirror of `SiftRssReleaseReport` (`src/core/memtrack.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRssReleaseReport {
-    pub rss_before_bytes: u64,
-    pub rss_after_bytes: u64,
-    pub released_bytes: u64,
-    pub budget_bytes: u64,
-    pub trimmed: bool,
-    pub _pad: [u8; 7],
-}
 use crate::hooks::sift_maint_table;
 use crate::hooks::{
     host_fill_progress as sift_maint_host_fill_progress, host_now as sift_maint_host_now,
@@ -318,23 +306,6 @@ pub unsafe extern "C" fn sift_maint_worker_rss_check(
         sift_pg_base::guard::write_opt(report_out, rep);
         trimmed
     }
-}
-#[derive(Debug)]
-pub struct SiftMaintHistoryNoteStepArgs {
-    pub db: u32,
-    pub rel: u32,
-    pub kind: u32,
-    pub tier: u32,
-    pub step: u32,
-    pub trigger: u32,
-    pub flags: u8,
-    pub started_at: i64,
-    pub bytes_written: i64,
-    pub wal_bytes: i64,
-    pub blocks_before: i64,
-    pub blocks_after: i64,
-    pub shrink_blocked: u16,
-    pub sqlstate: u32,
 }
 pub fn sift_maint_history_note_step(
     SiftMaintHistoryNoteStepArgs {

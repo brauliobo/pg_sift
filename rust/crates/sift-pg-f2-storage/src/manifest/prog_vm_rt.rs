@@ -27,8 +27,8 @@ use sift_pg_core::sys::root::format_ux::{
     sift_ux_build_line, sift_ux_maintain_line, sift_ux_should_emit_build,
     sift_ux_should_emit_timing, sift_ux_vacuum_line,
 };
-const CENSUS_SAMPLE_PARTS: u64 = 16;
-const SIFT_UX_LINE: usize = 256;
+use sift_f2_manifest::manifest_prog_vm_rt_records::{CENSUS_SAMPLE_PARTS, PROGRESS_COMMAND_VACUUM, PROGRESS_CREATEIDX_PARTITIONS_DONE, PROGRESS_CREATEIDX_PARTITIONS_TOTAL, PROGRESS_VACUUM_DEAD_TUPLE_BYTES, PROGRESS_VACUUM_HEAP_BLKS_SCANNED, PROGRESS_VACUUM_INDEXES_PROCESSED, PROGRESS_VACUUM_INDEXES_TOTAL, PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES, PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS, PROGRESS_VACUUM_NUM_INDEX_VACUUMS, PROGRESS_VACUUM_PHASE, PROGRESS_VACUUM_PHASE_SCAN_HEAP, PROGRESS_VACUUM_TOTAL_HEAP_BLKS, SIFT_UX_LINE};
+pub use sift_f2_manifest::manifest_prog_vm_rt_records::{CSiftF2RowTicker, CSiftF2TableTrace};
 use crate::abi::consts::SIFT_JOB_NONE;
 use crate::f2::consts::{SIFT_F2_PHASE_SAMPLE, SIFT_F2_PHASE_SCAN, SIFT_F2_PHASE_SCOPE};
 use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
@@ -36,24 +36,6 @@ use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
 use crate::abi::consts::{
     PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL,
 };
-const PROGRESS_COMMAND_VACUUM: c_int = 1;
-const PROGRESS_CREATEIDX_PARTITIONS_TOTAL: c_int = 13;
-const PROGRESS_CREATEIDX_PARTITIONS_DONE: c_int = 14;
-const PROGRESS_VACUUM_PHASE: c_int = 0;
-const PROGRESS_VACUUM_TOTAL_HEAP_BLKS: c_int = 1;
-const PROGRESS_VACUUM_HEAP_BLKS_SCANNED: c_int = 2;
-const PROGRESS_VACUUM_NUM_INDEX_VACUUMS: c_int = 4;
-const PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES: c_int = 5;
-const PROGRESS_VACUUM_DEAD_TUPLE_BYTES: c_int = 6;
-const PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS: c_int = 7;
-const PROGRESS_VACUUM_INDEXES_TOTAL: c_int = 8;
-const PROGRESS_VACUUM_INDEXES_PROCESSED: c_int = 9;
-const PROGRESS_VACUUM_PHASE_SCAN_HEAP: i64 = 1;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2RowTicker {
-    pub pending: u32,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Trace {
@@ -64,13 +46,6 @@ pub struct CSiftF2Trace {
     pub began: bool,
     pub census: bool,
     pub _pad: [u8; 6],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2TableTrace {
-    pub start: i64,
-    pub parts_before: u64,
-    pub bytes_before: u64,
 }
 pub use crate::abi::sift_types::SiftChunkRef as CSiftChunkRef;
 sift_pg_base::pg_backend_local! {

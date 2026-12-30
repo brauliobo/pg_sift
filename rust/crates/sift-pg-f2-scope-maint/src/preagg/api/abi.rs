@@ -8,17 +8,7 @@ use crate::shared::CSiftCompactLineageGran;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 pub use sift_pg_agg_exec::shared::f2::preagg_api::CPart;
-/// C-ABI mirror of `SiftPreaggStreamCaps` (`src/col/f2/journal.h`, 80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPreaggStreamCaps {
-    pub summary_flags: u32,
-    pub meas_flags: [u32; 16],
-    pub bins_flags: u32,
-    pub distinct_flags: u32,
-    pub sketch_flags: u32,
-}
-const _: () = assert!(size_of::<CPreaggStreamCaps>() == 80);
+pub use sift_f2_preagg::api_abi_types::{CColDeltaGranMap, CGranuleStateSec, CPreaggStreamCaps};
 pub use sift_pg_f2_storage::host::CListLookupSource;
 const _: () = assert!(size_of::<CListLookupSource>() == 32);
 /// C-ABI mirror of `SiftPreaggIndexSpec` (`src/col/f2/journal.h`, 19152 bytes).
@@ -116,17 +106,6 @@ const _: () = assert!(size_of::<CDvGranuleEntry>() == 24);
 pub use crate::shared::CGranuleState;
 const _: () = assert!(size_of::<CGranuleState>() == 56);
 const _: () = assert!(offset_of!(CGranuleState, flags) == 4);
-/// C-ABI mirror of `SiftGranuleStateSec` (`src/col/f2/journal.h`, 16-byte header + flexible array).
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CGranuleStateSec {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub count: u32,
-    pub pad: u32,
-}
-const _: () = assert!(size_of::<CGranuleStateSec>() == 16);
 /// C-ABI mirror of `SiftTransformPreaggCorrs` (`src/col/f2/journal.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -240,18 +219,6 @@ const _: () = assert!(offset_of!(CArrayLayout, offsets) == 24);
 /// C-ABI mirror of `SiftStrCell` (`src/col/granule/filter.h`, 16 bytes).
 pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 const _: () = assert!(size_of::<CStrCell>() == 16);
-/// C-ABI mirror of `SiftColDeltaGranMap` (`src/col/granule/filter.h`, 40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CColDeltaGranMap {
-    pub _head: [u8; 8],
-    pub attnum_bloom: u64,
-    pub delta_cut: u64,
-    pub _tail: [u8; 16],
-}
-const _: () = assert!(size_of::<CColDeltaGranMap>() == 40);
-const _: () = assert!(offset_of!(CColDeltaGranMap, attnum_bloom) == 8);
-const _: () = assert!(offset_of!(CColDeltaGranMap, delta_cut) == 16);
 /// C-ABI mirror of `SiftColDeltaPatch` (`src/col/granule/filter.h`, 16 bytes).
 pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 const _: () = assert!(size_of::<CColDeltaPatch>() == 16);

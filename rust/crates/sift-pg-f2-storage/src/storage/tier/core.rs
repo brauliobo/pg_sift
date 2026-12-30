@@ -5,13 +5,8 @@ use core::ptr;
 use sift_f2_tier::TierStatus;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
-pub const SIFT_TIER_E_ARG: i32 = 1;
-pub const SIFT_TIER_E_URI: i32 = 2;
-pub const SIFT_TIER_E_NO_CURL: i32 = 3;
-pub const SIFT_TIER_E_NO_CRED: i32 = 4;
-pub const SIFT_TIER_E_IO: i32 = 5;
+pub use sift_f2_wire::tier_core_wire_types::{SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NO_CURL, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI, SiftTierPlanRangeC, SiftTierRawRangeC};
 pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND};
-pub const SIFT_TIER_E_TOO_LARGE: i32 = 9;
 /// C-ABI mirror of `SiftTierErr` in `src/col/f2/tier/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -66,22 +61,6 @@ pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len:
     crc32c_extend(crc, bytes)
 }
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */
-/// C-ABI mirror of `SiftTierRawRange` in `src/col/f2/tier/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTierRawRangeC {
-    pub off: u64,
-    pub len: u64,
-}
-/// C-ABI mirror of `SiftTierPlanRange` in `src/col/f2/tier/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftTierPlanRangeC {
-    pub off: u64,
-    pub len: u64,
-    pub useful_bytes: u64,
-    pub gap_bytes: u64,
-}
 pub unsafe fn sift_tier_plan_ranges(
     input: &[SiftTierRawRangeC],
     nin: i32,

@@ -68,21 +68,11 @@ pub unsafe fn cast_fn_ptr<F: Copy>(raw: *const u8) -> Option<F> {
     }
 }
 #[cfg(feature = "host-pg")]
-pub const LOCK_TUPLE_EXCLUSIVE: c_int = 3;
-#[cfg(feature = "host-pg")]
-pub const LW_EXCLUSIVE: c_int = 0;
-#[cfg(feature = "host-pg")]
-pub const LW_SHARED: c_int = 1;
+pub use sift_table_f2::common_wire_types::{CMultiXactMember, CSiftRowLockPeek, LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, LW_EXCLUSIVE, LW_SHARED, SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4, SIFT_CDC_FOLD, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_RUN_OUT_BYTES, SIFT_PAGE_HDR_SIZE, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR, SIFT_SPEC_ACTIVE, SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, TABLE_ERR_DATATYPE_MISMATCH, TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_DEPENDENT_OBJECTS, TABLE_ERR_DUPLICATE_COLUMN, TABLE_ERR_EVENT_TRIGGER_PROTOCOL, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INTERNAL, TABLE_ERR_INVALID_PARAM, TABLE_ERR_LOCK_NOT_AVAILABLE, TABLE_ERR_OBJ_NOT_PREREQ, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, TABLE_ERR_TOO_MANY_COLUMNS, TABLE_ERR_UNDEFINED_COLUMN, TABLE_ERR_UNDEFINED_OBJECT, TABLE_ERR_UNDEFINED_TABLE, TABLE_ERR_WRONG_OBJECT_TYPE, TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS, XACT_EVENT_PARALLEL_PRE_COMMIT};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SEC_TID_HASH;
 #[cfg(feature = "host-pg")]
-pub const SIFT_BLOB_FLAG_INLINE: u16 = 1 << 1;
-#[cfg(feature = "host-pg")]
-pub const SIFT_BLOB_FLAG_LZ4: u16 = 1 << 0;
-#[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_CDCOL_KIND_MASK;
-#[cfg(feature = "host-pg")]
-pub const SIFT_CDC_FOLD: c_int = 1;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_CD_ATT_TID_REMAP;
 #[cfg(feature = "host-pg")]
@@ -91,10 +81,6 @@ pub use sift_pg_base::abi::consts_shared::SIFT_CD_OK;
 pub use sift_pg_base::abi::consts_shared::SIFT_CDPG_CHAIN_MASK;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_COL_DELTA_MAX_REC_BYTES;
-#[cfg(feature = "host-pg")]
-pub const SIFT_COL_DELTA_PAGE_ROOM: u32 = 8088;
-#[cfg(feature = "host-pg")]
-pub const SIFT_COL_DELTA_RUN_OUT_BYTES: usize = 8192;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_CONN_OK;
 #[cfg(feature = "host-pg")]
@@ -106,17 +92,11 @@ pub use sift_pg_base::abi::consts_shared::SIFT_GDESC_SINGLE_XACT;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_H_ABORTED;
 #[cfg(feature = "host-pg")]
-pub const SIFT_PAGE_HDR_SIZE: usize = 24;
-#[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_PART_CHANGE;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_PART_COMPACT;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_PD_TID_SUCC;
-#[cfg(feature = "host-pg")]
-pub const SIFT_PT_COL_DELTA: u16 = 42;
-#[cfg(feature = "host-pg")]
-pub const SIFT_PT_COL_DELTA_DIR: u16 = 47;
 #[cfg(feature = "host-pg")]
 pub const SIFT_ROCOMPAT_TABLE_VM: u64 = 1u64 << 5;
 #[cfg(feature = "host-pg")]
@@ -124,13 +104,7 @@ pub const SIFT_ROWLOCK_BUCKETS: usize = 64;
 #[cfg(feature = "host-pg")]
 pub const SIFT_ROWLOCK_PARTITIONS: usize = 256;
 #[cfg(feature = "host-pg")]
-pub const SIFT_SPEC_ACTIVE: c_int = 1;
-#[cfg(feature = "host-pg")]
-pub const SIFT_TBL_BLOB_MAGIC: u32 = 0x424C_4F42;
-#[cfg(feature = "host-pg")]
 pub const SIFT_TBL_OFFMASK_WORDS: usize = 5;
-#[cfg(feature = "host-pg")]
-pub const SIFT_TBL_WIDE_THRESHOLD: u32 = 4096;
 #[cfg(feature = "host-pg")]
 pub const SIFT_XL_CDDIR_NEW_PAGE: u16 = 1 << 0;
 #[cfg(feature = "host-pg")]
@@ -139,20 +113,6 @@ pub const SIFT_XL_CDDIR_PREFIX: u16 = 1 << 7;
 pub const SIFT_XL_CDDIR_V2_COV: u16 = 1 << 8;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_XSTAT_COMMITTED;
-#[cfg(feature = "host-pg")]
-pub const TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS: u8 = 1 << 0;
-#[cfg(feature = "host-pg")]
-pub const XACT_EVENT_PARALLEL_PRE_COMMIT: c_int = 6;
-#[cfg(feature = "host-pg")]
-pub const LOCK_WAIT_BLOCK: c_int = 0;
-#[cfg(feature = "host-pg")]
-pub const LOCK_WAIT_SKIP: c_int = 1;
-#[cfg(feature = "host-pg")]
-pub const SIFT_CDDIR_CHAIN_MASK: u16 = 1;
-#[cfg(feature = "host-pg")]
-pub const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452;
-#[cfg(feature = "host-pg")]
-pub const SIFT_CDDIR_VER: u16 = 1;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::SIFT_CDLA_INDEXED_DIR;
 #[cfg(feature = "host-pg")]
@@ -179,40 +139,6 @@ pub use sift_pg_base::abi::consts_shared::TM_OK;
 pub use sift_pg_base::abi::consts_shared::TM_SELF_MODIFIED;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::consts_shared::TM_UPDATED;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_INTERNAL: c_int = 0;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_INVALID_PARAM: c_int = 1;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_FEATURE_NOT_SUPPORTED: c_int = 2;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_PROGRAM_LIMIT_EXCEEDED: c_int = 3;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_LOCK_NOT_AVAILABLE: c_int = 4;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_UNDEFINED_COLUMN: c_int = 5;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_UNDEFINED_OBJECT: c_int = 6;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_EVENT_TRIGGER_PROTOCOL: c_int = 7;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_WRONG_OBJECT_TYPE: c_int = 8;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_SERIALIZATION_FAILURE: c_int = 9;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_TOO_MANY_COLUMNS: c_int = 10;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_OBJ_NOT_PREREQ: c_int = 11;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_DEPENDENT_OBJECTS: c_int = 12;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_DUPLICATE_COLUMN: c_int = 13;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_DATATYPE_MISMATCH: c_int = 14;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_DATA_CORRUPTED: c_int = 15;
-#[cfg(feature = "host-pg")]
-pub const TABLE_ERR_UNDEFINED_TABLE: c_int = 16;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_r3_raise_err_try(
@@ -241,27 +167,6 @@ const _: () = assert!(offset_of!(CSiftTouched, part_id) == 24);
 const _: () = assert!(offset_of!(CSiftTouched, xid) == 32);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(offset_of!(CSiftTouched, subxid) == 36);
-/// C-ABI layout matching `SiftRowLockPeek` (`table/f2/lock/ffi.h`).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftRowLockPeek {
-    pub locker: u32,
-    pub delta_xid: u32,
-    pub delta_cid: u32,
-}
-#[cfg(feature = "host-pg")]
-const _: () = assert!(size_of::<CSiftRowLockPeek>() == 12);
-/// C-ABI layout matching PG `MultiXactMember` (`access/multixact.h`).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CMultiXactMember {
-    pub xid: u32,
-    pub status: u32,
-}
-#[cfg(feature = "host-pg")]
-const _: () = assert!(size_of::<CMultiXactMember>() == 8);
 /// C-ABI layout matching `SiftMxMembers` (`table/f2/lock/ffi.h`).
 #[cfg(feature = "host-pg")]
 #[repr(C)]

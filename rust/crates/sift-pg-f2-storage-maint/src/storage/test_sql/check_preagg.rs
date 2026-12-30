@@ -19,26 +19,11 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_host::SiftError;
-const F2T_PREAGG_MAX_CUBES: usize = 16;
-const F2T_PREAGG_MAX_SKETCHES: usize = 16;
-const F2T_PREAGG_V2_MAX_DIMS: usize = 4;
-const F2T_PREAGG_V2_MAX_MEAS: usize = 8;
-const F2T_PREAGG_V2_MAX_DIST: usize = 4;
-const F2T_PAG_HAS_DIM_NULLS: u32 = 1 << 4;
-const F2T_PAG_DIST_PACKED_MAX: usize = 1024;
-const F2T_PAG_DIST_LIST_MAX: usize = 64;
-const F2T_PDIST_EMPTY: u8 = 0;
+use sift_f2_tier::test_sql_check_preagg_records::{CPreaggGroupHdrV2, F2T_BLCKSZ, F2T_PAG_DIST_LIST_MAX, F2T_PAG_DIST_PACKED_MAX, F2T_PAG_HAS_DIM_NULLS, F2T_PAG_NBINS, F2T_PCUBE_ELEM_ENUM, F2T_PCUBE_PER_FACT, F2T_PDIST_EMPTY, F2T_PDIST_I64_DELTA, F2T_PDIST_MODE_MASK, F2T_PDIST_OVERFLOW, F2T_PREAGG_MAX_CUBES, F2T_PREAGG_MAX_SKETCHES, F2T_PREAGG_V2_MAX_DIMS, F2T_PREAGG_V2_MAX_DIST, F2T_PREAGG_V2_MAX_MEAS};
 use crate::f2::storage::abi::consts::{F2T_PDIST_I64_LIST, F2T_PDIST_U32_LIST};
-const F2T_PDIST_OVERFLOW: u8 = 4;
-const F2T_PDIST_I64_DELTA: u8 = 5;
 use crate::f2::storage::abi::consts::{
     F2T_PDIST_I64_COUNTED, F2T_PDIST_I64_DELTA_C, F2T_PDIST_INLINE_I64, F2T_PDIST_INLINE_U32,
 };
-const F2T_PDIST_MODE_MASK: u8 = 0x0F;
-const F2T_PAG_NBINS: usize = 3;
-const F2T_PCUBE_PER_FACT: u8 = 1 << 2;
-const F2T_PCUBE_ELEM_ENUM: u8 = 1 << 4;
-const F2T_BLCKSZ: u64 = 8192;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPreaggCubeDescV2 {
@@ -61,16 +46,6 @@ struct CPreaggCubeDescV2 {
     bin_cut: [f64; 2],
 }
 sift_pg_base::from_zeros!(CPreaggCubeDescV2);
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CPreaggGroupHdrV2 {
-    row_count: u64,
-    dim_null_mask: u8,
-    flags: u8,
-    pad: u16,
-    pad2: u32,
-    keys: [i64; F2T_PREAGG_V2_MAX_DIMS],
-}
 use super::check::*;
 /* ---- check_rewrite ---- */
 pub(super) fn pag_cell_ndist(c: &CSiftPreaggCubeDesc) -> usize {

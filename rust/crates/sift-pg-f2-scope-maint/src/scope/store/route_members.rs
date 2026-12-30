@@ -12,27 +12,7 @@ use crate::f2::consts::{
     SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON,
 };
 use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
-#[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
-pub struct CSiftPairCkptV2Hdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub nmembers: u64,
-    pub npairs: u64,
-    pub nblocks: u64,
-    pub blocks_off: u64,
-    pub data_off: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPairBlockV2 {
-    pub first_member: i64,
-    pub data_off: u64,
-    pub data_len: u32,
-    pub nmembers: u16,
-    pub flags: u16,
-}
+pub use sift_f2_scope_store::store_route_members_wire_types::{CSiftPairBlockV2, CSiftPairCkptV2Hdr};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftScopePck2Cursor {

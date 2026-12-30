@@ -4,7 +4,6 @@ use crate::dml::mvcc::{
     CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable,
 };
 use core::ffi::c_char;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::hash::SIFT_FIB64;
@@ -17,40 +16,8 @@ const WIN_MIN_ROWS: u32 = 256;
 const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
 pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
-pub const BUILD_SKIP: i32 = 0;
-pub const BUILD_LIVE: i32 = 1;
-pub const BUILD_RECENTLY_DEAD: i32 = 2;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTblScanSeg {
-    pub generation: u64,
-    pub vbase: u64,
-    pub hdr: u32,
-    pub vcap: u16,
-    pub npages: u16,
-}
-const _: () = assert!(size_of::<CSiftTblScanSeg>() == 24);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTblCursor {
-    pub index: i32,
-    pub first: u32,
-    pub forward: bool,
-    pub _pad: [u8; 7],
-    pub requests: u64,
-    pub comparisons: u64,
-    pub transitions: u64,
-    pub reversals: u64,
-}
-const _: () = assert!(size_of::<CSiftTblCursor>() == 48);
+pub use sift_f1_store::dml_scan_reader_abi_types::{BUILD_LIVE, BUILD_RECENTLY_DEAD, BUILD_SKIP, CSiftTblCursor, CSiftTblScanSeg, CSiftWbufSpan};
 pub use crate::table::lock::row::CItemPointer;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWbufSpan {
-    pub vbase: u64,
-    pub count: u32,
-    pub _pad: u32,
-}
 use crate::dml::leaf::{
     t1_xact_wait_try as sift_t1_xact_wait_try, t1_xid_did_commit as sift_t1_xid_did_commit,
     t1_xid_follows as sift_t1_xid_follows, t1_xid_in_progress as sift_t1_xid_in_progress,

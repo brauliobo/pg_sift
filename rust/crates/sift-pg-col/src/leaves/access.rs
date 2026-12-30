@@ -125,23 +125,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_try_lock(parent: Handle, mode: i64, out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_unchanged(p1: Handle, heap: Handle, stamp: Handle, snap: Handle, out_b1: *mut bool, out_b0: *mut bool, eb: ErrorBuf) -> Status;
 }
-#[repr(C)]
-pub struct CmFormatFlags {
-    pub phase: i64,
-    pub major: u64,
-    pub journal_ready: bool,
-    pub tracks_addresses: bool,
-    pub infer_paths: bool,
-    pub auto_key: bool,
-}
-#[repr(C)]
-pub struct CmSnapshot {
-    pub invalidation: u64,
-    pub command: u64,
-    pub xmin: u64,
-    pub xmax: u64,
-    pub count: u64,
-}
+pub use sift_col_api::leaves_access_wire_types::{CmFormatFlags, CmIndexFlags, CmSnapshot};
 #[repr(C)]
 pub struct CmTriggerInfo {
     pub event_trigger: bool,
@@ -178,11 +162,4 @@ pub struct CmOptionFields {
 pub struct CmOptionString {
     pub offset: i64,
     pub value: Handle,
-}
-#[repr(C)]
-#[derive(Default)]
-pub struct CmIndexFlags {
-    pub live: bool,
-    pub unique: bool,
-    pub pair: bool,
 }

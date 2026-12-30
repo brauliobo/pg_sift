@@ -8,20 +8,11 @@ use crate::pagg::opt::{sift_cpagg_cal_count, sift_cpagg_dim_ok, sift_cpagg_meas_
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef, SiftColSchema};
 use core::ffi::{c_char, c_int, c_void};
 use sift_host::SiftError;
-pub(super) const CUBE_STRETCHES: usize = 8;
-pub(super) const CUBE_STRETCH_BLOCKS: u32 = 256;
-const ARR_AUTO_ROWS: f64 = 10_000.0;
-const ARR_AUTO_GROWTH_PCT: f64 = 25.0;
-const ARR_DISTINCT_PCT: u64 = 50;
-const ARR_MAX_CANDS: usize = 16;
-const ARR_INT_BYTES: f64 = 0.1;
-const ARR_TEXT_BYTES: f64 = 1.0;
-const ARR_IMAGE_ROW_INSTR: f64 = 150.0;
-const ARR_ELEM_ROW_INSTR: f64 = 5.0;
-const ROWS_AGREE_PCT: u32 = 90;
+use sift_f1_store::keycols_cube_records::{ARR_AUTO_GROWTH_PCT, ARR_AUTO_ROWS, ARR_DISTINCT_PCT, ARR_ELEM_ROW_INSTR, ARR_IMAGE_ROW_INSTR, ARR_INT_BYTES, ARR_MAX_CANDS, ARR_TEXT_BYTES, ROWS_AGREE_PCT, SIFT_COL_ARRLEN_AUTO};
+pub use sift_f1_store::keycols_cube_records::{CubeCandC, RowsPairC};
+pub(super) use sift_f1_store::keycols_cube_records::{CUBE_STRETCHES, CUBE_STRETCH_BLOCKS};
 use crate::consts::{SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS};
 use sift_abi::col::SIFT_COLD_DERIVED; // SIFT_COLD_FOUND (0x0020) | SIFT_COLD_SCOPE (0x0040)
-const SIFT_COL_ARRLEN_AUTO: c_int = 0;
 const SIFT_COL_ARRLEN_ON: c_int = 1;
 #[derive(Copy, Clone, Default, Debug)]
 pub struct ArrCandResC {
@@ -35,19 +26,6 @@ pub struct ArrCandResC {
     pub bytes: u64,
     pub distinct_arrs: u64,
     pub distinct_els: u64,
-}
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CubeCandC {
-    pub leaf: c_int,
-    pub hatt: i16,
-    pub rank: c_int,
-    pub fit: u32,
-    pub groups: u64,
-}
-#[derive(Copy, Clone, Default, Debug)]
-pub struct RowsPairC {
-    pub ok: u32,
-    pub cells: u64,
 }
 use crate::keycols::pg::{
     sift_r3_kc_arr_sample, sift_r3_kc_arrlen_has_array, sift_r3_kc_cube_sample,

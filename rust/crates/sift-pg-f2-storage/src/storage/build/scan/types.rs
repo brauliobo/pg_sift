@@ -211,16 +211,7 @@ pub struct CScanBatchView {
     pub _tail: [u64; 4],
 }
 pub use crate::host::CSiftF2GranOffer;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CConjunctInit {
-    pub col: c_int,
-    pub barrier_group: u8,
-    pub _pad0: [u8; 3],
-    pub pass_prior: f64,
-    pub cpu_ns_row: f64,
-    pub io_bytes_row: f64,
-}
+pub use sift_f2_part::build_scan_wire_types::{CConjunctInit, CSiftUniqHit};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Unit {
@@ -229,13 +220,6 @@ pub struct CF2Unit {
     pub px: *const sift_abi::HostPendingIndex,
     pub tv: *const CSiftPartTailView,
     pub manifest_ver: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUniqHit {
-    pub _head: u32,
-    pub tid: [u8; 6],
-    pub _pad: [u8; 2],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -261,9 +245,7 @@ const _: () = assert!(size_of::<CGranuleView>() == 64);
 const _: () = assert!(size_of::<CScanBatchView>() == 88);
 const _: () = assert!(size_of::<CSiftF2GranOffer>() == 168);
 const _: () = assert!(size_of::<CGranuleWindow>() == 32);
-const _: () = assert!(size_of::<CConjunctInit>() == 32);
 const _: () = assert!(size_of::<CSiftUniqLookup>() == 24);
-const _: () = assert!(size_of::<CSiftUniqHit>() == 12);
 unsafe extern "C" {
     pub(crate) fn sift_scan_pg_info(s: *mut sift_abi::HostF2Scan, out: *mut CScanPgInfo);
     pub(crate) fn sift_scan_pg_set(s: *mut sift_abi::HostF2Scan, field: c_int, val: usize);

@@ -7,35 +7,11 @@ use crate::f2::storage::tier::io::{
 use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
 use crate::f2::storage::tier::page::sift_tier_refs_find;
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::maint::{is_disposable_artifact, parse_orphan_marker};
 use sift_f2_tier::policy::{PartMeta, part_eligible_for_tier};
 use sift_f2_tier::wire::{SIFT_TIER_OBJ_V2, parse_object_key};
-/// C-ABI mirror of `SiftTierSweepGate` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTierSweepGate {
-    pub now_s: i64,
-    pub grace_s: i64,
-    pub lsn: u64,
-    pub slots_lsn: u64,
-    pub replay_lsn: u64,
-    pub readers_active: bool,
-    pub _pad: [u8; 7],
-}
-const _: () = assert!(size_of::<CTierSweepGate>() == 48);
-/// C-ABI mirror of `SiftTierSweepTally` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTierSweepTally {
-    pub deleted: u32,
-    pub marked: u32,
-    pub waiting: u32,
-    pub busy: bool,
-    pub _pad: [u8; 3],
-}
-const _: () = assert!(size_of::<CTierSweepTally>() == 16);
+pub use sift_f2_tier::tier_sweep_wire_types::{CTierSweepGate, CTierSweepTally};
 pub(crate) use crate::f2::storage::tier::policy::op_dispatch::sift_r3_be_list_try;
 use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_be_del_try, sift_r3_be_head_try, sift_r3_be_put_empty_try,

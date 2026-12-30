@@ -8,28 +8,8 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use sift_abi::handles::SiftMetaPageData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-const SCANS_EXACT: u64 = 64;
-const SIFT_META_READS: usize = 3;
-const SIFT_READ_WBUF: i32 = 0;
-const SIFT_READ_MARKS: i32 = 1;
-const SIFT_READ_SCANS: i32 = 2;
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CMetaReads {
-    pub gen_id: u64,
-    pub paid: u64,
-}
-#[derive(Clone, Copy, Debug)]
-struct Pending {
-    index: u32,
-    kind: i32,
-    gen_id: u64,
-    paid: u64,
-}
-struct ReadsState {
-    pending: Vec<Pending>,
-    marked_here: bool,
-}
+use sift_maint::crt_reads_records::{Pending, ReadsState, SCANS_EXACT, SIFT_META_READS, SIFT_READ_MARKS, SIFT_READ_SCANS, SIFT_READ_WBUF};
+pub use sift_maint::crt_reads_records::{CMetaReads, CReadsPendingItem};
 sift_pg_base::pg_backend_local! {
     static READS: RefCell<ReadsState> = const {
         RefCell::new(ReadsState {
@@ -39,13 +19,6 @@ sift_pg_base::pg_backend_local! {
     };
 }
 pub type CReadsMetFn = Option<unsafe extern "C" fn(*mut c_void) -> bool>;
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CReadsPendingItem {
-    pub kind: i32,
-    pub gen_id: u64,
-    pub paid: u64,
-}
 use crate::crt::entry::sift_catalog_write_ok;
 fn reads_add_oid(oid: u32, kind: i32, gen_id: u64, paid: u64) {
     if paid == 0 {

@@ -5,33 +5,7 @@ use core::ptr;
 use sift_f2_tier::curl_state::SC_OK;
 use sift_f2_tier::fc_shm::curl_timeout_secs;
 use sift_f2_tier::fc_shm::{CurlHeaderAction, curl_parse_header_line};
-const GROW_MAX: u64 = 64u64 << 20;
-const SC_READFUNC_ABORT: usize = 0x1000_0000;
-const SC_INFO_RESPONSE_CODE: c_int = 0x20_0002;
-const SC_WRITEDATA: c_int = 10001;
-const SC_URL: c_int = 10002;
-const SC_READDATA: c_int = 10009;
-const SC_HEADERDATA: c_int = 10029;
-const SC_USERAGENT: c_int = 10018;
-const SC_HTTPHEADER: c_int = 10023;
-const SC_CUSTOMREQUEST: c_int = 10036;
-const SC_XFERINFODATA: c_int = 10057;
-const SC_TIMEOUT: c_int = 13;
-const SC_LOW_SPEED_LIMIT: c_int = 19;
-const SC_LOW_SPEED_TIME: c_int = 20;
-const SC_NOPROGRESS: c_int = 43;
-const SC_NOBODY: c_int = 44;
-const SC_UPLOAD: c_int = 46;
-const SC_FOLLOWLOCATION: c_int = 52;
-const SC_CONNECTTIMEOUT: c_int = 78;
-const SC_PROTOCOLS: c_int = 181;
-const SC_PROTO_HTTP_HTTPS: i64 = 3;
-const SC_NOSIGNAL: c_int = 99;
-const SC_WRITEFUNCTION: c_int = 20011;
-const SC_READFUNCTION: c_int = 20012;
-const SC_HEADERFUNCTION: c_int = 20079;
-const SC_XFERINFOFUNCTION: c_int = 20219;
-const SC_INFILESIZE_LARGE: c_int = 30115;
+use sift_f2_tier::tier_curl_cb_records::{GROW_MAX, SC_CONNECTTIMEOUT, SC_CUSTOMREQUEST, SC_FOLLOWLOCATION, SC_HEADERDATA, SC_HEADERFUNCTION, SC_HTTPHEADER, SC_INFILESIZE_LARGE, SC_INFO_RESPONSE_CODE, SC_LOW_SPEED_LIMIT, SC_LOW_SPEED_TIME, SC_NOBODY, SC_NOPROGRESS, SC_NOSIGNAL, SC_PROTOCOLS, SC_PROTO_HTTP_HTTPS, SC_READDATA, SC_READFUNCTION, SC_READFUNC_ABORT, SC_TIMEOUT, SC_UPLOAD, SC_URL, SC_USERAGENT, SC_WRITEDATA, SC_WRITEFUNCTION, SC_XFERINFODATA, SC_XFERINFOFUNCTION};
 #[repr(C)]
 struct CSiftTierSrc {
     len: u64,

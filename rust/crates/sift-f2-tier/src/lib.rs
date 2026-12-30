@@ -17,6 +17,19 @@ use core::fmt;
 
 use sift_host::SiftError;
 
+pub mod test_sql_stats_records;
+pub mod test_sql_pull_prune_records;
+pub mod test_sql_decoders_records;
+pub mod test_sql_check_preagg_records;
+pub mod test_sql_check_records;
+pub mod tier_prefetch_records;
+pub mod tier_curl_cb_records;
+pub mod test_sql_host_wire_types;
+pub mod tier_sweep_wire_types;
+pub mod tier_prefetch_wire_types;
+pub mod tier_fc_shm_wire_types;
+pub mod compact_vac_run_wire_types;
+pub mod tier_upload_abi_types;
 pub mod cache;
 pub mod cache_engine;
 pub mod crypto;

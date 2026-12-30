@@ -72,33 +72,19 @@ use sift_abi::handles::SiftColMetaPageData;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 pub(super) const LEAF_CAP: usize = 21;
 pub(super) const V4_LEAF_LZ4_CAP: usize = 576;
-pub(super) const BRANCH_CAP: usize = 2022;
-pub(super) const KEYED_BRANCH_CAP: usize = 2018;
-pub(super) const CERT_BRANCH_CAP: usize = 2010;
-pub(super) const CERT_ROOT_LEAF_CAP: c_int = 20;
+use sift_f2_preagg::derived_ledger_api_dir_records::{LeafFence};
+pub use sift_f2_preagg::derived_ledger_api_dir_records::{CDerivedMetaInfo};
+pub(super) use sift_f2_preagg::derived_ledger_api_dir_records::{BRANCH_CAP, CERT_BRANCH_CAP, CERT_ROOT_LEAF_CAP, DERIVED_ROOT_V3_SIZE, KEYED_BRANCH_CAP, SIFT_F24_SCOPE_ABSORBED};
 pub(super) const V3_BRANCH_CAP: usize = 333;
 pub(super) use crate::f2::consts::V4_BRANCH_CAP;
 pub(super) const DERIVED_DIR_V3_MAGIC: u32 = 0x5047_4433;
-pub(super) const DERIVED_ROOT_V3_SIZE: usize = 96;
 pub(super) use crate::f2::preagg::common::{
     SIFT_F21_PREAGG_GRANULE_RANGES, SIFT_F23_DERIVED_DIR_V3, SIFT_F24_DERIVED_PAYLOAD_SLICES,
 };
-pub(super) const SIFT_F24_SCOPE_ABSORBED: u64 = 18_014_398_509_481_984;
 pub(super) use crate::f2::preagg::common::{
     SIFT_F25_DERIVED_EPOCH_TREE, SIFT_FSM_QUEUE_CAP, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
     SiftDerivedPgIoCtxC,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-struct LeafFence {
-    ordinal: c_int,
-    _pad0: u32,
-    first: u64,
-    start: u32,
-    _pad1: u32,
-    pgen: u64,
-    end: u64,
-}
 const _: () = assert!(size_of::<LeafFence>() == 40);
 #[repr(C)]
 union CursorBranchUnion {
@@ -140,18 +126,6 @@ const _: () = assert!(offset_of!(CSiftDerivedCursor, result) == 26960);
 pub(super) struct PendingPart {
     pgen: u64,
     block: u32,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDerivedMetaInfo {
-    pub derived_link_blk: u32,
-    pub derived_links: u32,
-    pub derived_link_gen: u64,
-    pub compat_flags: u64,
-    pub ro_compat_flags: u64,
-    pub has_dir: bool,
-    pub is_scope: bool,
-    pub is_preagg: bool,
-    pub _pad0: [u8; 5],
 }
 unsafe extern "C" {
     #[cfg(feature = "testing")]

@@ -33,11 +33,8 @@ pub const PROJ_IN: u8 = sift_pg_base::abi::consts_shared::SPO_IN as u8;
 pub use PROJ_IN as SPO_IN;
 pub const PROJ_IS_NULL: u8 = sift_pg_base::abi::consts_shared::SPO_IS_NULL as u8;
 pub use PROJ_IS_NULL as SPO_IS_NULL;
-pub const SPO_IS_NOT_NULL: u8 = 8;
+pub use sift_agg_exec::f2_proj_abi_types::{CSiftAggProjChoice, CSiftAggProjCost, CSiftAggProjPred, CSiftAggSortUse, CSiftKeyCol, CSiftProjLink, CSiftProjPartServe, SPO_IS_NOT_NULL, SPS_BASE, SPW_COUNT, SRV_END, SRV_SKIP, SRV_TAKE};
 
-pub const SRV_TAKE: u32 = 0;
-pub const SRV_SKIP: u32 = 1;
-pub const SRV_END: u32 = 2;
 
 pub use sift_pg_base::abi::consts::{SIFT_KK_FLOAT8, SIFT_KK_INT8, SIFT_KK_TEXT, SIFT_KK_UUID};
 
@@ -46,8 +43,6 @@ pub use sift_pg_base::abi::consts::{
     SIFT_KEY_PRED_LT,
 };
 
-pub const SPS_BASE: u8 = 0;
-pub const SPW_COUNT: usize = 6;
 
 /// C-ABI mirror of `SiftCell` (`src/col/f2/preagg/v2.h`).
 pub use sift_pg_base::abi::sift_types::CSiftCell;
@@ -79,15 +74,6 @@ pub use sift_pg_base::abi::agg_types::{
     CSiftProjSpec,
 };
 
-/// C-ABI mirror of `SiftAggProjPred` (`src/col/f2/agg/proj/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggProjPred {
-    pub leaf: i16,
-    pub op: u8,
-    pub nvals: c_int,
-    pub sel: f64,
-}
 
 /// C-ABI mirror of `SiftAggProjQuery` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -103,27 +89,7 @@ pub struct CSiftAggProjQuery {
 }
 sift_pg_base::from_zeros!(CSiftAggProjQuery);
 
-/// C-ABI mirror of `SiftAggProjCost` (`src/col/f2/agg/proj/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggProjCost {
-    pub seq_page: f64,
-    pub random_page: f64,
-    pub cpu_tuple: f64,
-    pub cpu_operator: f64,
-    pub cpu_index_tuple: f64,
-}
 
-/// C-ABI mirror of `SiftProjLink` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjLink {
-    pub src_gen: u64,
-    pub proj_gen: u64,
-    pub src_dv_gen: u64,
-    pub src_ndead: u32,
-    pub flags: u32,
-}
 
 /// C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`).
 pub use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -138,14 +104,6 @@ pub struct CSiftProjParts {
     pub nlinks: c_int,
 }
 
-/// C-ABI mirror of `SiftProjPartServe` (`src/col/f2/proj/proj.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftProjPartServe {
-    pub serve: u8,
-    pub why: u8,
-    pub proj_gen: u64,
-}
 
 /// C-ABI mirror of `SiftAggProjCand` (`src/col/f2/agg/proj/ffi.h`).
 #[repr(C)]
@@ -170,36 +128,8 @@ pub struct CSiftAggProjInput {
     pub cand: *const CSiftAggProjCand,
 }
 
-/// C-ABI mirror of `SiftAggProjChoice` (`src/col/f2/agg/proj/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggProjChoice {
-    pub cand: c_int,
-    pub cost: f64,
-    pub base_cost: f64,
-    pub served: c_int,
-    pub fallback: [c_int; SPW_COUNT],
-}
 
-/// C-ABI mirror of `SiftAggSortUse` (`src/col/f2/agg/proj/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggSortUse {
-    pub prefix: c_int,
-    pub prefix_sel: f64,
-    pub order: bool,
-    pub backward: bool,
-    pub in_merge: bool,
-    pub in_key_idx: c_int,
-}
 
-/// C-ABI mirror of `SiftKeyCol` (`src/col/f2/key/marks.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftKeyCol {
-    pub kind: u8,
-    pub flags: u8,
-}
 
 /// C-ABI mirror of `SiftKeySpec` (`src/col/f2/key/marks.h`).
 #[repr(C)]

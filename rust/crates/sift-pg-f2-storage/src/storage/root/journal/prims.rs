@@ -14,37 +14,12 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_host::SiftError;
 pub const SIFT_KJ_SLOTS: usize = 16;
-pub const SIFT_KJ_HDR_EMPTY: u32 = 1 << 0;
-pub const SIFT_KJ_AGE_MAX: u32 = 1 << 30;
+pub use sift_f2_wire::root_journal_prims_abi_types::{CJrnlColRelCache, CJrnlSnapInfo, CJrnlXactInfo, JOURNAL_AGED, JOURNAL_INCOMPLETE, JOURNAL_LINEAGE, JOURNAL_SNAPSHOT, JOURNAL_TRIMMED, SIFT_JID_AMBIGUOUS, SIFT_JID_CONFLICT, SIFT_JID_NONE, SIFT_JID_NOT_INTEGER, SIFT_JID_OK, SIFT_KJ_ACT_DELETE, SIFT_KJ_ACT_INSERT, SIFT_KJ_ACT_UPDATE, SIFT_KJ_ADD, SIFT_KJ_AGE_MAX, SIFT_KJ_CHG, SIFT_KJ_DOM_ENTITY, SIFT_KJ_DOM_MAPPING, SIFT_KJ_DOM_UNKEYED, SIFT_KJ_FL_AFTER, SIFT_KJ_FL_BEFORE, SIFT_KJ_FL_COMPLETE, SIFT_KJ_HDR_EMPTY, SIFT_KJ_INS, SIFT_KJ_MAP, SIFT_KJ_MAP_COV};
 pub const SIFT_KJ_VERSION_LEGACY: u16 = 1;
 pub const SIFT_KJ_VERSION_V2: u16 = 2;
 pub use crate::abi::consts::{SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK};
-pub const JOURNAL_INCOMPLETE: c_int = 2;
-pub const JOURNAL_LINEAGE: c_int = 3;
-pub const JOURNAL_TRIMMED: c_int = 4;
-pub const JOURNAL_SNAPSHOT: c_int = 5;
-pub const JOURNAL_AGED: c_int = 7;
 pub use crate::abi::consts::SIFT_CONN_OVERFLOW;
-pub const SIFT_JID_OK: c_int = 0;
-pub const SIFT_JID_NONE: c_int = 1;
-pub const SIFT_JID_NOT_INTEGER: c_int = 2;
-pub const SIFT_JID_AMBIGUOUS: c_int = 3;
-pub const SIFT_JID_CONFLICT: c_int = 4;
-pub const SIFT_KJ_CHG: u32 = 1;
-pub const SIFT_KJ_ADD: u32 = 2;
-pub const SIFT_KJ_INS: u32 = 3;
-pub const SIFT_KJ_MAP: u32 = 4;
-pub const SIFT_KJ_MAP_COV: u32 = 5;
 pub use crate::f2::consts::SIFT_KJ_MULTI_SPEC;
-pub const SIFT_KJ_ACT_INSERT: u8 = 1;
-pub const SIFT_KJ_ACT_UPDATE: u8 = 2;
-pub const SIFT_KJ_ACT_DELETE: u8 = 3;
-pub const SIFT_KJ_DOM_ENTITY: u8 = 1;
-pub const SIFT_KJ_DOM_MAPPING: u8 = 2;
-pub const SIFT_KJ_DOM_UNKEYED: u8 = 3;
-pub const SIFT_KJ_FL_BEFORE: u16 = 1 << 0;
-pub const SIFT_KJ_FL_AFTER: u16 = 1 << 1;
-pub const SIFT_KJ_FL_COMPLETE: u16 = 1 << 2;
 pub use sift_pg_col::scope::journal::{SiftConnKeysC as CConnKeys, SiftConnStampC as CConnStamp};
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -59,25 +34,6 @@ pub struct CJournalDirty {
 pub use sift_pg_col::host::types::CJournalIdentity;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
-pub struct CJrnlXactInfo {
-    pub cur_xid: u32,
-    pub cur_subid: u32,
-    pub top_xid: u32,
-    pub next_xid: u32,
-    pub latest_xmin: u32,
-    pub in_recovery: bool,
-    pub is_serializable: bool,
-    pub is_par_worker: bool,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CJrnlSnapInfo {
-    pub xmin: u32,
-    pub is_mvcc: bool,
-    pub baseline_in_snap: bool,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
 pub struct CJrnlRelMeta {
     pub relid: u32,
     pub locator: CRelFileLocator,
@@ -87,15 +43,6 @@ pub struct CJrnlRelMeta {
     pub track_on: bool,
     pub after_trig_pending: bool,
     pub minor: u16,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CJrnlColRelCache {
-    pub known: bool,
-    pub lineage: u64,
-    pub key_att: i16,
-    pub hint_lineage: u64,
-    pub full_mask: u16,
 }
 pub(crate) use crate::f2::storage::part::vis::xid_is_normal;
 #[inline]

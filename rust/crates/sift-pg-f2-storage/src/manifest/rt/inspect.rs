@@ -23,35 +23,13 @@ use sift_f2_manifest::inspect::{
 };
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
-pub(crate) const DUE_NONE: u32 = 0;
-pub(crate) const DUE_SLAB_FLUSH: u32 = 1;
-pub(crate) const DUE_PEND_DEL: u32 = 2;
-pub(crate) const DUE_COL_DELTA_FOLD: u32 = 3;
-pub(crate) const DUE_L0_COMPACT: u32 = 4;
-pub(crate) const DUE_DEAD_REWRITE: u32 = 5;
-pub(crate) const DUE_PEND_DEL_SHORT: u32 = 6;
-pub(crate) const DUE_SCOPE_REFRESH: u32 = 7;
-pub(crate) const DUE_SPLIT: u32 = 8;
-pub(crate) const DUE_MERGE: u32 = 9;
-pub(crate) const DUE_TAIL_SHRINK: u32 = 10;
+pub use sift_f2_manifest::manifest_rt_inspect_records::{CSiftF2Free};
+pub(crate) use sift_f2_manifest::manifest_rt_inspect_records::{DUE_COL_DELTA_FOLD, DUE_DEAD_REWRITE, DUE_L0_COMPACT, DUE_MERGE, DUE_NONE, DUE_PEND_DEL, DUE_PEND_DEL_SHORT, DUE_SCOPE_REFRESH, DUE_SLAB_FLUSH, DUE_SPLIT, DUE_TAIL_SHRINK, SIFT_PARTENTRY_SPLITTING};
 pub(crate) use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
-pub(crate) const SIFT_PARTENTRY_SPLITTING: u32 = 1 << 1;
 pub use crate::abi::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE};
 pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 const INSPECT_MAX_BLOCK: u64 = sift_pg_base::abi::consts::MAX_BLOCK_NUMBER as u64;
 pub use sift_pg_table::types::CSiftF2Counts;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftF2Free {
-    pub reusable_blocks: u64,
-    pub reusable_extents: u64,
-    pub quarantine_blocks: u64,
-    pub struct_pending_blocks: u64,
-    pub quarantine_extents: u64,
-    pub meta_free_blocks: u64,
-    pub tail_blocks: u64,
-    pub largest_extent: u64,
-}
 pub use sift_pg_base::abi::engine::CMetaPeek as CSiftMetaPeek;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

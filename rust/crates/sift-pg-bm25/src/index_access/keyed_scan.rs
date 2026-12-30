@@ -12,46 +12,13 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(i32)]
-enum KeyedScanOp {
-    InitRound = 0,
-    EvalCandKeys = 1,
-    Compare = 2,
-    Keep = 3,
-    Release = 4,
-    TiePut = 5,
-    TieDrop = 6,
-    TieFinish = 7,
-    TieNext = 8,
-    FilterPage = 9,
-    RankBegin = 10,
-    RankNext = 11,
-    ScoredTiePut = 12,
-    RankEnd = 13,
-    EndCollect = 14,
-    VisibleCheck = 15,
-    KtieNext = 16,
-    KtieEnd = 17,
-}
+use sift_bm25::index_access_keyed_scan_records::{KeyedScanOp};
+pub(crate) type KeyedState = sift_bm25::index_access_keyed_scan_records::KeyedState<KeyedEntry>;
 #[derive(Copy, Clone)]
 pub(crate) struct KeyedEntry {
     pub row_ptr: *mut c_void,
     pub tid: u64,
     pub score: f32,
-}
-#[derive(Default)]
-pub(crate) struct KeyedState {
-    pub krows: Vec<KeyedEntry>,
-    pub kpos: usize,
-    pub knties: u64,
-    pub kheld: i64,
-    pub kpasses: i64,
-    pub kcomplete: bool,
-    pub ktie_ready: bool,
-    pub ktie_key: u64,
-    pub ktie_score: f32,
-    pub has_kties: bool,
 }
 fn keyed_op(
     op: c_int,

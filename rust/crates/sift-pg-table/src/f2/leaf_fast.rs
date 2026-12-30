@@ -402,11 +402,7 @@ pub fn missing_options() -> Result<(), SiftError> {
         Some("Run ALTER EXTENSION pg_sift UPDATE."),
     ))
 }
-#[derive(Debug, Default)]
-pub struct ParseBool {
-    pub valid: u64,
-    pub value: u64,
-}
+pub use sift_table_f2::f2_leaf_fast_abi_types::{DeleteItemMeta, Locator, MarkDeleted, ParseBool, ParseFloat, TableCache};
 pub fn parse_bool(input: *const core::ffi::c_char) -> Result<ParseBool, SiftError> {
     unsafe {
         let mut output: ParseBool = Default::default();
@@ -419,11 +415,6 @@ pub fn parse_bool(input: *const core::ffi::c_char) -> Result<ParseBool, SiftErro
         }
         Ok(output)
     }
-}
-#[derive(Debug, Default)]
-pub struct ParseFloat {
-    pub valid: u64,
-    pub bits: u64,
 }
 pub fn parse_float(input: *const core::ffi::c_char) -> Result<ParseFloat, SiftError> {
     unsafe {
@@ -489,12 +480,6 @@ pub fn attribute(
         Ok(output)
     }
 }
-#[derive(Debug, Default)]
-pub struct Locator {
-    pub tablespace: u64,
-    pub database: u64,
-    pub number: u64,
-}
 pub fn locator(relation: *mut sift_abi::HostRel) -> Result<Locator, SiftError> {
     unsafe {
         let mut output: Locator = Default::default();
@@ -504,12 +489,6 @@ pub fn locator(relation: *mut sift_abi::HostRel) -> Result<Locator, SiftError> {
         output.number = u64::from(rd_at::<u32>(rel, pg_layout().relation_number));
         Ok(output)
     }
-}
-#[derive(Debug, Default)]
-pub struct DeleteItemMeta {
-    pub tid: u64,
-    pub known: bool,
-    pub freespace: i32,
 }
 pub fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteItemMeta, SiftError> {
     unsafe {
@@ -525,11 +504,6 @@ pub fn delete_item_meta(index: i64, state: *mut c_void) -> Result<DeleteItemMeta
             freespace: i32::from(rd_at::<u16>(st_p, pg_layout().status_space)),
         })
     }
-}
-#[derive(Debug, Default)]
-pub struct MarkDeleted {
-    pub newer: u64,
-    pub known: u64,
 }
 pub fn mark_deleted(
     index: i64,
@@ -786,13 +760,6 @@ pub fn ddl_command(command: *mut c_void) -> Result<DdlCommand, SiftError> {
         };
         Ok(output)
     }
-}
-#[derive(Debug, Default)]
-pub struct TableCache {
-    pub is_f1: u64,
-    pub id: u64,
-    pub number: u64,
-    pub cached: u64,
 }
 pub fn table_cache(relation: *mut sift_abi::HostRel) -> Result<TableCache, SiftError> {
     unsafe {

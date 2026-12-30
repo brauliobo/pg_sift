@@ -11,7 +11,15 @@
 //! - `BatchCol::ElidedByZoneProof` + RAII `FilterAllTrueGuard` in [`scan::arms_sink`]
 //! - `Arc<DerivedListPart>` (`DerivedCubeBinding`) MVCC-validated sharing.
 
+pub mod stats_colstat_wire_types;
+pub mod stats_card_shm_wire_types;
+pub mod core_wire_types;
+pub mod map_abi_ext_wire_types;
+pub mod shared_f2_agg_abi_types;
+pub mod stats_synopsis_abi_types;
+pub mod source_totals_abi_types;
 pub mod abi_consts;
+pub mod source_root_abi_types;
 pub mod agg_topn;
 pub mod card_fold;
 pub mod col_delta;

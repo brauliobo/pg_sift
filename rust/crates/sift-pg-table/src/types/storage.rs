@@ -52,15 +52,9 @@ const _: () = assert!(core::mem::size_of::<crate::types::CPartDesc>() == 312);
 pub use sift_pg_col::host::types::CPartHeaderData;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CPartHeaderData>() == 104);
+pub use sift_table_f2::types_storage_wire_types::{SIFT_F2_MAX_RANGES, SIFT_PD_CHAIN_ALL};
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPendDelRec` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPendDelRec {
-    pub tid: u64,
-    pub xmax: u32,
-    pub cmax: u32,
-}
+pub use sift_table_f2::types_storage_wire_types::{CPendDelRec, CSiftMarkRange};
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CPendDelRec>() == 16);
 #[cfg(feature = "host-pg")]
@@ -75,8 +69,6 @@ const _: () = assert!(core::mem::size_of::<crate::types::CSecDirEntry>() == 24);
 pub use sift_pg_col::host::types::CVariantExcSummary;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CVariantExcSummary>() == 16);
-pub const SIFT_F2_MAX_RANGES: usize = 16;
-pub const SIFT_PD_CHAIN_ALL: c_int = 0;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::CGranuleHeader;
 #[cfg(feature = "host-pg")]
@@ -272,17 +264,6 @@ pub struct CSiftKeyPlan {
 sift_pg_base::from_zeros!(CSiftKeyPlan);
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftKeyPlan>() == 1368);
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftMarkRange` (`src/col/f2/key/plan.h`, 83 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftMarkRange {
-    pub lo: [u8; 40],
-    pub hi: [u8; 40],
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub hi_exact: bool,
-}
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftMarkRange>() == 83);
 #[cfg(feature = "host-pg")]

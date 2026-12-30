@@ -44,14 +44,7 @@ pub struct CCrcSecInput {
     pub fill_arg: *mut c_void,
 }
 sift_pg_base::from_zeros!(CCrcSecInput);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPackedSlot {
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub off: u16,
-    pub len: u16,
-}
+pub use sift_f2_wire::abi_base_abi_types::{CBlockedSecStats, CPackedSlot, CVisStats};
 /// C-ABI mirror of `SiftPackItem` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -67,16 +60,6 @@ sift_pg_base::from_zeros!(CPackItem);
 /// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
 pub use crate::abi::sift_types::CSiftColDeltaPatch as CColDeltaPatch;
 pub use crate::f2::storage::granule::part::CPartDict;
-/// C-ABI mirror of `SiftVisStats` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CVisStats {
-    pub parts_clean: u32,
-    pub parts_settled_dv: u32,
-    pub granules_settled: u32,
-    pub granules_per_row: u32,
-    pub rows_checked: u64,
-}
 /// C-ABI mirror of `SiftDv` (48 bytes).
 pub use crate::f2::storage::l0::delvec::CDv;
 /// C-ABI mirror of `SiftDvGran` (40 bytes).
@@ -92,16 +75,6 @@ pub struct CDictPredCache {
     pub bits: *const u64,
     pub maybe_bits: *const u64,
 }
-/// C-ABI mirror of `SiftBlockedSecStats` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CBlockedSecStats {
-    pub blocks_decoded: u64,
-    pub bytes_decoded: u64,
-    pub comp_bytes_read: u64,
-    pub dir_opens: u64,
-    pub cache_hits: u64,
-}
 pub use sift_pg_table::types::CColDef;
 const _: () = assert!(core::mem::size_of::<CPartBuf>() == 24);
 const _: () = assert!(core::mem::size_of::<CExtent>() == 8);
@@ -111,19 +84,16 @@ const _: () = assert!(core::mem::size_of::<CCrcSecInput>() == 48);
 const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
 const _: () = assert!(core::mem::size_of::<CPartDesc>() == 312);
 const _: () = assert!(core::mem::size_of::<CGranuleDesc>() == 64);
-const _: () = assert!(core::mem::size_of::<CPackedSlot>() == 16);
 const _: () = assert!(core::mem::size_of::<CPackItem>() == 32);
 const _: () = assert!(core::mem::size_of::<CColIn>() == 120);
 const _: () = assert!(core::mem::size_of::<CPartDict>() == 40);
 const _: () = assert!(core::mem::size_of::<CDictEnc>() == 40);
 const _: () = assert!(core::mem::size_of::<CColPromo>() == 8);
 const _: () = assert!(core::mem::size_of::<CColDeltaPatch>() == 16);
-const _: () = assert!(core::mem::size_of::<CVisStats>() == 24);
 const _: () = assert!(core::mem::size_of::<CRowVer>() == 8);
 const _: () = assert!(core::mem::size_of::<CDvGran>() == 40);
 const _: () = assert!(core::mem::size_of::<CDv>() == 48);
 const _: () = assert!(core::mem::size_of::<CDictPredCache>() == 48);
-const _: () = assert!(core::mem::size_of::<CBlockedSecStats>() == 40);
 #[inline]
 pub unsafe fn pg_alloc(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()) }

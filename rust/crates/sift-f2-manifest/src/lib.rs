@@ -9,6 +9,14 @@
 //! `ChainReader`/`ChainWriter`, `ExtentReadStream`, `ManifestCache`,
 //! `UnitQueue`, `BlockWalk`, and `sift.check()` structural verification.
 
+pub mod manifest_rt_inspect_records;
+pub mod manifest_fsm_tree_records;
+pub mod manifest_prog_vm_rt_records;
+pub mod manifest_col_vac_sparse_records;
+pub mod manifest_fsm_slab_sweep_wire_types;
+pub mod manifest_mf_io_abi_types;
+pub mod manifest_fsm_ops_abi_types;
+pub mod manifest_common_abi_types;
 pub mod batch;
 pub mod block_walk;
 pub mod block_walk_ops;

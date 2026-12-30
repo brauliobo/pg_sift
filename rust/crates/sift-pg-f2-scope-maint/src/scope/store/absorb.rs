@@ -10,23 +10,7 @@ use core::ptr;
 #[unsafe(no_mangle)]
 pub static sift_test_absorb_live_row: core::sync::atomic::AtomicBool =
     core::sync::atomic::AtomicBool::new(false);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeAbsorbedCell {
-    pub granule: u32,
-    pub row: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub pad: [u8; 7],
-    pub val: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeRowHit {
-    pub member: i64,
-    pub granule: u32,
-    pub pad: u32,
-}
+pub use sift_f2_scope_store::store_absorb_wire_types::{CSiftScopeAbsorbedCell, CSiftScopeRowHit};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftScopeRowHits {
@@ -34,8 +18,6 @@ pub struct CSiftScopeRowHits {
     pub n: u32,
     pub cap: u32,
 }
-const _: () = assert!(size_of::<CSiftScopeAbsorbedCell>() == 24);
-const _: () = assert!(size_of::<CSiftScopeRowHit>() == 16);
 const _: () = assert!(size_of::<CSiftScopeRowHits>() == 16);
 use super::absorb_delta_rt::{
     sift_f2b_hook_patch_counted_info, sift_f2b_hook_patch_counted_meas_ptrs,

@@ -22,14 +22,13 @@ pub use crate::plan::consts::{OID_DATERANGE, OID_TSRANGE, OID_TSTZRANGE};
 pub const OID_INT8RANGE: u32 = 3926;
 pub use crate::abi::consts::C_COLLATION_OID;
 pub use sift_abi::pg::FIRST_NORMAL_OID;
-pub const TEXT_EQUAL_OP: u32 = 98;
+pub use sift_plan_ir::join_pg_wire_types::{CSiftLookupReads, PgCostGucs, SAGG_RCAT_EVAL_ORDER, TEXT_EQUAL_OP};
 pub use crate::abi::consts::F_JSONB_BUILD_ARRAY_ANY;
 pub use crate::plan::consts::{
     AGG_REFUSE_JOIN as SIFT_AGG_REFUSE_JOIN, F_JSONB_EQ, INDEX_VAR, INNER_VAR, OUTER_VAR,
     SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SIFT_AGG_REFUSE_JSON_ORDER,
     SIFT_AGG_XFLAG_VATT_ATTNO as SIFT_AGG_XFLAG_VATT,
 };
-pub const SAGG_RCAT_EVAL_ORDER: u32 = 1;
 pub use crate::abi::consts::SVD_PG_EXPR;
 pub use crate::plan::consts::{SVD_ARITH, SVD_NUM_EXPR};
 /// C-ABI mirror of `SiftAggGuardDim` (`src/agg/ffi.h`).
@@ -51,15 +50,6 @@ pub struct CSiftBatchFilter {
     pub node: *mut c_void,
     pub state: *mut c_void,
     pub mask: [u64; SIFT_VEC_WORDS],
-}
-/// C-ABI mirror of `SiftLookupReads` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLookupReads {
-    pub read: f64,
-    pub loaded: f64,
-    pub index_scans: f64,
-    pub probes: f64,
 }
 /// C-ABI mirror of `SiftAggFoundFact` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -222,23 +212,6 @@ pub fn pg_var_info(v: *const PgNode) -> Result<(u32, i16, u32, u32, i32, u32, bo
     ))
 }
 pub use sift_pg_base::guard::opt_cstr;
-#[derive(Copy, Clone, Debug)]
-pub struct PgCostGucs {
-    pub seq_page_cost: f64,
-    pub cpu_tuple_cost: f64,
-    pub cpu_operator_cost: f64,
-    pub cpu_index_tuple_cost: f64,
-    pub disable_cost: f64,
-    pub enable_sort: bool,
-    pub enable_hashjoin: bool,
-    pub enable_mergejoin: bool,
-    pub enable_nestloop: bool,
-    pub sift_enable_agg: bool,
-    pub sift_planning_without_sift_agg: bool,
-    pub max_parallel_workers_per_gather: i32,
-    pub blcksz: u32,
-    pub planner_epoch: u64,
-}
 pub fn pg_cost_gucs() -> Result<PgCostGucs, SiftError> {
     let g0 = snapshot::planner_settings();
     let g6 = snapshot::path_settings();

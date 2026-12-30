@@ -1,0 +1,45 @@
+//! Pure-Rust C-ABI wire types and constants extracted from `sift-pg-f2-agg` (`#![forbid(unsafe_code)]`).
+
+pub const SIFT_PAG_SOA_BLK_MIN: u32 = 512;
+
+pub const AGG_REFUSE_SERIALIZABLE: u32 = 19;
+
+pub const SIFT_PREAGG_FB_NONE: u32 = 0;
+
+pub const SIFT_PREAGG_FB_PENDING_DELETE: u32 = 1;
+
+pub const SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE: u32 = 2;
+
+pub const SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED: u32 = 3;
+
+pub const SIFT_PREAGG_FB_PART_NOT_STORED: u32 = 4;
+
+pub const SIFT_PREAGG_FB_RECORD_UNCOVERED: u32 = 5;
+
+pub const SIFT_PREAGG_FB_GRANULE_NOT_STORED: u32 = 6;
+
+pub const SIFT_PREAGG_FB_COL_DELTA_MISMATCH: u32 = 7;
+
+pub const SIFT_PREAGG_FB_DV_MISMATCH: u32 = 8;
+
+pub const SIFT_PREAGG_FB_DV_UNSETTLED: u32 = 9;
+
+pub const SIFT_PREAGG_FB_PART_BIND_FAILED: u32 = 10;
+
+pub const SIFT_PREAGG_FB_PREDS_UNANSWERABLE: u32 = 11;
+
+pub const SIFT_PREAGG_FB_EMPTY_CELLS: u32 = 12;
+
+pub const SIFT_PREAGG_FB_LIVE_PREPARE_FAILED: u32 = 13;
+
+pub const SIFT_PREAGG_FB_FOLD_FAILED: u32 = 14;
+
+pub const SIFT_PREAGG_FB_PART_MULTI_GRANULE: u32 = 17;
+
+pub const SIFT_PREAGG_FB_OPEN_FAILED: u32 = 18;
+
+pub const SIFT_PREAGG_FB_QUALS_UNUSABLE: u32 = 19;
+
+pub const SIFT_PREAGG_UNIT_NONE: u32 = 0;
+
+pub const SIFT_PREAGG_UNIT_PER_GRANULE: u32 = 2;

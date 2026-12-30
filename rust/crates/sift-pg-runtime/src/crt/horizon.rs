@@ -9,119 +9,24 @@ pub(crate) use crate::crt::host::runtime::{
 };
 use core::cell::RefCell;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-const MAX_VACUUM_READ_HOLDS: usize = 32;
-const MAX_VACUUM_HOLD_FRAMES: usize = 32;
-#[derive(Clone, Copy, Debug, Default)]
-struct VacuumHoldFrame {
-    subxid: u32,
-    is_pin: bool,
-}
-#[derive(Clone, Copy, Debug, Default)]
-struct VacuumReadHold {
-    lock_rel: CLockRelId,
-    depth: u32,
-    pin_depth: u32,
-    fence: u64,
-    nframes: usize,
-    frames: [VacuumHoldFrame; MAX_VACUUM_HOLD_FRAMES],
-}
-struct HorizonState {
-    holds: [VacuumReadHold; MAX_VACUUM_READ_HOLDS],
-    callbacks_registered: bool,
-}
-impl HorizonState {
-    const fn new() -> Self {
-        Self {
-            holds: [VacuumReadHold {
-                lock_rel: CLockRelId {
-                    rel_id: 0,
-                    db_id: 0,
-                },
-                depth: 0,
-                pin_depth: 0,
-                fence: 0,
-                nframes: 0,
-                frames: [VacuumHoldFrame {
-                    subxid: 0,
-                    is_pin: false,
-                }; MAX_VACUUM_HOLD_FRAMES],
-            }; MAX_VACUUM_READ_HOLDS],
-            callbacks_registered: false,
-        }
-    }
-    fn find(&mut self, lr: CLockRelId, create: bool) -> Option<usize> {
-        let mut free_slot = None;
-        for i in 0..MAX_VACUUM_READ_HOLDS {
-            if self.holds[i].depth > 0 && self.holds[i].lock_rel == lr {
-                return Some(i);
-            }
-            if self.holds[i].depth == 0 && free_slot.is_none() {
-                free_slot = Some(i);
-            }
-        }
-        if !create {
-            return None;
-        }
-        let idx = free_slot?;
-        self.holds[idx] = VacuumReadHold {
-            lock_rel: lr,
-            ..Default::default()
-        };
-        Some(idx)
+use sift_maint::horizon_holds::{
+    HorizonHoldTable, MAX_VACUUM_HOLD_FRAMES, VacuumHoldFrame, VacuumHoldKey, VacuumReadHold,
+};
+#[inline]
+const fn hold_key(lr: CLockRelId) -> VacuumHoldKey {
+    VacuumHoldKey {
+        rel_id: lr.rel_id,
+        db_id: lr.db_id,
     }
 }
 sift_pg_base::pg_backend_local! {
-    static HORIZON: RefCell<HorizonState> = const { RefCell::new(HorizonState::new()) };
+    static HORIZON: RefCell<HorizonHoldTable> = const { RefCell::new(HorizonHoldTable::new()) };
 }
 pub(crate) fn sift_rs_r3_horizon_xact_end() {
-    HORIZON.with(|cell| {
-        let mut st = cell.borrow_mut();
-        for h in &mut st.holds {
-            *h = VacuumReadHold::default();
-        }
-    });
+    HORIZON.with(|cell| cell.borrow_mut().clear_all());
 }
 pub(crate) fn sift_rs_r3_horizon_subxact(is_abort: bool, my_subid: u32, parent_subid: u32) {
-    HORIZON.with(|cell| {
-        let mut st = cell.borrow_mut();
-        if is_abort {
-            for h in &mut st.holds {
-                if h.depth == 0 {
-                    continue;
-                }
-                let mut kept = 0usize;
-                let limit = h.nframes.min(MAX_VACUUM_HOLD_FRAMES);
-                for k in 0..limit {
-                    if h.frames[k].subxid == my_subid {
-                        if h.depth > 0 {
-                            h.depth -= 1;
-                        }
-                        if h.frames[k].is_pin && h.pin_depth > 0 {
-                            h.pin_depth -= 1;
-                        }
-                    } else if kept < MAX_VACUUM_HOLD_FRAMES {
-                        h.frames[kept] = h.frames[k];
-                        kept += 1;
-                    }
-                }
-                h.nframes = kept;
-                if h.depth == 0 {
-                    *h = VacuumReadHold::default();
-                }
-            }
-        } else {
-            for h in &mut st.holds {
-                if h.depth == 0 {
-                    continue;
-                }
-                for k in 0..h.nframes.min(MAX_VACUUM_HOLD_FRAMES) {
-                    if h.frames[k].subxid == my_subid {
-                        h.frames[k].subxid = parent_subid;
-                    }
-                }
-            }
-        }
-    });
+    HORIZON.with(|cell| cell.borrow_mut().on_subxact(is_abort, my_subid, parent_subid));
 }
 pub(crate) use self::sift_r3_host_horizon_compute as sift_rs_r3_horizon;
 pub(crate) use self::sift_r3_host_horizon_removable as sift_rs_r3_horizon_removable;
@@ -135,7 +40,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
         if !sift_r3_host_vac_lock_held(lr) {
             HORIZON.with(|cell| {
                 let mut st = cell.borrow_mut();
-                if let Some(idx) = st.find(lr, false) {
+                if let Some(idx) = st.find(hold_key(lr), false) {
                     st.holds[idx] = VacuumReadHold::default();
                 }
             });
@@ -149,7 +54,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
         }
         let need_fence = HORIZON.with(|cell| {
             let mut st = cell.borrow_mut();
-            let idx = st.find(lr, true)?;
+            let idx = st.find(hold_key(lr), true)?;
             let h = &st.holds[idx];
             let want = (h.depth == 0 && !pin_existing)
                 || (h.depth > 0 && !pin_existing && !fxid_is_valid(h.fence));
@@ -193,40 +98,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
     }
 }
 fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
-    HORIZON.with(|cell| {
-        let mut st = cell.borrow_mut();
-        let Some(slot) = st.find(lr, false) else {
-            return;
-        };
-        let h = &mut st.holds[slot];
-        if h.depth == 0 {
-            return;
-        }
-        h.depth -= 1;
-        if h.nframes > 0 {
-            let mut idx = h.nframes - 1;
-            if prefer_pin && h.pin_depth > 0 {
-                for k in (1..=h.nframes).rev() {
-                    if h.frames[k - 1].is_pin {
-                        idx = k - 1;
-                        break;
-                    }
-                }
-            }
-            if h.frames[idx].is_pin && h.pin_depth > 0 {
-                h.pin_depth -= 1;
-            }
-            if idx + 1 < h.nframes {
-                h.frames.copy_within((idx + 1)..h.nframes, idx);
-            }
-            h.nframes -= 1;
-        } else if h.pin_depth > h.depth {
-            h.pin_depth = h.depth;
-        }
-        if h.depth == 0 {
-            *h = VacuumReadHold::default();
-        }
-    });
+    HORIZON.with(|cell| cell.borrow_mut().release(hold_key(lr), prefer_pin));
 }
 pub unsafe extern "C" fn sift_horizon_vacuum_read_end(index: *mut HostRel) {
     let lr = unsafe { sift_r3_host_rel_lock_id(index) };
@@ -286,7 +158,7 @@ pub unsafe fn sift_horizon_vacuum_reading_other(
         if sift_r3_host_vac_lock_held(lr) {
             let fence_opt = HORIZON.with(|cell| {
                 let mut st = cell.borrow_mut();
-                let idx = st.find(lr, false)?;
+                let idx = st.find(hold_key(lr), false)?;
                 let h = &st.holds[idx];
                 if h.depth == 0 || h.pin_depth > 0 || !fxid_is_valid(h.fence) {
                     None

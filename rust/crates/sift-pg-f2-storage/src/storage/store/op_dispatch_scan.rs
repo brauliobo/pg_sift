@@ -18,26 +18,7 @@ use sift_abi::col::{
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
-/// Full mirror of `SiftParPartRef` (`src/core/f2/ffi.h`, 456 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CParPartRefFull {
-    _hdr: [u8; 16],
-    _desc: [u8; 312],
-    part_id: u64,
-    manifest_gen: u64,
-    manifest_ver: u64,
-    col_delta: [u64; 4],
-    l0_slab_blk: u32,
-    pend_del_blk: u32,
-    g_base: u32,
-    entry_flags: u32,
-    manifest_blk: u32,
-    l0_head: u32,
-    pd_head: u32,
-    key_lo: [u8; 40],
-    cd_view_off: u32,
-}
+pub(crate) use sift_f2_wire::store_op_dispatch_scan_records::{CParPartRefFull};
 const _: () = assert!(size_of::<CParPartRefFull>() == 456);
 use crate::f2::storage::root::stor::gbuf::sift_f2_gbuf_open_sliced;
 use crate::host::{

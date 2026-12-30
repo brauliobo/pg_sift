@@ -28,7 +28,7 @@ pub use crate::abi::consts::{
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_INT as SIFT_AGG_BQ_RELID;
 pub use crate::plan::consts::{SIFT_AGG_ELEM_PRESENT, SIFT_AGG_JOINED_DIM, SIFT_AGG_PGX_RELID};
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_CASE, SIFT_AGG_ORD_LEAF, SIFT_AGG_XFLAG_VATT};
-pub const SIFT_AGG_XPARTS: usize = 8;
+pub use sift_plan_ir::abi_unnest_abi_types::{CSiftAggPathBound, CSiftTwoKeyPlan, CSiftUnArith, CSiftUnColumn, SIFT_AGG_XPARTS};
 pub use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 pub use sift_abi::agg::UNNEST_BATCH_SIZE as SIFT_UN_BATCH;
 pub use sift_pg_agg_exec::vexpr::types::SIFT_VEXPR_MAX_REGS;
@@ -116,14 +116,6 @@ pub use sift_pg_col::common::{WJB_ELEM, WJB_KEY};
 pub use sift_pg_col::shred::pg::{JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING};
 /* Normalized JsonPathItemType from un_exec_json_jp */
 /* ---- Sift C-ABI mirrors not yet in other modules ---- */
-/// C-ABI mirror of `SiftUnColumn` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftUnColumn {
-    pub r#type: u32,
-    pub month: bool,
-    pub nan_refused: bool,
-}
 /// C-ABI mirror of `SiftUnLayout` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -133,14 +125,6 @@ pub struct CSiftUnLayout {
     pub ndims: c_int,
     pub index: Option<unsafe extern "C" fn(*mut c_void, *const CSiftAggCol, bool) -> c_int>,
     pub arg: *mut c_void,
-}
-/// C-ABI mirror of `SiftUnArith` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftUnArith {
-    pub nin: c_int,
-    pub r#in: [c_int; SIFT_AGG_MAX_CASE + 1],
-    pub f64: [bool; SIFT_AGG_MAX_CASE + 1],
 }
 /// C-ABI mirror of `SiftUnPairBuf` (`src/agg/two/ffi.h`).
 #[repr(C)]
@@ -186,16 +170,6 @@ pub struct CSiftTwoCellsPlan {
     pub rewrite_dist_id: u64,
     pub naggs: c_int,
     pub agg: [CSiftTwoAggMap; SIFT_TWO_CELLS_MAX_AGGS],
-}
-/// C-ABI mirror of `SiftTwoKeyPlan` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTwoKeyPlan {
-    pub kind: u8,
-    pub idx: c_int,
-    pub dim: c_int,
-    pub pay: c_int,
-    pub attno: i16,
 }
 /// C-ABI mirror of `SiftTwoDeadLookupPlan` (`src/agg/two/ffi.h`).
 /// C-ABI mirror of `SiftTwoDeadLookup` (`src/agg/two/ffi.h`).
@@ -274,14 +248,6 @@ pub struct CSiftTwoExtPlan {
     pub pair_ok_grans: *mut c_void,
     pub pair_check_grans: *mut c_void,
     pub jexpr_cache: *mut *mut c_void,
-}
-/// C-ABI mirror of `SiftAggPathBound` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggPathBound {
-    pub stream: c_int,
-    pub slot: c_int,
-    pub value: f64,
 }
 pub use crate::abi::sift_types::CSiftAggKey;
 pub use sift_pg_agg_abi::input::CSiftAggInCol;

@@ -13,7 +13,6 @@ use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_KEY_ORDER_MAX};
 #[cfg(feature = "host-pg")]
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS};
 use sift_f2_wire::daymask::SiftDaymaskGran;
-use sift_sketches::kll::Kll;
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftLikeNeedle` (`src/col/like/simd.h`).
@@ -78,16 +77,7 @@ pub struct SiftPreaggDecl {
 sift_pg_base::from_zeros!(SiftPreaggDecl);
 
 #[cfg(feature = "host-pg")]
-/// Candidate descriptor for `pair_index` (`col/scope/decl.c`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPairBtreeCand {
-    pub oid: u32,
-    pub ok: bool,
-    pub named: bool,
-    pub has_pred: bool,
-    pub is_unique: bool,
-}
+pub use sift_col_api::types_f2_wire_types::{CAuxBudget, CBlockReq, CCcPolicy, CCopySlice, CDictsEntry, CJournalIdentity, CPairBtreeCand, CPartColIdentity, CTidIndexEntry, SIFT_PREAGG_MAX_RLEAVES};
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftDynConfig` in `src/col/shred/ffi.h`.
@@ -152,39 +142,8 @@ pub struct CSiftShredSpec {
     pub root: *mut CSiftShredNode,
 }
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftAuxBudget` (48 bytes opaque).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CAuxBudget {
-    pub raw: [u64; 6],
-}
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftCcPolicy` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CCcPolicy {
-    pub mode: u8,
-    pub alg: u8,
-    pub level: u8,
-    pub explicit_encs: u8,
-    pub encs: u16,
-    pub fast_decode: u8,
-    pub _pad: u8,
-}
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPartColIdentity {
-    pub attnum: i16,
-    pub phys_kind: u8,
-    pub phys_hint: u8,
-    pub phys_scale: u8,
-    pub flags: u8,
-    pub path_hash16: u16,
-}
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftSecInput` (48 bytes).
@@ -466,36 +425,8 @@ impl SiftMStatsBuilder {
     }
 }
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftBlockReq` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CBlockReq {
-    pub blkno: u32,
-    pub logical_page: u32,
-    pub slice_first: u32,
-    pub slice_count: u32,
-}
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftCopySlice` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCopySlice {
-    pub page_off: u16,
-    pub len: u16,
-    pub dst_off: u32,
-}
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CJournalIdentity {
-    pub status: c_int,
-    pub attnum: i16,
-    pub unique_oid: u32,
-    pub bound_attnum: i16,
-}
 
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
@@ -511,8 +442,6 @@ pub type CGranuleWideVisitFn = unsafe extern "C" fn(
     arg: *mut c_void,
 ) -> bool;
 
-#[cfg(feature = "host-pg")]
-pub const SIFT_PREAGG_MAX_RLEAVES: usize = 16;
 
 /// C-ABI mirror of `SiftShredGroupDef` in `src/col/hll.h`.
 #[repr(C)]
@@ -527,16 +456,6 @@ pub struct CSiftShredGroupDef {
     pub children: *mut c_int,
 }
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDictsEntry {
-    pub col: u16,
-    pub nchunks: u16,
-    pub n: u32,
-    pub off: u64,
-    pub len: u64,
-}
 
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -592,114 +511,11 @@ impl Default for CPartAdmission {
     }
 }
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTidIndexEntry {
-    pub tid_min: u64,
-    pub tid_max: u64,
-    pub blk_bloom: u64,
-}
 
-#[derive(Debug)]
-pub struct MColAcc {
-    pub ndv: SiftMStatsNdv,
-    pub ss: [SsSlot; SS_CAP],
-    // Open-addressed index into `ss` (`0` = empty, `idx + 1` = `ss[idx]`).
-    pub ss_ht: [u8; SS_HT_LEN],
-    pub ss_min_val: u64,
-    pub ss_min_cursor: usize,
-    pub n_ss: usize,
-    pub hist: Kll,
-    pub min_i64: i64,
-    pub max_i64: i64,
-    pub nonnull: u64,
-    pub exact_ndv: u32,
-    pub is_int: bool,
-    pub is_str: bool,
-    pub exact: bool,
-}
-
-#[derive(Copy, Clone, Debug)]
-pub struct MJointAcc {
-    pub col_a: u16,
-    pub col_b: u16,
-    pub active: bool,
-    pub ndv: SiftMStatsNdv,
-}
-
-impl Default for MJointAcc {
-    fn default() -> Self {
-        Self {
-            col_a: 0,
-            col_b: 0,
-            active: false,
-            ndv: SiftMStatsNdv::default(),
-        }
-    }
-}
-
-#[cfg(feature = "host-pg")]
-#[inline]
-pub fn ndv_add_inline(ndv: &mut SiftMStatsNdv, h: u64) {
-    let idx = (h >> 56) as usize;
-    let rank = (((h << 8) | (1u64 << 7)).leading_zeros() + 1) as u8;
-    if rank > ndv.reg[idx] {
-        ndv.reg[idx] = rank;
-    }
-}
-
-pub fn ss_add(a: &mut MColAcc, val: u64, repeat: u64) {
-    let mut pos = ss_bucket(val);
-    loop {
-        let e = a.ss_ht[pos];
-        if e == 0 {
-            break;
-        }
-        let idx = (e - 1) as usize;
-        if a.ss[idx].val == val {
-            a.ss[idx].count += repeat;
-            return;
-        }
-        pos = (pos + 1) & SS_HT_MASK;
-    }
-    if a.n_ss < SS_CAP {
-        let slot = a.n_ss;
-        a.ss[slot] = SsSlot {
-            val,
-            count: repeat,
-            err: 0,
-        };
-        a.ss_ht[pos] = (slot + 1) as u8;
-        a.n_ss += 1;
-        if a.n_ss == SS_CAP {
-            let mut mn = a.ss[0].count;
-            for i in 1..SS_CAP {
-                if a.ss[i].count < mn {
-                    mn = a.ss[i].count;
-                }
-            }
-            a.ss_min_val = mn;
-            a.ss_min_cursor = 0;
-        }
-    } else {
-        let min_idx = ss_find_min(a);
-        let old_val = a.ss[min_idx].val;
-        ss_ht_remove(&mut a.ss_ht, &a.ss, old_val, min_idx);
-        a.ss[min_idx].err = a.ss[min_idx].count;
-        a.ss[min_idx].val = val;
-        a.ss[min_idx].count += repeat;
-        ss_ht_insert(&mut a.ss_ht, val, min_idx);
-    }
-}
-
-#[inline]
-pub const fn mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
-}
+pub use sift_sketches::mstats_sketch::{
+    MColAcc, MJointAcc, SIFT_MSTATS_NDV_REGS, SS_CAP, SS_HT_LEN, SS_HT_MASK, SiftMStatsNdv,
+    SsSlot, mix64, ndv_add_inline, ss_add, ss_bucket, ss_find_min, ss_ht_insert, ss_ht_remove,
+};
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftDv` (48 bytes).
@@ -715,96 +531,3 @@ pub struct CDv {
     pub stream_xid_max: u64,
     pub gran: *mut CDvGran,
 }
-
-pub const SS_HT_LEN: usize = 128;
-
-pub const SS_CAP: usize = 64;
-
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SsSlot {
-    pub val: u64,
-    pub count: u64,
-    pub err: u64,
-}
-
-/// C-ABI mirror of `SiftMStatsNdv` (256 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftMStatsNdv {
-    pub reg: [u8; SIFT_MSTATS_NDV_REGS],
-}
-sift_pg_base::from_zeros!(SiftMStatsNdv);
-
-impl Default for SiftMStatsNdv {
-    fn default() -> Self {
-        Self {
-            reg: [0u8; SIFT_MSTATS_NDV_REGS],
-        }
-    }
-}
-
-pub const SS_HT_MASK: usize = SS_HT_LEN - 1;
-
-#[inline]
-pub fn ss_find_min(a: &mut MColAcc) -> usize {
-    let cur_min = a.ss_min_val;
-    let start = a.ss_min_cursor;
-    for off in 0..SS_CAP {
-        let i = (start + off) & (SS_CAP - 1);
-        if a.ss[i].count <= cur_min {
-            a.ss_min_cursor = (i + 1) & (SS_CAP - 1);
-            return i;
-        }
-    }
-    let mut min_idx = 0usize;
-    let mut min_cnt = a.ss[0].count;
-    for i in 1..SS_CAP {
-        if a.ss[i].count < min_cnt {
-            min_cnt = a.ss[i].count;
-            min_idx = i;
-        }
-    }
-    a.ss_min_val = min_cnt;
-    a.ss_min_cursor = (min_idx + 1) & (SS_CAP - 1);
-    min_idx
-}
-
-#[inline]
-pub fn ss_ht_remove(ht: &mut [u8; SS_HT_LEN], ss: &[SsSlot; SS_CAP], old_val: u64, slot: usize) {
-    let target = (slot + 1) as u8;
-    let mut pos = ss_bucket(old_val);
-    while ht[pos] != target {
-        pos = (pos + 1) & SS_HT_MASK;
-    }
-    // Backward-shift deletion avoids tombstones in the 128-entry probe table.
-    let mut hole = pos;
-    let mut cur = (pos + 1) & SS_HT_MASK;
-    while ht[cur] != 0 {
-        let entry = ht[cur];
-        let home = ss_bucket(ss[(entry - 1) as usize].val);
-        let dist_cur = cur.wrapping_sub(home) & SS_HT_MASK;
-        let dist_hole = hole.wrapping_sub(home) & SS_HT_MASK;
-        if dist_hole < dist_cur {
-            ht[hole] = entry;
-            hole = cur;
-        }
-        cur = (cur + 1) & SS_HT_MASK;
-    }
-    ht[hole] = 0;
-}
-
-#[inline]
-pub fn ss_ht_insert(ht: &mut [u8; SS_HT_LEN], val: u64, slot: usize) {
-    let mut pos = ss_bucket(val);
-    while ht[pos] != 0 {
-        pos = (pos + 1) & SS_HT_MASK;
-    }
-    ht[pos] = (slot + 1) as u8;
-}
-
-#[inline]
-pub const fn ss_bucket(val: u64) -> usize {
-    (val.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 57) as usize
-}
-
-pub const SIFT_MSTATS_NDV_REGS: usize = 256;

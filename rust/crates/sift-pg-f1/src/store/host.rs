@@ -17,42 +17,21 @@ pub const PG_SHARE_UPDATE_EXCLUSIVE_LOCK: i64 =
 pub const STORE_EXCLUSIVE_LOCK: i64 = crate::abi::consts::EXCLUSIVE_LOCK as i64;
 pub const PG_ACCESS_EXCLUSIVE_LOCK: i64 = crate::abi::consts::ACCESS_EXCLUSIVE_LOCK as i64;
 pub(crate) const PG_BUF_UNLOCK: u32 = 0;
-pub const PG_BUF_SHARE: u32 = 1;
-pub const PG_BUF_EXCL: u32 = 2;
-pub const PG_BUF_COND: u32 = 3;
-pub const PG_ELEVEL_DEBUG2: i64 = 13;
-pub const PG_ELEVEL_LOG: i64 = 15;
+pub use sift_f1_store::store_host_wire_types::{PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_FEATURE_NOT_SUPPORTED, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_TOMB_LOCK_BLKNO, SIFT_WBUFPAGE_SEALED, StoreRelationInfo, make_sqlstate};
 pub const STORE_NOTICE_LEVEL: i64 = crate::abi::consts::PG_NOTICE as i64;
-pub const PG_ELEVEL_WARNING: i64 = 19;
-pub const PG_ELEVEL_ERROR: i64 = 21;
-pub const PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED: u32 = make_sqlstate(*b"54000");
-pub const PG_ERRCODE_FEATURE_NOT_SUPPORTED: u32 = make_sqlstate(*b"0A000");
-pub const PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE: u32 = make_sqlstate(*b"55000");
 #[cfg(feature = "testing")]
 pub(crate) const PG_ERRCODE_OPERATOR_INTERVENTION: u32 = make_sqlstate(*b"57000");
-pub const fn make_sqlstate(c: [u8; 5]) -> u32 {
-    (((c[0].wrapping_sub(b'0')) & 0x3F) as u32)
-        | ((((c[1].wrapping_sub(b'0')) & 0x3F) as u32) << 6)
-        | ((((c[2].wrapping_sub(b'0')) & 0x3F) as u32) << 12)
-        | ((((c[3].wrapping_sub(b'0')) & 0x3F) as u32) << 18)
-        | ((((c[4].wrapping_sub(b'0')) & 0x3F) as u32) << 24)
-}
 pub const SIFT_METAPAGE_BLKNO: u32 = 0;
 pub const SIFT_DIRECTORY_BLKNO: u32 = 1;
 pub(crate) use crate::dml::load_ring::{SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO};
-pub const SIFT_TOMB_LOCK_BLKNO: u32 = 4;
 pub use crate::abi::consts::FIRST_DATA_BLKNO;
 pub(crate) use crate::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
 pub(crate) use crate::consts::MAX_GENERIC_XLOG_PAGES;
 pub const META_PAGE_TYPE: u32 = sift_f1_store::wire::SiftPageType::Meta as u32;
-pub const SIFT_PT_DIRECTORY: u32 = 2;
 pub use crate::abi::consts::SIFT_PT_SEGHEADER;
 pub use crate::abi::consts_shared::SIFT_PT_DATA;
-pub const SIFT_PT_LIVE: u32 = 5;
 pub(crate) use crate::abi::consts::SIFT_PT_WBUFDATA;
 pub(crate) use crate::bm25::consts::SIFT_PT_WBUFHEADER;
-pub const SIFT_PT_FREELIST: u32 = 8;
-pub const SIFT_WBUFPAGE_SEALED: u16 = 0x0001;
 pub const SIFT_WBUFPAGE_PJDIR: u16 = 0x0040;
 pub(crate) use crate::bm25::consts::{SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF};
 sift_pg_base::pg_leaf!(
@@ -130,20 +109,6 @@ pub(crate) fn try_rel_nblocks(rel: *mut HostRel) -> Result<u32, SiftError> {
 }
 pub(crate) fn try_check_interrupts() -> Result<(), SiftError> {
     unsafe { StoreInterrupts::default().try_call() }
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct StoreRelationInfo {
-    pub oid: u32,
-    pub rel_file: u32,
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub is_index: bool,
-    pub file_is_new: bool,
-    pub is_partitioned_index: bool,
-    pub is_bm25_am: bool,
-    pub indrelid: u32,
-    pub is_temp: bool,
-    pub indisready_false: bool,
 }
 pub fn rel_info(rel: *mut HostRel) -> StoreRelationInfo {
     let mut a = pg_leaf!(InspectRelation; p0: rel);

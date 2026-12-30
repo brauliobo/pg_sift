@@ -4,52 +4,10 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_wire::page::crc32c;
-const SIFT_DEFAULTS_MAGIC: u32 = 1_279_673_427;
-const SIFT_DEFAULTS_VERSION: u16 = 1;
-const SIFT_DEFAULT_FLAG_NULL: u8 = 1;
-const SIFT_DEFAULTS_MAX_ATTNUM: u32 = 1664;
-const SIFT_DEFAULTS_MAX_VALUE: u32 = 16_777_216;
-const SIFT_DEFAULTS_MAX_BYTES: u64 = 67_108_864;
+use sift_f2_part::meta_defaults_records::{CDefaultsEnt, CDefaultsHdr, SIFT_DEFAULTS_ATTNUM_BAD, SIFT_DEFAULTS_COUNT_BAD, SIFT_DEFAULTS_CRC_BAD, SIFT_DEFAULTS_FLAGS_BAD, SIFT_DEFAULTS_KIND_BAD, SIFT_DEFAULTS_MAGIC, SIFT_DEFAULTS_MAGIC_BAD, SIFT_DEFAULTS_MAX_ATTNUM, SIFT_DEFAULTS_MAX_BYTES, SIFT_DEFAULTS_MAX_VALUE, SIFT_DEFAULTS_MISMATCH, SIFT_DEFAULTS_ORDER_BAD, SIFT_DEFAULTS_OVERLAP, SIFT_DEFAULTS_PADDING_BAD, SIFT_DEFAULTS_SHORT, SIFT_DEFAULTS_TOO_BIG, SIFT_DEFAULTS_TRAILING, SIFT_DEFAULTS_VALUE_BAD, SIFT_DEFAULTS_VERSION, SIFT_DEFAULTS_VERSION_BAD, SIFT_DEFAULT_FLAG_NULL};
 use crate::abi::consts::{SIFT_DEFAULT_F8, SIFT_DEFAULT_INT, SIFT_DEFAULT_STR};
 use crate::f2::storage::abi::consts::SIFT_DEFAULTS_OK;
-const SIFT_DEFAULTS_SHORT: c_int = 1;
-const SIFT_DEFAULTS_TRAILING: c_int = 2;
-const SIFT_DEFAULTS_MAGIC_BAD: c_int = 3;
-const SIFT_DEFAULTS_VERSION_BAD: c_int = 4;
-const SIFT_DEFAULTS_FLAGS_BAD: c_int = 5;
-const SIFT_DEFAULTS_COUNT_BAD: c_int = 6;
-const SIFT_DEFAULTS_CRC_BAD: c_int = 7;
-const SIFT_DEFAULTS_ATTNUM_BAD: c_int = 8;
-const SIFT_DEFAULTS_ORDER_BAD: c_int = 9;
-const SIFT_DEFAULTS_KIND_BAD: c_int = 10;
-const SIFT_DEFAULTS_VALUE_BAD: c_int = 11;
-const SIFT_DEFAULTS_OVERLAP: c_int = 12;
-const SIFT_DEFAULTS_PADDING_BAD: c_int = 13;
-const SIFT_DEFAULTS_TOO_BIG: c_int = 14;
-const SIFT_DEFAULTS_MISMATCH: c_int = 15;
 pub use sift_pg_table::types::{CDefaultVal, CSchemaDefaults};
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-struct CDefaultsHdr {
-    magic: u32,
-    version: u16,
-    flags: u16,
-    stamp: u32,
-    nentries: u32,
-    ndropped: u32,
-    values_len: u32,
-    reserved: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-struct CDefaultsEnt {
-    attnum: i16,
-    kind: u8,
-    flags: u8,
-    off: u32,
-    len: u32,
-    reserved: u32,
-}
 const _: () = assert!(core::mem::size_of::<CDefaultsHdr>() == 32);
 const _: () = assert!(core::mem::size_of::<CDefaultsEnt>() == 16);
 const STATUS_TEXT: [&[u8]; 16] = [

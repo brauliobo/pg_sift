@@ -1,25 +1,8 @@
 pub use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ};
 use sift_host::{Host, RelHandle, SiftError};
-/// C-ABI mirror of `SiftFsmSlabTable` header (`src/core/f2/meta.h`, 8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftFsmSlabTableHdr {
-    pub nslabs: u32,
-    pub chain: u32,
-}
+pub use sift_f2_manifest::manifest_common_abi_types::{CSiftFsmPageHdr, CSiftFsmSlabTableHdr, CSiftTailCoarse, SIFT_BLK_SCOPE, SIFT_CDENT_FLAG_TAG_BYTE, SIFT_FSM_PAGE_HDR_SIZE};
 pub use sift_pg_table::types::CSiftFsmStats;
-/// C-ABI mirror of `SiftTailCoarse` (`src/core/f2/meta.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftTailCoarse {
-    pub reusable: u64,
-    pub quarantine: u64,
-    pub meta_free: u64,
-    pub struct_pending: u64,
-    pub beyond_hw: u64,
-    pub total: u64,
-}
 pub use sift_pg_table::types::CSiftPartTailView;
 pub(crate) fn check_c_interrupts() -> Result<(), SiftError> {
     if crate::c::CAbiHost.interrupt_pending() {
@@ -202,8 +185,6 @@ pub(crate) unsafe fn try_realloc(
     Ok(p)
 }
 pub use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK};
-pub const SIFT_BLK_SCOPE: u32 = 11;
-pub const SIFT_CDENT_FLAG_TAG_BYTE: u8 = 1 << 5;
 pub use crate::abi::consts::{
     SIFT_CD_ATT_TID_REMAP, SIFT_CDLA_INDEXED_DIR, SIFT_COL_DELTA_ANCHOR_MAGIC,
     SIFT_COL_DELTA_ANCHOR_VER,
@@ -212,17 +193,5 @@ pub const SIFT_COL_DELTA_MIN_LIVE_ATTRS: core::ffi::c_int = 2;
 pub use crate::abi::consts::SIFT_F2_SPLIT_LOCK_BLKNO;
 pub use crate::f2::consts::SIFT_COMPAT_PACK_OWNERS;
 pub const SIFT_FSM_BLKNO: u32 = 1;
-pub const SIFT_FSM_PAGE_HDR_SIZE: usize = 24;
 pub use crate::abi::consts::{SIFT_PART_CHANGE, SIFT_PART_TAIL_VER};
 pub use crate::f2::consts::{SIFT_L0_SLAB_MAGIC, SIFT_WALK_EAGER};
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftFsmPageHdr {
-    pub magic: u32,
-    pub flags: u16,
-    pub size_class: u16,
-    pub crc32c: u32,
-    pub nentries: u32,
-    pub next_blk: u32,
-    pub pad: u32,
-}

@@ -8,34 +8,9 @@ use core::fmt::Write as _;
 #[cfg(feature = "host-pg")]
 use core::ptr;
 
-/// C-ABI mirror of `SiftF2Codecs` in `src/core/f2/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftF2Codecs {
-    pub constant: u64,
-    pub delta: u64,
-    pub packed: u64,
-    pub inlined: u64,
-    pub coded: u64,
-}
+pub use sift_f2_part::meta_ux_wire_types::{SiftF2Census, SiftF2Choices, SiftF2Codecs};
 
-/// C-ABI mirror of `SiftF2Census` in `src/core/f2/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftF2Census {
-    pub parts: u64,
-    pub granules: u64,
-    pub codecs: SiftF2Codecs,
-}
 
-/// C-ABI mirror of `SiftF2Choices` in `src/core/f2/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftF2Choices {
-    pub key_order: bool,
-    pub paths: bool,
-    pub scope: bool,
-}
 
 /// C-ABI mirror of `SiftF2IndexFacts` in `src/core/f2/ffi.h`.
 #[repr(C)]

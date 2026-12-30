@@ -17,27 +17,7 @@ use sift_f2_compact::hybrid_ops::{
     plan_hyb_fill_chunks,
 };
 pub use sift_pg_table::types::CSiftZone;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CHybFillStep {
-    pub gran_idx: u32,
-    pub _pad: u32,
-    pub out_off: usize,
-    pub in_rec_off: usize,
-    pub copy_len: usize,
-    pub zero_len: usize,
-}
-/// C-ABI mirror of `SiftDerivedListHdr` (prefix + full 64 bytes? Wait — check via opaque bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CHybXidOut {
-    pub all_frozen: bool,
-    pub single_xact: bool,
-    pub _pad: [u8; 2],
-    pub lo_xid: u32,
-    pub hi_xid: u32,
-    pub single_cmin: u32,
-}
+pub use sift_f2_compact::compact_hybrid_ops_wire_types::{CHybFillStep, CHybXidOut};
 const _: () = assert!(core::mem::size_of::<CSiftTimeStride>() == 16);
 const _: () = assert!(core::mem::size_of::<CSiftChunkRef>() == 16);
 pub(crate) unsafe fn sift_rs_hyb_choose_splits(

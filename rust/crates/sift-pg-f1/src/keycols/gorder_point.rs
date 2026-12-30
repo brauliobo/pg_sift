@@ -11,62 +11,14 @@ use crate::table::col::gorder::meta::{
     sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
 };
 use sift_host::SiftError;
-pub const GORD_AUTO_ROWS: f64 = 100_000.0;
-pub const GORD_AUTO_DISTINCT: f64 = 1000.0;
-pub const GORD_AUTO_CORR: f64 = 0.99;
-pub const POINT_AUTO_UNIQUE: f64 = 0.5;
-pub const GORD_KEYORDER_ENTITIES: f64 = 10.0;
-pub const SCOPE_KEY_DISTINCT: f64 = 4096.0;
-pub const SCOPE_KEY_DEPTH: f64 = 100.0;
-pub const SCOPE_KEY_RATIO: f64 = 8.0;
-pub(super) const GORD_AUTO_MAX: usize = 2;
-pub(super) const SIFT_CGORD_ENDS_LEAVES: usize = 8;
-pub(super) const GORD_TEXT_SPEEDUP: f64 = 300.0;
-pub(super) const GORD_TEXT_WRITE_C: f64 = 62.0;
-pub(super) const GORD_TEXT_WRITE_LOC: f64 = 420.0;
-pub(super) const GORD_TIES_OFFSET: f64 = 10_000.0;
-pub(super) const GORD_TIES_SPEEDUP: f64 = 0.37;
-pub(super) const GORD_TIES_BYTES: f64 = 3.0;
-pub(super) const GORD_TIES_WRITE: f64 = 11.0;
-pub(super) const GORD_TEXT_WIDTH: i32 = 64;
-pub(super) const GORD_ROW_OVERHEAD: f64 = 1.3;
-pub(super) const GORD_GROUP_DISTINCT: f64 = 100.0;
-pub(super) const GORD_GROUP_DEPTH: f64 = 3.0;
-pub(super) const GORD_GROUP_BYTES: f64 = 5.6;
-pub(super) const GORD_GROUP_SPEEDUP: f64 = 3.5;
-pub(super) const GORD_ENDS_BYTES: f64 = 2.4;
-pub(super) const GORD_GROUP_WRITE: f64 = 6.0;
-pub(crate) const CDICT_CODES_PCT: f64 = 75.0;
+pub use sift_f1_store::keycols_gorder_point_records::{GORD_AUTO_CORR, GORD_AUTO_DISTINCT, GORD_AUTO_ROWS, GORD_KEYORDER_ENTITIES, POINT_AUTO_UNIQUE, SCOPE_KEY_DEPTH, SCOPE_KEY_DISTINCT, SCOPE_KEY_RATIO};
+pub(crate) use sift_f1_store::keycols_gorder_point_records::{CDICT_CODES_PCT};
+pub(super) use sift_f1_store::keycols_gorder_point_records::{GORD_AUTO_MAX, GORD_ENDS_BYTES, GORD_GROUP_BYTES, GORD_GROUP_DEPTH, GORD_GROUP_DISTINCT, GORD_GROUP_SPEEDUP, GORD_GROUP_WRITE, GORD_ROW_OVERHEAD, GORD_TEXT_SPEEDUP, GORD_TEXT_WIDTH, GORD_TEXT_WRITE_C, GORD_TEXT_WRITE_LOC, GORD_TIES_BYTES, GORD_TIES_OFFSET, GORD_TIES_SPEEDUP, GORD_TIES_WRITE, GordCand, POINT_AUTO_BTREE_FILL, POINT_AUTO_BUILD_PCT, POINT_AUTO_FIXED, POINT_AUTO_LOOKUP, POINT_AUTO_MIN_SAVED, POINT_AUTO_MIN_SAVED_ORDERED, POINT_AUTO_ORDER_ROW, POINT_AUTO_ORDER_SPEEDUP, POINT_AUTO_ROW, POINT_AUTO_UNIT_ROWS, SIFT_CGORD_ENDS_LEAVES};
 pub(super) use crate::abi::bm::SIFT_CPOINT_BUILD_ROWS;
 pub(super) use crate::table::col::gorder::read::SIFT_CGORD_GRPENT;
 pub(super) use crate::table::col::gorder::seek::SIFT_CGORD_GRP_PACK_MIN;
-pub(super) const POINT_AUTO_FIXED: f64 = 170_000.0;
-pub(super) const POINT_AUTO_ROW: f64 = 5.0;
-pub(super) const POINT_AUTO_LOOKUP: f64 = 200_000.0;
-pub(super) const POINT_AUTO_MIN_SAVED: f64 = 100_000.0;
-pub(super) const POINT_AUTO_BUILD_PCT: f64 = 21.0;
-pub(super) const POINT_AUTO_ORDER_SPEEDUP: f64 = 1.7;
-pub(super) const POINT_AUTO_BTREE_FILL: f64 = 0.9;
-pub(super) const POINT_AUTO_UNIT_ROWS: f64 = 47_000.0;
-pub(super) const POINT_AUTO_ORDER_ROW: f64 = 13.0;
-pub(super) const POINT_AUTO_MIN_SAVED_ORDERED: f64 = 500_000.0;
 pub(super) use crate::table::col::point::{SIFT_CPOINT_PK_BUCKET, SIFT_CPOINT_PK_RBITS};
 pub(super) use sift_abi::pg::BLCKSZ;
-#[derive(Copy, Clone, Default)]
-pub(super) struct GordCand {
-    leaf: usize,
-    time: bool,
-    text: bool,
-    ties: bool,
-    nofit: bool,
-    grouped: bool,
-    point: bool,
-    corr: f64,
-    bytes: f64,
-    write: f64,
-    benefit: f64,
-    nullfrac: f64,
-}
 pub(super) use crate::keycols::pg::{
     sift_r3_kc_group_btree, sift_r3_kc_heap_tuples_est, sift_r3_kc_int_range_bits,
     sift_r3_kc_point_base_bytes, sift_r3_kc_text_loc_cmp,

@@ -1,26 +1,9 @@
-pub const SIFT_AUX_CAP_PERMILLE: u64 = 10;
-pub const SIFT_AUX_COMP_CAP_PERMILLE: u64 = 15;
-pub const SIFT_AUX_STATS_PERMYRIAD: u64 = 15;
+pub use sift_f2_part::meta_aux_budget_wire_types::{SIFT_AUX_BLOOM_MIN_NDV, SIFT_AUX_CAP_PERMILLE, SIFT_AUX_COMP_CAP_PERMILLE, SIFT_AUX_STATS_MIN_ROWS, SIFT_AUX_STATS_PERMYRIAD, SIFT_AUX_TRIGRAM_MIN_AVG, SiftAuxBudget};
 pub use crate::f2::storage::abi::consts::SIFT_AUX_SKIP_COMP_PERMILLE;
-pub const SIFT_AUX_STATS_MIN_ROWS: u32 = 4096;
 pub use crate::f2::consts::{
     SIFT_AUX_KLL_FULL_ROWS, SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K, SIFT_AUX_SKIP_MIN_ROWS,
 };
-pub const SIFT_AUX_BLOOM_MIN_NDV: u64 = 65;
-pub const SIFT_AUX_TRIGRAM_MIN_AVG: u64 = 12;
 pub use crate::f2::storage::abi::consts::SIFT_PACKED_SLOT_MAX_BYTES;
-/// C-ABI mirror of `SiftAuxBudget` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftAuxBudget {
-    pub cap: u64,
-    pub rem: u64,
-    pub d_total: u64,
-    pub d_comp: u64,
-    pub nrows: u32,
-    pub ng: u32,
-    pub level: u32,
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_aux_begin(
     b: *mut SiftAuxBudget,

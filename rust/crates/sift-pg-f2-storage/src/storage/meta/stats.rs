@@ -12,34 +12,8 @@ use sift_abi::col::{
     SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
     SIFT_COL_CMP_SUFFIX,
 };
-pub const SIFT_COL_STATS_MAGIC: u32 = 0x4154_5343; // "CSTA"
-pub const SIFT_COL_STATS_VERSION: u16 = 1;
-pub const SIFT_COLSTATS_HAS_NULLS: u32 = 1;
-pub const SIFT_COLSTAT_ALL_NULL: u16 = 1 << 0;
-pub const SIFT_COLSTAT_NDV_EXACT: u16 = 1 << 1;
-pub const SIFT_NDV_REGISTERS: usize = 1024;
+pub use sift_f2_part::meta_stats_abi_types::{PredicateShape, SIFT_COLSTATS_HAS_NULLS, SIFT_COLSTAT_ALL_NULL, SIFT_COLSTAT_NDV_EXACT, SIFT_COL_STATS_MAGIC, SIFT_COL_STATS_VERSION, SIFT_NDV_REGISTERS, SiftColStatsHdr, SiftNdvSketch, SiftPartColStat};
 const ENC_TRACK: usize = 16;
-/// C-ABI mirror of `SiftColStatsHdr` in `src/col/f2/portable.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColStatsHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub ncols: u16,
-    pub ngranules: u32,
-    pub flags: u32,
-}
-/// C-ABI mirror of `SiftPartColStat` in `src/col/f2/portable.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPartColStat {
-    pub total_bytes: u64,
-    pub est_ndv: u32,
-    pub dominant_enc: u16,
-    pub flags: u16,
-    pub chunks: [u32; 5],
-    pub pad: u32,
-}
 /// C-ABI mirror of `SiftColStats` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,12 +23,6 @@ pub struct SiftColStatsC {
     pub nulls: *const u8,
 }
 sift_pg_base::from_zeros!(SiftColStatsC);
-/// C-ABI mirror of `SiftNdvSketch` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftNdvSketch {
-    pub reg: [u8; SIFT_NDV_REGISTERS],
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct EncBytes {
@@ -493,15 +461,6 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
 #[inline]
 fn clamp_pass(p: f64) -> f64 {
     p.clamp(0.001, 0.99)
-}
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PredicateShape {
-    Equality,
-    Range,
-    IsNull,
-    NotNull,
-    Substring,
-    Other,
 }
 pub fn predicate_prior(op: i32) -> (PredicateShape, f64) {
     use PredicateShape::*;

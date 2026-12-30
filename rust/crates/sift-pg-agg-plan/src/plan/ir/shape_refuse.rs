@@ -46,18 +46,7 @@ pub unsafe fn sift_rs_freg_truncate(r: *mut SiftRsFilterReg, n: c_int) {
         reg.inner.truncate(n as usize);
     }
 }
-/// C-ABI mirror of `SiftJoinShape`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftJoinShape {
-    pub join_type: c_int,
-    pub nequi: c_int,
-    pub nother: c_int,
-    pub nunhashable: c_int,
-    pub build_rows: f64,
-    pub build_width: f64,
-    pub hash_mem_bytes: u64,
-}
+pub use sift_plan_ir::ir_shape_refuse_wire_types::{SiftAsofSpec, SiftJoinShape, SiftWinShapeFunc};
 /// C-ABI mirror of `SiftAsofShape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -77,22 +66,6 @@ pub struct SiftAsofShape {
     pub types_ok: bool,
 }
 sift_pg_base::from_zeros!(SiftAsofShape);
-/// C-ABI mirror of `SiftAsofSpec` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftAsofSpec {
-    pub dir: c_int,
-    pub strict: bool,
-}
-/// C-ABI mirror of `SiftWinShapeFunc`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct SiftWinShapeFunc {
-    pub kind: c_int,
-    pub arg_type: c_int,
-    pub has_filter: bool,
-    pub known: bool,
-}
 /// C-ABI mirror of `SiftWinShape`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

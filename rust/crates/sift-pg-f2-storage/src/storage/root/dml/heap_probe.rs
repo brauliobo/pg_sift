@@ -18,31 +18,9 @@ struct HpStreamStateC {
     pos: c_int,
 }
 pub type DeadBatchFn = unsafe extern "C" fn(*mut c_void, *const ProbeDeadHitC, c_int);
-#[derive(Copy, Clone, Default, Debug)]
-pub struct ProbeStatsAccum {
-    pub vm_pages_read: u64,
-    pub heap_pages_read: u64,
-    pub batches: u64,
-    pub tids_offered: u64,
-    pub tids_vm_skipped: u64,
-    pub tids_probed: u64,
-    pub dead_found: u64,
-    pub vm_cache_overflow_skips: u64,
-}
+pub use sift_f2_wire::root_dml_heap_probe_wire_types::{CProbeStatsOut, ProbeStatsAccum};
 sift_pg_base::pg_backend_local! {
     static LAST_PROBE_STATS: RefCell<ProbeStatsAccum> = RefCell::new(ProbeStatsAccum::default());
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CProbeStatsOut {
-    pub vm_pages_read: i64,
-    pub heap_pages_read: i64,
-    pub batches: i64,
-    pub tids_offered: i64,
-    pub tids_vm_skipped: i64,
-    pub tids_probed: i64,
-    pub dead_found: i64,
-    pub vm_cache_overflow_skips: i64,
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_f2s3_probe_stats_rs(reset: bool, out: *mut CProbeStatsOut) {

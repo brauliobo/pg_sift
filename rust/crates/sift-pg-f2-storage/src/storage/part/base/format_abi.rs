@@ -27,7 +27,7 @@ pub const SIFT_PART_F24_BLOCKED_SEC: u32 = 16;
 pub const SIFT_PART_F21_KNOWN_MASK: u32 = 0x3f;
 pub use crate::f2::consts::SIFT_PART_DESC_KNOWN_SECTIONS;
 pub use crate::f2::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
-pub const SIFT_PART_DESC_UNIQUE_FILTER: u32 = 0x4000;
+pub use sift_f2_part::part_base_format_wire_types::{CPartWriteOut, CWideAdaptiveMark, SEC_PREAGG_CONTRIB, SIFT_PART_DESC_UNIQUE_FILTER, SIFT_WIDE_DEFAULT_GRANULE_BYTES, SIFT_WIDE_MEM_SPOOL_BYTES, SIZEOF_SIFT_PART};
 pub use crate::abi::consts::SIFT_PART_ID_ANY;
 pub use crate::f2::consts::{
     SIFT_FSM_MAX_EXTENT, SIFT_INLINE_EXTENT_RESERVE, SIFT_PACKED_MAX_SLOTS,
@@ -37,13 +37,10 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_EXTLIST_CAP, SIFT_PACKED_MAGIC, SIFT_PACKED_VERSION, SIFT_PT_DATA, SIFT_SEC_FLAG_REQUIRED,
 };
 pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = 0x1f;
-pub const SIFT_WIDE_DEFAULT_GRANULE_BYTES: u32 = 10 << 20;
-pub const SIFT_WIDE_MEM_SPOOL_BYTES: usize = 16 << 20;
 pub use crate::f2::consts::SEC_DYN_JSONB;
 pub use crate::f2::storage::abi::consts::{
     SEC_LOOKUP_DEPS, SEC_LOOKUP_RAW_CUBE, SIFT_CHUNK_COMPRESSED,
 };
-pub const SEC_PREAGG_CONTRIB: u16 = 0x0220;
 pub use crate::f2::storage::abi::consts::{
     SEC_LOOKUP_ROUTE, SEC_PREAGG_CELL_COUNTS, SEC_TIME_DAYMASK,
 };
@@ -57,14 +54,6 @@ pub fn payload_bytes(np: u64) -> u64 {
 }
 /// C-ABI mirror of `SiftPartHeaderData` (104 bytes).
 pub use crate::f2::storage::abi::base::CPartHeaderData;
-/// C-ABI mirror of `SiftPartWriteOut` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPartWriteOut {
-    pub total_extents: u32,
-    pub extlist_pages: u32,
-    pub data_pages: u64,
-}
 /// C-ABI mirror of `SiftPartMove` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -106,15 +95,6 @@ pub struct CPackedPageData {
     pub _pad1: u16,
     pub slots: [CPackedSlot; 16],
 }
-/// C-ABI mirror of `SiftWideAdaptiveMark` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CWideAdaptiveMark {
-    pub row_start: u64,
-    pub cum_bytes: u64,
-    pub first_granule: u32,
-    pub ngranules: u32,
-}
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CDynProbe {
     pub ok: bool,
@@ -130,12 +110,9 @@ pub struct CDynProbe {
     pub store: *mut sift_abi::HostMemCtx,
 }
 const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
-const _: () = assert!(core::mem::size_of::<CPartWriteOut>() == 16);
 const _: () = assert!(core::mem::size_of::<CPartMove>() == 40);
 const _: () = assert!(core::mem::size_of::<CPackedSlot>() == 16);
 const _: () = assert!(core::mem::size_of::<CPackedPageData>() == 272);
-const _: () = assert!(core::mem::size_of::<CWideAdaptiveMark>() == 24);
-pub const SIZEOF_SIFT_PART: usize = 264;
 #[inline]
 pub fn part_hdr_mut(p: *mut c_void) -> *mut CPartHeaderData {
     p.cast()

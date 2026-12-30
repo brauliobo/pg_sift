@@ -74,16 +74,7 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq) -> Result<(), sift_host::S
         Ok(())
     }
 }
-struct SynthGran {
-    member: Vec<i64>,
-    time: Vec<i64>,
-    dim0: Vec<i64>,
-    meas0: Vec<i64>,
-    m_min: i64,
-    m_max: i64,
-    t_min: i64,
-    t_max: i64,
-}
+use sift_f2_cube::cube_test_harness_world_records::{SynthGran, WorldCase};
 struct SynthWorld {
     grans: Vec<SynthGran>,
     nparts: u32,
@@ -304,16 +295,6 @@ fn build_and_verify(
         }
         (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
     }
-}
-struct WorldCase {
-    name: &'static str,
-    nmembers: u32,
-    nkeys: u32,
-    nparts: u32,
-    g_per_part: u32,
-    budgets: &'static [usize],
-    flags: u32,
-    outl: &'static str,
 }
 const WORLD_CASES: &[WorldCase] = &[
     WorldCase {

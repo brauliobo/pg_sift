@@ -38,25 +38,14 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::c::sift_host_alloc;
 use sift_pg_col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
-const SIFT_F2_GATE_BITMAP_VIEW: c_int = 32;
-const SIFT_COLTAG_WIDE_RAW: u8 = 253;
+use sift_table_f2::leaf_page_smp_records::{BlobRefHdr, GranuleHdrPrefix, SIFT_COLTAG_WIDE_RAW, SIFT_F2_GATE_BITMAP_VIEW};
+type SpillCtx = sift_table_f2::leaf_page_smp_records::SpillCtx<WideVal>;
 use crate::common::{
     SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4, SIFT_PAGE_HDR_SIZE, SIFT_TBL_BLOB_MAGIC,
     SIFT_TBL_WIDE_THRESHOLD,
 };
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 use sift_pg_base::abi::consts_shared::SIFT_PT_DATA;
-#[repr(C)]
-struct BlobRefHdr {
-    magic: u32,
-    raw_len: u32,
-    stored_len: u32,
-    crc32c: u32,
-    flags: u16,
-    nextents: u16,
-    pad: u32,
-    page_gen: u64,
-}
 const _: () = assert!(size_of::<BlobRefHdr>() == 32);
 struct WideVal {
     col: c_int,
@@ -67,11 +56,6 @@ struct WideVal {
     owned_buf: Option<Vec<u8>>,
     flags: u16,
     blob_ref: *mut u8,
-}
-struct SpillCtx {
-    vals: Vec<WideVal>,
-    next_gen: u64,
-    npages: u64,
 }
 fn payload_pages(len: u32) -> u64 {
     (u64::from(len) + SIFT_PAGE_PAYLOAD as u64 - 1) / (SIFT_PAGE_PAYLOAD as u64)
@@ -360,11 +344,6 @@ unsafe extern "C" fn blob_reclaim_cb(
 #[allow(missing_debug_implementations)]
 pub struct GranuleViewPrefix {
     hdr: *const GranuleHdrPrefix,
-}
-struct GranuleHdrPrefix {
-    _pad: [u8; 4],
-    nrows: u16,
-    nchunks: u16,
 }
 pub unsafe fn blob_reclaim_visit_try(
     rel: *mut HostRel,

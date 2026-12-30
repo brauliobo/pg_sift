@@ -10,15 +10,13 @@ use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 pub use sift_pg_agg_abi::f2_scope_exec_run::CSiftMemTracker;
-pub const SCOPE_FCLAUSE_DIST_DIM: i32 = 1024;
+pub use sift_f2_scope_store::exec_run_abi_types::{CSiftScopeListCubeHdr, CSiftScopeListCubeKeyEntry, SCOPE_COL_HEAP, SCOPE_FCLAUSE_DIM_TAG_MASK, SCOPE_FCLAUSE_DIST_DIM, SDFLT_IN_SET, SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS, SIFT_SCOPE_KEY_REL_MAX_KEYS};
 pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
-pub const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 pub const SCOPE_FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
 pub const SCOPE_FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
 pub use sift_scope_plan::plan_core::SCOPE_TOPK_MAX;
 pub const TOPK_KEY_LIMIT: u32 = sift_pg_agg_plan::plan::consts::SCOPE_TOPK_MAX_KEYS as u32;
 pub const SDFLT_EQ_STR: u8 = 1;
-pub const SDFLT_IN_SET: u8 = 7;
 pub use crate::f2::consts::{
     SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN, SIFT_L2_TOPK_PARTIAL,
     SIFT_SCOPE_DELTA_ROOT_MAX, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS,
@@ -26,10 +24,6 @@ pub use crate::f2::consts::{
 };
 pub use crate::f2::scope::common::{SIFT_GONE_ABORT, SIFT_L2_HAS_TOPK, SIFT_SCOPE_MEMBERS_BATCH};
 pub use sift_scope_plan::spec::{SCOPE_COL_KEY, SCOPE_COL_KEYS, SCOPE_COL_MONTH};
-pub const SCOPE_COL_HEAP: i32 = -4;
-pub const SIFT_SCOPE_DIM_JOIN_MAX_KEYS: usize = 4096;
-pub const SIFT_SCOPE_KEY_REL_MAX_KEYS: usize = 65536;
-pub const SIFT_SCOPE_DIM_EXT_MAX_KEYS: usize = 4096;
 pub use crate::f2::consts::SIFT_SCOPE_TOPK_RINGS_CAP;
 pub use crate::f2::scope::common::{
     DIST_FALLBACK_MAX_MEMBERS, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
@@ -231,34 +225,6 @@ impl ScopeView {
     }
 }
 pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
-/// C-ABI mirror of `SiftScopeListCubeHdr` (`src/col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftScopeListCubeHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub ngroups: u16,
-    pub nkeys: u32,
-    pub nstrings: u32,
-    pub flags: u32,
-    pub pad: u32,
-    pub groups_off: u64,
-    pub dict_off: u64,
-    pub dict_bytes: u64,
-    pub key_dir_off: u64,
-    pub payload_off: u64,
-}
-/// C-ABI mirror of `SiftScopeListCubeKeyEntry` (`src/col/f2/del/pend.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftScopeListCubeKeyEntry {
-    pub scope_key: i64,
-    pub off: u64,
-    pub comp_len: u32,
-    pub raw_len: u32,
-    pub ncells: u32,
-    pub flags: u32,
-}
 pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
 /// C-ABI mirror of `SiftF2ScopeCfg` (`src/col/f2/tier/ffi.h`).
 #[repr(C)]

@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::{SIFT_STR_NULL, SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_pg_base::zero::FromZeros;
-pub const GROUP_SIGN_BIT: u64 = 1u64 << 63;
+pub use sift_f2_scope_store::unnest_par_gen_wire_types::{CUnParAgg, CUnParSrc, GROUP_SIGN_BIT, UPS_ATTR, UPS_DERIVE, UPS_DIM, UPS_DIM_KEXPR, UPS_ELEM};
 pub const GROUP_NULL_WORD: u64 = u64::MAX;
 pub const SIFT_UNNEST_NONE: u32 = u32::MAX;
 pub use sift_pg_base::abi::consts::UNNEST_BATCH_ROWS;
@@ -18,28 +18,6 @@ pub const GROUP_SUM_SLOTS: usize = sift_pg_agg_exec::consts::SIFT_PAR_GROUP_MAX_
 pub use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
 pub use crate::f2::scope::common::SIFT_AGG_MAX_KEYS;
 pub use sift_pg_agg_exec::consts::SIFT_PAR_WORD_AGGS;
-pub const UPS_ATTR: u8 = 1;
-pub const UPS_ELEM: u8 = 2;
-pub const UPS_DERIVE: u8 = 3;
-pub const UPS_DIM: u8 = 4;
-pub const UPS_DIM_KEXPR: u8 = 5;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CUnParSrc {
-    pub kind: u8,
-    pub slot: i32,
-    pub pay: i32,
-    pub typid: u32,
-    pub is_str: bool,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CUnParAgg {
-    pub kind: u32,
-    pub src: CUnParSrc,
-    pub n_slot: i8,
-    pub v_slot: i8,
-    pub is_float: bool,
-    pub is_wide: bool,
-}
 #[derive(Clone, Debug)]
 pub struct UnParPlan {
     pub nk: usize,

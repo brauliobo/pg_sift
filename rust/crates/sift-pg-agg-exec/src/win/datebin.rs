@@ -4,29 +4,15 @@ use crate::sweep::state::SDB_OK;
 use crate::win::tseries::{CSiftDateBin, sift_datebin_batch_run, sift_datebin_row};
 use core::ffi::{c_char, c_int};
 use sift_agg_exec::numavg_exact_pg;
-use sift_agg_vexpr::{END_TS_US, MIN_TS_US, USECS_PER_DAY};
-const SDB_ORIGIN_RANGE: u32 = 1;
-const SDB_STRIDE_MONTHS: u32 = 2;
-const SDB_INTERVAL_RANGE: u32 = 3;
-const SDB_STRIDE_NOT_POSITIVE: u32 = 4;
-const SDB_TS_RANGE: u32 = 5;
-pub const SWX_ROW_NUMBER: u32 = 0;
-pub const SWX_RANK: u32 = 1;
+use sift_agg_exec::win_datebin_calc::{
+    SDB_INTERVAL_RANGE, SDB_ORIGIN_RANGE, SDB_STRIDE_MONTHS, SDB_STRIDE_NOT_POSITIVE, SDB_TS_RANGE,
+    calendar_date_timestamp, timestamp_to_calendar_date, ts_finite, validate_datebin_stride,
+};
+pub use sift_agg_exec::win_datebin_wire_types::{CSiftNumAvg, CSiftWinxStats, SWX_RANK, SWX_ROW_NUMBER};
 pub use crate::consts::{
     SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN, SWX_SUM,
     SWX_VAR_POP,
 };
-/// C-ABI mirror of `SiftNumAvg` (`src/agg/engine.h`, size 32, align 8).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftNumAvg {
-    pub ok: bool,
-    pub neg: bool,
-    pub _pad0: [u8; 6],
-    pub mag: [u64; 2],
-    pub scale: i32,
-    pub _pad1: u32,
-}
 pub use crate::win::tseries::{CSiftWinVarExact, CSiftWinVarF64, CSiftWinVarInt};
 /// C-ABI mirror of `SiftWinxVal` (`src/agg/engine.h`, size 144, align 16).
 #[repr(C, align(16))]
@@ -82,54 +68,14 @@ pub struct CSiftWinxBatch {
     pub tag: *const u64,
     pub mask: *const u64,
 }
-/// C-ABI mirror of `SiftWinxStats` (`src/agg/engine.h`, size 32).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWinxStats {
-    pub rows: u64,
-    pub rows_in: u64,
-    pub max_pending: u64,
-    pub partitions: u64,
-}
-#[inline]
-const fn ts_finite(t: i64) -> bool {
-    t != i64::MIN && t != i64::MAX
-}
-#[inline]
-fn calendar_date_timestamp(day: i64) -> Option<i64> {
-    if day == i64::from(i32::MIN) {
-        Some(i64::MIN)
-    } else if day == i64::from(i32::MAX) {
-        Some(i64::MAX)
-    } else if !(MIN_TS_US / USECS_PER_DAY..END_TS_US / USECS_PER_DAY).contains(&day) {
-        None
-    } else {
-        Some(day * USECS_PER_DAY)
-    }
-}
 pub fn sift_datebin_init(b: &mut CSiftDateBin, stride: &CSiftInterval16, origin: i64) {
     let (db, iv) = (&mut *b, stride);
     db.origin = origin;
     db.date_source = false;
     db.out_date = false;
-    db.stride_us = 0;
-    if !ts_finite(origin) {
-        db.stride_status = SDB_ORIGIN_RANGE;
-    } else if iv.month != 0 {
-        db.stride_status = SDB_STRIDE_MONTHS;
-    } else {
-        match i64::from(iv.day)
-            .checked_mul(USECS_PER_DAY)
-            .and_then(|d| d.checked_add(iv.time))
-        {
-            None => db.stride_status = SDB_INTERVAL_RANGE,
-            Some(us) if us <= 0 => db.stride_status = SDB_STRIDE_NOT_POSITIVE,
-            Some(us) => {
-                db.stride_status = SDB_OK;
-                db.stride_us = us;
-            }
-        }
-    }
+    let (st, stride_us) = validate_datebin_stride(origin, iv.month, iv.day, iv.time);
+    db.stride_status = st;
+    db.stride_us = stride_us;
 }
 pub unsafe extern "C" fn sift_datebin_one(
     b: *const CSiftDateBin,
@@ -163,14 +109,7 @@ pub unsafe extern "C" fn sift_datebin_one(
         let mut res = 0i64;
         let st = sift_datebin_row(ts, db.origin, db.stride_us, &mut res);
         if st == SDB_OK && db.out_date {
-            res = if ts_finite(res) {
-                let q = res / USECS_PER_DAY;
-                i64::from((if res % USECS_PER_DAY < 0 { q - 1 } else { q }) as i32)
-            } else if res == i64::MIN {
-                i64::from(i32::MIN)
-            } else {
-                i64::from(i32::MAX)
-            };
+            res = timestamp_to_calendar_date(res);
         }
         *out = res;
         st

@@ -20,30 +20,9 @@ use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMemCtx;
-const ST_RELATION: usize = 0;
-const ST_TABLE_NAME: usize = 1;
-const ST_AM: usize = 2;
-const ST_FORMAT_MAJOR: usize = 3;
-const ST_FORMAT_MINOR: usize = 4;
-const ST_FORMAT_NOTE: usize = 5;
-const ST_STATE: usize = 6;
-const ST_QUARANTINED: usize = 7;
-const ST_QUARANTINE_REASON: usize = 8;
-const ST_LIVE_ROWS: usize = 9;
-const ST_DEAD_ROWS: usize = 10;
-const ST_DIRTY_ROWS: usize = 11;
-const ST_DEAD_PCT: usize = 12;
-const ST_SIZE_BYTES: usize = 13;
-const ST_HEAP_BYTES: usize = 14;
-const ST_B_PER_ROW: usize = 15;
-const ST_COMPRESSION_RATIO: usize = 16;
-const ST_FREE_BYTES: usize = 22;
-const ST_REUSABLE_BYTES: usize = 23;
-const ST_VBLOCKS_LEFT: usize = 34;
-const ST_MAINT_RUNNING: usize = 35;
+use sift_maint::csys_sql_status_records::{ST_AM, ST_B_PER_ROW, ST_COMPRESSION_RATIO, ST_DEAD_PCT, ST_DEAD_ROWS, ST_DIRTY_ROWS, ST_FORMAT_MAJOR, ST_FORMAT_MINOR, ST_FORMAT_NOTE, ST_FREE_BYTES, ST_HEAP_BYTES, ST_LAST_SHRINK_AT, ST_LIVE_ROWS, ST_MAINT_RUNNING, ST_QUARANTINED, ST_QUARANTINE_REASON, ST_RELATION, ST_REUSABLE_BYTES, ST_SHRINK_BLOCKED_BY, ST_SIZE_BYTES, ST_STATE, ST_TABLE_NAME, ST_VBLOCKS_LEFT};
+pub use sift_maint::csys_sql_status_records::{CStatusCandidate};
 use sift_abi::engine::MAINT_FAILURES_COLUMN as ST_MAINT_FAILURES;
-const ST_LAST_SHRINK_AT: usize = 39;
-const ST_SHRINK_BLOCKED_BY: usize = 40;
 pub use crate::abi::consts_shared::ST_NCOLS;
 /// Exact C-ABI mirror of `StatusRow` in `src/core/scan_types.h`.
 #[repr(C)]
@@ -65,15 +44,6 @@ impl CStatusResult {
         self.v[col] = d;
         self.nulls[col] = false;
     }
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CStatusCandidate {
-    pub relid: u32,
-    pub heap: u32,
-    pub am: u32,
-    pub valid: bool,
-    pub building: bool,
 }
 fn put_text_checked(
     row: &mut CStatusResult,

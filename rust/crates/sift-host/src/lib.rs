@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize,
 use sift_abi::{HostMemTracker, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_alloc::{ArenaFull, BudgetClass, MemPressure};
 
+pub mod sys_root_col_wire_types;
+pub mod shred_wire_types;
+pub mod adaptive_pipeline;
 pub mod agg_abi_types;
 pub mod engine_abi_types;
 pub mod lru_cache;

@@ -56,15 +56,8 @@ use crate::posting_api::{sift_post_cursor, sift_post_open_blob};
 use crate::posting_tf_api::sift_post_group_tf;
 use sift_pg_base::abi::consts::{SIFT_LANES, SIFT_META_BM25_64BIT};
 use sift_pg_base::abi::engine::{UNIQUE_CHECK_EXISTING, UNIQUE_CHECK_NO};
-#[repr(C)]
-struct RsWbufHint {
-    seg_gen: u64,
-    format: u16,
-    hdr: u32,
-    tail: [u32; 8],
-    has_bm25_64bit: bool,
-    bm25_64bit: bool,
-}
+use sift_bm25::planner_maintenance_write_buffer_records::{RsWbufHint};
+pub(super) use sift_bm25::planner_maintenance_write_buffer_records::{LinkLane, LockTail, OpenLane};
 #[repr(C)]
 struct RsInsertState {
     analyzer: *mut c_void,
@@ -120,11 +113,6 @@ pub(super) fn seal_lane(
 #[cfg(feature = "testing")]
 pg_function!(rotate_lane(index: *mut HostRel, options: *mut c_void, size: u64, format: u64) -> u64 =>
     crate::bm25::sift_lane_rotate_ex(index, size as usize, format as u16, 0, options.cast()));
-pub(super) struct OpenLane {
-    pub generation: u64,
-    pub header: u64,
-    pub format: u64,
-}
 pub(super) fn open_lane(
     index: *mut HostRel,
     options: *mut c_void,
@@ -154,10 +142,6 @@ pub(super) fn open_lane(
         }
     })
 }
-pub(super) struct LockTail {
-    pub buffer: i64,
-    pub lane: i64,
-}
 pub(super) fn lock_tail(
     index: *mut HostRel,
     entry: *mut c_void,
@@ -178,10 +162,6 @@ pub(super) fn lock_tail(
     })
 }
 pg_function!(end_edit(index: *mut HostRel, edit: *mut c_void) -> () => sift_page_edit_end(index, edit.cast(), 1));
-pub(super) struct LinkLane {
-    pub crossed: bool,
-    pub buffer: i64,
-}
 #[allow(clippy::too_many_arguments)]
 pub(super) fn link_lane(
     index: *mut HostRel,

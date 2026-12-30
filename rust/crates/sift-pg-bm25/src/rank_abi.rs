@@ -12,11 +12,8 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_pg_core::bm25::simd::SiftGrp;
 use std::collections::HashMap;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
-pub(crate) const SIFT_ATTR_TABLE: usize = 16384;
-pub(crate) const RANK_SEED: usize = 32;
-pub(crate) const SIFT_RM_BATCH_BMW: c_int = 0;
-pub(crate) const SIFT_RM_MAXSCORE_SB: c_int = 1;
-pub(crate) const SIFT_RM_CONJUNCTIVE: c_int = 2;
+pub use sift_bm25::rank_records::{CSiftParHit};
+pub(crate) use sift_bm25::rank_records::{LeafBoundCur, RANK_SEED, SIFT_ATTR_TABLE, SIFT_RM_BATCH_BMW, SIFT_RM_CONJUNCTIVE, SIFT_RM_MAXSCORE_SB};
 pub(crate) type BlockMask = [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES];
 /// C-ABI mirror of `SiftGroupBounds` in `src/bm25/posting/posting.h`.
 #[repr(C)]
@@ -25,14 +22,6 @@ pub struct CSiftGroupBounds {
     pub gid: u32,
     pub bound: u8,
     pub blk_bound: [u8; SIFT_BLKS_PER_SB],
-}
-/// C-ABI mirror of `SiftParHit` in `src/bm25/parallel.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftParHit {
-    pub key: u64,
-    pub root: u64,
-    pub score: f32,
 }
 /// C-ABI mirror of `Unit` (stored in DSA shared memory for parallel scans).
 #[repr(C)]
@@ -112,15 +101,6 @@ impl Default for RkTerm {
             base: [0; SIFT_BLKS_PER_SB + 1],
         }
     }
-}
-#[derive(Debug)]
-pub(crate) struct LeafBoundCur {
-    pub leaf: usize,
-    pub lmax: f32,
-    pub first_term: usize,
-    pub nterms: usize,
-    pub tpos: Vec<c_int>,
-    pub cur_gid: u32,
 }
 #[derive(Debug)]
 pub(crate) struct UnitStream {

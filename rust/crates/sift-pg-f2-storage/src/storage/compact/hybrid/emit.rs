@@ -31,7 +31,6 @@ use sift_f2_compact::hybrid_emit::{
 };
 use sift_f2_compact::skip_splice::{SkipInPart, SkipOutGran, splice_skip_index_section};
 use sift_f2_wire::tags::SiftSectionTag;
-use sift_pg_base::zero::FromZeros;
 unsafe fn push_sec(
     secs: *mut CCrcSecInput,
     nsec_inout: &mut c_int,
@@ -456,7 +455,7 @@ unsafe fn splice_col_stats(
                 }
             }
         }
-        let mut mndv: Vec<SiftMStatsNdv> = (0..nc).map(|_| FromZeros::new_zeroed()).collect();
+        let mut mndv: Vec<SiftMStatsNdv> = (0..nc).map(|_| SiftMStatsNdv::default()).collect();
         let mut has_mndv = vec![false; nc];
         for (p, hin) in cins.iter().enumerate() {
             if pass_g[p] == 0 || hin.cs_blob.is_null() || hin.ngranules == 0 {
@@ -484,7 +483,7 @@ unsafe fn splice_col_stats(
                     .is_null()
                 {
                     for c in 0..nc {
-                        let mut s: SiftMStatsNdv = FromZeros::new_zeroed();
+                        let mut s: SiftMStatsNdv = SiftMStatsNdv::default();
                         if sift_mstats_col_ndv(&ms, c as i32, &mut s) {
                             sift_mstats_ndv_merge(&mut mndv[c], &s);
                             has_mndv[c] = true;

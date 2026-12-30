@@ -15,20 +15,12 @@ use sift_f2_tier::prefetch::{
     SIFT_TIER_PF_MAX_OUTSTANDING, SIFT_TIER_PF_WINDOW_GRANULES,
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
+use sift_f2_tier::tier_prefetch_records::{
+    OFF_HDR_HEADER_LEN, OFF_HDR_NRANGES, OFF_HDR_STREAM_LEN, OFF_PIN_GDIR, OFF_PIN_PART,
+    OFF_REF_FLAGS, OFF_REMOTE_HDR, OFF_REMOTE_INDEX_LEVELS, OFF_REMOTE_KEY, OFF_REMOTE_PF,
+    OFF_REMOTE_RANGES, OFF_REMOTE_REF, OFF_REMOTE_VERIFIED_GEN, PfBuf, PfQueued,
+};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-const OFF_REMOTE_KEY: usize = 0;
-const OFF_REMOTE_REF: usize = 160;
-const OFF_REMOTE_HDR: usize = 256;
-const OFF_REMOTE_RANGES: usize = 328;
-const OFF_REMOTE_VERIFIED_GEN: usize = 336;
-const OFF_REMOTE_INDEX_LEVELS: usize = 344;
-const OFF_REMOTE_PF: usize = 496;
-const OFF_REF_FLAGS: usize = 12;
-const OFF_HDR_HEADER_LEN: usize = 12;
-const OFF_HDR_NRANGES: usize = 28;
-const OFF_HDR_STREAM_LEN: usize = 32;
-const OFF_PIN_PART: usize = 160;
-const OFF_PIN_GDIR: usize = 480;
 use crate::f2::storage::abi::OFF_PART_HDR_NGRANULES;
 use crate::f2::storage::abi::consts::OFF_PART_REMOTE;
 /// C-ABI mirror of `SiftTierVia` (16 bytes).
@@ -39,25 +31,7 @@ pub struct CTierVia {
     pub cache: *mut c_void,
 }
 const _: () = assert!(size_of::<CTierVia>() == 16);
-/// C-ABI mirror of `SiftRemoteRange` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CRemoteRange {
-    pub col: u32,
-    pub granule: u32,
-    pub off: u64,
-    pub len: u32,
-    pub crc32c: u32,
-}
-const _: () = assert!(size_of::<CRemoteRange>() == 24);
-/// C-ABI mirror of `SiftTierRawRange` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTierRawRange {
-    pub off: u64,
-    pub len: u64,
-}
-const _: () = assert!(size_of::<CTierRawRange>() == 16);
+pub use sift_f2_tier::tier_prefetch_wire_types::{CRemoteRange, CTierRawRange};
 /// C-ABI mirror of `SiftTierAsyncDone` (240 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -100,11 +74,6 @@ use crate::f2::storage::tier::policy::op_dispatch::{
     sift_r3_tier_host_pf_open_try, sift_r3_tier_pf_register_cb,
 };
 #[derive(Debug)]
-struct PfBuf {
-    stream_off: u64,
-    data: Vec<u8>,
-}
-#[derive(Debug)]
 struct PfSlot {
     active: bool,
     req: *mut c_void,
@@ -126,13 +95,6 @@ impl Default for PfSlot {
             buf: Vec::new(),
         }
     }
-}
-#[derive(Debug)]
-struct PfQueued {
-    stream_off: u64,
-    len: u64,
-    first_range: u32,
-    last_range: u32,
 }
 #[derive(Debug)]
 pub struct RustTierPrefetch {

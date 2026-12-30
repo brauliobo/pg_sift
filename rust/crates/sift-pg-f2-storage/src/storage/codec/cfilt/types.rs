@@ -32,18 +32,7 @@ impl From<CfResult> for SiftCfResult {
         }
     }
 }
-/// C-ABI mirror of `SiftCfKind` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum SiftCfKind {
-    None = 0,
-    All = 1,
-    Range = 2,
-    NRange = 3,
-    Set = 4,
-    NSet = 5,
-    Member = 6,
-}
+pub use sift_f2_wire::codec_cfilt_wire_types::{SiftCfBounds, SiftCfKind};
 /// C-ABI mirror of `SiftCfTest` in `src/col/f2/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -55,14 +44,6 @@ pub struct SiftCfTest {
     pub nset: u32,
     pub member: *const u64,
     pub nmember: u32,
-}
-/// C-ABI mirror of `SiftCfBounds` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCfBounds {
-    pub known: bool,
-    pub vmin: i64,
-    pub vmax: i64,
 }
 /// C-ABI mirror of `SiftCfFor` in `src/col/f2/portable.h`.
 #[repr(C)]

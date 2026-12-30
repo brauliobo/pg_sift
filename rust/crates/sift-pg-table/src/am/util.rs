@@ -18,31 +18,9 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::RELKIND_INDEX;
 use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
-const RELKIND_PARTITIONED_INDEX: u8 = b'I';
-const SHARE_UPDATE_EXCL: i64 = 4;
+use sift_table_f2::am_util_records::{ACCESS_EXCL, AST_ALTER_SCHEMA, AST_ALTER_TABLE, AST_CLUSTER_OR_REPACK, AST_DISCARD, AST_DROP, AST_INDEX, AST_REINDEX, AST_RENAME, AST_TRUNCATE, AST_VACUUM, AT_ADD_COL, AT_ALTER_COL_TYPE, AT_REMOVE_COL, AT_REMOVE_CONSTRAINT, AT_REMOVE_NOT_NULL, AT_RESET_RELOPTS, AT_SET_AM, AT_SET_RELOPTS, BRIN_AM_OID, NAMESPACE_RELATION_ID, RELKIND_PARTITIONED_INDEX, SHARE_UPDATE_EXCL};
 use sift_pg_base::abi::consts_shared::ACCESS_SHARE;
-const ACCESS_EXCL: i64 = 8;
 use sift_pg_base::abi::consts::RELATION_RELATION_ID;
-const NAMESPACE_RELATION_ID: u64 = 2615;
-const BRIN_AM_OID: u32 = 3580;
-const AST_ALTER_TABLE: u64 = 1;
-const AST_ALTER_SCHEMA: u64 = 2;
-const AST_DISCARD: u64 = 4;
-const AST_DROP: u64 = 5;
-const AST_INDEX: u64 = 6;
-const AST_REINDEX: u64 = 7;
-const AST_TRUNCATE: u64 = 8;
-const AST_VACUUM: u64 = 9;
-const AST_CLUSTER_OR_REPACK: u64 = 10;
-const AST_RENAME: u64 = 11;
-const AT_ADD_COL: u64 = 1;
-const AT_REMOVE_COL: u64 = 2;
-const AT_ALTER_COL_TYPE: u64 = 3;
-const AT_REMOVE_NOT_NULL: u64 = 4;
-const AT_REMOVE_CONSTRAINT: u64 = 5;
-const AT_SET_RELOPTS: u64 = 6;
-const AT_RESET_RELOPTS: u64 = 7;
-const AT_SET_AM: u64 = 8;
 #[inline]
 fn pg_list_free(lst: *mut PgList) {
     if !lst.is_null() {

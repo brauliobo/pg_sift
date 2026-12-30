@@ -12,6 +12,9 @@
 //! - Feature-gated `#[cfg(feature = "vulkan")]` device seat, 4 MiB VRAM slab pool, transfer ring,
 //!   and SPIR-V shader catalog ([`vulkan`]), or zero-overhead [`stub`] when disabled.
 
+pub mod gpu_units_wire_types;
+pub mod gpu_vk_raw_abi_types;
+pub mod gpu_scan_abi_types;
 pub mod cost;
 pub mod emit_ops;
 pub mod f2;

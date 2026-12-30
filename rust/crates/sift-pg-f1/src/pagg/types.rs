@@ -12,41 +12,14 @@ use sift_abi::col::{
     SIFT_COLT_TIMESTAMPTZ,
 };
 use sift_abi::varint::put_varint;
-pub(crate) const SIFT_PAGG_SPEC_DIMS: usize = 32;
+use sift_f1_store::pagg_records::{DSETS_SPAN, PAGG_DATE_DAYS, PAGG_EPOCH_DAYS, PAGG_TS_DAYS, PAGG_USECS_DAY};
+pub use sift_f1_store::pagg_records::{SIFT_PAGG_CAL_GROUPS, SiftCRollupNeedMeasC};
+pub(crate) use sift_f1_store::pagg_records::{PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAL_YEAR, SIFT_CDSETS_LEAVES, SIFT_PAGG_CAL_PERMILLE, SIFT_PAGG_CAL_ROWS, SIFT_PAGG_CUBE_GROUPS, SIFT_PAGG_CUBE_MIN_BUDGET, SIFT_PAGG_DEF_GROUPS, SIFT_PAGG_DEF_MEAS, SIFT_PAGG_DEF_PERMILLE, SIFT_PAGG_EXC_DIV, SIFT_PAGG_EXC_ROWS, SIFT_PAGG_EXC_SHARE, SIFT_PAGG_KEYGROUP_CAL_GROUPS, SIFT_PAGG_MIN_BUDGET, SIFT_PAGG_ROLLUP_MIN, SIFT_PAGG_ROLLUP_PERMILLE, SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SIFT_PAGG_SPEC_DIMS};
 pub(crate) use crate::consts::{SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
-pub(crate) const SIFT_PAGG_ROLLUP_TUPLES: u32 = 4096;
-pub(crate) const SIFT_PAGG_ROLLUP_MIN: u32 = 64;
-pub(crate) const SIFT_PAGG_ROWS_CELLS: u32 = 4096;
-pub(crate) const SIFT_PAGG_ROWS_RATIO: u32 = 10;
 pub(crate) use crate::consts::{SIFT_CAL_DAY, SIFT_CAL_MONTH, SIFT_PAGG_CAL, SIFT_PAGG_MAX_MEAS};
-pub(crate) const SIFT_CAL_YEAR: i32 = 3;
-pub(crate) const SIFT_PAGG_DEF_MEAS: usize = 8;
-pub(crate) const SIFT_PAGG_DEF_GROUPS: u32 = 256;
-pub const SIFT_PAGG_CAL_GROUPS: u32 = 1024;
-pub(crate) const SIFT_PAGG_KEYGROUP_CAL_GROUPS: u32 = 8192;
-pub(crate) const SIFT_PAGG_CAL_ROWS: u64 = 8;
-pub(crate) const SIFT_PAGG_CUBE_GROUPS: u32 = 4096;
-pub(crate) const SIFT_PAGG_DEF_PERMILLE: u32 = 400;
-pub(crate) const SIFT_PAGG_ROLLUP_PERMILLE: usize = 20;
-pub(crate) const SIFT_PAGG_EXC_DIV: u32 = 100;
-pub(crate) const SIFT_PAGG_EXC_SHARE: usize = 2;
-pub(crate) const SIFT_PAGG_EXC_ROWS: usize = 32;
-pub(crate) const SIFT_PAGG_MIN_BUDGET: usize = 2048;
-pub(crate) const SIFT_PAGG_CUBE_MIN_BUDGET: usize = 8192;
-pub(crate) const SIFT_PAGG_CAL_PERMILLE: usize = 100;
 pub(crate) use crate::consts::SIFT_CAGG_SUMSQ_OVF;
 #[cfg(feature = "host-pg")]
 pub(crate) const SIFT_SUPER_LEAF_OK: u32 = sift_f1_store::super_leaf::SUPER_LEAF_OK;
-pub(crate) const PAGG_NULLGROUP: u8 = 0x01;
-pub(crate) const PAGG_MINMAX: u8 = 0x02;
-pub(crate) const PAGG_MEASLEN: u8 = 0x80;
-pub(crate) const PAGG_MAX_TUPLES: u32 = 4096;
-pub(crate) const SIFT_CDSETS_LEAVES: c_int = 7;
-const PAGG_USECS_DAY: i64 = 86_400_000_000;
-const PAGG_EPOCH_DAYS: i64 = 10_957;
-const PAGG_TS_DAYS: i64 = 106_751_991;
-const PAGG_DATE_DAYS: i64 = 2_147_483_000;
-const DSETS_SPAN: i64 = 1i64 << 22;
 /// C-ABI mirror of `SiftCLeafAgg` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -107,14 +80,6 @@ pub struct SiftCRollupC {
     pub maxf: [*mut f64; SIFT_PAGG_MAX_MEAS],
 }
 sift_pg_base::from_zeros!(SiftCRollupC);
-/// C-ABI mirror of `SiftCRollupNeed` measure slot.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCRollupNeedMeasC {
-    pub leaf: i16,
-    pub sums: bool,
-    pub minmax: bool,
-}
 /// C-ABI mirror of `SiftCRollupNeed` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

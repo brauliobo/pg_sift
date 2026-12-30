@@ -3,10 +3,10 @@ use crate::f2::storage::abi::base::{CColIn, CDictEnc, CPartBuf};
 pub use crate::f2::storage::abi::consts::{SIFT_COL_TID_IDX, SIFT_GRANULE_MAGIC};
 use core::ffi::{c_char, c_int};
 pub use sift_abi::format::{SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC};
-pub const SIFT_FSST_CHECKPOINT_ROWS: u32 = 256;
-pub const SIFT_FSST_CHECKPOINT_MAGIC: u32 = 1_179_861_840;
-pub const SIFT_FSST_SLACK: u64 = 8;
-pub const COLUMN_PADDING_BYTES: usize = 64;
+pub use sift_f2_wire::abi_granule_wire_types::{
+    COLUMN_PADDING_BYTES, CPromoSpec, SIFT_CHUNK_GROUP_MAX, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED,
+    SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SLACK, SIFT_GDESC_HAS_NULLS,
+};
 pub use crate::f2::consts::{SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD};
 pub use crate::f2::storage::abi::consts::{
     SIFT_CENC_ALL_NULL, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16, SIFT_CENC_STR_BLOCK,
@@ -14,12 +14,8 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW,
     SIFT_DICT_KIND_FSST, SIFT_ENC_FRAMED, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
 };
-pub const SIFT_CHUNK_GROUP_MAX: c_int = 1023;
 pub use crate::f2::storage::abi::consts::{SIFT_CHUNK_OWN_RAW, SIFT_CHUNK_WIDE_STR_MIN};
-pub const SIFT_EXC_MASKED: u16 = 1;
-pub const SIFT_EXC_KINDS_PACKED: u16 = 2;
 pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
-pub const SIFT_GDESC_HAS_NULLS: u16 = 4;
 pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 /// C-ABI mirror of `SiftGranuleDict` (40 bytes).
@@ -42,17 +38,6 @@ pub use sift_pg_col::host::types::{
     CChunk, CChunkOpts, CExcHeader, CExcReader, CFrameRef, CFsstChunk, CGranuleHeader, CGranuleIn,
     CGranulePartDict, CGranuleView, CLoadDictFn, CPartDicts, CPromoPrefix, CZone,
 };
-/// C-ABI mirror of `SiftColPromo` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPromoSpec {
-    pub col: u16,
-    pub kind: u8,
-    pub flags: u8,
-    pub param: u8,
-    pub orig_tag: u8,
-    pub _pad: u16,
-}
 const _: () = assert!(core::mem::size_of::<CStringInfoData>() == 24);
 const _: () = assert!(core::mem::size_of::<CChunkRef>() == 16);
 const _: () = assert!(core::mem::size_of::<CChunk>() == 88);
@@ -62,7 +47,6 @@ const _: () = assert!(core::mem::size_of::<CFrameRef>() == 8);
 const _: () = assert!(core::mem::size_of::<CGranuleIn>() == 96);
 const _: () = assert!(core::mem::size_of::<CChunkOpts>() == 40);
 const _: () = assert!(core::mem::size_of::<CFsstChunk>() == 80);
-const _: () = assert!(core::mem::size_of::<CPromoSpec>() == 8);
 const _: () = assert!(core::mem::size_of::<CPromoPrefix>() == 34);
 const _: () = assert!(core::mem::size_of::<CZone>() == 24);
 const _: () = assert!(core::mem::size_of::<CExcReader>() == 128);

@@ -3,28 +3,7 @@ use crate::f2::consts::{
 };
 use core::ptr;
 const OPT_DIR_HDR_SIZE: usize = 72;
-/// Exact 32-byte C-ABI mirror of `SiftScopeOptStreamFooter` in `src/col/f2/cube/record.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct COptStreamFooter {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub nframes: u32,
-    pub nrestarts: u32,
-    pub restarts_off: u64,
-    pub lengths_off: u64,
-}
-/// Exact 72-byte C-ABI mirror of `SiftScopeOptDirHdr` in `src/col/f2/cube/record.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct COptDirHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub dset: COptStreamFooter,
-    pub group: COptStreamFooter,
-}
+pub use sift_f2_cube::cube_opt_v2_wire_types::{COptDirHdr, COptStreamFooter};
 use crate::f2::storage::common::{read_u32_le, read_u64_le};
 #[inline]
 pub fn read_u16_le(b: &[u8], off: usize) -> u16 {

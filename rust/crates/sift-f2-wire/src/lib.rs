@@ -5,6 +5,25 @@
 //! planner synopses (`PCSY`, `CPSY`, `SPSY`), derived ledger `DerivedRootV0..V4`
 //! / `EpochKey` / `SortedEpochs`, and `TRME` ver 1/2 `TransformLog` codecs.
 
+pub mod root_dml_write_records;
+pub mod root_dml_track_records;
+pub mod root_plan_choices_records;
+pub mod store_op_dispatch_scan_records;
+pub mod derived_split_records;
+pub mod col_delta_pg_leaves_records;
+pub mod abi_granule_gp_wire_types;
+pub mod abi_granule_wire_types;
+pub mod root_dml_heap_probe_wire_types;
+pub mod codec_cfilt_wire_types;
+pub mod tier_core_wire_types;
+pub mod scan_wire_types;
+pub mod abi_structs_abi_types;
+pub mod abi_base_abi_types;
+pub mod root_journal_prims_abi_types;
+pub mod root_tail_prims_abi_types;
+pub mod store_abi_types;
+pub mod derived_core_abi_types;
+pub mod scope_abi_types;
 pub mod abi_consts;
 pub mod alprd_encode;
 pub mod caps;

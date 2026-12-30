@@ -18,53 +18,20 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
-const TP_MAX: usize = 8;
+use sift_f2_tier::test_sql_pull_prune_records::{CF2tPullStats, COLK_GROUP, COL_CMP_NE, TP_MAX, TestPred};
 use sift_abi::agg::SIFT_VEC_LEN as VEC_LEN;
 const VEC_WORDS: usize = VEC_LEN / 64;
 use crate::f2::consts::COL_CMP_EQ;
-const COL_CMP_NE: i32 = 2;
 const COL_CMP_LT: i32 = 3;
 use crate::f2::consts::COL_CMP_LE;
 const COL_CMP_GT: i32 = 5;
 use crate::f2::consts::COL_CMP_GE;
 const COLK_SCALAR: u8 = 1;
-const COLK_GROUP: u8 = 2;
 const COLS_INT: u8 = 1;
 const COLS_STR: u8 = 4;
 const COLT_BOOL: u8 = 1;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I64};
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CF2tPullStats {
-    partitions_skipped: i64,
-    parts_skipped: i64,
-    granules_key_skipped: i64,
-    _granules_router_skipped: i64,
-    _cache: [u64; 8],
-    granules_zone_skipped: i64,
-    _granules_dict_skipped: i64,
-    _granules_bloom_skipped: i64,
-    _granules_skip_skipped: i64,
-    granules_elem_skipped: i64,
-    _granules_elem_dict_skipped: i64,
-    granules_elem_elided: i64,
-    granules_read: i64,
-    child_chunks: i64,
-    _child_streams_skipped: i64,
-    child_dict_granules: i64,
-    _child_dict_sparse: i64,
-    child_str_granules: i64,
-    _dirty_rows: i64,
-    _aio_batches: i64,
-    _aio_blocks: i64,
-}
 use crate::f2::storage::test_sql::enc::CStrViewRaw;
-#[derive(Copy, Clone, Default)]
-struct TestPred {
-    slot: usize,
-    op: i32,
-    val: i64,
-}
 #[derive(Clone)]
 struct GroupCell {
     k0: Option<String>,

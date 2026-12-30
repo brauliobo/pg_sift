@@ -72,15 +72,7 @@ use crate::f2::consts::{
     SIFT_EXTLIST_CAP, SIFT_FSM_META_SLAB, SIFT_PT_FSM_SLABS, SIFT_PT_PACKED_PART,
 };
 pub(super) use crate::f2::preagg::common::{SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
-/// C-ABI mirror of `SiftDerivedPreReclaim` (`src/col/f2/derived/derived.h`, 3 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDerivedPreReclaim {
-    pub clean: bool,
-    pub bloated: bool,
-    pub quarantined_bloat: bool,
-}
-const _: () = assert!(size_of::<CDerivedPreReclaim>() == 3);
+pub use sift_f2_preagg::derived_maint_api_wire_types::{CDerivedPreReclaim, CTailCoarse};
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CPartTailInfo {
     pub part_gen: u64,
@@ -96,17 +88,6 @@ pub struct CPartTailInfo {
     pub is_remote: bool,
     pub _pad: [u8; 6],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTailCoarse {
-    pub reusable: u64,
-    pub quarantine: u64,
-    pub meta_free: u64,
-    pub struct_pending: u64,
-    pub beyond_hw: u64,
-    pub total: u64,
-}
-const _: () = assert!(size_of::<CTailCoarse>() == 48);
 pub(super) use crate::pg::externs::sift_xid_unassignable;
 pub(super) use sift_pg_core::sys::runtime::spool::sift_spool_close;
 unsafe fn live_tail_part(

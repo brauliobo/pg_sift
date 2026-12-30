@@ -8,53 +8,11 @@ pub use sift_pg_agg_exec::abi::spec::{CSiftAggFoldCol, CSiftHybridScan};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 use std::collections::HashSet;
-pub const SIFT_NHYBE: usize = 8;
-pub const SIFT_HYB_HOST_TABLE: u32 = 1;
+pub use sift_plan_ir::hybrid_state_abi_types::{CSiftHybridStats, HC_CTID, HC_SCORE, HC_VAR, HybridCol, SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, SIFT_NHYBE};
 pub use sift_planner::hybrid_scan::{SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25};
 pub const SIFT_HYB_ADAPTIVE: u32 = 3;
-pub const SIFT_HYB_OR: u32 = 4;
-pub const HC_VAR: u8 = 0;
-pub const HC_CTID: u8 = 1;
-pub const HC_SCORE: u8 = 2;
 pub use crate::abi::consts::INVALID_DSA_POINTER;
-/// C-ABI mirror of `SiftHybridStats` (`src/agg/planning.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftHybridStats {
-    pub dir: u32,
-    pub host: u32,
-    pub chunks: u64,
-    pub bridge_tids: u64,
-    pub pages_exact: u64,
-    pub pages_lossy: u64,
-    pub granules_seen: u64,
-    pub granules_skipped: u64,
-    pub granules_empty: u64,
-    pub granules_all: u64,
-    pub granules_sparse_sel: u64,
-    pub granules_sparse_excl: u64,
-    pub granules_dense: u64,
-    pub rows_probed: u64,
-    pub rows_emitted: u64,
-    pub bridge_rejects: u64,
-    pub lossy_rechecks: u64,
-    pub zero_heap_rows: u64,
-    pub heap_verifies: u64,
-    pub peak_bytes: usize,
-    pub point: bool,
-    pub empty: bool,
-}
 pub use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
-/// C-ABI mirror of `SiftHybridScan` (`src/core/store/ops.h`).
-/// C-ABI mirror of `SiftAggFoldCol` (`src/agg/engine.h`).
-#[derive(Copy, Clone, Debug, Default)]
-pub struct HybridCol {
-    pub kind: u8,
-    pub attno: i32,
-    pub typid: u32,
-    pub scale: i32,
-    pub leaf: i32,
-}
 #[derive(Debug)]
 pub struct RustHybExt {
     pub kind: i32,

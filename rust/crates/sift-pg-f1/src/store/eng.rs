@@ -58,19 +58,14 @@ use self::prelude::*;
 pub(crate) use crate::store::eng_tbl::tbl_seg_load_rs;
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCatalog, StoreColumn};
 use sift_pg_base::pg_leaf;
-pub(crate) const F1_SLICE_POINTS: usize = 8;
+pub(crate) use sift_f1_store::store_eng_records::{CSiftCZone, F1_SLICE_POINTS, SIFT_STAT_ROWS_DIRTY, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SIFT_XID_OPEN, STORE_MAINTENANCE_REQUESTS};
 pub(crate) const SIFT_XSTAMP_OPEN_MAX: usize = 64;
-pub(crate) const SIFT_XID_COMMITTED: u32 = 1;
-pub(crate) const SIFT_XID_OPEN: u32 = 2;
-pub(crate) const SIFT_XID_ABORTED: u32 = 3;
 pub(crate) use crate::bm25::consts::SIFT_SEG_DIRTY;
 pub(crate) use crate::consts::{
     SIFT_COLZ_INLINE, SIFT_COLZ_NAN, SIFT_COLZ_OVERFLOW, SIFT_SEG_XPENDING, SIFT_SEG_XSTAMP,
     XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN,
 };
 pub(crate) use sift_abi::format::SIFT_BOUND_COMPS;
-pub(crate) const SIFT_STAT_ROWS_DIRTY: u32 = 6;
-pub(crate) const STORE_MAINTENANCE_REQUESTS: u32 = 7;
 pub(crate) use crate::abi::consts::SIFT_WRITE_SHARED;
 pub(crate) use crate::consts::{COL_TEST_IS_NULL, COL_TEST_RANGE, COL_TEST_SET};
 /// C-ABI `SiftXWait` (264 bytes, `src/col/f1/ffi.h`).
@@ -82,20 +77,6 @@ pub struct CSiftXWait {
     pub xid: [u32; SIFT_XSTAMP_OPEN_MAX],
 }
 const _: () = assert!(size_of::<CSiftXWait>() == 264);
-/// C-ABI `SiftCZone` (80 bytes, `src/col/f1/portable.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CSiftCZone {
-    pub(crate) min: i64,
-    pub(crate) max: i64,
-    pub(crate) sum_i: i64,
-    pub(crate) sum_f: f64,
-    pub(crate) nnull: u32,
-    pub(crate) nvals: u32,
-    pub(crate) flags: u32,
-    pub(crate) pad: u32,
-    pub(crate) set: [u64; 4],
-}
 const _: () = assert!(size_of::<CSiftCZone>() == 80);
 pub use crate::dml::leaf::CSiftTblSeg;
 #[repr(C)]

@@ -39,34 +39,12 @@ use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 use sift_table_f2::blob::SiftTblBlobRefHdr;
 use sift_table_f2::row::pack::{SiftRowPackBlockEntry, SiftRowPackCol, SiftRowPackHdr};
-const F2T_ROW_PACK_MAGIC: u32 = 0x5250_4B32;
-const F2T_ROW_PACK_VER_1: u16 = 1;
-const F2T_ROW_PACK_ROWS: u16 = 64;
-const F2T_RPACK_CODEC_RAW: u16 = 0;
-const F2T_RPACK_CODEC_LZ4: u16 = 1;
-const F2T_TBL_BLOB_MAGIC: u32 = 0x424C_4F42;
-const F2T_BLOB_FLAG_LZ4: u16 = 1;
+use sift_f2_tier::test_sql_decoders_records::{CL0BatchHdrHead, CL0SlabPageHead, F2T_BLOB_FLAG_LZ4, F2T_CENC_INT_CONST, F2T_CENC_STR_INLINE, F2T_L0_COMPACT_HDR, F2T_PREAGG_VERSION, F2T_ROW_PACK_MAGIC, F2T_ROW_PACK_ROWS, F2T_ROW_PACK_VER_1, F2T_RPACK_CODEC_LZ4, F2T_RPACK_CODEC_RAW, F2T_TBL_BLOB_MAGIC, F2T_TID_HASH_MAGIC, F2T_TID_HASH_VER_V2};
 use crate::f2::consts::F2T_CC_ALG_LZ4;
-const F2T_CENC_INT_CONST: u16 = 4;
-const F2T_CENC_STR_INLINE: u16 = 6;
-const F2T_TID_HASH_MAGIC: u32 = 0x4844_4954;
-const F2T_TID_HASH_VER_V2: u16 = 2;
 use crate::f2::storage::abi::consts::F2T_PREAGG_MAGIC;
-const F2T_PREAGG_VERSION: u16 = 5;
 use crate::f2::storage::abi::consts::{
     F2T_POINT_MAGIC, F2T_POINT_NO_LEAF, F2T_POINT_ROW_BITS, F2T_POINT_VERSION,
 };
-const F2T_L0_COMPACT_HDR: u32 = 16;
-#[repr(C)]
-struct CL0BatchHdrHead {
-    nrows: u16,
-    flags: u16,
-    bytes: u32,
-}
-#[repr(C)]
-struct CL0SlabPageHead {
-    _words: [u64; 5],
-}
 fn push_pod<T: Copy>(buf: &mut Vec<u8>, v: &T) {
     let s = unsafe { sift_pg_base::guard::opt_slice((&raw const *v).cast::<u8>(), size_of::<T>()) };
     buf.extend_from_slice(s);

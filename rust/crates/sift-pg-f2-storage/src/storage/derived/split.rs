@@ -23,40 +23,8 @@ use sift_host::SiftError;
 const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
 const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
 const SIFT_CLNG_GRAN_COL_LINEAGE: u32 = 1 << 3;
-const OFF_REC_SRC_GEN: usize = 0;
-const OFF_REC_DERIVED_GEN: usize = 8;
-const OFF_REC_PART: usize = 32;
-const OFF_SPART_PART_ID: usize = 312;
-const OFF_SPART_PATCHED: usize = 316;
-const OFF_PP_HAS_OLD: usize = 322;
-const OFF_PP_NGRANULES: usize = 328;
-const OFF_PP_DIRTY_BITS: usize = 352;
-const OFF_LIN_NSOURCES: usize = 12;
-const OFF_LIN_NGRANULES: usize = 16;
-const OFF_LIN_SOURCES: usize = 56;
-const OFF_LIN_GRANS: usize = 64;
-const OFF_LIN_GRAN_ATT_BLOOM: usize = 88;
-const SIZEOF_LIN_VIEW: usize = 120;
-const OFF_LSRC_SRC_GEN: usize = 0;
-const OFF_LSRC_DV_GEN: usize = 8;
-const OFF_LSRC_NDEAD: usize = 24;
-const SIZEOF_LSRC: usize = 40;
-const OFF_LGRAN_SRC_IDX: usize = 0;
-const OFF_LGRAN_SRC_GRANULE: usize = 4;
-const OFF_LGRAN_FLAGS: usize = 8;
-const SIZEOF_LGRAN: usize = 16;
-const OFF_RITER_RECORD: usize = 24;
-const OFF_RITER_RANGE: usize = 408;
-const SIZEOF_RITER: usize = 440;
-/// C-ABI mirror of `SiftPreaggDirtyRange` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPreaggDirtyRange {
-    pub part_idx: c_int,
-    pub first: u32,
-    pub end: u32,
-    pub prior_idx: c_int,
-}
+use sift_f2_wire::derived_split_records::{OFF_LGRAN_FLAGS, OFF_LGRAN_SRC_GRANULE, OFF_LGRAN_SRC_IDX, OFF_LIN_GRANS, OFF_LIN_GRAN_ATT_BLOOM, OFF_LIN_NGRANULES, OFF_LIN_NSOURCES, OFF_LIN_SOURCES, OFF_LSRC_DV_GEN, OFF_LSRC_NDEAD, OFF_LSRC_SRC_GEN, OFF_PP_DIRTY_BITS, OFF_PP_HAS_OLD, OFF_PP_NGRANULES, OFF_REC_DERIVED_GEN, OFF_REC_PART, OFF_REC_SRC_GEN, OFF_RITER_RANGE, OFF_RITER_RECORD, OFF_SPART_PART_ID, OFF_SPART_PATCHED, SIZEOF_LGRAN, SIZEOF_LIN_VIEW, SIZEOF_LSRC, SIZEOF_RITER};
+pub use sift_f2_wire::derived_split_records::{CPreaggDirtyRange};
 const _: () = assert!(size_of::<CPreaggDirtyRange>() == 16);
 /// C-ABI mirror of `SiftPreaggSplitOut` (64 bytes).
 #[repr(C)]

@@ -9,19 +9,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-const JOURNAL_MEMO_N: usize = 4;
-const GROUPS_MEMO_N: usize = 4;
-const GROUPS_MEMO_KEYS: usize = 64;
-const GROUPS_MEMO_GROUPS: usize = 4096;
+use sift_col_api::journal_records::{GROUPS_MEMO_GROUPS, GROUPS_MEMO_KEYS, GROUPS_MEMO_N, GroupsMemoEntry, JOURNAL_MEMO_N};
+pub use sift_col_api::journal_records::{SiftConnStampC};
 pub(super) use crate::abi::consts::ACCESS_SHARE_LOCK;
-/// C-ABI mirror of `SiftConnStamp` (`src/col/api/meta.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftConnStampC {
-    pub lineage: u64,
-    pub xmin: u32,
-    pub reserved: u32,
-}
 /// C-ABI mirror of `SiftConnKeys` (`src/col/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -98,17 +88,6 @@ struct JournalMemoEntry {
     via: i16,
     member: i16,
     skey: [i16; SIFT_SCOPE_JOURNALS],
-}
-#[derive(Clone, Default)]
-struct GroupsMemoEntry {
-    used: u64,
-    index: u32,
-    scope: c_int,
-    gen_val: u64,
-    lineage: u64,
-    xmin: u32,
-    keys: Vec<i64>,
-    groups: Vec<i64>,
 }
 struct ScopeJournalGlobals {
     j_memo: [JournalMemoEntry; JOURNAL_MEMO_N],

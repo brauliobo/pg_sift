@@ -6,6 +6,9 @@
 //!
 //! Mirrors `src/col/scope/{parse,legs,keys,memo}.*` and `src/agg/scope/*`.
 
+pub mod scope_scan_shell_wire_types;
+pub mod abi_scope_abi_types;
+pub mod cost_scope_abi_types;
 pub mod agg2_keys;
 pub mod cube_match;
 pub mod decl;
@@ -19,6 +22,7 @@ pub mod matcher;
 pub mod memo_selection;
 pub mod plan;
 pub mod plan_core;
+pub mod predicate_map;
 pub mod route_plan;
 pub mod scan;
 pub mod scan_routing;

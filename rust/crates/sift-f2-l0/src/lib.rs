@@ -5,6 +5,9 @@
 //! Safe `RowBuf` & `GBuf`, Bulk Staged Builder (`LoserTree` + `P1Summary`), and
 //! Unique Constraint Enforcement (`sift-f2-l0`).
 
+pub mod l0_ops_shard_dir_apply_records;
+pub mod l0_del_delete_wire_types;
+pub mod l0_vers_codec_wire_types;
 pub mod batch_wire;
 pub mod cluster_order;
 pub mod del_route;

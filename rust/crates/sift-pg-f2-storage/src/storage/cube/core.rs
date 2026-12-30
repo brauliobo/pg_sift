@@ -24,13 +24,7 @@ const SIFT_SCOPE_LIST_MAX: usize = 4;
 use crate::f2::consts::SIFT_SCOPE_LIST_ENUM_MAX;
 const SIFT_SCOPE_LIST_VAL_BYTES: usize = 64;
 
-/// 128-bit integer with 8-byte alignment matching `SiftCI128_a8`.
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftCI128A8 {
-    pub lo: u64,
-    pub hi: u64,
-}
+pub use sift_f2_cube::cube_core_wire_types::{SiftCI128A8, SiftScopeDayEntryC, SiftScopeGroupBinsC};
 
 /// C-ABI mirror of `SiftMeasMask` (16 bytes).
 #[repr(C)]
@@ -143,12 +137,6 @@ pub struct SiftScopeGroupExtC {
     pub max2_pack: u32,
 }
 
-/// C-ABI mirror of `SiftScopeGroupBins`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeGroupBinsC {
-    pub bin_n: [u64; 5],
-}
 
 /// C-ABI mirror of `SiftScopeDim`.
 #[repr(C)]
@@ -197,20 +185,6 @@ pub struct SiftScopeCubeAccC {
 }
 sift_pg_base::from_zeros!(SiftScopeCubeAccC);
 
-/// C-ABI mirror of `SiftScopeDayEntry`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeDayEntryC {
-    pub day_id: i32,
-    pub slot: u32,
-    pub row_count: u64,
-    pub time_min: i64,
-    pub time_max: i64,
-    pub time_nn: u32,
-    pub time_min_cnt: u32,
-    pub time_max_cnt: u32,
-    pub has_time: bool,
-}
 
 /// C-ABI mirror of `SiftScopeDayTable`.
 #[repr(C)]

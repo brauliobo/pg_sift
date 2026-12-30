@@ -10,17 +10,7 @@ use sift_f2_compact::lineage_codec::{
 };
 use sift_f2_wire::transform_log::SiftTransformRun;
 const _: () = assert!(size_of::<CSiftCompactLineageHdr>() == 56);
-/// C-ABI mirror of `SiftCompactLineageDict` (`src/col/f2/f2.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCompactLineageDict {
-    pub src_idx: u16,
-    pub leaf: u16,
-    pub ncodes: u32,
-    pub off: u32,
-    pub flags: u32,
-}
-const _: () = assert!(size_of::<CSiftCompactLineageDict>() == 16);
+pub use sift_f2_compact::compact_lineage_abi_types::{CSiftCompactLineageDict, CSiftTransformPart, CSiftTransformRun};
 /// C-ABI mirror of `SiftCompactLineageView` (`src/col/f2/f2.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -38,31 +28,6 @@ pub struct CSiftCompactLineageView {
 }
 sift_pg_base::from_zeros!(CSiftCompactLineageView);
 const _: () = assert!(size_of::<CSiftCompactLineageView>() == 120);
-/// C-ABI mirror of `SiftTransformPart` (`src/col/f2/journal.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTransformPart {
-    pub r#gen: u64,
-    pub rows: u64,
-    pub ndead: u64,
-    pub dv_gen: u64,
-    pub delta_digest: u64,
-    pub ngranules: u32,
-    pub flags: u32,
-}
-const _: () = assert!(size_of::<CSiftTransformPart>() == 48);
-/// C-ABI mirror of `SiftTransformRun` (`src/col/f2/journal.h`, 24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTransformRun {
-    pub src_idx: u32,
-    pub src_first: u32,
-    pub dst_idx: u32,
-    pub dst_first: u32,
-    pub count: u32,
-    pub flags: u32,
-}
-const _: () = assert!(size_of::<CSiftTransformRun>() == 24);
 #[inline]
 pub(crate) fn to_src_rs(s: &CSiftCompactLineageSrc) -> CompactLineageSrc {
     CompactLineageSrc {

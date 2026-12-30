@@ -31,47 +31,7 @@ use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-const F2T_SCOPEREF_HELD: u8 = 1 | 2 | 4;
-const F2T_L0_DIR_HEAPREF: u16 = 1 << 0;
-const F2T_L0_SLAB_HEAPREF: u16 = 1 << 3;
-const F2T_DVG_KIND_MASK: u16 = 0x0F;
-const F2T_DV_ARRAY16: u16 = 1;
-#[repr(C)]
-struct CPackedSlotHead {
-    off: u16,
-    _len: u16,
-}
-#[repr(C)]
-struct CPackedPageHead {
-    _magic: u32,
-    _version: u16,
-    _nslots: u16,
-    _crc32c: u32,
-    _used_end: u16,
-    _reserved: u16,
-    slots: [CPackedSlotHead; 32],
-}
-#[repr(C)]
-struct CDvGranEntry {
-    granule_id: u32,
-    kind: u16,
-    ndead: u16,
-    payload_off: u32,
-    xmax_off: u32,
-    xid_max: u64,
-}
-#[repr(C)]
-struct CTblBlobRefHead {
-    _magic: u32,
-    _raw_len: u32,
-    _stored_len: u32,
-    _crc32c: u32,
-    _flags: u16,
-    nextents: u16,
-    _pad: u32,
-    _gen: u64,
-    ext0_start: u32,
-}
+use sift_f2_tier::test_sql_check_records::{CDvGranEntry, CPackedPageHead, CTblBlobRefHead, F2T_DVG_KIND_MASK, F2T_DV_ARRAY16, F2T_L0_DIR_HEAPREF, F2T_L0_SLAB_HEAPREF, F2T_SCOPEREF_HELD};
 pub(super) fn am_is_derived(am: u16) -> bool {
     matches!(am, 4 | 5 | 6)
 }

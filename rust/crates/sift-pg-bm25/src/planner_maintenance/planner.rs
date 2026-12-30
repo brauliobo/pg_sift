@@ -19,12 +19,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
-#[derive(Default)]
-pub(super) struct Strategy {
-    pub valid: bool,
-    pub negated: bool,
-    pub strategy: i64,
-}
+pub(super) use sift_bm25::planner_maintenance_planner_records::{CorpusStats, EstimateSrc, Strategy};
 pub(super) fn strategy(operator: u64, datatype: u64) -> Result<Strategy, SiftError> {
     let mut result: Strategy = Default::default();
     pg_try(|| unsafe {
@@ -89,16 +84,6 @@ pg_function!(unsafe_clause(node: *mut sift_abi::PgNode) -> bool =>
 pg_function!(varnos(root: *mut sift_abi::HostPlannerInfo, node: *mut sift_abi::PgNode) -> *mut sift_abi::PgBitmapset => pull_varnos(root, node));
 pg_function!(volatile_or_subplan(node: *mut sift_abi::PgNode) -> bool =>
     contain_volatile_functions(node) || contain_subplans(node));
-#[derive(Default)]
-pub(super) struct EstimateSrc {
-    pub valid: bool,
-    pub terms: f64,
-    pub range_terms: f64,
-    pub postings: f64,
-    pub random_cost: f64,
-    pub seq_cost: u64,
-    pub docs: u64,
-}
 pub(super) fn estimate_src(
     queries: *mut sift_abi::PgList,
     index: u64,
@@ -196,12 +181,6 @@ pub(super) fn any_array(queries: *mut sift_abi::PgList) -> Result<bool, SiftErro
         }
     }
     Ok(false)
-}
-pub(super) struct CorpusStats {
-    pub valid: bool,
-    pub docs: u64,
-    pub length: u64,
-    pub bytes: u64,
 }
 pub(super) fn corpus_stats(oid: u64) -> Result<CorpusStats, SiftError> {
     pg_try(|| unsafe {

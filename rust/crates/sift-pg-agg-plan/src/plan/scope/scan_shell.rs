@@ -29,20 +29,13 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_base::pg::frame::global as pg_global;
-pub const SJPAR_SHARED_READY: u32 = 0;
-pub const SJPAR_LOCAL_FALLBACK: u32 = 1;
-pub const SJPAR_ABORTED: u32 = 2;
-pub const SIFT_STAT_WORKERS: c_int = 1;
+pub use sift_scope_plan::scope_scan_shell_wire_types::{CStarCell, F_DATE_EQ, F_TIMESTAMPTZ_EQ, F_TIMESTAMP_EQ, F_UUID_EQ, SIFT_STAT_WORKERS, SJPAR_ABORTED, SJPAR_LOCAL_FALLBACK, SJPAR_SHARED_READY};
 pub use crate::abi::consts::{F_INT2EQ, F_INT4EQ, F_INT8EQ};
 pub use crate::plan::consts::F_TEXTEQ;
 pub use crate::plan::consts::{
     ACCESS_SHARE_LOCK_LONG as ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK_LONG as ROW_EXCLUSIVE_LOCK,
     UUID_LEN_ID as UUID_LEN,
 };
-pub const F_DATE_EQ: u32 = 1086;
-pub const F_TIMESTAMPTZ_EQ: u32 = 1152;
-pub const F_TIMESTAMP_EQ: u32 = 2052;
-pub const F_UUID_EQ: u32 = 2956;
 /* ---- 1. Parallel Hash Join DSM IPC ---- */
 #[derive(Copy, Clone, Debug)]
 pub struct JparGuard {
@@ -384,16 +377,6 @@ pub unsafe fn sift_jpar_finish_stats(dsm: *const sift_abi::PgNode, out: *mut CSi
     }
 }
 /* ---- 2. Star Row & Shape ---- */
-/// Mirror of `StarCell` (`src/agg/star/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CStarCell {
-    pub cls: u32,
-    pub typid: u32,
-    pub native: bool,
-    pub _pad0: u8,
-    pub typlen: i16,
-}
 /// Mirror of `StarRead` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

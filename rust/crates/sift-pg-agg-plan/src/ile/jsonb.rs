@@ -42,31 +42,7 @@ pub struct CExactQueryCx {
     pub allow_float_arith: bool,
     pub bad: bool,
 }
-const JPI_NULL: u64 = 0;
-const JPI_STRING: u64 = 1;
-const JPI_NUMERIC: u64 = 2;
-const JPI_BOOL: u64 = 3;
-const JPI_AND: u64 = 4;
-const JPI_OR: u64 = 5;
-const JPI_NOT: u64 = 6;
-const JPI_IS_UNKNOWN: u64 = 7;
-const JPI_EQUAL: u64 = 8;
-const JPI_NOT_EQUAL: u64 = 9;
-const JPI_LESS: u64 = 10;
-const JPI_GREATER: u64 = 11;
-const JPI_LE: u64 = 12;
-const JPI_GE: u64 = 13;
-const JPI_ANY_ARRAY: u64 = 21;
-const JPI_ANY_KEY: u64 = 22;
-const JPI_ANY: u64 = 24;
-const JPI_KEY: u64 = 25;
-const JPI_CURRENT: u64 = 26;
-const JPI_ROOT: u64 = 27;
-const JPI_FILTER: u64 = 29;
-const JPI_EXISTS: u64 = 30;
-const JPI_TYPE: u64 = 31;
-const JPI_STARTS_WITH: u64 = 41;
-const JSONPATH_OID: u32 = 4072;
+use sift_plan_ir::ile_jsonb_records::{JPI_AND, JPI_ANY, JPI_ANY_ARRAY, JPI_ANY_KEY, JPI_BOOL, JPI_CURRENT, JPI_EQUAL, JPI_EXISTS, JPI_FILTER, JPI_GE, JPI_GREATER, JPI_IS_UNKNOWN, JPI_KEY, JPI_LE, JPI_LESS, JPI_NOT, JPI_NOT_EQUAL, JPI_NULL, JPI_NUMERIC, JPI_OR, JPI_ROOT, JPI_STARTS_WITH, JPI_STRING, JPI_TYPE, JSONPATH_OID};
 fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
     let mut a = [0u64; 8];
     let mut b = [0u64; 8];

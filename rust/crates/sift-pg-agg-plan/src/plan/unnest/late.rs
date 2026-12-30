@@ -32,27 +32,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::error;
-const GATE_OTHER: u64 = 0;
-const GATE_LATERAL_CASE: u64 = 1;
-const GATE_CASE: u64 = 2;
-const GATE_FIRST_ALWAYS: u64 = 3;
-const GATE_OPAQUE: u64 = 4;
-const GATE_ROW_COMPARE: u64 = 5;
-const GATE_JSON: u64 = 6;
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-enum LateGateOp {
-    Node = 0,
-    ReadsLate = 1,
-    ReadsForeign = 2,
-}
-#[repr(C)]
-struct ToExec {
-    fact: u32,
-    elem: u32,
-    foreign: bool,
-    elem_read: bool,
-}
+use sift_plan_ir::unnest_late_records::{GATE_CASE, GATE_FIRST_ALWAYS, GATE_JSON, GATE_LATERAL_CASE, GATE_OPAQUE, GATE_OTHER, GATE_ROW_COMPARE, LateGateOp, ToExec};
 unsafe extern "C" fn to_exec_mut_cb(
     n: *mut c_void,
     ctx: *mut c_void,

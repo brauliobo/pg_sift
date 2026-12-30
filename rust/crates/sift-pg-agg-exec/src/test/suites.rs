@@ -25,30 +25,10 @@ use sift_pg_core::sys::crt::misc::{
 };
 use sift_simd::agg::ht_match16;
 use std::collections::{BTreeMap, HashSet};
-const ERRCODE_DIVISION_BY_ZERO: i32 = 0x0200_0812;
+use sift_agg_exec::test_suites_records::{CSiftDuStats, ERRCODE_DIVISION_BY_ZERO};
 use crate::abi::cost::SiftCostInputs;
 use crate::abi::vec::SIFT_HT_NO_EXT;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CSiftDuStats {
-    fused: u64,
-    converted: u64,
-    finished: u64,
-    accepted: u64,
-    buckets: u64,
-    largest: u64,
-    retained: u64,
-    allocated: u64,
-    used: u64,
-    peak: u64,
-    visits: u64,
-    probes: u64,
-    comparisons: u64,
-    sort_bound: u64,
-    sorted: u64,
-    emitted: u64,
-}
 use crate::vexpr::host::sift_ht_init_str;
 #[inline]
 unsafe fn sift_ht_upsert_str(
@@ -449,7 +429,7 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
 }
 pub fn run_apipe(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
     unsafe {
-        let mut p: CAdaptivePipeline = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut p: CAdaptivePipeline = CAdaptivePipeline::default();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, 0);
@@ -485,7 +465,7 @@ pub fn run_apipe_filter(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         let (bd, _) = read_i64_arr(fcinfo, 1)?;
         let barrier = fc_bool(fcinfo, 2)?;
         let na = ad.len();
-        let mut p: CAdaptivePipeline = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut p: CAdaptivePipeline = CAdaptivePipeline::default();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, u8::from(barrier));

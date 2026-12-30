@@ -3,33 +3,7 @@ use sift_f2_scope_store::hooks_exec::{
     ImpactPartInfo, InputSliceSummary, apply_pair_impact, compute_base_impact,
     input_slice_accum_part, plan_input_slice_take,
 };
-/// FFI mirror of `ImpactPartInfo`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct ImpactPartInfoC {
-    pub part_gen: u64,
-    pub ngranules: u32,
-    pub dirty_granules: u32,
-    pub nrows: u64,
-    pub ndead: u64,
-    pub nbytes: u64,
-    pub has_col_delta: bool,
-    pub pad: [u8; 7],
-}
-/// FFI mirror of `InputSliceSummary`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct InputSliceAccC {
-    pub rows: u64,
-    pub pages: u64,
-    pub max_gen: u64,
-    pub granules: u32,
-    pub ndistinct_parts: u32,
-    pub first_part_id: u64,
-    pub last_part_id: u64,
-    pub multi_part_ids: bool,
-    pub pad: [u8; 7],
-}
+pub use sift_f2_scope_store::store_impact_slice_wire_types::{ImpactPartInfoC, InputSliceAccC};
 pub(crate) unsafe fn sift_rs_f2b_impact_base(
     all_added: &[u64],
     dirty_added: &[u64],

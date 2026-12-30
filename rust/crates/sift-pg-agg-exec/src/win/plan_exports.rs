@@ -8,25 +8,7 @@ use sift_agg_exec::win::plan::{
     WinZoneEntry, win_parse_frame_options, win_prefix_func_ok, win_tail_tie_first, winx_arg_oid_ok,
     winx_kind_by_name, winx_order_free, winx_value_oid_ok,
 };
-/// C-ABI mirror of `SiftWinZone` (`src/agg/vec.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftWinZone {
-    pub min: i64,
-    pub max: i64,
-    pub has_null: bool,
-    pub all_null: bool,
-}
-/// C-ABI mirror of `SiftTournBound` (`src/agg/two/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftTournBound {
-    pub known: bool,
-    pub has_null: bool,
-    pub all_null: bool,
-    pub min: i64,
-    pub max: i64,
-}
+pub use sift_agg_exec::win_plan_exports_wire_types::{CSiftTournBound, CSiftWinZone};
 /// C-ABI mirror of `SiftTopNWinRow` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

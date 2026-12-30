@@ -22,33 +22,9 @@ pub use sift_pg_agg_abi::externs::index_endscan;
 use sift_pg_base::pg::frame::global as pg_global;
 const CACHE_ALIGNMENT: usize = sift_pg_base::abi::consts_shared::MAXIMUM_ALIGNOF as usize;
 use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
-const LOOKUP_CACHE_MAX_ENTRIES: usize = 262_144;
+use sift_f2_preagg::lookup_cache_records::{COLIN_OFF_I, COLIN_OFF_ISNULL, COLIN_OFF_TAG, LOOKUP_CACHE_MAX_ENTRIES, OFF_BTREE, OFF_ENTITY_FULL, OFF_ENTITY_IDX, OFF_ENTITY_SCAN, OFF_ENTITY_SCAN_INIT, OFF_ENTITY_WIDE_CX, OFF_ENTRY_CX, OFF_ENTRY_SNAP, OFF_ESTATE, OFF_HDR_N_OUT, OFF_LAST_ATTR, OFF_LAST_FK, OFF_LAST_FK_VALID, OFF_LOOKUP_CX, OFF_LOOKUP_SCAN, OFF_RESOLVED, OFF_RS_CACHE, OFF_SCAN_CX, OFF_SCRATCH_CX, OFF_STR_CX, OFF_VALIDATION};
 const LOOKUP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (2 << 20);
 const LOOKUP_HEAP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (4 << 20);
-const OFF_VALIDATION: usize = 0;
-const OFF_ENTRY_CX: usize = 8;
-const OFF_RS_CACHE: usize = 40;
-const OFF_STR_CX: usize = 48;
-const OFF_LOOKUP_CX: usize = 56;
-const OFF_SCAN_CX: usize = 64;
-const OFF_SCRATCH_CX: usize = 72;
-const OFF_RESOLVED: usize = 80;
-const OFF_HDR_N_OUT: usize = 184 + 110;
-const OFF_ENTRY_SNAP: usize = 368;
-const OFF_ENTITY_WIDE_CX: usize = 392;
-const OFF_ENTITY_IDX: usize = 400;
-const OFF_ENTITY_SCAN: usize = 424;
-const OFF_ENTITY_SCAN_INIT: usize = 504;
-const OFF_ENTITY_FULL: usize = 512;
-const OFF_LAST_FK: usize = 520;
-const OFF_LAST_ATTR: usize = 528;
-const OFF_LAST_FK_VALID: usize = 536;
-const OFF_BTREE: usize = 544;
-const OFF_LOOKUP_SCAN: usize = 1144;
-const OFF_ESTATE: usize = 1152;
-const COLIN_OFF_I: usize = 8;
-const COLIN_OFF_ISNULL: usize = 40;
-const COLIN_OFF_TAG: usize = 48;
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + (CACHE_ALIGNMENT - 1)) & !(CACHE_ALIGNMENT - 1)

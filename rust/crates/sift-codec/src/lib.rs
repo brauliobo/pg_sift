@@ -18,6 +18,7 @@ pub mod blob;
 pub mod chunk;
 pub mod float;
 pub mod fsst;
+pub mod fsst_c_table;
 pub mod kernels;
 pub mod policy;
 

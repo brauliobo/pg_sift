@@ -8,6 +8,7 @@ pub mod cache_util_engine;
 pub mod chain_cache;
 pub mod cost;
 pub mod ddl_vac_engine;
+pub mod f2_engines_abi_types;
 pub mod dispatch;
 pub mod f2_vac_orch;
 pub mod gcache;

@@ -12,16 +12,13 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZ
 use sift_ht::hash::hash1;
 use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
 use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
-const SIFT_PAR_LOCAL_BYTES: u64 = 32 << 20;
+use sift_plan_ir::par_coord_records::{SIFT_PAR_DIST_FLAT_SHARE, SIFT_PAR_LOCAL_BYTES, SIFT_PAR_POOL_BIG, SIFT_PAR_POOL_BIG_GROUPS, SIFT_PAR_POOL_SAFETY};
+pub use sift_plan_ir::par_coord_records::{SiftRsParChunkBudgetArgs};
 use crate::plan::consts::{
     SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE,
     SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES,
 };
 use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
-const SIFT_PAR_POOL_BIG_GROUPS: f64 = 400_000.0;
-const SIFT_PAR_POOL_BIG: f64 = 1.5;
-const SIFT_PAR_POOL_SAFETY: f64 = 1.25;
-const SIFT_PAR_DIST_FLAT_SHARE: f64 = 0.3;
 use crate::plan::consts::{
     SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS, SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK,
 };
@@ -89,21 +86,6 @@ pub fn sift_rs_par_local_cap(
     let owners = if is_ungrouped_dist { 2u64 } else { 1u64 };
     let rem = slot_bytes.saturating_sub(fixed) / owners;
     budget.min(rem.max(SIFT_PAR_MIN_SHARE_BYTES))
-}
-#[derive(Debug)]
-pub struct SiftRsParChunkBudgetArgs {
-    pub rows: f64,
-    pub groups_est: f64,
-    pub nparticipants: c_int,
-    pub radix_nparts: u32,
-    pub naggs: c_int,
-    pub nkeys: c_int,
-    pub ndist: u32,
-    pub lean_dist: bool,
-    pub rec_hdr_size: usize,
-    pub dist_rec_size: usize,
-    pub agg_acc_size: usize,
-    pub hash_mem_limit: u64,
 }
 pub fn sift_rs_par_chunk_budget(
     SiftRsParChunkBudgetArgs {

@@ -48,44 +48,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CMemberPostHdr {
-    magic: u32,
-    version: u16,
-    _pad0: u16,
-    nparts: u32,
-    _pad1: u32,
-    parts_off: u64,
-    blocks_off: u64,
-    _tail: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CMemberPostPart {
-    part_id: u64,
-    part_gen_hash: u64,
-    _pad0: [u8; 16],
-    base_granule: u32,
-    ngranules: u32,
-    _tail: [u8; 16],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CScopeTrailer {
-    magic: u32,
-    nsec: u32,
-    dir_off: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CScopeSecEntry {
-    tag: u16,
-    flags: u16,
-    _pad: u32,
-    off: u64,
-    len: u64,
-}
+use sift_f2_scope_store::store_handoff_rt_records::{CMemberPostHdr, CMemberPostPart, CScopeSecEntry, CScopeTrailer};
 const _: () = {
     assert!(size_of::<CScopeHandoffPlan>() == 4584);
     assert!(offset_of!(CScopeHandoffPlan, v3_part_dir) == 72);

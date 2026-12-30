@@ -1,16 +1,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use std::sync::OnceLock;
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct ApImmutableTags {
-    pub(crate) distinct_expr: u64,
-    pub(crate) custom_scan: u64,
-    pub(crate) null_if: u64,
-    pub(crate) seq_scan: u64,
-    pub(crate) values_scan: u64,
-    pub(crate) index_only: u64,
-    pub(crate) pg_version: u64,
-}
+pub(crate) use sift_plan_ir::host_snapshot_records::{ApExpressionLimits, ApImmutableTags, ApPlanLimits, ApPlannerConstants};
 #[inline]
 pub(crate) fn immutable_tags() -> &'static ApImmutableTags {
     static TAGS: OnceLock<ApImmutableTags> = OnceLock::new();
@@ -112,18 +103,6 @@ pub(crate) fn planner_settings() -> ApPlannerSettings {
     settings.current_context = unsafe { CurrentMemoryContext };
     settings
 }
-#[repr(C)]
-#[derive(Debug, Default)]
-pub(crate) struct ApExpressionLimits {
-    pub(crate) case_conds: u64,
-    pub(crate) arith_tokens: u64,
-    pub(crate) arith_stack: u64,
-    pub(crate) topk_items: u64,
-    pub(crate) topk_k: u64,
-    pub(crate) lock_k: u64,
-    pub(crate) union_arms: u64,
-    pub(crate) union_distinct: u64,
-}
 unsafe extern "C" {
     fn sift_ap_expression_limits(out: *mut ApExpressionLimits);
 }
@@ -132,18 +111,6 @@ pub(crate) fn expression_limits() -> ApExpressionLimits {
     unsafe { sift_ap_expression_limits(&raw mut out) };
     out
 }
-#[repr(C)]
-#[derive(Debug, Default)]
-pub(crate) struct ApPlanLimits {
-    pub(crate) cte_steps: u64,
-    pub(crate) derived: u64,
-    pub(crate) in_elems: u64,
-    pub(crate) memo_entries: u64,
-    pub(crate) scope_members: u64,
-    pub(crate) first_oid: u64,
-    pub(crate) join_vars: u64,
-    pub(crate) index_vars: u64,
-}
 unsafe extern "C" {
     fn sift_ap_plan_limits(out: *mut ApPlanLimits);
 }
@@ -151,17 +118,6 @@ pub(crate) fn plan_limits() -> ApPlanLimits {
     let mut out = ApPlanLimits::default();
     unsafe { sift_ap_plan_limits(&raw mut out) };
     out
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct ApPlannerConstants {
-    pub(crate) group_agg: u64,
-    pub(crate) distinct: u64,
-    pub(crate) ordered: u64,
-    pub(crate) final_stage: u64,
-    pub(crate) encoding: u64,
-    pub(crate) plan_sizes: u64,
-    pub(crate) store_sizes: u64,
 }
 unsafe extern "C" {
     fn sift_ap_planner_constants(out: *mut ApPlannerConstants);

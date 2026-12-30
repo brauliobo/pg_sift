@@ -69,50 +69,19 @@ pub(crate) use crate::store::space_steps::{
     space_step_cb_dispatch,
 };
 use sift_pg_base::pg_leaf;
-pub(crate) const CUT_LOCK_WAIT_MS: i32 = 250;
-pub(crate) const CUT_LOCK_NAP_MS: i32 = 1;
+pub(crate) use sift_f1_store::store_space_relocation_records::{CUT_LOCK_NAP_MS, CUT_LOCK_WAIT_MS, PC_BYTES, PC_DEAD_ROWS, PC_EXTENTS, PC_GRANULES, PC_HAS_DV, PC_KIND, PC_LEVEL, PC_MAX_XID, PC_MIN_XID, PC_NCOLS, PC_PART_GEN, PC_PREAGG_BYTES, PC_ROWS, PC_UNFROZEN, SHRINK_BLOCKED_BY_STANDBY, SIFT_CHAIN_BELOW_DEFER, SIFT_CHAIN_BELOW_FALLBACK, SIFT_SHRINK_SNAPSHOT, STATUS_GRANULES_COLUMN, STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE, STORE_JOB_REWRITE, ST_DATA_BYTES, ST_L0_PARTS, ST_L0_SLABS, ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES, ST_UTIL_PCT, ShrinkNote, SpaceChainArg, StoreMaintenanceResult};
 pub(crate) use crate::abi::consts_shared::SIFT_SHRINK_OPEN;
 pub(crate) use sift_pg_base::abi::consts::QUANTITY_BUFFER_BYTES;
-pub(crate) const SHRINK_BLOCKED_BY_STANDBY: u16 = 1;
 pub(crate) use crate::consts::SHRINK_BLOCKED_BY_LOCK;
-pub(crate) const SIFT_SHRINK_SNAPSHOT: u16 = 3;
 pub(crate) use crate::abi::consts::{SIFT_API_COL, SIFT_API_TABLE};
 pub(crate) use crate::abi::consts_shared::SIFT_API_BM25;
 pub(crate) use crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE;
 pub(crate) use crate::consts::{SKIP_FALLBACK, SKIP_LOCK, SKIP_SNAPSHOT, SKIP_STANDBY};
-pub(crate) const STORE_JOB_MERGE: u32 = 2;
-pub(crate) const STORE_JOB_REWRITE: u32 = 3;
 pub(crate) use crate::abi::consts::{SIFT_META_LONG_WORDS, SIFT_META_QUARANTINED};
 pub(crate) use crate::consts::{SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF};
-pub(crate) const SIFT_CHAIN_BELOW_FALLBACK: u32 = 1;
-pub(crate) const SIFT_CHAIN_BELOW_DEFER: u32 = 2;
 pub(crate) use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_CHECK_WHOLE};
 /* PartRow column indices (`src/core/scan_types.h`) */
-pub(crate) const PC_PART_GEN: usize = 1;
-pub(crate) const PC_LEVEL: usize = 2;
-pub(crate) const PC_KIND: usize = 3;
-pub(crate) const PC_ROWS: usize = 4;
-pub(crate) const PC_DEAD_ROWS: usize = 5;
-pub(crate) const PC_BYTES: usize = 6;
-pub(crate) const PC_GRANULES: usize = 7;
-pub(crate) const PC_EXTENTS: usize = 8;
-pub(crate) const PC_HAS_DV: usize = 9;
-pub(crate) const PC_UNFROZEN: usize = 10;
-pub(crate) const PC_MIN_XID: usize = 11;
-pub(crate) const PC_MAX_XID: usize = 12;
-pub(crate) const PC_PREAGG_BYTES: usize = 13;
-pub(crate) const PC_NCOLS: usize = 14;
 /* StatusRow column indices */
-pub(crate) const ST_UTIL_PCT: usize = 17;
-pub(crate) const ST_DATA_BYTES: usize = 18;
-pub(crate) const ST_META_BYTES: usize = 19;
-pub(crate) const ST_L0_SLABS: usize = 26;
-pub(crate) const ST_L0_PARTS: usize = 27;
-pub(crate) const ST_L1_PARTS: usize = 28;
-pub(crate) const STATUS_GRANULES_COLUMN: usize = 32;
-pub(crate) const ST_MAINT_DUE: usize = 36;
-pub(crate) const STATUS_MAINT_FAILURES_COLUMN: usize = 37;
-pub(crate) const ST_LAST_MAINT_AT: usize = 38;
 pub(crate) use crate::abi::consts_shared::ST_NCOLS;
 unsafe extern "C" {
     static LockTimeout: c_int;
@@ -122,12 +91,6 @@ unsafe extern "C" {
         x: *mut c_void,
         a: *mut c_void,
     );
-}
-#[repr(C)]
-pub(crate) struct ShrinkNote {
-    pub(crate) why: u16,
-    pub(crate) _pad: [u8; 6],
-    pub(crate) shrunk: i64,
 }
 /// C-ABI `SpaceMove` (`src/core/maint/ffi.h`).
 #[repr(C)]
@@ -160,11 +123,6 @@ pub(crate) struct SpaceShrinkArg {
     pub(crate) release: *mut CSiftExtent,
     pub(crate) nrelease: c_int,
     pub(crate) written: u64,
-}
-#[repr(C)]
-pub(crate) struct SpaceChainArg {
-    pub(crate) keep: u32,
-    pub(crate) deferred: bool,
 }
 #[repr(C)]
 pub(crate) struct SiftMaintSwitch {
@@ -211,19 +169,6 @@ pub(crate) use crate::abi::engine::CApiSpace;
 const _: () = assert!(size_of::<CApiSpace>() == 208);
 pub(crate) use crate::bm25::pg_b::exports_plan::CSiftIndexStats;
 const _: () = assert!(size_of::<CSiftIndexStats>() == 32);
-#[repr(C)]
-pub(crate) struct StoreMaintenanceResult {
-    pub(crate) busy: bool,
-    pub(crate) _p0: [u8; 7],
-    pub(crate) dead_rows: i64,
-    pub(crate) promoted: i32,
-    pub(crate) merged: i32,
-    pub(crate) blocks_before: i64,
-    pub(crate) blocks_after: i64,
-    pub(crate) step: u32,
-    pub(crate) shrink_blocked: u16,
-    pub(crate) _p1: u16,
-}
 const _: () = assert!(size_of::<StoreMaintenanceResult>() == 48);
 pub use crate::dml::leaf::CSiftTblMaintain;
 const _: () = assert!(size_of::<CSiftTblMaintain>() == 32);

@@ -59,19 +59,14 @@ pub(crate) use crate::tomb::rewrite::{
 };
 pub(crate) use sift_f1_store::tomb::SIFT_TOMB_DIR_LANE;
 use sift_pg_base::pg_leaf;
-pub(crate) const SIFT_TOMB_MAGIC: u32 = 0x544F_4D42;
-pub(crate) const SIFT_TOMB_PAGE_INIT: usize = 8;
-pub(crate) const SIFT_TOMB_HDR_OFF: usize = 104;
-pub(crate) const SIFT_TOMB_HDR_SIZE: usize = 48;
-pub(crate) const SIFT_TOMB_HDR_NOKEYS: usize = 32;
+pub use sift_f1_store::tomb_ops_records::{CSiftTombAppend};
+pub(crate) use sift_f1_store::tomb_ops_records::{CSiftTombPage, MinorArg, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_HDR_NOKEYS, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT};
 pub(crate) use crate::consts::SIFT_TBL_SEG_TOMB;
 pub(crate) const SIFT_PJDIR_MAGIC: u32 = 0x504A_4431;
 pub(crate) const SIFT_PJDIR_V2_MAGIC: u32 = 0x504A_4432;
 pub(crate) const SIFT_PJDIR_VERSION: u16 = 1;
 pub(crate) const SIFT_PJDIR_V2_VERSION: u16 = 2;
-pub(crate) const SIFT_FORMAT_MINOR_PJDIR_CRC: u16 = 11;
 pub(crate) use sift_abi::format::SIFT_F2_FMT_2_4;
-pub(crate) const SIFT_TOMB_JOURNAL_FIRST: u16 = 3;
 #[cfg(feature = "testing")]
 pub static J_PAGES_READ: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -102,19 +97,6 @@ pub(crate) struct CSiftTombHdr {
     pub(crate) keys: CSiftTombKeys,
 }
 const _: () = assert!(size_of::<CSiftTombHdr>() == SIFT_TOMB_HDR_SIZE);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CSiftTombPage {
-    pub(crate) next: u32,
-    pub(crate) nent: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTombAppend {
-    pub head: i32,
-    pub tail: i32,
-    pub count: c_int,
-}
 const _: () = assert!(size_of::<CSiftTombAppend>() == 12);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -137,11 +119,6 @@ pub(crate) struct SiftJournalPages {
     pub(crate) dir_pos: u16,
     pub(crate) _pad: u16,
     pub(crate) page: [JournalPageSlot; 512],
-}
-#[repr(C)]
-pub(crate) struct MinorArg {
-    pub(crate) target: u16,
-    pub(crate) changed: bool,
 }
 #[repr(C)]
 pub(crate) struct TombSwap {

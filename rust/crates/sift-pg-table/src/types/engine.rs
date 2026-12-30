@@ -45,45 +45,17 @@ pub unsafe fn wr_at<T>(base: *mut impl Sized, off: usize, v: T) {
 }
 
 #[cfg(feature = "host-pg")]
-pub const META_NEXT_VB: usize = 40;
+pub use sift_table_f2::types_engine_wire_types::{CF1IndexDelItem, CXT, HTUP_SELF, HTUP_TABLE_OID, META_NEXT_VB, NSEGS, OPTS, RELID, RELNUMBER, TOMB, VERSION};
 
-#[cfg(feature = "host-pg")]
-pub const NSEGS: usize = 708;
 
-#[cfg(feature = "host-pg")]
-pub const VERSION: usize = 704;
 
-#[cfg(feature = "host-pg")]
-pub const CXT: usize = 8;
 
-#[cfg(feature = "host-pg")]
-pub const OPTS: usize = 536;
 
-#[cfg(feature = "host-pg")]
-pub const RELID: usize = 0;
 
-#[cfg(feature = "host-pg")]
-pub const RELNUMBER: usize = 4;
 
-#[cfg(feature = "host-pg")]
-pub const TOMB: usize = 56;
 
-#[cfg(feature = "host-pg")]
-pub const HTUP_SELF: usize = 4;
 
-#[cfg(feature = "host-pg")]
-pub const HTUP_TABLE_OID: usize = 12;
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF1IndexDelItem {
-    pub key: u64,
-    pub id: c_int,
-    pub freespace: c_int,
-    pub knowndeletable: bool,
-    pub _pad: [u8; 7],
-}
 
 #[cfg(feature = "host-pg")]
 /// C-ABI `SiftXlog` (80 bytes, `src/core/span.h`).

@@ -12,15 +12,9 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
-const ENC_SLOTS: usize = 27;
-const TIER_SLOTS: usize = 3;
+use sift_f2_wire::root_plan_choices_records::{ColTally, ENC_SLOTS, SecRow, TIER_SLOTS, Tally};
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 const SIFT_TIER_REMOTE_ONLY: u8 = 1 << 0;
-struct SecRow {
-    choice: &'static str,
-    why: &'static str,
-    tags: &'static [u16],
-}
 const SECTIONS: &[SecRow] = &[
     SecRow {
         choice: "zone_maps",
@@ -102,37 +96,6 @@ const SECTIONS: &[SecRow] = &[
         tags: &[SiftSectionTag::SecDicts as u16],
     },
 ];
-#[derive(Clone)]
-struct ColTally {
-    chunks: u64,
-    bytes: u64,
-    enc: [u64; ENC_SLOTS],
-}
-impl Default for ColTally {
-    fn default() -> Self {
-        Self {
-            chunks: 0,
-            bytes: 0,
-            enc: [0; ENC_SLOTS],
-        }
-    }
-}
-#[derive(Default)]
-struct Tally {
-    parts: i32,
-    remote: i32,
-    slab_partitions: i32,
-    with_dv: i32,
-    tier: [i32; TIER_SLOTS],
-    rows: u64,
-    dead: u64,
-    bytes: u64,
-    granules: u64,
-    remote_bytes: u64,
-    sec_parts: [i32; 13],
-    sec_bytes: [u64; 13],
-    cols: Vec<ColTally>,
-}
 use super::prims::{
     choices_l0_has, choices_read_gran, choices_rel_info, sift_f2s3_choices_col_label_try,
     sift_f2s3_choices_put_row_try,

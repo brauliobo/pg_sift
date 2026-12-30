@@ -15,11 +15,8 @@ pub use sift_abi::col::{
     SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA, SIFT_COLTAG_NUMBER,
     SIFT_COLTAG_UNKNOWN,
 };
-pub const SIFT_COL_ARRLEN_LANES: usize = 3;
+pub use sift_host::sys_root_col_wire_types::{ItemPointerData, PgInterval, SIFT_COLW_NONE, SIFT_COLW_NONNULL, SIFT_COLW_SHAPE, SIFT_COL_ARRLEN_LANES};
 pub const SIFT_COL_ARR_NOIMAGE: c_int = 2;
-pub const SIFT_COLW_NONE: c_int = 0;
-pub const SIFT_COLW_NONNULL: c_int = 2;
-pub const SIFT_COLW_SHAPE: c_int = 6;
 pub use crate::abi::consts::SIFT_COL_SHAPE_PREDS;
 const _: () = assert!(size_of::<SiftColDef>() == 40);
 #[repr(C)]
@@ -119,13 +116,6 @@ pub struct SiftColWTest {
     pub shape: *mut c_void,
 }
 const _: () = assert!(size_of::<SiftColWTest>() == 56);
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ItemPointerData {
-    pub blk_hi: u16,
-    pub blk_lo: u16,
-    pub off: u16,
-}
 /// C-ABI `SiftColRow` (`src/col/api/leaf.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -134,14 +124,6 @@ pub struct SiftColRow {
     pub ncols: c_int,
     pub val: *mut SiftColValue,
     pub elem: *mut *mut SiftColValue,
-}
-/// C-ABI `Interval` (`datatype/timestamp.h`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct PgInterval {
-    pub time: i64,
-    pub day: i32,
-    pub month: i32,
 }
 #[inline]
 pub fn def_shape(d: &SiftColDef) -> c_int {

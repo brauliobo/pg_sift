@@ -19,38 +19,14 @@ use sift_f2_part::probe_write::{
 };
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-#[derive(Copy, Clone, Default, Debug)]
-struct VacStatsAccum {
-    parts_clean_skipped: u64,
-    parts_sparse_probed: u64,
-    parts_tid_scanned: u64,
-    granules_clean_skipped: u64,
-    granules_tid_scanned: u64,
-    sparse_hash_probes: u64,
-    slab_rows_offered: u64,
-}
-struct WriteGlobals {
-    vac: VacStatsAccum,
-    cic_scope_validating: bool,
-    cic_scope_deferred_slabs: bool,
-}
+use sift_f2_wire::root_dml_write_records::{VacStatsAccum, WriteGlobals};
+pub use sift_f2_wire::root_dml_write_records::{CVacStatsOut};
 sift_pg_base::pg_backend_local! {
     static WRITE_ST: RefCell<WriteGlobals> = RefCell::new(WriteGlobals {
         vac: VacStatsAccum::default(),
         cic_scope_validating: false,
         cic_scope_deferred_slabs: false,
     });
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CVacStatsOut {
-    pub parts_clean_skipped: i64,
-    pub parts_sparse_probed: i64,
-    pub parts_tid_scanned: i64,
-    pub granules_clean_skipped: i64,
-    pub granules_tid_scanned: i64,
-    pub sparse_hash_probes: i64,
-    pub slab_rows_offered: i64,
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_f2s3_vac_stats_rs(reset: bool, out: *mut CVacStatsOut) {

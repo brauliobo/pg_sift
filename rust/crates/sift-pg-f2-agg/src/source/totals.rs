@@ -20,41 +20,7 @@ use crate::consts::SIFT_GVIS_HEAP;
 pub use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_f2_storage::consts::{SIFT_GVIS_SETTLED, SIFT_PART_DESC_VARIANT_EXC};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
-/// C-ABI mirror of `SiftAggTotalsCol` (`src/col/f2/part/ffi.h`, 64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggTotalsCol {
-    pub leaf: u16,
-    pub kind: u8,
-    pub flags: u8,
-    pub scale: i32,
-    pub sums_off: u64,
-    pub nn: u64,
-    pub sum_lo: u64,
-    pub sum_hi: i64,
-    pub min: i64,
-    pub max: i64,
-    pub sums_crc: u32,
-    pub reserved: u32,
-}
-/// C-ABI mirror of `SiftGranSum` (`src/col/f2/part/ffi.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGranSum {
-    pub lo: u64,
-    pub hi: i64,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTotalsAggInfo {
-    pub kind: u32,
-    pub fclause: u32,
-    pub nxcols: c_int,
-    pub derive: c_int,
-    pub jleaf: c_int,
-    pub attno: i16,
-    pub typid: u32,
-    pub scale: i32,
-}
+pub use sift_f2_agg::source_totals_abi_types::{CSiftAggTotalsCol, CSiftGranSum, CTotalsAggInfo};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct TotalsLeafBind {

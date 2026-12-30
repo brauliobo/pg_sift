@@ -65,16 +65,9 @@ pub struct SiftColWTestC {
     pub nan_passes: bool,
     pub shape_tail: [u8; 15],
 }
+pub use sift_col_api::types_f1_wire_types::{MAINT_HALF, SIFT_CGORD_CAP, SIFT_COL_CUT_MAX, SIFT_PAGG_MAX_DIMS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_MAX_ROLLUPS};
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftConnGen` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftConnGenC {
-    pub lineage: u64,
-    pub records: u64,
-    pub trim: u32,
-    pub _pad: u32,
-}
+pub use sift_col_api::types_f1_wire_types::{SIFT_PJ_TAG_WORDS, SIFT_TOMB_DELETE, SIFT_TOMB_TAG_MAX, SetsLeafC, SiftColSBRefC, SiftConnGenC, SiftDirPartC, SiftSectionRefC, SuperHeaderC, VersUnitC};
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftConnSpecs` (72 bytes).
 #[repr(C)]
@@ -286,16 +279,6 @@ pub struct SiftCPaggSpecC {
 }
 sift_pg_base::from_zeros!(SiftCPaggSpecC);
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftDirPart` (`src/core/f1/dirchain/dirchain.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftDirPartC {
-    pub lineage: u64,
-    pub first: u32,
-    pub n: u32,
-    pub lo: [u8; 40],
-}
-#[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftScopeFillHeadC {
@@ -320,9 +303,6 @@ pub struct SiftTombC {
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(SiftTombC);
-pub const MAINT_HALF: f64 = 0.5;
-#[cfg(feature = "host-pg")]
-pub const SIFT_TOMB_DELETE: c_int = 1;
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftConnSpec` (32 bytes).
 #[repr(C)]
@@ -333,10 +313,6 @@ pub struct SiftConnSpecC {
     pub parent_table: *mut c_char,
     pub parent_key: *mut c_char,
 }
-#[cfg(feature = "host-pg")]
-pub const SIFT_TOMB_TAG_MAX: u32 = 16_383;
-#[cfg(feature = "host-pg")]
-pub const SIFT_PJ_TAG_WORDS: usize = 4;
 /// C-ABI mirror of `SiftRange` (`src/core/range.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -355,7 +331,6 @@ pub struct SiftCPaggDimC {
     pub no_minmax: bool,
     pub meas: [i16; SIFT_PAGG_MAX_MEAS],
 }
-pub const SIFT_PAGG_MAX_DIMS: usize = 16;
 /// C-ABI mirror of `SiftCPaggRollup` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -366,7 +341,6 @@ pub struct SiftCPaggRollupC {
     pub nmeas: u8,
     pub meas: [i16; SIFT_PAGG_MAX_MEAS],
 }
-pub const SIFT_PAGG_MAX_ROLLUPS: usize = 8;
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftColFill` (40 bytes).
 #[repr(C)]
@@ -378,18 +352,6 @@ pub struct SiftColFillC {
     pub scope_stamp:
         Option<unsafe extern "C" fn(*const SiftColFillC, c_int, c_int) -> SiftConnStampC>,
     pub end: Option<unsafe extern "C" fn(*mut SiftColFillC)>,
-}
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftColSBRef` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColSBRefC {
-    pub id: u32,
-    pub nrows: u32,
-    pub off: u64,
-    pub rank_base: u64,
-    pub len: u32,
-    pub pad: u32,
 }
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftSegHeaderData` (136 bytes including trailing flex-align padding;
@@ -413,7 +375,6 @@ pub struct SiftSegHeaderDataC {
     pub _flex_pad: u32,
 }
 pub const SIFT_CONN_MAX_CONNECTIONS: usize = 8;
-pub const SIFT_COL_CUT_MAX: usize = 4;
 /// C-ABI mirror of `SiftBound` in `src/core/range.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -434,7 +395,6 @@ impl From<SiftBound> for SiftBoundC {
     }
 }
 pub const SIFT_PAGG_MAX_MEAS: usize = 8;
-pub const SIFT_PAGG_MAX_RDIMS: usize = 6;
 /// C-ABI mirror of `SiftColBatch` in `src/col/f1/portable.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -474,49 +434,6 @@ pub struct ZoneArraysC {
     pub wbad: *const u64,
     pub any_ovf: bool,
     pub any_inl: bool,
-}
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SetsLeaf` / `RunsLeaf` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SetsLeafC {
-    pub leaf: u32,
-    pub flags: u32,
-    pub dir_off: u64,
-    pub bytes: u64,
-}
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `VersUnit` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct VersUnitC {
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-    pub flags: u32,
-    pub off: u64,
-    pub xlen: u32,
-    pub clen: u32,
-}
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SuperHeader` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SuperHeaderC {
-    pub magic: u32,
-    pub fan: u32,
-    pub nsu: u32,
-    pub nleaf: u32,
-    pub cubedir_off: u64,
-    pub cube_bytes: u64,
-}
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftSectionRef` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSectionRefC {
-    pub off: u64,
-    pub len: u64,
 }
 /// C-ABI mirror of `SiftColImage` in `src/col/f1/portable.h`.
 #[repr(C)]
@@ -561,7 +478,6 @@ pub struct SiftCZoneC {
     pub set: [u64; 4],
 }
 sift_pg_base::from_zeros!(SiftCZoneC);
-pub const SIFT_CGORD_CAP: usize = 1032;
 /// C-ABI `SiftDvRec` matching `src/core/f1/tomb/tomb.h` (4072 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

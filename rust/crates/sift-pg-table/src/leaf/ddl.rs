@@ -33,29 +33,10 @@ use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_pg_base::zero::FromZeros;
-const SIFT_COMPAT_NATIVE_STRINGS: u64 = 64;
+use sift_table_f2::leaf_ddl_records::{AT_ADD_COLUMN, AT_ALTER_COLUMN_TYPE, AT_REMOVE_COLUMN, AT_SET_ACCESS_METHOD, AT_SET_LOGGED, AT_SET_TABLESPACE, AT_SET_UNLOGGED, DDL_AT_REMOVE_CONSTRAINT, DDL_AT_REMOVE_NOT_NULL, SIFT_COLID_HEADERLESS, SIFT_COMPAT_NATIVE_STRINGS};
+pub use sift_table_f2::leaf_ddl_records::{CSiftPartColIdentity};
 use sift_pg_base::abi::consts_shared::{SIFT_CHINT_F4, SIFT_CHINT_NUM64, SIFT_CHINT_UUID};
-const SIFT_COLID_HEADERLESS: u8 = 1 << 0;
 use sift_pg_base::abi::consts_shared::{SEC_SCHEMA, SIFT_MANIFEST_TIME_COLS};
-const AT_ADD_COLUMN: u32 = 1;
-const DDL_AT_REMOVE_NOT_NULL: u32 = 2;
-const AT_REMOVE_COLUMN: u32 = 3;
-const DDL_AT_REMOVE_CONSTRAINT: u32 = 4;
-const AT_ALTER_COLUMN_TYPE: u32 = 5;
-const AT_SET_TABLESPACE: u32 = 6;
-const AT_SET_LOGGED: u32 = 7;
-const AT_SET_UNLOGGED: u32 = 8;
-const AT_SET_ACCESS_METHOD: u32 = 9;
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CSiftPartColIdentity {
-    pub attnum: i16,
-    pub phys_kind: u8,
-    pub phys_hint: u8,
-    pub phys_scale: u8,
-    pub flags: u8,
-    pub path_hash16: u16,
-}
 const _: () = assert!(size_of::<CSiftPartColIdentity>() == 8);
 fn alloc_cx(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();

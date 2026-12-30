@@ -8,6 +8,19 @@
 //! - Zero-UAF `Arc<PreaggCellSlab>` shared slabs & `PreaggStream` cumulative counters
 //! - Multi-way merge, exact delta subtraction, distinct sets, and HLL/KLL sketches
 
+pub mod derived_ledger_api_dir_records;
+pub mod lookup_cache_records;
+pub mod proj_build_records;
+pub mod derived_sched_wire_types;
+pub mod derived_maint_api_wire_types;
+pub mod lookup_route_wire_types;
+pub mod pdl_abi_types;
+pub mod api_test_oracle_abi_types;
+pub mod api_abi_types;
+pub mod ops_abi_types;
+pub mod meta_abi_types;
+pub mod corr_abi_types;
+pub mod contrib_cd_abi_types;
 pub mod assemble;
 pub mod cd_stamp;
 pub mod compact;

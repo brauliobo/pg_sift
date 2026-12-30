@@ -7,6 +7,18 @@
 //! `SEC_DYN_JSONB`, `SEC_SCHEMA_DEFAULTS`, `RDEP`), `PinWin` / `PartView` lazy
 //! section loader, and `ZoneVerdict` / `PullPrune` pruning engine.
 
+pub mod meta_defaults_records;
+pub mod part_base_format_wire_types;
+pub mod part_pull_prune_wire_types;
+pub mod meta_ux_wire_types;
+pub mod meta_lazy_wire_types;
+pub mod meta_aux_budget_wire_types;
+pub mod build_scan_wire_types;
+pub mod meta_ttl_abi_types;
+pub mod meta_stats_abi_types;
+pub mod meta_mstats_abi_types;
+pub mod build_core_validate_abi_types;
+pub mod build_core_stage_abi_types;
 pub mod agg_totals;
 pub mod build_scan_consts;
 pub mod container;

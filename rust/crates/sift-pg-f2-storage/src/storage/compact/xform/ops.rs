@@ -33,30 +33,7 @@ use sift_f2_wire::transform_log::{
     SiftTransformPart, SiftTransformRun, SiftTransformState,
 };
 use sift_host::SiftError;
-/// C-ABI mirror of `SiftLineageLogHdr` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLineageLogHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub nevents: u16,
-    pub next_seq: u64,
-}
-/// C-ABI mirror of `SiftLineageEventHdr` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLineageEventHdr {
-    pub seq: u64,
-    pub base_manifest_version: u64,
-    pub part_id: u64,
-    pub flags: u32,
-    pub nold: u16,
-    pub nnew: u16,
-    pub nmap: u16,
-    pub nfolded_del: u16,
-    pub nfolded_upd: u16,
-    pub pad: u16,
-}
+pub use sift_f2_compact::compact_xform_ops_wire_types::{CSiftLineageEventHdr, CSiftLineageLogHdr};
 pub use crate::host::CSiftLineageEvent;
 /// C-ABI mirror of `SiftLineageLog` (40 bytes).
 pub use crate::host::CSiftLineageLog;
@@ -77,8 +54,6 @@ pub struct CSiftTransformPreaggCorrs {
 sift_pg_base::from_zeros!(CSiftTransformPreaggCorrs);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageHdr>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageView>() == 120);
-const _: () = assert!(core::mem::size_of::<CSiftLineageLogHdr>() == 16);
-const _: () = assert!(core::mem::size_of::<CSiftLineageEventHdr>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftLineageEvent>() == 96);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLog>() == 40);
 const _: () = assert!(size_of::<CSiftTransformPreaggCorrs>() == 48);

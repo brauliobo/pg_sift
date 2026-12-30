@@ -473,7 +473,7 @@ pub(crate) unsafe fn ranges_stitch_plan_fits_rs(sh: *const c_void) -> bool {
         let BuildStorage {
             seg_ptr, budget, ..
         } = build_storage(sh.cast_mut());
-        let mut plan = <CSegReadPlan as sift_pg_base::zero::FromZeros>::new_zeroed();
+        let mut plan = CSegReadPlan::default();
         let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
         let segs = seg_ptr.cast::<SiftSegEntry>();
         for i in 0..(rinfo.nsegs as usize) {

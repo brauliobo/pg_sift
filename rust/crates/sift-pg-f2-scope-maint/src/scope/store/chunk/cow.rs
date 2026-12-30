@@ -14,29 +14,7 @@ use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_PACK_LEVEL;
 use sift_host::SiftError;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeCowSpan {
-    pub off: u64,
-    pub len: u64,
-    pub part_gen: u64,
-    pub part_bytes: u64,
-    pub header_blk: u32,
-    pub crc: u32,
-    pub tag: u16,
-    pub pad: u16,
-    pub part_off: u32,
-    pub part_slot: u32,
-    pub part_len: u32,
-}
-/// Exact C ABI header of `ScopeCowDir` (16 bytes, followed by `n` `CScopeCowSpan`s).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeCowDir {
-    pub len: u64,
-    pub n: u32,
-    pub version: u32,
-}
+pub use sift_f2_scope_store::store_chunk_cow_wire_types::{CScopeCowDir, CScopeCowSpan};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeHotSubKey {

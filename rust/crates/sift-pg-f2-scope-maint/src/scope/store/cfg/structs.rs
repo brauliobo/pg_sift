@@ -16,26 +16,11 @@ use crate::scope::store::structs::CScopeCfg;
 pub(crate) use crate::shared::CColDef;
 use core::mem::{offset_of, size_of};
 use sift_abi::ffi::CSiftGranuleDesc;
-/// Exact C ABI mirror of `SiftColRel` prefix up to `scope_leaf` (188 bytes).
-#[repr(C)]
-pub(crate) struct CColRelScope {
-    pub _pad0: [u8; 168],
-    pub nscope: i32,
-    pub scope_leaf: [i32; 4],
-}
+pub(crate) use sift_f2_scope_store::store_cfg_structs_records::{CColRelScope, CPreaggCubesPrefix, CScopeMeasureOption};
 /// Exact C ABI mirror of `SiftScopeOptions` (56 bytes).
 pub(crate) use crate::f2::scope::store::abi::CScopeOptions;
 pub(crate) use crate::f2::scope::store::structs::CScopeKeyDecl;
 pub(crate) use sift_pg_f2_storage::host::CF2Store;
-/// Exact C ABI mirror of `SiftScopeMeasureOption` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CScopeMeasureOption {
-    pub leaf: i32,
-    pub has_bins: bool,
-    pub _pad: [u8; 3],
-    pub cut: [f64; 2],
-}
 /// Exact C ABI mirror of `SiftBuildSharedCodecs` (13616 bytes).
 pub(crate) use crate::shared::CBuildSharedCodecs;
 /// Exact C ABI mirror of `SiftP1ScopeCol` (312 bytes).
@@ -45,24 +30,6 @@ pub(crate) use crate::shared::CPartDict;
 /// Exact C ABI mirror of `SiftRowBuf` (272 bytes).
 pub(crate) use crate::shared::CRowBuf;
 pub(crate) use sift_pg_f2_storage::host::CScopeMapMeasures;
-/// Exact C ABI mirror of `SiftPreaggCubeDesc` (152 bytes).
-#[repr(C, align(8))]
-pub(crate) struct CPreaggCubeDesc {
-    pub ndims: u8,
-    pub _pad0: [u8; 2],
-    pub flags: u8,
-    pub _pad1: [u8; 12],
-    pub dim_leaf: [i16; 16],
-    pub dim_kind: [u8; 16],
-    pub _pad2: [u8; 88],
-}
-/// Exact C ABI mirror of `SiftPreaggPart` header + cubes prefix.
-#[repr(C)]
-pub(crate) struct CPreaggCubesPrefix {
-    pub _pad0: [u8; 8],
-    pub hdr_pad: [u8; 32],
-    pub cube: [CPreaggCubeDesc; 48],
-}
 /// Exact C ABI mirror of `SiftChunkRef` (16 bytes).
 pub(crate) use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 /// Exact C ABI mirror of `SiftGranuleHeader` (16 bytes, flexible `chunks[]` follows).

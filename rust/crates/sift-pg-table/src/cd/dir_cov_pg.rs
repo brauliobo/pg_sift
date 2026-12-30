@@ -24,23 +24,7 @@ pub const SIFT_CDDIR_MAX_ENTRIES: u32 = 250;
 const SIFT_CDD_FLAG_TID_ONLY: u16 = 1 << 0;
 const SIFT_CDD_FLAGS_KNOWN: u16 = 0x0007;
 pub const SIFT_CDCOV_PAGE_CAP: usize = 256;
-/// C-ABI mirror of `SiftColDeltaDirHdr` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColDeltaDirHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub part_id: u32,
-    pub nentries: u32,
-    pub total_delta_pages: u32,
-    pub next_dir_blk: u32,
-    pub chain_mask: u32,
-    pub min_xid: u64,
-    pub max_xid: u64,
-}
-const _: () = assert!(size_of::<CSiftColDeltaDirHdr>() == 48);
+pub use sift_table_f2::cd_dir_cov_pg_wire_types::{CSiftCdCovHdr, CSiftColDeltaDirHdr};
 /// C-ABI mirror of `SiftColDeltaDirEntry` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -66,15 +50,6 @@ pub struct CSiftColDeltaPrune {
     pub attnum_bloom: u64,
 }
 sift_pg_base::from_zeros!(CSiftColDeltaPrune);
-/// C-ABI mirror of `SiftCdCovHdr` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCdCovHdr {
-    pub magic: u32,
-    pub ncov: u32,
-    pub cov_crc: u32,
-    pub flags: u32,
-}
 /// C-ABI mirror of `SiftColDeltaPageReader`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -15,32 +15,7 @@ use sift_plan_ir::{
     StepRunsGroupArgs, bin_step_gcd, calendar_values_count, json_float_to_int, step_runs_group,
     step_unit_lookup,
 };
-const F_DATE_TRUNC_TS: u64 = 2020;
-const F_DATE_TRUNC_TSTZ: u64 = 1217;
-const F_DATE_TRUNC_TSTZ_TZ: u64 = 1284;
-const F_EXTRACT_TS: u64 = 6202;
-const F_EXTRACT_TSTZ: u64 = 6203;
-const F_EXTRACT_DATE: u64 = 6199;
-const F_DATE_PART_TS: u64 = 2021;
-const F_DATE_PART_TSTZ: u64 = 1171;
-const F_DATE_PART_DATE: u64 = 1384;
-const F_DATE_TS: u64 = 2029;
-const F_DATE_TSTZ: u64 = 1178;
-const F_DATE_BIN_TS: u64 = 6177;
-const F_DATE_BIN_TSTZ: u64 = 6178;
-const F_TIMEZONE_TEXT_TSTZ: u64 = 1159;
-#[derive(Copy, Clone, Default)]
-struct StepUnit {
-    us: i64,
-    len: f64,
-    cycle: i32,
-}
-#[derive(Copy, Clone, Eq, PartialEq)]
-enum StepClock {
-    Any,
-    Session,
-    Instant,
-}
+use sift_plan_ir::pb_qual_fuse_records::{F_DATE_BIN_TS, F_DATE_BIN_TSTZ, F_DATE_PART_DATE, F_DATE_PART_TS, F_DATE_PART_TSTZ, F_DATE_TRUNC_TS, F_DATE_TRUNC_TSTZ, F_DATE_TRUNC_TSTZ_TZ, F_DATE_TS, F_DATE_TSTZ, F_EXTRACT_DATE, F_EXTRACT_TS, F_EXTRACT_TSTZ, F_TIMEZONE_TEXT_TSTZ, StepClock, StepUnit};
 struct StepCtx {
     relid: u32,
     col: *const sift_abi::handles::Var,

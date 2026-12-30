@@ -17,22 +17,15 @@ use sift_pg_base::zero::FromZeros;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 pub(crate) const STREAM_PAR_OVERFLOW: u32 = u32::MAX;
-pub(crate) const STREAM_PAR_TARGET_ROWS: u16 = 1024;
-pub(crate) const STREAM_PAR_FLUSH_MIN_ROWS: u16 = 128;
-pub(crate) const STREAM_PAR_MAX_SLOTS: i32 = 8;
+pub(crate) use sift_f2_scope_store::unnest_two_par_fold_records::{ContKind, STREAM_PAR_FLUSH_MIN_ROWS, STREAM_PAR_MAX_SLOTS, STREAM_PAR_TARGET_ROWS};
+pub(crate) type ParWorker = sift_f2_scope_store::unnest_two_par_fold_records::ParWorker<ParArmCells>;
+pub(crate) type ContInner = sift_f2_scope_store::unnest_two_par_fold_records::ContInner<ParContArm>;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub(crate) enum SlotState {
     Free,
     Queued,
     Running,
     Done,
-}
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) enum ContKind {
-    None,
-    First,
-    Mid,
-    Last,
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CStreamParPlanInfo {
@@ -87,10 +80,6 @@ impl ParArmCells {
         }
     }
 }
-#[derive(Debug)]
-pub(crate) struct ParWorker {
-    pub(crate) arms: Vec<ParArmCells>,
-}
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ParContCell {
     pub(crate) key: [i64; SIFT_AGG_MAX_KEYS],
@@ -120,12 +109,6 @@ impl ParContArm {
             self.ht_dirty = false;
         }
     }
-}
-#[derive(Debug)]
-pub(crate) struct ContInner {
-    pub(crate) done_seq: u64,
-    pub(crate) arms: Vec<ParContArm>,
-    pub(crate) failed: bool,
 }
 pub(crate) struct ParBatch {
     pub(crate) key_data: Vec<Vec<i64>>,

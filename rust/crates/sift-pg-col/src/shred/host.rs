@@ -50,32 +50,10 @@ use sift_abi::handles::NumericData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
-pub(super) const SIFT_SHRED_RECHECK_ELEMS: u32 = 16_777_216;
-pub(super) const SIFT_SHRED_RECHECK_BYTES: u32 = 268_435_456;
-pub(super) const SIFT_COL_PRESENT_NONE: c_int = 1;
+pub(super) use sift_col_api::shred_host_records::{JBI_ARRAY_ELEM, JBI_ARRAY_START, JBI_OBJECT_KEY, JBI_OBJECT_START, JBI_OBJECT_VALUE, JBV_ARRAY, JBV_OBJECT, JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JENTRY_HAS_OFF, JENTRY_ISBOOL_FALSE, JENTRY_ISBOOL_TRUE, JENTRY_ISCONTAINER, JENTRY_ISNULL, JENTRY_ISNUMERIC, JENTRY_ISSTRING, JENTRY_OFFLENMASK, JENTRY_TYPEMASK, SIFT_COL_PRESENT_NONE, SIFT_SHRED_RECHECK_BYTES, SIFT_SHRED_RECHECK_ELEMS};
 unsafe extern "C" {
     pub fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
 }
-pub(super) const JENTRY_OFFLENMASK: u32 = 0x0FFF_FFFF;
-pub(super) const JENTRY_TYPEMASK: u32 = 0x7000_0000;
-pub(super) const JENTRY_HAS_OFF: u32 = 0x8000_0000;
-pub(super) const JENTRY_ISSTRING: u32 = 0x0000_0000;
-pub(super) const JENTRY_ISNUMERIC: u32 = 0x1000_0000;
-pub(super) const JENTRY_ISBOOL_FALSE: u32 = 0x2000_0000;
-pub(super) const JENTRY_ISBOOL_TRUE: u32 = 0x3000_0000;
-pub(super) const JENTRY_ISNULL: u32 = 0x4000_0000;
-pub(super) const JENTRY_ISCONTAINER: u32 = 0x5000_0000;
-pub(super) const JB_CMASK: u32 = 0x0FFF_FFFF;
-pub(super) const JB_FSCALAR: u32 = 0x1000_0000;
-pub(super) const JB_FOBJECT: u32 = 0x2000_0000;
-pub(super) const JB_FARRAY: u32 = 0x4000_0000;
-pub(super) const JBV_ARRAY: c_int = 0x10;
-pub(super) const JBV_OBJECT: c_int = 0x11;
-pub(super) const JBI_ARRAY_START: u8 = 0;
-pub(super) const JBI_ARRAY_ELEM: u8 = 1;
-pub(super) const JBI_OBJECT_START: u8 = 2;
-pub(super) const JBI_OBJECT_KEY: u8 = 3;
-pub(super) const JBI_OBJECT_VALUE: u8 = 4;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct FastJbIter {

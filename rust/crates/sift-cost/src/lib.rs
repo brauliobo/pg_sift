@@ -12,6 +12,7 @@ pub mod card_est_test;
 pub mod card_stats;
 pub mod dim_guard;
 pub mod granule_sel;
+pub mod hybrid_chooser_abi_types;
 pub mod hybrid_cost;
 pub mod join_plan;
 pub mod join_push;

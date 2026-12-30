@@ -9,7 +9,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub const SIFT_SCOPE_CHUNK_BYTES: usize = 64 * 1024;
 pub use crate::f2::consts::{SIFT_SCOPE_KEY_BLOCK, SIFT_SCOPE_SECTIONS_CAP};
-pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
+pub use sift_f2_scope_store::store_common_abi_types::{CScopeDeltaJournalHdr, CScopeEmSpan, CScopeNewPart, CScopePlaneSpan, CSiftScopeEntityMonthEntry, CSiftScopeMemberKey, CSiftScopePartMapEntry, SEC_SCOPE_COW_CHUNK, SEC_SCOPE_COW_EM, SIFT_SCOPE_EXTENT_BIT, SIFT_SCOPE_META_MAGIC};
 pub use crate::f2::consts::{
     SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_EXCL, SEC_SCOPE_HDR, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MEMBER_KEYS,
     SEC_SCOPE_MONTHMAP, SIFT_ENT_ROUTE_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_SEC_FOOTER_OFF64,
@@ -18,11 +18,8 @@ pub use crate::f2::consts::{
 pub use crate::f2::scope::common::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
 };
-pub const SEC_SCOPE_COW_CHUNK: u16 = 1046;
-pub const SEC_SCOPE_COW_EM: u16 = 1047;
 pub use crate::f2::consts::SIFT_L1_REL_OFF;
 pub use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF};
-pub const SIFT_SCOPE_EXTENT_BIT: u64 = 1u64 << 63;
 #[repr(transparent)]
 #[derive(Debug)]
 pub struct CStaticCell<T>(core::cell::UnsafeCell<T>);
@@ -45,52 +42,6 @@ pub struct CSiftScopeSection {
     pub off: u64,
     pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
     pub arg: *mut c_void,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopePlaneSpan {
-    pub off: u32,
-    pub nrec: u32,
-    pub width: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopeEmSpan {
-    pub raw_off: u64,
-    pub blob_off: u64,
-    pub cube_base: u64,
-    pub raw_len: u32,
-    pub blob_len: u32,
-    pub encoded_len: u32,
-    pub entries: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftScopeEntityMonthEntry {
-    pub entity_id: i64,
-    pub month_id: i32,
-    pub cube_len: u32,
-    pub cube_off: u64,
-    pub is_excl: u8,
-    pub day_mask_len: u8,
-    pub pad: u16,
-    pub part_slot: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopeDeltaJournalHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub base_part_gen: u64,
-    pub base_header_blk: u32,
-    pub base_nbytes: u32,
-    pub nkeys: u32,
-    pub raw_len: u32,
-    pub comp_len: u32,
-    pub crc32c: u32,
-    pub total_delta_bytes: u64,
-    pub reserved: [u64; 2],
 }
 #[inline]
 pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
@@ -290,16 +241,6 @@ pub(crate) unsafe fn storage_summaries(st: *const scan_storage::CSiftScopeStorag
 pub use crate::shared::CScopeChunkExtent;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CScopeNewPart {
-    pub part_gen: u64,
-    pub ngranules: u32,
-    pub _pad0: u32,
-    pub part_id: u64,
-    pub phys_first: u32,
-    pub _pad1: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CScopePartitionV3 {
     pub partition_id: u64,
     pub generation_runs_off: u64,
@@ -309,19 +250,6 @@ pub struct CScopePartitionV3 {
 }
 sift_pg_base::from_zeros!(CScopePartitionV3);
 pub use crate::shared::CSiftByteRange;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
-pub struct CSiftScopeMemberKey {
-    pub member: i64,
-    pub key: i64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftScopePartMapEntry {
-    pub part_gen: u64,
-    pub base_granule_idx: u32,
-    pub ngranules: u32,
-}
 #[inline]
 pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> *mut u8 {
     unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err) }

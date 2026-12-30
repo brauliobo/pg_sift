@@ -139,27 +139,9 @@ pub(crate) struct CSiftOwnerSql {
     pub rows: Option<unsafe extern "C" fn(*mut c_void)>,
     pub out: *mut c_void,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CSiftPlanWork {
-    pub joins: u64,
-    pub specs: u64,
-    pub legs: u64,
-    pub btrees: u64,
-    pub lateral_copies: u64,
-    pub plan_passes: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CArgMeta {
-    pub cmp_type: u32,
-    pub val_type: u32,
-    pub collation: u32,
-    pub cmp_len: i16,
-    pub val_len: i16,
-    pub cmp_byval: bool,
-    pub val_byval: bool,
-}
+pub(crate) use sift_maint::crt_host_pg_syms_records::{CArgMeta, CParCommonHead, ShmLayouts};
+#[cfg(feature = "testing")]
+use sift_maint::crt_host_pg_syms_records::CSiftPlanWork;
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CArgState {
@@ -168,43 +150,6 @@ pub(crate) struct CArgState {
     pub val_null: bool,
     pub cmp: usize,
     pub val: usize,
-}
-#[repr(C)]
-pub(crate) struct CParCommonHead {
-    pub heaprelid: u32,
-    pub indexrelid: u32,
-    pub isconcurrent: bool,
-    pub _pad: [u8; 3],
-    pub heaplock: c_int,
-    pub indexlock: c_int,
-    pub pace: [u8; 24],
-}
-#[derive(Copy, Clone, Default)]
-pub(crate) struct ShmLayouts {
-    pub lwlock_sz: usize,
-    pub dhash_ctrl_sz: usize,
-    pub dhash_shard_off: usize,
-    pub dhash_shard_sz: usize,
-    pub retired_sz: usize,
-    pub retired_count_off: usize,
-    pub retired_ovf_count_off: usize,
-    pub retired_ovf_off: usize,
-    pub retired_slot_off: usize,
-    pub retired_shard_sz: usize,
-    pub lease_tbl_sz: usize,
-    pub lease_slot_sz: usize,
-    pub lease_slot_off: usize,
-    pub lease_claim_off: usize,
-    pub lease_retired_off: usize,
-    pub lease_tid_idx_off: usize,
-    pub lease_extra_off: usize,
-    pub tid_idx_unleased_lock_off: usize,
-    pub tid_idx_unleased_total_off: usize,
-    pub tid_idx_unleased_ovf_off: usize,
-    pub tid_idx_unleased_used_off: usize,
-    pub tid_idx_unleased_off: usize,
-    pub cache_line: usize,
-    pub claim_shard_sz: usize,
 }
 pub(crate) fn shm_layouts() -> ShmLayouts {
     let mut raw = [0usize; 24];

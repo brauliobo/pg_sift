@@ -16,24 +16,17 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tail_pass::rehome::Stats as RehomeStats;
 use sift_f2_wire::tail_pass::relocate::Cursor as TailCursor;
 use sift_f2_wire::tail_plan::{Extent, Part, Span};
-pub const SIFT_TAIL_MOVE_HOLDERS: usize = 32;
+pub use sift_f2_wire::root_tail_prims_abi_types::{CScopeChunkExtent, CTailIoSnap, CTailLockRes, CTailOwnerCounters, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED, SIFT_FSM_REHOME_SLACK, SIFT_TAIL_MOVE_HOLDERS, TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK};
 pub use crate::f2::consts::SIFT_TAIL_MOVE_BLOCKS;
 pub const SIFT_TAIL_LIST_PAGES: c_int = (SIFT_TAIL_MOVE_BLOCKS / 64) as i32;
 pub use crate::f2::consts::SIFT_TAIL_MAX_PIECES;
 pub const HEADER_ONLY: u32 = u32::MAX - 1;
-pub const TAIL_PART: u32 = 0;
-pub const TAIL_SCOPE: u32 = 1;
-pub const TAIL_SCOPE_CHUNK: u32 = 2;
-pub const PIECES_MOVED: c_int = 0;
-pub const PIECES_NO_ROOM: c_int = 1;
-pub const PIECES_SKIPPED: c_int = 2;
 pub use crate::f2::consts::{
     SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_HELD,
     SIFT_SCOPEREF_LIVE, SIFT_SCOPEREF_PREBUILT,
 };
 pub use crate::f2::storage::abi::consts::{SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_LINEAGE};
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-pub const SIFT_FSM_REHOME_SLACK: u32 = 4;
 pub use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 /// C-ABI mirror of `TailItem` (`src/col/f2/journal.h`).
 #[repr(C)]
@@ -144,15 +137,6 @@ pub struct CTail {
     pub cap: c_int,
 }
 sift_pg_base::from_zeros!(CTail);
-/// C-ABI mirror of `ScopeChunkExtent` (`src/col/skip/skip.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScopeChunkExtent {
-    pub chunk_gen: u64,
-    pub len: u64,
-    pub header_blk: u32,
-    pub extent_count: u32,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CTailRelSnap {
@@ -176,29 +160,6 @@ pub struct CTailRelSnap {
     pub scoped: bool,
     pub scanned_here: bool,
     pub paced_keeps_dead: bool,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTailIoSnap {
-    pub hits: i64,
-    pub reads: i64,
-    pub dirtied: i64,
-    pub written: i64,
-    pub wal: u64,
-    pub temp_read: i64,
-    pub temp_written: i64,
-}
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTailOwnerCounters {
-    pub list_pages: u64,
-    pub page_writes: u64,
-    pub owner_writes: u64,
-    pub owner_peak: u64,
-}
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTailLockRes {
-    pub lock_skipped: bool,
-    pub standby_skipped: bool,
 }
 #[inline]
 pub fn partentry_disk_tail_blk(e: &CSiftPartitionEntry) -> u32 {

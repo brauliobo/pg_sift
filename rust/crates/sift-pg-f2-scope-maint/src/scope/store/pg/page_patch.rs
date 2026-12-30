@@ -22,38 +22,9 @@ const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 use crate::f2::consts::SIFT_PT_PARTHDR;
 const DATA_PAGE_TYPE: u64 = sift_pg_base::abi::consts_shared::SIFT_PT_DATA as u64;
 use crate::f2::consts::{SEC_SCOPE_HDR, SIFT_SEC_FLAG_NO_CRC};
-#[repr(C)]
-struct PartHeaderData {
-    magic: u32,
-    version: u16,
-    nsec: u16,
-    crc32c: u32,
-    flags: u32,
-    part_gen: u64,
-    part_id: u32,
-    level: u16,
-    ncols: u16,
-    nrows: u64,
-    stream_bytes: u64,
-    ngranules: u32,
-    granule_rows: u32,
-    min_xid: u64,
-    max_xid: u64,
-    total_extents: u32,
-    ninline_extents: u32,
-    extlist_blk: u32,
-    inline_meta_off: u32,
-    inline_meta_len: u32,
-    secdir_off: u32,
-    extents_off: u32,
-    fmt21_flags: u32,
-}
+use sift_f2_scope_store::store_pg_page_patch_records::{PartHeaderData};
+pub(crate) use sift_f2_scope_store::store_pg_page_patch_records::{BuildRange};
 const _: () = assert!(size_of::<PartHeaderData>() == 104);
-#[repr(C)]
-pub(crate) struct BuildRange {
-    lo: [u8; 40],
-    id: u64,
-}
 const _: () = assert!(size_of::<BuildRange>() == 48);
 #[repr(C)]
 pub(crate) struct BuildRangeOut {

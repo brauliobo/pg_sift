@@ -14,20 +14,15 @@ pub const SIFT_PT_PARTLIST: u16 = SiftPageType::PartList as u16;
 pub const SIFT_PT_PART_TAIL: u16 = SiftPageType::PartTail as u16;
 pub use crate::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 pub use crate::f2::consts::SIFT_PARTENTRY_TAIL_BACKED;
-pub const SIFT_PARTENTRY_PACK_SHIFT: u32 = 6;
-pub const SIFT_PARTENTRY_PACK_MASK: u32 = 3 << SIFT_PARTENTRY_PACK_SHIFT;
+pub use sift_f2_manifest::manifest_mf_io_abi_types::{CSiftManifestExtent, CSiftOwnerStats, CSiftPlanTailStats, CSiftRouteStats, OWNER_LEAVES, OWNER_RUN, SIFT_PARTENTRY_PACK_MASK, SIFT_PARTENTRY_PACK_SHIFT, SIFT_ROCOMPAT_PACK_COUNTS, SIFT_SCOPE_ORD_MAX};
 pub use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
 pub use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
-pub const SIFT_ROCOMPAT_PACK_COUNTS: u64 = 1 << 7;
 pub const SIFT_META_INLINE_MAX_PARTS: usize = 16;
 pub use crate::abi::consts::{
     SIFT_MC_ENTRY_BYTES, SIFT_MC_MAX_BATCH, SIFT_MC_MAX_RELEASE, SIFT_RETRY_TRIES,
 };
 pub use sift_f2_wire::page::SIFT_PART_ID_ANY;
 pub const SIFT_OWNER_HEIGHT: u32 = 4;
-pub const OWNER_LEAVES: u32 = 32;
-pub const OWNER_RUN: i64 = 256;
-pub const SIFT_SCOPE_ORD_MAX: u16 = 65534;
 pub use crate::f2::manifest::common::{SIFT_PART_TAIL_VER, SIFT_WALK_EAGER};
 pub use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_PART_FLAG_PACKED_SLOT};
 pub const ZERO_BOUND: BoundBytes = [0u8; 40];
@@ -52,56 +47,7 @@ pub struct CSiftManifestRoute {
     pub version: u64,
 }
 pub use sift_pg_table::types::{CSiftManifestPublish, CSiftManifestWalk, CSiftStructRead};
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPlanTailStats {
-    pub addr_frac: f64,
-    pub has_l0: bool,
-    pub _pad: [u8; 7],
-}
-const _: () = assert!(size_of::<CSiftPlanTailStats>() == 16);
 pub use sift_pg_table::types::CSiftManifestEdit;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftOwnerStats {
-    pub probes: u64,
-    pub checks: u64,
-    pub reads: u64,
-    pub writes: u64,
-    pub staged: u64,
-    pub retired: u64,
-    pub conflicts: u64,
-    pub publications: u64,
-    pub list_pages: u64,
-    pub descriptors: u64,
-    pub locked_pages: u64,
-    pub spill_read: u64,
-    pub spill_written: u64,
-    pub alloc_pages: u64,
-    pub alloc_wal: u64,
-    pub queue_pages: u64,
-    pub queue_wal: u64,
-    pub node_wal: u64,
-    pub peak: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftRouteStats {
-    pub entries: u64,
-    pub descents: u64,
-    pub pages: u64,
-    pub misses: u64,
-    pub checks: u64,
-    pub moved: u64,
-    pub stages: u64,
-    pub deletes: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftManifestExtent {
-    pub start: u32,
-    pub nblocks: u32,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestEntryDelta {

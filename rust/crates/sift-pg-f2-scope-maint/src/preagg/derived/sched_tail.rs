@@ -67,15 +67,7 @@ pub(crate) unsafe fn sift_derived_schedule_visit_part(
     }
     res.action as u8
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScheduleRunPlanC {
-    pub workers: c_int,
-    pub derived_state: u8,
-    pub scheduled: bool,
-    pub use_sort: bool,
-    pub pad: u8,
-}
+pub use sift_f2_preagg::derived_sched_wire_types::{SiftIdleTailCandC, SiftScheduleRunPlanC};
 pub(crate) fn sift_derived_schedule_plan_run(
     nparts: c_int,
     split: u64,
@@ -141,15 +133,6 @@ pub(crate) fn sift_derived_reclaim_pct_due(
     pct: u64,
 ) -> bool {
     reclaim_pct_due(blocks, nblocks, min_blocks, pct)
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftIdleTailCandC {
-    pub part_gen: u64,
-    pub hi_block: u32,
-    pub is_immovable: bool,
-    pub is_live_part: bool,
-    pub pad: [u8; 2],
 }
 pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     cands: &[SiftIdleTailCandC],

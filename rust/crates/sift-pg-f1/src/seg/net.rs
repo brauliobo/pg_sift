@@ -24,44 +24,8 @@ use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
-pub(crate) const NET_MAGIC: u32 = 0x5445_474E;
-pub(crate) const NET_TRAILER: u64 = 16;
+pub(crate) use sift_f1_store::seg_net_records::{NET_MAGIC, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC};
 pub(crate) const NET_NONE: u32 = u32::MAX;
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct NetHeaderC {
-    pub magic: u32,
-    pub nsb: u32,
-    pub ncols: u32,
-    pub pad: u32,
-    pub units_off: u64,
-    pub agg_off: u64,
-    pub blob_off: u64,
-    pub len: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct NetUnitC {
-    pub ndead: u32,
-    pub len: [u32; 2],
-    pub pad: u32,
-    pub off: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, PartialEq)]
-pub(crate) struct NetAggC {
-    pub nvals: u32,
-    nnull: u32,
-    min: i64,
-    max: i64,
-    sum_f: f64,
-    sum: [u64; 2],
-    sumsq: [u64; 2],
-    zflags: u32,
-    flags: u32,
-    has_sums: u32,
-    pub pad: u32,
-}
 #[repr(C)]
 pub(crate) struct SegNetC {
     h: NetHeaderC,

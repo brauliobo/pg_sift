@@ -296,8 +296,8 @@ pub fn sql_f2_fsst(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         }
         let ptrs: Vec<*const c_char> = strs.iter().map(|b| b.as_ptr().cast()).collect();
         let lens: Vec<u32> = strs.iter().map(|b| b.len() as u32).collect();
-        let mut t: Box<SiftFsst> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-        let mut t2: Box<SiftFsst> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
+        let mut t: Box<SiftFsst> = Box::new(SiftFsst::default());
+        let mut t2: Box<SiftFsst> = Box::new(SiftFsst::default());
         let mut permille = 0u32;
         sift_fsst_train(
             &mut *t,

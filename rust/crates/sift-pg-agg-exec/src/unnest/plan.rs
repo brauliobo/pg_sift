@@ -394,22 +394,7 @@ pub unsafe fn sift_rs_un_rows_from_heap(x: *mut CSiftAggExt) {
 pub fn sift_rs_un_match_type(typid: u32, base_typid: u32) -> bool {
     unnest_match_type(typid, base_typid, agg_class_of_oid(typid))
 }
-#[derive(Debug)]
-pub struct SiftRsUnPairsCostArgs {
-    pub has_elem_rel: bool,
-    pub elem_tuples: f64,
-    pub input_rows: f64,
-    pub has_dims: bool,
-    pub rel_rows: f64,
-    pub rel_tuples: f64,
-    pub guess: f64,
-    pub unnest_rows: f64,
-    pub read_share: f64,
-    pub res_qual: f64,
-    pub heavy: c_int,
-    pub cpu_operator_cost: f64,
-    pub reread_cost_val: f64,
-}
+pub use sift_agg_exec::unnest_plan_wire_types::{SiftRsUnPairsCostArgs, SiftRsUnRereadCostArgs};
 pub fn sift_rs_un_pairs_cost(
     SiftRsUnPairsCostArgs {
         has_elem_rel,
@@ -442,18 +427,6 @@ pub fn sift_rs_un_pairs_cost(
         cpu_operator_cost,
         reread_cost_val,
     )
-}
-#[derive(Debug)]
-pub struct SiftRsUnRereadCostArgs {
-    pub group_leaf: c_int,
-    pub unheld_rows: f64,
-    pub heap_rows: bool,
-    pub rel_tuples: f64,
-    pub rel_rows: f64,
-    pub fetch_cost: f64,
-    pub fn_total_cost: f64,
-    pub elem_rows: f64,
-    pub cpu_tuple_cost: f64,
 }
 pub fn sift_rs_un_reread_cost(
     SiftRsUnRereadCostArgs {

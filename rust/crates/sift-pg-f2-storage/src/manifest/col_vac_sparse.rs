@@ -16,11 +16,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
-const SIFT_SPARSE_VACUUM_BLOCKS: usize = 250_000;
-const SIFT_SPARSE_DIRTY_SHARE: usize = 16;
-const SIFT_SPARSE_HASH_BATCH: usize = 16_384;
-const SIFT_SPARSE_SLOT_WINDOW: usize = 16 << 20;
-const SIFT_SPARSE_DENSITY_WARMUP: usize = 32;
+use sift_f2_manifest::manifest_col_vac_sparse_records::{CSiftTidHashSlotV2, CSiftTidHashSlotV3, SIFT_SPARSE_DENSITY_WARMUP, SIFT_SPARSE_DIRTY_SHARE, SIFT_SPARSE_HASH_BATCH, SIFT_SPARSE_SLOT_WINDOW, SIFT_SPARSE_VACUUM_BLOCKS};
+pub use sift_f2_manifest::manifest_col_vac_sparse_records::{CSiftTidHashHdr};
 const SIFT_TID_HASH_VER_V3: u16 = 3;
 use crate::f2::consts::SIFT_SEC_FLAG_INLINE;
 use crate::f2::manifest::common::MAX_ALLOC_SIZE;
@@ -28,30 +25,6 @@ static SPARSE_REMAP_CHECKS: AtomicU64 = AtomicU64::new(0);
 static SPARSE_REMAP_DV_READS: AtomicU64 = AtomicU64::new(0);
 pub use crate::f2::storage::abi::structs::CSiftByteRange;
 pub use sift_abi::ffi::CSiftTidIndexEntry;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTidHashHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub log2_buckets: u32,
-    pub nrows: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftTidHashSlotV2 {
-    row_idx: u32,
-    fp16: u16,
-    granule_id: u16,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CSiftTidHashSlotV3 {
-    row_idx: u32,
-    granule_id: u32,
-    fp16: u16,
-    pad: u16,
-}
 pub use sift_abi::ffi::CSiftGranuleDesc;
 const _: () = assert!(size_of::<CSiftTidIndexEntry>() == 24);
 const _: () = assert!(size_of::<CSiftByteRange>() == 16);

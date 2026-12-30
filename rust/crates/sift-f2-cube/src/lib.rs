@@ -30,6 +30,9 @@
 //!   refresh with `part_gen`-scoped L1 coalescing (`8c7cdfadf9`) and scope
 //!   summary object assembly / refresh patching.
 
+pub mod cube_test_harness_world_records;
+pub mod cube_opt_v2_wire_types;
+pub mod cube_core_wire_types;
 pub mod abi_consts;
 pub mod abi_types_core;
 pub mod abi_types_io;

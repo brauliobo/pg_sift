@@ -14,149 +14,16 @@ use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
+pub use sift_maint::progress_abi_types::{
+    CBoundValue, CProgressHandle, CProgressHeaderData, CProgressHistory, CProgressRow,
+    CProgressSample, CProgressSlotData, CRelStartInfo, PublishMode, SlockT, same_operation,
+};
 pub use sift_maint::progress_consts::*;
 use sift_pg_base::zero::FromZeros;
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CProgressHandle {
-    pub generation: u64,
-    pub epoch: i64,
-    pub slot: i32,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CBoundValue {
-    pub value: u64,
-    pub known: bool,
-}
-impl CBoundValue {
-    #[inline]
-    pub const fn known(v: u64) -> Self {
-        Self {
-            value: v,
-            known: true,
-        }
-    }
-    #[inline]
-    pub const fn unknown() -> Self {
-        Self {
-            value: 0,
-            known: false,
-        }
-    }
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CProgressSample {
-    pub pid: i32,
-    pub state: i32,
-    pub seq: u64,
-    pub updated: i64,
-    pub done: u64,
-    pub bytes: u64,
-    pub mem_bytes: u64,
-    pub mem_budget: u64,
-    pub spills: u64,
-    pub io: [u64; IO_COUNT],
-    pub value: [u64; PROGRESS_CELLS],
-    pub peak: [u64; PROGRESS_CELLS],
-    pub reserved: [u64; PROGRESS_CELLS],
-    pub measured: u8,
-    pub grants: u8,
-    pub loss: i32,
-    pub wait_event: u32,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CProgressRow {
-    pub handle: CProgressHandle,
-    pub parent: u64,
-    pub seq: u64,
-    pub phase_seq: u64,
-    pub pass: u64,
-    pub prior_bytes: u64,
-    pub db: u32,
-    pub role: u32,
-    pub session: u32,
-    pub rel: u32,
-    pub heap: u32,
-    pub file: u32,
-    pub leader: i32,
-    pub proc_num: i32,
-    pub leader_start: i64,
-    pub started: i64,
-    pub planned: i32,
-    pub launched: i32,
-    pub job: i32,
-    pub phase: i32,
-    pub label: [c_char; 16],
-    pub subphase: [c_char; 20],
-    pub refresh_recorded: bool,
-    pub inputs_recorded: bool,
-    pub step_more: bool,
-    pub goal: CBoundValue,
-    pub ids: [i32; PROGRESS_CELLS],
-    pub ncells: i32,
-    pub bounds: [CBoundValue; PROGRESS_CELLS],
-    pub prior_temp: u64,
-    pub prior_spills: u64,
-    pub copied: u64,
-    pub carried: u64,
-    pub inputs_published: u64,
-    pub inputs_remaining: u64,
-    pub candidate_granules: u32,
-    pub decoded_granules: u32,
-    pub candidate_bytes: u64,
-    pub decoded_bytes: u64,
-    pub unique_written_bytes: u64,
-    pub am: u32,
-    pub rebuild_reasons: u16,
-    pub defer_reasons: u16,
-    pub participants: [CProgressSample; PROGRESS_PARTICIPANTS],
-}
-sift_pg_base::from_zeros!(CProgressRow);
-impl Default for CProgressRow {
-    fn default() -> Self {
-        FromZeros::new_zeroed()
-    }
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CProgressHistory {
-    pub sub: u32,
-    pub count: i32,
-    pub truncated: bool,
-    pub rows: [CProgressRow; PROGRESS_HISTORY],
-}
-sift_pg_base::from_zeros!(CProgressHistory);
-impl Default for CProgressHistory {
-    fn default() -> Self {
-        FromZeros::new_zeroed()
-    }
-}
-#[cfg(target_arch = "x86_64")]
-pub type SlockT = u8;
-#[cfg(not(target_arch = "x86_64"))]
-pub type SlockT = core::ffi::c_int;
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CProgressSlotData {
-    pub lock: SlockT,
-    pub version: u64,
-    pub row: CProgressRow,
-}
 #[repr(C, align(8))]
 pub(crate) union CProgressSlot {
     pub data: CProgressSlotData,
     pub bytes: [u8; 2048],
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CProgressHeaderData {
-    pub epoch: i64,
-    pub lock: SlockT,
-    pub generation: u64,
-    pub loss: u64,
 }
 #[repr(C, align(8))]
 pub(crate) union CProgressHeader {
@@ -222,31 +89,6 @@ impl ProgressLocal {
 }
 sift_pg_base::pg_backend_local! {
     pub(crate) static PROG: RefCell<ProgressLocal> = RefCell::new(ProgressLocal::new());
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CRelStartInfo {
-    pub db: u32,
-    pub role: u32,
-    pub session: u32,
-    pub rel: u32,
-    pub heap: u32,
-    pub file: u32,
-    pub leader: i32,
-    pub proc_num: i32,
-    pub leader_start: i64,
-    pub name: [c_char; 64],
-    pub am: u32,
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PublishMode {
-    CheckpointOnly,
-    FreezePhase,
-    RetireOperation,
-}
-#[inline]
-pub(crate) fn same_operation(r: &CProgressRow, key: CProgressHandle) -> bool {
-    r.handle.generation == key.generation && r.handle.epoch == key.epoch
 }
 #[inline]
 pub(crate) fn slot_version(s: *mut CProgressSlot) -> &'static AtomicU64 {

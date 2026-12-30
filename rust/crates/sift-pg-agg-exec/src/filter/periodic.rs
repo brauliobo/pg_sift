@@ -5,24 +5,7 @@ const PERIODIC_MAX_WINDOWS: i64 = 256;
 const PERIODIC_SHARE: f64 = 8.0;
 use sift_abi::pg::{USECS_PER_DAY, USECS_PER_HOUR};
 use sift_pg_base::abi::consts::{END_TIMESTAMP, MIN_TIMESTAMP, USECS_PER_MINUTE};
-/// C-ABI mirror of `SiftAggBound` in `src/agg/vexpr.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggBound {
-    pub slot: c_int,
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub lo: i64,
-    pub hi: i64,
-    pub isnull: bool,
-}
-/// C-ABI mirror of `SiftAggRange` in `src/agg/vexpr.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggRange {
-    pub nbounds: c_int,
-    pub bound: [CSiftAggBound; 8],
-}
+pub use sift_agg_exec::filter_periodic_wire_types::{CSiftAggBound, CSiftAggRange};
 /// C-ABI mirror of `SiftAggRangeSet` in `src/agg/vexpr.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

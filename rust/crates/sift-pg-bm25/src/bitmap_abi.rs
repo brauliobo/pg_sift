@@ -18,47 +18,16 @@ pub struct SiftTermInfo {
 }
 sift_pg_base::from_zeros!(SiftTermInfo);
 pub use sift_pg_base::abi::shared_types::SiftSegEntry;
-/// C-ABI mirror of `SiftBm25` in `src/bm25/query/query.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftBm25 {
-    pub k1: f32,
-    pub b: f32,
-    pub avgdl: f32,
-    pub c0: f32,
-    pub c1: f32,
-}
+pub use sift_bm25::bitmap_abi_types::{PACKED_TYPE, SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUPED, SIFT_LIST, SIFT_LIST_OB_MAX, SIFT_LIST_SLICE, SIFT_MAX_W, SIFT_OR_HEAP_MIN, SiftBm25, SiftEncOpts};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_codec::kernels::bits_of;
 pub use sift_pg_base::abi::consts::SIFT_LIST_BLOCK;
 use sift_pg_core::bm25::simd::{SiftGrp, SiftKernels};
-pub const SIFT_LIST_SLICE: u32 = 16;
 pub use sift_pg_base::abi::consts::SIFT_GROUP_SHIFT;
 pub use sift_pg_core::bm25::simd::SIFT_GROUP_PAGES;
-pub const SIFT_LIST_OB_MAX: u32 = 9;
-pub const SIFT_MAX_W: u32 = 64;
 pub const SIFT_GRP_BYTES: usize = (SIFT_GROUP_PAGES as usize) * (SIFT_MAX_W as usize);
-pub const SIFT_OR_HEAP_MIN: c_int = 8;
-pub const SIFT_LIST: c_int = 1;
-pub const SIFT_GROUPED: c_int = 2;
-pub const SIFT_F_TF: u8 = 1;
-pub const SIFT_F_POFF64: u8 = 2;
-pub const SIFT_CT_AUTO: c_int = 0;
-pub const SIFT_CT_ARRAY: c_int = 2;
-pub const SIFT_CT_PACKED: c_int = 3;
-pub const PACKED_TYPE: u32 = 0xE0;
 pub const PACKED_W: [u8; 11] = [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64];
-/// C-ABI mirror of `sift_enc_opts` in `src/bm25/query/query.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftEncOpts {
-    pub kind: c_int,
-    pub ctype: c_int,
-    pub bias: f64,
-    pub tf: c_int,
-    pub poff64: c_int,
-}
 /// C-ABI mirror of `ef_blk` in `src/bm25/query/query.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

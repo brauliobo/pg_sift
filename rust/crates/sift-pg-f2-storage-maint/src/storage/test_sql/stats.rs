@@ -23,7 +23,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use std::sync::Mutex;
 use std::time::Instant;
-const L0_NEVENTS: usize = 5;
+use sift_f2_tier::test_sql_stats_records::{BuildStats, CPendDelPageHead, CPlanSnapshotHead, CompactTotals, L0_NEVENTS};
 const STATS_BLOCK_BYTES: i32 = sift_abi::pg::BLCKSZ as i32;
 #[repr(C)]
 struct CStageStats {
@@ -34,61 +34,12 @@ struct CRehomeStats {
     vals: [u64; 27],
     reason: *const c_char,
 }
-#[repr(C)]
-struct CPlanSnapshotHead {
-    _locator: [u32; 3],
-    _pad0: u32,
-    manifest_version: u64,
-}
-#[repr(C)]
-struct CPendDelPageHead {
-    _magic: u32,
-    _flags: u16,
-    _nrecs: u16,
-    _crc32c: u32,
-    next_blk: u32,
-}
 unsafe extern "C" {
     static mut sift_l0_events: [i64; L0_NEVENTS];
     static mut sift_f2_stage_in_validation: bool;
     static mut sift_f2_stage_stats_cur: *mut c_void;
     static mut sift_test_derived_entity_batches: c_int;
     static sift_rehome_stats: CRehomeStats;
-}
-#[derive(Copy, Clone, Debug, Default)]
-struct BuildStats {
-    ambuild_temp_bytes: i64,
-    ambuild_temp_files: i64,
-    partitions: i32,
-    parts_written: i32,
-    workers_launched: i32,
-    peak_stage_bytes: i64,
-    spilled_slices: i64,
-    buf_file_seeks: i64,
-    chunks_encoded: i64,
-    chunks_decoded: i64,
-    evictions: i64,
-    reduce_passes: i64,
-    sample_monotonic: bool,
-    first_claim: i32,
-    unique_stats: [i64; 4],
-}
-#[derive(Copy, Clone, Debug, Default)]
-struct CompactTotals {
-    calls: i64,
-    join_calls: i64,
-    rewrite_calls: i64,
-    deferred: i64,
-    granules_copied: i64,
-    granules_written: i64,
-    rows_in: i64,
-    rows_out: i64,
-    dead_dropped: i64,
-    frozen: i64,
-    bytes_out: i64,
-    dict_cols_remapped: i64,
-    pack_parts_packed: i64,
-    pack_pages_freed: i64,
 }
 static BUILD_STATS: Mutex<BuildStats> = Mutex::new(BuildStats {
     ambuild_temp_bytes: 0,

@@ -161,16 +161,8 @@ pub(crate) struct CGranViewWrap {
     pub projected_all: bool,
     pub _pad1: [u8; 6],
 }
-/// Exact C ABI mirror of `SiftScopeZone` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CScopeZone {
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub has_min_max: bool,
-    pub _pad: [u8; 3],
-}
+pub use sift_f2_scope_store::store_slot_records::{CCachedSlabRef};
+pub(crate) use sift_f2_scope_store::store_slot_records::{CScopeAdded, CScopeZone};
 /// Exact C ABI mirror of `SiftScopeGranHead` (208 bytes).
 #[repr(C)]
 pub(crate) struct CScopeGranHead {
@@ -197,15 +189,6 @@ pub(crate) struct CScopeGranCube {
 }
 /// Exact C ABI mirror of `SiftTimeStride` (16 bytes).
 pub(crate) use crate::abi::sift_types::CTimeStride;
-/// Exact C ABI mirror of `SiftF2CachedSlabRef` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CCachedSlabRef {
-    pub part_id: u64,
-    pub slab_blk: u32,
-    pub is_href: bool,
-    pub _pad: [u8; 3],
-}
 /// Exact C ABI mirror of `SiftBridgeUnnamed` (328 bytes).
 #[repr(C)]
 pub(crate) struct CBridgeUnnamed {
@@ -254,14 +237,6 @@ pub struct CScopeRowSetFull {
     pub cur_g: u32,
     pub _pad6: u32,
     pub only_keys: *mut CScopeParts,
-}
-/// Exact C ABI mirror of `SiftF2ScopeAdded` (24 bytes, align 8).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CScopeAdded {
-    pub _pad0: [u64; 2],
-    pub row: u32,
-    pub _pad1: u32,
 }
 /// Exact C ABI mirror of `SiftScopeEntity` (168 bytes).
 #[repr(C)]

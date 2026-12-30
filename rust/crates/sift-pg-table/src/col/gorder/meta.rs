@@ -17,16 +17,8 @@ use sift_abi::col::{
 };
 use sift_col_api::schema::SIFT_COLD_LOSSY;
 use sift_pg_base::guard::opt_slice;
-pub const SIFT_CGORD_L_WHOLE: c_int = 0;
-pub const SIFT_CGORD_L_COMPACT: c_int = 1;
-const SIFT_CGORD_L_AUTO: c_int = 2;
-pub const SIFT_CGORD_OL_AUTO: u8 = 0;
-pub const SIFT_CGORD_OL_WHOLE: u8 = 1;
-const SIFT_CGORD_OL_COMPACT: u8 = 2;
-const SIFT_CGORD_PAY_PROBES: usize = 16;
-const SIFT_CGORD_PAY_UNIT_BLOCKS: f64 = 1.0;
-const SIFT_CGORD_PAY_UNIT_BITS: f64 = 0.7;
-const SIFT_CGORD_PAY_BLOCK: f64 = 65536.0;
+use sift_table_f2::col_gorder_meta_records::{SIFT_CGORD_L_AUTO, SIFT_CGORD_OL_COMPACT, SIFT_CGORD_PAY_BLOCK, SIFT_CGORD_PAY_PROBES, SIFT_CGORD_PAY_UNIT_BITS, SIFT_CGORD_PAY_UNIT_BLOCKS};
+pub use sift_table_f2::col_gorder_meta_records::{SIFT_CGORD_L_COMPACT, SIFT_CGORD_L_WHOLE, SIFT_CGORD_OL_AUTO, SIFT_CGORD_OL_WHOLE, SiftCGOrdPayC};
 pub type SiftCStrCmp = unsafe extern "C" fn(
     a: *const c_char,
     la: u32,
@@ -70,16 +62,6 @@ pub struct SiftCGOrdZonesC {
     pub nvals: *const u32,
     pub nsb: u32,
     pub rows: u64,
-}
-/// C-ABI mirror of `SiftCGOrdPay` in `src/col/f1/gorder/gorder.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCGOrdPayC {
-    pub units: f64,
-    pub blocks: f64,
-    pub saved: f64,
-    pub bytes: f64,
-    pub complete: bool,
 }
 pub unsafe fn sift_cgord_leaf_text(d: *const SiftColDef) -> bool {
     if d.is_null() {

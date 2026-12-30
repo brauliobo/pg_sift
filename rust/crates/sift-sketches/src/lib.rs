@@ -13,6 +13,7 @@
 pub mod bitscatter;
 pub mod hll;
 pub mod kll;
+pub mod mstats_sketch;
 pub mod sbbf;
 
 pub use bitscatter::{count_valid, last_word_mask, scatter_valid};

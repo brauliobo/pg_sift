@@ -4,17 +4,7 @@ use sift_cost::{PartitionLeafPrice, price_partitioned_scan};
 use sift_plan_ir::refusal_tracker::{compute_arm_why, slug_to_c_enum};
 use sift_plan_ir::{PgCostParams, ScopeReadiness, pg_oid};
 use sift_scope_plan::readiness_refusal;
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SiftRsPartLeafPrice {
-    pub fixed: f64,
-    pub open: f64,
-    pub run: f64,
-    pub emit: f64,
-    pub alone: f64,
-    pub rows: f64,
-    pub tuples: f64,
-}
+pub use sift_scope_plan::cost_scope_abi_types::{SiftRsPartLeafPrice, SiftRsRefusalArmWhyArgs, SiftRsStarDimPassIn};
 #[derive(Debug)]
 pub struct SiftRsPricePartitionedScanArgs<'a0, 'a1> {
     pub leaves: &'a0 [SiftRsPartLeafPrice],
@@ -86,14 +76,6 @@ pub unsafe fn sift_rs_star_str_bytes(
             0.0
         }
     }
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct SiftRsStarDimPassIn {
-    pub reads: f64,
-    pub parts: f64,
-    pub bytes: f64,
-    pub reread_cost: f64,
 }
 pub unsafe fn sift_rs_star_pass_cost(
     dims: *const SiftRsStarDimPassIn,
@@ -170,17 +152,6 @@ pub fn sift_rs_scope_dim_set_elem_ok(
     } else {
         false
     }
-}
-#[derive(Debug)]
-pub struct SiftRsRefusalArmWhyArgs {
-    pub used: bool,
-    pub scan: f64,
-    pub normal: f64,
-    pub spill: f64,
-    pub placed: bool,
-    pub why_rows: f64,
-    pub scan_rows: f64,
-    pub raw_why: u32,
 }
 pub fn sift_rs_refusal_arm_why(
     SiftRsRefusalArmWhyArgs {

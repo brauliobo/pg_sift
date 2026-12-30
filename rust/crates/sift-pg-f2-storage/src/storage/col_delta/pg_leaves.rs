@@ -56,32 +56,10 @@ struct CDeltaOps {
     _close: *const c_void,
     writer: *const CDeltaWriterOps,
 }
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CL0SlabPageData {
-    magic: u32,
-    flags: u16,
-    nbatches: u16,
-    crc32c: u32,
-    next_blk: u32,
-    page_rows: u16,
-    chain_pages: u16,
-    chain_rows: u32,
-    min_xid: u64,
-    max_xid: u64,
-}
+use sift_f2_wire::col_delta_pg_leaves_records::{CL0BatchHeaderPrefix, CL0SlabPageData};
 const _: () = assert!(size_of::<CL0SlabPageData>() == 40);
 use crate::storage::l0::uniq::CL0HeapRef;
 const _: () = assert!(size_of::<CL0HeapRef>() == 12);
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct CL0BatchHeaderPrefix {
-    nrows: u16,
-    flags: u16,
-    bytes: u32,
-    xmin: u32,
-    cmin: u32,
-}
 use crate::f2::storage::abi::sift_granule_open_part as abi_granule_open_part;
 use crate::f2::storage::root::stor::gbuf::{sift_f2_pin_hold, sift_f2_pin_unhold};
 #[inline]

@@ -171,28 +171,7 @@ pub fn exc_block_len(h: &CExcHeader) -> u64 {
             + crate::f2::storage::common::maxalign_u64(h.payload_bytes as u64)
     }
 }
-/// C-ABI mirror of `SiftCcInfo` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCcInfo {
-    pub n: u32,
-    pub _pad0: u32,
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub tag: u8,
-    pub inner: u8,
-    pub _pad1: u16,
-    pub bytes: u32,
-    pub _pad2: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CKeyPresentHdr {
-    pub mode: u16,
-    pub count: u16,
-    pub npresent: u32,
-}
+pub use sift_f2_wire::abi_granule_gp_wire_types::{CCcInfo, CKeyPresentHdr};
 /// C-ABI mirror of `SiftAlpRd` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

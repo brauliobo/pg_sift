@@ -44,23 +44,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CdictCacheStatsC {
-    pub(super) loads: i64,
-    pub(super) hits: i64,
-    pub(super) head_loads: i64,
-    pub(super) head_hits: i64,
-    pub(super) zone_loads: i64,
-    pub(super) zone_hits: i64,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct StreamDictStatsC {
-    pub(super) parsed: i64,
-    pub(super) live: i64,
-    pub(super) peak: i64,
-}
+pub(super) use sift_col_api::test_records::{CdictCacheStatsC, ParticipantC, StreamDictStatsC};
 #[repr(C)]
 pub(super) struct CountCacheRs {
     pub(super) spec: String,
@@ -78,14 +62,6 @@ pub(super) struct TestScanRs {
     pub(super) sb_shift: u64,
 }
 pub(super) use crate::host::types::SiftColVecC;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct ParticipantC {
-    pub(super) n: [i64; 64],
-    pub(super) sum: [i64; 64],
-    pub(super) batches: i64,
-    pub(super) runs: i64,
-}
 pub(super) use crate::abi::consts::SIFT_SB_PAGES;
 pub(super) use crate::am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE;
 pub(super) const TEST_ROW_EXCL: c_int = crate::am::relation_access::ROW_EXCLUSIVE_LOCK as i32;

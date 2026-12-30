@@ -9,30 +9,14 @@ use core::mem::size_of;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_agg_exec::numavg_exact_pg;
 use sift_vec::VEC_WORDS;
-pub const SIFT_WIN_MAX_OFFSET: i64 = 4096;
+pub use sift_agg_exec::win_stream_wire_types::{CSiftWinNum, CSiftWinStats, SIFT_WIN_MAX_OFFSET, SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_MODE_DISTINCT_FIRST, SWIN_MODE_DISTINCT_LAST, SWIN_MODE_WINDOW, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK};
 pub use crate::consts::SIFT_WIN_NO_LIMIT;
 pub const SIFT_WIN_FRAME_UNBOUNDED: i32 = i32::MIN;
 pub use crate::consts::{
     SWIN_DENSE_RANK, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_RANK, SWIN_ROW_NUMBER,
 };
-pub const SWIN_LAST_VALUE: u32 = 6;
-pub const SWIN_NTH_VALUE: u32 = 7;
-pub const SWIN_NTILE: u32 = 8;
-pub const SWIN_PERCENT_RANK: u32 = 9;
-pub const SWIN_CUME_DIST: u32 = 10;
 pub use crate::consts::{SWIN_AVG, SWIN_COUNT, SWIN_COUNT_STAR, SWIN_MAX, SWIN_MIN, SWIN_SUM};
-pub const SWIN_MODE_WINDOW: u32 = 0;
-pub const SWIN_MODE_DISTINCT_FIRST: u32 = 1;
-pub const SWIN_MODE_DISTINCT_LAST: u32 = 2;
 pub use sift_abi::ffi::CSiftI128 as CWinI128;
-/// C-ABI mirror of `SiftWinNum` (size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWinNum {
-    pub coef_lo: u64,
-    pub coef_hi: i32,
-    pub scale: i32,
-}
 /// C-ABI mirror of `SiftWinVal` union (size 16, align 16).
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, Default)]
@@ -145,18 +129,6 @@ pub struct CSiftWinBatch {
     pub arg2: *mut *const CSiftVec,
     pub tag: *const u64,
     pub mask: *const u64,
-}
-/// C-ABI mirror of `SiftWinStats` (size 56).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftWinStats {
-    pub rows_in: u64,
-    pub rows_looked: u64,
-    pub rows_out: u64,
-    pub skips: u64,
-    pub max_pending: u64,
-    pub dict_hits: u64,
-    pub dict_entries: u64,
 }
 pub type WinNextFn = unsafe extern "C" fn(*mut c_void, *mut CSiftWinBatch) -> bool;
 pub type WinSkipFn = unsafe extern "C" fn(*mut c_void, *const i64, *const bool);

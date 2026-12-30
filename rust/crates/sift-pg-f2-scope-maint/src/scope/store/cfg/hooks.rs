@@ -89,14 +89,7 @@ pub(crate) unsafe fn sift_rs_f2b_filter_live_replaced(
         live.len() as u32
     }
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct F2bScopeRefIdC {
-    pub scope_ord: u16,
-    pub flags: u8,
-    pub pad: u8,
-    pub header_blk: u32,
-    pub meta_gen: u64,
-}
+pub use sift_f2_scope_store::store_cfg_hooks_wire_types::{F2bCfgColMetaC, F2bScopeRefIdC};
 fn to_ref_ids(sl: &[F2bScopeRefIdC]) -> Vec<ScopeRefId> {
     sl.iter()
         .map(|r| ScopeRefId {
@@ -161,21 +154,6 @@ pub(crate) unsafe fn sift_rs_f2b_merge_unique_i64(a: &[i64], b: &[i64], out: *mu
 }
 pub(crate) fn sift_rs_f2b_pair_pages_bsearch(span_ids: &[i64], target: i64) -> u32 {
     pair_pages_bsearch_span(span_ids, target) as u32
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct F2bCfgColMetaC {
-    pub parent: i32,
-    pub flags: u32,
-    pub lanes: u16,
-    pub lane: u16,
-    pub kind: u8,
-    pub store: u8,
-    pub col_type: u8,
-    pub has_path: bool,
-    pub kept: bool,
-    pub is_key_order: bool,
-    pub pad: [u8; 2],
 }
 fn to_cfg_meta(c: &F2bCfgColMetaC) -> CfgColMeta {
     CfgColMeta {

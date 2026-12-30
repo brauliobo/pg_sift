@@ -29,13 +29,7 @@ struct CL0ShardCtx {
 use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0s_io_alloc_pooled_try, sift_r3_l0s_io_rec_abort_try, sift_r3_l0s_test_rotate_fail_try,
 };
-#[derive(Copy, Clone, Default)]
-struct LaneState {
-    done: usize,
-    slab_full: bool,
-    pd_full: bool,
-    href: bool,
-}
+use sift_f2_l0::l0_ops_shard_dir_apply_records::{LaneState, ShardDirFull};
 #[inline]
 unsafe fn slot_slab_bytes(slot: *const u8) -> u32 {
     unsafe { slot.add(24).cast::<u32>().read_unaligned() }
@@ -123,20 +117,6 @@ unsafe fn place_pages(
         }
         changed
     }
-}
-#[repr(C)]
-struct ShardDirFull {
-    dir_magic: u32,
-    nshards: u16,
-    dir_flags: u16,
-    dir_gen: u64,
-    draining_slab_blk: u32,
-    pad: u32,
-    slab_tail: [u32; 8],
-    slab_pages: [u16; 8],
-    slab_rows: [u32; 8],
-    pd_tail: [u32; 8],
-    pd_pages: [u16; 8],
 }
 const _: () = assert!(core::mem::size_of::<ShardDirFull>() == 152);
 pub(crate) fn note_flush_dir_impl(dir: &CL0ShardDirData, shm: &CL0ShardShm, limit: u32) {

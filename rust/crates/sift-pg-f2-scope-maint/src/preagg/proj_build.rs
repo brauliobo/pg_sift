@@ -3,32 +3,8 @@ use crate::shared::{SiftProjColumn, SiftProjColumns, SiftProjSpec};
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
-const SPR_KEY: u8 = 0;
-const SPR_INCLUDE: u8 = 1;
-const STORE_OFF_HINTS: usize = 216;
-const STORE_OFF_SCALES: usize = 224;
-const PARTSPEC_OFF_NCOLS: usize = 0;
-const PARTSPEC_OFF_KINDS: usize = 8;
-const PARTSPEC_OFF_NSORT: usize = 16;
-const PARTSPEC_OFF_SORT_COLS: usize = 24;
-const PARTSPEC_OFF_SORT_FLAGS: usize = 32;
-const PARTSPEC_OFF_HINTS: usize = 56;
-const PARTSPEC_OFF_SCALES: usize = 64;
-const PROJ_PARTSPEC_SIZE: usize = 2536;
-const PROJ_PARTSPEC_OFF_NLAY: usize = 176;
-const PROJ_PARTSPEC_OFF_LAY: usize = 180;
-const PROJ_PARTSPEC_OFF_KINDS: usize = 1740;
-const PROJ_PARTSPEC_OFF_HINTS: usize = 2260;
-const PROJ_PARTSPEC_OFF_SCALES: usize = 2390;
-const PROJ_PARTSPEC_OFF_SORT: usize = 2520;
-/// C-ABI mirror of `SiftProjLayoutCol` in `src/col/f2/proj/proj.h` (12 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftProjLayoutCol {
-    pub role: u8,
-    pub kind: u32,
-    pub leaf: i16,
-}
+use sift_f2_preagg::proj_build_records::{PARTSPEC_OFF_HINTS, PARTSPEC_OFF_KINDS, PARTSPEC_OFF_NCOLS, PARTSPEC_OFF_NSORT, PARTSPEC_OFF_SCALES, PARTSPEC_OFF_SORT_COLS, PARTSPEC_OFF_SORT_FLAGS, PROJ_PARTSPEC_OFF_HINTS, PROJ_PARTSPEC_OFF_KINDS, PROJ_PARTSPEC_OFF_LAY, PROJ_PARTSPEC_OFF_NLAY, PROJ_PARTSPEC_OFF_SCALES, PROJ_PARTSPEC_OFF_SORT, PROJ_PARTSPEC_SIZE, SPR_INCLUDE, SPR_KEY, STORE_OFF_HINTS, STORE_OFF_SCALES};
+pub use sift_f2_preagg::proj_build_records::{SiftProjLayoutCol};
 const _: () = assert!(size_of::<SiftProjLayoutCol>() == 12);
 fn sort_keeps(s: &SiftProjSpec, cols: &[SiftProjColumn], c: usize) -> bool {
     let mut keep = cols[c].usable && s.all_columns;

@@ -8,42 +8,14 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-const SIFT_SCOPE_TRACKING_UNSEALED: c_int = 3;
+use sift_f2_wire::root_dml_track_records::{SIFT_SCOPE_STAGED, SIFT_SCOPE_TRACKING_UNSEALED, TRIGGER_MEMO_N, TriggerMemo, UNCHANGED_NOTES_PER_KB, UnchangedKey, UnchangedNote};
+pub use sift_f2_wire::root_dml_track_records::{CTrackWitness};
+pub(super) use sift_f2_wire::root_dml_track_records::{CTrackReadinessInfo};
 use crate::f2::consts::SIFT_SCOPE_SNAPSHOT;
-const SIFT_SCOPE_STAGED: c_int = 5;
 use crate::f2::consts::{MAINT_STEP_GONE, SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
 use crate::f2::storage::abi::consts::{
     SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_QUARANTINED, SIFT_META_FLAG_TRACK_PROBED,
 };
-const UNCHANGED_NOTES_PER_KB: usize = 4;
-const TRIGGER_MEMO_N: usize = 4;
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CTrackWitness {
-    pub id: u32,
-    pub xmin: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct UnchangedKey {
-    spc_oid: u32,
-    db_oid: u32,
-    rel_number: u32,
-    tid: [u32; 2],
-}
-#[repr(C)]
-struct UnchangedNote {
-    key: UnchangedKey,
-    subid: u32,
-    cid: u32,
-}
-#[derive(Copy, Clone, Default)]
-struct TriggerMemo {
-    heap: u32,
-    index: u32,
-    r#gen: u64,
-    whole: bool,
-    witness: CTrackWitness,
-}
 struct DmlTrackState {
     unchanged: PgHash,
     unchanged_reg: bool,
@@ -66,22 +38,6 @@ impl DmlTrackState {
 }
 sift_pg_base::pg_backend_local! {
     static TRACK: RefCell<DmlTrackState> = RefCell::new(DmlTrackState::new());
-}
-#[derive(Copy, Clone, Default, Debug)]
-pub(super) struct CTrackReadinessInfo {
-    pub(super) serializable: bool,
-    pub(super) snap_mvcc: bool,
-    pub(super) meta_ok: bool,
-    pub(super) manifest_version: u64,
-    pub(super) state_flags: u32,
-    pub(super) track_witness: u32,
-    pub(super) track_xid: u32,
-    pub(super) indisvalid: bool,
-    pub(super) inline_seal: bool,
-    pub(super) can_inline_try: bool,
-    pub(super) index_out: bool,
-    pub(super) xid_ended_before: bool,
-    pub(super) after_trig_pending: bool,
 }
 use super::track_prims::{
     sift_f2s3_trk_trigger_try, trk_catmemo_begin, trk_catmemo_valid, trk_close_heap,

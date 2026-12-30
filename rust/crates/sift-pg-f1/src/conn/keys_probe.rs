@@ -3,30 +3,9 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 use std::collections::HashMap;
-const KEYS_DENSE_SLOTS: u64 = 64;
-const PROBE_SEEN_MAX: usize = 1usize << 18;
-enum KeySetData {
-    Dense {
-        lo: i64,
-        slots: u64,
-        bits: Vec<u64>,
-        twice: Vec<u64>,
-    },
-    Sorted {
-        keys: Vec<i64>,
-        again: Vec<bool>,
-    },
-}
-struct KeySetState {
-    data: KeySetData,
-}
+use sift_f1_store::conn_keys_probe_records::{DenseFill, KEYS_DENSE_SLOTS, KeySetData, KeySetState, KeyStats, PROBE_SEEN_MAX};
 use crate::conn::pg::dispatch::sift_r3_conn_probe_seen_one;
 use crate::conn::pg::walk::sift_r3_conn_scan_keys;
-struct KeyStats {
-    rows: u64,
-    lo: i64,
-    hi: i64,
-}
 unsafe extern "C" fn count_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
     let st = unsafe { &mut *arg.cast::<KeyStats>() };
     if st.rows == 0 {
@@ -37,12 +16,6 @@ unsafe extern "C" fn count_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
         st.hi = st.hi.max(k);
     }
     st.rows += 1;
-}
-struct DenseFill {
-    lo: i64,
-    words: usize,
-    bits: Vec<u64>,
-    twice: Vec<u64>,
 }
 unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
     sift_pg_base::ffi_catch_or!((), {

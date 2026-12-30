@@ -11,40 +11,16 @@ use core::sync::atomic::AtomicU32;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 pub use sift_abi::pg::BLCKSZ;
 use sift_abi::HostRel;
-pub const SIFT_STAGE_DIRECT_BUCKETS: usize = 64;
-pub const SIFT_STAGE_FANIN_CAP: usize = 64;
-pub const SIFT_STAGE_CURSOR_READAHEAD: usize = 262_144;
+pub use sift_f2_part::build_core_stage_abi_types::{
+    CLoserNode, CStageHead, CStagePosition, CStageWorkerSlot, SIFT_STAGE_CURSOR_READAHEAD,
+    SIFT_STAGE_DIRECT_BUCKETS, SIFT_STAGE_FANIN_CAP, STAGE_EPOCH_FANIN, STAT_BUF_FILE_SEEKS,
+    STAT_CHUNKS_DECODED, STAT_EVICTIONS, STAT_REDUCE_PASSES, STAT_VAL_PAYLOAD_DECODED,
+    STAT_VAL_TEMP_BYTES, STAT_WRITE_PAYLOAD_ROWS,
+};
 pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 pub const SIFT_STAGE_CHUNK_TARGET_RAW: u32 = 262_144;
-pub const STAGE_EPOCH_FANIN: c_int = 8;
 pub use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
 /* Stat field IDs for `sift_r3_st_stats_add` (SIFT_TESTING) */
-pub const STAT_BUF_FILE_SEEKS: c_int = 1;
-pub const STAT_CHUNKS_DECODED: c_int = 2;
-pub const STAT_EVICTIONS: c_int = 3;
-pub const STAT_REDUCE_PASSES: c_int = 4;
-pub const STAT_VAL_PAYLOAD_DECODED: c_int = 5;
-pub const STAT_VAL_TEMP_BYTES: c_int = 6;
-pub const STAT_WRITE_PAYLOAD_ROWS: c_int = 7;
-/// C-ABI mirror of `StagePosition` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CStagePosition {
-    pub offset: i64,
-    pub fileno: c_int,
-    pub _pad: u32,
-}
-/// C-ABI mirror of `StageHead` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CStageHead {
-    pub ram: u64,
-    pub disk: CStagePosition,
-    pub weight: u64,
-    pub resident: usize,
-    pub spilled: u32,
-    pub _pad: u32,
-}
 /// C-ABI mirror of `StageReduce` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -116,16 +92,6 @@ pub struct CStageNode {
     pub slice: CStageSlice,
     pub next: u64,
 }
-/// C-ABI mirror of `SiftF2StageWorkerSlot` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CStageWorkerSlot {
-    pub heads_dp: u64,
-    pub spilled: bool,
-    pub _pad0: [u8; 7],
-    pub p1_dp: u64,
-    pub p1_len: usize,
-}
 /// C-ABI mirror of `SiftF2StageClaims` (272 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -155,16 +121,6 @@ impl Default for CStageSliceIter {
             slice: CStageSlice::default(),
         }
     }
-}
-/// C-ABI mirror of `SiftLoserNode` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CLoserNode {
-    pub cursor_idx: i32,
-    pub _pad: u32,
-    pub epoch: i64,
-    pub key_hi: u64,
-    pub key_lo: u64,
 }
 /// C-ABI mirror of `SiftLoserTree` (40 bytes).
 #[repr(C)]
@@ -246,15 +202,11 @@ pub struct CF2Stage {
     #[cfg(feature = "testing")]
     pub stats: *mut c_void,
 }
-const _: () = assert!(core::mem::size_of::<CStagePosition>() == 16);
-const _: () = assert!(core::mem::size_of::<CStageHead>() == 48);
 const _: () = assert!(core::mem::size_of::<CStageReduce>() == 40);
 const _: () = assert!(core::mem::size_of::<CStageSlice>() == 72);
 const _: () = assert!(core::mem::size_of::<CStageNode>() == 80);
-const _: () = assert!(core::mem::size_of::<CStageWorkerSlot>() == 32);
 const _: () = assert!(core::mem::size_of::<CStageClaims>() == 272);
 const _: () = assert!(core::mem::size_of::<CStageSliceIter>() == 136);
-const _: () = assert!(core::mem::size_of::<CLoserNode>() == 32);
 const _: () = assert!(core::mem::size_of::<CLoserTree>() == 40);
 const _: () = assert!(core::mem::size_of::<CStageScratchSlab>() == 24);
 #[cfg(not(feature = "testing"))]

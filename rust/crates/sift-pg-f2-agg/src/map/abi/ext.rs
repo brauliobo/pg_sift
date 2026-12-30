@@ -55,14 +55,7 @@ pub struct CMapDerivedListPart {
     pub preagg: *const CMapPreaggPart,
     pub _pad2: [u8; 128],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapCellCountsHdr {
-    pub _pad0: [u8; 6],
-    pub ncubes: u16,
-    pub ngranules: u32,
-    pub _pad1: [u8; 4],
-}
+pub use sift_f2_agg::map_abi_ext_wire_types::{CMapAggPgIn, CMapCellCountsHdr, CMapPreaggCubeStats};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CMapLazyStored {
@@ -87,15 +80,6 @@ pub struct CMapPreaggIndexSpec {
     pub _pad3: [u8; 148],
     pub lookup_decl: *const c_void,
     pub _pad4: [u8; 5512],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMapPreaggCubeStats {
-    pub bytes: u64,
-    pub est_cells: f64,
-    pub cell_size: u32,
-    pub ndims: u8,
-    pub _pad0: [u8; 3],
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -162,10 +146,4 @@ pub struct CMapAggExec {
     pub _pad1: [u8; 16],
     pub map_joined: *mut *mut c_void,
     pub map_resid: *mut *mut c_void,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMapAggPgIn {
-    pub typid: u32,
-    pub scale: c_int,
 }

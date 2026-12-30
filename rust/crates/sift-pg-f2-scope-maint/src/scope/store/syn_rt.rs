@@ -40,28 +40,10 @@ use sift_f2_wire::synopses::{
     SIFT_SSYN_HAS_EM_DAY_MASKS, SIFT_SSYN_HAS_ENTITY_MONTH, SiftScopeLayoutRollup,
     SiftScopePlanSynopsisHdr,
 };
-const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
+use sift_f2_scope_store::store_syn_rt_records::{CScopeTopKDesc, SIFT_F25_SCOPE_SYNOPSIS};
+pub(crate) use sift_f2_scope_store::store_syn_rt_records::{CScopeLayoutListCube};
 const SIFT_META_TAIL_SYNOPSIS_MASK: u64 = (1u64 << 53) | (1u64 << 60) | (1u64 << 61);
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-struct CScopeTopKDesc {
-    ntopk_rings: u8,
-    nulls_last_mask: u8,
-    extra_leaf: [i16; 3],
-}
 pub(crate) use sift_pg_f2_storage::host::CScopeLayoutDim;
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CScopeLayoutListCube {
-    pub parent_leaf: u16,
-    pub nstr: u8,
-    pub nval: u8,
-    pub complete: u8,
-    pub pad: u8,
-    pub str_leaf: [u16; 3],
-    pub val_leaf: [u16; 2],
-    pub val_is_float: [u8; 2],
-}
 #[repr(C)]
 pub(crate) struct CSiftF2ScopeLayout {
     pub summary_gen: u64,

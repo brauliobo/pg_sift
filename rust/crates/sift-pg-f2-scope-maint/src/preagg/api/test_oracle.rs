@@ -60,57 +60,7 @@ const fn sift_preagg_excl_ok(nrows: u32, nexcl: u32, ndead: u32, n_is_null_preds
 const fn sift_preagg_delta_ok(nrows: u32, ndead: u32) -> bool {
     sift_preagg_excl_ok(nrows, ndead, ndead, 0)
 }
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CCheckTally {
-    pub parts: c_int,
-    pub with_preagg: c_int,
-    pub cubes: c_int,
-    pub granules: c_int,
-    pub skipped: c_int,
-    pub _pad0: u32,
-    pub cells: i64,
-    pub mismatched: c_int,
-    pub _pad1: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPreaggTally {
-    pub granules: c_int,
-    pub with_dead: c_int,
-    pub corrected: c_int,
-    pub rescanned: c_int,
-    pub mismatched: c_int,
-    pub _pad0: u32,
-    pub dead: i64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPreaggIndexArg {
-    pub tally: CPreaggTally,
-    pub nparts: c_int,
-    pub dim: c_int,
-}
-#[derive(Copy, Clone, Default, Debug)]
-#[repr(C)]
-pub struct CExclTally {
-    pub granules: c_int,
-    pub with_excl: c_int,
-    pub corrected: c_int,
-    pub rescanned: c_int,
-    pub mismatched: c_int,
-    pub naive_mismatched: c_int,
-    pub dead: i64,
-    pub not_null: i64,
-    pub overlap: i64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug)]
-pub struct CPreaggExclArg {
-    pub tally: CExclTally,
-    pub dim: c_int,
-    pub nullcol: c_int,
-}
+pub use sift_f2_preagg::api_test_oracle_abi_types::{CCheckTally, CExclTally, CPreaggExclArg, CPreaggIndexArg, CPreaggTally};
 #[derive(Copy, Clone, Default)]
 struct OMeas {
     cnt: u64,

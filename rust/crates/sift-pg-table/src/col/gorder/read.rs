@@ -9,35 +9,8 @@ use core::ptr;
 use sift_abi::align::align8_u64;
 use sift_abi::varint::unzigzag;
 use sift_pg_base::abi::consts::SIFT_GQ_Q;
-pub const SIFT_CGORD_MAGIC: u32 = 0x4447_4F43;
-pub const SIFT_CGORD_VERSION: u32 = 1;
-pub const SIFT_CGORD_VERSION_GROUP: u32 = 2;
-pub const SIFT_CGORD_VERSION_TEXT: u32 = 3;
-pub const SIFT_CGORD_VERSION_COMPACT: u32 = 4;
-pub const SIFT_CGORD_VERSION_TEXTPERM: u32 = 5;
-pub const SIFT_CGORD_VERSION_GROUPQ: u32 = 6;
-pub const SIFT_CGORD_GAPS: u32 = 1;
-pub const SIFT_CGORD_COMPACT: u32 = 2;
-pub const SIFT_CGORD_TIES: u32 = 4;
-pub const SIFT_CGORD_ROWS: u32 = 1024;
-pub const SIFT_CGORD_ROWS_FINE: u32 = 512;
-pub const SIFT_CGORD_HDR: u64 = 32;
-pub const SIFT_CGORD_DIRENT: u64 = 24;
-pub const SIFT_CGORD_GRPENT: u64 = 24;
-pub const SIFT_CGORD_STR_BLK: u32 = 16;
-pub const SIFT_CGORD_STR_MAX: usize = 256;
-pub const SIFT_CGORD_ENDS: u32 = 4096;
-pub const SIFT_CGORD_RUNS_SHIFT: u32 = 16;
+pub use sift_table_f2::col_gorder_read_wire_types::{SIFT_CGORD_COMPACT, SIFT_CGORD_DIRENT, SIFT_CGORD_ENDS, SIFT_CGORD_GAPS, SIFT_CGORD_GRPENT, SIFT_CGORD_HDR, SIFT_CGORD_MAGIC, SIFT_CGORD_ROWS, SIFT_CGORD_ROWS_FINE, SIFT_CGORD_RUNS_SHIFT, SIFT_CGORD_STR_BLK, SIFT_CGORD_STR_MAX, SIFT_CGORD_TIES, SIFT_CGORD_VERSION, SIFT_CGORD_VERSION_COMPACT, SIFT_CGORD_VERSION_GROUP, SIFT_CGORD_VERSION_GROUPQ, SIFT_CGORD_VERSION_TEXT, SIFT_CGORD_VERSION_TEXTPERM, SiftCGOrdGrpRunC};
 pub use sift_pg_col::host::types::{SiftCGOrdHdrC, SiftCGOrdSeekC, SiftCStrPosC};
-/// C-ABI mirror of `SiftCGOrdGrpRun` in `src/col/f1/gorder/gorder.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCGOrdGrpRunC {
-    pub vnext: u32,
-    pub nnext: u32,
-    pub prev: i64,
-    pub started: bool,
-}
 #[inline]
 const fn grp_gbits(w7: u32) -> u32 {
     if (w7 & SIFT_CGORD_GRP_PACKED) != 0 {

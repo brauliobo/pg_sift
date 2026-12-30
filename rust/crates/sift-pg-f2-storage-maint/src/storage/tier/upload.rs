@@ -18,29 +18,7 @@ use core::ptr;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend, hex_encode};
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_OBJ_V2, SIFT_TIER_REMOTE_ONLY};
 use sift_host::SiftError;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRemoteIdxEntry {
-    pub first_off: u64,
-    pub last_end: u64,
-    pub blk_off: u64,
-    pub blk_len: u32,
-    pub blk_crc32c: u32,
-}
-const _: () = assert!(size_of::<CRemoteIdxEntry>() == 32);
-/// C-ABI mirror of `SiftRemoteRootMeta` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRemoteRootMeta {
-    pub magic: u32,
-    pub index_levels: u16,
-    pub pad: u16,
-    pub nentries: u32,
-    pub entries_crc32c: u32,
-    pub idx_off: u64,
-    pub idx_len: u64,
-}
-const _: () = assert!(size_of::<CRemoteRootMeta>() == 32);
+pub use sift_f2_tier::tier_upload_abi_types::{CRemoteIdxEntry, CRemoteRootMeta, CTierReadStage};
 /// C-ABI mirror of `SiftTierIdxLeafCache` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -71,16 +49,6 @@ pub struct CTierRemote {
     pub pf: *mut RustTierPrefetch,
 }
 const _: () = assert!(size_of::<CTierRemote>() == 504);
-/// C-ABI mirror of `SiftTierReadStage` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTierReadStage {
-    pub _a: u64,
-    pub _b: u64,
-    pub had_miss: bool,
-    pub _pad: [u8; 7],
-}
-const _: () = assert!(size_of::<CTierReadStage>() == 24);
 pub use sift_abi::ffi::CByteRange;
 const _: () = assert!(size_of::<CByteRange>() == 16);
 pub use crate::f2::storage::abi::CTierReadReq;

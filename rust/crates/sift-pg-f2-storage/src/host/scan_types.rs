@@ -78,15 +78,7 @@ pub struct CSiftF2GranOffer {
     pub rows_pass: bool,
 }
 sift_pg_base::from_zeros!(CSiftF2GranOffer);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPartDescHead {
-    pub part_gen: u64,
-    pub level: u8,
-    pub ext_flags: u8,
-    pub _pad: [u8; 46],
-    pub nrows: u64,
-}
+pub use sift_f2_wire::scan_wire_types::{CSiftF2PullMask, CSiftPartDescHead, CSiftStoreTimeWindow};
 /// C-ABI mirror of `SiftPreaggQual` (`src/col/f2/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -216,20 +208,6 @@ pub struct CSiftF2PullCol {
     pub nan: bool,
 }
 sift_pg_base::from_zeros!(CSiftF2PullCol);
-/// C-ABI mirror of `SiftF2PullMask` (`src/col/f2/part/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2PullMask {
-    pub leaf: c_int,
-}
-/// C-ABI mirror of `SiftStoreTimeWindow` (`src/col/f2/scan/int.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftStoreTimeWindow {
-    pub r#use: bool,
-    pub lo: i64,
-    pub hi: i64,
-}
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::types::CSiftF2F2Bound as CSiftF2Bound;
 #[cfg(feature = "host-pg")]

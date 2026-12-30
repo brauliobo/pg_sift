@@ -28,15 +28,7 @@ pub struct SiftColShredAdapter {
     pub natts: c_int,
     pub attr: *mut ShredAttr,
 }
-#[derive(Default, Debug)]
-pub struct SlotData {
-    pub state: u8,
-    pub tag: u8,
-    pub val_i: i64,
-    pub val_f: f64,
-    pub str_off: u32,
-    pub str_len: u32,
-}
+pub use sift_col_api::types_sys_wire_types::{LeafKind, SiftNameKind, SlotData};
 #[derive(Default, Debug)]
 pub struct SpecColInfo {
     pub name: *const c_char,
@@ -61,14 +53,6 @@ pub struct SiftNameChange {
     pub to_schema: *const c_char,
     pub to: *const c_char,
 }
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SiftNameKind {
-    Column = 0,
-    Table = 1,
-    Index = 2,
-    Schema = 3,
-}
 pub use sift_pg_base::abi::consts::EXCLUSIVE_LOCK;
 pub const HOST_ROW_EXCLUSIVE_LOCK: i64 = sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK as i64;
 pub use HOST_ROW_EXCLUSIVE_LOCK as ROW_EXCLUSIVE_LOCK;
@@ -92,13 +76,4 @@ pub struct ShredLeaf {
     pub kind: LeafKind,
     pub col: c_int,
     pub group: c_int,
-}
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum LeafKind {
-    RootCol = 0,
-    Group = 1,
-    ChildCol = 2,
-    MapKey = 3,
-    Present = 4,
 }

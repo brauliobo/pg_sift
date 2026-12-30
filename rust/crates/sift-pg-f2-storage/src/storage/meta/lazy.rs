@@ -13,9 +13,7 @@ use core::ptr;
 #[cfg(feature = "host-pg")]
 const SIFT_LF_SPARSE_DIV: u32 = 8;
 
-pub const SIFT_LF_SKIP: i32 = 0;
-pub const SIFT_LF_SPARSE: i32 = 1;
-pub const SIFT_LF_DENSE: i32 = 2;
+pub use sift_f2_part::meta_lazy_wire_types::{SIFT_LF_DENSE, SIFT_LF_SKIP, SIFT_LF_SPARSE, SiftLfResult, SiftLfStats};
 
 pub use crate::host::SiftConjunctInit;
 
@@ -35,31 +33,7 @@ pub struct SiftLfOps {
     pub runnable: Option<unsafe extern "C" fn(*mut c_void, u32, i32) -> bool>,
 }
 
-/// C-ABI mirror of `SiftLfResult` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLfResult {
-    pub mode: i32,
-    pub n_active: u32,
-    pub filter_bytes: u64,
-    pub dense_read: bool,
-}
 
-/// C-ABI mirror of `SiftLfStats` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLfStats {
-    pub granules: u64,
-    pub skipped: u64,
-    pub sparse: u64,
-    pub dense: u64,
-    pub filter_bytes: u64,
-    pub payload_bytes_read: u64,
-    pub payload_bytes_saved: u64,
-    pub whole_reads: u64,
-    pub conjunct_runs: u64,
-    pub conjunct_skips: u64,
-}
 
 /// C-ABI mirror of `SiftLazyFilter` in `src/col/f2/portable.h`.
 #[repr(C)]

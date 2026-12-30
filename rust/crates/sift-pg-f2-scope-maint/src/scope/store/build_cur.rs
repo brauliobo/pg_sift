@@ -12,14 +12,7 @@ use sift_f2_scope_store::cur_bridge_alg::{
     extents_overlap_range, find_duplicate_hop, propagate_bridge_named, select_pair_btree,
     snapshot_fields_equal,
 };
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CDualExclCand {
-    pub leaf: i16,
-    pub is_ts: bool,
-    pub pad: [u8; 5],
-    pub nrows: u64,
-    pub nnull: u64,
-}
+pub use sift_f2_scope_store::store_build_cur_abi_types::{CCowBlockRef, CDualExclCand, CParBudgetOut, CPartRunSlot, SiftRsF2bBtreeMemoPutArgs, SiftRsF2bFindDupHopArgs};
 pub(crate) fn sift_rs_f2b_select_dual_excl(cands: &[CDualExclCand]) -> i16 {
     let cs: Vec<DualExclCand> = cands
         .iter()
@@ -34,14 +27,6 @@ pub(crate) fn sift_rs_f2b_select_dual_excl(cands: &[CDualExclCand]) -> i16 {
 }
 pub(crate) fn sift_rs_f2b_distinct_i64_count(vals: &[i64]) -> u32 {
     count_distinct_i64(vals)
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPartRunSlot {
-    pub part_gen: u64,
-    pub slot_idx: u32,
-    pub phys_first: u32,
-    pub ng: u32,
-    pub pad: u32,
 }
 fn run_slot(s: &CPartRunSlot) -> PartRunSlot {
     PartRunSlot {
@@ -96,16 +81,6 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
         *rows_out = total;
         Ok(())
     }
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CParBudgetOut {
-    pub found: bool,
-    pub pad: [u8; 3],
-    pub nworkers: i32,
-    pub handoff_bytes: u64,
-    pub merge_handoff_bytes: u64,
-    pub share: usize,
-    pub merge_share: usize,
 }
 pub(crate) fn sift_rs_f2b_solve_par_budget(
     max_np: u32,
@@ -247,13 +222,6 @@ pub(crate) unsafe fn sift_rs_f2b_bhold_subxact(
     }
     take as u32
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCowBlockRef {
-    pub header_blk: u32,
-    pub pad: u32,
-    pub part_gen: u64,
-}
 pub(crate) fn sift_rs_f2b_diff_cow_superseded(
     old_spans: &[CCowBlockRef],
 
@@ -284,17 +252,6 @@ pub fn sift_rs_f2b_btree_memo_get(index_oid: u32, rel_oid: u32, member: i16, key
             .find(|&(ix, r, mem, k)| ix == index_oid && r == rel_oid && mem == member && k == key)
             .map_or(0, |(_, _, btree)| btree)
     })
-}
-#[derive(Debug)]
-pub struct SiftRsF2bBtreeMemoPutArgs {
-    pub slot: u32,
-    pub index_oid: u32,
-    pub index_hash: u32,
-    pub btree_hash: u32,
-    pub rel_oid: u32,
-    pub member: i16,
-    pub key: i16,
-    pub btree_oid: u32,
 }
 pub fn sift_rs_f2b_btree_memo_put(
     SiftRsF2bBtreeMemoPutArgs {
@@ -352,18 +309,6 @@ pub unsafe fn sift_rs_f2b_select_pair_btree(
             PairBtreeChoice::NoneFound => 5,
         }
     }
-}
-#[derive(Debug)]
-pub struct SiftRsF2bFindDupHopArgs {
-    pub r0: u32,
-    pub a0: i16,
-    pub b0: i16,
-    pub r1: u32,
-    pub a1: i16,
-    pub b1: i16,
-    pub r2: u32,
-    pub a2: i16,
-    pub b2: i16,
 }
 pub fn sift_rs_f2b_find_dup_hop(
     SiftRsF2bFindDupHopArgs {

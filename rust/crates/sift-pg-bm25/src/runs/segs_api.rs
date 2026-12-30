@@ -105,7 +105,7 @@ unsafe fn open_seg_readers(
         ));
         let mut readers: *mut c_void = ptr::null_mut();
         if terms {
-            let mut plan = <CSegReadPlan as FromZeros>::new_zeroed();
+            let mut plan = CSegReadPlan::default();
             for &seg in segs_sl {
                 sift_seg_read_plan_add(&mut plan, &raw const (&*seg).entry);
             }

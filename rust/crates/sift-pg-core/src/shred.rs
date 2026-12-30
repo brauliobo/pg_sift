@@ -5,24 +5,7 @@ use crate::shred_simd::{sift_like_find_neon, sift_like_fold_ascii_neon, sift_lik
 use core::ptr;
 use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_NEON, SIFT_SIMD_AVX2, SIFT_SIMD_NEON};
 use sift_shred::like::{LikeNeedle, LikeShape, has_high_byte, parse_like_shape};
-/// C-ABI mirror of `SiftLikeVerdict` in `src/col/like/simd.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum SiftLikeVerdict {
-    No = 0,
-    Yes = 1,
-    Maybe = 2,
-}
-/// C-ABI mirror of `SiftLikeShape` in `src/col/like/simd.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum SiftLikeShape {
-    Other = 0,
-    Contains = 1,
-    Prefix = 2,
-    Suffix = 3,
-    Equal = 4,
-}
+pub use sift_host::shred_wire_types::{SiftLikeShape, SiftLikeVerdict};
 /// C-ABI mirror of `SiftLikeNeedle` in `src/col/like/simd.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

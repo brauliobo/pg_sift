@@ -104,37 +104,9 @@ impl SiftW128C {
         ((self.hi as i128) << 64) | i128::from(self.lo)
     }
 }
-/// C-ABI mirror of `SiftSegEntry` in `src/core/f1/page.h` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftSegEntryC {
-    pub r#gen: u64,
-    pub kind: u8,
-    pub format: u8,
-    pub flags: u16,
-    pub header_blk: u32,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub reserved: u32,
-    pub pad: u32,
-    pub ndocs: u64,
-    pub sum_dl: u64,
-    pub bytes: u64,
-}
-#[repr(C)]
+pub use sift_col_api::types_table_abi_types::{DICT_BLOCK, DICT_BLOCK_HEAD, SIFT_KTAB_MEAS, SiftCGOrdHdrC, SiftCStrPosC, SiftSegEntryC};
 #[cfg(feature = "host-pg")]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CJrnlCoversInfo {
-    pub index_ready: bool,
-    pub indisvalid: bool,
-    pub indislive: bool,
-    pub is_col_index: bool,
-    pub is_partial: bool,
-    pub jrnl_on: bool,
-    pub format_major: u16,
-    pub track_ctid: bool,
-    pub key_not_null_validated: bool,
-}
+pub use sift_col_api::types_table_wire_types::{CJrnlCoversInfo, CParentKey, CScanKeyView, CVxidConflict};
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -178,21 +150,6 @@ pub struct CSiftConnSpecs {
     pub automatic: bool,
     pub c: [*mut CSiftConnSpec; 8],
 }
-#[repr(C)]
-#[cfg(feature = "host-pg")]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CParentKey {
-    pub table: u32,
-    pub att: i16,
-}
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CVxidConflict {
-    pub pid: c_int,
-    pub proc_number: c_int,
-    pub local_xid: u32,
-}
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -218,22 +175,6 @@ pub struct CColKeys {
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CColKeys);
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CScanKeyView {
-    pub sk_flags: c_int,
-    pub sk_attno: i16,
-    pub sk_strategy: u16,
-    pub sk_subtype: u32,
-    pub sk_collation: u32,
-    pub sk_argument: usize,
-    pub coltype: u32,
-    pub argtype: u32,
-    pub typmod: i32,
-    pub att_typmod: i32,
-    pub is_range_type: bool,
-}
 #[cfg(feature = "host-pg")]
 #[derive(Copy, Clone, Debug)]
 pub struct CReloptDesc {
@@ -304,7 +245,6 @@ impl SiftColValueC {
         self.v as *const u8
     }
 }
-pub const SIFT_KTAB_MEAS: usize = 2;
 /// C-ABI mirror of `SiftCDictLook` in `src/col/api/predicate.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -377,9 +317,7 @@ pub struct SiftDictEncC {
     pub row_codes: *mut u32,
     pub nrows: c_int,
 }
-pub const DICT_BLOCK: usize = 64;
 pub const DICT_BLOCK_RAW_MAX: usize = DICT_BLOCK * (SIFT_COL_DICT_MAX_ENTRY + 1);
-pub const DICT_BLOCK_HEAD: usize = 4;
 /// C-ABI mirror of `SiftCPackPar` in `src/col/f1/portable.h` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -395,33 +333,6 @@ pub struct SiftCPackParC {
     pub zero1: u32,
 }
 sift_pg_base::from_zeros!(SiftCPackParC);
-/// C-ABI mirror of `SiftCStrPos` in `src/col/f1/gorder/gorder.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCStrPosC {
-    pub next: u32,
-    pub pos: u32,
-    pub olen: u32,
-}
-/// C-ABI mirror of `SiftCGOrdHdr` in `src/col/f1/gorder/gorder.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCGOrdHdrC {
-    pub entries: u32,
-    pub values: u32,
-    pub chunks: u32,
-    pub crows: u32,
-    pub ngroups: u32,
-    pub gcol: c_int,
-    pub collid: u32,
-    pub strbytes: u32,
-    pub head: u32,
-    pub vtotal: u32,
-    pub quant: u32,
-    pub strperm: bool,
-    pub gbits: u8,
-    pub sbits: u8,
-}
 /// C-ABI mirror of `SiftCGOrdSeek` in `src/col/f1/gorder/gorder.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

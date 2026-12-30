@@ -19,13 +19,7 @@ pub struct CSiftPackSpec {
     pub sign: [bool; PACK_MAX_KEYS],
     pub shift: [u8; PACK_MAX_KEYS],
 }
-/// C-ABI mirror of `SiftUuid16` (`src/agg/vec.h`).
-#[repr(C, align(16))]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftUuid16 {
-    pub hi: u64,
-    pub lo: u64,
-}
+pub use sift_agg_exec::abi_vec_wire_types::{CSiftAggSlot64, CSiftUuid16, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH, SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
 /// Tail union of `SiftStrView` (`src/agg/vec.h`).
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -134,12 +128,8 @@ const _: () = {
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftStatus;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-pub const SIFT_HT_GROUP_WIDTH: usize = 16;
 pub use crate::consts::SIFT_HT_MIN_SLOTS;
-pub const SIFT_HT_MAX_LOAD_NUM: u64 = 7;
-pub const SIFT_HT_MAX_LOAD_DEN: u64 = 8;
 pub const SIFT_HT_NO_EXT: u32 = u32::MAX;
-pub const SIFT_HT_EXT_ALIGN: usize = 64;
 pub use crate::consts::{SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`).
 pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -153,16 +143,6 @@ pub struct CSiftBytes {
     pub cap: u32,
 }
 sift_pg_base::from_zeros!(CSiftBytes);
-/// C-ABI mirror of `SiftAggSlot64` (`src/agg/planning.h`).
-#[repr(C, align(64))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftAggSlot64 {
-    pub hash64: u64,
-    pub key: [u64; 2],
-    pub flags: u32,
-    pub ext_idx: u32,
-    pub agg_raw: [u8; 32],
-}
 /// C-ABI mirror of `SiftSaltedHT` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

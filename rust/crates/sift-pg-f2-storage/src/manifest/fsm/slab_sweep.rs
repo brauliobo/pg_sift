@@ -30,26 +30,7 @@ sift_pg_base::pg_backend_local! {
     static SLAB_MEMOS: RefCell<SlabMemoCache> = const { RefCell::new(SlabMemoCache::new()) };
     static ONLINE_RECLAIM_NEG: RefCell<OnlineReclaimNegativeCache> = const { RefCell::new(OnlineReclaimNegativeCache::new()) };
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRsEmptyDropOut {
-    pub accepted: bool,
-    pub at_end: bool,
-    pub clear_chain_flag: bool,
-    pub _pad: u8,
-    pub new_hw: u32,
-    pub nblocks: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRsSuffixTrimOut {
-    pub accepted: bool,
-    pub at_end: bool,
-    pub _pad: [u8; 2],
-    pub new_hw: u32,
-    pub trim_start: u32,
-    pub trim_nblocks: u32,
-}
+pub use sift_f2_manifest::manifest_fsm_slab_sweep_wire_types::{CRsEmptyDropOut, CRsSuffixTrimOut};
 /// C-ABI relation locator mirror (`RelFileLocator`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -69,15 +50,6 @@ impl From<RelLocator> for CRsRelLocator {
             spc_oid: r.spc_oid,
             db_oid: r.db_oid,
             rel_number: r.rel_number,
-        }
-    }
-}
-impl From<&CRsHostMovePlan> for HostMovePlan {
-    fn from(p: &CRsHostMovePlan) -> Self {
-        Self {
-            owner_blk: BlockNo::new(p.owner_blk),
-            prev_blk: BlockNo::new(p.prev_blk),
-            target_start: BlockNo::new(p.target_start),
         }
     }
 }

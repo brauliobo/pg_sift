@@ -2,6 +2,7 @@
 use super::{CDv, CVariantExcEntry};
 #[cfg(feature = "host-pg")]
 use crate::abi::sift_types::SiftChunkRef as CChunkRef;
+#[cfg(feature = "host-pg")]
 use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_void};
@@ -59,18 +60,9 @@ pub struct CColPred {
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CColPred);
 
+pub use sift_col_api::host_types_f2_abi_wire_abi::{SIFT_IOS_SELECTIVE, SIFT_MSTATS_JOINT_MAX};
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftColPromo` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CColPromo {
-    pub col: u16,
-    pub kind: u8,
-    pub _b3: u8,
-    pub _b4: u8,
-    pub orig_tag: u8,
-    pub _tail: u16,
-}
+pub use sift_col_api::host_types_f2_abi_wire_abi::{CColPromo, CDvXmaxEntry, CExcHeader, CFrameRef, CGranuleHeader, CPromoPrefix, CRangeZone, CRowVer, CSecDirEntry, CVariantExcSummary};
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftGranuleDesc` (64 bytes).
@@ -125,37 +117,8 @@ pub struct CPartDesc {
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CPartDesc);
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftRangeZone` (48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRangeZone {
-    pub granule: u32,
-    pub col: i32,
-    pub type_oid: u32,
-    pub nvalues: u32,
-    pub min: [i64; 2],
-    pub max: [i64; 2],
-}
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRowVer {
-    pub xmin: u32,
-    pub cmin: u32,
-}
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSecDirEntry {
-    pub tag: u16,
-    pub flags: u16,
-    pub crc32c: u32,
-    pub off: u64,
-    pub len: u64,
-}
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftChunk` (88 bytes).
@@ -214,15 +177,6 @@ pub struct CExcReader {
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CExcReader);
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftFrameRef` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CFrameRef {
-    pub frame: u32,
-    pub row: u16,
-    pub _pad: u16,
-}
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftFsstChunk` (80 bytes).
@@ -245,16 +199,6 @@ pub struct CFsstChunk {
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CFsstChunk);
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftGranuleHeader` (16 bytes before flexible `chunks[]`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CGranuleHeader {
-    pub magic: u32,
-    pub nrows: u16,
-    pub nchunks: u16,
-    pub _pad: [u32; 2],
-}
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftGranuleIn` (96 bytes).
@@ -319,15 +263,6 @@ sift_pg_base::from_zeros!(CGranuleView);
 #[cfg(feature = "host-pg")]
 pub use super::part::CPartDicts;
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPromoPrefix` (34 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPromoPrefix {
-    pub plen: u8,
-    pub min_digits: u8,
-    pub prefix: [u8; 32],
-}
 
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -471,7 +406,6 @@ pub struct CSiftPart {
     pub _pad5: u32,
 }
 
-pub const SIFT_IOS_SELECTIVE: c_int = 2;
 
 #[cfg(feature = "host-pg")]
 pub type CLoadDictFn = Option<
@@ -546,15 +480,6 @@ impl CColValue {
     }
 }
 
-#[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftExcHeader` (8 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CExcHeader {
-    pub n_entries: u16,
-    pub flags: u16,
-    pub payload_bytes: u32,
-}
 
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftPartHeaderData` (104 bytes).
@@ -634,23 +559,5 @@ pub struct CSiftF2PartPin {
     pub _pad12: [u8; 7],
 }
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct CDvXmaxEntry {
-    pub xmax: u32,
-    pub cmax: u32,
-}
 
-pub const SIFT_MSTATS_JOINT_MAX: usize = 8;
 
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CVariantExcSummary {
-    pub granule: u32,
-    pub col: u16,
-    pub class_flags: u16,
-    pub n_entries: u32,
-    pub _pad: u32,
-}

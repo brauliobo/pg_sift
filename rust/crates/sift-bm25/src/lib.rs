@@ -1,6 +1,14 @@
 #![forbid(unsafe_code)]
 
 pub use sift_abi::format::SIFT_OFFMASK_WORDS;
+pub mod planner_maintenance_write_buffer_records;
+pub mod planner_maintenance_planner_records;
+pub mod index_access_host_system_records;
+pub mod index_access_keyed_scan_records;
+pub mod dispatch_par_records;
+pub mod rank_records;
+pub mod eval_wire_types;
+pub mod bitmap_abi_types;
 pub mod abi_consts;
 pub mod analyze;
 pub mod bitmap;
@@ -32,6 +40,7 @@ pub mod runs;
 pub mod score_fallback;
 pub mod seg_abi_consts;
 pub mod seg_abi_types;
+pub mod seg_read_plan;
 pub mod segment;
 pub mod varint;
 pub mod walk_driver;

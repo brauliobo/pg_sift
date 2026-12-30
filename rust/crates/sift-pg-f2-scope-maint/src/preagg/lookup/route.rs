@@ -9,27 +9,7 @@ const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C; // "LKRT"
 const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
 pub use sift_pg_f2_storage::host::SiftPlanBudget;
 const _: () = assert!(size_of::<SiftPlanBudget>() == 24);
-/// C-ABI mirror of `SiftLookupRouteHdr` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftLookupRouteHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub npayloads: u32,
-    pub payloads_off: u32,
-    pub rdep_off: u32,
-    pub rdep_len: u32,
-    pub spec64: u64,
-    pub entity_relid: u32,
-    pub entity_jrnl_oid: u32,
-    pub lookup_relid: u32,
-    pub lookup_jrnl_oid: u32,
-    pub locs: [u32; 12],
-    pub view_hash: u32,
-    pub pad: u32,
-}
-const _: () = assert!(size_of::<SiftLookupRouteHdr>() == 104);
+pub use sift_f2_preagg::lookup_route_wire_types::{SiftLookupRouteHdr};
 use crate::host::maxalign64 as align8;
 pub unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -> bool {
     let Some(b) = (unsafe { budget.as_mut() }) else {

@@ -23,32 +23,7 @@ use sift_f2_agg::colstat::{
     is_totals_agg_eligible, stat_slot_index,
 };
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CColstatSpecInfo {
-    pub plain: bool,
-    pub naggs: c_int,
-    pub count_only: bool,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CColstatAggInfo {
-    pub kind: u32,
-    pub fclause: u32,
-    pub nxcols: c_int,
-    pub derive: c_int,
-    pub jleaf: c_int,
-    pub scale: c_int,
-    pub typid: u32,
-    pub attno: i16,
-    pub agg_class: u32,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct ColstatPartInfo {
-    pub part_gen: u64,
-    pub nrows: u64,
-    pub header_blk: u32,
-    pub tid_min: u64,
-    pub tid_max: u64,
-}
+pub use sift_f2_agg::stats_colstat_wire_types::{CColstatAggInfo, CColstatSpecInfo, ColstatPartInfo};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct ColTotals {

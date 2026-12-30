@@ -8,44 +8,9 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::PgDsaArea;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
-const PAR_LATE: c_int = -1;
+use sift_bm25::dispatch_par_records::{PAR_LATE, ParBindPair, ParMutexTail, ParSlot, ParUnitsPair, SIFT_PAR_FILTER_READY};
+pub(crate) use sift_bm25::dispatch_par_records::{ParPlanHead};
 use sift_pg_base::abi::consts::SIFT_PAR_FILTER_NONE;
-const SIFT_PAR_FILTER_READY: u32 = 2;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct ParPlanHead {
-    nplanned: c_int,
-    nslots: c_int,
-    nsb: u32,
-    morsel: u32,
-}
-#[derive(Copy, Clone)]
-struct ParMutexTail {
-    nattached: c_int,
-    nfinished: c_int,
-    emitter_taken: bool,
-    wbuf_taken: bool,
-    stream_done: bool,
-}
-#[derive(Copy, Clone)]
-struct ParUnitsPair {
-    units: u64,
-    units_n: i64,
-}
-#[derive(Copy, Clone)]
-struct ParBindPair {
-    bind: u64,
-    bind_len: usize,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-struct ParSlot {
-    hits: u64,
-    nhits: i64,
-    streaming: bool,
-    ready: bool,
-    eof: bool,
-}
 struct Bm25ParLayout {
     slot_off: usize,
     slot_size: usize,

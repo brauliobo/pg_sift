@@ -11,45 +11,13 @@ use sift_pg_base::c::{
     sift_host_lz4_compress, sift_host_zstd_compress,
 };
 use sift_pg_base::guard::opt_slice;
-pub const DICT_PLAIN: u32 = 0;
-pub const DICT_STRS: u32 = 1;
-pub const DICT_LOOKUP: u32 = 2;
-pub const DICT_BLOCKS: u32 = 3;
-pub const DICT_LOOKUP_COUNT: u32 = 4;
-pub const DICT_HASHED: u32 = 0x10;
-pub const DICT_PERM_PACKED: u32 = 0x20;
-pub const DICT_FLAGS: u32 = DICT_HASHED | DICT_PERM_PACKED;
-pub const DICT_HEAD: usize = 8;
-pub const DICT_HEAD_LOOKUP: usize = 16;
+pub use sift_table_f2::col_dict_ser_abi_types::{DICT_BLOCKS, DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_LOOKUP, DICT_LOOKUP_COUNT, DICT_PERM_PACKED, DICT_PLAIN, DICT_STRS, DICT_TSIG_HI_LG, DICT_TSIG_LO_LG, DICT_TSIG_MAGIC, SiftCcPolicyC, SiftCcScanSumC};
 pub use sift_pg_col::host::types::{DICT_BLOCK, DICT_BLOCK_HEAD, DICT_BLOCK_RAW_MAX};
-pub const DICT_TSIG_MAGIC: u32 = 0x4749_5354;
-pub const DICT_TSIG_LO_LG: u32 = 8;
-pub const DICT_TSIG_HI_LG: u32 = 14;
 const BLOCKS_SAMPLE: usize = 16;
 const COMPACT_SAMPLE: usize = 1 << 20;
 const SIFT_CC_MIN_WRAP: usize = 128;
 const SIFT_CC_MAXROWS: u32 = 1 << 24;
 const SIFT_SCAN_DICT: c_int = 1;
-/// C-ABI mirror of `SiftCcPolicy` in `src/col/hll.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCcPolicyC {
-    pub mode: u8,
-    pub alg: u8,
-    pub level: u8,
-    pub explicit_encs: u8,
-    pub encs: u16,
-    pub fast_decode: u8,
-}
-/// C-ABI mirror of `SiftCcScanSum` in `src/col/hll.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCcScanSumC {
-    pub n: u64,
-    pub raw: f64,
-    pub z: f64,
-    pub l: f64,
-}
 pub type SiftCencScanHook = unsafe extern "C" fn(
     leaf: c_int,
     kind: c_int,

@@ -48,12 +48,8 @@ pub(crate) use crate::shared::CPartMove as CSiftPartMove;
 pub(crate) use crate::shared::CSecInput;
 /// Exact C ABI mirror of `SiftPart` (264 bytes).
 pub(crate) use crate::shared::CSiftPart;
-/// Prefix of `SiftDerivedBuild` up to `cow_clean` at offset 361.
-#[repr(C)]
-pub(crate) struct CDerivedBuildCow {
-    pub _pad: [u8; 361],
-    pub cow_clean: bool,
-}
+pub use sift_f2_scope_store::store_records::{CScopeGranSource};
+pub(crate) use sift_f2_scope_store::store_records::{CDerivedBuildCow, CScopePartMapEntry};
 /// Exact C ABI mirror of `SiftScopeInputPart` (328 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -151,14 +147,6 @@ pub struct CSourcePage {
     pub n: u32,
     pub parts: [CSiftPartDesc; 16],
 }
-/// Exact C ABI mirror of `SiftScopePartMapEntry` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CScopePartMapEntry {
-    pub part_gen: u64,
-    pub base_granule_idx: u32,
-    pub ngranules: u32,
-}
 /// Exact C ABI mirror of `SiftGenMap` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -167,12 +155,6 @@ pub(crate) struct CGenMap {
     pub val_arr: *mut u32,
     pub mask: u32,
     pub _pad: u32,
-}
-/// Exact C ABI mirror of `SiftScopeGranSource` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeGranSource {
-    pub raw: [u64; 8],
 }
 /// Exact C ABI mirror of `SiftScopeStorage` full layout (40 bytes).
 #[repr(C)]

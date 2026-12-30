@@ -8,21 +8,10 @@ pub use sift_abi::agg::{
 };
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 pub use sift_abi::pg::BLCKSZ;
-pub const ROW_PARTS: usize = 32;
-pub const ROW_STAGE: u64 = 32 * 1024;
-pub const ROW_STAGE_MIN: u64 = 1024;
-pub const ROW_MAX_LEVEL: u32 = 6;
+pub use sift_agg_exec::spill_rows_wire_types::{AGGA_SUM_F64_ROW, ROW_FIXED, ROW_FLAGS, ROW_HASH, ROW_MAX_LEVEL, ROW_NAN, ROW_PARTS, ROW_STAGE, ROW_STAGE_MIN, ROW_TAG_SHIFT, ROW_VALID, RowHead, SORT_HEAD};
 pub use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub const VEC_BYTES: usize = SIFT_VEC_LEN * 32 + SIFT_VEC_PAD + SIFT_VEC_ALIGN;
-pub const ROW_VALID: u8 = 1;
-pub const ROW_NAN: u8 = 2;
-pub const ROW_FLAGS: u8 = ROW_VALID | ROW_NAN;
-pub const ROW_TAG_SHIFT: u8 = 2;
-pub const ROW_HASH: usize = 6;
-pub const ROW_FIXED: usize = ROW_HASH + 8;
-pub const SORT_HEAD: usize = 16;
 pub use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-pub const AGGA_SUM_F64_ROW: i32 = 6;
 pub use crate::consts::{AGG_RESET_RECYCLE, SIFT_GPU_OFF};
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
@@ -48,16 +37,6 @@ pub struct RowSlot {
     pub bytes: SiftHugeBytes,
     pub all_valid: bool,
     pub any_nan: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone, Default)]
-pub struct RowHead {
-    pub tag: u8,
-    pub flags: u8,
-    pub scale: i16,
-    pub typid: u32,
-    pub typlen: i16,
-    pub typbyval: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]

@@ -29,6 +29,29 @@
 //! - [`builder`]: `ScopeBuilder` (fresh build, incremental refresh policy, parallel
 //!   and fused multi-worker summary merge).
 
+pub mod store_cfg_structs_records;
+pub mod store_pg_page_patch_records;
+pub mod store_records;
+pub mod store_syn_rt_records;
+pub mod store_slot_records;
+pub mod store_named_parts_records;
+pub mod store_handoff_rt_records;
+pub mod unnest_two_par_fold_records;
+pub mod store_cfg_hooks_wire_types;
+pub mod store_chunk_cow_wire_types;
+pub mod store_unnamed_wire_types;
+pub mod store_route_members_wire_types;
+pub mod store_impact_slice_wire_types;
+pub mod store_fuse_refresh_wire_types;
+pub mod store_absorb_wire_types;
+pub mod unnest_par_gen_wire_types;
+pub mod store_dims_slot_ent_abi_types;
+pub mod store_chunk_tree_abi_types;
+pub mod store_common_abi_types;
+pub mod store_build_cur_abi_types;
+pub mod store_abi_types;
+pub mod unnest_run_abi_types;
+pub mod exec_run_abi_types;
 pub mod build_scope_alg;
 pub mod cfg_plan;
 pub mod chunk_part_plan;

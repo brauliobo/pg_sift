@@ -6,12 +6,10 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
-pub const HEAR_EVENT_0: c_int = 1;
-pub const HEAR_EVENT_1: c_int = 2;
+pub use sift_col_api::track_hear_wire_types::{CHear, CHearWant, HEAR_EVENT_0, HEAR_EVENT_1, ReindexPair, SHARE_ROW_EXCLUSIVE_LOCK};
 const HEAR_BOTH: c_int = HEAR_EVENT_0 | HEAR_EVENT_1;
 const PARENT_LOCK_TRIES: c_int = 20;
 const PARENT_LOCK_NAP_US: i64 = 10_000;
-pub const SHARE_ROW_EXCLUSIVE_LOCK: c_int = 6;
 pub use crate::abi::consts::ACCESS_EXCLUSIVE_LOCK;
 /// C-ABI mirror of `HearTrig` in `src/col/ffi.h`.
 #[repr(C)]
@@ -26,24 +24,6 @@ pub struct CHearTrig {
     pub origin: bool,
     pub witness: u32,
     pub frozen: bool,
-}
-/// C-ABI mirror of `Hear` in `src/col/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CHear {
-    pub n: c_int,
-    pub whole: bool,
-    pub ok: bool,
-    pub origin: bool,
-    pub witness: u32,
-    pub frozen: bool,
-}
-/// C-ABI mirror of `HearWant` in `src/col/ffi.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CHearWant {
-    pub relid: u32,
-    pub events: c_int,
 }
 /// C-ABI mirror of `HearPlan` in `src/col/ffi.h`.
 #[repr(C)]
@@ -70,8 +50,6 @@ pub struct CSiftSwapOrigin {
 }
 sift_pg_base::from_zeros!(CSiftSwapOrigin);
 const _: () = assert!(core::mem::size_of::<CHearTrig>() == 88);
-const _: () = assert!(core::mem::size_of::<CHear>() == 16);
-const _: () = assert!(core::mem::size_of::<CHearWant>() == 8);
 const _: () = assert!(core::mem::size_of::<CHearPlan>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftSwapOrigin>() == 52);
 #[derive(Clone, Debug)]
@@ -79,11 +57,6 @@ pub struct HearSwapState {
     pub origin: u32,
     pub copy: u32,
     pub triggers: Vec<u32>,
-}
-#[derive(Copy, Clone, Debug)]
-pub struct ReindexPair {
-    pub copy: u32,
-    pub origin: u32,
 }
 sift_pg_base::pg_backend_local! {
     pub static HEAR_SWAPS: RefCell<Vec<HearSwapState>> = const { RefCell::new(Vec::new()) };

@@ -9,31 +9,11 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 #[cfg(feature = "host-pg")]
 use sift_pg_core::c::{sift_host_alloc, sift_host_free};
 #[cfg(feature = "host-pg")]
-const LZ4_MAX_INPUT_SIZE: usize = 0x7E00_0000;
+use sift_col_api::compress_records::{LZ4_MAX_INPUT_SIZE, SIFT_ZSTD_DICT_MIN_SAMPLES, ZSTD_DCT_AUTO, ZSTD_DLM_BY_REF, ZSTD_RESET_SESSION_AND_PARAMETERS, ZstdCompressionParameters};
 #[cfg(feature = "host-pg")]
 use crate::abi::consts::SIFT_ZSTD_DICT_MIN_BYTES;
 #[cfg(feature = "host-pg")]
-const SIFT_ZSTD_DICT_MIN_SAMPLES: c_uint = 64;
-#[cfg(feature = "host-pg")]
 use crate::abi::consts::SIFT_ZSTD_L2_LEVEL;
-#[cfg(feature = "host-pg")]
-const ZSTD_RESET_SESSION_AND_PARAMETERS: c_int = 3;
-#[cfg(feature = "host-pg")]
-const ZSTD_DLM_BY_REF: c_int = 1;
-#[cfg(feature = "host-pg")]
-const ZSTD_DCT_AUTO: c_int = 0;
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct ZstdCompressionParameters {
-    window_log: c_uint,
-    chain_log: c_uint,
-    hash_log: c_uint,
-    search_log: c_uint,
-    min_match: c_uint,
-    target_length: c_uint,
-    strategy: c_int,
-}
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

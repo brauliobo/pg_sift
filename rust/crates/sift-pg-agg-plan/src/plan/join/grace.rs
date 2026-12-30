@@ -17,35 +17,13 @@ use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{check_interrupts, err_from_buf};
-pub const SIFT_GJOIN_MAX_LEVEL: u32 = 4;
+pub use sift_plan_ir::join_grace_abi_types::{CSiftGraceStats, GJ_ACT_EMIT, GJ_ACT_ERR, GJ_ACT_EVAL_MATCH, GJ_ACT_NONE, GjRecHdr, GjStep, SGJ_ANTI, SGJ_FULL, SGJ_INNER, SGJ_LEFT, SGJ_RIGHT, SGJ_SEMI, SIFT_GJOIN_MAX_LEVEL};
 pub const GJ_NO_PART: u32 = u32::MAX;
 const GJ_MIN_BUDGET: u64 = 32 * 1024;
 const GJ_MAX_CHUNK: u64 = 64 * 1024;
 const GJ_MIN_CHUNK: u64 = 1024;
 const GJ_ROW_OVERHEAD: u64 = 40;
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
-pub const SGJ_INNER: u32 = 0;
-pub const SGJ_LEFT: u32 = 1;
-pub const SGJ_SEMI: u32 = 2;
-pub const SGJ_ANTI: u32 = 3;
-pub const SGJ_RIGHT: u32 = 4;
-pub const SGJ_FULL: u32 = 5;
-pub const GJ_ACT_NONE: c_int = 0;
-pub const GJ_ACT_EMIT: c_int = 1;
-pub const GJ_ACT_EVAL_MATCH: c_int = 2;
-pub const GJ_ACT_ERR: c_int = -1;
-/// C-ABI mirror of `SiftGraceStats` (`src/agg/expr/pg.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftGraceStats {
-    pub build_rows: u64,
-    pub probe_rows: u64,
-    pub spilled_bytes: u64,
-    pub partitions: u32,
-    pub max_level: u32,
-    pub chunk_passes: u32,
-    pub peak_bytes: u64,
-}
 /// C-ABI mirror of `SiftJoinPair` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -107,11 +85,6 @@ impl Default for GjTab {
         }
     }
 }
-#[derive(Copy, Clone, Default, Debug)]
-pub struct GjRecHdr {
-    pub klen: u32,
-    pub plen: u32,
-}
 #[derive(Debug)]
 pub struct GjScan {
     pub buf: *mut u8,
@@ -124,17 +97,6 @@ impl Default for GjScan {
             cap: 0,
         }
     }
-}
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub enum GjStep {
-    Parts,
-    Probe,
-    BuildTail,
-    BuildOnly,
-    ChunkLoad,
-    ChunkProbe,
-    ChunkBuildTail,
-    Tail,
 }
 #[derive(Debug)]
 pub struct GjFrame {

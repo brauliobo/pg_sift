@@ -57,57 +57,16 @@ unsafe extern "C" {
 unsafe extern "C" {
     fn sift_ap_part_count(p: *const c_void) -> u64;
 }
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct ApPartKey {
-    pub(crate) exprs: u64,
-    pub(crate) family: u64,
-    pub(crate) collation: u64,
-}
+pub(crate) use sift_plan_ir::host_inspect_records::{ApIndexRelation, ApInterval, ApPartKey, ApRelation, ApStoreFeatures, Attribute};
 unsafe extern "C" {
     fn sift_ap_part_key(p: *const c_void, idx: i64) -> ApPartKey;
-}
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct ApRelation {
-    pub(crate) natts: u64,
-    pub(crate) generated: u64,
-    pub(crate) options: u64,
-    pub(crate) size: u64,
-    pub(crate) oid: u64,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct ApIndexRelation {
-    pub(crate) oid: u32,
-    pub(crate) am: u32,
-    pub(crate) index_relid: u32,
-    pub(crate) first_key: i16,
-    pub(crate) has_index: bool,
-    pub(crate) valid_lead: bool,
 }
 unsafe extern "C" {
     fn sift_ap_index_metadata(rel: *const c_void) -> ApIndexRelation;
     fn sift_ap_relation_info(p: *const c_void) -> ApRelation;
 }
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct ApStoreFeatures {
-    pub(crate) zone: u64,
-    pub(crate) order: u64,
-    pub(crate) json: u64,
-    pub(crate) scope: u64,
-}
 unsafe extern "C" {
     fn sift_ap_features(p: *const c_void) -> ApStoreFeatures;
-}
-#[repr(C)]
-#[derive(Debug)]
-pub(crate) struct ApInterval {
-    pub(crate) infinite: u64,
-    pub(crate) month: u64,
-    pub(crate) day: u64,
-    pub(crate) time: u64,
 }
 unsafe extern "C" {
     fn sift_ap_interval(p: *const c_void) -> ApInterval;
@@ -129,12 +88,6 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     fn sift_ap_scan_order(p: *const c_void) -> u64;
-}
-pub(crate) struct Attribute {
-    pub(crate) ty: u64,
-    pub(crate) typmod: u64,
-    pub(crate) collation: u64,
-    pub(crate) flags: u64,
 }
 pub(crate) fn tuple_attr(desc: *const sift_abi::PgNode, idx: i64) -> Attribute {
     unsafe {

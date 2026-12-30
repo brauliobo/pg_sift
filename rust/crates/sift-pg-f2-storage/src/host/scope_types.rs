@@ -11,24 +11,7 @@ pub struct CParLeader {
     pub parts: *mut c_void,
     pub _tail: [u8; 16],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeSpan {
-    pub all: bool,
-    pub hi_open: bool,
-    pub pad: [u8; 6],
-    pub lo: i64,
-    pub hi: i64,
-}
-/// Exact C ABI mirror of `SiftPreaggDecl` (632 bytes).
-#[repr(C)]
-#[derive(Debug)]
-pub struct CPreaggDecl {
-    pub _pad0: [u8; 308],
-    pub nbuckets: i32,
-    pub bleaf: [i32; 16],
-    pub bcut: [[f64; 2]; 16],
-}
+pub use sift_f2_wire::scope_abi_types::{CFuseHdr, CPreaggDecl, CScopeLayoutDim, CSiftScopeRoutePart, CSiftScopeSpan};
 /// Exact C ABI full writable mirror of `SiftF2ScopeCfg` (3072 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -192,16 +175,6 @@ pub struct CSiftLineageLog {
 }
 sift_pg_base::from_zeros!(CSiftLineageLog);
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopeRoutePart {
-    pub part_gen: u64,
-    pub base_granule_idx: u32,
-    pub phys_first: u32,
-    pub ngranules: u32,
-    pub wanted: bool,
-    pub pad: [u8; 3],
-}
-#[repr(C)]
 #[derive(Debug)]
 pub struct CScopeRouter {
     pub mask: SiftScopeReadMaskC,
@@ -293,15 +266,6 @@ pub struct CScopeKeyDecl {
     pub cols: *const c_void,
     pub _pad2: [u8; 16],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeLayoutDim {
-    pub col: i32,
-    pub path: i32,
-    pub kind: u8,
-    pub nflags: u8,
-    pub flags: [[u8; 64]; 3],
-}
 /// C ABI mirror of `SiftF2ScopeFuse` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -340,22 +304,6 @@ pub struct CFuseBuilder {
     pub dim_plan: CScopeDimPlan,
     pub out: SiftScopeWriteC,
     pub ring_order: [u8; 24],
-}
-/// C ABI mirror of `FuseHdr` (104 bytes header before flexible `scope[]`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CFuseHdr {
-    pub nscopes: i32,
-    pub nranges: i32,
-    pub max_participants: i32,
-    pub nparticipants: i32,
-    pub mem_budget: u64,
-    pub lens_off: usize,
-    pub phase3: [u8; 56],
-    pub phase3_ready: bool,
-    pub _pad0: [u8; 3],
-    pub merge_nparts: u32,
-    pub merge_parts_dp: u64,
 }
 /// C ABI mirror of `SiftScopeDimPlan` (32 bytes, align 8).
 #[repr(C)]

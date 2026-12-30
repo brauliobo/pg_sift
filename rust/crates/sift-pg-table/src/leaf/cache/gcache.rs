@@ -21,7 +21,7 @@ pub unsafe fn cc_cd_create_try(
             cx,
             ColDeltaLogRs {
                 cx,
-                watch: FromZeros::new_zeroed(),
+                watch: Default::default(),
                 n: 0,
                 room: 0,
                 ix: PgRowIndex::empty(),
