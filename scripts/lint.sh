@@ -172,6 +172,7 @@ CHECKS+=(
 	'rust-dedup	python3 -I scripts/check/rust-dedup.py --selftest && python3 -I scripts/check/rust-dedup.py --strict'
 	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py --selftest && python3 -I scripts/check/rust-ffi-safety.py'
 	'rust-abi	python3 -I scripts/check/rust-abi.py --selftest && python3 -I scripts/check/rust-abi.py'
+	'rust-iface	python3 -I scripts/check/rust-iface.py --selftest && python3 -I scripts/check/rust-iface.py'
 	'no-pattern-kill	! git grep -nE "\\b(pkil[l]|killal[l])\\b" -- scripts test bench packaging .github Makefile ":!scripts/test/land.sh"'
 	'compat-calls	scripts/check/compat-calls.sh && scripts/check/compat-calls.sh --selftest'
 	'package-text	scripts/check/package-text.sh --selftest && scripts/check/package-text.sh'
