@@ -133,3 +133,27 @@ fn path_coverage_stops_at_the_first_gap_and_keeps_current_answers() {
         assert_eq!(host.log, log);
     }
 }
+
+#[test]
+fn preagg_reads_missing_matches_without_borrowing_live_cache_values() {
+    use sift_f2_part::store::cover::CubeCoverage;
+    let mut cache = CubeCoverage {
+        values: [0.0, 0.75, 1.0],
+        loaded: 6,
+    };
+    let mut snapshot = cache;
+    let mut reads = Vec::new();
+    let best = snapshot.best_match(
+        &[true, true, false],
+        |&matched| Ok(matched),
+        |i, _| {
+            reads.push(i);
+            cache.values[i] = 0.5;
+            Ok(cache.values[i])
+        },
+    );
+    assert_eq!(best.unwrap(), 0.75);
+    assert_eq!(reads, [0]);
+    assert_eq!(snapshot.loaded, 7);
+    assert_eq!(snapshot.values, cache.values);
+}

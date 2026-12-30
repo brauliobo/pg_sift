@@ -136,3 +136,33 @@ pub fn paths_covered(host: &mut impl PathCoverage, key: PathKey) -> Result<bool,
     }
     Ok(covered)
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct CubeCoverage<const N: usize> {
+    pub values: [f64; N],
+    pub loaded: u64,
+}
+
+impl<const N: usize> CubeCoverage<N> {
+    pub fn best_match<T>(
+        &mut self,
+        cubes: &[T],
+        mut matches: impl FnMut(&T) -> Result<bool, SiftError>,
+        mut read: impl FnMut(usize, &T) -> Result<f64, SiftError>,
+    ) -> Result<f64, SiftError> {
+        let mut best = 0.0;
+        for (i, cube) in cubes.iter().enumerate() {
+            if !matches(cube)? {
+                continue;
+            }
+            if self.loaded & (1 << i) == 0 {
+                self.values[i] = read(i, cube)?;
+                self.loaded |= 1 << i;
+            }
+            if self.values[i] > best {
+                best = self.values[i];
+            }
+        }
+        Ok(best)
+    }
+}

@@ -1,5 +1,4 @@
 use super::op_dispatch::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK, sift_f2_ops_leaf_holds};
-use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::host::{SiftScopeL2RootC, SiftScopeMetaC};
 use core::ffi::{c_char, c_int, c_void};
@@ -7,104 +6,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-pub(super) fn count_only(spec: *mut sift_abi::handles::SiftAggSpec) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_agg_spec_count_only(spec.cast())) }
-}
-#[inline]
-unsafe fn preagg_key(
-    store: *const sift_pg_table::types::CSiftF2Store,
-    part: *const CSiftPartDesc,
-) -> (u64, u32, u32, c_int) {
-    let (st, d) = unsafe { (&*store, &*part) };
-    (d.part_gen, d.header_blk, st.schema_hash, st.ncols)
-}
-pub(super) fn cached_preagg(
-    plan: *const sift_abi::handles::Plan,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    part: *const CSiftPartDesc,
-) -> Result<
-    (
-        bool,
-        c_int,
-        *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
-        *const i16,
-        *const f64,
-        u64,
-    ),
-    SiftError,
-> {
-    let (pgen, hblk, sh, nc) = unsafe { preagg_key(store, part) };
-    unsafe {
-        pg_try(move || {
-            let (mut loaded, mut count) = (0u64, 0 as c_int);
-            let (mut cubes, mut phys, mut cov) = (ptr::null(), ptr::null(), ptr::null());
-            let found = crate::f2::storage::root::cache::views::sift_plan_preagg_get(
-                plan.cast(),
-                pgen,
-                hblk,
-                sh,
-                nc,
-                &mut count,
-                &mut cubes,
-                &mut phys,
-                &mut loaded,
-                &mut cov,
-            );
-            (found, count, cubes.cast(), phys, cov, loaded)
-        })
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn cache_preagg(
-    plan: *const sift_abi::handles::Plan,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    part: *const CSiftPartDesc,
-    count: c_int,
-    descs: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,
-    physical: *const i16,
-    coverage: *const f64,
-    loaded: u64,
-) -> Result<(), SiftError> {
-    let (pgen, hblk, sh, nc) = unsafe { preagg_key(store, part) };
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::root::cache::views::sift_plan_preagg_put(
-                plan.cast(),
-                pgen,
-                hblk,
-                sh,
-                count,
-                descs.cast(),
-                physical,
-                nc,
-                loaded,
-                coverage,
-            );
-        })
-    }
-}
-pub(super) fn set_coverage(
-    plan: *const sift_abi::handles::Plan,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    part: *const CSiftPartDesc,
-    pos: c_int,
-    coverage: f64,
-) -> Result<(), SiftError> {
-    let (pgen, hblk, sh, _) = unsafe { preagg_key(store, part) };
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::root::cache::views::sift_plan_preagg_set_cov(
-                plan.cast(),
-                pgen,
-                hblk,
-                sh,
-                pos,
-                coverage,
-            );
-        })
-    }
-}
 pub(super) fn open_preagg(
     rel: *mut sift_abi::HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -160,9 +61,6 @@ pub(super) fn derived_share(
     base: *mut HostRel,
 ) -> Result<f64, SiftError> {
     unsafe { pg_try(move || crate::host::sift_agg_derived_preagg_share(heap, index, base)) }
-}
-pub(super) fn scope_eligible(spec: *mut sift_abi::handles::SiftAggSpec) -> Result<bool, SiftError> {
-    unsafe { pg_try(move || crate::host::sift_agg_two_scope_eligible(spec.cast())) }
 }
 pub(super) fn leaf_holds(
     relid: u64,
