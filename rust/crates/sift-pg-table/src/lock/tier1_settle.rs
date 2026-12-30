@@ -325,22 +325,22 @@ pub unsafe extern "C" fn last_locker_in_cb(e: *mut RowLockEntry, arg: *mut c_voi
 }
 pub(super) unsafe extern "C" fn abort_sweep_cb(e: *mut RowLockEntry, _arg: *mut c_void) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let entry = &mut *e;
-        let mut i = 0;
-        while i < c_int::from(entry.nholders) {
-            if TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) {
-                sift_hold_drop(entry, i);
-            } else {
-                i += 1;
+        unsafe {
+            let entry = &mut *e;
+            let mut i = 0;
+            while i < c_int::from(entry.nholders) {
+                if TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) {
+                    sift_hold_drop(entry, i);
+                } else {
+                    i += 1;
+                }
             }
+            if TransactionIdIsCurrentTransactionId(updater_of(entry)) {
+                resolve_updater(entry, false);
+            }
+            is_idle(entry)
         }
-        if TransactionIdIsCurrentTransactionId(updater_of(entry)) {
-            resolve_updater(entry, false);
-        }
-        is_idle(entry)
-    }
-})
+    })
 }
 pub fn provide_outside(
     rows: *mut crate::leaf::lock::CSiftRowLockTable,

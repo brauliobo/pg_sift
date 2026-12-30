@@ -13,8 +13,8 @@ use crate::plan::dim::keyed_driver::run::{
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use crate::plan::node::{
-    INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs,
-    pg_mcxt_create, rs_out, rs_void,
+    INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create, rs_out,
+    rs_void,
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;

@@ -202,9 +202,6 @@ pub(crate) unsafe fn f1_log_string_overflow_rs(
 pub unsafe fn cur_mcxt() -> *mut HostMemCtx {
     unsafe { crate::pg::mcxt_current() }
 }
-pub unsafe fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { crate::pg::mcxt_switch(cx) }
-}
 pub(crate) unsafe fn mcxt_create(
     parent: *mut HostMemCtx,
     name: &'static CStr,

@@ -123,14 +123,14 @@ unsafe extern "C" fn index_granule_vis(p: *mut CSiftStorePart) {
 }
 unsafe extern "C" fn index_row_vis(p: *mut CSiftStorePart, r: u16) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let pr = &*(*p).r;
-        let ru = usize::from(r);
-        let dead = pr.any_dead && ((pr.dead[ru >> 6] >> (ru & 63)) & 1) != 0;
-        let pend = pr.pend_hit && sift_pdel_idx_has((*p).px, *pr.tids.add(ru));
-        !dead && !pend
-    }
-})
+        unsafe {
+            let pr = &*(*p).r;
+            let ru = usize::from(r);
+            let dead = pr.any_dead && ((pr.dead[ru >> 6] >> (ru & 63)) & 1) != 0;
+            let pend = pr.pend_hit && sift_pdel_idx_has((*p).px, *pr.tids.add(ru));
+            !dead && !pend
+        }
+    })
 }
 pub(crate) static TABLE_VIS: CRowVis = CRowVis {
     granule: None,

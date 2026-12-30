@@ -3,10 +3,10 @@ use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, mem_jb_not_array_payload, mem_jb_numeric_int,
-    mem_jb_numeric_match_val, mem_jb_payload_member, mem_jb_test_key, sf_json_array_length,
-    sf_json_exception_read, sf_json_float_int, sf_json_held_int, sift_f2e_pg_varlena_bytes,
-    sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
+    CF2ScanRelMeta, mem_jb_not_array_payload, mem_jb_numeric_int, mem_jb_numeric_match_val,
+    mem_jb_payload_member, mem_jb_test_key, sf_json_array_length, sf_json_exception_read,
+    sf_json_float_int, sf_json_held_int, sift_f2e_pg_varlena_bytes, sift_pg_mem_fetch_jsonb,
+    sift_pg_mem_init_info, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{CStr, c_char, c_int, c_void};

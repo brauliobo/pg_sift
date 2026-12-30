@@ -228,38 +228,38 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
 }
 unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_or!(core::ptr::null(), {
-    let pc = c.cast::<PhraseCur>();
-    unsafe {
-        if (*c).state == 2 {
-            return ptr::null();
-        }
-        if (*c).state == 1 && (*c).g.gid >= target {
-            return &raw const (*c).g;
-        }
-        let kid = (*pc).kidp[0];
-        let Some(seek_fn) = (*kid).seek else {
-            (*c).state = 2;
-            return ptr::null();
-        };
-        loop {
-            let g = seek_fn(kid, target);
-            if g.is_null() {
-                break;
+        let pc = c.cast::<PhraseCur>();
+        unsafe {
+            if (*c).state == 2 {
+                return ptr::null();
             }
-            let mut eb = SiftErrBuf::default();
-            if let Err(st) = check_interrupts(&mut eb) {
-                raise_r3_if_err(st, &eb);
-            }
-            if phrase_group(pc, g) {
-                (*c).state = 1;
+            if (*c).state == 1 && (*c).g.gid >= target {
                 return &raw const (*c).g;
             }
-            target = (*g).gid.wrapping_add(1);
+            let kid = (*pc).kidp[0];
+            let Some(seek_fn) = (*kid).seek else {
+                (*c).state = 2;
+                return ptr::null();
+            };
+            loop {
+                let g = seek_fn(kid, target);
+                if g.is_null() {
+                    break;
+                }
+                let mut eb = SiftErrBuf::default();
+                if let Err(st) = check_interrupts(&mut eb) {
+                    raise_r3_if_err(st, &eb);
+                }
+                if phrase_group(pc, g) {
+                    (*c).state = 1;
+                    return &raw const (*c).g;
+                }
+                target = (*g).gid.wrapping_add(1);
+            }
+            (*c).state = 2;
+            ptr::null()
         }
-        (*c).state = 2;
-        ptr::null()
-    }
-})
+    })
 }
 pub(crate) unsafe fn phrase_cursor(
     p: *mut CSiftPlan,

@@ -33,12 +33,12 @@ pub(crate) unsafe fn u_pg_estate_open(
             leaf::custom_scan::MakeSingleTupleTableSlot::new(rm.arg1.cast()),
             |r, e| r.call(e),
         )?;
-            ur.hrow = sl.arg0.cast();
-            let ec = crate::scope::leaf::call_host_init(
-                leaf::custom_scan::AggExecContext::new(ur.spec.cast_mut().cast()),
-                |r, e| r.call(e),
-            )?;
-            ur.econtext = ec.arg0.cast();
+        ur.hrow = sl.arg0.cast();
+        let ec = crate::scope::leaf::call_host_init(
+            leaf::custom_scan::AggExecContext::new(ur.spec.cast_mut().cast()),
+            |r, e| r.call(e),
+        )?;
+        ur.econtext = ec.arg0.cast();
         drop(_mcxt);
         Ok(())
     }

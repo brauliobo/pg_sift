@@ -414,11 +414,17 @@ fn read_price_partial_month_distinct_costing() {
     large.want_dist_days = true;
     large.dist_day_members = 19_141.0;
     let (_, warm_tot) = read_price_compute(large);
-    assert!(warm_tot > 2_000.0 && warm_tot < 10_000.0, "warm_tot={warm_tot}");
+    assert!(
+        warm_tot > 2_000.0 && warm_tot < 10_000.0,
+        "warm_tot={warm_tot}"
+    );
 
     large.cold = 1.0;
     let (_, cold_tot) = read_price_compute(large);
-    assert!(cold_tot > warm_tot && cold_tot < 10_000.0, "cold_tot={cold_tot}");
+    assert!(
+        cold_tot > warm_tot && cold_tot < 10_000.0,
+        "cold_tot={cold_tot}"
+    );
 
     let mut small = base;
     small.want_dist_days = true;

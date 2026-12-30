@@ -222,89 +222,89 @@ struct VacCleanupState {
 }
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        pg_call(|| {
-            let st = &mut *arg.cast::<VacCleanupState>();
-            let vc = &mut *st.vc;
-            let (index, msg_level) = ((*vc.info).index, (*vc.info).message_level);
-            let mut mt = Scratch256([0; 256]);
-            let mut ctx = Scratch256([0; 256]);
-            pg::mem_init_sub((&raw mut mt).cast(), st.cx.cast())?;
-            let (step_lock, worker_kind) = {
-                let h = &*vc.ops.cast::<CMaintOpsHead>();
-                (h.step_lock, h.worker)
-            };
-            let _ = maint_lock_mode(index, true, step_lock);
-            sift_errctx_push((&raw mut ctx).cast(), st.relid);
-            let began = pg::progress_begin(index, c"promote".as_ptr(), SIFT_JOB_VACUUM)?;
-            pg::vacuum_seal(vc.ops.cast(), index)?;
-            let _ = promote_locked(vc.ops, index, false, false);
-            pg::vacuum_log(vc.ops.cast(), vc.info.cast(), index, vc.skipped)?;
-            let _ = pg::progress_begin(index, c"merge".as_ptr(), -1)?;
-            let mut ti = [0u64; 6];
-            let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
-            let mut limited = false;
-            if ti[4] == 0 {
-                sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
-            }
-            #[cfg(feature = "testing")]
-            // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
-            })?;
-            pg::sift_test_gate(vc.ops.cast(), index)?;
-            if step_lock != EXCLUSIVE_LOCK {
-                maint_unlock_mode(index, step_lock);
-                maint_lock_mode(index, true, EXCLUSIVE_LOCK);
-            }
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f1::store::entry::sift_recycle(index);
-                sift_pg_f1::store::entry::sift_maint_orphan_sweep(index);
-            })?;
-            let _ = pg::progress_begin(index, c"space".as_ptr(), -1)?;
-            let vac_owed = pg::vacuum_owes(vc.ops.cast(), vc.info)?;
-            if !vac_owed {
-                reclaim_space_impl(vc.ops, index, msg_level)?;
-            }
-            sift_progress_end(began);
-            sift_errctx_pop((&raw mut ctx).cast());
-            sift_maint_unlock(index);
-            let pers = maintenance_reads::relation_persistence(index) as u8;
-            if limited
-                && worker_kind == SIFT_WK_BM25_READ_PROMOTE
-                && (*maint_opts(index.cast())).enabled
-                && pers != RELPERSISTENCE_TEMP
-            {
-                let req = CMaintReq {
-                    db: my_db_id(),
-                    rel: st.relid,
-                    kind: SIFT_MK_BM25_MERGE,
-                    tier: SIFT_MAINT_TIER_DEFAULT,
-                    ..CMaintReq::default()
+        unsafe {
+            pg_call(|| {
+                let st = &mut *arg.cast::<VacCleanupState>();
+                let vc = &mut *st.vc;
+                let (index, msg_level) = ((*vc.info).index, (*vc.info).message_level);
+                let mut mt = Scratch256([0; 256]);
+                let mut ctx = Scratch256([0; 256]);
+                pg::mem_init_sub((&raw mut mt).cast(), st.cx.cast())?;
+                let (step_lock, worker_kind) = {
+                    let h = &*vc.ops.cast::<CMaintOpsHead>();
+                    (h.step_lock, h.worker)
                 };
-                let _ = sift_maint_enqueue_here(&req);
-            }
-            pg::vacuum_done(vc.ops.cast(), index)?;
-            let d = pg::dir_read(index)?;
-            let (snap, nsegs, segs) = (d.snap, d.nsegs, d.segs);
-            // SAFETY: `index` is a valid open `Relation`.
-            let nblocks = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(index.cast(), 0)
-            })?;
-            (*vc.stats).num_pages = nblocks;
-            (*vc.stats).estimated_count = false;
-            if (*vc.stats).num_index_tuples == 0.0 {
-                for i in 0..(nsegs.max(0) as usize) {
-                    (*vc.stats).num_index_tuples += (*segs.add(i)).ndocs as f64;
+                let _ = maint_lock_mode(index, true, step_lock);
+                sift_errctx_push((&raw mut ctx).cast(), st.relid);
+                let began = pg::progress_begin(index, c"promote".as_ptr(), SIFT_JOB_VACUUM)?;
+                pg::vacuum_seal(vc.ops.cast(), index)?;
+                let _ = promote_locked(vc.ops, index, false, false);
+                pg::vacuum_log(vc.ops.cast(), vc.info.cast(), index, vc.skipped)?;
+                let _ = pg::progress_begin(index, c"merge".as_ptr(), -1)?;
+                let mut ti = [0u64; 6];
+                let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
+                let mut limited = false;
+                if ti[4] == 0 {
+                    sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
                 }
-            }
-            sift_dir_free(snap.cast());
-            st.vac_succeeded = !limited;
-            st.keep_hold = vac_owed;
-            Ok(())
-        });
-    }
-})
+                #[cfg(feature = "testing")]
+                // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
+                sift_pg_base::pg::pg_try_call(|| {
+                    crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
+                })?;
+                pg::sift_test_gate(vc.ops.cast(), index)?;
+                if step_lock != EXCLUSIVE_LOCK {
+                    maint_unlock_mode(index, step_lock);
+                    maint_lock_mode(index, true, EXCLUSIVE_LOCK);
+                }
+                sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_f1::store::entry::sift_recycle(index);
+                    sift_pg_f1::store::entry::sift_maint_orphan_sweep(index);
+                })?;
+                let _ = pg::progress_begin(index, c"space".as_ptr(), -1)?;
+                let vac_owed = pg::vacuum_owes(vc.ops.cast(), vc.info)?;
+                if !vac_owed {
+                    reclaim_space_impl(vc.ops, index, msg_level)?;
+                }
+                sift_progress_end(began);
+                sift_errctx_pop((&raw mut ctx).cast());
+                sift_maint_unlock(index);
+                let pers = maintenance_reads::relation_persistence(index) as u8;
+                if limited
+                    && worker_kind == SIFT_WK_BM25_READ_PROMOTE
+                    && (*maint_opts(index.cast())).enabled
+                    && pers != RELPERSISTENCE_TEMP
+                {
+                    let req = CMaintReq {
+                        db: my_db_id(),
+                        rel: st.relid,
+                        kind: SIFT_MK_BM25_MERGE,
+                        tier: SIFT_MAINT_TIER_DEFAULT,
+                        ..CMaintReq::default()
+                    };
+                    let _ = sift_maint_enqueue_here(&req);
+                }
+                pg::vacuum_done(vc.ops.cast(), index)?;
+                let d = pg::dir_read(index)?;
+                let (snap, nsegs, segs) = (d.snap, d.nsegs, d.segs);
+                // SAFETY: `index` is a valid open `Relation`.
+                let nblocks = sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_base::pg::server::RelationGetNumberOfBlocksInFork(index.cast(), 0)
+                })?;
+                (*vc.stats).num_pages = nblocks;
+                (*vc.stats).estimated_count = false;
+                if (*vc.stats).num_index_tuples == 0.0 {
+                    for i in 0..(nsegs.max(0) as usize) {
+                        (*vc.stats).num_index_tuples += (*segs.add(i)).ndocs as f64;
+                    }
+                }
+                sift_dir_free(snap.cast());
+                st.vac_succeeded = !limited;
+                st.keep_hold = vac_owed;
+                Ok(())
+            });
+        }
+    })
 }
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
     unsafe {

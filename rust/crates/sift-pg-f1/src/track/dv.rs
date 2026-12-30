@@ -80,37 +80,38 @@ unsafe extern "C" fn found_unit_cb(
     arg: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let f = &mut *(arg as *mut FoundState<'_>);
-        if f.err.is_some() || nrows == 0 {
-            return;
-        }
-        let dv_slots = crate::dml::tomb_dv::sift_dv_count(opt_slice(rows, nrows as usize), nrows);
-        if dv_slots >= nrows {
-            return;
-        }
-        sift_r3_dv_encode_into(
-            &mut f.slots,
-            &mut f.nslots,
-            &mut f.capslots,
-            f.mcxt,
-            f.seg_gen,
-            u,
-            f.xid,
-            f.cid,
-            rows,
-            nrows,
-        );
-        let at_slice = crate::guard::opt_slice(at, nrows as usize);
-        let mut k = 0usize;
-        for &key in at_slice {
-            k = u64_lower_bound_from(f.keys, k, key);
-            if k < f.keys.len() && f.keys[k] == key {
-                f.resolved[k / 64] |= 1u64 << (k % 64);
+        unsafe {
+            let f = &mut *(arg as *mut FoundState<'_>);
+            if f.err.is_some() || nrows == 0 {
+                return;
+            }
+            let dv_slots =
+                crate::dml::tomb_dv::sift_dv_count(opt_slice(rows, nrows as usize), nrows);
+            if dv_slots >= nrows {
+                return;
+            }
+            sift_r3_dv_encode_into(
+                &mut f.slots,
+                &mut f.nslots,
+                &mut f.capslots,
+                f.mcxt,
+                f.seg_gen,
+                u,
+                f.xid,
+                f.cid,
+                rows,
+                nrows,
+            );
+            let at_slice = crate::guard::opt_slice(at, nrows as usize);
+            let mut k = 0usize;
+            for &key in at_slice {
+                k = u64_lower_bound_from(f.keys, k, key);
+                if k < f.keys.len() && f.keys[k] == key {
+                    f.resolved[k / 64] |= 1u64 << (k % 64);
+                }
             }
         }
-    }
-})
+    })
 }
 impl SiftColDeadRs {
     fn keys_slice(&self) -> &[u64] {

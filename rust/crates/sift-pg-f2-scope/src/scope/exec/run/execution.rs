@@ -102,7 +102,6 @@ pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
 pub(crate) use crate::scope::exec::run::abi::flat_need;
 pub(crate) use crate::scope::exec::run::pg::scube_none;
 
-
 pub(crate) unsafe fn pg_merge_ctx_new(
     has_key: bool,
     key_type: Oid,

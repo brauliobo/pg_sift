@@ -333,127 +333,129 @@ unsafe extern "C" fn list_scan_part_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
-    unsafe {
-        let mut p_ptr = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            &mut *err,
-            sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr)
-        ));
-        let p = &*p_ptr;
-        let (s, mut part) = (p.s, ptr::null_mut());
-        crate::try_status!(crate::status_of(
-            &mut *err,
-            sift_pg_over_slot_part(p_ptr, s, &mut part)
-        ));
-        let pphys =
-            sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(parent), &mut *err));
-        let vphys =
-            sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(val), &mut *err));
-        let mut pv_exact = pphys >= 0 && vphys >= 0;
-        if pv_exact {
-            let (mut pe, mut ve) = (false, false);
+        unsafe {
+            let mut p_ptr = ptr::null_mut();
             crate::try_status!(crate::status_of(
                 &mut *err,
-                sift_pg_slot_leaf_exact(p_ptr, s.cast(), pphys, &mut pe)
+                sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr)
             ));
+            let p = &*p_ptr;
+            let (s, mut part) = (p.s, ptr::null_mut());
             crate::try_status!(crate::status_of(
                 &mut *err,
-                sift_pg_slot_leaf_exact(p_ptr, s.cast(), vphys, &mut ve)
+                sift_pg_over_slot_part(p_ptr, s, &mut part)
             ));
-            pv_exact = pe && ve;
-        }
-        let part_ncols = ((*part).hdr.ncols) as usize;
-        for ci in 0..ncands {
-            if *cand_bad.add(ci as usize) {
-                continue;
-            }
-            let ephys = sift_pg_base::try_status!(
+            let pphys = sift_pg_base::try_status!(
                 value,
-                phys_direct(
-                    p_ptr,
-                    s,
-                    i32::from(*cand_leaves.add(ci as usize)),
-                    &mut *err
-                )
+                phys_direct(p_ptr, s, i32::from(parent), &mut *err)
             );
-            if pphys < 0 || ephys < 0 {
-                *cand_bad.add(ci as usize) = true;
-                continue;
+            let vphys =
+                sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(val), &mut *err));
+            let mut pv_exact = pphys >= 0 && vphys >= 0;
+            if pv_exact {
+                let (mut pe, mut ve) = (false, false);
+                crate::try_status!(crate::status_of(
+                    &mut *err,
+                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), pphys, &mut pe)
+                ));
+                crate::try_status!(crate::status_of(
+                    &mut *err,
+                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), vphys, &mut ve)
+                ));
+                pv_exact = pe && ve;
             }
-            let mut e_exact = false;
-            let rs = crate::status_of(
-                &mut *err,
-                sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact),
-            );
-            sift_pg_base::try_status!(rs);
-            if !pv_exact || !e_exact {
-                *cand_exact.add(ci as usize) = false;
-            }
-            let mut dict = ptr::null();
-            crate::try_status!(crate::status_of(
-                &mut *err,
-                sift_pg_part_dict_load(p.rel, part, ephys, &mut dict)
-            ));
-            if !dict.is_null() {
-                let d = &*dict;
-                if d.n > SIFT_PAG_ENUM_SLOTS {
+            let part_ncols = ((*part).hdr.ncols) as usize;
+            for ci in 0..ncands {
+                if *cand_bad.add(ci as usize) {
+                    continue;
+                }
+                let ephys = sift_pg_base::try_status!(
+                    value,
+                    phys_direct(
+                        p_ptr,
+                        s,
+                        i32::from(*cand_leaves.add(ci as usize)),
+                        &mut *err
+                    )
+                );
+                if pphys < 0 || ephys < 0 {
                     *cand_bad.add(ci as usize) = true;
                     continue;
                 }
-                for c in 0..d.n as usize {
-                    let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
-                    add_fn(add_ctx, ci, d.bytes.add(o0 as usize), o1 - o0);
+                let mut e_exact = false;
+                let rs = crate::status_of(
+                    &mut *err,
+                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact),
+                );
+                sift_pg_base::try_status!(rs);
+                if !pv_exact || !e_exact {
+                    *cand_exact.add(ci as usize) = false;
                 }
-            } else {
-                let mut want = vec![false; part_ncols.max(1)];
-                want[pphys as usize] = true;
-                want[ephys as usize] = true;
-                let cx = match crate::f2::scope::store::common::mcxt_create_child(
-                    c"sift list enum scan",
-                    false,
-                )
-                .map_err(|e| crate::status_of(&mut *err, Err(e)))
-                {
-                    Ok(c) => c,
-                    Err(st) => return st,
-                };
-                let (ng, pf) = ((*s).ng, (*s).phys_first);
-                for off in 0..ng {
-                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                    let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);
-                    let rs = crate::status_of(
-                        &mut *err,
-                        sift_pg_w4_granule_elems(
-                            p.rel,
-                            part,
-                            pf + off,
-                            want.as_ptr(),
-                            pphys,
-                            ephys,
-                            &mut cells,
-                            &mut n,
-                        ),
-                    );
-                    if rs == SiftStatus::Ok {
-                        for cell in opt_slice(cells, n as usize) {
-                            if !cell.isnull {
-                                add_fn(add_ctx, ci, cell.p, cell.len);
+                let mut dict = ptr::null();
+                crate::try_status!(crate::status_of(
+                    &mut *err,
+                    sift_pg_part_dict_load(p.rel, part, ephys, &mut dict)
+                ));
+                if !dict.is_null() {
+                    let d = &*dict;
+                    if d.n > SIFT_PAG_ENUM_SLOTS {
+                        *cand_bad.add(ci as usize) = true;
+                        continue;
+                    }
+                    for c in 0..d.n as usize {
+                        let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
+                        add_fn(add_ctx, ci, d.bytes.add(o0 as usize), o1 - o0);
+                    }
+                } else {
+                    let mut want = vec![false; part_ncols.max(1)];
+                    want[pphys as usize] = true;
+                    want[ephys as usize] = true;
+                    let cx = match crate::f2::scope::store::common::mcxt_create_child(
+                        c"sift list enum scan",
+                        false,
+                    )
+                    .map_err(|e| crate::status_of(&mut *err, Err(e)))
+                    {
+                        Ok(c) => c,
+                        Err(st) => return st,
+                    };
+                    let (ng, pf) = ((*s).ng, (*s).phys_first);
+                    for off in 0..ng {
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+                        let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);
+                        let rs = crate::status_of(
+                            &mut *err,
+                            sift_pg_w4_granule_elems(
+                                p.rel,
+                                part,
+                                pf + off,
+                                want.as_ptr(),
+                                pphys,
+                                ephys,
+                                &mut cells,
+                                &mut n,
+                            ),
+                        );
+                        if rs == SiftStatus::Ok {
+                            for cell in opt_slice(cells, n as usize) {
+                                if !cell.isnull {
+                                    add_fn(add_ctx, ci, cell.p, cell.len);
+                                }
                             }
                         }
+                        drop(_mcxt);
+                        sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
+                        if rs != SiftStatus::Ok {
+                            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+                            return rs;
+                        }
                     }
-                    drop(_mcxt);
-                    sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
-                    if rs != SiftStatus::Ok {
-                        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-                        return rs;
-                    }
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                 }
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
             }
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
-    }
-})
+    })
 }
 pub(crate) unsafe fn sift_f2s_lists_infer(
     scan_ptr: *mut CScopeCursor,

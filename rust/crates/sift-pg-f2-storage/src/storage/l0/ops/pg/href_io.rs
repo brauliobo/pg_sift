@@ -89,63 +89,63 @@ unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
 }
 unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c_int) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let h = &mut *ctx.cast::<CHrefIo>();
-        if h.nspare >= n {
-            for i in 0..n as usize {
-                h.nspare -= 1;
-                let f = h.spare[h.nspare as usize];
-                h.fresh[h.nfresh as usize] = f;
-                h.nfresh += 1;
+        unsafe {
+            let h = &mut *ctx.cast::<CHrefIo>();
+            if h.nspare >= n {
+                for i in 0..n as usize {
+                    h.nspare -= 1;
+                    let f = h.spare[h.nspare as usize];
+                    h.fresh[h.nfresh as usize] = f;
+                    h.nfresh += 1;
 
-                *blks.add(i) = f.blk;
+                    *blks.add(i) = f.blk;
+                }
+                return true;
             }
-            return true;
-        }
-        if (h.nbare + n) as usize > SIFT_L0_FRESH_MAX {
-            return false;
-        }
-        let mut r1 = StageRows {
-            rows: blks.cast(),
-            ..StageRows::new(0, 9, h.rel.cast())
-        };
-        r1.result_code = n;
-
-        crate::f2::storage::common::pg_rs_call(h.rel, |eb| r1.flush(eb));
-        if r1.count == 0 {
-            return false;
-        }
-        {
-            sift_pg_base::guard::copy_opt(
-                blks,
-                h.bare.as_mut_ptr().add(h.nbare as usize),
-                n.max(0) as usize,
-            );
-        }
-        h.nbare += n;
-        let mut r2 = StageRows {
-            rows: blks.cast(),
-            ..StageRows::new(0, 10, h.rel.cast())
-        };
-        r2.result_code = n;
-
-        crate::f2::storage::common::pg_rs_call(h.rel, |eb| r2.flush(eb));
-        if r2.count == 0 {
-            return false;
-        }
-        h.nbare -= n;
-        let gen0 = r2.value;
-        for i in 0..n as usize {
-            h.fresh[h.nfresh as usize] = CMetaNew {
-                blk: *blks.add(i),
-                _pad: 0,
-                gen_id: gen0 + (i as u64),
+            if (h.nbare + n) as usize > SIFT_L0_FRESH_MAX {
+                return false;
+            }
+            let mut r1 = StageRows {
+                rows: blks.cast(),
+                ..StageRows::new(0, 9, h.rel.cast())
             };
-            h.nfresh += 1;
+            r1.result_code = n;
+
+            crate::f2::storage::common::pg_rs_call(h.rel, |eb| r1.flush(eb));
+            if r1.count == 0 {
+                return false;
+            }
+            {
+                sift_pg_base::guard::copy_opt(
+                    blks,
+                    h.bare.as_mut_ptr().add(h.nbare as usize),
+                    n.max(0) as usize,
+                );
+            }
+            h.nbare += n;
+            let mut r2 = StageRows {
+                rows: blks.cast(),
+                ..StageRows::new(0, 10, h.rel.cast())
+            };
+            r2.result_code = n;
+
+            crate::f2::storage::common::pg_rs_call(h.rel, |eb| r2.flush(eb));
+            if r2.count == 0 {
+                return false;
+            }
+            h.nbare -= n;
+            let gen0 = r2.value;
+            for i in 0..n as usize {
+                h.fresh[h.nfresh as usize] = CMetaNew {
+                    blk: *blks.add(i),
+                    _pad: 0,
+                    gen_id: gen0 + (i as u64),
+                };
+                h.nfresh += 1;
+            }
+            true
         }
-        true
-    }
-})
+    })
 }
 unsafe extern "C" fn rs_href_release(ctx: *mut c_void, blocks: *const u32, n: c_int) {
     unsafe {
@@ -185,75 +185,75 @@ unsafe extern "C" fn rs_href_page(
     full: bool,
 ) -> *mut c_char {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    unsafe {
-        let h = &mut *ctx.cast::<CHrefIo>();
-        let xn = h.x.n.max(0) as usize;
-        for i in 0..xn {
-            if { bl_buf_blkno(h.x.buf[i]) } == blk {
-                return h.x.page[i];
+        unsafe {
+            let h = &mut *ctx.cast::<CHrefIo>();
+            let xn = h.x.n.max(0) as usize;
+            for i in 0..xn {
+                if { bl_buf_blkno(h.x.buf[i]) } == blk {
+                    return h.x.page[i];
+                }
             }
+            let mut br = StageRows {
+                kind: 1,
+                mode: 2,
+                result_code: if full { 0 } else { 2 },
+                count: i32::from(!full),
+                oid: blk,
+                block: h.part_id,
+                part_id: u32::from(ptype),
+                relation: h.rel.cast(),
+                ..Default::default()
+            };
+
+            crate::f2::storage::common::pg_rs_call(h.rel, |eb| br.flush(eb));
+            let mut xr = StageRows {
+                result_code: 1,
+                count: br.detail,
+                detail: i32::from(full),
+                rows: (&raw mut h.x).cast(),
+                ..StageRows::new(1, 3, h.rel.cast())
+            };
+
+            crate::f2::storage::common::pg_rs_call(h.rel, |eb| xr.flush(eb));
+            let pg = xr.page.cast::<c_char>();
+            if full {
+                let idx = fresh_idx(h, blk);
+
+                sift_r3_pf_page_init_part(pg, ptype, h.fresh[idx].gen_id, h.part_id);
+            }
+            pg
         }
-        let mut br = StageRows {
-            kind: 1,
-            mode: 2,
-            result_code: if full { 0 } else { 2 },
-            count: i32::from(!full),
-            oid: blk,
-            block: h.part_id,
-            part_id: u32::from(ptype),
-            relation: h.rel.cast(),
-            ..Default::default()
-        };
-
-        crate::f2::storage::common::pg_rs_call(h.rel, |eb| br.flush(eb));
-        let mut xr = StageRows {
-            result_code: 1,
-            count: br.detail,
-            detail: i32::from(full),
-            rows: (&raw mut h.x).cast(),
-            ..StageRows::new(1, 3, h.rel.cast())
-        };
-
-        crate::f2::storage::common::pg_rs_call(h.rel, |eb| xr.flush(eb));
-        let pg = xr.page.cast::<c_char>();
-        if full {
-            let idx = fresh_idx(h, blk);
-
-            sift_r3_pf_page_init_part(pg, ptype, h.fresh[idx].gen_id, h.part_id);
-        }
-        pg
-    }
-})
+    })
 }
 unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let h = &mut *ctx.cast::<CHrefIo>();
-        let mut r = StageRows {
-            result_code: 3,
-            rows: (&raw mut h.x).cast(),
-            ..StageRows::new(1, 3, h.rel.cast())
-        };
+        unsafe {
+            let h = &mut *ctx.cast::<CHrefIo>();
+            let mut r = StageRows {
+                result_code: 3,
+                rows: (&raw mut h.x).cast(),
+                ..StageRows::new(1, 3, h.rel.cast())
+            };
 
-        crate::f2::storage::common::pg_rs_call(h.rel, |eb| r.flush(eb));
-        let xn = h.x.n.max(0) as usize;
-        for i in 0..xn {
-            if h.x.full[i] {
-                let blk = bl_buf_blkno(h.x.buf[i]);
-                let at = fresh_idx(h, blk);
-                h.nfresh -= 1;
-                h.fresh[at] = h.fresh[h.nfresh as usize];
+            crate::f2::storage::common::pg_rs_call(h.rel, |eb| r.flush(eb));
+            let xn = h.x.n.max(0) as usize;
+            for i in 0..xn {
+                if h.x.full[i] {
+                    let blk = bl_buf_blkno(h.x.buf[i]);
+                    let at = fresh_idx(h, blk);
+                    h.nfresh -= 1;
+                    h.fresh[at] = h.fresh[h.nfresh as usize];
+                }
             }
-        }
-        let mut r2 = StageRows {
-            result_code: 4,
-            rows: (&raw mut h.x).cast(),
-            ..StageRows::new(1, 3, h.rel.cast())
-        };
+            let mut r2 = StageRows {
+                result_code: 4,
+                rows: (&raw mut h.x).cast(),
+                ..StageRows::new(1, 3, h.rel.cast())
+            };
 
-        crate::f2::storage::common::pg_rs_call(h.rel, |eb| r2.flush(eb));
-    }
-})
+            crate::f2::storage::common::pg_rs_call(h.rel, |eb| r2.flush(eb));
+        }
+    })
 }
 unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *const c_char {
     unsafe {

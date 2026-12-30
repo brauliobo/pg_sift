@@ -259,295 +259,302 @@ unsafe extern "C" fn walk_term_cb(
     info: *const SiftTermInfo,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    let w = arg.cast::<Walk>();
-    let mut eb = SiftErrBuf::default();
-    unsafe {
-        let seg = (*w).seg;
-        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch((*w).tcxt);
-        let mut shared: c_int = 0;
-        let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-        let tstr = core::str::from_utf8(tbytes).unwrap_or("");
-        if !sift_rs_walk_term_prefix(
-            (*w).prev.as_ptr(),
-            (*w).prevlen,
-            opt_slice(term.cast::<u8>(), len.max(0) as usize),
-            (*w).verify,
-            (*(*w).st).nterms % SIFT_DICT_BLOCK == 0,
-            &mut shared,
-        ) {
-            let pbytes = opt_slice((*w).prev.as_ptr(), (*w).prevlen.max(0) as usize);
-            let pstr = core::str::from_utf8(pbytes).unwrap_or("");
-            walk_corrupt_fmt(
-                seg,
-                format_args!("Dictionary term \"{tstr}\" follows \"{pstr}\"."),
+        let w = arg.cast::<Walk>();
+        let mut eb = SiftErrBuf::default();
+        unsafe {
+            let seg = (*w).seg;
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch((*w).tcxt);
+            let mut shared: c_int = 0;
+            let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
+            let tstr = core::str::from_utf8(tbytes).unwrap_or("");
+            if !sift_rs_walk_term_prefix(
+                (*w).prev.as_ptr(),
+                (*w).prevlen,
+                opt_slice(term.cast::<u8>(), len.max(0) as usize),
+                (*w).verify,
+                (*(*w).st).nterms % SIFT_DICT_BLOCK == 0,
+                &mut shared,
+            ) {
+                let pbytes = opt_slice((*w).prev.as_ptr(), (*w).prevlen.max(0) as usize);
+                let pstr = core::str::from_utf8(pbytes).unwrap_or("");
+                walk_corrupt_fmt(
+                    seg,
+                    format_args!("Dictionary term \"{tstr}\" follows \"{pstr}\"."),
+                );
+            }
+            sift_pg_base::guard::copy_opt(
+                term.cast::<u8>(),
+                (*w).prev.as_mut_ptr(),
+                len.max(0) as usize,
             );
-        }
-        sift_pg_base::guard::copy_opt(
-            term.cast::<u8>(),
-            (*w).prev.as_mut_ptr(),
-            len.max(0) as usize,
-        );
-        (*w).prevlen = len;
-        if u64::from((*info).df) > (*w).ndocs {
-            walk_corrupt_fmt(
-                seg,
-                format_args!(
-                    "Term \"{tstr}\" has df {} in a segment of {} docs.",
-                    (*info).df,
-                    (*w).ndocs
-                ),
-            );
-        }
-        if (*w).verify && (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
-            let expected = if ((*info).flags & SIFT_TERM_INLINE) != 0 {
-                -1
-            } else {
-                let s = (*w).nslots as i32;
-                (*w).nslots += 1;
-                s
-            };
-            if (*info).slot != expected {
+            (*w).prevlen = len;
+            if u64::from((*info).df) > (*w).ndocs {
                 walk_corrupt_fmt(
                     seg,
                     format_args!(
-                        "Term \"{tstr}\" has slot {}, expected {expected}.",
-                        (*info).slot
+                        "Term \"{tstr}\" has df {} in a segment of {} docs.",
+                        (*info).df,
+                        (*w).ndocs
                     ),
                 );
             }
-        }
-        let c = if (*w).verify {
-            sift_post_open_verified(&raw mut (*seg).sr, info, (*w).tcxt)
-        } else {
-            sift_post_open(&raw mut (*seg).sr, info, (*w).tcxt)
-        };
-        if (*w).verify {
-            sift_post_check(c);
-        }
-        let pr = if (*w).verify && ((*info).flags & SIFT_TERM_POS) != 0 {
-            sift_post_pos_reader(c.cast(), (*w).tcxt)
-        } else {
-            ptr::null_mut()
-        };
-        let mut nb: c_int = 0;
-        let b = sift_post_bounds(c, &mut nb);
-        let (mut ng, mut nrows) = (0u32, 0u32);
-        sift_post_group_stats(&*c, &mut ng, &mut nrows);
-        sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
-            ps: &mut (*(*w).st).parts,
-            packed: (*seg).fmt >= SIFT_SEGFMT_PACKED,
-            fmt64: (*seg).fmt >= SIFT_SEGFMT_F21,
-            shared,
-            len,
-            info: &*info,
-            ng,
-            nrows,
-            fmt11_bytes: sift_post_fmt11_bytes(&*c),
-        });
-        let mut bi: c_int = 0;
-        let (mut n, mut prev) = (0u32, 0u64);
-        let cur = sift_post_cursor(c);
-        let nf = if (*w).verify {
-            crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb))
-        } else {
-            0
-        };
-        loop {
-            let g = sift_next(cur);
-            if g.is_null() {
-                break;
-            }
-            let k = sift_grp_tids(g, ptr::null(), (*w).tids);
-            if k == 0 || n + k > (*info).df || ((*g).n != 0 && (*g).n != k) || (*g).base != n {
-                walk_corrupt_fmt(
-                    seg,
-                    format_args!("Term \"{tstr}\" decodes past its df {}.", (*info).df),
-                );
-            }
-            sift_post_group_tf(c, (*w).gtf);
-            if !b.is_null() {
-                while bi < nb && (*b.add(bi as usize)).gid < (*g).gid {
-                    bi += 1;
-                }
-            } else {
-                bi = sift_post_window_seek(c, bi as u32, (*g).gid) as i32;
-            }
-            let bound: *const CGroupBounds = if bi == nb {
-                ptr::null()
-            } else if !b.is_null() {
-                b.add(bi as usize)
-            } else {
-                sift_post_window_bound(c, bi as u32)
-            };
-            if bound.is_null() || (*bound).gid != (*g).gid {
-                walk_corrupt_fmt(
-                    seg,
-                    format_args!("Term \"{tstr}\" has no bound for SB {}.", (*g).gid),
-                );
-            }
-            let mut docs = ptr::null_mut();
-            check_r3(
-                sift_rs_r3_sbdocs_get(&mut (*w).dc, (*g).gid, &mut docs, &mut eb),
-                &eb,
-            );
-            let mut bad_idx = 0u32;
-            let bad_rc = sift_rs_walk_check_tids(
-                opt_slice((*w).tids, k as usize),
-                (*g).gid,
-                n,
-                prev,
-                &mut bad_idx,
-            );
-            if bad_rc == 1 {
-                let bt = *(*w).tids.add(bad_idx as usize);
-                walk_corrupt_fmt(
-                    seg,
-                    format_args!(
-                        "Posting ({},{}) of \"{tstr}\" lies in a group of SB {}.",
-                        (bt >> 16) as u32,
-                        (bt & 0xFFFF) as u32,
-                        (*g).gid
-                    ),
-                );
-            }
-            if bad_rc == 2 {
-                walk_corrupt_fmt(
-                    seg,
-                    format_args!("Postings of \"{tstr}\" are out of order."),
-                );
-            }
-            let first_b = *term.cast::<u8>();
-            let field_term = (*w).verify
-                && nf > 0
-                && first_b >= SIFT_FIELD_BASE
-                && first_b < SIFT_FIELD_BASE + (nf as u8);
-            let bdl = if field_term {
-                host_alloc_arr_checked::<u16>(pg_mcxt_current(), k as usize, false, false)
-            } else {
-                (*w).gdl
-            };
-            let avgdl = if field_term {
-                sift_seg_field_avgdl_ref(seg, c_int::from(first_b - SIFT_FIELD_BASE))
-            } else {
-                (*w).ref_s.avgdl
-            };
-            for j in 0..(k as usize) {
-                let (mut slot, mut dl_v) = (0u32, 0u16);
-                let tid = *(*w).tids.add(j);
-                check_r3(
-                    sift_rs_r3_sbdocs_raw(&mut (*w).dc, &*docs, tid, &mut slot, &mut dl_v, &mut eb),
-                    &eb,
-                );
-                *(*w).gdl.add(j) = dl_v;
-                if field_term {
-                    let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                    let _ = crate::query_api::checked_res(|eb| {
-                        seg_docs_next_rs(&mut *seg, (*g).gid, &mut dc, eb)
-                    });
-                    let f = c_int::from(first_b - SIFT_FIELD_BASE);
-                    let page = (((tid >> 16) as usize) & (SIFT_SB_PAGES - 1)) as i32;
-                    *bdl.add(j) = sift_seg_doc_field_dl(
-                        seg,
-                        &dc,
-                        page,
-                        ((tid & 0xFFFF) as i32) - 1,
-                        ptr::null(),
-                        0,
-                        f,
-                    );
-                }
-                if !pr.is_null() {
-                    check_record(
-                        &mut *(w),
-                        pr,
-                        term,
-                        len,
-                        n + (j as u32),
-                        tid,
-                        *(*w).gtf.add(j),
-                        *(*w).gdl.add(j),
-                    );
-                }
-            }
-            if (*w).verify {
-                let (mut b_idx, mut b_ub) = (0u32, 0u8);
-                if !sift_rs_walk_verify_group_bounds(
-                    (*w).ref_s.k1,
-                    (*w).ref_s.b,
-                    avgdl,
-                    (*w).tids,
-                    (*w).gtf,
-                    bdl,
-                    k,
-                    (*info).max_bound,
-                    (*bound).bound,
-                    (*bound).blk_bound.as_ptr(),
-                    &mut b_idx,
-                    &mut b_ub,
-                ) {
-                    let bt = *(*w).tids.add(b_idx as usize);
-                    let bslot = (((bt >> 16) as usize) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT;
+            if (*w).verify && (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
+                let expected = if ((*info).flags & SIFT_TERM_INLINE) != 0 {
+                    -1
+                } else {
+                    let s = (*w).nslots as i32;
+                    (*w).nslots += 1;
+                    s
+                };
+                if (*info).slot != expected {
                     walk_corrupt_fmt(
                         seg,
                         format_args!(
-                            "Posting ({},{}) of \"{tstr}\" (tf {}, dl {}, bound {b_ub}) exceeds its bounds {}/{}/{}.",
-                            (bt >> 16) as u32,
-                            (bt & 0xFFFF) as u32,
-                            *(*w).gtf.add(b_idx as usize),
-                            *(*w).gdl.add(b_idx as usize),
-                            (*info).max_bound,
-                            (*bound).bound,
-                            (*bound).blk_bound[bslot]
+                            "Term \"{tstr}\" has slot {}, expected {expected}.",
+                            (*info).slot
                         ),
                     );
                 }
             }
-            if field_term {
-                pg_pfree(bdl);
+            let c = if (*w).verify {
+                sift_post_open_verified(&raw mut (*seg).sr, info, (*w).tcxt)
+            } else {
+                sift_post_open(&raw mut (*seg).sr, info, (*w).tcxt)
+            };
+            if (*w).verify {
+                sift_post_check(c);
             }
-            prev = *(*w).tids.add((k - 1) as usize);
-            if (*w).visit.is_some() {
-                crate::host::unwrap_or_raise(pg_walk_visit_try(
-                    (*w).visit,
-                    (*w).arg,
-                    term,
-                    len,
-                    info,
-                    (*w).tids,
-                    (*w).gtf,
-                    (*w).gdl,
-                    k as i32,
-                ));
+            let pr = if (*w).verify && ((*info).flags & SIFT_TERM_POS) != 0 {
+                sift_post_pos_reader(c.cast(), (*w).tcxt)
+            } else {
+                ptr::null_mut()
+            };
+            let mut nb: c_int = 0;
+            let b = sift_post_bounds(c, &mut nb);
+            let (mut ng, mut nrows) = (0u32, 0u32);
+            sift_post_group_stats(&*c, &mut ng, &mut nrows);
+            sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
+                ps: &mut (*(*w).st).parts,
+                packed: (*seg).fmt >= SIFT_SEGFMT_PACKED,
+                fmt64: (*seg).fmt >= SIFT_SEGFMT_F21,
+                shared,
+                len,
+                info: &*info,
+                ng,
+                nrows,
+                fmt11_bytes: sift_post_fmt11_bytes(&*c),
+            });
+            let mut bi: c_int = 0;
+            let (mut n, mut prev) = (0u32, 0u64);
+            let cur = sift_post_cursor(c);
+            let nf = if (*w).verify {
+                crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb))
+            } else {
+                0
+            };
+            loop {
+                let g = sift_next(cur);
+                if g.is_null() {
+                    break;
+                }
+                let k = sift_grp_tids(g, ptr::null(), (*w).tids);
+                if k == 0 || n + k > (*info).df || ((*g).n != 0 && (*g).n != k) || (*g).base != n {
+                    walk_corrupt_fmt(
+                        seg,
+                        format_args!("Term \"{tstr}\" decodes past its df {}.", (*info).df),
+                    );
+                }
+                sift_post_group_tf(c, (*w).gtf);
+                if !b.is_null() {
+                    while bi < nb && (*b.add(bi as usize)).gid < (*g).gid {
+                        bi += 1;
+                    }
+                } else {
+                    bi = sift_post_window_seek(c, bi as u32, (*g).gid) as i32;
+                }
+                let bound: *const CGroupBounds = if bi == nb {
+                    ptr::null()
+                } else if !b.is_null() {
+                    b.add(bi as usize)
+                } else {
+                    sift_post_window_bound(c, bi as u32)
+                };
+                if bound.is_null() || (*bound).gid != (*g).gid {
+                    walk_corrupt_fmt(
+                        seg,
+                        format_args!("Term \"{tstr}\" has no bound for SB {}.", (*g).gid),
+                    );
+                }
+                let mut docs = ptr::null_mut();
+                check_r3(
+                    sift_rs_r3_sbdocs_get(&mut (*w).dc, (*g).gid, &mut docs, &mut eb),
+                    &eb,
+                );
+                let mut bad_idx = 0u32;
+                let bad_rc = sift_rs_walk_check_tids(
+                    opt_slice((*w).tids, k as usize),
+                    (*g).gid,
+                    n,
+                    prev,
+                    &mut bad_idx,
+                );
+                if bad_rc == 1 {
+                    let bt = *(*w).tids.add(bad_idx as usize);
+                    walk_corrupt_fmt(
+                        seg,
+                        format_args!(
+                            "Posting ({},{}) of \"{tstr}\" lies in a group of SB {}.",
+                            (bt >> 16) as u32,
+                            (bt & 0xFFFF) as u32,
+                            (*g).gid
+                        ),
+                    );
+                }
+                if bad_rc == 2 {
+                    walk_corrupt_fmt(
+                        seg,
+                        format_args!("Postings of \"{tstr}\" are out of order."),
+                    );
+                }
+                let first_b = *term.cast::<u8>();
+                let field_term = (*w).verify
+                    && nf > 0
+                    && first_b >= SIFT_FIELD_BASE
+                    && first_b < SIFT_FIELD_BASE + (nf as u8);
+                let bdl = if field_term {
+                    host_alloc_arr_checked::<u16>(pg_mcxt_current(), k as usize, false, false)
+                } else {
+                    (*w).gdl
+                };
+                let avgdl = if field_term {
+                    sift_seg_field_avgdl_ref(seg, c_int::from(first_b - SIFT_FIELD_BASE))
+                } else {
+                    (*w).ref_s.avgdl
+                };
+                for j in 0..(k as usize) {
+                    let (mut slot, mut dl_v) = (0u32, 0u16);
+                    let tid = *(*w).tids.add(j);
+                    check_r3(
+                        sift_rs_r3_sbdocs_raw(
+                            &mut (*w).dc,
+                            &*docs,
+                            tid,
+                            &mut slot,
+                            &mut dl_v,
+                            &mut eb,
+                        ),
+                        &eb,
+                    );
+                    *(*w).gdl.add(j) = dl_v;
+                    if field_term {
+                        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+                        let _ = crate::query_api::checked_res(|eb| {
+                            seg_docs_next_rs(&mut *seg, (*g).gid, &mut dc, eb)
+                        });
+                        let f = c_int::from(first_b - SIFT_FIELD_BASE);
+                        let page = (((tid >> 16) as usize) & (SIFT_SB_PAGES - 1)) as i32;
+                        *bdl.add(j) = sift_seg_doc_field_dl(
+                            seg,
+                            &dc,
+                            page,
+                            ((tid & 0xFFFF) as i32) - 1,
+                            ptr::null(),
+                            0,
+                            f,
+                        );
+                    }
+                    if !pr.is_null() {
+                        check_record(
+                            &mut *(w),
+                            pr,
+                            term,
+                            len,
+                            n + (j as u32),
+                            tid,
+                            *(*w).gtf.add(j),
+                            *(*w).gdl.add(j),
+                        );
+                    }
+                }
+                if (*w).verify {
+                    let (mut b_idx, mut b_ub) = (0u32, 0u8);
+                    if !sift_rs_walk_verify_group_bounds(
+                        (*w).ref_s.k1,
+                        (*w).ref_s.b,
+                        avgdl,
+                        (*w).tids,
+                        (*w).gtf,
+                        bdl,
+                        k,
+                        (*info).max_bound,
+                        (*bound).bound,
+                        (*bound).blk_bound.as_ptr(),
+                        &mut b_idx,
+                        &mut b_ub,
+                    ) {
+                        let bt = *(*w).tids.add(b_idx as usize);
+                        let bslot = (((bt >> 16) as usize) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT;
+                        walk_corrupt_fmt(
+                            seg,
+                            format_args!(
+                                "Posting ({},{}) of \"{tstr}\" (tf {}, dl {}, bound {b_ub}) exceeds its bounds {}/{}/{}.",
+                                (bt >> 16) as u32,
+                                (bt & 0xFFFF) as u32,
+                                *(*w).gtf.add(b_idx as usize),
+                                *(*w).gdl.add(b_idx as usize),
+                                (*info).max_bound,
+                                (*bound).bound,
+                                (*bound).blk_bound[bslot]
+                            ),
+                        );
+                    }
+                }
+                if field_term {
+                    pg_pfree(bdl);
+                }
+                prev = *(*w).tids.add((k - 1) as usize);
+                if (*w).visit.is_some() {
+                    crate::host::unwrap_or_raise(pg_walk_visit_try(
+                        (*w).visit,
+                        (*w).arg,
+                        term,
+                        len,
+                        info,
+                        (*w).tids,
+                        (*w).gtf,
+                        (*w).gdl,
+                        k as i32,
+                    ));
+                }
+                n += k;
             }
-            n += k;
-        }
-        if n != (*info).df {
-            walk_corrupt_fmt(
-                seg,
-                format_args!("Term \"{tstr}\" has {n} postings, df {}.", (*info).df),
-            );
-        }
-        if !pr.is_null() {
-            let rest = sift_post_pos_rest(pr);
-            if rest != 0 {
+            if n != (*info).df {
                 walk_corrupt_fmt(
                     seg,
-                    format_args!(
-                        "Term \"{tstr}\" has {rest} bytes of positions after its {} postings.",
-                        (*info).df
-                    ),
+                    format_args!("Term \"{tstr}\" has {n} postings, df {}.", (*info).df),
                 );
             }
+            if !pr.is_null() {
+                let rest = sift_post_pos_rest(pr);
+                if rest != 0 {
+                    walk_corrupt_fmt(
+                        seg,
+                        format_args!(
+                            "Term \"{tstr}\" has {rest} bytes of positions after its {} postings.",
+                            (*info).df
+                        ),
+                    );
+                }
+            }
+            let cls_i = sift_rs_df_class((*info).df.max(1)) as usize;
+            sift_rs_walk_account_df_class(&mut (*(*w).st).cls[cls_i], n, &*info);
+            (*(*w).st).nterms += 1;
+            (*(*w).st).postings += u64::from(n);
+            drop(_old_mcxt);
+            pg_mcxt_reset((*w).tcxt);
+            true
         }
-        let cls_i = sift_rs_df_class((*info).df.max(1)) as usize;
-        sift_rs_walk_account_df_class(&mut (*(*w).st).cls[cls_i], n, &*info);
-        (*(*w).st).nterms += 1;
-        (*(*w).st).postings += u64::from(n);
-        drop(_old_mcxt);
-        pg_mcxt_reset((*w).tcxt);
-        true
-    }
-})
+    })
 }
 pub unsafe extern "C" fn sift_seg_walk(
     seg: *mut CSiftSegment,

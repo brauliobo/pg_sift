@@ -42,43 +42,43 @@ unsafe extern "C" fn test_emit_post_cb(
     n: c_int,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let po = &mut *arg.cast::<PostEmitArg>();
-        if po.err.is_some() {
-            return;
-        }
-        let mut tbuf = [0u8; 256];
-        let tl = (len.max(0) as usize).min(255);
-        sift_pg_base::guard::copy_opt(term.cast::<u8>(), tbuf.as_mut_ptr(), tl);
-        tbuf[tl] = 0;
-        let (ks, ts, ds) = (
-            opt_slice(keys, n.max(0) as usize),
-            opt_slice(tfs, n.max(0) as usize),
-            opt_slice(dls, n.max(0) as usize),
-        );
-        const TEST_EMIT_POST_CB_KINDS: [u8; 5] = [COL_I64, COL_CSTR, COL_RAW, COL_I32, COL_I32];
-        let nulls = [false; 5];
-        for i in 0..ks.len() {
-            let blk = (ks[i] >> 16) as u32;
-            let tid = CItemPointerData {
-                bi_hi: (blk >> 16) as u16,
-                bi_lo: blk as u16,
-                ip_posid: (ks[i] & 0xFFFF) as u16,
-            };
-            let vals = [
-                po.seg_gen,
-                tbuf.as_ptr() as usize as u64,
-                (&raw const tid) as usize as u64,
-                u64::from(ts[i]),
-                u64::from(ds[i]),
-            ];
-            if let Err(e) = pg_emit_row(po.fcinfo, &TEST_EMIT_POST_CB_KINDS, &vals, &nulls) {
-                po.err = Some(e);
+        unsafe {
+            let po = &mut *arg.cast::<PostEmitArg>();
+            if po.err.is_some() {
                 return;
             }
+            let mut tbuf = [0u8; 256];
+            let tl = (len.max(0) as usize).min(255);
+            sift_pg_base::guard::copy_opt(term.cast::<u8>(), tbuf.as_mut_ptr(), tl);
+            tbuf[tl] = 0;
+            let (ks, ts, ds) = (
+                opt_slice(keys, n.max(0) as usize),
+                opt_slice(tfs, n.max(0) as usize),
+                opt_slice(dls, n.max(0) as usize),
+            );
+            const TEST_EMIT_POST_CB_KINDS: [u8; 5] = [COL_I64, COL_CSTR, COL_RAW, COL_I32, COL_I32];
+            let nulls = [false; 5];
+            for i in 0..ks.len() {
+                let blk = (ks[i] >> 16) as u32;
+                let tid = CItemPointerData {
+                    bi_hi: (blk >> 16) as u16,
+                    bi_lo: blk as u16,
+                    ip_posid: (ks[i] & 0xFFFF) as u16,
+                };
+                let vals = [
+                    po.seg_gen,
+                    tbuf.as_ptr() as usize as u64,
+                    (&raw const tid) as usize as u64,
+                    u64::from(ts[i]),
+                    u64::from(ds[i]),
+                ];
+                if let Err(e) = pg_emit_row(po.fcinfo, &TEST_EMIT_POST_CB_KINDS, &vals, &nulls) {
+                    po.err = Some(e);
+                    return;
+                }
+            }
         }
-    }
-})
+    })
 }
 pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {

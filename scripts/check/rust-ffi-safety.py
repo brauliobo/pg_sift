@@ -9,9 +9,11 @@ Hard ratchet gates (default mode exits 1 on any violation):
   (h)-(q) Zero mem::zeroed, literal .byte_add/.byte_offset, Vec::set_len, unaligned int/float
           cast derefs, Drop across PG diverge, get_unchecked, MaybeUninit::assume_init*,
           ptr::write_bytes, aligned ptr::read/write on .cast::<T>(), and raw slice::from_raw_parts.
-  (r)-(v) Ratcheted copy_nonoverlapping outside guard.rs, zero unguarded CStr::from_ptr,
-          ratcheted raw mcxt_switch/MemoryContextSwitchTo, ratcheted while lo < hi bsearch,
+  (r)-(v) Zero copy_nonoverlapping outside guard.rs, zero unguarded CStr::from_ptr,
+          ratcheted raw mcxt_switch/MemoryContextSwitchTo, zero while lo < hi bsearch,
           and zero banned C string fns (sprintf/strcpy/strcat/gets) in postgres/.
+  (w)-(z) Zero Box::from_raw outside guard.rs, zero inline opt_slice(.cast::<T>()),
+          zero manual bms_next(_member), and zero lcall! macro invocations.
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline]
 """
@@ -84,7 +86,7 @@ def print_audit(gates, audit, elapsed):
     for fl, cnt in Counter(x["file"] for x in i_exp).most_common(12):
         print(f"    {cnt:4d}  {fl}")
 
-    print("\n=== rust-ffi-safety: Memory-Safety Hardening Gates (h-v) ===")
+    print("\n=== rust-ffi-safety: Memory-Safety Hardening Gates (h-z) ===")
     ms_labels = [
         ("mem_zeroed", "(h) mem::zeroed"),
         ("literal_byte_add", "(i) literal .byte_add/.byte_offset"),
@@ -101,6 +103,10 @@ def print_audit(gates, audit, elapsed):
         ("raw_mcxt_switch", "(t) raw mcxt_switch/MemoryContextSwitchTo outside mcxt.rs"),
         ("while_bsearch", "(u) hand-rolled while lo < hi bsearch"),
         ("banned_c_str_fn", "(v) banned C string fns in postgres/"),
+        ("box_from_raw", "(w) raw Box::from_raw outside guard.rs"),
+        ("opt_slice_cast_gt1", "(x) inline opt_slice(.cast::<T>()) with align > 1"),
+        ("manual_bms_next", "(y) manual bms_next(_member) iteration"),
+        ("lcall_macro", "(z) deleted lcall! macro"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -336,7 +342,40 @@ def run_selftest():
         assert len(audit["while_bsearch"]) == 1, f"expected 1 while_bsearch, got {audit['while_bsearch']}"
         assert len(audit["banned_c_str_fn"]) == 4, f"expected 4 banned_c_str_fn, got {audit['banned_c_str_fn']}"
 
-    print("rust-ffi-safety: selftest passed (gates a-v)")
+        # (w)-(z) negative (allowed) and positive (caught) cases
+        (root / "rust/crates/sift-pg-base/src/guard.rs").write_text(
+            "pub unsafe fn take_box<T>(p: *mut T) -> Box<T> { Box::from_raw(p) }\n",
+            encoding="utf-8",
+        )
+        (root / "rust/crates/sift-pg-base/src/pg/ast.rs").write_text(
+            "pub unsafe fn iter_bms(b: *const u8) -> i32 { bms_next_member(b, -1) }\n",
+            encoding="utf-8",
+        )
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn allowed_wz(p: *const u8) {\n"
+            "    let _ = opt_slice(p.cast::<u8>(), 4);\n"
+            "    let _ = opt_slice(p.cast::<bool>(), 4);\n"
+            "    let q: *const u32 = p.cast(); let _ = opt_slice(q, 1);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("box_from_raw", "opt_slice_cast_gt1", "manual_bms_next", "lcall_macro"):
+            assert not audit[k], f"false positive in {k}: {audit[k]}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn bad_wz(p: *mut u8) {\n"
+            "    let _ = Box::from_raw(p);\n"
+            "    let _ = opt_slice(p.cast::<u32>(), 2);\n"
+            "    let _ = bms_next_member(p, -1);\n"
+            "    let _ = lcall!(err, x);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("box_from_raw", "opt_slice_cast_gt1", "manual_bms_next", "lcall_macro"):
+            assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
+
+    print("rust-ffi-safety: selftest passed (gates a-z)")
     return 0
 
 
@@ -387,6 +426,8 @@ def main():
             ("raw_from_raw_parts", "q_raw_slice"), ("raw_copy_nonoverlapping", "r_copy"),
             ("unguarded_cstr_from_ptr", "s_cstr"), ("raw_mcxt_switch", "t_mcxt"),
             ("while_bsearch", "u_bsearch"), ("banned_c_str_fn", "v_cstr_fn"),
+            ("box_from_raw", "w_box_raw"), ("opt_slice_cast_gt1", "x_opt_cast"),
+            ("manual_bms_next", "y_bms"), ("lcall_macro", "z_lcall"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

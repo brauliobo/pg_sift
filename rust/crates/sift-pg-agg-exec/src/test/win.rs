@@ -76,112 +76,112 @@ struct WinSrcState {
 }
 unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let s = &mut *p.cast::<WinSrcState>();
-        let len = if s.granule != 0 { s.granule } else { s.batch };
-        if s.pos >= s.n {
-            return false;
-        }
-        let n = len.min(s.n - s.pos);
-        s.pvalid.fill(0);
-        s.ovalid.fill(0);
-        s.avalid.fill(0);
-        s.afvalid.fill(0);
-        s.mask.fill(0);
-        for i in 0..n {
-            let r = s.pos + i;
-            s.p32[i] = s.part[r] as i32;
-            s.o32[i] = s.ord[r] as i32;
-            s.p64[i] = if s.keys_i32 {
-                s.p32[i] as i64
+        unsafe {
+            let s = &mut *p.cast::<WinSrcState>();
+            let len = if s.granule != 0 { s.granule } else { s.batch };
+            if s.pos >= s.n {
+                return false;
+            }
+            let n = len.min(s.n - s.pos);
+            s.pvalid.fill(0);
+            s.ovalid.fill(0);
+            s.avalid.fill(0);
+            s.afvalid.fill(0);
+            s.mask.fill(0);
+            for i in 0..n {
+                let r = s.pos + i;
+                s.p32[i] = s.part[r] as i32;
+                s.o32[i] = s.ord[r] as i32;
+                s.p64[i] = if s.keys_i32 {
+                    s.p32[i] as i64
+                } else {
+                    s.part[r]
+                };
+                s.o64[i] = if s.keys_i32 {
+                    s.o32[i] as i64
+                } else {
+                    s.ord[r]
+                };
+                s.a64[i] = s.arg[r];
+                s.f64v[i] = s.argf[r];
+                if !s.pn[r] {
+                    s.pvalid[i >> 6] |= 1u64 << (i & 63);
+                }
+                if !s.on[r] {
+                    s.ovalid[i >> 6] |= 1u64 << (i & 63);
+                }
+                if !s.an[r] {
+                    s.avalid[i >> 6] |= 1u64 << (i & 63);
+                }
+                if !s.afn[r] {
+                    s.afvalid[i >> 6] |= 1u64 << (i & 63);
+                }
+                let active = s.act.as_ref().map_or(true, |a| a[r]);
+                if active {
+                    s.mask[i >> 6] |= 1u64 << (i & 63);
+                }
+                s.tag[i] = r as u64;
+            }
+            s.pv.len = n as u16;
+            s.ov.len = n as u16;
+            s.av.len = n as u16;
+            s.afv.len = n as u16;
+            s.pv.data = if s.keys_i32 {
+                s.p32.as_mut_ptr().cast()
             } else {
-                s.part[r]
+                s.p64.as_mut_ptr().cast()
             };
-            s.o64[i] = if s.keys_i32 {
-                s.o32[i] as i64
+            s.ov.data = if s.keys_i32 {
+                s.o32.as_mut_ptr().cast()
             } else {
-                s.ord[r]
+                s.o64.as_mut_ptr().cast()
             };
-            s.a64[i] = s.arg[r];
-            s.f64v[i] = s.argf[r];
-            if !s.pn[r] {
-                s.pvalid[i >> 6] |= 1u64 << (i & 63);
+            s.av.data = s.a64.as_mut_ptr().cast();
+            s.afv.data = s.f64v.as_mut_ptr().cast();
+            s.pv.valid = s.pvalid.as_mut_ptr();
+            s.ov.valid = s.ovalid.as_mut_ptr();
+            s.av.valid = s.avalid.as_mut_ptr();
+            s.afv.valid = s.afvalid.as_mut_ptr();
+            let b = &mut *out;
+            b.n = n as u16;
+            *b.part = &s.pv;
+            *b.ord = &s.ov;
+            for (f, &(u0, u1)) in s.use_arg.iter().enumerate() {
+                *b.arg.add(f) = if u0 {
+                    &s.av
+                } else if u1 {
+                    &s.afv
+                } else {
+                    ptr::null()
+                };
             }
-            if !s.on[r] {
-                s.ovalid[i >> 6] |= 1u64 << (i & 63);
+            b.tag = s.tag.as_ptr();
+            b.mask = s.mask.as_ptr();
+            s.pos += n;
+            if s.granule != 0 {
+                s.granules_read += 1;
             }
-            if !s.an[r] {
-                s.avalid[i >> 6] |= 1u64 << (i & 63);
-            }
-            if !s.afn[r] {
-                s.afvalid[i >> 6] |= 1u64 << (i & 63);
-            }
-            let active = s.act.as_ref().map_or(true, |a| a[r]);
-            if active {
-                s.mask[i >> 6] |= 1u64 << (i & 63);
-            }
-            s.tag[i] = r as u64;
+            true
         }
-        s.pv.len = n as u16;
-        s.ov.len = n as u16;
-        s.av.len = n as u16;
-        s.afv.len = n as u16;
-        s.pv.data = if s.keys_i32 {
-            s.p32.as_mut_ptr().cast()
-        } else {
-            s.p64.as_mut_ptr().cast()
-        };
-        s.ov.data = if s.keys_i32 {
-            s.o32.as_mut_ptr().cast()
-        } else {
-            s.o64.as_mut_ptr().cast()
-        };
-        s.av.data = s.a64.as_mut_ptr().cast();
-        s.afv.data = s.f64v.as_mut_ptr().cast();
-        s.pv.valid = s.pvalid.as_mut_ptr();
-        s.ov.valid = s.ovalid.as_mut_ptr();
-        s.av.valid = s.avalid.as_mut_ptr();
-        s.afv.valid = s.afvalid.as_mut_ptr();
-        let b = &mut *out;
-        b.n = n as u16;
-        *b.part = &s.pv;
-        *b.ord = &s.ov;
-        for (f, &(u0, u1)) in s.use_arg.iter().enumerate() {
-            *b.arg.add(f) = if u0 {
-                &s.av
-            } else if u1 {
-                &s.afv
-            } else {
-                ptr::null()
-            };
-        }
-        b.tag = s.tag.as_ptr();
-        b.mask = s.mask.as_ptr();
-        s.pos += n;
-        if s.granule != 0 {
-            s.granules_read += 1;
-        }
-        true
-    }
-})
+    })
 }
 unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nulls: *const bool) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let s = &mut *p.cast::<WinSrcState>();
-        if s.granule == 0 || *part_nulls {
-            return;
-        }
-        let pk = *part_key;
-        while s.pos < s.n {
-            let g = s.pos / s.granule;
-            if s.pk_has_null[g] || s.pk_min[g] != pk || s.pk_max[g] != pk {
-                break;
+        unsafe {
+            let s = &mut *p.cast::<WinSrcState>();
+            if s.granule == 0 || *part_nulls {
+                return;
             }
-            s.pos = s.n.min((g + 1) * s.granule);
+            let pk = *part_key;
+            while s.pos < s.n {
+                let g = s.pos / s.granule;
+                if s.pk_has_null[g] || s.pk_min[g] != pk || s.pk_max[g] != pk {
+                    break;
+                }
+                s.pos = s.n.min((g + 1) * s.granule);
+            }
         }
-    }
-})
+    })
 }
 struct WinEmitCtx {
     rsi: *mut sift_abi::handles::ReturnSetInfo,
@@ -237,47 +237,47 @@ fn fmt_win_val(f: &CSiftWinFuncSpec, v: CSiftWinVal) -> TestResult<String> {
 }
 unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let ctx = &mut *arg.cast::<WinEmitCtx>();
-        if ctx.failed {
-            return;
-        }
-        let nf = ctx.funcs.len();
-        let (tag, part_idx, res_base, null_base) = {
-            let base = row_ptr;
-            let tag = ptr::read_unaligned(base.cast::<u64>());
-            let part_idx = ptr::read_unaligned(base.add(8).cast::<u64>());
-            let res_base = base.add(16).cast::<CSiftWinVal>();
-            let null_base = res_base.add(nf).cast::<bool>();
-            (tag, part_idx, res_base, null_base)
-        };
-        let mut strs: Vec<Option<String>> = Vec::with_capacity(nf);
-        for (f, &isnull) in sift_pg_base::guard::opt_slice(null_base, nf)
-            .iter()
-            .enumerate()
-        {
-            if isnull {
-                strs.push(None);
-            } else {
-                let v = *res_base.add(f);
-                match fmt_win_val(&ctx.funcs[f], v) {
-                    Ok(s) => strs.push(Some(s)),
-                    Err(_) => {
-                        ctx.failed = true;
-                        return;
+        unsafe {
+            let ctx = &mut *arg.cast::<WinEmitCtx>();
+            if ctx.failed {
+                return;
+            }
+            let nf = ctx.funcs.len();
+            let (tag, part_idx, res_base, null_base) = {
+                let base = row_ptr;
+                let tag = ptr::read_unaligned(base.cast::<u64>());
+                let part_idx = ptr::read_unaligned(base.add(8).cast::<u64>());
+                let res_base = base.add(16).cast::<CSiftWinVal>();
+                let null_base = res_base.add(nf).cast::<bool>();
+                (tag, part_idx, res_base, null_base)
+            };
+            let mut strs: Vec<Option<String>> = Vec::with_capacity(nf);
+            for (f, &isnull) in sift_pg_base::guard::opt_slice(null_base, nf)
+                .iter()
+                .enumerate()
+            {
+                if isnull {
+                    strs.push(None);
+                } else {
+                    let v = *res_base.add(f);
+                    match fmt_win_val(&ctx.funcs[f], v) {
+                        Ok(s) => strs.push(Some(s)),
+                        Err(_) => {
+                            ctx.failed = true;
+                            return;
+                        }
                     }
                 }
             }
+            let Ok(arr_d) = make_text_array(&strs) else {
+                ctx.failed = true;
+                return;
+            };
+            if srf_put(ctx.rsi, &[tag, part_idx, arr_d], &[false, false, false]).is_err() {
+                ctx.failed = true;
+            }
         }
-        let Ok(arr_d) = make_text_array(&strs) else {
-            ctx.failed = true;
-            return;
-        };
-        if srf_put(ctx.rsi, &[tag, part_idx, arr_d], &[false, false, false]).is_err() {
-            ctx.failed = true;
-        }
-    }
-})
+    })
 }
 fn parse_win_func(text: &str) -> TestResult<(CSiftWinFuncSpec, bool, bool)> {
     let toks: Vec<&str> = text.split(':').take(6).collect();

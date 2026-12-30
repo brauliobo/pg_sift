@@ -2,9 +2,9 @@ use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
     copy_predicate, copy_relname, has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth,
-    pg_plan_rel_info, pg_rel_info, pp_agg_pgexpr_vars, pp_derived_plan_base_oid,
-    pp_index_close, pp_index_open, pp_lookup_relid, sift_pg_pp_collect_query_rels,
-    sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_schema,
+    pg_plan_rel_info, pg_rel_info, pp_agg_pgexpr_vars, pp_derived_plan_base_oid, pp_index_close,
+    pp_index_open, pp_lookup_relid, sift_pg_pp_collect_query_rels, sift_pg_pp_node_view,
+    sift_pg_pp_note_stat, sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};

@@ -123,55 +123,55 @@ unsafe extern "C" fn store_gf_load_whole(
     bytes: *mut u64,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let gf = &*(ctx.cast::<StoreGranFilter>());
-        let (r, s, gb) = (&*(*gf.p).r, &*(*gf.p).s, &*gf.gb);
-        let o = &*s.o;
-        let np = o.npreds.max(0) as usize;
-        let chunks_base = gb.view.hdr.add(1).cast::<CSiftChunkRef>();
-        let phys_preds = sift_pg_base::guard::opt_slice(r.phys_preds, np);
-        let decided = sift_pg_base::guard::opt_slice(r.decided, np);
-        let exceptions = sift_pg_base::guard::opt_slice(r.exceptions, np);
-        let cf_ok = sift_pg_base::guard::opt_slice(r.cf_ok, np);
-        let cands: Vec<PredChunkCand> = (0..np)
-            .map(|k| {
-                let pcol = phys_preds[k].col;
-                let c = pcol + 1;
-                let already = !gb.chunk_slices.is_null()
-                    && pcol >= 0
-                    && !(*gb.chunk_slices.add(c as usize)).is_null();
-                if !decided[k] && !exceptions[k] && cf_ok[k] && pcol >= 0 && !already {
-                    let cref = &*chunks_base.add(c as usize);
-                    PredChunkCand {
-                        chunk_idx: c,
-                        off: cref.off,
-                        len: cref.len,
-                        eligible: true,
+        unsafe {
+            let gf = &*(ctx.cast::<StoreGranFilter>());
+            let (r, s, gb) = (&*(*gf.p).r, &*(*gf.p).s, &*gf.gb);
+            let o = &*s.o;
+            let np = o.npreds.max(0) as usize;
+            let chunks_base = gb.view.hdr.add(1).cast::<CSiftChunkRef>();
+            let phys_preds = sift_pg_base::guard::opt_slice(r.phys_preds, np);
+            let decided = sift_pg_base::guard::opt_slice(r.decided, np);
+            let exceptions = sift_pg_base::guard::opt_slice(r.exceptions, np);
+            let cf_ok = sift_pg_base::guard::opt_slice(r.cf_ok, np);
+            let cands: Vec<PredChunkCand> = (0..np)
+                .map(|k| {
+                    let pcol = phys_preds[k].col;
+                    let c = pcol + 1;
+                    let already = !gb.chunk_slices.is_null()
+                        && pcol >= 0
+                        && !(*gb.chunk_slices.add(c as usize)).is_null();
+                    if !decided[k] && !exceptions[k] && cf_ok[k] && pcol >= 0 && !already {
+                        let cref = &*chunks_base.add(c as usize);
+                        PredChunkCand {
+                            chunk_idx: c,
+                            off: cref.off,
+                            len: cref.len,
+                            eligible: true,
+                        }
+                    } else {
+                        PredChunkCand {
+                            chunk_idx: 0,
+                            off: 0,
+                            len: 0,
+                            eligible: false,
+                        }
                     }
-                } else {
-                    PredChunkCand {
-                        chunk_idx: 0,
-                        off: 0,
-                        len: 0,
-                        eligible: false,
-                    }
-                }
-            })
-            .collect();
-        let Some(want) = plan_whole_granule_chunks(&cands, gb.gran_base, gb.prefix_len, dense)
-        else {
-            return false;
-        };
-        if want.is_empty() {
-            return false;
+                })
+                .collect();
+            let Some(want) = plan_whole_granule_chunks(&cands, gb.gran_base, gb.prefix_len, dense)
+            else {
+                return false;
+            };
+            if want.is_empty() {
+                return false;
+            }
+            let Ok(nbytes) = pg_gbuf_ensure_chunks(o.rel, gf.gb, &want) else {
+                return false;
+            };
+            bytes.write(nbytes);
+            true
         }
-        let Ok(nbytes) = pg_gbuf_ensure_chunks(o.rel, gf.gb, &want) else {
-            return false;
-        };
-        bytes.write(nbytes);
-        true
-    }
-})
+    })
 }
 unsafe extern "C" fn store_gf_runnable(ctx: *mut c_void, _g: u32, slot: c_int) -> bool {
     unsafe {

@@ -107,25 +107,25 @@ unsafe extern "C" fn tier3_emit_cb(arg: *mut c_void, gid: u32, count: u64) {
 }
 unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut mask: u64) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let c = &*arg.cast::<DrainCtx>();
-        let st = if (*c.set).nk == 0 {
-            (*c.set).plain.cast::<u8>()
-        } else if !c.by_gid.is_null() {
-            sift_ht_ext_ptr(&(*c.set).ht, *c.by_gid.add(gid as usize))
-        } else {
-            let ht = &(*c.set).ht;
-            ht.ext_slab.add((gid as usize) * (ht.ext_stride as usize))
-        };
-        while mask != 0 {
-            let bit = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            let agg_i = (*c.fg).aggs[bit] as usize;
-            let acc = st.add(*(*c.g).off.add(agg_i) as usize).cast::<CAggAcc>();
-            (*acc).v0 = (*acc).v0.wrapping_add(1);
+        unsafe {
+            let c = &*arg.cast::<DrainCtx>();
+            let st = if (*c.set).nk == 0 {
+                (*c.set).plain.cast::<u8>()
+            } else if !c.by_gid.is_null() {
+                sift_ht_ext_ptr(&(*c.set).ht, *c.by_gid.add(gid as usize))
+            } else {
+                let ht = &(*c.set).ht;
+                ht.ext_slab.add((gid as usize) * (ht.ext_stride as usize))
+            };
+            while mask != 0 {
+                let bit = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let agg_i = (*c.fg).aggs[bit] as usize;
+                let acc = st.add(*(*c.g).off.add(agg_i) as usize).cast::<CAggAcc>();
+                (*acc).v0 = (*acc).v0.wrapping_add(1);
+            }
         }
-    }
-})
+    })
 }
 unsafe fn ensure_fused_spill(
     g: *mut CSiftAggGroup,
@@ -223,48 +223,53 @@ unsafe extern "C" fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, 
 }
 unsafe extern "C" fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut mask: u64) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let c = &mut *arg.cast::<DrainCtx>();
-        if !c.st.is_ok() {
-            return;
-        }
-        let s = if !c.by_gid.is_null() {
-            *c.by_gid.add(gid as usize)
-        } else {
-            ptr::null()
-        };
-        if let Some(fp) = (*c.g).dist_fused_put {
-            let set_idx = c.set.offset_from((*c.g).set) as u32;
-            let f_idx = c.fg.offset_from((*c.g).fused_plan) as u32;
-            c.st = super::direct::try_pg(|| {
-                fp((*c.g).dist_arg, set_idx, f_idx, s, val, mask);
-            });
-            return;
-        }
-        while mask != 0 {
-            let bit = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            let dslot = (*c.fg).dslots[bit];
-            if (*c.set).nk == 0 {
-                sift_dkey_reset(&mut *c.k);
-                let st = crate::distinct::key::integer(&mut *c.k, val as i64);
-                if !st.is_ok() {
-                    c.st = st;
-                    return;
-                }
-                c.st =
-                    crate::leaf::dist::try_call_dist_put(c.g, c.set, dslot, (*c.k).buf, (*c.k).len);
-            } else {
-                c.st = crate::leaf::dist_rows::group_dist_add_pair(
-                    c.g, c.set, dslot, c.k, s, val as i64,
-                );
-            }
+        unsafe {
+            let c = &mut *arg.cast::<DrainCtx>();
             if !c.st.is_ok() {
                 return;
             }
+            let s = if !c.by_gid.is_null() {
+                *c.by_gid.add(gid as usize)
+            } else {
+                ptr::null()
+            };
+            if let Some(fp) = (*c.g).dist_fused_put {
+                let set_idx = c.set.offset_from((*c.g).set) as u32;
+                let f_idx = c.fg.offset_from((*c.g).fused_plan) as u32;
+                c.st = super::direct::try_pg(|| {
+                    fp((*c.g).dist_arg, set_idx, f_idx, s, val, mask);
+                });
+                return;
+            }
+            while mask != 0 {
+                let bit = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let dslot = (*c.fg).dslots[bit];
+                if (*c.set).nk == 0 {
+                    sift_dkey_reset(&mut *c.k);
+                    let st = crate::distinct::key::integer(&mut *c.k, val as i64);
+                    if !st.is_ok() {
+                        c.st = st;
+                        return;
+                    }
+                    c.st = crate::leaf::dist::try_call_dist_put(
+                        c.g,
+                        c.set,
+                        dslot,
+                        (*c.k).buf,
+                        (*c.k).len,
+                    );
+                } else {
+                    c.st = crate::leaf::dist_rows::group_dist_add_pair(
+                        c.g, c.set, dslot, c.k, s, val as i64,
+                    );
+                }
+                if !c.st.is_ok() {
+                    return;
+                }
+            }
         }
-    }
-})
+    })
 }
 pub unsafe fn sift_r3_dt_tiered_drain_slot(
     g: *mut CSiftAggGroup,

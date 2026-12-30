@@ -64,39 +64,39 @@ unsafe extern "C" fn freeze_swap_cb(
     arg: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let fa = &*arg.cast::<CFreezeArg>();
-        let nsegs = rd_at::<c_int>(d, 4).max(0) as usize;
-        if nsegs == 0 {
-            return;
+        unsafe {
+            let fa = &*arg.cast::<CFreezeArg>();
+            let nsegs = rd_at::<c_int>(d, 4).max(0) as usize;
+            if nsegs == 0 {
+                return;
+            }
+            let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
+            let mut sgens = vec![0u64; nsegs];
+            let mut sfmts = vec![0u32; nsegs];
+            let mut sflgs = vec![0u32; nsegs];
+            let mut sresv = vec![0u32; nsegs];
+            for (i, e) in opt_slice(segs, nsegs).iter().enumerate() {
+                sgens[i] = e.generation;
+                sfmts[i] = u32::from(e.format);
+                sflgs[i] = u32::from(e.flags);
+                sresv[i] = e.reserved;
+            }
+            sift_rs_f1_freeze_apply(
+                fa.gens,
+                fa.n,
+                sgens.as_ptr(),
+                sfmts.as_ptr(),
+                sflgs.as_mut_ptr(),
+                sresv.as_mut_ptr(),
+                nsegs as i32,
+            );
+            for i in 0..nsegs {
+                let e = &mut *segs.add(i);
+                e.flags = sflgs[i] as u16;
+                e.reserved = sresv[i];
+            }
         }
-        let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
-        let mut sgens = vec![0u64; nsegs];
-        let mut sfmts = vec![0u32; nsegs];
-        let mut sflgs = vec![0u32; nsegs];
-        let mut sresv = vec![0u32; nsegs];
-        for (i, e) in opt_slice(segs, nsegs).iter().enumerate() {
-            sgens[i] = e.generation;
-            sfmts[i] = u32::from(e.format);
-            sflgs[i] = u32::from(e.flags);
-            sresv[i] = e.reserved;
-        }
-        sift_rs_f1_freeze_apply(
-            fa.gens,
-            fa.n,
-            sgens.as_ptr(),
-            sfmts.as_ptr(),
-            sflgs.as_mut_ptr(),
-            sresv.as_mut_ptr(),
-            nsegs as i32,
-        );
-        for i in 0..nsegs {
-            let e = &mut *segs.add(i);
-            e.flags = sflgs[i] as u16;
-            e.reserved = sresv[i];
-        }
-    }
-})
+    })
 }
 #[inline]
 pub(crate) unsafe fn dir_segs<'a>(st: *mut sift_abi::HostTableState) -> &'a [CSiftSegEntry] {

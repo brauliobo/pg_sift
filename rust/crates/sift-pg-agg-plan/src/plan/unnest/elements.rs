@@ -496,39 +496,42 @@ unsafe extern "C" fn elem_reads_mut_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    unsafe {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if n.is_null() || node_inspect(n.cast())?.tag == TAG_VAR {
-                return Ok(n.cast());
-            }
-            let c = &mut *ctx.cast::<ElemReadsCtx>();
-            let pv = agg_plan_view(c.p.cast());
-            let skip = c.in_short > 0 && !*pv.in_filter_case && agg_node_may_raise(n.cast())?;
-            let mut col = CSiftAggCol::default();
-            if !skip && unnest_column_inner(c.p.cast(), n, &mut col)? && col.src == SAGG_SRC_ELEM {
-                let relid =
-                    crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0] as u32;
-                return make_var(
-                    relid,
-                    SIFT_AGG_ELEM_VATT + col.slot,
-                    expr_type(n.cast())?,
-                    expr_typmod(n.cast())?,
-                    expr_collation(n.cast())?,
-                    0,
-                );
-            }
-            let mut mr = requests::Mutate::default();
-            mr.i32s[0] = 2;
-            mr.arg0 = n.cast();
-            mr.arg1 = (elem_reads_mut_cb as *mut u8).cast();
-            mr.arg2 = ctx.cast();
-            mr.arg3 = *pv.root;
-            mr.arg4 = (&raw mut c.in_short).cast();
-            Ok(mr.execute()?.arg0)
-        })();
-        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-    }
-})
+        unsafe {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                if n.is_null() || node_inspect(n.cast())?.tag == TAG_VAR {
+                    return Ok(n.cast());
+                }
+                let c = &mut *ctx.cast::<ElemReadsCtx>();
+                let pv = agg_plan_view(c.p.cast());
+                let skip = c.in_short > 0 && !*pv.in_filter_case && agg_node_may_raise(n.cast())?;
+                let mut col = CSiftAggCol::default();
+                if !skip
+                    && unnest_column_inner(c.p.cast(), n, &mut col)?
+                    && col.src == SAGG_SRC_ELEM
+                {
+                    let relid =
+                        crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0] as u32;
+                    return make_var(
+                        relid,
+                        SIFT_AGG_ELEM_VATT + col.slot,
+                        expr_type(n.cast())?,
+                        expr_typmod(n.cast())?,
+                        expr_collation(n.cast())?,
+                        0,
+                    );
+                }
+                let mut mr = requests::Mutate::default();
+                mr.i32s[0] = 2;
+                mr.arg0 = n.cast();
+                mr.arg1 = (elem_reads_mut_cb as *mut u8).cast();
+                mr.arg2 = ctx.cast();
+                mr.arg3 = *pv.root;
+                mr.arg4 = (&raw mut c.in_short).cast();
+                Ok(mr.execute()?.arg0)
+            })();
+            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+        }
+    })
 }
 pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
     p: *mut crate::plan::abi::rewrite::CAggPlan,

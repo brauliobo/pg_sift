@@ -350,118 +350,129 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
     arg: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let CSiftHybridScan {
-            heap,
-            index,
-            snap,
-            keys,
-            nkeys,
-            leaves,
-            nleaves,
-            bridge,
-            granules_seen: g_seen,
-            granules_skipped: g_skip,
-            quals: q,
-            ext_preds,
-            n_ext_preds,
-            parts_skipped,
-            heap_decide,
-        } = *s;
-        let mut a = F2AsHybridArg {
-            sink,
-            arg,
-            table: index.is_null(),
-            vis: [0; 19],
-        };
-        let cbs = cbs_main();
-        let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
-        if a.table {
-            let q = &*q.cast::<CSiftStoreQuals>();
-            let mut store = ptr::null_mut();
-
-            pg_rs_call(ptr::null_mut(), |eb| {
-                scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb)
-            });
-            let store = store.cast::<CSiftF2Store>();
-            let ncols = (*store).ncols;
-            let mut nan_leaves = ptr::null_mut();
-
-            pg_rs_call(ptr::null_mut(), |eb| {
-                nan_leaves = f2_palloc_in(ptr::null_mut(), (ncols.max(1)) as usize, true, eb);
-                crate::common::err_status(eb)
-            });
-            for i in 0..nleaves.max(0) as usize {
-                *nan_leaves.cast::<bool>().add(*leaves.add(i) as usize) = true;
-            }
-
-            if q.recheck {
-                let mut er = expr::F2AsInvariant {
-                    ..Default::default()
-                };
-                er.message = c"sift: hybrid scan of table with undecidable qual"
-                    .as_ptr()
-                    .cast_mut();
-                pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb));
-                return;
-            }
-            if q.possible {
-                let mut opts = CSiftStoreScanOpts {
-                    rel: heap,
-                    store,
-                    snap,
-                    preds: q.preds.cast(),
-                    npreds: q.npreds,
-                    leaves,
-                    nan_leaves: nan_leaves.cast(),
-                    nleaves,
-                    bridge: bridge.cast(),
-                    bridge_seen: g_seen,
-                    bridge_skipped: g_skip,
-                    ..Default::default()
-                };
+        unsafe {
+            let CSiftHybridScan {
+                heap,
+                index,
+                snap,
+                keys,
+                nkeys,
+                leaves,
+                nleaves,
+                bridge,
+                granules_seen: g_seen,
+                granules_skipped: g_skip,
+                quals: q,
+                ext_preds,
+                n_ext_preds,
+                parts_skipped,
+                heap_decide,
+            } = *s;
+            let mut a = F2AsHybridArg {
+                sink,
+                arg,
+                table: index.is_null(),
+                vis: [0; 19],
+            };
+            let cbs = cbs_main();
+            let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
+            if a.table {
+                let q = &*q.cast::<CSiftStoreQuals>();
+                let mut store = ptr::null_mut();
 
                 pg_rs_call(ptr::null_mut(), |eb| {
-                    scan::sift_pg_f2scan_f2_store_scan_sink(
-                        (&raw mut opts).cast(),
-                        hybrid_cb.cast(),
-                        (&raw mut a).cast(),
+                    scan::sift_pg_f2scan_f2_store_open(heap, &mut store, eb)
+                });
+                let store = store.cast::<CSiftF2Store>();
+                let ncols = (*store).ncols;
+                let mut nan_leaves = ptr::null_mut();
+
+                pg_rs_call(ptr::null_mut(), |eb| {
+                    nan_leaves = f2_palloc_in(ptr::null_mut(), (ncols.max(1)) as usize, true, eb);
+                    crate::common::err_status(eb)
+                });
+                for i in 0..nleaves.max(0) as usize {
+                    *nan_leaves.cast::<bool>().add(*leaves.add(i) as usize) = true;
+                }
+
+                if q.recheck {
+                    let mut er = expr::F2AsInvariant {
+                        ..Default::default()
+                    };
+                    er.message = c"sift: hybrid scan of table with undecidable qual"
+                        .as_ptr()
+                        .cast_mut();
+                    pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb));
+                    return;
+                }
+                if q.possible {
+                    let mut opts = CSiftStoreScanOpts {
+                        rel: heap,
+                        store,
+                        snap,
+                        preds: q.preds.cast(),
+                        npreds: q.npreds,
+                        leaves,
+                        nan_leaves: nan_leaves.cast(),
+                        nleaves,
+                        bridge: bridge.cast(),
+                        bridge_seen: g_seen,
+                        bridge_skipped: g_skip,
+                        ..Default::default()
+                    };
+
+                    pg_rs_call(ptr::null_mut(), |eb| {
+                        scan::sift_pg_f2scan_f2_store_scan_sink(
+                            (&raw mut opts).cast(),
+                            hybrid_cb.cast(),
+                            (&raw mut a).cast(),
+                            eb,
+                        )
+                    });
+                }
+                return;
+            }
+            {
+                sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
+                let mut mr_value0: u64 = Default::default();
+                pg_rs_call(ptr::null_mut(), |eb| {
+                    scan::sift_pg_f2scan_f2_manifest_meta(
+                        index.cast(),
+                        false,
+                        &raw mut mr_value0,
                         eb,
                     )
                 });
-            }
-            return;
-        }
-        {
-            sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
-            let mut mr_value0: u64 = Default::default();
-            pg_rs_call(ptr::null_mut(), |eb| {
-                scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
-            });
-            crate::stats::colstat::sift_agg_vis_fence(
-                a.vis.as_mut_ptr().cast(),
-                index,
-                snap,
-                mr_value0,
-            );
-            let scan = begin_index_scan(heap, index, snap, keys, nkeys);
-            if n_ext_preds > 0 || !bridge.is_null() {
-                sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, parts_skipped);
-            }
-            if !bridge.is_null() {
-                sift_f2_scan_set_bridge(scan.cast(), bridge.cast(), g_seen, g_skip);
-                if heap_decide {
-                    sift_f2_scan_set_heap_decide(scan);
+                crate::stats::colstat::sift_agg_vis_fence(
+                    a.vis.as_mut_ptr().cast(),
+                    index,
+                    snap,
+                    mr_value0,
+                );
+                let scan = begin_index_scan(heap, index, snap, keys, nkeys);
+                if n_ext_preds > 0 || !bridge.is_null() {
+                    sift_f2_scan_set_ext_preds(scan, ext_preds.cast(), n_ext_preds, parts_skipped);
                 }
+                if !bridge.is_null() {
+                    sift_f2_scan_set_bridge(scan.cast(), bridge.cast(), g_seen, g_skip);
+                    if heap_decide {
+                        sift_f2_scan_set_heap_decide(scan);
+                    }
+                }
+                sift_f2_scan_sink_maybe(
+                    scan.cast(),
+                    hybrid_cb,
+                    (&raw mut a).cast(),
+                    leaves,
+                    nleaves,
+                );
+                pg_rs_call(ptr::null_mut(), |eb| {
+                    scan::sift_pg_f2scan_index_endscan(scan.cast(), eb)
+                });
+                crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
             }
-            sift_f2_scan_sink_maybe(scan.cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
-            pg_rs_call(ptr::null_mut(), |eb| {
-                scan::sift_pg_f2scan_index_endscan(scan.cast(), eb)
-            });
-            crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
         }
-    }
-})
+    })
 }
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybridScan) -> u64 {
     unsafe {

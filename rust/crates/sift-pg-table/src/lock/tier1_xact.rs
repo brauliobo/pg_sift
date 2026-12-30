@@ -95,113 +95,113 @@ unsafe fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let commit = event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
-        let rows = ROWS_TBL.get();
-        if event == XACT_EVENT_PRE_COMMIT && !rows.is_null() {
-            sift_rowlock_area_map(rows);
-        }
-        if event == XACT_EVENT_PRE_PREPARE {
+        unsafe {
+            let commit = event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
+            let rows = ROWS_TBL.get();
+            if event == XACT_EVENT_PRE_COMMIT && !rows.is_null() {
+                sift_rowlock_area_map(rows);
+            }
+            if event == XACT_EVENT_PRE_PREPARE {
+                {
+                    sift_esc_pre_prepare(sift_rowlock_release_tier1);
+                    sift_r3_t1_point_prepare_rows();
+                    let n = sift_touched_count();
+                    for i in 0..n {
+                        let t = sift_touched_at(i);
+                        sift_lock_2pc_prepare_row(&t);
+                    }
+                    if sift_rowlock_spill_has_runs() {
+                        let _ = sift_rowlock_spill_merge_batches(
+                            ptr::null(),
+                            0,
+                            0,
+                            false,
+                            spill_prepare_cb,
+                            ptr::null_mut(),
+                        );
+                    }
+                    sift_esc_prepared();
+                }
+                return;
+            }
+            if event != XACT_EVENT_PREPARE
+                && !commit
+                && event != XACT_EVENT_ABORT
+                && event != XACT_EVENT_PARALLEL_ABORT
             {
-                sift_esc_pre_prepare(sift_rowlock_release_tier1);
-                sift_r3_t1_point_prepare_rows();
-                let n = sift_touched_count();
-                for i in 0..n {
-                    let t = sift_touched_at(i);
-                    sift_lock_2pc_prepare_row(&t);
+                return;
+            }
+            if event == XACT_EVENT_PREPARE {
+                sift_lock_2pc_mark_prepared();
+            } else if !rows.is_null() {
+                let n = sift_touched_count() as usize;
+                if n > 0 {
+                    let cap = SETTLE_WINDOW.min(n);
+                    let mut recs = vec![crate::common::CSiftTouched::default(); cap];
+                    let mut settled = vec![false; cap];
+                    let mut base = 0usize;
+                    while base < n {
+                        let w = cap.min(n - base);
+                        for (j, slot) in recs.iter_mut().enumerate().take(w) {
+                            *slot = sift_touched_at((base + j) as u32);
+                        }
+                        settle_batch(
+                            rows,
+                            &recs[..w],
+                            commit,
+                            false,
+                            Some(&mut settled[..w]),
+                            ptr::null(),
+                        );
+                        base += w;
+                    }
                 }
                 if sift_rowlock_spill_has_runs() {
-                    let _ = sift_rowlock_spill_merge_batches(
-                        ptr::null(),
-                        0,
-                        0,
-                        false,
-                        spill_prepare_cb,
-                        ptr::null_mut(),
-                    );
-                }
-                sift_esc_prepared();
-            }
-            return;
-        }
-        if event != XACT_EVENT_PREPARE
-            && !commit
-            && event != XACT_EVENT_ABORT
-            && event != XACT_EVENT_PARALLEL_ABORT
-        {
-            return;
-        }
-        if event == XACT_EVENT_PREPARE {
-            sift_lock_2pc_mark_prepared();
-        } else if !rows.is_null() {
-            let n = sift_touched_count() as usize;
-            if n > 0 {
-                let cap = SETTLE_WINDOW.min(n);
-                let mut recs = vec![crate::common::CSiftTouched::default(); cap];
-                let mut settled = vec![false; cap];
-                let mut base = 0usize;
-                while base < n {
-                    let w = cap.min(n - base);
-                    for (j, slot) in recs.iter_mut().enumerate().take(w) {
-                        *slot = sift_touched_at((base + j) as u32);
-                    }
-                    settle_batch(
-                        rows,
-                        &recs[..w],
+                    let mut a = SpillSettleArg {
                         commit,
-                        false,
-                        Some(&mut settled[..w]),
+                        keep_staged: false,
+                        esc_loc: ptr::null(),
+                    };
+                    if !sift_rowlock_spill_merge_batches(
                         ptr::null(),
-                    );
-                    base += w;
+                        0,
+                        0,
+                        !commit,
+                        spill_settle_cb,
+                        (&raw mut a).cast(),
+                    ) && !commit
+                    {
+                        sweep_all(abort_sweep_cb, ptr::null_mut());
+                    }
                 }
             }
-            if sift_rowlock_spill_has_runs() {
-                let mut a = SpillSettleArg {
-                    commit,
-                    keep_staged: false,
-                    esc_loc: ptr::null(),
-                };
-                if !sift_rowlock_spill_merge_batches(
-                    ptr::null(),
-                    0,
-                    0,
-                    !commit,
-                    spill_settle_cb,
-                    (&raw mut a).cast(),
-                ) && !commit
-                {
-                    sweep_all(abort_sweep_cb, ptr::null_mut());
+            sift_rowlock_chunks_release();
+            if !rows.is_null() && (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT) {
+                let mut o = crate::lock::tier1_settle::Outside::new(ptr::null_mut());
+                let touched = sift_touched_count() > 0 || sift_rowlock_spill_has_runs();
+                let xmin = sift_r3_t1_xact_xmin();
+                if sift_rowlock_area_mapped() {
+                    for si in 0..(SIFT_ROWLOCK_PARTITIONS as i32) {
+                        let kept = sift_rowlock_kept_at_end(rows, si, touched, xmin);
+                        if kept == 0 {
+                            continue;
+                        }
+                        if o.horizon == 0 {
+                            o.horizon = sift_r3_t1_oldest_needed();
+                        }
+                        if kept >= o.horizon || !sift_r3_t1_stripe_cond_acquire(rows, si) {
+                            continue;
+                        }
+                        sift_rowlock_sweep(rows, si, reclaimable_cb, (&raw mut o).cast());
+                        stripe_unlock(rows, si);
+                    }
                 }
             }
+            sift_rowlock_spill_reset();
+            sift_touched_reset();
+            sift_esc_xact_end(event);
         }
-        sift_rowlock_chunks_release();
-        if !rows.is_null() && (event == XACT_EVENT_COMMIT || event == XACT_EVENT_ABORT) {
-            let mut o = crate::lock::tier1_settle::Outside::new(ptr::null_mut());
-            let touched = sift_touched_count() > 0 || sift_rowlock_spill_has_runs();
-            let xmin = sift_r3_t1_xact_xmin();
-            if sift_rowlock_area_mapped() {
-                for si in 0..(SIFT_ROWLOCK_PARTITIONS as i32) {
-                    let kept = sift_rowlock_kept_at_end(rows, si, touched, xmin);
-                    if kept == 0 {
-                        continue;
-                    }
-                    if o.horizon == 0 {
-                        o.horizon = sift_r3_t1_oldest_needed();
-                    }
-                    if kept >= o.horizon || !sift_r3_t1_stripe_cond_acquire(rows, si) {
-                        continue;
-                    }
-                    sift_rowlock_sweep(rows, si, reclaimable_cb, (&raw mut o).cast());
-                    stripe_unlock(rows, si);
-                }
-            }
-        }
-        sift_rowlock_spill_reset();
-        sift_touched_reset();
-        sift_esc_xact_end(event);
-    }
-})
+    })
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_subxact_cb(
     event: c_int,

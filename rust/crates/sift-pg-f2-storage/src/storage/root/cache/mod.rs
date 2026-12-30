@@ -221,27 +221,27 @@ unsafe fn unpin_step(s: *mut CSiftPlanSnapshot) -> bool {
 }
 unsafe extern "C" fn snap_card_release_cb(arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        if arg.is_null() {
-            return;
+        unsafe {
+            if arg.is_null() {
+                return;
+            }
+            let s = arg.cast::<CSiftPlanSnapshot>();
+            let id = (*s).lifecycle_id;
+            if id == 0 {
+                return;
+            }
+            (*s).lifecycle_id = 0;
+            let mut acts = empty_actions();
+            let mut more = false;
+            let n = sift_rs_plan_cache_on_context_deleted(
+                id,
+                acts.as_mut_ptr(),
+                SIFT_PLAN_ACT_BATCH,
+                &mut more,
+            );
+            apply_plan_actions(&acts[..n], more);
         }
-        let s = arg.cast::<CSiftPlanSnapshot>();
-        let id = (*s).lifecycle_id;
-        if id == 0 {
-            return;
-        }
-        (*s).lifecycle_id = 0;
-        let mut acts = empty_actions();
-        let mut more = false;
-        let n = sift_rs_plan_cache_on_context_deleted(
-            id,
-            acts.as_mut_ptr(),
-            SIFT_PLAN_ACT_BATCH,
-            &mut more,
-        );
-        apply_plan_actions(&acts[..n], more);
-    }
-})
+    })
 }
 unsafe extern "C" fn unpin_cb(arg: *mut c_void) {
     unsafe {

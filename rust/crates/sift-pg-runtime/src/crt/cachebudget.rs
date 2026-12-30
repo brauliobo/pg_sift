@@ -367,47 +367,48 @@ unsafe extern "C" fn entry_reset_cb(arg: *mut c_void) {
 }
 unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    let c = arg.cast::<CContainerSlot>();
-    let mut should_free = false;
-    CACHE.with(|cell| {
-        let mut s = cell.borrow_mut();
-        unsafe {
-            let cx = (*c).cx;
-            if (*c).detached {
-                should_free = true;
-                return;
-            }
-            s.tracked_bytes = s.tracked_bytes.saturating_sub((*c).last_self);
-            s.update_total();
-            let root_slot = &raw mut s.inline_containers[0];
-            if cx != s.cache_root && !(*root_slot).cx.is_null() && (*root_slot).last_head == cx {
-                (*root_slot).last_head = if sift_r3_host_mcxt_parent(cx) == (*root_slot).cx {
-                    sift_r3_host_mcxt_nextchild(cx)
-                } else {
-                    core::ptr::null_mut()
-                };
-            }
-            if s.is_under_deleting(cx) {
-                if cx == s.cache_root {
-                    s.cache_root = core::ptr::null_mut();
+        let c = arg.cast::<CContainerSlot>();
+        let mut should_free = false;
+        CACHE.with(|cell| {
+            let mut s = cell.borrow_mut();
+            unsafe {
+                let cx = (*c).cx;
+                if (*c).detached {
+                    should_free = true;
+                    return;
                 }
-                unlink_container(&mut s, c);
-                should_free = true;
-                return;
+                s.tracked_bytes = s.tracked_bytes.saturating_sub((*c).last_self);
+                s.update_total();
+                let root_slot = &raw mut s.inline_containers[0];
+                if cx != s.cache_root && !(*root_slot).cx.is_null() && (*root_slot).last_head == cx
+                {
+                    (*root_slot).last_head = if sift_r3_host_mcxt_parent(cx) == (*root_slot).cx {
+                        sift_r3_host_mcxt_nextchild(cx)
+                    } else {
+                        core::ptr::null_mut()
+                    };
+                }
+                if s.is_under_deleting(cx) {
+                    if cx == s.cache_root {
+                        s.cache_root = core::ptr::null_mut();
+                    }
+                    unlink_container(&mut s, c);
+                    should_free = true;
+                    return;
+                }
+                (*c).reset_cx = cx;
+                (*c).parent_cx = sift_r3_host_mcxt_parent(cx);
+                (*c).cx = core::ptr::null_mut();
+                (*c).last_head = core::ptr::null_mut();
+                (*c).last_self = 0;
+                (*c).pending_reset = true;
+                s.has_pending_resets = true;
             }
-            (*c).reset_cx = cx;
-            (*c).parent_cx = sift_r3_host_mcxt_parent(cx);
-            (*c).cx = core::ptr::null_mut();
-            (*c).last_head = core::ptr::null_mut();
-            (*c).last_self = 0;
-            (*c).pending_reset = true;
-            s.has_pending_resets = true;
+        });
+        if should_free {
+            free_container(c);
         }
-    });
-    if should_free {
-        free_container(c);
-    }
-})
+    })
 }
 fn mark_children(s: &mut CacheState, parent: *mut HostMemCtx) {
     unsafe {

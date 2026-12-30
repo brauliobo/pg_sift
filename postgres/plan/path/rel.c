@@ -194,7 +194,6 @@ SiftStatus sift_pg_plan_agg_star_fit_raw_push(void *p_0, void *p_1, void *p_2, v
 }
 SiftStatus sift_pg_plan_agg_star_fit_push(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_agg_star_fit_push(p_0, p_1, (int) i_1, p_2)); }
 SiftStatus sift_pg_plan_spill_get(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_spill_get(p_0, (uint32) (*u_0), p_1, p_2, p_3, p_4)); }
-SiftStatus sift_pg_plan_sift_join_match_fn(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((SiftJoinMatchFn) p_0) (p_1, p_2)); }
 SiftStatus sift_pg_plan_rs_own(void *p_0, void *p_1, void *p_3, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) sift_rs_own(p_0, p_1, (void (*) (void *)) p_3))); }
 SiftStatus sift_pg_plan_expression_tree_mutator(void *p_0, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) expression_tree_mutator(p_0, plan_length_vars_cb, p_2))); }
 SiftStatus sift_pg_plan_make_var(int64 i_1, uint64 *u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) ((void *) makeVar((Index) (*u_0), (AttrNumber) i_1, (Oid) u_1, -1, InvalidOid, 0))); }

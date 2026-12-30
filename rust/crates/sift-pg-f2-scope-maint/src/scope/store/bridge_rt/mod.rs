@@ -543,34 +543,34 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
     arg: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let summary = &*summary_raw;
-        let inputs = {
-            let ptr: *mut BridgeInputs = arg.cast();
-            sift_pg_base::guard::opt_slice_mut(ptr, SIFT_BRIDGE_STRIPE_SLOTS)
-        };
-        let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
-        let mut gens = CGenMap {
-            gen_arr: ptr::null_mut(),
-            val_arr: ptr::null_mut(),
-            mask: 0,
-            _pad: 0,
-        };
-        sift_f2s_meta_map(summary, &mut gens);
-        for inp in inputs.iter_mut() {
-            for j in 0..inp.n as usize {
-                if inp.named {
-                    break;
+        unsafe {
+            let summary = &*summary_raw;
+            let inputs = {
+                let ptr: *mut BridgeInputs = arg.cast();
+                sift_pg_base::guard::opt_slice_mut(ptr, SIFT_BRIDGE_STRIPE_SLOTS)
+            };
+            let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
+            let mut gens = CGenMap {
+                gen_arr: ptr::null_mut(),
+                val_arr: ptr::null_mut(),
+                mask: 0,
+                _pad: 0,
+            };
+            sift_f2s_meta_map(summary, &mut gens);
+            for inp in inputs.iter_mut() {
+                for j in 0..inp.n as usize {
+                    if inp.named {
+                        break;
+                    }
+                    let mut at = 0u32;
+                    inp.named = sift_f2s_gen_map_find(&gens, inp.gens[j], &mut at);
                 }
-                let mut at = 0u32;
-                inp.named = sift_f2s_gen_map_find(&gens, inp.gens[j], &mut at);
+            }
+            {
+                drop(old);
             }
         }
-        {
-            drop(old);
-        }
-    }
-})
+    })
 }
 pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     let prune_lineage = !BRIDGE_SKIP_LINEAGE.with(Cell::get);

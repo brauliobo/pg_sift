@@ -71,7 +71,6 @@ typedef struct SiftJoinPair
 	const uint8 *build;
 	uint32		blen;
 } SiftJoinPair;
-typedef bool (*SiftJoinMatchFn) (void *ctx, const SiftJoinPair *pair);
 #define SIFT_PIPE_MAX_COLS	64
 typedef struct SiftPipeBatch
 {

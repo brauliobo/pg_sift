@@ -163,89 +163,89 @@ unsafe extern "C" fn collect_row_cb(
     ctx: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let pc = &mut *ctx.cast::<ElemPatchRowCtx>();
-        let lidx = usize::from(leaf_idx);
-        if lidx >= pc.leaves.len() {
-            return;
-        }
-        let slot: usize;
-        if is_elem {
-            if pc.schema.is_null() {
+        unsafe {
+            let pc = &mut *ctx.cast::<ElemPatchRowCtx>();
+            let lidx = usize::from(leaf_idx);
+            if lidx >= pc.leaves.len() {
                 return;
             }
-            let sch = &*pc.schema;
-            if i32::from(leaf_idx) >= sch.ncols {
-                return;
-            }
-            let par = (*sch.cols.add(lidx)).parent;
-            if i32::from(par) != pc.parent {
-                return;
-            }
-            // Empty/NULL group-replace emits count=0 with cell=NULL; record has_elem
-            // so replay does not reload the old base elements from the granule view.
-            pc.has_elem = true;
-            pc.elem_count = elem_count;
-            let lf = &mut pc.leaves[lidx];
-            if elem_count == 0 || cell.is_null() {
-                lf.present = true;
-                lf.cnt = 0;
-                return;
-            }
-            let need = elem_count as usize;
-            if lf.isnull.len() < need {
-                lf.kind = kind;
-                lf.isnull.resize(need, false);
-                if kind == SIFT_CELL_INT {
-                    lf.i.resize(need, 0);
-                } else if kind == SIFT_CELL_F8 {
-                    lf.f.resize(need, 0.0);
-                } else {
-                    lf.s.resize(need, ptr::null());
-                    lf.slen.resize(need, 0);
+            let slot: usize;
+            if is_elem {
+                if pc.schema.is_null() {
+                    return;
                 }
-            }
-            if elem_idx >= elem_count {
-                return;
-            }
-            lf.cnt = elem_count;
-            slot = elem_idx as usize;
-        } else {
-            if cell.is_null() {
-                return;
-            }
-            let lf = &mut pc.leaves[lidx];
-            if lf.isnull.is_empty() {
-                lf.kind = kind;
-                lf.isnull.resize(1, false);
-                if kind == SIFT_CELL_INT {
-                    lf.i.resize(1, 0);
-                } else if kind == SIFT_CELL_F8 {
-                    lf.f.resize(1, 0.0);
-                } else {
-                    lf.s.resize(1, ptr::null());
-                    lf.slen.resize(1, 0);
+                let sch = &*pc.schema;
+                if i32::from(leaf_idx) >= sch.ncols {
+                    return;
                 }
-            }
-            lf.cnt = 1;
-            slot = 0;
-        }
-        let lf = &mut pc.leaves[lidx];
-        let c = &*cell;
-        lf.present = true;
-        lf.isnull[slot] = c.isnull;
-        if !c.isnull {
-            if kind == SIFT_CELL_INT {
-                lf.i[slot] = c.i;
-            } else if kind == SIFT_CELL_F8 {
-                lf.f[slot] = c.f;
+                let par = (*sch.cols.add(lidx)).parent;
+                if i32::from(par) != pc.parent {
+                    return;
+                }
+                // Empty/NULL group-replace emits count=0 with cell=NULL; record has_elem
+                // so replay does not reload the old base elements from the granule view.
+                pc.has_elem = true;
+                pc.elem_count = elem_count;
+                let lf = &mut pc.leaves[lidx];
+                if elem_count == 0 || cell.is_null() {
+                    lf.present = true;
+                    lf.cnt = 0;
+                    return;
+                }
+                let need = elem_count as usize;
+                if lf.isnull.len() < need {
+                    lf.kind = kind;
+                    lf.isnull.resize(need, false);
+                    if kind == SIFT_CELL_INT {
+                        lf.i.resize(need, 0);
+                    } else if kind == SIFT_CELL_F8 {
+                        lf.f.resize(need, 0.0);
+                    } else {
+                        lf.s.resize(need, ptr::null());
+                        lf.slen.resize(need, 0);
+                    }
+                }
+                if elem_idx >= elem_count {
+                    return;
+                }
+                lf.cnt = elem_count;
+                slot = elem_idx as usize;
             } else {
-                lf.s[slot] = c.s;
-                lf.slen[slot] = c.slen;
+                if cell.is_null() {
+                    return;
+                }
+                let lf = &mut pc.leaves[lidx];
+                if lf.isnull.is_empty() {
+                    lf.kind = kind;
+                    lf.isnull.resize(1, false);
+                    if kind == SIFT_CELL_INT {
+                        lf.i.resize(1, 0);
+                    } else if kind == SIFT_CELL_F8 {
+                        lf.f.resize(1, 0.0);
+                    } else {
+                        lf.s.resize(1, ptr::null());
+                        lf.slen.resize(1, 0);
+                    }
+                }
+                lf.cnt = 1;
+                slot = 0;
+            }
+            let lf = &mut pc.leaves[lidx];
+            let c = &*cell;
+            lf.present = true;
+            lf.isnull[slot] = c.isnull;
+            if !c.isnull {
+                if kind == SIFT_CELL_INT {
+                    lf.i[slot] = c.i;
+                } else if kind == SIFT_CELL_F8 {
+                    lf.f[slot] = c.f;
+                } else {
+                    lf.s[slot] = c.s;
+                    lf.slen[slot] = c.slen;
+                }
             }
         }
-    }
-})
+    })
 }
 unsafe fn dict_code(
     kd: *const CSiftKeyDict,

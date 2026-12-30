@@ -306,28 +306,29 @@ struct HashMatchCtx<'a> {
 }
 unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
-        if (!ctx.rm.is_null()
-            && sift_r3_del_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid))
-            || row_dead(ctx.dead_rows, g, row)
-        {
-            return;
-        }
-        let mut c = ctx.cur_ord;
-        while c < ctx.o.ord.len() && (*ctx.o.recs.add(ctx.o.ord[c] as usize)).tid == ctx.cur_tid {
-            let i = ctx.o.ord[c] as usize;
-            if !*ctx.done.add(i) {
-                *ctx.done.add(i) = true;
-                if ctx.hits.len() < ctx.cap {
-                    ctx.hits.push((g, i as u32, row));
-                }
-                break;
+        unsafe {
+            let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
+            if (!ctx.rm.is_null()
+                && sift_r3_del_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid))
+                || row_dead(ctx.dead_rows, g, row)
+            {
+                return;
             }
-            c += 1;
+            let mut c = ctx.cur_ord;
+            while c < ctx.o.ord.len() && (*ctx.o.recs.add(ctx.o.ord[c] as usize)).tid == ctx.cur_tid
+            {
+                let i = ctx.o.ord[c] as usize;
+                if !*ctx.done.add(i) {
+                    *ctx.done.add(i) = true;
+                    if ctx.hits.len() < ctx.cap {
+                        ctx.hits.push((g, i as u32, row));
+                    }
+                    break;
+                }
+                c += 1;
+            }
         }
-    }
-})
+    })
 }
 
 fn locate_via_tid_hash(

@@ -110,28 +110,28 @@ unsafe extern "C" fn resolve_ios_vars_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        if node.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let ni = node_inspect(node.cast())?;
-        if ni.tag == TAG_VAR {
-            if ni.i32s[0] == INDEX_VAR && ni.i32s[2] == 0 {
-                let te = get_tle_by_resno(ctx.cast(), ni.i32s[1])?;
-                if !te.is_null() {
-                    return pg_copy(node_inspect(te.cast())?.ptrs[0].cast_const().cast());
-                }
+        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+            if node.is_null() {
+                return Ok(ptr::null_mut());
             }
-            return pg_copy(node.cast());
-        }
-        mutator_recurse(
-            node.cast(),
-            (resolve_ios_vars_cb as *mut u8).cast(),
-            ctx.cast(),
-        )
-    })();
-    unsafe { cb_finish((res).map(|p| p.cast()), node.cast(), st, err) }
-})
+            let ni = node_inspect(node.cast())?;
+            if ni.tag == TAG_VAR {
+                if ni.i32s[0] == INDEX_VAR && ni.i32s[2] == 0 {
+                    let te = get_tle_by_resno(ctx.cast(), ni.i32s[1])?;
+                    if !te.is_null() {
+                        return pg_copy(node_inspect(te.cast())?.ptrs[0].cast_const().cast());
+                    }
+                }
+                return pg_copy(node.cast());
+            }
+            mutator_recurse(
+                node.cast(),
+                (resolve_ios_vars_cb as *mut u8).cast(),
+                ctx.cast(),
+            )
+        })();
+        unsafe { cb_finish((res).map(|p| p.cast()), node.cast(), st, err) }
+    })
 }
 fn resolve_ios_vars(
     qual: *mut sift_abi::PgList,

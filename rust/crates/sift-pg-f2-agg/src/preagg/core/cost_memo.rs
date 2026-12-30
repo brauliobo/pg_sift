@@ -5,12 +5,11 @@ use super::abi::{
 };
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_env, pg_list_append_ptr, pg_list_len,
-    pg_list_nth, pg_node_view, pg_plan_cache_get, pg_rel_info,
-    pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_derived_base_of_store, pp_derived_bound,
-    pp_derived_identity, pp_derived_note_unusable, pp_expr_replace_rhs_placeholder,
-    pp_preagg_cost_synopsis_read_meta, pp_preagg_cost_synopsis_read_meta_2,
-    pp_preagg_index_prepare, rel_base_ok, run_pg_ret, sift_f2e_pg_bms_is_member,
-    sift_host_current_mcxt, sift_pg_pp_note_stat, store_open_inner,
+    pg_list_nth, pg_node_view, pg_plan_cache_get, pg_rel_info, pp_agg_qual_plan_optional,
+    pp_agg_qual_scankeys, pp_derived_base_of_store, pp_derived_bound, pp_derived_identity,
+    pp_derived_note_unusable, pp_expr_replace_rhs_placeholder, pp_preagg_cost_synopsis_read_meta,
+    pp_preagg_cost_synopsis_read_meta_2, pp_preagg_index_prepare, rel_base_ok, run_pg_ret,
+    sift_f2e_pg_bms_is_member, sift_host_current_mcxt, sift_pg_pp_note_stat, store_open_inner,
 };
 use super::preagg_matches_inner;
 use super::source::stored_residual_inner;

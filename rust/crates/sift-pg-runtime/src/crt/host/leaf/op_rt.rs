@@ -297,12 +297,12 @@ pub(crate) unsafe fn check_one_exec(
         let res = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             sift_pg_base::pg::pg_try(|eb| {
-            errctx_extlock::sift_rs_r3_check_relation(
-                core::ptr::from_mut(ck).cast(),
-                relid,
-                heapall,
-                eb,
-            )
+                errctx_extlock::sift_rs_r3_check_relation(
+                    core::ptr::from_mut(ck).cast(),
+                    relid,
+                    heapall,
+                    eb,
+                )
             })
         };
         MemoryContextDelete(scratch.cast());

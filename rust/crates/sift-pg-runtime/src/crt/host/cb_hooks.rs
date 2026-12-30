@@ -88,87 +88,87 @@ fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
 }
 pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let fxid = super::pg_syms::GetTopFullTransactionIdIfAny();
-        let xid = (fxid & 0xFFFF_FFFF) as u32;
-        if ev != XACT_EVENT_PRE_COMMIT || xid < 3 || !sift_db_has_extension() {
-            return;
-        }
-        let mut ia_p0 = core::ptr::null_mut();
-        let Ok(ia_ret) = pg::sift_crt_pg_invalidations(&mut ia_p0) else {
-            return;
-        };
-        if ia_ret == 0 || ia_p0.is_null() {
-            return;
-        }
-        let raw_oids = {
-            let ptr: *const u32 = ia_p0.cast();
-            sift_pg_base::guard::opt_slice(ptr, ia_ret as usize)
-        };
-        let mut stack_heaps = [0u32; 64];
-        let mut nheaps = 0usize;
-        let mut overflow_heaps = std::vec::Vec::new();
-        for &o in raw_oids {
-            if stack_heaps[..nheaps].contains(&o) || overflow_heaps.contains(&o) {
-                continue;
+        unsafe {
+            let fxid = super::pg_syms::GetTopFullTransactionIdIfAny();
+            let xid = (fxid & 0xFFFF_FFFF) as u32;
+            if ev != XACT_EVENT_PRE_COMMIT || xid < 3 || !sift_db_has_extension() {
+                return;
             }
-            if nheaps < stack_heaps.len() {
-                stack_heaps[nheaps] = o;
-                nheaps += 1;
-            } else {
-                overflow_heaps.push(o);
+            let mut ia_p0 = core::ptr::null_mut();
+            let Ok(ia_ret) = pg::sift_crt_pg_invalidations(&mut ia_p0) else {
+                return;
+            };
+            if ia_ret == 0 || ia_p0.is_null() {
+                return;
             }
-        }
-        pfree(ia_p0.cast());
-        if nheaps == 0 {
-            return;
-        }
-        let cat = &*sift_catalog();
-        let Ok(idxs) = super::open_table(INDEX_RELATION_ID, ACCESS_SHARE_LOCK) else {
-            return;
-        };
-        if idxs.is_null() {
-            return;
-        }
-        let mut buf = [0u64; 128];
-        for h in stack_heaps[..nheaps]
-            .iter()
-            .copied()
-            .chain(overflow_heaps.iter().copied())
-        {
-            let n = pg::sift_crt_pg_scan_indexes(
-                idxs.cast(),
-                buf.as_mut_ptr().cast(),
-                u64::from(h),
-                64,
-            )
-            .unwrap_or(0) as usize;
-            let mut found = false;
-            for k in 0..n {
-                let ix_oid = (buf[k * 2] & 0xFFFF_FFFF) as u32;
-                let indislive = (buf[k * 2] >> 32) != 0;
-                let xmin = buf[k * 2 + 1] as u32;
-                let am = crate::crt::host::leaf::queries::relid_relam(ix_oid);
-                if !indislive
-                    && xmin == xid
-                    && (am == cat.col_am
-                        || am == cat.am
-                        || crate::crt::host::leaf::queries::relid_relam(h) == cat.tbl_am
-                        || (am == BTREE_AM_OID && btree_col_deps(h, ix_oid))
-                        || has_index_am(h, cat.col_am)
-                        || has_index_am(h, cat.am))
-                {
-                    found = true;
-                    break;
+            let raw_oids = {
+                let ptr: *const u32 = ia_p0.cast();
+                sift_pg_base::guard::opt_slice(ptr, ia_ret as usize)
+            };
+            let mut stack_heaps = [0u32; 64];
+            let mut nheaps = 0usize;
+            let mut overflow_heaps = std::vec::Vec::new();
+            for &o in raw_oids {
+                if stack_heaps[..nheaps].contains(&o) || overflow_heaps.contains(&o) {
+                    continue;
+                }
+                if nheaps < stack_heaps.len() {
+                    stack_heaps[nheaps] = o;
+                    nheaps += 1;
+                } else {
+                    overflow_heaps.push(o);
                 }
             }
-            if found {
-                LogAccessExclusiveLock(super::pg_syms::MyDatabaseId, h);
+            pfree(ia_p0.cast());
+            if nheaps == 0 {
+                return;
             }
+            let cat = &*sift_catalog();
+            let Ok(idxs) = super::open_table(INDEX_RELATION_ID, ACCESS_SHARE_LOCK) else {
+                return;
+            };
+            if idxs.is_null() {
+                return;
+            }
+            let mut buf = [0u64; 128];
+            for h in stack_heaps[..nheaps]
+                .iter()
+                .copied()
+                .chain(overflow_heaps.iter().copied())
+            {
+                let n = pg::sift_crt_pg_scan_indexes(
+                    idxs.cast(),
+                    buf.as_mut_ptr().cast(),
+                    u64::from(h),
+                    64,
+                )
+                .unwrap_or(0) as usize;
+                let mut found = false;
+                for k in 0..n {
+                    let ix_oid = (buf[k * 2] & 0xFFFF_FFFF) as u32;
+                    let indislive = (buf[k * 2] >> 32) != 0;
+                    let xmin = buf[k * 2 + 1] as u32;
+                    let am = crate::crt::host::leaf::queries::relid_relam(ix_oid);
+                    if !indislive
+                        && xmin == xid
+                        && (am == cat.col_am
+                            || am == cat.am
+                            || crate::crt::host::leaf::queries::relid_relam(h) == cat.tbl_am
+                            || (am == BTREE_AM_OID && btree_col_deps(h, ix_oid))
+                            || has_index_am(h, cat.col_am)
+                            || has_index_am(h, cat.am))
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                if found {
+                    LogAccessExclusiveLock(super::pg_syms::MyDatabaseId, h);
+                }
+            }
+            table_close(idxs.cast(), ACCESS_SHARE_LOCK);
         }
-        table_close(idxs.cast(), ACCESS_SHARE_LOCK);
-    }
-})
+    })
 }
 pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
     unsafe {

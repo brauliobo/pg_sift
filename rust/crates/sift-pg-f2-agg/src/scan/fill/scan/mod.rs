@@ -280,51 +280,51 @@ unsafe extern "C" fn zone_offer_cb(
     zone: *const CSiftF2PartZone,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    let mut handled = false;
-    unsafe {
-        pg_global::call(|eb| {
-            let s = arg.cast::<CAggScan>();
-            if !(*s).minmax_only || (*s).visible_part != d.cast() || !part_whole(&*s) {
-                return SiftStatus::Ok;
-            }
-            for i in 0..((*s).ncols.max(0) as usize) {
-                let col = (*s).cols.add(i);
-                let buf = ensure_col_buf(s, col, eb);
+        let mut handled = false;
+        unsafe {
+            pg_global::call(|eb| {
+                let s = arg.cast::<CAggScan>();
+                if !(*s).minmax_only || (*s).visible_part != d.cast() || !part_whole(&*s) {
+                    return SiftStatus::Ok;
+                }
+                for i in 0..((*s).ncols.max(0) as usize) {
+                    let col = (*s).cols.add(i);
+                    let buf = ensure_col_buf(s, col, eb);
+                    sift_pg_base::try_status!(err_status(eb));
+                    let v = &mut (*col).vec;
+                    v.data = buf.cast();
+                    let z = &*zone.add(i);
+                    ptr::write_unaligned(buf.cast::<i64>(), z.min);
+                    ptr::write_unaligned(buf.cast::<i64>().add(1), z.max);
+                    v.r#type = SVEC_I64;
+                    v.valid = ptr::null_mut();
+                    v.nan = ptr::null();
+                    v.all_valid = true;
+                    v.len = 2;
+                    v.dense = true;
+                    v.sel = ptr::null_mut();
+                }
+                (*s).bs.mask.fill(0);
+                (*s).bs.mask[0] = 3;
+                (*s).bs.n_raw = 2;
+                (*s).bs.n_active = 2;
+                (*s).bs.all_active = true;
+                (*s).bs.has_sel = false;
+                leaf::preaggregate::agg_group_update(
+                    (*s).group,
+                    ptr::addr_of_mut!((*s).bs).cast(),
+                    (*s).keyvec.cast(),
+                    (*s).argvec.cast(),
+                    eb,
+                );
                 sift_pg_base::try_status!(err_status(eb));
-                let v = &mut (*col).vec;
-                v.data = buf.cast();
-                let z = &*zone.add(i);
-                ptr::write_unaligned(buf.cast::<i64>(), z.min);
-                ptr::write_unaligned(buf.cast::<i64>().add(1), z.max);
-                v.r#type = SVEC_I64;
-                v.valid = ptr::null_mut();
-                v.nan = ptr::null();
-                v.all_valid = true;
-                v.len = 2;
-                v.dense = true;
-                v.sel = ptr::null_mut();
-            }
-            (*s).bs.mask.fill(0);
-            (*s).bs.mask[0] = 3;
-            (*s).bs.n_raw = 2;
-            (*s).bs.n_active = 2;
-            (*s).bs.all_active = true;
-            (*s).bs.has_sel = false;
-            leaf::preaggregate::agg_group_update(
-                (*s).group,
-                ptr::addr_of_mut!((*s).bs).cast(),
-                (*s).keyvec.cast(),
-                (*s).argvec.cast(),
-                eb,
-            );
-            sift_pg_base::try_status!(err_status(eb));
-            (*(*s).stats).rows += (*d).nrows;
-            handled = true;
-            SiftStatus::Ok
-        });
-    }
-    handled
-})
+                (*(*s).stats).rows += (*d).nrows;
+                handled = true;
+                SiftStatus::Ok
+            });
+        }
+        handled
+    })
 }
 pub unsafe extern "C" fn sift_f2_agg_fold_slice(
     s: *mut CAggScan,

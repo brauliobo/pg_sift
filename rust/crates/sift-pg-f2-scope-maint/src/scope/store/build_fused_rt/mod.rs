@@ -97,20 +97,21 @@ pub(super) unsafe extern "C" fn codec_direct(_arg: *mut c_void, _leaf: i32) -> b
 }
 pub(super) unsafe extern "C" fn codec_shape(arg: *mut c_void, leaf: i32, sh: *mut CScopeLeafShape) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let cs = &*arg.cast::<CodecShapes>();
-        let codecs = &*cs.codecs;
-        let total = codecs.total_rows;
-        let nn = (*codecs.non_null.add(leaf as usize)).min(total);
-        let rise = u64::from((*cs.store).nkey > 0 && i32::from((*cs.store).key_cols[0]) == leaf);
-        *sh = CScopeLeafShape {
-            nrows: total,
-            nnull: total - nn,
-            nzones: 1,
-            nrise: rise,
-        };
-    }
-})
+        unsafe {
+            let cs = &*arg.cast::<CodecShapes>();
+            let codecs = &*cs.codecs;
+            let total = codecs.total_rows;
+            let nn = (*codecs.non_null.add(leaf as usize)).min(total);
+            let rise =
+                u64::from((*cs.store).nkey > 0 && i32::from((*cs.store).key_cols[0]) == leaf);
+            *sh = CScopeLeafShape {
+                nrows: total,
+                nnull: total - nn,
+                nzones: 1,
+                nrise: rise,
+            };
+        }
+    })
 }
 pub(super) unsafe fn prepare_scope(
     heap: *mut HostRel,

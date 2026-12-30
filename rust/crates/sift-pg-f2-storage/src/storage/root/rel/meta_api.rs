@@ -269,22 +269,22 @@ unsafe extern "C" fn edit_fail_cb(
     check_only: bool,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    if check_only {
-        return true;
-    }
-    let (m, n) = unsafe { (&mut *m, &*arg.cast::<FailNote>()) };
-    let keep_first =
-        m.failures_consec > 0 && m.maint_errcode == n.errcode && m.maint_errmsg[0] != 0;
-    m.failures_consec = m.failures_consec.saturating_add(1).min(u32::MAX - 1);
-    m.failures_total = m.failures_total.saturating_add(1).min(u32::MAX - 1);
-    m.maint_failed_at = n.now_ts;
-    if (m.state_flags & SIFT_META_FLAG_QUARANTINE_INFO) != 0 || keep_first {
-        return true;
-    }
-    m.maint_errcode = n.errcode;
-    m.maint_errmsg = n.msg;
-    true
-})
+        if check_only {
+            return true;
+        }
+        let (m, n) = unsafe { (&mut *m, &*arg.cast::<FailNote>()) };
+        let keep_first =
+            m.failures_consec > 0 && m.maint_errcode == n.errcode && m.maint_errmsg[0] != 0;
+        m.failures_consec = m.failures_consec.saturating_add(1).min(u32::MAX - 1);
+        m.failures_total = m.failures_total.saturating_add(1).min(u32::MAX - 1);
+        m.maint_failed_at = n.now_ts;
+        if (m.state_flags & SIFT_META_FLAG_QUARANTINE_INFO) != 0 || keep_first {
+            return true;
+        }
+        m.maint_errcode = n.errcode;
+        m.maint_errmsg = n.msg;
+        true
+    })
 }
 pub unsafe extern "C" fn sift_col_meta_note_failure(
     rel: *mut HostRel,

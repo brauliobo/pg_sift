@@ -245,65 +245,65 @@ unsafe extern "C" fn legacy_term_cb(
     info: *const SiftTermInfo,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    let lf = arg.cast::<LegacyFields>();
-    unsafe {
-        if len < 2 || *term.add(1).cast::<u8>() == SIFT_PREFIX_SEP {
-            return true;
-        }
-        let f = usize::from(*term.cast::<u8>() - SIFT_FIELD_BASE);
-        let c = seg_post_open_local((*lf).seg, info, (*lf).cx);
-        let cur = sift_post_cursor(c);
-        let mut eb = SiftErrBuf::default();
-        loop {
-            let g = sift_next(cur);
-            if g.is_null() {
-                break;
+        let lf = arg.cast::<LegacyFields>();
+        unsafe {
+            if len < 2 || *term.add(1).cast::<u8>() == SIFT_PREFIX_SEP {
+                return true;
             }
-            let k = sift_grp_tids(g, ptr::null(), (*lf).tids);
-            sift_post_group_tf(c, (*lf).tf);
-            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-            let has = crate::query_api::checked_res(|eb| {
-                seg_docs_next_rs(&mut *(*lf).seg, (*g).gid, &mut dc, eb)
-            });
-            if !has || dc.sb != (*g).gid {
-                let msg = format!("sift: a posting lies in SB {}, which has no docs", (*g).gid);
-                eb.status = SiftStatus::ErrInvariant as u32;
-                copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
-                drop(msg);
-                check_r3(SiftStatus::ErrInvariant, &eb);
-            }
-            let dm = crate::query_api::checked_res(|eb| indexed_rs(&mut *(*lf).seg, &dc, eb));
-            for j in 0..(k as usize) {
-                let key = *(*lf).tids.add(j);
-                let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
-                let off = ((key & 0xFFFF) as i32) - 1;
-                if (*(*dm).ix).rows[page].is_null()
-                    || off < 0
-                    || off >= c_int::from((*(*dm).ix).rowlen[page])
-                {
-                    let msg = format!(
-                        "A posting of SB {} is at offset {} of page {}, which has no doc there.\0",
-                        dc.sb,
-                        off + 1,
-                        page
-                    );
-                    let res = seg_corrupt_msg(
-                        (*(*lf).seg).index,
-                        (*(*lf).seg).entry.seg_gen,
-                        msg.as_ptr().cast(),
-                    );
-                    drop(msg);
-                    crate::host::unwrap_or_raise(res);
+            let f = usize::from(*term.cast::<u8>() - SIFT_FIELD_BASE);
+            let c = seg_post_open_local((*lf).seg, info, (*lf).cx);
+            let cur = sift_post_cursor(c);
+            let mut eb = SiftErrBuf::default();
+            loop {
+                let g = sift_next(cur);
+                if g.is_null() {
+                    break;
                 }
-                let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
-                let slot = (*lf).dl.add(rank * ((*lf).nf as usize) + f);
-                *slot = (*slot).saturating_add(u16::from(*(*lf).tf.add(j)));
+                let k = sift_grp_tids(g, ptr::null(), (*lf).tids);
+                sift_post_group_tf(c, (*lf).tf);
+                let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+                let has = crate::query_api::checked_res(|eb| {
+                    seg_docs_next_rs(&mut *(*lf).seg, (*g).gid, &mut dc, eb)
+                });
+                if !has || dc.sb != (*g).gid {
+                    let msg = format!("sift: a posting lies in SB {}, which has no docs", (*g).gid);
+                    eb.status = SiftStatus::ErrInvariant as u32;
+                    copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
+                    drop(msg);
+                    check_r3(SiftStatus::ErrInvariant, &eb);
+                }
+                let dm = crate::query_api::checked_res(|eb| indexed_rs(&mut *(*lf).seg, &dc, eb));
+                for j in 0..(k as usize) {
+                    let key = *(*lf).tids.add(j);
+                    let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
+                    let off = ((key & 0xFFFF) as i32) - 1;
+                    if (*(*dm).ix).rows[page].is_null()
+                        || off < 0
+                        || off >= c_int::from((*(*dm).ix).rowlen[page])
+                    {
+                        let msg = format!(
+                            "A posting of SB {} is at offset {} of page {}, which has no doc there.\0",
+                            dc.sb,
+                            off + 1,
+                            page
+                        );
+                        let res = seg_corrupt_msg(
+                            (*(*lf).seg).index,
+                            (*(*lf).seg).entry.seg_gen,
+                            msg.as_ptr().cast(),
+                        );
+                        drop(msg);
+                        crate::host::unwrap_or_raise(res);
+                    }
+                    let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
+                    let slot = (*lf).dl.add(rank * ((*lf).nf as usize) + f);
+                    *slot = (*slot).saturating_add(u16::from(*(*lf).tf.add(j)));
+                }
             }
+            pg_mcxt_reset((*lf).cx);
+            true
         }
-        pg_mcxt_reset((*lf).cx);
-        true
-    }
-})
+    })
 }
 pub(crate) unsafe fn sift_seg_legacy_field_dl(
     seg: *mut CSiftSegment,

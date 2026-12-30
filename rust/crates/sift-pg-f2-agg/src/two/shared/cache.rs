@@ -14,8 +14,8 @@ use crate::two::core::abi::{
 use crate::two::core::pg::{
     sift_f2e_pg_read_sec_in_cx, sift_f2pg_two_chunk_cx, sift_f2pg_two_derived_open_query,
     sift_f2pg_two_dist_span_read, sift_f2pg_two_gran_read, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_pfree, sift_f2pg_two_preagg_record_open,
-    sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc, sift_part_open_desc, sift_preagg_record_section,
+    sift_f2pg_two_pfree, sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_id,
+    sift_f2pg_two_rstat_inc, sift_part_open_desc, sift_preagg_record_section,
 };
 use crate::two::fold::par::{TwoDistInput, TwoDistSet, TwoFoldGran, two_preagg_batch_flush_rs};
 use crate::two::star_read::CSiftPreaggReadSpec;

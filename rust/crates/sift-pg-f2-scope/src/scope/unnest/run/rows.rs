@@ -492,38 +492,38 @@ struct BqCbArg<'a> {
 }
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     sift_pg_base::ffi_catch_or!(core::ptr::null(), {
-    unsafe {
-        let ba = &mut *arg.cast::<BqCbArg<'_>>();
-        let (u, ic) = (&mut *ba.u, &*c);
-        let att = c_int::from(ic.attno);
-        let col = if vatt_is_json(att) {
-            sift_agg_spec_vatt_col(u.spec, att, ic.typid, c_int::from(ic.scale))
-        } else {
-            CSiftAggCol {
-                attno: att,
-                typid: ic.typid,
-                scale: c_int::from(ic.scale),
-                ..Default::default()
+        unsafe {
+            let ba = &mut *arg.cast::<BqCbArg<'_>>();
+            let (u, ic) = (&mut *ba.u, &*c);
+            let att = c_int::from(ic.attno);
+            let col = if vatt_is_json(att) {
+                sift_agg_spec_vatt_col(u.spec, att, ic.typid, c_int::from(ic.scale))
+            } else {
+                CSiftAggCol {
+                    attno: att,
+                    typid: ic.typid,
+                    scale: c_int::from(ic.scale),
+                    ..Default::default()
+                }
+            };
+            let xe = &(*u.x).elem;
+            let is_card = xe.r#fn == UN_E_UNNEST
+                && xe.group_leaf >= 0
+                && ic.typid == UN_OID_INT4
+                && att == UN_VATT_JHELD + xe.group_leaf;
+            let idx = u.nbq as usize;
+            if is_card {
+                u.bqcol[idx] = -1;
+            } else if ba.err.is_none() {
+                match col_index(u, ba.r, &col, false) {
+                    Ok(ci) => u.bqcol[idx] = ci,
+                    Err(e) => ba.err = Some(e),
+                }
             }
-        };
-        let xe = &(*u.x).elem;
-        let is_card = xe.r#fn == UN_E_UNNEST
-            && xe.group_leaf >= 0
-            && ic.typid == UN_OID_INT4
-            && att == UN_VATT_JHELD + xe.group_leaf;
-        let idx = u.nbq as usize;
-        if is_card {
-            u.bqcol[idx] = -1;
-        } else if ba.err.is_none() {
-            match col_index(u, ba.r, &col, false) {
-                Ok(ci) => u.bqcol[idx] = ci,
-                Err(e) => ba.err = Some(e),
-            }
+            u.nbq += 1;
+            &raw const u.bqv[idx]
         }
-        u.nbq += 1;
-        &raw const u.bqv[idx]
-    }
-})
+    })
 }
 pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {

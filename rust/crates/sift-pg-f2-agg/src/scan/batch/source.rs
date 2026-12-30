@@ -113,79 +113,79 @@ pub(super) const fn src_col_width(t: u32) -> usize {
 }
 unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    let mut got = false;
-    unsafe {
-        let s = base.cast::<JoinSrc>();
-        pg_global::call(|eb| {
-            loop {
-                let n = if !(*s).par.is_null() {
-                    par_batch_fill(s, eb)
-                } else {
-                    batch_fill(s, eb)
-                };
-                if err_failed(eb) || n <= 0 {
-                    break;
-                }
-                *out = CSiftAggBatch {
-                    n: n as u16,
-                    col: (*s).vec.as_ptr(),
-                    masks: (*s).masks.as_ptr().cast(),
-                    mask: ptr::null(),
-                    tag: (*s).tag.as_ptr(),
-                    raises: ptr::null(),
-                };
-                if !(*s).has_quals {
-                    got = true;
-                    break;
-                }
-                if !(*s).quals.zone.is_null() {
-                    let mut lo = i64::MAX;
-                    let mut hi = i64::MIN;
-                    let nu = n as usize;
-                    for i in 0..((*s).in_r.ncols.max(0) as usize) {
-                        let ty = (*s).in_r.col[i].typid;
-                        if ty == TIMESTAMPTZOID || ty == TIMESTAMPOID {
-                            cover_zone_update_minmax(
-                                opt_slice((*s).out.valid[i], nu.div_ceil(64)),
-                                {
-                                    let ptr: *const i64 = (*s).out.data[i].cast();
-                                    opt_slice(ptr, nu)
-                                },
-                                nu,
-                                &mut lo,
-                                &mut hi,
-                            );
+        let mut got = false;
+        unsafe {
+            let s = base.cast::<JoinSrc>();
+            pg_global::call(|eb| {
+                loop {
+                    let n = if !(*s).par.is_null() {
+                        par_batch_fill(s, eb)
+                    } else {
+                        batch_fill(s, eb)
+                    };
+                    if err_failed(eb) || n <= 0 {
+                        break;
+                    }
+                    *out = CSiftAggBatch {
+                        n: n as u16,
+                        col: (*s).vec.as_ptr(),
+                        masks: (*s).masks.as_ptr().cast(),
+                        mask: ptr::null(),
+                        tag: (*s).tag.as_ptr(),
+                        raises: ptr::null(),
+                    };
+                    if !(*s).has_quals {
+                        got = true;
+                        break;
+                    }
+                    if !(*s).quals.zone.is_null() {
+                        let mut lo = i64::MAX;
+                        let mut hi = i64::MIN;
+                        let nu = n as usize;
+                        for i in 0..((*s).in_r.ncols.max(0) as usize) {
+                            let ty = (*s).in_r.col[i].typid;
+                            if ty == TIMESTAMPTZOID || ty == TIMESTAMPOID {
+                                cover_zone_update_minmax(
+                                    opt_slice((*s).out.valid[i], nu.div_ceil(64)),
+                                    {
+                                        let ptr: *const i64 = (*s).out.data[i].cast();
+                                        opt_slice(ptr, nu)
+                                    },
+                                    nu,
+                                    &mut lo,
+                                    &mut hi,
+                                );
+                            }
+                        }
+                        if lo <= hi {
+                            (crate::host().zone_cover)((*s).quals.zone.cast(), lo, hi);
                         }
                     }
-                    if lo <= hi {
-                        (crate::host().zone_cover)((*s).quals.zone.cast(), lo, hi);
+                    let mut vf = leaf::preaggregate::AggVexprFilter::new(
+                        (*s).vctx.cast(),
+                        ptr::addr_of_mut!((*s).quals).cast(),
+                        out.cast(),
+                        (*s).mask.as_mut_ptr().cast(),
+                    );
+                    let left = if vf.call(eb) == SiftStatus::Ok {
+                        vf.value0 as usize
+                    } else {
+                        0
+                    };
+                    if err_failed(eb) {
+                        break;
+                    }
+                    if left > 0 {
+                        (*out).mask = (*s).mask.as_ptr();
+                        got = true;
+                        break;
                     }
                 }
-                let mut vf = leaf::preaggregate::AggVexprFilter::new(
-                    (*s).vctx.cast(),
-                    ptr::addr_of_mut!((*s).quals).cast(),
-                    out.cast(),
-                    (*s).mask.as_mut_ptr().cast(),
-                );
-                let left = if vf.call(eb) == SiftStatus::Ok {
-                    vf.value0 as usize
-                } else {
-                    0
-                };
-                if err_failed(eb) {
-                    break;
-                }
-                if left > 0 {
-                    (*out).mask = (*s).mask.as_ptr();
-                    got = true;
-                    break;
-                }
-            }
-            err_status(eb)
-        });
-    }
-    got
-})
+                err_status(eb)
+            });
+        }
+        got
+    })
 }
 unsafe extern "C" fn src_fetch_cb(
     base: *mut CSiftAggSource,

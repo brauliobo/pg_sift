@@ -53,70 +53,71 @@ unsafe extern "C" fn dead_term_cb(
     info: *const SiftTermInfo,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let ds = &mut *arg.cast::<DeadScanCtx>();
-        if ds.status != SiftStatus::Ok {
-            return false;
-        }
-        let seg = &mut *ds.seg;
-        let info_ref = &*info;
-        if info_ref.slot < 0 {
-            return true;
-        }
-        if (info_ref.slot as u32) != ds.slot || ds.slot >= ds.nslots {
-            ds.status = seg_corrupt(seg, c"Unexpected term slot in dictionary.", ds.err);
-            return false;
-        }
-        let mut n = 0u32;
-        if !ds.groups.is_empty() {
-            let pc = seg_post_open(seg, info, ds.termcx, false);
-            let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-            let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
-            let mut i = 0usize;
-            while i < ds.groups.len() {
-                let dsb = ds.groups[i].sb;
-                let pg = seg_cur_peek_gid(cur, dsb);
-                if pg == u32::MAX {
-                    break;
-                }
-                if pg < sb_lo || pg > sb_hi {
-                    ds.status = seg_corrupt(
-                        seg,
-                        c"A posting lies outside the segment superblock range.",
-                        ds.err,
-                    );
-                    return false;
-                }
-                if pg == dsb {
-                    let g = seg_cur_seek(cur, pg);
-                    seg_sr_unlock(&raw mut seg.sr);
-                    n += crate::chunk::sift_grp_and_count(g, (&raw const ds.groups[i].rows)) as u32;
-                    i += 1;
-                } else {
-                    let tail = &ds.groups[i + 1..];
-                    i += 1 + tail.partition_point(|dg| dg.sb < pg);
+        unsafe {
+            let ds = &mut *arg.cast::<DeadScanCtx>();
+            if ds.status != SiftStatus::Ok {
+                return false;
+            }
+            let seg = &mut *ds.seg;
+            let info_ref = &*info;
+            if info_ref.slot < 0 {
+                return true;
+            }
+            if (info_ref.slot as u32) != ds.slot || ds.slot >= ds.nslots {
+                ds.status = seg_corrupt(seg, c"Unexpected term slot in dictionary.", ds.err);
+                return false;
+            }
+            let mut n = 0u32;
+            if !ds.groups.is_empty() {
+                let pc = seg_post_open(seg, info, ds.termcx, false);
+                let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
+                let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
+                let mut i = 0usize;
+                while i < ds.groups.len() {
+                    let dsb = ds.groups[i].sb;
+                    let pg = seg_cur_peek_gid(cur, dsb);
+                    if pg == u32::MAX {
+                        break;
+                    }
+                    if pg < sb_lo || pg > sb_hi {
+                        ds.status = seg_corrupt(
+                            seg,
+                            c"A posting lies outside the segment superblock range.",
+                            ds.err,
+                        );
+                        return false;
+                    }
+                    if pg == dsb {
+                        let g = seg_cur_seek(cur, pg);
+                        seg_sr_unlock(&raw mut seg.sr);
+                        n += crate::chunk::sift_grp_and_count(g, (&raw const ds.groups[i].rows))
+                            as u32;
+                        i += 1;
+                    } else {
+                        let tail = &ds.groups[i + 1..];
+                        i += 1 + tail.partition_point(|dg| dg.sb < pg);
+                    }
                 }
             }
+            seg_sr_release(&raw mut seg.sr);
+            if ds.has_prev {
+                n += ds.prev_counts[ds.slot as usize];
+            }
+            if !ds.is_last {
+                ds.next_counts.push(n);
+            } else if let Err(st) = (ds.put)(ds.put_arg, ds.slot, n, ds.err) {
+                ds.status = st;
+                return false;
+            }
+            ds.slot += 1;
+            pg_mcxt_reset(ds.termcx);
+            if let Err(st) = check_interrupts(ds.err) {
+                ds.status = st;
+                return false;
+            }
+            true
         }
-        seg_sr_release(&raw mut seg.sr);
-        if ds.has_prev {
-            n += ds.prev_counts[ds.slot as usize];
-        }
-        if !ds.is_last {
-            ds.next_counts.push(n);
-        } else if let Err(st) = (ds.put)(ds.put_arg, ds.slot, n, ds.err) {
-            ds.status = st;
-            return false;
-        }
-        ds.slot += 1;
-        pg_mcxt_reset(ds.termcx);
-        if let Err(st) = check_interrupts(ds.err) {
-            ds.status = st;
-            return false;
-        }
-        true
-    }
-})
+    })
 }
 fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
     ds.slot = 0;

@@ -177,31 +177,31 @@ unsafe extern "C" fn star_expand_cb(
     match_row: *const u32,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let ea = &mut *arg.cast::<ExpandArg<'_, '_>>();
-        let (nm, dim_idx) = (nmatch as usize, ea.dim_idx);
-        let mut next_cell = [0i32; VEC_LEN];
-        let mut next_rows = [[0u32; VEC_LEN]; SIFT_STAR_MAX_DIMS];
-        for m in 0..nm {
-            let fi = (*fact_idx.add(m)) as usize;
-            let mr = *match_row.add(m);
-            next_cell[m] = ea.cell_idx[fi];
-            if let Some(dr) = ea.dim_rows {
-                for p in 0..dim_idx {
-                    next_rows[p][m] = dr[p][fi];
+        unsafe {
+            let ea = &mut *arg.cast::<ExpandArg<'_, '_>>();
+            let (nm, dim_idx) = (nmatch as usize, ea.dim_idx);
+            let mut next_cell = [0i32; VEC_LEN];
+            let mut next_rows = [[0u32; VEC_LEN]; SIFT_STAR_MAX_DIMS];
+            for m in 0..nm {
+                let fi = (*fact_idx.add(m)) as usize;
+                let mr = *match_row.add(m);
+                next_cell[m] = ea.cell_idx[fi];
+                if let Some(dr) = ea.dim_rows {
+                    for p in 0..dim_idx {
+                        next_rows[p][m] = dr[p][fi];
+                    }
                 }
+                next_rows[dim_idx][m] = mr;
             }
-            next_rows[dim_idx][m] = mr;
+            fold_star_stage(
+                ea.ctx,
+                dim_idx + 1,
+                nmatch as u16,
+                &next_cell[..nm],
+                Some(&next_rows),
+            );
         }
-        fold_star_stage(
-            ea.ctx,
-            dim_idx + 1,
-            nmatch as u16,
-            &next_cell[..nm],
-            Some(&next_rows),
-        );
-    }
-})
+    })
 }
 fn fold_star_stage(
     ctx: &mut StarFoldCtx<'_>,

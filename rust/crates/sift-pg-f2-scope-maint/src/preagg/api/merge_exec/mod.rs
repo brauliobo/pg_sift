@@ -81,23 +81,23 @@ use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;
 pub(super) unsafe extern "C" fn merge_remap_code(arg: *const c_void, leaf: u16, code: u32) -> u32 {
     sift_pg_base::ffi_catch_or!(0, {
-    unsafe {
-        let input = &*arg.cast::<PreaggMergeInput>();
-        if leaf >= SIFT_DERIVED_LEAF_BASE {
-            let idx = (leaf - SIFT_DERIVED_LEAF_BASE) as usize;
-            if idx < 2 && !input.derived_codes[idx].is_null() {
-                return *input.derived_codes[idx].add(code as usize);
+        unsafe {
+            let input = &*arg.cast::<PreaggMergeInput>();
+            if leaf >= SIFT_DERIVED_LEAF_BASE {
+                let idx = (leaf - SIFT_DERIVED_LEAF_BASE) as usize;
+                if idx < 2 && !input.derived_codes[idx].is_null() {
+                    return *input.derived_codes[idx].add(code as usize);
+                }
+                return code;
             }
-            return code;
+            let m = *input.codes.add(leaf as usize);
+            if !m.is_null() {
+                *m.add(code as usize)
+            } else {
+                code
+            }
         }
-        let m = *input.codes.add(leaf as usize);
-        if !m.is_null() {
-            *m.add(code as usize)
-        } else {
-            code
-        }
-    }
-})
+    })
 }
 unsafe fn has_dict_distinct(
     pp: *const CPreaggPart,

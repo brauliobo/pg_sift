@@ -237,10 +237,10 @@ pub(crate) unsafe fn argext_deserial(a_p0: *mut u8) -> Result<u64, SiftError> {
         s.has = true;
         let mut p: *mut u8 = body.add(24).cast_mut();
         let mut null_flag: u64 = 0;
-        s.cmp = pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag)?
-            as usize;
-        s.val = pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag)?
-            as usize;
+        s.cmp =
+            pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag)? as usize;
+        s.val =
+            pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag)? as usize;
         s.val_null = null_flag != 0;
         Ok(ptr::from_mut(s) as usize as u64)
     }

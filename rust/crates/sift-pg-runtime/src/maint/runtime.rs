@@ -84,18 +84,18 @@ fn note_dynamic_async(m: *mut sift_abi::HostMaintTable, async_on: bool, src: u64
 }
 pub unsafe extern "C" fn sift_rs_maint_table_init_cb(ptr_m: *mut sift_abi::HostMaintTable) {
     sift_pg_base::ffi_catch_or!((), {
-    let (async_on, maxw, nap) = RT.with(|r| {
-        let s = r.borrow();
-        (s.async_on, s.max_workers, s.naptime_ms)
-    });
-    unsafe {
-        let tr = maintenance_reads::tranche_new(c"SiftMaintShmem".as_ptr()) as i64 as i32;
-        sift_maint_shmem_init(ptr_m, tr, maxw as u32, nap as u32);
-        let p = fetch_shmem_ptrs(ptr_m);
-        (*p[72].cast::<AtomicU32>()).store(u32::from(async_on), Ordering::Relaxed);
-    }
-    RT.with(|r| r.borrow_mut().table_made_here = true);
-})
+        let (async_on, maxw, nap) = RT.with(|r| {
+            let s = r.borrow();
+            (s.async_on, s.max_workers, s.naptime_ms)
+        });
+        unsafe {
+            let tr = maintenance_reads::tranche_new(c"SiftMaintShmem".as_ptr()) as i64 as i32;
+            sift_maint_shmem_init(ptr_m, tr, maxw as u32, nap as u32);
+            let p = fetch_shmem_ptrs(ptr_m);
+            (*p[72].cast::<AtomicU32>()).store(u32::from(async_on), Ordering::Relaxed);
+        }
+        RT.with(|r| r.borrow_mut().table_made_here = true);
+    })
 }
 pub extern "C" fn sift_maint_table() -> *mut sift_abi::HostMaintTable {
     unsafe {

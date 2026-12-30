@@ -3,8 +3,8 @@ use crate::abi::par::PG_TC_CMP_PROC_FINFO;
 use crate::abi::pg_leaves::{
     FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datum_copy_try, datumGetSize,
     getBaseType, invariant_check, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_aligned,
-    mcxt_alloc0, mcxt_create_small, pg_type_len_byval, pwt_pg_entry, pwt_type,
-    sift_collate_is_c, sift_rs_own, varstr_cmp,
+    mcxt_alloc0, mcxt_create_small, pg_type_len_byval, pwt_pg_entry, pwt_type, sift_collate_is_c,
+    sift_rs_own, varstr_cmp,
 };
 use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,

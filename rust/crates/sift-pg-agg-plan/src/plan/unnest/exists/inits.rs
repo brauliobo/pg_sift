@@ -154,37 +154,37 @@ unsafe extern "C" fn lookup_probe_qual_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    unsafe {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if n.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let ni = node_inspect(n.cast())?;
-            if ni.tag == TAG_VAR {
-                let v = pg_copy(n.cast())?;
-                let lookup = core::ptr::read_unaligned(ctx.cast::<u32>());
-                let mut mr = requests::EditNode::default();
-                mr.i32s[0] = 1;
-                if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {
-                    mr.u32s[1] = 1 | 2;
-                    mr.i32s[1] = 1;
-                    mr.i32s[2] = 1;
-                } else {
-                    mr.i32s[3] = 1;
+        unsafe {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                if n.is_null() {
+                    return Ok(ptr::null_mut());
                 }
-                mr.arg0 = v;
-                mr.execute(36)?;
-                return Ok(v);
-            }
-            mutator_recurse(
-                n.cast(),
-                (lookup_probe_qual_cb as *mut u8).cast(),
-                ctx.cast(),
-            )
-        })();
-        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-    }
-})
+                let ni = node_inspect(n.cast())?;
+                if ni.tag == TAG_VAR {
+                    let v = pg_copy(n.cast())?;
+                    let lookup = core::ptr::read_unaligned(ctx.cast::<u32>());
+                    let mut mr = requests::EditNode::default();
+                    mr.i32s[0] = 1;
+                    if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {
+                        mr.u32s[1] = 1 | 2;
+                        mr.i32s[1] = 1;
+                        mr.i32s[2] = 1;
+                    } else {
+                        mr.i32s[3] = 1;
+                    }
+                    mr.arg0 = v;
+                    mr.execute(36)?;
+                    return Ok(v);
+                }
+                mutator_recurse(
+                    n.cast(),
+                    (lookup_probe_qual_cb as *mut u8).cast(),
+                    ctx.cast(),
+                )
+            })();
+            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+        }
+    })
 }
 fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let qn = node_inspect(q.cast())?;

@@ -331,13 +331,13 @@ unsafe extern "C" fn visit_breakdown_cb(
     arg: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let agg = &mut *arg.cast::<[CPreaggBreakdownAgg; 2]>();
-        let part = sift_part_open_desc(rel, pd, part_id as u32).cast::<CPart>();
-        accum_preagg_section(rel, part, SEC_PREAGG, &mut agg[0]);
-        accum_preagg_section(rel, part, SEC_PREAGG_ROLLUP, &mut agg[1]);
-    }
-})
+        unsafe {
+            let agg = &mut *arg.cast::<[CPreaggBreakdownAgg; 2]>();
+            let part = sift_part_open_desc(rel, pd, part_id as u32).cast::<CPart>();
+            accum_preagg_section(rel, part, SEC_PREAGG, &mut agg[0]);
+            accum_preagg_section(rel, part, SEC_PREAGG_ROLLUP, &mut agg[1]);
+        }
+    })
 }
 unsafe extern "C" fn visit_soa_cb(
     rel: *mut sift_abi::HostRel,
@@ -346,13 +346,13 @@ unsafe extern "C" fn visit_soa_cb(
     arg: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let agg = &mut *arg.cast::<[CPreaggSoaInfoAgg; 2]>();
-        let part = sift_part_open_desc(rel, pd, part_id as u32).cast::<CPart>();
-        accum_soa_section(rel, part, SEC_PREAGG, &mut agg[0]);
-        accum_soa_section(rel, part, SEC_PREAGG_ROLLUP, &mut agg[1]);
-    }
-})
+        unsafe {
+            let agg = &mut *arg.cast::<[CPreaggSoaInfoAgg; 2]>();
+            let part = sift_part_open_desc(rel, pd, part_id as u32).cast::<CPart>();
+            accum_soa_section(rel, part, SEC_PREAGG, &mut agg[0]);
+            accum_soa_section(rel, part, SEC_PREAGG_ROLLUP, &mut agg[1]);
+        }
+    })
 }
 pub unsafe fn sift_rs_test_preagg_storage_breakdown(
     rel: *mut sift_abi::HostRel,

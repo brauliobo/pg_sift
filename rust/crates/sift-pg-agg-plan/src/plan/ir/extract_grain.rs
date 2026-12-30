@@ -433,36 +433,35 @@ pub(crate) fn distinct_paths_impl(
     }
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
     let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
-    let call_paths = |sub: i64| -> Result<(), SiftError> {
+    let call_paths = |sub: u8| -> Result<(), SiftError> {
+        let (r, i, o, k) = (
+            root.cast(),
+            input_rel.cast(),
+            output_rel.cast(),
+            keys.cast(),
+        );
         planner::pg_try(|| unsafe {
             match sub {
-                14 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(
-                    root.cast(),
-                    input_rel.cast(),
-                    output_rel.cast(),
+                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(
+                    r,
+                    i,
+                    o,
                     ptr::null_mut(),
-                    keys.cast(),
+                    k,
                 ),
-                15 => crate::plan::rewrites::partition::sift_agg_partition_paths(
-                    root.cast(),
-                    input_rel.cast(),
-                    output_rel.cast(),
+                1 => crate::plan::rewrites::partition::sift_agg_partition_paths(
+                    r,
+                    i,
+                    o,
                     ptr::null_mut(),
-                    keys.cast(),
+                    k,
                 ),
-                16 => crate::plan::rewrites::plan::sift_agg_scan_paths(
-                    root.cast(),
-                    input_rel.cast(),
-                    output_rel.cast(),
-                    ptr::null_mut(),
-                    keys.cast(),
-                ),
-                _ => unreachable!(),
+                _ => crate::plan::rewrites::plan::sift_agg_scan_paths(r, i, o, ptr::null_mut(), k),
             }
         })
     };
     if u64_p(ir[9]) == RELOPT_JOINREL {
-        call_paths(14)?;
+        call_paths(0)?;
     } else {
         if !planner::pg_try(|| unsafe {
             crate::plan::pb::exports::sift_agg_plan_shape(
@@ -474,10 +473,10 @@ pub(crate) fn distinct_paths_impl(
             return Ok(());
         }
         if !ir[5].is_null() && rte_inherits(root.cast(), ir[10].cast_const().cast()) != 0 {
-            call_paths(15)?;
+            call_paths(1)?;
         } else {
-            call_paths(14)?;
-            call_paths(16)?;
+            call_paths(0)?;
+            call_paths(2)?;
         }
     }
     Ok(())

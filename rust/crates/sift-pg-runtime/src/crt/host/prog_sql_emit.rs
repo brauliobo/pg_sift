@@ -473,43 +473,43 @@ unsafe fn row_visible(r: &CProgressRow, local: bool) -> Result<bool, SiftError> 
 }
 unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let out = &mut *arg.cast::<ReportCtx>();
-        if out.err.is_some() {
-            return;
-        }
-        sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
-        let row = &*r;
-        let mut sum = sift_progress_sum(&*r);
-        match row_visible(row, out.local) {
-            Ok(false) => return,
-            Err(e) => {
-                out.err = Some(e);
+        unsafe {
+            let out = &mut *arg.cast::<ReportCtx>();
+            if out.err.is_some() {
                 return;
             }
-            Ok(true) => {}
-        }
-        sift_rs_r3_prog_count_workers(
-            &*r,
-            out.local,
-            &mut sum,
-            &mut out.attached,
-            &mut out.finished,
-        );
-        if let Err(e) = emit_sample_rows(out, row, &sum, -1) {
-            out.err = Some(e);
-            return;
-        }
-        for i in 0..PROGRESS_PARTICIPANTS {
-            if row.participants[i].pid != 0 {
-                if let Err(e) = emit_sample_rows(out, row, &row.participants[i], i as i32) {
+            sift_r3_host_phase_visit(PhaseVisit::ProgressSqlReportRow as i32);
+            let row = &*r;
+            let mut sum = sift_progress_sum(&*r);
+            match row_visible(row, out.local) {
+                Ok(false) => return,
+                Err(e) => {
                     out.err = Some(e);
                     return;
                 }
+                Ok(true) => {}
+            }
+            sift_rs_r3_prog_count_workers(
+                &*r,
+                out.local,
+                &mut sum,
+                &mut out.attached,
+                &mut out.finished,
+            );
+            if let Err(e) = emit_sample_rows(out, row, &sum, -1) {
+                out.err = Some(e);
+                return;
+            }
+            for i in 0..PROGRESS_PARTICIPANTS {
+                if row.participants[i].pid != 0 {
+                    if let Err(e) = emit_sample_rows(out, row, &row.participants[i], i as i32) {
+                        out.err = Some(e);
+                        return;
+                    }
+                }
             }
         }
-    }
-})
+    })
 }
 pub(crate) unsafe fn sift_crt_resource_usage(
     fcinfo: *mut sift_abi::HostCallInfo,

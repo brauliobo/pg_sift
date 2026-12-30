@@ -354,81 +354,81 @@ unsafe extern "C" fn res_mutator_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    unsafe {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            let c = &mut *ctx.cast::<TestResCtx>();
-            if n.is_null() || !c.ok {
-                return Ok(n.cast());
-            }
-            let ni = node_inspect(n.cast())?;
-            let pv = agg_plan_view(c.p.cast());
-            if ni.tag == TAG_PHV {
-                let pr = requests::PlanAction {
-                    arg0: (*pv.root).cast(),
-                    arg1: n.cast(),
-                    ..Default::default()
-                };
-                if pr.execute(37)?.u64s[0] != 0 {
-                    return run_res_mutator(ni.ptrs[0].cast(), c);
+        unsafe {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                let c = &mut *ctx.cast::<TestResCtx>();
+                if n.is_null() || !c.ok {
+                    return Ok(n.cast());
                 }
-            }
-            if matches!(
-                ni.tag,
-                TAG_PHV | TAG_PARAM | TAG_SUBLINK | TAG_SUBPLAN | TAG_AGGREF | TAG_WINDOWFUNC
-            ) {
-                if ni.tag != TAG_PARAM || ni.i32s[0] != PARAM_EXTERN {
+                let ni = node_inspect(n.cast())?;
+                let pv = agg_plan_view(c.p.cast());
+                if ni.tag == TAG_PHV {
+                    let pr = requests::PlanAction {
+                        arg0: (*pv.root).cast(),
+                        arg1: n.cast(),
+                        ..Default::default()
+                    };
+                    if pr.execute(37)?.u64s[0] != 0 {
+                        return run_res_mutator(ni.ptrs[0].cast(), c);
+                    }
+                }
+                if matches!(
+                    ni.tag,
+                    TAG_PHV | TAG_PARAM | TAG_SUBLINK | TAG_SUBPLAN | TAG_AGGREF | TAG_WINDOWFUNC
+                ) {
+                    if ni.tag != TAG_PARAM || ni.i32s[0] != PARAM_EXTERN {
+                        c.ok = false;
+                    }
+                    return Ok(n.cast());
+                }
+                if ni.tag == TAG_NULLTEST && ni.i32s[1] == 0 {
+                    let pres = requests::PlanTarget {
+                        arg0: c.p,
+                        arg1: ni.ptrs[0].cast(),
+                        ..Default::default()
+                    }
+                    .execute(40)?
+                    .arg0;
+                    if !pres.is_null() {
+                        let nt = pg_copy(n.cast())?;
+                        let mut sr = requests::EditNode::default();
+                        sr.i32s[0] = 6;
+                        sr.arg0 = nt;
+                        sr.arg1 = pres;
+                        sr.execute(36)?;
+                        return run_res_mutator(nt, c);
+                    }
+                }
+                if ni.tag == TAG_VAR {
+                    let v = pg_copy(n.cast())?;
+                    let mut sr = requests::EditNode::default();
+                    sr.i32s[0] = 1;
+                    sr.i32s[1] = -1;
+                    sr.i32s[2] = -1;
+                    sr.i32s[4] = 1;
+                    sr.arg0 = v;
+                    sr.execute(36)?;
+                    n = v.cast();
+                }
+                let i = res_col(c, n)?;
+                if i >= 0 {
+                    return make_var(
+                        SIFT_AGG_PGX_RELID,
+                        i + 1,
+                        c.cols[i as usize].typid,
+                        expr_typmod(n.cast())?,
+                        expr_collation(n.cast())?,
+                        0,
+                    );
+                }
+                if ni.tag == TAG_VAR {
                     c.ok = false;
                 }
-                return Ok(n.cast());
-            }
-            if ni.tag == TAG_NULLTEST && ni.i32s[1] == 0 {
-                let pres = requests::PlanTarget {
-                    arg0: c.p,
-                    arg1: ni.ptrs[0].cast(),
-                    ..Default::default()
-                }
-                .execute(40)?
-                .arg0;
-                if !pres.is_null() {
-                    let nt = pg_copy(n.cast())?;
-                    let mut sr = requests::EditNode::default();
-                    sr.i32s[0] = 6;
-                    sr.arg0 = nt;
-                    sr.arg1 = pres;
-                    sr.execute(36)?;
-                    return run_res_mutator(nt, c);
-                }
-            }
-            if ni.tag == TAG_VAR {
-                let v = pg_copy(n.cast())?;
-                let mut sr = requests::EditNode::default();
-                sr.i32s[0] = 1;
-                sr.i32s[1] = -1;
-                sr.i32s[2] = -1;
-                sr.i32s[4] = 1;
-                sr.arg0 = v;
-                sr.execute(36)?;
-                n = v.cast();
-            }
-            let i = res_col(c, n)?;
-            if i >= 0 {
-                return make_var(
-                    SIFT_AGG_PGX_RELID,
-                    i + 1,
-                    c.cols[i as usize].typid,
-                    expr_typmod(n.cast())?,
-                    expr_collation(n.cast())?,
-                    0,
-                );
-            }
-            if ni.tag == TAG_VAR {
-                c.ok = false;
-            }
-            mutator_recurse(n.cast(), (res_mutator_cb as *mut u8).cast(), ctx.cast())
-        })();
-        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-    }
-})
+                mutator_recurse(n.cast(), (res_mutator_cb as *mut u8).cast(), ctx.cast())
+            })();
+            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+        }
+    })
 }
 fn run_res_mutator(
     n: *mut sift_abi::PgNode,

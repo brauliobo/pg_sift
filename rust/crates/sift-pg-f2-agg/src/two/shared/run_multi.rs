@@ -23,10 +23,9 @@ use crate::two::core::comp::{
 };
 use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_list_copy, sift_f2pg_two_list_lappend,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current,
-    sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc, sift_f2pg_two_shared_flush_all_cb,
-    sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_shared_try_whole_cb,
-    sift_f2pg_two_stored_open_shared,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_rel_has_emb_preagg,
+    sift_f2pg_two_rstat_inc, sift_f2pg_two_shared_flush_all_cb, sift_f2pg_two_shared_try_gran_cb,
+    sift_f2pg_two_shared_try_whole_cb, sift_f2pg_two_stored_open_shared,
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran::two_preagg_try_granule_rs;

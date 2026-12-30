@@ -390,23 +390,23 @@ unsafe extern "C" fn grp_fill_cb(
     err: *mut crate::shared::CSiftErr,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let r = &mut *ctx.cast::<UnParState>();
-        let sl = &r.slots[(lo as usize) % r.nslots];
-        if let Some(plan) = &r.plan {
-            let w = &mut r.gw[worker as usize];
-            par_gen_fill(plan, r.left, w, sl, out, err.cast())
-        } else {
-            sift_par_unnest_batch(
-                r.un.cast(),
-                worker,
-                (&raw const sl.base).cast(),
-                err.cast(),
-                out.cast(),
-            )
+        unsafe {
+            let r = &mut *ctx.cast::<UnParState>();
+            let sl = &r.slots[(lo as usize) % r.nslots];
+            if let Some(plan) = &r.plan {
+                let w = &mut r.gw[worker as usize];
+                par_gen_fill(plan, r.left, w, sl, out, err.cast())
+            } else {
+                sift_par_unnest_batch(
+                    r.un.cast(),
+                    worker,
+                    (&raw const sl.base).cast(),
+                    err.cast(),
+                    out.cast(),
+                )
+            }
         }
-    }
-})
+    })
 }
 unsafe extern "C" fn grp_emit_cb(
     ctx: *mut c_void,
@@ -420,48 +420,48 @@ unsafe extern "C" fn grp_emit_cb(
 }
 unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    let r = unsafe { &mut *ctx.cast::<UnParState>() };
-    if r.cb_err.is_some() {
-        return false;
-    }
-    let (at, mut chunk) = ((item as usize) % r.nslots, UnChunk::default());
-    if !r.read_chunk(&mut chunk) {
-        return false;
-    }
-    r.slot_fill(at, &chunk);
-    if r.cb_err.is_some() {
-        return false;
-    }
-    let seq = r.nbatch;
-    r.nbatch = r.nbatch.wrapping_add(1);
-    r.seq[at] = seq;
-    r.mark_folded(seq, true);
-    true
-})
+        let r = unsafe { &mut *ctx.cast::<UnParState>() };
+        if r.cb_err.is_some() {
+            return false;
+        }
+        let (at, mut chunk) = ((item as usize) % r.nslots, UnChunk::default());
+        if !r.read_chunk(&mut chunk) {
+            return false;
+        }
+        r.slot_fill(at, &chunk);
+        if r.cb_err.is_some() {
+            return false;
+        }
+        let seq = r.nbatch;
+        r.nbatch = r.nbatch.wrapping_add(1);
+        r.seq[at] = seq;
+        r.mark_folded(seq, true);
+        true
+    })
 }
 unsafe extern "C" fn op_release_cb(ctx: *mut c_void, item: u32) {
     sift_pg_base::ffi_catch_or!((), {
-    let r = unsafe { &mut *ctx.cast::<UnParState>() };
-    let at = (item as usize) % r.nslots;
-    for c in 0..r.nel {
-        r.slot_snaps[at][c] = None;
-    }
-})
+        let r = unsafe { &mut *ctx.cast::<UnParState>() };
+        let at = (item as usize) % r.nslots;
+        for c in 0..r.nel {
+            r.slot_snaps[at][c] = None;
+        }
+    })
 }
 unsafe extern "C" fn op_fallback_cb(ctx: *mut c_void, item: u32) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let r = &mut *ctx.cast::<UnParState>();
-        let at = (item as usize) % r.nslots;
-        let seq = r.seq[at];
-        r.mark_folded(seq, false);
-        slot_materialize_dict(&mut r.slots[at]);
-        let u = &mut *r.u;
-        if let Err(e) = par_fold_slot(u, &r.slots[at]) {
-            r.cb_err = Some(e);
+        unsafe {
+            let r = &mut *ctx.cast::<UnParState>();
+            let at = (item as usize) % r.nslots;
+            let seq = r.seq[at];
+            r.mark_folded(seq, false);
+            slot_materialize_dict(&mut r.slots[at]);
+            let u = &mut *r.u;
+            if let Err(e) = par_fold_slot(u, &r.slots[at]) {
+                r.cb_err = Some(e);
+            }
         }
-    }
-})
+    })
 }
 unsafe extern "C" fn op_phase1_cb(
     ctx: *mut c_void,

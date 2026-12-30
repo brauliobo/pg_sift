@@ -486,17 +486,17 @@ static WIDE_SHM_TRIED: AtomicBool = AtomicBool::new(false);
 #[cfg(feature = "testing")]
 unsafe extern "C" fn wide_shm_init_cb(raw: *mut c_void, _area: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let (mut max_slots, mut my_slot) = (0, 0);
-        sift_cf2_rt_proc_info(&mut max_slots, &mut my_slot);
-        let arr = raw.cast::<WideIoShmSlot>();
-        for i in 0..max_slots.max(0) as usize {
-            for j in 0..6 {
-                (*arr.add(i)).v[j].store(0, Ordering::Relaxed);
+        unsafe {
+            let (mut max_slots, mut my_slot) = (0, 0);
+            sift_cf2_rt_proc_info(&mut max_slots, &mut my_slot);
+            let arr = raw.cast::<WideIoShmSlot>();
+            for i in 0..max_slots.max(0) as usize {
+                for j in 0..6 {
+                    (*arr.add(i)).v[j].store(0, Ordering::Relaxed);
+                }
             }
         }
-    }
-})
+    })
 }
 #[cfg(feature = "testing")]
 pub(crate) fn wide_shm_slot() -> *const WideIoShmSlot {

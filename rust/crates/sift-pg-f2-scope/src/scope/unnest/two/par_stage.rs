@@ -20,25 +20,25 @@ pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
 }
 pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let p = &*arg.cast::<StreamParState>();
-        let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
-        while !q.stopped {
-            if let Some(slot_idx) = q.q.pop_front() {
-                q.slot_states[slot_idx] = SlotState::Running;
-                let b_ptr = (&raw const *p.pool[slot_idx]).cast_mut();
-                drop(q);
-                let b = &mut *b_ptr;
-                fold_batch(p, b, worker as usize);
-                q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
-                q.slot_states[slot_idx] = SlotState::Done;
-                p.ready_cv.notify_one();
-            } else {
-                q = p.work_cv.wait(q).unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let p = &*arg.cast::<StreamParState>();
+            let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
+            while !q.stopped {
+                if let Some(slot_idx) = q.q.pop_front() {
+                    q.slot_states[slot_idx] = SlotState::Running;
+                    let b_ptr = (&raw const *p.pool[slot_idx]).cast_mut();
+                    drop(q);
+                    let b = &mut *b_ptr;
+                    fold_batch(p, b, worker as usize);
+                    q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
+                    q.slot_states[slot_idx] = SlotState::Done;
+                    p.ready_cv.notify_one();
+                } else {
+                    q = p.work_cv.wait(q).unwrap_or_else(|e| e.into_inner());
+                }
             }
         }
-    }
-})
+    })
 }
 impl StreamParState {
     fn emit_batch(&mut self, slot_idx: usize) -> Result<(), SiftError> {

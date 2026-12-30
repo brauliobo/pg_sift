@@ -246,13 +246,14 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::Pg
                 delims = list_append(delims, c)?;
             }
         }
+        let funcs_ptr: *const SpecFunc = sp.func.cast();
         let buf = pack_spec_core_ints(PackSpecCoreIntsArgs {
             relid: sp.relid,
             is_table: sp.is_table,
             keys: cast_slice::<_, SpecCol>(sp.key, sp.nkeys.max(0) as usize),
             aggs: cast_slice::<_, SpecCall>(sp.agg, sp.naggs.max(0) as usize),
             set_masks: opt_slice(sp.set_mask, sp.nsets.max(0) as usize),
-            funcs: cast_slice::<_, SpecFunc>(sp.func, sp.nfuncs.max(0) as usize),
+            funcs: opt_slice(funcs_ptr, sp.nfuncs.max(0) as usize),
             fcols: cast_slice::<_, SpecCol>(sp.fcol.as_ptr(), sp.nfcols.max(0) as usize),
             bins: cast_slice::<_, SpecBin>(sp.bin.as_ptr(), sp.nbins.max(0) as usize),
             part_index: opt_slice(sp.part_index, sp.nparts.max(0) as usize),
@@ -374,12 +375,13 @@ pub(crate) fn spec_unpack_impl(
         .cast();
         let mut tail = [0i32; 11];
         let mut dtail = [0i32; 7];
+        let funcs_ptr: *mut SpecFunc = s.func.cast();
         let at = unpack_spec_core_ints(UnpackSpecCoreIntsArgs {
             inp: &buf,
             keys: cast_slice_mut::<_, SpecCol>(s.key, s.nkeys.max(0) as usize),
             aggs: cast_slice_mut::<_, SpecCall>(s.agg, s.naggs.max(0) as usize),
             set_masks: opt_slice_mut(s.set_mask, s.nsets.max(0) as usize),
-            funcs: cast_slice_mut::<_, SpecFunc>(s.func, s.nfuncs.max(0) as usize),
+            funcs: opt_slice_mut(funcs_ptr, s.nfuncs.max(0) as usize),
             fcols: cast_slice_mut::<_, SpecCol>(s.fcol.as_mut_ptr(), SIFT_AGG_MAX_FCOLS),
             nfcols_out: &mut s.nfcols,
             bins: cast_slice_mut::<_, SpecBin>(s.bin.as_mut_ptr(), SIFT_AGG_MAX_KEYS),

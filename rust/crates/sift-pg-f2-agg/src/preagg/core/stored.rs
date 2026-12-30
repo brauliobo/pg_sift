@@ -10,10 +10,9 @@ use super::abi::{
 use super::cost::scan_preds_inner;
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_env, pg_list_free, pg_list_len, pg_list_nth,
-    pg_list_nth_oid, pg_plan_cache_get, pg_rel_info, pg_snapshot_is_mvcc,
-    pp_rel_index_list, pp_relid_relam, pp_stage_flush, pp_table_close, pp_table_open, run_pg_ret,
-    sift_derived_get, sift_derived_record, sift_host_current_mcxt, sift_pg_pp_note_stat,
-    store_open_inner,
+    pg_list_nth_oid, pg_plan_cache_get, pg_rel_info, pg_snapshot_is_mvcc, pp_rel_index_list,
+    pp_relid_relam, pp_stage_flush, pp_table_close, pp_table_open, run_pg_ret, sift_derived_get,
+    sift_derived_record, sift_host_current_mcxt, sift_pg_pp_note_stat, store_open_inner,
 };
 use super::preagg_granule_visible_inner;
 use super::pred::compile_qual_eb;

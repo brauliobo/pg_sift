@@ -494,56 +494,56 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
-    unsafe {
-        crate::guard::run_ffi(eb, || {
-            let sh = rollup_shared_ptr()?;
-            let db = pg::worker_env().0 as u32;
-            let rsi = host_out(ptr::null_mut(), |out, err| {
-                sift_cpg_srf_init(fcinfo, out, err)
-            })?;
-            let mut copy = [RollupReqC {
-                db: 0,
-                index: 0,
-                seg_gen: 0,
-                hash: 0,
-                units: 0,
-                busy: false,
-                _pad: [0; 7],
-                at: 0,
-            }; ROLLUP_QUEUE];
-            let mut n = 0usize;
-            {
-                b3_spin(sh.cast(), true);
-                let nreq = ((*sh).nreq.max(0) as usize).min(ROLLUP_QUEUE);
-                for i in 0..nreq {
-                    if n >= ROLLUP_QUEUE {
-                        break;
+        unsafe {
+            crate::guard::run_ffi(eb, || {
+                let sh = rollup_shared_ptr()?;
+                let db = pg::worker_env().0 as u32;
+                let rsi = host_out(ptr::null_mut(), |out, err| {
+                    sift_cpg_srf_init(fcinfo, out, err)
+                })?;
+                let mut copy = [RollupReqC {
+                    db: 0,
+                    index: 0,
+                    seg_gen: 0,
+                    hash: 0,
+                    units: 0,
+                    busy: false,
+                    _pad: [0; 7],
+                    at: 0,
+                }; ROLLUP_QUEUE];
+                let mut n = 0usize;
+                {
+                    b3_spin(sh.cast(), true);
+                    let nreq = ((*sh).nreq.max(0) as usize).min(ROLLUP_QUEUE);
+                    for i in 0..nreq {
+                        if n >= ROLLUP_QUEUE {
+                            break;
+                        }
+                        if (*sh).req[i].db == db {
+                            copy[n] = (*sh).req[i];
+                            n += 1;
+                        }
                     }
-                    if (*sh).req[i].db == db {
-                        copy[n] = (*sh).req[i];
-                        n += 1;
-                    }
+                    b3_spin(sh.cast(), false);
                 }
-                b3_spin(sh.cast(), false);
-            }
-            for r in copy.iter().take(n) {
-                let s = if r.busy { c"refreshing" } else { c"queued" };
-                let tc =
-                    pg::run(|err| pg::raw::cstring_to_text(s.as_ptr().cast_mut().cast(), err))?;
-                let v: [usize; 5] = [
-                    r.index as usize,
-                    r.seg_gen as usize,
-                    r.units as usize,
-                    r.at as usize,
-                    tc as usize,
-                ];
-                let nulls = [false; 5];
-                host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr()))?;
-            }
-            Ok(())
-        })
-    }
-})
+                for r in copy.iter().take(n) {
+                    let s = if r.busy { c"refreshing" } else { c"queued" };
+                    let tc =
+                        pg::run(|err| pg::raw::cstring_to_text(s.as_ptr().cast_mut().cast(), err))?;
+                    let v: [usize; 5] = [
+                        r.index as usize,
+                        r.seg_gen as usize,
+                        r.units as usize,
+                        r.at as usize,
+                        tc as usize,
+                    ];
+                    let nulls = [false; 5];
+                    host_result!(sift_cpg_srf_put(rsi, v.as_ptr(), nulls.as_ptr()))?;
+                }
+                Ok(())
+            })
+        }
+    })
 }
 pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
     fcinfo: *mut HostCallInfo,
@@ -551,29 +551,29 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
-    unsafe {
-        crate::guard::run_ffi(eb, || {
-            let mut vals = [0i64; 9];
-            host_result!(sift_rs_col_arena_status_vals(vals.as_mut_ptr()))?;
-            let v: [usize; 9] = [
-                vals[0] as i32 as u32 as usize,
-                vals[1] as i32 as u32 as usize,
-                vals[2] as usize,
-                vals[3] as usize,
-                vals[4] as usize,
-                vals[5] as usize,
-                vals[6] as usize,
-                vals[7] as i32 as u32 as usize,
-                vals[8] as usize,
-            ];
-            let nulls = [false; 9];
-            *out_datum = host_out(0usize, |out, err| {
-                sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err)
-            })?;
-            Ok(())
-        })
-    }
-})
+        unsafe {
+            crate::guard::run_ffi(eb, || {
+                let mut vals = [0i64; 9];
+                host_result!(sift_rs_col_arena_status_vals(vals.as_mut_ptr()))?;
+                let v: [usize; 9] = [
+                    vals[0] as i32 as u32 as usize,
+                    vals[1] as i32 as u32 as usize,
+                    vals[2] as usize,
+                    vals[3] as usize,
+                    vals[4] as usize,
+                    vals[5] as usize,
+                    vals[6] as usize,
+                    vals[7] as i32 as u32 as usize,
+                    vals[8] as usize,
+                ];
+                let nulls = [false; 9];
+                *out_datum = host_out(0usize, |out, err| {
+                    sift_cpg_result_row(fcinfo, v.as_ptr(), nulls.as_ptr(), out, err)
+                })?;
+                Ok(())
+            })
+        }
+    })
 }
 pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_rollup_worker_main()) };

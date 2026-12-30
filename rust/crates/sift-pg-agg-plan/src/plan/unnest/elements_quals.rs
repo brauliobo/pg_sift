@@ -266,27 +266,27 @@ unsafe extern "C" fn elem_cols_mut_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    unsafe {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if n.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let e = if node_inspect(n.cast())?.tag == TAG_VAR {
-                ptr::null_mut()
-            } else {
-                elem_var(ctx.cast(), n.cast(), false)?
-            };
-            if !e.is_null() {
-                let en = node_inspect(e.cast())?;
-                let pv = agg_plan_view(ctx.cast());
-                let relid = rel_info((*pv.elem_rel).cast())?.i32s[0] as u32;
-                return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
-            }
-            mutator_recurse(n.cast(), (elem_cols_mut_cb as *mut u8).cast(), ctx.cast())
-        })();
-        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-    }
-})
+        unsafe {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                if n.is_null() {
+                    return Ok(ptr::null_mut());
+                }
+                let e = if node_inspect(n.cast())?.tag == TAG_VAR {
+                    ptr::null_mut()
+                } else {
+                    elem_var(ctx.cast(), n.cast(), false)?
+                };
+                if !e.is_null() {
+                    let en = node_inspect(e.cast())?;
+                    let pv = agg_plan_view(ctx.cast());
+                    let relid = rel_info((*pv.elem_rel).cast())?.i32s[0] as u32;
+                    return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
+                }
+                mutator_recurse(n.cast(), (elem_cols_mut_cb as *mut u8).cast(), ctx.cast())
+            })();
+            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+        }
+    })
 }
 unsafe fn elem_pg_step(
     p: *mut crate::plan::abi::rewrite::CAggPlan,

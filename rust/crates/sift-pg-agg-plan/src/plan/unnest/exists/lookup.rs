@@ -75,33 +75,50 @@ unsafe extern "C" fn tablesample_walk_cb(
     err: *mut SiftErrBuf,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let res = (|| -> Result<bool, SiftError> {
-            let w = &mut *ctx.cast::<TablesampleWalk>();
-            if n.is_null() || w.found {
-                return Ok(false);
-            }
-            let ni = node_inspect(n.cast())?;
-            if ni.tag == TAG_RTE {
-                if !ni.ptrs[2].is_null() {
-                    w.found = true;
-                    return Ok(true);
+        unsafe {
+            let res = (|| -> Result<bool, SiftError> {
+                let w = &mut *ctx.cast::<TablesampleWalk>();
+                if n.is_null() || w.found {
+                    return Ok(false);
                 }
-                return Ok(false);
-            }
-            if ni.tag == TAG_QUERY {
-                check_stack_and_interrupts()?;
-                let mut wr = requests::Walk::default();
-                wr.i32s[0] = 1;
-                wr.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
-                wr.arg0 = n.cast();
-                wr.arg1 = (tablesample_walk_cb as *mut u8).cast();
-                wr.arg2 = ctx.cast();
-                return Ok(wr.execute()?.u64s[0] != 0);
-            }
-            if ni.tag == TAG_SUBPLAN {
-                if walk_subroot(w, ni.i32s[2])? {
-                    return Ok(true);
+                let ni = node_inspect(n.cast())?;
+                if ni.tag == TAG_RTE {
+                    if !ni.ptrs[2].is_null() {
+                        w.found = true;
+                        return Ok(true);
+                    }
+                    return Ok(false);
+                }
+                if ni.tag == TAG_QUERY {
+                    check_stack_and_interrupts()?;
+                    let mut wr = requests::Walk::default();
+                    wr.i32s[0] = 1;
+                    wr.i32s[1] = QTW_EXAMINE_RTES_BEFORE;
+                    wr.arg0 = n.cast();
+                    wr.arg1 = (tablesample_walk_cb as *mut u8).cast();
+                    wr.arg2 = ctx.cast();
+                    return Ok(wr.execute()?.u64s[0] != 0);
+                }
+                if ni.tag == TAG_SUBPLAN {
+                    if walk_subroot(w, ni.i32s[2])? {
+                        return Ok(true);
+                    }
+                    let wr = requests::Walk {
+                        arg0: n.cast(),
+                        arg1: (tablesample_walk_cb as *mut u8).cast(),
+                        arg2: ctx.cast(),
+                        ..Default::default()
+                    };
+                    return Ok(wr.execute()?.u64s[0] != 0);
+                }
+                if ni.tag == TAG_PARAM {
+                    if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
+                        let isp = initplan_of(w.inits.cast(), n.cast())?;
+                        if !isp.is_null() {
+                            return walk_subroot(w, node_inspect(isp.cast())?.i32s[2]);
+                        }
+                    }
+                    return Ok(false);
                 }
                 let wr = requests::Walk {
                     arg0: n.cast(),
@@ -109,34 +126,17 @@ unsafe extern "C" fn tablesample_walk_cb(
                     arg2: ctx.cast(),
                     ..Default::default()
                 };
-                return Ok(wr.execute()?.u64s[0] != 0);
-            }
-            if ni.tag == TAG_PARAM {
-                if !w.inits.is_null() && ni.i32s[0] == PARAM_EXEC {
-                    let isp = initplan_of(w.inits.cast(), n.cast())?;
-                    if !isp.is_null() {
-                        return walk_subroot(w, node_inspect(isp.cast())?.i32s[2]);
-                    }
+                Ok(wr.execute()?.u64s[0] != 0)
+            })();
+            res.unwrap_or_else(|e| {
+                if let Some(eb) = err.as_mut() {
+                    e.write_to_buf(eb);
                 }
-                return Ok(false);
-            }
-            let wr = requests::Walk {
-                arg0: n.cast(),
-                arg1: (tablesample_walk_cb as *mut u8).cast(),
-                arg2: ctx.cast(),
-                ..Default::default()
-            };
-            Ok(wr.execute()?.u64s[0] != 0)
-        })();
-        res.unwrap_or_else(|e| {
-            if let Some(eb) = err.as_mut() {
-                e.write_to_buf(eb);
-            }
-            *st = e.status();
-            true
-        })
-    }
-})
+                *st = e.status();
+                true
+            })
+        }
+    })
 }
 fn run_tablesample_walk(
     n: *mut sift_abi::PgNode,
@@ -253,56 +253,56 @@ unsafe extern "C" fn strip_nulling_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    unsafe {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if n.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let c = &mut *ctx.cast::<StripNullingCtx>();
-            let ni = node_inspect(n.cast())?;
-            if ni.tag == TAG_VAR {
-                let v = pg_copy(n.cast())?;
-                if c.join_rti > 0 && ni.i32s[2] == c.depth {
-                    let mut mr = requests::EditNode::default();
-                    mr.i32s[0] = 1;
-                    mr.i32s[4] = 2;
-                    mr.u32s[0] = c.join_rti;
-                    mr.arg0 = v;
-                    mr.execute(36)?;
+        unsafe {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                if n.is_null() {
+                    return Ok(ptr::null_mut());
                 }
-                return Ok(v);
-            }
-            if ni.tag == TAG_PHV {
-                let phv = pg_copy(n.cast())?;
-                let inner = run_strip_nulling(ni.ptrs[0].cast(), c)?;
-                let mut mr = requests::EditNode::default();
-                mr.i32s[0] = 2;
-                mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
-                    c.join_rti
-                } else {
-                    0
-                };
-                mr.arg0 = phv;
-                mr.arg1 = inner;
-                mr.execute(36)?;
-                return Ok(phv);
-            }
-            if ni.tag == TAG_QUERY {
-                c.depth += 1;
-                let mut mr = requests::Mutate::default();
-                mr.i32s[0] = 1;
-                mr.arg0 = n.cast();
-                mr.arg1 = (strip_nulling_cb as *mut u8).cast();
-                mr.arg2 = ctx.cast();
-                let q = mr.execute();
-                c.depth -= 1;
-                return Ok(q?.arg0);
-            }
-            mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ctx.cast())
-        })();
-        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-    }
-})
+                let c = &mut *ctx.cast::<StripNullingCtx>();
+                let ni = node_inspect(n.cast())?;
+                if ni.tag == TAG_VAR {
+                    let v = pg_copy(n.cast())?;
+                    if c.join_rti > 0 && ni.i32s[2] == c.depth {
+                        let mut mr = requests::EditNode::default();
+                        mr.i32s[0] = 1;
+                        mr.i32s[4] = 2;
+                        mr.u32s[0] = c.join_rti;
+                        mr.arg0 = v;
+                        mr.execute(36)?;
+                    }
+                    return Ok(v);
+                }
+                if ni.tag == TAG_PHV {
+                    let phv = pg_copy(n.cast())?;
+                    let inner = run_strip_nulling(ni.ptrs[0].cast(), c)?;
+                    let mut mr = requests::EditNode::default();
+                    mr.i32s[0] = 2;
+                    mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
+                        c.join_rti
+                    } else {
+                        0
+                    };
+                    mr.arg0 = phv;
+                    mr.arg1 = inner;
+                    mr.execute(36)?;
+                    return Ok(phv);
+                }
+                if ni.tag == TAG_QUERY {
+                    c.depth += 1;
+                    let mut mr = requests::Mutate::default();
+                    mr.i32s[0] = 1;
+                    mr.arg0 = n.cast();
+                    mr.arg1 = (strip_nulling_cb as *mut u8).cast();
+                    mr.arg2 = ctx.cast();
+                    let q = mr.execute();
+                    c.depth -= 1;
+                    return Ok(q?.arg0);
+                }
+                mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ctx.cast())
+            })();
+            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+        }
+    })
 }
 fn run_strip_nulling(
     n: *mut sift_abi::PgNode,

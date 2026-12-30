@@ -519,60 +519,60 @@ pub unsafe extern "C" fn ent_store(
     tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
-        let tk = &mut *tk_ptr;
-        let (sp, r, e) = (
-            &*tk.ctx.cast::<CSiftParGroupSpec>(),
-            &*(*cand.cast::<SiftTopEnt>()).candidate,
-            &mut *dst.cast::<SiftTopEnt>(),
-        );
-        let nk = sp.nk as usize;
-        let nsum = sp.nsum as usize;
-        let words = e.words.as_mut_ptr();
-        let sum = words.add(nk);
-        if sp.strs != 0 {
-            let str_arr = sum.add(nsum).cast::<CSiftStrRef>();
-            let cap_arr = str_arr.add(nk).cast::<u32>();
-            for j in 0..nk {
-                if !is_str_key(sp, j) {
-                    continue;
-                }
-                let (sj, cj) = (&mut *str_arr.add(j), &mut *cap_arr.add(j));
-                sj.len = r.str_vals[j].len;
-                if sj.len == SIFT_STR_NULL {
-                    continue;
-                }
-                if sj.p.is_null() || sj.len > *cj {
-                    let bytes = u64::from(sj.len).max(64).next_power_of_two();
-                    if bytes > u64::from(u32::MAX) {
-                        return false;
+        unsafe {
+            let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
+            let tk = &mut *tk_ptr;
+            let (sp, r, e) = (
+                &*tk.ctx.cast::<CSiftParGroupSpec>(),
+                &*(*cand.cast::<SiftTopEnt>()).candidate,
+                &mut *dst.cast::<SiftTopEnt>(),
+            );
+            let nk = sp.nk as usize;
+            let nsum = sp.nsum as usize;
+            let words = e.words.as_mut_ptr();
+            let sum = words.add(nk);
+            if sp.strs != 0 {
+                let str_arr = sum.add(nsum).cast::<CSiftStrRef>();
+                let cap_arr = str_arr.add(nk).cast::<u32>();
+                for j in 0..nk {
+                    if !is_str_key(sp, j) {
+                        continue;
                     }
-                    let p = tk.str_arena.alloc(bytes as usize, 8, false).cast::<u8>();
-                    if p.is_null() {
-                        return false;
+                    let (sj, cj) = (&mut *str_arr.add(j), &mut *cap_arr.add(j));
+                    sj.len = r.str_vals[j].len;
+                    if sj.len == SIFT_STR_NULL {
+                        continue;
                     }
-                    sj.p = p;
-                    *cj = bytes as u32;
-                }
-                if sj.len > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        r.str_vals[j].p,
-                        sj.p.cast_mut(),
-                        sj.len as usize,
-                    );
+                    if sj.p.is_null() || sj.len > *cj {
+                        let bytes = u64::from(sj.len).max(64).next_power_of_two();
+                        if bytes > u64::from(u32::MAX) {
+                            return false;
+                        }
+                        let p = tk.str_arena.alloc(bytes as usize, 8, false).cast::<u8>();
+                        if p.is_null() {
+                            return false;
+                        }
+                        sj.p = p;
+                        *cj = bytes as u32;
+                    }
+                    if sj.len > 0 {
+                        sift_pg_base::guard::copy_opt(
+                            r.str_vals[j].p,
+                            sj.p.cast_mut(),
+                            sj.len as usize,
+                        );
+                    }
                 }
             }
+            {
+                sift_pg_base::guard::copy_opt(r.key.as_ptr(), words, nk);
+                sift_pg_base::guard::copy_opt(r.sum.as_ptr(), sum, nsum);
+            }
+            e.candidate = ptr::null();
+            e.count = r.count;
+            true
         }
-        {
-            sift_pg_base::guard::copy_opt(r.key.as_ptr(), words, nk);
-            sift_pg_base::guard::copy_opt(r.sum.as_ptr(), sum, nsum);
-        }
-        e.candidate = ptr::null();
-        e.count = r.count;
-        true
-    }
-})
+    })
 }
 pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
     unsafe {
@@ -632,55 +632,55 @@ pub unsafe extern "C" fn group_prepare(vg: *mut c_void, t: c_int, err: *mut CSif
 }
 pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut CSiftErr) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let g = &mut *vg.cast::<CSiftParGroup>();
+        unsafe {
+            let g = &mut *vg.cast::<CSiftParGroup>();
 
-        *nparts = 0;
-        match seal_dict_fast(g, err) {
-            Ok(true) => return true,
-            Ok(false) => {}
-            Err(()) => return false,
-        }
-        if g.radix.load(Ordering::Relaxed) {
-            *nparts = SIFT_RADIX_PARTS as u32;
-            sift_radix_publish();
-
-            return true;
-        }
-        let work = &raw mut (*g.ar).w[crate::abi::agg::CSiftParArenas::LEADER].work;
-        let mark = (*work).used;
-        let mut groups = 0u64;
-        for t in 0..(g.nw as usize) {
-            groups = groups.max((*g.w.add(t)).local.count);
-        }
-        let mut m: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut ok = tab_open(g, &mut m, work, groups);
-        for t in 0..(g.nw as usize) {
-            if !ok {
-                break;
+            *nparts = 0;
+            match seal_dict_fast(g, err) {
+                Ok(true) => return true,
+                Ok(false) => {}
+                Err(()) => return false,
             }
-            let wk = GroupWalk {
-                g: ptr::from_mut(g),
-                t: 0,
-                from: &mut (*g.w.add(t)).local,
-                to: &mut m,
-            };
-            ok = table_each(&wk, |wki, r| {
-                pgk_add(wki.to, &(*wki.g).sp, &*r, ptr::null())
-            });
-        }
-        if ok {
-            let wk = GroupWalk {
-                g: ptr::from_mut(g),
-                t: 0,
-                from: &mut m,
-                to: ptr::null_mut(),
-            };
-            ok = deliver_table(&wk);
-        }
+            if g.radix.load(Ordering::Relaxed) {
+                *nparts = SIFT_RADIX_PARTS as u32;
+                sift_radix_publish();
 
-        (*work).used = mark;
-        ok || fail_mem(err, c"parallel aggregation: the arena of the merge is full")
-    }
-})
+                return true;
+            }
+            let work = &raw mut (*g.ar).w[crate::abi::agg::CSiftParArenas::LEADER].work;
+            let mark = (*work).used;
+            let mut groups = 0u64;
+            for t in 0..(g.nw as usize) {
+                groups = groups.max((*g.w.add(t)).local.count);
+            }
+            let mut m: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut ok = tab_open(g, &mut m, work, groups);
+            for t in 0..(g.nw as usize) {
+                if !ok {
+                    break;
+                }
+                let wk = GroupWalk {
+                    g: ptr::from_mut(g),
+                    t: 0,
+                    from: &mut (*g.w.add(t)).local,
+                    to: &mut m,
+                };
+                ok = table_each(&wk, |wki, r| {
+                    pgk_add(wki.to, &(*wki.g).sp, &*r, ptr::null())
+                });
+            }
+            if ok {
+                let wk = GroupWalk {
+                    g: ptr::from_mut(g),
+                    t: 0,
+                    from: &mut m,
+                    to: ptr::null_mut(),
+                };
+                ok = deliver_table(&wk);
+            }
+
+            (*work).used = mark;
+            ok || fail_mem(err, c"parallel aggregation: the arena of the merge is full")
+        }
+    })
 }

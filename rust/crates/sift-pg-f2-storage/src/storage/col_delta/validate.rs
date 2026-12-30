@@ -235,60 +235,60 @@ unsafe extern "C" fn count_part_moves_cb(arg: *mut c_void, page: *const c_char, 
 }
 unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, depth: c_int) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let moves = &mut *arg.cast::<PartMoves>();
-        if moves.err.is_some() {
-            return;
-        }
-        let hdr_bytes = sift_pg_base::guard::opt_slice(page.cast::<u8>(), PAGE_HDR_SZ);
-        let pd_lower = u16::from_le_bytes([hdr_bytes[12], hdr_bytes[13]]) as usize;
-        let first = page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ);
-        let end = page.cast::<u8>().add(pd_lower);
-        let mut recs: CSiftColDeltaRecs = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_col_delta_recs_init_hdrs(&mut recs, first, end);
-        let mut rec = ptr::null();
-        let mut h = SiftColDeltaEntryHdr::default();
-        let mut seq = (depth as u64) << 32;
-        while sift_col_delta_recs_next(&mut recs, &mut rec, &mut h) {
-            let mut mv = CSiftColDeltaMove::default();
-            if { sift_col_delta_decode_move(&recs, rec, &h, &mut mv) } && {
-                sift_cd_pg_vis_inserted(moves.xc.cast(), h.xmin, h.cid)
-            } {
-                let res: Result<(), SiftError> = (|| {
-                    if moves.records == 0 {
-                        moves.start_live()?;
-                    }
-                    moves.records += 1;
-                    if moves.slot_find(
-                        MoveSlot {
-                            gen_id: mv.part_gen,
-                            row: LIVE_GENERATION,
-                            tid: 0,
-                            seq: 0,
-                        },
-                        false,
-                    )? {
-                        moves.slot_find(
+        unsafe {
+            let moves = &mut *arg.cast::<PartMoves>();
+            if moves.err.is_some() {
+                return;
+            }
+            let hdr_bytes = sift_pg_base::guard::opt_slice(page.cast::<u8>(), PAGE_HDR_SZ);
+            let pd_lower = u16::from_le_bytes([hdr_bytes[12], hdr_bytes[13]]) as usize;
+            let first = page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ);
+            let end = page.cast::<u8>().add(pd_lower);
+            let mut recs: CSiftColDeltaRecs = sift_pg_base::zero::FromZeros::new_zeroed();
+            sift_col_delta_recs_init_hdrs(&mut recs, first, end);
+            let mut rec = ptr::null();
+            let mut h = SiftColDeltaEntryHdr::default();
+            let mut seq = (depth as u64) << 32;
+            while sift_col_delta_recs_next(&mut recs, &mut rec, &mut h) {
+                let mut mv = CSiftColDeltaMove::default();
+                if { sift_col_delta_decode_move(&recs, rec, &h, &mut mv) } && {
+                    sift_cd_pg_vis_inserted(moves.xc.cast(), h.xmin, h.cid)
+                } {
+                    let res: Result<(), SiftError> = (|| {
+                        if moves.records == 0 {
+                            moves.start_live()?;
+                        }
+                        moves.records += 1;
+                        if moves.slot_find(
                             MoveSlot {
                                 gen_id: mv.part_gen,
-                                row: ((mv.granule_id as u64) << 16) | (mv.row_ordinal as u64),
-                                tid: mv.new_tid,
-                                seq,
+                                row: LIVE_GENERATION,
+                                tid: 0,
+                                seq: 0,
                             },
-                            true,
-                        )?;
+                            false,
+                        )? {
+                            moves.slot_find(
+                                MoveSlot {
+                                    gen_id: mv.part_gen,
+                                    row: ((mv.granule_id as u64) << 16) | (mv.row_ordinal as u64),
+                                    tid: mv.new_tid,
+                                    seq,
+                                },
+                                true,
+                            )?;
+                        }
+                        Ok(())
+                    })();
+                    if let Err(e) = res {
+                        moves.err = Some(e);
+                        return;
                     }
-                    Ok(())
-                })();
-                if let Err(e) = res {
-                    moves.err = Some(e);
-                    return;
                 }
+                seq += 1;
             }
-            seq += 1;
         }
-    }
-})
+    })
 }
 #[derive(Debug)]
 pub struct SiftCdiValidation {

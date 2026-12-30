@@ -355,19 +355,19 @@ fn tseries_key_value(raw: u64, out: &mut i64) -> bool {
 }
 unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let t = &*arg.cast::<TsRun>();
-        let nk = ptr::read_unaligned(t.sh.as_ptr().cast::<c_int>());
-        let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut nl = 0u64;
-        for i in 0..(nk as usize) {
-            if !tseries_key_value((*row).key[i], &mut key[i]) {
-                nl |= 1u64 << i;
+        unsafe {
+            let t = &*arg.cast::<TsRun>();
+            let nk = ptr::read_unaligned(t.sh.as_ptr().cast::<c_int>());
+            let mut key = [0i64; SIFT_AGG_MAX_KEYS];
+            let mut nl = 0u64;
+            for i in 0..(nk as usize) {
+                if !tseries_key_value((*row).key[i], &mut key[i]) {
+                    nl |= 1u64 << i;
+                }
             }
+            sift_agg_pin_fold_row(t.g, t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
         }
-        sift_agg_pin_fold_row(t.g, t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
-    }
-})
+    })
 }
 pub unsafe fn sift_agg_tseries_begin(
     sp: *const CSiftAggSpec,

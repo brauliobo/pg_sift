@@ -347,21 +347,21 @@ unsafe extern "C" fn ent_ring_zone(
     max: *mut i64,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let p_ptr = arg.cast::<CScopeParts>();
-        let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        let idx = (ring - 1) as usize;
-        let z = sift_f2s_slot_zone(p_ptr, s, sc.ring_leaf[idx], g);
-        if (z.flags & SIFT_ZONE_NONE) != 0 {
-            return false;
+        unsafe {
+            let p_ptr = arg.cast::<CScopeParts>();
+            let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
+            let mut g = 0u32;
+            let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+            let idx = (ring - 1) as usize;
+            let z = sift_f2s_slot_zone(p_ptr, s, sc.ring_leaf[idx], g);
+            if (z.flags & SIFT_ZONE_NONE) != 0 {
+                return false;
+            }
+            *min = scale_time_i64(z.lo_bits as i64, sc.ring_unit[idx]);
+            *max = scale_time_i64(z.hi_bits as i64, sc.ring_unit[idx]);
+            true
         }
-        *min = scale_time_i64(z.lo_bits as i64, sc.ring_unit[idx]);
-        *max = scale_time_i64(z.hi_bits as i64, sc.ring_unit[idx]);
-        true
-    }
-})
+    })
 }
 unsafe extern "C" fn ent_scan_ring(
     arg: *mut c_void,
@@ -374,51 +374,51 @@ unsafe extern "C" fn ent_scan_ring(
     out: *mut c_void,
 ) -> u32 {
     sift_pg_base::ffi_catch_or!(0, {
-    unsafe {
-        let p_ptr = arg.cast::<CScopeParts>();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        let mut gone = ptr::null();
-        let ng = sift_f2s_granule_excl(p_ptr, s, g, &mut gone);
-        with_reset_gcx(p_ptr, || {
-            let mut r: CScopeRowsFull = FromZeros::new_zeroed();
-            r.want_extra = 1u8 << (ring - 1);
-            let mut n = 0u32;
-            decode_sel(
-                p_ptr,
-                s,
-                g,
-                ptr::null(),
-                0,
-                if impure { SIFT_F2S_NEED_MEMBER } else { 0 },
-                0,
-                &mut r,
-            );
-            crate::pg_result((*p_ptr).rel, || {
-                sift_rs_f2b_ent_scan_ring(
-                    gidx,
-                    impure,
-                    key,
-                    lo,
-                    hi,
-                    r.n,
-                    r.extra[(ring - 1) as usize],
-                    r.extra_null[(ring - 1) as usize],
-                    r.excluded,
-                    gone,
-                    ng,
-                    r.member,
-                    r.member_null,
-                    ent_owns_cb,
-                    arg,
-                    out.cast(),
-                    &mut n,
-                )
-            });
-            n
-        })
-    }
-})
+        unsafe {
+            let p_ptr = arg.cast::<CScopeParts>();
+            let mut g = 0u32;
+            let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+            let mut gone = ptr::null();
+            let ng = sift_f2s_granule_excl(p_ptr, s, g, &mut gone);
+            with_reset_gcx(p_ptr, || {
+                let mut r: CScopeRowsFull = FromZeros::new_zeroed();
+                r.want_extra = 1u8 << (ring - 1);
+                let mut n = 0u32;
+                decode_sel(
+                    p_ptr,
+                    s,
+                    g,
+                    ptr::null(),
+                    0,
+                    if impure { SIFT_F2S_NEED_MEMBER } else { 0 },
+                    0,
+                    &mut r,
+                );
+                crate::pg_result((*p_ptr).rel, || {
+                    sift_rs_f2b_ent_scan_ring(
+                        gidx,
+                        impure,
+                        key,
+                        lo,
+                        hi,
+                        r.n,
+                        r.extra[(ring - 1) as usize],
+                        r.extra_null[(ring - 1) as usize],
+                        r.excluded,
+                        gone,
+                        ng,
+                        r.member,
+                        r.member_null,
+                        ent_owns_cb,
+                        arg,
+                        out.cast(),
+                        &mut n,
+                    )
+                });
+                n
+            })
+        }
+    })
 }
 pub(crate) unsafe fn sift_f2s_entity(p_ptr: *mut CScopeParts) -> CScopeEntityFull {
     let p = unsafe { &*p_ptr };

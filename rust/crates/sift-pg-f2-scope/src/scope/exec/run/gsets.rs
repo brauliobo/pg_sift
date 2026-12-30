@@ -1,5 +1,4 @@
 use crate::f2::scope::common::Datum;
-use crate::scope::exec::run::core::switch_cx;
 use crate::scope::exec::run::cube::{scube_copy, scube_free, scube_merge, scube_none};
 use crate::scope::exec::run::exec::{bin_band_emit_leaf, bin_band_emit_total_row, emit_row};
 use crate::scope::exec::run::member_read::read_member;
@@ -108,16 +107,14 @@ pub(crate) unsafe fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), Sift
         let Some(acc) = guard.as_mut() else {
             return Ok(());
         };
-        let old = unsafe { switch_cx(acc.alloc_cx) };
-        let res = if acc.has_cube {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(acc.alloc_cx) };
+        if acc.has_cube {
             unsafe { scube_merge(&mut acc.cube, c) }
         } else {
             unsafe { scube_copy(&mut acc.cube, c) };
             acc.has_cube = true;
             Ok(())
-        };
-        unsafe { switch_cx(old.cast()) };
-        res
+        }
     })
 }
 

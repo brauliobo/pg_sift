@@ -454,73 +454,73 @@ unsafe extern "C" fn pg_visit_cb(
     arg: *mut c_void,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let pl = &mut *arg.cast::<PageLoadCtx>();
-        let res = (|| -> Result<(), SiftError> {
-            let mut tids = ptr::null();
-            sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
-            let g = &*gb;
-            let mut gm = ptr::null();
-            sift_rs_col_delta_scan_granule(
-                pl.delta.cast(),
-                e.cast(),
-                g.pin.cast(),
-                g.granule_id,
-                &mut gm,
-            )?;
-            let pm = sift_col_delta_scan_part_map(pl.delta.cast());
-            let pid = (*e).part_id;
-            if *pl.pdel_part != pid {
-                let _o_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pl.owner.cast());
-                let r = (|| -> Result<(), SiftError> {
-                    sift_pdel_idx_free(*pl.pdel);
-                    let nx = pending_index_head_res(pl.rel, pid, (*t).pd_head, (*pl.vis).snap)?;
-                    *pl.pdel = nx;
-                    *pl.pdel_part = pid;
-                    Ok(())
-                })();
-                drop(_o_mcxt);
-                r?;
-            }
-            if !gm.is_null() {
-                sift_col_delta_part_map_hold_in(pl.patch_cx, pm.cast());
-            }
-            let tids_sorted = g.tids_sorted;
-            let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
-            let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
-            let nh = sift_rs_f2_page_filter_rows(
-                tids,
-                g.nrows,
-                tids_sorted,
-                pl.vb,
-                (pl.offs, pl.no),
-                rows.as_mut_ptr(),
-                offs.as_mut_ptr(),
-            );
-            for i in 0..nh.max(0) as usize {
-                let mut ok = false;
-                vis_row_try(
-                    pl.vis.cast(),
-                    gb.cast(),
-                    rows[i],
-                    *pl.pdel,
-                    ptr::null(),
-                    &mut ok,
+        unsafe {
+            let pl = &mut *arg.cast::<PageLoadCtx>();
+            let res = (|| -> Result<(), SiftError> {
+                let mut tids = ptr::null();
+                sift_r3_gbuf_tids(gb.cast(), &mut tids)?;
+                let g = &*gb;
+                let mut gm = ptr::null();
+                sift_rs_col_delta_scan_granule(
+                    pl.delta.cast(),
+                    e.cast(),
+                    g.pin.cast(),
+                    g.granule_id,
+                    &mut gm,
                 )?;
-                if ok {
-                    let held = crate::leaf::hold_gbuf_ref(gb.cast())?;
-                    sift_rs_pg_push_row(pl.pg, offs[i], rows[i], held, pm, gm);
+                let pm = sift_col_delta_scan_part_map(pl.delta.cast());
+                let pid = (*e).part_id;
+                if *pl.pdel_part != pid {
+                    let _o_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pl.owner.cast());
+                    let r = (|| -> Result<(), SiftError> {
+                        sift_pdel_idx_free(*pl.pdel);
+                        let nx = pending_index_head_res(pl.rel, pid, (*t).pd_head, (*pl.vis).snap)?;
+                        *pl.pdel = nx;
+                        *pl.pdel_part = pid;
+                        Ok(())
+                    })();
+                    drop(_o_mcxt);
+                    r?;
                 }
+                if !gm.is_null() {
+                    sift_col_delta_part_map_hold_in(pl.patch_cx, pm.cast());
+                }
+                let tids_sorted = g.tids_sorted;
+                let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
+                let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
+                let nh = sift_rs_f2_page_filter_rows(
+                    tids,
+                    g.nrows,
+                    tids_sorted,
+                    pl.vb,
+                    (pl.offs, pl.no),
+                    rows.as_mut_ptr(),
+                    offs.as_mut_ptr(),
+                );
+                for i in 0..nh.max(0) as usize {
+                    let mut ok = false;
+                    vis_row_try(
+                        pl.vis.cast(),
+                        gb.cast(),
+                        rows[i],
+                        *pl.pdel,
+                        ptr::null(),
+                        &mut ok,
+                    )?;
+                    if ok {
+                        let held = crate::leaf::hold_gbuf_ref(gb.cast())?;
+                        sift_rs_pg_push_row(pl.pg, offs[i], rows[i], held, pm, gm);
+                    }
+                }
+                Ok(())
+            })();
+            if let Err(e) = res {
+                pl.err = Some(e);
+                return true;
             }
-            Ok(())
-        })();
-        if let Err(e) = res {
-            pl.err = Some(e);
-            return true;
+            false
         }
-        false
-    }
-})
+    })
 }
 #[derive(Debug)]
 pub struct PgLoadVisitReq<'a0, 'a1> {

@@ -206,21 +206,21 @@ fn esc_table_bytes() -> usize {
 }
 unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    let aligned = ((raw as usize) + 127) & !127;
-    let s_raw = aligned as *mut CSiftRowLockShmLayout;
-    let rtr = unsafe { sift_f2_pg_tranche(-1, c"sift_rowlock".as_ptr()) };
-    let etr = unsafe { sift_f2_pg_tranche(-1, c"sift_lock_esc".as_ptr()) };
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(s_raw.cast::<u8>(), esc_table_bytes() - 128).fill(0)
-    };
-    let s = unsafe { &mut *s_raw };
-    s.esc_buckets = unsafe { sift_esc_buckets(ptr::null()) };
-    unsafe { sift_rowlock_table_init(ptr::from_mut(&mut s.rows).cast(), rtr) };
-    for i in 0..SIFT_ESC_STRIPES {
-        unsafe { sift_f2_pg_lw_init(s.esc[i].lock.as_mut_ptr().cast(), etr) };
-    }
-    unsafe { sift_fast_intent_init(s_raw) };
-})
+        let aligned = ((raw as usize) + 127) & !127;
+        let s_raw = aligned as *mut CSiftRowLockShmLayout;
+        let rtr = unsafe { sift_f2_pg_tranche(-1, c"sift_rowlock".as_ptr()) };
+        let etr = unsafe { sift_f2_pg_tranche(-1, c"sift_lock_esc".as_ptr()) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(s_raw.cast::<u8>(), esc_table_bytes() - 128).fill(0)
+        };
+        let s = unsafe { &mut *s_raw };
+        s.esc_buckets = unsafe { sift_esc_buckets(ptr::null()) };
+        unsafe { sift_rowlock_table_init(ptr::from_mut(&mut s.rows).cast(), rtr) };
+        for i in 0..SIFT_ESC_STRIPES {
+            unsafe { sift_f2_pg_lw_init(s.esc[i].lock.as_mut_ptr().cast(), etr) };
+        }
+        unsafe { sift_fast_intent_init(s_raw) };
+    })
 }
 #[inline]
 const fn citem_to_tid(c: CItemPointer) -> u64 {

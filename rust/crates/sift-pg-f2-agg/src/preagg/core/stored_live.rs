@@ -7,11 +7,11 @@ use super::abi::{
     SIFT_PREAGG_FB_PART_BIND_FAILED, SIFT_PREAGG_FB_PREDS_UNANSWERABLE, SIFT_PREAGG_GRANULE,
 };
 use super::host::{
-    has_err, pg_alloc_cur, pg_bms_free, pg_mcxt_create_exact, pg_mcxt_parent,
-    pg_rel_info, pp_delta_changes, pp_delta_close, pp_delta_open, pp_f2_pin_dv_granule,
-    pp_f2_pin_hold, pp_plan_cache_get, pp_preagg_cd_prior_granule, pp_preagg_gran_read,
-    sift_derived_classify_leaf, sift_f2_pin_unhold, sift_f2e_pg_bms_is_member,
-    sift_host_check_interrupts, sift_pg_pp_note_stat,
+    has_err, pg_alloc_cur, pg_bms_free, pg_mcxt_create_exact, pg_mcxt_parent, pg_rel_info,
+    pp_delta_changes, pp_delta_close, pp_delta_open, pp_f2_pin_dv_granule, pp_f2_pin_hold,
+    pp_plan_cache_get, pp_preagg_cd_prior_granule, pp_preagg_gran_read, sift_derived_classify_leaf,
+    sift_f2_pin_unhold, sift_f2e_pg_bms_is_member, sift_host_check_interrupts,
+    sift_pg_pp_note_stat,
 };
 use super::preagg_bind_part_inner;
 use super::pred::sift_agg_preagg_preds_answerable;

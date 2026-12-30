@@ -132,69 +132,69 @@ unsafe extern "C" fn group_phase2(
     err: *mut CSiftErr,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let g = &mut *vg.cast::<CSiftParGroup>();
-        let mut tab: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut bound = 0u64;
-        for v in 0..(g.nw as usize) {
-            {
-                let wv = &*g.w.add(v);
-                bound += wv.raw.st[part as usize].nrec + wv.pa.st[part as usize].nrec;
-            }
-        }
-        let mut ok = tab_open(g, &mut tab, work, bound);
-        if ok {
-            let mut f = FoldCtx {
-                sp: &g.sp,
-                tab: &mut tab,
-                partial: false,
-            };
+        unsafe {
+            let g = &mut *vg.cast::<CSiftParGroup>();
+            let mut tab: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut bound = 0u64;
             for v in 0..(g.nw as usize) {
                 {
                     let wv = &*g.w.add(v);
-                    f.partial = false;
-                    if !sift_radix_scan(
-                        ptr::from_ref(&wv.raw).cast(),
-                        part,
-                        Some(fold_chunk),
-                        ptr::from_mut(&mut f).cast(),
-                    ) {
-                        ok = false;
-                        break;
-                    }
-                    f.partial = true;
-                    if !sift_radix_scan(
-                        ptr::from_ref(&wv.pa).cast(),
-                        part,
-                        Some(fold_chunk),
-                        ptr::from_mut(&mut f).cast(),
-                    ) {
-                        ok = false;
-                        break;
+                    bound += wv.raw.st[part as usize].nrec + wv.pa.st[part as usize].nrec;
+                }
+            }
+            let mut ok = tab_open(g, &mut tab, work, bound);
+            if ok {
+                let mut f = FoldCtx {
+                    sp: &g.sp,
+                    tab: &mut tab,
+                    partial: false,
+                };
+                for v in 0..(g.nw as usize) {
+                    {
+                        let wv = &*g.w.add(v);
+                        f.partial = false;
+                        if !sift_radix_scan(
+                            ptr::from_ref(&wv.raw).cast(),
+                            part,
+                            Some(fold_chunk),
+                            ptr::from_mut(&mut f).cast(),
+                        ) {
+                            ok = false;
+                            break;
+                        }
+                        f.partial = true;
+                        if !sift_radix_scan(
+                            ptr::from_ref(&wv.pa).cast(),
+                            part,
+                            Some(fold_chunk),
+                            ptr::from_mut(&mut f).cast(),
+                        ) {
+                            ok = false;
+                            break;
+                        }
                     }
                 }
             }
+            if ok {
+                let wk = GroupWalk {
+                    g: ptr::from_mut(g),
+                    t: t as usize,
+                    from: &mut tab,
+                    to: ptr::null_mut(),
+                };
+                ok = deliver_table(&wk);
+            }
+            sift_radix_publish();
+            if !ok {
+                return fail_mem(
+                    err,
+                    c"parallel aggregation: the arena of a partition is full",
+                );
+            }
+            g.done[part as usize].v.store(true, Ordering::Release);
+            true
         }
-        if ok {
-            let wk = GroupWalk {
-                g: ptr::from_mut(g),
-                t: t as usize,
-                from: &mut tab,
-                to: ptr::null_mut(),
-            };
-            ok = deliver_table(&wk);
-        }
-        sift_radix_publish();
-        if !ok {
-            return fail_mem(
-                err,
-                c"parallel aggregation: the arena of a partition is full",
-            );
-        }
-        g.done[part as usize].v.store(true, Ordering::Release);
-        true
-    }
-})
+    })
 }
 struct PartialDrainCtx {
     g: *const CSiftParGroup,
@@ -280,63 +280,63 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
 }
 unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft: u32) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let g = &mut *vg.cast::<CSiftParGroup>();
-        if g.sp.topk == 0 {
-            flush_fin(g);
-        }
-        for v in 0..(g.nw as usize) {
-            drain_worker_dict(g, v);
-            let wv = &mut *g.w.add(v);
-            if !wv.local.tab.is_null() {
-                let wk = GroupWalk {
-                    g: ptr::from_mut(g),
-                    t: v,
-                    from: &mut wv.local,
-                    to: ptr::null_mut(),
-                };
-                table_each(&wk, |wki, r| {
-                    let gi = &*wki.g;
-                    if let Some(emit) = gi.hooks.emit {
-                        emit(gi.hooks.arg, wki.t as c_int, r);
-                    }
-                    true
-                });
-            }
-        }
-        for p in 0..SIFT_RADIX_PARTS {
-            if g.sp.topk == 0 && g.done[p].v.load(Ordering::Acquire) {
-                continue;
+        unsafe {
+            let g = &mut *vg.cast::<CSiftParGroup>();
+            if g.sp.topk == 0 {
+                flush_fin(g);
             }
             for v in 0..(g.nw as usize) {
-                let mut d = PartialDrainCtx {
-                    g,
-                    worker: v as c_int,
-                    partial: false,
-                };
-                {
-                    let wv = &*g.w.add(v);
-                    sift_radix_scan(
-                        ptr::from_ref(&wv.raw).cast(),
-                        p as u32,
-                        Some(drain_chunk),
-                        ptr::from_mut(&mut d).cast(),
-                    );
-                    d.partial = true;
-                    sift_radix_scan(
-                        ptr::from_ref(&wv.pa).cast(),
-                        p as u32,
-                        Some(drain_chunk),
-                        ptr::from_mut(&mut d).cast(),
-                    );
+                drain_worker_dict(g, v);
+                let wv = &mut *g.w.add(v);
+                if !wv.local.tab.is_null() {
+                    let wk = GroupWalk {
+                        g: ptr::from_mut(g),
+                        t: v,
+                        from: &mut wv.local,
+                        to: ptr::null_mut(),
+                    };
+                    table_each(&wk, |wki, r| {
+                        let gi = &*wki.g;
+                        if let Some(emit) = gi.hooks.emit {
+                            emit(gi.hooks.arg, wki.t as c_int, r);
+                        }
+                        true
+                    });
                 }
             }
+            for p in 0..SIFT_RADIX_PARTS {
+                if g.sp.topk == 0 && g.done[p].v.load(Ordering::Acquire) {
+                    continue;
+                }
+                for v in 0..(g.nw as usize) {
+                    let mut d = PartialDrainCtx {
+                        g,
+                        worker: v as c_int,
+                        partial: false,
+                    };
+                    {
+                        let wv = &*g.w.add(v);
+                        sift_radix_scan(
+                            ptr::from_ref(&wv.raw).cast(),
+                            p as u32,
+                            Some(drain_chunk),
+                            ptr::from_mut(&mut d).cast(),
+                        );
+                        d.partial = true;
+                        sift_radix_scan(
+                            ptr::from_ref(&wv.pa).cast(),
+                            p as u32,
+                            Some(drain_chunk),
+                            ptr::from_mut(&mut d).cast(),
+                        );
+                    }
+                }
+            }
+            if let Some(ovf) = g.hooks.overflow {
+                ovf(g.hooks.arg, left, nleft);
+            }
         }
-        if let Some(ovf) = g.hooks.overflow {
-            ovf(g.hooks.arg, left, nleft);
-        }
-    }
-})
+    })
 }
 pub unsafe fn alloc_boot_state<S, W>(
     ar: *mut CSiftParArenas,

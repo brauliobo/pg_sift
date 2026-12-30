@@ -87,16 +87,16 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
     fs: *const SiftScopeStampsC,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let fr = &*fs;
-        for s in 0..(fr.n as usize) {
-            let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-            let nj = fr.nj[s] as usize;
-            next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
-            sift_r3_meta_floor_put(meta.cast(), s as c_int, next.as_ptr());
+        unsafe {
+            let fr = &*fs;
+            for s in 0..(fr.n as usize) {
+                let mut next = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
+                let nj = fr.nj[s] as usize;
+                next[..nj].copy_from_slice(&fr.stamp[s][..nj]);
+                sift_r3_meta_floor_put(meta.cast(), s as c_int, next.as_ptr());
+            }
         }
-    }
-})
+    })
 }
 pub unsafe fn sift_rs_scope_floor_lower(
     index: *mut HostRel,

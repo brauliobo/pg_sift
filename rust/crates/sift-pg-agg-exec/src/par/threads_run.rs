@@ -664,84 +664,85 @@ unsafe extern "C" fn grp_fill(
 }
 unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParGroupRow) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let p = &mut *arg.cast::<CSiftAggParScan>();
-        let (sp, sh) = (&*p.spec, &p.sh);
-        let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] =
-            sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut nl = 0u64;
-        if sh.nk == 1 && sh.gs.strs == 1 && !sh.gs.has_knulls {
-            let mut m = 0usize;
-            let s0 = (*row).str_vals[0];
-            str_in[0] = CSiftAggStrIn {
-                p: s0.p,
-                len: s0.len,
-            };
-            if s0.len == SIFT_STR_NULL {
-                nl = 1;
-            }
-            for j in 0..(sp.naggs as usize) {
-                let a = &*sp.agg.add(j);
-                let dst = &mut *p.acc.add(j);
-                *dst = sift_pg_base::zero::FromZeros::new_zeroed();
-                if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
-                    dst.n = (*row).count as i64;
-                } else if a.kind == sift_abi::agg::SAGG_COUNT {
-                    dst.n = (*row).sum[m] as i64;
-                    m += 1;
-                } else if a.kind == sift_abi::agg::SAGG_SUM || a.kind == sift_abi::agg::SAGG_AVG {
-                    if ((sh.gs.float_sums >> m) & 1) != 0 {
+        unsafe {
+            let p = &mut *arg.cast::<CSiftAggParScan>();
+            let (sp, sh) = (&*p.spec, &p.sh);
+            let mut key = [0i64; SIFT_AGG_MAX_KEYS];
+            let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] =
+                sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut nl = 0u64;
+            if sh.nk == 1 && sh.gs.strs == 1 && !sh.gs.has_knulls {
+                let mut m = 0usize;
+                let s0 = (*row).str_vals[0];
+                str_in[0] = CSiftAggStrIn {
+                    p: s0.p,
+                    len: s0.len,
+                };
+                if s0.len == SIFT_STR_NULL {
+                    nl = 1;
+                }
+                for j in 0..(sp.naggs as usize) {
+                    let a = &*sp.agg.add(j);
+                    let dst = &mut *p.acc.add(j);
+                    *dst = sift_pg_base::zero::FromZeros::new_zeroed();
+                    if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
+                        dst.n = (*row).count as i64;
+                    } else if a.kind == sift_abi::agg::SAGG_COUNT {
                         dst.n = (*row).sum[m] as i64;
-                        dst.v0 = (*row).sum[m + 1];
-                        dst.v1 = (*row).sum[m + 2] as i64;
-                        dst.aux = (*row).sum[m + 3] as i64;
-                        dst.fsum = true;
-                        m += 4;
-                    } else if ((sh.gs.wide_sums >> m) & 1) != 0 {
-                        dst.v0 = (*row).sum[m];
-                        dst.v1 = (*row).sum[m + 1] as i64;
-                        dst.n = (*row).sum[m + 2] as i64;
-                        m += 3;
+                        m += 1;
+                    } else if a.kind == sift_abi::agg::SAGG_SUM || a.kind == sift_abi::agg::SAGG_AVG
+                    {
+                        if ((sh.gs.float_sums >> m) & 1) != 0 {
+                            dst.n = (*row).sum[m] as i64;
+                            dst.v0 = (*row).sum[m + 1];
+                            dst.v1 = (*row).sum[m + 2] as i64;
+                            dst.aux = (*row).sum[m + 3] as i64;
+                            dst.fsum = true;
+                            m += 4;
+                        } else if ((sh.gs.wide_sums >> m) & 1) != 0 {
+                            dst.v0 = (*row).sum[m];
+                            dst.v1 = (*row).sum[m + 1] as i64;
+                            dst.n = (*row).sum[m + 2] as i64;
+                            m += 3;
+                        } else {
+                            dst.v0 = (*row).sum[m];
+                            dst.v1 = if (dst.v0 as i64) < 0 { -1 } else { 0 };
+                            dst.n = (*row).sum[m + 1] as i64;
+                            m += 2;
+                        }
                     } else {
-                        dst.v0 = (*row).sum[m];
-                        dst.v1 = if (dst.v0 as i64) < 0 { -1 } else { 0 };
-                        dst.n = (*row).sum[m + 1] as i64;
+                        dst.n = i64::from((*row).sum[m] != 0);
+                        dst.v0 = (*row).sum[m + 1];
                         m += 2;
                     }
-                } else {
-                    dst.n = i64::from((*row).sum[m] != 0);
-                    dst.v0 = (*row).sum[m + 1];
-                    m += 2;
                 }
+                sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
+                return;
             }
+            let mut kinds = [0u32; SIFT_PAR_GROUP_MAX_SUM as usize];
+            for j in 0..(sp.naggs as usize) {
+                kinds[j] = (*sp.agg.add(j)).kind;
+            }
+            nl = sift_rs_par_unpack_grp_emit(
+                sh.nk,
+                sh.gs.strs,
+                sh.gs.has_knulls,
+                sp.naggs,
+                opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
+                sh.gs.float_sums,
+                sh.gs.wide_sums,
+                (*row).key.as_ptr(),
+                opt_slice((*row).str_vals.as_ptr(), sh.nk.max(0) as usize),
+                (*row).count,
+                opt_slice((*row).sum.as_ptr(), sh.nsum.max(0) as usize),
+                sh.nsum,
+                key.as_mut_ptr(),
+                opt_slice_mut(str_in.as_mut_ptr(), sh.nk.max(0) as usize),
+                opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
+            );
             sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
-            return;
         }
-        let mut kinds = [0u32; SIFT_PAR_GROUP_MAX_SUM as usize];
-        for j in 0..(sp.naggs as usize) {
-            kinds[j] = (*sp.agg.add(j)).kind;
-        }
-        nl = sift_rs_par_unpack_grp_emit(
-            sh.nk,
-            sh.gs.strs,
-            sh.gs.has_knulls,
-            sp.naggs,
-            opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
-            sh.gs.float_sums,
-            sh.gs.wide_sums,
-            (*row).key.as_ptr(),
-            opt_slice((*row).str_vals.as_ptr(), sh.nk.max(0) as usize),
-            (*row).count,
-            opt_slice((*row).sum.as_ptr(), sh.nsum.max(0) as usize),
-            sh.nsum,
-            key.as_mut_ptr(),
-            opt_slice_mut(str_in.as_mut_ptr(), sh.nk.max(0) as usize),
-            opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
-        );
-        sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
-    }
-})
+    })
 }
 unsafe fn grp_create(
     p: *mut CSiftAggParScan,

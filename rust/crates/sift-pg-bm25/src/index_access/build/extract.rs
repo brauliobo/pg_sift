@@ -562,28 +562,28 @@ unsafe extern "C" fn doc_sort_emit_cb(
     positioned: bool,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let ds = &mut *(arg.cast::<DocSortState>());
-        if ds.err.is_some() {
-            return;
-        }
-        let h = sift_term_hash(term, len) as usize;
-        let slot_idx = h % ds.pending.len();
-        let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-        let mut evicted = DocOccurrence::default();
-        if coalesce_occurrence(
-            &mut ds.pending[slot_idx],
-            tbytes,
-            pos,
-            positioned,
-            &mut evicted,
-        ) {
-            if let Err(e) = ds.put_event(&evicted) {
-                ds.err = Some(e);
+        unsafe {
+            let ds = &mut *(arg.cast::<DocSortState>());
+            if ds.err.is_some() {
+                return;
+            }
+            let h = sift_term_hash(term, len) as usize;
+            let slot_idx = h % ds.pending.len();
+            let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
+            let mut evicted = DocOccurrence::default();
+            if coalesce_occurrence(
+                &mut ds.pending[slot_idx],
+                tbytes,
+                pos,
+                positioned,
+                &mut evicted,
+            ) {
+                if let Err(e) = ds.put_event(&evicted) {
+                    ds.err = Some(e);
+                }
             }
         }
-    }
-})
+    })
 }
 struct SourceReader<'a> {
     file: *mut sift_abi::HostBufFile,
@@ -592,26 +592,26 @@ struct SourceReader<'a> {
 }
 unsafe extern "C" fn source_read_cb(arg: *mut c_void, off: c_int, dst: *mut u8, len: c_int) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let sr = &mut *(arg.cast::<SourceReader<'_>>());
-        if sr.err.is_some() {
-            return;
+        unsafe {
+            let sr = &mut *(arg.cast::<SourceReader<'_>>());
+            if sr.err.is_some() {
+                return;
+            }
+            let n = len.max(0) as usize;
+            if sr.file.is_null() {
+                let u = off.max(0) as usize;
+                let out = crate::guard::opt_slice_mut(dst, n);
+                out.copy_from_slice(&sr.flat[u..u + n]);
+            } else if let Err(e) = sift_pg_base::host_result!(extract_buffile_read_at_rs(
+                sr.file,
+                i64::from(off),
+                dst,
+                len
+            )) {
+                sr.err = Some(e);
+            }
         }
-        let n = len.max(0) as usize;
-        if sr.file.is_null() {
-            let u = off.max(0) as usize;
-            let out = crate::guard::opt_slice_mut(dst, n);
-            out.copy_from_slice(&sr.flat[u..u + n]);
-        } else if let Err(e) = sift_pg_base::host_result!(extract_buffile_read_at_rs(
-            sr.file,
-            i64::from(off),
-            dst,
-            len
-        )) {
-            sr.err = Some(e);
-        }
-    }
-})
+    })
 }
 fn analyze_reader(
     bs: &mut BuildCtx,

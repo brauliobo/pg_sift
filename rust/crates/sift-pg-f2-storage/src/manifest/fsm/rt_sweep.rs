@@ -213,19 +213,19 @@ unsafe extern "C" fn sweep_emit_cb(
     nblocks: u32,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    let s = unsafe { &mut *ctx.cast::<SweepPass>() };
-    let k = kind as usize;
-    if k < SIFT_NBLK_KINDS {
-        s.named[k] = s.named[k].wrapping_add(nblocks);
-    }
-    if let Some(last) = s.held.last_mut()
-        && last.0.wrapping_add(last.1) == start
-    {
-        last.1 = last.1.wrapping_add(nblocks);
-        return;
-    }
-    s.held.push((start, nblocks));
-})
+        let s = unsafe { &mut *ctx.cast::<SweepPass>() };
+        let k = kind as usize;
+        if k < SIFT_NBLK_KINDS {
+            s.named[k] = s.named[k].wrapping_add(nblocks);
+        }
+        if let Some(last) = s.held.last_mut()
+            && last.0.wrapping_add(last.1) == start
+        {
+            last.1 = last.1.wrapping_add(nblocks);
+            return;
+        }
+        s.held.push((start, nblocks));
+    })
 }
 fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
     unsafe {

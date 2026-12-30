@@ -107,10 +107,17 @@ pub unsafe extern "C" fn sift_rs_conn_fill_stamp_cb(
     hook: *const SiftColFillC,
     i: c_int,
 ) -> SiftConnStampC {
-    sift_pg_base::ffi_catch_or!(SiftConnStampC { lineage: 0, xmin: 0, reserved: 0 }, {
-    let fc = unsafe { &(*hook.cast::<SiftConnFillC>()).c[i as usize] };
-    crate::conn::driver::sift_rs_conn_fill_stamp_finalize(fc.stamp, fc.orphans)
-})
+    sift_pg_base::ffi_catch_or!(
+        SiftConnStampC {
+            lineage: 0,
+            xmin: 0,
+            reserved: 0
+        },
+        {
+            let fc = unsafe { &(*hook.cast::<SiftConnFillC>()).c[i as usize] };
+            crate::conn::driver::sift_rs_conn_fill_stamp_finalize(fc.stamp, fc.orphans)
+        }
+    )
 }
 pub(crate) unsafe fn conn_fill_end_rs(hook: *mut SiftColFillC, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {

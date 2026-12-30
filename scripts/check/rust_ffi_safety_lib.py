@@ -35,11 +35,15 @@ RATCHET_CEILINGS = {
     "ptr_write_bytes": 0,
     "aligned_ptr_rw_cast": 0,
     "raw_from_raw_parts": 0,
-    "raw_copy_nonoverlapping": 15,
+    "raw_copy_nonoverlapping": 0,
     "unguarded_cstr_from_ptr": 0,
-    "raw_mcxt_switch": 576,
-    "while_bsearch": 145,
+    "raw_mcxt_switch": 1,
+    "while_bsearch": 0,
     "banned_c_str_fn": 0,
+    "box_from_raw": 0,
+    "opt_slice_cast_gt1": 0,
+    "manual_bms_next": 0,
+    "lcall_macro": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -54,6 +58,12 @@ CSTR_GUARD_RE = re.compile(
 RAW_MCXT_SWITCH_RE = re.compile(r"\b(?:mcxt_switch|MemoryContextSwitchTo)\s*\(")
 WHILE_BSEARCH_RE = re.compile(r"\bwhile\s+lo\s*<\s*hi\b")
 BANNED_C_STR_FN_RE = re.compile(r"\b(?:sprintf|strcpy|strcat|gets)\s*\(")
+BOX_FROM_RAW_RE = re.compile(r"\bBox::from_raw\s*\(")
+OPT_SLICE_CAST_GT1_RE = re.compile(
+    r"\bopt_slice(?:_mut)?\s*\([^;\n]*\.cast::<\s*(?!u8\b|i8\b|c_char\b|bool\b)[A-Za-z_]\w*\s*>\(\)"
+)
+MANUAL_BMS_NEXT_RE = re.compile(r"\bbms_next(?:_member)?\s*\(")
+LCALL_MACRO_RE = re.compile(r"\blcall!\s*\(")
 
 UNTYPED_PG_FFI_INT_RE = re.compile(
     r"\bpg_off::\w+"
@@ -469,6 +479,10 @@ def scan_rust_safety(root):
         "raw_mcxt_switch": [],
         "while_bsearch": [],
         "banned_c_str_fn": scan_banned_c_str_fns(pg_dir, root),
+        "box_from_raw": [],
+        "opt_slice_cast_gt1": [],
+        "manual_bms_next": [],
+        "lcall_macro": [],
     }
     imported_c_syms = defaultdict(set)
 
@@ -608,8 +622,8 @@ def scan_rust_safety(root):
                     "file": rel, "crate": crate, "line": ln, "detail": "CStr::from_ptr without nearby null guard",
                 })
 
-        # (t) raw mcxt_switch / MemoryContextSwitchTo outside sift-pg-base/src/pg/mcxt.rs
-        if not rel.endswith("sift-pg-base/src/pg/mcxt.rs"):
+        # (t) raw mcxt_switch / MemoryContextSwitchTo outside sift-pg-base/src/pg/{mcxt,try_call}.rs
+        if not (rel.endswith("sift-pg-base/src/pg/mcxt.rs") or rel.endswith("sift-pg-base/src/pg/try_call.rs")):
             for m in RAW_MCXT_SWITCH_RE.finditer(prod):
                 audit["raw_mcxt_switch"].append({
                     "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
@@ -618,6 +632,32 @@ def scan_rust_safety(root):
         # (u) hand-rolled `while lo < hi` binary search
         for m in WHILE_BSEARCH_RE.finditer(prod):
             audit["while_bsearch"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+
+        # (w) raw Box::from_raw outside sift-pg-base/src/guard.rs
+        if not rel.endswith("sift-pg-base/src/guard.rs"):
+            for m in BOX_FROM_RAW_RE.finditer(prod):
+                audit["box_from_raw"].append({
+                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+                })
+
+        # (x) inline opt_slice(_mut)(...cast::<T>()) with align > 1 type T
+        for m in OPT_SLICE_CAST_GT1_RE.finditer(prod):
+            audit["opt_slice_cast_gt1"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip()[:64],
+            })
+
+        # (y) manual bms_next(_member)(...) loops outside sift-pg-base/src/pg/ast.rs
+        if not rel.endswith("sift-pg-base/src/pg/ast.rs") and crate != "sift-pg-sys":
+            for m in MANUAL_BMS_NEXT_RE.finditer(prod):
+                audit["manual_bms_next"].append({
+                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+                })
+
+        # (z) deleted lcall! macro invocations
+        for m in LCALL_MACRO_RE.finditer(prod):
+            audit["lcall_macro"].append({
                 "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
             })
 

@@ -348,17 +348,17 @@ unsafe extern "C" fn dump_post_cb(
     n: c_int,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    let (d, ks, ts) = unsafe {
-        (
-            &mut *arg.cast::<HeapDumpCtx>(),
-            opt_slice(keys, n.max(0) as usize),
-            opt_slice(tfs, n.max(0) as usize),
-        )
-    };
-    for i in 0..ks.len() {
-        d.bf.add(d.th, ks[i], ts[i]);
-    }
-})
+        let (d, ks, ts) = unsafe {
+            (
+                &mut *arg.cast::<HeapDumpCtx>(),
+                opt_slice(keys, n.max(0) as usize),
+                opt_slice(tfs, n.max(0) as usize),
+            )
+        };
+        for i in 0..ks.len() {
+            d.bf.add(d.th, ks[i], ts[i]);
+        }
+    })
 }
 pub(crate) unsafe fn bm25_heap_check_doc_cb(
     arg: *mut c_void,

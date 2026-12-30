@@ -480,19 +480,19 @@ struct W5RelPages {
 }
 unsafe extern "C" fn w5_rel_page(ctx: *mut c_void, blk: u32) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let r = &mut *ctx.cast::<W5RelPages>();
-        r.blocks[r.n as usize] = blk;
-        r.n += 1;
-        if r.n as usize == r.blocks.len() {
-            let io = &*r.io;
-            if let Some(rel_fn) = io.release {
-                rel_fn(io.ctx, r.blocks.as_ptr(), r.n);
+        unsafe {
+            let r = &mut *ctx.cast::<W5RelPages>();
+            r.blocks[r.n as usize] = blk;
+            r.n += 1;
+            if r.n as usize == r.blocks.len() {
+                let io = &*r.io;
+                if let Some(rel_fn) = io.release {
+                    rel_fn(io.ctx, r.blocks.as_ptr(), r.n);
+                }
+                r.n = 0;
             }
-            r.n = 0;
         }
-    }
-})
+    })
 }
 pub unsafe fn sift_f2d_l0_dir_release_try(
     io: *const CL0PageIO,

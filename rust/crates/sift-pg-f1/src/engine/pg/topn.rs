@@ -232,28 +232,28 @@ unsafe extern "C" fn topn_fetches_tramp(src: *mut c_void) -> u64 {
 }
 unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *const c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        pg_global::result(|| {
-            let s = &*src.cast::<TopNSrc>();
-            let nk = s.w.nkeys as usize;
-            for i in 0..s.w.n as usize {
-                let mut row = CSiftTopNWinRow::default();
-                row.tid = *s.w.tid.add(i);
-                for j in 0..nk {
-                    let at = i * nk + j;
-                    let nul = *s.w.nul.add(at);
-                    row.nulls |= u8::from(nul) << j;
-                    if !nul {
-                        let rik = pg::int_key(s.typid[j], *s.w.val.add(at) as u64)?;
-                        row.key[j] = rik;
+        unsafe {
+            pg_global::result(|| {
+                let s = &*src.cast::<TopNSrc>();
+                let nk = s.w.nkeys as usize;
+                for i in 0..s.w.n as usize {
+                    let mut row = CSiftTopNWinRow::default();
+                    row.tid = *s.w.tid.add(i);
+                    for j in 0..nk {
+                        let at = i * nk + j;
+                        let nul = *s.w.nul.add(at);
+                        row.nulls |= u8::from(nul) << j;
+                        if !nul {
+                            let rik = pg::int_key(s.typid[j], *s.w.val.add(at) as u64)?;
+                            row.key[j] = rik;
+                        }
                     }
+                    let _ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut(), b0: false).try_run()?;
                 }
-                let _ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut(), b0: false).try_run()?;
-            }
-            Ok(())
-        });
-    }
-})
+                Ok(())
+            });
+        }
+    })
 }
 unsafe extern "C" fn topn_fetch_tramp(
     src: *mut c_void,
@@ -264,50 +264,49 @@ unsafe extern "C" fn topn_fetch_tramp(
     isnull: *mut bool,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    let mut out = false;
-    unsafe {
-        pg_global::result(|| {
-            let s = &mut *src.cast::<TopNSrc>();
-            let w = &*w;
-            let (n, mut keyed) = (n as usize, 0usize);
-            while keyed < n {
-                let a = *attnos.add(keyed);
-                let found_j = (0..s.nkeys).find(|&j| s.att[j] == a && s.typid[j] != TEXTOID);
-                let Some(j) = found_j else { break };
-                let nul = ((w.nulls >> j) & 1) != 0;
-                *isnull.add(keyed) = nul;
-                *values.add(keyed) = if nul {
-                    0
-                } else {
-                    key_datum(s.typid[j], w.key[j]) as u64
-                };
-                keyed += 1;
-            }
-            if keyed == n {
+        let mut out = false;
+        unsafe {
+            pg_global::result(|| {
+                let s = &mut *src.cast::<TopNSrc>();
+                let w = &*w;
+                let (n, mut keyed) = (n as usize, 0usize);
+                while keyed < n {
+                    let a = *attnos.add(keyed);
+                    let found_j = (0..s.nkeys).find(|&j| s.att[j] == a && s.typid[j] != TEXTOID);
+                    let Some(j) = found_j else { break };
+                    let nul = ((w.nulls >> j) & 1) != 0;
+                    *isnull.add(keyed) = nul;
+                    *values.add(keyed) = if nul {
+                        0
+                    } else {
+                        key_datum(s.typid[j], w.key[j]) as u64
+                    };
+                    keyed += 1;
+                }
+                if keyed == n {
+                    out = true;
+                    return Ok(());
+                }
+                let td = key_to_tid_d(w.tid);
+                let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
+                let rf = pg_leaf!(RootPage; i32s_0: 9, p0: s.fetch, p1: s.snapshot, p2: s.slot, u32s_0: blk, u32s_1: u32::from(td.ip_posid)).try_run()?;
+                if !rf.b0 {
+                    out = false;
+                    return Ok(());
+                }
+                s.fetched += 1;
+                for i in 0..n {
+                    let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(*attnos.add(i)));
+                    rg.try_call()?;
+                    *values.add(i) = rg.u64s_0;
+                    *isnull.add(i) = rg.b0;
+                }
                 out = true;
-                return Ok(());
-            }
-            let td = key_to_tid_d(w.tid);
-            let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
-            let rf = pg_leaf!(RootPage; i32s_0: 9, p0: s.fetch, p1: s.snapshot, p2: s.slot, u32s_0: blk, u32s_1: u32::from(td.ip_posid)).try_run()?;
-            if !rf.b0 {
-                out = false;
-                return Ok(());
-            }
-            s.fetched += 1;
-            for i in 0..n {
-                let mut rg =
-                    pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(*attnos.add(i)));
-                rg.try_call()?;
-                *values.add(i) = rg.u64s_0;
-                *isnull.add(i) = rg.b0;
-            }
-            out = true;
-            Ok(())
-        });
-    }
-    out
-})
+                Ok(())
+            });
+        }
+        out
+    })
 }
 unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     unsafe {

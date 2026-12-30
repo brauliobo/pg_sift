@@ -11,8 +11,8 @@ use crate::two::core::abi::{
 use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_agg_par_meta, sift_f2pg_two_exact_float,
     sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_reg_cb,
-    sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree,
-    sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
+    sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree, sift_f2pg_two_rstat_inc,
+    sift_f2pg_two_work_mem_budget,
 };
 use crate::two::shared::cache::{
     TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist,

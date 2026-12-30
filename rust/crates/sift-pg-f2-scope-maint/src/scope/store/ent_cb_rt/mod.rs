@@ -174,33 +174,33 @@ pub(super) fn zone_of(z: &CSiftZone, unit: i64) -> CScopeZone {
 }
 unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGranHead) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let p_ptr = arg.cast::<CScopeParts>();
-        let p = &*p_ptr;
-        let sc = &*p.sc.cast::<CScopeCfgFull>();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        let mz = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
-        *h_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
-        let h = &mut *h_ptr;
-        h.nrows = u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows);
-        h.member = zone_of(&mz, 1);
-        h.nabsorbed = sift_f2s_absorbed_count(p_ptr, s.cast(), g);
-        if sc.time_leaf >= 0 {
-            let tz = sift_f2s_slot_zone(p_ptr, s, sc.time_leaf, g);
-            h.time = zone_of(&tz, sc.time_unit);
+        unsafe {
+            let p_ptr = arg.cast::<CScopeParts>();
+            let p = &*p_ptr;
+            let sc = &*p.sc.cast::<CScopeCfgFull>();
+            let mut g = 0u32;
+            let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+            let mz = sift_f2s_slot_zone(p_ptr, s, sc.member_leaf, g);
+            *h_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
+            let h = &mut *h_ptr;
+            h.nrows = u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows);
+            h.member = zone_of(&mz, 1);
+            h.nabsorbed = sift_f2s_absorbed_count(p_ptr, s.cast(), g);
+            if sc.time_leaf >= 0 {
+                let tz = sift_f2s_slot_zone(p_ptr, s, sc.time_leaf, g);
+                h.time = zone_of(&tz, sc.time_unit);
+            }
+            if p.excl_leaf >= 0 {
+                let ez = sift_f2s_slot_zone(p_ptr, s, p.excl_leaf, g);
+                h.has_filter_zone = true;
+                h.filter = zone_of(&ez, 1);
+            }
+            for q in 1..(sc.nrings.max(0) as usize).min(4) {
+                let rz = sift_f2s_slot_zone(p_ptr, s, sc.ring_leaf[q - 1], g);
+                h.extra_topk[q - 1] = zone_of(&rz, sc.ring_unit[q - 1]);
+            }
         }
-        if p.excl_leaf >= 0 {
-            let ez = sift_f2s_slot_zone(p_ptr, s, p.excl_leaf, g);
-            h.has_filter_zone = true;
-            h.filter = zone_of(&ez, 1);
-        }
-        for q in 1..(sc.nrings.max(0) as usize).min(4) {
-            let rz = sift_f2s_slot_zone(p_ptr, s, sc.ring_leaf[q - 1], g);
-            h.extra_topk[q - 1] = zone_of(&rz, sc.ring_unit[q - 1]);
-        }
-    }
-})
+    })
 }
 unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCube) {
     unsafe {
@@ -349,51 +349,51 @@ unsafe extern "C" fn src_tail_ring(
     out: *mut c_void,
 ) -> u32 {
     sift_pg_base::ffi_catch_or!(0, {
-    unsafe {
-        let p_ptr = arg.cast::<CScopeParts>();
-        let mut g = 0u32;
-        let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
-        with_reset_gcx(p_ptr, || {
-            let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
-            r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
-            let has_last = *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX);
-            let last_g = *parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX);
-            let last_r = &*parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_LAST_ROWS);
-            if has_last
-                && last_g == gidx
-                && (ring == 0 || (last_r.want_extra & (1u8 << (ring - 1))) != 0)
-            {
-                r = *last_r;
-            } else {
-                decode_sel(
-                    p_ptr,
-                    s,
-                    g,
-                    ptr::null(),
-                    0,
-                    if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 },
-                    0,
-                    &mut r,
-                );
-            }
-            let (vals, nulls) = if ring == 0 {
-                (r.time, r.time_null)
-            } else {
-                (
-                    r.extra[(ring - 1) as usize],
-                    r.extra_null[(ring - 1) as usize],
+        unsafe {
+            let p_ptr = arg.cast::<CScopeParts>();
+            let mut g = 0u32;
+            let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
+            with_reset_gcx(p_ptr, || {
+                let mut r: CScopeRowsFull = sift_pg_base::zero::FromZeros::new_zeroed();
+                r.want_extra = if ring > 0 { 1u8 << (ring - 1) } else { 0 };
+                let has_last = *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_LAST_GIDX);
+                let last_g = *parts_field::<u32>(p_ptr, OFF_PARTS_LAST_GIDX);
+                let last_r = &*parts_field::<CScopeRowsFull>(p_ptr, OFF_PARTS_LAST_ROWS);
+                if has_last
+                    && last_g == gidx
+                    && (ring == 0 || (last_r.want_extra & (1u8 << (ring - 1))) != 0)
+                {
+                    r = *last_r;
+                } else {
+                    decode_sel(
+                        p_ptr,
+                        s,
+                        g,
+                        ptr::null(),
+                        0,
+                        if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 },
+                        0,
+                        &mut r,
+                    );
+                }
+                let (vals, nulls) = if ring == 0 {
+                    (r.time, r.time_null)
+                } else {
+                    (
+                        r.extra[(ring - 1) as usize],
+                        r.extra_null[(ring - 1) as usize],
+                    )
+                };
+                sift_rs_f2b_tail_ring_topk(
+                    sift_pg_base::guard::opt_slice(vals, r.n as usize),
+                    sift_pg_base::guard::opt_slice(nulls, r.n as usize),
+                    r.n,
+                    max,
+                    out.cast(),
                 )
-            };
-            sift_rs_f2b_tail_ring_topk(
-                sift_pg_base::guard::opt_slice(vals, r.n as usize),
-                sift_pg_base::guard::opt_slice(nulls, r.n as usize),
-                r.n,
-                max,
-                out.cast(),
-            )
-        })
-    }
-})
+            })
+        }
+    })
 }
 pub(crate) use crate::f2::scope::store::build_rt::CEntHome;
 unsafe fn src_runs_inner(

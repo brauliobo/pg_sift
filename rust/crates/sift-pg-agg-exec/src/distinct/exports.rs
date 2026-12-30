@@ -196,45 +196,45 @@ pub unsafe extern "C" fn dist_packed_cmp(
     arg: *mut c_void,
 ) -> c_int {
     sift_pg_base::ffi_catch_or!(0, {
-    let (d, sa, sb) = unsafe {
-        (
-            &*arg.cast::<RsDistinct>(),
-            crate::guard::opt_slice(a, alen as usize),
-            crate::guard::opt_slice(b, blen as usize),
-        )
-    };
-    let mut ua = [0u8; DIST_PACK_MAX];
-    let mut ub = [0u8; DIST_PACK_MAX];
-    let ka = dist_unpack(sa, &mut ua);
-    let kb = dist_unpack(sb, &mut ub);
-    if d.key_set.is_null() {
-        return ka.cmp(kb) as i32;
-    }
-    let c = ka[..4].cmp(&kb[..4]);
-    if c != core::cmp::Ordering::Equal {
-        return c as i32;
-    }
-    let gla = if d.has_emit {
-        dist_group_bytes(&ka[4..])
-    } else {
-        0
-    };
-    let glb = if d.has_emit {
-        dist_group_bytes(&kb[4..])
-    } else {
-        0
-    };
-    let ha = d.group_hash_of(&ka[4..4 + gla]);
-    let hb = d.group_hash_of(&kb[4..4 + glb]);
-    if ha != hb {
-        return if ha < hb { -1 } else { 1 };
-    }
-    let va = &ka[4 + gla..];
-    let vb = &kb[4 + glb..];
-    let vc = va.cmp(vb);
-    if vc != core::cmp::Ordering::Equal {
-        return vc as i32;
-    }
-    ka[4..4 + gla].cmp(&kb[4..4 + glb]) as i32
-})
+        let (d, sa, sb) = unsafe {
+            (
+                &*arg.cast::<RsDistinct>(),
+                crate::guard::opt_slice(a, alen as usize),
+                crate::guard::opt_slice(b, blen as usize),
+            )
+        };
+        let mut ua = [0u8; DIST_PACK_MAX];
+        let mut ub = [0u8; DIST_PACK_MAX];
+        let ka = dist_unpack(sa, &mut ua);
+        let kb = dist_unpack(sb, &mut ub);
+        if d.key_set.is_null() {
+            return ka.cmp(kb) as i32;
+        }
+        let c = ka[..4].cmp(&kb[..4]);
+        if c != core::cmp::Ordering::Equal {
+            return c as i32;
+        }
+        let gla = if d.has_emit {
+            dist_group_bytes(&ka[4..])
+        } else {
+            0
+        };
+        let glb = if d.has_emit {
+            dist_group_bytes(&kb[4..])
+        } else {
+            0
+        };
+        let ha = d.group_hash_of(&ka[4..4 + gla]);
+        let hb = d.group_hash_of(&kb[4..4 + glb]);
+        if ha != hb {
+            return if ha < hb { -1 } else { 1 };
+        }
+        let va = &ka[4 + gla..];
+        let vb = &kb[4 + glb..];
+        let vc = va.cmp(vb);
+        if vc != core::cmp::Ordering::Equal {
+            return vc as i32;
+        }
+        ka[4..4 + gla].cmp(&kb[4..4 + glb]) as i32
+    })
 }

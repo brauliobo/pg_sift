@@ -24,37 +24,37 @@ struct LiveCur {
 }
 unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_or!(core::ptr::null(), {
-    unsafe {
-        let seg = (*c.cast::<LiveCur>()).seg;
-        if (*c).state == 2 {
-            return ptr::null();
-        }
-        if (*c).state == 1 && (*c).g.gid >= target {
-            return &raw const (*c).g;
-        }
-        let mut legacy = SiftGrp::default();
-        let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        let mut sb = target.max((*(*seg).hdr).sb_lo);
-        while sift_seg_docs_next(seg, sb, &mut dc) {
-            let g = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);
-            if !g.is_null() {
-                let len = (swar_pc64((*g).pages[0])
-                    + swar_pc64((*g).pages[1])
-                    + swar_pc64((*g).pages[2])
-                    + swar_pc64((*g).pages[3])) as usize;
-                (*c).g = *g;
-                let nbytes = len * ((*g).w as usize);
-                sift_pg_base::guard::copy_opt((*g).off, (*c).buf, nbytes);
-                (*c).g.off = (*c).buf;
-                (*c).state = 1;
+        unsafe {
+            let seg = (*c.cast::<LiveCur>()).seg;
+            if (*c).state == 2 {
+                return ptr::null();
+            }
+            if (*c).state == 1 && (*c).g.gid >= target {
                 return &raw const (*c).g;
             }
-            sb = dc.sb.wrapping_add(1);
+            let mut legacy = SiftGrp::default();
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+            let mut sb = target.max((*(*seg).hdr).sb_lo);
+            while sift_seg_docs_next(seg, sb, &mut dc) {
+                let g = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);
+                if !g.is_null() {
+                    let len = (swar_pc64((*g).pages[0])
+                        + swar_pc64((*g).pages[1])
+                        + swar_pc64((*g).pages[2])
+                        + swar_pc64((*g).pages[3])) as usize;
+                    (*c).g = *g;
+                    let nbytes = len * ((*g).w as usize);
+                    sift_pg_base::guard::copy_opt((*g).off, (*c).buf, nbytes);
+                    (*c).g.off = (*c).buf;
+                    (*c).state = 1;
+                    return &raw const (*c).g;
+                }
+                sb = dc.sb.wrapping_add(1);
+            }
+            (*c).state = 2;
+            ptr::null()
         }
-        (*c).state = 2;
-        ptr::null()
-    }
-})
+    })
 }
 pub(crate) unsafe fn seg_live_cursor_new_rs(
     seg: *mut CSiftSegment,

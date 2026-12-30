@@ -419,35 +419,35 @@ struct TidBoundsCtx {
 }
 unsafe extern "C" fn tb_page_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let st = &mut *ctx.cast::<TidBoundsCtx>();
-        let page = &*pg.cast::<[u8; SIFT_RS_BLCKSZ]>();
-        let page_lsn = slab_page_lsn(page);
-        let ptype = sift_f2_wire::page::SiftPageOpaque::decode(page).page_type;
-        let is_non_dir = ptype == SIFT_PT_L0_SLAB && !sift_l0_page_is_dir(pg);
-        let (prows, mxid) = if is_non_dir {
-            let pay = &page[24..];
-            (
-                u16::from_le_bytes([pay[16], pay[17]]),
-                u64::from_le_bytes([
-                    pay[32], pay[33], pay[34], pay[35], pay[36], pay[37], pay[38], pay[39],
-                ]),
-            )
-        } else {
-            (0, 0)
-        };
-        slab_stamp_accumulate(
-            &mut st.stamp.lsn,
-            &mut st.stamp.pages,
-            &mut st.stamp.count,
-            &mut st.stamp.max_xid,
-            page_lsn,
-            is_non_dir,
-            prows,
-            mxid,
-        );
-    }
-})
+        unsafe {
+            let st = &mut *ctx.cast::<TidBoundsCtx>();
+            let page = &*pg.cast::<[u8; SIFT_RS_BLCKSZ]>();
+            let page_lsn = slab_page_lsn(page);
+            let ptype = sift_f2_wire::page::SiftPageOpaque::decode(page).page_type;
+            let is_non_dir = ptype == SIFT_PT_L0_SLAB && !sift_l0_page_is_dir(pg);
+            let (prows, mxid) = if is_non_dir {
+                let pay = &page[24..];
+                (
+                    u16::from_le_bytes([pay[16], pay[17]]),
+                    u64::from_le_bytes([
+                        pay[32], pay[33], pay[34], pay[35], pay[36], pay[37], pay[38], pay[39],
+                    ]),
+                )
+            } else {
+                (0, 0)
+            };
+            slab_stamp_accumulate(
+                &mut st.stamp.lsn,
+                &mut st.stamp.pages,
+                &mut st.stamp.count,
+                &mut st.stamp.max_xid,
+                page_lsn,
+                is_non_dir,
+                prows,
+                mxid,
+            );
+        }
+    })
 }
 unsafe extern "C" fn tb_batch_cb(ctx: *mut c_void, b: *const c_void) {
     unsafe {

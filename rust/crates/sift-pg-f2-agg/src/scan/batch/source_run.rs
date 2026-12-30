@@ -419,45 +419,47 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
 }
 unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        pg_global::call(|eb| {
-            let Some(bv) = crate::views::ScanBatchView::from_raw(b) else {
-                return SiftStatus::Ok;
-            };
-            let s = arg.cast::<JoinSrc>();
-            let bn = bv.n();
-            let words = bn.div_ceil(64).max(1);
-            let gcx = (*s).gran.cx;
-            (*s).par_tag = host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
-            let bm_bytes = words * size_of::<u64>();
-            for i in 0..((*s).in_r.ncols.max(0) as usize) {
-                let w = src_col_width((*s).in_r.col[i].r#type);
-                (*s).gran.data[i] = host_alloc_in(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true).cast();
-                (*s).gran.valid[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                (*s).gran.nan[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                (*s).gran.has_nan[i] = false;
-            }
-            for m in 0..((*s).in_r.nmasks.max(0) as usize) {
-                (*s).gran.mbits[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                (*s).gran.mvalid[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-            }
-            let mut n = 0usize;
-            for r in 0..bn {
-                if !bv.is_live(r) {
-                    continue;
+        unsafe {
+            pg_global::call(|eb| {
+                let Some(bv) = crate::views::ScanBatchView::from_raw(b) else {
+                    return SiftStatus::Ok;
+                };
+                let s = arg.cast::<JoinSrc>();
+                let bn = bv.n();
+                let words = bn.div_ceil(64).max(1);
+                let gcx = (*s).gran.cx;
+                (*s).par_tag =
+                    host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
+                let bm_bytes = words * size_of::<u64>();
+                for i in 0..((*s).in_r.ncols.max(0) as usize) {
+                    let w = src_col_width((*s).in_r.col[i].r#type);
+                    (*s).gran.data[i] =
+                        host_alloc_in(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true).cast();
+                    (*s).gran.valid[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    (*s).gran.nan[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    (*s).gran.has_nan[i] = false;
                 }
-                if !put_row_cols(s, ptr::addr_of_mut!((*s).gran), bv.views_ptr(), r, n, eb) {
-                    return err_status(eb);
+                for m in 0..((*s).in_r.nmasks.max(0) as usize) {
+                    (*s).gran.mbits[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    (*s).gran.mvalid[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
                 }
-                *(*s).par_tag.add(n) = bv.tid(r).unwrap_or(0);
-                n += 1;
-            }
-            (*s).par_nrows = n as c_int;
-            (*s).par_pos = 0;
-            SiftStatus::Ok
-        });
-    }
-})
+                let mut n = 0usize;
+                for r in 0..bn {
+                    if !bv.is_live(r) {
+                        continue;
+                    }
+                    if !put_row_cols(s, ptr::addr_of_mut!((*s).gran), bv.views_ptr(), r, n, eb) {
+                        return err_status(eb);
+                    }
+                    *(*s).par_tag.add(n) = bv.tid(r).unwrap_or(0);
+                    n += 1;
+                }
+                (*s).par_nrows = n as c_int;
+                (*s).par_pos = 0;
+                SiftStatus::Ok
+            });
+        }
+    })
 }
 pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int {
     unsafe {

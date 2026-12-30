@@ -225,74 +225,75 @@ pub unsafe fn sift_tbl_rowlock_dirty_probe(
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
     sift_pg_base::ffi_catch_or!((), {
-    let ntouched = sift_touched_count();
-    if sift_touched_staged_count() == 0 || ntouched == 0 {
-        return;
-    }
-    unsafe {
-        tbl_pg_void(rel, || {
-            let loc = sift_r3_t1_rel_loc(rel);
-            let mut tids = vec![0u64; ntouched as usize];
-            let n = sift_rs_rowlock_staged_collect(
-                &loc,
-                opt_slice_mut(tids.as_mut_ptr(), ntouched as usize),
-            ) as usize;
-            if n == 0 {
-                return Ok(());
-            }
-            let table = sift_tbl_rowlock_map();
-            let mut held = vec![false; n];
-            {
-                crate::host::sift_r3_stage_rows_among(
-                    rel,
-                    tids.as_ptr(),
-                    n as i32,
-                    held.as_mut_ptr(),
-                )
-            }?;
-            let mut buckets: [Vec<u64>; SIFT_ROWLOCK_PARTITIONS] =
-                core::array::from_fn(|_| Vec::new());
-            for i in 0..n {
-                if !held[i] {
-                    let k = RowLockKey {
-                        locator: loc,
-                        pad: 0,
-                        tid: tids[i],
-                    };
-                    let si = sift_r3_t1_stripe_of(&k) as usize;
-                    buckets[si].push(tids[i]);
+        let ntouched = sift_touched_count();
+        if sift_touched_staged_count() == 0 || ntouched == 0 {
+            return;
+        }
+        unsafe {
+            tbl_pg_void(rel, || {
+                let loc = sift_r3_t1_rel_loc(rel);
+                let mut tids = vec![0u64; ntouched as usize];
+                let n = sift_rs_rowlock_staged_collect(
+                    &loc,
+                    opt_slice_mut(tids.as_mut_ptr(), ntouched as usize),
+                ) as usize;
+                if n == 0 {
+                    return Ok(());
                 }
-            }
-            for (si, list) in buckets.iter().enumerate() {
-                if list.is_empty() {
-                    continue;
-                }
-                sift_rowlock_stripe_acquire(table, si as i32, LW_EXCLUSIVE);
-                for &tid in list {
-                    let k = RowLockKey {
-                        locator: loc,
-                        pad: 0,
-                        tid,
-                    };
-                    let mut tag = ptr::null_mut();
-                    let e = sift_rowlock_find_tagged(table, si as i32, &k, &mut tag);
-                    if !e.is_null()
-                        && ((*e).flags & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE))
-                            == SIFT_ROWLOCK_STAGED_INSERT
-                        && TransactionIdIsCurrentTransactionId((*e).updater_fxid as u32)
-                    {
-                        let inserter = (*e).updater_fxid as u32;
-                        sift_spec_flushed(e);
-                        sift_tbl_rowlock_drop_idle(si as i32, e, tag, inserter);
+                let table = sift_tbl_rowlock_map();
+                let mut held = vec![false; n];
+                {
+                    crate::host::sift_r3_stage_rows_among(
+                        rel,
+                        tids.as_ptr(),
+                        n as i32,
+                        held.as_mut_ptr(),
+                    )
+                }?;
+                let mut buckets: [Vec<u64>; SIFT_ROWLOCK_PARTITIONS] =
+                    core::array::from_fn(|_| Vec::new());
+                for i in 0..n {
+                    if !held[i] {
+                        let k = RowLockKey {
+                            locator: loc,
+                            pad: 0,
+                            tid: tids[i],
+                        };
+                        let si = sift_r3_t1_stripe_of(&k) as usize;
+                        buckets[si].push(tids[i]);
                     }
                 }
-                sift_tbl_rowlock_unlock(si as i32);
-            }
-            sift_touched_trim();
-            Ok(())
-        });
-    }
-})
+                for (si, list) in buckets.iter().enumerate() {
+                    if list.is_empty() {
+                        continue;
+                    }
+                    sift_rowlock_stripe_acquire(table, si as i32, LW_EXCLUSIVE);
+                    for &tid in list {
+                        let k = RowLockKey {
+                            locator: loc,
+                            pad: 0,
+                            tid,
+                        };
+                        let mut tag = ptr::null_mut();
+                        let e = sift_rowlock_find_tagged(table, si as i32, &k, &mut tag);
+                        if !e.is_null()
+                            && ((*e).flags
+                                & (SIFT_ROWLOCK_STAGED_INSERT | SIFT_ROWLOCK_SPECULATIVE))
+                                == SIFT_ROWLOCK_STAGED_INSERT
+                            && TransactionIdIsCurrentTransactionId((*e).updater_fxid as u32)
+                        {
+                            let inserter = (*e).updater_fxid as u32;
+                            sift_spec_flushed(e);
+                            sift_tbl_rowlock_drop_idle(si as i32, e, tag, inserter);
+                        }
+                    }
+                    sift_tbl_rowlock_unlock(si as i32);
+                }
+                sift_touched_trim();
+                Ok(())
+            });
+        }
+    })
 }
 fn probe_staged_key_rs(
     rel: *mut HostRel,

@@ -59,43 +59,43 @@ unsafe extern "C" fn to_exec_mut_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-    unsafe {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if n.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let t = &mut *ctx.cast::<ToExec>();
-            let ni = node_inspect(n.cast_const().cast())?;
-            if ni.tag == TAG_VAR {
-                let v = pg_copy(n.cast_const().cast())?;
-                let varno = ni.i32s[0] as u32;
-                let lv = ni.i32s[2];
-                t.foreign |= lv != 0 || (varno != t.fact && varno != t.elem);
-                t.elem_read |= varno == t.elem;
-                let mut mr = requests::EditNode::default();
-                mr.i32s[0] = 1;
-                if varno == t.elem {
-                    mr.u32s[1] = 1;
-                    mr.i32s[1] = INNER_VAR;
+        unsafe {
+            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                if n.is_null() {
+                    return Ok(ptr::null_mut());
                 }
-                mr.i32s[4] = 1;
-                mr.arg0 = v;
-                mr.execute(36)?;
-                return Ok(v);
-            }
-            t.foreign |= matches!(
-                ni.tag,
-                TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF
-            );
-            mutator_recurse(
-                n.cast(),
-                to_exec_mut_cb as *mut sift_abi::PgNode,
-                ctx.cast(),
-            )
-        })();
-        cb_finish((res).map(|p| p.cast()), n, st, err)
-    }
-})
+                let t = &mut *ctx.cast::<ToExec>();
+                let ni = node_inspect(n.cast_const().cast())?;
+                if ni.tag == TAG_VAR {
+                    let v = pg_copy(n.cast_const().cast())?;
+                    let varno = ni.i32s[0] as u32;
+                    let lv = ni.i32s[2];
+                    t.foreign |= lv != 0 || (varno != t.fact && varno != t.elem);
+                    t.elem_read |= varno == t.elem;
+                    let mut mr = requests::EditNode::default();
+                    mr.i32s[0] = 1;
+                    if varno == t.elem {
+                        mr.u32s[1] = 1;
+                        mr.i32s[1] = INNER_VAR;
+                    }
+                    mr.i32s[4] = 1;
+                    mr.arg0 = v;
+                    mr.execute(36)?;
+                    return Ok(v);
+                }
+                t.foreign |= matches!(
+                    ni.tag,
+                    TAG_PARAM | TAG_SUBPLAN | TAG_SUBLINK | TAG_PHV | TAG_AGGREF
+                );
+                mutator_recurse(
+                    n.cast(),
+                    to_exec_mut_cb as *mut sift_abi::PgNode,
+                    ctx.cast(),
+                )
+            })();
+            cb_finish((res).map(|p| p.cast()), n, st, err)
+        }
+    })
 }
 fn to_exec(n: *mut sift_abi::PgNode, t: &mut ToExec) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() {

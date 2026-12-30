@@ -527,30 +527,30 @@ fn flush_and_drop_rs(ld: *mut LoadState) -> Result<(), SiftError> {
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), {
-    let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 100);
-    if !matches!(ev, 0 | 2 | 4 | 5 | 6) {
-        return;
-    }
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            let mut snap = [ptr::null_mut(); 64];
-            loop {
-                let n = sift_rs_f1_load_reg_snap(false, 0, snap.as_mut_ptr(), 64) as usize;
-                if n == 0 {
-                    break;
-                }
-                for &ld in &snap[..n] {
-                    if ev == 5 || ev == 6 {
-                        flush_and_drop_rs(ld.cast())?;
-                    } else {
-                        drop_load_rs(ld.cast())?;
+        let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 100);
+        if !matches!(ev, 0 | 2 | 4 | 5 | 6) {
+            return;
+        }
+        unsafe {
+            tbl_pg_void(ptr::null_mut(), || {
+                let mut snap = [ptr::null_mut(); 64];
+                loop {
+                    let n = sift_rs_f1_load_reg_snap(false, 0, snap.as_mut_ptr(), 64) as usize;
+                    if n == 0 {
+                        break;
+                    }
+                    for &ld in &snap[..n] {
+                        if ev == 5 || ev == 6 {
+                            flush_and_drop_rs(ld.cast())?;
+                        } else {
+                            drop_load_rs(ld.cast())?;
+                        }
                     }
                 }
-            }
-            Ok(())
-        });
-    }
-})
+                Ok(())
+            });
+        }
+    })
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(
     ev: c_int,
@@ -559,29 +559,29 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(
     _arg: *mut c_void,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    if ev != 3 && ev != 2 {
-        return;
-    }
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            let mut snap = [ptr::null_mut(); 64];
-            loop {
-                let n = sift_rs_f1_load_reg_snap(true, my, snap.as_mut_ptr(), 64) as usize;
-                if n == 0 {
-                    break;
-                }
-                for &ld in &snap[..n] {
-                    if ev == 3 {
-                        flush_and_drop_rs(ld.cast())?;
-                    } else {
-                        drop_load_rs(ld.cast())?;
+        if ev != 3 && ev != 2 {
+            return;
+        }
+        unsafe {
+            tbl_pg_void(ptr::null_mut(), || {
+                let mut snap = [ptr::null_mut(); 64];
+                loop {
+                    let n = sift_rs_f1_load_reg_snap(true, my, snap.as_mut_ptr(), 64) as usize;
+                    if n == 0 {
+                        break;
+                    }
+                    for &ld in &snap[..n] {
+                        if ev == 3 {
+                            flush_and_drop_rs(ld.cast())?;
+                        } else {
+                            drop_load_rs(ld.cast())?;
+                        }
                     }
                 }
-            }
-            Ok(())
-        });
-    }
-})
+                Ok(())
+            });
+        }
+    })
 }
 pub(crate) fn load_wanted_rs(
     rel: *mut sift_abi::HostRel,

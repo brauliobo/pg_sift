@@ -272,54 +272,54 @@ unsafe extern "C" fn arms_try_granule_cb(
     offer: *const sift_abi::handles::SiftF2GranOffer,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    unsafe {
-        let ctx = &mut *arg.cast::<UnnestArmsCtx>();
-        if ctx.cb_status != SiftStatus::Ok {
-            return false;
-        }
-        let o = &*offer.cast::<CSiftF2GranOffer>();
-        let part_gen = desc_part_gen(o.desc.cast());
-        let (g, mut all_done) = (o.g, true);
-        for i in 0..ctx.n {
-            if *ctx.alone.add(i) {
-                continue;
-            }
-            if ctx.maps[i].is_null() {
-                all_done = false;
-                continue;
-            }
-            if sorted_u64_contains(&ctx.skip_gens[i], part_gen) {
-                continue;
-            }
-            let ui = &*ctx.u_arr.add(i);
-            let mut ao = *o;
-            let offer_ptr = if (!ctx.shared_preds && ui.ps.npred > 0 && o.rows_pass)
-                || ui.ps.npred != o.npreds
-            {
-                ao.preds = ui.ps.pred.cast();
-                ao.npreds = ui.ps.npred;
-                ao.zones = ptr::null();
-                ao.exceptions = ptr::null();
-                ao.rows_pass = false;
-                &ao as *const CSiftF2GranOffer
-            } else {
-                o as *const CSiftF2GranOffer
-            };
-            let mut hit = false;
-            let st = sift_rs_mc_try_granule(ctx.maps[i].cast(), offer_ptr, &mut hit, ctx.err);
-            if st != SiftStatus::Ok {
-                ctx.cb_status = st;
+        unsafe {
+            let ctx = &mut *arg.cast::<UnnestArmsCtx>();
+            if ctx.cb_status != SiftStatus::Ok {
                 return false;
             }
-            if hit {
-                ctx.served[i].insert(part_gen, g);
-            } else {
-                all_done = false;
+            let o = &*offer.cast::<CSiftF2GranOffer>();
+            let part_gen = desc_part_gen(o.desc.cast());
+            let (g, mut all_done) = (o.g, true);
+            for i in 0..ctx.n {
+                if *ctx.alone.add(i) {
+                    continue;
+                }
+                if ctx.maps[i].is_null() {
+                    all_done = false;
+                    continue;
+                }
+                if sorted_u64_contains(&ctx.skip_gens[i], part_gen) {
+                    continue;
+                }
+                let ui = &*ctx.u_arr.add(i);
+                let mut ao = *o;
+                let offer_ptr = if (!ctx.shared_preds && ui.ps.npred > 0 && o.rows_pass)
+                    || ui.ps.npred != o.npreds
+                {
+                    ao.preds = ui.ps.pred.cast();
+                    ao.npreds = ui.ps.npred;
+                    ao.zones = ptr::null();
+                    ao.exceptions = ptr::null();
+                    ao.rows_pass = false;
+                    &ao as *const CSiftF2GranOffer
+                } else {
+                    o as *const CSiftF2GranOffer
+                };
+                let mut hit = false;
+                let st = sift_rs_mc_try_granule(ctx.maps[i].cast(), offer_ptr, &mut hit, ctx.err);
+                if st != SiftStatus::Ok {
+                    ctx.cb_status = st;
+                    return false;
+                }
+                if hit {
+                    ctx.served[i].insert(part_gen, g);
+                } else {
+                    all_done = false;
+                }
             }
+            all_done
         }
-        all_done
-    }
-})
+    })
 }
 unsafe fn agg_unnest_run_arms_impl(
     cohort: *mut sift_abi::handles::SiftAggFuseCohort,

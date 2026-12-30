@@ -163,11 +163,8 @@ unsafe fn two_run(
         let mut fold = ptr::null_mut();
         if !two_run_preagg(st_ptr, estate, &mut fold)? {
             let dk0 = if st.ndims > 0 { *st.dim_kind } else { 0 };
-            if sift_agg_two::exec_plan::stream_fallback_eligible(
-                st.ndims,
-                dk0,
-                !st.post.is_null(),
-            ) {
+            if sift_agg_two::exec_plan::stream_fallback_eligible(st.ndims, dk0, !st.post.is_null())
+            {
                 fold = ops_exec::stream_fallback(st_ptr)?.cast::<TwoFold>();
             }
             if fold.is_null() {

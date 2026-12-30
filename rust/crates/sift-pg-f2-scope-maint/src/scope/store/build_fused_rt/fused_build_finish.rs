@@ -301,18 +301,20 @@ pub(super) unsafe extern "C" fn part_shape_cb(
     sh: *mut CScopeLeafShape,
 ) {
     sift_pg_base::ffi_catch_or!((), {
-    unsafe {
-        let ps = &*arg.cast::<PartShapes>();
-        let mut raw = [0u64; 4];
-        sift_f2s_leaf_shape(ps.p, leaf, &mut raw);
-        *sh = CScopeLeafShape {
-            nrows: raw[0],
-            nnull: raw[1],
-            nzones: 1,
-            nrise: u64::from((*ps.store).nkey > 0 && i32::from((*ps.store).key_cols[0]) == leaf),
-        };
-    }
-})
+        unsafe {
+            let ps = &*arg.cast::<PartShapes>();
+            let mut raw = [0u64; 4];
+            sift_f2s_leaf_shape(ps.p, leaf, &mut raw);
+            *sh = CScopeLeafShape {
+                nrows: raw[0],
+                nnull: raw[1],
+                nzones: 1,
+                nrise: u64::from(
+                    (*ps.store).nkey > 0 && i32::from((*ps.store).key_cols[0]) == leaf,
+                ),
+            };
+        }
+    })
 }
 pub(crate) unsafe fn sift_f2s_fuse_holds(
     fz_ptr: *mut CF2ScopeFuse,

@@ -5,9 +5,8 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_seek, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock,
     sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget,
-    sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close,
-    sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset,
+    sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_xid_state, sift_host_buffile_write, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
 use crate::common::host_out;
 use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_head_rows};

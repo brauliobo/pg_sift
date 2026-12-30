@@ -1,6 +1,4 @@
-use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_rel_oid,
-};
+use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_rel_oid};
 use crate::guard::call_host;
 use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
 use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};

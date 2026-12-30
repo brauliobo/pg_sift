@@ -91,24 +91,24 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
     mask_out: *mut u8,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-    if pred.is_null() || ctx.is_null() || mask_out.is_null() {
-        return false;
-    }
-    unsafe {
-        let cd = &*ctx.cast::<CSiftPreaggCubeDesc>();
-        let op = core::ptr::read_unaligned(pred.cast::<u32>());
-        let kind = core::ptr::read_unaligned(pred.add(4).cast::<u32>());
-        let pi = core::ptr::read_unaligned(pred.add(16).cast::<i64>());
-        let pf = core::ptr::read_unaligned(pred.add(24).cast::<f64>());
-        let is_f = cd.bin_meas > 0 && cd.meas_kind[(cd.bin_meas - 1) as usize] >= SIFT_PMEAS_F4;
-        if let Some(m) = bin_pred_mask(op, kind, pi, pf, is_f, cd.bin_cut) {
-            *mask_out = m;
-            true
-        } else {
-            false
+        if pred.is_null() || ctx.is_null() || mask_out.is_null() {
+            return false;
         }
-    }
-})
+        unsafe {
+            let cd = &*ctx.cast::<CSiftPreaggCubeDesc>();
+            let op = core::ptr::read_unaligned(pred.cast::<u32>());
+            let kind = core::ptr::read_unaligned(pred.add(4).cast::<u32>());
+            let pi = core::ptr::read_unaligned(pred.add(16).cast::<i64>());
+            let pf = core::ptr::read_unaligned(pred.add(24).cast::<f64>());
+            let is_f = cd.bin_meas > 0 && cd.meas_kind[(cd.bin_meas - 1) as usize] >= SIFT_PMEAS_F4;
+            if let Some(m) = bin_pred_mask(op, kind, pi, pf, is_f, cd.bin_cut) {
+                *mask_out = m;
+                true
+            } else {
+                false
+            }
+        }
+    })
 }
 pub(crate) unsafe fn bind_aggs_rs(
     m: *const CMapPreagg,
