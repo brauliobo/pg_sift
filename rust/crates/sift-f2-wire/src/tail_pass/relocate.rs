@@ -94,6 +94,10 @@ pub trait Host<'t> {
     /// The delay and pacing owed after a move.
     fn pace(&mut self) -> Result<(), Self::Error>;
     fn standby_blocks_tail(&mut self) -> Result<bool, Self::Error>;
+    /// Wait for transient standby WAL lag to clear; returns `true` if cleared.
+    fn wait_standby_lag(&mut self) -> Result<bool, Self::Error> {
+        Ok(!self.standby_blocks_tail()?)
+    }
     fn standby_streams(&mut self) -> Result<bool, Self::Error>;
     fn xid_unassignable(&mut self) -> Result<bool, Self::Error>;
     fn paced_keeps_dead(&mut self) -> Result<bool, Self::Error>;
@@ -240,6 +244,9 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
 
     fn relocate_pieces(&mut self, t: &mut Holders<'t>, free: u64) -> Result<bool, H::Error> {
         let hw = t.high_water;
+        if !tail_plan::worth_shrinking(hw, free) {
+            return Ok(false);
+        }
         let room = u32::try_from(free.min(u64::from(hw))).unwrap_or(hw);
         let mut from = hw - room;
         let min_gap = u32::try_from(free.min(u64::from(SHRINK_MIN_BLOCKS))).unwrap_or(0);
@@ -276,11 +283,28 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
         self.host.move_below(top, pick, self.window_keeps_dead)
     }
 
-    /// The moves of one window; whether anything moved.
-    fn moves(&mut self, t: &mut Holders<'t>) -> Result<(bool, bool), H::Error> {
+    fn standby_blocked(&mut self) -> Result<bool, H::Error> {
+        if !self.host.standby_blocks_tail()? {
+            return Ok(false);
+        }
+        if !self.host.step_active()? && self.host.wait_standby_lag()? {
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    /// The moves of one window; whether anything moved and whether standby lag
+    /// deferred the rest.
+    fn moves(&mut self, t: &mut Holders<'t>) -> Result<(bool, bool, bool), H::Error> {
+        let background = self.host.step_active()?;
         let (mut left, mut budget) = (None, MOVE_BLOCKS);
         let (mut pieces, mut changed, mut rewritten) = (false, false, false);
-        while !self.host.standby_blocks_tail()? && !self.host.step_spent()? {
+        let mut standby_deferred = false;
+        while !self.host.step_spent()? {
+            if self.standby_blocked()? {
+                standby_deferred = true;
+                break;
+            }
             let free = self.host.reusable_blocks()?;
             if left.is_none() {
                 pieces = self.relocate_pieces(t, free)?;
@@ -297,7 +321,9 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
             }
             let todo = *left.get_or_insert(pick.run.min(MOVE_HOLDERS));
             let top = pick.top as usize;
-            if self.skips(t, top) || self.keeps_scope(t, top, free) || t.span[top].blocks > budget {
+            let over_budget = t.span[top].blocks > budget
+                && (background || changed || t.span[top].blocks > free);
+            if self.skips(t, top) || self.keeps_scope(t, top, free) || over_budget {
                 break;
             }
             let step = self.move_holder(t, &pick)?;
@@ -307,7 +333,7 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
             }
             self.note_moved(t, top);
             changed = true;
-            budget -= t.span[top].blocks;
+            budget = budget.saturating_sub(t.span[top].blocks);
             t.span[top].hi = 0;
             self.host.reset_move()?;
             left = Some(todo - 1);
@@ -320,19 +346,20 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
         if rewritten {
             self.host.refresh_scopes()?;
         }
-        Ok((pieces, changed))
+        Ok((pieces, changed, standby_deferred))
     }
 
-    fn run(&mut self, key: &mut [u8; SIFT_BOUND_BYTES]) -> Result<(), H::Error> {
+    fn run(&mut self, key: &mut [u8; SIFT_BOUND_BYTES]) -> Result<bool, H::Error> {
         self.host.open_run()?;
         let moved = self.host.collect(key).and_then(|mut t| self.moves(&mut t));
         self.host.close_run()?;
-        let (pieces, changed) = moved?;
-        self.host.tail_shrink(changed || pieces)
+        let (pieces, changed, standby_deferred) = moved?;
+        self.host.tail_shrink(changed || pieces)?;
+        Ok(standby_deferred)
     }
 
     /// One window from `key`: whether it made progress, and whether the rehome
-    /// it left to later stops the cycle.
+    /// or standby lag it left to later stops the cycle.
     fn window(
         &mut self,
         key: &mut [u8; SIFT_BOUND_BYTES],
@@ -340,9 +367,13 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
     ) -> Result<(bool, bool), H::Error> {
         let paced = self.host.paced_keeps_dead()?;
         self.window_keeps_dead = self.keep_dead || paced;
-        if self.host.xid_unassignable()? || self.host.standby_blocks_tail()? {
+        if self.host.xid_unassignable()? {
             key.fill(0);
             return Ok((false, false));
+        }
+        if self.standby_blocked()? {
+            key.fill(0);
+            return Ok((false, true));
         }
         let hw_before = self.host.high_water()?;
         self.host.tail_shrink(false)?;
@@ -370,16 +401,17 @@ impl<'t, H: Host<'t>> Pass<'_, H> {
         }
         self.host.reset_pass()?;
         self.host.reclaim()?;
-        if self.host.reusable_blocks()? != 0 {
-            self.run(key)?;
+        let standby_deferred = if self.host.reusable_blocks()? != 0 {
+            self.run(key)?
         } else {
             key.fill(0);
-        }
+            false
+        };
         self.host.close_pass(true)?;
         let progress = self.host.high_water()? < hw_before
             || self.host.reusable_blocks()? > reusable
             || (pinned > 0 && self.host.meta_used_from(top)? < pinned);
-        Ok((progress, !done && !progress))
+        Ok((progress, standby_deferred || (!done && !progress)))
     }
 
     /// Windows from the cursor until a budget, an idle step or a stalled cycle

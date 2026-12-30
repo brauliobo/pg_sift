@@ -1,3 +1,4 @@
+use crate::f2::manifest::core_f2_wrap::sift_f2_pg_feedback_horizon;
 use crate::f2::manifest::fsm::check::sift_rs_fsm_tail_coarse;
 use crate::f2::manifest::fsm::tree::{
     drain_meta_pool, high_water_locked, note_shrink_rel, pending_meta_info, sweep_if_due, tail_cut,
@@ -5,7 +6,7 @@ use crate::f2::manifest::fsm::tree::{
 use crate::f2::manifest::pg_io::{
     rel_nblocks, sift_f2_pg_is_foreground, sift_f2_pg_next_fxid, sift_f2_pg_standby_blocks_tail,
     sift_f2_pg_standby_conflicts, sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
-    sift_f2_pg_xid_unassignable,
+    sift_f2_pg_xid_unassignable, wait_standby_tail_clear,
 };
 use crate::manifest::fsm_quarantine::{
     SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY, SHRINK_STILL_OPEN, quarantine_peek_inner,
@@ -13,8 +14,7 @@ use crate::manifest::fsm_quarantine::{
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_fsm::quarantine::{
-    FsmHorizons, QuarantinePeek, TailCoarse, preview_horizon as fsm_preview_horizon,
-    standby_feedback_pinned as fsm_standby_feedback_pinned, tail_enough,
+    TailCoarse, effective_standby_horizon, preview_horizon as fsm_preview_horizon, tail_enough,
 };
 use sift_f2_fsm::slab_reclaim::pending_meta_reclaimable_blocks;
 use sift_f2_fsm::wire::INVALID_FULL_XID;
@@ -38,46 +38,12 @@ pub extern "C" fn sift_fsm_tail_policy() -> *const c_char {
         c"standby_horizon".as_ptr()
     }
 }
-unsafe fn standby_feedback_pinned(rel: *mut HostRel) -> Result<bool, SiftError> {
-    unsafe {
-        let (conflicts, streams) = (sift_f2_pg_standby_conflicts(), sift_f2_pg_standby_streams());
-        if !conflicts || !streams {
-            return Ok(false);
-        }
-        let p = quarantine_peek_inner(rel)?;
-        let qp = QuarantinePeek {
-            blocks: p.blocks,
-            min_safexid: p.min_safexid,
-            horizon: p.horizon,
-            standby_horizon: p.standby_horizon,
-            feedback_horizon: p.feedback_horizon,
-            struct_pending_blocks: p.struct_pending_blocks,
-            vacuum_reading: p.vacuum_reading,
-            struct_reader_blocked: p.struct_reader_blocked,
-            struct_replay_blocked: p.struct_replay_blocked,
-        };
-        let horizons = FsmHorizons {
-            standby_conflicts: conflicts,
-            standby_streams: streams,
-            ..FsmHorizons::default()
-        };
-        Ok(fsm_standby_feedback_pinned(&horizons, &qp))
-    }
-}
 unsafe fn try_lock_truncate_inner(
     rel: *mut HostRel,
     foreground: bool,
     attempts: c_int,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
     unsafe {
-        if standby_feedback_pinned(rel)? {
-            return Ok(CSiftTailShrinkResult {
-                _pad: FromZeros::new_zeroed(),
-                pages_freed: 0,
-                lock_skipped: true,
-                standby_skipped: false,
-            });
-        }
         let (mut out, _eb) = (CSiftTailShrinkResult::default(), SiftErrBuf::default());
         sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out)?;
         Ok(out)
@@ -176,25 +142,32 @@ unsafe fn tail_shrink_pass(
             return Ok(CSiftTailShrinkResult::default());
         }
         drain_meta_pool(rel)?;
+        let streams = sift_f2_pg_standby_streams();
+        let conflicts = sift_f2_pg_standby_conflicts();
         let mut standby = INVALID_FULL_XID;
-        if sift_f2_pg_standby_streams() {
+        if streams {
             sift_f2_pg_standby_safe_horizon_try(rel, &mut standby)?;
         }
-        let _ = tail_cut(rel, relocated, false, standby, false)?;
-        if standby_feedback_pinned(rel)? {
-            return Ok(CSiftTailShrinkResult::default());
-        }
-        let cut_relocated =
-            relocated && (standby == INVALID_FULL_XID || standby < sift_f2_pg_next_fxid());
+        let feedback = if streams && conflicts {
+            sift_f2_pg_feedback_horizon()
+        } else {
+            INVALID_FULL_XID
+        };
+        let effective_standby = effective_standby_horizon(conflicts, streams, standby, feedback);
+        let _ = tail_cut(rel, relocated, false, effective_standby, false)?;
+        let cut_relocated = relocated
+            && feedback == INVALID_FULL_XID
+            && (effective_standby == INVALID_FULL_XID
+                || effective_standby < sift_f2_pg_next_fxid());
         let cut_horizon = if cut_relocated {
             INVALID_FULL_XID
         } else {
-            preview_horizon(standby)
+            preview_horizon(effective_standby)
         };
         let lock_horizon = if cut_relocated {
             INVALID_FULL_XID
         } else {
-            standby
+            effective_standby
         };
         let nblocks = rel_nblocks(rel)?;
         let (prev_cut, prev_mat) = tail_cut(rel, relocated, true, cut_horizon, true)?;
@@ -248,6 +221,9 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_fsm_gate_tail_shrink_try()?;
+        if sift_f2_pg_standby_blocks_tail() && sift_f2_pg_is_foreground() {
+            let _ = wait_standby_tail_clear()?;
+        }
         if sift_f2_pg_standby_blocks_tail() {
             if may_shrink(rel, relocated)? {
                 sift_r3_fsm_note_tail_deferred();

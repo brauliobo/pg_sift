@@ -566,10 +566,8 @@ pub(crate) fn reclaim_locked_inner(c: &mut CFsmCtx, new_hw: *mut u32) -> Result<
             sift_fsm_recycle_tail_slabs(c);
         }
         freed += repack_lists_inner(c, new_hw, 0)?;
-        if outer && new_hw.is_null() && !c.keep_empty {
-            {
-                let _ = sift_fsm_recycle_and_trim_slabs(core::ptr::from_mut(c).cast(), u32::MAX);
-            }
+        if outer && !c.keep_empty {
+            let _ = sift_fsm_recycle_and_trim_slabs(core::ptr::from_mut(c).cast(), u32::MAX);
         }
         c.in_reclaim = !outer;
         Ok(freed)

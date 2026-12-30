@@ -96,6 +96,9 @@ impl<'t> Host<'t> for RelocateHost {
     fn standby_blocks_tail(&mut self) -> Result<bool, SiftError> {
         Ok(self.snap()?.standby_blocks_tail)
     }
+    fn wait_standby_lag(&mut self) -> Result<bool, SiftError> {
+        crate::manifest::pg_io::wait_standby_tail_clear()
+    }
     fn standby_streams(&mut self) -> Result<bool, SiftError> {
         Ok(sift_maint_standby_streams())
     }

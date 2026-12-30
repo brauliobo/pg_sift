@@ -384,9 +384,25 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
             );
             sift_host_derived_u64set_free(moved_gens);
             want_meta += dir_meta;
+            let (mut next_cut, mut can_raise) = (cut, false);
+            pg_global::result(|| {
+                sift_rs_derived_next_tail_cut(
+                    cut,
+                    span_cut,
+                    hw,
+                    SIFT_TAIL_SHRINK_MIN_BLOCKS as u32,
+                    &mut next_cut,
+                    &mut can_raise,
+                )
+            });
+            let meta_cap = if can_raise {
+                SIFT_FSM_META_SLAB
+            } else {
+                want_meta
+            };
             if sift_f2_derived::schedule_exec::tail_attempt_budget_ok(
                 want_meta,
-                SIFT_FSM_META_SLAB,
+                meta_cap,
                 hw,
                 cut,
                 SIFT_TAIL_SHRINK_MIN_BLOCKS as u32,
@@ -439,9 +455,19 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                         sift_host_free(eo);
                         sift_host_free(il);
                     }
-                    if final_meta <= SIFT_FSM_META_SLAB
-                        && sift_fsm_move_meta_below(index, cut, final_meta)
-                    {
+                    let fits_slab = final_meta <= SIFT_FSM_META_SLAB || !can_raise;
+                    let mut meta_ok = fits_slab;
+                    if meta_ok {
+                        let mut done = 0u32;
+                        while done < final_meta {
+                            done = done.saturating_add(SIFT_FSM_META_SLAB).min(final_meta);
+                            if !sift_fsm_move_meta_below(index, cut, done) {
+                                meta_ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if meta_ok {
                         sift_host_derived_relocate_batch_exec(
                             index, previous, next, parts, nparts, cut, to, nto, guard,
                         );
@@ -453,18 +479,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     }
                 }
             }
-            let (mut next_cut, mut cont) = (cut, false);
-            pg_global::result(|| {
-                sift_rs_derived_next_tail_cut(
-                    cut,
-                    span_cut,
-                    hw,
-                    SIFT_TAIL_SHRINK_MIN_BLOCKS as u32,
-                    &mut next_cut,
-                    &mut cont,
-                )
-            });
-            if !cont {
+            if !can_raise {
                 break;
             }
             cut = next_cut;

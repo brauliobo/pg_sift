@@ -2,7 +2,7 @@
 
 use sift_f2_wire::scan_cost::{ScanCostIn, prune_share, scan_cost, scattered_in_hit};
 use sift_f2_wire::size_census::{Category, chunk_category, page_category, section_category};
-use sift_f2_wire::tail_plan::{Extent, Part, Span, pick, pick_cut};
+use sift_f2_wire::tail_plan::{Extent, Part, Span, pick, pick_cut, worth_shrinking};
 
 fn span(lo: u32, hi: u32, blocks: u64) -> Span {
     Span {
@@ -55,6 +55,22 @@ fn the_cut_copies_only_what_the_free_space_takes() {
     assert_eq!(
         pick_cut(&spans, &pinned, 1000, false, 50, 16, 0),
         Some((1000, false))
+    );
+
+    // On a 3.3M-block file, a 64 MiB (8,192-block) per-window move budget must
+    // still produce an incremental cut (>= min_gap) even though 8,192 << 5% of hw.
+    let big_hw = 3_323_030u32;
+    let tail_ext = [Extent {
+        start: big_hw - 100_000,
+        nblocks: 100_000,
+    }];
+    let big_spans = [span(big_hw - 100_000, big_hw, 100_000)];
+    let big_parts = [part(&tail_ext[..])];
+    assert!(worth_shrinking(big_hw, 1_455_844));
+    assert!(!worth_shrinking(1000, 40));
+    assert_eq!(
+        pick_cut(&big_spans, &big_parts, big_hw, true, 8_192, 4, big_hw - 1_455_844),
+        Some((big_hw - 8_192, true))
     );
 }
 

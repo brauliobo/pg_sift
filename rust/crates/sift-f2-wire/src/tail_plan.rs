@@ -1,9 +1,19 @@
 //! Which holders at the end of a file pin its high-water mark and where their
 //! rewrite may go (`src/col/f2/portable.h`), from the extents alone.
 
+use sift_abi::pg::BLCKSZ;
+
 /// The share of the file that must trail a holder before it is relocated.
 pub(crate) const RELOCATE_PCT: u32 = 10;
 pub(crate) const PIECES_PCT: u32 = RELOCATE_PCT / 2;
+pub(crate) const RELOC_MIN_BLOCKS: u64 = 256 * 1024 * 1024 / BLCKSZ as u64;
+
+/// Whether a file's total reusable space justifies tail compaction.
+pub const fn worth_shrinking(hw: u32, reusable: u64) -> bool {
+    hw > 0
+        && (reusable >= RELOC_MIN_BLOCKS
+            || reusable.saturating_mul(100) >= (hw as u64) * (PIECES_PCT as u64))
+}
 
 /// What one holder of blocks spans (`SiftTailSpan`).
 #[repr(C)]
@@ -137,8 +147,7 @@ pub fn pick_cut(
             }
         }
     }
-    let enough = u64::from(min_gap).max(u64::from(hw) * u64::from(PIECES_PCT) / 100);
-    Some((lo, lo < hw && u64::from(hw - lo) >= enough))
+    Some((lo, lo < hw && hw - lo >= min_gap))
 }
 
 const _: () = assert!(core::mem::size_of::<Span>() == 24);

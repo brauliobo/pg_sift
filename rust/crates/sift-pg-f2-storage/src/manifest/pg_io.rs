@@ -269,6 +269,28 @@ pub fn pg_check_interrupts() -> Result<(), SiftError> {
     }
     Ok(())
 }
+
+const STANDBY_WAIT_SLICE_US: core::ffi::c_long = 50_000;
+const STANDBY_WAIT_SLICES: u32 = 100;
+
+/// Wait up to 5 s in 50 ms interruptible slices for standby WAL lag to clear.
+/// Returns `true` if lag cleared, `false` if still blocked.
+pub fn wait_standby_tail_clear() -> Result<bool, SiftError> {
+    if !sift_f2_pg_standby_blocks_tail() {
+        return Ok(true);
+    }
+    for _ in 0..STANDBY_WAIT_SLICES {
+        pg_check_interrupts()?;
+        // SAFETY: `pg_usleep` is a PostgreSQL C utility that sleeps for the
+        // requested microseconds without touching Rust state.
+        unsafe { sift_pg_base::pg::externs::pg_usleep(STANDBY_WAIT_SLICE_US) };
+        pg_check_interrupts()?;
+        if !sift_f2_pg_standby_blocks_tail() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 #[inline]
 pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(
     rel: *mut sift_abi::HostRel,

@@ -144,6 +144,28 @@ pub const fn preview_horizon(standby_conflicts: bool, standby: u64, next_xid: u6
     }
 }
 
+/// Clamps `standby` with `feedback_horizon` when standby conflicts are active and a standby
+/// streams with a valid `hot_standby_feedback` xmin. Prevents force-maturing quarantined
+/// extents with `safexid >= feedback_horizon` while still allowing already-reusable tail
+/// blocks to be truncated.
+#[inline]
+pub const fn effective_standby_horizon(
+    standby_conflicts: bool,
+    standby_streams: bool,
+    standby: u64,
+    feedback_horizon: u64,
+) -> u64 {
+    if standby_conflicts
+        && standby_streams
+        && xid_is_valid(feedback_horizon)
+        && (!xid_is_valid(standby) || xid_precedes(feedback_horizon, standby))
+    {
+        feedback_horizon
+    } else {
+        standby
+    }
+}
+
 /// Exact `rc18` `standby_feedback_pinned` predicate (`shrink.c`).
 #[inline]
 pub const fn standby_feedback_pinned(horizons: &FsmHorizons, peek: &QuarantinePeek) -> bool {
@@ -283,13 +305,20 @@ pub fn eval_shrink_block(
     if (peek.blocks > 0 && peek.vacuum_reading) || blocker == "structural_reader" {
         return SiftShrinkBlock::Lock;
     }
-    if matches!(blocker, "feedback_xmin" | "safety_window" | "replay_floor") {
+    let tail_pinned = matches!(
+        tail_blocker,
+        SiftShrinkBlock::TailPinned | SiftShrinkBlock::MetaSlabPinned
+    );
+    if blocker == "replay_floor"
+        || (matches!(blocker, "feedback_xmin" | "safety_window")
+            && (!tail_pinned || tail_enough(peek.blocks, nblocks, false)))
+    {
         return SiftShrinkBlock::Standby;
     }
     if blocker == "snapshot" {
         return SiftShrinkBlock::Snapshot;
     }
-    if horizons.standby_blocks_tail() || last_blocked == SiftShrinkBlock::Standby {
+    if horizons.standby_blocks_tail() {
         return SiftShrinkBlock::Standby;
     }
     if last_blocked == SiftShrinkBlock::Lock {

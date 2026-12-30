@@ -94,8 +94,9 @@ pub(super) unsafe fn add_scopes(
                     tail_add(rel, t, TAIL_SCOPE, item, ext, n, mv)?;
                 }
                 if (sref.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
-                    if !resuming && !sift_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
+                    if !sift_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
                         let old2 = sift_f2s3_chk_mcxt_switch(t.scan);
+                        let mut paused = false;
                         let xres = (|| -> Result<(), SiftError> {
                             let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
                             let mut ok = false;
@@ -103,11 +104,32 @@ pub(super) unsafe fn add_scopes(
                             if ok {
                                 let lres = (|| -> Result<(), SiftError> {
                                     let ndir = rv.dir_hdr.ndir;
-                                    for j in 0..ndir {
+                                    let start_j = if resuming {
+                                        (*t.resume).chunk.saturating_sub(1)
+                                    } else {
+                                        0
+                                    };
+                                    let extra =
+                                        1 + u64::try_from(pr.nextlist_pages).unwrap_or(0);
+                                    for j in start_j..ndir {
+                                        let at_limit = resuming && t.n == (*t.resume).limit;
                                         let de = *rv.dir.add(j as usize);
-                                        let ep =
-                                            part_open_try(rel, de.header_blk, de.event_gen, 0)?;
-                                        let (cext, cn) = part_blocks_try(ep)?;
+                                        let ep = if at_limit {
+                                            ptr::null_mut()
+                                        } else {
+                                            part_open_try(rel, de.header_blk, de.event_gen, 0)?
+                                        };
+                                        if !admit_holder(t, ep, extra) {
+                                            (*t.resume).scope = i as i32;
+                                            (*t.resume).chunk = j + 1;
+                                            paused = true;
+                                            return Ok(());
+                                        }
+                                        let (cext, cn) = if resuming {
+                                            (ptr::null_mut(), 0)
+                                        } else {
+                                            part_blocks_try(ep)?
+                                        };
                                         let mut ci = item;
                                         ci.scope_ord = c_int::from(SIFT_SCOPE_LINEAGE_ORD);
                                         ci.scope_slot = j;
@@ -126,6 +148,9 @@ pub(super) unsafe fn add_scopes(
                         })();
                         sift_f2s3_chk_mcxt_switch(old2);
                         xres?;
+                        if paused {
+                            return Ok(());
+                        }
                     }
                 } else if !root.is_null() {
                     let old2 = sift_f2s3_chk_mcxt_switch(t.scan);

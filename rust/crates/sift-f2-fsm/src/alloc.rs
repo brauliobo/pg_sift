@@ -633,9 +633,10 @@ pub fn pick_free_slab_owner(
     mut read_chain_page: impl FnMut(u32) -> Result<[u8; BLCKSZ], SiftError>,
 ) -> Result<Option<(u32, usize, u32)>, SiftError> {
     use crate::pages::FsmChainPage;
-    use crate::slab::table_first_free;
+    use crate::slab::{slab_has_free, slab_is_partial, table_first_free};
     use crate::wire::{
-        SIFT_FSM_SLAB_ARRAY_OFF, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SLABS_OFF, SiftFsmSlab, le_u32,
+        SIFT_FSM_KEEP_SLABS, SIFT_FSM_SLAB_ARRAY_OFF, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SLABS_OFF,
+        SiftFsmSlab, le_u32,
     };
     use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 
@@ -653,6 +654,73 @@ pub fn pick_free_slab_owner(
         root_slabs.push(SiftFsmSlab::decode(
             &payload[off..off + SIFT_FSM_SLAB_SIZE],
         )?);
+    }
+
+    if meta_free > 256 {
+        let lowest_in = |slabs: &[SiftFsmSlab], chain: u32, is_chain: bool, partial_only: bool| {
+            let mut best: Option<(usize, u32)> = None;
+            let warm = slabs.len().min(SIFT_FSM_KEEP_SLABS as usize);
+            let limit = if !is_chain && chain == 0 && slabs.len() > warm {
+                slabs.len() - 1
+            } else {
+                slabs.len()
+            };
+            for (k, s) in slabs.iter().enumerate() {
+                let ok = if !partial_only {
+                    slab_has_free(s)
+                } else if !is_chain {
+                    (k < warm && slab_has_free(s))
+                        || (k >= warm && k < limit && slab_is_partial(s, false))
+                } else {
+                    slab_is_partial(s, k == 0)
+                };
+                if ok && best.is_none_or(|(_, st)| s.start < st) {
+                    best = Some((k, s.start));
+                }
+            }
+            best
+        };
+        let mut best_pref: Option<(u32, usize, u32)> = None;
+        let mut best_any: Option<(u32, usize, u32)> = None;
+        let consider = |dst: &mut Option<(u32, usize, u32)>, owner: u32, cand: Option<(usize, u32)>| {
+            if let Some((at, start)) = cand
+                && dst.is_none_or(|(_, _, st)| start < st)
+            {
+                *dst = Some((owner, at, start));
+            }
+        };
+        consider(
+            &mut best_pref,
+            SIFT_FSM_BLKNO,
+            lowest_in(&root_slabs, head, false, prefer_partial),
+        );
+        if prefer_partial {
+            consider(
+                &mut best_any,
+                SIFT_FSM_BLKNO,
+                lowest_in(&root_slabs, head, false, false),
+            );
+        }
+        let mut blk = head;
+        while blk != 0 {
+            let buf = read_chain_page(blk)?;
+            let cp = FsmChainPage::decode(BlockNo::new(blk), &buf)?;
+            consider(
+                &mut best_pref,
+                blk,
+                lowest_in(&cp.slabs, cp.chain, true, prefer_partial),
+            );
+            if prefer_partial {
+                consider(&mut best_any, blk, lowest_in(&cp.slabs, cp.chain, true, false));
+            }
+            blk = cp.chain;
+        }
+        if let Some((owner, at, _)) = best_pref.or(best_any) {
+            return Ok(Some((owner, at, 0)));
+        }
+        return Err(SiftError::corrupt_index(
+            "The allocator counts free metadata blocks but no slab has one.",
+        ));
     }
 
     if let Some(at) = table_first_free(&root_slabs, head, false, prefer_partial) {

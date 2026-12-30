@@ -7,6 +7,7 @@ use crate::manifest::fsm::ops::{
     sift_rs_fsm_plan_host_move, sift_rs_fsm_plan_online_reclaim, sift_rs_fsm_plan_suffix_trims,
 };
 use crate::manifest::fsm::rt::{sift_fsm_ctx_exclusive, sift_fsm_high_water};
+use crate::manifest::fsm::rt_slab::stats_fast_inner;
 use crate::manifest::fsm::rt_struct::{
     exec_empty_victim_rs, exec_host_move_rs, exec_suffix_victim_rs,
 };
@@ -22,6 +23,9 @@ use sift_pg_base::pg::frame::pg_result;
 const SIFT_FSM_RECYCLE_PLAN_MAX: usize = 64;
 const SIFT_FSM_SUFFIX_PLAN_MAX: usize = 32;
 const SIFT_FSM_SPARSE_SCAN_MAX: i64 = 64;
+const SIFT_FSM_LARGE_META_FREE: u64 = 1024;
+const SIFT_FSM_SPARSE_PAGES_LARGE: u32 = 64;
+const SIFT_FSM_SPARSE_SCAN_LARGE: i64 = 512;
 /// Atomic-backed C-ABI mirror of `SiftFsmRecycleCounters` (`src/core/f2/meta.h`, 40 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -149,68 +153,99 @@ unsafe fn exec_suffix_plan(c: *mut c_void, plan: &[CRsSuffixVictim]) -> u32 {
     }
 }
 
-pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncating: bool) -> u32 {
+unsafe fn run_batched_plan<T: Copy + Default, const N: usize, P, E>(
+    c: *mut CFsmCtx,
+    limit: u32,
+    try_host_move: bool,
+    mut plan_fn: P,
+    mut exec_fn: E,
+) -> u32
+where
+    P: FnMut(
+        *mut HostRel,
+        u32,
+        *mut T,
+        u32,
+        *mut u32,
+        *mut bool,
+        *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus,
+    E: FnMut(&mut [T]) -> (u32, bool),
+{
     unsafe {
         let mut returned = 0u32;
         let mut left = limit;
         while left > 0 {
-            let mut plan = [CRsEmptyVictim::default(); SIFT_FSM_RECYCLE_PLAN_MAX];
-            let cap = left.min(SIFT_FSM_RECYCLE_PLAN_MAX as u32);
-            let (nplan, _) = run_plan(c, |rel, hw, out_n, out_sc, eb| {
-                sift_rs_fsm_plan_empty_slabs(
-                    rel,
-                    hw,
-                    truncating,
-                    plan.as_mut_ptr(),
-                    cap,
-                    out_n,
-                    out_sc,
-                    eb,
-                )
+            let mut plan = [T::default(); N];
+            let cap = left.min(N as u32);
+            let (nplan, _) = run_plan(c.cast(), |rel, hw, out_n, out_sc, eb| {
+                plan_fn(rel, hw, plan.as_mut_ptr(), cap, out_n, out_sc, eb)
             });
             if nplan == 0 {
-                if truncating && relocate_empty_chain_host(c) {
+                if try_host_move && relocate_empty_chain_host(c.cast()) {
+                    left -= 1;
                     continue;
                 }
                 break;
             }
-            let (batch_got, aborted) = exec_empty_plan(c, &mut plan[..nplan as usize], truncating);
+            let (batch_got, stop) = exec_fn(&mut plan[..nplan as usize]);
             returned = returned.wrapping_add(batch_got);
-            if aborted {
+            if stop {
                 return returned;
             }
+            left -= nplan;
             if nplan < cap {
-                if truncating && relocate_empty_chain_host(c) {
+                if try_host_move && left > 0 && relocate_empty_chain_host(c.cast()) {
+                    left -= 1;
                     continue;
                 }
                 break;
             }
-            left -= nplan;
         }
         returned
     }
 }
+
+pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncating: bool) -> u32 {
+    unsafe {
+        run_batched_plan::<CRsEmptyVictim, SIFT_FSM_RECYCLE_PLAN_MAX, _, _>(
+            c.cast(),
+            limit,
+            true,
+            |rel, hw, ptr, cap, out_n, out_sc, eb| {
+                sift_rs_fsm_plan_empty_slabs(rel, hw, truncating, ptr, cap, out_n, out_sc, eb)
+            },
+            |slice| exec_empty_plan(c, slice, truncating),
+        )
+    }
+}
 pub(crate) unsafe fn sift_fsm_trim_slab_suffixes(c: *mut c_void, limit: u32) -> u32 {
     unsafe {
-        let mut plan = [CRsSuffixVictim::default(); SIFT_FSM_SUFFIX_PLAN_MAX];
-        let cap = limit.min(SIFT_FSM_SUFFIX_PLAN_MAX as u32);
-        let (nplan, _) = run_plan(c, |rel, hw, out_n, out_sc, eb| {
-            sift_rs_fsm_plan_suffix_trims(rel, hw, plan.as_mut_ptr(), cap, out_n, out_sc, eb)
-        });
-        exec_suffix_plan(c, &plan[..nplan as usize])
+        run_batched_plan::<CRsSuffixVictim, SIFT_FSM_SUFFIX_PLAN_MAX, _, _>(
+            c.cast(),
+            limit,
+            false,
+            |rel, hw, ptr, cap, out_n, out_sc, eb| {
+                sift_rs_fsm_plan_suffix_trims(rel, hw, ptr, cap, out_n, out_sc, eb)
+            },
+            |slice| {
+                let got = exec_suffix_plan(c, slice);
+                (got, got == 0)
+            },
+        )
     }
 }
 unsafe fn sift_fsm_rehome_sparse_lists_inner(
     c: *mut c_void,
     max_pages: u32,
+    scan_default: i64,
     prefetched_floor: Option<Option<BlockNo>>,
     out_parked: Option<&mut bool>,
 ) -> u32 {
     unsafe {
         let mut moved = 0u32;
         let mut scanned = false;
-        let scan_max =
-            sift_host_limit_get(c"fsm_sparse_scan".as_ptr(), SIFT_FSM_SPARSE_SCAN_MAX) as u32;
+        let scan_max = sift_host_limit_get(c"fsm_sparse_scan".as_ptr(), scan_default) as u32;
         let (rel, loc, hw, _) = ctx_info(c.cast());
         pg_result(rel.cast(), || {
             sift_rs_fsm_rehome_sparse_lists_with_floor(
@@ -264,6 +299,8 @@ pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
         if !plan.scanned {
             return 0;
         }
+        let mut total_got = 0u32;
+        let mut did_work = false;
         if !plan.empty.is_empty() {
             let nplan = plan.empty.len() as u32;
             let (mut empty_got, aborted) = exec_empty_plan(c, &mut plan.empty, false);
@@ -276,24 +313,69 @@ pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
                     limit - empty_cap,
                     false,
                 ));
+            } else if nplan < empty_cap && limit > nplan && relocate_empty_chain_host(c) {
+                empty_got = empty_got.wrapping_add(sift_fsm_recycle_slabs_batch(
+                    c,
+                    limit - nplan - 1,
+                    false,
+                ));
             }
-            return empty_got.wrapping_add(sift_fsm_trim_slab_suffixes(c, limit));
-        }
-        if !plan.suffix.is_empty() {
-            let suffix_got = exec_suffix_plan(c, &plan.suffix);
+            total_got = empty_got.wrapping_add(sift_fsm_trim_slab_suffixes(c, limit));
+            did_work = true;
+            if pg_call_res(rel.cast(), || stats_fast_inner(rel.cast())).meta_free
+                <= SIFT_FSM_LARGE_META_FREE
+            {
+                return total_got;
+            }
+        } else if !plan.suffix.is_empty() {
+            let nplan = plan.suffix.len() as u32;
+            let mut suffix_got = exec_suffix_plan(c, &plan.suffix);
+            if nplan == suffix_cap && limit > suffix_cap && suffix_got > 0 {
+                suffix_got = suffix_got.wrapping_add(sift_fsm_trim_slab_suffixes(
+                    c,
+                    limit - suffix_cap,
+                ));
+            }
             if suffix_got > 0 {
-                return suffix_got;
+                total_got = suffix_got;
+                did_work = true;
+                if pg_call_res(rel.cast(), || stats_fast_inner(rel.cast())).meta_free
+                    <= SIFT_FSM_LARGE_META_FREE
+                {
+                    return total_got;
+                }
             }
         }
+        let meta_free = pg_call_res(rel.cast(), || stats_fast_inner(rel.cast())).meta_free;
+        let large = meta_free > SIFT_FSM_LARGE_META_FREE;
+        let max_pages = if large {
+            SIFT_FSM_SPARSE_PAGES_LARGE
+        } else {
+            8
+        };
+        let scan_default = if large {
+            SIFT_FSM_SPARSE_SCAN_LARGE
+        } else {
+            SIFT_FSM_SPARSE_SCAN_MAX
+        };
         let mut sparse_parked = false;
+        let prefetched = if did_work {
+            None
+        } else {
+            Some(plan.sparse_floor)
+        };
         let sparse_moved = sift_fsm_rehome_sparse_lists_inner(
             c,
-            8,
-            Some(plan.sparse_floor),
+            max_pages,
+            scan_default,
+            prefetched,
             Some(&mut sparse_parked),
         );
         if sparse_moved > 0 {
-            return sift_fsm_recycle_and_trim_slabs(c.cast(), limit);
+            return total_got.wrapping_add(sift_fsm_recycle_and_trim_slabs(c.cast(), limit));
+        }
+        if did_work {
+            return total_got;
         }
         if plan.root_lsn != 0 && (plan.sparse_floor.is_none() || sparse_parked) {
             sift_rs_fsm_online_reclaim_neg_record(loc, plan.root_lsn, hw);

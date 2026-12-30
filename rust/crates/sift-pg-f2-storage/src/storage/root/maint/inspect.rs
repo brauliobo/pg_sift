@@ -23,7 +23,7 @@ use crate::f2::storage::abi::consts::SIFT_SEC_FLAG_INLINE;
 const PAGE_PAYLOAD_BYTES: u64 = sift_f2_wire::page::SIFT_PAGE_PAYLOAD as u64;
 use crate::abi::consts::SEC_GRANULES;
 use crate::f2::consts::{SEC_SCOPE_HDR, SEC_SCOPE_ROOT};
-use crate::f2::consts::{SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY};
+use crate::f2::consts::SHRINK_LOCK_BUSY;
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 #[inline]
 const fn payload_pages(bytes: u64) -> u64 {
@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_f2s3_insp_block_cause_rs(
     if b == "snapshot" {
         return c"snapshot".as_ptr();
     }
-    if standby_blocks_tail || shrink_blocked == SHRINK_ON_STANDBY as u16 {
+    if standby_blocks_tail {
         return c"standby".as_ptr();
     }
     if shrink_blocked == SHRINK_LOCK_BUSY as u16 {

@@ -495,3 +495,292 @@ fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
         "online_reclaim_coalesced_bench: chain_pages=4 baseline_reads={base_reads} coalesced_cold_reads={coalesced_cold_reads} coalesced_warm_reads={coalesced_warm_reads} coalesced_changed_reads={coalesced_changed_reads}"
     );
 }
+
+#[test]
+fn pick_free_slab_owner_prefers_lowest_start_and_ignores_skip_hint_when_bloated() {
+    use sift_f2_fsm::alloc::pick_free_slab_owner;
+    use std::collections::HashMap;
+
+    let mut root = FsmRootPage::build_initial(BlockNo::new(2));
+    // Fill root slab 0 completely so root cannot satisfy allocation.
+    for b in 3..10 {
+        slab_mark_allocated(&mut root.slabs[0], BlockNo::new(b)).expect("fill root0");
+    }
+    root.chain = 5000;
+    root.meta.meta_free_count = 300; // > 256 -> must ignore skip_hint and pick lowest start
+
+    // Chain page 1 at block 5000 (high start), partial slab.
+    let mut c1_host = slab_init(BlockNo::new(5000), 64).expect("c1_host");
+    slab_mark_allocated(&mut c1_host, BlockNo::new(5000)).expect("c1_host blk");
+    slab_mark_allocated(&mut c1_host, BlockNo::new(5001)).expect("c1_host used");
+    let cp1 = FsmChainPage {
+        chain: 1000,
+        slabs: vec![c1_host],
+    };
+    let mut cp1_buf = [0u8; BLCKSZ];
+    cp1.encode_into(&mut cp1_buf, true).expect("encode cp1");
+
+    // Chain page 2 at block 1000 (lower start), partial slab.
+    let mut c2_host = slab_init(BlockNo::new(1000), 64).expect("c2_host");
+    slab_mark_allocated(&mut c2_host, BlockNo::new(1000)).expect("c2_host blk");
+    slab_mark_allocated(&mut c2_host, BlockNo::new(1001)).expect("c2_host used");
+    let cp2 = FsmChainPage {
+        chain: 0,
+        slabs: vec![c2_host],
+    };
+    let mut cp2_buf = [0u8; BLCKSZ];
+    cp2.encode_into(&mut cp2_buf, true).expect("encode cp2");
+
+    let mut root_buf = [0u8; BLCKSZ];
+    root.encode_into(&mut root_buf, true).expect("encode root");
+
+    let mut pages = HashMap::new();
+    pages.insert(5000u32, cp1_buf);
+    pages.insert(1000u32, cp2_buf);
+
+    let (owner, slab_idx, new_hint) =
+        pick_free_slab_owner(&root_buf, true, 5000, |blk| Ok(pages[&blk]))
+            .expect("pick")
+            .expect("some owner");
+    assert_eq!(owner, 1000, "must pick lowest-start slab owner, ignoring skip_hint");
+    assert_eq!(slab_idx, 0);
+    assert_eq!(new_hint, 0, "must reset skip_hint when meta_free_count > 256");
+}
+
+#[test]
+fn reclaim_eliminates_swiss_cheesed_free_slab_bloat() {
+    use sift_f2_fsm::slab::{slab_first_free, slab_used_count};
+    use sift_f2_fsm::slab_reclaim::{plan_empty_slabs, plan_suffix_trims};
+
+    // Build 400 slabs across root (16) + 2 FSLB chain pages (192 + 192 = 384).
+    // Mix of empty interior slabs, 32/64-block interior slabs with >= 25% trailing free
+    // (prefix * 4 > nblocks), an empty chain host with lower free slab on another page,
+    // and sparse interior slabs holding 1-2 pages each.
+    let mut root = FsmRootPage::build_initial(BlockNo::new(2));
+    // Keep root slab 0 (start=2, n=8, 1 used) and root slab 1 (start=32, n=256, 4 used)
+    // so lower slabs have room to absorb sparse interior pages.
+    let mut r1 = slab_init(BlockNo::new(32), 256).expect("r1");
+    for b in 32..36 {
+        slab_mark_allocated(&mut r1, BlockNo::new(b)).expect("r1 alloc");
+    }
+    root.slabs.push(r1);
+
+    let mut next_start = 512u32;
+    let mut alloc_slab =
+        |nblocks: u32, used_prefix: u32, pin_tail: bool| -> sift_f2_fsm::wire::SiftFsmSlab {
+            let mut s = slab_init(BlockNo::new(next_start), nblocks).expect("slab");
+            for b in next_start..(next_start + used_prefix) {
+                slab_mark_allocated(&mut s, BlockNo::new(b)).expect("alloc");
+            }
+            if pin_tail {
+                slab_mark_allocated(&mut s, BlockNo::new(next_start + nblocks - 1))
+                    .expect("tail alloc");
+            }
+            next_start += nblocks + 64;
+            s
+        };
+
+    // 14 additional root slabs (total 16 root slabs): interior trimmable (n=32, used=10 -> 68% free)
+    // and empty interior slabs.
+    for i in 0..14 {
+        let s = if i % 2 == 0 {
+            alloc_slab(64, 0, false)
+        } else {
+            alloc_slab(32, 10, false)
+        };
+        root.slabs.push(s);
+    }
+
+    // Chain page 1: 192 slabs. Host slab at index 0 has only itself used (used=1);
+    // remaining 191 slabs are a mix of empty, trimmable (n=64, used=18 -> prefix*4=72 > 64),
+    // and Swiss-cheesed sparse slabs (1 block pinned at tail, un-trimmable).
+    let cp1_host = alloc_slab(64, 1, false);
+    let cp1_blk = cp1_host.start;
+    let mut cp1_slabs = vec![cp1_host];
+    for i in 0..191 {
+        let s = match i % 8 {
+            0 | 1 => alloc_slab(64, 0, false), // empty interior
+            2 => alloc_slab(64, 18, false),    // trimmable interior (prefix*4=72 > 64)
+            _ => alloc_slab(64, 0, true),      // Swiss-cheesed sparse interior (un-trimmable)
+        };
+        cp1_slabs.push(s);
+    }
+
+    // Chain page 2: 192 slabs. Host slab at index 0 has only itself used (used=1),
+    // and all its other slabs are HIGHER than cp2_host.start (so cross-page host move is needed!).
+    let cp2_host = alloc_slab(64, 1, false);
+    let cp2_blk = cp2_host.start;
+    let mut cp2_slabs = vec![cp2_host];
+    for i in 0..191 {
+        let s = match i % 8 {
+            0 | 1 => alloc_slab(64, 0, false), // empty interior
+            2 => alloc_slab(32, 10, false),    // trimmable interior (n=32 < 64)
+            _ => alloc_slab(64, 0, true),      // Swiss-cheesed sparse interior (un-trimmable)
+        };
+        cp2_slabs.push(s);
+    }
+
+    root.chain = cp1_blk;
+    let mut dir = SlabDirectory {
+        page_blks: vec![BlockNo::new(1), BlockNo::new(cp1_blk), BlockNo::new(cp2_blk)],
+        chain_pages: vec![
+            FsmChainPage {
+                chain: cp2_blk,
+                slabs: cp1_slabs,
+            },
+            FsmChainPage {
+                chain: 0,
+                slabs: cp2_slabs,
+            },
+        ],
+        index: Vec::new(),
+        chain_dirty: vec![false, false],
+    };
+    dir.reindex(&root);
+    assert_eq!(dir.index.len(), 400);
+
+    let count_free = |d: &SlabDirectory, r: &FsmRootPage| -> u32 {
+        r.slabs
+            .iter()
+            .chain(d.chain_pages.iter().flat_map(|cp| cp.slabs.iter()))
+            .map(|s| s.nblocks - slab_used_count(s))
+            .sum()
+    };
+    let initial_free = count_free(&dir, &root);
+    root.meta.meta_free_count = initial_free;
+    let hw = BlockNo::new(next_start + 128);
+
+    // 1. Cross-page host move must find a lower slab across dir for cp1/cp2 host.
+    let hm = plan_host_move(&dir, &root);
+    assert!(
+        hm.is_some(),
+        "plan_host_move must find a lower slab across dir for an empty chain host"
+    );
+
+    // 2. Relaxed suffix trims must trim 32-block and 64-block interior slabs with >=25% free.
+    let trims = plan_suffix_trims(&dir, &root, hw, 400);
+    assert!(
+        trims.len() >= 50,
+        "expected >=50 interior suffix trims with relaxed threshold, got {}",
+        trims.len()
+    );
+
+    // 3. Simulate full reclaim: recycle empty slabs + trim suffixes + evacuate sparse interior
+    // slabs into lower slabs, then assert >95% of initial free_slab bloat is reclaimed.
+    let apply_empty_and_suffix = |d: &mut SlabDirectory, r: &mut FsmRootPage| {
+        loop {
+            d.reindex(r);
+            let mut progress = false;
+            let empties = plan_empty_slabs(d, r, hw, false, 64);
+            if !empties.is_empty() {
+                for v in empties {
+                    if v.owner_blk.as_u32() == 1 {
+                        if let Some(pos) = r.slabs.iter().position(|s| s.start == v.start.as_u32())
+                        {
+                            r.slabs.remove(pos);
+                            r.meta.meta_free_count -= v.nblocks;
+                            progress = true;
+                        }
+                    } else if let Some(p_idx) = d
+                        .page_blks
+                        .iter()
+                        .skip(1)
+                        .position(|&b| b == v.owner_blk)
+                    {
+                        let cp = &mut d.chain_pages[p_idx];
+                        if let Some(pos) = cp.slabs.iter().position(|s| s.start == v.start.as_u32())
+                        {
+                            cp.slabs.remove(pos);
+                            r.meta.meta_free_count -= v.nblocks;
+                            progress = true;
+                        }
+                    }
+                }
+            }
+            d.reindex(r);
+            let trims = plan_suffix_trims(d, r, hw, 32);
+            if !trims.is_empty() {
+                for v in trims {
+                    let trim = v.old_nblocks - v.keep;
+                    let apply = |s: &mut sift_f2_fsm::wire::SiftFsmSlab| {
+                        s.nblocks = v.keep;
+                        for b in v.keep..v.old_nblocks {
+                            s.free[(b / 64) as usize] &= !(1u64 << (b % 64));
+                        }
+                    };
+                    if v.owner_blk.as_u32() == 1 {
+                        if let Some(s) = r.slabs.iter_mut().find(|s| s.start == v.start.as_u32()) {
+                            apply(s);
+                            r.meta.meta_free_count -= trim;
+                            progress = true;
+                        }
+                    } else if let Some(p_idx) = d
+                        .page_blks
+                        .iter()
+                        .skip(1)
+                        .position(|&b| b == v.owner_blk)
+                    {
+                        if let Some(s) = d.chain_pages[p_idx]
+                            .slabs
+                            .iter_mut()
+                            .find(|s| s.start == v.start.as_u32())
+                        {
+                            apply(s);
+                            r.meta.meta_free_count -= trim;
+                            progress = true;
+                        }
+                    }
+                }
+            }
+            if !progress {
+                break;
+            }
+        }
+    };
+
+    apply_empty_and_suffix(&mut dir, &mut root);
+
+    // Evacuate sparse interior slabs guided by plan_sparse_interior_slabs into lower slabs.
+    dir.reindex(&root);
+    let cut = sift_f2_fsm::slab_reclaim::plan_sparse_interior_slabs(&dir, &root)
+        .expect("plan_sparse_interior_slabs must return a cut when bloated");
+    assert!(
+        cut.as_u32() > root.slabs[1].start,
+        "cut must lie above kept root slabs"
+    );
+    let cut_raw = cut.as_u32();
+    for cp in &mut dir.chain_pages {
+        for (idx, s) in cp.slabs.iter_mut().enumerate() {
+            if idx == 0 || s.start < cut_raw {
+                continue;
+            }
+            let used = slab_used_count(s);
+            if used > 0 && used <= 2 {
+                for _ in 0..used {
+                    if let Some(dst) = slab_first_free(&root.slabs[1]) {
+                        slab_mark_allocated(&mut root.slabs[1], dst).expect("rehome alloc");
+                    }
+                }
+                *s = slab_init(BlockNo::new(s.start), s.nblocks).expect("empty slab");
+            }
+        }
+    }
+    apply_empty_and_suffix(&mut dir, &mut root);
+
+    // After reclamation, plan_sparse_interior_slabs must return None (no longer bloated).
+    dir.reindex(&root);
+    assert_eq!(
+        sift_f2_fsm::slab_reclaim::plan_sparse_interior_slabs(&dir, &root),
+        None
+    );
+
+    let final_free = count_free(&dir, &root);
+    let reclaimed_pct = ((initial_free - final_free) as f64) * 100.0 / (initial_free as f64);
+    eprintln!(
+        "swiss_cheese_reclaim: initial_free={initial_free} final_free={final_free} reclaimed_pct={reclaimed_pct:.2}%"
+    );
+    assert!(
+        reclaimed_pct > 95.0,
+        "expected >95% free_slab bloat reclamation, got {reclaimed_pct:.2}% ({initial_free} -> {final_free})"
+    );
+}

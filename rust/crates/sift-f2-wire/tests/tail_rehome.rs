@@ -13,6 +13,8 @@ struct Fake {
     busy: bool,
     moves_under_window: bool,
     split_list: bool,
+    pinned_events: u32,
+    collect_lineage_on_resume: bool,
     version: u64,
     log: Vec<&'static str>,
     open: i32,
@@ -60,7 +62,7 @@ impl Host for Fake {
         Ok(Meta {
             high_water: 1000,
             manifest_version: self.version,
-            nscopes: 0,
+            nscopes: i32::from(self.pinned_events > 0 || self.collect_lineage_on_resume),
         })
     }
     fn same_file(&mut self) -> Result<bool, ()> {
@@ -122,9 +124,16 @@ impl Host for Fake {
     fn collect(&mut self, _: u32) -> Result<Collected, ()> {
         self.log.push("collect");
         let checkpoint = core::mem::take(&mut self.split_list);
+        let has_scope = self.pinned_events > 0 || self.collect_lineage_on_resume;
+        let scope_done = !self.collect_lineage_on_resume || self.pinned_events <= 1;
         Ok(Collected {
-            holders: 2,
+            holders: if self.pinned_events > 0 && self.collect_lineage_on_resume {
+                1
+            } else {
+                2
+            },
             lists: 1,
+            scope: i32::from(has_scope && scope_done),
             checkpoint,
             directory_done: true,
             ..Collected::default()
@@ -134,7 +143,14 @@ impl Host for Fake {
         Ok(!self.moves_under_window)
     }
     fn rehome_holders(&mut self, _: u32) -> Result<(), ()> {
-        self.used = 0;
+        if self.pinned_events > 0 {
+            if self.collect_lineage_on_resume {
+                self.pinned_events -= 1;
+                self.used = self.used.saturating_sub(1);
+            }
+        } else {
+            self.used = 0;
+        }
         Ok(())
     }
     fn open_window(&mut self) -> Result<Lock, ()> {
@@ -240,4 +256,31 @@ fn a_reader_a_busy_lock_and_a_changed_directory_defer_the_run() {
     assert!(!changed.done);
     assert_eq!(changed.stats.changes, 1);
     assert_eq!(changed.stats.reason, rehome::CHANGED.as_ptr());
+}
+
+#[test]
+fn resumed_lineage_events_unpin_trailing_slab_across_windows() {
+    // When lineage events are skipped during resuming collection, the trailing
+    // slab remains permanently pinned (`reason = PINNED`).
+    let pinned = run(Fake {
+        used: 2,
+        pinned_events: 2,
+        collect_lineage_on_resume: false,
+        ..Fake::file()
+    });
+    assert!(pinned.done);
+    assert_eq!(pinned.stats.reason, rehome::PINNED.as_ptr());
+    assert_eq!(pinned.host.used, 2);
+
+    // When lineage events are collected across resumed windows, every pinning
+    // event header is rehomed and the run completes (`reason = COMPLETE`).
+    let unpinned = run(Fake {
+        used: 2,
+        pinned_events: 2,
+        collect_lineage_on_resume: true,
+        ..Fake::file()
+    });
+    assert!(unpinned.done && !unpinned.skipped);
+    assert_eq!(unpinned.stats.reason, rehome::COMPLETE.as_ptr());
+    assert_eq!(unpinned.host.used, 0);
 }
