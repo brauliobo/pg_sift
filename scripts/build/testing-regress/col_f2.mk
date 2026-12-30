@@ -323,6 +323,7 @@ TESTING_REGRESS += col/f2/scope_cube_ceilings
 TESTING_REGRESS += col/f2/scope_ddl
 TESTING_REGRESS += col/f2/scope_delta_range_and_warm_cache
 TESTING_REGRESS += col/f2/scope_em_compact
+TESTING_REGRESS += col/f2/scope_em_multidim_map_retain
 TESTING_REGRESS += col/f2/scope_em_runs
 TESTING_REGRESS += col/f2/scope_f2_refresh_fuse
 TESTING_REGRESS += col/f2/scope_flip_error
