@@ -81,7 +81,7 @@ pub(crate) fn chunk_row_valid(c: &CChunk, row: usize) -> bool {
     }
 }
 #[inline]
-fn chunk_ptr_checked(v: &CGranuleView, idx: c_int) -> Result<*const c_char, SiftError> {
+pub(super) fn chunk_ptr_checked(v: &CGranuleView, idx: c_int) -> Result<*const c_char, SiftError> {
     crate::f2::storage::abi::GranuleViewRef::from_ref(v)
         .chunk_ptr(idx as usize)
         .ok_or_else(|| {

@@ -10,6 +10,7 @@ pub mod enc;
 pub mod filter;
 pub mod granule_algo;
 pub mod part;
+pub mod selection;
 pub mod skip;
 pub mod tid;
 pub mod types;

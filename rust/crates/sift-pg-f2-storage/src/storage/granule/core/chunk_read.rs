@@ -25,10 +25,13 @@ pub unsafe fn sift_rs_granule_strs_range(
         let res = sift_f2d_gran_chunk_strs_try(cr, k0, k1, p_arr.as_mut_ptr(), l_arr.as_mut_ptr());
         if res.is_ok() {
             let mut k = 0usize;
-            let dst_slice = sift_pg_base::guard::opt_slice_mut(out, (to - from).max(0) as usize);
+            let dst_slice = opt_slice_mut(
+                out.cast::<core::mem::MaybeUninit<CStrCell>>(),
+                (to - from).max(0) as usize,
+            );
+            let valid = validity(cr);
             for (i, slot) in (from..to).zip(dst_slice.iter_mut()) {
-                let valid = chunk_row_valid(cr, i);
-                *slot = if valid {
+                slot.write(if valid.contains(i as usize) {
                     let cell = CStrCell {
                         p: p_arr[k],
                         len: l_arr[k],
@@ -42,7 +45,7 @@ pub unsafe fn sift_rs_granule_strs_range(
                         len: 0,
                         isnull: true,
                     }
-                };
+                });
             }
         }
         sift_chunk_release_strs(cr);
@@ -60,21 +63,18 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = CChunk::default();
-            sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
-            let cr = &mut c;
-            let ref_enc = (&*cr.ref_).enc;
-            let res = (|| -> Result<(), sift_host::SiftError> {
-                if cr.enc != SIFT_CENC_ALL_NULL
-                    && !(cr.enc == SIFT_CENC_DICT_CODE && (ref_enc & SIFT_ENC_PART_DICT) != 0)
-                {
+            let map = opt_slice(map, nmap as usize);
+            decode_column(v, col, out, isnull, |cr, values| {
+                if cr.enc == SIFT_CENC_ALL_NULL {
+                    return Ok(());
+                }
+                if cr.enc != SIFT_CENC_DICT_CODE || (*cr.ref_).enc & SIFT_ENC_PART_DICT == 0 {
                     return Err(corrupt_err(format!(
                         "sift: column {col} is not coded by the dictionary of its part"
                     )));
                 }
-                let mut codes = Vec::new();
-                if cr.enc == SIFT_CENC_DICT_CODE && cr.nnonnull > 0 {
-                    codes.resize(cc_cap32(cr.nnonnull as usize), 0u32);
+                if !values.is_empty() {
+                    let mut codes = vec![0; cc_cap32(values.len())];
                     sift_rs_cc_blob_u32(
                         cr.body,
                         cr.body_len,
@@ -82,22 +82,12 @@ pub(crate) unsafe fn sift_rs_granule_dict_codes(
                         nmap,
                         codes.as_mut_ptr(),
                     )?;
-                }
-                let mut k = 0usize;
-                for i in 0..(cr.nrows as usize) {
-                    let valid = chunk_row_valid(cr, i as i32);
-                    *isnull.add(i) = !valid;
-                    if valid {
-                        *out.add(i) = i64::from(*map.add(codes[k] as usize));
-                        k += 1;
-                    } else {
-                        *out.add(i) = 0;
+                    for (value, code) in values.iter_mut().zip(codes) {
+                        *value = i64::from(map[code as usize]);
                     }
                 }
                 Ok(())
-            })();
-            sift_chunk_close(cr);
-            res
+            })
         })
     }
 }
@@ -108,10 +98,10 @@ pub unsafe fn sift_rs_granule_chunk_len(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let vr = &*v;
-        check_col(vr, col)?;
-        let cref = &*chunks_ptr(vr.hdr).add((col + 1) as usize);
+        let view = GranuleViewRef::from_ref(vr);
+        let cref = column(view.chunk_refs(), col)?;
         if (cref.flags & SIFT_CHUNK_ELEMS) == 0 {
-            *len_out = c_int::from((&*vr.hdr).nrows);
+            *len_out = c_int::from(view.nrows());
             return Ok(());
         }
         let mut c = CChunk::default();
@@ -131,18 +121,17 @@ pub unsafe fn sift_rs_granule_tags(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let vr = &*v;
-        check_col(vr, col)?;
-        let cref = &*chunks_ptr(vr.hdr).add((col + 1) as usize);
+        let view = GranuleViewRef::from_ref(vr);
+        let cref = column(view.chunk_refs(), col)?;
         if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0 {
             let n: c_int = if (cref.flags & SIFT_CHUNK_ELEMS) == 0 {
-                c_int::from((&*vr.hdr).nrows)
+                c_int::from(view.nrows())
             } else {
                 let mut len: c_int = 0;
                 sift_rs_granule_chunk_len(v, col, &mut len)?;
                 len
             };
-            sift_pg_base::guard::opt_slice_mut(tag, n.max(0) as usize)
-                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+            zero_slice(tag, n.max(0) as usize);
             *n_out = n;
             return Ok(());
         }
@@ -150,13 +139,13 @@ pub unsafe fn sift_rs_granule_tags(
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
         let n = cr.nrows;
-        sift_pg_base::guard::opt_slice_mut(tag, n.max(0) as usize)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        zero_slice(tag, n.max(0) as usize);
+        let tags = opt_slice_mut(tag, n.max(0) as usize);
         if !cr.exc.is_null() {
             let nent = usize::from((&*cr.exc).n_entries);
             let ents = sift_pg_base::guard::opt_slice(exc_entries(cr.exc), nent);
             for e in ents {
-                *tag.add(usize::from(e.row_idx)) = e.reserved;
+                tags[usize::from(e.row_idx)] = e.reserved;
             }
         }
         sift_chunk_close(cr);
@@ -172,8 +161,8 @@ pub unsafe fn sift_rs_exc_reader_open(
     unsafe {
         *er = sift_pg_base::zero::FromZeros::new_zeroed();
         let vr = &*v;
-        check_col(vr, col)?;
-        let cref = &*chunks_ptr(vr.hdr).add((col + 1) as usize);
+        let view = GranuleViewRef::from_ref(vr);
+        let cref = column(view.chunk_refs(), col)?;
         if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0 {
             return Ok(());
         }
@@ -189,7 +178,7 @@ pub unsafe fn sift_rs_exc_reader_open(
             .entries
             .add((err_ref.n_entries as usize) + 1)
             .cast::<c_char>();
-        err_ref.mask = exc_mask_of(err_ref.chunk.exc);
+        err_ref.mask = exc_mask_of(err_ref.chunk.exc, (*err_ref.chunk.exc).flags);
         Ok(())
     }
 }
@@ -218,33 +207,18 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
         *len_out = 0;
         *pay_out = ptr::null();
         let vr = &*v;
-        check_col(vr, col)?;
-        let cref = &*chunks_ptr(vr.hdr).add((col + 1) as usize);
+        let view = GranuleViewRef::from_ref(vr);
+        let cref = column(view.chunk_refs(), col)?;
         if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0 {
             return Ok(());
         }
         if (cref.flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ELEMS)) == 0 {
-            let nrows = c_int::from((&*vr.hdr).nrows);
+            let nrows = c_int::from(view.nrows());
             let vlen = sift_chunk_validity_len(cref, nrows);
             if u64::from(vlen) + 8 > u64::from(cref.len) {
                 return Err(corrupt_err("sift: the exceptions of a chunk do not fit it"));
             }
-            let chunk_base = if !vr.chunks.is_null() {
-                if cref.len == 0 {
-                    vr.rec.cast::<u8>()
-                } else {
-                    let cp = *vr.chunks.add((col + 1) as usize);
-                    if cp.is_null() {
-                        return Err(crate::f2::storage::common::invalid_err(format!(
-                            "sift: chunk {} is not loaded in the granule view",
-                            col + 1
-                        )));
-                    }
-                    cp.cast::<u8>()
-                }
-            } else {
-                vr.rec.cast::<u8>().add(cref.off as usize)
-            };
+            let chunk_base = crate::f2::storage::granule::dec::chunk_ptr_checked(vr, col + 1)?;
             let h = chunk_base.add(vlen as usize).cast::<CExcHeader>();
             let hr = *h;
             if usize::from(hr.n_entries) > SIFT_GRANULE_ROWS
@@ -252,7 +226,11 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
             {
                 return Err(corrupt_err("sift: the exceptions of a chunk do not fit it"));
             }
-            if (hr.flags & SIFT_EXC_KINDS_PACKED) != 0 || !exc_row_maybe(exc_mask_of(h), row as u32)
+            if (hr.flags & SIFT_EXC_KINDS_PACKED) != 0
+                || !exc_row_maybe(
+                    opt_slice(exc_mask_of(h, hr.flags), SIFT_GRANULE_ROWS.div_ceil(64)),
+                    row as u32,
+                )
             {
                 return Ok(());
             }
@@ -278,15 +256,15 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
             }
             return Ok(());
         }
-        let er_ref = &mut *er;
-        if !er_ref.open {
+        if !(*er).open {
             sift_rs_exc_reader_open(v, col, er)?;
         }
-        let e = exc_seek(er_ref, row as u32);
-        if e.is_null() {
+        let er_ref = &mut *er;
+        let mask = opt_slice(er_ref.mask, SIFT_GRANULE_ROWS.div_ceil(64));
+        let entries = opt_slice(er_ref.entries, er_ref.n_entries as usize + 1);
+        let Some(entries) = exc_seek(entries, &mut er_ref.cursor, mask, row as u32) else {
             return Ok(());
-        }
-        let entries = sift_pg_base::guard::opt_slice(e, 2);
+        };
         let (p0, p1) = (entries[0].payload_off, entries[1].payload_off);
         let plen = p1 - p0;
         *len_out = plen;
@@ -342,15 +320,16 @@ pub unsafe fn sift_rs_granule_visit_wide(
         }
         let mut tag: Vec<u8> = Vec::new();
         let mut stopped = false;
-        let chunks = chunks_ptr(vr.hdr);
+        let chunks = GranuleViewRef::from_ref(vr).chunk_refs();
+        let cols = opt_slice(cols, c1 as usize);
         for c in c0..c1 {
             if stopped {
                 break;
             }
-            if !cols.is_null() && !*cols.add(c as usize) {
+            if !cols.is_empty() && !cols[c as usize] {
                 continue;
             }
-            let cref = &*chunks.add((c + 1) as usize);
+            let cref = &chunks[(c + 1) as usize];
             if (cref.flags & SIFT_CHUNK_ELEMS) != 0
                 || (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0
             {

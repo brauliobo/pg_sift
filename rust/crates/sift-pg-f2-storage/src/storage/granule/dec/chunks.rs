@@ -1,4 +1,5 @@
 use super::*;
+use sift_granule::selection::Validity;
 use sift_pg_base::guard::opt_slice;
 pub(crate) fn chunk_close_impl(c: &mut CChunk) {
     unsafe {
@@ -32,53 +33,25 @@ pub(crate) fn chunk_release_strs_impl(c: &mut CChunk) {
     }
     chunk_close_impl(c);
 }
+pub(crate) unsafe fn validity(c: &CChunk) -> Validity<'_> {
+    // SAFETY: the opened chunk owns or borrows its reference and bitmap until close.
+    unsafe {
+        if (*c.ref_).flags & SIFT_CHUNK_ALL_NULL != 0 {
+            Validity::None
+        } else if c.validity.is_null() {
+            Validity::All
+        } else {
+            Validity::Bitmap(opt_slice(c.validity, (c.nrows as usize).div_ceil(8)))
+        }
+    }
+}
 pub(crate) fn chunk_rank_advance_impl(
     c: &CChunk,
     cur_word: &mut c_int,
     cur_rank: &mut c_int,
     target_row: c_int,
 ) -> c_int {
-    unsafe {
-        let rf = &*c.ref_;
-        if (rf.flags & SIFT_CHUNK_ALL_NULL) != 0 {
-            return 0;
-        }
-        if c.validity.is_null() {
-            return target_row;
-        }
-        let tw = target_row >> 6;
-        let rem = target_row & 63;
-        if *cur_word > tw {
-            *cur_word = 0;
-            *cur_rank = 0;
-        }
-        while *cur_word < tw {
-            let mut w = 0u64;
-            {
-                sift_pg_base::guard::copy_opt(
-                    c.validity.add((*cur_word as usize) * 8),
-                    (&raw mut w).cast::<u8>(),
-                    8,
-                );
-            }
-            *cur_rank += w.count_ones() as i32;
-            *cur_word += 1;
-        }
-        if rem == 0 {
-            return *cur_rank;
-        }
-        let mut tail = 0u64;
-        let nbytes = ((c.nrows + 7) >> 3) as usize;
-        let avail = nbytes.saturating_sub((tw as usize) * 8).min(8);
-        if avail > 0 {
-            sift_pg_base::guard::copy_opt(
-                c.validity.add((tw as usize) * 8),
-                (&raw mut tail).cast::<u8>(),
-                avail,
-            );
-        }
-        *cur_rank + (tail & ((1u64 << rem) - 1)).count_ones() as i32
-    }
+    unsafe { validity(c) }.rank(cur_word, cur_rank, target_row)
 }
 pub(crate) fn chunk_rank_impl(c: &CChunk, row: c_int) -> c_int {
     let (mut w, mut r) = (0, 0);
