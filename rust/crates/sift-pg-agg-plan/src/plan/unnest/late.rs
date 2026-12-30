@@ -30,7 +30,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_plan_ir::unnest_late_records::{GATE_CASE, GATE_FIRST_ALWAYS, GATE_JSON, GATE_LATERAL_CASE, GATE_OPAQUE, GATE_OTHER, GATE_ROW_COMPARE, LateGateOp, ToExec};
+use sift_plan_ir::unnest_late_records::ToExec;
 fn to_exec(n: *mut sift_abi::PgNode, ctx: *mut ToExec) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         if n.is_null() {
