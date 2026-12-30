@@ -8,7 +8,7 @@ pub const PART_LOCK_CHANGE: i32 = 0;
 pub const PART_LOCK_FLUSH: i32 = 1;
 pub const PG_INVALID_BLOCK: u32 = u32::MAX;
 pub use sift_pg_base::abi::consts_shared::JOIN_VALUE;
-pub const SCOPE_META_BYTES: usize = 22672;
+pub const SCOPE_META_BYTES: usize = 22712;
 pub use sift_abi::agg::MAX_GROUP_KEYS as SIFT_AGG_MAX_KEYS;
 pub const SIFT_AM_COL: i32 = 2;
 pub const SIFT_AM_PREAGG: i32 = 6;

@@ -457,6 +457,7 @@ struct SiftScopeMeta
 	SiftScopeSection opt_dir;	/* Format 2.5 separated opt-stream directory (0x0424); len is zero on v1 objects */
 	SiftScopeSection absorbed;	/* the deleted rows the cubes no longer count (0x0423, col/f2/cube/absorbed.h); len is zero when none */
 	SiftScopeSection list_cube;	/* Format 2.5 per-scope unnest/enum cube (0x0425, col/f2/cube/list_cube.h); len is zero when absent */
+	SiftScopeSection l1_dayindex;	/* optional L1 dayindex (0x0427); len is zero when absent */
 	struct SiftScopeMeta *delta_overlay;	/* Format 2.5 persistent delta journal overlay (0x0426), NULL when none */
 	char	   *delta_buf;		/* owned raw buffer backing delta_overlay */
 	uint64		delta_base_gen;	/* base SCT2 part_gen when opened from SEC_SCOPE_DELTA_JOURNAL */

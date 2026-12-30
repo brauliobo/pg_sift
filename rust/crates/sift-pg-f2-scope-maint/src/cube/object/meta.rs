@@ -282,39 +282,36 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         ] {
             let _ = section_find(objr, tr.dir_off, dir, tag, dst);
         }
-        {
-            let mut l1_dayindex = crate::f2::cube::empty_section();
-            if section_find(
-                objr,
-                tr.dir_off,
-                dir,
-                crate::f2::consts::SEC_SCOPE_L1_DAYINDEX,
-                &mut l1_dayindex,
-            ) {
-                let hdr_len = sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64;
-                if l1_dayindex.len < hdr_len {
+        if section_find(
+            objr,
+            tr.dir_off,
+            dir,
+            crate::f2::consts::SEC_SCOPE_L1_DAYINDEX,
+            &mut mr.l1_dayindex,
+        ) {
+            let hdr_len = sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64;
+            if mr.l1_dayindex.len < hdr_len {
+                return SiftStatus::Ok;
+            }
+            if !lazy {
+                let mut raw_hdr = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN];
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_f2a_bytes_read(
+                        ptr::from_ref(&mr.l1_dayindex),
+                        0,
+                        hdr_len,
+                        raw_hdr.as_mut_ptr().cast(),
+                    )
+                ));
+                let Ok(dh) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_hdr(&raw_hdr) else {
                     return SiftStatus::Ok;
-                }
-                if !lazy {
-                    let mut raw_hdr = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN];
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_bytes_read(
-                            ptr::from_ref(&l1_dayindex),
-                            0,
-                            hdr_len,
-                            raw_hdr.as_mut_ptr().cast(),
-                        )
-                    ));
-                    let Ok(dh) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_hdr(&raw_hdr) else {
-                        return SiftStatus::Ok;
-                    };
-                    if dh.nnodes != mr.hdr.nl1_nodes
-                        || l1_dayindex.len
-                            != sift_f2_cube::l1_dayindex::l1_dayindex_byte_len(dh.nnodes)
-                    {
-                        return SiftStatus::Ok;
-                    }
+                };
+                if dh.nnodes != mr.hdr.nl1_nodes
+                    || mr.l1_dayindex.len
+                        != sift_f2_cube::l1_dayindex::l1_dayindex_byte_len(dh.nnodes)
+                {
+                    return SiftStatus::Ok;
                 }
             }
         }
@@ -568,58 +565,6 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
             }
             Err(e) => Err(e),
         }
-    }
-}
-pub(crate) unsafe fn probe_optional_section(
-    m: &SiftScopeMetaC,
-    tag: u16,
-) -> Result<Option<SiftScopeSectionC>, sift_host::SiftError> {
-    let tr_sz = size_of::<SiftScopeTrailerC>() as u64;
-    if m.len < tr_sz || (m.l1.p.is_null() && m.l1.read.is_null()) {
-        return Ok(None);
-    }
-    let obj = SiftScopeSectionC {
-        p: if !m.l1.p.is_null() {
-            m.l1.p.wrapping_sub(m.l1.off as usize)
-        } else {
-            ptr::null()
-        },
-        len: m.len,
-        off: 0,
-        read: m.l1.read,
-        arg: m.l1.arg,
-    };
-    // SAFETY: `obj` mirrors the valid object section backing `m` with length `m.len >= tr_sz`.
-    let tr: SiftScopeTrailerC = unsafe { crate::f2::cube::read_pod(&obj, m.len - tr_sz)? };
-    let dir_esz = size_of::<SiftScopeSecEntryC>() as u64;
-    if tr.magic != SIFT_SMETA_META_MAGIC
-        || (tr.nsec as usize) > SIFT_SCOPE_SECTIONS_CAP
-        || tr.dir_off > m.len - tr_sz
-        || m.len - tr_sz - tr.dir_off != u64::from(tr.nsec) * dir_esz
-    {
-        return Ok(None);
-    }
-    let mut dir_arr = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
-    // SAFETY: `dir_arr` holds `SIFT_SCOPE_SECTIONS_CAP >= tr.nsec` entries and `tr.dir_off` is bounds-checked.
-    unsafe {
-        crate::f2::cube::read_bytes(
-            &obj,
-            tr.dir_off,
-            u64::from(tr.nsec) * dir_esz,
-            dir_arr.as_mut_ptr().cast(),
-        )?;
-    }
-    let mut out = crate::f2::cube::empty_section();
-    if section_find(
-        &obj,
-        tr.dir_off,
-        &dir_arr[..tr.nsec as usize],
-        tag,
-        &mut out,
-    ) {
-        Ok(Some(out))
-    } else {
-        Ok(None)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_root_ordinal(

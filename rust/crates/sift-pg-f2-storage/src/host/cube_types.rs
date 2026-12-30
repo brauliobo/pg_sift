@@ -76,7 +76,7 @@ pub struct SiftScopePartMapEntryC {
     pub ngranules: u32,
 }
 sift_pg_base::from_zeros!(SiftScopePartMapEntryC);
-/// C-ABI mirror of `SiftScopeMeta` (22672 bytes).
+/// C-ABI mirror of `SiftScopeMeta` (22712 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct SiftScopeMetaC {
@@ -124,6 +124,7 @@ pub struct SiftScopeMetaC {
     pub opt_dir: SiftScopeSectionC,
     pub absorbed: SiftScopeSectionC,
     pub list_cube: SiftScopeSectionC,
+    pub l1_dayindex: SiftScopeSectionC,
     pub delta_overlay: *mut SiftScopeMetaC,
     pub delta_buf: *mut c_char,
     pub delta_base_gen: u64,

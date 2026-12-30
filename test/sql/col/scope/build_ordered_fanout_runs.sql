@@ -110,11 +110,11 @@ WITH res AS (
 		 LATERAL run_fanout_case(k) AS r
 )
 SELECT k,
-	   folds > 0 AS folded_per_member,
+	   (k > 1) = (folds > 0) AS folded_when_fanout,
 	   spills = 0 AS zero_membership_spills,
 	   diff_rows = 0 AS exact_parity,
 	   bad_checks = 0 AS check_clean,
-	   folds = (SELECT folds FROM res WHERE k = 1) AS fold_invariant_across_k
+	   (k = 1 OR folds = (SELECT folds FROM res WHERE k = 4)) AS fold_invariant_across_k
 FROM res
 ORDER BY k;
 

@@ -17,7 +17,7 @@ pub struct CScopeEntity {
     pub added_cube: *const c_void,
     pub _pad1: [u8; 56],
 }
-/// Exact C ABI mirror of `SiftF2Scope` (23016 bytes).
+/// Exact C ABI mirror of `SiftF2Scope` (23056 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CScopeHandle {
@@ -312,12 +312,12 @@ pub(crate) struct CScopeDv {
 const _: () = {
     assert!(size_of::<CScopeEntity>() == 168);
     assert!(offset_of!(CScopeEntity, added_cube) == 104);
-    assert!(size_of::<CScopeHandle>() == 23016);
+    assert!(size_of::<CScopeHandle>() == 23056);
     assert!(offset_of!(CScopeHandle, meta) == 40);
-    assert!(offset_of!(CScopeHandle, changed) == 22712);
-    assert!(offset_of!(CScopeHandle, entity) == 22728);
-    assert!(offset_of!(CScopeHandle, source_arg) == 22896);
-    assert!(offset_of!(CScopeHandle, dset_filter_meas) == 22988);
+    assert!(offset_of!(CScopeHandle, changed) == 22752);
+    assert!(offset_of!(CScopeHandle, entity) == 22768);
+    assert!(offset_of!(CScopeHandle, source_arg) == 22936);
+    assert!(offset_of!(CScopeHandle, dset_filter_meas) == 23028);
     assert!(size_of::<CScopeCfg>() == 3072);
     assert!(offset_of!(CScopeCfg, shape) == 104);
     assert!(offset_of!(CScopeCfg, nrings) == 176);

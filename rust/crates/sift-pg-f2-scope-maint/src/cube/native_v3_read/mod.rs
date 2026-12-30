@@ -549,15 +549,7 @@ unsafe fn v3_days_scan(
 pub(crate) unsafe fn open_l1_dayindex(
     m: &crate::cube::abi::SiftScopeMetaC,
 ) -> Result<Option<crate::cube::abi::SiftScopeSectionC>, sift_host::SiftError> {
-    // SAFETY: `m` is an open scope metadata handle.
-    let Some(sec) = (unsafe {
-        crate::f2::cube::object::meta::probe_optional_section(
-            m,
-            crate::f2::consts::SEC_SCOPE_L1_DAYINDEX,
-        )?
-    }) else {
-        return Ok(None);
-    };
+    let sec = m.l1_dayindex;
     let hdr_len = sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64;
     if sec.len < hdr_len {
         return Ok(None);

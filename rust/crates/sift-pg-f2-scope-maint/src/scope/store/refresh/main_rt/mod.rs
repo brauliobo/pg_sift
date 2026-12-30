@@ -371,7 +371,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
         sift_f2s_dims_of(&mut cfg, store, old);
         sift_f2s_spec_init(owner.cast(), store, &cfg, snap.cast(), 0, &mut spec);
         if ranged {
-            let xmin = crate::host::sift_vis_snap_xmin(snap.cast());
+            let xmin = crate::host::sift_vis_snap_xmin(snap.cast()) as u32;
             let mut unvouched = [0u8; 16];
             unvouched[8..12].copy_from_slice(&xmin.to_ne_bytes());
             for s in &mut spec.stamps {
