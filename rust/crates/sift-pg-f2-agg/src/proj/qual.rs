@@ -66,7 +66,7 @@ unsafe fn f2as_range_col(
     err: &mut SiftErrBuf,
 ) -> *const CColDef {
     unsafe {
-        let (st, nr) = expr::read_node_info(n.cast_mut().cast(), err);
+        let (st, nr) = expr::read_node_info(crate::common::host_arg(n), err);
         if st != SiftStatus::Ok || nr.kind != 3 {
             return ptr::null();
         }
@@ -121,7 +121,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
         let agg_input = &*in_p.cast::<CSiftAggInput>();
         let col_schema = &*schema.cast::<CSiftColSchema>();
         let out_ref = &mut *out.cast::<CSiftColPrune>();
-        let (st, qr) = expr::read_node_info(q.cast_mut().cast(), err);
+        let (st, qr) = expr::read_node_info(crate::common::host_arg(q), err);
         if st != SiftStatus::Ok {
             return false;
         }
@@ -219,7 +219,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
             if kind != 0 {
                 let range_type = f2_type_oid(1, 0, arg.cast(), err);
                 let mut str_r = expr::F2AsShapeTest {
-                    column: d_ptr.cast_mut().cast(),
+                    column: crate::common::host_arg(d_ptr),
                     type_id: range_type,
                     strategy: kind,
                     datum: cr.datum,
@@ -298,7 +298,7 @@ unsafe fn f2as_sample_admits(
                 sample: g,
                 view: view.cast(),
                 predicates: d.cast(),
-                spec: core::ptr::from_ref(pred).cast_mut().cast(),
+                spec: crate::common::host_arg(core::ptr::from_ref(pred)),
                 ..Default::default()
             };
             if sift_f2as_zone_empty(&mut r, err) != SiftStatus::Ok || r.empty {

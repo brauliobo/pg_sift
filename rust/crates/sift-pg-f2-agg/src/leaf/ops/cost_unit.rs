@@ -206,7 +206,7 @@ unsafe fn accum_part_family_meta(
         let mut po = leaf::preaggregate::PartOpenDesc::new(
             true,
             index.cast(),
-            (&raw const rr.part).cast_mut().cast(),
+            crate::common::host_arg((&raw const rr.part)),
         );
         pg_try(|eb| po.call(eb))?;
         if po.arg0.is_null() {
@@ -222,7 +222,7 @@ unsafe fn accum_part_family_meta(
         if !rd.flag0 {
             return Ok(false);
         }
-        let mut sh = leaf::preaggregate::DerivedPartShare::new(rec.cast_mut().cast());
+        let mut sh = leaf::preaggregate::DerivedPartShare::new(crate::common::host_arg(rec));
         let _ = pg_try(|eb| sh.call(eb));
         let mut sc = leaf::preaggregate::PreaggFamilyMetaScale::new(sh.cost0, pm.as_mut_ptr().cast());
         let _ = pg_try(|eb| sc.call(eb));
@@ -404,7 +404,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                     oid1: part_id as u32,
                     flag0: true,
                     arg0: host,
-                    arg1: rptr.add(16).cast_mut().cast(),
+                    arg1: crate::common::host_arg(rptr.add(16)),
                     ..Default::default()
                 };
                 pg_try(|eb| pn.call(eb))?;
@@ -437,7 +437,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                     let mut rd_buf = [0u64; 64];
                     let mut op = leaf::preaggregate::ParPartEntry::new(
                         host,
-                        rptr.cast_mut().cast(),
+                        crate::common::host_arg(rptr),
                         part.cast(),
                         xc_buf.as_mut_ptr().cast(),
                         rd_buf.as_mut_ptr().cast(),
@@ -507,7 +507,7 @@ unsafe fn read_directory_sample(
     let mut r = leaf::preaggregate::DerivedDirRead::new(
         true,
         index.cast(),
-        meta.cast_mut().cast(),
+        crate::common::host_arg(meta),
         ledger.cast(),
         sample.cast(),
     );

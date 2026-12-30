@@ -98,6 +98,13 @@ pub unsafe fn sift_f2_scan_set_dyn_preds(
 ) {
     unsafe { sift_f2e_pg_scan_set_dyn_preds(scan, preds, npreds) };
 }
+unsafe fn physical_leaf(phys: *const i16, col: c_int) -> c_int {
+    if phys.is_null() {
+        col
+    } else {
+        i32::from(unsafe { *phys.add(col as usize) })
+    }
+}
 unsafe fn table_range_admits(
     rel: *mut HostRel,
     pin: *mut c_void,
@@ -110,11 +117,7 @@ unsafe fn table_range_admits(
 ) -> bool {
     unsafe {
         let head = z.range_head - 1;
-        let leaf = if phys.is_null() {
-            head
-        } else {
-            i32::from(*phys.add(head as usize))
-        };
+        let leaf = physical_leaf(phys, head);
         if leaf < 0 {
             return true;
         }
@@ -245,11 +248,7 @@ unsafe fn zone_admits(
 ) -> bool {
     unsafe {
         if z.has_safe_guard {
-            let leaf = if phys.is_null() {
-                z.safe_col
-            } else {
-                i32::from(*phys.add(z.safe_col as usize))
-            };
+            let leaf = physical_leaf(phys, z.safe_col);
             let mut zv = SiftZone::default();
             if !read_zone(src, leaf, g, &mut zv) || sift_f2_exc_has(exc.cast(), nexc, g, leaf) {
                 return true;
@@ -271,11 +270,7 @@ unsafe fn zone_admits(
             }
         }
         if !z.sip.is_null() || !z.set.is_null() {
-            let leaf = if phys.is_null() {
-                z.key_col
-            } else {
-                i32::from(*phys.add(z.key_col as usize))
-            };
+            let leaf = physical_leaf(phys, z.key_col);
             let mut zv = SiftZone::default();
             let got_zone = read_zone(src, leaf, g, &mut zv);
             let has_exc = got_zone && sift_f2_exc_has(exc.cast(), nexc, g, leaf);
@@ -303,11 +298,7 @@ unsafe fn zone_admits(
             for k in 0..z.npreds.max(0) as usize {
                 let p = z.preds.add(k);
                 let pcol = (*p).col;
-                let leaf = if phys.is_null() {
-                    pcol
-                } else {
-                    i32::from(*phys.add(pcol as usize))
-                };
+                let leaf = physical_leaf(phys, pcol);
                 let mut zv = SiftZone::default();
                 if !read_zone(src, leaf, g, &mut zv) {
                     continue;
@@ -326,11 +317,7 @@ unsafe fn zone_admits(
                 );
                 if def_is_range_lane(def) && zv.nnull > 0 {
                     let lane = c_int::from((*def).lane);
-                    let head = if phys.is_null() {
-                        leaf - lane
-                    } else {
-                        i32::from(*phys.add((pcol - lane) as usize))
-                    };
+                    let head = physical_leaf(phys, pcol - lane);
                     let mut hv = SiftZone::default();
                     if !read_zone(src, head, g, &mut hv) || zv.nnull > hv.nnull {
                         continue;
@@ -407,15 +394,15 @@ unsafe fn tree_leaves(z: &CSiftColPrune, leaves: *mut bool) {
         if z.range_head > 0 {
             *leaves.add((z.range_head - 1) as usize) = true;
         } else {
-            for k in 0..z.npreds.max(0) as usize {
-                let col = (*z.preds.add(k)).col;
+            for pred in crate::guard::opt_slice(z.preds, z.npreds.max(0) as usize) {
+                let col = pred.col;
                 if col >= 0 {
                     *leaves.add(col as usize) = true;
                 }
             }
         }
-        for i in 0..z.nkids.max(0) as usize {
-            tree_leaves(&*z.kids.add(i), leaves);
+        for kid in crate::guard::opt_slice(z.kids, z.nkids.max(0) as usize) {
+            tree_leaves(kid, leaves);
         }
     }
 }
@@ -423,8 +410,10 @@ pub unsafe fn sift_f2_prune_leaves(zones: *const CSiftColPrune, nzones: c_int, l
     if zones.is_null() || leaves.is_null() || nzones <= 0 {
         return;
     }
-    for i in 0..nzones as usize {
-        unsafe { tree_leaves(&*zones.add(i), leaves) };
+    unsafe {
+        for zone in crate::guard::opt_slice(zones, nzones as usize) {
+            tree_leaves(zone, leaves);
+        }
     }
 }
 pub unsafe fn sift_f2_zones_leaves(s: *const sift_abi::HostF2Scan, leaves: *mut bool) {
@@ -447,23 +436,11 @@ unsafe fn any_zone_excludes(
     exc: *const c_void,
     nexc: c_int,
 ) -> bool {
-    for i in 0..nzones.max(0) as usize {
-        if !unsafe {
-            zone_admits(
-                src,
-                schema,
-                &*zones.add(i),
-                g,
-                nrows,
-                exc,
-                nexc,
-                ptr::null(),
-            )
-        } {
-            return true;
-        }
+    unsafe {
+        crate::guard::opt_slice(zones, nzones.max(0) as usize)
+            .iter()
+            .any(|zone| !zone_admits(src, schema, zone, g, nrows, exc, nexc, ptr::null()))
     }
-    false
 }
 #[derive(Debug)]
 pub struct SiftF2ZonesExcludeArgs {

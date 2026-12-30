@@ -50,7 +50,9 @@ pub unsafe fn sift_agg_map_budget_dominated(
             let mut sub_infos: Vec<PlanCubeInfo<'_>> = Vec::new();
             for i in 0..(mr.part_cache_n.max(0) as usize) {
                 let ce = &*mr.part_cache.add(i);
-                if !ce.has_budget_rej || !ce.rej_all_blocks || ce.stored == stored.cast_mut().cast()
+                if !ce.has_budget_rej
+                    || !ce.rej_all_blocks
+                    || ce.stored == crate::common::host_arg(stored)
                 {
                     continue;
                 }

@@ -125,7 +125,7 @@ unsafe fn price_plan_cand(
     pg_try(|eb| unsafe {
         sift_pg_f2_storage::storage::leaf::preaggregate::agg_arm_candidate_priced(
             ptr::null_mut(),
-            ptr::from_ref(cand).cast_mut().cast(),
+            crate::common::host_arg(ptr::from_ref(cand)),
             cand_cost,
             normal,
             eb,

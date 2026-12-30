@@ -82,58 +82,53 @@ pub unsafe fn sift_r3_rs_map_dim_cell(
     err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
-    m: *mut c_void,
-    bs: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    state: *mut CMapPreagg,
+    batch: *mut CSiftBatchSel,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let state = m.cast::<CMapPreagg>();
         let dc = &raw mut (*state).dim_ctx;
-        let batch = bs.cast::<CSiftBatchSel>();
         let n_raw = (*batch).n_raw;
         let nw = (n_raw as usize).div_ceil(64);
-        let em_out = crate::leaf::pg::sift_f2as_pg_map_em_out(m);
+        let em_out = crate::leaf::pg::sift_f2as_pg_map_em_out(state.cast());
         for j in 0..(*dc).nresid.max(0) as usize {
             if (*batch).n_active == 0 {
                 break;
             }
-            let mr = &raw const (*dc).resid[j];
-            let pg = (*mr).pg;
+            let mr = &(*dc).resid[j];
+            let pg = mr.pg;
             let mut inv = [core::ptr::null::<CSiftVec>(); 256];
-            for (c, v) in inv.iter_mut().enumerate().take((*mr).nin.max(0) as usize) {
-                let p = (*mr).pay[c] as usize;
-                *v = match (*mr).src_kind[c] {
+            for (c, v) in inv.iter_mut().enumerate().take(mr.nin.max(0) as usize) {
+                let p = mr.pay[c] as usize;
+                *v = match mr.src_kind[c] {
                     MJ_SRC_ATTR => *em_out.add(p),
                     MJ_SRC_LDIM => &raw const (*dc).lvec[p],
                     MJ_SRC_KDIM => &raw const (*dc).kvec[p],
                     _ => &raw const (*state).ev[0],
                 };
             }
-            sift_f2as_pg_pgexpr_eval(pg, inv.as_ptr(), bs, err);
-            if err_failed(err) {
-                break;
-            }
-            let expr = pg.cast::<CSiftAggPgExpr>();
+            crate::common::call_eb(|eb| {
+                sift_f2as_pg_pgexpr_eval(pg, inv.as_ptr(), batch.cast(), eb)
+            })?;
+            let batch = &mut *batch;
+            let expr = &*pg.cast::<CSiftAggPgExpr>();
             let mut active = 0u16;
-            for w in 0..nw {
-                let mut keep = (*batch).mask[w];
-                let mut bits = keep;
+            for (w, keep) in batch.mask[..nw].iter_mut().enumerate() {
+                let mut bits = *keep;
                 while bits != 0 {
                     let bit = bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     let r = w * 64 + bit;
-                    if (*expr).isnull[r] || (*expr).vals[r] == 0 {
-                        keep &= !(1u64 << bit);
+                    if expr.isnull[r] || expr.vals[r] == 0 {
+                        *keep &= !(1u64 << bit);
                     }
                 }
-                (*batch).mask[w] = keep;
                 active += keep.count_ones() as u16;
             }
-            (*batch).n_active = active;
-            (*batch).all_active = active == n_raw;
+            batch.n_active = active;
+            batch.all_active = active == n_raw;
         }
     }
-    err_status(err)
+    Ok(())
 }
 use crate::proj::qual_store::{
     sift_r3_pg_agg_range_test, sift_r3_pg_agg_time_bound_zones, sift_r3_pg_map_dim_init_resid,

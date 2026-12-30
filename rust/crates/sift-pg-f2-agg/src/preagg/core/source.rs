@@ -333,7 +333,7 @@ pub(crate) unsafe fn stored_can_open_inner(
             }
             return Ok(None);
         }
-        if !pred_implied(di.indpred, fact_quals.cast_mut().cast(), false)? {
+        if !pred_implied(di.indpred, crate::common::host_arg(fact_quals), false)? {
             return Ok(None);
         }
         let mut b = CSiftDerivedBase::default();

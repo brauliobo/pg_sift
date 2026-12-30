@@ -385,11 +385,7 @@ pub(crate) unsafe fn mcxt_create_exact_rs(
 ) -> Result<*mut HostMemCtx, SiftError> {
     let mut context = parent;
     pg_try(|eb| unsafe {
-        leaf::primitives::mem_allocset_exact_create(
-            (&raw mut context).cast(),
-            name.cast_mut().cast(),
-            eb,
-        )
+        leaf::primitives::mem_allocset_exact_create((&raw mut context).cast(), name.cast_mut(), eb)
     })?;
     Ok(context)
 }
@@ -416,9 +412,9 @@ pub(crate) unsafe fn refuse_preagg_cand_rs(
     pg_try(|eb| unsafe {
         sift_pg_f2_storage::storage::leaf::preaggregate::agg_arm_candidate_refused(
             ptr::null_mut(),
-            ptr::from_ref(cand).cast_mut().cast(),
+            crate::common::host_arg(ptr::from_ref(cand)),
             core::ptr::with_exposed_provenance_mut(why as usize),
-            relname.cast_mut().cast(),
+            relname.cast_mut(),
             if is_shape { 1.0 } else { 0.0 },
             eb,
         )
@@ -437,7 +433,7 @@ pub(crate) unsafe fn spec_range_days_rs(
         arg1: rel.cast(),
         arg2: heap.cast(),
         arg3: base.cast(),
-        arg4: spec.cast_mut().cast(),
+        arg4: spec.cast_mut(),
         ..Default::default()
     };
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -488,7 +484,7 @@ pub(crate) unsafe fn pg_rel_oid(rel: *const sift_abi::HostRel) -> u32 {
     if rel.is_null() {
         return 0;
     }
-    unsafe { rel_info(rel.cast_mut().cast(), false) }.map_or(0, |ri| ri.oid)
+    unsafe { rel_info(rel.cast_mut(), false) }.map_or(0, |ri| ri.oid)
 }
 #[inline]
 pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
@@ -532,11 +528,7 @@ pub(crate) unsafe fn pg_mcxt_create_exact(
 ) -> *mut HostMemCtx {
     let mut context = parent;
     if unsafe {
-        leaf::primitives::mem_allocset_exact_create(
-            (&raw mut context).cast(),
-            name.cast_mut().cast(),
-            err,
-        )
+        leaf::primitives::mem_allocset_exact_create((&raw mut context).cast(), name.cast_mut(), err)
     }
     .is_ok()
     {

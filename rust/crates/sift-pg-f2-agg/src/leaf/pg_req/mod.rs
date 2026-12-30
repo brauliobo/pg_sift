@@ -306,13 +306,13 @@ pub(crate) unsafe fn f2_mcxt_create(
         match kind {
             0 => crate::leaf::pg_req::scan::sift_pg_f2scan_mem_allocset_create(
                 parent.cast(),
-                name.as_ptr().cast_mut().cast(),
+                name.as_ptr().cast_mut(),
                 &mut context,
                 err,
             ),
             1 => crate::leaf::pg_req::scan::sift_pg_f2scan_mem_allocset_exact_create(
                 parent.cast(),
-                name.as_ptr().cast_mut().cast(),
+                name.as_ptr().cast_mut(),
                 &mut context,
                 err,
             ),
@@ -481,7 +481,7 @@ pub(crate) unsafe fn f2_err_msg(
 ) -> SiftStatus {
     let mut er = expr::F2AsRaiseError {
         code: code,
-        message: (msg.as_ptr().cast_mut()).cast(),
+        message: crate::common::host_arg(msg.as_ptr()),
         ..Default::default()
     };
     unsafe { sift_f2as_raise_error(&mut er, err) }

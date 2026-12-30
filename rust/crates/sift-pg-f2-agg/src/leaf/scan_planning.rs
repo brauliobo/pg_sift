@@ -98,7 +98,7 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
         let mut r_index1: i32 = Default::default();
         if scan::sift_pg_f2scan_part_read_tstride(
             rel.cast(),
-            (part.cast_mut()).cast(),
+            crate::common::host_arg(part),
             (&raw mut r_ptr2).cast(),
             g,
             &raw mut r_index1,
@@ -137,13 +137,13 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut request = expr::F2AsUnit {
-        callback: fn_cb.cast_mut().cast(),
+        callback: crate::common::host_arg(fn_cb),
         scan: s.cast(),
         relation: rel.cast(),
-        entry: e.cast_mut().cast(),
-        descriptor: d.cast_mut().cast(),
-        pending: px.cast_mut().cast(),
-        tail: tv.cast_mut().cast(),
+        entry: crate::common::host_arg(e),
+        descriptor: crate::common::host_arg(d),
+        pending: crate::common::host_arg(px),
+        tail: crate::common::host_arg(tv),
         manifest_version: mver,
         argument: arg,
     };
@@ -164,10 +164,10 @@ pub unsafe fn sift_f2as_pg_frontier_scan_span(
     let mut r = expr::F2AsScanSpan {
         relation: rel.cast(),
         scan: s.cast(),
-        schema: schema.cast_mut().cast(),
+        schema: crate::common::host_arg(schema),
         pin: pin.cast(),
-        predicates: pp.cast_mut().cast(),
-        pending: px.cast_mut().cast(),
+        predicates: crate::common::host_arg(pp),
+        pending: crate::common::host_arg(px),
         snapshot: snap.cast(),
         start: lo,
         end: hi,
@@ -233,7 +233,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
         let mask = if let Some(rm) = o.row_mask.cast::<CSiftScanRowMask>().as_ref() {
             let mut mr = expr::F2AsLookup {
                 callback: (rm.rows as *mut u8).cast(),
-                context: rm.arg.cast_mut().cast(),
+                context: crate::common::host_arg(rm.arg),
                 key: d.part_gen,
                 index: g,
                 ..Default::default()
@@ -409,7 +409,7 @@ pub unsafe fn sift_f2as_pg_price_preagg_setup(
             root.cast(),
             rel.cast(),
             spec.cast(),
-            (scan.cast_mut()).cast(),
+            crate::common::host_arg(scan),
             path.cast(),
             &raw mut r_flag0,
             base,
@@ -457,7 +457,11 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
         arm_i.has_l0_overlay = true;
         u.pull = u_lead.pull;
         u.pcol = col_idx;
-        let _ = scan::sift_pg_f2scan_f2_unnest_batch(ctx_i.u.cast(), view.cast_mut().cast(), err);
+        let _ = scan::sift_pg_f2scan_f2_unnest_batch(
+            ctx_i.u.cast(),
+            crate::common::host_arg(view),
+            err,
+        );
         u.pcol = saved_pcol;
         u.pull = ptr::null_mut();
     }
@@ -527,8 +531,8 @@ pub unsafe fn sift_f2as_pg_inj_pgexpr_inputs(
         let mut item: Box<crate::preagg::core::abi::CSiftAggPgItem> =
             Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         if scan::sift_pg_f2scan_agg_pgexpr_item(
-            spec.cast_mut().cast(),
-            drv.cast_mut().cast(),
+            spec.cast_mut(),
+            crate::common::host_arg(drv),
             (&raw mut *item).cast(),
             err,
         ) == SiftStatus::Ok
@@ -552,7 +556,7 @@ pub unsafe fn sift_f2as_pg_inj_elem_eval_batch(
     let _ = unsafe {
         scan::sift_pg_f2scan_agg_elem_eval(
             eev.cast(),
-            (v0.cast_mut()).cast(),
+            crate::common::host_arg(v0),
             keep.cast(),
             cnt,
             err,
@@ -654,7 +658,7 @@ pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const sift_abi::HostRel) -> b
             ..Default::default()
         };
         let mut eb = SiftErrBuf::zero();
-        rr.relation = rel.cast_mut().cast();
+        rr.relation = rel.cast_mut();
         let _ = sift_f2as_rel_info(&mut rr, &mut eb);
         let paths = rr.paths;
         let target = cbs_ext().path_methods;

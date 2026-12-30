@@ -309,7 +309,7 @@ pub(super) unsafe fn choose_parts(
             if !store.is_null() {
                 let mut a = leaf::preaggregate::F2StorePartPhys::new(
                     index,
-                    store.cast_mut().cast(),
+                    crate::common::host_arg(store),
                     p.part.cast(),
                 );
                 sift_pg_base::pg::error::pg_try(|eb| a.call(eb))?;
@@ -724,7 +724,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                             &mut shm_key,
                         );
                         let mut cc = leaf::primitives::CacheCreateContextIn {
-                            arg1: c"sift cache card stats".as_ptr().cast_mut().cast(),
+                            arg1: c"sift cache card stats".as_ptr().cast_mut(),
                             ..Default::default()
                         };
                         sift_pg_base::pg::error::pg_try(|eb| cc.call(eb))?;

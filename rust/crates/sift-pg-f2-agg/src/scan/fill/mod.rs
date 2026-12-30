@@ -581,9 +581,9 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         };
         sift_pg_base::pg::error::pg_try(|eb| {
             leaf::preaggregate::load_leaves(
-                sr.cur_batch.cast_mut().cast(),
+                crate::common::host_arg(sr.cur_batch),
                 leaves.as_mut_ptr().cast(),
-                load_mask.cast_mut().cast(),
+                load_mask.cast_mut(),
                 nl as c_int,
                 eb,
             )
@@ -653,7 +653,9 @@ pub(crate) unsafe fn fill_one_col_impl(
             cr.vec.data = buf.cast();
             if let Some(head) = opt_slice(views, (cr.leaf as usize) + 1).last() {
                 let words = opt_slice(mask, nu.div_ceil(64));
-                call_eb(|eb| sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, eb))?;
+                call_eb(|eb| {
+                    sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, eb)
+                })?;
             }
         } else {
             let rows = if cr.jmember > 0 {

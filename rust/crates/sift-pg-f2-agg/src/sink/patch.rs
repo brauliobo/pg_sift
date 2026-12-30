@@ -753,7 +753,7 @@ pub(crate) unsafe fn pull_patch_col(
                 tag,
                 i: pd.val_bits as i64,
                 f: f64::from_bits(pd.val_bits),
-                s: pd.val_bits as usize as *const c_char,
+                s: core::ptr::with_exposed_provenance::<c_char>(pd.val_bits as usize),
                 slen: u32::from(pd.vlen),
                 xp: ptr::null(),
                 xplen: 0,

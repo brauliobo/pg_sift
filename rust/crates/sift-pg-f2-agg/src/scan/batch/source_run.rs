@@ -264,8 +264,11 @@ unsafe fn put_col(
             if ic.typid != NUMERICOID || tag != SIFT_COLTAG_UNSURE {
                 let name = opt_slice(defs, leaf + 1).last().map_or(ptr::null(), |d| d.name);
                 return sift_pg_base::pg::error::pg_try(|eb| {
-                    leaf::primitives::Ereport { arg0: name.cast_mut().cast(), ..Default::default() }
-                        .call(eb)
+                    leaf::primitives::Ereport {
+                        arg0: name.cast_mut(),
+                        ..Default::default()
+                    }
+                    .call(eb)
                 });
             }
             set_bit(o.nan[i], n);
@@ -470,8 +473,8 @@ pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError>
             sift_pg_base::pg::error::pg_try(|eb| {
                 leaf::preaggregate::f2_store_scan_morsel(
                     s.scan,
-                    pref.cast_mut().cast(),
-                    (par_gran_sink_cb as *const u8).cast_mut().cast(),
+                    crate::common::host_arg(pref),
+                    crate::common::host_arg(par_gran_sink_cb as *const u8),
                     s_ptr,
                     g,
                     1,

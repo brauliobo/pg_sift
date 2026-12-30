@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(
                 pg_try(|eb| {
                     scan::sift_pg_f2scan_part_l0_head(
                         rel.cast(),
-                        ptr::from_ref(e).cast_mut().cast(),
+                        crate::common::host_arg(ptr::from_ref(e)),
                         &raw mut lr_oid0,
                         eb,
                     )
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
         let strat = scan_key.sk_strategy as u16;
         let sub = scan_key.sk_subtype;
         let coll = scan_key.sk_collation;
-        let ar = call_eb(|eb| f2_attr_info(td.cast_mut().cast(), i32::from(attno) - 1, eb).1)?;
+        let ar = call_eb(|eb| f2_attr_info(td.cast_mut(), i32::from(attno) - 1, eb).1)?;
         let att = ar.type_id;
         let arr = (flags & SK_SEARCHARRAY) != 0;
         let leaf = *store.att_first.add(attno as usize);
@@ -287,7 +287,7 @@ unsafe fn f2as_excl_bytes_val(kc: u32, d: u64) -> Result<CSiftProjConst, SiftErr
     unsafe {
         let mut out = <CSiftProjConst as sift_pg_base::zero::FromZeros>::new_zeroed();
         if kc == 6 {
-            out.s = d as usize as *const c_char;
+            out.s = core::ptr::with_exposed_provenance::<c_char>(d as usize);
             out.len = UUID_LEN;
             return Ok(out);
         }
@@ -466,7 +466,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
                 store.cast(),
                 scratch.cast(),
                 &raw mut svr_ptr3,
-                (plan.cast_mut()).cast(),
+                crate::common::host_arg(plan),
                 true,
                 err,
             );
@@ -535,7 +535,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
             let mut por_ptr3 = core::ptr::null_mut();
             let _ = scan::sift_pg_f2scan_f2_view_part_open(
                 base.cast(),
-                (desc.cast_mut()).cast(),
+                crate::common::host_arg(desc),
                 store.cast(),
                 &raw mut por_ptr3,
                 true,

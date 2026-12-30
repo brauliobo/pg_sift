@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_pg_ps_pack_ints(
         pg_try(|eb| unsafe { ap.call(eb) })?;
         ints = ap.arg0.cast();
     }
-    let mut ms = leaf::primitives::MakeString::new(true, proj.cast_mut().cast());
+    let mut ms = leaf::primitives::MakeString::new(true, proj.cast_mut());
     pg_try(|eb| unsafe { ms.call(eb) })?;
     let mut m5 = leaf::primitives::ListMake1 {
         index0: 5,
@@ -141,7 +141,9 @@ pub(crate) unsafe fn sift_pg_ps_shape(
             tuples: a.cost1,
             allvisfrac: a.cost2,
             cpu_op_cost: a.cost3,
-            cpu_tup_cost: ptr::read_unaligned(a.value0 as usize as *const f64),
+            cpu_tup_cost: ptr::read_unaligned(core::ptr::with_exposed_provenance::<f64>(
+                a.value0 as usize,
+            )),
             pages: a.oid1,
             proj_max_cols: a.oid2,
             tablespace: a.oid3,
@@ -161,7 +163,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
             1,
             root.cast(),
             rel.cast(),
-            pk.cast_mut().cast(),
+            crate::common::host_arg(pk),
         );
         pg_try(|eb| a.call(eb))?;
         if !a.flag0 {
@@ -253,7 +255,7 @@ pub(crate) unsafe fn ps_expr_type_check(
     check_placeholder: bool,
 ) -> Result<Option<u32>, SiftError> {
     unsafe {
-        let mut et = leaf::primitives::ExprType::new(3, expr.cast_mut().cast());
+        let mut et = leaf::primitives::ExprType::new(3, crate::common::host_arg(expr));
         pg_try(|eb| et.call(eb))?;
         if check_placeholder {
             let mut pok = true;
@@ -356,10 +358,10 @@ pub(crate) unsafe fn ps_fallback_scan(
             let mut ts = leaf::custom_scan::TuplesortBeginHeap::new(
                 sp.norder,
                 td.cast(),
-                sp.heap_att.as_ptr().cast_mut().cast(),
-                sp.sortop.as_ptr().cast_mut().cast(),
-                sp.collid.as_ptr().cast_mut().cast(),
-                sp.nulls_first.as_ptr().cast_mut().cast(),
+                sp.heap_att.as_ptr().cast_mut(),
+                sp.sortop.as_ptr().cast_mut(),
+                sp.collid.as_ptr().cast_mut(),
+                sp.nulls_first.as_ptr().cast_mut(),
             );
             pg_try(|eb| ts.call(eb))?;
             br.sort = ts.arg0.cast();

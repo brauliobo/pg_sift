@@ -223,7 +223,7 @@ struct CostHdrKey {
 }
 unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdrKey {
     let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.cast()).query() };
-    let link = unsafe { leaf::preaggregate::LinkInfo::new(meta.cast_mut().cast()).query() };
+    let link = unsafe { leaf::preaggregate::LinkInfo::new(crate::common::host_arg(meta)).query() };
     CostHdrKey {
         hdr_bytes: link.header_size as usize,
         fm_bytes: link.family_size as usize,

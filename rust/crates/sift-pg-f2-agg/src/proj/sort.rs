@@ -66,9 +66,9 @@ pub(crate) unsafe fn sift_r3_pg_sort_ios_fill_slot(
                 let ar = call_eb(|eb| f2_attr_info(td.cast(), at as c_int, eb).1)?;
                 let mut dr = expr::F2AsScalarDatum {
                     index: leaf,
-                    values: store.cast_mut().cast(),
+                    values: crate::common::host_arg(store),
                     nulls: ar.attribute.cast(),
-                    descriptor: ptr::from_ref(cell).cast_mut().cast(),
+                    descriptor: crate::common::host_arg(ptr::from_ref(cell)),
                     context: cx.cast(),
                     ..Default::default()
                 };
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_r3_pg_drop_slot(slot: *mut HostSlot) -> Result<(), Sif
 }
 pub(crate) unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void) -> Result<bool, SiftError> {
     let mut r = expr::F2AsImmutable {
-        expression: e.cast_mut().cast(),
+        expression: crate::common::host_arg(e),
         ..Default::default()
     };
     pg_try(|eb| unsafe { sift_f2as_immutable(&mut r, eb) })?;
@@ -189,7 +189,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_plan_limit_vals(
 ) -> Result<(i64, i64), SiftError> {
     unsafe {
         let mut qr = expr::F2AsLimits {
-            query: q.cast_mut().cast(),
+            query: crate::common::host_arg(q),
             ..Default::default()
         };
         pg_try(|eb| sift_f2as_limits(&mut qr, eb))?;
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_row_dead(
         let pd = &*d.cast::<PartDead>();
         let mut r = expr::F2AsRowDead {
             scan: pd.dv_dead.cast(),
-            part: pd.pend.cast_mut().cast(),
+            part: crate::common::host_arg(pd.pend),
             tid,
             ..Default::default()
         };
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
         }
         let mut chr = expr::F2AsProjChoose {
             context: ctx_ptr.cast(),
-            spec: q.cast_mut().cast(),
+            spec: crate::common::host_arg(q),
             choice: ptr::from_mut(ch_out).cast(),
         };
         pg_try(|eb| sift_f2as_proj_choose(&mut chr, eb))?;
@@ -411,8 +411,8 @@ pub(crate) unsafe fn sift_r3_pg_sort_served_gens(
     src: *const u8,
 ) -> Result<(*mut u64, c_int), SiftError> {
     let mut r = expr::F2AsServedGens {
-        context: ctx.cast_mut().cast(),
-        choice: src.cast_mut().cast(),
+        context: crate::common::host_arg(ctx),
+        choice: crate::common::host_arg(src),
         ..Default::default()
     };
     pg_try(|eb| unsafe { sift_f2as_served_gens(&mut r, eb) })?;
@@ -426,9 +426,9 @@ pub(crate) unsafe fn sift_r3_pg_sort_part_spec_new(
     unsafe {
         let pps = call_eb(|eb| f2_palloc_in(ptr::null_mut(), 2536, false, eb))?;
         let mut r = expr::F2AsPartSpec {
-            store: store.cast_mut().cast(),
-            part: spec.cast_mut().cast(),
-            spec: cols.cast_mut().cast(),
+            store: crate::common::host_arg(store),
+            part: crate::common::host_arg(spec),
+            spec: crate::common::host_arg(cols),
             columns: pps.cast(),
         };
         pg_try(|eb| sift_f2as_part_spec(&mut r, eb))?;
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_open_read(
             store: (*src.cast::<crate::proj::ctx_key::CSiftAggProjSource>())
                 .rel
                 .cast(),
-            part: part.cast_mut().cast(),
+            part: crate::common::host_arg(part),
             ..Default::default()
         };
         pg_try(|eb| sift_f2as_read_open(&mut r, eb))?;
@@ -527,7 +527,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
     unsafe {
         let mut cr = expr::F2AsCursorOpen {
             reader: read.cast(),
-            spec: pps.cast_mut().cast(),
+            spec: crate::common::host_arg(pps),
             ..Default::default()
         };
         pg_try(|eb| sift_f2as_cursor_open(&mut cr, eb))?;
@@ -539,9 +539,9 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
             let plan_p = &raw mut seek.plan;
             let mut spr = expr::F2AsSeekPrepare {
                 length: npreds,
-                spec: pps.cast_mut().cast(),
-                relation: spec.cast_mut().cast(),
-                predicates: preds.cast_mut().cast(),
+                spec: crate::common::host_arg(pps),
+                relation: crate::common::host_arg(spec),
+                predicates: crate::common::host_arg(preds),
                 keys: ks_p.cast(),
                 ..Default::default()
             };
@@ -602,7 +602,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_scan_rest(
                 nskip,
                 leaves,
                 nleaves,
-                (cb as *const ()).cast(),
+                crate::common::host_arg(cb as *const ()),
                 cb_arg,
                 &mut ok,
                 eb,

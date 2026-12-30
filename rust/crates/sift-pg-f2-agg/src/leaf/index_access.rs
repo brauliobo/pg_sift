@@ -99,7 +99,7 @@ pub unsafe fn sift_f2as_pg_am_beginscan(
     if unsafe {
         scan::sift_pg_f2scan_mem_allocset_exact_create(
             Default::default(),
-            (c"sift f2 scan".as_ptr().cast_mut()).cast(),
+            crate::common::host_arg(c"sift f2 scan".as_ptr()),
             &raw mut cr_ptr2,
             err,
         )
@@ -138,7 +138,7 @@ pub unsafe fn sift_f2as_pg_am_replay_check(
     err: *mut SiftErrBuf,
 ) -> bool {
     let mut r = expr::F2AsSnapshot {
-        snapshot: (snap.cast_mut()).cast(),
+        snapshot: crate::common::host_arg(snap),
         ..Default::default()
     };
     if unsafe { sift_f2as_snapshot(&mut r, err) } != SiftStatus::Ok {
@@ -274,8 +274,8 @@ pub unsafe fn sift_f2as_pg_cdi_map_patch(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_cdi_map_patch(
-            (cd_map.cast_mut()).cast(),
-            (schema.cast_mut()).cast(),
+            crate::common::host_arg(cd_map),
+            crate::common::host_arg(schema),
             views.cast(),
             cx.cast(),
             g,
@@ -327,7 +327,7 @@ pub unsafe fn sift_f2as_pg_part_dict_load(
     let _ = unsafe {
         scan::sift_pg_f2scan_part_dict_load(
             rel.cast(),
-            (part.cast_mut()).cast(),
+            crate::common::host_arg(part),
             (&raw mut r_ptr2).cast(),
             leaf,
             err,
@@ -350,7 +350,7 @@ unsafe fn pa_call_sink_at(
     let mut r = expr::F2AsCompare {
         callback: (fn_p).cast(),
         context: (arg).cast(),
-        left: (d.cast_mut()).cast(),
+        left: crate::common::host_arg(d),
         right: (payload).cast(),
         ..Default::default()
     };
@@ -367,7 +367,7 @@ pub unsafe fn sift_f2as_pg_pa_call_part_dict_sink(
             s,
             (*s.cast::<ScanState>()).part_dict_sink,
             d,
-            dicts.cast_mut().cast(),
+            crate::common::host_arg(dicts),
             err,
         )
     }
@@ -383,7 +383,7 @@ pub unsafe fn sift_f2as_pg_pa_call_zone_sink(
             s,
             (*s.cast::<ScanState>()).zone_sink,
             d,
-            zone.cast_mut().cast(),
+            crate::common::host_arg(zone),
             err,
         )
     }
@@ -421,7 +421,7 @@ pub unsafe fn sift_f2as_pg_view_datum_idx(
 ) -> bool {
     let mut ar = expr::F2AsAttrInfo {
         index: att_idx,
-        descriptor: (tupdesc.cast_mut()).cast(),
+        descriptor: crate::common::host_arg(tupdesc),
         ..Default::default()
     };
     if unsafe { sift_f2as_attr_info(&mut ar, err) } != SiftStatus::Ok {
@@ -453,10 +453,10 @@ pub unsafe fn sift_f2as_pg_ord_scan_slab(
     let mut r = expr::F2AsScanSlab {
         relation: rel.cast(),
         scan: s.cast(),
-        store: f.cast_mut().cast(),
-        schema: schema.cast_mut().cast(),
-        entry: e.cast_mut().cast(),
-        pending: px.cast_mut().cast(),
+        store: crate::common::host_arg(f),
+        schema: crate::common::host_arg(schema),
+        entry: crate::common::host_arg(e),
+        pending: crate::common::host_arg(px),
         snapshot: snap.cast(),
         head: l0_head,
     };
@@ -496,9 +496,9 @@ pub unsafe fn sift_f2as_pg_slab_wanted(
 ) -> bool {
     let mut r = expr::F2AsSlabWanted {
         slab: (rel).cast(),
-        keys: (s.cast_mut()).cast(),
-        window: (e.cast_mut()).cast(),
-        spec: (tv.cast_mut()).cast(),
+        keys: crate::common::host_arg(s),
+        window: crate::common::host_arg(e),
+        spec: crate::common::host_arg(tv),
         ..Default::default()
     };
     unsafe { sift_f2as_slab_wanted(&mut r, err) == SiftStatus::Ok && r.wanted }
@@ -529,7 +529,7 @@ pub unsafe fn sift_f2as_pg_ord_part_open(
         let nspans = if scan::sift_pg_f2scan_f2_granule_spans(
             os.rel.cast(),
             (*pin).part.cast(),
-            os.f.cast_mut().cast(),
+            crate::common::host_arg(os.f),
             (&raw mut s.keys).cast(),
             (&raw mut s.keyplan).cast(),
             (&raw mut c.spans).cast(),
@@ -561,9 +561,9 @@ pub unsafe fn sift_f2as_pg_ord_part_slot_open(
             relation: os.rel.cast(),
             scan: os.s.cast(),
             slot: (&raw mut c.slot).cast(),
-            schema: os.schema.cast_mut().cast(),
-            entry: e.cast_mut().cast(),
-            tail: tv.cast_mut().cast(),
+            schema: crate::common::host_arg(os.schema),
+            entry: crate::common::host_arg(e),
+            tail: crate::common::host_arg(tv),
             pin: c.pin.cast(),
             snapshot: os.snap.cast(),
             context: (&raw mut c.remote_pf).cast(),
@@ -593,7 +593,7 @@ pub unsafe fn sift_f2as_pg_tupdesc_byval(td: *const PgTupleDesc, att_idx: c_int)
     };
     let mut eb = SiftErrBuf::zero();
     r.index = att_idx;
-    r.descriptor = td.cast_mut().cast();
+    r.descriptor = td.cast_mut();
     let _ = unsafe { sift_f2as_attr_info(&mut r, &mut eb) };
     r.by_value
 }
@@ -604,7 +604,7 @@ pub unsafe fn sift_f2as_pg_compile_preds(
 ) {
     let mut r = expr::F2AsCompilePreds {
         scan: (s).cast(),
-        predicates: (schema.cast_mut()).cast(),
+        predicates: crate::common::host_arg(schema),
     };
     let _ = unsafe { sift_f2as_compile_preds(&mut r, err) };
 }
@@ -719,6 +719,11 @@ pub unsafe fn sift_f2as_pg_pgexpr_eval(
     err: *mut SiftErrBuf,
 ) {
     let _ = unsafe {
-        scan::sift_pg_f2scan_agg_pgexpr_eval(pg.cast(), (in_vecs.cast_mut()).cast(), bs.cast(), err)
+        scan::sift_pg_f2scan_agg_pgexpr_eval(
+            pg.cast(),
+            crate::common::host_arg(in_vecs),
+            bs.cast(),
+            err,
+        )
     };
 }

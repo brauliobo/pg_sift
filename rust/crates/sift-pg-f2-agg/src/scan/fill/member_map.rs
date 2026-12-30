@@ -85,7 +85,7 @@ unsafe fn load_elems_batch(
     unsafe {
         sift_pg_base::pg::error::pg_try(|eb| {
             leaf::preaggregate::load_elems(
-                b.cast_mut().cast(),
+                crate::common::host_arg(b),
                 elems.as_mut_ptr().cast(),
                 elems.len() as *mut c_void,
                 leaf,
@@ -106,7 +106,7 @@ unsafe fn ensure_deferred_leaf(
         {
             sift_pg_base::pg::error::pg_try(|eb| {
                 leaf::preaggregate::load_leaves(
-                    b.cast_mut().cast(),
+                    crate::common::host_arg(b),
                     (&raw mut leaf).cast(),
                     ptr::null_mut(),
                     1,

@@ -100,7 +100,9 @@ pub(crate) unsafe fn sift_f2e_pg_clause_npred(
     clauses: *const sift_abi::PgList,
     fidx: c_int,
 ) -> c_int {
-    let a = unsafe { leaf::preaggregate::Kind::new(1, 2, fidx, -1, clauses.cast_mut().cast()).query() };
+    let a = unsafe {
+        leaf::preaggregate::Kind::new(1, 2, fidx, -1, crate::common::host_arg(clauses)).query()
+    };
     a.index0
 }
 
@@ -112,7 +114,9 @@ pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
     group_out: &mut c_int,
     vec_out: &mut c_int,
 ) {
-    let a = unsafe { leaf::preaggregate::Kind::new(1, 2, fidx, p, clauses.cast_mut().cast()).query() };
+    let a = unsafe {
+        leaf::preaggregate::Kind::new(1, 2, fidx, p, crate::common::host_arg(clauses)).query()
+    };
     *pred_ptr_out = a.arg0;
     *group_out = a.index1;
     *vec_out = a.index2;
@@ -150,7 +154,7 @@ pub(crate) unsafe fn sift_f2e_pg_pred_set_val(
     out: *mut SiftColValue,
 ) {
     let _a = unsafe {
-        leaf::preaggregate::Set::new(idx, is_int, pred.cast_mut().cast(), out.cast()).query()
+        leaf::preaggregate::Set::new(idx, is_int, crate::common::host_arg(pred), out.cast()).query()
     };
 }
 
@@ -169,7 +173,7 @@ pub(crate) unsafe fn sift_f2e_pg_col_def_flags(
     is_wide_out: &mut bool,
     has_path_out: &mut bool,
 ) {
-    let a = unsafe { leaf::preaggregate::ColDefIsWide::new(d.cast_mut().cast()).query() };
+    let a = unsafe { leaf::preaggregate::ColDefIsWide::new(crate::common::host_arg(d)).query() };
     *is_wide_out = a.flag0;
     *has_path_out = a.flag1;
 }
@@ -218,9 +222,9 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
         fclause,
         leaf_idx,
         is_count_star,
-        pa.cast_mut().cast(),
-        o.cast_mut().cast(),
-        pb.cast_mut().cast(),
+        crate::common::host_arg(pa),
+        crate::common::host_arg(o),
+        crate::common::host_arg(pb),
         out_agg_bind.cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) }).is_ok() && a.flag0
@@ -262,9 +266,9 @@ pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
     agg_mode: &mut *const u8,
 ) {
     let a1 = unsafe {
-        leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb.cast_mut().cast()).query()
+        leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), crate::common::host_arg(pb)).query()
     };
-    *cd = a1.value2 as usize as *const CSiftPreaggCubeDesc;
+    *cd = core::ptr::with_exposed_provenance::<CSiftPreaggCubeDesc>(a1.value2 as usize);
     *fcol_dim = a1.arg7.cast();
     *dict = a1.arg2.cast();
     *eval_mask = a1.value0;
@@ -389,7 +393,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                     part_id as i32,
                     base.cast(),
                     store_m.cast(),
-                    ptr::from_ref(desc).cast_mut().cast(),
+                    ptr::from_ref(desc).cast_mut(),
                 );
                 if pg_try(|eb| unsafe { po.call(eb) }).is_err() {
                     failed = true;
@@ -470,9 +474,9 @@ pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(
         eval_mask,
         g.cast(),
         (&raw mut bs).cast(),
-        keys.cast_mut().cast(),
-        argvec.cast_mut().cast(),
-        acc.cast_mut().cast(),
+        crate::common::host_arg(keys),
+        crate::common::host_arg(argvec),
+        crate::common::host_arg(acc),
         agg_mode.cast_mut(),
     );
     let _ = pg_try(|eb| unsafe { a.call(eb) });
@@ -493,7 +497,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
             agg,
             u32::from(n),
             g.cast(),
-            keys.cast_mut().cast(),
+            crate::common::host_arg(keys),
             v.cast(),
         );
         let _ = pg_try(|eb| unsafe { a.call(eb) });
@@ -507,7 +511,7 @@ pub(crate) unsafe fn sift_f2e_pg_group_dist_cells_prov(
             eval_mask,
             g.cast(),
             (&raw mut bs).cast(),
-            keys.cast_mut().cast(),
+            crate::common::host_arg(keys),
             argvec.cast(),
         );
         let _ = pg_try(|eb| a.call(eb));

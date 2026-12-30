@@ -134,7 +134,7 @@ unsafe fn net_ways(
     ways: &mut Vec<CSiftColPrune>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut io = leaf::primitives::IsOrclause404::new(q.cast_mut().cast());
+        let mut io = leaf::primitives::IsOrclause404::new(crate::common::host_arg(q));
         sift_pg_base::pg::error::pg_try(|eb| io.call(eb))?;
         if io.flag0 {
             for arm in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(io.arg0.cast()) {
@@ -144,7 +144,7 @@ unsafe fn net_ways(
             }
             return Ok(true);
         }
-        let mut oc = leaf::preaggregate::ColOrConsts::new(2, 2, q.cast_mut().cast());
+        let mut oc = leaf::preaggregate::ColOrConsts::new(2, 2, crate::common::host_arg(q));
         if sift_pg_base::pg::error::pg_try(|eb| oc.call(eb)).is_err() || !oc.flag0 {
             return Ok(false);
         }
@@ -242,7 +242,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
         let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] =
             sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ap = leaf::preaggregate::AggStarAttrPushes::new(
-            star.cast_mut().cast(),
+            crate::common::host_arg(star),
             att.as_mut_ptr().cast(),
             xdim.as_mut_ptr().cast(),
             dim.as_mut_ptr().cast(),

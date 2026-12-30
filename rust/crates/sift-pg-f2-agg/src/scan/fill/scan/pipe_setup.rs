@@ -56,8 +56,8 @@ pub(crate) unsafe fn setup_derived(
             let mut is_sl = false;
             pg_try(|eb| {
                 leaf::preaggregate::agg_pgexpr_sourceless(
-                    sr.spec.cast_mut().cast(),
-                    d.cast_mut().cast(),
+                    crate::common::host_arg(sr.spec),
+                    crate::common::host_arg(d),
                     &mut is_sl,
                     eb,
                 )
@@ -151,11 +151,11 @@ pub(crate) unsafe fn setup_pipe(
             )
             .cast();
         }
-        let mut pipe: *mut c_void = sr.spec.cast_mut().cast();
+        let mut pipe: *mut c_void = crate::common::host_arg(sr.spec);
         pg_try(|eb| {
             leaf::preaggregate::agg_pipe_new(
                 &mut pipe,
-                types.as_ptr().cast_mut().cast(),
+                crate::common::host_arg(types.as_ptr()),
                 sr.group,
                 sr.rows,
                 star,
@@ -255,8 +255,8 @@ pub(crate) unsafe fn planned_col_slots(
             let mut is_sl = false;
             pg_try(|eb| {
                 leaf::preaggregate::agg_pgexpr_sourceless(
-                    s.spec.cast_mut().cast(),
-                    ptr::from_ref(d).cast_mut().cast(),
+                    crate::common::host_arg(s.spec),
+                    crate::common::host_arg(ptr::from_ref(d)),
                     &mut is_sl,
                     eb,
                 )

@@ -117,7 +117,7 @@ pub unsafe fn sift_f2as_pg_vet_mask(
     if unsafe {
         scan::sift_pg_f2scan_agg_vet_mask(
             vet.cast(),
-            (tid.cast_mut()).cast(),
+            crate::common::host_arg(tid),
             mask.cast(),
             &raw mut r_oid0,
             n,
@@ -183,7 +183,7 @@ pub unsafe fn sift_f2as_pg_rowbuf_view(
     let mut r_ptr1: *mut core::ffi::c_void = (&raw mut out).cast();
     let _ = unsafe {
         scan::sift_pg_f2scan_f2_rowbuf_view(
-            (rb.cast_mut()).cast(),
+            crate::common::host_arg(rb),
             (&raw mut r_ptr1).cast(),
             lf,
             err,
@@ -310,7 +310,7 @@ pub unsafe fn sift_f2as_pg_agg_scope_router(
     let mut r_ptr1: *mut u8 = core::ptr::null_mut();
     let _ = unsafe {
         scan::sift_pg_f2scan_agg_scope_router(
-            (spec.cast_mut()).cast(),
+            crate::common::host_arg(spec),
             (&raw mut r_ptr1).cast(),
             err,
         )
@@ -397,11 +397,11 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
         let fields = &*scan;
         let mut r_ptr7: *mut u8 = core::ptr::null_mut();
         if scan::sift_pg_f2scan_agg_par_begin(
-            fields.spec.cast_mut().cast(),
+            crate::common::host_arg(fields.spec),
             fields.group.cast(),
             fields.rows.cast(),
             fields.stats.cast(),
-            first.cast_mut().cast(),
+            first.cast_mut(),
             rel.cast(),
             snap.cast(),
             (&raw mut r_ptr7).cast(),
@@ -428,7 +428,7 @@ pub unsafe fn sift_f2as_pg_call_chunk_fn(
         return false;
     }
     let mut r = expr::F2AsFilterAction {
-        callback: fn_ptr.cast_mut().cast(),
+        callback: crate::common::host_arg(fn_ptr),
         context: arg.cast(),
         filter: core::ptr::from_mut(bridge_out).cast(),
         ..Default::default()
@@ -610,8 +610,8 @@ pub unsafe fn sift_f2as_pg_agg_clause_eval(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_clause_eval(
-            (gate.cast_mut()).cast(),
-            (vecs.cast_mut()).cast(),
+            crate::common::host_arg(gate),
+            crate::common::host_arg(vecs),
             out.cast(),
             n,
             err,
@@ -630,8 +630,8 @@ pub unsafe fn sift_f2as_pg_agg_arms_consume_run(
     let _ = unsafe {
         scan::sift_pg_f2scan_f2_agg_fold_prepare(
             s.cast(),
-            (views.cast_mut()).cast(),
-            (tid.cast_mut()).cast(),
+            crate::common::host_arg(views),
+            crate::common::host_arg(tid),
             pgen,
             off,
             n,
@@ -650,7 +650,7 @@ pub unsafe fn sift_f2as_pg_agg_fuse_dispatch(
         scan::sift_pg_f2scan_agg_fuse_dispatch(
             cohort.cast(),
             arg.cast(),
-            (live.cast_mut()).cast(),
+            crate::common::host_arg(live),
             u32::from(n_live),
             err,
         )
@@ -795,7 +795,7 @@ pub unsafe fn sift_f2as_pg_part_tail_read_ver(
     unsafe {
         scan::sift_pg_f2scan_part_tail_read_ver(
             rel.cast(),
-            (e.cast_mut()).cast(),
+            crate::common::host_arg(e),
             tv_out.cast(),
             &raw mut r_flag0,
             mver,
@@ -832,8 +832,8 @@ pub unsafe fn sift_f2as_pg_part_key_marks(
     let _ = unsafe {
         scan::sift_pg_f2scan_part_key_marks(
             rel.cast(),
-            (part.cast_mut()).cast(),
-            (f.cast_mut()).cast(),
+            crate::common::host_arg(part),
+            crate::common::host_arg(f),
             (&raw mut r_ptr3).cast(),
             err,
         )
@@ -854,10 +854,10 @@ pub unsafe fn sift_f2as_pg_point_dir_cands(
     unsafe {
         scan::sift_pg_f2scan_point_dir_cands(
             rel.cast(),
-            (part.cast_mut()).cast(),
-            (pd.cast_mut()).cast(),
-            (schema.cast_mut()).cast(),
-            (preds.cast_mut()).cast(),
+            crate::common::host_arg(part),
+            crate::common::host_arg(pd),
+            crate::common::host_arg(schema),
+            crate::common::host_arg(preds),
             cands.cast(),
             &raw mut r_flag0,
             npreds,

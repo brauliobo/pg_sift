@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     sift_pg_base::pg::error::pg_try(|e| {
                         leaf::preaggregate::f2_store_scan_morsel_begin(
                             s.scan,
-                            (*par).staged_dead.cast_mut().cast(),
+                            (*par).staged_dead.cast_mut(),
                             e,
                         )
                     })?;

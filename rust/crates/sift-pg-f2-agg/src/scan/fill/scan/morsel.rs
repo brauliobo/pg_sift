@@ -158,12 +158,12 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
             })?;
             let spec_r = &*spec;
             if sr.emit.is_some() && !spec_r.tid_range && !spec_distinct(spec_r) {
-                let mut preagg: *mut c_void = spec.cast_mut().cast();
+                let mut preagg: *mut c_void = crate::common::host_arg(spec);
                 pg_try(|eb| {
                     leaf::preaggregate::agg_preagg_begin(
                         &mut preagg,
                         ptr::null_mut(),
-                        meta.first.cast_mut().cast(),
+                        crate::common::host_arg(meta.first),
                         ptr::addr_of_mut!(sr.vet).cast(),
                         ptr::addr_of_mut!(sr.vis).cast(),
                         stats.cast(),
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                 pg_try(|eb| {
                     leaf::preaggregate::f2_store_scan_morsel(
                         sr.store_scan,
-                        hdr.cast_mut().cast(),
+                        crate::common::host_arg(hdr),
                         sink_fn.cast(),
                         s.cast(),
                         first,
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
             let res = pg_try(|eb| {
                 leaf::preaggregate::f2_scan_morsel(
                     sr.scan.cast(),
-                    hdr.cast_mut().cast(),
+                    crate::common::host_arg(hdr),
                     u64::from(first),
                     n as c_int,
                     eb,
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
             let cubes = sr.emit.is_some() && sr.rows.is_null() && !spec_distinct(&*sr.spec);
             pg_try(|eb| {
                 leaf::preaggregate::agg_preagg_finish(
-                    sr.spec.cast_mut().cast(),
+                    crate::common::host_arg(sr.spec),
                     sr.preagg,
                     if sr.scan.is_null() {
                         ptr::null_mut()
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
                             keys: keys.cast(),
                             nkeys,
                             snap,
-                            router: router.cast_mut().cast(),
+                            router: crate::common::host_arg(router),
                             stats: stats.cast(),
                             err: eb,
                         },

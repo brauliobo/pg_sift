@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         flag3: true,
         flag4: kr.has_l0,
         arg0: fv.cast(),
-        arg1: key.cast_mut().cast(),
+        arg1: crate::common::host_arg(key),
         ..Default::default()
     };
     let _ = pg_try(|eb| unsafe { wr.call(eb) });
@@ -232,16 +232,16 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
     let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
     let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
-    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query() };
+    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, crate::common::host_arg(o)).query() };
     let sp = unsafe { &*a0.arg0.cast::<CSiftAggSpec>() };
     let first: *const c_int = a2.arg9.cast();
     let fcol_dim: *const c_int = a1.arg7.cast();
     out.patch_attnum_bloom = oa.value0;
     out.patch_attno = oa.arg4.cast();
     out.nkeys = sp.nkeys;
-    out.key_leaf = a2.value0 as usize as *const c_int;
+    out.key_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value0 as usize);
     out.naggs = sp.naggs;
-    out.agg_leaf = a2.value1 as usize as *const c_int;
+    out.agg_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value1 as usize);
     out.cd = a0.arg4.cast();
     out.reads_minmax = a1.oid1;
     if a0.flag0 {
@@ -296,11 +296,11 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
 ) {
     let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
     let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
-    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query() };
+    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, crate::common::host_arg(o)).query() };
     *out = CRepatchView {
         cd: a0.arg4.cast(),
         naggs: a0.index0,
-        agg_leaf: a2.value1 as usize as *const c_int,
+        agg_leaf: core::ptr::with_exposed_provenance::<c_int>(a2.value1 as usize),
         nrows: oa.oid1,
         part_ncols: oa.oid2,
         patch_attnum_bloom: oa.value0,
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     n_out: &mut u16,
 ) -> bool {
     unsafe {
-        let oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast()).query();
+        let oa = leaf::preaggregate::Rel1064::new(4, crate::common::host_arg(o)).query();
         let mut it: CSiftColDeltaPatchIter = sift_pg_base::zero::FromZeros::new_zeroed();
         let _init = leaf::preaggregate::ColDeltaPatchesOf::new(
             i32::from(attno),
@@ -370,8 +370,8 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
     let mut a = leaf::preaggregate::AggCorrectionView {
         oid1: u32::from(n),
         index1: m,
-        arg0: cd.cast_mut().cast(),
-        arg1: o.cast_mut().cast(),
+        arg0: crate::common::host_arg(cd),
+        arg1: crate::common::host_arg(o),
         arg2: gran.cast(),
         arg3: want.cast_mut(),
         arg4: rows.cast_mut(),

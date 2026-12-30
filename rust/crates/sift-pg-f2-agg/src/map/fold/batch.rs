@@ -74,23 +74,27 @@ pub(crate) unsafe fn prep_batch_rs(
                 **em.out.add(em_ncols + c) = v;
             }
         }
-        *bs = FromZeros::new_zeroed();
-        (*bs).n_raw = n as u16;
+        let batch = &mut *bs;
+        *batch = FromZeros::new_zeroed();
+        batch.n_raw = n as u16;
         let nwords = (n as usize).div_ceil(64);
         let mut active = 0u16;
         for w in 0..nwords {
             let word = mr.keep[w];
-            (*bs).mask[w] = word;
+            batch.mask[w] = word;
             active = active.wrapping_add(word.count_ones() as u16);
         }
-        (*bs).n_active = active;
-        (*bs).all_active = active == n as u16;
+        batch.n_active = active;
+        batch.all_active = active == n as u16;
         if active == 0 {
             return;
         }
         if mr.dim_ctx.nresid > 0 {
-            let _ =
-                crate::source::qual_dim::sift_r3_rs_map_dim_eval_resid(m.cast(), bs.cast(), err);
+            crate::common::or_err(
+                err,
+                crate::source::qual_dim::sift_r3_rs_map_dim_eval_resid(m, bs),
+                (),
+            );
             if err_failed(err) || (*bs).n_active == 0 {
                 return;
             }
@@ -98,6 +102,7 @@ pub(crate) unsafe fn prep_batch_rs(
         if !eval_derives {
             return;
         }
+        let mr = &*m;
         let em_ptr = ptr::addr_of!((*mr.u).em).cast();
         if mr.dim_ctx.has_ldim_derive {
             let nderive = (*mr.spec).nderive.max(0) as usize;

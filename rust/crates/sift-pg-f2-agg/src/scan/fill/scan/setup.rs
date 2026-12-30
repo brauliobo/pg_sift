@@ -152,7 +152,7 @@ unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol) -> Result<bool, SiftError> {
         let spec = &*s.spec;
         pg_try(|eb| {
             leaf::preaggregate::agg_pgexpr_sourceless(
-                s.spec.cast_mut().cast(),
+                crate::common::host_arg(s.spec),
                 ptr::from_ref(&spec.derive[(c.derive - 1) as usize])
                     .cast_mut()
                     .cast(),
@@ -341,7 +341,7 @@ pub(crate) unsafe fn col_for(
                     c.attno,
                     c.scale as c_int,
                     c.typid,
-                    sr.spec.cast_mut().cast(),
+                    crate::common::host_arg(sr.spec),
                     ptr::addr_of_mut!(vc).cast(),
                 )
                 .call(eb)
@@ -389,9 +389,7 @@ pub(crate) unsafe fn col_for(
                 let nr = &mut *n;
                 nr.nan_ok = true;
                 nr.def = sr.defs.add(leaf as usize);
-                call_eb(|eb| {
-                    get_typlenbyval_pg(c.typid, &mut nr.typlen, &mut nr.typbyval, eb)
-                })?;
+                call_eb(|eb| get_typlenbyval_pg(c.typid, &mut nr.typlen, &mut nr.typbyval, eb))?;
             }
             lane_cols(sr, leaf, headerless)?;
         }
@@ -610,11 +608,11 @@ unsafe fn setup_spec(
                     headerless,
                     err: None,
                 };
-                let mut pg: *mut c_void = spec_ptr.cast_mut().cast();
+                let mut pg: *mut c_void = crate::common::host_arg(spec_ptr);
                 let bind_res = pg_try(|eb| {
                     leaf::preaggregate::agg_pgexpr_bind(
                         &mut pg,
-                        dv.d.cast_mut().cast(),
+                        crate::common::host_arg(dv.d),
                         (pg_col_cb as *mut u8).cast(),
                         ptr::addr_of_mut!(pg_ctx).cast(),
                         dv.pgin.as_mut_ptr().cast(),
@@ -640,7 +638,11 @@ unsafe fn setup_spec(
             bn.key = sb.key;
             let mut dst: *mut c_void = bn.bin.as_mut_ptr().cast();
             pg_try(|eb| {
-                leaf::preaggregate::agg_datebin(ptr::from_ref(sb).cast_mut().cast(), &mut dst, eb)
+                leaf::preaggregate::agg_datebin(
+                    crate::common::host_arg(ptr::from_ref(sb)),
+                    &mut dst,
+                    eb,
+                )
             })?;
             let ku = bn.key as usize;
             bn.src = keyvec.get(ku).copied().unwrap_or(ptr::null_mut());

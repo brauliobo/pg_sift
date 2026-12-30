@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
             })?;
         }
         let mut ro = leaf::preaggregate::AggRangesOf::new(
-            clause.cast_mut().cast(),
+            clause.cast_mut(),
             params.cast(),
             in_p.cast(),
             set_out.cast(),

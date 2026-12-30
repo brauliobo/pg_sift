@@ -482,9 +482,9 @@ pub(crate) unsafe fn rescan_part_ok_impl(
                         let desc_ptr = ptr::from_ref(&(&*f2_part_pin).desc);
                         if crate::leaf::pg_req::scan::sift_pg_f2scan_col_delta_part_att_bloom(
                             rel,
-                            e.cast_mut().cast(),
-                            core::ptr::from_ref(use_tv).cast_mut().cast(),
-                            desc_ptr.cast_mut().cast(),
+                            crate::common::host_arg(e),
+                            crate::common::host_arg(core::ptr::from_ref(use_tv)),
+                            crate::common::host_arg(desc_ptr),
                             (&raw mut vis).cast(),
                             false,
                             snap_manifest_ver,

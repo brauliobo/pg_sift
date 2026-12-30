@@ -4,6 +4,7 @@ pub(crate) use crate::leaf::ops::{
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod combine;
 pub mod lifecycle;
+use crate::common::DateBounds;
 use crate::common::{err_failed, finish_out, host_alloc_in};
 use crate::guard::run_ffi;
 use crate::map::abi::{
@@ -33,14 +34,13 @@ use sift_f2_agg::map_preagg::fold_cover::{
     classify_map_date_zone, map_can_try_fast_stored, map_should_skip_stored_cand,
     select_combine_date_spans,
 };
-use sift_f2_agg::preagg_pred::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::consts::{
     SLUG_COST_EXCEEDS, SLUG_L0_PART, SLUG_NO_MATCHING_CUBE, SLUG_NO_PREAGG,
 };
 use sift_pg_f2_storage::storage::abi::consts::SIFT_GDESC_HAS_PREAGG;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColValue;
 #[inline]
 unsafe fn set_cost_miss(miss_reason: *mut *const c_char, miss_fixable: *mut bool) {
     unsafe {
@@ -251,12 +251,8 @@ pub(crate) unsafe fn try_combine_month_day_rs(
         let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let preds = (*mr.u).ps.pred.cast_mut();
-        let orig_lo: SiftColPred = *preds.add(lo_idx as usize);
-        let orig_hi: SiftColPred = *preds.add(hi_idx as usize);
-        (*preds.add(lo_idx as usize)).op = SIFT_COL_CMP_GE;
-        (*preds.add(lo_idx as usize)).vals = ptr::addr_of!(tmp_lo);
-        (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
-        (*preds.add(hi_idx as usize)).vals = ptr::addr_of!(tmp_hi);
+        let mut bounds =
+            DateBounds::install(preds, [lo_idx, hi_idx], [&raw mut tmp_lo, &raw mut tmp_hi]);
         sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
         sub_o.rows_pass = false;
         if same_preds && !or.decided.is_null() {
@@ -264,8 +260,6 @@ pub(crate) unsafe fn try_combine_month_day_rs(
                 host_alloc_in(mr.gcx.cast::<HostMemCtx>(), or.npreds as usize, 1, false)
                     .cast::<bool>();
             if sub_decided.is_null() {
-                *preds.add(lo_idx as usize) = orig_lo;
-                *preds.add(hi_idx as usize) = orig_hi;
                 return false;
             }
             sift_pg_base::guard::copy_opt(or.decided, sub_decided, or.npreds as usize);
@@ -280,14 +274,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
             } else {
                 (day_st, day_idx, day_rec)
             };
-            let tmp_lo_p = ptr::addr_of_mut!(tmp_lo);
-            let tmp_hi_p = ptr::addr_of_mut!(tmp_hi);
-            (*tmp_lo_p).v = SiftColValUnion {
-                i: i64::from(slo[s]),
-            };
-            (*tmp_hi_p).v = SiftColValUnion {
-                i: i64::from(shi[s]),
-            };
+            bounds.set(slo[s], shi[s]);
             mr.preds_checked = false;
             let b_ok = bind_payload_cb_rs(m, &sub_o, st, st_idx, rec, ptr::null_mut(), err);
             let p_ok = if b_ok && !err_failed(err) {
@@ -320,8 +307,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
             nprepared += 1;
             last_cube = s as i32;
         }
-        *preds.add(lo_idx as usize) = orig_lo;
-        *preds.add(hi_idx as usize) = orig_hi;
+        drop(bounds);
         mr.preds_checked = false;
         if err_failed(err) || !ok || last_cube < 0 {
             let mut left = nprepared;

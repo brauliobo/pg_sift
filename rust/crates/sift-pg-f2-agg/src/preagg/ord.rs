@@ -87,7 +87,7 @@ unsafe fn f2_num_exc_datum_err(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut req = expr::F2AsNumericException {
             row: r,
-            view: cv.cast_mut().cast(),
+            view: crate::common::host_arg(cv),
             ..Default::default()
         };
         let st = sift_f2as_numeric_exception(&mut req, err);
@@ -128,7 +128,7 @@ unsafe fn f2_index_datum_err(
             type_id: typid,
             length: i32::from(typlen),
             by_value: typbyval,
-            values: def.cast_mut().cast(),
+            values: crate::common::host_arg(def),
             context: vals.as_mut_ptr().cast(),
             nulls: cx.cast(),
             ..Default::default()
@@ -195,7 +195,7 @@ unsafe fn f2_table_datum_err(
         {
             let mut req = expr::F2AsBareDatum {
                 type_id: typid,
-                view: opt_slice(c.s, ru + 1)[ru].cast_mut().cast(),
+                view: crate::common::host_arg(opt_slice(c.s, ru + 1)[ru]),
                 row: opt_slice(c.slen, ru + 1)[ru],
                 context: (cx).cast(),
                 ..Default::default()
@@ -285,7 +285,7 @@ pub unsafe fn sift_f2as_pg_datum_one(
         if !opt_slice(c.isnull, ru + 1)[ru] {
             let mut req = expr::F2AsJsonbDatum {
                 is_string: true,
-                view: cv.cast_mut().cast(),
+                view: crate::common::host_arg(cv),
                 row: r,
                 ..Default::default()
             };

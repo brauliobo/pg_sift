@@ -223,3 +223,57 @@ pub(crate) unsafe fn or_err<T>(
         }
     }
 }
+#[inline]
+pub(crate) const fn host_arg<T, U>(value: *const T) -> *mut U {
+    value.cast::<U>().cast_mut()
+}
+
+use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
+
+pub(crate) struct DateBounds {
+    slots: [*mut SiftColPred; 2],
+    saved: [SiftColPred; 2],
+    values: [*mut SiftColValue; 2],
+}
+
+impl DateBounds {
+    pub(crate) unsafe fn install(
+        preds: *mut SiftColPred,
+        indices: [i32; 2],
+        values: [*mut SiftColValue; 2],
+    ) -> Self {
+        unsafe {
+            let slots = indices.map(|idx| preds.add(idx as usize));
+            let saved = slots.map(|slot| *slot);
+            for ((slot, value), op) in slots
+                .into_iter()
+                .zip(values)
+                .zip([SIFT_COL_CMP_GE, SIFT_COL_CMP_LE])
+            {
+                let pred = &mut *slot;
+                pred.op = op;
+                pred.vals = value;
+            }
+            Self {
+                slots,
+                saved,
+                values,
+            }
+        }
+    }
+
+    pub(crate) fn set(&mut self, lo: i32, hi: i32) {
+        for (value, bound) in self.values.into_iter().zip([lo, hi]) {
+            unsafe { (*value).v.i = i64::from(bound) };
+        }
+    }
+}
+
+impl Drop for DateBounds {
+    fn drop(&mut self) {
+        for (slot, pred) in self.slots.into_iter().zip(self.saved) {
+            unsafe { slot.write(pred) };
+        }
+    }
+}

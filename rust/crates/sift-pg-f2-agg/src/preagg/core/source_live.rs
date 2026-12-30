@@ -69,7 +69,7 @@ pub(crate) unsafe fn cd_granule_digest(
         pp_preagg_cd_granule_digest(
             patch.cast(),
             inputs.cast(),
-            store.cast_mut().cast(),
+            store.cast_mut(),
             ptr::addr_of_mut!(d).cast(),
             bloom,
         )

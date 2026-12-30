@@ -34,7 +34,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 #[inline]
 unsafe fn fail_corrupt(msg: &core::ffi::CStr, err: *mut SiftErrBuf) {
-    let _ = unsafe { sift_fail_corrupt(msg.as_ptr().cast_mut().cast(), err) };
+    let _ = unsafe { sift_fail_corrupt(msg.as_ptr().cast_mut(), err) };
 }
 use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
 use sift_f2_agg::two_preagg::fold_engine::{

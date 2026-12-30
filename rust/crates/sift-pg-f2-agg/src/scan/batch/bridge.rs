@@ -324,17 +324,11 @@ pub(super) unsafe fn load_run_zones(
         let nb = s.quals.nbounds.max(0) as usize;
         r.zones = host_alloc_in(owner, nb.max(1) * size_of::<*mut SiftZone>(), 8, true).cast();
         for (b, slot) in opt_slice_mut(r.zones, nb).iter_mut().enumerate() {
-            let mut zout = ptr::null_mut();
-            call_eb(|eb| {
-                sift_r3_rs_f2agg_zones(s.c.cast(), r.part.cast(), s.bound_leaf[b], &mut zout, &mut *eb);
-            })?;
+            let zout = sift_r3_rs_f2agg_zones(&*s.c, &*r.part, s.bound_leaf[b])?;
             *slot = zout.cast();
         }
         if s.sip_leaf >= 0 {
-            let mut zout = ptr::null_mut();
-            call_eb(|eb| {
-                sift_r3_rs_f2agg_zones(s.c.cast(), r.part.cast(), s.sip_leaf, &mut zout, &mut *eb);
-            })?;
+            let zout = sift_r3_rs_f2agg_zones(&*s.c, &*r.part, s.sip_leaf)?;
             r.sip_zones = zout.cast();
         }
         Ok(())
@@ -477,7 +471,12 @@ unsafe fn leaves_of(s: &mut CF2Src, r: &CSiftColRelPrefix, f: &CSiftF2Rel) {
     unsafe {
         let schema = &*r.schema;
         let defs = opt_slice(schema.cols, schema.ncols.max(0) as usize);
-        let first_at = |a: i16| opt_slice(r.first, (a as usize) + 1).last().copied().unwrap_or(0);
+        let first_at = |a: i16| {
+            opt_slice(r.first, (a as usize) + 1)
+                .last()
+                .copied()
+                .unwrap_or(0)
+        };
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             let ic = &s.in_r.col[i];
             let first_leaf = first_at(ic.attno);
@@ -650,9 +649,7 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
                 let (qcx, snap) = call_eb(|e| pg_estate_info(estate, &mut *e))?;
                 let cx =
                     call_eb(|e| sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), e))?;
-                let mut c_ptr = ptr::null_mut();
-                call_eb(|e| sift_r3_rs_f2agg_begin(cx, snap, in_r.indexoid, &mut c_ptr, e))?;
-                let c = c_ptr.cast::<CF2AggCtx>();
+                let c = sift_r3_rs_f2agg_begin(cx, snap, in_r.indexoid)?;
                 if let Some(par) = in_r.par.cast::<CSiftSourceParState>().as_ref() {
                     let _old_mcxt = PgMcxtGuard::switch(cx);
                     (&mut *c).staged_px =

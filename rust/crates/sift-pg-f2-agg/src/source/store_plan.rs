@@ -72,8 +72,8 @@ unsafe fn f2as_excl_add_part_units(
         sift_f2as_pg_phase(12);
         if scan::sift_pg_f2scan_par_part_ref_set_entry(
             rp.cast(),
-            e.cast_mut().cast(),
-            tv.cast_mut().cast(),
+            crate::common::host_arg(e),
+            crate::common::host_arg(tv),
             version,
             err,
         ) != SiftStatus::Ok
@@ -96,7 +96,7 @@ unsafe fn f2as_excl_add_part_units(
             let mut pr_ptr3: *mut u8 = core::ptr::null_mut();
             if scan::sift_pg_f2scan_f2_scan_pin(
                 o.rel.cast(),
-                d.cast_mut().cast(),
+                d.cast_mut(),
                 scan.store.cast(),
                 (&raw mut pr_ptr3).cast(),
                 false,
@@ -306,8 +306,11 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
         }
         view = scan.view;
         let cdview = scan.delta;
-        if scan::sift_pg_f2scan_col_delta_scan_set_view(cdview.cast(), view.cast_mut().cast(), err)
-            != SiftStatus::Ok
+        if scan::sift_pg_f2scan_col_delta_scan_set_view(
+            cdview.cast(),
+            crate::common::host_arg(view),
+            err,
+        ) != SiftStatus::Ok
         {
             return;
         }
@@ -372,7 +375,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                             let mut cr_oid0: u32 = Default::default();
                             if scan::sift_pg_f2scan_par_cdview_append(
                                 (&raw mut shared).cast(),
-                                (tv.cast_mut()).cast(),
+                                crate::common::host_arg(tv),
                                 &raw mut cr_oid0,
                                 err,
                             ) != SiftStatus::Ok
@@ -409,7 +412,7 @@ pub unsafe fn sift_r3_pg_store_par_stream(
         if scan::sift_pg_f2scan_f2_stream_parts(
             o.rel.cast(),
             o.snap.cast(),
-            emit.cast_mut().cast(),
+            emit.cast_mut(),
             arg.cast(),
             cbs[6].cast(),
             s.cast(),
@@ -500,14 +503,14 @@ unsafe fn f2as_excl_key_of_op(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let (_, vr) = expr::read_node_info(var_n.cast_mut().cast(), err);
+        let (_, vr) = expr::read_node_info(crate::common::host_arg(var_n), err);
         let attno = vr.attribute as i16;
         sift_pg_base::guard::opt_slice_mut(out_sk.cast::<u8>(), size_of::<CScanKeyData>()).fill(0);
         let sk = &mut *out_sk;
         sk.sk_flags = flags;
         sk.sk_attno = attno;
         sk.sk_collation = collid;
-        let (_, or) = expr::read_node_info(operand.cast_mut().cast(), err);
+        let (_, or) = expr::read_node_info(crate::common::host_arg(operand), err);
         if or.kind == 4 {
             sk.sk_argument = or.datum as usize;
             if or.is_null {
@@ -526,7 +529,7 @@ unsafe fn f2as_excl_key_of_op(
             let _ = sift_f2as_private_strategy(&mut pr, err);
             let mut er = expr::F2AsTypeOid {
                 kind: 1,
-                node: operand.cast_mut().cast(),
+                node: crate::common::host_arg(operand),
                 ..Default::default()
             };
             let _ = sift_f2as_type_oid(&mut er, err);
@@ -557,7 +560,7 @@ pub unsafe fn sift_r3_pg_store_key_preds(
         let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftStoreQuals>()).fill(0);
         let out_r = &mut *out;
-        out_r.keys = keys.cast_mut().cast();
+        out_r.keys = crate::common::host_arg(keys);
         out_r.nkeys = nkeys;
         out_r.cx = cx.cast();
         f2as_excl_fill_preds(rel, store, out_r, err);

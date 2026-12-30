@@ -29,7 +29,7 @@ unsafe fn jmember_single_key(spec: *const CSiftAggSpec, jmember: c_int) -> Optio
     unsafe {
         let mp = sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(
             jmember,
-            spec.cast_mut().cast(),
+            crate::common::host_arg(spec),
         )
         .query();
         let path = mp.arg0;

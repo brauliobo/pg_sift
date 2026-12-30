@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         ei.call(ptr::null_mut());
         let mc = leaf::primitives::MemAllocsetCreate::new(
             ei.arg0.cast(),
-            (c"sift agg scope rows".as_ptr().cast_mut()).cast(),
+            crate::common::host_arg(c"sift agg scope rows".as_ptr()),
         )
         .query();
         st.query_cx = ei.arg0.cast();
@@ -309,9 +309,9 @@ pub unsafe extern "C" fn sift_rs_scope_exec(
         } else {
             let mut es = leaf::custom_scan::ExecScan::new(node.cast());
             es.arg1 = if st.from_summary {
-                (scope_next_cb as *const () as usize as *mut u8).cast()
+                crate::common::host_arg(scope_next_cb as *const ())
             } else {
-                (join_next_cb as *const () as usize as *mut u8).cast()
+                crate::common::host_arg(join_next_cb as *const ())
             };
 
             sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |err| es.call(err));
@@ -438,9 +438,9 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
 
         rn.call(ptr::null_mut());
         let label = if sp.is_table && sp.summary_oid == 0 {
-            c"Table".as_ptr().cast_mut().cast()
+            c"Table".as_ptr().cast_mut()
         } else {
-            c"Index".as_ptr().cast_mut().cast()
+            c"Index".as_ptr().cast_mut()
         };
         let value = rn.arg0;
 
@@ -450,13 +450,13 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
             let _ei = leaf::custom_scan::ExplainPropertyInteger::new(
                 i64::from(nsc),
                 es.cast(),
-                (c"Partitions Considered".as_ptr().cast_mut()).cast(),
+                crate::common::host_arg(c"Partitions Considered".as_ptr()),
             )
             .query();
         }
         if !st.rel.is_null() {
             let _sh = leaf::custom_scan::AggScopeShow::new(
-                ((&raw const show).cast_mut()).cast(),
+                crate::common::host_arg(&raw const show),
                 m.arg6.cast(),
                 ancestors.cast(),
                 es.cast(),
@@ -474,23 +474,23 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
         } else {
             c"Join"
         };
-        let label = c"Scope Source".as_ptr().cast_mut().cast();
-        let value = src_s.as_ptr().cast_mut().cast();
+        let label = c"Scope Source".as_ptr().cast_mut();
+        let value = src_s.as_ptr().cast_mut();
 
         leaf::custom_scan::explain_property_text(es.cast(), label, value, ptr::null_mut());
         if st.started && st.from_summary && !sp.topk {
-            let label = c"Summary Coverage".as_ptr().cast_mut().cast();
+            let label = c"Summary Coverage".as_ptr().cast_mut();
             let value = if st.mode == SIFT_SERVE_DELTA_CUBE {
-                c"Corrected with changes".as_ptr().cast_mut().cast()
+                c"Corrected with changes".as_ptr().cast_mut()
             } else {
-                c"Current".as_ptr().cast_mut().cast()
+                c"Current".as_ptr().cast_mut()
             };
 
             leaf::custom_scan::explain_property_text(es.cast(), label, value, ptr::null_mut());
             let _eu = leaf::custom_scan::ExplainPropertyUinteger::new(
                 st.keys_read,
                 es.cast(),
-                (c"Stored Summaries Read".as_ptr().cast_mut()).cast(),
+                crate::common::host_arg(c"Stored Summaries Read".as_ptr()),
             )
             .query();
         }
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn sift_rs_scope_explain(
             let _eu = leaf::custom_scan::ExplainPropertyUinteger::new(
                 st.heap_fetches,
                 es.cast(),
-                (c"Heap Fetches".as_ptr().cast_mut()).cast(),
+                crate::common::host_arg(c"Heap Fetches".as_ptr()),
             )
             .query();
         }

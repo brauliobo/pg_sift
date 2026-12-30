@@ -618,7 +618,7 @@ unsafe fn single_key_member_bytes(
     unsafe {
         let mp = sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(
             jmember,
-            spec.cast_mut().cast(),
+            crate::common::host_arg(spec),
         )
         .query();
         let path = mp.arg0;
@@ -797,7 +797,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         };
         let mut td = sift_pg_f2_storage::storage::leaf::primitives::CstringToText::new(
             key_bytes.len() as c_int,
-            key_bytes.as_ptr().cast_mut().cast(),
+            crate::common::host_arg(key_bytes.as_ptr()),
         );
         if td.call(&mut err) != sift_abi::SiftStatus::Ok || err_failed(&err) {
             return ptr::null();

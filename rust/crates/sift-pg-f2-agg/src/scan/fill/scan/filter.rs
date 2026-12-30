@@ -65,7 +65,7 @@ unsafe fn pred_zone_all_true(
         let mut matched = false;
         sift_pg_base::pg::error::pg_try(|eb| {
             leaf::preaggregate::leaf_zone(
-                batch.as_ptr().cast_mut().cast(),
+                crate::common::host_arg(batch.as_ptr()),
                 ptr::addr_of_mut!(z).cast(),
                 ptr::addr_of_mut!(nrows),
                 leaf,
@@ -744,7 +744,7 @@ pub(crate) unsafe fn cut_equi_filter_impl(s: *mut CAggScan, n: c_int) -> Result<
             let mut cnt = 0;
             pg_try(|eb| {
                 leaf::preaggregate::star_probe(
-                    p.dim[d].cast_mut().cast(),
+                    crate::common::host_arg(p.dim[d]),
                     ptr::addr_of_mut!(pr).cast(),
                     p.r#match.cast(),
                     &mut cnt,

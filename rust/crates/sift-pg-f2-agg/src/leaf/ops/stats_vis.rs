@@ -45,14 +45,17 @@ pub(crate) unsafe fn sift_f2e_pg_vis_set_sparse(m: *mut c_void, sparse: bool) {
 
 pub(crate) unsafe fn sift_f2e_pg_vis_part_settled(v: *const c_void, d: *const c_void) -> bool {
     let a = unsafe {
-        leaf::preaggregate::VisPartInsertsSettled::new(v.cast_mut().cast(), d.cast_mut().cast())
-            .query()
+        leaf::preaggregate::VisPartInsertsSettled::new(
+            crate::common::host_arg(v),
+            crate::common::host_arg(d),
+        )
+        .query()
     };
     a.flag0
 }
 
 pub(crate) unsafe fn sift_f2e_pg_vis_vet_heap(v: *const c_void) -> *mut c_void {
-    let a = unsafe { leaf::preaggregate::Heap::new(v.cast_mut()).query() };
+    let a = unsafe { leaf::preaggregate::Heap::new(crate::common::host_arg(v)).query() };
     a.arg0
 }
 
@@ -60,7 +63,7 @@ pub(crate) unsafe fn sift_f2e_pg_vis_part(
     m: *mut c_void,
     d: *const c_void,
 ) -> Result<(), SiftError> {
-    let mut a = leaf::preaggregate::VisF2Desc::new(m.cast(), d.cast_mut().cast());
+    let mut a = leaf::preaggregate::VisF2Desc::new(m.cast(), crate::common::host_arg(d));
     pg_try(|eb| unsafe { a.call(eb) })
 }
 
@@ -224,13 +227,8 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_combine_acc(
     acc: *const CAggAcc,
 ) {
     let _a = unsafe {
-        leaf::preaggregate::AggAccCombine::new(
-            j,
-            spec.cast_mut(),
-            group.cast(),
-            acc.cast_mut().cast(),
-        )
-        .query()
+        leaf::preaggregate::AggAccCombine::new(j, spec.cast_mut(), group.cast(), acc.cast_mut())
+            .query()
     };
 }
 
@@ -326,7 +324,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_read_inline_only(
 pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(
     plan: *const sift_abi::handles::Plan,
 ) -> CSynPlanInfo {
-    let a = unsafe { leaf::preaggregate::Partitions::new(plan.cast_mut().cast()).query() };
+    let a = unsafe { leaf::preaggregate::Partitions::new(crate::common::host_arg(plan)).query() };
     let nparts = a.index0;
     let pls: *const CSiftPlanPartList = a.arg1.cast();
     let total: u32 = unsafe { opt_slice(pls, nparts.max(0) as usize) }

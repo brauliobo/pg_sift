@@ -1,6 +1,6 @@
 use super::bridge::{
-    CF2AggGran, CSiftF2TimeWin, F2ScanQuals, eval_entry_meets_keys, eval_new_impl,
-    eval_part_meets_keys, eval_ruled_out, eval_slab_wanted,
+    CF2AggGran, F2ScanQuals, eval_entry_meets_keys, eval_new_impl, eval_part_meets_keys,
+    eval_ruled_out, eval_slab_wanted,
 };
 pub(super) use super::topn_abi::{
     CSiftAggTopNDevice, CSiftGpuCand, CSiftTopNSchedTok, CSiftTournOps, CSiftTournStats,
@@ -119,27 +119,18 @@ const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 
     }
 }
 unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry) -> Result<u32, SiftError> {
-    let both = CSiftF2TimeWin {
-        use_col: [true, true],
+    let both = sift_pg_table::types::CF2TimeWin {
+        ruse: [true, true],
         _pad: [0; 6],
         lo: [0; 2],
         hi: [0; 2],
     };
-    let mut clean = CSiftF2TimeWin::default();
-    call_eb(|eb| unsafe {
-        sift_r3_rs_f2agg_time_window(
-            s.c.cast(),
-            e,
-            ptr::addr_of!(both).cast(),
-            ptr::addr_of_mut!(clean).cast(),
-            &mut *eb,
-        );
-    })?;
-    Ok((if clean.use_col[0] {
+    let clean = unsafe { sift_r3_rs_f2agg_time_window(&*s.c, e, &both)? };
+    Ok((if clean.ruse[0] {
         SIFT_PART_FLAG_HAS_TIME0
     } else {
         0
-    }) | (if clean.use_col[1] {
+    }) | (if clean.ruse[1] {
         SIFT_PART_FLAG_HAS_TIME1
     } else {
         0
@@ -198,10 +189,7 @@ pub(super) unsafe fn pending(
         let pd_head = plan
             .tail(pi)
             .map_or(sift_abi::pg::INVALID_BLOCK_NUMBER, |t| t.pd_head);
-        let mut px = ptr::null();
-        call_eb(|eb| {
-            sift_r3_rs_f2agg_pending(s.c.cast(), part_entry.part_id, pd_head, &mut px, &mut *eb)
-        })?;
+        let px = sift_r3_rs_f2agg_pending(&*s.c, part_entry.part_id, pd_head)?;
         Ok(px)
     }
 }
@@ -219,31 +207,22 @@ pub(super) unsafe fn part_of(s: &mut TopSrc, pi: u32, pj: u32) -> Result<*mut To
             return Ok(&raw mut s.current);
         };
         let _old_mcxt = PgMcxtGuard::switch(s.pcx);
-        let mut part_out = ptr::null_mut();
-        pg_try(|eb| {
-            sift_r3_rs_f2agg_part_open(
-                s.c.cast(), ptr::from_ref(part_e), ptr::from_ref(part_d), s.px, &mut part_out, eb,
-            )
-        })?;
-        s.current.part = part_out.cast();
+        s.current.part =
+            sift_r3_rs_f2agg_part_open(s.c, ptr::from_ref(part_e), ptr::from_ref(part_d), s.px)?;
         for k in 0..(s.spec.nkeys.min(2).max(0) as usize) {
-            let mut zout = ptr::null_mut();
-            call_eb(|eb| {
-                sift_r3_rs_f2agg_zones(
-                    s.c.cast(), s.current.part.cast(), s.key_leaf[k], &mut zout, &mut *eb,
-                );
-            })?;
+            let zout = sift_r3_rs_f2agg_zones(&*s.c, &*s.current.part, s.key_leaf[k])?;
             s.current.keyz[k] = zout.cast();
         }
         let ev = &*s.ev;
-        for (b, &leaf) in ev.bound_leaf[..ev.quals.nbounds.max(0) as usize].iter().enumerate() {
-            let mut zout = ptr::null_mut();
-            call_eb(|eb| {
-                sift_r3_rs_f2agg_zones(s.c.cast(), s.current.part.cast(), leaf, &mut zout, &mut *eb);
-            })?;
+        for (b, &leaf) in ev.bound_leaf[..ev.quals.nbounds.max(0) as usize]
+            .iter()
+            .enumerate()
+        {
+            let zout = sift_r3_rs_f2agg_zones(&*s.c, &*s.current.part, leaf)?;
             s.current.boundz[b] = zout.cast();
         }
-        let f = &*c.f;
+        let ctx = &*s.c;
+        let f = &*ctx.f;
         s.current.r#match = if f.nkey > 0 && c_int::from(f.key_cols[0]) == s.key_leaf[0] {
             let sf = u32::from(f.spec.sort_flags[0]);
             order_match(
@@ -268,7 +247,7 @@ pub(super) unsafe fn part_close(
         let st = &mut *stats;
         st.source_bytes = st.source_bytes.max(s.metadata + pcx_sz);
         st.source_live = st.source_live.max(cx_sz);
-        let res = call_eb(|eb| sift_r3_rs_f2agg_part_close(s.current.part.cast(), &mut *eb));
+        let res = sift_r3_rs_f2agg_part_close(s.current.part);
         s.current.part = ptr::null_mut();
         res
     }
@@ -277,7 +256,12 @@ pub(super) unsafe fn part_close(
 unsafe fn tourn_run(t: *mut c_void, src: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::pg::error::pg_try(|eb| {
-            leaf::preaggregate::tourn_run(t, ptr::addr_of!(TOP_OPS).cast_mut().cast(), src, eb)
+            leaf::preaggregate::tourn_run(
+                t,
+                crate::common::host_arg(ptr::addr_of!(TOP_OPS)),
+                src,
+                eb,
+            )
         })
     }
 }
@@ -294,8 +278,8 @@ pub(super) unsafe fn tourn_push(
     sift_pg_base::pg::error::pg_try(|eb| unsafe {
         leaf::preaggregate::tourn_push(
             t,
-            k0.cast_mut().cast(),
-            k1.cast_mut().cast(),
+            crate::common::host_arg(k0),
+            crate::common::host_arg(k1),
             slot,
             g,
             idx,
@@ -382,12 +366,7 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
                     s.px = pending(s, part.slot as usize)?;
                     let _ = part_of(s, part.slot, part.idx)?;
                 }
-                call_eb(|eb| {
-                    sift_r3_rs_f2agg_granule(
-                        s.c.cast(), s.current.part.cast_const().cast(), cr.granule,
-                        ptr::null(), 0, &raw mut g, &mut *eb,
-                    );
-                })?;
+                g = sift_r3_rs_f2agg_granule(&mut *s.c, s.current.part, cr.granule, &[])?;
                 at = Some(cr);
             }
             let row = CSiftTopNWinRow {
@@ -400,7 +379,12 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
             };
             let mut offered = false;
             pg_try(|eb| {
-                leaf::preaggregate::tourn_offer(t, (&raw const row).cast_mut().cast(), &mut offered, eb)
+                leaf::preaggregate::tourn_offer(
+                    t,
+                    crate::common::host_arg((&raw const row)),
+                    &mut offered,
+                    eb,
+                )
             })?;
         }
         pg_try(|eb| sift_host_pg_mcxt_reset(s.pcx, eb))?;
@@ -435,8 +419,10 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                         } else {
                             pg_try(|e| {
                                 leaf::preaggregate::part_tail_read(
-                                    c_index.cast(), ptr::from_ref(part_e).cast_mut().cast(),
-                                    (&raw mut tv_local).cast(), e,
+                                    c_index.cast(),
+                                    crate::common::host_arg(ptr::from_ref(part_e)),
+                                    (&raw mut tv_local).cast(),
+                                    e,
                                 )
                             })?;
                             ptr::addr_of!(tv_local)
@@ -458,13 +444,9 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                         if i > 0 && i % (s.partition_page as usize) == 0 {
                             tourn_run(t, src)?;
                         }
-                        let mut meets_t = false;
+
                         let ev_win = ptr::from_ref(&(&*s.ev).win);
-                        call_eb(|eb| {
-                            sift_r3_rs_f2agg_entry_meets_time(
-                                s.c.cast(), e, ev_win.cast(), &mut meets_t, &mut *eb,
-                            );
-                        })?;
+                        let meets_t = sift_r3_rs_f2agg_entry_meets_time(&*s.c, e, ev_win.cast())?;
                         if !eval_entry_meets_keys(s.ev, e) || !meets_t {
                             (&mut *s.ev).skips.partitions += 1;
                             continue;
@@ -533,12 +515,12 @@ pub(super) unsafe fn expand_partition(
             let j = ju as u32;
             let mut meets_t = false;
             if !sift_store_gen_skipped(s.dev.skip, s.dev.nskip, d.part_gen) {
-                call_eb(|eb| {
-                    sift_r3_rs_f2agg_part_meets_time(
-                        s.c.cast(), e, ptr::from_ref(d).cast_mut(), ev_win.cast(), &mut meets_t,
-                        &mut *eb,
-                    );
-                })?;
+                meets_t = sift_r3_rs_f2agg_part_meets_time(
+                    &*s.c,
+                    e,
+                    ptr::from_ref(d).cast_mut(),
+                    ev_win.cast(),
+                )?;
             }
             if !meets_t || !eval_part_meets_keys(s.ev, ptr::from_ref(d)) {
                 (&mut *s.ev).skips.parts += 1;
@@ -601,9 +583,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                     let s = &mut *s_ptr;
                     s.cx = cx;
                     s.spec = *spec_r;
-                    let mut c_ptr = ptr::null_mut();
-                    call_eb(|e| sift_r3_rs_f2agg_begin(cx, snap, spec_r.indexoid, &mut c_ptr, e))?;
-                    s.c = c_ptr.cast();
+                    s.c = sift_r3_rs_f2agg_begin(cx, snap, spec_r.indexoid)?;
                     s.metadata = mcxt_allocated(cx);
                     s.gcx = call_eb(|e| {
                         sift_f2agg_mcxt_create(cx, c"sift f2 agg topn granule".as_ptr(), e)

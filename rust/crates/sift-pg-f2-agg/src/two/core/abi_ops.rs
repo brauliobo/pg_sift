@@ -852,7 +852,7 @@ pub unsafe fn call_elem_live_subtract(
             err,
         );
         if !inputs.is_null() && ctx.pb.stored.as_ref().is_none_or(|st| inputs != st.inputs) {
-            crate::preagg::core::host::pg_bms_free(inputs.cast_mut().cast());
+            crate::preagg::core::host::pg_bms_free(inputs.cast_mut());
         }
         !crate::common::err_failed(err) && sub_ok
     }

@@ -71,7 +71,7 @@ unsafe fn f2as_excl_part_vis(
             let mut por_ptr3: *mut u8 = core::ptr::null_mut();
             if scan::sift_pg_f2scan_f2_view_part_open(
                 h.rel.cast(),
-                ((&raw const *d).cast_mut()).cast(),
+                crate::common::host_arg(&raw const *d),
                 Default::default(),
                 (&raw mut por_ptr3).cast(),
                 false,
@@ -304,8 +304,8 @@ pub unsafe fn sift_r3_pg_host_base_build(
 
                 if !h.filter.is_null() {
                     let mut sel = expr::F2AsSelectEntry {
-                        entry: e.cast_mut().cast(),
-                        view: tv.cast_mut().cast(),
+                        entry: crate::common::host_arg(e),
+                        view: crate::common::host_arg(tv),
                         keys: keys.as_mut_ptr().cast(),
                         time: time.as_mut_ptr().cast(),
                         window: win.as_mut_ptr().cast(),
@@ -324,7 +324,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
                     let lp = ptr::from_ref(lp_ref);
                     if !h.filter.is_null() {
                         let matches = expr::part_matches(
-                            lp.cast_mut().cast(),
+                            crate::common::host_arg(lp),
                             keys.as_mut_ptr().cast(),
                             win.as_mut_ptr().cast(),
                             err,
@@ -384,9 +384,9 @@ pub unsafe fn sift_r3_pg_host_base_build(
                         let mut br_value1: u64 = h.preagg_inputs;
                         if scan::sift_pg_f2scan_col_delta_part_att_bloom(
                             h.rel.cast(),
-                            e.cast_mut().cast(),
-                            tv.cast_mut().cast(),
-                            lp.cast_mut().cast(),
+                            crate::common::host_arg(e),
+                            crate::common::host_arg(tv),
+                            crate::common::host_arg(lp),
                             vis.as_mut_ptr().cast(),
                             Default::default(),
                             mver,
@@ -625,7 +625,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
                 || !sift_proj_preds_decidable(h.preds.cast(), h.npreds, s.row);
             if pass {
                 let mut cr = expr::F2AsRow {
-                    callback: (s.fn_cb.cast_mut()).cast(),
+                    callback: crate::common::host_arg(s.fn_cb),
                     context: (s.arg).cast(),
                     tid: tid,
                     row: (s.row).cast(),

@@ -23,6 +23,7 @@ use super::source::{
     stored_residual_inner,
 };
 use super::stored_live::{fill_live_checks, fold_derived};
+use crate::common::DateBounds;
 use crate::common::{call_eb, host_free_ptr, sift_host_pg_mcxt_reset};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
@@ -37,7 +38,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE};
 use sift_abi::handles::{ScanKeyData, SiftColSchema, SiftScopeRouter};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_precheck_reason};
@@ -51,7 +51,7 @@ use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 use sift_pg_f2_storage::storage::l0::ops::stage_exports::sift_stage_has_pending;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValue};
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
 use sift_pg_f2_storage::storage::part::vis::{
     sift_rs_part_inserts_visible, sift_vis_part_class, sift_vis_snap_xmin,
@@ -432,25 +432,10 @@ unsafe fn row_try_combine_month_day(
             mr
         };
         let preds = or.preds.cast_mut();
-        let orig_lo = *preds.add(lo_idx as usize);
-        let orig_hi = *preds.add(hi_idx as usize);
-        let mut tmp_lo = SiftColValue {
-            v: SiftColValUnion { i: 0 },
-            len: 0,
-            lo: 0,
-            isnull: false,
-            overflow: false,
-            xp: ptr::null(),
-            xplen: 0,
-            tag: 0,
-        };
+        let mut tmp_lo: SiftColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut tmp_hi = tmp_lo;
-        let tmp_lo_p = ptr::addr_of_mut!(tmp_lo);
-        let tmp_hi_p = ptr::addr_of_mut!(tmp_hi);
-        (*preds.add(lo_idx as usize)).op = SIFT_COL_CMP_GE;
-        (*preds.add(lo_idx as usize)).vals = tmp_lo_p.cast_const();
-        (*preds.add(hi_idx as usize)).op = SIFT_COL_CMP_LE;
-        (*preds.add(hi_idx as usize)).vals = tmp_hi_p.cast_const();
+        let mut bounds =
+            DateBounds::install(preds, [lo_idx, hi_idx], [&raw mut tmp_lo, &raw mut tmp_hi]);
         let run = (|| -> Result<bool, SiftError> {
             let mut ok = true;
             if fold_month_now {
@@ -471,8 +456,7 @@ unsafe fn row_try_combine_month_day(
                     month_offer.gd = ptr::null();
                     month_offer.phys = ptr::null();
                 }
-                (*tmp_lo_p).v.i = i64::from(split.interior_lo);
-                (*tmp_hi_p).v.i = i64::from(split.interior_hi);
+                bounds.set(split.interior_lo, split.interior_hi);
                 core::mem::swap(&mut par.stored, &mut par.month_stored);
                 par.pb.bound = false;
                 par.pb_alt.bound = false;
@@ -495,15 +479,13 @@ unsafe fn row_try_combine_month_day(
                 if !ok {
                     break;
                 }
-                (*tmp_lo_p).v.i = i64::from(split.boundary[i].lo);
-                (*tmp_hi_p).v.i = i64::from(split.boundary[i].hi);
+                bounds.set(split.boundary[i].lo, split.boundary[i].hi);
                 let slot = derived_payload_slot(&*day_rec, or.g);
                 ok = fold_derived(pa, day_rec, o, slot, ptr::null(), 0, 1)?;
             }
             Ok(ok)
         })();
-        *preds.add(lo_idx as usize) = orig_lo;
-        *preds.add(hi_idx as usize) = orig_hi;
+        drop(bounds);
         run
     }
 }

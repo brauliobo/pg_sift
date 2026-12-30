@@ -152,7 +152,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
         sr.binding = full;
         let mut gr = crate::leaf::pg_req::expr::F2AsQuarantineGuard {
             relation: sr.index.cast(),
-            callback: (ensure_ledger_cb as *const ()).cast_mut().cast(),
+            callback: crate::common::host_arg(ensure_ledger_cb as *const ()),
             state: stored.cast(),
             message: c"could not be opened during execution"
                 .as_ptr()

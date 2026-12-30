@@ -93,7 +93,7 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
                 strict: true,
                 force: false,
                 relation: ctx.index.cast(),
-                base: ctx.base.cast_mut().cast(),
+                base: ctx.base.cast_mut(),
                 ledger: (&raw mut ledger).cast(),
                 ..Default::default()
             };
@@ -105,7 +105,7 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
                 } else {
                     let mut ur = expr::F2AsNoteUnusable {
                         relation: ctx.index.cast(),
-                        base: ctx.base.cast_mut().cast(),
+                        base: ctx.base.cast_mut(),
                         reason: (&raw mut ledger).cast(),
                     };
                     let _ = sift_f2as_note_unusable(&mut ur, eb);
@@ -134,7 +134,7 @@ pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut c_void) {
             strict: false,
             force: false,
             relation: c.index.cast(),
-            base: c.base.cast_mut().cast(),
+            base: c.base.cast_mut(),
             ledger: c.ledger.cast(),
             ..Default::default()
         };
@@ -146,7 +146,7 @@ unsafe fn f2_rel_index_list(
     rel: *const sift_abi::HostRel,
     err: &mut SiftErrBuf,
 ) -> *mut sift_abi::PgList {
-    let (st, rr) = unsafe { expr::read_rel_info(rel.cast_mut().cast(), err) };
+    let (st, rr) = unsafe { expr::read_rel_info(rel.cast_mut(), err) };
     if st == SiftStatus::Ok {
         rr.indexes.cast()
     } else {
@@ -214,7 +214,7 @@ pub unsafe fn sift_r3_pg_proj_am_base_index(
             return ptr::null_mut();
         }
         let (status, br_fields) = f2_rel_fields(base.cast(), false, err);
-        let (st, rr) = expr::read_rel_info(rel.cast_mut().cast(), err);
+        let (st, rr) = expr::read_rel_info(rel.cast_mut(), err);
         if status != SiftStatus::Ok || st != SiftStatus::Ok {
             return ptr::null_mut();
         }
@@ -243,7 +243,7 @@ unsafe fn proj_quar_guard(
         relation: idx.cast(),
         callback: callback.cast(),
         state: ctx.cast(),
-        message: why.as_ptr().cast_mut().cast(),
+        message: why.as_ptr().cast_mut(),
         ..Default::default()
     };
     unsafe { sift_f2as_quarantine_guard(&mut gr, err) == SiftStatus::Ok && gr.allowed }
@@ -274,8 +274,8 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
         }
         let mut psr = expr::F2AsDerivedSpec {
             relation: idx.cast(),
-            base: base.cast_mut().cast(),
-            spec: cols.cast_mut().cast(),
+            base: base.cast_mut(),
+            spec: crate::common::host_arg(cols),
             options: spec.cast(),
             ..Default::default()
         };
@@ -675,7 +675,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         let qr_p = f2_cat_name(3, table, 0, ptr::null_mut(), err);
         let tq = sift_pg_base::cstr::cstr_lossy(qr_p.cast::<c_char>());
         let base_clause = if !base.is_null() {
-            let ql_p = f2_cat_name(4, 0, 0, base.cast_mut().cast(), err);
+            let ql_p = f2_cat_name(4, 0, 0, crate::common::host_arg(base), err);
             format!(
                 ", base = {}",
                 sift_pg_base::cstr::cstr_lossy(ql_p.cast::<c_char>())
@@ -690,7 +690,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         let mut adv = expr::F2AsAdvice {
             relid: table,
             rows: relr.rows as i64,
-            reason: ddl.as_ptr().cast_mut().cast(),
+            reason: crate::common::host_arg(ddl.as_ptr()),
         };
         let _ = sift_f2as_advice(&mut adv, err);
     }

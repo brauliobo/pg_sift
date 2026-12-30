@@ -1,7 +1,4 @@
-use crate::common::{
-    call_eb, finish_out, host_alloc_in, result_to_status, sift_f2e_pg_pdel_idx_has,
-    sift_host_pg_mcxt_delete,
-};
+use crate::common::{call_eb, host_alloc_in, sift_f2e_pg_pdel_idx_has, sift_host_pg_mcxt_delete};
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::leaf::pg::{
     CF2AggGran, CF2AggGranState, CSiftTidIndexEntry, SIFT_COL_TID_IDX, cd_patch_iter_empty,
@@ -20,10 +17,10 @@ use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::live_rows_mask;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -165,9 +162,8 @@ unsafe fn read_view_of(
             sift_f2as_pg_gran_read(v, col, 7, ptr::null_mut(), ptr::null_mut(), 0, eb)
         })?;
         let nu = n.max(0) as usize;
-        let alloc_n = |sz: usize, align: usize| {
-            host_alloc_in(ptr::null_mut(), nu.max(1) * sz, align, false)
-        };
+        let alloc_n =
+            |sz: usize, align: usize| host_alloc_in(ptr::null_mut(), nu.max(1) * sz, align, false);
         let nl = alloc_n(1, 1).cast::<bool>();
         let tg = alloc_n(1, 1).cast::<u8>();
         cv.kind = if d.store == SIFT_COLS_INT {
@@ -213,16 +209,17 @@ unsafe fn read_view_of(
         Ok(cv)
     }
 }
-unsafe fn time_window_impl(
+pub(crate) unsafe fn sift_r3_rs_f2agg_time_window(
     ctx: &CF2AggCtx,
     e: *const CSiftPartitionEntry,
     w: *const CF2TimeWin,
-    out: *mut CF2TimeWin,
-) -> Result<(), SiftError> {
+) -> Result<CF2TimeWin, SiftError> {
     unsafe {
         let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
         if tv.is_null() {
-            sift_rs_f2_time_window_clean(ctx.index, e.cast(), w, out)
+            let mut out = CF2TimeWin::default();
+            sift_rs_f2_time_window_clean(ctx.index, e.cast(), w, &mut out)?;
+            Ok(out)
         } else {
             let tvr = &*tv;
             let flags = if tvr.has_col_delta {
@@ -230,19 +227,18 @@ unsafe fn time_window_impl(
             } else {
                 0
             };
-            *out = sift_f2_time_window_clean_flags(flags, w);
-            Ok(())
+            Ok(sift_f2_time_window_clean_flags(flags, w))
         }
     }
 }
-unsafe fn granule_begin_impl(
+pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
     ctx: &mut CF2AggCtx,
-    p: *const c_void,
+    p: *const CF2AggPart,
     g: u32,
     st: &mut CF2AggGranState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let agg_part = &*p.cast::<CF2AggPart>();
+        let agg_part = &*p;
         let schema = &*ctx.schema.cast::<CSiftColSchema>();
         let d = &*agg_part.d;
         let part = agg_part.part.cast::<CSiftPart>();
@@ -263,7 +259,7 @@ unsafe fn granule_begin_impl(
         } else {
             false
         };
-        st.p = p;
+        st.p = p.cast();
         st.g = g;
         st.gm = gm;
         call_eb(|eb| {
@@ -310,7 +306,7 @@ unsafe fn granule_begin_impl(
         Ok(())
     }
 }
-unsafe fn granule_tids_rows_impl(
+pub(crate) unsafe fn sift_r3_rs_f2agg_granule_tids_rows(
     ctx: &CF2AggCtx,
     st: &mut CF2AggGranState,
     rows: *const u16,
@@ -345,16 +341,15 @@ unsafe fn granule_tids_rows_impl(
         }
     }
 }
-unsafe fn granule_views_rows_impl(
+pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
     ctx: &CF2AggCtx,
     st: &mut CF2AggGranState,
     leaves_in: &[c_int],
-    nleaves_in: c_int,
     rows: *const u16,
     nrows: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        if nleaves_in <= 0 {
+        if leaves_in.is_empty() {
             return Ok(());
         }
         let f = &*ctx.f;
@@ -454,262 +449,154 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
     cx: *mut HostMemCtx,
     snap: *mut sift_abi::HostSnap,
     indexoid: u32,
-    out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<*mut CF2AggCtx, SiftError> {
     unsafe {
-        let res = (|| -> Result<*mut c_void, SiftError> {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let c = host_alloc_in(cx, size_of::<CF2AggCtx>(), 8, true);
-            let agg_ctx = &mut *c.cast::<CF2AggCtx>();
-            let (mut idx, mut heap) = (ptr::null_mut(), ptr::null_mut());
-            call_eb(|eb| sift_f2as_pg_rel_open_pair(indexoid, &mut idx, &mut heap, &mut *eb))?;
-            let f = call_eb(|eb| sift_f2as_pg_f2_rel(idx, eb))?;
-            let rel = call_eb(|eb| sift_f2as_pg_col_rel(idx, true, cx, eb))?;
-            let schema = (*rel.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
-                .schema
-                .cast::<CSiftColSchema>();
-            let (mut staged_px, mut plan) = (ptr::null(), ptr::null());
-            call_eb(|eb| {
-                sift_f2as_pg_stage_plan_init(idx, snap, cx, &mut staged_px, &mut plan, eb)
-            })?;
-            agg_ctx.cx = cx;
-            agg_ctx.index = idx;
-            agg_ctx.heap = heap;
-            agg_ctx.f = f;
-            agg_ctx.schema = schema.cast();
-            agg_ctx.rel = rel.cast();
-            agg_ctx.plan = plan.cast();
-            agg_ctx.snap = snap;
-            agg_ctx.staged_px = staged_px;
-            sift_f2as_pg_xid_cache_init((&raw mut agg_ctx.xc).cast(), snap);
-            call_eb(|eb| {
-                sift_f2as_pg_vet_begin(
-                    (&raw mut agg_ctx.vet).cast(),
-                    heap,
-                    snap,
-                    (&raw mut agg_ctx.stats).cast(),
-                    c.cast(),
-                    &mut *eb,
-                );
-            })?;
-            Ok(c.cast())
-        })();
-        match res {
-            Ok(p) => *out = p,
-            Err(e) => {
-                let _ = result_to_status(err, Err(e));
-            }
-        }
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let c = host_alloc_in(cx, size_of::<CF2AggCtx>(), 8, true);
+        let agg_ctx = &mut *c.cast::<CF2AggCtx>();
+        let (mut idx, mut heap) = (ptr::null_mut(), ptr::null_mut());
+        call_eb(|eb| sift_f2as_pg_rel_open_pair(indexoid, &mut idx, &mut heap, &mut *eb))?;
+        let f = call_eb(|eb| sift_f2as_pg_f2_rel(idx, eb))?;
+        let rel = call_eb(|eb| sift_f2as_pg_col_rel(idx, true, cx, eb))?;
+        let schema = (*rel.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
+            .schema
+            .cast::<CSiftColSchema>();
+        let (mut staged_px, mut plan) = (ptr::null(), ptr::null());
+        call_eb(|eb| sift_f2as_pg_stage_plan_init(idx, snap, cx, &mut staged_px, &mut plan, eb))?;
+        agg_ctx.cx = cx;
+        agg_ctx.index = idx;
+        agg_ctx.heap = heap;
+        agg_ctx.f = f;
+        agg_ctx.schema = schema.cast();
+        agg_ctx.rel = rel.cast();
+        agg_ctx.plan = plan.cast();
+        agg_ctx.snap = snap;
+        agg_ctx.staged_px = staged_px;
+        sift_f2as_pg_xid_cache_init((&raw mut agg_ctx.xc).cast(), snap);
+        call_eb(|eb| {
+            sift_f2as_pg_vet_begin(
+                (&raw mut agg_ctx.vet).cast(),
+                heap,
+                snap,
+                (&raw mut agg_ctx.stats).cast(),
+                c.cast(),
+                &mut *eb,
+            );
+        })?;
+        Ok(c.cast())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_end(c: *mut c_void, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn sift_r3_rs_f2agg_end(c: *mut CF2AggCtx, err: &mut sift_abi::SiftErrBuf) {
     unsafe {
-        let ctx = &mut *c.cast::<CF2AggCtx>();
+        let ctx = &mut *c;
         let (dirty, idx, heap) = (ctx.dirty_rows, ctx.index, ctx.heap);
         let res = call_eb(|eb| sift_f2as_pg_vet_end((&raw mut ctx.vet).cast(), eb))
             .and_then(|()| call_eb(|eb| sift_f2as_pg_rel_close_pair(idx, heap, dirty, eb)));
-        let _ = result_to_status(err, res);
+        let _ = crate::common::result_to_status(err, res);
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_pending(
-    c: *mut c_void,
+    ctx: &CF2AggCtx,
     part_id: u64,
     pd_head: u32,
-    out: &mut *const sift_abi::HostPendingIndex,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<*const sift_abi::HostPendingIndex, SiftError> {
     unsafe {
-        let ctx = &*c.cast::<CF2AggCtx>();
-        let res =
-            sift_f2as_pg_pending_head(ctx.index, part_id, pd_head, ctx.snap, ctx.staged_px, err);
-        crate::common::write_out(out, err, res.cast_const())
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_f2agg_time_window(
-    c: *mut c_void,
-    e: *const CSiftPartitionEntry,
-    w: *const CF2TimeWin,
-    out: *mut CF2TimeWin,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
-        let _ = result_to_status(err, time_window_impl(&*c.cast::<CF2AggCtx>(), e, w, out));
+        call_eb(|eb| {
+            sift_f2as_pg_pending_head(ctx.index, part_id, pd_head, ctx.snap, ctx.staged_px, eb)
+                .cast_const()
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_entry_meets_time(
-    c: *mut c_void,
+    ctx: &CF2AggCtx,
     e: *const CSiftPartitionEntry,
     w: *const CF2TimeWin,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut cl = CF2TimeWin::default();
-        match time_window_impl(&*c.cast::<CF2AggCtx>(), e, w, &mut cl) {
-            Ok(()) => *out = sift_f2_entry_meets_time(e.cast(), &cl),
-            Err(e) => {
-                let _ = result_to_status(err, Err(e));
-            }
-        }
+        Ok(sift_f2_entry_meets_time(
+            e.cast(),
+            &sift_r3_rs_f2agg_time_window(ctx, e, w)?,
+        ))
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_part_meets_time(
-    c: *mut c_void,
+    ctx: &CF2AggCtx,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     w: *const CF2TimeWin,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut cl = CF2TimeWin::default();
-        match time_window_impl(&*c.cast::<CF2AggCtx>(), e, w, &mut cl) {
-            Ok(()) => *out = sift_f2_part_meets_time(d.cast(), &cl),
-            Err(e) => {
-                let _ = result_to_status(err, Err(e));
-            }
-        }
+        Ok(sift_f2_part_meets_time(
+            d.cast(),
+            &sift_r3_rs_f2agg_time_window(ctx, e, w)?,
+        ))
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
-    c: *mut c_void,
+    c: *mut CF2AggCtx,
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     px: *const sift_abi::HostPendingIndex,
-    out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut CF2AggPart, SiftError> {
     unsafe {
-        let res = (|| -> Result<*mut c_void, SiftError> {
-            let ctx = &mut *c.cast::<CF2AggCtx>();
-            let cx = call_eb(|eb| {
-                sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 agg part".as_ptr(), eb)
-            })?;
-            if cx.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let p = host_alloc_in(cx, size_of::<CF2AggPart>(), 8, true);
-            let agg_part = &mut *p.cast::<CF2AggPart>();
-            let pin = call_eb(|eb| {
-                sift_f2as_pg_pin_open(ctx.index, d, (&*e).part_id as u32, false, false, eb)
-            })?;
-            if pin.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            agg_part.cx = cx;
-            agg_part.e = e;
-            agg_part.d = d;
-            agg_part.px = px;
-            call_eb(|eb| sift_f2as_pg_f2agg_pin_attach(pin, p.cast(), cx, &mut *eb))?;
-            let pinr = &*pin;
-            let (part, dir) = (pinr.part, pinr.gdir);
-            let ngranules = (&*part).hdr.ngranules;
-            let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
-            let mver = (&*ctx.plan).manifest_version;
-            let xc = (&raw mut ctx.xc).cast();
-            let cd =
-                call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(ctx.index, e, tv, mver, part, xc, eb))?;
-            drop(_old_mcxt);
-            ctx.vm_untrusted = ctx.vm_untrusted || dvd_part_takes(&*d);
-            agg_part.part = part.cast();
-            agg_part.dir = dir.cast();
-            agg_part.cd = cd;
-            agg_part.ngranules = ngranules;
-            Ok(p.cast())
-        })();
-        match res {
-            Ok(p) => finish_out(out, err, p),
-            Err(e) => result_to_status(err, Err(e)),
+        let index = (*c).index;
+        let cx = call_eb(|eb| {
+            sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 agg part".as_ptr(), eb)
+        })?;
+        if cx.is_null() {
+            return Ok(ptr::null_mut());
         }
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_f2agg_part_close(p: *mut c_void, err: &mut SiftErrBuf) {
-    unsafe {
-        if !p.is_null() {
-            let cx = (*p.cast::<CF2AggPart>()).cx;
-            sift_host_pg_mcxt_delete(cx, err);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let p = host_alloc_in(cx, size_of::<CF2AggPart>(), 8, true);
+        let agg_part = &mut *p.cast::<CF2AggPart>();
+        let pin = call_eb(|eb| {
+            sift_f2as_pg_pin_open(index, d, (&*e).part_id as u32, false, false, eb)
+        })?;
+        if pin.is_null() {
+            return Ok(ptr::null_mut());
         }
+        agg_part.cx = cx;
+        agg_part.e = e;
+        agg_part.d = d;
+        agg_part.px = px;
+        call_eb(|eb| sift_f2as_pg_f2agg_pin_attach(pin, p.cast(), cx, &mut *eb))?;
+        let agg_part = &mut *p.cast::<CF2AggPart>();
+        let pinr = &*pin;
+        let (part, dir) = (pinr.part, pinr.gdir);
+        let ngranules = (&*part).hdr.ngranules;
+        let ctx = &mut *c;
+        let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
+        let mver = (&*ctx.plan).manifest_version;
+        let xc = (&raw mut ctx.xc).cast();
+        let cd = call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, eb))?;
+        drop(_old_mcxt);
+        let ctx = &mut *c;
+        ctx.vm_untrusted = ctx.vm_untrusted || dvd_part_takes(&*d);
+        agg_part.part = part.cast();
+        agg_part.dir = dir.cast();
+        agg_part.cd = cd;
+        agg_part.ngranules = ngranules;
+        Ok(p.cast())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2agg_granule_begin(
-    c: *mut c_void,
-    p: *const c_void,
-    g: u32,
-    st: *mut CF2AggGranState,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
-        let _ = result_to_status(
-            err,
-            granule_begin_impl(&mut *c.cast::<CF2AggCtx>(), p, g, &mut *st),
-        );
+pub(crate) unsafe fn sift_r3_rs_f2agg_part_close(p: *mut CF2AggPart) -> Result<(), SiftError> {
+    if let Some(part) = unsafe { p.as_ref() } {
+        let cx = part.cx;
+        sift_pg_base::pg::error::pg_try(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) })?;
     }
-}
-pub(crate) unsafe fn sift_r3_rs_f2agg_granule_tids_rows(
-    c: *mut c_void,
-    st: *mut CF2AggGranState,
-    rows: *const u16,
-    nrows: c_int,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
-        let _ = result_to_status(
-            err,
-            granule_tids_rows_impl(&*c.cast::<CF2AggCtx>(), &mut *st, rows, nrows),
-        );
-    }
-}
-pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
-    c: *mut c_void,
-    st: *mut CF2AggGranState,
-    leaves: *const c_int,
-    nleaves: c_int,
-    rows: *const u16,
-    nrows: c_int,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
-        let _ = result_to_status(
-            err,
-            granule_views_rows_impl(
-                &*c.cast::<CF2AggCtx>(),
-                &mut *st,
-                opt_slice(leaves, nleaves as usize),
-                nleaves,
-                rows,
-                nrows,
-            ),
-        );
-    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_granule(
-    c: *mut c_void,
-    p: *const c_void,
+    ctx: &mut CF2AggCtx,
+    p: *const CF2AggPart,
     g: u32,
-    leaves: *const c_int,
-    nleaves: c_int,
-    out: *mut CF2AggGran,
-    err: &mut SiftErrBuf,
-) {
+    leaves: &[c_int],
+) -> Result<CF2AggGran, SiftError> {
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let ctx = &mut *c.cast::<CF2AggCtx>();
-            let mut st: CF2AggGranState = FromZeros::new_zeroed();
-            granule_begin_impl(ctx, p, g, &mut st)?;
-            granule_tids_rows_impl(ctx, &mut st, ptr::null(), 0)?;
-            granule_views_rows_impl(
-                ctx,
-                &mut st,
-                opt_slice(leaves, nleaves as usize),
-                nleaves,
-                ptr::null(),
-                0,
-            )?;
-            *out = st.gran;
-            Ok(())
-        })();
-        let _ = result_to_status(err, res);
+        let mut st: CF2AggGranState = FromZeros::new_zeroed();
+        sift_r3_rs_f2agg_granule_begin(ctx, p, g, &mut st)?;
+        sift_r3_rs_f2agg_granule_tids_rows(ctx, &mut st, ptr::null(), 0)?;
+        sift_r3_rs_f2agg_granule_views_rows(ctx, &mut st, leaves, ptr::null(), 0)?;
+        Ok(st.gran)
     }
 }

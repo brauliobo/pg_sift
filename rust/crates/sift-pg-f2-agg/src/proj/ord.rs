@@ -362,7 +362,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
                 if hi - 1 != lo {
                     let mut ur = expr::F2AsKeyUnion {
                         dest: f_rel.cast(),
-                        left: uk.cast_mut().cast(),
+                        left: crate::common::host_arg(uk),
                         right: (&raw mut state.keys).cast(),
                         spec: scx.cast(),
                     };
@@ -444,7 +444,7 @@ pub(crate) unsafe fn f2_view_datum_err(
                 }
                 let mut req = expr::F2AsNumericException {
                     row: r,
-                    view: cv.cast_mut().cast(),
+                    view: crate::common::host_arg(cv),
                     ..Default::default()
                 };
                 if sift_f2as_numeric_exception(&mut req, err) != SiftStatus::Ok {
@@ -478,7 +478,7 @@ pub(crate) unsafe fn f2_view_datum_err(
             }
             SIFT_COLT_TEXT => {
                 let mut req = expr::F2AsTextDatum {
-                    data: opt_slice(c.s, ru + 1)[ru].cast_mut().cast(),
+                    data: crate::common::host_arg(opt_slice(c.s, ru + 1)[ru]),
                     length: opt_slice(c.slen, ru + 1)[ru] as c_int,
                     ..Default::default()
                 };
@@ -594,7 +594,7 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
         let mut ir = expr::F2AsTupleEntry {
             descriptor: td.cast(),
             attribute: 1,
-            name: c"addr".as_ptr().cast_mut().cast(),
+            name: c"addr".as_ptr().cast_mut(),
             type_id: INT8OID,
             typmod: -1,
             dimensions: 0,
@@ -609,7 +609,7 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
                 return ptr::null_mut();
             }
             ir.attribute = (j + 2) as c_int;
-            ir.name = c"c".as_ptr().cast_mut().cast();
+            ir.name = c"c".as_ptr().cast_mut();
             ir.type_id = ar.type_id;
             ir.typmod = ar.typmod;
             ir.dimensions = ar.dimensions;
@@ -628,7 +628,7 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
                 let a_no = (nret + 2 + k as c_int) as i16;
                 att_sl[k] = a_no;
                 ir.attribute = i32::from(a_no);
-                ir.name = c"key".as_ptr().cast_mut().cast();
+                ir.name = c"key".as_ptr().cast_mut();
                 ir.type_id = INT8OID;
                 ir.typmod = -1;
                 ir.dimensions = 0;

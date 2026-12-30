@@ -432,21 +432,22 @@ pub(crate) unsafe fn fold_cell_one_impl(
 ) -> u32 {
     unsafe {
         let gr = &*grp;
-        let spec = &*(*m).spec;
+        let map = &*m;
+        let spec = &*map.spec;
         let naggs = spec.naggs.max(0) as usize;
         let aggs = opt_slice(spec.agg, naggs);
-        let use_mc = (*m).use_month_cells;
-        let mrows = opt_slice((*m).match_rows, if use_mc { cmatch as usize } else { 0 });
-        let pb_bcol = (*m).pb.bcol;
-        let pb_bin_direct = (*m).pb.bin_direct;
-        let pb_enum_group_col = (*m).pb.enum_group_col;
-        let pb_enum_where = (*m).pb.enum_where;
-        let pb_enum_where_hash = (*m).pb.enum_where_hash;
-        let pb_enum_nn = (*m).pb.enum_nn;
-        let pb_where_bm = (*m).pb.where_bin_mask;
-        let pb_enum_direct = (*m).pb.enum_direct;
-        let bin_masks = opt_slice((*m).pb.bin_mask, if pb_bin_direct { naggs } else { 0 });
-        let acc = (*m).acc;
+        let use_mc = map.use_month_cells;
+        let mrows = opt_slice(map.match_rows, if use_mc { cmatch as usize } else { 0 });
+        let pb_bcol = map.pb.bcol;
+        let pb_bin_direct = map.pb.bin_direct;
+        let pb_enum_group_col = map.pb.enum_group_col;
+        let pb_enum_where = map.pb.enum_where;
+        let pb_enum_where_hash = map.pb.enum_where_hash;
+        let pb_enum_nn = map.pb.enum_nn;
+        let pb_where_bm = map.pb.where_bin_mask;
+        let pb_enum_direct = map.pb.enum_direct;
+        let bin_masks = opt_slice(map.pb.bin_mask, if pb_bin_direct { naggs } else { 0 });
+        let acc = map.acc;
         for p in 0..cmatch {
             (*m).has_period_row = use_mc;
             if use_mc {

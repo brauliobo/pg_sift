@@ -353,7 +353,7 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), Sif
                     && sift_rs_stats_rollup_needs_advice(par.misses.relid, e.slug)
                 {
                     if let Ok((adv_p, tbl)) =
-                        pp_index_advice(par.misses.relid, par.spec.cast_mut().cast())
+                        pp_index_advice(par.misses.relid, crate::common::host_arg(par.spec))
                     {
                         let adv: *const c_char = adv_p.cast();
                         sift_rs_stats_rollup_advice(par.misses.relid, e.slug, tbl, adv);

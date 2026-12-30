@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
                     ..Default::default()
                 };
                 let _ = sift_f2as_detoast(&mut vr, eb);
-                cell.xp = num_d as usize as *const c_char;
+                cell.xp = core::ptr::with_exposed_provenance::<c_char>(num_d as usize);
                 cell.xplen = vr.size;
                 cell.isnull = true;
                 cell.tag = SIFT_COLTAG_UNSURE;
@@ -856,8 +856,8 @@ pub unsafe extern "C" fn sift_r3_rs_f2_open(
         pg_rs_call(ptr::null_mut(), |eb| {
             scan::sift_pg_f2scan_value_11_13(
                 es.cast(),
-                (in_p.cast_mut()).cast(),
-                (q.cast_mut()).cast(),
+                crate::common::host_arg(in_p),
+                crate::common::host_arg(q),
                 (&raw mut r_ptr3).cast(),
                 is_table,
                 s,

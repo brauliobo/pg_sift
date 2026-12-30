@@ -403,6 +403,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         else {
             return Ok(());
         };
+        let (part_id, pd_head, l0_head) = (e_ref.part_id, tv_ref.pd_head, tv_ref.l0_head);
         let e = core::ptr::from_ref(e_ref);
         let (tv, mver, keys) = (
             core::ptr::from_ref(tv_ref),
@@ -412,8 +413,8 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         if !sift_f2_entry_overlaps(e.cast(), keys.cast()) {
             return Ok(());
         }
-        let cd_flags = if (*tv).has_col_delta {
-            (*tv).col_delta.flags
+        let cd_flags = if tv_ref.has_col_delta {
+            tv_ref.col_delta.flags
         } else {
             0
         };
@@ -434,28 +435,20 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         ordered.heap = host_alloc_in(pcx, cap * size_of::<c_int>(), 4, false).cast();
         call_eb(|eb| crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, &mut *eb))?;
         let want_slab = first == 0
-            && !state.survey
+            && !(&*s.cast::<ScanState>()).survey
             && call_eb(|eb| sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, &mut *eb))?;
         if in_window || want_slab {
             let px = call_eb(|eb| {
-                sift_f2as_pg_pending_head(
-                    rel.cast(),
-                    (*e).part_id,
-                    (*tv).pd_head,
-                    snap,
-                    staged_px,
-                    eb,
-                )
+                sift_f2as_pg_pending_head(rel.cast(), part_id, pd_head, snap, staged_px, eb)
             })?;
-            let cur_base = ordered.cur;
+            let ordered = os.cast::<OrderedScan>();
+            let cur_base = (*ordered).cur;
             if want_slab {
-                let ncur = ordered.ncur;
+                let ncur = (*ordered).ncur;
                 let cursor = cur_base.add(ncur as usize);
-                ord_cur_init(ordered, cursor, e, ptr::null(), px);
-                (*cursor).tv = tv;
-                (*cursor).manifest_ver = mver;
-                (*cursor).l0_head = (*tv).l0_head;
-                ordered.ncur = ncur + 1;
+                ord_cur_init(ordered, cursor, e, ptr::null(), tv, mver, px);
+                (*cursor).l0_head = l0_head;
+                (*ordered).ncur = ncur + 1;
             }
             for p in first..end {
                 let d = list.parts.add(p as usize);
@@ -465,14 +458,12 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 {
                     continue;
                 }
-                let ncur = ordered.ncur;
+                let ncur = (*ordered).ncur;
                 let cursor = cur_base.add(ncur as usize);
-                ord_cur_init(ordered, cursor, e, d.cast(), px);
-                (*cursor).tv = tv;
-                (*cursor).manifest_ver = mver;
-                ordered.ncur = ncur + 1;
+                ord_cur_init(ordered, cursor, e, d.cast(), tv, mver, px);
+                (*ordered).ncur = ncur + 1;
                 let pin = call_eb(|eb| {
-                    sift_f2as_pg_pin_open(rel.cast(), d, (*e).part_id as u32, true, false, eb)
+                    sift_f2as_pg_pin_open(rel.cast(), d, part_id as u32, true, false, eb)
                 })?;
                 if pin.is_null() {
                     break;
@@ -491,7 +482,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                             mver,
                             pin.cast(),
                             rc,
-                            ordered.schema.cast(),
+                            (*ordered).schema.cast(),
                             snap,
                             &mut *eb,
                         )
@@ -511,11 +502,12 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                             )
                         })?);
                 if open_ok {
-                    let items = (*cursor).spans.items;
+                    let cursor = &mut *cursor;
+                    let items = cursor.spans.items;
                     let span_ends = if nspans > SIFT_F2_MAX_RANGES as i32 {
                         let se = host_alloc_in(pcx, (nspans as usize) * size_of::<u32>(), 4, false)
                             .cast::<u32>();
-                        (*cursor).span_ends = se;
+                        cursor.span_ends = se;
                         se
                     } else {
                         ptr::null_mut()
@@ -529,8 +521,8 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                             *span_ends.add(i) = ngran;
                         }
                     }
-                    (*cursor).cands = state.cands;
-                    state.cands = ptr::null();
+                    let state = &mut *s.cast::<ScanState>();
+                    cursor.cands = core::mem::replace(&mut state.cands, ptr::null());
                 }
                 (*cursor).ngran = ngran;
                 if ngran == 0 {
@@ -538,7 +530,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                         (&raw mut (*cursor).pin_slot).cast(),
                         (*cursor).pin.cast(),
                     );
-                    ordered.ncur = ncur;
+                    (*ordered).ncur = ncur;
                 }
             }
         }
@@ -575,7 +567,8 @@ pub(crate) unsafe fn ord_begin_init_impl(
         } else {
             call_eb(|eb| crate::leaf::pg::sift_f2as_pg_active_snap(eb))?
         };
-        let nkey = (*f).nkey;
+        let relation = &*f;
+        let nkey = relation.nkey;
         ordered.s = s;
         ordered.rel = rel;
         ordered.snap = snap.cast();
@@ -587,8 +580,8 @@ pub(crate) unsafe fn ord_begin_init_impl(
         ordered.pcx = pcx;
         ordered.rowcx = rowcx;
         for k in 0..nkey.max(0) as usize {
-            let kl = c_int::from((*f).key_cols[k]);
-            let sf = u32::from((*f).spec.sort_flags[k]);
+            let kl = c_int::from(relation.key_cols[k]);
+            let sf = u32::from(relation.spec.sort_flags[k]);
             ordered.key_leaf[k] = kl;
             ordered.desc[k] = (sf & SIFT_KEY_DESC) != 0;
             ordered.nulls_first[k] = (sf & SIFT_KEY_NULLS_FIRST) != 0;

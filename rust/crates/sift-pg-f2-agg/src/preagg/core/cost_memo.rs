@@ -197,7 +197,7 @@ unsafe fn plan_scan_quals(
             return Ok(None);
         }
         if !has_param {
-            return Ok(Some(quals.cast_mut().cast()));
+            return Ok(Some(crate::common::host_arg(quals)));
         }
         let mut bound: *mut c_void = ptr::null_mut();
         for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {

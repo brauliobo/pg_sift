@@ -87,7 +87,7 @@ pub unsafe fn sift_r3_pg_mcxt_create(
     let _ = unsafe {
         scan::sift_pg_f2scan_mem_allocset_create(
             parent.cast(),
-            (name.cast_mut()).cast(),
+            crate::common::host_arg(name),
             &raw mut r_ptr2,
             err,
         )
@@ -149,7 +149,7 @@ pub unsafe fn sift_r3_pg_bms_copy(
     err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
-        sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, src.cast_mut().cast(), || {
+        sift_pg_base::pg::pg_try_in_mcxt_or(cx, err, crate::common::host_arg(src), || {
             sift_pg_agg_exec::shared::externs::bms_copy(src).cast()
         })
     }
@@ -209,14 +209,14 @@ pub unsafe fn sift_f2as_pg_err_raise(
     hint: *const c_char,
     err: *mut SiftErrBuf,
 ) {
-    let message = msg.cast_mut().cast();
+    let message = msg.cast_mut();
     let _ = unsafe {
         match kind {
             0 => sift_f2as_raise_error(
                 &mut expr::F2AsRaiseError {
                     code: 1088,
                     message,
-                    hint: hint.cast_mut().cast(),
+                    hint: hint.cast_mut(),
                 },
                 err,
             ),
@@ -284,7 +284,7 @@ pub unsafe fn sift_f2as_pg_pending_head(
         scan::sift_pg_f2scan_tbl_f2_pending_index_head(
             rel.cast(),
             snap.cast(),
-            (staged.cast_mut()).cast(),
+            crate::common::host_arg(staged),
             &raw mut r_ptr3,
             false,
             pd,
@@ -306,7 +306,7 @@ pub unsafe fn sift_f2as_pg_pin_open(
     let _ = unsafe {
         scan::sift_pg_f2scan_f2_scan_pin(
             rel.cast(),
-            (d.cast_mut()).cast(),
+            crate::common::host_arg(d),
             Default::default(),
             &raw mut r_ptr3,
             scan_pin,
@@ -391,8 +391,8 @@ pub unsafe fn sift_f2as_pg_cdi_snapshot_map(
     let _ = unsafe {
         scan::sift_pg_f2scan_cdi_snapshot_map(
             rel.cast(),
-            (e.cast_mut()).cast(),
-            (tv.cast_mut()).cast(),
+            crate::common::host_arg(e),
+            crate::common::host_arg(tv),
             part.cast(),
             xc.cast(),
             &raw mut r_ptr5,
@@ -450,8 +450,8 @@ pub unsafe fn sift_f2as_pg_lazy_gran_open(
     let _ = unsafe {
         scan::sift_pg_f2scan_lazy_granule_open_desc(
             rel.cast(),
-            (part.cast_mut()).cast(),
-            (gd.cast_mut()).cast(),
+            crate::common::host_arg(part),
+            crate::common::host_arg(gd),
             lg.cast(),
             (&raw mut r_ptr4).cast(),
             g,
@@ -502,21 +502,26 @@ pub unsafe fn sift_f2as_pg_gran_read(
             }
             5 => try_pg_err(err, || sift_granule_strs(gv.cast(), leaf, buf.cast())).0,
             10 => scan::sift_pg_f2scan_granule_point_strs(
-                gv.cast_mut().cast(),
+                crate::common::host_arg(gv),
                 buf.cast(),
                 0,
                 leaf,
                 err,
             ),
             11 => scan::sift_pg_f2scan_granule_point_ints(
-                gv.cast_mut().cast(),
+                crate::common::host_arg(gv),
                 buf.cast(),
                 aux.cast(),
                 0,
                 leaf,
                 err,
             ),
-            _ => scan::sift_pg_f2scan_chunk_open_col(gv.cast_mut().cast(), leaf, &mut count, err),
+            _ => scan::sift_pg_f2scan_chunk_open_col(
+                crate::common::host_arg(gv),
+                leaf,
+                &mut count,
+                err,
+            ),
         }
     };
     if st == SiftStatus::Ok { count } else { 0 }
@@ -748,9 +753,9 @@ pub unsafe fn sift_f2as_pg_call_gran_sink(
         return false;
     }
     let mut r = expr::F2AsFilterAction {
-        callback: fn_ptr.cast_mut().cast(),
+        callback: crate::common::host_arg(fn_ptr),
         context: (arg).cast(),
-        filter: (offer.cast_mut()).cast(),
+        filter: crate::common::host_arg(offer),
         ..Default::default()
     };
     unsafe { sift_f2as_filter_action(&mut r, err) == SiftStatus::Ok && r.accepted }
@@ -762,7 +767,7 @@ pub unsafe fn sift_f2as_pg_call_void_cb(
 ) {
     let Some(f) = fn_ptr else { return };
     let mut r = expr::F2AsInvoke {
-        callback: ((f as *const ()).cast_mut()).cast(),
+        callback: crate::common::host_arg(f as *const ()),
         context: (arg).cast(),
     };
     let _ = unsafe { sift_f2as_invoke(&mut r, err) };
@@ -824,8 +829,8 @@ pub unsafe fn sift_f2as_pg_store_scan_sink(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_f2_store_scan_sink(
-            (o.cast_mut()).cast(),
-            (sink.cast_mut()).cast(),
+            crate::common::host_arg(o),
+            crate::common::host_arg(sink),
             arg.cast(),
             err,
         )

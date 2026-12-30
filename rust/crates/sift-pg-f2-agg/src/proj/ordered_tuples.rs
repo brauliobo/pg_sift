@@ -238,8 +238,8 @@ unsafe fn form_tuple(
         let mut fr = expr::F2AsTupleForm {
             is_index: index_only,
             descriptor: desc.cast(),
-            values: vp.cast_mut().cast(),
-            nulls: np.cast_mut().cast(),
+            values: crate::common::host_arg(vp),
+            nulls: np.cast_mut(),
             ..Default::default()
         };
         (sift_f2as_tuple_form(&mut fr, err) == SiftStatus::Ok).then(|| fr.tuple.cast())
@@ -357,9 +357,9 @@ pub unsafe fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *const CF2Batch
     unsafe {
         let state = &*s.cast::<ScanState>();
         let mut r = expr::F2AsConsume {
-            callback: state.sink.cast_mut().cast(),
+            callback: crate::common::host_arg(state.sink),
             context: state.sink_arg.cast(),
-            row: b.cast_mut().cast(),
+            row: crate::common::host_arg(b),
         };
         call_sink(s, &mut r, sift_f2as_consume);
     }
@@ -374,9 +374,9 @@ pub unsafe extern "C" fn sift_f2_call_part_sink(
         let state = &*s.cast::<ScanState>();
         let mut r = expr::F2AsSink {
             last: clean,
-            callback: state.part_sink.cast_mut().cast(),
+            callback: crate::common::host_arg(state.part_sink),
             context: state.sink_arg.cast(),
-            part: d.cast_mut().cast(),
+            part: crate::common::host_arg(d),
             result: tids_unneeded.cast(),
             ..Default::default()
         };
@@ -459,7 +459,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
                         let mut pred = [0u8; 5 * 32];
                         let mut kp = expr::F2AsColPreds {
                             count: 1,
-                            spec: sk.cast_mut().cast(),
+                            spec: crate::common::host_arg(sk),
                             predicates: pred.as_mut_ptr().cast(),
                             keys: (&raw mut ck).cast(),
                             ..Default::default()

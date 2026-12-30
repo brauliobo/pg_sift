@@ -50,7 +50,11 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(
 
 pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan, c: *const CAggCol) -> bool {
     let a = unsafe {
-        leaf::preaggregate::AggMemberVatt::new(s.cast_mut().cast(), c.cast_mut().cast()).query()
+        leaf::preaggregate::AggMemberVatt::new(
+            crate::common::host_arg(s),
+            crate::common::host_arg(c),
+        )
+        .query()
     };
     a.flag0
 }
@@ -63,7 +67,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
         9,
         ptr::null_mut(),
         ptr::null_mut::<u8>().cast(),
-        sr.spec.cast_mut().cast(),
+        crate::common::host_arg(sr.spec),
     );
     pg_try(|eb| unsafe { a9.call(eb) })?;
     let nflt = a9.index1 as usize;
@@ -82,7 +86,7 @@ pub(crate) unsafe fn sift_pg_sf_bind_gates(
     {
         let mut ba = leaf::preaggregate::AggClauseBind::new(
             flt_expr.cast(),
-            sr.spec.cast_mut().cast(),
+            crate::common::host_arg(sr.spec),
             unsafe { arr.cast::<u8>().add(f * cl_sz) }.cast(),
         );
         pg_try(|eb| unsafe { ba.call(eb) })?;
@@ -119,7 +123,7 @@ pub(crate) unsafe fn sf_json_held_int(
     cx: *mut HostMemCtx,
 ) -> Result<Option<i64>, SiftError> {
     let mut a = leaf::preaggregate::ShredHeldInt {
-        arg0: pay.cast_mut().cast(),
+        arg0: pay.cast_mut(),
         oid1: plen,
         ..Default::default()
     };
@@ -154,7 +158,7 @@ pub(crate) unsafe fn sf_json_exception_read(
     };
     pg_try(|eb| unsafe {
         leaf::custom_scan::agg_json_exception_read(
-            pay.cast_mut().cast(),
+            crate::common::host_arg(pay),
             cx.cast(),
             &mut text,
             &mut integer,
@@ -209,7 +213,7 @@ pub(crate) unsafe fn sf_json_array_length(
     plen: u32,
     cx: *mut HostMemCtx,
 ) -> Result<Option<i64>, SiftError> {
-    let mut a = leaf::custom_scan::AggJsonArrayLength::new(plen, pay.cast_mut().cast(), cx.cast());
+    let mut a = leaf::custom_scan::AggJsonArrayLength::new(plen, pay.cast_mut(), cx.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0.then_some(a.number0))
 }
@@ -225,7 +229,7 @@ pub(crate) unsafe fn sf_json_exception_raise(
         typid,
         plen,
         jcast,
-        pay.cast_mut().cast(),
+        pay.cast_mut(),
         cx.cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })
@@ -236,8 +240,7 @@ pub(crate) unsafe fn sf_json_array_length_raise(
     plen: u32,
     cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    let mut a =
-        leaf::custom_scan::AggJsonArrayLengthRaise::new(plen, pay.cast_mut().cast(), cx.cast());
+    let mut a = leaf::custom_scan::AggJsonArrayLengthRaise::new(plen, pay.cast_mut(), cx.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
 
@@ -349,7 +352,7 @@ pub(crate) unsafe fn mem_jb_numeric_int(
     let mut a = leaf::primitives::NumericInt8 {
         oid1: mem.len,
         arg0: jb.cast(),
-        arg1: mem.name.cast_mut().cast(),
+        arg1: mem.name.cast_mut(),
         ..Default::default()
     };
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -377,7 +380,7 @@ pub(crate) unsafe fn mem_jb_payload_member(
         unsafe { (*(*c).member).path }
     } else {
         let mut ms = leaf::primitives::MakeString {
-            arg0: name_opt.cast_mut().cast(),
+            arg0: name_opt.cast_mut(),
             ..Default::default()
         };
         pg_try(|eb| unsafe { ms.call(eb) })?;
@@ -387,7 +390,7 @@ pub(crate) unsafe fn mem_jb_payload_member(
     };
     let mut a = leaf::custom_scan::AggJsonPayloadMember {
         oid1: plen,
-        arg0: pay.cast_mut().cast(),
+        arg0: pay.cast_mut(),
         arg1: path.cast(),
         arg2: cx.cast(),
         ..Default::default()
@@ -454,8 +457,8 @@ pub(crate) unsafe fn mem_jb_array_layout_from_lengths(
 ) -> Result<(), SiftError> {
     let mut a = leaf::preaggregate::ArrayLayoutFromLengths {
         oid1: gran_n,
-        arg0: lengths.cast_mut().cast(),
-        arg1: isnull.cast_mut().cast(),
+        arg0: crate::common::host_arg(lengths),
+        arg1: crate::common::host_arg(isnull),
         arg2: lay_out.cast(),
         ..Default::default()
     };
@@ -500,7 +503,7 @@ pub(crate) unsafe fn sflt_late_jexpr_raise(
                 arg1: cb_i.cast_mut(),
                 arg2: cb_e.cast_mut(),
                 arg3: arg.cast_mut(),
-                arg4: pp.rslot.as_ptr().cast_mut().cast(),
+                arg4: pp.rslot.as_ptr().cast_mut(),
                 ..Default::default()
             };
             let res = {

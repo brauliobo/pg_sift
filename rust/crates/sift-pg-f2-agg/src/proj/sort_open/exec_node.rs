@@ -96,7 +96,7 @@ unsafe fn sort_begin_scan(
         })?;
         let mut mc = leaf::primitives::MemAllocsetCreate::new(
             qcx.cast(),
-            c"sift proj sort scan".as_ptr().cast_mut().cast(),
+            c"sift proj sort scan".as_ptr().cast_mut(),
         );
         pg_try(|eb| mc.call(eb))?;
         br.cx = mc.arg0.cast();

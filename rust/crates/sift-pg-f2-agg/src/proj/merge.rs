@@ -334,39 +334,32 @@ fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
 fn kept_worse(t: &SiftProjTopK, a: &Kept, b: &Kept) -> bool {
     kept_cmp(t, a, b) > 0
 }
-unsafe fn kept_heap_sift_down(heap: *mut Kept, mut i: usize, n: usize, t: &SiftProjTopK) {
-    unsafe {
-        let item = *heap.add(i);
-        loop {
-            let mut child = i * 2 + 1;
-            if child >= n {
-                break;
-            }
-            if child + 1 < n && kept_worse(t, &*heap.add(child + 1), &*heap.add(child)) {
-                child += 1;
-            }
-            let ch = *heap.add(child);
-            if !kept_worse(t, &ch, &item) {
-                break;
-            }
-            *heap.add(i) = ch;
-            i = child;
+fn kept_heap_sift_down(heap: &mut [Kept], t: &SiftProjTopK) {
+    let mut i = 0;
+    loop {
+        let mut child = i * 2 + 1;
+        if child >= heap.len() {
+            break;
         }
-        *heap.add(i) = item;
+        if child + 1 < heap.len() && kept_worse(t, &heap[child + 1], &heap[child]) {
+            child += 1;
+        }
+        if !kept_worse(t, &heap[child], &heap[i]) {
+            break;
+        }
+        heap.swap(i, child);
+        i = child;
     }
 }
-unsafe fn kept_heap_push(heap: *mut Kept, mut i: usize, item: Kept, t: &SiftProjTopK) {
-    unsafe {
-        while i > 0 {
-            let p = (i - 1) / 2;
-            let parent = *heap.add(p);
-            if !kept_worse(t, &item, &parent) {
-                break;
-            }
-            *heap.add(i) = parent;
-            i = p;
+fn kept_heap_sift_up(heap: &mut [Kept], t: &SiftProjTopK) {
+    let mut i = heap.len() - 1;
+    while i > 0 {
+        let parent = (i - 1) / 2;
+        if !kept_worse(t, &heap[i], &heap[parent]) {
+            break;
         }
-        *heap.add(i) = item;
+        heap.swap(i, parent);
+        i = parent;
     }
 }
 unsafe fn kept_copy(
@@ -385,14 +378,13 @@ unsafe fn kept_copy(
         let ncols = t.ncols.max(0) as usize;
         sift_pg_base::guard::copy_opt(row, cell, ncols);
         let mut next = cell.add(ncols).cast::<u8>();
-        for c in 0..ncols {
-            let (dst, src) = (&mut *cell.add(c), &*row.add(c));
+        for dst in crate::guard::opt_slice_mut(cell, ncols) {
             dst.xp = ptr::null();
             dst.xplen = 0;
-            if !src.isnull && !src.s.is_null() {
-                let slen = src.slen as usize;
+            if !dst.isnull && !dst.s.is_null() {
+                let slen = dst.slen as usize;
                 if slen > 0 {
-                    sift_pg_base::guard::copy_opt(src.s.cast::<u8>(), next, slen);
+                    sift_pg_base::guard::copy_opt(dst.s.cast::<u8>(), next, slen);
                 }
                 dst.s = next.cast::<core::ffi::c_char>();
                 next = next.add(slen);
@@ -490,11 +482,9 @@ pub(crate) unsafe fn sift_proj_topk_add(
             tr.over = true;
             return false;
         }
-        if !tr.kept.is_null() {
-            if tr.n > 0 {
-                unsafe { sift_pg_base::guard::copy_opt(tr.kept, next, tr.n as usize) };
-            }
-            unsafe { host_free_ptr(tr.kept) };
+        unsafe {
+            sift_pg_base::guard::copy_opt(tr.kept, next, tr.n as usize);
+            host_free_ptr(tr.kept);
         }
         tr.kept = next;
         tr.cap = cap as i32;
@@ -503,14 +493,17 @@ pub(crate) unsafe fn sift_proj_topk_add(
         tr.over = true;
         return false;
     };
-    if replace {
-        unsafe { host_free_ptr((*tr.kept).cell.cast::<u8>()) };
-        unsafe { *tr.kept = copied };
-        unsafe { kept_heap_sift_down(tr.kept, 0, tr.n as usize, tr) };
-    } else {
-        let idx = tr.n as usize;
+    if !replace {
+        unsafe { tr.kept.add(tr.n as usize).write(copied) };
         tr.n += 1;
-        unsafe { kept_heap_push(tr.kept, idx, copied, tr) };
+    }
+    let heap = unsafe { crate::guard::opt_slice_mut(tr.kept, tr.n as usize) };
+    if replace {
+        let old = core::mem::replace(&mut heap[0], copied);
+        unsafe { host_free_ptr(old.cell) };
+        kept_heap_sift_down(heap, tr);
+    } else {
+        kept_heap_sift_up(heap, tr);
     }
     tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle.cast(), true) }
         == SIFT_MEM_HARD as u32;

@@ -94,7 +94,7 @@ pub(crate) unsafe fn derive_columns_impl(s: *mut CAggScan) -> Result<(), SiftErr
             let kv0 = opt_slice(sr.keyvec, 1).first().copied().unwrap_or(ptr::null_mut());
             call_eb(|eb| {
                 leaf::preaggregate::vx_affine_check(
-                    sr.spec.cast_mut().cast(),
+                    crate::common::host_arg(sr.spec),
                     kv0.cast(),
                     (&raw mut sr.bs).cast(),
                     eb,
@@ -254,8 +254,8 @@ unsafe extern "C" fn part_offer_cb(
                     sift_pg_base::pg::error::pg_try(|e| {
                         leaf::preaggregate::agg_preagg_try_part(
                             sr.preagg,
-                            d.cast_mut().cast(),
-                            meta.schema.cast_mut().cast(),
+                            crate::common::host_arg(d),
+                            crate::common::host_arg(meta.schema),
                             &mut ok,
                             e,
                         )
@@ -590,7 +590,7 @@ pub(crate) unsafe fn pin_begin_impl(
                 && ci.attno > 0
                 && ci.typid != NUMERICOID;
         }
-        let mut pin: *mut c_void = sr.spec.cast_mut().cast();
+        let mut pin: *mut c_void = crate::common::host_arg(sr.spec);
         sift_pg_base::pg::error::pg_try(|eb| {
             leaf::preaggregate::agg_pin_begin(
                 &mut pin,

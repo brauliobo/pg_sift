@@ -8,7 +8,7 @@ use crate::consts::{
     SIFT_PREAGG_UNIT_SINGLE_GRAN, SIFT_PREAGG_UNIT_WHOLE_PART, STWO_KEY_CONST, STWO_KEY_DERIVE,
     STWO_KEY_DIM, STWO_KEY_ELEM, STWO_KEY_JEXPR, STWO_KEY_NONE, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE,
 };
-use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete};
+use crate::leaf::pg_context::sift_f2as_pg_mcxt_delete;
 use crate::leaf::pg_req::{
     expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_aligned, f2_palloc_in, f2_rel_close,
     f2_rel_fields, f2_rel_open, scan, sift_f2as_filter_action, sift_f2as_index_info,
@@ -160,7 +160,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 return ptr::null();
             }
             let cr_ref = &*cr_ptr1.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>();
-            cr_ref.schema.cast_mut().cast()
+            crate::common::host_arg(cr_ref.schema)
         };
         let skipped = f2_palloc_in(ptr::null_mut(), nclean as usize * 8, false, err).cast::<u64>();
         if crate::common::err_failed(err) {
@@ -193,7 +193,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 let mut ur_index1: i32 = Default::default();
                 if scan::sift_pg_f2scan_preagg_record_unit(
                     s.cast(),
-                    (desc.cast_mut()).cast(),
+                    crate::common::host_arg(desc),
                     &raw mut ur_index1,
                     err,
                 ) != SiftStatus::Ok
@@ -217,7 +217,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             let mut por_ptr3 = core::ptr::null_mut();
             let st = scan::sift_pg_f2scan_f2_view_part_open(
                 base.cast(),
-                (desc.cast_mut()).cast(),
+                crate::common::host_arg(desc),
                 (if heap == base.cast() {
                     store
                 } else {
@@ -248,7 +248,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             offer.vis = SIFT_GVIS_SETTLED;
             let op = &raw mut offer;
             let mut fr = expr::F2AsFilterAction {
-                callback: (fold_fn.cast_mut()).cast(),
+                callback: crate::common::host_arg(fold_fn),
                 context: (arg).cast(),
                 filter: (op).cast(),
                 ..Default::default()
@@ -440,7 +440,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         }
         if scan::sift_pg_f2scan_f2_unnest_open(
             u.cast(),
-            (inner_spec.cast_mut()).cast(),
+            crate::common::host_arg(inner_spec),
             inner_group.cast(),
             heap.cast(),
             index.cast(),

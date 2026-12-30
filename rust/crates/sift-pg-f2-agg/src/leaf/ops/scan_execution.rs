@@ -68,7 +68,7 @@ pub(crate) unsafe fn scan_tid_mask(
         arg0: vet.cast(),
         value0: tid_lo,
         value1: tid_hi,
-        arg1: tid.cast_mut().cast(),
+        arg1: tid.cast_mut(),
         index1: off,
         index2: n,
         arg2: bs.cast(),

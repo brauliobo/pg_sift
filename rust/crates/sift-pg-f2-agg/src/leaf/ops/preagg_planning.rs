@@ -55,10 +55,10 @@ pub(crate) unsafe fn pp_pred_ctx_eval(
     flag_ok(|m, eb| unsafe {
         leaf::preaggregate::derived_scalar_datum(
             pred.cast(),
-            base.cast_mut().cast(),
+            crate::common::host_arg(base),
             cells.cast_mut(),
-            atts.cast_mut().cast(),
-            leaves.cast_mut().cast(),
+            crate::common::host_arg(atts),
+            crate::common::host_arg(leaves),
             n,
             m,
             eb,
@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     let mut a = leaf::preaggregate::LeafBPpWalkQ::new(
         level as u64,
         record_covered,
-        q.cast_mut().cast(),
+        crate::common::host_arg(q),
         state,
         ptr::with_exposed_provenance_mut(mark_cov as usize),
         ptr::with_exposed_provenance_mut(add_rel as usize),
@@ -90,8 +90,11 @@ pub(crate) unsafe fn pp_preagg_rows_known(
     vis: *mut u8,
     offer: *const u8,
 ) -> Result<bool, SiftError> {
-    let mut a =
-        leaf::preaggregate::AggPreaggRowsKnown::new(vet.cast(), vis.cast(), offer.cast_mut().cast());
+    let mut a = leaf::preaggregate::AggPreaggRowsKnown::new(
+        vet.cast(),
+        vis.cast(),
+        crate::common::host_arg(offer),
+    );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }
@@ -130,7 +133,7 @@ pub(crate) unsafe fn pp_agg_correction_view(
 ) -> Result<(), SiftError> {
     pg_try(|eb| unsafe {
         leaf::preaggregate::agg_correction_view_107_0(
-            offer.cast_mut().cast(),
+            crate::common::host_arg(offer),
             want.cast(),
             (&raw mut view_out).cast(),
             eb,
@@ -147,7 +150,7 @@ pub(crate) unsafe fn pp_preagg_part_open_section(
     pg_try(|eb| unsafe {
         leaf::preaggregate::preagg_part_open_section(
             (&raw mut result).cast(),
-            part.cast_mut().cast(),
+            crate::common::host_arg(part),
             u0,
             eb,
         )
@@ -161,7 +164,11 @@ pub(crate) unsafe fn pp_preagg_cond_open(
 ) -> Result<*mut u8, SiftError> {
     let mut result = rel;
     pg_try(|eb| unsafe {
-        leaf::preaggregate::preagg_cond_open((&raw mut result).cast(), part.cast_mut().cast(), eb)
+        leaf::preaggregate::preagg_cond_open(
+            (&raw mut result).cast(),
+            crate::common::host_arg(part),
+            eb,
+        )
     })?;
     Ok(result)
 }
@@ -173,7 +180,7 @@ pub(crate) unsafe fn pp_preagg_family_meta_read(
 ) -> Result<bool, SiftError> {
     let mut a = leaf::preaggregate::PreaggFamilyMetaRead::new(
         rel.cast(),
-        part.cast_mut().cast(),
+        crate::common::host_arg(part),
         out.cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -188,8 +195,8 @@ pub(crate) unsafe fn pp_preagg_cd_read(
     rel_out_ptr(index, |r, eb| unsafe {
         leaf::preaggregate::preagg_cd_read(
             r,
-            record.cast_mut().cast(),
-            part.cast_mut().cast(),
+            crate::common::host_arg(record),
+            crate::common::host_arg(part),
             eb,
         )
     })
@@ -204,8 +211,8 @@ pub(crate) unsafe fn pp_preagg_cd_granule_digest(
 ) -> Result<(), SiftError> {
     pg_try(|eb| unsafe {
         leaf::preaggregate::preagg_cd_granule_digest(
-            patch.cast_mut().cast(),
-            inputs.cast_mut().cast(),
+            crate::common::host_arg(patch),
+            crate::common::host_arg(inputs),
             store.cast(),
             (&raw mut out).cast(),
             u0,
@@ -225,9 +232,9 @@ pub(crate) unsafe fn pp_preagg_packed_dv(
     void_out_ptr(index, |r, eb| unsafe {
         leaf::preaggregate::preagg_packed_dv(
             r,
-            record.cast_mut().cast(),
-            part.cast_mut().cast(),
-            in_ptr.cast_mut().cast(),
+            crate::common::host_arg(record),
+            crate::common::host_arg(part),
+            crate::common::host_arg(in_ptr),
             u0,
             u1,
             eb,
@@ -338,7 +345,7 @@ pub(crate) unsafe fn pp_agg_qual_plan_optional(
     let mut matched = false;
     pg_try(|eb| unsafe {
         leaf::preaggregate::agg_qual_plan_optional(
-            a0.cast_mut().cast(),
+            crate::common::host_arg(a0),
             b0.cast(),
             c0.cast(),
             d0.cast(),
@@ -350,10 +357,8 @@ pub(crate) unsafe fn pp_agg_qual_plan_optional(
     Ok((matched, count))
 }
 
-pub(crate) unsafe fn pp_agg_pgexpr_vars(
-    expr: *const u8,
-) -> Result<(bool, *mut c_void), SiftError> {
-    let mut r = leaf::preaggregate::AggPgexprVars::new(expr.cast_mut().cast());
+pub(crate) unsafe fn pp_agg_pgexpr_vars(expr: *const u8) -> Result<(bool, *mut c_void), SiftError> {
+    let mut r = leaf::preaggregate::AggPgexprVars::new(crate::common::host_arg(expr));
     pg_try(|eb| unsafe { r.call(eb) })?;
     Ok((r.flag0, r.arg1.cast()))
 }
@@ -373,7 +378,7 @@ pub(crate) unsafe fn pp_f2_pin_hold(
     desc: *const u8,
     u0: u32,
 ) -> Result<(*mut u8, *const u8, *const u8), SiftError> {
-    let mut a = leaf::preaggregate::F2PinHold::new(u0, rel.cast(), desc.cast_mut().cast());
+    let mut a = leaf::preaggregate::F2PinHold::new(u0, rel.cast(), crate::common::host_arg(desc));
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok((a.arg0.cast(), a.arg1.cast(), a.arg2.cast()))
 }
@@ -447,8 +452,8 @@ pub(crate) unsafe fn pp_preagg_cd_prior_granule(
         leaf::preaggregate::preagg_cd_prior_granule(
             r,
             rel.cast(),
-            stored.cast_mut().cast(),
-            d0.cast_mut().cast(),
+            crate::common::host_arg(stored),
+            crate::common::host_arg(d0),
             u0,
             u1,
             eb,
@@ -497,10 +502,10 @@ pub(crate) unsafe fn pp_preagg_v2_subtract(
 ) -> Result<bool, SiftError> {
     flag_ok(|m, eb| unsafe {
         leaf::preaggregate::preagg_v2_subtract(
-            cd.cast_mut().cast(),
+            crate::common::host_arg(cd),
             gran.cast(),
-            view.cast_mut().cast(),
-            d0.cast_mut().cast(),
+            crate::common::host_arg(view),
+            crate::common::host_arg(d0),
             u0,
             u1,
             m,
@@ -523,7 +528,7 @@ pub(crate) unsafe fn pp_preagg_gran_read(
             leaf::preaggregate::preagg_gran_read_projected(
                 rel.cast(),
                 pp.cast(),
-                rspec.cast_mut().cast(),
+                crate::common::host_arg(rspec),
                 out.cast(),
                 u1 as u32,
                 (u1 >> 32) as c_int,

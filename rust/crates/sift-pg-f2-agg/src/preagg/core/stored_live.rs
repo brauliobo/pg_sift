@@ -289,8 +289,8 @@ unsafe fn adjust_part(
                 pp_delta_open(
                     reader.as_mut_ptr().cast(),
                     o.rel.cast(),
-                    p.entry.cast_mut().cast(),
-                    p.tail.cast_mut().cast(),
+                    crate::common::host_arg(p.entry),
+                    crate::common::host_arg(p.tail),
                     p.version,
                     part as usize as u64,
                 )?;
@@ -320,7 +320,7 @@ unsafe fn adjust_part(
                 let (pend_hit, dead_p) = pp_f2_pin_dv_granule(
                     o.rel.cast(),
                     pin.cast(),
-                    o.px.cast_mut().cast(),
+                    crate::common::host_arg(o.px),
                     u64::from(g),
                     u64::from(!o.patch.is_null()),
                 )?;

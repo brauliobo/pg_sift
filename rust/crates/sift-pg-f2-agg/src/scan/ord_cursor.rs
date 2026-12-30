@@ -173,28 +173,33 @@ pub(crate) unsafe fn ord_cur_init(
     ordered: *mut OrderedScan,
     cursor: *mut OrderedCursor,
     e: *const sift_pg_table::types::CSiftPartitionEntry,
-    d: *const c_void,
+    d: *const sift_pg_agg_exec::f2_proj::CSiftPartDesc,
+    tv: *const sift_pg_f2_storage::storage::abi::structs::CSiftPartTailView,
+    manifest_ver: u64,
     px: *const sift_abi::HostPendingIndex,
 ) {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(cursor.cast::<u8>(), size_of::<OrderedCursor>()).fill(0);
-        (*cursor).os = ordered.cast();
-        (*cursor).e = e;
-        (*cursor).d = d.cast();
-        (*cursor).px = px;
-        (*cursor).cdmap_cx = (*ordered).pcx;
-        (*cursor).ngran = 1;
+        cursor.write_bytes(0, 1);
+        let cursor = &mut *cursor;
+        cursor.os = ordered.cast();
+        cursor.e = e;
+        cursor.d = d;
+        cursor.tv = tv;
+        cursor.manifest_ver = manifest_ver;
+        cursor.px = px;
+        cursor.cdmap_cx = (*ordered).pcx;
+        cursor.ngran = 1;
     }
 }
 pub(crate) unsafe fn ord_cur_sort_impl(os: *mut c_void, c: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let cursor = &*c.cast::<OrderedCursor>();
         sift_f2as_pg_phase(6);
+        let cursor = &*c.cast::<OrderedCursor>();
         let ngran = cursor.ngran;
         let has_pin = !cursor.pin.is_null();
         for i in 0..ngran {
             let q = if has_pin {
-                req_all(cursor, i)
+                req_all(&*c.cast::<OrderedCursor>(), i)
             } else {
                 OrdReq::default()
             };

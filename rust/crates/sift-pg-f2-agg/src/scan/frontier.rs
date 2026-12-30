@@ -627,8 +627,8 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                             let mut bloom = att_bit;
                             if crate::leaf::pg_req::scan::sift_pg_f2scan_col_delta_part_att_bloom(
                                 rel,
-                                e.cast_mut().cast(),
-                                tv.cast_mut().cast(),
+                                crate::common::host_arg(e),
+                                crate::common::host_arg(tv),
                                 d.cast(),
                                 (&raw mut vis).cast(),
                                 false,

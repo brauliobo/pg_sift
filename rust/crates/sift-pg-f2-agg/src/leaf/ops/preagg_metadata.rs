@@ -62,7 +62,7 @@ pub(crate) unsafe fn pg_string_value(node: *mut sift_abi::PgNode) -> *const c_ch
 }
 
 pub(crate) unsafe fn copy_relname(name: *const c_char) -> Result<*mut c_char, SiftError> {
-    let mut copy = name.cast_mut().cast();
+    let mut copy = name.cast_mut();
     pg_try(|eb| unsafe { leaf::primitives::pstrdup(&mut copy, eb) })?;
     Ok(copy.cast())
 }
@@ -80,12 +80,7 @@ pub(crate) unsafe fn veto_append(
 ) -> Result<*mut c_void, SiftError> {
     let mut result = veto;
     pg_try(|eb| unsafe {
-        leaf::preaggregate::preagg_veto_append(
-            (&raw mut result).cast(),
-            reason.cast_mut().cast(),
-            oid,
-            eb,
-        )
+        leaf::preaggregate::preagg_veto_append((&raw mut result).cast(), reason.cast_mut(), oid, eb)
     })?;
     Ok(result)
 }
@@ -97,7 +92,7 @@ pub(crate) unsafe fn sift_preagg_stored_oid_allowed(
     let mut allowed = false;
     unsafe {
         leaf::preaggregate::preagg_stored_oid_allowed(
-            veto.cast_mut().cast(),
+            veto.cast_mut(),
             oid,
             &mut allowed,
             ptr::null_mut(),
@@ -212,8 +207,7 @@ pub(crate) unsafe fn pp_lookup_relid(
     schema: *const c_char,
     relname: *const c_char,
 ) -> Result<u32, SiftError> {
-    let mut a =
-        leaf::primitives::OidIsValid216::new(6, schema.cast_mut().cast(), relname.cast_mut().cast());
+    let mut a = leaf::primitives::OidIsValid216::new(6, schema.cast_mut(), relname.cast_mut());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.oid0)
 }

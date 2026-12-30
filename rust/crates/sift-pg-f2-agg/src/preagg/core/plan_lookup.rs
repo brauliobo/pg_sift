@@ -213,7 +213,7 @@ pub(super) unsafe fn lookup_rels_match(
         let mut cur = root.cast_const();
         let (mut glob, mut glob_cx) = (0usize, ptr::null_mut());
         while !cur.is_null() {
-            let ri = plan_rel_info(cur.cast_mut().cast(), ptr::null_mut())?;
+            let ri = plan_rel_info(cur.cast_mut(), ptr::null_mut())?;
             if glob == 0 {
                 glob = ri.glob as usize;
                 glob_cx = ri.glob_cx;

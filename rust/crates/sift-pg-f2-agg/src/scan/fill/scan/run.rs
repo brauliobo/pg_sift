@@ -40,7 +40,7 @@ unsafe fn agg_preagg_star_ok_flag(spec: *const CSiftAggSpec) -> Result<bool, Sif
     let mut matched = false;
     unsafe {
         pg_try(|eb| {
-            leaf::preaggregate::agg_preagg_star_ok(spec.cast_mut().cast(), &mut matched, eb)
+            leaf::preaggregate::agg_preagg_star_ok(crate::common::host_arg(spec), &mut matched, eb)
         })?;
     }
     Ok(matched)
@@ -83,7 +83,7 @@ unsafe fn scan_pass(
             && sr.gate.is_null()
             && bridge.is_null()
         {
-            let mut w: *mut c_void = sr.defs.cast_mut().cast();
+            let mut w: *mut c_void = crate::common::host_arg(sr.defs);
             pg_try(|eb| {
                 leaf::preaggregate::pin_win_json(
                     &mut w,
@@ -277,12 +277,12 @@ pub(crate) unsafe fn scan_run(
                     .cast();
         }
         if (sr.shortcuts & SC_PREAGG) != 0 {
-            let mut preagg: *mut c_void = sr.spec.cast_mut().cast();
+            let mut preagg: *mut c_void = crate::common::host_arg(sr.spec);
             pg_try(|eb| {
                 leaf::preaggregate::agg_preagg_begin(
                     &mut preagg,
                     sr.group,
-                    meta.first.cast_mut().cast(),
+                    crate::common::host_arg(meta.first),
                     ptr::addr_of_mut!(sr.vet).cast(),
                     ptr::addr_of_mut!(sr.vis).cast(),
                     sr.stats.cast(),
@@ -295,7 +295,7 @@ pub(crate) unsafe fn scan_run(
         pg_try(|eb| leaf::preaggregate::agg_preagg_attach(sr.preagg, heap, index, eb))?;
         if next_chunk.is_null() {
             if (sr.shortcuts & SC_PAR) != 0 && spec.derived_preagg == 0 {
-                let mut par: *mut c_void = sr.spec.cast_mut().cast();
+                let mut par: *mut c_void = crate::common::host_arg(sr.spec);
                 pg_try(|eb| {
                     leaf::preaggregate::agg_par_begin(
                         &mut par,
@@ -380,7 +380,7 @@ pub(crate) unsafe fn scan_run(
         pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!(sr.vet).cast(), eb))?;
         pg_try(|eb| {
             leaf::preaggregate::agg_preagg_finish(
-                sr.spec.cast_mut().cast(),
+                crate::common::host_arg(sr.spec),
                 sr.preagg,
                 index.cast(),
                 (&*sr.stats).grans.saturating_sub(sr.grans0),

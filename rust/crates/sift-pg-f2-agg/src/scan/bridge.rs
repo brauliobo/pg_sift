@@ -244,7 +244,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
             loaded_n,
             if any_dead { dead } else { ptr::null() },
             cb,
-            px.cast_mut().cast(),
+            crate::common::host_arg(px),
             active,
             bscores,
         );

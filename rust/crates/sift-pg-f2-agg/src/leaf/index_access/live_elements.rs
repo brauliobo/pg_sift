@@ -31,8 +31,8 @@ pub unsafe fn sift_r3_pg_live_elem_walk_group(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_cdi_walk_group(
-            p.cast_mut().cast(),
-            (cb as *const ()).cast_mut().cast(),
+            crate::common::host_arg(p),
+            crate::common::host_arg(cb as *const ()),
             ctx.cast(),
             err,
         )
@@ -56,10 +56,10 @@ pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_col_delta_patches_all(
-            (*o).patch.cast_mut().cast(),
-            o.cast_mut().cast(),
-            cd.cast_mut().cast(),
-            (cb as *const ()).cast_mut().cast(),
+            crate::common::host_arg((*o).patch),
+            crate::common::host_arg(o),
+            crate::common::host_arg(cd),
+            crate::common::host_arg(cb as *const ()),
             ctx.cast(),
             u32::from(row),
             err,
@@ -75,7 +75,7 @@ pub unsafe fn sift_r3_pg_live_elem_point_str(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_granule_point_strs(
-            v.cast_mut().cast(),
+            crate::common::host_arg(v),
             out.cast(),
             u32::from(row),
             leaf,
@@ -93,7 +93,7 @@ pub unsafe fn sift_r3_pg_live_elem_point_int(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_granule_point_ints(
-            v.cast_mut().cast(),
+            crate::common::host_arg(v),
             val_out.cast(),
             isnull_out.cast(),
             u32::from(row),

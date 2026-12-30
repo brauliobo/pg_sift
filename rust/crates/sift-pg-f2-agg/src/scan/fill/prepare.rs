@@ -467,8 +467,8 @@ pub(crate) unsafe fn refuse_nans_impl(s: *const CAggScan) -> Result<(), SiftErro
             {
                 sift_pg_base::pg::error::pg_try(|eb| {
                     leaf::preaggregate::agg_refuse_nan(
-                        ptr::addr_of!(c.vec).cast_mut().cast(),
-                        ptr::addr_of!(sr.bs).cast_mut().cast(),
+                        crate::common::host_arg(ptr::addr_of!(c.vec)),
+                        crate::common::host_arg(ptr::addr_of!(sr.bs)),
                         eb,
                     )
                 })?;

@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         }
         let mut r1 = expr::F2AsScanBound {
             first: true,
-            scan: plan.cast_mut().cast(),
+            scan: crate::common::host_arg(plan),
             bound: lo.cast(),
             ..Default::default()
         };
@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         }
         let mut str_ptr1: *mut u8 = core::ptr::null_mut();
         if scan::sift_pg_f2scan_f2_staged_index(
-            staged.cast_mut().cast(),
+            staged.cast_mut(),
             (&raw mut str_ptr1).cast(),
             nstaged,
             err,
@@ -158,8 +158,8 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         }
         let mut win = [0u8; 40];
         let mut sel = expr::F2AsSelectEntry {
-            entry: e.cast_mut().cast(),
-            view: tv.cast_mut().cast(),
+            entry: crate::common::host_arg(e),
+            view: crate::common::host_arg(tv),
             keys: (&raw mut state.keys).cast(),
             time: (&raw mut state.time).cast(),
             window: win.as_mut_ptr().cast(),
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                 if scan::sift_pg_f2scan_tbl_f2_pending_index_head(
                     rel.cast(),
                     snap.cast(),
-                    staged_px.cast_mut().cast(),
+                    crate::common::host_arg(staged_px),
                     (&raw mut phr_ptr3).cast(),
                     false,
                     tv_ref.pd_head,
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
                 if !px.is_null() {
                     let _ = scan::sift_pg_f2scan_pdel_idx_release(
                         px.cast(),
-                        staged_px.cast_mut().cast(),
+                        crate::common::host_arg(staged_px),
                         err,
                     );
                 }
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
             let mut pwr = expr::F2AsPartWanted {
                 part: s.cast(),
                 keys: sel.view,
-                window: d.cast_mut().cast(),
+                window: crate::common::host_arg(d),
                 ..Default::default()
             };
             if sift_f2as_part_wanted(&mut pwr, err) != SiftStatus::Ok {

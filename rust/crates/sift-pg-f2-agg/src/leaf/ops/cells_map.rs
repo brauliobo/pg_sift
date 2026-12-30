@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
         let a1 = leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_m.cast()).query();
         let map_dim = a1.index3;
         let dict_base: *const CSiftKeyDict = a1.arg2.cast();
-        *cd_out = a1.value2 as usize as *const CSiftPreaggCubeDesc;
+        *cd_out = core::ptr::with_exposed_provenance::<CSiftPreaggCubeDesc>(a1.value2 as usize);
         *map_dim_out = map_dim;
         *dict_out = if map_dim >= 0 {
             dict_base.add(map_dim as usize)

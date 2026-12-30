@@ -15,15 +15,12 @@ use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
-/* ---- 2. agg/zones_dyn.c ---- */
-unsafe fn zero_dyn_pred(dst: *mut sift_pg_table::types::CSiftDynPred) {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(
-            dst.cast::<u8>(),
-            size_of::<sift_pg_table::types::CSiftDynPred>(),
-        )
-        .fill(0);
-    }
+use sift_pg_table::types::CSiftDynPred;
+
+unsafe fn init_dyn_pred(dst: &mut CSiftDynPred, attno: i16, key: *const c_char) {
+    dst.attno = attno;
+    dst.key = key;
+    dst.klen = unsafe { sift_pg_base::cstr::cstr_bytes(key) }.len() as u32;
 }
 #[inline]
 unsafe fn read_node_const(
@@ -58,7 +55,7 @@ unsafe fn f2as_dyn_typeof_num(
         if fn_n.is_null() || fr.kind != 2 || fr.identifier != F_JSONB_TYPEOF {
             fn_n = sift_f2_agg_strip_relabel_node(other.cast()).cast();
             other = a0;
-            fr.node = fn_n.cast_mut().cast();
+            fr.node = crate::common::host_arg(fn_n);
             let _ = sift_f2as_node_info(&mut fr, err);
             if fn_n.is_null() || fr.kind != 2 || fr.identifier != F_JSONB_TYPEOF {
                 return false;
@@ -119,9 +116,10 @@ unsafe fn f2as_dyn_host_att(
         let (_, ar0) = f2_attr_info(td.cast(), 0, err);
         let natts = ar0.columns;
         if host_rf.kind as core::ffi::c_char == RELKIND_INDEX as core::ffi::c_char {
-            let indkeys = host_rf.keys.cast::<i16>();
-            for i in 0..natts.max(0) as usize {
-                if i32::from(*indkeys.add(i)) == vr.attribute {
+            let keys = host_rf.keys.cast::<i16>();
+            let indkeys = crate::guard::opt_slice(keys, natts.max(0) as usize);
+            for (i, &key) in indkeys.iter().enumerate() {
+                if i32::from(key) == vr.attribute {
                     let (_, ar) = f2_attr_info(td.cast(), i as c_int, err);
                     return if !ar.dropped && ar.type_id == JSONBOID {
                         (i + 1) as i16
@@ -169,7 +167,7 @@ unsafe fn f2as_dyn_member_var(
         }
         let mut mr = expr::F2AsMemberCol {
             column: vr.attribute,
-            spec: spec.cast_mut().cast(),
+            spec: crate::common::host_arg(spec),
             ..Default::default()
         };
         if sift_f2as_member_col(&mut mr, err) != SiftStatus::Ok
@@ -387,7 +385,13 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
         }
         let nq = sift_r3_pg_list_len(vqual.cast());
         let prune_n: c_int = (*agg_spec).vqual_prune_n;
-        let out = f2_palloc_in(ptr::null_mut(), nq.max(1) as usize * 56, false, err).cast::<u8>();
+        let out = f2_palloc_in(
+            ptr::null_mut(),
+            nq.max(1) as usize * size_of::<CSiftDynPred>(),
+            true,
+            err,
+        )
+        .cast::<CSiftDynPred>();
         if crate::common::err_failed(err) {
             return ptr::null();
         }
@@ -447,7 +451,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     if m {
                         let expr_type = f2_type_oid(1, 0, cnode, err);
                         let mut ev = expr::F2AsEvalConst {
-                            spec: spec.cast_mut().cast(),
+                            spec: crate::common::host_arg(spec),
                             expression: cnode.cast(),
                             ..Default::default()
                         };
@@ -466,7 +470,8 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                             let sl = dr.length;
                             let cp = f2_palloc_in(ptr::null_mut(), sl as usize + 1, false, err)
                                 .cast::<u8>();
-                            let kdup_p = f2_pstrdup(ptr::null_mut(), key.cast_mut().cast(), err);
+                            let kdup_p =
+                                f2_pstrdup(ptr::null_mut(), crate::common::host_arg(key), err);
                             if crate::common::err_failed(err) {
                                 return ptr::null();
                             }
@@ -479,17 +484,12 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                                     );
                                 }
                                 *cp.add(sl as usize) = 0;
-                                let dst = out
-                                    .cast::<sift_pg_table::types::CSiftDynPred>()
-                                    .add(nout as usize);
-                                zero_dyn_pred(dst);
-                                (*dst).attno = attno;
-                                (*dst).key = kdup_p.cast();
-                                (*dst).klen = sift_pg_base::cstr::cstr_bytes(key).len() as u32;
-                                (*dst).kind = SIFT_DYNP_STR_EQ;
-                                (*dst).str = cp.cast();
-                                (*dst).slen = sl;
-                                (*dst).unambig_str = sift_agg_json_text_unambiguous(cp.cast());
+                                let dst = &mut *out.add(nout as usize);
+                                init_dyn_pred(dst, attno, kdup_p.cast());
+                                dst.kind = SIFT_DYNP_STR_EQ;
+                                dst.str = cp.cast();
+                                dst.slen = sl;
+                                dst.unambig_str = sift_agg_json_text_unambiguous(cp.cast());
                             }
                             nout += 1;
                             continue;
@@ -525,7 +525,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             };
             let _ = sift_f2as_comparable(&mut ipr, err);
             let mut ev = expr::F2AsEvalConst {
-                spec: spec.cast_mut().cast(),
+                spec: crate::common::host_arg(spec),
                 expression: rhs.cast(),
                 ..Default::default()
             };
@@ -566,26 +566,21 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                         }
                     }
                 }
-                let kdup_p = f2_pstrdup(ptr::null_mut(), key.cast_mut().cast(), err);
+                let kdup_p = f2_pstrdup(ptr::null_mut(), crate::common::host_arg(key), err);
                 if crate::common::err_failed(err) {
                     return ptr::null();
                 }
                 {
-                    let dst = out
-                        .cast::<sift_pg_table::types::CSiftDynPred>()
-                        .add(nout as usize);
-                    zero_dyn_pred(dst);
-                    (*dst).attno = attno;
-                    (*dst).key = kdup_p.cast();
-                    (*dst).klen = sift_pg_base::cstr::cstr_bytes(key).len() as u32;
-                    (*dst).guarded_num = guarded;
-                    (*dst).kind = if is_eq {
+                    let dst = &mut *out.add(nout as usize);
+                    init_dyn_pred(dst, attno, kdup_p.cast());
+                    dst.guarded_num = guarded;
+                    dst.kind = if is_eq {
                         SIFT_DYNP_I64_EQ
                     } else {
                         SIFT_DYNP_I64_RANGE
                     };
-                    (*dst).lo = lo;
-                    (*dst).hi = hi;
+                    dst.lo = lo;
+                    dst.hi = hi;
                 }
                 nout += 1;
             }

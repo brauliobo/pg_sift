@@ -43,12 +43,8 @@ unsafe fn read_run_granule(
 ) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = PgMcxtGuard::switch(cx);
-        call_eb(|eb| {
-            sift_r3_rs_f2agg_granule(
-                s.c.cast(), r.part.cast_const().cast(), g, s.leaves.as_ptr(), s.nleaves,
-                &raw mut r.cur, &mut *eb,
-            );
-        })
+        r.cur = sift_r3_rs_f2agg_granule(&mut *s.c, r.part, g, &s.leaves[..s.nleaves as usize])?;
+        Ok(())
     }
 }
 unsafe fn run_next_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError> {
@@ -63,12 +59,16 @@ unsafe fn run_next_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftEr
                 return Ok(false);
             }
             let _old_mcxt = PgMcxtGuard::switch(r.cx);
-            pg_try(|eb| {
-                sift_r3_rs_f2agg_slab(
-                    s.c.cast(), r.e, r.l0_head, ptr::null(), s.sorted, s.leaves.as_ptr(),
-                    s.nleaves, &raw mut r.cur, eb,
-                )
-            })?;
+            if let Some(gran) = sift_r3_rs_f2agg_slab(
+                s.c,
+                r.e,
+                r.l0_head,
+                ptr::null(),
+                s.sorted,
+                &s.leaves[..s.nleaves.max(0) as usize],
+            )? {
+                r.cur = gran;
+            }
             r.live = r.cur.n > 0;
             return Ok(r.live);
         }
@@ -102,7 +102,7 @@ pub(super) unsafe fn run_close(s: &CF2Src, r: &mut F2Run) -> Result<(), SiftErro
     unsafe {
         let mut res = Ok(());
         if !r.part.is_null() {
-            res = call_eb(|eb| sift_r3_rs_f2agg_part_close(r.part.cast(), &mut *eb));
+            res = sift_r3_rs_f2agg_part_close(r.part);
             r.part = ptr::null_mut();
         }
         if !r.spans.items.is_null() {
@@ -143,9 +143,7 @@ unsafe fn run_open(
     unsafe {
         let _old_mcxt = PgMcxtGuard::switch(owner);
         if !r.d.is_null() {
-            let mut part_out = ptr::null_mut();
-            pg_try(|eb| sift_r3_rs_f2agg_part_open(s.c.cast(), r.e, r.d, r.px, &mut part_out, eb))?;
-            r.part = part_out.cast();
+            r.part = sift_r3_rs_f2agg_part_open(s.c, r.e, r.d, r.px)?;
             load_run_zones(s, r, owner)?;
             let mut nsp: c_int = 0;
             let (c, rp) = (&*s.c, &*r.part);
@@ -181,11 +179,7 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
             let slab_ok = eval_slab_wanted(s, tv);
             let mut meets_t = false;
             if !slab_ok {
-                call_eb(|eb| {
-                    sift_r3_rs_f2agg_entry_meets_time(
-                        s.c.cast(), e, (&raw const s.win).cast(), &mut meets_t, &mut *eb,
-                    );
-                })?;
+                meets_t = sift_r3_rs_f2agg_entry_meets_time(&*s.c, e, (&raw const s.win).cast())?;
             }
             if !eval_entry_meets_keys(s, e) || (!slab_ok && !meets_t) {
                 s.skips.partitions += 1;
@@ -205,10 +199,7 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
                 let cap = (list.nparts.max(0) as usize) + 1;
                 s.runs = host_alloc_in(s.part_cx, cap * size_of::<F2Run>(), 8, true).cast();
                 s.heap = host_alloc_in(s.part_cx, cap * size_of::<c_int>(), 4, false).cast();
-                let mut px = ptr::null();
-                call_eb(|eb| {
-                    sift_r3_rs_f2agg_pending(s.c.cast(), e_ref.part_id, tv_ref.pd_head, &mut px, &mut *eb);
-                })?;
+                let px = sift_r3_rs_f2agg_pending(&*s.c, e_ref.part_id, tv_ref.pd_head)?;
                 let runs = opt_slice_mut(s.runs, cap);
                 if slab_ok && let Some(r0) = runs.get_mut(s.nruns as usize) {
                     *r0 = FromZeros::new_zeroed();
@@ -219,12 +210,9 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
                 }
                 for dj_ref in opt_slice_mut(list.parts, list.nparts.max(0) as usize) {
                     let dj = ptr::from_mut(dj_ref);
-                    let mut pm = false;
-                    call_eb(|eb| {
-                        sift_r3_rs_f2agg_part_meets_time(
-                            s.c.cast(), e, dj, (&raw const s.win).cast(), &mut pm, &mut *eb,
-                        );
-                    })?;
+
+                    let pm =
+                        sift_r3_rs_f2agg_part_meets_time(&*s.c, e, dj, (&raw const s.win).cast())?;
                     if pm && eval_part_meets_keys(s, dj.cast_const()) {
                         if let Some(rj) = runs.get_mut(s.nruns as usize) {
                             *rj = FromZeros::new_zeroed();
@@ -241,8 +229,9 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
             s.cur_run = 0;
             if s.sorted && s.nruns > 1 {
                 for r in opt_slice_mut(s.runs, s.nruns as usize) {
-                    let rcx =
-                        call_eb(|eb| sift_f2agg_mcxt_create(s.part_cx, c"sift f2 run".as_ptr(), eb))?;
+                    let rcx = call_eb(|eb| {
+                        sift_f2agg_mcxt_create(s.part_cx, c"sift f2 run".as_ptr(), eb)
+                    })?;
                     run_open(s, r, s.part_cx, rcx)?;
                     if !run_next_granule(s, r)? {
                         run_close(s, r)?;
@@ -429,17 +418,7 @@ pub(super) unsafe fn batch_finish(
         sift_pg_base::pg::error::pg_try(|eb| vf.call(eb))?;
         let mut left = vf.value0 as u16;
         if left > 0 && s.batch_vet {
-            call_eb(|eb| {
-                sift_r3_rs_f2agg_vet(
-                    s.c.cast(),
-                    s.tag.as_ptr(),
-                    n,
-                    s.batch_why,
-                    s.mask.as_mut_ptr(),
-                    &mut left,
-                    &mut *eb,
-                );
-            })?;
+            left = sift_r3_rs_f2agg_vet(s.c, s.tag.as_ptr(), n, s.batch_why, s.mask.as_mut_ptr())?;
         }
         let out_r = &mut *out;
         out_r.mask = s.mask.as_ptr();
@@ -450,7 +429,7 @@ unsafe fn slice_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<c_int, SiftErro
     unsafe {
         let n = (VEC_LEN as i32).min(r.cur.n - r.pos);
         batch_reset(s)?;
-        s.batch_why = f2agg_part_why(s.c.cast(), r.part.cast());
+        s.batch_why = f2agg_part_why(s.c, r.part);
         let cur = r.cur;
         fill_rows(s, &cur, r.pos, n, 0, false)?;
         s.live_mask.fill(0);
@@ -525,10 +504,7 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
                 par_run_close(s)?;
                 pg_try(|eb| sift_host_pg_mcxt_reset(s.part_cx, eb))?;
                 let _old_mcxt = PgMcxtGuard::switch(s.part_cx);
-                let mut px = ptr::null();
-                call_eb(|eb| {
-                    sift_r3_rs_f2agg_pending(s.c.cast(), pr.part_id, pr.pd_head, &mut px, &mut *eb);
-                })?;
+                let px = sift_r3_rs_f2agg_pending(&*s.c, pr.part_id, pr.pd_head)?;
                 s.par_px = px;
                 s.par_px_part = pr.part_id;
                 s.par_have_px = true;
@@ -539,12 +515,16 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
                 {
                     let _old_mcxt = PgMcxtGuard::switch(s.gran_cx);
                     s.par_e = e;
-                    pg_try(|eb| {
-                        sift_r3_rs_f2agg_slab(
-                            s.c.cast(), &raw const s.par_e, pr.l0_head, s.par_px, false,
-                            s.leaves.as_ptr(), s.nleaves, &raw mut s.par_run.cur, eb,
-                        )
-                    })?;
+                    if let Some(gran) = sift_r3_rs_f2agg_slab(
+                        s.c,
+                        &raw const s.par_e,
+                        pr.l0_head,
+                        s.par_px,
+                        false,
+                        &s.leaves[..s.nleaves.max(0) as usize],
+                    )? {
+                        s.par_run.cur = gran;
+                    }
                 }
                 s.par_run.pos = 0;
                 s.par_run.live = s.par_run.cur.n > 0;
@@ -559,13 +539,12 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
                 s.par_e = e;
                 s.par_d = *(&raw const pr.desc).cast();
                 let _old_mcxt = PgMcxtGuard::switch(s.run_cx);
-                let mut part_out = ptr::null_mut();
-                pg_try(|eb| {
-                    sift_r3_rs_f2agg_part_open(
-                        s.c.cast(), &raw const s.par_e, &raw const s.par_d, s.par_px, &mut part_out, eb,
-                    )
-                })?;
-                s.par_run.part = part_out.cast();
+                s.par_run.part = sift_r3_rs_f2agg_part_open(
+                    s.c,
+                    &raw const s.par_e,
+                    &raw const s.par_d,
+                    s.par_px,
+                )?;
                 let r_ptr = &raw mut s.par_run;
                 load_run_zones(s, &mut *r_ptr, s.run_cx)?;
                 s.par_run.cx = s.gran_cx;

@@ -49,8 +49,8 @@ unsafe fn eval_const_pg(
     err: &mut SiftErrBuf,
 ) -> Option<(u64, bool)> {
     let mut a = leaf::preaggregate::F2AggEvalConstOrRuntime::new(
-        spec.cast_mut().cast(),
-        node.cast_mut().cast(),
+        crate::common::host_arg(spec),
+        node.cast_mut(),
     );
     (unsafe { a.call(err) } == SiftStatus::Ok && a.flag0 && !err_failed(err))
         .then_some((a.value0, a.flag1))
@@ -433,8 +433,8 @@ unsafe fn extract_column_pred(
             index2: i32::from(att as i16),
             index3: strategy,
             value0: d,
-            arg0: ptr::from_ref(schema).cast_mut().cast(),
-            arg1: first.cast_mut().cast(),
+            arg0: crate::common::host_arg(ptr::from_ref(schema)),
+            arg1: first.cast_mut(),
             arg2: desc.cast(),
             arg3: pred.cast(),
             ..Default::default()

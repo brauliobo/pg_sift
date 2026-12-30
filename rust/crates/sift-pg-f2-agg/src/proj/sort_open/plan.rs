@@ -143,9 +143,9 @@ unsafe fn refuse_proj_cand(
     let _ = pg_try(|eb| unsafe {
         leaf::preaggregate::agg_arm_candidate_refused(
             core::ptr::without_provenance_mut(1usize),
-            ptr::from_ref(cand).cast_mut().cast(),
+            crate::common::host_arg(ptr::from_ref(cand)),
             core::ptr::with_exposed_provenance_mut(why as usize),
-            relname.cast_mut().cast(),
+            relname.cast_mut(),
             if is_shape { 1.0 } else { 0.0 },
             eb,
         )
@@ -491,7 +491,7 @@ impl SortPlanCtx {
                 pg_try(|eb| {
                     leaf::preaggregate::agg_arm_candidate_priced(
                         self.rel.cast(),
-                        ptr::from_ref(&cand).cast_mut().cast(),
+                        crate::common::host_arg(ptr::from_ref(&cand)),
                         total,
                         0.0,
                         eb,
