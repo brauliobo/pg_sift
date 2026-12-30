@@ -447,7 +447,6 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
         if !st.is_ok() {
             sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
-        let _ = sift_f2a_mcxt_switch;
         let _ = palloc;
         st
     })

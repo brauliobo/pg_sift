@@ -211,7 +211,7 @@ unsafe fn replace_rows_inner(
             )
         };
         s.nreplaced += n;
-        let old = super::pg_leaf::sift_pg_mcxt_switch(owner);
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(owner);
         if p.added.is_null() {
             p.added = crate::scope::store::over::rt::sift_f2s_rowset_new(p_ptr, true).cast();
         }
@@ -226,7 +226,7 @@ unsafe fn replace_rows_inner(
             rows,
             live,
         );
-        let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
+        drop(_mcxt_old);
         Ok(true)
     }
 }
@@ -299,7 +299,7 @@ unsafe fn replacements_inner(
                     Err(st) => st,
                 }
             })?;
-            let old = super::pg_leaf::sift_pg_mcxt_switch(cd_cx);
+            let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cd_cx);
             Phase::ReplacePart.visit();
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let part = super::slot_abi::slot_part_open(p_ptr, s_ptr);
@@ -412,7 +412,7 @@ unsafe fn replacements_inner(
                                 Err(st) => st,
                             }
                         })?;
-                        let g_old = super::pg_leaf::sift_pg_mcxt_switch(gcx);
+                        let _mcxt_g_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         if usize::from(gd.nrows) > sift_abi::format::SIFT_GRANULE_ROWS {
                             let msg = std::ffi::CString::new(format!(
                                 "Granule {} has {} rows.",
@@ -477,7 +477,7 @@ unsafe fn replacements_inner(
                                 ok = false;
                             }
                         }
-                        let _ = super::pg_leaf::sift_pg_mcxt_switch(g_old);
+                        drop(_mcxt_g_old);
                         if ok && crate::host::sift_mem_pressure(&mut mt, true) == SIFT_MEM_HARD {
                             ok = false;
                         }
@@ -490,7 +490,7 @@ unsafe fn replacements_inner(
                 }
             }
             sift_pg_replace_delta_close(rdr.as_mut_ptr().cast());
-            let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
+            drop(_mcxt_old);
             crate::call_host_ptr(|eb| {
                 crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cd_cx, eb)
             })?;

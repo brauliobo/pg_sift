@@ -25,7 +25,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
         let mut eb = SiftErrBuf::default();
         let cur_cx = sift_r3_mcxt_current();
         let cx = bs_allocset_create(cur_cx, c"sift f2 stage".as_ptr())?;
-        sift_r3_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut CF2Stage, SiftError> {
             let st_ptr = scope_alloc(core::mem::size_of::<CF2Stage>(), true)?.cast::<CF2Stage>();
             let st = &mut *st_ptr;
@@ -134,7 +134,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
             st.p1 = p1.cast();
             Ok(st_ptr)
         })();
-        sift_r3_mcxt_switch(cur_cx);
+        drop(_mcxt);
         *out = res?;
         Ok(())
     })
@@ -202,8 +202,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
         run_status(err, || unsafe {
             let st = &mut *st_ptr;
             let rb = &*rb_ptr;
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(st.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
             let res = (|| -> Result<(), SiftError> {
                 if rb.n == 0 {
                     return Ok(());
@@ -279,7 +278,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                 }
                 flush_res
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             res
         })
     })

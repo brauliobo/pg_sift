@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
         let w_sz = sift_pdl_worker_size();
         let w_buf = palloc_pg(w_sz.max(128), true)?;
         let p = palloc_pg(size_of::<CParticipant>(), true)?.cast::<CParticipant>();
-        let old = sift_pdl_current_context();
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(core::ptr::null_mut()) };
         sift_pdl_pg_par_worker_begin(w_buf, toc)?;
         let mut wf = [0u64; 6];
         sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_span_worker(
             }
             Ok(())
         })();
-        let _ = mcxt_switch(old);
+        drop(_mcxt);
         let _ = sift_pdl_pg_par_barrier_leave(unsafe { (&raw mut (*p).phase).cast() });
         if restored {
             let _ = sift_pdl_pg_pop_active_snapshot();

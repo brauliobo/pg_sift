@@ -297,7 +297,7 @@ pub unsafe fn sift_r3_part_write(
             )?
             .cast();
         }
-        let cx = sift_r3_mcxt_current();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let write_res = (|| -> Result<(), SiftError> {
             if wide_mode {
                 admitted = wide_write_impl(
@@ -380,8 +380,8 @@ pub unsafe fn sift_r3_part_write(
             }
             Ok(())
         })();
+        drop(_mcxt);
         if let Err(e) = write_res {
-            sift_r3_mcxt_switch(cx);
             let rel_ext = if !ext.is_null() {
                 ext.add(taken as usize)
             } else {

@@ -4,12 +4,11 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_CLUSTERED_PP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED,
     SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC, SiftScopeGranCubeC, SiftScopeGranHeadC,
     SiftScopeMonthTableC, SiftScopePairMapC, SiftScopePreaggCellC, SiftScopeShapeC, SiftScopeZoneC,
-    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_sbld_preagg_call,
-    sift_f2a_sbld_preagg_em_add, sift_f2a_sbld_preagg_finish_part, sift_f2a_sbld_preagg_fold_key,
-    sift_f2a_sbld_preagg_head, sift_f2a_sbld_preagg_info, sift_f2a_sbld_preagg_key_acc,
-    sift_f2a_sbld_preagg_mask_info, sift_f2a_sbld_preagg_mpost_note,
-    sift_f2a_sbld_preagg_part_switch, sift_f2a_sbld_preagg_prepare_part,
-    sift_f2a_sbld_preagg_ref_append,
+    sift_f2a_mcxt_reset, sift_f2a_sbld_preagg_call, sift_f2a_sbld_preagg_em_add,
+    sift_f2a_sbld_preagg_finish_part, sift_f2a_sbld_preagg_fold_key, sift_f2a_sbld_preagg_head,
+    sift_f2a_sbld_preagg_info, sift_f2a_sbld_preagg_key_acc, sift_f2a_sbld_preagg_mask_info,
+    sift_f2a_sbld_preagg_mpost_note, sift_f2a_sbld_preagg_part_switch,
+    sift_f2a_sbld_preagg_prepare_part, sift_f2a_sbld_preagg_ref_append,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
@@ -259,7 +258,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
         if ctx.res.is_err() || cr.row_count == 0 {
             return;
         }
-        let prev_cx = sift_f2a_mcxt_switch(ctx.gran_cx);
+        let _gran_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.gran_cx);
         ctx.res = (|| -> Result<(), sift_host::SiftError> {
             fill_cell_cube(&mut ctx.cell_cube, cr, ctx.has_time, ctx.dset_filter_meas);
             let mut gc = SiftScopeGranCubeC {
@@ -291,7 +290,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
                 gc.months = &ctx.cell_months;
                 gc.days = &ctx.cell_days;
             }
-            sift_f2a_mcxt_switch(ctx.acc_cx);
+            let _acc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.acc_cx);
             if ctx.want_em && em_in_shard(ctx.key_shard_n, ctx.key_shard_id, cr.member) {
                 let em_mo = if ctx.has_time && cr.has_time {
                     month_id
@@ -349,7 +348,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
             }
             Ok(())
         })();
-        sift_f2a_mcxt_switch(prev_cx);
+        drop(_gran_mcxt);
     }
 }
 fn key_members_overlap_zone(k: &KeyAccC, mz: &SiftScopeZoneC) -> bool {
@@ -441,11 +440,9 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         ) {
             return Ok(());
         }
-        let caller_cx = sift_f2a_mcxt_switch(acc_cx);
-        if let Err(e) = sift_pg_base::pg::check_interrupts() {
-            sift_f2a_mcxt_switch(caller_cx);
-            return Err(e);
-        }
+        let caller_cx = sift_pg_base::pg::mcxt_current();
+        let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(acc_cx);
+        sift_pg_base::pg::check_interrupts()?;
         sift_f2a_mcxt_reset(gran_cx);
         sift_f2a_sbld_preagg_prepare_part(&mut *b, caller_cx, base_gidx);
         let run_res: Result<bool, sift_host::SiftError> = (|| {
@@ -459,7 +456,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             let want_em = em_live
                 && (!has_mask
                     || (base_gidx >= mask_all_lo && base_gidx + ngranules <= mask_all_hi));
-            let old_g = sift_f2a_mcxt_switch(gran_cx);
+            let _old_g = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
             let mut cell_cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
             let mut cell_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
             let mut cell_days: SiftScopeDayTableC = FromZeros::new_zeroed();
@@ -468,7 +465,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                 sift_smonth_init(&raw mut cell_months);
                 sift_sday_init(&raw mut cell_days);
             }
-            sift_f2a_mcxt_switch(old_g);
+            drop(_old_g);
             init_res?;
             let mut ctx = PreaggPartCtx {
                 b,
@@ -581,19 +578,19 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         match run_res {
             Ok(true) => {
                 let fin = sift_f2a_sbld_preagg_finish_part(b, ngranules, true);
-                sift_f2a_mcxt_switch(caller_cx);
+                drop(_caller_mcxt);
                 fin?;
                 *ok_out = true;
                 Ok(())
             }
             Ok(false) => {
                 let _ = sift_f2a_sbld_preagg_finish_part(b, 0, false);
-                sift_f2a_mcxt_switch(caller_cx);
+                drop(_caller_mcxt);
                 Ok(())
             }
             Err(e) => {
                 let _ = sift_f2a_sbld_preagg_finish_part(b, 0, false);
-                sift_f2a_mcxt_switch(caller_cx);
+                drop(_caller_mcxt);
                 Err(e)
             }
         }

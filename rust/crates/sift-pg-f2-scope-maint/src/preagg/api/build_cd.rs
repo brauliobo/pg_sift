@@ -25,7 +25,6 @@ use crate::f2::preagg::common::{
 pub(crate) use crate::f2::preagg::common::{
     sift_dv_read, sift_part_granule_dir, sift_part_open_desc,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::preagg_part_delta_ok as sift_preagg_part_delta_ok;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::{host_alloc_bytes, sift_col_delta_gran_map};
@@ -144,7 +143,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let work_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cd fold".as_ptr());
         let gran_cx = sift_mem_allocset_create(work_cx.cast(), c"sift preagg cd gran".as_ptr());
-        MemoryContextSwitchTo(work_cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx.cast());
         let ok = (|| {
             let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
             let dv = if has_dv && ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 {
@@ -318,7 +317,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             }
             true
         })();
-        MemoryContextSwitchTo(outer.cast());
+        drop(_mcxt);
         MemoryContextDelete(work_cx.cast());
         ok
     }
@@ -577,7 +576,9 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 sift_derived_append_carried(build.cast(), &record);
             }
             if (record.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 && ngrans > 0 {
-                let saved = MemoryContextSwitchTo(super::abi::derived_build_guard_cx(build));
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
+                    super::abi::derived_build_guard_cx(build),
+                );
                 super::exec_read::dv_state_append_exec(
                     build,
                     base_rel.cast(),
@@ -586,7 +587,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     grans,
                     ngrans,
                 );
-                MemoryContextSwitchTo(saved);
+                drop(_mcxt);
             }
             (*build).base_rows_rescanned += fold_rows;
             #[cfg(feature = "testing")]

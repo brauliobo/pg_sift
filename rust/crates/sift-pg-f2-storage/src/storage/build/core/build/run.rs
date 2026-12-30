@@ -61,8 +61,7 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
         let spec = f2rel_spec(b.f());
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
         sift_r3_bld_gate_write_try()?;
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch((*b_runcx(b)).cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*b_runcx(b)).cast());
         let res = (|| -> Result<(), SiftError> {
             if !*b_presorted(b) {
                 sift_r3_bld_rowbuf_sort_try(*b_rb(b), spec)?;
@@ -105,7 +104,7 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
             Ok(())
         })();
         let run_freed = sift_r3_p1_ctx_mem_allocated((*b_runcx(b)).cast());
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         sift_r3_rb_ctx_reset((*b_runcx(b)).cast());
         if let Err(e) = res {
             sift_r3_p1_mem_release_os(run_freed);
@@ -254,8 +253,7 @@ pub(super) unsafe fn build_ranges(
         }
         sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
         let sample_cx = bs_allocset_create(b.cx(), c"sift f2 build sample".as_ptr())?;
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(sample_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sample_cx);
         let res = (|| -> Result<(), SiftError> {
             let split_keys = scope_alloc((plan.capacity as usize) * SIFT_BOUND_BYTES, false)?
                 .cast::<[u8; SIFT_BOUND_BYTES]>();
@@ -384,7 +382,7 @@ pub(super) unsafe fn build_ranges(
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         sift_r3_rb_ctx_delete(sample_cx);
         res
     }

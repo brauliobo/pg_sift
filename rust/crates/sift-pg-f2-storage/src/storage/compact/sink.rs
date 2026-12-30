@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, pg_alloc, sift_f2d_mcxt_switch};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, pg_alloc};
 use crate::f2::storage::abi::structs::{
     CSiftColIn, CSiftColRemap, CSiftCompactCut, CSiftEpochSink, CSiftPart, CSiftPartDesc,
     CSiftPartSpec, CSiftPartitionEntry, CSiftRowBuf, CSiftRows,
@@ -116,7 +116,7 @@ pub(crate) struct CompactJobState {
     pub mspec: CSiftPartSpec,
     pub cx: *mut HostMemCtx,
     pub granule_cx: *mut HostMemCtx,
-    pub outer_cx: *mut HostMemCtx,
+    pub outer_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     pub es: CSiftEpochSink,
     pub merge: *mut SiftCompactMerge,
     pub sources: Vec<CSiftGranuleSource>,
@@ -345,7 +345,7 @@ impl CompactJobState {
             mspec: FromZeros::new_zeroed(),
             cx: ptr::null_mut(),
             granule_cx: ptr::null_mut(),
-            outer_cx: ptr::null_mut(),
+            outer_mcxt: None,
             es: FromZeros::new_zeroed(),
             merge: ptr::null_mut(),
             sources: Vec::new(),
@@ -526,7 +526,7 @@ impl CompactJobState {
                 }
                 let d = sift_part_write_rows(rel, part_id, gen_val, out_level, out_tier, &r);
                 if elig && !draft.is_null() && !(*draft).populated {
-                    let prev = sift_f2d_mcxt_switch(cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     sift_transform_draft_capture_full(
                         draft,
                         rel,
@@ -542,7 +542,7 @@ impl CompactJobState {
                         rb_n,
                     );
                     sift_corr_row_attach_draft(draft.cast(), corr_ptr);
-                    sift_f2d_mcxt_switch(prev);
+                    drop(_mcxt);
                 }
                 if (*res).new_gen == 0 {
                     (*res).new_gen = gen_val;

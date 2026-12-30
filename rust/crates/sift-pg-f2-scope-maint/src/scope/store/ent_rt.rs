@@ -4,7 +4,7 @@ use super::ent_cb_rt::ent_owns_count;
 use super::ops_api::{sift_f2s_exclude_absorbed, sift_f2s_maps_decode, sift_f2s_mem_ints};
 #[cfg(feature = "testing")]
 use super::pair_pages_rt::CPairProbe;
-use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
+use super::pg_leaf::sift_pg_invariant_fail;
 #[cfg(feature = "testing")]
 use super::slot_abi::count_nonmember_decode;
 use super::slot_abi::{
@@ -131,7 +131,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
             p.pm = sift_f2s_object_pairs(p_ptr);
         }
         if p.pm.is_null() {
-            let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let owner = if !sc.owner.is_null() {
                 sc.owner
@@ -155,7 +155,7 @@ pub(crate) unsafe fn parts_pairs(p_ptr: *mut CScopeParts) -> *mut SiftScopePairM
                         &mut out_pm,
                     )
                 });
-                let _ = sift_pg_mcxt_switch(old);
+                drop(_mcxt);
             }
             p.pm = out_pm.cast();
         }

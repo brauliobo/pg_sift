@@ -5,7 +5,7 @@ use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::core::{
-    PfreeGuard, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum, switch_cx,
+    PfreeGuard, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum,
 };
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
@@ -64,7 +64,7 @@ pub(super) unsafe fn lc_emit_group(
         let sp = &*st.spec;
         let spec_v = SpecView::new(sp);
         let aggs_sl = spec_v.aggs();
-        let old = switch_cx(st.row_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
             let ncols = sp.ncols.max(0) as usize;
             let mut v = vec![0usize; ncols.max(1)];
@@ -124,7 +124,7 @@ pub(super) unsafe fn lc_emit_group(
             }
             dim_push_row(st_ptr, &mut v, &mut n)
         })();
-        switch_cx(old.cast());
+        drop(_mcxt);
         pg_mcxt_reset(st.row_cx);
         res
     }
@@ -346,7 +346,7 @@ pub unsafe fn list_cube_run(
         }
         let dict = base_dict;
         let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube run".as_ptr())?;
-        let old_cx = switch_cx(work_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
         let res = (|| -> Result<bool, SiftError> {
             let flts = build_lc_filters(sp, &dict);
             let mut tab = ListCubeExecTable::new(naggs.max(1));
@@ -465,7 +465,7 @@ pub unsafe fn list_cube_run(
             }
             Ok(true)
         })();
-        switch_cx(old_cx.cast());
+        drop(_mcxt);
         pg_mcxt_delete(work_cx);
         res
     }

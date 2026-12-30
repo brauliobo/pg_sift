@@ -7,7 +7,6 @@ pub use self::plan::{
 use crate::c::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_index, sift_r3_f2_build_part_id, sift_r3_f2_build_record_part,
@@ -206,8 +205,7 @@ unsafe fn part_sink_push_row(
     unsafe {
         let mut eb = SiftErrBuf::default();
         if es.writer.is_null() || es.epoch != epoch {
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(es.merge_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(es.merge_cx);
             let res = (|| -> Result<(), SiftError> {
                 part_sink_finish_part(es)?;
                 es.epoch = epoch;
@@ -229,7 +227,7 @@ unsafe fn part_sink_push_row(
                 }
                 Ok(())
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             res?;
         }
         check_host(
@@ -278,8 +276,7 @@ unsafe fn stage_merge_batch(
         };
         let mut eb = SiftErrBuf::default();
         let batch_cx = bs_allocset_create(merge_cx, c"sift f2 stage batch".as_ptr())?;
-        let old_cx = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(batch_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
         let validate = (*batch).keys_only;
         let spec: *const CPartSpec = if validate {
             &st.key_spec
@@ -460,7 +457,7 @@ unsafe fn stage_merge_batch(
             sift_r3_bs_rowbuf_free(dst_rb);
         }
         let batch_freed = sift_r3_p1_ctx_mem_allocated(batch_cx);
-        sift_r3_mcxt_switch(old_cx);
+        drop(_mcxt);
         sift_r3_rb_ctx_delete(batch_cx);
         sift_r3_p1_mem_release_os(batch_freed);
         body_res
@@ -499,11 +496,10 @@ fn reduce_append(st: &mut CF2Stage, rd: &mut CStageReduce, rslot: usize) -> Resu
     unsafe {
         let mut eb = SiftErrBuf::default();
         if rd.files[rslot].is_null() {
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(st.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
             let mut bf: *mut c_void = core::ptr::null_mut();
             let rc = sift_host_buffile_create_temp(false, (&raw mut bf).cast(), &mut eb);
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             check_host(rc, &eb)?;
             rd.files[rslot] = bf.cast();
             sift_r3_st_stats_add_spill(st, 0, 1, 0, true);

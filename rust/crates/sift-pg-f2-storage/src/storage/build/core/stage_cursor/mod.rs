@@ -7,8 +7,7 @@ pub(crate) use self::io::{
 use crate::c::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
-    SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress, sift_r3_mcxt_current,
-    sift_r3_mcxt_switch,
+    SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress,
 };
 use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stage_abi::{
@@ -99,10 +98,11 @@ fn cursor_arena_alloc(cur: &mut CStageSliceCursor, bytes: usize) -> Result<*mut 
         let ovf = cur.scratch_ovf.cast::<CStageScratchSlab>();
         if ovf.is_null() || (*ovf).used + need > (*ovf).cap {
             let slab_cap = need.max(65536).max(cur.scratch_cap / 2);
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(
+                core::ptr::from_ref(cur).cast(),
+            ));
             let alloc_res = scope_alloc_huge(core::mem::size_of::<CStageScratchSlab>() + slab_cap);
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             let slab = alloc_res?.cast::<CStageScratchSlab>();
             (*slab).next = ovf;
             (*slab).cap = slab_cap;
@@ -378,8 +378,7 @@ unsafe fn ensure_chunk_buf(
 ) -> Result<(), SiftError> {
     unsafe {
         if need > *cap {
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
             let new_cap = need.max(1024).max(cap.saturating_mul(2));
             let res = if !buf.is_null() {
                 let mut eb = SiftErrBuf::default();
@@ -393,7 +392,7 @@ unsafe fn ensure_chunk_buf(
             } else {
                 scope_alloc(new_cap as usize, false).map(|q| q.cast::<c_char>())
             };
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             *buf = res?;
             *cap = new_cap;
         }

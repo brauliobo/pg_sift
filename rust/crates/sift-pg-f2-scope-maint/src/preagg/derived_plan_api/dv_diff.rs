@@ -3,9 +3,9 @@ use super::super::derived_ledger_api::{
 };
 use super::dv_bits::{check_part_lineage, diff_preagg_dv_bits};
 use super::{
-    CDerivedDirtyPlan, CPlanSpecMeta, MemoryContextDelete, MemoryContextSwitchTo,
-    derived_records_unsettled_carry_ok, derived_source_checked, sift_f2c_current_mem_ctx,
-    sift_host_derived_ops_has_merge, sift_mem_allocset_create,
+    CDerivedDirtyPlan, CPlanSpecMeta, MemoryContextDelete, derived_records_unsettled_carry_ok,
+    derived_source_checked, sift_f2c_current_mem_ctx, sift_host_derived_ops_has_merge,
+    sift_mem_allocset_create,
 };
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
@@ -304,7 +304,7 @@ unsafe fn plan_one_part(
                 dirty_bits = host_alloc_array::<u64>(nwords as usize, true);
             }
             let has_bcd = part_has_batch_cd(previous, pgen);
-            MemoryContextSwitchTo(tmp.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
             let (mut dg, mut cand_rows, mut cand_bytes) = (0u32, 0u64, 0u64);
             diff_preagg_dv_bits(
                 heap,
@@ -326,7 +326,7 @@ unsafe fn plan_one_part(
                 &mut cand_bytes,
                 budget,
             );
-            MemoryContextSwitchTo(outer.cast());
+            drop(_mcxt);
             MemoryContextDelete(tmp.cast());
             if dg == 0 && g_start == 0 {
                 if !base_current && lookup_current && (*pp).rebuild_reasons == 0 {

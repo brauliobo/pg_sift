@@ -1,7 +1,7 @@
 use super::prims::{
     CTail, CTailItem, CTailList, CTailPart, CTailResume, SIFT_FSM_REHOME_SLACK,
     SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MOVE_HOLDERS,
-    TAIL_PART, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
+    TAIL_PART, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
     sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_fsm_is_meta_try,
     sift_f2s3_tail_fsm_move_meta_below_try, sift_f2s3_tail_mcxt_current,
     sift_f2s3_tail_mf_commit_flag_try, sift_f2s3_tail_mf_leaf_from_try,
@@ -175,7 +175,7 @@ unsafe fn add_part(
     d: &CSiftPartDesc,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let old = sift_f2s3_chk_mcxt_switch(t.scan);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
         let res = (|| -> Result<(*mut CSiftPart, Vec<Extent>, CTailPart), SiftError> {
             let remote = (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0;
             let packed = (u32::from(d.flags) & SIFT_PART_FLAG_PACKED_SLOT) != 0;
@@ -204,7 +204,7 @@ unsafe fn add_part(
             }
             Ok((p, exts, m))
         })();
-        sift_f2s3_chk_mcxt_switch(old);
+        drop(_mcxt);
         let (p, exts, m) = res?;
         if !admit_holder(t, p, 0) {
             return Ok(false);

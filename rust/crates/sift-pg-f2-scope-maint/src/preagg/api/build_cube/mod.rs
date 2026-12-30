@@ -60,10 +60,7 @@ use crate::f2::preagg::common::{
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
 };
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
-use crate::f2::preagg::part::{
-    derived_list_link_flags as sift_derived_list_link_flags,
-    pg_memctx_switch as MemoryContextSwitchTo,
-};
+use crate::f2::preagg::part::derived_list_link_flags as sift_derived_list_link_flags;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::sift_maint_step_lock_waiter;
 pub(crate) use crate::host::sift_part_view_section;
@@ -291,7 +288,7 @@ unsafe fn ensure_prior_source(
             return;
         }
         MemoryContextReset(cache.cx);
-        let old_cx = MemoryContextSwitchTo(cache.cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cache.cx);
         cache.src = open_packed_source(
             index,
             r,
@@ -303,7 +300,7 @@ unsafe fn ensure_prior_source(
             dir,
             prior_dv,
         );
-        MemoryContextSwitchTo(old_cx);
+        drop(_mcxt);
         cache.rec = *r;
         cache.valid = true;
     }

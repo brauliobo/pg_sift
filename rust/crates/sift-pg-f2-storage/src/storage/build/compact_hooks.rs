@@ -40,7 +40,7 @@ unsafe fn sift_fsm_note_orphans(loc: *const crate::f2::storage::abi::base::CRelF
 use crate::f2::storage::root::stor::sift_f2d_phase_compact_marks_overlap;
 use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 pub(crate) struct ScratchCx {
-    pub old: *mut sift_abi::HostMemCtx,
+    _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     pub cx: *mut sift_abi::HostMemCtx,
 }
 impl ScratchCx {
@@ -54,15 +54,18 @@ impl ScratchCx {
             if cx.is_null() {
                 return Err(SiftStatus::ErrOom);
             }
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
-            Ok(Self { old, cx })
+            let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            Ok(Self {
+                _guard: Some(_guard),
+                cx,
+            })
         }
     }
 }
 impl Drop for ScratchCx {
     fn drop(&mut self) {
+        self._guard.take();
         unsafe {
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(self.old);
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(self.cx);
         }
     }
@@ -96,7 +99,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
     unsafe {
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
         let mut eb = SiftErrBuf::default();
-        let walk = match ScratchCx::enter(c"sift compact dv walk".as_ptr(), &mut eb) {
+        let _walk = match ScratchCx::enter(c"sift compact dv walk".as_ptr(), &mut eb) {
             Ok(w) => w,
             Err(st) => return Err(crate::f2::storage::common::err_from_buf(st, &eb)),
         };
@@ -116,10 +119,10 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
                 break;
             }
             let id = g.granule_id as usize;
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(caller_cx);
+            let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller_cx);
             let mut all = ptr::null_mut();
             if let Err(e) = sift_r3_dv_gran_bits(&g, &mut all) {
-                crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(walk.cx);
+                drop(_caller_mcxt);
                 sift_dv_gran_free(&mut g);
                 sift_dv_walk_end(&mut w);
                 return Err(e);
@@ -154,7 +157,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
                 *dr.settled.add(id) = settled;
                 *dr.committed.add(id) = committed;
             }
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(walk.cx);
+            drop(_caller_mcxt);
             sift_dv_gran_free(&mut g);
         }
         sift_dv_walk_end(&mut w);
@@ -237,8 +240,7 @@ unsafe fn range_part_marks<'a>(
     unsafe {
         let idx = d.offset_from(r.parts) as usize;
         if !r.range[idx].loaded {
-            let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(r.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx);
             let (mut part_cx, mut part) = (ptr::null_mut(), ptr::null_mut());
             let st = sift_f2d_compact_open_input_raw_try(
                 r.rel,
@@ -249,7 +251,6 @@ unsafe fn range_part_marks<'a>(
                 err,
             );
             if st != SiftStatus::Ok {
-                crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
                 return Err(st);
             }
             let mut sig = 0u32;
@@ -273,7 +274,7 @@ unsafe fn range_part_marks<'a>(
                     r.range[idx].marks = FromZeros::new_zeroed();
                 }
             }
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(part_cx);
             st.into_result()?;
             r.range[idx].loaded = true;
@@ -409,12 +410,12 @@ pub unsafe fn sift_f2d_compact_open_input_raw_try(
         sift_pg_base::try_status!(st);
 
         *cx_out = cx;
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
 
         let dr = &*d.cast::<CSiftPartDesc>();
         let mut part = ptr::null_mut();
         let st = open_maint_part(rel, dr, part_id, &mut part, err);
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         sift_pg_base::try_status!(st);
         *part_out = part;
         SiftStatus::Ok
@@ -431,8 +432,7 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(parent);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
         let mut part = ptr::null_mut();
         let st =
             sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx_out, &mut part, err);
@@ -447,7 +447,7 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
         } else {
             st
         };
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         st
     }
 }

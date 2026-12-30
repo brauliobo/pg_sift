@@ -6,7 +6,7 @@ use crate::f2::cube::abi::{
     StringInfoDataC, sift_f2a_buffile_close_slot, sift_f2a_em_add_row_map, sift_f2a_em_drop,
     sift_f2a_em_flush_frame, sift_f2a_em_get, sift_f2a_em_merge_slot, sift_f2a_em_rehash,
     sift_f2a_em_slot_add_row, sift_f2a_em_spill, sift_f2a_em_test_note_slot_cache_hit,
-    sift_f2a_gran_source_caps, sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_switch,
+    sift_f2a_gran_source_caps, sift_f2a_gran_source_rows_direct,
 };
 use crate::f2::cube::common::{EM_HLL_M, em_min_rows};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_f2a_em_part_open(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        let old = sift_f2a_mcxt_switch(ar.mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
         ar.parts
             .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
         ar.parted = true;
@@ -136,7 +136,7 @@ pub unsafe fn sift_rs_f2a_em_part_open(
                 pad: 0,
             };
         }
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         crate::try_status!(status);
         *ok_out = true;
         SiftStatus::Ok

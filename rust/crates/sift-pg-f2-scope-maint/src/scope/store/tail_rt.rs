@@ -1,8 +1,8 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{
-    sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_open_desc,
-    sift_pg_part_read_sec, sift_pg_part_section,
+    sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
+    sift_pg_part_section,
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
 use crate::f2::consts::{
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
         let (cx, old_cx) = super::pg_leaf::enter_temp_mcxt(c"sift scope tail relocate".as_ptr())?;
         let mut moved = false;
         let st = relocate_tail_in_cx(ix, prev, guard, sg, hw, dm, &mut moved);
-        let _ = sift_pg_mcxt_switch(old_cx.cast());
+        drop(old_cx);
         sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
         st?;
         *moved_out = moved;

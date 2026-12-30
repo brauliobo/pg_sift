@@ -6,8 +6,8 @@ use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::tail::prims::{
     SIFT_PART_EXT_REMOTE, SIFT_SCOPEREF_HELD, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_scopes_try,
-    sift_f2s3_tail_part_open_desc_try, sift_f2s3_tail_scope_root_read_try,
+    sift_f2s3_tail_mcxt_current, sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_part_open_desc_try,
+    sift_f2s3_tail_scope_root_read_try,
 };
 use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -365,11 +365,10 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                     }
                     Ok(())
                 })?;
-                let caller = sift_f2s3_tail_mcxt_current();
                 let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
                     sift_f2s3_chk_mcxt_create_try(c"sift size census scope".as_ptr(), out, eb)
                 })?;
-                sift_f2s3_chk_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let sr = (|| -> Result<(), SiftError> {
                     let mut nscopes: c_int = 0;
                     let mut scopes = ptr::null_mut();
@@ -385,7 +384,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                     }
                     Ok(())
                 })();
-                sift_f2s3_chk_mcxt_switch(caller);
+                drop(_mcxt);
                 pg_mcxt_delete(cx);
                 sr?;
                 lp

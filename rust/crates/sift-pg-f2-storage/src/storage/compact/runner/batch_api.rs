@@ -1,7 +1,7 @@
 pub(crate) use crate::c::sift_host_pin_heap;
 use crate::f2::storage::abi::base::{
     pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
-    sift_f2d_mcxt_switch, sift_f2d_repalloc_huge,
+    sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -42,9 +42,9 @@ use crate::storage::compact::runner::xform_log_api::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::abi::engine::CMemTracker;
 #[inline]
 pub unsafe fn sift_derived_list_view_end(view: *mut sift_abi::handles::SiftDerivedListBuildView) {
@@ -145,10 +145,10 @@ pub unsafe fn sift_compact_batch_record_xform(
         let br = &mut *b;
         let part_id = (*br.entry).part_id;
         if sift_f2s_bridge_needed(br.rel) {
-            let old = sift_f2d_mcxt_switch(br.xform_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.xform_cx);
             let slot = sift_f2s_bridge_begin(br.rel, part_id, inputs, stride, nold, outputs, nnew);
             br.bridge_slots = sift_f2c_bridge_slot_push(br.bridge_slots.cast(), slot).cast();
-            sift_f2d_mcxt_switch(old);
+            drop(_mcxt);
         }
         if (*draft).populated {
             (*draft).part_id = part_id;
@@ -173,7 +173,7 @@ pub unsafe fn sift_compact_batch_record_xform(
         if !(*draft).populated {
             return;
         }
-        let old = sift_f2d_mcxt_switch(br.xform_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.xform_cx);
         let mut promoted = ptr::null_mut();
         let nprom =
             sift_transform_collect_inline_inputs(br.rel, inputs, stride, nold, &mut promoted);
@@ -185,7 +185,7 @@ pub unsafe fn sift_compact_batch_record_xform(
         }
         let cloned = sift_transform_draft_clone(&*draft);
         batch_push_xform(&mut *b, cloned);
-        sift_f2d_mcxt_switch(old);
+        drop(_mcxt);
         sift_transform_draft_free(draft);
     }
 }
@@ -217,14 +217,14 @@ unsafe fn stage_outputs(
 struct StageCleanupGuard {
     rel: *mut HostRel,
     id: u64,
-    old_cx: *mut HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     run: *mut CSiftCompactChunk,
     mem: *mut CMemTracker,
 }
 impl Drop for StageCleanupGuard {
     fn drop(&mut self) {
+        self.mcxt.take();
         unsafe {
-            sift_f2d_mcxt_switch(self.old_cx);
             sift_derived_list_view_end((*self.run).derived.as_mut_ptr().cast());
             sift_f2c_interrupts_hold(true);
             sift_compact_release_outputs_quiet(
@@ -260,17 +260,14 @@ pub unsafe fn sift_compact_batch_stage_try(
                 true,
                 sift_maint_worker_budget_bytes(2, 1),
             );
-            sift_f2d_mcxt_switch(cx);
-            let r = pg_alloc(ptr::null_mut(), size_of::<CSiftCompactChunk>(), true)
-                .cast::<CSiftCompactChunk>();
+            let r = pg_alloc(cx, size_of::<CSiftCompactChunk>(), true).cast::<CSiftCompactChunk>();
             (cx, r)
         })?;
-        let _ = run_cx;
         let done = {
             let _cleanup = StageCleanupGuard {
                 rel,
                 id,
-                old_cx: old,
+                mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(run_cx)),
                 run,
                 mem: mem_ptr,
             };

@@ -11,7 +11,7 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch,
+    sift_r3_mcxt_current,
 };
 use crate::f2::storage::common::{
     corrupt_err, err_from_buf, maxalign_u64, scope_alloc, status_from_eb,
@@ -86,7 +86,7 @@ pub unsafe fn sift_r3_part_dicts_verify(
             if cx.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
-            let old = sift_r3_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res = (|| -> Result<(), SiftError> {
                 let mut d = CPartDict {
                     _pad: 0,
@@ -133,7 +133,7 @@ pub unsafe fn sift_r3_part_dicts_verify(
                 }
                 Ok(())
             })();
-            let _ = sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             sift_r3_rb_ctx_delete(cx);
             res?;
         }

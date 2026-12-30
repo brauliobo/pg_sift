@@ -19,7 +19,6 @@ use crate::scope::store::list::cube::{
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::slot_rt::sift_f2s_slot_of;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
@@ -306,7 +305,7 @@ impl<'a> GranScanCtx<'a> {
                 return Ok(false);
             }
             let p = &*self.p_ptr;
-            let old = sift_pg_mcxt_switch(self.gcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.gcx);
             let res = (|| -> Result<bool, sift_host::SiftError> {
                 let Some(og) = open_granule_filtered(
                     self.p_ptr,
@@ -480,7 +479,7 @@ impl<'a> GranScanCtx<'a> {
                 }
                 Ok(true)
             })();
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset(self.gcx.cast());
             res
         }
@@ -501,7 +500,7 @@ impl<'a> GranScanCtx<'a> {
                 if s_ptr.is_null() {
                     continue;
                 }
-                let old = sift_pg_mcxt_switch(self.gcx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.gcx);
                 let step_ok = (|| -> Result<bool, sift_host::SiftError> {
                     let Some(og) = open_granule_filtered(
                         self.p_ptr,
@@ -540,7 +539,7 @@ impl<'a> GranScanCtx<'a> {
                     }
                     Ok(true)
                 })();
-                let _ = sift_pg_mcxt_switch(old);
+                drop(_mcxt);
                 sift_pg_base::pg::mcxt::pg_mcxt_reset(self.gcx.cast());
                 if !matches!(step_ok, Ok(true)) {
                     return None;

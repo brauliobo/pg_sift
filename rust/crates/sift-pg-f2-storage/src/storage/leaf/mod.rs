@@ -145,16 +145,7 @@ pub unsafe fn pg_bind_single_pred(
 pub unsafe fn pg_mcxt_current() -> *mut HostMemCtx {
     unsafe { sift_pg_base::pg::mcxt_current() }
 }
-#[inline]
-pub unsafe fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe {
-        if cx.is_null() {
-            pg_mcxt_current()
-        } else {
-            sift_pg_base::pg::mcxt_switch(cx)
-        }
-    }
-}
+pub use sift_pg_base::pg::mcxt_switch as pg_mcxt_switch;
 #[inline]
 pub unsafe fn pg_chunk_cx(p: *const c_void) -> *mut HostMemCtx {
     unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(p.cast_mut().cast()) }

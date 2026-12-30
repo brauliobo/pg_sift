@@ -386,7 +386,7 @@ pub(crate) fn owner_probe_scan_cb(raw: *mut ProbeLoopArg) {
             )
         };
         let lscan_p = ptrs[8].cast::<*mut c_void>();
-        let old = mcxt_switch(unsafe { (*c).scan_cx })?;
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*c).scan_cx) };
         sift_pdl_pg_index_rescan(i64::from(bf.nprobe), unsafe { *lscan_p }, ptrs[7])?;
         let atts = [r.lk_attr, r.key[0], r.key[1]];
         let (key, out_e) = unsafe { (&*arg.key, &mut *arg.e) };
@@ -424,7 +424,7 @@ pub(crate) fn owner_probe_scan_cb(raw: *mut ProbeLoopArg) {
             sift_pdl_pg_index_endscan(unsafe { *lscan_p })?;
             unsafe { *lscan_p = ptr::null_mut() };
         }
-        mcxt_switch(old)?;
+        drop(_mcxt);
         Ok(())
     });
 }
@@ -444,7 +444,7 @@ pub unsafe fn sift_derived_cache_probe(
             }
             *scratch = CPdlLookupEntry::default();
             mcxt_reset((*c).scratch_cx)?;
-            let old = mcxt_switch((*c).scratch_cx)?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c).scratch_cx);
             let dyn_arr = ptrs[6].cast::<i8>();
             let sk_base = ptrs[7].cast::<u8>();
             let sk_stride = sift_pdl_scan_key_size();
@@ -462,10 +462,10 @@ pub unsafe fn sift_derived_cache_probe(
                     sift_pdl_scan_argument((sk_base.add(i * sk_stride)).cast(), ct as usize);
                 }
             }
-            mcxt_switch(old)?;
+            drop(_mcxt);
             let lscan_p = ptrs[8].cast::<*mut c_void>();
             if (*lscan_p).is_null() {
-                let old2 = mcxt_switch((*c).scan_cx)?;
+                let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch((*c).scan_cx);
                 let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
                 let bs = sift_pdl_pg_index_beginscan(
                     i64::from(bf.nprobe),
@@ -474,7 +474,7 @@ pub unsafe fn sift_derived_cache_probe(
                     (*c).snap.cast(),
                 )?;
                 *lscan_p = bs;
-                mcxt_switch(old2)?;
+                drop(_mcxt2);
             }
             let mut arg = ProbeLoopArg {
                 kind: 1,

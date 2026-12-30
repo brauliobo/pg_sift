@@ -1,6 +1,6 @@
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::del::CPartTailViewBuf;
@@ -70,13 +70,14 @@ pub(super) fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError>
     }
 }
 pub(super) struct CxScopeGuard {
+    guard: core::cell::Cell<Option<sift_pg_base::pg::PgMcxtGuard>>,
     pub old: *mut sift_abi::HostMemCtx,
     pub cx: *mut sift_abi::HostMemCtx,
 }
 impl CxScopeGuard {
     pub(super) unsafe fn enter(name: *const c_char) -> Result<Self, SiftError> {
         let g = unsafe { Self::create_inactive(name)? };
-        unsafe { sift_r3_mcxt_switch(g.cx) };
+        unsafe { g.switch() };
         Ok(g)
     }
     pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
@@ -86,25 +87,45 @@ impl CxScopeGuard {
         if cx.is_null() {
             return Err(err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        Ok(Self { old, cx })
+        Ok(Self {
+            guard: core::cell::Cell::new(None),
+            old,
+            cx,
+        })
+    }
+    pub(super) unsafe fn switch(&self) {
+        self.guard.set(Some(unsafe {
+            sift_pg_base::pg::PgMcxtGuard::switch(self.cx)
+        }));
+    }
+    pub(super) fn restore(&self) {
+        self.guard.set(None);
     }
 }
 impl Drop for CxScopeGuard {
     fn drop(&mut self) {
+        self.guard.set(None);
         unsafe {
-            sift_r3_mcxt_switch(self.old);
             sift_r3_rb_ctx_delete(self.cx);
         }
     }
 }
 pub(super) struct MemGuard {
-    pub old: *mut sift_abi::HostMemCtx,
+    _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     pub mem: *mut c_void,
+}
+impl MemGuard {
+    pub(super) unsafe fn enter(root_cx: *mut sift_abi::HostMemCtx, mem: *mut c_void) -> Self {
+        Self {
+            _guard: Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(root_cx) }),
+            mem,
+        }
+    }
 }
 impl Drop for MemGuard {
     fn drop(&mut self) {
+        self._guard.take();
         unsafe {
-            sift_r3_mcxt_switch(self.old);
             sift_r3_del_mem_end(self.mem.cast());
         }
     }

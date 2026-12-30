@@ -4,7 +4,7 @@ use super::INVALID_BLOCK_NUMBER;
 use super::added_rows::CSiftF2ScopeAdded;
 use super::caches::CSiftScopeSpan;
 use super::map_cells::sift_rs_f2b_granule_cells;
-use super::pg_leaf::{sift_pg_mcxt_switch, sift_pg_rel_locator_hash};
+use super::pg_leaf::sift_pg_rel_locator_hash;
 use super::structs::{CScopeHandle, CScopeParts, CScopeRowSet};
 use crate::f2::cube::abi::{
     SIFT_L2_PART_LOCAL, SIFT_SCOPE_META_VER_V3, SIFT_SMETA_NATIVE_V3, SiftMeasMaskC,
@@ -842,7 +842,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
     sift_pg_base::guard::call_host(|err| unsafe {
         let (p, g0) = (&*p_ptr, &**grp);
         if (g0.src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
-            let old = sift_pg_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let st = crate::status_of(
                 err,
                 sift_pg_over_cached_slab_cells(
@@ -857,7 +857,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
                     out_cx,
                 ),
             );
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             let st2 = sift_host_pg_mcxt_reset(cx, err);
             return if st != SiftStatus::Ok { st } else { st2 };
         }
@@ -882,7 +882,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
         }
         let slot_idx = (g0.src & !SIFT_F2S_SRC_PART) as usize;
         let slot_ptr = p.s.add(slot_idx);
-        let old = sift_pg_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let st = crate::guard::run_ffi(err, || {
             sift_rs_f2b_granule_cells(
                 p_ptr,
@@ -897,7 +897,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
                 out_cx,
             )
         });
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         let st2 = sift_host_pg_mcxt_reset(cx, err);
         if st != SiftStatus::Ok { st } else { st2 }
     })

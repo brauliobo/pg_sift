@@ -3,7 +3,7 @@ use crate::f2::consts::SEC_DICTS;
 use crate::f2::storage::abi::base::{
     CCrcSecInput, CGranuleDesc, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free,
     sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
-    sift_f2d_mcxt_switch, sift_f2d_xid_horizon_status,
+    sift_f2d_xid_horizon_status,
 };
 use crate::f2::storage::abi::consts::{PG_FROZEN_XID, SIFT_KEY_BYTES_MAX};
 use crate::f2::storage::abi::structs::{
@@ -439,7 +439,7 @@ pub(crate) unsafe fn add_kll_section(
         let kll = sift_f2_kll_begin(cur, sp.kll.cast(), part_gen);
         let want = pg_alloc(ptr::null_mut(), sp.ncols.max(1) as usize, true).cast::<bool>();
         let scratch = sift_mem_allocset_create(cur, c"sift hybrid quantiles".as_ptr());
-        let old = sift_f2d_mcxt_switch(scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         for slot in 0..(*kll).n.max(0) as usize {
             *want.add(usize::from(*(*kll).col.add(slot))) = true;
         }
@@ -461,7 +461,7 @@ pub(crate) unsafe fn add_kll_section(
             sift_f2_kll_add_granule(kll, &v, sp.kinds, sp.scales);
             sift_f2d_mcxt_reset(scratch);
         }
-        sift_f2d_mcxt_switch(old);
+        drop(_mcxt);
         sift_f2d_mcxt_delete(scratch);
         pg_free(want);
         sift_f2_kll_add_section(kll, secs, nsec);

@@ -6,7 +6,7 @@ use crate::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::f2::scope::common::{
     Datum, Oid, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT, check_interrupts_rs,
 };
-use crate::f2::scope::exec::run::core::{int_key_datum, switch_cx};
+use crate::f2::scope::exec::run::core::int_key_datum;
 use crate::f2::scope::exec::run::pg::{
     PV_TWO_EMIT, PV_TWO_TARGET, cstring_to_text, datum_copy, drop_tuple_slot, f2s_pg_phase_visit,
     fold_distinct_batch, fold_group_batch, free_expression_context, init_expr, list_nth,
@@ -92,7 +92,7 @@ impl TwoSpoolBuf {
         }
         if self.file.is_null() {
             let mut f = ptr::null_mut();
-            let old = unsafe { switch_cx(self.owner.cast()) };
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.owner.cast()) };
             let res = crate::call_host_ptr(|err| {
                 let st = unsafe { crate::c::sift_host_buffile_create_temp(false, &mut f, err) };
                 if st != SiftStatus::Ok {
@@ -103,7 +103,7 @@ impl TwoSpoolBuf {
                     SiftStatus::Ok
                 }
             });
-            unsafe { switch_cx(old.cast()) };
+            drop(_mcxt);
             res?;
             self.file = f;
             if !self.mem.is_empty() {
@@ -322,7 +322,7 @@ unsafe fn build_probe_slot(
     arm_desc: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
-    let old = unsafe { switch_cx(cx) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let res = (|| -> Result<(), SiftError> {
         let ext = unsafe { &*tp.ext };
         // SAFETY: `sc` is a valid `HostScope` for the duration of `build_probe_slot`.
@@ -370,7 +370,7 @@ unsafe fn build_probe_slot(
         }
         unsafe { two_slot_op(slot, 0, 1, 0) }
     })();
-    unsafe { switch_cx(old.cast()) };
+    drop(_mcxt);
     res
 }
 
@@ -394,7 +394,7 @@ unsafe fn emit_one_target(
         f2s_pg_phase_visit(PV_TWO_TARGET);
         let (outer, ext) = (&*tp.outer_spec, &*tp.ext);
         let nkeys = outer.nkeys.max(0) as usize;
-        let old = switch_cx(batch_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
         let fill_res = (|| -> Result<(), SiftError> {
             for i in 0..nkeys {
                 let kp = &ext.keys[i];
@@ -430,7 +430,7 @@ unsafe fn emit_one_target(
             }
             Ok(())
         })();
-        switch_cx(old.cast());
+        drop(_mcxt);
         fill_res?;
         let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         bs.n_raw = 1;

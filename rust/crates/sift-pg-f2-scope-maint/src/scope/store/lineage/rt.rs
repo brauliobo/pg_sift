@@ -16,8 +16,7 @@ use crate::scope::store::pg::{
     sift_pg_transform_to_scope_log, sift_pg_visit_derived_summary,
 };
 use crate::scope::store::pg_leaf::{
-    enter_temp_mcxt, sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open,
-    sift_pg_part_read_sec,
+    enter_temp_mcxt, sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec,
 };
 use crate::scope::store::prebuilt_lineage::{
     CSiftLineageFoldBuf, CSiftLineageFoldedRow, CSiftLineageLog, sift_f2s_lineage_free,
@@ -498,7 +497,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_prune_run(
         let status = lineage_prune_in_cx(rel, &oref, &mut locked, &mut log);
         {
             sift_f2s_lineage_free(&mut log);
-            let _ = sift_pg_mcxt_switch(ocx.cast());
+            drop(ocx);
             sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
             if locked {
                 sift_pg_lineage_unlock(rel);

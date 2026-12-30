@@ -7,11 +7,11 @@ use crate::f2::cube::abi::{
     SiftScopeDirtyC, SiftScopeGranMaskC, SiftScopeGranRangeC, SiftScopeGranRefC,
     SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePoolC,
     SiftScopeSectionC, SiftSliceSwapC, StringInfoDataC, sift_f2a_allocset_create,
-    sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch,
-    sift_f2a_phase_visit_refresh, sift_f2a_ranked_ref_cb, sift_f2a_rjob_add_stats,
-    sift_f2a_rjob_get, sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info,
-    sift_f2a_rjob_subbuild, sift_f2a_scope_node_at, sift_f2a_scope_ring_depth,
-    sift_f2a_sec_cursor_cb, sift_f2a_topk_read_blocks_fn,
+    sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_phase_visit_refresh,
+    sift_f2a_ranked_ref_cb, sift_f2a_rjob_add_stats, sift_f2a_rjob_get,
+    sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info, sift_f2a_rjob_subbuild,
+    sift_f2a_scope_node_at, sift_f2a_scope_ring_depth, sift_f2a_sec_cursor_cb,
+    sift_f2a_topk_read_blocks_fn,
 };
 use crate::f2::cube::assemble_em::{
     sift_rs_f2a_refresh_part_local_em, sift_rs_f2a_refresh_partial_em,
@@ -50,7 +50,7 @@ pub(crate) unsafe fn seek_fresh_key(
     }
 }
 pub(super) struct PeekStep {
-    pub(super) prev_cx: *mut HostMemCtx,
+    pub(super) prev_cx: sift_pg_base::pg::PgMcxtGuard,
     pub(super) res: Result<(), sift_host::SiftError>,
     pub(super) take_left: bool,
 }
@@ -69,7 +69,7 @@ pub(super) unsafe fn peek_merge_step(
         if has {
             scope_root_at(meta, idx, buf)?;
         }
-        let prev_cx = sift_f2a_mcxt_switch(key_cx);
+        let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
         let res = sift_pg_base::pg::check_interrupts();
         let take_left =
             ip >= snap.nplans || (has && { buf.scope_key < (*snap.plans.add(ip as usize)).key });
@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         let cx = sift_host_current_mcxt();
         let mut repair_cx = ptr::null_mut();
         sift_f2a_allocset_create(cx, c"scope refresh key repair".as_ptr(), &mut repair_cx)?;
-        sift_f2a_mcxt_switch(repair_cx);
+        let _repair_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(repair_cx);
         let (mut exact_grans, mut after_part_grans) = (0u64, 0u64);
         let st = sift_rs_f2a_plan_key_repair(
             old,
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             &mut exact_grans,
             &mut after_part_grans,
         );
-        sift_f2a_mcxt_switch(cx);
+        drop(_repair_mcxt);
         if !st.is_ok() {
             sift_f2a_mcxt_delete(repair_cx);
             return st;

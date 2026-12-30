@@ -15,9 +15,8 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_next_fxid, sift_f2_pg_orphan_hints_get, sift_f2_pg_page_expect_try,
     sift_f2_pg_phase_visit, sift_f2_pg_recovery, sift_f2_pg_register_alloc_cbs,
     sift_f2_pg_rel_can_sweep, sift_f2_pg_rel_locator, sift_f2_pg_rel_name,
-    sift_f2_pg_standby_streams, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_mcxt_enter_try,
-    sift_f2_pg_sweep_mcxt_leave, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try,
-    sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
+    sift_f2_pg_standby_streams, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_unlock,
+    sift_f2_pg_sweep_walk_try, sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
 };
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
@@ -419,23 +418,7 @@ pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, Si
     }
     let _lock_guard = SweepLockGuard { rel, had_rel };
     meta_pool_drain_inner(rel)?;
-    let mut old_cx = ptr::null_mut();
-    let sweep_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| unsafe {
-        sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, output, e)
-    })?;
-    struct SweepMcxtGuard {
-        old: *mut c_void,
-        cx: *mut sift_abi::HostMemCtx,
-    }
-    impl Drop for SweepMcxtGuard {
-        fn drop(&mut self) {
-            unsafe { sift_f2_pg_sweep_mcxt_leave(self.old.cast(), self.cx.cast()) };
-        }
-    }
-    let _mcxt_guard = SweepMcxtGuard {
-        old: old_cx,
-        cx: sweep_cx.cast(),
-    };
+    let _mcxt_guard = crate::manifest::mf::state::ScratchMcxtGuard::enter(c"sift orphan sweep")?;
     sweep_locked_inner(rel)
 }
 pub unsafe extern "C" fn sift_fsm_sweep_orphans(rel: *mut sift_abi::HostRel) -> u64 {

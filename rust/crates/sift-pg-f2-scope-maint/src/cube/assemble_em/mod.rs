@@ -13,8 +13,8 @@ use crate::f2::cube::abi::{
     SiftScopeSecEntryC, SiftScopeSectionC, SiftScopeWriteC, SiftScopeYearCellC,
     sift_f2a_allocset_create, sift_f2a_bytes_read, sift_f2a_gran_source_caps,
     sift_f2a_gran_source_cube_direct, sift_f2a_gran_source_head, sift_f2a_gran_source_rows_direct,
-    sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_rjob_add_stats,
-    sift_f2a_rjob_get, sift_f2a_rjob_set_changed, sift_f2a_rjob_spec_info, sift_f2a_scope_node_at,
+    sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_rjob_add_stats, sift_f2a_rjob_get,
+    sift_f2a_rjob_set_changed, sift_f2a_rjob_spec_info, sift_f2a_scope_node_at,
     sift_f2a_scope_write_pad,
 };
 use crate::f2::cube::emit::{

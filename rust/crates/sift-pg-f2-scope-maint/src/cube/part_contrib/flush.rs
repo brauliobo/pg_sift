@@ -176,21 +176,15 @@ unsafe fn pcw_merge_group(
     out_entry: &mut SiftScopePartContribEntryC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old_cx = sift_f2a_mcxt_switch(merge_cx);
-        let first = match pcw_sorted_at(sorted, g_lo) {
-            Ok(v) => v,
-            Err(e) => {
-                sift_f2a_mcxt_switch(old_cx);
-                return Err(e);
-            }
-        };
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(merge_cx);
+        let first = pcw_sorted_at(sorted, g_lo)?;
         let off = sift_f2a_scpool_len(dst);
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut excl: *mut SiftKeyExclC = ptr::null_mut();
         let st = scube_init_inner(&raw mut all, shape);
         if !st.is_ok() {
-            sift_f2a_mcxt_switch(old_cx);
+            drop(_mcxt);
             sift_f2a_mcxt_reset(merge_cx);
             return st;
         }
@@ -201,7 +195,7 @@ unsafe fn pcw_merge_group(
             let e = match pcw_sorted_at(sorted, i) {
                 Ok(v) => v,
                 Err(e) => {
-                    sift_f2a_mcxt_switch(old_cx);
+                    drop(_mcxt);
                     sift_f2a_mcxt_reset(merge_cx);
                     return Err(e);
                 }
@@ -215,7 +209,7 @@ unsafe fn pcw_merge_group(
                 &mut bytes,
             );
             if !st.is_ok() {
-                sift_f2a_mcxt_switch(old_cx);
+                drop(_mcxt);
                 sift_f2a_mcxt_reset(merge_cx);
                 return st;
             }
@@ -234,7 +228,7 @@ unsafe fn pcw_merge_group(
             );
             pfree(owned);
             if !st.is_ok() || !ok {
-                sift_f2a_mcxt_switch(old_cx);
+                drop(_mcxt);
                 sift_f2a_mcxt_reset(merge_cx);
                 return if !st.is_ok() {
                     st
@@ -254,7 +248,7 @@ unsafe fn pcw_merge_group(
             ptr::from_mut(&mut buf).cast::<c_void>(),
         );
         if !st.is_ok() {
-            sift_f2a_mcxt_switch(old_cx);
+            drop(_mcxt);
             sift_f2a_mcxt_reset(merge_cx);
             return st;
         }
@@ -263,7 +257,7 @@ unsafe fn pcw_merge_group(
             buf.data.cast::<c_void>().cast_const().cast(),
             buf.len as u64,
         );
-        sift_f2a_mcxt_switch(old_cx);
+        drop(_mcxt);
         sift_f2a_mcxt_reset(merge_cx);
         st?;
         *out_entry = SiftScopePartContribEntryC {

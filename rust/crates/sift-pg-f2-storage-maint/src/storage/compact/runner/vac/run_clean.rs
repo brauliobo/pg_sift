@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
     CRelFileLocator, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-    sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_rel_locator, sift_f2d_rel_nblocks,
+    sift_f2d_mcxt_reset, sift_f2d_rel_locator, sift_f2d_rel_nblocks,
 };
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry,
@@ -487,7 +487,7 @@ pub unsafe fn sift_compact_foreground(
                 let ns_p = &raw mut next_step;
                 let pr_p = &raw mut prog;
                 pg_try_void(move || {
-                    let old = sift_f2d_mcxt_switch(plan_cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
                     let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
                     if sift_manifest_find_entry(rel, part_id, key_lo, &mut e) {
                         *ns_p = sift_f2_vac_compact_partition(
@@ -507,7 +507,7 @@ pub unsafe fn sift_compact_foreground(
                             pr_p,
                         );
                     }
-                    sift_f2d_mcxt_switch(old);
+                    drop(_mcxt);
                     sift_f2d_mcxt_reset(plan_cx);
                 })?;
                 step = next_step;

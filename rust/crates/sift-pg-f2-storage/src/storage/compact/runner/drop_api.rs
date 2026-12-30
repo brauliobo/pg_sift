@@ -1,7 +1,7 @@
 use crate::f2::consts::{SEC_VARIANT_EXC, SIFT_TTL_EXPIRED};
 use crate::f2::storage::abi::base::{
     CExtent, CVariantExcSummary, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-    sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
+    sift_f2d_mcxt_reset,
 };
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_HAS_COL_DELTA;
 use crate::f2::storage::abi::structs::{
@@ -276,7 +276,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
         let old_cx = sift_f2d_current_mcxt();
         let part_cx = sift_mem_allocset_create(old_cx, c"sift drop partition".as_ptr());
         for i in 0..all.n.max(0) as usize {
-            sift_f2d_mcxt_switch(part_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
             let listed = all.entries.add(i);
             let skippable = sift_drop_partition_skippable(
                 listed.cast(),
@@ -320,7 +320,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                     sift_tier_unlock_compaction(rel, (*listed).part_id);
                 }
             }
-            sift_f2d_mcxt_switch(old_cx);
+            drop(_mcxt);
             sift_f2d_mcxt_reset(part_cx);
             let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_f2_pg_vac_delay_point_try(&mut eb);

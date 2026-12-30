@@ -4,10 +4,9 @@ use crate::f2::cube::abi::{
     SiftPairBlockV2C, SiftPairCkptV2HdrC, SiftPck2StageC, SiftScopeL1NodeC, SiftScopeMemberSpanC,
     SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC, sift_f2a_bytes_read,
     sift_f2a_cow_call_scan_cb, sift_f2a_cow_init_probe, sift_f2a_cow_probe_scan_range,
-    sift_f2a_cow_walk_touched, sift_f2a_mcxt_switch, sift_f2a_scope_stream_range,
-    sift_f2a_scope_write, sift_f2a_scope_write_pad, sift_f2a_scpool_append_section,
-    sift_f2a_scpool_close, sift_f2a_scpool_init, sift_f2a_scpool_len, sift_f2a_scpool_section,
-    sift_f2a_scpool_write_init,
+    sift_f2a_cow_walk_touched, sift_f2a_scope_stream_range, sift_f2a_scope_write,
+    sift_f2a_scope_write_pad, sift_f2a_scpool_append_section, sift_f2a_scpool_close,
+    sift_f2a_scpool_init, sift_f2a_scpool_len, sift_f2a_scpool_section, sift_f2a_scpool_write_init,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_has_member;
 use crate::f2::cube::pair_ckpt::{

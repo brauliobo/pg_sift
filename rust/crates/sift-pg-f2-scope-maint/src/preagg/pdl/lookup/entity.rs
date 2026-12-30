@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 0,
             )?;
             let root_cx = *(val_buf.as_ptr().add(8).cast::<*mut c_void>());
-            let old = mcxt_switch(root_cx.cast())?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(root_cx.cast());
             let unnest = if opts.is_null() {
                 ptr::null()
             } else {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 root_cx.cast(),
                 val_buf.as_mut_ptr().cast(),
             )?;
-            mcxt_switch(old)?;
+            drop(_mcxt);
             let mut ok = false;
             if !cache.is_null() {
                 let mut bv = <CDerivedListBuildView as FromZeros>::new_zeroed();
@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
                 sift_rs_lookup_entity_cache_put(c.cast(), key, ENTITY_ATTR_NULL);
                 return Ok(ENTITY_ATTR_NULL);
             };
-            let old = mcxt_switch((*c).scan_cx)?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c).scan_cx);
             let mut sk = [0u8; 80]; // sizeof(ScanKeyData) <= 72
             let coll = *(sift_pdl_indcollation(eidx.cast()));
             sift_pdl_pg_scan_key_entry_initialize(
@@ -353,7 +353,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_probe_one(
                     attr = derived_str_intern_datum_rs(c.cast(), nx.3, (*c).entity_wide_cx, 0)?;
                 }
             }
-            mcxt_switch(old)?;
+            drop(_mcxt);
             if !attr.is_null()
                 && (attr == ENTITY_ATTR_NULL
                     || (sift_pdl_chunk_context(attr)) != (*c).entity_wide_cx.cast())
@@ -401,7 +401,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                 &*ptrs[1].cast::<PkMeta>(),
                 *(sift_pdl_indcollation(eidx.cast())),
             );
-            let old = mcxt_switch(scratch_cx)?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx);
             #[cfg(feature = "testing")]
             let mut batches = 0i32;
             let mut off = 0usize;
@@ -437,7 +437,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                         u64::from(pm.eq),
                         arr as u64,
                     )?;
-                    mcxt_switch((*c).scan_cx)?;
+                    let _scan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c).scan_cx);
                     entity_ensure_scan(c, sk.as_mut_ptr().cast())?;
                     loop {
                         let nx = sift_pdl_pg_ixscan_next(ptrs[2])?;
@@ -459,7 +459,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
                     {
                         batches += 1;
                     }
-                    mcxt_switch(scratch_cx)?;
+                    drop(_scan_mcxt);
                     pfree_pg(arr)?;
                     sift_pdl_pg_check_for_interrupts()?;
                 }
@@ -469,7 +469,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
             {
                 sift_pdl_note_batches(batches as usize);
             }
-            mcxt_switch(old)?;
+            drop(_mcxt);
             Ok(())
         });
     }

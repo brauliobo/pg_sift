@@ -1,6 +1,4 @@
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
 use super::sibling_preagg::{
     sift_rs_f2b_preagg_measures_to_leaves, sift_rs_f2b_sibling_scope_eligible,
 };
@@ -325,7 +323,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     sift_host_free(oids);
                     return rs;
                 }
-                let old = sift_pg_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let sp_raw = crate::f2::scope::store::common::host_alloc_cur(
                     size_of::<CSiblingPreagg>(),
                     true,
@@ -337,7 +335,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     eb,
                 );
                 if sp_raw.is_null() || cands_raw.is_null() {
-                    let _ = sift_pg_mcxt_switch(old);
+                    drop(_mcxt);
                     sift_host_free(oids);
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     return SiftStatus::ErrOom;
@@ -440,12 +438,12 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 })();
                 sift_host_free(oids);
                 if status != SiftStatus::Ok {
-                    let _ = sift_pg_mcxt_switch(old);
+                    drop(_mcxt);
                     sift_f2s_sibling_preagg_close(sp_raw.cast());
                     return status;
                 }
                 if sp.ncands == 0 {
-                    let _ = sift_pg_mcxt_switch(old);
+                    drop(_mcxt);
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     return SiftStatus::Ok;
                 }
@@ -473,7 +471,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     &mut sp.read_cx,
                     eb,
                 );
-                let _ = sift_pg_mcxt_switch(old);
+                drop(_mcxt);
                 if rs != SiftStatus::Ok {
                     sift_f2s_sibling_preagg_close(sp_raw.cast());
                     return rs;

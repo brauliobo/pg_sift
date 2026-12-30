@@ -54,7 +54,7 @@ pub mod preagg_spec;
 pub mod test_sql;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use std::ffi::CString;
 #[inline]
@@ -196,10 +196,6 @@ pub(crate) fn palloc_pg(bytes: usize, zero: bool) -> Result<*mut c_void, SiftErr
 pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
     sift_pdl_pg_pstrdup(cs.as_ptr().cast_mut().cast())
-}
-#[inline]
-pub(crate) fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(sift_pdl_pg_memory_context_switch_to(cx))
 }
 pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
     let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };

@@ -1,7 +1,7 @@
 use super::pack_open::sift_rs_f2b_scope_open_part;
 use super::pg_leaf::{
     PartHdrPrefix, sift_host_pg_mcxt_delete, sift_pg_bms_add_member, sift_pg_col_meta_caps,
-    sift_pg_col_meta_tail_apply, sift_pg_mcxt_switch, sift_pg_page_col_meta, sift_pg_part_section,
+    sift_pg_col_meta_tail_apply, sift_pg_page_col_meta, sift_pg_part_section,
     sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
 };
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
@@ -231,13 +231,14 @@ pub(crate) unsafe fn syn_collect(
             Ok(c) => c,
             Err(st) => return st,
         };
-        let old_cx = sift_pg_mcxt_switch(scratch);
+        let old_cx = sift_pg_base::pg::mcxt_current();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let mut meta = match {
             super::dj_rt::open_desc_lazy(index, root.part.header_blk, root.part.part_gen, err)
         } {
             Ok(m) => m,
             Err(st) => {
-                let _ = sift_pg_mcxt_switch(old_cx);
+                drop(_mcxt);
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
                 return st;
             }
@@ -330,7 +331,7 @@ pub(crate) unsafe fn syn_collect(
                 .cast::<CPlanSynopsisKeyRow>();
             if rows.is_null() {
                 let _ = sift_rs_f2a_scope_meta_close(&mut meta);
-                let _ = sift_pg_mcxt_switch(old_cx);
+                drop(_mcxt);
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
                 return SiftStatus::ErrOom;
             }
@@ -341,7 +342,7 @@ pub(crate) unsafe fn syn_collect(
                     crate::status_of(err, sift_f2a_scope_root_at((&raw const meta), i, &mut rbuf));
                 if st_r != SiftStatus::Ok {
                     let _ = sift_rs_f2a_scope_meta_close(&mut meta);
-                    let _ = sift_pg_mcxt_switch(old_cx);
+                    drop(_mcxt);
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
                     return st_r;
                 }
@@ -361,7 +362,7 @@ pub(crate) unsafe fn syn_collect(
             raw.nkeys = cnt;
         }
         let st_close = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut meta));
-        let _ = sift_pg_mcxt_switch(old_cx);
+        drop(_mcxt);
         let st_del = sift_host_pg_mcxt_delete(scratch, err);
         if st_close != SiftStatus::Ok {
             st_close

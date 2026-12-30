@@ -5,7 +5,6 @@ use super::coalesce::{
 use super::*;
 use crate::f2::preagg::common::MemoryContextDelete;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_f2_preagg::merge_plan::{
@@ -495,7 +494,7 @@ unsafe extern "C" fn rewrite_stage_cb(
             let r = ctx.runs.add(i);
             if !(*r).dirty && (*r).needs_rewrite {
                 sift_host_preagg_check_interrupts();
-                MemoryContextSwitchTo(scratch.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
                 let mut out_rec = (*r).out_rec;
                 let rw_ok = rewrite_granule_run(
                     ctx.index,
@@ -512,7 +511,7 @@ unsafe extern "C" fn rewrite_stage_cb(
                     stage_guard,
                     &mut out_rec,
                 );
-                MemoryContextSwitchTo(outer.cast());
+                drop(_mcxt);
                 MemoryContextReset(scratch.cast());
                 if !rw_ok {
                     if !(*r).needs_corr {
@@ -667,7 +666,7 @@ unsafe fn relink_granules(
                 next_group += 1;
                 sift_host_preagg_check_interrupts();
                 let mut out_rec = SiftDerivedRecord::default();
-                MemoryContextSwitchTo(coalesce_cx.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(coalesce_cx.cast());
                 let coalesced = coalesce_carried_runs(CoalesceCarriedRunsArgs {
                     index,
                     base: &*base,
@@ -682,7 +681,7 @@ unsafe fn relink_granules(
                     guard: derived_build_guard_ptr(build),
                     out_rec: &mut out_rec,
                 });
-                MemoryContextSwitchTo(outer.cast());
+                drop(_mcxt);
                 MemoryContextReset(coalesce_cx.cast());
                 if coalesced {
                     sift_derived_append(build.cast(), &out_rec);

@@ -19,7 +19,7 @@ use crate::scope::store::over::exec::{DvSigStampFfi, sift_rs_f2b_live_dv_sig};
 use crate::scope::store::over::rowset::{sift_rs_f2b_dv_entry_alloc, sift_rs_f2b_match_slab_tids};
 use crate::scope::store::pg::sift_pg_over_dv_meta_excludes;
 use crate::scope::store::pg_leaf::{
-    sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create, sift_pg_mcxt_switch,
+    sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create,
 };
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                 sift_pg_mcxt_create(parent, c"sift scope DV rows".as_ptr(), false, &mut cx, eb)
             });
         }
-        let old_cx = unsafe { sift_pg_mcxt_switch(cx) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let mut built: CScopeDvDeltaEntry = FromZeros::new_zeroed();
         built.nmeas = sc.shape.nmeas;
         built.ndims = sc.shape.ndims;
@@ -367,7 +367,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                 });
             }
         }
-        let _ = unsafe { sift_pg_mcxt_switch(old_cx) };
+        drop(_mcxt);
         if !cached.is_null() {
             unsafe { sift_pin_cache_unpin(pin) };
         }

@@ -4,7 +4,6 @@ use super::hot_cache::{
     sift_cache_delete_context,
 };
 use super::mem_replace::sift_f2s_mem_transient;
-use super::pg_leaf::sift_pg_mcxt_switch;
 use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::structs::CScopeParts;
@@ -268,9 +267,9 @@ pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rdr = sift_pg_mcxt_of(p_ptr);
-        let old = sift_pg_mcxt_switch(rdr);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rdr);
         let rs = object_pairs_in_rdr(p_ptr, rdr, pm_out);
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         rs
     }
 }

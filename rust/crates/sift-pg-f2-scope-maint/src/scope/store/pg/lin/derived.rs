@@ -5,8 +5,7 @@ use crate::scope::store::impact_members::{CScopeMemberArrays, sift_rs_f2b_member
 use crate::scope::store::pg::lin::*;
 use crate::scope::store::pg::part_manifest::sift_pg_f2_store_open;
 use crate::scope::store::pg::phase_stats::{
-    sift_pg_mcxt_create_exact, sift_pg_mcxt_switch, sift_pg_snap_unregister,
-    sift_pg_w4_table_close_nolock,
+    sift_pg_mcxt_create_exact, sift_pg_snap_unregister, sift_pg_w4_table_close_nolock,
 };
 use crate::scope::store::pg::{host_try_copy, sift_col_meta_read};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
@@ -276,7 +275,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             sift_pg_mcxt_create_exact(cur_cx, c"sift scope members".as_ptr(), &mut cx),
         );
         sift_pg_base::try_status!(st2);
-        let old = sift_pg_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let groups = if by_key { nkeys } else { 1 };
         let share = (sift_host_mem_budget_bytes(0, 1, 1) / 4).max(64 * 1024);
         sift_pg_base::guard::opt_slice_mut(out, groups as usize).fill(
@@ -301,7 +300,6 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             err,
         );
         if st3 != SiftStatus::Ok {
-            let _ = sift_pg_mcxt_switch(old);
             return st3;
         }
         let mut sa_p0 = core::ptr::null_mut();
@@ -311,7 +309,6 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             err,
         );
         if st4 != SiftStatus::Ok {
-            let _ = sift_pg_mcxt_switch(old);
             return st4;
         }
         r.rows = sa_p0.cast();
@@ -334,7 +331,6 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             r.map = crate::scope::store::mem_replace::sift_f2s_mem_map(mem);
         });
         if st5 != SiftStatus::Ok {
-            let _ = sift_pg_mcxt_switch(old);
             return st5;
         }
         if nkeys > 0 {
@@ -344,10 +340,9 @@ pub(crate) unsafe fn sift_pg_key_members_run(
                 sift_pg_mcxt_create_exact(cx, c"sift member cursor".as_ptr(), &mut scratch),
             );
             if st6 != SiftStatus::Ok {
-                let _ = sift_pg_mcxt_switch(old);
                 return st6;
             }
-            let _ = sift_pg_mcxt_switch(scratch);
+            let _scratch_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
             let st7 = host_try_copy(err, || {
                 crate::scope::store::twohop_rt::sift_f2s_read_members(
                     (&raw mut r).cast(),
@@ -358,11 +353,10 @@ pub(crate) unsafe fn sift_pg_key_members_run(
                     km,
                 );
             });
-            let _ = sift_pg_mcxt_switch(cx);
+            drop(_scratch_mcxt);
             let _ =
                 crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scratch, err);
             if st7 != SiftStatus::Ok {
-                let _ = sift_pg_mcxt_switch(old);
                 return st7;
             }
         }
@@ -377,7 +371,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         );
         let _ = crate::scope::store::pg::access::sift_f2s_pg_spool_close(r.rows.cast(), err);
         let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut r.mem).cast(), err);
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         st8
     })
 }

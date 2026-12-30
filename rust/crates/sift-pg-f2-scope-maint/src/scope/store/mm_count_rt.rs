@@ -4,7 +4,6 @@ use super::mm_rt::{
     finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple, put_key_to_sink,
     scan_map_granules, sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
 };
-use super::pg_leaf::sift_pg_mcxt_switch;
 use super::scan_rt::sift_f2b_hook_cursor_part_run;
 use crate::c::sift_host_free;
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
@@ -374,7 +373,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
         let mut p_ptr = ptr::null_mut();
         unsafe { sift_f2b_hook_cursor_part_run(sc_ptr, i, &mut p_ptr) }?;
         let s_ptr = unsafe { (*p_ptr).s }.cast();
-        let old = unsafe { sift_pg_mcxt_switch(sc.cx) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
         let rs = unsafe {
             sift_f2b_hook_mm_count(
                 p_ptr,
@@ -383,7 +382,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
                 sort,
             )
         };
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
+        drop(_mcxt);
         rs?;
     }
     unsafe { sift_f2b_hook_mm_pick(sort, sc.store, c_ptr, ms_ptr) }

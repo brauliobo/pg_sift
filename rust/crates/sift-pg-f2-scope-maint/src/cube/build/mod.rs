@@ -15,7 +15,7 @@ use crate::f2::cube::abi::{
     sift_f2a_bld_src_has_preagg, sift_f2a_bld_src_tail_ring, sift_f2a_bld_testing_dir_hash,
     sift_f2a_bld_testing_memberships, sift_f2a_bytes_view, sift_f2a_gran_source_cube,
     sift_f2a_gran_source_head, sift_f2a_gran_source_rows, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_scope_write,
+    sift_f2a_mcxt_reset, sift_f2a_scope_write,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::build_member::{
@@ -203,8 +203,8 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     unsafe {
         let v = bld_view(b);
         let base = *v.total_granules;
-        let old_cx = sift_f2a_mcxt_switch(v.acc_cx);
-        *v.caller_ptr = old_cx;
+        *v.caller_ptr = sift_pg_base::pg::mcxt_current();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.acc_cx);
         sift_f2a_bld_phase_visit(5);
         if *v.nparts == *v.cap_parts {
             *v.cap_parts = if *v.cap_parts == 0 {
@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
             }
         }
         *v.total_granules += ngranules;
-        sift_f2a_mcxt_switch(old_cx);
+        drop(_mcxt);
         *base_out = base;
     }
     Ok(())

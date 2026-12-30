@@ -48,7 +48,7 @@ pub(super) unsafe fn em_fold_granule(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut by_rows = false;
-        let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
+        let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
         let st = sift_rs_f2a_em_fold_granule(
             *v.em_ptr,
             src,
@@ -59,7 +59,7 @@ pub(super) unsafe fn em_fold_granule(
             is_excl,
             &mut by_rows,
         );
-        sift_f2a_mcxt_switch(prev);
+        drop(_mcxt_prev);
         if st.is_ok() {
             *v.stats_core.add(ST_ROW_DECODES) += u64::from(by_rows);
             *v.stats_core.add(ST_CUBE_READS) += u64::from(!by_rows && gc.is_null());
@@ -77,9 +77,9 @@ pub(super) unsafe fn em_fold_rows(
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
         let mut by_rows = false;
-        let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
+        let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
         let st = sift_rs_f2a_em_fold_rows(*v.em_ptr, src, gidx, filt, dual, &mut by_rows);
-        sift_f2a_mcxt_switch(prev);
+        drop(_mcxt_prev);
         if st.is_ok() {
             *v.stats_core.add(ST_ROW_DECODES) += u64::from(by_rows);
         }
@@ -210,7 +210,7 @@ pub(super) unsafe fn granule_whole(
                     if sp.store_l0 && !all_excl {
                         stored = gcr.all;
                         if !gcr.map.is_null() {
-                            let old_c = sift_f2a_mcxt_switch(v.gran_cx);
+                            let _mcxt_old_c = sift_pg_base::pg::PgMcxtGuard::switch(v.gran_cx);
                             status = scube_init_inner(&raw mut remapped, (*gcr.all).shape);
                             if status.is_ok() {
                                 have_remapped = true;
@@ -218,7 +218,7 @@ pub(super) unsafe fn granule_whole(
                                     sift_rs_f2a_scube_merge(&raw mut remapped, gcr.all, gcr.map);
                                 stored = &raw const remapped;
                             }
-                            sift_f2a_mcxt_switch(old_c);
+                            drop(_mcxt_old_c);
                             if !status.is_ok() {
                                 break;
                             }
@@ -274,7 +274,7 @@ pub(super) unsafe fn granule_whole(
                             continue;
                         }
                         if !tail_read[r as usize] {
-                            let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
+                            let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
                             status = sift_f2a_bld_src_tail_ring(
                                 src,
                                 gidx,
@@ -283,7 +283,7 @@ pub(super) unsafe fn granule_whole(
                                 tail[r as usize].as_mut_ptr(),
                                 &mut nt[r as usize],
                             );
-                            sift_f2a_mcxt_switch(prev);
+                            drop(_mcxt_prev);
                             if !status.is_ok() {
                                 break;
                             }

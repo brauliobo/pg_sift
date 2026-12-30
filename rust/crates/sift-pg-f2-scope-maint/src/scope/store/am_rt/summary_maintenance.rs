@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                         eb,
                     )
                 });
-                let prev_cx = sift_pg_mcxt_switch(slice_cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(slice_cx);
                 let sliced = sift_f2s_input_slice_budget(
                     base.rel,
                     saved_state,
@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                     &mut total_parts,
                 )
                 .cast::<CScopeInput>();
-                let _ = sift_pg_mcxt_switch(prev_cx);
+                drop(_mcxt);
                 if !sliced.is_null() {
                     slice_nparts = (*sliced).nparts;
                     frontier = (*(*sliced).frontier).max_gen;
@@ -503,7 +503,7 @@ unsafe fn append_and_link_record(
 unsafe fn release_old_blocks(
     index: *mut sift_abi::HostRel,
     vec: &CExtVec,
-    old_cx: *mut sift_abi::HostMemCtx,
+    old_cx: sift_pg_base::pg::PgMcxtGuard,
     cx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
@@ -512,7 +512,7 @@ unsafe fn release_old_blocks(
                 sift_pg_w6a_fsm_release(index, vec.ext.cast_const().cast(), vec.n)
             });
         }
-        let _ = sift_pg_mcxt_switch(old_cx);
+        drop(old_cx);
         delete_mcxt(index, cx);
     }
 }
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
         let old_is_dj = sift_scope_dj_read_hdr(index, old_p, &mut old_dj);
         let new_is_dj = sift_scope_dj_read_hdr(index, new_p, &mut new_dj);
         if new_is_dj && !old_is_dj && new_dj.base_header_blk == old_root.header_blk {
-            let _ = sift_pg_mcxt_switch(old_cx);
+            drop(old_cx);
             delete_mcxt(index, cx.cast());
             return;
         }

@@ -14,7 +14,6 @@ use crate::f2::storage::root::dml::write::{
     sift_f2s3_vac_stat_bump_rs, sift_f2s3_write_apply_probe_hits_rs,
     sift_f2s3_write_plan_gran_runs_rs, sift_f2s3_write_should_probe_part_rs,
 };
-use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_switch;
 pub(super) use crate::host::CIndexBulkDeleteResult;
 use crate::storage::compact::vacuum_vm::CVmDirtySet;
 use core::ffi::{c_int, c_void};
@@ -173,14 +172,12 @@ struct ProbeEnvGuard {
     sparse_tids: *mut u64,
     dead_max: usize,
     probe: Option<HeapVisibilityProbe>,
-    old_cx: *mut sift_abi::HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
 }
 impl Drop for ProbeEnvGuard {
     fn drop(&mut self) {
+        self.mcxt.take();
         unsafe {
-            if !self.old_cx.is_null() {
-                sift_f2s3_chk_mcxt_switch(self.old_cx);
-            }
             if let Some(p) = self.probe.take() {
                 p.end();
             }
@@ -245,7 +242,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             sparse_tids,
             dead_max,
             probe: None,
-            old_cx: ptr::null_mut(),
+            mcxt: None,
         };
         let mut apply_ctx = Box::new(WrApplyCtx {
             rel,
@@ -279,8 +276,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         let nents = mr.n.max(0) as usize;
         for i in 0..nents {
             let e = mr.entries.add(i);
-            let prev_cx = sift_f2s3_chk_mcxt_switch(p_cx);
-            env.old_cx = prev_cx;
+            env.mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(p_cx));
             let mut rm = ptr::null_mut();
             host_result!(crate::f2::storage::root::pg_prims::sift_f2_pg_vac_delay_point_try())?;
             host_result!(f2e_vac_remap(rel, e.cast(), mr.version, &mut rm))?;
@@ -291,13 +287,12 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
             let mut part_slot = 0u16;
             if use_probe {
                 if apply_ctx.slots.len() >= usize::from(u16::MAX) {
-                    sift_f2s3_chk_mcxt_switch(prev_cx);
-                    env.old_cx = ptr::null_mut();
+                    env.mcxt.take();
                     if let Some(pr) = env.probe.as_mut() {
                         pr.flush()?;
                     }
                     apply_ctx.slots.clear();
-                    env.old_cx = sift_f2s3_chk_mcxt_switch(p_cx);
+                    env.mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(p_cx));
                 }
                 part_slot = apply_ctx.slots.len() as u16;
                 apply_ctx.slots.push(*e);
@@ -397,7 +392,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 read_parts_bounded_inner(rel, e.cast(), &mut np, ptr::null_mut(), ptr::null_mut())?;
             for p_idx in 0..(np.max(0) as usize) {
                 let d = parts.add(p_idx).cast::<CSiftPartDesc>();
-                sift_f2s3_chk_mcxt_switch(part_cx);
+                let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
                 let live = wr_offer_part_rs(
                     rel,
                     e,
@@ -419,7 +414,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     f2e_vac_progress(scanned);
                 }
                 (*stats).num_index_tuples += live as f64;
-                sift_f2s3_chk_mcxt_switch(p_cx);
+                drop(_part_mcxt);
                 pg_mcxt_reset(part_cx);
             }
             dead.flush()?;
@@ -439,8 +434,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                     )
                 }?;
             }
-            sift_f2s3_chk_mcxt_switch(prev_cx);
-            env.old_cx = ptr::null_mut();
+            env.mcxt.take();
             pg_mcxt_reset(p_cx);
         }
         if let Some(pr) = env.probe.as_mut() {

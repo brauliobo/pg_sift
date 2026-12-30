@@ -98,20 +98,15 @@ pub(crate) unsafe fn sift_derived_guard_run_direct(
     run_cx: *mut sift_abi::HostMemCtx,
 ) {
     pg_call(|| {
-        let old = if !run_cx.is_null() {
-            mcxt_switch(run_cx)?
-        } else {
-            ptr::null_mut()
-        };
+        let _mcxt =
+            (!run_cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(run_cx) });
         let mut eb = sift_abi::SiftErrBuf::default();
         let st = unsafe {
             sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                 fn_cb(arg);
             })
         };
-        if !old.is_null() {
-            let _ = mcxt_switch(old);
-        }
+        drop(_mcxt);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     });

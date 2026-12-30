@@ -10,7 +10,6 @@ pub(crate) use self::schema::{
 };
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
 use crate::f2::storage::common::{err_from_buf, invalid_err, limit_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::write_stream::{

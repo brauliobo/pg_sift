@@ -5,7 +5,6 @@ use super::pairs_probe::{
 };
 use super::pg_leaf::{
     debug1_str, enter_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail,
-    sift_pg_mcxt_switch,
 };
 use super::spill_handoff::{
     CSiftScopePoolBudget, sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read,
@@ -216,7 +215,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
 }
 unsafe fn fuse_finish_cx(
     srcs: &mut CFuseParSrcs,
-    prev: *mut HostMemCtx,
+    prev: sift_pg_base::pg::PgMcxtGuard,
     scx: *mut HostMemCtx,
     release_os: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -225,7 +224,7 @@ unsafe fn fuse_finish_cx(
             err,
             sift_rs_f2b_fuse_srcs_close(srcs, Some(close_bf_normal)),
         );
-        let _ = sift_pg_mcxt_switch(prev);
+        drop(prev);
         let rs2 = if release_os {
             crate::status_of(err, sift_pg_mem_delete_release(scx))
         } else {
@@ -276,7 +275,7 @@ unsafe fn fuse_run_scopes(
         if status.is_err() {
             break;
         }
-        let prev = unsafe { sift_pg_mcxt_switch(scx) };
+        let prev = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scx) };
         let mut srcs = CFuseParSrcs::default();
         let mut pk = 0u64;
         let mut spec = fs.spec;
@@ -353,13 +352,13 @@ unsafe fn fuse_run_scopes(
         }
         if status.is_err() {
             let _ = unsafe { sift_rs_f2b_fuse_srcs_close(&raw mut srcs, Some(close_bf_unwind)) };
-            let _ = unsafe { sift_pg_mcxt_switch(prev) };
+            drop(prev);
             let _ = unsafe { sift_pg_mem_delete_release(scx) };
             break;
         }
         status = unsafe { fuse_finish_cx(&mut srcs, prev, scx, true) };
     }
-    let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
+    drop(old);
     unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(pcx.cast()) };
     status
 }
@@ -569,22 +568,19 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                         let _ = unsafe {
                             sift_rs_f2b_fuse_srcs_close(&raw mut srcs, Some(close_bf_unwind))
                         };
-                        let _ = unsafe { sift_pg_mcxt_switch(prev.cast()) };
+                        drop(prev);
                         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(scx.cast()) };
                         break;
                     }
                     status = unsafe {
-                        crate::status_of(
-                            err,
-                            fuse_finish_cx(&mut srcs, prev.cast(), scx.cast(), false),
-                        )
+                        crate::status_of(err, fuse_finish_cx(&mut srcs, prev, scx.cast(), false))
                     };
                 }
                 if status == SiftStatus::Ok {
                     h.phase3_ready = true;
                 }
             }
-            let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
+            drop(old);
             unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(plcx.cast()) };
         }
         let step_barrier = |phase: i32, err: &mut SiftErrBuf| unsafe {

@@ -9,9 +9,9 @@ use super::super::ops::{SiftPartDictC, sift_rs_preagg_merge_dictionary};
 use super::super::soa_pack::{SiftPreaggSketchSpec, sift_preagg_v2_assemble};
 use super::super::v2_join::{sift_preagg_same_cube, sift_preagg_v2_cells_fit};
 use super::delta_merge::{
-    MemoryContextDelete, MemoryContextReset, MemoryContextSwitchTo, MergeGuard, MergeIoCtx,
-    PgMcxtCallback, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR,
-    SIFT_DICT_PART_MAX, SIFT_PAG_AGG_CAP, SIFT_PAG_HAS_PACKED_DIST, SIFT_PREAGG_GRANULE,
+    MemoryContextDelete, MemoryContextReset, MergeGuard, MergeIoCtx, PgMcxtCallback,
+    SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_PART_ID, SIFT_DICT_KIND_STR, SIFT_DICT_PART_MAX,
+    SIFT_PAG_AGG_CAP, SIFT_PAG_HAS_PACKED_DIST, SIFT_PREAGG_GRANULE,
     SIFT_STAT_PREAGG_DICT_MERGE_VALUES, register_reset_callback, sift_f2c_current_mem_ctx,
     sift_host_preagg_check_interrupts, sift_host_preagg_sketch_read_try, sift_manifest_new_gen,
     sift_mem_allocset_create, sift_part_dict_load, sift_part_in_memory, sift_part_open_desc,
@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(outer.cast(), c"sift merge preagg parts".as_ptr());
         let input_cx = sift_mem_allocset_create(cx.cast(), c"sift merge preagg input".as_ptr());
-        MemoryContextSwitchTo(cx.cast());
+        let mut cx_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
         let mg = host_alloc_array::<MergeGuard>(1, true);
         (*mg).cb = PgMcxtCallback {
             func: Some(merge_guard_cb),
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                     (*mg).rs = ptr::null_mut();
                 }
                 for p in 0..n {
-                    MemoryContextSwitchTo(input_cx.cast());
+                    let _input_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(input_cx.cast());
                     let inp = read(arg, p);
                     let src = inp.part;
                     if src.is_null() || inp.cube < 0 || inp.cube >= i32::from((*src).hdr.ncubes) {
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                         break 'done;
                     }
                     cube[ku].flags |= shape.flags & SIFT_PCUBE_NULL_GROUPS;
-                    MemoryContextSwitchTo(cx.cast());
+                    drop(_input_mcxt);
                     let g0 = inp.first_gran;
                     let gn = if inp.ngrans > 0 {
                         inp.ngrans
@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 }
                 k += 1;
             }
-            MemoryContextSwitchTo(outer.cast());
+            cx_mcxt.take();
             result = sift_preagg_v2_assemble(
                 ncubes,
                 cube.as_ptr(),
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 len,
             );
         }
-        MemoryContextSwitchTo(outer.cast());
+        cx_mcxt.take();
         MemoryContextDelete(cx.cast());
         result
     }

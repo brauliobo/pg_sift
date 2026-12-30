@@ -26,7 +26,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
     aggs: &[LcAggDescC],
 ) -> Result<bool, SiftError> {
     unsafe {
-        use crate::scope::exec::run::core::{bucket_ok, switch_cx};
+        use crate::scope::exec::run::core::bucket_ok;
         use crate::scope::exec::run::pg::{pg_mcxt_create, pg_mcxt_delete, state_tail};
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -101,7 +101,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
             None
         };
         let work_cx = pg_mcxt_create(core::ptr::null_mut(), c"sift scope list cube run".as_ptr())?;
-        let old_cx = switch_cx(work_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
         let res = (|| -> Result<bool, SiftError> {
             let flts = super::summary_read::build_lc_filters(sp, &dict);
             let group_strs = &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)];
@@ -184,7 +184,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
             }
             Ok(true)
         })();
-        switch_cx(old_cx.cast());
+        drop(_mcxt);
         pg_mcxt_delete(work_cx);
         res
     }

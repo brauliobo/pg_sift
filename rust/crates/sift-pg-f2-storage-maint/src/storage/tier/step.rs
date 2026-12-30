@@ -110,7 +110,7 @@ pub(crate) fn unlock_op(rel: *mut sift_abi::HostRel, kind: c_int, part_id: u64) 
 pub(crate) struct TierManifestWalk {
     pub(crate) all: CSiftManifestRead,
     cx: *mut sift_abi::HostMemCtx,
-    old: *mut sift_abi::HostMemCtx,
+    guard: core::cell::Cell<Option<sift_pg_base::pg::PgMcxtGuard>>,
 }
 impl TierManifestWalk {
     pub(crate) fn begin(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
@@ -127,17 +127,22 @@ impl TierManifestWalk {
             }
             return Err(err_from_buf(st, &eb));
         }
-        Ok(Self { all, cx, old })
+        Ok(Self {
+            all,
+            cx,
+            guard: core::cell::Cell::new(None),
+        })
     }
     fn enter(&self, i: usize) -> *const CSiftPartitionEntry {
         unsafe {
-            sift_cd_pg_mcxt_op(2, self.cx);
+            self.guard
+                .set(Some(sift_pg_base::pg::PgMcxtGuard::switch(self.cx)));
             self.all.entries.add(i)
         }
     }
     fn leave(&self) -> Result<(), SiftError> {
+        self.guard.set(None);
         unsafe {
-            sift_cd_pg_mcxt_op(2, self.old);
             pg_mcxt_reset(self.cx);
         }
         check_interrupts()
@@ -145,8 +150,8 @@ impl TierManifestWalk {
 }
 impl Drop for TierManifestWalk {
     fn drop(&mut self) {
+        self.guard.set(None);
         unsafe {
-            sift_cd_pg_mcxt_op(2, self.old);
             pg_mcxt_delete(self.cx);
             if !self.all.entries.is_null() {
                 sift_host_free(self.all.entries);
@@ -732,10 +737,7 @@ impl TierPartitions for TierOutRunner<'_> {
             sift_r3_host_alloc_exact_cx(cur, c"sift tier part".as_ptr(), &mut cx, &mut eb)
         };
         sift_pg_base::pg::error::check_status(st, &eb)?;
-        let _cg = crate::f2::storage::store::types::StoreMcxtGuard {
-            cx,
-            prev: ptr::null_mut(),
-        };
+        let _cg = crate::f2::storage::store::types::StoreMcxtGuard { cx, prev: None };
         let mut rref: SiftTierPartRefC = FromZeros::new_zeroed();
         let mv = {
             let _mg = unsafe { McxtRestoreGuard::switch_to(cx) };

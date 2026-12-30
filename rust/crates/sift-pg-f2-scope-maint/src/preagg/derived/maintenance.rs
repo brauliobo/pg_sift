@@ -9,7 +9,6 @@ use crate::f2::preagg::common::sift_plan_cache_get;
 use crate::f2::preagg::common::{
     ACCESS_SHARE_LOCK, NO_LOCK, SIFT_AM_SCOPE, SIFT_DERIVED_READY, SIFT_DTRIG_MANUAL,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::sift_r3_rb_granule_rows as sift_f2_granule_rows;
 use crate::f2::preagg::part::sift_r3_trk_index_ready as sift_index_ready;
 use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
@@ -378,14 +377,14 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         );
         *consumer_out = sift_f2s_lineage_consumer_begin(base_rel, sift_host_derived_rel_oid(index));
         let root_cx = *mem.byte_add(MEM_TRACKER_ROOT_CX_OFF).cast::<*mut c_void>();
-        let old = MemoryContextSwitchTo(root_cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(root_cx.cast());
         let input = sift_f2s_snapshot(base_rel, synced_ver_out);
         sift_f2s_lineage_consumer_set_version(*consumer_out, *synced_ver_out);
         *build
             .byte_add(DERIVED_BUILD_AM_STATE_OFF)
             .cast::<*mut c_void>() = input;
         let _ = sift_mem_used(mem.cast());
-        let _ = MemoryContextSwitchTo(old);
+        drop(_mcxt);
         if !info.is_null() {
             let rows =
                 core::ptr::read_unaligned(input.byte_add(SCOPE_INPUT_ROWS_OFF).cast::<i64>());

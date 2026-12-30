@@ -54,7 +54,6 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_ops_merge_or_build, sift_host_derived_ops_reuse_part,
     sift_host_derived_repalloc_sources,
 };
-pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub mod dv_bits;
 pub mod dv_diff;
 pub mod par_exec;
@@ -429,7 +428,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
         }
         (*out).cx = cx.cast();
         (*out).cursor = cursor;
-        MemoryContextSwitchTo(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut n = nsources;
         if sources.is_null() {
             sources = sift_host_derived_plan_collect_sources(
@@ -586,7 +585,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                 (*out).candidate_granules = diff;
             }
         }
-        MemoryContextSwitchTo(outer.cast());
+        drop(_mcxt);
     }
 }
 

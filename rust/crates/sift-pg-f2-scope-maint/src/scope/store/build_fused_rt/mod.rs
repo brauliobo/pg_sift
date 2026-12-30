@@ -7,9 +7,7 @@ use super::fuse_refresh::{
 use super::ops_api::sift_f2s_mem_open;
 use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
 use super::pairs_probe::sift_f2s_pair_bytes;
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
 use super::storage_api::{sift_f2s_build_pairs, sift_f2s_key_map};
 use super::structs::CScopeParts;
 use crate::c::sift_host_free;
@@ -495,7 +493,7 @@ unsafe fn fuse_decide_inner(
         } else {
             false
         };
-        let _ = sift_pg_mcxt_switch(old);
+        drop(old);
         crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(dcx.cast(), eb))?;
         if !packed {
             return Ok(false);
@@ -625,7 +623,7 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
             fz.bcx,
             budget * nscopes as u64,
         );
-        let old = sift_pg_mcxt_switch(fz.bcx);
+        let old = sift_pg_base::pg::PgMcxtGuard::switch(fz.bcx);
         let bytes = (size_of::<CFuseBuilder>() + size_of::<i32>()) * nscopes.max(1) as usize;
         fz.wb = crate::f2::scope::store::common::host_alloc_cur_a8(bytes, true).cast();
         fz.flush_order = fz.wb.add(nscopes as usize).cast::<i32>();
@@ -667,7 +665,7 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
                 nscopes as u32,
                 fz.flush_order,
             );
-            let _ = sift_pg_mcxt_switch(old);
+            drop(old);
         }
     }
 }

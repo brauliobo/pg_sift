@@ -11,7 +11,6 @@ use crate::f2::storage::abi::consts::{
     SIFT_COMPAT_TRACK_DELETES, SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING,
     SIFT_META_FLAG_UNKEYED,
 };
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl::{BuildIndex, BuildMetadata, StageRows};
 use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_begin;
 use crate::f2::storage::build::core::build::{
@@ -352,8 +351,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
     unsafe {
         let sample_cx = stor_mcxt_create(cx, c"sift f2 auto sample".as_ptr(), 0)?;
         *sample_cx_out = sample_cx;
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(sample_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sample_cx);
         let mut pending: u32 = 0;
         let sample_res = (|| -> Result<(), SiftError> {
             let mut mr = BuildIndex::new(3, 2, index.cast());
@@ -409,7 +407,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
             pending = sr.oid;
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         sample_res?;
         let mut uniq = false;
         let mut conc = false;

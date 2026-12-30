@@ -421,7 +421,7 @@ pub(super) fn lookup_attrs_mask(
         if !where_str.is_null() && !index.is_null() && !lookup_heap.is_null() {
             let cur = sift_pdl_current_context();
             let tmp = mcxt_create(cur, c"sift lookup where attrs", false)?;
-            let old = mcxt_switch(tmp)?;
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(tmp) };
             let mut qual = ptr::null_mut();
             let res = list_lookup_predicate_rs(index, lookup_heap.cast(), where_str, &mut qual);
             match res {
@@ -432,12 +432,12 @@ pub(super) fn lookup_attrs_mask(
                     lookup = u64::MAX;
                 }
                 Err(e) => {
-                    let _ = mcxt_switch(old);
+                    drop(_mcxt);
                     let _ = mcxt_delete(tmp);
                     return Err(e);
                 }
             }
-            mcxt_switch(old)?;
+            drop(_mcxt);
             mcxt_delete(tmp)?;
         } else {
             lookup = u64::MAX;

@@ -168,9 +168,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
             false,
             |cx| sift_r3_p1_mem_delete_release(cx.cast()),
         )?;
-        {
-            let _ = sift_r3_mcxt_switch(tmp.cast());
-        }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
         let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
             let nc = (f.ncols as usize).max(1);
             let mut mc: Vec<MergeColState> = (0..nc)
@@ -248,9 +246,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                     )?;
                 }
             }
-            {
-                let _ = sift_r3_mcxt_switch(sc_cx.cast());
-            }
+            let _sc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc_cx.cast());
             let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
                 .cast::<CBuildSharedCodecs>();
             let sc = &mut *sc_ptr;
@@ -421,11 +417,9 @@ pub(crate) fn p1_build_shared_codecs_impl(
             build_dictsec(sc, f, tier)?;
             Ok(sc_ptr)
         })();
-        {
-            let _ = sift_r3_mcxt_switch(old);
-            sift_r3_p1_mem_delete_release(tmp.cast());
-            sift_r3_p1_mem_trim_if_free(1024 * 1024);
-        }
+        drop(_mcxt);
+        sift_r3_p1_mem_delete_release(tmp.cast());
+        sift_r3_p1_mem_trim_if_free(1024 * 1024);
         if res.is_err() {
             sift_r3_p1_mem_delete_release(sc_cx.cast());
         }

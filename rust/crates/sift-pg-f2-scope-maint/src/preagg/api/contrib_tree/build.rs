@@ -70,7 +70,7 @@ unsafe fn contrib_tree_try_body(
 ) {
     unsafe {
         let cx = sift_mem_allocset_create(outer, c"sift contrib tree".as_ptr());
-        MemoryContextSwitchTo(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut prev_lvl = [ptr::null_mut::<SiftDerivedRecord>(); CONTRIB_TREE_LEVELS + 1];
         let mut prev_cnt = [0; CONTRIB_TREE_LEVELS + 1];
         let mut prev_cap = [0; CONTRIB_TREE_LEVELS + 1];
@@ -183,9 +183,10 @@ unsafe fn contrib_tree_try_body(
                     nb.src_gen_lo = (*children).src_gen_lo;
                     nb.src_gen_hi = (*children.add((nch - 1) as usize)).src_gen_hi;
                     nb.stream_caps = kept.granule;
-                    MemoryContextSwitchTo(outer);
-                    tree_out_push(out, &kept, true);
-                    MemoryContextSwitchTo(cx.cast());
+                    {
+                        let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer.cast());
+                        tree_out_push(out, &kept, true);
+                    }
                 } else {
                     if !build_contrib_node(
                         index,
@@ -203,9 +204,10 @@ unsafe fn contrib_tree_try_body(
                     ) {
                         break 'levels;
                     }
-                    MemoryContextSwitchTo(outer);
-                    tree_out_push(out, &(*next.add(b as usize)).rec, false);
-                    MemoryContextSwitchTo(cx.cast());
+                    {
+                        let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer.cast());
+                        tree_out_push(out, &(*next.add(b as usize)).rec, false);
+                    }
                 }
             }
             if nbuckets == 1 {
@@ -215,7 +217,7 @@ unsafe fn contrib_tree_try_body(
             cur = next;
             ncur = nbuckets;
         }
-        MemoryContextSwitchTo(outer);
+        drop(_mcxt);
         MemoryContextDelete(cx.cast());
         if *ok {
             let bguard = super::super::abi::derived_build_guard_ptr(build);

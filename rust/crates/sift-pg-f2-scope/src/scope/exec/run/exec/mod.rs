@@ -2,9 +2,7 @@ use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::scope::exec::run::abi::{
     CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS,
 };
-use crate::scope::exec::run::core::{
-    bucket_datum, bucket_ok, int_key_datum, scope_key_datum, switch_cx,
-};
+use crate::scope::exec::run::core::{bucket_datum, bucket_ok, int_key_datum, scope_key_datum};
 use crate::scope::exec::run::dim_fetch::{
     dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check,
 };
@@ -677,7 +675,8 @@ pub unsafe fn emit_row(
         {
             crate::scope::exec::run::gsets::grand_record_cube(c)?;
         }
-        let old = switch_cx(st.row_cx);
+        let reset_row = sift_pg_base::pg::mcxt_current() != st.row_cx;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
             let ncols = sp.ncols.max(0) as usize;
             let mut v = vec![0usize; ncols.max(1)];
@@ -746,8 +745,8 @@ pub unsafe fn emit_row(
             }
             push_row_raw(st_ptr, &mut v, &mut n)
         })();
-        switch_cx(old.cast());
-        if old != st.row_cx.cast() {
+        drop(_mcxt);
+        if reset_row {
             pg_mcxt_reset(st.row_cx);
         }
         res
@@ -809,7 +808,7 @@ pub unsafe fn add_row(
             }
             return Ok(());
         }
-        let old = switch_cx(st.row_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
             let datum = if sp.by_member {
                 key as Datum
@@ -874,7 +873,7 @@ pub unsafe fn add_row(
                 emit_row(st_ptr, datum, month, c)
             }
         })();
-        switch_cx(old.cast());
+        drop(_mcxt);
         pg_mcxt_reset(st.row_cx);
         res
     }

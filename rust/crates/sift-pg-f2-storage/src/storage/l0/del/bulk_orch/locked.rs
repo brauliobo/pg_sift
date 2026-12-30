@@ -245,7 +245,7 @@ pub(super) unsafe fn del_bulk_locked(
                     sift_r3_del_derived_req_try(rel, pd_level(d) > 0, hit.nm)?;
                 }
                 resolved += hit.nm;
-                sift_r3_mcxt_switch(pcx.old);
+                pcx.restore();
                 if push_ext {
                     sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel)?;
                 }

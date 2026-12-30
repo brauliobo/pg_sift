@@ -524,8 +524,8 @@ pub(crate) unsafe fn slot_part_open(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     let s = unsafe { &mut *s_ptr };
     if s.part.is_null() {
-        let old = unsafe {
-            super::pg_leaf::sift_pg_mcxt_switch(crate::scope::store::delta::rt::sift_pg_mcxt_of(
+        let _mcxt = unsafe {
+            sift_pg_base::pg::PgMcxtGuard::switch(crate::scope::store::delta::rt::sift_pg_mcxt_of(
                 p_ptr,
             ))
         };
@@ -534,8 +534,8 @@ pub(crate) unsafe fn slot_part_open(
             crate::pg_result((*p_ptr).rel, || {
                 sift_pg_w5a_part_open_desc((*p_ptr).rel, &s.d, s.part_id as u32, &mut part)
             });
-            let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
         }
+        drop(_mcxt);
         s.part = part;
     }
     s.part

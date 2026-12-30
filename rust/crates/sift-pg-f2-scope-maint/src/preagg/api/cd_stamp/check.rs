@@ -22,10 +22,11 @@ unsafe fn cd_check_record_granules(
             .cast();
         let old_cx = sift_f2c_current_mem_ctx().cast::<u8>();
         let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
+        let mut _mcxt = None;
         let mut sec: *mut c_void = ptr::null_mut();
         if (*record).link.derived_gen != 0 && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
             cx = sift_mem_allocset_create(old_cx.cast(), c"sift preagg cd check".as_ptr()).cast();
-            MemoryContextSwitchTo(cx);
+            _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
             let part = sift_part_open_desc(index, &(*record).part, SIFT_DERIVED_PART_ID);
             sec = sift_preagg_cd_read(index, record, part).cast();
         } else if cd_map.is_null() {
@@ -56,7 +57,7 @@ unsafe fn cd_check_record_granules(
             }
         }
         if !cx.is_null() {
-            MemoryContextSwitchTo(old_cx.cast());
+            _mcxt.take();
             MemoryContextDelete(cx);
         }
         dirty

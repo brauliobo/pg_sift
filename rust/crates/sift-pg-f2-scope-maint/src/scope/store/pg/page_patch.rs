@@ -7,9 +7,7 @@ use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeH
 use crate::scope::store::pairs_probe::CSiftScopePartMapEntry;
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
-use crate::scope::store::pg::phase_stats::{
-    sift_pg_dsa_get_addr, sift_pg_mcxt_switch, sift_pg_seg_corrupt,
-};
+use crate::scope::store::pg::phase_stats::{sift_pg_dsa_get_addr, sift_pg_seg_corrupt};
 use crate::scope::store::prebuilt_lineage::sift_rs_f2b_crc32c_shift_zeros;
 use crate::scope::store::structs::CScopeSlot;
 use crate::scope::store::types::CSiftPart;
@@ -424,7 +422,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             crate::scope::store::pg::bridge::sift_pg_fuse_pm_view(h.cast(), fs, &mut pm),
         );
         if st2 != SiftStatus::Ok {
-            let _ = sift_pg_mcxt_switch(prev);
+            drop(prev);
             let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
             return st2;
         }
@@ -438,7 +436,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             );
         });
         if st3 != SiftStatus::Ok {
-            let _ = sift_pg_mcxt_switch(prev);
+            drop(prev);
             let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
             return st3;
         }
@@ -466,7 +464,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
             ),
         );
         if st4 != SiftStatus::Ok {
-            let _ = sift_pg_mcxt_switch(prev);
+            drop(prev);
             let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
             return st4;
         }
@@ -575,7 +573,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 (*fs).spec.multi_part_ids =
                     use_pids && crate::f2::cube::abi::part_ids_has_multi(&pids);
                 if (*pl_io).is_null() {
-                    let _ = sift_pg_mcxt_switch(plcx);
+                    let _pl_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plcx);
                     match crate::scope::store::pg::pg_alloc_raw::<CSiftScopePartMapEntry>(
                         n, false, err,
                     ) {
@@ -595,7 +593,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 }
             }
         }
-        let _ = sift_pg_mcxt_switch(prev);
+        drop(prev);
         let _ = crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scx, err);
         st_loop
     })

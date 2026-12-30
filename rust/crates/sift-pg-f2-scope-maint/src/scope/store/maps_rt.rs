@@ -1,7 +1,7 @@
 use super::caches::CSiftScopeSpan;
 use super::map_cells::{CMapDispatch, CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_rt::map_phys_of;
-use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
+use super::pg_leaf::sift_pg_invariant_fail;
 use super::query_rt::sift_pg_over_slot_of;
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::abi::consts::{SIFT_ENC_MASK, SIFT_ENC_PART_DICT};
@@ -459,7 +459,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
                 &*p_ptr, part, leaf, local, ng, members, n, keep,
             );
         }
-        let _ = sift_pg_mcxt_switch(old.cast());
+        drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
         rs
     }

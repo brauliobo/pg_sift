@@ -1,7 +1,7 @@
 use super::hooks_exec2::sift_rs_f2b_readiness_retired;
 use super::io_api::sift_f2s_unnamed_written;
 use super::pack_open::{CSiftManifestScopeRef, sift_f2_scope_ref, sift_rs_f2b_scope_open_ref};
-use super::pg_leaf::{sift_pg_maint_objects, sift_pg_mcxt_switch, sift_pg_part_open};
+use super::pg_leaf::{sift_pg_maint_objects, sift_pg_part_open};
 pub(crate) use super::scan_rt::{
     sift_f2b_hook_capture_run, sift_f2b_hook_cursor_begin_pass_run, sift_f2b_hook_cursor_close_run,
     sift_f2b_hook_cursor_find_run, sift_f2b_hook_cursor_part_run, sift_f2b_hook_cursor_source,
@@ -479,7 +479,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
         }
         sift_pg_horizon_vac_end(sum.cast());
-        let _ = sift_pg_mcxt_switch(old);
+        drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete((sc).cast());
         if status.is_ok() {
             *st_out = if ok {

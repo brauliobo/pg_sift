@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{pg_free, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch};
+use crate::f2::storage::abi::base::{pg_free, sift_f2d_mcxt_reset};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::core::sift_compact_light_maybe;
 use crate::f2::storage::compact::runner::part_io::{
@@ -76,7 +76,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                 }
             }
             7 => {
-                sift_f2d_mcxt_switch(cr.plan);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cr.plan);
                 if mr.b0 {
                     let mut cd_w = 0u64;
                     mr.i0 = sift_f2_vac_fold_high_cd(
@@ -130,7 +130,7 @@ unsafe fn maint_op_inner(c: *mut MaintHostCtx, op: c_int, m: *mut CW14VacOp) {
                         );
                     }
                 }
-                sift_f2d_mcxt_switch(cr.caller);
+                drop(_mcxt);
                 sift_f2d_mcxt_reset(cr.plan);
             }
             8 => {

@@ -316,9 +316,9 @@ pub unsafe fn sift_f2a_pcw_pools_create(
     unsafe {
         let mut own_cx = ptr::null_mut();
         sift_f2a_allocset_exact_create(cx, c"scope pcontrib".as_ptr(), &mut own_cx)?;
-        let old = sift_f2a_mcxt_switch(own_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(own_cx);
         let p = palloc(core::mem::size_of::<RustPcwPools>(), true).cast::<RustPcwPools>();
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         if p.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "pcw_pools palloc failed"));
         }

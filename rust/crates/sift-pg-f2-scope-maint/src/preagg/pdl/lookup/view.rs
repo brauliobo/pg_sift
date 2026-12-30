@@ -92,7 +92,7 @@ pub(crate) fn derived_cache_open_rs(
 ) -> Result<*mut CDerivedListCache, SiftError> {
     let mut local = <CDerivedListBuildView as sift_pg_base::zero::FromZeros>::new_zeroed();
     let cx = mcxt_create(parent_cx, c"sift derived list cache", false)?;
-    let old = mcxt_switch(cx)?;
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let cache_sz = sift_pdl_cache_size();
     let c = palloc_pg(cache_sz, true)?.cast::<CDerivedListCache>();
     let res = (|| -> Result<bool, SiftError> {
@@ -243,7 +243,7 @@ pub(crate) fn derived_cache_open_rs(
         }
         Ok(true)
     })();
-    mcxt_switch(old)?;
+    drop(_mcxt);
     match res {
         Ok(true) => Ok(c),
         Ok(false) => {

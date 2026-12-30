@@ -65,8 +65,7 @@ request!(Usage, sift_f2t_usage, hits: i64, reads: i64, dirtied: i64, written: i6
 request!(Transaction, sift_f2t_transaction, snapshot: *mut HostSnap, context: *mut HostMemCtx, flags: i64, xid: u64, top_xid: u64, next_xid: u64, database: u64, sub_xid: u64);
 local_request!(MemoryContext, context: *mut HostMemCtx, name: *mut core::ffi::c_char, action: i64 => |c| c.context = match c.action {
     0 => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(c.context.cast()),
-    1 => crate::host::sift_mem_allocset_create(c.context, c.name),
-    _ => sift_pg_base::pg::mcxt_switch(c.context),
+    _ => crate::host::sift_mem_allocset_create(c.context, c.name),
 });
 request!(CString, sift_f2t_c_string, text: *mut u8, datum: u64);
 request!(OpenRelation, sift_f2t_open_relation, relation: *mut HostRel, lock: i64, kind: i64, oid: u64);

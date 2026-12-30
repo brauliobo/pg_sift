@@ -20,7 +20,7 @@ unsafe fn build_end_emit(
         };
         let wide = *v.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
         let has_time = sp.time_leaf >= 0;
-        let old_cx = sift_f2a_mcxt_switch(v.run_cx);
+        let _run_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.run_cx);
         let res = (|| -> Result<(), sift_host::SiftError> {
             sift_mheap_free(v.open);
             sift_mheap_free(v.open_small);
@@ -144,11 +144,11 @@ unsafe fn build_end_emit(
             } else {
                 sift_rs_f2a_sbld_stream_room(b)
             };
-            sift_f2a_mcxt_switch(v.out_cx);
+            let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.out_cx);
             let mut st = ptr::null_mut();
             let res_begin =
                 sift_rs_f2a_emit_stream_begin(out, output, em, pool_limit, v.run_cx, &mut st);
-            sift_f2a_mcxt_switch(v.run_cx);
+            drop(_out_mcxt);
             res_begin?;
             *stp = st;
             sift_emit_stream_set_budget(&mut *st, *v.pool_budget_ptr);
@@ -239,7 +239,7 @@ unsafe fn build_end_emit(
                     loop_res = Err(e);
                     break;
                 }
-                let prev_cx = sift_f2a_mcxt_switch(key_cx);
+                let _key_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
                 let mut k = ptr::null_mut();
                 let mut ev_nodes = zero_sec;
                 let mut ev_n = 0u32;
@@ -256,7 +256,6 @@ unsafe fn build_end_emit(
                 ) {
                     Ok(()) if !k.is_null() => {}
                     res => {
-                        sift_f2a_mcxt_switch(prev_cx);
                         loop_res = res;
                         break;
                     }
@@ -519,7 +518,7 @@ unsafe fn build_end_emit(
                     pfree(mm.data);
                 }
                 release_key_acc(k);
-                sift_f2a_mcxt_switch(prev_cx);
+                drop(_key_mcxt);
                 sift_f2a_mcxt_reset(key_cx);
                 sift_f2a_bld_register_key_cb(b, key_cx);
                 if key_res.is_err() {
@@ -591,7 +590,7 @@ unsafe fn build_end_emit(
                     &mut em.member_postings,
                 )?;
             }
-            sift_f2a_mcxt_switch(v.out_cx);
+            let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.out_cx);
             let fin_res = sift_rs_f2a_emit_stream_finish(st, em);
             if mp_active {
                 sift_scpool_close(&raw mut mp_pool);
@@ -605,7 +604,7 @@ unsafe fn build_end_emit(
             }
             fin_res
         })();
-        sift_f2a_mcxt_switch(old_cx);
+        drop(_run_mcxt);
         res
     }
 }

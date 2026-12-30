@@ -9,7 +9,7 @@ pub(super) use super::ent_rt::{
 };
 pub(super) use super::members_scan_rt::{sift_f2s_member_cube, sift_f2s_members_cubes};
 pub(super) use super::ops_api::{sift_f2s_member_mask, sift_f2s_span_rows};
-pub(super) use super::pg_leaf::{sift_pg_mcxt_create, sift_pg_mcxt_switch};
+pub(super) use super::pg_leaf::sift_pg_mcxt_create;
 pub(super) use super::route_reader::sift_rs_f2b_i64_in_sorted;
 pub(super) use super::sibling_preagg_rt::sift_f2s_part_preagg;
 pub(super) use super::slot_abi::{
@@ -136,9 +136,9 @@ pub(super) unsafe fn with_reset_gcx<R>(p_ptr: *mut CScopeParts, f: impl FnOnce()
             };
             SiftStatus::Ok
         });
-        let old = sift_pg_mcxt_switch(gcx);
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let res = f();
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt_old);
         res
     }
 }
@@ -157,9 +157,9 @@ pub(super) unsafe fn with_reset_child_cx(
             };
             sift_host_pg_mcxt_reset(cx, eb)
         });
-        let old = sift_pg_mcxt_switch(cx);
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         f();
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt_old);
     }
 }
 #[inline]
@@ -210,7 +210,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let p_cx = sift_pg_mcxt_of(p_ptr);
-        let old_cx = sift_pg_mcxt_switch(p_cx);
+        let _mcxt_old_cx = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
         #[cfg(feature = "testing")]
         if !p.build.is_null()
             && !p.pm.is_null()
@@ -307,7 +307,7 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                 );
             }
         }
-        let _ = sift_pg_mcxt_switch(old_cx);
+        drop(_mcxt_old_cx);
         *c = CScopeGranCube {
             all: all_p,
             months: months_p,

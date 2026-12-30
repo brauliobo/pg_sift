@@ -175,7 +175,7 @@ pub(super) fn run_schedule(
             Ok(())
         })();
         if let Err(e) = body_res {
-            let _ = mcxt_switch(guard_cx_of((*s).build));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard_cx_of((*s).build));
             (*(*s).build).mem = ptr::null_mut();
             let _ = sift_pdl_pg_fsm_note_orphans((*p).index.cast());
             let _ = sift_pdl_pg_par_barrier_leave((&raw mut (*p).phase).cast());
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_derived_schedule(
             }
             let old = sift_pdl_current_context();
             let scratch = mcxt_create(old, c"sift preagg schedule", true)?;
-            let _ = mcxt_switch(scratch)?;
+            let mut scratch_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch));
             let s = palloc_pg(size_of::<CSchedule>(), true)?.cast::<CSchedule>();
             (*s).scratch = scratch;
             (*s).leader.heap = heap;
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                     Ok(m) => m,
                     Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
                 };
-                let _ = mcxt_switch(old)?;
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
                 let planned = if !info.is_null() {
                     sift_pdl_workers(info.cast())
                 } else {
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_derived_schedule(
                 (*s).whole = ptr::null_mut();
             }
             let _ = sift_pdl_pg_struct_read_end(read_buf.as_mut_ptr().cast());
-            let _ = mcxt_switch(old);
+            scratch_mcxt.take();
             let _ = mcxt_delete(scratch);
             body_res?;
             Ok(scheduled)

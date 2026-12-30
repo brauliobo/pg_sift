@@ -1,8 +1,6 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::cur_rt::sift_f2s_meta_map;
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
 use super::slot_rt::sift_f2s_gen_map_find;
 use crate::c::sift_host_free;
 use crate::scope::store::Phase;
@@ -246,7 +244,7 @@ pub(super) unsafe fn bridge_input_extents(
                 break;
             }
             let desc = &*inputs.add(i * stride).cast::<SiftPartDesc>();
-            let old = sift_pg_mcxt_switch(cx);
+            let old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let (mut dvext, mut ndv, mut blocks, mut nblocks) =
                 (ptr::null_mut(), 0i32, ptr::null_mut(), 0i32);
             let mut eb = SiftErrBuf::default();
@@ -263,7 +261,7 @@ pub(super) unsafe fn bridge_input_extents(
                 ),
             );
             {
-                let _ = sift_pg_mcxt_switch(old);
+                drop(old);
             }
             if st != SiftStatus::Ok {
                 {
@@ -551,7 +549,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
             let ptr: *mut BridgeInputs = arg.cast();
             sift_pg_base::guard::opt_slice_mut(ptr, SIFT_BRIDGE_STRIPE_SLOTS)
         };
-        let old = sift_pg_mcxt_switch(summary.owner);
+        let old = sift_pg_base::pg::PgMcxtGuard::switch(summary.owner);
         let mut gens = CGenMap {
             gen_arr: ptr::null_mut(),
             val_arr: ptr::null_mut(),
@@ -569,7 +567,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
             }
         }
         {
-            let _ = sift_pg_mcxt_switch(old);
+            drop(old);
         }
     }
 })
@@ -670,7 +668,7 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     }
     unsafe {
         crate::scope::store::types::sift_pg_horizon_vac_end(rel);
-        let _ = sift_pg_mcxt_switch(old);
+        drop(old);
         pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));
     }
     if all_read {

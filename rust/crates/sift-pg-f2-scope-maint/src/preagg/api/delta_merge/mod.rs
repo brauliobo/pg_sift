@@ -36,8 +36,8 @@ pub(super) use crate::f2::preagg::common::{
     SIFT_PMEAS_F4, SIFT_PMEAS_INT64, SIFT_PREAGG_GRANULE,
 };
 pub(super) use crate::f2::preagg::part::{
-    part_buf_append as sift_part_buf_append, pg_memctx_switch as MemoryContextSwitchTo,
-    preagg_patch_points as sift_preagg_patch_points, sift_host_stat_add as sift_stat_add,
+    part_buf_append as sift_part_buf_append, preagg_patch_points as sift_preagg_patch_points,
+    sift_host_stat_add as sift_stat_add,
 };
 use crate::host::{host_alloc_bytes, sift_granule_part_dict, sift_part_section};
 use crate::preagg::derived::abi::SiftDerivedRecord;
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
         }
         let old = sift_f2c_current_mem_ctx().cast::<u8>();
         let scratch = sift_mem_allocset_create(old.cast(), c"sift preagg subtract".as_ptr());
-        MemoryContextSwitchTo(scratch.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
         let mut ok = false;
         'work: {
             let mut edim = [false; SIFT_PREAGG_MAX_DIMS];
@@ -449,13 +449,13 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             });
             if ok {
                 if patch_dist.len > 0 {
-                    let prev = MemoryContextSwitchTo((*gran).cx.cast());
+                    let _prev = sift_pg_base::pg::PgMcxtGuard::switch((*gran).cx.cast());
                     sift_part_buf_append(
                         &raw mut (*gran).dist,
                         patch_dist.data.cast(),
                         patch_dist.len as usize,
                     );
-                    MemoryContextSwitchTo(prev);
+                    drop(_prev);
                 }
                 if ncells > 0 {
                     sift_pg_base::guard::copy_opt(
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
         if !(*reads).peak_bytes.is_null() {
             *(*reads).peak_bytes = MemoryContextMemAllocated(old.cast(), true);
         }
-        MemoryContextSwitchTo(old.cast());
+        drop(_mcxt);
         MemoryContextDelete(scratch.cast());
         ok
     }
@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let work_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg dv subtract".as_ptr());
         let gran_cx = sift_mem_allocset_create(work_cx.cast(), c"sift preagg dv granule".as_ptr());
-        MemoryContextSwitchTo(work_cx.cast());
+        let mut work_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(work_cx.cast()));
         let result = (|| {
             let target_part = sift_part_open_desc(index, &(*target).part, SIFT_DERIVED_PART_ID);
             let pp = sift_preagg_part_open(index, target_part);
@@ -675,7 +675,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                     if gr.nrows == 0 {
                         continue;
                     }
-                    MemoryContextSwitchTo(gran_cx.cast());
+                    let _gran_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.cast());
                     let ok = super::exec_read::gran_open_and_subtract_exec(
                         base_rel,
                         bpart.cast(),
@@ -689,7 +689,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                         gr.rows,
                         gr.nrows,
                     );
-                    MemoryContextSwitchTo(work_cx.cast());
+                    drop(_gran_mcxt);
                     MemoryContextReset(gran_cx.cast());
                     if !ok {
                         return false;
@@ -727,7 +727,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
             if !sift_preagg_v2_cells_fit(ncubes, cd, 1, cells_buf, &dist_buf, u64::from(max_live)) {
                 return false;
             }
-            MemoryContextSwitchTo(outer.cast());
+            work_mcxt.take();
             *sec = CSecInput::default();
             (*sec).tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
             (*sec).data = sift_preagg_v2_assemble(
@@ -768,7 +768,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
             }
             true
         })();
-        MemoryContextSwitchTo(outer.cast());
+        work_mcxt.take();
         MemoryContextDelete(work_cx.cast());
         let _ = sift_part_read_granule_into;
         result

@@ -37,9 +37,7 @@ use crate::scope::store::pg::{
     sift_pg_w4_build_seed_strs, sift_pg_w4_granule_open_part, sift_pg_w4_slot_granule_cols,
     sift_pg_w4_slot_zone_flags, sift_pg_w4_unsupported_dims_err,
 };
-use crate::scope::store::pg_leaf::{
-    sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::scope::store::query_rt::sift_pg_over_slot_gdir;
 use crate::scope::store::state::sift_rs_f2b_plan_dict_find;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
@@ -137,7 +135,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
         *readable = false;
         let r = &mut *r_ptr;
         crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(r.scratch, err))?;
-        let old = sift_pg_mcxt_switch(r.scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.scratch);
         let res = (|| -> Result<(), sift_host::SiftError> {
             let scan = &mut *r.scan;
             let pidx = if sample == 0 {
@@ -176,7 +174,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
             *readable = true;
             Ok(())
         })();
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }
@@ -263,7 +261,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
         *n = 0;
         let r = unsafe { &mut *r_ptr };
         crate::try_status!(unsafe { sift_host_pg_mcxt_reset(r.scratch, err) });
-        let old = unsafe { sift_pg_mcxt_switch(r.scratch) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.scratch) };
         let status = (|| -> SiftStatus {
             let ncols = unsafe { (*r.part).hdr.ncols } as usize;
             let mut want = vec![false; ncols.max(1)];
@@ -327,7 +325,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
             }
             SiftStatus::Ok
         })();
-        let _ = unsafe { sift_pg_mcxt_switch(old) };
+        drop(_mcxt);
         status
     })
 }
@@ -340,7 +338,7 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
     sift_pg_base::guard::call_host(|err| unsafe {
         let r = &mut *r_ptr;
         crate::try_status!(sift_host_pg_mcxt_reset(r.scratch, err));
-        let old = sift_pg_mcxt_switch(r.scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.scratch);
         let (mut owned, mut out_s) = (ptr::null_mut::<c_char>(), ptr::null::<c_char>());
         let rs = crate::status_of(
             err,
@@ -352,7 +350,7 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
                 &mut out_s,
             ),
         );
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         if rs == SiftStatus::Ok {
             *s = out_s.cast();
         }

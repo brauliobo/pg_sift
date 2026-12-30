@@ -108,7 +108,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             let nc = cap.max((sl.dict_cap as usize) * 2);
             let nw = nc.div_ceil(64) + 1;
             let ow = (sl.dict_cap as usize).div_ceil(64) + 1;
-            let old_cx = u_pg_mcxt_ctx(dm.cx, 2);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dm.cx);
             let mut m = dm.dim_mask;
             while m != 0 {
                 let d = m.trailing_zeros() as usize;
@@ -136,7 +136,6 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                     )
                     .cast();
                     if sl.dim_row[d].is_null() || sl.dim_multi[d].is_null() {
-                        u_pg_mcxt_ctx(old_cx, 2);
                         return status_from_err(err);
                     }
                 }
@@ -160,7 +159,6 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                     )
                     .cast();
                     if sl.kexpr[d].data.is_null() || sl.kexpr[d].valid.is_null() {
-                        u_pg_mcxt_ctx(old_cx, 2);
                         return status_from_err(err);
                     }
                 }
@@ -185,13 +183,12 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                     )
                     .cast();
                     if sl.drv_data[k].is_null() || sl.drv_valid[k].is_null() {
-                        u_pg_mcxt_ctx(old_cx, 2);
                         return status_from_err(err);
                     }
                 }
             }
             sl.dict_cap = nc as u32;
-            u_pg_mcxt_ctx(old_cx, 2);
+            drop(_mcxt);
         }
         let ne = nelems as usize;
         let scodes = crate::guard::opt_slice_mut(sl.dict_codes, ne);

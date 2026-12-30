@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    CExtent, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
+    CExtent, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
 };
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::epoch::sift_epoch_bounds_hold;
@@ -379,9 +379,9 @@ impl OnlineHost for PgCompact<'_> {
                 {
                     let caller = sift_f2d_current_mcxt();
                     let vcx = sift_mem_allocset_create(caller, c"sift compact vector".as_ptr());
-                    let keep = sift_f2d_mcxt_switch(vcx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(vcx);
                     let now = sift_dv_read(s.rel, now_d.cast(), s.part_id as u32, ins.grows);
-                    sift_f2d_mcxt_switch(keep);
+                    drop(_mcxt);
                     sift_compact_collect_meanwhile(
                         s.rel,
                         s.part_id as u32,

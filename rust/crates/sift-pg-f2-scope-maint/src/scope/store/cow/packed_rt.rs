@@ -24,7 +24,7 @@ use crate::scope::store::pg_leaf::{
 };
 use crate::scope::store::pg_leaf::{
     sift_pg_col_meta_caps, sift_pg_invariant_fail, sift_pg_maint_can_write_since,
-    sift_pg_manifest_new_gen, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_read_sec_bytes,
+    sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec_bytes,
     sift_pg_part_write_cost, sift_pg_seg_corrupt,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
@@ -533,7 +533,7 @@ unsafe fn store_extent(
                 c"sift scope extent write",
                 false,
             )?;
-            let pv = sift_pg_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             if fits_inl(len) {
                 let mut b: *mut u8 = ptr::null_mut();
                 if let Err(e) = crate::call_host_ptr(|err| {
@@ -544,7 +544,7 @@ unsafe fn store_extent(
                         SiftStatus::Ok
                     }
                 }) {
-                    let _ = sift_pg_mcxt_switch(pv);
+                    drop(_mcxt);
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     return Err(e);
                 }
@@ -584,7 +584,7 @@ unsafe fn store_extent(
                     extent_count: total_ext,
                 };
             }
-            let _ = sift_pg_mcxt_switch(pv);
+            drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
             st?;
         }

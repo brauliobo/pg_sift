@@ -1,6 +1,4 @@
-use crate::f2::storage::abi::base::{
-    pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
-};
+use crate::f2::storage::abi::base::{pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::core::{sift_compact_key_order, sift_compact_merge_begin};
 use crate::f2::storage::compact::corr_row::sift_corr_row_init;
@@ -330,9 +328,9 @@ impl WriteHost for PgCompact<'_> {
         unsafe {
             if (*c).dir.is_null() {
                 pg_try_void(move || {
-                    let old = sift_f2d_mcxt_switch((*c).cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c).cx);
                     (*c).dir = sift_part_granule_dir(rel, (*c).part);
-                    sift_f2d_mcxt_switch(old);
+                    drop(_mcxt);
                 })?;
             }
             Ok(InputSpan {

@@ -1,7 +1,7 @@
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::cur_twohop::sift_rs_f2b_bridge_coverage_walk;
 use super::super::named_parts::CBridgeDeletes;
-use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_switch};
+use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::slot_rt::sift_f2s_gen_map_put;
 use super::*;
 use crate::scope::store::Phase;
@@ -207,6 +207,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
         if part_dv_sig(desc, slen) == expected_sig || desc.dv_blk == INVALID_BLOCK_NUMBER {
             return true;
         }
+        let caller_cx = sift_pg_base::pg::mcxt_current();
         let (cx, old) =
             crate::f2::scope::store::common::mcxt_create_switch(rel, c"sift bridge deletes", false);
         let mut ok = true;
@@ -278,7 +279,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
                         .min((d.n + n).max(64u32.max(d.cap.saturating_mul(2))));
                     let nb = (cap as usize) * size_of::<u64>();
                     let np = if d.tids.is_null() {
-                        crate::c::sift_host_alloc(old, ptr::null_mut(), nb, 0, false, &mut eb)
+                        crate::c::sift_host_alloc(caller_cx, ptr::null_mut(), nb, 0, false, &mut eb)
                     } else {
                         crate::c::sift_host_realloc(d.tids.cast(), ptr::null_mut(), nb, &mut eb)
                     };
@@ -301,7 +302,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
             }
             SiftStatus::Ok
         })();
-        let _ = sift_pg_mcxt_switch(old);
+        drop(old);
         let mut eb2 = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb2);
         if st != SiftStatus::Ok {

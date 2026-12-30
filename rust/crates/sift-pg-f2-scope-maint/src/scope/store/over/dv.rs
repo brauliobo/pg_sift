@@ -177,7 +177,7 @@ fn gone_open(
         }
         let mut rowset = ptr::null_mut();
         let mut page = ptr::null_mut();
-        let mut old_cx = ptr::null_mut();
+        let mut old_cx = None;
         if ok && !grans.is_empty() {
             sift_f2b_hook_gone_materialize_begin(p, total, &mut rowset, &mut page, &mut old_cx)?;
             for gr in &grans {

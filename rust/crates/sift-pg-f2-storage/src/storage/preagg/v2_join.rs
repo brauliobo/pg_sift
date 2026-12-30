@@ -21,7 +21,6 @@ use crate::f2::storage::preagg::v2_wire::{
     corrupt, layout_cube_desc_size, sec_within, unpack_cube_desc, wire_layout_buf,
 };
 use crate::host::sift_preagg_cube_declared;
-use crate::host::sift_r3_memctx_switch;
 use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assemble};
 use crate::host::{sift_preagg_copy_sketches, sift_preagg_same_cube, sift_preagg_v2_cells_fit};
 use core::ffi::{c_char, c_int, c_void};
@@ -156,7 +155,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
     unsafe {
         let (bld, sp, gdesc) = (&mut *b, &*src, &*gd);
         build_seal_impl(bld, to)?;
-        let old = sift_r3_memctx_switch(bld.cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.cx);
         let res = (|| -> Result<bool, SiftError> {
             budget_add_granule(
                 &mut *bld.budget,
@@ -242,7 +241,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
             }
             Ok(complete)
         })();
-        let _ = sift_r3_memctx_switch(old);
+        drop(_mcxt);
         let complete = res?;
         out_complete.write(complete);
         Ok(())
@@ -268,7 +267,7 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
         let exempt = ((bld.plan.exempt >> k) & 1) != 0;
         build_seal_impl(bld, to)?;
-        let old = sift_r3_memctx_switch(bld.cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.cx);
         let at = bld.cells[k].len;
         let gd_opt = gd.as_ref();
         if cube == 0
@@ -310,7 +309,7 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         }
         bld.first[k].add((to + 1) as usize).write(bld.ncells[k]);
         {
-            let _ = sift_r3_memctx_switch(old);
+            drop(_mcxt);
             out_fits.write(fits);
         }
         Ok(())

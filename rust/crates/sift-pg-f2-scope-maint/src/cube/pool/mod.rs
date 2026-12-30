@@ -6,11 +6,10 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_SPILL_SLOTS, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopePoolRefC,
     SiftScopeSectionC, SiftScopeSortC, SiftScopeSpillC, StringInfoDataC,
     sift_f2a_buffile_close_slot, sift_f2a_buffile_close_unwind_slot, sift_f2a_bytes_read,
-    sift_f2a_bytes_view, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch,
-    sift_f2a_phase_visit_pool, sift_f2a_pool_dir_transition_log, sift_f2a_scpool_read_fn,
-    sift_f2a_sec_call_read, sift_f2a_spill_append, sift_f2a_spill_copy_block, sift_f2a_spill_free,
-    sift_f2a_spill_init_blk, sift_f2a_spill_read, sift_f2a_spill_seal, sift_f2a_spill_seek,
-    sift_f2a_temp_file_limit,
+    sift_f2a_bytes_view, sift_f2a_mcxt_mem_allocated, sift_f2a_phase_visit_pool,
+    sift_f2a_pool_dir_transition_log, sift_f2a_scpool_read_fn, sift_f2a_sec_call_read,
+    sift_f2a_spill_append, sift_f2a_spill_copy_block, sift_f2a_spill_free, sift_f2a_spill_init_blk,
+    sift_f2a_spill_read, sift_f2a_spill_seal, sift_f2a_spill_seek, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc, set_err_hint};
@@ -141,7 +140,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
     nslots: u32,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
-        let old = sift_f2a_mcxt_switch(mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let pr = {
             *p = sift_pg_base::zero::FromZeros::new_zeroed();
             &mut *p
@@ -157,7 +156,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
             maxlen: 1024,
             cursor: 0,
         };
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         let _ = err;
         SiftStatus::Ok
     })
@@ -249,11 +248,11 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     let grow = need.max((pr.bytes.maxlen as u64) + step.max(BLCKSZ as u64));
                     want_cap = max_cap.min(grow);
                     if pool_budget_charge(pr, want_cap) {
-                        let old = sift_f2a_mcxt_switch(pr.mcxt);
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
                         pr.bytes.data = repalloc_or_alloc(pr.bytes.data.cast(), want_cap as usize)
                             .cast::<c_char>();
                         pr.bytes.maxlen = want_cap as i32;
-                        sift_f2a_mcxt_switch(old);
+                        drop(_mcxt);
                         over_shared = false;
                     }
                 }
@@ -284,11 +283,11 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                         "Raise maintenance_work_mem or temp_file_limit.",
                     );
                 }
-                let old = sift_f2a_mcxt_switch(pr.mcxt);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
                 let mut f = ptr::null_mut();
                 let st = sift_host_buffile_create_temp(false, &mut f, err);
                 if !st.is_ok() {
-                    sift_f2a_mcxt_switch(old);
+                    drop(_mcxt);
                     return st;
                 }
                 pr.spill.file = f.cast();
@@ -320,7 +319,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                 if !pr.spill.owns_prefix {
                     pool_budget_release(pr);
                 }
-                sift_f2a_mcxt_switch(old);
+                drop(_mcxt);
                 crate::try_status!(st_w);
             }
         }
@@ -376,7 +375,7 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
         if pr.spill.blk != sr.blk {
             return Ok(());
         }
-        let old = sift_f2a_mcxt_switch(pr.mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
         let buf = palloc(blk as usize, false).cast::<c_char>();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         while len > 0 {
@@ -407,7 +406,7 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
             len -= take;
         }
         pfree(buf);
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         if status.is_ok() {
             *ok_out = true;
         }

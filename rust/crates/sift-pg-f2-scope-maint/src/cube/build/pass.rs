@@ -54,11 +54,10 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             (v, sp)
         };
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let old_cx = sift_f2a_mcxt_switch(v.acc_cx);
-        *v.caller_ptr = old_cx;
+        *v.caller_ptr = sift_pg_base::pg::mcxt_current();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.acc_cx);
         let mut status = sift_pg_base::pg::check_interrupts();
         if !status.is_ok() {
-            sift_f2a_mcxt_switch(old_cx);
             return status;
         }
         let mut h = SiftScopeGranHeadC::default();
@@ -88,12 +87,11 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             0
         };
         sift_em_set_part(*v.em_ptr, *v.cur_part_id);
-        let prev = sift_f2a_mcxt_switch(*v.caller_ptr);
+        let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
         status = sift_f2a_gran_source_head(src, gidx, &mut h);
-        sift_f2a_mcxt_switch(prev);
+        drop(_prev_mcxt);
         if !status.is_ok() {
             *v.in_granule = false;
-            sift_f2a_mcxt_switch(old_cx);
             return status;
         }
         *v.stats_core.add(CUBE_GRANULES) += 1;
@@ -258,7 +256,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         } else {
             *v.in_granule = false;
         }
-        sift_f2a_mcxt_switch(old_cx);
+        drop(_mcxt);
         status
     }
 }

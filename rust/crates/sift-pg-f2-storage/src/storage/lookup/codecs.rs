@@ -21,7 +21,6 @@ use crate::f2::storage::preagg::v2_stage::{
 };
 use crate::f2::storage::preagg::v2_wire::{CPreaggPart, sift_rs_preagg_part_open_embedded};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::pg_memctx_switch;
 use crate::host::sift_mem_allocset_create;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
@@ -233,7 +232,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         let hr = &*h;
         let opr = &*out_plan;
         let n_raw = if hr.raw_key_leaf[1] >= 0 { 2 } else { 1 };
-        let old = pg_memctx_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let rc = host_alloc_bytes(size_of::<SiftLookupRawCubeBuild>(), true)
             .cast::<SiftLookupRawCubeBuild>();
         (*rc).cx = cx;
@@ -299,7 +298,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
                 cx,
                 LookupDictBuilder::new(DERIVED_DICT_BYTES as u64),
             ) else {
-                pg_memctx_switch(old);
+                drop(_mcxt);
                 return ptr::null_mut();
             };
             (*rc).dict[i] = d;
@@ -310,7 +309,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
             ..CPreaggBudget::default()
         };
         (*rc).pa = sift_preagg_v2_begin(&raw const (*rc).raw_plan, ng, &raw mut (*rc).budget);
-        pg_memctx_switch(old);
+        drop(_mcxt);
         rc
     }
 }
@@ -358,7 +357,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         if (*rc).skip {
             return false;
         }
-        let old = pg_memctx_switch((*rc).gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rc).gcx);
         let base_ncols = (*rc).base_ncols as usize;
         let raw_ncols = (*rc).raw_plan.ncols as usize;
         let lg1 = (*rc).h.list_group1;
@@ -465,7 +464,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         if !ok {
             (*rc).skip = true;
         }
-        pg_memctx_switch(old);
+        drop(_mcxt);
         MemoryContextReset((*rc).gcx);
         ok
     }
@@ -717,7 +716,7 @@ pub unsafe fn sift_lookup_raw_open(
         {
             sift_preagg_refresh_stats.raw_cube_reads += 1;
         }
-        let old = pg_memctx_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut len: u64 = 0;
         let data = sift_part_read_section(rel, part, SEC_LOOKUP_RAW_CUBE, &mut len);
         let rcp =
@@ -730,7 +729,7 @@ pub unsafe fn sift_lookup_raw_open(
             (*rcp).dict.as_mut_ptr(),
         );
         if !err.is_null() {
-            pg_memctx_switch(old);
+            drop(_mcxt);
             return ptr::null_mut();
         }
         let mut preagg_out = ptr::null_mut();
@@ -751,7 +750,7 @@ pub unsafe fn sift_lookup_raw_open(
         (*rcp).preagg = preagg_out;
         (*rcp).pa_sec = data.add((*rcp).hdr.preagg_off as usize);
         (*rcp).pa_len = pa_len;
-        pg_memctx_switch(old);
+        drop(_mcxt);
         rcp
     }
 }

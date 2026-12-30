@@ -249,7 +249,7 @@ pub(super) fn refresh_run_stream_assembly(
                 }
                 Ok(())
             });
-            sift_f2a_mcxt_switch(prev_cx);
+            drop(prev_cx);
             sift_f2a_mcxt_reset(key_cx);
             trim_step = trim_step.wrapping_add(1);
             if res.is_ok() && (trim_step & 255) == 0 {

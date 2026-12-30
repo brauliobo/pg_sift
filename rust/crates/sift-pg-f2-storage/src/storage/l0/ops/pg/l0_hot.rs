@@ -6,7 +6,6 @@ use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::consts::SIFT_L0_GC_SHARD_MASK;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
 use crate::f2::storage::build::core::CManifestEdit;
 use crate::f2::storage::build::du::{mf_find_entry_inner, unit_to_status};
@@ -627,7 +626,6 @@ where
         let res = (|| -> Result<(), SiftError> {
             let mut h = CHrefIo::zeroed();
             let ho = stor_globals().part_id;
-            let cx = sift_r3_mcxt_current();
 
             sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
             let mut c = L0ShardCtx {
@@ -644,6 +642,7 @@ where
             let mut loc = CRelFileLocator::default();
 
             stor_rel_info(rel, (&raw mut loc).cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
             let run = (|| -> Result<u32, SiftError> {
                 let result = submit_fn(&mut h, &mut c, &loc)?;
                 { sift_r3_l0h_spare_release_try((&raw mut h).cast()) }?;
@@ -652,13 +651,13 @@ where
                 }
                 Ok(result)
             })();
+            drop(_mcxt);
             match run {
                 Ok(rv) => {
                     *res_out = rv;
                     Ok(())
                 }
                 Err(e) => {
-                    sift_r3_mcxt_switch(cx);
                     sift_r3_l0h_spare_abort((&raw mut h).cast(), ho);
                     sift_fsm_note_orphans((&raw const loc));
 

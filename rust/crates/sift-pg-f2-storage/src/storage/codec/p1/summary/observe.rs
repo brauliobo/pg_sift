@@ -7,7 +7,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
         if rb.n == 0 {
             return Ok(());
         }
-        let old = sift_r3_mcxt_switch(sum.cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sum.cx);
         let res: Result<(), SiftError> = (|| {
             sum.total_rows += rb.n as u64;
             let f = &*sum.f;
@@ -222,7 +222,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
             }
             Ok(())
         })();
-        let _ = sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }

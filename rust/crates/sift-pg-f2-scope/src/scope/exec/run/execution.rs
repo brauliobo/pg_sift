@@ -2,20 +2,19 @@ use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
 use crate::f2::scope::exec::dimension_filter::{DimGroupMeta, PkTableView};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, CSiftScopeDimExt};
-use crate::scope::exec::run::core::{bucket_ok, date_utc_bucket_safe, switch_cx};
+use crate::scope::exec::run::core::{bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::dim_fetch::dim_input_datum;
 use crate::scope::exec::run::exec::{add_row, emit_row, emit_row_ext};
 use crate::scope::exec::run::pg::{
     PV_MAP_DIM, PV_MERGE_SORT, cmp2_c_coll, datum_copy, eq2_coll, f2s_pg_merge_op,
-    f2s_pg_merge_sort_io, f2s_pg_phase_visit, hash1_coll, list_int_pair, pg_alloc, pg_mcxt_create,
-    pg_mcxt_delete, pg_mcxt_reset, scope_view, scube_distinct, scube_dset_append, scube_free,
-    scube_init, scube_merge,
+    f2s_pg_merge_sort_io, f2s_pg_phase_visit, hash1_coll, list_int_pair, pg_alloc, pg_mcxt_reset,
+    scope_view, scube_distinct, scube_dset_append, scube_free, scube_init, scube_merge,
 };
 use crate::scope::exec::run::time_member::{key_months, read_non_month_grain};
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostScope, PgCustomScanState, SiftErrBuf};
+use sift_abi::{HostScope, PgCustomScanState, SiftErrBuf};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_host::SiftError;
@@ -112,25 +111,6 @@ pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
 pub(crate) use crate::scope::exec::run::abi::flat_need;
 pub(crate) use crate::scope::exec::run::pg::scube_none;
 
-pub(crate) unsafe fn pg_scope_scratch_enter(
-    name: *const c_char,
-    cx_out: &mut *mut HostMemCtx,
-    old_out: &mut *mut HostMemCtx,
-) -> Result<(), SiftError> {
-    let cx = unsafe { pg_mcxt_create(ptr::null_mut(), name) }?;
-    *old_out = unsafe { switch_cx(cx) }.cast();
-    *cx_out = cx;
-    Ok(())
-}
-
-#[inline]
-pub(crate) unsafe fn pg_scope_scratch_leave(cx: *mut HostMemCtx, old: *mut u8) {
-    unsafe {
-        switch_cx(old.cast());
-        pg_mcxt_delete(cx);
-    }
-}
-
 pub(crate) unsafe fn pg_merge_ctx_new(
     has_key: bool,
     key_type: Oid,
@@ -195,9 +175,10 @@ pub(crate) unsafe fn pg_merge_copy_key(
 ) -> Result<(), SiftError> {
     unsafe {
         let ps = merge_ctx_ptrs(ptr);
-        let old = switch_cx(if in_grp { ps[1].cast() } else { ps[0].cast() });
+        let _mcxt =
+            sift_pg_base::pg::PgMcxtGuard::switch(if in_grp { ps[1].cast() } else { ps[0].cast() });
         let res = datum_copy(key, false, key_len);
-        switch_cx(old.cast());
+        drop(_mcxt);
         (*out, *bytes_out) = res?;
         Ok(())
     }

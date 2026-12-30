@@ -13,7 +13,7 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL,
     SIFT_CHINT_NUM64, SIFT_CHINT_UUID, SIFT_CHINT_VIEW, col_in_key_leaf, col_in_promo,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
+    sift_r3_part_buf_append,
 };
 use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
@@ -472,11 +472,7 @@ fn km_save_prev(
         }
         if total > 0 {
             let cx = w.cx();
-            let old = if !cx.is_null() {
-                sift_r3_mcxt_switch(cx)
-            } else {
-                sift_r3_mcxt_current()
-            };
+            let _mcxt = (!cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
             let pbuf = w.prev_km_buf();
             sift_f2d_gran_part_buf_reset(pbuf);
             let mut eb = SiftErrBuf::default();
@@ -497,9 +493,7 @@ fn km_save_prev(
                 }
                 r
             };
-            if !cx.is_null() {
-                let _ = sift_r3_mcxt_switch(old);
-            }
+            drop(_mcxt);
             res?;
         }
         let prev_km = w.prev_km();

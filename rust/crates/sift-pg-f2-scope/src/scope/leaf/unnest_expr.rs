@@ -1,5 +1,5 @@
 use crate::f2::scope::unnest::run::abi::CUnRun;
-use crate::host::{pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree};
+use crate::host::{pg_list_len, pg_list_nth, pg_pfree};
 use crate::shared::{CSiftAggSpec, CSiftAggStreamIn, CSiftBatchSel, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -16,16 +16,13 @@ pub(crate) unsafe fn u_pg_estate_open(
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
         let ur = &mut *u;
-        let old = pg_mcxt_current();
         let mut ce = leaf::custom_scan::CreateExecutorState::default();
         let st = ce.call(err);
         sift_pg_base::try_status!(st);
         ur.estate = ce.arg0.cast();
         let mut ei = leaf::preaggregate::EsQueryCxt::new(ur.estate.cast());
-        {
-            ei.call(err);
-            pg_mcxt_switch(ei.arg0.cast());
-        }
+        ei.call(err);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ei.arg0.cast());
         let sp = &*ur.spec;
         ur.hqual = (*sp.exec.cast::<CSiftAggExec>()).heap_qual;
         let mut rm = leaf::primitives::RelationGetDescr::new(heap.cast());
@@ -40,9 +37,7 @@ pub(crate) unsafe fn u_pg_estate_open(
             st = ec.call(err);
             ur.econtext = ec.arg0.cast();
         }
-        {
-            pg_mcxt_switch(old)
-        };
+        drop(_mcxt);
         st
     })
 }
@@ -65,7 +60,7 @@ pub(crate) unsafe fn u_pg_prep_in_estate(
             return st;
         }
         let (_, ei) = leaf::preaggregate::EsQueryCxt::new(es.cast()).with_status(err);
-        let old = pg_mcxt_switch(ei.arg0.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ei.arg0.cast());
         let (st, result) = if op == 1 {
             let (status, prepared) = scan::PrepareExpr::new(a0.cast(), es.cast()).with_status(err);
             (status, prepared.expr)
@@ -76,9 +71,7 @@ pub(crate) unsafe fn u_pg_prep_in_estate(
             };
             (status, probe.keys.cast())
         };
-        {
-            pg_mcxt_switch(old)
-        };
+        drop(_mcxt);
         if st.is_ok() {
             {
                 *out = result.cast()
@@ -169,7 +162,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
     tbv: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
-        let old = pg_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut pv = leaf::preaggregate::AggPgexprVars::new(ke.cast());
         let mut st = pv.call(err);
         let mut pin = crate::shared::CSiftAggPgIn {
@@ -216,9 +209,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
                 }
             }
         }
-        {
-            pg_mcxt_switch(old)
-        };
+        drop(_mcxt);
         st
     })
 }
@@ -357,16 +348,13 @@ pub(crate) unsafe fn u_pg_doc_payload(
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
         let ur = &mut *u;
-        let old = pg_mcxt_switch(ur.bcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ur.bcx);
         let c = &*ur.cols.add(i as usize);
         let jb = if from_slot {
             let slot = ur.vet.slot;
             let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(c.heap_att), slot.cast());
             let st = ga.call(err);
             if st != SiftStatus::Ok {
-                {
-                    pg_mcxt_switch(old)
-                };
                 return st;
             }
             if ga.flag0 {
@@ -375,9 +363,6 @@ pub(crate) unsafe fn u_pg_doc_payload(
                 let mut dj = leaf::primitives::DatumGetJsonbP::new(7, ga.value0);
                 let st = dj.call(err);
                 if st != SiftStatus::Ok {
-                    {
-                        pg_mcxt_switch(old)
-                    };
                     return st;
                 }
                 dj.arg0
@@ -391,9 +376,6 @@ pub(crate) unsafe fn u_pg_doc_payload(
             );
             let st = dc.call(err);
             if st != SiftStatus::Ok {
-                {
-                    pg_mcxt_switch(old)
-                };
                 return st;
             }
             dc.arg0.cast()
@@ -417,10 +399,8 @@ pub(crate) unsafe fn u_pg_doc_payload(
                 }
             }
         }
-        {
-            *found_out = found;
-            pg_mcxt_switch(old);
-        }
+        *found_out = found;
+        drop(_mcxt);
         st
     })
 }

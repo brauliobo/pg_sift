@@ -153,7 +153,7 @@ pub(super) unsafe fn lf_attempt(
                     }
                     resolved += hit.nm;
                 }
-                sift_r3_mcxt_switch(pcx.old);
+                pcx.restore();
                 sift_r3_del_mem_used(mem);
                 sift_r3_rb_ctx_reset(pcx.cx);
                 Ok(hit.nm)

@@ -34,10 +34,10 @@ unsafe extern "C" fn um_try_granule(
             p.err
         };
         if !p.map_tried {
-            let old = u_pg_mcxt_ctx(p.cx, 2);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
             p.map_tried = true;
             let st = crate::status_of(err, u_pg_map_begin(&mut p.u, &mut p.map));
-            u_pg_mcxt_ctx(old, 2);
+            drop(_mcxt);
             if st != SiftStatus::Ok {
                 return false;
             }
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
         if cx.is_null() {
             return status_from_err(err);
         }
-        let old = u_pg_mcxt_ctx(cx, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let p_raw = u_pg_alloc(
             cx,
             ptr::null_mut(),
@@ -82,7 +82,6 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
             err,
         );
         if p_raw.is_null() {
-            u_pg_mcxt_ctx(old, 2);
             return status_from_err(err);
         }
         let p = &mut *p_raw.cast::<UMorselState>();
@@ -106,7 +105,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
                 star.cast(),
             ),
         );
-        u_pg_mcxt_ctx(old, 2);
+        drop(_mcxt);
         if st != SiftStatus::Ok {
             MemoryContextDelete(cx);
             return st;
@@ -186,9 +185,9 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         } else {
             sift_f2_staged_index(staged, nstaged as c_int).cast()
         };
-        let old = u_pg_mcxt_ctx(p.cx, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
         let st = sift_r3_rs_pull_begin_units(p.index, p.u.snap, &p.u.ps, lk, &mut p.u.pull, err);
-        u_pg_mcxt_ctx(old, 2);
+        drop(_mcxt);
         st
     }
 }

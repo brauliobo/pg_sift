@@ -4,7 +4,6 @@ mod locked;
 use crate::c::sift_host_limit_get;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::l0::del::bulk::{
@@ -156,7 +155,7 @@ pub(super) struct PartLocateHit {
     pub unaborted: bool,
 }
 
-pub(super) unsafe fn locate_part_if_candidate(
+unsafe fn locate_part_if_candidate(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u64,
@@ -164,7 +163,7 @@ pub(super) unsafe fn locate_part_if_candidate(
     done: &mut [bool],
     remapped: &HashSet<u64>,
     rm_ptr: *const CSiftCdRemapMap,
-    part_cx: *mut sift_abi::HostMemCtx,
+    pcx: &CxScopeGuard,
 ) -> Result<Option<PartLocateHit>, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -179,7 +178,7 @@ pub(super) unsafe fn locate_part_if_candidate(
         } else {
             (full.tid_min, full.tid_max)
         };
-        sift_r3_mcxt_switch(part_cx);
+        pcx.switch();
         let mut hit = PartLocateHit {
             nm: 0,
             mk: ptr::null_mut(),
@@ -561,7 +560,7 @@ where
                 args.done,
                 args.remapped,
                 args.rm_ptr,
-                pcx.cx,
+                &pcx,
             )?
             else {
                 continue;
@@ -598,10 +597,8 @@ pub(crate) unsafe fn del_bulk_range_orch(
             }
         }
         let mut eb = SiftErrBuf::default();
-        let old = sift_r3_mcxt_current();
         let (mem, root_cx) = sift_r3_del_mem_begin_try(c"f2_bulkdelete".as_ptr())?;
-        sift_r3_mcxt_switch(root_cx);
-        let _mem_guard = MemGuard { old, mem };
+        let _mem_guard = MemGuard::enter(root_cx, mem);
         let mut resolved = 0;
         if !nested && (n_in > 0 || fold) && !spec.is_null() {
             let mut fell_back_l0 = false;

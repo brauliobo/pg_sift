@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             let mut gran_ncells = [0u32; SIFT_PREAGG_MAX_CUBES];
             let mut selected = ptr::null();
             let mut nrows: c_int = 0;
-            MemoryContextSwitchTo(gran_cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.cast());
             for k in 0..ncubes {
                 let mut kcells = SiftPartBuf {
                     data: ptr::null_mut(),
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                     gran_ncells.as_ptr(),
                 );
             }
-            MemoryContextSwitchTo(outer.cast());
+            drop(_mcxt);
             MemoryContextReset(gran_cx.cast());
         }
         MemoryContextDelete(gran_cx.cast());

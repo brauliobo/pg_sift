@@ -15,7 +15,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_col_meta_read_tail, sift_pg_col_meta_tail_apply, sift_pg_colz_require, sift_pg_corrupt,
     sift_pg_damage_other_data, sift_pg_debug1, sift_pg_derived_append, sift_pg_frozen_fxid,
     sift_pg_fs_create, sift_pg_fs_open, sift_pg_invariant_fail, sift_pg_manifest_new_gen,
-    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_opt_stats_set,
+    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_opt_stats_set,
     sift_pg_opt_stream_verify_v2, sift_pg_pack_threads, sift_pg_page_col_meta,
     sift_pg_par_pool_run, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc,
     sift_pg_part_read_sec, sift_pg_part_read_sec_bytes, sift_pg_part_set_read_page_if_unset,
@@ -436,11 +436,11 @@ pub(crate) unsafe fn create_temp_mcxt(
 }
 pub(crate) unsafe fn enter_temp_mcxt(
     name: *const c_char,
-) -> Result<(*mut c_void, *mut c_void), sift_host::SiftError> {
+) -> Result<(*mut c_void, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     unsafe {
         let cx = create_temp_mcxt(name)?;
-        let old = sift_pg_mcxt_switch(cx);
-        Ok((cx.cast(), old.cast()))
+        let old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        Ok((cx.cast(), old))
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_ctree_cow_ptr(

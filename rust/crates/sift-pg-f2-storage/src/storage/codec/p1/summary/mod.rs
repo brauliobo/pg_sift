@@ -7,7 +7,6 @@ use crate::c::{sift_host_hash_bytes, sift_host_realloc};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, sift_r3_mcxt_current,
-    sift_r3_mcxt_switch,
 };
 use crate::f2::storage::codec::p1::{
     CF2Rel, CP1ColSummary, CP1WorkerSummary, P1_DICT_ENTRY_MAX, P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES,
@@ -198,9 +197,7 @@ fn p1_summary_begin_impl(
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = super::wire::rb_ctx_create_named(old, c"sift f2 p1 summary")?;
-        {
-            let _ = sift_r3_mcxt_switch(cx);
-        }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CP1WorkerSummary, SiftError> = (|| {
             let sum_ptr = scope_alloc(core::mem::size_of::<CP1WorkerSummary>(), true)?
                 .cast::<CP1WorkerSummary>();
@@ -261,9 +258,7 @@ fn p1_summary_begin_impl(
             }
             Ok(sum_ptr)
         })();
-        {
-            let _ = sift_r3_mcxt_switch(old);
-        }
+        drop(_mcxt);
         if res.is_err() {
             sift_r3_rb_ctx_delete(cx);
         }

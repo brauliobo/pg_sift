@@ -23,7 +23,6 @@ use crate::scope::store::over::rowset::{
     sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_put_rows,
 };
 use crate::scope::store::pg::sift_pg_w4_xs_fallback;
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CPlanSnapshot, CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
@@ -89,7 +88,7 @@ pub(crate) unsafe fn added_part_granule(
             SiftStatus::Ok
         });
     }
-    let old = unsafe { sift_pg_mcxt_switch(gcx) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
     unsafe {
         sift_f2s_decode_cols(
@@ -140,7 +139,7 @@ pub(crate) unsafe fn added_part_granule(
                 )
             })
         });
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
     }
     if n == 0 {
         return true;
@@ -149,7 +148,7 @@ pub(crate) unsafe fn added_part_granule(
         return false;
     }
     *checked = true;
-    let _ = unsafe { sift_pg_mcxt_switch((*p_ptr).gcx) };
+    let _mcxt2 = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*p_ptr).gcx) };
     let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
     let mut selected: CScopeRowsFull = FromZeros::new_zeroed();
     selected.want_extra = if unsafe { (*a_ptr).want_rings } && sc.nrings > 1 {
@@ -179,7 +178,7 @@ pub(crate) unsafe fn added_part_granule(
             }
         });
         selected.member_null = mn;
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt2);
         sift_f2s_rowset_room(a_ptr, n);
         sift_rs_f2b_rowset_put_rows(
             a_ptr.cast(),
@@ -486,12 +485,12 @@ unsafe fn overlay_open_inner(
                     crate::call_host_ptr(|eb| {
                         let gcx =
                             sift_pg_base::try_status!(value, reset_parts_gcx(p_ptr, &mut *eb));
-                        let old = sift_pg_mcxt_switch(gcx);
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         let rs = crate::status_of(
                             eb,
                             sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers),
                         );
-                        let _ = sift_pg_mcxt_switch(old);
+                        drop(_mcxt);
                         rs
                     })?;
                     for r in 0..usize::from((*dir.add(g as usize)).nrows) {
@@ -559,7 +558,7 @@ unsafe fn overlay_open_inner(
             }
         }
         let p_cx = sift_pg_mcxt_of(p_ptr);
-        let old = sift_pg_mcxt_switch(p_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p_cx);
         let mut a = p.added.cast::<CScopeRowSetFull>();
         let mut aok = true;
         if p.nadd > 0 {
@@ -641,7 +640,7 @@ unsafe fn overlay_open_inner(
         if aok && !a.is_null() && (*a).n > 0 {
             sift_f2s_rowset_finish(p_ptr, a);
         }
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         (*p_ptr).added = if aok && !a.is_null() && (*a).n > 0 {
             a.cast()
         } else {

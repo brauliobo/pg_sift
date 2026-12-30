@@ -1,7 +1,7 @@
 use super::hooks_exec::sift_rs_f2b_mm_rank_finalize;
 use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_count_rt::sift_f2b_hook_mm_granule_elems;
-use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeMetaC;
@@ -337,12 +337,12 @@ pub(crate) unsafe fn for_each_map_granule(
             if status != SiftStatus::Ok {
                 break;
             }
-            let old = sift_pg_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             match body(s.phys_first + off, &want, &mut *err) {
                 Ok(cont) => ok = cont,
                 Err(st) => status = st,
             }
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
             if status != SiftStatus::Ok {
                 break;

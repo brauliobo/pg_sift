@@ -13,7 +13,6 @@ use crate::f2::preagg::common::{
     FIRST_LOW_INVALID_HEAP_ATTNUM, MemoryContextReset, SIFT_DICT_KIND_STR, bms_add_member,
     bms_is_member,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
     host_alloc_bytes, sift_derived_list_add, sift_derived_list_skip_granule, sift_dv_granule,
     sift_f2_store_attr_leaves,
@@ -412,7 +411,7 @@ pub(super) unsafe fn read_granule_pred_sel(
     selected_out: &mut *const bool,
 ) -> bool {
     unsafe {
-        let outer = MemoryContextSwitchTo(gran_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
         let cols = host_alloc_bytes(
             (store_ncols.max(1) as usize) * size_of::<SiftColIn>(),
             false,
@@ -433,7 +432,7 @@ pub(super) unsafe fn read_granule_pred_sel(
             selected_out,
             ptr::null_mut(),
         );
-        MemoryContextSwitchTo(outer);
+        drop(_mcxt);
         ok
     }
 }

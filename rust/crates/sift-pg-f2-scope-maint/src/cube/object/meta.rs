@@ -10,9 +10,9 @@ pub unsafe fn sift_rs_f2a_scope_meta_ensure_topk(
             if mr.topk.read == sift_f2a_topk_read_blocks_fn() {
                 sift_rs_f2a_scope_topk_open_blocks(m, false, &mut ok)?;
             } else {
-                let old = sift_f2a_mcxt_switch(mr.topk_cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mr.topk_cx);
                 let res = topk_unpack(mr, true);
-                sift_f2a_mcxt_switch(old);
+                drop(_mcxt);
                 match res {
                     Ok(v) => ok = v,
                     Err(e) => return Err(e),

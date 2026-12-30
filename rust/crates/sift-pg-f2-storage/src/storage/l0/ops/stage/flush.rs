@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
 use crate::f2::storage::common::{err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
 use crate::f2::storage::l0::del::route_slab::{
@@ -142,7 +141,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
         if sc.is_null() {
             return Err(err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        let caller = sift_r3_mcxt_switch(sc.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
             let n = ndels as usize;
             let v: *mut CStageDel = if at_end {
@@ -259,7 +258,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             Ok(())
         })();
         {
-            let _ = sift_r3_mcxt_switch(caller);
+            drop(_mcxt);
             sift_r3_rb_ctx_delete(sc.cast());
         }
         res?;

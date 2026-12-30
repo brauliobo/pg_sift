@@ -690,7 +690,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
                 arg: ctx_ptr,
             };
             let mut perr: CShmErr = FromZeros::new_zeroed();
-            let old_cx = u_pg_mcxt_ctx(pg_cx, 2);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pg_cx);
             state.grp = sift_par_group_create(
                 ar_ptr.cast(),
                 &state.sh.gs,
@@ -700,7 +700,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
                 (&raw mut perr).cast(),
             )
             .cast();
-            u_pg_mcxt_ctx(old_cx, 2);
+            drop(_mcxt);
             if state.grp.is_null() {
                 MemoryContextDelete(pg_cx);
                 return SiftStatus::Ok;

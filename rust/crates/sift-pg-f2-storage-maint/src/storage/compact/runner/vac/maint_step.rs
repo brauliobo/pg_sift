@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_switch,
+    pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
 };
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartitionEntry};
 use crate::f2::storage::compact::vac_orch::{
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                 rel: *mut HostRel,
                 vac_active: *mut bool,
                 prev_ring: *mut c_void,
-                caller: *mut HostMemCtx,
+                mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
                 plan: *mut HostMemCtx,
                 cx: *mut HostMemCtx,
             }
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                         }
                         let mut pr = self.prev_ring;
                         sift_f2v_maint_ring_swap(false, (&raw mut pr).cast());
-                        sift_f2d_mcxt_switch(self.caller);
+                        self.mcxt.take();
                         sift_colz_cctx_release();
                         sift_f2d_mcxt_delete(self.plan);
                         sift_f2d_mcxt_delete(self.cx);
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(
                     rel,
                     vac_active: &raw mut hctx.vac_read_active,
                     prev_ring: prev_ring.cast(),
-                    caller,
+                    mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(caller)),
                     plan,
                     cx,
                 };

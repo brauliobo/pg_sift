@@ -9,7 +9,7 @@ use super::hot_cache::{
 use super::named_parts::sift_f2s_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
+    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create,
     sift_pg_part_read_sec_bytes,
 };
 use super::route_reader::{
@@ -330,7 +330,7 @@ pub(super) unsafe fn route_meta_acquire(
             sift_pg_cache_create_cx(c"sift cache scope reader".as_ptr(), &mut cx)
         })
     };
-    let old = unsafe { sift_pg_mcxt_switch(cx) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut part = ptr::null_mut();
     unsafe {
         crate::pg_result(rel, || {
@@ -380,7 +380,7 @@ pub(super) unsafe fn route_meta_acquire(
             sift_f2_scope_open_part(rel, part, (&raw mut meta).cast(), SIFT_SMETA_OPEN_LAZY_TOPK)
         };
     }
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
+    drop(_mcxt);
     if !ok {
         unsafe {
             let mut eb = SiftErrBuf::default();
@@ -606,7 +606,7 @@ pub(super) unsafe fn with_scope_meta(
             sift_pg_mcxt_create(mcxt, ctx_name.as_ptr(), false, &mut scratch, eb)
         })
     };
-    let old = unsafe { sift_pg_mcxt_switch(scratch) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch) };
     let mut plan_raw = ptr::null();
     let mut local_slot: RouteMetaSlot = FromZeros::new_zeroed();
     let mut slot: *mut RouteMetaSlot = ptr::null_mut();
@@ -627,7 +627,7 @@ pub(super) unsafe fn with_scope_meta(
             sift_pg_w4_horizon_end(summary.cast());
             sift_pg_w4_horizon_end(rel.cast());
         }
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         let mut eb = SiftErrBuf::default();
         let _ = sift_host_pg_mcxt_delete(scratch, &mut eb);
     }

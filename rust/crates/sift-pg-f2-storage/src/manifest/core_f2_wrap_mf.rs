@@ -242,31 +242,16 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_mcxt_enter_try(
+pub(crate) unsafe fn sift_mf_pg_mcxt_create_try(
     name: *const c_char,
-    out_old: &mut *mut HostMemCtx,
-    out_cx: &mut *mut HostMemCtx,
-) -> Result<(), SiftError> {
-    match unsafe {
+) -> Result<*mut HostMemCtx, SiftError> {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let cx = crate::host::sift_mem_allocset_create(
+            crate::host::sift_mem_allocset_create(
                 sift_pg_base::pg::externs::CurrentMemoryContext,
                 name,
-            );
-            let old = sift_pg_base::pg::mcxt_switch(cx);
-            (old, cx)
+            )
         })
-    } {
-        Ok((old, cx)) => {
-            *out_old = old;
-            *out_cx = cx;
-            Ok(())
-        }
-        Err(e) => {
-            *out_old = ptr::null_mut();
-            *out_cx = ptr::null_mut();
-            Err(e)
-        }
     }
 }
 #[inline]
@@ -274,19 +259,12 @@ pub(crate) unsafe fn sift_mf_pg_mcxt_reset(cx: *mut HostMemCtx) {
     unsafe { MemoryContextReset(cx) };
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_mcxt_leave(old: *mut HostMemCtx, cx: *mut HostMemCtx) {
+pub(crate) unsafe fn sift_mf_pg_mcxt_delete(cx: *mut HostMemCtx) {
     unsafe {
-        if !old.is_null() {
-            sift_mf_pg_mcxt_switch(old);
-        }
         if !cx.is_null() {
             MemoryContextDelete(cx);
         }
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { sift_pg_base::pg::mcxt::mcxt_switch(cx.cast()).cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_rs_own_try(

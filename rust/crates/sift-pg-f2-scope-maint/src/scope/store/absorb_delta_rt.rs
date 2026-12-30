@@ -10,9 +10,7 @@ use super::hooks_exec2::{
     sift_rs_f2b_diff_absorbed_cells, sift_rs_f2b_plain_meas_leaf,
     sift_rs_f2b_verify_absorbed_subset,
 };
-use super::pg_leaf::{
-    create_temp_mcxt, sift_pg_mcxt_switch, sift_pg_part_open_desc, sift_pg_seg_corrupt,
-};
+use super::pg_leaf::{create_temp_mcxt, sift_pg_part_open_desc, sift_pg_seg_corrupt};
 use super::scan_storage::CSiftScopeStorage;
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::abi::consts::{SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL};
@@ -238,7 +236,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                 continue;
             }
             let old = sift_scope_absorbed_delta(p.absorbed_old.cast(), s.part_gen);
-            let was = sift_pg_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut dummy_phys = -1i32;
             Phase::ReadPart.visit();
             status = crate::status_of(
@@ -355,7 +353,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                 }
                 cnt = cnt && s.map.is_null();
             }
-            let _ = sift_pg_mcxt_switch(was);
+            drop(_mcxt);
             if status != SiftStatus::Ok {
                 break;
             }

@@ -9,7 +9,6 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::decl::sift_preagg_decl_disabled;
 use crate::f2::preagg::lookup::cache::sift_derived_cache_close;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::lookup::{
     sift_derived_cache_open, sift_derived_cache_prepare_view, sift_host_lookup_fill_dirty_view,
     sift_host_lookup_locators_match, sift_host_lookup_mvcc_lock, sift_host_lookup_phase_visit,
@@ -329,12 +328,12 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
         let mut binding = *source;
         binding.schema = &stored;
         let mut r = CListLookupResolved::default();
-        let old = MemoryContextSwitchTo(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let journals = (*view).stamps_raw.as_ptr().cast::<u32>();
         if sift_list_lookup_resolve(&binding, (&raw mut r).cast(), false, journals)
             != SIFT_LOOKUP_OK
         {
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             return ptr::null();
         }
         sift_pg_base::guard::write_opt(fk_out, r.fk);
@@ -346,7 +345,7 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
             h.cast(),
         );
         sift_list_lookup_resolved_close((&raw mut r).cast(), ACCESS_SHARE_LOCK);
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         if ok { entry } else { ptr::null() }
     }
 }
@@ -405,7 +404,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         } else if need_reset {
             MemoryContextReset((*c).dirty_cx);
         }
-        let old = MemoryContextSwitchTo((*c).dirty_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c).dirty_cx);
         let entry = host_alloc_array::<CLookupDirtyView>(1, true);
         (*entry).key = dkey;
         let _ = sift_host_lookup_fill_dirty_view(
@@ -414,7 +413,7 @@ pub unsafe fn sift_derived_list_dirty_view(
             (*c).snap.cast(),
             hdr.cast(),
         );
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         let ebytes = size_of::<CLookupDirtyView>()
             + (((*entry).entity_ids.n + (*entry).map_hashes.n) as usize) * size_of::<i64>();
         pg_global::result(|| {
@@ -516,7 +515,7 @@ unsafe fn prepare_view(
         }
         let parent = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(parent.cast(), c"sift derived list snapshot".as_ptr());
-        let old = MemoryContextSwitchTo(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let source = if !binding.is_null() {
             *binding
         } else {
@@ -538,7 +537,7 @@ unsafe fn prepare_view(
                 ACCESS_SHARE_LOCK
             },
         );
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         MemoryContextDelete(cx.cast());
         if !view.snapshot.is_null() {
             view.cx = parent.cast();

@@ -6,7 +6,6 @@ use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::manifest::mf::rt_read::StructReadGuard;
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
 use crate::f2::storage::abi::consts::{INDEX_MAX_KEYS, SIFT_PRED_BOTH};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::build::du::{buf_page_and_blk, reset_mcxt, unit_to_status};
 use crate::f2::storage::meta::plan::sift_col_meta_plan_put_page;
@@ -202,12 +201,11 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
 ) -> Result<(), SiftError> {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut r = PartitionTier::new(12, 1, buf.cast_mut().cast());
         r.value = len;
         let result = r.read_result();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         result?;
         *out_ptr = r.partition;
         Ok(())

@@ -10,7 +10,7 @@ use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
 };
 use crate::f2::storage::root::tail::prims::{
-    CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
+    CTail, SIFT_PART_FLAG_PACKED_SLOT, sift_f2s3_chk_mcxt_create_try,
     sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
     sift_f2s3_tail_mf_leaf_from_try,
 };
@@ -240,9 +240,9 @@ unsafe fn pack_batch(
                         &mut eb,
                     );
                     sift_pg_base::pg::error::check_status(st, &eb)?;
-                    let prev = sift_f2s3_chk_mcxt_switch(tmp);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
                     let r = pack_bins(rel, &cands[at..at + n]);
-                    sift_f2s3_chk_mcxt_switch(prev);
+                    drop(_mcxt);
                     pg_mcxt_reset(tmp);
                     packed += r?;
                     at += n;
@@ -262,7 +262,7 @@ unsafe fn pack_batch(
             }
             Ok(())
         })();
-        sift_f2s3_chk_mcxt_switch(caller);
+        let _ = caller;
         pg_mcxt_delete(tmp);
         res?;
         Ok(packed)
@@ -339,10 +339,10 @@ pub(crate) unsafe fn rehome_packed_try(
                     {
                         continue;
                     }
-                    let prev = sift_f2s3_chk_mcxt_switch(scratch);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
                     let r = survey_part(rel, &lst.entry, d, &mut cands);
                     sample_tail_peak(tr);
-                    sift_f2s3_chk_mcxt_switch(prev);
+                    drop(_mcxt);
                     pg_mcxt_reset(scratch);
                     r?;
                 }
@@ -350,15 +350,9 @@ pub(crate) unsafe fn rehome_packed_try(
             let bins = assign_bins(&mut cands);
             let mut at = 0usize;
             for bin in &bins {
-                let prev = sift_f2s3_chk_mcxt_switch(scratch);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
                 let r = pack_bins(rel, &cands[at..at + bin.n]);
-                let swapped = match r {
-                    Ok(s) => s,
-                    Err(e) => {
-                        sift_f2s3_chk_mcxt_switch(prev);
-                        return Err(e);
-                    }
-                };
+                let swapped = r?;
                 if swapped > 0 {
                     let mut u = 0u64;
                     let st = sift_f2s3_tail_fsm_action_try(
@@ -371,12 +365,11 @@ pub(crate) unsafe fn rehome_packed_try(
                         &mut ceb,
                     );
                     if st != SiftStatus::Ok {
-                        sift_f2s3_chk_mcxt_switch(prev);
                         return Err(err_from_buf(st, &ceb));
                     }
                 }
                 sample_tail_peak(tr);
-                sift_f2s3_chk_mcxt_switch(prev);
+                drop(_mcxt);
                 pg_mcxt_reset(scratch);
                 at += bin.n;
             }
@@ -407,7 +400,7 @@ pub(crate) unsafe fn rehome_packed_try(
             }
             Ok(())
         })();
-        sift_f2s3_chk_mcxt_switch(caller);
+        let _ = caller;
         pg_mcxt_delete(scratch);
         res
     }

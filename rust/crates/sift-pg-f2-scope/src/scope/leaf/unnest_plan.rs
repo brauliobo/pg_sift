@@ -1,7 +1,7 @@
 use crate::f2::scope::unnest::run::abi::{
     CSiftAggCol, CSiftAggInCol, CSiftColPrune, CSiftUnLayout, CUNodeInfo, CUnLeaves, CUnRun,
 };
-use crate::host::{pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent, pg_mcxt_switch, pg_repalloc0};
+use crate::host::{pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_parent, pg_repalloc0};
 use crate::shared::{
     CSiftAggPipe, CSiftAggScanStats, CSiftAggSpec, CSiftAggXElem, CSiftBatchSel, CSiftUnEmit,
     CSiftVec,
@@ -120,8 +120,7 @@ pub(crate) unsafe fn u_pg_mcxt_ctx(cx: *mut HostMemCtx, op: c_int) -> *mut HostM
     unsafe {
         match op {
             0 => pg_mcxt_parent(cx),
-            1 => pg_mcxt_current(),
-            _ => pg_mcxt_switch(cx),
+            _ => pg_mcxt_current(),
         }
     }
 }
@@ -160,16 +159,10 @@ pub(crate) unsafe fn u_pg_datum_copy(
     out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
-        let old = if !cx.is_null() {
-            unsafe { pg_mcxt_switch(cx) }
-        } else {
-            ptr::null_mut()
-        };
+        let _mcxt = (!cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
         let mut a = leaf::primitives::DatumGetSize::new(d as u64, byval, i32::from(typlen));
         let st = unsafe { a.call(err) };
-        if !cx.is_null() {
-            unsafe { pg_mcxt_switch(old) };
-        }
+        drop(_mcxt);
         if st == SiftStatus::Ok {
             *out = a.value0 as usize;
         }

@@ -2,7 +2,6 @@ use crate::f2::consts::{RELKIND_INDEX, RELKIND_RELATION, SIFT_AM_COL};
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::consts::SEC_SCHEMA;
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
 use crate::f2::storage::abi::structs::CSiftColSchema;
 use crate::f2::storage::codec::shred_dyn::{
     CSiftDynConfig, sift_rs_dyn_builder_begin_row, sift_rs_dyn_builder_end_row,
@@ -59,7 +58,7 @@ unsafe fn dyn_decode_jsonb(
     len: u32,
     jbuf: &mut Vec<u8>,
     row_cx: *mut sift_abi::HostMemCtx,
-    scratch: *mut sift_abi::HostMemCtx,
+    _scratch: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         if p.is_null() || len < 1 {
@@ -76,10 +75,10 @@ unsafe fn dyn_decode_jsonb(
         if !{ varlena_is_extended(jbuf.as_ptr()) } {
             return Ok(jbuf.as_mut_ptr().cast());
         }
-        sift_r3_mcxt_switch(row_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
         let mut r = PartitionTier::new(12, 0, (jbuf.as_mut_ptr()).cast());
         let res = r.read_result();
-        sift_r3_mcxt_switch(scratch);
+        drop(_mcxt);
         res?;
         Ok(r.partition)
     }
@@ -350,7 +349,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         let (gd, b_rs) = (&*gd_ptr, *(b.cast::<*mut c_void>()));
         let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
         let mut jbuf: Vec<u8> = Vec::new();
-        sift_r3_mcxt_switch(row_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
         let mut v = <CGranuleView as sift_pg_base::zero::FromZeros>::new_zeroed();
         if has_dicts {
             sift_rs_granule_open_part(rel, tmp_part.cast(), rec, data_len, gd_ptr.cast(), &mut v)?;
@@ -369,10 +368,8 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
             { sift_rs_granule_chunk_len(&v, probe.val_col, &mut val_nelems) }?;
             let mut elem_off: u32 = 0;
             if nelems < 0 || nelems != val_nelems {
-                {
-                    sift_r3_mcxt_switch(scratch);
-                    *incomplete = true;
-                }
+                drop(_mcxt);
+                *incomplete = true;
                 return Ok(());
             }
             let ne = nelems as usize;
@@ -446,7 +443,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     }?;
                 }
             }
-            sift_r3_mcxt_switch(scratch);
+            drop(_mcxt);
             for row in 0..usize::from(gd.nrows) {
                 if *incomplete {
                     break;
@@ -565,7 +562,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                 )
             }?;
             { sift_rs_granule_tags(&v, probe.jsonb_col, tags.as_mut_ptr(), &mut ntags) }?;
-            sift_r3_mcxt_switch(scratch);
+            drop(_mcxt);
             for row in 0..usize::from(gd.nrows) {
                 if tags[row] == SIFT_COLTAG_WIDE_BLOB && probe.has_wide_blob_reader {
                     let mut er = CExcReader::default();

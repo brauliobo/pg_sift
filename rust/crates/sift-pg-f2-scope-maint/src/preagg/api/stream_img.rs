@@ -10,12 +10,11 @@ use super::super::plan::{SiftColIn, SiftPreaggPlan};
 use super::super::soa_pack::SiftPreaggSketchSpec;
 use super::delta_merge::{sift_preagg_merge_inputs, sift_preagg_section_open};
 use super::engine_v2::{
-    CPreaggImage, CPreaggStream, MemoryContextReset, MemoryContextSwitchTo, PgMcxtCallback,
-    StreamRunHdr, bms_is_member, compute_plan_flags, register_reset_callback,
-    sift_f2c_current_mem_ctx, sift_mem_allocset_create, sift_nan_next, sift_part_buf_reserve,
-    sift_preagg_budget_add_granule, sift_preagg_v2_finish_ng, sift_preagg_v2_remap_images,
-    sift_spool_budget, sift_spool_close, sift_spool_read, sift_spool_rewind, sift_spool_write,
-    sift_stat_add,
+    CPreaggImage, CPreaggStream, MemoryContextReset, PgMcxtCallback, StreamRunHdr, bms_is_member,
+    compute_plan_flags, register_reset_callback, sift_f2c_current_mem_ctx,
+    sift_mem_allocset_create, sift_nan_next, sift_part_buf_reserve, sift_preagg_budget_add_granule,
+    sift_preagg_v2_finish_ng, sift_preagg_v2_remap_images, sift_spool_budget, sift_spool_close,
+    sift_spool_read, sift_spool_rewind, sift_spool_write, sift_stat_add,
 };
 #[cfg(feature = "testing")]
 use super::engine_v2::{
@@ -253,20 +252,20 @@ unsafe fn stream_spill_run(s: *mut CPreaggStream) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PSTREAM_SPILL_RUN);
     unsafe {
         let sr = &mut *s;
-        let old = MemoryContextSwitchTo(sr.run_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.run_cx);
         let mut hdr = StreamRunHdr {
             len: 0,
             rows: sr.rows,
         };
         let sec = stream_section(s, ptr::null(), true, &mut hdr.len);
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         if sec.is_null() {
             return false;
         }
         if sr.runs.is_null() {
-            let saved = MemoryContextSwitchTo(sr.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cx);
             sr.runs = (sift_spool_budget(((*sr.budget).cap / 2) as usize)).cast();
-            MemoryContextSwitchTo(saved);
+            drop(_mcxt);
         }
         sift_spool_write(
             sr.runs.cast(),
@@ -534,13 +533,11 @@ pub(crate) unsafe fn sift_preagg_image_codes(
     dict: *const SiftDictEnc,
 ) -> bool {
     unsafe {
-        let old = sift_f2c_current_mem_ctx().cast::<u8>();
         let codes =
             host_alloc_bytes((nrows.max(1) as usize) * size_of::<u32>(), true).cast::<u32>();
         let mut ok = false;
-        if !images.is_null() {
-            MemoryContextSwitchTo((*images).cx);
-        }
+        let _mcxt =
+            (!images.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch((*images).cx));
         let rs = if !images.is_null() {
             (*images).rs
         } else {
@@ -565,9 +562,7 @@ pub(crate) unsafe fn sift_preagg_image_codes(
                 &mut ok,
             )
         });
-        if !images.is_null() {
-            MemoryContextSwitchTo(old.cast());
-        }
+        drop(_mcxt);
         if ok {
             (*col).dcode = codes;
         }

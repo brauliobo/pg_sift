@@ -7,7 +7,7 @@ use super::types::{
     SIFT_COL_CMP_PREFIX, SIFT_COL_PRUNE_BYTES, SIFT_COLS_INT, SIFT_DICT_KIND_FSST,
     SIFT_DICT_KIND_STR, SIFT_DV_MASK_WORDS, SIFT_DYN_Z_HAS_FLOAT, SIFT_PART_F21_DYN_JSONB,
     SIFT_PRED_SET_BYTES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE, cd_att_bit, pg_alloc, pg_alloc0,
-    pg_mcxt_switch, pin_gdir,
+    pin_gdir,
 };
 use crate::f2::consts::{SIFT_DYNP_I64_EQ, SIFT_DYNP_STR_EQ};
 use crate::f2::storage::abi::base::CColPred;
@@ -475,7 +475,7 @@ pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, Sif
         if np == 0 {
             return Ok(true);
         }
-        let old = pg_mcxt_switch(pcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let res = (|| -> Result<bool, SiftError> {
             r.phys_preds = pg_alloc(pcx, np * size_of::<CColPred>())?.cast();
             r.cf = pg_alloc(pcx, np * size_of::<CSiftCfiltPred>())?.cast();
@@ -525,7 +525,7 @@ pub(crate) fn store_filter_part_init(p: *mut CSiftStorePart) -> Result<bool, Sif
             }
             Ok(possible)
         })();
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }

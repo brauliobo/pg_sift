@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CPartBuf, CPartDict, pg_alloc, pg_free, sift_f2d_current_mcxt,
-    sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
+    sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
 };
 use crate::f2::storage::abi::consts::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_POINT_MAX_COMP, SIFT_POINT_ROW_BITS,
@@ -132,7 +132,7 @@ unsafe fn build_point_rew_dicts(
         let nc = (*h.spec).ncols.max(0) as usize;
         let seen = pg_alloc(ptr::null_mut(), nc.max(1), true);
         let (mut n, pdr) = (0usize, &*pd);
-        let old = sift_f2d_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         for k in 0..usize::from(pdr.hdr.ncols) {
             let col = &pdr.cols[k];
             for i in 0..usize::from(col.nleaves) {
@@ -148,7 +148,7 @@ unsafe fn build_point_rew_dicts(
             }
         }
         if n == 0 {
-            sift_f2d_mcxt_switch(old);
+            drop(_mcxt);
             pg_free(seen);
             return ptr::null_mut();
         }
@@ -188,7 +188,7 @@ unsafe fn build_point_rew_dicts(
                 }
             }
         }
-        sift_f2d_mcxt_switch(old);
+        drop(_mcxt);
         pg_free(seen);
         if (*ds).n > 0 { ds } else { ptr::null_mut() }
     }
@@ -215,7 +215,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
             for g in 0..ng {
                 let og = &*grans.add(g as usize);
                 let gr_rows = u32::from(og.gd.nrows);
-                let old = sift_f2d_mcxt_switch(pcx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
                 let mut v = if !og.rec.is_null() {
                     let mut gv = sift_granule_open(hx.rel, og.rec, og.gd.data_len, &og.gd);
                     gv.dicts = rew_dicts_p.cast();
@@ -321,7 +321,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                         sift_chunk_close((&raw mut chs[i]).cast());
                     }
                 }
-                sift_f2d_mcxt_switch(old);
+                drop(_mcxt);
                 sift_f2d_mcxt_reset(pcx);
             }
             nseen

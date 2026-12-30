@@ -3,7 +3,7 @@ use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionE
 use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
 use crate::f2::storage::root::cache::{CPlanPartList, CSiftPlanSnapshot};
 use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_alloc_in_try,
 };
 use crate::guard::run_ffi;
 use core::cell::RefCell;
@@ -165,30 +165,30 @@ unsafe fn slab_desc_read_impl(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let caller = sift_f2s3_chk_mcxt_switch(mcxt);
+        let _mcxt_caller = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let mut rb = ptr::null_mut();
         let mut nrows: c_int = 0;
         if let Err(e) =
             sift_f2s3_slab_read_try(rel, store, e.part_id, l0_head, -1, 0, &mut rb, &mut nrows)
         {
-            sift_f2s3_chk_mcxt_switch(caller);
+            drop(_mcxt_caller);
             return Err(e);
         }
         if nrows == 0 {
-            sift_f2s3_chk_mcxt_switch(caller);
+            drop(_mcxt_caller);
             sift_f2s3_slab_free_rb(rb);
             return Ok(false);
         }
-        sift_f2s3_chk_mcxt_switch(caller);
+        drop(_mcxt_caller);
         let mut scratch = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         let st =
             sift_f2s3_chk_mcxt_create_try(c"sift f2 slab view".as_ptr(), &mut scratch, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
-        let old = sift_f2s3_chk_mcxt_switch(scratch);
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let mut part = ptr::null_mut();
         let res = sift_f2s3_slab_build_part_try(rel, store, e.part_id, rb, true, d, &mut part);
-        sift_f2s3_chk_mcxt_switch(old);
+        drop(_mcxt_old);
         pg_mcxt_delete(scratch);
         res?;
         keep_rows(rel, e.part_id, l0_head, nrows as u64, rb, mcxt)?;
@@ -321,9 +321,9 @@ pub unsafe fn view_matching_res(
     unsafe {
         let mut snap = ptr::null();
         sift_f2s3_slab_hydrated_try(rel, mcxt, match_fn, arg, true, &mut snap)?;
-        let caller = sift_f2s3_chk_mcxt_switch(mcxt);
+        let _mcxt_caller = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let vres = slab_view_impl(rel, store, snap, mcxt);
-        sift_f2s3_chk_mcxt_switch(caller);
+        drop(_mcxt_caller);
         vres
     }
 }

@@ -1,8 +1,8 @@
 use super::derive::{derive_granule, derive_granule_ok, refs_init};
 use super::{
     ACCESS_SHARE_LOCK, CLookupCacheMeta, DERIVED_ELEMENT_BYTES, DERIVED_ROW_SLACK, LookupRefs,
-    MemoryContextDelete, MemoryContextReset, MemoryContextSwitchTo, NO_LOCK, SEC_LOOKUP_RAW_CUBE,
-    SiftDerivedListBuild, commit_granule_refs, dep_bytes, mark_dependent, sift_derived_cache_close,
+    MemoryContextDelete, MemoryContextReset, NO_LOCK, SEC_LOOKUP_RAW_CUBE, SiftDerivedListBuild,
+    commit_granule_refs, dep_bytes, mark_dependent, sift_derived_cache_close,
     sift_derived_list_skip_granule, sift_host_lookup_cache_meta,
     sift_host_lookup_cache_reset_scratch, sift_host_lookup_schema_date_col, sift_preagg_v2_begin,
 };
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
         }
         let ncols = (*b).ncols as usize;
         let n = ncols + usize::from((*b).h.n_out);
-        let old = MemoryContextSwitchTo((*b).granule);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*b).granule);
         let all = host_alloc_bytes(n * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
         let adict = host_alloc_bytes(n * size_of::<*const SiftDictEnc>(), true)
             .cast::<*const SiftDictEnc>();
@@ -98,7 +98,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             (*b).skip |= !(*b).explicit_plan;
             sift_lookup_raw_abort((*b).raw_cube);
             sift_derived_list_skip_granule(b, g);
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             MemoryContextReset((*b).granule);
             return false;
         }
@@ -120,10 +120,10 @@ pub unsafe extern "C" fn sift_derived_list_add(
                 meta.raw.as_ptr(),
                 (*b).row_card,
             ) {
-                MemoryContextSwitchTo((*b).cx);
+                let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*b).cx);
                 (*b).budget.slack = DERIVED_ROW_SLACK;
                 (*b).pa = sift_preagg_v2_begin(&plan, 1, &raw mut (*b).budget);
-                MemoryContextSwitchTo((*b).granule);
+                drop(_cx_mcxt);
             }
         }
         let mut complete = false;
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
                 }
             }
         }
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         MemoryContextReset((*b).granule);
         complete
     }

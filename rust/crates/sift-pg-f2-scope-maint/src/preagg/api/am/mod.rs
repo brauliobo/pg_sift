@@ -31,7 +31,6 @@ use crate::f2::preagg::common::{
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_mvcc_bypass, sift_derived_list_mvcc_ok, sift_derived_list_unlock,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::preagg_cube_desc_unpack as sift_preagg_cube_desc_unpack;
 use crate::f2::preagg::part::preagg_wire_layout_buf as sift_preagg_wire_layout_buf;
 use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as f24_cell_counts_write_allowed;
@@ -309,7 +308,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         }
         let saved = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(saved.cast(), c"sift preagg certified lookup".as_ptr());
-        MemoryContextSwitchTo(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         let where_str = read_list_hdr(index, &first.part, &mut hdr, ptr::null_mut());
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
@@ -333,7 +332,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
                 sift_derived_list_unlock(&lookup);
             }
         }
-        MemoryContextSwitchTo(saved.cast());
+        drop(_mcxt);
         MemoryContextDelete(cx.cast());
         sift_host_preagg_verdict_cert_set((*ledger).verdict.cast(), snap, current);
         current
@@ -374,7 +373,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         }
         let saved = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(saved.cast(), c"sift preagg lookup stamp".as_ptr());
-        MemoryContextSwitchTo(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut part = ptr::null_mut();
         let where_str = read_list_hdr(index, &(*old).part, &mut hdr, &mut part);
@@ -467,7 +466,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             }
             sift_derived_list_close(dlp);
         }
-        MemoryContextSwitchTo(saved.cast());
+        drop(_mcxt);
         MemoryContextDelete(cx.cast());
         current
     }

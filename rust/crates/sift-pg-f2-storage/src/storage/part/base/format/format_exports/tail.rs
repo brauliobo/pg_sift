@@ -163,9 +163,9 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let mut nfreed: c_int = 0;
         let mut next: c_int = 0;
         let holdoff = sift_r3_pf_holdoff_count();
-        let cx = sift_r3_mcxt_current();
         let mut eb = SiftErrBuf::default();
         let (bw, run) = sift_r3_pf_bulk_open_try(rel, to, nto, false, false)?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let copy_res = (|| -> Result<(), SiftError> {
             let mut at: c_int = 0;
             let mut used = 0u32;
@@ -234,8 +234,8 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             )?;
             Ok(())
         })();
+        drop(_mcxt);
         if let Err(e) = copy_res {
-            sift_r3_mcxt_switch(cx);
             sift_r3_pf_bulk_abort(bw, run, holdoff);
             scope_free(ext);
             return Err(e);

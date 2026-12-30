@@ -243,7 +243,7 @@ pub(super) fn write_rows_impl(
             return Err(invalid_err("sift: a part holds at least one row"));
         }
         let w = part_rows_writer_open_impl(rel, part_id, part_gen, level, tier)?;
-        let old = sift_r3_mcxt_switch((*w).cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*w).cx.cast());
         let res = (|| -> Result<(), SiftError> {
             let mut eb = SiftErrBuf::default();
             (*w).single_rows = rows;
@@ -313,7 +313,7 @@ pub(super) fn write_rows_impl(
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         res?;
         part_rows_writer_append_impl(w, input)?;
         part_rows_writer_finish_impl(w)

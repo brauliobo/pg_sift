@@ -1,6 +1,5 @@
 use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
 use crate::scope::exec::run::abi::CSiftScopeDimExt;
-use crate::scope::exec::run::core::switch_cx;
 use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
     child_next, css_meta, cstring_to_text, datum_copy, eq2_coll, hash1_coll, init_and_eval_expr,
@@ -88,7 +87,7 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ctx, sp) = (&*ptr, &*sp_p);
-        let old = switch_cx(ctx.lcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
         let res = (|| {
             for s in 0..(sp.nmap_active.max(0) as usize) {
                 let entry = list_nth(sp.map_meas.cast(), s as i32);
@@ -97,7 +96,7 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
             }
             Ok(())
         })();
-        switch_cx(old.cast());
+        drop(_mcxt);
         res
     }
 }
@@ -158,7 +157,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
     unsafe {
         let (ctx, sp) = (&*ptr, &*sp_p);
         let lk = &*sp.lookups.add(k as usize);
-        let old = switch_cx(ctx.lcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
         let res = (|| -> Result<i32, SiftError> {
             let sl = child_next(ctx.cur_lps)?;
             if sl.is_null() {
@@ -217,7 +216,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
             }
             Ok(1)
         })();
-        switch_cx(old.cast());
+        drop(_mcxt);
         *status_out = res?;
         Ok(())
     }
@@ -230,7 +229,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ctx, sp) = (&mut *ptr, &*sp_p);
-        let old = switch_cx(ctx.lcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
         let res = (|| -> Result<bool, SiftError> {
             let ng = sp.nlookup_groups.max(0) as usize;
             ctx.groups.clear();
@@ -249,7 +248,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
             }
             Ok(true)
         })();
-        switch_cx(old.cast());
+        drop(_mcxt);
         *ok_out = res?;
         Ok(())
     }
@@ -265,7 +264,7 @@ pub(crate) unsafe fn pg_lookup_eval_null(
     unsafe {
         let ctx = &mut *ptr;
         let cm = css_meta(css);
-        let old = switch_cx(ctx.lcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
         let ne = list_nth(cm.expr_list.cast(), ctx.expr_at);
         ctx.expr_at += 1;
         let res =
@@ -278,7 +277,7 @@ pub(crate) unsafe fn pg_lookup_eval_null(
                 };
                 Ok((v, isnull))
             });
-        switch_cx(old.cast());
+        drop(_mcxt);
         (*v_out, *n_out) = res?;
         Ok(())
     }

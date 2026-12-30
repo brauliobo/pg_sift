@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
         };
         let cx = sift_mem_allocset_create(outer.cast(), c"sift preagg contrib patch".as_ptr());
         let mut result = ptr::null_mut();
-        MemoryContextSwitchTo(cx.cast());
+        let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
         'done: {
             let mut prior_in = SiftContribPatchInputC::default();
             if !load_patch_input(index, prior_part, ncols, &mut prior_in) {
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
             {
                 break 'done;
             }
-            MemoryContextSwitchTo(outer.cast());
+            _mcxt.take();
             pg_global::result(|| {
                 sift_rs_preagg_contrib_patch_sections(
                     &prior_in,
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
                 )
             });
         }
-        MemoryContextSwitchTo(outer.cast());
+        _mcxt.take();
         MemoryContextDelete(cx.cast());
         result
     }

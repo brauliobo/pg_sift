@@ -81,7 +81,6 @@ use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_F2_HOST_TABLE};
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::part::col_delta_patch_next as sift_col_delta_patch_next;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
     host_alloc_bytes, sift_col_delta_gran_map, sift_col_delta_patches_all,
     sift_col_delta_patches_of, sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold,
@@ -337,9 +336,9 @@ unsafe fn rowbuf_write_cell_val(
             if isnull {
                 *(*(*rb).s.add(li)).add(iu) = ptr::null();
             } else {
-                let prev = MemoryContextSwitchTo((*rb).cx.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rb).cx.cast());
                 *(*(*rb).s.add(li)).add(iu) = pnstrdup(s, slen as usize);
-                MemoryContextSwitchTo(prev);
+                drop(_mcxt);
             }
         }
     }

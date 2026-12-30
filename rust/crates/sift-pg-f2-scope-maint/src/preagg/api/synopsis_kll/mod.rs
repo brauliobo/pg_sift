@@ -28,7 +28,6 @@ use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 use crate::f2::preagg::common::{pod_cast, sift_part_open_desc, sift_plan_cache_get};
 use crate::f2::preagg::part::derived_part_share as sift_derived_part_share;
 use crate::f2::preagg::part::part_gen_of as sift_part_gen_of;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::preagg_part_cube_stats as sift_preagg_part_cube_stats;
 use crate::f2::preagg::part::sift_f2d_f24_ext_write_allowed as sift_f24_cost_synopsis_write_allowed;
 use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
@@ -396,7 +395,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
         }
         let old = sift_f2c_current_mem_ctx().cast::<u8>();
         let scratch = sift_mem_allocset_create(old.cast(), c"sift preagg cost synopsis".as_ptr());
-        MemoryContextSwitchTo(scratch.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
         let mut samples =
             <[SiftDerivedRecord; SYNOPSIS_SAMPLE_PARTS] as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut nsamples = 0;
@@ -487,7 +486,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 pg_global::result(|| sift_rs_preagg_synopsis_from_family_meta(&fm, is_global, out));
             }
         }
-        MemoryContextSwitchTo(old.cast());
+        drop(_mcxt);
         MemoryContextDelete(scratch.cast());
         true
     }

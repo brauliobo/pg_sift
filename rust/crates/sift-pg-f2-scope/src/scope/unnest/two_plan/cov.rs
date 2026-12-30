@@ -79,7 +79,7 @@ pub(crate) unsafe fn ts_can_add_inner(
         if pcx.is_null() {
             return status_from_err(err);
         }
-        let old = u_pg_mcxt_ctx(pcx, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let mut plan = StreamPlan::new(ptr::null(), natts as usize, false);
         plan.arms = vec![StreamArm::default(); (n + 1) as usize];
         let mut st = SiftStatus::Ok;
@@ -126,7 +126,7 @@ pub(crate) unsafe fn ts_can_add_inner(
                 ok = false;
             }
         }
-        u_pg_mcxt_ctx(old, 2);
+        drop(_mcxt);
         MemoryContextDelete(pcx);
         *ok_out = st == SiftStatus::Ok && ok;
         st
@@ -188,7 +188,7 @@ pub(crate) unsafe fn ts_cov_inner(
         if pcx.is_null() {
             return status_from_err(err);
         }
-        let old = u_pg_mcxt_ctx(pcx, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let mut plan = StreamPlan::new(spec.cast(), natts as usize, !cov.is_null());
         plan.arms = vec![StreamArm::default(); n as usize];
         let mut st = SiftStatus::Ok;
@@ -400,7 +400,7 @@ pub(crate) unsafe fn ts_cov_inner(
         if ok {
             *streamed = plan.arms.len() as i32;
         }
-        u_pg_mcxt_ctx(old, 2);
+        drop(_mcxt);
         if !ok {
             MemoryContextDelete(pcx);
         }

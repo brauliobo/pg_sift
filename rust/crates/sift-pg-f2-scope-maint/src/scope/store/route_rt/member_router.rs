@@ -9,7 +9,7 @@ use super::super::io_api::{
     sift_scope_route_members_keys,
 };
 use super::super::mem_replace::sift_f2s_mem_leaf;
-use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_switch};
+use super::super::pg_leaf::sift_host_current_mcxt;
 use super::super::route_members::{CSiftScopePck2Cursor, sift_scope_pck2_cursor_close};
 use super::super::route_reader::{
     CSiftScopeRoutePart, sift_rs_f2b_i64_in_sorted, sift_rs_f2b_route_mask_worth,
@@ -144,7 +144,7 @@ pub(super) unsafe fn build_router_with(
                 let mut mask = SiftScopeReadMaskC::default();
                 if mask_fn(st, store, plan, slot, meta, &mut mask) {
                     let bytes = (u64::from(mask.n).div_ceil(64).max(1) as usize) * 8;
-                    let _ = sift_pg_mcxt_switch(mcxt);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
                     let mut cp: *mut u64 = ptr::null_mut();
                     pg_rs_call((*st).base.cast(), |eb| {
                         cp = crate::f2::scope::store::common::host_alloc_cur(bytes, false, eb)

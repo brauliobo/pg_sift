@@ -1,8 +1,6 @@
 use super::impact_slice::{InputSliceAccC, sift_rs_f2b_input_slice_accum};
 use super::pack_open::sift_rs_f2b_scope_file_seek;
-use super::pg_leaf::{
-    create_temp_mcxt, sift_pg_mcxt_switch, sift_pg_mem_used, sift_pg_part_open_desc,
-};
+use super::pg_leaf::{create_temp_mcxt, sift_pg_mem_used, sift_pg_part_open_desc};
 #[cfg(feature = "testing")]
 use super::pg_leaf::{debug1_str, sift_pg_mcxt_allocated};
 use super::structs::CScopeSlot;
@@ -47,7 +45,7 @@ unsafe fn input_add(
         };
         Phase::InputAdd.visit();
         if part.d.ngranules == 0 {
-            let old = sift_pg_mcxt_switch(scan.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
             let mut pt = ptr::null_mut();
             let st = sift_pg_part_open_desc(
                 scan.rel,
@@ -58,7 +56,7 @@ unsafe fn input_add(
             if st.is_ok() {
                 part.d.ngranules = (*pt).hdr.ngranules;
             }
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset((scan.cx).cast());
             if st.is_err() {
                 return st;
@@ -375,7 +373,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
         Ok(v) => v,
         Err(e) => return Err(e),
     };
-    let old = unsafe { sift_pg_mcxt_switch(s.cx) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.cx) };
     s.index = i;
     let mut part = ptr::null_mut();
     let mut sl_ptr = ptr::null_mut();
@@ -406,7 +404,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
             sift_pg_mcxt_create_exact(s.cx, c"sift scope metadata window".as_ptr(), &mut sl.window)
         };
     }
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
+    drop(_mcxt);
     if st.is_ok() {
         *out = s.part;
     }

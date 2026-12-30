@@ -125,9 +125,8 @@ pub unsafe fn sift_r3_dv_read_masks(
             true,
         )?
         .cast::<CDvMask>();
-        {
-            let _ = sift_r3_mcxt_switch(scratch.cast());
-        }
+        let caller = sift_pg_base::pg::mcxt_current();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
         let res = (|| -> Result<(), SiftError> {
             let rows = scope_alloc((ngranules.max(1) as usize) * 2, false)?.cast::<u16>();
             for i in 0..ngranules as usize {
@@ -142,22 +141,17 @@ pub unsafe fn sift_r3_dv_read_masks(
             while dv_walk_next_impl(&mut walk, &mut g)? {
                 let _ = gran_unabort(&mut g, &mut hc)?;
                 if g.ndead > 0 {
-                    {
-                        let _ = sift_r3_mcxt_switch(caller);
-                    }
+                    let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
                     let words = (g.granule_rows as usize).div_ceil(64);
                     let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
                     for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
                         *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
                     }
-                    {
-                        *masks.add(g.granule_id as usize) = CDvMask {
-                            bits,
-                            ndead: g.ndead,
-                            _pad: 0,
-                        };
-                        let _ = sift_r3_mcxt_switch(scratch.cast());
-                    }
+                    *masks.add(g.granule_id as usize) = CDvMask {
+                        bits,
+                        ndead: g.ndead,
+                        _pad: 0,
+                    };
                 }
                 sift_dv_gran_free(&mut g);
             }
@@ -165,7 +159,7 @@ pub unsafe fn sift_r3_dv_read_masks(
             Ok(())
         })();
         {
-            let _ = sift_r3_mcxt_switch(caller);
+            drop(_mcxt);
             sift_r3_dv_delete_release_cx(scratch.cast());
         }
         res?;

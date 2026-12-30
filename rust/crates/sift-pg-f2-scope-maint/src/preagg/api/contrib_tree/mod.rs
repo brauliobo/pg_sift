@@ -37,7 +37,6 @@ use super::delta_merge::{
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CContribTreeOut, CPreaggMergePart, try_append_copied_sec};
 use crate::c::sift_host_free;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 use crate::host::{
     host_alloc_bytes, sift_part_section, sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
@@ -327,7 +326,7 @@ unsafe fn build_contrib_node(
         });
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(outer.cast(), c"sift contrib node build".as_ptr());
-        MemoryContextSwitchTo(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut sec = [CSecInput::default(); 3];
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
         let mut nsections: c_int = 1;
@@ -603,7 +602,7 @@ unsafe fn build_contrib_node(
                 _pad1: [0; 7],
             };
         }
-        MemoryContextSwitchTo(outer.cast());
+        drop(_mcxt);
         MemoryContextDelete(cx.cast());
         ok
     }

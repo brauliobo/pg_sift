@@ -381,20 +381,21 @@ impl Drop for PublishGuard {
 }
 #[derive(Debug)]
 pub(crate) struct ScratchMcxtGuard {
-    pub old: *mut HostMemCtx,
+    _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     pub cx: *mut HostMemCtx,
 }
 impl ScratchMcxtGuard {
     pub fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
-        let mut old = ptr::null_mut();
-        let mut cx = ptr::null_mut();
-        unsafe { sift_mf_pg_mcxt_enter_try(name.as_ptr(), &mut old, &mut cx) }?;
-        Ok(Self { old, cx })
+        let cx = unsafe { sift_mf_pg_mcxt_create_try(name.as_ptr()) }?;
+        let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+        Ok(Self {
+            _guard: Some(guard),
+            cx,
+        })
     }
     pub fn aside(name: &core::ffi::CStr) -> Result<Self, SiftError> {
-        let scratch = Self::enter(name)?;
-        unsafe { crate::manifest::mf::io::sift_mf_pg_mcxt_switch(scratch.old) };
-        Ok(scratch)
+        let cx = unsafe { sift_mf_pg_mcxt_create_try(name.as_ptr()) }?;
+        Ok(Self { _guard: None, cx })
     }
     pub fn reset(&self) {
         unsafe { sift_mf_pg_mcxt_reset(self.cx) };
@@ -402,7 +403,8 @@ impl ScratchMcxtGuard {
 }
 impl Drop for ScratchMcxtGuard {
     fn drop(&mut self) {
-        unsafe { sift_mf_pg_mcxt_leave(self.old, self.cx) };
+        self._guard.take();
+        unsafe { sift_mf_pg_mcxt_delete(self.cx) };
     }
 }
 pub unsafe fn free_opt<T>(p: *mut T) {

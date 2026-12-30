@@ -34,7 +34,6 @@ use crate::f2::preagg::common::{
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
 use crate::f2::preagg::part::derived_list_link_flags as sift_derived_list_link_flags;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 pub(crate) use crate::host::sift_compact_lineage_dict_map;

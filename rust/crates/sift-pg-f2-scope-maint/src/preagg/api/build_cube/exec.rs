@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             let mut stop = end;
             let (mut rows, mut decoded_rows, mut copied_rows) = (0u64, 0u64, 0u64);
             let mut complete = true;
-            MemoryContextSwitchTo(batch_cx.cast());
+            let mut batch_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()));
             if sink.is_null()
                 && !old.is_null()
                 && (by_granule
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     {
                         emit_carried_slice(&*reuse, record, dir, start, r_end, false, build);
                         g = r_end;
-                        MemoryContextSwitchTo(outer.cast());
+                        batch_mcxt.take();
                         MemoryContextReset(batch_cx.cast());
                         continue;
                     }
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                     &prior.rec, record, dir, start, r_stop, certify, build,
                                 );
                                 g = r_stop;
-                                MemoryContextSwitchTo(outer.cast());
+                                batch_mcxt.take();
                                 MemoryContextReset(batch_cx.cast());
                                 continue;
                             }
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                         &prior.rec, record, dir, start, clean_end, certify, build,
                                     );
                                     g = clean_end;
-                                    MemoryContextSwitchTo(outer.cast());
+                                    batch_mcxt.take();
                                     MemoryContextReset(batch_cx.cast());
                                     continue;
                                 }
@@ -561,7 +561,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                 pred_phys,
                                 gran_cx.cast(),
                             ));
-                    MemoryContextSwitchTo(gran_cx.cast());
+                    let _gran_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.cast());
                     if prior_clean
                         && (prior.src.lookup.is_null()
                             || prior.src.lookup_current
@@ -642,7 +642,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     }
                 }
                 if !reused {
-                    MemoryContextSwitchTo(gran_cx.cast());
+                    let _gran_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.cast());
                     complete &= sift_preagg_add_granule(
                         pa,
                         stream,
@@ -670,7 +670,6 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 }
                 rows += u64::from((*gd).nrows);
                 g += 1;
-                MemoryContextSwitchTo(batch_cx.cast());
                 MemoryContextReset(gran_cx.cast());
                 let used = if !lookup.is_null() {
                     sift_derived_list_used(&*lookup)
@@ -688,7 +687,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 if !lookup.is_null() {
                     sift_derived_list_abort(lookup);
                 }
-                MemoryContextSwitchTo(outer.cast());
+                batch_mcxt.take();
                 MemoryContextReset(batch_cx.cast());
                 break;
             }
@@ -759,7 +758,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             } else if part_partials && !complete {
                 part_partials = false;
                 g = start;
-                MemoryContextSwitchTo(outer.cast());
+                batch_mcxt.take();
                 MemoryContextReset(batch_cx.cast());
                 continue;
             }
@@ -858,7 +857,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             }
             sift_derived_progress_rows(build, decoded_rows);
             sift_derived_progress_copied(build, copied_rows);
-            MemoryContextSwitchTo(outer.cast());
+            batch_mcxt.take();
             MemoryContextReset(batch_cx.cast());
             if (!batch && !slice_partials)
                 || (sink.is_null() && g < end && sift_derived_budget_yield(build, g))

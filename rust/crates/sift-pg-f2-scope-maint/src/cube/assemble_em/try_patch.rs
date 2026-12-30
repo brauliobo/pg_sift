@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans.max(0) as usize) {
             let mut kp = *pl;
-            let prev_cx = sift_f2a_mcxt_switch(key_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
             let mut fbuf = SiftScopeL2RootC::default();
             let has_f = match crate::call_host_val(|err| {
                 crate::f2::cube::assemble::seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)
@@ -368,7 +368,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     }
                 }
             }
-            sift_f2a_mcxt_switch(prev_cx);
+            drop(_mcxt);
             sift_f2a_mcxt_reset(key_cx);
             if !status.is_ok() {
                 break;

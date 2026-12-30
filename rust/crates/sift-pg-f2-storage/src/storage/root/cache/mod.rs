@@ -17,8 +17,7 @@ use crate::f2::storage::meta::plan_cache::{
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::{
     SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try, sift_f2s3_tail_mcxt_bytes,
-    sift_f2s3_tail_mcxt_current,
+    sift_f2s3_tail_mcxt_alloc_in_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
 };
 use crate::f2::storage::source_root::{
     F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
@@ -327,13 +326,13 @@ pub(crate) fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError
         CACHE.with(|c| c.borrow_mut().cache_cx = cx);
     }
     if dir_cx.is_null() {
-        let old = unsafe { sift_f2s3_chk_mcxt_switch(cx) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let mut dcx = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         let st = unsafe {
             sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshots".as_ptr(), &mut dcx, &mut eb)
         };
-        unsafe { sift_f2s3_chk_mcxt_switch(old) };
+        drop(_mcxt);
         sift_pg_base::pg::error::check_status(st, &eb)?;
         CACHE.with(|c| c.borrow_mut().dir_cx = dcx);
     }

@@ -6,7 +6,7 @@ use super::types::{
     SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_COL_TID_IDX, SIFT_COLK_GROUP, SIFT_COLTAG_WIDE_BLOB, SIFT_DICT_KIND_STR,
     SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, SIFT_VIS_PART_CLEAN, cd_att_bit,
-    pg_alloc, pg_alloc0, pg_mcxt_switch, run_store,
+    pg_alloc, pg_alloc0, run_store,
 };
 use crate::f2::manifest::col_delta_idx::patch_next;
 use crate::f2::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
@@ -45,13 +45,13 @@ fn exc_payload(
     r: c_int,
 ) -> Result<(*const c_char, u32), SiftError> {
     let gcx = unsafe { (*(*p).r).gcx };
-    let old = pg_mcxt_switch(gcx);
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
     let res = crate::storage::store::filter::exc_payload(
         unsafe { (&raw const (*(*(*p).r).gb).view).cast_mut().cast() },
         phys,
         r,
     );
-    pg_mcxt_switch(old);
+    drop(_mcxt);
     let (op_payload, op_length) = res?;
     Ok((op_payload.cast(), op_length as u32))
 }
@@ -264,7 +264,7 @@ fn sparse_decoded_view(
             && !o.dict_leaves.is_null()
             && *o.dict_leaves.add(leaf)
             && gb.patch.is_null();
-        let old = pg_mcxt_switch(gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let res = (|| -> Result<CColView, SiftError> {
             let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
                 .and_then(|sv| sv.col_ptr(leaf))
@@ -305,7 +305,7 @@ fn sparse_decoded_view(
             }
             Ok(v)
         })();
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }
@@ -388,9 +388,9 @@ fn decoded_view(
             v.isnull = nulls;
         }
         if leaf_is_path_impl(s.store, leaf as i32) && !v.tag.is_null() {
-            let old = pg_mcxt_switch(gcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let res = pg_decode_payloads((&raw const gb.view), phys, &mut v);
-            pg_mcxt_switch(old);
+            drop(_mcxt);
             res?;
         }
         Ok(v)
@@ -420,7 +420,7 @@ fn widened_view(
             rows
         };
         let dv = decoded_view(p, leaf, phys, SIFT_CELL_INT as i32, mask, rows)?;
-        let old = pg_mcxt_switch(gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let res = (|| -> Result<(), SiftError> {
             for r in selected_rows(rows, n) {
                 let exc = !dv.tag.is_null() && *dv.tag.add(r) != 0;
@@ -456,7 +456,7 @@ fn widened_view(
             }
             Ok(())
         })();
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         res?;
         let mut out: CColView = FromZeros::new_zeroed();
         out.kind = SIFT_CELL_STR;
@@ -469,7 +469,7 @@ fn widened_view(
 fn element_view(p: *mut CSiftStorePart, leaf: usize, phys: c_int) -> Result<CColView, SiftError> {
     unsafe {
         let (s, o, gb, gcx) = (&*(*p).s, &*(*(*p).s).o, &*(*(*p).r).gb, (*(*p).r).gcx);
-        let old = pg_mcxt_switch(gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let res = (|| -> Result<CColView, SiftError> {
             let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)
                 .and_then(|sv| sv.col_ptr(leaf))
@@ -487,7 +487,7 @@ fn element_view(p: *mut CSiftStorePart, leaf: usize, phys: c_int) -> Result<CCol
             pg_decode_payloads(gview, phys, &mut v)?;
             Ok(v)
         })();
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }
@@ -565,7 +565,7 @@ fn patch_loaded_elems(p: *mut CSiftStorePart) -> Result<(), SiftError> {
         if patch_arg.is_null() {
             return Ok(());
         }
-        let old = pg_mcxt_switch(r.gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.gcx);
         let res = super::op_dispatch_scan::patch_granule(
             patch_arg,
             (*s.store).spec.parent.cast_mut().cast(),
@@ -577,7 +577,7 @@ fn patch_loaded_elems(p: *mut CSiftStorePart) -> Result<(), SiftError> {
             c_int::from((*r.gb).nrows),
             p.cast(),
         );
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }
@@ -653,7 +653,7 @@ pub(crate) unsafe extern "C" fn store_deferred_load_elems(
         }
         let chunk = phys + 1;
         let _ = pg_gbuf_ensure_chunks(o.rel, r.gb, &[chunk])?;
-        let old = pg_mcxt_switch(r.gcx);
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.gcx) };
         let cdef = unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema) }
             .and_then(|sv| sv.col_ptr(leaf as usize))
             .unwrap_or(ptr::null());
@@ -666,7 +666,7 @@ pub(crate) unsafe extern "C" fn store_deferred_load_elems(
             nelems,
         )
         .and_then(|()| patch_loaded_elems(p));
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         res
     });
 }

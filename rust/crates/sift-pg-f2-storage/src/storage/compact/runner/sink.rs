@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    pg_alloc, sift_f2d_alloc_huge, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
+    pg_alloc, sift_f2d_alloc_huge, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
     sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::structs::{CSiftEpochSink, CSiftPartDesc, CSiftRowBuf};
@@ -44,9 +44,9 @@ impl SinkHost for PgCompact<'_> {
         let mspec_ptr = &raw const self.job.mspec;
         unsafe {
             pg_try(move || {
-                let old = sift_f2d_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let rb = sift_rowbuf_new(mspec_ptr.cast());
-                sift_f2d_mcxt_switch(old);
+                drop(_mcxt);
                 rb.cast()
             })
         }
@@ -139,7 +139,7 @@ impl SinkHost for PgCompact<'_> {
             let has_preagg = self.job.mspec.preagg;
             let split = self.job.split;
             let cut = self.job.cut;
-            let (preagg, scratch, old, flags) = pg_try(move || {
+            let (preagg, scratch, flags) = pg_try(move || {
                 let slot = if has_preagg {
                     sift_epoch_sink_ensure(es_ptr.cast(), at.epoch)
                 } else {
@@ -151,7 +151,6 @@ impl SinkHost for PgCompact<'_> {
                     ptr::null_mut()
                 };
                 let sc = sift_mem_allocset_exact_create(cx, c"sift compact output".as_ptr());
-                let old = sift_f2d_mcxt_switch(sc);
                 let mut fl = if split {
                     sift_epoch_part_flag(cut.cast(), at.epoch)
                 } else {
@@ -160,14 +159,15 @@ impl SinkHost for PgCompact<'_> {
                 if at.level >= u16::from(SIFT_MAX_PART_LEVEL) {
                     fl |= SIFT_PART_FLAG_BUILT;
                 }
-                (preagg, sc, old, fl)
+                (preagg, sc, fl)
             })?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
             let write_res =
                 self.job
                     .write_side(rb, preagg, at.level, flags, at.single_out, at.reordered);
             let freed_sc = {
                 let fs = sift_f2c_mem_cx_allocated(scratch, true);
-                sift_f2d_mcxt_switch(old);
+                drop(_mcxt);
                 sift_f2d_mcxt_delete(scratch);
                 fs
             };
@@ -287,7 +287,7 @@ impl GranuleHost for PgCompact<'_> {
     }
     fn begin_granule(&mut self, input: usize, g: u32) -> Result<u16, SiftError> {
         unsafe {
-            self.job.outer_cx = sift_f2d_mcxt_switch(self.job.granule_cx);
+            self.job.outer_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(self.job.granule_cx));
             vac_delay_point()?;
             pace_pay()?;
             Ok((*(*self.job.ins.add(input)).dir.add(g as usize)).nrows)
@@ -368,9 +368,9 @@ impl GranuleHost for PgCompact<'_> {
         let fold = self.job.fold;
         unsafe {
             pg_try(move || {
-                let prev = sift_f2d_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let one = sift_rowbuf_new(mspec_ptr.cast());
-                sift_f2d_mcxt_switch(prev);
+                drop(_mcxt);
                 let map = (*dm).map.add(input * ((*dm).ncols as usize));
                 sift_rowbuf_add_granule_mapped(
                     one,
@@ -471,7 +471,7 @@ impl GranuleHost for PgCompact<'_> {
     }
     fn end_granule(&mut self, input: usize, g: u32, last: bool) -> Result<(), SiftError> {
         unsafe {
-            sift_f2d_mcxt_switch(self.job.outer_cx);
+            self.job.outer_mcxt.take();
             let allocd = sift_f2c_mem_cx_allocated(self.job.granule_cx, false);
             let freed = allocd.saturating_sub(SIFT_MEM_INIT_BLOCK);
             if last {

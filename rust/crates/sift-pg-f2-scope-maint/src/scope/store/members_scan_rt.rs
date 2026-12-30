@@ -3,9 +3,7 @@ use super::ent_rt::sift_f2s_decode_cols;
 use super::hooks_exec2::sift_rs_f2b_match_member_batch;
 use super::mem_replace::{sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold, sift_rs_f2b_mem_release};
 use super::ops_api::{sift_f2s_mem_bytes, sift_f2s_mem_hold, sift_f2s_mem_release};
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
 use super::slot_abi::{
     CScopeRowsFull, CScopeSlotFull, reset_parts_gcx, sift_pg_w5a_part_overlaps,
     sift_pg_w5a_store_time_cols, slot_part_open,
@@ -81,7 +79,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
     let total = n as usize;
     while at < total && status.is_ok() {
         let chunk = (total - at).min(SIFT_SCOPE_MEMBERS_BATCH);
-        let _ = unsafe { sift_pg_mcxt_switch(batch) };
+        let _batch_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch) };
         let mut values = [CColVal {
             v: 0,
             len: 0,
@@ -138,7 +136,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
                 }
             }
         }
-        let _ = unsafe { sift_pg_mcxt_switch(cx.cast()) };
+        drop(_batch_mcxt);
         let _eb_r = SiftErrBuf::default();
         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset((batch).cast()) };
         at += chunk;
@@ -246,7 +244,7 @@ unsafe fn members_cubes_scan_inner(
                 {
                     continue;
                 }
-                let old = sift_pg_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let lf = sift_f2s_slot_phys(p_ptr, s_ptr, sc.member_leaf);
                 let part = slot_part_open(p_ptr, s_ptr);
                 if lf >= 0 {
@@ -344,7 +342,7 @@ unsafe fn members_cubes_scan_inner(
                                             Err(st) => st,
                                         }
                                     })?;
-                                    let g_old = sift_pg_mcxt_switch(gcx);
+                                    let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
                                     sift_f2s_decode_cols(
                                         p_ptr,
@@ -384,7 +382,8 @@ unsafe fn members_cubes_scan_inner(
                                         r.member = sm.as_ptr();
                                         r.member_null = zeros.as_ptr();
                                     }
-                                    let _ = sift_pg_mcxt_switch(out_cx.cast());
+                                    let _out_mcxt =
+                                        sift_pg_base::pg::PgMcxtGuard::switch(out_cx.cast());
                                     for (ri, &owner) in ow[..nr as usize].iter().enumerate() {
                                         if span.all
                                             || span_has(
@@ -402,7 +401,8 @@ unsafe fn members_cubes_scan_inner(
                                             );
                                         }
                                     }
-                                    let _ = sift_pg_mcxt_switch(g_old);
+                                    drop(_out_mcxt);
+                                    drop(_g_mcxt);
                                 }
                             }
                         }
@@ -411,7 +411,7 @@ unsafe fn members_cubes_scan_inner(
                         sift_pg_mc_spans_release(sp_buf.as_mut_ptr().cast());
                     }
                 }
-                let _ = sift_pg_mcxt_switch(old);
+                drop(_mcxt);
                 crate::call_host_ptr(|eb| {
                     crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cx, eb)
                 })?;

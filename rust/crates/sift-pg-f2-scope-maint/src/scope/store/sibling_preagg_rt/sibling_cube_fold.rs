@@ -1,5 +1,4 @@
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::query_rt::sift_pg_over_slot_of;
 use super::super::sibling_preagg::{PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran};
 use super::super::structs::{CScopeParts, CScopeSlot};
@@ -346,7 +345,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     continue;
                 }
                 crate::try_status!(sift_host_pg_mcxt_reset(sp.read_cx, eb));
-                let old = sift_pg_mcxt_switch(sp.read_cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.read_cx);
                 let mut all_grans: Vec<(*mut SiftScopePreaggCellC, u32)> = Vec::new();
                 let (mut total_cells, mut ok) = (0u64, true);
                 let mut err_st = SiftStatus::Ok;
@@ -507,7 +506,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                         break;
                     }
                 }
-                let _ = sift_pg_mcxt_switch(old);
+                drop(_mcxt);
                 sift_pg_base::try_status!(err_st);
                 if !ok {
                     continue;

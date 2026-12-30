@@ -10,7 +10,6 @@ pub(super) use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share}
 pub(super) use super::pairs_probe::sift_f2s_pair_bytes;
 pub(super) use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_allocated, sift_pg_mcxt_create,
-    sift_pg_mcxt_switch,
 };
 pub(super) use super::scan_storage::sift_f2s_cursor_source;
 pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
@@ -150,7 +149,7 @@ pub(super) struct ParMergeReaders {
     src: *mut SiftScopeMergeSrcC,
 }
 pub(super) struct ParWorkerCleanup {
-    parent: *mut sift_abi::HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut CHandoffWriter,
     mr: *mut ParMergeReaders,
@@ -382,13 +381,10 @@ pub(super) unsafe fn participate(
     };
     if !wc.is_null() {
         unsafe {
-            (*wc).parent = old;
             (*wc).cx = cx;
         }
     }
-    unsafe {
-        let _ = sift_pg_mcxt_switch(cx);
-    }
+    let mut cx_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
     let out = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CHandoffWriter>(), true)
         .cast::<CHandoffWriter>();
     let mem = crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CMemTracker>(), true)
@@ -533,7 +529,7 @@ pub(super) unsafe fn participate(
                 break;
             }
             let p = unsafe { sift_f2s_cursor_part((&raw mut scan).cast(), next as u32) };
-            let prev = unsafe { sift_pg_mcxt_switch(scan.cx) };
+            let _prev_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scan.cx) };
             unsafe {
                 let s = (*p).s;
                 #[cfg(feature = "testing")]
@@ -543,7 +539,7 @@ pub(super) unsafe fn participate(
                     (*s).part_gen
                 ));
                 sift_f2s_maps_count(p, s.cast(), Some(map_sink), out.cast());
-                let _ = sift_pg_mcxt_switch(prev);
+                drop(_prev_mcxt);
                 let _ = sift_pg_w6b_mem_used(mem);
             }
         }
@@ -689,7 +685,7 @@ pub(super) unsafe fn participate(
             (*wc).cx = ptr::null_mut();
         }
         close_probe(&pm);
-        let _ = sift_pg_mcxt_switch(old);
+        cx_mcxt.take();
         pg_rs_call(storage.summaries.cast(), |e| {
             sift_host_pg_mcxt_delete(cx, e)
         });

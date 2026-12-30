@@ -16,9 +16,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env,
     sift_pg_probe_register_syscache, sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
 };
-use crate::scope::store::pg_leaf::{
-    sift_pg_mcxt_switch, sift_pg_part_section, sift_pg_rel_locator_hash,
-};
+use crate::scope::store::pg_leaf::{sift_pg_part_section, sift_pg_rel_locator_hash};
 use crate::scope::store::structs::{
     CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot,
 };
@@ -320,7 +318,7 @@ unsafe fn copy_cube_in_cx(
     err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        let old = sift_pg_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let copy = crate::f2::scope::store::common::host_alloc_in(
             cx,
             size_of::<SiftScopeCubeAccC>(),
@@ -330,7 +328,7 @@ unsafe fn copy_cube_in_cx(
         if !copy.is_null() {
             sift_scube_copy(copy.cast(), cube.cast());
         }
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         if copy.is_null() {
             Err(SiftStatus::ErrOom)
         } else {

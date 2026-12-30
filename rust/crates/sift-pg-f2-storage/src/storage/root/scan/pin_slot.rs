@@ -1,9 +1,7 @@
 use super::pin_win::*;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::granule::filter::sift_granule_filter_compressed_live_a;
-use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
-};
+use crate::f2::storage::root::tail::prims::sift_f2s3_chk_mcxt_create_try;
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -83,16 +81,17 @@ pub unsafe extern "C" fn sift_pin_win_drain(
         pg_rs_call(wr.rel, |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::default();
-                let old_top = sift_f2s3_chk_mcxt_switch(cx);
+                let _top_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let mut bcx = ptr::null_mut();
                 let st = sift_f2s3_chk_mcxt_create_try(
                     c"sift pin window batch".as_ptr(),
                     &mut bcx,
                     &mut ceb,
                 );
-                sift_f2s3_chk_mcxt_switch(old_top);
+                drop(_top_mcxt);
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
-                let old = sift_f2s3_chk_mcxt_switch(bcx);
+                let old = sift_pg_base::pg::mcxt_current();
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bcx);
                 let prev_caller = if !wr.scan.is_null() {
                     sift_f2s3_pin_win_scan_cx_swap(wr.scan.cast(), old)
                 } else {
@@ -148,7 +147,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                 if !wr.scan.is_null() {
                     let _ = sift_f2s3_pin_win_scan_cx_swap(wr.scan.cast(), prev_caller);
                 }
-                sift_f2s3_chk_mcxt_switch(old);
+                drop(_mcxt);
                 dres
             })
         });

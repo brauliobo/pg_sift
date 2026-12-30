@@ -10,10 +10,10 @@ use self::collect::{slab_run_start, tail_collect};
 use self::move_ops::{tail_move_below, tail_move_pieces};
 use self::prims::{
     CTail, CTailPart, CTailRelSnap, CTailResume, PIECES_MOVED, PIECES_NO_ROOM,
-    SIFT_TAIL_MAX_PIECES, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
-    sift_f2s3_tail_fsm_alloc_below_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_meta_hw,
-    sift_f2s3_tail_rel_snap_try, sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try,
-    sift_tail_cursor_get, sift_tail_cursor_set, sift_tail_refresh,
+    SIFT_TAIL_MAX_PIECES, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_fsm_alloc_below_try,
+    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_meta_hw, sift_f2s3_tail_rel_snap_try,
+    sift_f2s3_tail_stats_ptr, sift_f2s3_tail_write_pref_cb_try, sift_tail_cursor_get,
+    sift_tail_cursor_set, sift_tail_refresh,
 };
 use self::rehome::run_rehome_impl;
 use crate::f2::storage::abi::base::CExtent;
@@ -40,9 +40,9 @@ struct RelocateHost {
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     horizon: u64,
-    outer: *mut sift_abi::HostMemCtx,
+    outer_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     pass: *mut sift_abi::HostMemCtx,
-    run_outer: *mut sift_abi::HostMemCtx,
+    run_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     move_cx: *mut sift_abi::HostMemCtx,
     tail: CTail,
 }
@@ -56,9 +56,9 @@ impl RelocateHost {
             rel,
             store,
             horizon,
-            outer: ptr::null_mut(),
+            outer_mcxt: None,
             pass: ptr::null_mut(),
-            run_outer: ptr::null_mut(),
+            run_mcxt: None,
             move_cx: ptr::null_mut(),
             tail: FromZeros::new_zeroed(),
         }
@@ -145,7 +145,7 @@ impl<'t> Host<'t> for RelocateHost {
             sift_f2s3_chk_mcxt_create_try(c"sift tail relocate".as_ptr(), &mut self.pass, &mut eb)
         };
         sift_pg_base::pg::error::check_status(st, &eb)?;
-        self.outer = unsafe { sift_f2s3_chk_mcxt_switch(self.pass) };
+        self.outer_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.pass) });
         Ok(())
     }
     fn reset_pass(&mut self) -> Result<(), SiftError> {
@@ -154,8 +154,8 @@ impl<'t> Host<'t> for RelocateHost {
     }
     fn close_pass(&mut self, release: bool) -> Result<(), SiftError> {
         let freed = unsafe { sift_f2s3_tail_mcxt_bytes(self.pass, true) };
+        self.outer_mcxt.take();
         unsafe {
-            sift_f2s3_chk_mcxt_switch(self.outer);
             pg_mcxt_delete(self.pass);
         }
         self.pass = ptr::null_mut();
@@ -170,14 +170,14 @@ impl<'t> Host<'t> for RelocateHost {
             sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx, &mut eb)
         };
         sift_pg_base::pg::error::check_status(st, &eb)?;
-        self.run_outer = unsafe { sift_f2s3_chk_mcxt_switch(self.move_cx) };
+        self.run_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.move_cx) });
         let st = unsafe { sift_f2_pg_horizon_vac_begin_try(self.rel, &mut eb) };
         sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
     fn close_run(&mut self) -> Result<(), SiftError> {
+        self.run_mcxt.take();
         unsafe {
-            sift_f2s3_chk_mcxt_switch(self.run_outer);
             pg_mcxt_delete(self.move_cx);
             sift_horizon_vacuum_read_end(self.rel);
         }
@@ -188,7 +188,7 @@ impl<'t> Host<'t> for RelocateHost {
         unsafe {
             let s = self.snap()?;
             let slab_lo = slab_run_start(self.rel, s.high_water)?;
-            sift_f2s3_chk_mcxt_switch(self.pass);
+            let _pass_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass);
             let t_res = tail_collect(
                 self.rel,
                 s.high_water,
@@ -197,7 +197,7 @@ impl<'t> Host<'t> for RelocateHost {
                 key,
                 ptr::null_mut(),
             );
-            sift_f2s3_chk_mcxt_switch(self.move_cx);
+            drop(_pass_mcxt);
             self.tail = t_res?;
             let n = usize::try_from(self.tail.n).unwrap_or(0);
             let (span, part, item) = (

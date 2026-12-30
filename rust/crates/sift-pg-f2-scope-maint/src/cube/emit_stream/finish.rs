@@ -439,7 +439,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (s, rr) = (&mut *st, &mut *root);
-        let old = sift_f2a_mcxt_switch(s.mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.mcxt);
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if !s.raw_topk && s.topk_blk_keys == SIFT_SCOPE_KEY_BLOCK {
             status = stream_topk_flush_block(s);
@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
         if status.is_ok() {
             status = stream_record_root(s, rr);
         }
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         status
     }
 }

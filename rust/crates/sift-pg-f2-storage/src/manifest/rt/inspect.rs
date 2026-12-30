@@ -5,7 +5,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::manifest::fsm::check::{
     sift_rs_fsm_effective_high_water, sift_rs_fsm_stats_fast, sift_rs_fsm_tail_blocks_and_slab,
 };
-use crate::manifest::mf::io::{ScratchMcxtGuard, free_opt, sift_mf_pg_mcxt_switch};
+use crate::manifest::mf::io::{ScratchMcxtGuard, free_opt};
 use crate::manifest::mf::rt_parts::read_parts_vec;
 use crate::manifest::mf::rt_read::{StructReadGuard, open_walk_from_read, walk_entries_inner};
 use crate::manifest::mf::rt_tail::part_tail_read_captured_inner;
@@ -201,9 +201,7 @@ where
         let mut count = CSiftF2Counts::default();
         let _hg = InspectHorizonGuard::enter(rel)?;
         let scratch = if read_lists {
-            let g = ScratchMcxtGuard::enter(c"sift inspect partition")?;
-            sift_mf_pg_mcxt_switch(g.old);
-            Some(g)
+            Some(ScratchMcxtGuard::aside(c"sift inspect partition")?)
         } else {
             None
         };
@@ -229,12 +227,12 @@ where
             let Some(sc) = scratch.as_ref() else {
                 return Ok(false);
             };
-            let prev = sift_mf_pg_mcxt_switch(sc.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc.cx);
             let res = (|| {
                 let parts = read_parts_vec(rel, e, None, None, None, None)?.unwrap_or_default();
                 visit(e, &tail, &parts)
             })();
-            sift_mf_pg_mcxt_switch(prev);
+            drop(_mcxt);
             sc.reset();
             let more = res?;
             Ok(!more)

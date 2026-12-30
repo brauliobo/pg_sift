@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{
     CColIn, CExtent, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt,
-    sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_repalloc_huge,
+    sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::consts::{SIFT_KEY_BYTES_MAX, SIFT_TIER_COLD_L2};
 use crate::f2::storage::abi::structs::{
@@ -111,7 +111,7 @@ unsafe fn decode_rewrites(
                 let it = &mut *items.add(i);
                 let inp = &*h.in_parts.add(usize::from(it.p));
                 let gd = &*inp.dir.add(it.g as usize);
-                let old = sift_f2d_mcxt_switch(gcx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 let mut eb = sift_abi::SiftErrBuf::default();
                 let rec =
                     sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false, &mut eb)
@@ -127,7 +127,7 @@ unsafe fn decode_rewrites(
                     h.spec.cast(),
                     ptr::null(),
                 );
-                sift_f2d_mcxt_switch(old);
+                drop(_mcxt);
                 if !h.draft.is_null() && inp.d.level > 0 && sift_col_lineage_write_allowed(h.rel) {
                     it.src_nrows = (*one).n as u32;
                     it.src_col_digests =
@@ -530,7 +530,7 @@ pub unsafe fn sift_compact_hybrid_write(
             let old = sift_f2d_current_mcxt();
             let hcx =
                 pg_try(move || sift_mem_allocset_create(old, c"sift compact hybrid".as_ptr()))?;
-            sift_f2d_mcxt_switch(hcx);
+            let mut hcx_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(hcx));
             let mut hx = Box::new(<CSiftHybridCtx as FromZeros>::new_zeroed());
             hx.rel = rel;
             hx.part_id = part_id;
@@ -546,7 +546,7 @@ pub unsafe fn sift_compact_hybrid_write(
             hx.derived = derived;
             hx.draft = draft.cast();
             let hx_ptr: *mut CSiftHybridCtx = &mut *hx;
-            let cleanup_hcx = |he_opt: Option<&SiftHybEpochs>| {
+            let mut cleanup_hcx = |he_opt: Option<&SiftHybEpochs>| {
                 if let Some(he) = he_opt {
                     let ep_items = he.items.cast::<CHybEpochItem>();
                     for e in 0..he.nbuckets.max(0) as usize {
@@ -556,7 +556,7 @@ pub unsafe fn sift_compact_hybrid_write(
                         }
                     }
                 }
-                sift_f2d_mcxt_switch(old);
+                hcx_mcxt.take();
                 sift_mem_delete_release(hcx);
             };
             let init_ok = match init_inputs(hx_ptr, at, parts_in, deads) {
@@ -719,7 +719,7 @@ pub unsafe fn sift_compact_hybrid_write(
             })();
             close_hybrid_spill(hx_ptr);
             if let Err(err) = emit_res {
-                sift_f2d_mcxt_switch(old);
+                hcx_mcxt.take();
                 sift_f2c_interrupts_hold(true);
                 sift_compact_release_outputs_quiet(rel, part_id, made_parts.cast(), made_n);
                 sift_f2c_interrupts_hold(false);
@@ -727,11 +727,10 @@ pub unsafe fn sift_compact_hybrid_write(
                 return Err(err);
             }
             for i in 0..ngens as usize {
-                sift_f2d_mcxt_switch(old);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
                 let part = (*(*hx_ptr).in_parts.add(i)).part;
                 pg_try_void(move || sift_compact_release_part(part, rel_ext, nrel))?;
                 hres.stripped = hres.stripped.max((*deads.add(i)).stripped);
-                sift_f2d_mcxt_switch(hcx);
             }
             sift_ext_vec_drain((&raw mut (*hx_ptr).wide).cast(), rel_ext.cast(), nrel);
             sift_ext_append(
@@ -744,7 +743,7 @@ pub unsafe fn sift_compact_hybrid_write(
                 sift_part_codecs_free((*hx_ptr).dp.codecs.cast());
             }
             let freed = sift_f2c_mem_cx_allocated(hcx, true);
-            sift_f2d_mcxt_switch(old);
+            hcx_mcxt.take();
             sift_f2d_mcxt_delete(hcx);
             sift_mem_release_os(freed);
             *res = hres;

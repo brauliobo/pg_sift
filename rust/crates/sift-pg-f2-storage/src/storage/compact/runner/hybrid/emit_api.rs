@@ -9,8 +9,7 @@ use crate::f2::consts::{
 use crate::f2::storage::abi::base::{
     CCrcSecInput, CGranuleDesc, CPartBuf, SIFT_SEC_FLAG_REQUIRED, pg_alloc, pg_free,
     sift_f2d_alloc_huge, sift_f2d_format_version, sift_f2d_limit_skip_off_max,
-    sift_f2d_mcxt_switch, sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try,
-    sift_f2d_repalloc_huge,
+    sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try, sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 use crate::f2::storage::abi::structs::{
@@ -409,11 +408,11 @@ unsafe fn emit_subpart(
             let mut tmp_d: CSiftPartDesc = FromZeros::new_zeroed();
             tmp_d.part_gen = gen_val;
             tmp_d.ngranules = ng;
-            let prev = sift_f2d_mcxt_switch(h.out_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.out_cx);
             sift_transform_draft_capture_hybrid(
                 draft_p, hx, grans, ng, nrows, all_concat, &*res, &tmp_d,
             );
-            sift_f2d_mcxt_switch(prev);
+            drop(_mcxt);
             let mut ev_len = 0u64;
             let ev = sift_transform_encode_inline(draft_p, ng, &mut ev_len);
             if !ev.is_null() && ev_len > 0 {
@@ -528,12 +527,12 @@ unsafe fn emit_subpart(
         d.time_max = tmax;
         part_key_bounds(hx, grans, ng, d.key_lo.as_mut_ptr(), d.key_hi.as_mut_ptr());
         if !draft_p.is_null() && h.single_out && !(*draft_p).populated {
-            let prev = sift_f2d_mcxt_switch(h.out_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.out_cx);
             sift_transform_draft_capture_hybrid(
                 draft_p, hx, grans, ng, nrows, all_concat, &*res, &d,
             );
             sift_corr_row_attach_draft(draft_p.cast(), h.corr_buf.cast());
-            sift_f2d_mcxt_switch(prev);
+            drop(_mcxt);
         }
         hyb_fill_drop_rec(&mut fill);
         let mut wb = fill.held_max + SIFT_PAGE_PAYLOAD as u64;
@@ -562,11 +561,8 @@ unsafe fn append_emitted_part(
     unsafe {
         if h.out_cap > 0 && *nout >= h.out_cap {
             let ncap = h.out_cap * 2;
-            let old = if !h.out_cx.is_null() {
-                sift_f2d_mcxt_switch(h.out_cx)
-            } else {
-                ptr::null_mut()
-            };
+            let _mcxt =
+                (!h.out_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(h.out_cx));
             let mut eb = sift_abi::SiftErrBuf::default();
             *out = sift_f2d_repalloc_huge(
                 (*out).cast(),
@@ -574,9 +570,7 @@ unsafe fn append_emitted_part(
                 &mut eb,
             )
             .cast();
-            if !old.is_null() {
-                sift_f2d_mcxt_switch(old);
-            }
+            drop(_mcxt);
             h.out_cap = ncap;
         }
         let idx = *nout as usize;

@@ -23,8 +23,8 @@ use crate::scope::store::io_api::sift_f2s_unnamed_written;
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part};
 use crate::scope::store::pg_leaf::{
     sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_pg_manifest_new_gen,
-    sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_read_sec_bytes,
-    sift_pg_part_section, sift_pg_seg_corrupt,
+    sift_pg_mcxt_create, sift_pg_part_open, sift_pg_part_read_sec_bytes, sift_pg_part_section,
+    sift_pg_seg_corrupt,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::types::{
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
                 rd.part = ptr::null_mut();
                 crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(rd.cx, err))?;
             }
-            let old = sift_pg_mcxt_switch(rd.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rd.cx);
             let ex_c = CScopeChunkExtent {
                 chunk_gen: ext.chunk_gen,
                 len: ext.len,
@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
                 extent_count: ext.extent_count,
             };
             let st = sift_rs_f2b_scope_extent_open(r.rel, &ex_c, &mut rd.part);
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             st?;
             rd.slot = sl;
         }
@@ -521,7 +521,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 break;
             }
         }
-        let _ = sift_pg_mcxt_switch(old);
+        drop(old);
         if op {
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
         }
@@ -624,7 +624,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         if status == SiftStatus::Ok {
             for k in 0..(ndrop as usize) {
                 let idx = (*drop_idx.add(k)) as usize;
-                let pv = sift_pg_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let (mut ep, mut dt, mut dnb) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                 status = crate::status_of(
                     err,
@@ -633,7 +633,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
                 if status == SiftStatus::Ok {
                     status = crate::status_of(err, sift_pg_part_blocks(ep, &mut dnb, &mut dt));
                 }
-                let _ = sift_pg_mcxt_switch(pv);
+                drop(_mcxt);
                 if status != SiftStatus::Ok {
                     break;
                 }

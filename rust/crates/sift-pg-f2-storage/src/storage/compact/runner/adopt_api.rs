@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{
     CDvXmaxEntry, CGranuleDesc, CPendDelRec, INVALID_BLOCK_NUMBER, pg_free, sift_f2d_alloc_huge,
-    sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
-    sift_f2d_repalloc_huge, sift_f2d_xid_horizon_status,
+    sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_repalloc_huge,
+    sift_f2d_xid_horizon_status,
 };
 #[cfg(feature = "testing")]
 use crate::f2::storage::abi::structs::CSiftPartSpec;
@@ -229,11 +229,8 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
     let icx_ptr = &raw mut st.icx;
     unsafe {
         pg_try(move || {
-            let prev = if !caller_cx.is_null() {
-                sift_f2d_mcxt_switch(caller_cx)
-            } else {
-                ptr::null_mut()
-            };
+            let _mcxt =
+                (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
             if (*part_ptr).is_null() {
                 let mut icx_raw: *mut HostMemCtx = ptr::null_mut();
                 *part_ptr = sift_compact_open_input(rel, d.cast(), part_id, &mut icx_raw);
@@ -249,9 +246,7 @@ fn read_tids_for(st: &mut AdoptReadState, gid: u32, nrows: u16) -> Result<*mut u
                 };
                 cb(fold, (*d).part_gen, gid, tids, n);
             }
-            if !prev.is_null() {
-                sift_f2d_mcxt_switch(prev);
-            }
+            drop(_mcxt);
             tids
         })
     }

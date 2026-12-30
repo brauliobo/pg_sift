@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
         pg_try_into_err(err, move || {
             let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
             let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
-            let old = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, scratch.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             let cnt = n.max(0) as usize;
             if let Ok(buf) = crate::f2::storage::common::pg_alloc_in(
                 scratch.cast(),
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                     false,
                 );
             }
-            let _ = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, old);
+            drop(_mcxt);
             crate::host::sift_mem_delete_release(scratch.cast());
         })
     }

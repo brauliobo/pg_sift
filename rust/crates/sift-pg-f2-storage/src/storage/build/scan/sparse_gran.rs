@@ -218,7 +218,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             };
         if few {
             let hv = sift_f2_heap_verdict(s, decided) as c_int;
-            crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx);
+            let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx);
             if info.flag(FLG_HAS_SINK) {
                 if hv == V_MAYBE as i32 && !info.flag(FLG_SINK_MAYBE) {
                     super::op_dispatch_ops::scan_sink_verdict(
@@ -289,6 +289,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 payload_tids,
                 &mut tids,
             )?;
+            let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx);
             if info.flag(FLG_HAS_SINK) {
                 sink_live[..nwords].copy_from_slice(&active[..nwords]);
                 if pend_hit && !dv_done && !px.is_null() {
@@ -392,6 +393,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             payload_tids,
             &mut tids,
         )?;
+        let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer_cx);
         if pend_hit && !dv_done && !px.is_null() {
             let ts = crate::guard::opt_slice(tids, nu);
             filter_pdel_from_masks(

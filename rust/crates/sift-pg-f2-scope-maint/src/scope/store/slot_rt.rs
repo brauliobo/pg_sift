@@ -1,6 +1,5 @@
 use super::hot_cache_mvcc::{sift_scope_exact_cache_get, sift_scope_exact_cache_put};
 use super::pair_pages_rt::CPairProbe;
-use super::pg_leaf::sift_pg_mcxt_switch;
 use super::slot_abi::{
     CGranViewWrap, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_BATCH_CX, OFF_PARTS_BATCH_G0,
     OFF_PARTS_BATCH_G1, OFF_PARTS_BATCH_HEADERS, OFF_PARTS_BATCH_SLOT, OFF_PARTS_GEN_MAP,
@@ -129,7 +128,7 @@ pub(crate) unsafe fn sift_f2s_slot_of_gen(
             &mut *parts_field::<i32>(p_ptr, OFF_PARTS_GEN_MAP_N),
         );
         if *gm_n != p.n {
-            let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             if gm.gen_arr.is_null() || ((p.n as u32) * 2) > gm.mask + 1 {
                 sift_f2s_gen_map_init(gm, (p.n.max(1) as u32) * 2);
                 *gm_n = 0;
@@ -146,7 +145,7 @@ pub(crate) unsafe fn sift_f2s_slot_of_gen(
                 }
             }
             *gm_n = p.n;
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
         }
         let mut at = 0u32;
         if part_gen != 0 && sift_f2s_gen_map_find(gm, part_gen, &mut at) {
@@ -170,7 +169,7 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
             return ptr::null();
         }
         if !s.exc_read {
-            let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             let part = slot_part_open(p_ptr, s_ptr);
             let (mut raw, mut len) = (ptr::null_mut(), 0u64);
             crate::pg_result((*p_ptr).rel, || {
@@ -189,7 +188,7 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
                 (len / (size_of::<CVariantExcSummary>() as u64)) as u32
             };
             s.exc_read = true;
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
         }
         *n_out = s.nexc;
         s.exc

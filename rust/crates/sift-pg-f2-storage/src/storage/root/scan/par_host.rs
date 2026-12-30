@@ -20,7 +20,7 @@ use crate::f2::storage::part::prune::time_bounds::{
 use crate::f2::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
 use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
+    sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
 };
 use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
 use crate::host::sift_f2_entry_meets_keys;
@@ -90,7 +90,7 @@ fn par_charge_rs(s: &mut CPlanStream, alloc: usize) -> Result<(), SiftError> {
 }
 fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError> {
     unsafe {
-        let old = sift_f2s3_chk_mcxt_switch(s.caller);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.caller);
         let res = (|| {
             let alloc = sift_f2s3_tail_mcxt_bytes(s.cx, true);
             par_charge_rs(s, alloc)?;
@@ -100,7 +100,7 @@ fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError
                 ptr::from_ref(page).cast_mut().cast()
             ))
         })();
-        sift_f2s3_chk_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }
@@ -124,15 +124,13 @@ pub(super) unsafe fn par_stream_ref_rs(
     }
 }
 struct ParMcxtGuard {
-    caller: *mut sift_abi::HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     scx: *mut sift_abi::HostMemCtx,
 }
 impl Drop for ParMcxtGuard {
     fn drop(&mut self) {
+        self.mcxt.take();
         unsafe {
-            if !self.caller.is_null() {
-                sift_f2s3_chk_mcxt_switch(self.caller);
-            }
             if !self.scx.is_null() {
                 pg_mcxt_delete(self.scx);
             }
@@ -191,8 +189,10 @@ where
         ))?;
         let part_cx = part_out;
         let in_rec = recovery_out;
-        let _mg = ParMcxtGuard { caller, scx };
-        sift_f2s3_chk_mcxt_switch(scx);
+        let _mg = ParMcxtGuard {
+            mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(scx)),
+            scx,
+        };
         let mut stream = CPlanStream {
             emit,
             arg,
@@ -270,17 +270,17 @@ where
                 let pm = sift_f2s3_tail_mcxt_bytes(part_cx.cast(), false);
                 par_charge_rs(&mut stream, cur.0.peak + pm)?;
                 for i in 0..(spage.n as usize) {
-                    let prev = sift_f2s3_chk_mcxt_switch(part_cx.cast());
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
                     let r = visit_cb(&mut stream, e, &tv, ver, Some(&spage.parts[i]));
-                    sift_f2s3_chk_mcxt_switch(prev);
+                    drop(_mcxt);
                     pg_mcxt_reset(part_cx.cast());
                     r?;
                 }
             }
             if tv.l0_head != INVALID_BLOCK_NUMBER {
-                let prev = sift_f2s3_chk_mcxt_switch(part_cx.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
                 let r = visit_cb(&mut stream, e, &tv, ver, None);
-                sift_f2s3_chk_mcxt_switch(prev);
+                drop(_mcxt);
                 pg_mcxt_reset(part_cx.cast());
                 r?;
             }

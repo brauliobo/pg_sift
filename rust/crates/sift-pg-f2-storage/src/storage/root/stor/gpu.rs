@@ -3,7 +3,6 @@ use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DICT_KIND_STR, SIFT_KEY_PLAN_EMPT
 use crate::f2::storage::abi::base::{CColValue, CPartDesc};
 use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
 use crate::f2::storage::abi::granule::{CGranuleView, CZone};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::{sift_f2d_pdel_idx_has, sift_f2d_pdel_idx_may_hit};
@@ -211,8 +210,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             *has_in_vals_out = false;
             *nkey_out = 0;
         }
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(plan_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
         let res = (|| -> Result<(), SiftError> {
             let q = &*q_raw.cast::<CSiftGpuQueryFull>();
             let rel = q.rel;
@@ -300,7 +298,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             drop(in_vecs);
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         unit_to_status(res, err)
     }
 }
@@ -422,8 +420,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             *npartitions_out = 0;
             *xmin_out = 0;
         }
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(plan_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
         let res = (|| -> Result<(), SiftError> {
             let q = &*q_raw.cast::<CSiftGpuQueryFull>();
             let rel = q.rel;
@@ -493,7 +490,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         unit_to_status(res, err)
     }
 }
@@ -623,8 +620,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             *ok_out = false;
             *why_out = ptr::null();
         }
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(plan_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
         let res = (|| -> Result<(), SiftError> {
             let w = &mut *walk_p.cast::<PlanWalk>();
             let q = &*w.q;
@@ -844,7 +840,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         unit_to_status(res, err)
     }
 }

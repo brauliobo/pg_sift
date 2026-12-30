@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::{
-    CExtent, CRelFileLocator, pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_switch,
-    sift_f2d_rel_locator,
+    CExtent, CRelFileLocator, pg_alloc, sift_f2d_current_mcxt, sift_f2d_rel_locator,
 };
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
@@ -31,7 +30,7 @@ use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel};
+use sift_abi::HostRel;
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, write_outputs};
 use sift_pg_base::abi::engine::CMemTracker;
@@ -75,13 +74,13 @@ use crate::storage::compact::runner::rust_deps::{
     sift_manifest_batch_retire,
 };
 struct MemTrackerGuard {
-    old: *mut HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     mem: *mut CMemTracker,
 }
 impl Drop for MemTrackerGuard {
     fn drop(&mut self) {
+        self.mcxt.take();
         unsafe {
-            sift_f2d_mcxt_switch(self.old);
             sift_mem_end(self.mem);
         }
     }
@@ -111,7 +110,7 @@ pub unsafe fn sift_compact_write_slice(
             let mut hc: CXidHorizonCache = FromZeros::new_zeroed();
             let mem_ptr = &raw mut mem;
             let hc_ptr = &raw mut hc;
-            let (rel_ext_init, ci) = pg_try(move || {
+            let (cx, rel_ext_init, ci) = pg_try(move || {
                 sift_host_pin_heap();
                 let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
                 sift_mem_init_sub(
@@ -121,19 +120,21 @@ pub unsafe fn sift_compact_write_slice(
                     true,
                     sift_maint_worker_budget_bytes(2 * nparticipants, 1),
                 );
-                sift_f2d_mcxt_switch(cx);
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
-                let re = pg_alloc(ptr::null_mut(), size_of::<CExtent>(), false).cast::<CExtent>();
+                let re = pg_alloc(cx, size_of::<CExtent>(), false).cast::<CExtent>();
                 let ci = pg_alloc(
-                    ptr::null_mut(),
+                    cx,
                     (nin.max(1) as usize) * size_of::<CSiftCompactIn>(),
                     true,
                 )
                 .cast::<CSiftCompactIn>();
-                (re, ci)
+                (cx, re, ci)
             })?;
-            let _guard = MemTrackerGuard { old, mem: mem_ptr };
+            let mut _guard = MemTrackerGuard {
+                mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cx)),
+                mem: mem_ptr,
+            };
             for (i, sl) in sift_pg_base::guard::opt_slice(in_slices, nin.max(0) as usize)
                 .iter()
                 .enumerate()
@@ -204,7 +205,7 @@ pub unsafe fn sift_compact_write_slice(
             if *nout > 0 {
                 sift_pg_base::guard::copy_opt(written, out, (*nout).max(0) as usize);
             }
-            sift_f2d_mcxt_switch(old);
+            _guard.mcxt.take();
             if result == SIFT_COMPACT_PAR_DONE {
                 for i in 0..nrel.max(0) as usize {
                     sift_ext_vec_add(wide, rel_ext.add(i).cast());
@@ -358,7 +359,7 @@ pub unsafe fn sift_compact_batch_write(
 }
 struct OnlineLocksGuard {
     run: *mut CompactOnlineState,
-    root: *mut HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
 }
 impl Drop for OnlineLocksGuard {
     fn drop(&mut self) {
@@ -383,7 +384,7 @@ impl Drop for OnlineLocksGuard {
                 sift_f2c_page_unlock(rel, SIFT_F2_SPLIT_LOCK_BLKNO);
             }
             sift_part_lock_release(rel, part_id as u32, SIFT_PART_COMPACT, PG_EXCLUSIVE_LOCK);
-            sift_f2d_mcxt_switch(self.root);
+            self.mcxt.take();
             sift_derived_list_view_end(run.derived.as_mut_ptr().cast());
         }
     }
@@ -419,11 +420,13 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                     true,
                     sift_maint_worker_budget_bytes(2, 1),
                 );
-                sift_f2d_mcxt_switch(rcx);
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 rcx
             })?;
-            let _outer_mem = MemTrackerGuard { old, mem: mem_ptr };
+            let mut _outer_mem = MemTrackerGuard {
+                mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(root)),
+                mem: mem_ptr,
+            };
             let cut_local = cut;
             let mut run = Box::new(CompactOnlineState {
                 job: CompactJobState::new(
@@ -499,7 +502,10 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                     return Ok(false);
                 }
                 let done = {
-                    let _locks = OnlineLocksGuard { run: run_ptr, root };
+                    let _locks = OnlineLocksGuard {
+                        run: run_ptr,
+                        mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(root)),
+                    };
                     let asked = OnlinePlan {
                         keep_dead,
                         join_only: action == SIFT_COMPACT_JOIN_ONLY,
@@ -532,7 +538,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                     Ok(done)
                 }
                 Err(err) => {
-                    sift_f2d_mcxt_switch(old);
+                    _outer_mem.mcxt.take();
                     sift_f2c_interrupts_hold(true);
                     if !(*run_ptr).job.fold.is_null() {
                         sift_f2c_fold_finish(

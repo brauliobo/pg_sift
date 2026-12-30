@@ -4,13 +4,13 @@ use super::collect::{
 use super::prims::{
     CTail, CTailItem, SIFT_SCOPE_LINEAGE_ORD, SIFT_SCOPEREF_HELD, SIFT_SCOPEREF_LINEAGE,
     SIFT_SCOPEREF_LIVE, TAIL_SCOPE, TAIL_SCOPE_CHUNK, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_scope_extent_open_try,
+    sift_f2s3_tail_mf_scopes_try, sift_f2s3_tail_scope_extent_open_try,
     sift_f2s3_tail_scope_root_read_try, sift_f2s3_tail_xform_root_try,
 };
 use crate::f2::consts::{SEC_SCOPE_ROOT, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftPart;
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::common::{err_from_buf, pg_mcxt_reset};
 use crate::f2::storage::compact::xform::ops::sift_f2_pg_xform_root_free;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::f2::storage::part::base::read::sift_part_section;
@@ -58,7 +58,7 @@ pub(super) unsafe fn add_scopes(
                 if (sref.flags & mask) == 0 || sref.header_blk == INVALID_BLOCK_NUMBER {
                     continue;
                 }
-                let old = sift_f2s3_chk_mcxt_switch(t.scan);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
                 let open_res =
                 (|| -> Result<(*mut CSiftPart, *mut Extent, usize, *const c_void), SiftError> {
                     let part =  part_open_try(rel, sref.header_blk, sref.meta_gen, 0)? ;
@@ -70,7 +70,7 @@ pub(super) unsafe fn add_scopes(
                     let root =  sift_part_section(part, SEC_SCOPE_ROOT) ;
                     Ok((part, ext, n, root.cast()))
                 })();
-                sift_f2s3_chk_mcxt_switch(old);
+                drop(_mcxt);
                 let (part, ext, n, root) = open_res?;
                 let pr = &*part;
                 let mut item = CTailItem {
@@ -95,7 +95,7 @@ pub(super) unsafe fn add_scopes(
                 }
                 if (sref.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
                     if !sift_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
-                        let old2 = sift_f2s3_chk_mcxt_switch(t.scan);
+                        let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
                         let mut paused = false;
                         let xres = (|| -> Result<(), SiftError> {
                             let mut rv: CSiftTransformRootView = FromZeros::new_zeroed();
@@ -146,14 +146,14 @@ pub(super) unsafe fn add_scopes(
                             }
                             Ok(())
                         })();
-                        sift_f2s3_chk_mcxt_switch(old2);
+                        drop(_mcxt2);
                         xres?;
                         if paused {
                             return Ok(());
                         }
                     }
                 } else if !root.is_null() {
-                    let old2 = sift_f2s3_chk_mcxt_switch(t.scan);
+                    let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
                     let (mut chunks_ptr, mut count) = (ptr::null_mut(), 0u32);
                     let st = sift_f2s3_tail_scope_root_read_try(
                         rel,
@@ -164,7 +164,6 @@ pub(super) unsafe fn add_scopes(
                         &mut eb,
                     );
                     if st != SiftStatus::Ok {
-                        sift_f2s3_chk_mcxt_switch(old2);
                         return Err(err_from_buf(st, &eb));
                     }
                     let nexts = pr.hdr.total_extents as usize;
@@ -190,18 +189,16 @@ pub(super) unsafe fn add_scopes(
                             &mut eb,
                         );
                         if st != SiftStatus::Ok {
-                            sift_f2s3_chk_mcxt_switch(old2);
                             return Err(err_from_buf(st, &eb));
                         }
-                        sift_f2s3_chk_mcxt_switch(tmp_cx);
+                        let tmp_guard = sift_pg_base::pg::PgMemCtx::from_raw(tmp_cx);
+                        let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
                         let at_limit = resuming && t.n == (*t.resume).limit;
                         let mut chunk = ptr::null_mut();
                         if !at_limit {
                             let st =
                                 sift_f2s3_tail_scope_extent_open_try(rel, ce, &mut chunk, &mut eb);
                             if st != SiftStatus::Ok {
-                                sift_f2s3_chk_mcxt_switch(old2);
-                                pg_mcxt_delete(tmp_cx);
                                 return Err(err_from_buf(st, &eb));
                             }
                         }
@@ -211,21 +208,12 @@ pub(super) unsafe fn add_scopes(
                         if !admit_holder(t, chunk, extra) {
                             (*t.resume).scope = i as i32;
                             (*t.resume).chunk = j + 1;
-                            sift_f2s3_chk_mcxt_switch(old2);
-                            pg_mcxt_delete(tmp_cx);
                             return Ok(());
                         }
                         let (cext, cn) = if resuming {
                             (ptr::null_mut(), 0)
                         } else {
-                            match part_blocks_try(chunk) {
-                                Ok(v) => v,
-                                Err(err) => {
-                                    sift_f2s3_chk_mcxt_switch(old2);
-                                    pg_mcxt_delete(tmp_cx);
-                                    return Err(err);
-                                }
-                            }
+                            part_blocks_try(chunk)?
                         };
                         let mut ci = item;
                         ci.generation = ce.chunk_gen;
@@ -234,11 +222,11 @@ pub(super) unsafe fn add_scopes(
                         ci.inline_extents = inline_extents_of(&*chunk);
                         let mv = movable_part(t, chunk);
                         let add_res = tail_add(rel, t, TAIL_SCOPE_CHUNK, ci, cext, cn, mv);
-                        sift_f2s3_chk_mcxt_switch(t.scan);
-                        pg_mcxt_delete(tmp_cx);
+                        drop(_tmp_mcxt);
+                        drop(tmp_guard);
                         add_res?;
                     }
-                    sift_f2s3_chk_mcxt_switch(old2);
+                    drop(_mcxt2);
                 }
                 if resuming {
                     (*t.resume).chunk = 0;

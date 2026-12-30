@@ -83,9 +83,7 @@ pub(crate) fn sift_host_preagg_is_parallel_worker() -> bool {
 pub unsafe fn sift_r3_chunk_ctx(p: *const c_void) -> *mut c_void {
     sift_pdl_chunk_context(p)
 }
-pub unsafe fn sift_r3_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    pg_call_val(|| mcxt_switch(cx))
-}
+pub use sift_pg_base::pg::mcxt_switch as sift_r3_memctx_switch;
 pub unsafe fn sift_r3_memctx_delete(cx: *mut sift_abi::HostMemCtx) {
     pg_call(|| mcxt_delete(cx));
 }

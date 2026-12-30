@@ -5,9 +5,7 @@ pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::abi::structs::CSiftPartSpec;
 use crate::f2::storage::common::{pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::mf_read_range;
-use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_alloc_in_try,
-};
+use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use crate::guard::{opt_slice, run_ffi};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -613,7 +611,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                     }
                     if sr.source == SIFT_STAGE_HEAP_REFS {
                         let mut row_b = [0u8; 160];
-                        let old = sift_f2s3_chk_mcxt_switch(sr.rowcxt);
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.rowcxt);
                         let res = rel_key_of(
                             sr.r,
                             f,
@@ -635,7 +633,7 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                                 false,
                             )
                         });
-                        sift_f2s3_chk_mcxt_switch(old);
+                        drop(_mcxt);
                         if let Err(e) = res {
                             pg_mcxt_reset(sr.rowcxt);
                             return Err(e);

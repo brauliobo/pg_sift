@@ -482,9 +482,6 @@ pub unsafe fn sift_f2a_allocset_create(
         Ok(())
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx => sift_pg_base::pg::mcxt::mcxt_switch(cx.cast()).cast();
-}
 #[inline]
 pub unsafe fn sift_f2a_gran_source_runs(
     src: *const crate::cube::abi::SiftScopeGranSourceC,

@@ -511,11 +511,11 @@ pub(crate) unsafe fn ts_scan_driver(
         if scan_cx.is_null() {
             return status_from_err(err);
         }
-        let old_cx = u_pg_mcxt_ctx(scan_cx, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
         let mut codes = ptr::null_mut();
         let mut st = crate::status_of(err, t_pg_genkeys_new(scan_cx, ast.spec, &mut codes));
         if st != SiftStatus::Ok {
-            u_pg_mcxt_ctx(old_cx, 2);
+            drop(_mcxt);
             MemoryContextDelete(scan_cx);
             return st;
         }
@@ -548,7 +548,7 @@ pub(crate) unsafe fn ts_scan_driver(
                 ),
             );
             if st != SiftStatus::Ok {
-                u_pg_mcxt_ctx(old_cx, 2);
+                drop(_mcxt);
                 MemoryContextDelete(scan_cx);
                 return st;
             }
@@ -563,7 +563,7 @@ pub(crate) unsafe fn ts_scan_driver(
             err,
         );
         if u_raw.is_null() {
-            u_pg_mcxt_ctx(old_cx, 2);
+            drop(_mcxt);
             MemoryContextDelete(scan_cx);
             return status_from_err(err);
         }
@@ -585,7 +585,7 @@ pub(crate) unsafe fn ts_scan_driver(
             ),
         );
         if st != SiftStatus::Ok {
-            u_pg_mcxt_ctx(old_cx, 2);
+            drop(_mcxt);
             MemoryContextDelete(scan_cx);
             return st;
         }
@@ -681,7 +681,7 @@ pub(crate) unsafe fn ts_scan_driver(
             }
         }
         sift_f2_unnest_close(u_raw.cast());
-        u_pg_mcxt_ctx(old_cx, 2);
+        drop(_mcxt);
         MemoryContextDelete(scan_cx);
         *ok_out = !*rejected_ptr;
         st

@@ -7,7 +7,7 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_STR, SIFT_CHINT_AUTO,
     SIFT_GRANULE_ROWS, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode, sift_fsst_train,
-    sift_r3_fsst_put_table_try, sift_r3_mcxt_current, sift_r3_mcxt_switch,
+    sift_r3_fsst_put_table_try, sift_r3_mcxt_current,
 };
 use crate::f2::storage::codec::p1::{
     CPartCodecs, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_DICT_SAMPLE_CAP, SIFT_ZSTD_L2_LEVEL,
@@ -380,9 +380,7 @@ fn part_codecs_train_impl(
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = super::wire::rb_ctx_create_named(old, c"sift part codecs")?;
-        {
-            let _ = sift_r3_mcxt_switch(cx);
-        }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CPartCodecs, SiftError> = (|| {
             let nc = (rows.ncols as usize).max(1);
             let pc_ptr: *mut CPartCodecs =
@@ -485,9 +483,7 @@ fn part_codecs_train_impl(
             }
             Ok(pc_ptr)
         })();
-        {
-            let _ = sift_r3_mcxt_switch(old);
-        }
+        drop(_mcxt);
         if res.is_err() {
             sift_r3_rb_ctx_delete(cx);
         }

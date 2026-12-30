@@ -36,7 +36,6 @@ use super::absorb::{
 };
 use super::ent_batch::sift_rs_f2b_member_mask;
 use super::hooks_exec2::sift_rs_f2b_absorb_fresh_rows;
-use super::pg_leaf::sift_pg_mcxt_switch;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::over::core::CSiftMeasMask;
@@ -546,7 +545,7 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
     unsafe {
         Phase::PartsMeta.visit();
         let pcx = sift_pg_mcxt_of(p_ptr);
-        let old = sift_pg_mcxt_switch(pcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let meta = &*meta_ptr;
         let mut a_raw: *mut u8 = ptr::null_mut();
         let mut rs: Result<(), sift_host::SiftError> = Ok(());
@@ -557,7 +556,7 @@ pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(
             )?;
             rs = sift_rs_f2a_scope_absorbed_read(&raw const meta.absorbed, a_raw.cast());
         }
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         rs?;
         let p = &mut *p_ptr;
         p.meta = meta_ptr;

@@ -24,7 +24,6 @@ pub(crate) unsafe fn rb_alloc_typed<T>(
     }
     Ok(p)
 }
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch;
 use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
 };
@@ -538,7 +537,7 @@ fn stage_row_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let rb = (*p).rb;
-        let old = sift_r3_mcxt_switch(rb_cx(rb));
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb_cx(rb));
         let have = rb_n(rb) > 0;
         if st_row_source(st) == SIFT_STAGE_HEAP_REFS && rb_ncols(rb) == 0 {
             {
@@ -585,7 +584,7 @@ fn stage_row_impl(
                 elem.cast(),
             )
         });
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         {
             let sm = st_sub_max_mut(st);

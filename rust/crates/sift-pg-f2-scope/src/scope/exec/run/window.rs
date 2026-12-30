@@ -633,8 +633,3 @@ pub unsafe fn apply_period_shift(
         sp.shift_time = piv.time;
     }
 }
-
-#[inline]
-pub unsafe fn switch_cx(cx: *mut sift_abi::HostMemCtx) -> *mut c_void {
-    unsafe { crate::host::pg_mcxt_switch(cx).cast() }
-}

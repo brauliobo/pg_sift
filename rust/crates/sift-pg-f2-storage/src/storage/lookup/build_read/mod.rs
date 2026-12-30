@@ -75,7 +75,6 @@ use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_preagg_v2_stage_granules,
 };
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
-pub(super) use crate::host::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_host_lookup_begin_open;
 use crate::host::{
     SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, SiftPreaggPlan, SiftRows,
@@ -244,7 +243,7 @@ pub unsafe extern "C" fn sift_derived_list_begin(
             sift_f2c_current_mem_ctx(),
             c"sift derived list build".as_ptr(),
         );
-        let old = MemoryContextSwitchTo(cx.cast());
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut owns_cache = false;
         let mut schema = ptr::null();
         let mut row_card = ptr::null_mut();
@@ -261,14 +260,14 @@ pub unsafe extern "C" fn sift_derived_list_begin(
             &mut row_card,
         );
         if cache.is_null() {
-            MemoryContextSwitchTo(old);
+            drop(_mcxt_old);
             MemoryContextDelete(cx.cast());
             return ptr::null_mut();
         }
         let b = init_build_struct(cx.cast(), cache, owns_cache, schema.cast(), ncols);
         (*b).decl = decl.cast();
         (*b).row_card = row_card;
-        MemoryContextSwitchTo(old);
+        drop(_mcxt_old);
         b
     }
 }
@@ -287,7 +286,7 @@ pub unsafe fn sift_derived_list_begin_on_view(
             sift_f2c_current_mem_ctx(),
             c"sift derived list build".as_ptr(),
         );
-        let old = MemoryContextSwitchTo(cx.cast());
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut owns_cache = false;
         let mut schema = ptr::null();
         let cache = sift_host_lookup_begin_open(
@@ -299,16 +298,16 @@ pub unsafe fn sift_derived_list_begin_on_view(
             &mut schema,
         );
         if cache.is_null() {
-            MemoryContextSwitchTo(old);
+            drop(_mcxt_old);
             MemoryContextDelete(cx.cast());
             sift_host_lookup_unavailable_cache(source);
         }
         let b = init_build_struct(cx.cast(), cache, owns_cache, schema.cast(), ncols);
-        MemoryContextSwitchTo(old);
+        drop(_mcxt_old);
         if track_granules {
             (*b).deps_writer = sift_deps_writer_begin(ng, &raw const (*b).h, cap);
         }
-        let old2 = MemoryContextSwitchTo(cx.cast());
+        let _mcxt_old2 = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut definition = *plan;
         definition.ncols += c_int::from((*b).h.n_out);
         (*b).explicit_plan = true;
@@ -337,7 +336,7 @@ pub unsafe fn sift_derived_list_begin_on_view(
         };
         (*b).pa = sift_preagg_v2_begin(&definition, ng, &raw mut (*b).budget);
         sift_preagg_v2_stage_granules((*b).pa);
-        MemoryContextSwitchTo(old2);
+        drop(_mcxt_old2);
         b
     }
 }
@@ -361,10 +360,10 @@ pub unsafe fn sift_derived_list_use_cubes(b: *mut SiftDerivedListBuild, pp: *con
                 (*b).ncols,
             );
         }
-        let old = MemoryContextSwitchTo((*b).cx);
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch((*b).cx);
         (*b).budget.slack = DERIVED_ROW_SLACK;
         (*b).pa = sift_preagg_v2_begin(&plan, 1, &raw mut (*b).budget);
-        MemoryContextSwitchTo(old);
+        drop(_mcxt_old);
     }
 }
 pub(super) unsafe fn mark_dependent(b: *mut SiftDerivedListBuild, g: u32) {
@@ -613,7 +612,7 @@ unsafe fn remap_note_ref_cb(
 ) {
     unsafe {
         let c = &*arg.cast::<RemapRefCtx>();
-        let old = MemoryContextSwitchTo((*c.b).granule);
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch((*c.b).granule);
         let key = CDerivedLookupKey {
             attribute: p0,
             keys: [p1, p2],
@@ -648,7 +647,7 @@ unsafe fn remap_note_ref_cb(
             };
             remember_ref(c.b, slot, c.refs, fk, &key, eptr);
         }
-        MemoryContextSwitchTo(old);
+        drop(_mcxt_old);
     }
 }
 pub unsafe fn sift_derived_list_remap_granule(
@@ -672,7 +671,7 @@ pub unsafe fn sift_derived_list_remap_granule(
                 true,
             );
         }
-        let old = MemoryContextSwitchTo((*b).granule);
+        let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch((*b).granule);
         let mut refs = LookupRefs::new_zeroed();
         if !(*b).deps_writer.is_null() {
             refs_init(&mut refs, (*b).granule);
@@ -703,7 +702,7 @@ pub unsafe fn sift_derived_list_remap_granule(
                 mark_dependent(b, slot);
             }
         }
-        MemoryContextSwitchTo(old);
+        drop(_mcxt_old);
         MemoryContextReset((*b).granule);
         sift_host_lookup_cache_reset_scratch((*b).cache);
         ok

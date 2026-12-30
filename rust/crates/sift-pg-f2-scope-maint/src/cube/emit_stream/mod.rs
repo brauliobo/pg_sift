@@ -13,10 +13,10 @@ use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeNewestC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSecEntryC,
     SiftScopeSectionC, SiftScopeTopKBlock64C, SiftScopeTopKBlockC, SiftScopeWriteC,
     SiftScopeYearCellC, SiftTopKHeapC, StringInfoDataC, sift_f2a_allocset_exact_create,
-    sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch,
-    sift_f2a_scope_write, sift_f2a_scope_write_flat_fn, sift_f2a_scope_write_pad,
-    sift_f2a_scpool_borrow_fn, sift_f2a_scpool_read_fn, sift_f2a_scpool_write_cb_fn,
-    sift_f2a_spill_stream_to_write, sift_f2a_temp_file_limit,
+    sift_f2a_bytes_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated, sift_f2a_scope_write,
+    sift_f2a_scope_write_flat_fn, sift_f2a_scope_write_pad, sift_f2a_scpool_borrow_fn,
+    sift_f2a_scpool_read_fn, sift_f2a_scpool_write_cb_fn, sift_f2a_spill_stream_to_write,
+    sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{

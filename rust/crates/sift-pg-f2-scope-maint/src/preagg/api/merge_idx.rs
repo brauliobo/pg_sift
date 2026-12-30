@@ -62,7 +62,6 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
     SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::{host_alloc_bytes, sift_part_section};
 use crate::preagg::derived::abi::{
@@ -350,7 +349,7 @@ pub unsafe fn sift_preagg_global_merge(
                 let mut rows = [0u64; RUN_CAP as usize];
                 let mut charge = (n as u64) * input_est;
                 sift_host_preagg_check_interrupts();
-                MemoryContextSwitchTo(batch.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch.cast());
                 sift_host_preagg_mem_commit(batch.cast(), charge);
                 for i in 0..(n as usize) {
                     let mut item = SiftDerivedRecord::default();
@@ -424,7 +423,7 @@ pub unsafe fn sift_preagg_global_merge(
                         largest = delta;
                     }
                 }
-                MemoryContextSwitchTo(outer.cast());
+                drop(_mcxt);
                 MemoryContextReset(batch.cast());
                 if !ok {
                     break;

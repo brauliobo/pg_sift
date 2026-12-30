@@ -9,7 +9,7 @@ use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_parts::{new_gen_inner, read_parts_vec};
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::du::{
     DeleteMetadata, WriteDeletes, alloc_small_cx, maint_step_can_write_est, mf_find_entry_inner,
     part_change_lock_res, part_change_unlock, res_to_status, reset_mcxt,
@@ -440,9 +440,7 @@ unsafe fn dv_fold_prepare(
     stamp: CChainStamp,
 ) -> Result<DvFold, SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_current();
-
-        sift_r3_mcxt_switch(scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let res = (|| -> Result<DvFold, SiftError> {
             let part = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_part_open_desc(rel, d, part_id as u32, output, eb)
@@ -485,7 +483,7 @@ unsafe fn dv_fold_prepare(
                 return Err(e);
             }
 
-            sift_r3_mcxt_switch(held);
+            let _held_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(held);
             let mut len: u32 = 0;
             let mut bytes = ptr::null_mut();
             let fin_res = sift_r3_dvb_finish(builder, &mut len, &mut bytes);
@@ -504,7 +502,7 @@ unsafe fn dv_fold_prepare(
             })
         })();
 
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }

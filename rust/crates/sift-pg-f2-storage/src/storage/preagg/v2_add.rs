@@ -11,11 +11,11 @@ use crate::f2::storage::preagg::v2_stage::{
     sift_preagg_build_fits, stage_run_impl,
 };
 use crate::f2::storage::preagg::v2_wire::align8;
+use crate::host::sift_f2c_limit_preagg_off_max;
 use crate::host::sift_preagg_v2_cube_granule;
 use crate::host::{
     SiftColIn, SiftDictEnc, SiftPreaggSketchRef, SiftPreaggSketchSpec, sift_preagg_distinct_remap,
 };
-use crate::host::{sift_f2c_limit_preagg_off_max, sift_r3_memctx_switch};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -216,7 +216,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
         let mut used_all = 32u64 + (nc as u64) * (152 + dir_bytes) + bld.dist.len;
         let mut all = true;
         build_seal_impl(bld, g)?;
-        let old = sift_r3_memctx_switch(bld.gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.gcx);
         let res = (|| -> Result<(), SiftError> {
             budget_add_granule(
                 &mut *bld.budget,
@@ -391,7 +391,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                         }
                     }
                     {
-                        let _ = sift_r3_memctx_switch(bld.cx);
+                        let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.cx);
                         if cells.len > 0 {
                             let _ = part_buf_append(
                                 &mut bld.cells[k],
@@ -404,7 +404,6 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                                 sift_pg_base::guard::opt_slice(dist.data, dist.len as usize),
                             );
                         }
-                        let _ = sift_r3_memctx_switch(bld.gcx);
                     }
                     bld.ncells[k] += ncells;
                     budget_use(&mut *bld.budget, exempt, elements, cells.len + dist.len);
@@ -416,9 +415,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
             }
             Ok(())
         })();
-        {
-            let _ = sift_r3_memctx_switch(old);
-        }
+        drop(_mcxt);
         res?;
         for k in 0..nc {
             bld.first[k].add((g + 1) as usize).write(bld.ncells[k]);

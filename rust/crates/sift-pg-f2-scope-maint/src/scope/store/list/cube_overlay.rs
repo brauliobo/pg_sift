@@ -16,9 +16,7 @@ use crate::scope::store::list::cube_overlay_scan::{
     finish_overlay_builder, replacement_touches_list_cube,
 };
 use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_detect;
-use crate::scope::store::pg_leaf::{
-    sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use crate::scope::store::slot_abi::{
     CScopeRowSetFull, sift_pg_w5a_href_rows, sift_pg_w5a_l0_slab_read, sift_pg_w5a_rowbuf_free,
     sift_pg_w5a_rowbuf_new,
@@ -369,7 +367,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                         break;
                     }
                     let sref = &*af.cslabs.add(cidx as usize);
-                    let old = sift_pg_mcxt_switch(gcx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                     let step_ok = (|| -> bool {
                         let mut rb = ptr::null_mut();
                         if sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb).is_err() || rb.is_null()
@@ -446,7 +444,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                         let _ = sift_pg_w5a_rowbuf_free(rb);
                         inner_ok
                     })();
-                    let _ = sift_pg_mcxt_switch(old);
+                    drop(_mcxt);
                     sift_pg_base::pg::mcxt::pg_mcxt_reset(gcx.cast());
                     if !step_ok {
                         ok = false;

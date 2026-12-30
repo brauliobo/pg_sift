@@ -181,17 +181,13 @@ pub fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(rel: *mut HostRel, ini
 }
 #[derive(Debug)]
 pub struct McxtRestoreGuard {
-    old: *mut HostMemCtx,
+    _guard: sift_pg_base::pg::PgMcxtGuard,
 }
 impl McxtRestoreGuard {
     pub unsafe fn switch_to(cx: *mut HostMemCtx) -> Self {
-        let old = unsafe { sift_cd_pg_mcxt_op(2, cx) };
-        Self { old }
-    }
-}
-impl Drop for McxtRestoreGuard {
-    fn drop(&mut self) {
-        unsafe { sift_cd_pg_mcxt_op(2, self.old) };
+        Self {
+            _guard: unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) },
+        }
     }
 }
 #[inline]

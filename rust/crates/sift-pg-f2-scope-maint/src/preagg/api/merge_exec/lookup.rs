@@ -149,7 +149,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             if gs == SIFT_MLU_DIRTY {
                 let mut selected = ptr::null();
                 let mut nrows = c_int::from((*gd).nrows);
-                MemoryContextSwitchTo(gran_cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
                 let sncols = (*(*base).store).spec.ncols as usize;
                 let cols =
                     host_alloc_bytes(sncols.max(1) * size_of::<crate::shared::CColIn>(), false);
@@ -181,7 +181,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                     sift_derived_list_skip_granule(lookup, g);
                     complete = false;
                 }
-                MemoryContextSwitchTo(outer.cast());
+                drop(_mcxt);
                 MemoryContextReset(gran_cx);
                 (*build).granules_read += 1;
                 (*build).base_rows_rescanned += u64::from((*gd).nrows);

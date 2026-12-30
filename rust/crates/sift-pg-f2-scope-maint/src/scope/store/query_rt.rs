@@ -3,9 +3,7 @@ use super::caches::{CSiftScopeSpan, sift_rs_f2b_tid_granules};
 use super::map_cells::{
     CMapDispatch, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_granule_cells,
 };
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create, sift_pg_mcxt_switch,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
 use super::structs::{CScopeDv, CScopeHandle, CScopeParts, CScopeRowSet, CScopeSlot};
 use crate::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
 use crate::f2::cube::abi::{
@@ -377,7 +375,7 @@ pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
         return Ok(());
     }
     let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
-    let old = unsafe { sift_pg_mcxt_switch(pcx) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
     let mut ok = false;
     let st = unsafe {
         (|| {
@@ -392,7 +390,7 @@ pub(crate) unsafe fn sift_f2b_hook_px_build_granules(
             )
         })()
     };
-    let _ = unsafe { sift_pg_mcxt_switch(old) };
+    drop(_mcxt);
     st
 }
 pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
@@ -457,9 +455,9 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
         };
         k.span = *sp;
         let pcx = sift_pg_mcxt_of(p_ptr);
-        let old = sift_pg_mcxt_switch(pcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let st = sift_pg_over_read_mask(p_ptr, sp, &mut k.mask);
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         if st.is_ok() {
             *out = (&raw const k.mask).cast();
         }
@@ -618,11 +616,11 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
         let (mut slot, mut g) = (ptr::null_mut(), 0u32);
         sift_pg_over_slot_of(p_ptr, (**ord).gidx, &mut slot, &mut g)?;
         crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(cx, err))?;
-        let old = sift_pg_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let st = {
             sift_rs_f2b_granule_cells(p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx)
         };
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         st
     }
 }

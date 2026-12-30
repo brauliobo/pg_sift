@@ -22,7 +22,7 @@ use crate::scope::store::dims::rt::{
 };
 use crate::scope::store::list::meas_rt::CScopeRows;
 use crate::scope::store::map_cells::{CSiftGranuleDict, CSiftStrCell};
-use crate::scope::store::pg_leaf::{sift_pg_invariant_fail, sift_pg_mcxt_switch};
+use crate::scope::store::pg_leaf::sift_pg_invariant_fail;
 use crate::scope::store::state::sift_rs_f2b_list_elem_offsets;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use core::ffi::c_char;
@@ -107,7 +107,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
         let p = &mut *p_ptr;
         if p.dim_plan.is_null() && !p.meta.is_null() {
             let cx = sift_pg_mcxt_of(p_ptr);
-            let prev = sift_pg_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut plan_ptr: *mut CSiftScopeDimPlan = ptr::null_mut();
             {
                 crate::pg_try_fn(p.rel, || {
@@ -176,7 +176,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                     plan_ptr = pl;
                     Ok(())
                 });
-                let _ = sift_pg_mcxt_switch(prev);
+                drop(_mcxt);
             }
             p.dim_plan = plan_ptr.cast();
         }

@@ -184,4 +184,3 @@ read!(sift_pdl_pg_f2_granule_rows() -> u64);
 read!(sift_pdl_pg_preagg_decl_disabled(p0: *const c_char) -> u64);
 read!(sift_pdl_pg_catmemo_valid(u0: u64) -> u64);
 pg_read_fn!(sift_pdl_pg_list_member_oid(p0: *mut c_void, u0: u64) -> u64 => u64::from(pge::list_member_oid(p0.cast(), u0 as u32)));
-pg_read_fn!(sift_pdl_pg_memory_context_switch_to(p0: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx => sift_pg_base::pg::mcxt::mcxt_switch(p0));

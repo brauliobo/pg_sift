@@ -6,7 +6,7 @@ unsafe fn stream_topk_key(
     out_root: &mut SiftScopeL2RootC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = sift_f2a_mcxt_switch(s.mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.mcxt);
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if s.shard_mode || s.raw_topk {
             if (rec.root.flags & SIFT_L2_HAS_TOPK) != 0 {
@@ -35,7 +35,7 @@ unsafe fn stream_topk_key(
                 out_root.topk_off = off as u32;
                 out_root.reserved0 = (off >> 32) as u32;
             }
-            sift_f2a_mcxt_switch(old);
+            drop(_mcxt);
             return status;
         }
         if s.topk_blk_keys == SIFT_SCOPE_KEY_BLOCK {
@@ -49,7 +49,7 @@ unsafe fn stream_topk_key(
             out_root.reserved0 = (off >> 32) as u32;
         }
         s.topk_blk_keys += 1;
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         status
     }
 }

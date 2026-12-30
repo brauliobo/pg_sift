@@ -1,6 +1,6 @@
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CGranuleDesc;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::bs_allocset_create;
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::granule::part::write_abi::{
@@ -81,7 +81,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                 return Err(e);
             }
         };
-        sift_r3_mcxt_switch(scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let mut dsec;
         let (mut tmp_part, mut has_dicts) = (ptr::null_mut(), false);
         if let Some(ds) = dicts_sec
@@ -90,7 +90,7 @@ pub(crate) fn dyn_part_build_sec_impl(
             let tp = match scope_alloc(SIZEOF_SIFT_PART, true) {
                 Ok(p) => p,
                 Err(e) => {
-                    sift_r3_mcxt_switch(old);
+                    drop(_mcxt);
                     sift_r3_rb_ctx_delete(scratch);
                     return Err(e);
                 }
@@ -147,7 +147,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                         if gbuf.len() < dlen as usize {
                             gbuf.resize(dlen as usize, 0);
                         }
-                        sift_r3_mcxt_switch(old);
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
                         let res = sift_r3_pf_call_fill_try(
                             fill,
                             gran_sec.fill_arg,
@@ -155,7 +155,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                             dlen as u64,
                             gbuf.as_mut_ptr().cast(),
                         );
-                        sift_r3_mcxt_switch(scratch);
+                        drop(_old_mcxt);
                         res?;
                         gbuf.as_ptr().cast()
                     } else {
@@ -191,7 +191,7 @@ pub(crate) fn dyn_part_build_sec_impl(
             sift_r3_dyn_builder_free(b);
             loop_res
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         sift_r3_rb_ctx_delete(scratch);
         res?;
         if wire.is_null() || wire_len == 0 {

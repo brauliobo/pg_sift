@@ -28,7 +28,7 @@ unsafe fn run_write(
     sp: &SiftBuildSpecSnapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = sift_f2a_mcxt_switch(v.acc_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.acc_cx);
         let mut flush_cx = ptr::null_mut();
         let st = sift_f2a_allocset_exact_create(
             v.acc_cx,
@@ -36,7 +36,6 @@ unsafe fn run_write(
             &mut flush_cx,
         );
         if !st.is_ok() {
-            sift_f2a_mcxt_switch(old);
             return st;
         }
         let pool = raw_pool_at(v, *v.raw_at);
@@ -62,7 +61,7 @@ unsafe fn run_write(
             while n < nnodes && (*(*v.nodes_ptr).add(n)).pm_ord == k_ord {
                 n += 1;
             }
-            sift_f2a_mcxt_switch(flush_cx);
+            let _flush_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(flush_cx);
             let mut extra = NodeRecC::default();
             let mut has_extra = false;
             if (*k).nrefs > 0 {
@@ -124,7 +123,6 @@ unsafe fn run_write(
                 break;
             }
         }
-        sift_f2a_mcxt_switch(v.acc_cx);
         sift_f2a_mcxt_delete(flush_cx);
         if status.is_ok() && n != nnodes {
             status = Err(crate::err_of(
@@ -147,7 +145,7 @@ unsafe fn run_write(
             *v.nruns += 1;
             *v.stats_core.add(ST_RUNS) += 1;
         }
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         status
     }
 }
@@ -331,7 +329,7 @@ unsafe fn runs_merge_level(
                         c.heap.replace_root(c.head[i].ord, i);
                     }
                 } else {
-                    let old_cx = sift_f2a_mcxt_switch(merge_cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(merge_cx);
                     let mut k: *mut KeyAccC = ptr::null_mut();
                     nodes.clear();
                     while status.is_ok() {
@@ -396,7 +394,7 @@ unsafe fn runs_merge_level(
                     if status.is_ok() && !k.is_null() && ((*k).narrivals > 0 || !nodes.is_empty()) {
                         status = emit_merged_key(v, next, k, &nodes, &mut rec);
                     }
-                    sift_f2a_mcxt_switch(old_cx);
+                    drop(_mcxt);
                     sift_f2a_mcxt_reset(merge_cx);
                 }
             }

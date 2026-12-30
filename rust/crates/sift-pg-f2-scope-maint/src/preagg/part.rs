@@ -3,9 +3,7 @@ use crate::consts::SIFT_PAG_WIRE_SOA;
 use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 use crate::f2::preagg::common::{SIFT_DERIVED_LIST_REFS, SIFT_DERIVED_LOOKUP_REFS};
 use crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx;
-pub(crate) use crate::f2::preagg::pdl::preagg::{
-    sift_host_f25_write_allowed, sift_host_stat_add, sift_r3_memctx_switch,
-};
+pub(crate) use crate::f2::preagg::pdl::preagg::{sift_host_f25_write_allowed, sift_host_stat_add};
 use crate::host::{
     cd_att_bit, col_kind, patch_next, sift_col_delta_find_row, sift_host_alloc_huge,
     sift_host_realloc_huge, wire_layout_buf,
@@ -26,12 +24,9 @@ use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
+pub use sift_pg_base::pg::mcxt_switch as pg_memctx_switch;
 unsafe extern "C" {
     pub(crate) fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool;
-}
-#[inline]
-pub unsafe fn pg_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    unsafe { sift_r3_memctx_switch(cx) }
 }
 #[inline]
 pub(crate) unsafe fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {

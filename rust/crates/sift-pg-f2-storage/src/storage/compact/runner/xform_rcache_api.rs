@@ -1,7 +1,7 @@
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create,
-    sift_f2d_mcxt_delete, sift_f2d_mcxt_switch, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
+    sift_f2d_mcxt_delete, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_rs_call_out};
 use crate::f2::storage::compact::xform::root_cache::{
@@ -170,9 +170,9 @@ where
         if cx.is_null() {
             return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
         }
-        sift_f2d_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = f(caller);
-        sift_f2d_mcxt_switch(caller);
+        drop(_mcxt);
         sift_f2d_mcxt_delete(cx);
         res
     }
@@ -496,7 +496,7 @@ pub(crate) unsafe fn read_root_try(
             let part = open_part_try(rel, sref.header_blk, sref.meta_gen)?;
             let (raw, len) = read_sec_raw_try(rel, part, SEC_TRANSFORM_EVENT)?;
             let (ext, next) = part_blocks_raw_try(part)?;
-            sift_f2d_mcxt_switch(caller);
+            let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
             note_root_read();
             rcache_install_try(
                 rel,

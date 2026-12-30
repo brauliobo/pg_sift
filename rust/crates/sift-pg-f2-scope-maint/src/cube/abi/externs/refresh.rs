@@ -256,9 +256,9 @@ pub unsafe fn sift_f2a_bld_alloc_build(
             &mut cx,
         )?;
         let out_cx = crate::host::pg_mcxt_parent(cx);
-        let old = sift_f2a_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let b = palloc(core::mem::size_of::<RustScopeBuild>(), true).cast::<RustScopeBuild>();
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         if b.is_null() {
             return Err(crate::err_of(
                 SiftStatus::ErrOom,

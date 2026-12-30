@@ -242,7 +242,6 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     st
 }
 struct TempCxGuard {
-    old: *mut HostMemCtx,
     cx: *mut HostMemCtx,
 }
 impl TempCxGuard {
@@ -262,13 +261,12 @@ impl TempCxGuard {
         if cx.is_null() {
             return Err(SiftStatus::ErrOom);
         }
-        Ok(Self { old, cx })
+        Ok(Self { cx })
     }
 }
 impl Drop for TempCxGuard {
     fn drop(&mut self) {
         unsafe {
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(self.old);
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(self.cx);
         }
     }
@@ -284,7 +282,7 @@ pub unsafe fn sift_f2d_check_l0_try(
             Ok(g) => g,
             Err(st) => return st,
         };
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx);
+        let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
         let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
         let st = crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
             rel,
@@ -361,7 +359,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: &mut SiftErrBuf
             Ok(g) => g,
             Err(st) => return st,
         };
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx);
+        let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cx);
         let mut refs = ptr::null_mut();
         let mut n = 0;
         let st = crate::guard::run_ffi(err, || {
@@ -382,7 +380,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: &mut SiftErrBuf
             {
                 continue;
             }
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(part_cx.cx);
+            let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cx);
             let mut part = ptr::null_mut();
             let st = crate::f2::storage::part::base::sift_r3_part_open(
                 rel,
@@ -409,7 +407,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: &mut SiftErrBuf
             } else {
                 crate::host::sift_rs_f2b_ctree_verify(rel, part, err)
             });
-            crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx.cx);
+            drop(_part_mcxt);
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(part_cx.cx);
         }
         SiftStatus::Ok

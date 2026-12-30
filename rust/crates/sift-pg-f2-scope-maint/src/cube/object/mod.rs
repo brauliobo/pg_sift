@@ -24,11 +24,10 @@ use crate::f2::cube::abi::{
     SiftScopeTopKDescC, SiftScopeTopKEntryWideC, SiftScopeTrailerC, SiftScopeYearCellC,
     sift_f2a_base_bins_read, sift_f2a_bytes_read, sift_f2a_bytes_view, sift_f2a_call_void_cb,
     sift_f2a_colz_require_lz4, sift_f2a_l2_month_dir_off, sift_f2a_list_meas_read,
-    sift_f2a_map_meas_read, sift_f2a_mcxt_delete, sift_f2a_mcxt_switch, sift_f2a_member_hash,
-    sift_f2a_mpost_check, sift_f2a_pck2_check, sift_f2a_scope_key_cube_mask,
-    sift_f2a_scope_key_year_cube_mask, sift_f2a_scope_node_cube_needs,
-    sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn, sift_f2a_v3_key_cube_needs,
-    sift_f2a_v3_key_year_cube,
+    sift_f2a_map_meas_read, sift_f2a_mcxt_delete, sift_f2a_member_hash, sift_f2a_mpost_check,
+    sift_f2a_pck2_check, sift_f2a_scope_key_cube_mask, sift_f2a_scope_key_year_cube_mask,
+    sift_f2a_scope_node_cube_needs, sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn,
+    sift_f2a_v3_key_cube_needs, sift_f2a_v3_key_year_cube,
 };
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_ext, sift_rs_f2a_scube_read_needs};

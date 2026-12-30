@@ -4,7 +4,7 @@ use crate::c::{
 };
 use crate::f2::cube::abi::{
     SIFT_GRANULE_ROWS, SiftMemberRunC, SiftMembershipC, SiftMembershipsC,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch, sift_f2a_phase_visit_member,
+    sift_f2a_mcxt_mem_allocated, sift_f2a_phase_visit_member,
 };
 use crate::f2::cube::{palloc_in, pfree, set_err};
 use core::mem::size_of;
@@ -31,9 +31,9 @@ unsafe fn member_file(
     out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
-        let old = sift_f2a_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let st = sift_host_buffile_create_temp(false, out, err);
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         st
     })
 }

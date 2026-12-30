@@ -51,7 +51,6 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_dir_offset,
 };
 use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{host_alloc_bytes, sift_horizon_read_unguard};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
@@ -149,7 +148,8 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             sift_host_derived_check_interrupts();
             let i = *reps.add(k as usize);
             let r = &*ledger.records.add(i as usize);
-            let saved = MemoryContextSwitchTo(part_cx.cast());
+            let saved = sift_pg_base::pg::mcxt_current();
+            let _mcxt_saved = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
             let (mut part_ng, mut part_nrows, mut has_dv_sec) = (0u32, 0u64, false);
             let part = sift_host_derived_check_part_open(
                 index,
@@ -235,7 +235,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                         }
                         if dv_base_matches {
                             if !bp_loaded {
-                                let old_cx = MemoryContextSwitchTo(saved);
+                                let _mcxt_old_cx = sift_pg_base::pg::PgMcxtGuard::switch(saved);
                                 bp_gens = host_alloc_bytes(
                                     (ledger.n.max(1) as usize) * size_of::<u64>(),
                                     false,
@@ -263,7 +263,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                     sift_test_check_base_walks += 1;
                                 }
                                 bp_loaded = true;
-                                MemoryContextSwitchTo(old_cx);
+                                drop(_mcxt_old_cx);
                             }
                             let mut match_idx: Option<usize> = None;
                             for j in 0..(bp_ngens as usize) {
@@ -333,7 +333,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                 sift_host_derived_check_scope_cow_part(index, part);
             }
             sift_host_derived_check_part_blocks(part);
-            MemoryContextSwitchTo(saved);
+            drop(_mcxt_saved);
             MemoryContextReset(part_cx.cast());
         }
         sift_host_free(reps);

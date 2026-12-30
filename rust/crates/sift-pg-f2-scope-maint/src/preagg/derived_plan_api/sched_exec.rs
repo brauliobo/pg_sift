@@ -23,7 +23,6 @@ use crate::f2::preagg::derived_ledger_api::{
     CDerivedOutput, record_granule_span, sift_derived_append,
 };
 use crate::f2::preagg::derived_run::sift_host_derived_progress_part_done;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::derived_par::{
     sift_bsort_begin_raw_ord, sift_host_sched_barrier_finish, sift_host_sched_barrier_lead,
     sift_host_sched_build_gate, sift_host_sched_claim_spool_create, sift_host_sched_phase_visit,
@@ -209,7 +208,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
         while i >= 0 {
             let claim = &mut (*w).claims[i as usize];
             let src = &raw const claim.source;
-            let old = MemoryContextSwitchTo((*p).cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p).cx);
             let mut out = CDerivedOutput::default();
             let mut b_storage = [0u64; 240]; // 1920 bytes = sizeof(SiftDerivedBuild)
             let b = b_storage.as_mut_ptr().cast::<SiftDerivedBuildPrefix>();
@@ -250,7 +249,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
             claim.records = sift_spool_export(out.records.cast());
             (*p).granules += u64::from(claim.end - claim.first);
             let _ = sift_mem_used((*p).mem.as_mut_ptr().cast());
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             MemoryContextReset((*p).cx);
             i = claim.next;
         }
@@ -340,7 +339,7 @@ unsafe fn assign_claim(
         let w = (*s).leader.window;
         if (*s).participants == 1 {
             let p = &raw mut (*s).leader;
-            let old = MemoryContextSwitchTo((*p).cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p).cx);
             (*(*s).build).mem = (*p).mem.as_mut_ptr().cast();
             sift_preagg_index_part(
                 (*p).heap,
@@ -353,7 +352,7 @@ unsafe fn assign_claim(
             (*(*s).build).mem = ptr::null_mut();
             (*s).claimed += u64::from(end);
             (*p).granules += u64::from(end);
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             MemoryContextReset((*p).cx);
             part_done(&mut *(s), (*src).part.nrows);
             return;
@@ -493,7 +492,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                         (*s).scratch,
                         c"sift preagg part header".as_ptr(),
                     );
-                    let old = MemoryContextSwitchTo(header.cast());
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(header.cast());
                     let p = sift_part_open_desc(
                         rel,
                         (d as *const sift_pg_base::abi::sift_types::CSiftPartDesc).cast(),
@@ -501,7 +500,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                     )
                     .cast::<CPart>();
                     src.part.ngranules = (*p).hdr.ngranules;
-                    MemoryContextSwitchTo(old);
+                    drop(_mcxt);
                     MemoryContextDelete(header.cast());
                 }
                 let mut sort_key = 0u64;
@@ -620,13 +619,13 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
         (*s).vst.dispatch = true;
         (*s).vst.consumed = 0;
         if (*s).vst.split > 0 {
-            let old = MemoryContextSwitchTo((*s).scratch);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).scratch);
             let _ = crate::host::sift_manifest_walk_partitions(
                 mw.cast(),
                 sift_rs_derived_sched_visit_parts,
                 s.cast(),
             );
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
         }
         if (*w).n > 0 {
             flush_claims(s);

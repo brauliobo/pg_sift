@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
     err_from_buf, raw_slice, scope_alloc, scope_free, status_from_eb,
 };
@@ -80,8 +80,8 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
             if cx.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
-            let (old, ng, gdir) = (
-                sift_r3_mcxt_switch(cx),
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            let (ng, gdir) = (
                 (*pin.part().cast::<sift_pg_col::host::types::CSiftPart>())
                     .hdr
                     .ngranules as usize,
@@ -98,7 +98,7 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
                 scope_free(rows);
                 r
             })();
-            let _ = sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             match res {
                 Ok(p) => {
                     dv = p;
@@ -263,7 +263,7 @@ fn pin_dv_cov_clean(
         }
         if need_cov {
             let (st, eb, ok, slen) = {
-                let old = sift_r3_mcxt_switch(pin.cx().cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pin.cx().cast());
                 let (mut bits, mut nwords, mut slen, mut ok) = (ptr::null_mut(), 0u32, 0u32, false);
                 let mut eb = SiftErrBuf::default();
                 let st = sift_r3_dv_read_coverage(
@@ -275,7 +275,7 @@ fn pin_dv_cov_clean(
                     &mut ok,
                     &mut eb,
                 );
-                let _ = sift_r3_mcxt_switch(old);
+                drop(_mcxt);
                 if st == SiftStatus::Ok {
                     if !(*pin.dv_cov_bits()).is_null() {
                         scope_free(*pin.dv_cov_bits());

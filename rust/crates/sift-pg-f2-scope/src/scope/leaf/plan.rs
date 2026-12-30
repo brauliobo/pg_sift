@@ -1,7 +1,7 @@
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
-use crate::host::{pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch, sift_host_pg_mcxt_delete};
+use crate::host::{pg_mcxt_alloc, pg_mcxt_current, sift_host_pg_mcxt_delete};
 use crate::shared::SIFT_MEM_GEN_BLOCK;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -319,7 +319,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                 st = c1.call(err);
                 let cx: *mut HostMemCtx = c1.arg0.cast();
                 if st == SiftStatus::Ok {
-                    pg_mcxt_switch(cx);
+                    let mut mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
                     let mut c2 = leaf::primitives::MemAllocsetExactCreate::new(
                         cx.cast(),
                         (c"sift cover cursor".as_ptr().cast_mut()).cast(),
@@ -380,7 +380,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                         r.rows = sb.arg0.cast();
                     }
                     if st == SiftStatus::Ok {
-                        pg_mcxt_switch(scx);
+                        let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
                         let mut rm2 = leaf::custom_scan::F2SReadMembers::new(
                             (&raw mut r).cast(),
                             heap.cast(),
@@ -390,7 +390,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                             km.cast(),
                         );
                         st = rm2.call(err);
-                        pg_mcxt_switch(cx);
+                        drop(_scx_mcxt);
                         sift_host_pg_mcxt_delete(scx, ptr::null_mut());
                     }
                     if st == SiftStatus::Ok && r.total <= r.limit {
@@ -403,7 +403,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                             );
                             let _ = sw.call(err);
                         }
-                        pg_mcxt_switch(old);
+                        mcxt.take();
                         *nout = r.total as i32;
                         if r.total > 0 {
                             let buf = pg_mcxt_alloc(
@@ -448,7 +448,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     let memory = (&raw mut r.mem).cast();
                     leaf::primitives::MemUsed::new(memory).query();
                     leaf::primitives::MemEnd::new(memory).query();
-                    pg_mcxt_switch(old);
+                    mcxt.take();
                     sift_host_pg_mcxt_delete(cx, ptr::null_mut());
                 }
                 if !is_table {

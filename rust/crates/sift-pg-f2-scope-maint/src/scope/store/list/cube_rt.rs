@@ -26,7 +26,7 @@ use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
 use crate::scope::store::pg_leaf::{
-    sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_stringinfo_init,
+    sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_stringinfo_init,
     sift_pg_stringinfo_init_set,
 };
 use crate::scope::store::scan_rt::{
@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                     let ncols = usize::from((*part_ptr).hdr.ncols);
                     for gi in (g - s.base)..(lim - s.base) {
                         crate::call_host_ptr(|err| sift_host_check_interrupts(err))?;
-                        let old = sift_pg_mcxt_switch(gcx);
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         let gran_res = (|| -> Result<(), sift_host::SiftError> {
                             let mut want = vec![false; ncols.max(1)];
                             want[mp as usize] = true;
@@ -564,7 +564,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             }
                             Ok(())
                         })();
-                        let _ = sift_pg_mcxt_switch(old);
+                        drop(_mcxt);
                         sift_pg_base::pg::mcxt::pg_mcxt_reset(gcx.cast());
                         gran_res?;
                     }

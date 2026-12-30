@@ -7,7 +7,6 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_u64set_add_seen, sift_host_derived_u64set_free,
     sift_host_derived_u64set_new_retain,
 };
-pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_too_many_parts;
 use sift_pg_base::pg::frame::global as pg_global;
 pub mod chain_io;
@@ -320,11 +319,13 @@ pub(super) unsafe fn append_record(
             dir::derived_output_put(out, rec);
         } else {
             if l.n == (*build).capacity {
-                let old = MemoryContextSwitchTo(sift_host_derived_build_guard_cx(build.cast()));
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
+                    sift_host_derived_build_guard_cx(build.cast()),
+                );
                 let cap = ((*build).capacity * 2).max(16).min(max_records);
                 l.records = sift_host_derived_repalloc_records(l.records, cap);
                 (*build).capacity = cap;
-                MemoryContextSwitchTo(old);
+                drop(_mcxt);
             }
             if l.header.link_mode != SIFT_DERIVED_GRANULE_LINKS
                 && l.n > 0

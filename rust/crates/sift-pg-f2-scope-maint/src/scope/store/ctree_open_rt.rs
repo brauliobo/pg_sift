@@ -3,8 +3,8 @@ use super::ctree_flip::{sift_rs_f2b_ctree_populate_reader, sift_rs_f2b_ctree_val
 use super::pack_open::sift_rs_f2b_ctree_open;
 use super::pg_leaf::{
     sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
-    sift_pg_corrupt, sift_pg_mcxt_switch, sift_pg_part_open, sift_pg_part_section,
-    sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
+    sift_pg_corrupt, sift_pg_part_open, sift_pg_part_section, sift_pg_part_set_read_page_if_unset,
+    sift_pg_rel_locator_hash,
 };
 use crate::c::sift_host_free;
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
                 Ok(c) => c,
                 Err(st) => return st,
             };
-            let old = sift_pg_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut ok = false;
             let is_dj = !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null();
             let st = if is_dj {
@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
                     sift_rs_f2b_ctree_open(rel, part, m.cast(), flags, &mut ok),
                 )
             };
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             if st != SiftStatus::Ok {
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                 return st;

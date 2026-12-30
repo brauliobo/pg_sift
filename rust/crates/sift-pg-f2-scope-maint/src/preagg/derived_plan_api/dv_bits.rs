@@ -18,8 +18,8 @@ use super::super::derived_ledger_api::{
     sift_derived_next_record, sift_derived_record,
 };
 use super::{
-    MemoryContextDelete, MemoryContextSwitchTo, sift_f2c_current_mem_ctx,
-    sift_host_derived_base_rel, sift_mem_allocset_create,
+    MemoryContextDelete, sift_f2c_current_mem_ctx, sift_host_derived_base_rel,
+    sift_mem_allocset_create,
 };
 use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD};
 use crate::f2::preagg::common::{
@@ -88,7 +88,7 @@ pub(super) unsafe fn check_part_lineage(
         let base_rel = sift_host_derived_base_rel(base.cast());
         let old = sift_f2c_current_mem_ctx().cast::<u8>();
         let tmp = sift_mem_allocset_create(old.cast(), c"sift derived plan lineage".as_ptr());
-        MemoryContextSwitchTo(tmp.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
         let mut lin = CSiftCompactLineageView::default();
         let mut has = sift_compact_lineage_read_desc(
             base_rel.cast(),
@@ -170,7 +170,7 @@ pub(super) unsafe fn check_part_lineage(
         } else {
             None
         };
-        MemoryContextSwitchTo(old.cast());
+        drop(_mcxt);
         MemoryContextDelete(tmp.cast());
         payload_bytes
     }

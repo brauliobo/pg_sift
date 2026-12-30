@@ -20,7 +20,7 @@ pub(super) use super::ops_api::{
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{
     sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_col_meta_read_tail,
-    sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_read_sec_bytes,
+    sift_pg_mcxt_create, sift_pg_part_read_sec_bytes,
 };
 pub(super) use super::scan_storage::{sift_f2s_cursor_source, sift_f2s_release_made_quiet};
 pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;

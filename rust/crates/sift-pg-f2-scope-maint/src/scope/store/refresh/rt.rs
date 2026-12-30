@@ -23,8 +23,7 @@ pub(crate) use crate::scope::store::pg::{
 #[cfg(feature = "testing")]
 use crate::scope::store::pg_leaf::sift_pg_debug1;
 use crate::scope::store::pg_leaf::{
-    create_temp_mcxt, enter_temp_mcxt, sift_host_current_mcxt, sift_pg_mcxt_switch,
-    sift_pg_part_open_desc,
+    create_temp_mcxt, enter_temp_mcxt, sift_host_current_mcxt, sift_pg_part_open_desc,
 };
 use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_f2s_due};
 use crate::scope::store::refresh::parts::{sift_f2s_v3_plan_diff_free, sift_rs_f2b_v3_plan_diff};
@@ -275,7 +274,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
         let mut snap = ptr::null_mut();
         let rs = sift_pg_register_latest_snap(&mut snap);
         if rs.is_err() {
-            let _ = sift_pg_mcxt_switch(old.cast());
+            drop(old);
             sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
             return rs;
         }
@@ -284,7 +283,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
             if !snap.is_null() {
                 sift_pg_snap_unregister(snap);
             }
-            let _ = sift_pg_mcxt_switch(old.cast());
+            drop(old);
             sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
             return rs;
         }
@@ -337,7 +336,7 @@ pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
             sift_pg_snap_unregister(snap);
         }
         sift_pg_horizon_vac_end(rel);
-        let _ = sift_pg_mcxt_switch(old.cast());
+        drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
         status?;
         if due != SIFT_SCOPE_FRESH {
@@ -372,7 +371,7 @@ pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
                 *nr = p.hdr.nrows;
             }
         }
-        let _ = unsafe { sift_pg_mcxt_switch(old.cast()) };
+        drop(old);
         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast()) };
         return rs;
     }

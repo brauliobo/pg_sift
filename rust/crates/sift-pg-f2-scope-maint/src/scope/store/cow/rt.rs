@@ -14,10 +14,10 @@ use crate::scope::store::pg_leaf::{
     PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_host_pg_mcxt_delete,
     sift_pg_call_sec_read_raw, sift_pg_derived_append, sift_pg_frozen_fxid,
     sift_pg_maint_can_write_since, sift_pg_maint_objects, sift_pg_manifest_new_gen,
-    sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_part_header_blk, sift_pg_part_open,
-    sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_read_sec_bytes,
-    sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost,
-    sift_pg_part_write_one, sift_pg_seg_corrupt, sift_pg_uncommitted_track_part,
+    sift_pg_mcxt_create, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc,
+    sift_pg_part_read_sec, sift_pg_part_read_sec_bytes, sift_pg_part_section,
+    sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost, sift_pg_part_write_one,
+    sift_pg_seg_corrupt, sift_pg_uncommitted_track_part,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::{
@@ -37,12 +37,12 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub(crate) unsafe fn enter_mcxt(
     name: *const c_char,
     small: bool,
-) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
+) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
         let cur = sift_host_current_mcxt();
         crate::call_host_ptr(|err| sift_pg_mcxt_create(cur, name, small, &mut cx, err))?;
-        let prev = sift_pg_mcxt_switch(cx);
+        let prev = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         Ok((cx, prev))
     }
 }
@@ -85,13 +85,13 @@ unsafe fn cow_span_part(
     unsafe {
         let slot = &mut *r.cow_parts.add(s.part_slot as usize);
         if slot.is_null() {
-            let prev = sift_pg_mcxt_switch(r.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.cx);
             let mut opened = ptr::null_mut();
             let res = sift_pg_part_open(r.rel, s.header_blk, s.part_gen, 0, &mut opened);
             if res.is_ok() && !r.verify && !r.cow_read_page.is_null() {
                 sift_pg_part_set_read_page_if_unset(opened, r.cow_read_page, 15);
             }
-            let _ = sift_pg_mcxt_switch(prev);
+            drop(_mcxt);
             res?;
             *slot = opened;
         }
@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                 &mut sref,
             )
         })();
-        let _ = sift_pg_mcxt_switch(prev);
+        drop(prev);
         let del_res = crate::call_host_ptr(|err| sift_host_pg_mcxt_delete(cx, err));
         res.and(del_res)
     }
@@ -628,12 +628,12 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     root: *const sift_abi::HostPlannerInfo,
     dir_out: &mut *const CScopeCowDir,
     cx_out: &mut *mut HostMemCtx,
-    prev_out: &mut *mut HostMemCtx,
+    prev_out: &mut Option<sift_pg_base::pg::PgMcxtGuard>,
 ) -> Result<(), SiftError> {
     unsafe {
         *dir_out = ptr::null();
         *cx_out = ptr::null_mut();
-        *prev_out = ptr::null_mut();
+        *prev_out = None;
         let (cx, prev) = enter_mcxt(c"sift scope cow inspect".as_ptr(), false)?;
         let res = (|| -> Result<*const CScopeCowDir, SiftError> {
             let mut part = ptr::null_mut();
@@ -651,11 +651,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
             Ok(dir) => {
                 *dir_out = dir;
                 *cx_out = cx;
-                *prev_out = prev;
+                *prev_out = Some(prev);
                 Ok(())
             }
             Err(e) => {
-                let _ = sift_pg_mcxt_switch(prev);
+                drop(prev);
                 sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
                 Err(e)
             }
@@ -663,11 +663,12 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(cx: *mut HostMemCtx, prev: *mut HostMemCtx) {
+pub(crate) unsafe fn sift_f2b_hook_cow_root_close_cx(
+    cx: *mut HostMemCtx,
+    prev: Option<sift_pg_base::pg::PgMcxtGuard>,
+) {
+    drop(prev);
     unsafe {
-        if !prev.is_null() {
-            let _ = sift_pg_mcxt_switch(prev);
-        }
         if !cx.is_null() {
             sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
         }

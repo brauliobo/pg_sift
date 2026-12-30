@@ -8,9 +8,9 @@ use crate::f2::preagg::common::{SIFT_AM_PREAGG, SIFT_DERIVED_BASE_DICT_REF, SIFT
 use crate::f2::preagg::common::{pod_cast, sift_bsort_begin_raw, sift_part_open_desc};
 use crate::f2::preagg::derived::v4_api::sift_derived_predicate_end;
 use crate::f2::preagg::part::{
-    pg_memctx_switch as MemoryContextSwitchTo, tail_blocks_from as sift_tail_blocks_from,
-    tail_stream_hi as sift_tail_stream_hi, u64set_add as sift_u64set_add,
-    u64set_free as sift_u64set_free, u64set_init as sift_u64set_init,
+    tail_blocks_from as sift_tail_blocks_from, tail_stream_hi as sift_tail_stream_hi,
+    u64set_add as sift_u64set_add, u64set_free as sift_u64set_free,
+    u64set_init as sift_u64set_init,
 };
 use crate::f2::preagg::pdl::derived_am::sift_derived_part_id;
 use crate::f2::preagg::pdl::derived_bind::{
@@ -405,7 +405,7 @@ pub(crate) unsafe fn sift_host_derived_build_guard_catch_finish(
 ) {
     unsafe {
         let bp = build;
-        MemoryContextSwitchTo(derived_build_guard_cx(bp));
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(derived_build_guard_cx(bp));
         sift_uncommitted_guard_finish(
             derived_build_guard_ptr(bp).cast(),
             !derived_build_guard_armed(bp),
@@ -605,14 +605,14 @@ pub(crate) unsafe fn sift_host_derived_u64set_add_seen(
     gen_val: u64,
 ) -> bool {
     unsafe {
-        let old = MemoryContextSwitchTo(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         if (*slot).is_null() {
             let s = host_alloc_bytes(1080, false).cast();
             sift_u64set_init(s, 16);
             *slot = s.cast();
         }
         let added = sift_u64set_add((*slot).cast(), gen_val);
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         added
     }
 }
@@ -644,10 +644,10 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
                 sift_f2c_current_mem_ctx(),
                 c"sift retain lineage".as_ptr(),
             );
-            let old = MemoryContextSwitchTo(tmp.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
             let part = sift_part_open_desc(base_rel, &source.part, source.part_id);
             sift_compact_lineage_source_gens(base_rel, part, retain.cast());
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             MemoryContextDelete(tmp.cast());
             d += step;
         }

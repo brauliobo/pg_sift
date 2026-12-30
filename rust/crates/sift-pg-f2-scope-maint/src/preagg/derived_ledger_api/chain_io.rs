@@ -5,8 +5,8 @@ use super::super::api::synopsis_kll::{
 };
 use super::super::corr::SiftPreaggCostSynopsisC;
 use super::dir::{
-    CDerivedMetaInfo, MemoryContextSwitchTo, sift_host_derived_corrupt,
-    sift_host_derived_corrupt_blk, sift_spool_rewind, sift_spool_write,
+    CDerivedMetaInfo, sift_host_derived_corrupt, sift_host_derived_corrupt_blk, sift_spool_rewind,
+    sift_spool_write,
 };
 use super::epochs::{
     sift_derived_dir_write, sift_rs_derived_retire_records, sift_rs_derived_retirement_diff_build,
@@ -660,7 +660,7 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
                 sift_manifest_publish_unlock(*publish);
                 let _ = sift_f2_track_metadata(old_track.cast());
                 let guard_cx = *guard.byte_add(GUARD_CX_OFF).cast::<*mut c_void>();
-                let _ = MemoryContextSwitchTo(guard_cx.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard_cx.cast());
                 if !diff.is_null() {
                     sift_bsort_end((*diff).cast());
                     *diff = ptr::null_mut();

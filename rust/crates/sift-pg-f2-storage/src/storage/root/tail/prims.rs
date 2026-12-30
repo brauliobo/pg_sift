@@ -4,7 +4,6 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::part::base::format_abi::CPartMove;
 pub use crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try;
-pub(crate) use crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_switch;
 pub(crate) use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try as sift_f2s3_tail_part_open_desc_try;
 pub use crate::f2::storage::root::tail::stream::{
     sift_f2s3_tail_mf_relist_try, sift_f2s3_tail_mf_stream_partlist_try,

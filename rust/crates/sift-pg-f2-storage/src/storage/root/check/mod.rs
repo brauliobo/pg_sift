@@ -93,10 +93,9 @@ pub use self::prims::sift_f2s3_chk_mcxt_create_try;
 pub(crate) use self::prims::{
     sift_f2s3_chk_dyn_stats_try, sift_f2s3_chk_gran_ints_try, sift_f2s3_chk_heap_close,
     sift_f2s3_chk_heap_open_try, sift_f2s3_chk_heap_range_scan_try, sift_f2s3_chk_index_scan_try,
-    sift_f2s3_chk_kll_load_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_chk_par_env,
-    sift_f2s3_chk_par_run_try, sift_f2s3_chk_part_aux_try, sift_f2s3_chk_part_open_try,
-    sift_f2s3_chk_read_gran_try, sift_f2s3_chk_row_pack_try, sift_f2s3_chk_store_info_try,
-    sift_f2s3_chk_test_bump,
+    sift_f2s3_chk_kll_load_try, sift_f2s3_chk_par_env, sift_f2s3_chk_par_run_try,
+    sift_f2s3_chk_part_aux_try, sift_f2s3_chk_part_open_try, sift_f2s3_chk_read_gran_try,
+    sift_f2s3_chk_row_pack_try, sift_f2s3_chk_store_info_try, sift_f2s3_chk_test_bump,
 };
 pub(crate) struct McxtDeleteGuard(pub(crate) *mut c_void);
 impl Drop for McxtDeleteGuard {
@@ -487,7 +486,7 @@ pub(crate) unsafe fn check_part_impl(
         let granule_rows =
             pg_alloc_cur((ng as usize).max(1) * size_of::<u16>(), false)?.cast::<u16>();
         for g in 0..ng {
-            let old = sift_f2s3_chk_mcxt_switch(gran_cx.0.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.0.cast());
             let gres = (|| -> Result<u16, SiftError> {
                 let want_n = (part.hdr.ncols as usize).max(1);
                 let want = pg_alloc_cur(want_n, false)?;
@@ -545,7 +544,7 @@ pub(crate) unsafe fn check_part_impl(
                     ))),
                 }
             })();
-            sift_f2s3_chk_mcxt_switch(old);
+            drop(_mcxt);
             pg_mcxt_reset(gran_cx.0.cast());
             let nr = gres?;
             *granule_rows.add(g as usize) = nr;

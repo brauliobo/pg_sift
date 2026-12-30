@@ -232,8 +232,7 @@ sift_pg_base::pg_plain_fns! {
         (*out).relid = sift_pg_base::sys::pg_relation_id(rel.cast());
         (*out).subid = sift_pg_base::pg::externs::GetCurrentSubTransactionId();
     };
-    pub(super) f2r_delete_recursive(old: *mut HostMemCtx, cx: *mut HostMemCtx) -> () => {
-        let _ = sift_pg_base::pg::mcxt_switch(old);
+    pub(super) f2r_delete_recursive(cx: *mut HostMemCtx) -> () => {
         sift_pg_base::pg::externs::MemoryContextDelete(cx);
     };
     pub(super) f2r_close_copy(rel: *mut HostRel, keep_lock: bool) -> () => {

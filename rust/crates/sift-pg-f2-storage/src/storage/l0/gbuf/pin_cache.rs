@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStrCell;
-use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT};
 use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
 use crate::f2::storage::common::{scope_alloc, write_opt};
 use crate::f2::storage::l0::gbuf::dv::sift_f2_pin_take_desc;
@@ -379,8 +379,9 @@ pub unsafe fn sift_r3_gbuf_single_row(
         let row = r.max(0) as usize;
         let ncols = rb.ncols.max(0) as usize;
         let (tid, xmin, cmin) = (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row));
-        let (mut gb_p, mut old_cx) = (ptr::null_mut(), ptr::null_mut());
-        sift_r3_gb_single_row_init_try(rel, e, l0_head, tid, ncols as u16, &mut gb_p, &mut old_cx)?;
+        let (mut gb_p, mut gb_cx) = (ptr::null_mut(), ptr::null_mut());
+        sift_r3_gb_single_row_init_try(rel, e, l0_head, tid, ncols as u16, &mut gb_p, &mut gb_cx)?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb_cx);
         let res: Result<(), SiftError> = (|| {
             let gb = CGbufPtr(gb_p.cast());
             let tids_p = scope_alloc(8, false)?.cast::<u64>();
@@ -476,7 +477,7 @@ pub unsafe fn sift_r3_gbuf_single_row(
             sift_f2_gbuf_track_xact(gb_p);
             Ok(())
         })();
-        let _ = sift_r3_mcxt_switch(old_cx);
+        drop(_mcxt);
         res?;
         write_opt(out, gb_p);
         Ok(())

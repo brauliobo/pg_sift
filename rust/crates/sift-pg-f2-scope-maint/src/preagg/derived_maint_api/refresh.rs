@@ -101,7 +101,6 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_vac_pace_pay,
 };
 pub(super) use crate::f2::preagg::lookup::orch::sift_derived_list_view_end;
-pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
     SiftRsDerivedApplyCarriedDispArgs, host_alloc_bytes, sift_rs_derived_apply_carried_disp,
 };
@@ -457,7 +456,7 @@ pub(super) unsafe fn build_parts_cb(
                     if !old.is_null() && ((*old).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
                         (*build).global_member_invalidated = true;
                     }
-                    let cx = MemoryContextSwitchTo(part_cx.cast());
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
                     let mut prefix_stale = false;
                     if cursor.src_gen == (*s).part.part_gen
                         && cursor.granule > 0
@@ -496,7 +495,7 @@ pub(super) unsafe fn build_parts_cb(
                         (*pp).dirty_bits,
                         building,
                     );
-                    MemoryContextSwitchTo(cx);
+                    drop(_mcxt);
                     MemoryContextReset(part_cx.cast());
                     sift_host_derived_trim_part_scratch();
                     busy = sift_maint_step_lock_waiter();

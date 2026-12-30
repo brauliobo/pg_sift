@@ -199,16 +199,13 @@ pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index:
 unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
     unsafe {
         let mut c = SiftF2Census::default();
-        let (old, cx) = {
-            sift_pg_base::pg::pg_try_call(|| {
-                let cx = crate::host::sift_mem_allocset_create(
-                    sift_pg_base::pg::externs::CurrentMemoryContext,
-                    c"sift f2 census".as_ptr(),
-                );
-                let old = sift_pg_base::pg::mcxt_switch(cx);
-                (old, cx)
-            })?
-        };
+        let cx = sift_pg_base::pg::pg_try_call(|| {
+            crate::host::sift_mem_allocset_create(
+                sift_pg_base::pg::externs::CurrentMemoryContext,
+                c"sift f2 census".as_ptr(),
+            )
+        })?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let read_guard = crate::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
             let (mr, _meta) = crate::manifest::mf::rt_read::read_range_inner(
@@ -258,10 +255,8 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
             }
             Ok(())
         })();
-        {
-            sift_pg_base::pg::mcxt::mcxt_switch(old.cast());
-            MemoryContextDelete(cx.cast());
-        }
+        drop(_mcxt);
+        MemoryContextDelete(cx.cast());
         res?;
         Ok(c)
     }

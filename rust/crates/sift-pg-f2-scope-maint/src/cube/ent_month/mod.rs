@@ -14,8 +14,7 @@ use crate::f2::cube::abi::{
     sift_f2a_em_budget_limit, sift_f2a_em_close_parts_mode, sift_f2a_em_gate,
     sift_f2a_em_spill_debug_log, sift_f2a_em_test_note_slot_cache_hit,
     sift_f2a_em_test_note_sparse_drop, sift_f2a_gran_source_caps, sift_f2a_gran_source_cube_direct,
-    sift_f2a_gran_source_rows_direct, sift_f2a_mcxt_switch, sift_f2a_phase_visit_em,
-    sift_f2a_temp_file_limit,
+    sift_f2a_gran_source_rows_direct, sift_f2a_phase_visit_em, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::cube::{
     scope_month_of, scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_scube_view,
@@ -390,7 +389,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
             }
         }
         if !ar.slot_dims.is_null() {
-            let old = sift_f2a_mcxt_switch(ar.mcxt);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
             let st = sift_rs_f2a_scube_dim_add_row(
                 &ar.shape,
                 em_slot_dims(ar, slot_dim_slot(h)),
@@ -405,7 +404,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 },
                 &mut ar.dim_bytes,
             );
-            sift_f2a_mcxt_switch(old);
+            drop(_mcxt);
             st?;
         }
         let has_t =
@@ -496,7 +495,7 @@ unsafe fn em_slot_add_cube(
             }
         }
         if !a.slot_dims.is_null() {
-            let old = sift_f2a_mcxt_switch(a.mcxt);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(a.mcxt);
             let st = sift_rs_f2a_scube_dim_merge_dims(
                 &a.shape,
                 em_slot_dims(a, slot_dim_slot(h)),
@@ -504,7 +503,7 @@ unsafe fn em_slot_add_cube(
                 map,
                 &mut a.dim_bytes,
             );
-            sift_f2a_mcxt_switch(old);
+            drop(_mcxt);
             st?;
         }
         if src.has_time {

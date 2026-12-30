@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         sift_scope_meta_close(&mut old);
         let _ = sift_pg_w6b_mem_used(&mut mem);
         sift_pg_w6b_mem_end(&mut mem);
-        let _ = sift_pg_mcxt_switch(parent);
+        drop(parent);
         sift_pg_w6b_mem_delete_release(cx.cast());
         let res = sift_f2_scope_store::refresh_exec::classify_storage_refresh_result(
             sift_pg_w6a_maint_step_lock_waiter(),

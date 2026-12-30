@@ -4,7 +4,7 @@ use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartDesc, CSiftPa
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes,
 };
 use crate::guard::opt_slice;
 use crate::host::sift_cache_limit_bytes;
@@ -41,7 +41,7 @@ unsafe fn load_snap(
             ),
             &eb,
         )?;
-        let caller = sift_f2s3_chk_mcxt_switch(scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let res = (|| -> Result<bool, SiftError> {
             let struct_guard = crate::f2::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
             let mut mr: CSiftManifestRead = FromZeros::new_zeroed();
@@ -65,7 +65,7 @@ unsafe fn load_snap(
             let room_ok = leaf::f2r_cache_room(dir_bytes as usize);
             let admitted = (dir_bytes as usize) <= sift_cache_limit_bytes() && room_ok;
             let scx = (*s).cx;
-            sift_f2s3_chk_mcxt_switch(scx.cast());
+            let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
             let lists = alloc_in(scx.cast(), nn.max(1) * size_of::<CPlanPartList>(), true)?
                 .cast::<CPlanPartList>();
             let mut reused = vec![false; sn.max(1)];
@@ -377,7 +377,7 @@ unsafe fn load_snap(
             sr.total_bytes = at.total_bytes;
             Ok(admitted)
         })();
-        sift_f2s3_chk_mcxt_switch(caller);
+        drop(_mcxt);
         pg_mcxt_delete(scratch);
         let admitted = res?;
         let sz = sift_f2s3_tail_mcxt_bytes((*s).cx.cast(), true);
@@ -397,7 +397,7 @@ pub(super) unsafe fn build_snap(
         let cold = s.is_null();
         let mut st = CPlanViewState::default();
         if cold {
-            let old = sift_f2s3_chk_mcxt_switch(mcxt);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let mut cx = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
             let cst = sift_f2s3_chk_mcxt_create_try(
@@ -405,7 +405,7 @@ pub(super) unsafe fn build_snap(
                 &mut cx,
                 &mut eb,
             );
-            sift_f2s3_chk_mcxt_switch(old);
+            drop(_mcxt);
             sift_pg_base::pg::error::check_status(cst, &eb)?;
             s = { alloc_in(cx, size_of::<CSiftPlanSnapshot>(), true)? }.cast();
             let sr = &mut *s;

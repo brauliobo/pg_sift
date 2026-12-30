@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch,
+    pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
 };
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::vacuum_vm::{
@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
                     sift_f2v_check_interrupts();
                     let w = &mut *window;
                     if table {
-                        let old = sift_f2d_mcxt_switch(cx);
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                         let mut b = u64::MAX;
                         let deferred = sift_vac_settle(SiftVacSettleArgs {
                             r: rel.cast(),
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_maint_par_drain(
                         } else {
                             SIFT_MSTEP_DONE
                         };
-                        sift_f2d_mcxt_switch(old);
+                        drop(_mcxt);
                     } else {
                         w.steps[iu] = sift_compact_foreground(
                             rel,

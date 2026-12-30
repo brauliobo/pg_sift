@@ -1,7 +1,7 @@
 use crate::f2::consts::SIFT_L0_MICRO_MIN;
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::{CSiftPartitionEntry, CSiftRowBuf};
 use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
@@ -72,7 +72,7 @@ pub use crate::f2::storage::l0::ops::pg::stage::{
 use crate::f2::storage::l0::ops::slab::hooks::sift_fsm_note_orphans;
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
 pub(crate) struct ScratchTopCx {
-    caller: *mut sift_abi::HostMemCtx,
+    _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     sc: *mut sift_abi::HostMemCtx,
 }
 impl ScratchTopCx {
@@ -81,7 +81,6 @@ impl ScratchTopCx {
         name: *const core::ffi::c_char,
     ) -> Result<Self, SiftError> {
         unsafe {
-            let caller = sift_r3_mcxt_current();
             let mut eb = sift_abi::SiftErrBuf::default();
             let sc = sift_r3_rb_ctx_create(parent, name, &mut eb);
             if sc.is_null() {
@@ -90,15 +89,18 @@ impl ScratchTopCx {
                     &eb,
                 ));
             }
-            sift_r3_mcxt_switch(sc);
-            Ok(Self { caller, sc })
+            let _guard = sift_pg_base::pg::PgMcxtGuard::switch(sc);
+            Ok(Self {
+                _guard: Some(_guard),
+                sc,
+            })
         }
     }
 }
 impl Drop for ScratchTopCx {
     fn drop(&mut self) {
+        self._guard.take();
         unsafe {
-            sift_r3_mcxt_switch(self.caller);
             let alloc = sift_r3_host_mcxt_allocated(self.sc, true);
             sift_r3_l0_mem_release_os(alloc);
             sift_r3_rb_ctx_delete(self.sc);

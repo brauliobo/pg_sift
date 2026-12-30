@@ -557,7 +557,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             }
             *cd_digests.add(g as usize) =
                 cd_granule_digest_exec(gm, att_bloom, input_leaves, (*base).store);
-            let saved = MemoryContextSwitchTo(gran_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
             let rb = sift_rowbuf_new(layout);
             let gd = dir.add(g as usize);
             let bytes = host_alloc_bytes((*gd).data_len.max(1) as usize, false).cast::<c_char>();
@@ -584,7 +584,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 ptr::null_mut(),
             );
             if !cd_apply_rowbuf_exec(rb, (*base).store, gm, want, u32::from((*gd).nrows)) {
-                MemoryContextSwitchTo(saved);
+                drop(_mcxt);
                 return false;
             }
             let mut dead: *mut *mut u64 = ptr::null_mut();
@@ -607,7 +607,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
                 0,
                 dead.cast(),
             );
-            MemoryContextSwitchTo(saved);
+            drop(_mcxt);
             MemoryContextReset(gran_cx);
             if (*corr).overflow {
                 return false;

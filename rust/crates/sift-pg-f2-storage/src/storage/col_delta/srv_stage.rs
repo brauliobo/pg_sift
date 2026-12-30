@@ -66,7 +66,7 @@ unsafe fn stage_cache_box_of(
         let top_cx = sift_cd_pg_mcxt_op(1, ptr::null_mut());
         let b = pg_alloc_in(top_cx, core::mem::size_of::<StageCacheBox>(), true)?
             .cast::<StageCacheBox>();
-        let old_cx = sift_cd_pg_mcxt_op(2, top_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(top_cx);
         let mut vcx = ptr::null_mut();
         let mut veb = SiftErrBuf::default();
         let vst = crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try(
@@ -74,7 +74,7 @@ unsafe fn stage_cache_box_of(
             &mut vcx,
             &mut veb,
         );
-        let _ = sift_cd_pg_mcxt_op(2, old_cx);
+        drop(_mcxt);
         if vst != SiftStatus::Ok {
             return Err(err_from_buf(vst, &veb));
         }

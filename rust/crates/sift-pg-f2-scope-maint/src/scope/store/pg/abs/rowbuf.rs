@@ -11,7 +11,7 @@ use crate::scope::store::pg::part_manifest::{
     sift_pg_w4_granule_tags, sift_pg_w4_preagg_gran_read, sift_pg_w5a_rowbuf_new,
 };
 use crate::scope::store::pg::phase_stats::{
-    sift_pg_f2_delta_attnum, sift_pg_mcxt_switch, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
+    sift_pg_f2_delta_attnum, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
 };
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -231,9 +231,9 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
     out: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = sift_pg_mcxt_switch(out);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out);
         let st = sift_pg_rowbuf_copy_cells(rb.cast(), row, leaves, nleaves, cells.cast());
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         st
     }
 }

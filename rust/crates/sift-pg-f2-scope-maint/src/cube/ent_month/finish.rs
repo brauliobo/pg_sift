@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_f2a_em_get(
         if cap > ar.cap {
             let sz = (cap as usize) * ar.slot_size;
             ar.cap = cap;
-            let old = sift_f2a_mcxt_switch(ar.mcxt);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
             ar.slots = (if ar.slots.is_null() {
                 palloc_huge(sz, false)
             } else {
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_f2a_em_get(
                 })
                 .cast::<SiftScopeDimC>();
             }
-            sift_f2a_mcxt_switch(old);
+            drop(_mcxt);
         }
         let slot = em_slot_at(ar, ar.n);
         sift_pg_base::guard::opt_slice_mut(slot, ar.slot_size).fill(0);

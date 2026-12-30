@@ -370,14 +370,14 @@ pub(crate) unsafe fn mcxt_create_switch(
     rel: *mut HostRel,
     name: &core::ffi::CStr,
     exact: bool,
-) -> (*mut c_void, *mut HostMemCtx) {
+) -> (*mut c_void, sift_pg_base::pg::PgMcxtGuard) {
     let mut cx = ptr::null_mut();
     let old = unsafe {
         let cur = super::pg_leaf::sift_host_current_mcxt();
         sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
             crate::scope::store::pg::sift_pg_mcxt_create(cur, name.as_ptr(), exact, &mut cx, eb)
         });
-        crate::scope::store::pg::sift_pg_mcxt_switch(cx)
+        sift_pg_base::pg::PgMcxtGuard::switch(cx)
     };
     (cx.cast(), old)
 }

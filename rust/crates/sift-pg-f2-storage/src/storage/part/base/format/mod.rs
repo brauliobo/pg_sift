@@ -1,5 +1,4 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::wide_write::{sift_wide_should_write, wide_write_impl};
@@ -183,8 +182,8 @@ fn write_stream_impl(
         let npages = payload_pages(stream_bytes);
         let mut crc = vec![sift_r3_pf_crc_init(); nsec.max(1)];
         let holdoff = sift_r3_pf_holdoff_count();
-        let cx = sift_r3_mcxt_current();
         let (bw, run) = sift_r3_pf_bulk_open_try(rel, ext, next, pre_extended, pin.bulk_tail)?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let res = (|| -> Result<(), SiftError> {
             let mut g = 0u64;
             for &ex in sift_pg_base::guard::opt_slice(ext, next.max(0) as usize) {
@@ -236,8 +235,8 @@ fn write_stream_impl(
             bulk_finish_with_point(bw, run, c"sift-part-stream-buffered")?;
             Ok(())
         })();
+        drop(_mcxt);
         if let Err(e) = res {
-            sift_r3_mcxt_switch(cx);
             sift_r3_pf_bulk_abort(bw, run, holdoff);
             return Err(e);
         }

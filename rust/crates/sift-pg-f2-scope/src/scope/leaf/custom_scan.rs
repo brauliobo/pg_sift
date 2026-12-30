@@ -1,7 +1,7 @@
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::CScopeStateTail;
-use crate::host::{pg_mcxt_alloc, pg_mcxt_switch, pg_pfree, sift_host_pg_mcxt_delete};
+use crate::host::{pg_mcxt_alloc, pg_pfree, sift_host_pg_mcxt_delete};
 use crate::shared::{INT4_LESS_OP, SiftScopeShapeC};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -66,7 +66,7 @@ pub(crate) unsafe fn store_result_row(
 
         let tr = unsafe { &mut *tail };
 
-        let old = unsafe { pg_mcxt_switch(tr.rcx) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(tr.rcx) };
         let mut sl = leaf::custom_scan::TtsValues::new(21, scan_slot);
         unsafe { sl.call(err) };
         let td = sl.arg2;
@@ -74,7 +74,6 @@ pub(crate) unsafe fn store_result_row(
             let mut ts = leaf::custom_scan::TuplestoreBeginHeap::default();
             let st1 = unsafe { ts.call(err) };
             if st1 != SiftStatus::Ok {
-                unsafe { pg_mcxt_switch(old) };
                 return st1;
             }
             tr.ts = ts.arg0.cast();
@@ -84,7 +83,6 @@ pub(crate) unsafe fn store_result_row(
             };
             let st2 = unsafe { mk.call(err) };
             if st2 != SiftStatus::Ok {
-                unsafe { pg_mcxt_switch(old) };
                 return st2;
             }
             tr.ts_slot = mk.arg0.cast();
@@ -99,7 +97,7 @@ pub(crate) unsafe fn store_result_row(
                 unsafe { mu.call(err) };
             }
         }
-        unsafe { pg_mcxt_switch(old) };
+        drop(_mcxt);
         st3
     })
 }
@@ -250,12 +248,11 @@ pub(crate) unsafe fn f2s_pg_merge_op(
         }
         if op == 3 {
             let r = unsafe { &mut *mc };
-            let old = unsafe { pg_mcxt_switch(r.cx) };
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.cx) };
             let mut td_a =
                 leaf::custom_scan::CreateTemplateTupleDesc::new(if flag { 3 } else { 2 });
             let st = unsafe { td_a.call(err) };
             if st != SiftStatus::Ok {
-                unsafe { pg_mcxt_switch(old) };
                 return st;
             }
             r.desc = td_a.arg0.cast();
@@ -301,7 +298,6 @@ pub(crate) unsafe fn f2s_pg_merge_op(
             };
             let st = unsafe { ts.call(err) };
             if st != SiftStatus::Ok {
-                unsafe { pg_mcxt_switch(old) };
                 return st;
             }
             r.sort = ts.arg0.cast();
@@ -319,7 +315,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
             );
             let st = unsafe { gc.call(err) };
             r.grp_cx = gc.arg0.cast();
-            unsafe { pg_mcxt_switch(old) };
+            drop(_mcxt);
             return st;
         }
         let r = unsafe { &*mc };

@@ -6,7 +6,6 @@ use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, CRelFileLocator};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit};
 use crate::f2::storage::common::scope_alloc;
@@ -147,8 +146,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
             let route_stats = cr.rows.cast::<u64>();
             let top_cx = stor_globals().relation;
             let cx = stor_mcxt_create(top_cx.cast(), c"sift stage".as_ptr(), 0)?;
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let init_res = (|| -> Result<*mut c_void, SiftError> {
                 let st_p = stor_mcxt_alloc_zero(cx, 608)?;
                 let st = st_p.cast::<u8>();
@@ -191,7 +189,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
                 }
                 Ok(st_p)
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             *out = init_res?.cast();
             Ok(())
         })()

@@ -350,7 +350,7 @@ unsafe fn stage_for_target(
 struct BusyGuard {
     ctx: *mut TrackCtxRs,
     entry: *mut c_void,
-    old_cx: *mut sift_abi::HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
 }
 impl Drop for BusyGuard {
     fn drop(&mut self) {
@@ -360,7 +360,8 @@ impl Drop for BusyGuard {
             if ctx.recursive {
                 let rcx = ctx.cx;
                 sift_pg_base::guard::drop_raw_box(self.ctx);
-                leaf::f2r_delete_recursive(self.old_cx.cast(), rcx);
+                self.mcxt.take();
+                leaf::f2r_delete_recursive(rcx);
             }
             let _ = self.entry;
         }
@@ -463,7 +464,7 @@ pub(super) unsafe fn trk_trigger_rust(
             let _guard = BusyGuard {
                 ctx: ctx_ptr,
                 entry,
-                old_cx: cur_cx.cast(),
+                mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx.cast())),
             };
             let ctx = &mut *ctx_ptr;
             if ctx.generation == 0 {

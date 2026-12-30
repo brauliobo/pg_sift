@@ -60,7 +60,7 @@ pub(crate) use crate::scope::store::ops_api::{
     sift_f2s_mem_translate, sift_f2s_parts_meta, sift_f2s_refresh_budget_attach,
 };
 pub(crate) use crate::scope::store::pack_open::CSiftManifestScopeRef;
-pub(crate) use crate::scope::store::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_switch};
+pub(crate) use crate::scope::store::pg_leaf::sift_host_current_mcxt;
 pub(crate) use crate::scope::store::refresh::budget::*;
 pub(crate) use crate::scope::store::refresh::exec::*;
 pub(crate) use crate::scope::store::refresh::parts::sift_f2s_refresh_parts_free;
@@ -124,7 +124,8 @@ pub(crate) unsafe fn refresh_object(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
 ) -> *mut bool {
     unsafe {
-        let (_cx, caller) = crate::f2::scope::store::common::mcxt_create_switch(
+        let caller_cx = sift_pg_base::pg::mcxt_current();
+        let (cx, caller) = crate::f2::scope::store::common::mcxt_create_switch(
             ptr::null_mut(),
             c"scope refresh rewrite",
             false,
@@ -248,7 +249,7 @@ pub(crate) unsafe fn refresh_object(
             let nkeys = if parts { npart_keys } else { nd };
             let mut eb = SiftErrBuf::default();
             chunk_dirty = sift_host_alloc(
-                caller,
+                caller_cx,
                 ptr::null_mut(),
                 usize::from(ocr.hdr.nchunks).max(1),
                 1,
@@ -265,8 +266,8 @@ pub(crate) unsafe fn refresh_object(
                 ptr::null_mut(),
             );
         }
-        let prev = sift_pg_mcxt_switch(caller);
-        sift_pg_w6b_mem_delete_release(prev);
+        drop(caller);
+        sift_pg_w6b_mem_delete_release(cx.cast());
         chunk_dirty
     }
 }

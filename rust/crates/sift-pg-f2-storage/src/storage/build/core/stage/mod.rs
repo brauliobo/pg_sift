@@ -4,7 +4,7 @@ use crate::c::{
 };
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice,
@@ -115,8 +115,7 @@ fn ensure_spill_bucket(
     unsafe {
         let slot = st.spill_buckets.add(bucket_id);
         if (*slot).is_null() {
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(st.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
             let res = if st.parallel {
                 let name = format_bucket_name(bucket_id as i32, st.worker_id);
                 sift_r3_st_buffile_create_fileset_try(st.fileset, name.as_ptr().cast())
@@ -129,7 +128,7 @@ fn ensure_spill_bucket(
                 )
                 .map(|()| bf)
             };
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             *slot = res?;
             sift_r3_st_stats_add_spill(st, 0, 1, 0, false);
         }

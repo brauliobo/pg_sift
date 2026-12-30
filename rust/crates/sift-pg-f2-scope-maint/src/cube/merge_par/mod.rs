@@ -12,13 +12,12 @@ use crate::f2::cube::abi::{
     sift_f2a_handoff_read, sift_f2a_handoff_read_cb, sift_f2a_handoff_reader_close,
     sift_f2a_handoff_reader_open, sift_f2a_handoff_write_cb, sift_f2a_handoff_writer_abort,
     sift_f2a_handoff_writer_init, sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated,
-    sift_f2a_mcxt_reset_release, sift_f2a_mcxt_switch, sift_f2a_merge_job_await_ranges,
-    sift_f2a_merge_job_range_done, sift_f2a_par_plan_next_order_add,
-    sift_f2a_par_plan_next_order_init, sift_f2a_par_plan_slot_acquire,
-    sift_f2a_par_plan_slot_release, sift_f2a_par_plan_spin_init, sift_f2a_par_stitch_hook,
-    sift_f2a_par_stitch_members_cb, sift_f2a_par_stitch_shards_cb, sift_f2a_par_worker_budgets,
-    sift_f2a_phase_visit_merge_par, sift_f2a_scope_merge_granules, sift_f2a_scope_ring_depth,
-    sift_f2a_scope_write, sift_f2a_scope_write_pad,
+    sift_f2a_mcxt_reset_release, sift_f2a_merge_job_await_ranges, sift_f2a_merge_job_range_done,
+    sift_f2a_par_plan_next_order_add, sift_f2a_par_plan_next_order_init,
+    sift_f2a_par_plan_slot_acquire, sift_f2a_par_plan_slot_release, sift_f2a_par_plan_spin_init,
+    sift_f2a_par_stitch_hook, sift_f2a_par_stitch_members_cb, sift_f2a_par_stitch_shards_cb,
+    sift_f2a_par_worker_budgets, sift_f2a_phase_visit_merge_par, sift_f2a_scope_merge_granules,
+    sift_f2a_scope_ring_depth, sift_f2a_scope_write, sift_f2a_scope_write_pad,
 };
 use crate::f2::cube::emit::{scope_l2_base, sift_block_end};
 use crate::f2::cube::emit_stream::{
@@ -403,7 +402,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 pr.shard_slot[idx as usize] = 0;
                 continue;
             }
-            let old = sift_f2a_mcxt_switch(wcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(wcx);
             let name = format_shard_name(prefix, idx);
             let mut slot = if !shm.is_null() && pr.pool_nslots > 0 {
                 sift_f2a_par_plan_slot_acquire(plan)
@@ -486,11 +485,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 if slot >= 0 {
                     sift_f2a_par_plan_slot_release(plan, slot);
                 }
-                sift_f2a_mcxt_switch(old);
+                drop(_mcxt);
                 status = item_st;
                 break;
             }
-            sift_f2a_mcxt_switch(old);
+            drop(_mcxt);
             sift_f2a_mcxt_reset_release(wcx);
             if is_key_item && !jr.range_done.is_null() {
                 status = sift_f2a_merge_job_range_done(job);

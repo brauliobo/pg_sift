@@ -10,7 +10,7 @@ use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try;
 use crate::f2::storage::root::tail::prims::{
-    sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_current,
+    sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_current,
 };
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -43,9 +43,9 @@ pub(crate) unsafe fn walk_entry_parts(
                 let pd = raw.cast::<CSiftPartDesc>();
                 for p in 0..usize::try_from(np).unwrap_or(0) {
                     let d = &*pd.add(p);
-                    let prev = sift_f2s3_chk_mcxt_switch(cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let pr = f(e, d);
-                    sift_f2s3_chk_mcxt_switch(prev);
+                    drop(_mcxt);
                     pg_mcxt_reset(cx);
                     if let Err(err) = pr {
                         sift_host_free(pd);
@@ -56,7 +56,7 @@ pub(crate) unsafe fn walk_entry_parts(
             }
             Ok(())
         })();
-        sift_f2s3_chk_mcxt_switch(caller);
+        let _ = caller;
         pg_mcxt_delete(cx);
         res
     }

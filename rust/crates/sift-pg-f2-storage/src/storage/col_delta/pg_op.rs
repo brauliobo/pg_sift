@@ -37,13 +37,12 @@ sift_pg_base::pg_extern! {
 #[inline]
 pub unsafe fn sift_cd_pg_mcxt_op(
     op: c_int,
-    cx: *mut sift_abi::HostMemCtx,
+    _cx: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::HostMemCtx {
     unsafe {
         match op {
             0 => sift_pg_base::pg::externs::CurrentMemoryContext,
-            1 => sift_pg_base::pg::externs::TopTransactionContext,
-            _ => sift_pg_base::pg::mcxt_switch(cx),
+            _ => sift_pg_base::pg::externs::TopTransactionContext,
         }
     }
 }

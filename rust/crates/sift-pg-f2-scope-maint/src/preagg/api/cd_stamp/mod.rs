@@ -29,7 +29,6 @@ use crate::f2::preagg::common::{
     SIFT_DERIVED_PART_ID, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
 };
 use crate::f2::preagg::derived_run::sift_host_derived_dv_gran_ndead;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
     host_alloc_bytes, sift_col_delta_gran_map, sift_dv_cov_check_stream, sift_dv_granule,
     sift_dvd_check_stream, sift_granule_state_find, sift_granule_state_project_digest,

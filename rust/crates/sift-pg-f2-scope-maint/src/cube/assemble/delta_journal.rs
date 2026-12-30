@@ -220,7 +220,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                 }
                 Ok(())
             });
-            sift_f2a_mcxt_switch(prev_cx);
+            drop(prev_cx);
             sift_f2a_mcxt_reset(key_cx);
         }
         sift_f2a_mcxt_delete(key_cx);

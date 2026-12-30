@@ -21,9 +21,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
         if !(*wc).cx.is_null() {
             let cx = (*wc).cx;
             (*wc).cx = ptr::null_mut();
-            if !(*wc).parent.is_null() {
-                let _ = sift_pg_mcxt_switch((*wc).parent);
-            }
+            (*wc).mcxt.take();
             sift_pg_w6b_mem_delete_release(cx);
         }
     }
@@ -35,7 +33,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
 ) {
     let mut w: CParWorker = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut wc = ParWorkerCleanup {
-        parent: ptr::null_mut(),
+        mcxt: None,
         cx: ptr::null_mut(),
         out: ptr::null_mut(),
         mr: ptr::null_mut(),
@@ -144,10 +142,9 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
                     src: ptr::null_mut(),
                 };
                 let wcp = &raw mut wc;
-                (*wcp).parent = old;
                 (*wcp).cx = mcx;
                 (*wcp).mr = &mut mr;
-                let _ = sift_pg_mcxt_switch(mcx);
+                (*wcp).mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(mcx));
                 let mut pm = sift_f2s_pair_attach(
                     (*sh).pairs.as_ptr().cast(),
                     sh.byte_add((*sh).pairs_off).cast(),
@@ -175,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
                 close_merge_readers(&mut mr);
                 (*wcp).cx = ptr::null_mut();
                 sift_pg_w6b_mem_end(&mut mem);
-                let _ = sift_pg_mcxt_switch(old);
+                (*wcp).mcxt.take();
                 sift_pg_w6b_mem_delete_release(mcx);
             }
         }
@@ -197,7 +194,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
 }
 pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     unsafe {
-        let old = sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_w6b_top_xact_mcxt());
         let mut ldr_raw = ptr::null_mut();
         crate::pg_result(par.storage.summaries.cast(), || {
             sift_pg_w6b_par_enter(&mut ldr_raw)
@@ -205,7 +202,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         let ldr = ldr_raw.cast::<CParLeader>();
         let mut header: ParShared = ptr::read(hdr);
         let size = layout_par(par, &mut header);
-        let _ = sift_pg_mcxt_switch(old);
+        drop(_mcxt);
         let mut setup_ok = false;
         let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
         crate::pg_result(par.storage.summaries.cast(), || {
@@ -533,7 +530,8 @@ pub(crate) unsafe fn sift_f2s_par_build(
                 limit: merge_budget as u64,
                 live_cx: mcx,
             };
-            let old = sift_pg_mcxt_switch(mcx);
+            let old = sift_pg_base::pg::mcxt_current();
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);
             let mut mr = ParMergeReaders {
                 np: 0,
                 readers: ptr::null_mut(),
@@ -599,9 +597,9 @@ pub(crate) unsafe fn sift_f2s_par_build(
                     merge_handoff_shm(sh),
                 );
             } else {
-                let _ = sift_pg_mcxt_switch(old);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
                 sift_pg_w6b_par_wait(ldr.cast());
-                let _ = sift_pg_mcxt_switch(mcx);
+                drop(_old_mcxt);
                 sift_pg_w6b_progress_build_phase(c"summaries".as_ptr(), u64::from((*job.pm).nkeys));
                 sift_scope_merge(
                     &mut job,
@@ -615,7 +613,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             peak = peak.max(sift_pg_w6b_mem_used(&mut mem) as u64);
             close_merge_readers(&mut mr);
             sift_pg_w6b_mem_end(&mut mem);
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             sift_pg_w6b_mem_delete_release(mcx);
             with_refreshes(|r| {
                 r.merge_peak_bytes = peak as i64;

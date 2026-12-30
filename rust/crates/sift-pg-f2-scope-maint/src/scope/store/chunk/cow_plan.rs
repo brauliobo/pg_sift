@@ -367,13 +367,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     need_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut dir, mut cx) = (ptr::null(), ptr::null_mut());
-        let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output),
-            )
-        })?;
+        let (mut dir, mut cx, mut prev) = (ptr::null(), ptr::null_mut(), None);
+        sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev)?;
         let need = if dir.is_null() {
             false
         } else {
@@ -392,13 +387,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     total_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut dir, mut cx) = (ptr::null(), ptr::null_mut());
-        let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output),
-            )
-        })?;
+        let (mut dir, mut cx, mut prev) = (ptr::null(), ptr::null_mut(), None);
+        sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev)?;
         let (dead, total) = if dir.is_null() {
             (0, 0)
         } else {

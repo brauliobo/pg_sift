@@ -109,8 +109,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     hdr_blk: u32,
 ) {
     unsafe {
-        let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let (mut pages, mut npages) = (ptr::null_mut(), 0);
         let mut eb = SiftErrBuf::default();
         if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
@@ -154,7 +153,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
                 &mut eb,
             );
         }
-        crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(old);
+        drop(_mcxt);
     }
 }
 

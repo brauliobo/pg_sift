@@ -46,7 +46,7 @@ unsafe fn rebuild_affected_em(
             while bits != 0 {
                 let g = (w as u32) * 64 + bits.trailing_zeros();
                 bits &= bits - 1;
-                let prev_cx = sift_f2a_mcxt_switch(gcx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 status = sift_pg_base::pg::check_interrupts();
                 if status.is_ok() {
                     if !snap.part_ids.is_null() {
@@ -151,7 +151,7 @@ unsafe fn rebuild_affected_em(
                         }
                     }
                 }
-                sift_f2a_mcxt_switch(prev_cx);
+                drop(_mcxt);
                 sift_f2a_mcxt_reset(gcx);
                 if !status.is_ok() || aborted_no_rows {
                     break;

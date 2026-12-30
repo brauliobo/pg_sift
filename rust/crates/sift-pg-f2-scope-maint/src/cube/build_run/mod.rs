@@ -9,8 +9,7 @@ use crate::f2::cube::abi::{
     sift_f2a_bld_progress_phase, sift_f2a_bld_register_run_cb, sift_f2a_bld_run_init_pg,
     sift_f2a_bld_scope_pool_inline_limit, sift_f2a_bld_spec_snap, sift_f2a_bytes_view,
     sift_f2a_mcxt_delete, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset,
-    sift_f2a_mcxt_reset_release, sift_f2a_mcxt_switch, sift_f2a_progress_build_count,
-    sift_f2a_temp_file_limit,
+    sift_f2a_mcxt_reset_release, sift_f2a_progress_build_count, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_end::{sift_rs_f2a_sbld_emit, sift_rs_f2a_sbld_l2_from_nodes};
 use crate::f2::cube::build_l1::{
@@ -241,7 +240,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = bld_view(&mut *b);
-        let old = sift_f2a_mcxt_switch(v.acc_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.acc_cx);
         let st = sift_f2a_bld_run_init_pg(b);
         if st.is_ok() {
             *v.nactive = 0;
@@ -261,7 +260,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
             *v.capnodes = 0;
             *v.run_granules = 0;
         }
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         st
     }
 }

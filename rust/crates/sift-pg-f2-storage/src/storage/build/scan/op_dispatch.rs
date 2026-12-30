@@ -739,17 +739,12 @@ pub(super) fn scan_call_gran_sink(
     unsafe {
         pg_try(move || {
             let info = CScanPgInfo::load(s);
-            let call_old = if !info.caller_cx.is_null() {
-                crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, info.caller_cx)
-            } else {
-                ptr::null_mut()
-            };
+            let _mcxt = (!info.caller_cx.is_null())
+                .then(|| sift_pg_base::pg::PgMcxtGuard::switch(info.caller_cx));
             let f: unsafe extern "C" fn(*mut c_void, *const crate::host::CSiftF2GranOffer) -> bool =
                 *(&raw const info.gran_sink).cast();
             let res = f(info.gran_arg, offer);
-            if !info.caller_cx.is_null() {
-                let _ = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, call_old);
-            }
+            drop(_mcxt);
             res
         })
     }

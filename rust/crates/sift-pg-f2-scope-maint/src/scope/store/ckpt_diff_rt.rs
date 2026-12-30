@@ -1,7 +1,7 @@
 //! Pure-Rust checkpoint diff & pair reconciliation runtime (split from `v3_rt.rs`).
 use super::mem_replace::sift_rs_f2b_mem_open;
 use super::pairs_probe::{sift_rs_f2b_build_pairs, sift_rs_f2b_key_map};
-use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::scan_storage::CSiftScopeStorage;
 use super::v3_rt::{
     CReconcileCost, SIFT_SMETA_CODED_MEM, sift_pg_pairs_multiset, sift_pg_pck2_iter_diff_live,
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 &mut out.cx,
                 err,
             ));
-            let pv = sift_pg_mcxt_switch(out.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.cx);
             let mut km = ptr::null_mut();
             let mut status = crate::status_of(
                 err,
@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                     ),
                 );
             }
-            let _ = sift_pg_mcxt_switch(pv);
+            drop(_mcxt);
             if status != SiftStatus::Ok {
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((out.cx).cast());
                 out.cx = ptr::null_mut();

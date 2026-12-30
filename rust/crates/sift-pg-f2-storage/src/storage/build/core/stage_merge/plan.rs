@@ -428,17 +428,16 @@ pub(crate) unsafe fn stage_merge_partition_impl(
     unique: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let caller = sift_r3_mcxt_current();
         let merge_cx = bs_allocset_create(st.cx, c"sift f2 stage merge".as_ptr())?;
         let mut rd = CStageReduce {
             files: st.reduce.files,
             end_fileno: [0; 2],
             end_offset: [0; 2],
         };
-        sift_r3_mcxt_switch(merge_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(merge_cx);
         let res = merge_slices(st, bs, part_idx, merge_cx, &mut rd, unique);
         st.reduce = rd;
-        sift_r3_mcxt_switch(caller);
+        drop(_mcxt);
         if let Err(e) = res {
             close_reduce(&mut st.reduce, true, 0);
             sift_r3_p1_mem_delete_release(merge_cx);

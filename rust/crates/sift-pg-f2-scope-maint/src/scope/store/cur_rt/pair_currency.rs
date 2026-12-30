@@ -4,7 +4,7 @@ use super::super::cur_twohop::{
     sift_rs_f2b_range_resume_match, sift_rs_f2b_range_resume_record, sift_rs_f2b_watermark_ahead,
     sift_rs_f2b_watermark_set,
 };
-use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch};
+use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::super::scope_open_rt::sift_f2s_base_bins_match;
 use super::super::slot_abi::{CPlanSnapshot, sift_pg_w5a_in_xact_xid};
 use super::super::storage_api::sift_f2s_readiness_memo;
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         } else {
             ptr::null_mut()
         };
-        let mut old_cx = sift_host_current_mcxt().cast::<u8>();
+        let mut _mcxt = None;
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;
             if !d.journal_cx.is_null() {
@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
                     eb,
                 )
             });
-            old_cx = sift_pg_mcxt_switch(d.journal_cx).cast();
+            _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(d.journal_cx));
         }
         let mut changed = CConnKeysFull::default();
         let (mut edits, mut fb) = (ptr::null_mut::<SiftScopePairMapC>(), ptr::null::<c_char>());
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
             &mut nraw,
         );
         let current = ok && changed.n == 0;
-        let _ = sift_pg_mcxt_switch(old_cx.cast());
+        drop(_mcxt);
         sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || nraw > 0);
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;

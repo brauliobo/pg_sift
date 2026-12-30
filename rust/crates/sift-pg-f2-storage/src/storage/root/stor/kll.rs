@@ -8,7 +8,7 @@ use crate::f2::manifest::mf::rt_read::{
 };
 use crate::f2::manifest::mf::rt_tail::part_tail_read_captured_inner;
 use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::build::du::{UniqueIndex, res_to_status, reset_mcxt, unit_to_status};
 use crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read;
@@ -479,7 +479,7 @@ unsafe fn kll_parts_sketch(
         },
     )?;
     let read_cx = unsafe { stor_mcxt_create(old, c"sift kll read".as_ptr(), 0)? };
-    unsafe { sift_r3_mcxt_switch(read_cx) };
+    let _read_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(read_cx) };
     let run = (|| -> Result<bool, SiftError> {
         let partition_cx = unsafe { stor_mcxt_create(read_cx, c"sift kll partition".as_ptr(), 0)? };
         let part_cx = unsafe { stor_mcxt_create(read_cx, c"sift kll part".as_ptr(), 0)? };
@@ -527,7 +527,7 @@ unsafe fn kll_parts_sketch(
             let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
             part_tail_read_captured_inner(idx, e, ver, &mut tv)?;
             let mut chain = 0u64;
-            unsafe { sift_r3_mcxt_switch(partition_cx) };
+            let _part_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(partition_cx) };
             if tv.l0_head != INVALID_BLOCK_NUMBER {
                 let f = unsafe { sift_f2_rel(idx) };
                 let spec_ptr = unsafe { f.cast::<u8>().add(136) };
@@ -571,7 +571,7 @@ unsafe fn kll_parts_sketch(
             dirty_total += e.total_dead + chain;
             unsafe {
                 sift_mem_used(&raw mut mem);
-                sift_r3_mcxt_switch(read_cx);
+                drop(_part_mcxt);
                 reset_mcxt(partition_cx);
             }
             partitions.push((*e, tv));
@@ -587,15 +587,15 @@ unsafe fn kll_parts_sketch(
             if too_dirty {
                 break;
             }
-            unsafe { sift_r3_mcxt_switch(partition_cx) };
+            let _partition_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(partition_cx) };
             let Some(parts) = read_parts_vec(idx, e, None, None, None, None)? else {
+                drop(_partition_mcxt);
                 unsafe {
-                    sift_r3_mcxt_switch(read_cx);
                     reset_mcxt(partition_cx);
                 }
                 continue;
             };
-            unsafe { sift_r3_mcxt_switch(part_cx) };
+            let _part_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(part_cx) };
             for p in &parts {
                 if too_dirty {
                     break;
@@ -698,14 +698,15 @@ unsafe fn kll_parts_sketch(
             }
             unsafe {
                 sift_mem_used(&raw mut mem);
-                sift_r3_mcxt_switch(read_cx);
+                drop(_part_mcxt);
+                drop(_partition_mcxt);
                 reset_mcxt(partition_cx);
             }
         }
         Ok(!too_dirty)
     })();
+    drop(_read_mcxt);
     unsafe {
-        sift_r3_mcxt_switch(old);
         sift_mem_end(&mut mem);
         stor_mcxt_delete(read_cx);
     }

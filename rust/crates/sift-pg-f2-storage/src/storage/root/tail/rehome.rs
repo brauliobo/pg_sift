@@ -20,7 +20,7 @@ use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relis
 use super::move_ops::tail_move_pieces;
 use super::prims::{
     CTail, CTailIoSnap, CTailLockRes, CTailOwnerCounters, CTailRelSnap, CTailResume, HEADER_ONLY,
-    PIECES_MOVED, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
+    PIECES_MOVED, SIFT_TAIL_MOVE_HOLDERS, sift_f2s3_chk_mcxt_create_try,
     sift_f2s3_tail_fsm_action_try, sift_f2s3_tail_io_snap, sift_f2s3_tail_mcxt_bytes,
     sift_f2s3_tail_mcxt_current, sift_f2s3_tail_meta_hw, sift_f2s3_tail_mf_rehome_owners_try,
     sift_f2s3_tail_owner_counters, sift_f2s3_tail_rehome_packed_try, sift_f2s3_tail_rel_snap_try,
@@ -36,6 +36,7 @@ struct RehomeHost {
     locator: CRelFileLocator,
     pass: *mut HostMemCtx,
     window: *mut HostMemCtx,
+    window_mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     high_water: u32,
     nscopes: c_int,
     tail: CTail,
@@ -52,6 +53,7 @@ impl RehomeHost {
                 locator: FromZeros::new_zeroed(),
                 pass,
                 window: ptr::null_mut(),
+                window_mcxt: None,
                 high_water: 0,
                 nscopes: 0,
                 tail: FromZeros::new_zeroed(),
@@ -112,13 +114,13 @@ impl Host for RehomeHost {
             self.resume.budget = budget;
             self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as i32;
             let mut eb = SiftErrBuf::default();
-            let old = sift_f2s3_chk_mcxt_switch(self.pass);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass);
             let st = sift_f2s3_chk_mcxt_create_try(
                 c"sift tail rehome window".as_ptr(),
                 &mut self.window,
                 &mut eb,
             );
-            sift_f2s3_chk_mcxt_switch(old);
+            drop(_mcxt);
             sift_pg_base::pg::error::check_status(st, &eb)?;
             sift_f2s3_tail_io_snap(&mut self.io);
             Ok(())
@@ -295,7 +297,7 @@ impl Host for RehomeHost {
                 ),
                 &eb,
             )?;
-            let old = sift_f2s3_chk_mcxt_switch(move_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(move_cx);
             let hres = (|| -> Result<(), SiftError> {
                 let n = usize::try_from(self.tail.n).unwrap_or(0);
                 for i in 0..n {
@@ -318,7 +320,7 @@ impl Host for RehomeHost {
                 Ok(())
             })();
 
-            sift_f2s3_chk_mcxt_switch(old);
+            drop(_mcxt);
             pg_mcxt_delete(move_cx);
 
             hres?;
@@ -337,7 +339,7 @@ impl Host for RehomeHost {
         sift_pg_base::pg::error::check_status(st, &eb)?;
         if !lock.lock_skipped && !lock.standby_skipped {
             // SAFETY: switches into `self.window`.
-            unsafe { sift_f2s3_chk_mcxt_switch(self.window) };
+            self.window_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.window) });
         }
         Ok(Lock {
             lock_skipped: lock.lock_skipped,
@@ -358,8 +360,8 @@ impl Host for RehomeHost {
         unsafe {
             let _ = sift_fsm_meta_move_set(ptr::null_mut());
             sift_f2s3_tail_unlock_rel(self.rel);
-            sift_f2s3_chk_mcxt_switch(self.pass);
         }
+        self.window_mcxt.take();
         Ok(())
     }
 
@@ -386,12 +388,10 @@ impl Host for RehomeHost {
 
     fn relist_checkpoint(&mut self, version: u64) -> Result<bool, SiftError> {
         let entry = self.resume.checkpoint;
-        // SAFETY: switches into `self.window`, runs relist, restores `self.pass` and resets.
-        unsafe { sift_f2s3_chk_mcxt_switch(self.window) };
+        let _window_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.window) };
         let res = unsafe { tail_relist(self.rel, &entry, version) };
-        // SAFETY: restores `self.pass` and resets `self.window`.
+        drop(_window_mcxt);
         unsafe {
-            sift_f2s3_chk_mcxt_switch(self.pass);
             pg_mcxt_reset(self.window);
         }
         self.resume.prepared = entry.part_id;

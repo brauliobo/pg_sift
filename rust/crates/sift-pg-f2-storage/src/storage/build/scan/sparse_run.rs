@@ -450,7 +450,7 @@ pub(crate) unsafe fn load_decode_payload(
                 hit = gran_remaps(gm.cast()) && !px.is_null();
             }
         }
-        crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, outer_cx);
+        let _ = outer_cx;
         Ok(hit)
     }
 }

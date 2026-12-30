@@ -8,8 +8,7 @@ use crate::f2::storage::abi::granule::{CStringInfoData, SIFT_FSST_SIZE, SIFT_PRO
 use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_AUTO, SIFT_CHINT_UUID, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode,
-    sift_fsst_train, sift_r3_fsst_put_table_try, sift_r3_mcxt_current, sift_r3_mcxt_switch,
-    tier_is_cold,
+    sift_fsst_train, sift_r3_fsst_put_table_try, sift_r3_mcxt_current, tier_is_cold,
 };
 use crate::f2::storage::codec::p1::summary::{
     dict_set_insert_id, p1_dict_set_free_impl, p1_hll_estimate_impl, rd_bytes, rd_u32, rd_u64,

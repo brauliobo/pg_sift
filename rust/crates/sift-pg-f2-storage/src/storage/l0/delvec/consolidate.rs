@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::consts::{
     SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
 };
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::granule::part::write_abi::CZone;
 use crate::f2::storage::granule::part::{SEC_ZONES, part_ncols, part_ngranules};
@@ -54,7 +54,7 @@ impl Drop for PinReleaseGuard {
     }
 }
 struct ScratchCxGuard {
-    old: *mut sift_abi::HostMemCtx,
+    _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     scx: *mut sift_abi::HostMemCtx,
 }
 impl ScratchCxGuard {
@@ -66,15 +66,18 @@ impl ScratchCxGuard {
             if scx.is_null() {
                 return Err(err_from_buf(SiftStatus::ErrOom, eb));
             }
-            sift_r3_mcxt_switch(scx);
-            Ok(Self { old, scx })
+            let _guard = sift_pg_base::pg::PgMcxtGuard::switch(scx);
+            Ok(Self {
+                _guard: Some(_guard),
+                scx,
+            })
         }
     }
 }
 impl Drop for ScratchCxGuard {
     fn drop(&mut self) {
+        self._guard.take();
         unsafe {
-            let _ = sift_r3_mcxt_switch(self.old);
             sift_r3_dv_delete_release_cx(self.scx);
         }
     }
@@ -95,12 +98,12 @@ pub(crate) unsafe fn dv_settle_part_impl(
         let st1 = sift_r3_pin_open(rel, store, d, part_id, true, &mut pin, &mut eb);
         sift_pg_base::pg::error::check_status(st1, &eb)?;
         let _pin_guard = PinReleaseGuard(pin);
-        let scratch = ScratchCxGuard::enter(c"sift dv settle", &mut eb)?;
+        let mut scratch = ScratchCxGuard::enter(c"sift dv settle", &mut eb)?;
         let mut dv = ptr::null();
         sift_r3_pin_dv(rel, pin, &mut dv)?;
         let (mut stripped, mut settled) = (0u64, ptr::null_mut());
         sift_r3_dv_settle(dv, horizon, &mut stripped, &mut settled)?;
-        let _ = sift_r3_mcxt_switch(scratch.old);
+        scratch._guard.take();
         if stripped != 0 {
             sift_r3_dv_settle_aux_try(
                 1,
@@ -115,7 +118,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
         if (*settled).ndirty == 0 {
             dv_drop_desc(d);
         } else {
-            let _ = sift_r3_mcxt_switch(scratch.scx);
+            scratch._guard = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch.scx));
             let mut new_gen = 0u64;
             let st5 = sift_r3_pf_manifest_new_gen_try(rel, &mut new_gen, &mut eb);
             sift_pg_base::pg::error::check_status(st5, &eb)?;

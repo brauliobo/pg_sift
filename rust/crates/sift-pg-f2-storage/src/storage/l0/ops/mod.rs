@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+    use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
     use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
     use crate::f2::storage::l0::delvec::sift_r3_dv_alloc_scratch_cx;
     use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
@@ -372,7 +372,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
         if cx.is_null() {
             return SiftStatus::ErrOom;
         }
-        let old = sift_r3_mcxt_switch(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut rb = core::ptr::null_mut();
         let mut st = sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, err);
         if st == SiftStatus::Ok {
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
             sift_r3_l0_rowbuf_free(rb.cast());
         }
         let freed = sift_r3_p1_ctx_mem_allocated(cx.cast());
-        let _ = sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         sift_r3_rb_ctx_delete(cx.cast());
         sift_r3_p1_mem_release_os(freed);
         st

@@ -2,7 +2,6 @@ use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::consts::{
     SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED,
 };
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl::{BuildIndex, BuildRuntime, StageRows};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
@@ -69,9 +68,8 @@ unsafe fn rs_cur_project(
         rr.build_result()?;
         let tid64 =
             ((u64::from(tid.bi_hi) << 16) | u64::from(tid.bi_lo)) << 16 | u64::from(tid.ip_posid);
-        let old = sift_r3_mcxt_current();
 
-        sift_r3_mcxt_switch((*st.rb).cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*st.rb).cx.cast());
         let ar = sift_r3_rowbuf_add(
             st.rb,
             tid64,
@@ -87,7 +85,7 @@ unsafe fn rs_cur_project(
             st.elem.as_ptr().cast(),
         );
 
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         crate::f2::storage::build::du::reset_mcxt(st.rowcxt);
 
         let mut er = StageRows::new(0, 4, st.cur.cast());

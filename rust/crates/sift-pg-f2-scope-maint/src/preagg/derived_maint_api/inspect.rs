@@ -63,7 +63,6 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_base_has_rel, sift_host_derived_bound, sift_host_derived_identity,
     sift_host_derived_pstrdup,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg,
 };
@@ -128,7 +127,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
         let n = sift_derived_payload_reps(ledger.records, ledger.n, false, reps);
         if let Some(cb) = visit {
             for i in 0..n {
-                let old = MemoryContextSwitchTo(scratch.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
                 sift_host_derived_check_interrupts();
                 let idx = *reps.add(i as usize);
                 cb(
@@ -137,7 +136,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
                     &(*ledger.records.add(idx as usize)).part,
                     arg,
                 );
-                MemoryContextSwitchTo(old);
+                drop(_mcxt);
                 MemoryContextReset(scratch.cast());
             }
         }

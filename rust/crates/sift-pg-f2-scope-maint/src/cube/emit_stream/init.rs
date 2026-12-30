@@ -17,7 +17,7 @@ unsafe fn emit_stream_alloc_init(
             err,
             sift_f2a_allocset_exact_create(parent, c"scope emit stream".as_ptr(), &mut mcxt),
         ))?;
-        sift_f2a_mcxt_switch(mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let tfl = sift_f2a_temp_file_limit();
         let cap = if tfl == 0 {
             if pool_limit > 0 {
@@ -172,7 +172,8 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     st_out: &mut *mut SiftEmitStreamState,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
-        let (caller, emr) = (sift_host_current_mcxt(), &*em);
+        let emr = &*em;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let use_opt = !emr.legacy_f2
             && !emr.no_opt_streams
             && (emr.ndims_meta > 0
@@ -192,7 +193,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         ) {
             Ok(p) => p,
             Err(st) => {
-                sift_f2a_mcxt_switch(caller);
+                drop(_mcxt);
                 return st;
             }
         };
@@ -229,7 +230,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         s.year_wr.borrow = bfn;
         s.day_wr.borrow = bfn;
         s.excl_wr.borrow = bfn;
-        sift_f2a_mcxt_switch(caller);
+        drop(_mcxt);
         let st = {
             let r = crate::status_of(
                 err,
@@ -275,18 +276,19 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let caller = sift_host_current_mcxt();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let raw = match emit_stream_alloc_init(
             caller, wide, nrings, has_time, has_excl, true, false, pool_limit, err,
         ) {
             Ok(p) => p,
             Err(st) => {
-                sift_f2a_mcxt_switch(caller);
+                drop(_mcxt);
                 return st;
             }
         };
         (*raw).out = l1_out;
         (*raw).l1_start = (*l1_out).len;
-        sift_f2a_mcxt_switch(caller);
+        drop(_mcxt);
         *st_out = raw;
         SiftStatus::Ok
     })
@@ -381,7 +383,7 @@ pub(super) unsafe fn stream_topk_flush_block(
     s: &mut SiftEmitStreamState,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = sift_f2a_mcxt_switch(s.mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.mcxt);
         s.topk_dir.push(SiftScopeTopKBlock64C {
             raw_off: s.topk_raw,
             stored_off: s.topk_pool.len,
@@ -402,7 +404,7 @@ pub(super) unsafe fn stream_topk_flush_block(
             *s.topk_blk.data = 0;
         }
         s.topk_blk_keys = 0;
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         st
     }
 }

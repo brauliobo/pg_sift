@@ -246,9 +246,7 @@ fn leaves_of_granule(
                             )
                         }?;
                     }
-                    let mut sw = sift_pg_base::req!(requests::MemoryContext; context: (row_cx).cast(), action: 2);
-                    sw.call()?;
-                    let old_cx = sw.context;
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(row_cx.cast()) };
                     let put_res = (|| -> Result<(), SiftError> {
                         let val_datum = if isnull[k] {
                             0
@@ -291,8 +289,7 @@ fn leaves_of_granule(
                         ];
                         srf_put(rsi.cast(), &vals, &nulls)
                     })();
-                    let mut sw2 = sift_pg_base::req!(requests::MemoryContext; context: (old_cx).cast(), action: 2);
-                    let _ = sw2.call();
+                    drop(_mcxt);
                     unsafe { pg_mcxt_reset(row_cx.cast()) };
                     put_res
                 };

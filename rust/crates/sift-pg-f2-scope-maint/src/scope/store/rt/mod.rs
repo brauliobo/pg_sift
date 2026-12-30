@@ -190,14 +190,14 @@ pub(crate) unsafe fn sift_pg_w6a_note_full_build(kind: *const c_char, rebuilt_pa
 pub(crate) unsafe fn open_temp_mcxt(
     rel: *mut HostRel,
     name: *const c_char,
-) -> (*mut HostMemCtx, *mut HostMemCtx) {
+) -> (*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard) {
     let mut cx = core::ptr::null_mut();
     let old = unsafe {
         let cur = crate::scope::store::pg_leaf::sift_host_current_mcxt();
         pg_rs_call(rel, |eb| {
             crate::scope::store::pg_leaf::sift_pg_mcxt_create(cur, name, false, &mut cx, eb)
         });
-        crate::scope::store::pg_leaf::sift_pg_mcxt_switch(cx)
+        sift_pg_base::pg::PgMcxtGuard::switch(cx)
     };
     (cx, old)
 }

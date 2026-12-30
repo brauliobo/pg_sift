@@ -34,7 +34,6 @@ use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_host_lookup_cache_has_entity_idx, sift_host_lookup_conn_has,
 };
 use crate::f2::preagg::ops::SiftPartDictC;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::guard::opt_slice;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use crate::host::{
@@ -148,16 +147,16 @@ unsafe fn alloc_dlp_in_cx(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     cx_name: *const c_char,
-) -> (*mut SiftDerivedListPart, *mut c_void) {
+) -> (*mut SiftDerivedListPart, sift_pg_base::pg::PgMcxtGuard) {
     unsafe {
         let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name);
-        let old = MemoryContextSwitchTo(cx.cast());
+        let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let dlp = host_alloc_array::<SiftDerivedListPart>(1, true);
         (*dlp).cx = cx.cast();
         (*dlp).source = rel.cast();
         (*dlp).part = part;
         (*dlp).has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
-        (dlp, old.cast())
+        (dlp, mcxt)
     }
 }
 unsafe fn decode_prefix(
@@ -391,7 +390,7 @@ unsafe fn derived_list_open_impl(
             )
         });
         (*dlp).preagg = pa_out.cast();
-        MemoryContextSwitchTo(old.cast());
+        drop(old);
         dlp
     }
 }
@@ -474,7 +473,7 @@ pub unsafe fn sift_derived_list_open_plan(
             wbuf.add(wlen).write(0);
             (*dlp).where_str = wbuf.cast();
         }
-        MemoryContextSwitchTo(old.cast());
+        drop(old);
         dlp
     }
 }
@@ -488,7 +487,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
             return;
         }
         (*dlp).deps_loaded = true;
-        let old = MemoryContextSwitchTo((*dlp).cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*dlp).cx.cast());
         let part = (*dlp).part;
         if !sift_part_section(part, SEC_LOOKUP_DEPS).is_null() {
             load_deps_v2((*dlp).source.cast(), part, dlp, false);
@@ -525,7 +524,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
                 );
             }
         }
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
     }
 }
 pub unsafe fn sift_derived_list_raw_cube(

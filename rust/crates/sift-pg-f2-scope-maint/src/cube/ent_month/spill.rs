@@ -474,7 +474,7 @@ pub unsafe fn sift_rs_f2a_em_spill(
                 return Ok(());
             }
         }
-        let old = sift_f2a_mcxt_switch(ar.mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
         ar.spills += 1;
         let (mut count, fan) = (ar.spills, u64::from(ar.fan_in));
         let first = if (count % fan) == 0 {
@@ -499,7 +499,7 @@ pub unsafe fn sift_rs_f2a_em_spill(
                     .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
             }
         }
-        sift_f2a_mcxt_switch(old);
+        drop(_mcxt);
         status
     }
 }

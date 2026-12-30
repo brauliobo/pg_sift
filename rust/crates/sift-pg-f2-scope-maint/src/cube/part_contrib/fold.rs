@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         }
         sift_f2a_phase_visit_pcontrib(10);
         if nruns == 0 {
-            let old_cx = sift_f2a_mcxt_switch(acc_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(acc_cx);
             let mut status: Result<(), sift_host::SiftError> = Ok(());
             for &k in sift_pg_base::guard::opt_slice(keys, nactive as usize) {
                 let kr = &*k;
@@ -241,7 +241,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
                     break;
                 }
             }
-            sift_f2a_mcxt_switch(old_cx);
+            drop(_mcxt);
             status?;
         }
         let has_time = time_leaf >= 0;

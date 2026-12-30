@@ -49,7 +49,7 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
                 Err(st) => return st,
             };
             crate::try_status!(sift_host_pg_mcxt_reset(cx, eb));
-            let old = sift_pg_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let status = (|| -> SiftStatus {
                 if time_col == sc.time_leaf + 1 {
                     let part = slot_part_open(p_ptr, s);
@@ -87,7 +87,7 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
                     SiftStatus::Ok
                 }
             })();
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             status
         });
         *out = st;
@@ -219,7 +219,7 @@ unsafe extern "C" fn ent_dead_rows(
                 };
                 SiftStatus::Ok
             });
-            let old = sift_pg_mcxt_switch(gcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let mut all: CScopeRowsFull = FromZeros::new_zeroed();
             all.want_filter = p.meta_excl_covered;
             decode_sel(
@@ -232,7 +232,7 @@ unsafe extern "C" fn ent_dead_rows(
                 0,
                 &mut all,
             );
-            let _ = sift_pg_mcxt_switch((*dcx_slot).cast());
+            let _dcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*dcx_slot).cast());
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let mut gathered = ptr::null_mut();
             crate::pg_result(p.rel, || {
@@ -246,7 +246,8 @@ unsafe extern "C" fn ent_dead_rows(
                     &mut gathered,
                 )
             });
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_dcx_mcxt);
+            drop(_mcxt);
             *entry = gathered.cast();
         }
         *r_out = **entry;

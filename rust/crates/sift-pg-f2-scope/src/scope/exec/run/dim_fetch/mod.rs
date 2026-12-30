@@ -367,7 +367,7 @@ pub unsafe fn dim_prepare_common(
                     }
                     ex.derived = cached;
                 } else {
-                    let old = crate::scope::exec::run::core::switch_cx(query_cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(query_cx);
                     let derived_res =
                         (|| -> Result<(*mut CSiftScopeDerivedDim, bool), SiftError> {
                             let arr =
@@ -393,7 +393,7 @@ pub unsafe fn dim_prepare_common(
                             }
                             Ok((arr, true))
                         })();
-                    crate::scope::exec::run::core::switch_cx(old.cast());
+                    drop(_mcxt);
                     let (arr, ok) = derived_res?;
                     *derived_cache = arr;
                     ex.derived = arr;

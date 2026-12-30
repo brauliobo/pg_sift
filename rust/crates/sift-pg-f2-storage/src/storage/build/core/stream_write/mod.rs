@@ -16,7 +16,7 @@ pub(super) unsafe fn begin_preagg_with_plan(
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, sift_f2d_gran_part_buf_reset};
 use crate::f2::storage::abi::granule_gp::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current, sift_r3_mcxt_switch,
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current,
 };
 use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stream_finish::{
@@ -191,8 +191,7 @@ fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError
 }
 pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(*w.cx());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.cx());
         let res = (|| -> Result<(), SiftError> {
             let rb = *w.gbuf();
             let cnt = (*rb).n;
@@ -349,8 +348,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             };
             sift_r3_bs_granule_xid_bounds(opt_slice((*rb).xmin, cnt.max(0) as usize), &mut gi);
             {
-                let g_old = sift_r3_mcxt_current();
-                sift_r3_mcxt_switch(*w.granule_cx());
+                let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.granule_cx());
                 let gres = (|| -> Result<(), SiftError> {
                     let nchunks = nc + 1;
                     for c in 0..nchunks as usize {
@@ -373,7 +371,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                         (*w.dir()).add(g as usize),
                     )
                 })();
-                sift_r3_mcxt_switch(g_old);
+                drop(_g_mcxt);
                 gres?;
             }
             let enc = *w.granule_enc();
@@ -486,7 +484,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             *w.gbuf_str_bytes() = 0;
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }

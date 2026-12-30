@@ -1,5 +1,4 @@
 use crate::f2::scope::unnest::run::abi::{CSiftParPlan, CSiftStarPush, CUHeapIter, CUnRun};
-use crate::host::pg_mcxt_switch;
 use crate::shared::{
     CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggXElem, CSiftStrView, CSiftVec, SiftColPred,
 };
@@ -603,7 +602,7 @@ pub(crate) unsafe fn u_pg_par_setup(
     ar_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
-        let old = unsafe { pg_mcxt_switch(cx.cast()) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
         let status = unsafe {
             (|| {
                 if !plan_active {
@@ -634,7 +633,7 @@ pub(crate) unsafe fn u_pg_par_setup(
                 SiftStatus::Ok
             })()
         };
-        unsafe { pg_mcxt_switch(old) };
+        drop(_mcxt);
         status
     })
 }

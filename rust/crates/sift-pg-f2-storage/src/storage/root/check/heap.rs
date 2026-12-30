@@ -33,7 +33,7 @@ unsafe fn run_key_units_impl(
                 break;
             }
             let u = &units[i as usize];
-            let old = sift_f2s3_chk_mcxt_switch(part_cx.0.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.0.cast());
             let ures = (|| -> Result<(), SiftError> {
                 let st = sift_f2_pg_check_interrupts_try(&mut eb);
                 sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -52,7 +52,7 @@ unsafe fn run_key_units_impl(
                 }
                 Ok(())
             })();
-            sift_f2s3_chk_mcxt_switch(old);
+            drop(_mcxt);
             pg_mcxt_reset(part_cx.0.cast());
             ures?;
         }
@@ -95,7 +95,7 @@ unsafe fn check_key_batch(
         if units.is_empty() {
             return Ok(());
         }
-        let old = sift_f2s3_chk_mcxt_switch(batch_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
         let res = (|| -> Result<(), SiftError> {
             let mut ran = false;
             if parallel && units.len() > 1 && max_workers > 0 {
@@ -122,7 +122,7 @@ unsafe fn check_key_batch(
             }
             Ok(())
         })();
-        sift_f2s3_chk_mcxt_switch(old);
+        drop(_mcxt);
         pg_mcxt_reset(batch_cx);
         res
     }

@@ -51,7 +51,6 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict,
     sift_host_derived_preagg_verdict_certify,
 };
-pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(super) use crate::host::sift_bsort_end;
 use crate::host::{host_alloc_bytes, sift_fsm_release_part_quiet};
 use crate::preagg::derived::abi::{
@@ -665,7 +664,7 @@ pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix)
                 sift_f2c_current_mem_ctx(),
                 c"sift unpublished granule".as_ptr(),
             );
-            let old = MemoryContextSwitchTo(cleanup.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cleanup.cast());
             sift_spool_rewind(out.pending.cast());
             for _ in 0..out.written {
                 let mut p: PendingPart = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -677,7 +676,7 @@ pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuildPrefix)
                 sift_fsm_release_part_quiet(guard_rel, p.block, p.pgen, 1);
                 MemoryContextReset(cleanup.cast());
             }
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             MemoryContextDelete(cleanup.cast());
         }
         if !out.pending.is_null() {

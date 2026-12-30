@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_LIST,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch,
+    sift_r3_mcxt_current,
 };
 use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::granule::core::{
@@ -205,9 +205,7 @@ fn add_granule_rows(
             true,
             |cx| sift_r3_rb_ctx_delete(cx.cast()),
         )?;
-        {
-            let _ = sift_r3_mcxt_switch(tmp.cast());
-        }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
         let res: Result<(), SiftError> = (|| {
             let (n, cnt) = (i32::from((*v.hdr).nrows), r1 - r0);
             let base = rb.n as usize;
@@ -249,9 +247,7 @@ fn add_granule_rows(
                     c as i32
                 };
                 let constant = pc < 0 || (!want.is_null() && !*want.add(c));
-                {
-                    let _ = sift_r3_mcxt_switch(col_cx.cast());
-                }
+                let _col_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(col_cx.cast());
                 if constant {
                     let fill_c = if pc < 0 {
                         &*(*remap).missing.cast::<CCell>().add(c)
@@ -321,9 +317,7 @@ fn add_granule_rows(
                     if total == 0 {
                         continue;
                     }
-                    {
-                        let _ = sift_r3_mcxt_switch(col_cx.cast());
-                    }
+                    let _col_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(col_cx.cast());
                     let d = decode_column(
                         rb,
                         v,
@@ -348,9 +342,7 @@ fn add_granule_rows(
                 }
                 *rb.nelem.add(g) += total;
             }
-            {
-                let _ = sift_r3_mcxt_switch(tmp.cast());
-            }
+            let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
             let mut cells = vec![CCell::default(); nc];
             let (sort_cols, tids, keys) = (
                 opt_slice(spec.sort_cols, spec.nsort.max(0) as usize),
@@ -372,10 +364,8 @@ fn add_granule_rows(
             rb.n += cnt;
             Ok(())
         })();
-        {
-            let _ = sift_r3_mcxt_switch(old);
-            crate::host::sift_mem_delete_release(tmp.cast());
-        }
+        drop(_mcxt);
+        crate::host::sift_mem_delete_release(tmp.cast());
         res
     }
 }

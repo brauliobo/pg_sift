@@ -10,7 +10,6 @@ use crate::f2::consts::{
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::{SIFT_PAG_HAS_PACKED_DIST, SIFT_PMEAS_F4};
 pub(super) use crate::f2::preagg::part::part_buf_reserve as sift_part_buf_reserve;
-pub(super) use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 pub(super) use crate::f2::preagg::part::preagg_budget_add_granule as sift_preagg_budget_add_granule;
 pub(super) use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 #[cfg(feature = "testing")]

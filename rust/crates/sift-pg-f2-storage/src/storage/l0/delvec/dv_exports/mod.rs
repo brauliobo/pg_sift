@@ -6,7 +6,7 @@ pub use self::tail::{
 };
 use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
     corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
 };

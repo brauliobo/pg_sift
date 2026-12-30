@@ -26,8 +26,7 @@ use crate::f2::scope::exec::merge::{
     sift_scope_merge_free,
 };
 use crate::scope::exec::run::core::{
-    apply_period_shift, month_window, scope_key_datum, scope_key_list, switch_cx,
-    verify_member_cover,
+    apply_period_shift, month_window, scope_key_datum, scope_key_list, verify_member_cover,
 };
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
@@ -465,7 +464,7 @@ unsafe fn finish_run(
     fallback: *const ::core::ffi::c_char,
     open_cx: *mut HostMemCtx,
     period_cx: *mut HostMemCtx,
-    old_cx: *mut HostMemCtx,
+    mcxt: sift_pg_base::pg::PgMcxtGuard,
 ) {
     let st = unsafe { state_tail(st_ptr) };
     st.from_summary = from_summary;
@@ -485,7 +484,7 @@ unsafe fn finish_run(
     }
     unsafe {
         let _ = crate::host::sift_mem_used((&raw mut st.mt).cast());
-        switch_cx(old_cx);
+        drop(mcxt);
         if !period_cx.is_null() && period_cx != st.rcx {
             pg_mcxt_delete(period_cx);
         }
@@ -508,19 +507,13 @@ unsafe fn scope_run_impl(
         let months_exact = !spec.by_month
             || spec.month_utc
             || crate::f2::cube::cube::sift_scope_monthmap_tz_safe(spec.month_zoned, tz_is_utc());
-        let old_cx = switch_cx(st.rcx);
-        let open_cx = match pg_mcxt_create(st.rcx, c"sift agg scope open".as_ptr()) {
-            Ok(cx) => cx,
-            Err(e) => {
-                switch_cx(old_cx.cast());
-                return Err(e);
-            }
-        };
+        let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.rcx);
+        let open_cx = pg_mcxt_create(st.rcx, c"sift agg scope open".as_ptr())?;
         let period_cx = if nperiods > 0 {
             match pg_mcxt_create(st.rcx, c"sift agg scope period".as_ptr()) {
                 Ok(cx) => cx,
                 Err(e) => {
-                    switch_cx(old_cx.cast());
+                    drop(mcxt);
                     pg_mcxt_delete(open_cx);
                     return Err(e);
                 }
@@ -570,7 +563,7 @@ unsafe fn scope_run_impl(
                     .map(|_| OpenSource::default())
                     .collect();
                 let mut nopened = 0usize;
-                switch_cx(open_cx);
+                let _open_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(open_cx);
                 let mut run_res: Result<(), SiftError> = Ok(());
                 for (idx, os) in opened.iter_mut().enumerate() {
                     nopened = idx + 1;
@@ -646,7 +639,7 @@ unsafe fn scope_run_impl(
                     st.spec = saved.spec;
                 }
                 if run_res.is_ok() && from_summary {
-                    switch_cx(period_cx);
+                    let _period_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(period_cx);
                     for (p, win) in wins.iter().enumerate() {
                         if !from_summary {
                             break;
@@ -694,14 +687,7 @@ unsafe fn scope_run_impl(
         if res.is_err() {
             from_summary = false;
         }
-        finish_run(
-            st_ptr,
-            from_summary,
-            fallback,
-            open_cx,
-            period_cx,
-            old_cx.cast(),
-        );
+        finish_run(st_ptr, from_summary, fallback, open_cx, period_cx, mcxt);
         res
     }
 }

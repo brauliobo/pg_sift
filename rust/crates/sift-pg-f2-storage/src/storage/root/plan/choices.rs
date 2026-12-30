@@ -4,9 +4,7 @@ use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
-use crate::f2::storage::root::tail::prims::{
-    SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try, sift_f2s3_chk_mcxt_switch,
-};
+use crate::f2::storage::root::tail::prims::{SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try};
 use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_encodings};
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
@@ -265,7 +263,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             }
                             if !t.cols.is_empty() {
                                 for g in 0..part.hdr.ngranules {
-                                    let old = sift_f2s3_chk_mcxt_switch(gcx);
+                                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut gd: CGranuleDesc =
                                         sift_pg_base::zero::FromZeros::new_zeroed();
                                     let mut v: CGranuleView =
@@ -284,7 +282,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                             ct.enc[if enc < ENC_SLOTS { enc } else { 0 }] += 1;
                                         }
                                     }
-                                    sift_f2s3_chk_mcxt_switch(old);
+                                    drop(_mcxt);
                                     pg_mcxt_reset(gcx);
                                     gr?;
                                 }

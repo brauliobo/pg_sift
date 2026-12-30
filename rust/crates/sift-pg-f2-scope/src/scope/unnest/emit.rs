@@ -228,7 +228,7 @@ unsafe fn heap_chunks(
             *ok_out = false;
             return Ok(());
         }
-        let old = u_pg_mcxt_ctx(u.ccx, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.ccx);
         let mut st;
         loop {
             let mut nel = 0u32;
@@ -269,7 +269,7 @@ unsafe fn heap_chunks(
                 *kept_out += added;
             }
         }
-        u_pg_mcxt_ctx(old, 2);
+        drop(_mcxt);
         st?;
         *ok_out = true;
         Ok(())
@@ -429,7 +429,7 @@ pub(crate) unsafe fn emit_heap_row_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rmt_root = un_rmt_root_cx(u);
-        let old = u_pg_mcxt_ctx(rmt_root, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rmt_root);
         let mut kept = false;
         let mut st = heap_row_kept(u, tid, &mut kept);
         if st.is_ok() && kept {
@@ -460,7 +460,7 @@ pub(crate) unsafe fn emit_heap_row_inner(
                 }
             }
         }
-        u_pg_mcxt_ctx(old, 2);
+        drop(_mcxt);
         MemoryContextResetOnly(rmt_root);
         st
     }
@@ -679,7 +679,7 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rmt_root = un_rmt_root_cx(u);
-        let old = u_pg_mcxt_ctx(rmt_root, 2);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rmt_root);
         let mut yes = [false; UN_XTESTS];
         let mut known = [false; UN_XTESTS];
         let (mut kept, mut groups, mut ferr, mut estg) = (false, false, ptr::null_mut(), -1i32);
@@ -760,7 +760,7 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
             }
             st = heap_pairs(u, u.fv, row, read_p, x.row_tests);
         }
-        u_pg_mcxt_ctx(old, 2);
+        drop(_mcxt);
         MemoryContextResetOnly(rmt_root);
         st
     }

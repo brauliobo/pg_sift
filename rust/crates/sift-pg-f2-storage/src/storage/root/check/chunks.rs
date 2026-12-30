@@ -1,7 +1,6 @@
 use super::prims::{
     decode_chunk, sift_f2s3_chk_array_layout_try, sift_f2s3_chk_chunk_open_try,
-    sift_f2s3_chk_fsst_open_try, sift_f2s3_chk_key_val_try, sift_f2s3_chk_mcxt_switch,
-    sift_f2s3_chk_visit_wide_try,
+    sift_f2s3_chk_fsst_open_try, sift_f2s3_chk_key_val_try, sift_f2s3_chk_visit_wide_try,
 };
 use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::consts::{
@@ -440,9 +439,9 @@ pub(super) fn check_chunks(
             }
         }
         for c in 0..(nchunks as usize).saturating_sub(1) {
-            let old = sift_f2s3_chk_mcxt_switch(cc.col_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cc.col_cx);
             let res = check_column(cc, v, g, c);
-            sift_f2s3_chk_mcxt_switch(old);
+            drop(_mcxt);
             pg_mcxt_reset(cc.col_cx);
             res?;
         }

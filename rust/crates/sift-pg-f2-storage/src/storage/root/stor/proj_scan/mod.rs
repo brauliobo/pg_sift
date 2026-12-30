@@ -5,7 +5,7 @@ use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
 use crate::f2::storage::abi::granule_gp::{
-    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current, sift_r3_mcxt_switch,
+    SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current,
 };
 use crate::f2::storage::build::du::{WriteDeletes, res_to_status, reset_mcxt, unit_to_status};
 use crate::f2::storage::build::metadata_hooks::{sift_f2d_dv_cursor_find, sift_f2d_dv_cursor_init};
@@ -85,12 +85,11 @@ unsafe fn rowbuf_new_in_cx(
     spec: *const CPartSpec,
 ) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let mut rb = ptr::null_mut();
         let r =
             call_host(|eb| sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), &mut rb, eb));
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         r?;
         Ok(rb)
     }
@@ -117,10 +116,10 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             };
             let old = sift_r3_mcxt_current();
             let write_cx = stor_mcxt_create(old, c"sift projection write".as_ptr(), 0)?;
-            sift_r3_mcxt_switch(write_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(write_cx);
             let inner = (|| -> Result<(), SiftError> {
                 if (*writer_slot).is_null() {
-                    sift_r3_mcxt_switch(old);
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
                     let pgen = new_gen_inner(index, 1)?;
                     *part_gen_slot = pgen;
                     let mut w = ptr::null_mut();
@@ -134,10 +133,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                             &mut w,
                         )
                     }?;
-                    {
-                        *writer_slot = w.cast();
-                        sift_r3_mcxt_switch(write_cx);
-                    }
+                    *writer_slot = w.cast();
                 }
                 sift_rowbuf_sort(rows.cast(), spec.cast());
                 let mut moved = false;
@@ -159,10 +155,8 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                 { sift_r3_part_rows_writer_append((*writer_slot).cast(), (&raw const r).cast()) }?;
                 Ok(())
             })();
-            {
-                sift_r3_mcxt_switch(old);
-                stor_mcxt_delete(write_cx);
-            }
+            drop(_mcxt);
+            stor_mcxt_delete(write_cx);
             inner?;
             sift_rowbuf_free(rows.cast());
             sift_mem_release_os(budget as usize);
@@ -499,7 +493,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
             let cur = sift_r3_mcxt_current();
             if read_in.is_null() {
                 let cx = stor_mcxt_create(cur, c"sift proj part".as_ptr(), 0)?;
-                sift_r3_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let r = (|| -> Result<(), SiftError> {
                     let rd = proj_read_open_inner(rel, d.cast(), part_id)?;
                     let gcx = stor_mcxt_create(cx, c"sift proj granule".as_ptr(), 0)?;
@@ -510,7 +504,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
                     *owned_out = cx;
                     Ok(())
                 })();
-                sift_r3_mcxt_switch(cur);
+                drop(_mcxt);
                 r?;
             } else {
                 let gcx = stor_mcxt_create(cur, c"sift proj granule".as_ptr(), 0)?;
@@ -551,8 +545,7 @@ pub unsafe fn sift_r3_proj_seek_try(
             if read.marks.base.is_null() {
                 let mut cr = StorageAccess::new(2, 4, read_ptr.cast());
                 cr.access_result()?;
-                let old = sift_r3_mcxt_current();
-                sift_r3_mcxt_switch(cr.result.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cr.result.cast());
                 let mut len: u64 = 0;
                 let mut blob = ptr::null_mut();
                 let sres = call_host(|eb| {
@@ -565,7 +558,7 @@ pub unsafe fn sift_r3_proj_seek_try(
                         eb,
                     )
                 });
-                sift_r3_mcxt_switch(old);
+                drop(_mcxt);
                 sres?;
                 let merr = sift_key_marks_open(blob.cast(), len, ks.cast(), ng, &mut read.marks);
                 if !merr.is_null() {
@@ -599,8 +592,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             let gd = &*read.dir.add(g as usize);
             reset_mcxt(gcx);
             io.rec = ptr::null_mut();
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(gcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let r = (|| -> Result<(), SiftError> {
                 let mut eb = SiftErrBuf::default();
                 let rec = sift_f2d_alloc_huge(gcx, gd.data_len as usize, false, &mut eb);
@@ -624,7 +616,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
                 }?;
                 Ok(())
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             r?;
             let dvg: *const crate::f2::storage::l0::delvec::CDvGran = if read.dv.is_null() {
                 ptr::null()
@@ -650,7 +642,7 @@ unsafe fn proj_add_window(
     unsafe {
         let old = sift_r3_mcxt_current();
         let tmp = stor_mcxt_create(old, c"sift proj window".as_ptr(), 0)?;
-        sift_r3_mcxt_switch(tmp);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let nc = spec.ncols as usize;
         let mut ers = vec![<CExcReader as sift_pg_base::zero::FromZeros>::new_zeroed(); nc];
         let res = (|| -> Result<(), SiftError> {
@@ -738,7 +730,7 @@ unsafe fn proj_add_window(
                         eb,
                     )
                 })?;
-                sift_r3_mcxt_switch(old);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
                 {
                     sift_r3_rowbuf_add(
                         rb,
@@ -751,17 +743,15 @@ unsafe fn proj_add_window(
                         ptr::null(),
                     )
                 }?;
-                sift_r3_mcxt_switch(tmp);
+                drop(_old_mcxt);
             }
             Ok(())
         })();
         for er in &mut ers {
             sift_exc_reader_close(er);
         }
-        {
-            sift_r3_mcxt_switch(old);
-            stor_mcxt_delete(tmp);
-        }
+        drop(_mcxt);
+        stor_mcxt_delete(tmp);
         res
     }
 }

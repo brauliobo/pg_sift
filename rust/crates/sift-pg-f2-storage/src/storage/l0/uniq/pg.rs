@@ -4,7 +4,7 @@ use crate::c::sift_host_free;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::consts::SK_SEARCHNULL;
 pub(super) use crate::f2::storage::abi::consts::{BTEQUAL_STRATEGY, INDEX_MAX_KEYS, SK_ISNULL};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::du::{DeleteMetadata, UniqueIndex, res_to_status, reset_mcxt};
 use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::l0::gbuf::CPinPtr;
@@ -337,9 +337,8 @@ pub(super) unsafe fn warm_probe(
 ) -> Result<PublishedProbe, SiftError> {
     unsafe {
         let mut keys_buf = [0u64; INDEX_MAX_KEYS * 10];
-        let old = sift_r3_mcxt_current();
 
-        sift_r3_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let range_res = (|| -> Result<CF2KeyRange, SiftError> {
             eq_keys(&*k, values, isnull, keys_buf.as_mut_ptr().cast())?;
             let mut range = <CF2KeyRange as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -349,7 +348,7 @@ pub(super) unsafe fn warm_probe(
             Ok(range)
         })();
 
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         let range = range_res?;
         let mut pr = sift_pg_base::req!(UniqueIndex; kind: 5, index: ((*row).index).cast(), heap: cx.cast(), key: ((&raw const range).cast_mut()).cast());
 
@@ -660,9 +659,8 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                 return Err(e);
             }
             let cx = cxr.heap;
-            let old = sift_r3_mcxt_current();
 
-            sift_r3_mcxt_switch(cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let mut pt = PartTags {
                 tag: tags_buf,
                 n: 0,
@@ -710,7 +708,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
             let mut ur = sift_pg_base::req!(UniqueIndex; kind: 9, index: pin.cast());
             let _ = ur.publish_result();
 
-            sift_r3_mcxt_switch(old);
+            drop(_mcxt);
             sift_r3_rb_ctx_delete(cx.cast());
 
             loop_res?;

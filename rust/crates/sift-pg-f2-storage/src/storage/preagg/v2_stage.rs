@@ -7,12 +7,12 @@ use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
+use crate::host::sift_r3_memctx_delete;
 use crate::host::{
     SiftPreaggGranNulls, sift_preagg_cube_nulls, sift_preagg_soa_gran_pack,
     sift_preagg_soa_should_use, sift_preagg_v2_assemble, sift_preagg_v2_assemble_packed,
 };
 use crate::host::{SiftPreaggPlan, sift_preagg_v2_bytes_fit};
-use crate::host::{sift_r3_memctx_delete, sift_r3_memctx_switch};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -192,7 +192,7 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
         if !should_seal_unsealed(b.stage_alg as u8, ng, b.sealed, unsealed_bytes, budget_cap) {
             return Ok(());
         }
-        let old = sift_r3_memctx_switch(b.cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx);
         let res = (|| -> Result<(), SiftError> {
             for k in 0..nc {
                 let csize = b.plan.cube[k].cell_size() as u64;
@@ -233,7 +233,7 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
             b.sealed = ng;
             Ok(())
         })();
-        let _ = sift_r3_memctx_switch(old);
+        drop(_mcxt);
         res
     }
 }

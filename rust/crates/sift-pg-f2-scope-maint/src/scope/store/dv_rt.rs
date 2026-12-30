@@ -1,6 +1,5 @@
 use super::caches::CSiftScopeSpan;
 use super::hot_cache::CSiftScopeNeedMask;
-use super::pg_leaf::sift_pg_mcxt_switch;
 use super::query_rt::{
     SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, ZoneNnullPrefix,
     rmask_want, rmask_want_span, sift_pg_over_cx_ensure, sift_pg_over_decode_rows,
@@ -147,9 +146,9 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
         if nmissing > 0 {
             let mut gcx = ptr::null_mut();
             sift_pg_over_gcx_reset(p_ptr, &mut gcx)?;
-            let old = sift_pg_mcxt_switch(gcx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let st = sift_pg_over_decode_rows(p_ptr, s_ptr, g, missing, nmissing, &mut r);
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             st?;
         }
         let out = &mut *out_ptr;
@@ -397,12 +396,11 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     total: u32,
     rowset: &mut *mut c_void,
     page: &mut *mut c_void,
-    old_cx: &mut *mut sift_abi::HostMemCtx,
+    old_cx: &mut Option<sift_pg_base::pg::PgMcxtGuard>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gone_cx = (*p_ptr).gone_cx;
-        let old = sift_pg_mcxt_switch(gone_cx);
-        *old_cx = old;
+        *old_cx = Some(sift_pg_base::pg::PgMcxtGuard::switch(gone_cx));
         sift_pg_over_rowset_new_room(p_ptr, total, rowset)?;
         let pg = crate::f2::scope::store::common::host_palloc(SIFT_PART_READ_PAGE_SIZE, true)?;
         if pg.is_null() {
@@ -430,13 +428,13 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
         sift_pg_over_gcx_reset(p_ptr, &mut gcx)?;
         let mut r = SiftScopeRowsFullC::default();
         r.want_filter = p.meta_excl_covered;
-        let g_old = sift_pg_mcxt_switch(gcx);
+        let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let (mut saved_rp, mut saved_mask) = (ptr::null_mut(), 0u8);
         sift_pg_part_swap_read_page(part, page.cast(), 0, &mut saved_rp, &mut saved_mask);
         let st = sift_pg_over_decode_rows(p_ptr, s_ptr.cast(), g, rows, n, &mut r);
         let (mut dummy_rp, mut dummy_m) = (ptr::null_mut(), 0u8);
         sift_pg_part_swap_read_page(part, saved_rp, saved_mask, &mut dummy_rp, &mut dummy_m);
-        let _ = sift_pg_mcxt_switch(g_old);
+        drop(_g_mcxt);
         st?;
         sift_pg_over_rowset_append_rows(rowset, &r, rows, n)
     }
@@ -445,7 +443,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     rowset: *mut c_void,
     page: *mut u8,
-    old_cx: *mut sift_abi::HostMemCtx,
+    old_cx: Option<sift_pg_base::pg::PgMcxtGuard>,
     ok: bool,
     ngran: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -457,16 +455,12 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_end(
         if !rowset.is_null() && ok {
             let st = sift_pg_over_rowset_finish(p_ptr, rowset);
             if st.is_err() {
-                if !old_cx.is_null() {
-                    let _ = sift_pg_mcxt_switch(old_cx);
-                }
+                drop(old_cx);
                 return st;
             }
             p.gone = rowset.cast();
         }
-        if !old_cx.is_null() {
-            let _ = sift_pg_mcxt_switch(old_cx);
-        }
+        drop(old_cx);
         if !ok {
             p.gone_many = true;
         }

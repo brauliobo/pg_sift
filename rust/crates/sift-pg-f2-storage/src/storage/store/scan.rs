@@ -18,7 +18,7 @@ use super::types::{
     CSiftStoreScan, CSiftStoreScanOpts, SIFT_COLK_GROUP, SIFT_ERRCTX_BYTES, SIFT_F2_HOST_TABLE,
     SIFT_KEY_PLAN_EMPTY, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PRED_SET_BYTES, StoreMcxtGuard, cd_att_bit, pg_alloc,
-    pg_alloc0, pg_check_interrupts, pg_free, pg_mcxt_switch, pin_gdir, run_store,
+    pg_alloc0, pg_check_interrupts, pg_free, pin_gdir, run_store,
 };
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(
 ) -> *mut sift_abi::PgList {
     unsafe {
         run_store(ptr::null_mut(), ptr::null_mut(), || {
-            let old = pg_mcxt_switch((*s).cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
             let res = (|| -> Result<*mut sift_abi::PgList, SiftError> {
                 drain_run_and_pxs(s);
                 while (*s).run.is_null() && (*s).possible {
@@ -474,7 +474,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(
                 }
                 Ok((*s).run)
             })();
-            pg_mcxt_switch(old);
+            drop(_mcxt);
             res
         })
     }
@@ -564,7 +564,7 @@ pub unsafe extern "C" fn sift_f2_store_morsel_stream(
     unsafe {
         run_store(ptr::null_mut(), (), || {
             super::op_dispatch::sift_f2st_phase_visit(3);
-            let old = pg_mcxt_switch((*s).cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
             let res = (|| -> Result<(), SiftError> {
                 let lk_index = super::op_dispatch_scan::lookup_index(lookup, arg)?;
                 let m = pg_alloc0(ptr::null_mut(), size_of::<CMorselPart>())?.cast::<CMorselPart>();
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_f2_store_morsel_stream(
                 (*s).morsel = m;
                 Ok(())
             })();
-            pg_mcxt_switch(old);
+            drop(_mcxt);
             res
         });
     }
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
 ) {
     unsafe {
         run_store(ptr::null_mut(), (), || {
-            let old = pg_mcxt_switch((*s).cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
             let res = (|| -> Result<(), SiftError> {
                 let rref = &*refp;
                 let p = morsel_part(s, rref)?;
@@ -623,7 +623,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel(
                 }
                 Ok(())
             })();
-            pg_mcxt_switch(old);
+            drop(_mcxt);
             res
         });
     }

@@ -43,13 +43,13 @@ pub unsafe fn sift_rs_f2a_em_rehash(
         {
             pfree(ar.ht);
             ar.ht_cap = cap;
-            let old = sift_f2a_mcxt_switch(ar.mcxt);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
             ar.ht = if sz > PG_MAX_ALLOC_SIZE {
                 palloc_huge(sz, true).cast::<u32>()
             } else {
                 palloc_in(ar.mcxt, sz, true).cast::<u32>()
             };
-            sift_f2a_mcxt_switch(old);
+            drop(_mcxt);
             let mask = cap - 1;
             for i in 0..ar.n {
                 let h = &*em_slot_at(ar, i).cast::<EmSlotHdrC>();

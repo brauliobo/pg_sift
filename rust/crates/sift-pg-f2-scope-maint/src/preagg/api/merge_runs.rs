@@ -27,7 +27,6 @@ use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache,
     sift_host_lookup_cache_reset_scratch,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_repalloc;
 use crate::host::{
     SiftLookupPlanCtxInitArgs, host_alloc_bytes, sift_derived_list_stamps_current,
@@ -569,7 +568,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
             (*p).rdep_ready = false;
             (*p).rdep_ok = false;
             (*p).bypass_only = false;
-            let old = MemoryContextSwitchTo((*p).cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p).cx);
             let prev = &*(*p).previous;
             let mut stamps_matched = false;
             if (*r).part.ngranules > 0
@@ -614,7 +613,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
                     }
                 }
             }
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             (*p).rec = *r;
             (*p).valid = true;
         }
@@ -652,7 +651,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
             } else {
                 let dh = (&raw const (*(*p).dlp).hdr).cast::<CDerivedListHdr>();
                 let dirty = sift_derived_list_dirty_view(cache, dh);
-                let old = MemoryContextSwitchTo((*p).cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*p).cx);
                 let (mut rdep_bm, mut nchanged) = (ptr::null_mut(), 0u32);
                 let ok = sift_lookup_rdep_dirty_granules(
                     (*p).dlp,
@@ -661,7 +660,7 @@ pub unsafe fn sift_merge_lookup_check_slot(
                     &mut rdep_bm,
                     &mut nchanged,
                 );
-                MemoryContextSwitchTo(old);
+                drop(_mcxt);
                 (*p).rdep_ok = ok;
                 (*p).rdep_nchanged = nchanged;
                 (*p).rdep_bm = rdep_bm;

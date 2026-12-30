@@ -22,7 +22,6 @@ use crate::f2::preagg::derived_run::{
     sift_host_derived_trim_part_scratch,
 };
 use crate::f2::preagg::lookup::rdep::sift_derived_list_view_pack;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
 use crate::f2::preagg::pdl::derived_par::{
     sift_host_par_collect_links, sift_host_par_read_range_file, sift_host_par_spill_range,
@@ -369,7 +368,7 @@ pub unsafe fn sift_rs_derived_par_build_parts(
         while let Some(at) = par_claim_next(&mut *(sh), (*sh).n as u32) {
             let before_rescanned = (*build).base_rows_rescanned;
             let before_progress = (*build).progress_rows;
-            let old = MemoryContextSwitchTo(cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             build_part(
                 heap.cast(),
                 index.cast(),
@@ -381,7 +380,7 @@ pub unsafe fn sift_rs_derived_par_build_parts(
             if !records.is_null() {
                 share_records(&mut *(sh), records, build);
             }
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             MemoryContextReset(cx.cast());
             sift_host_derived_trim_part_scratch();
             if (*sh).creating {
@@ -439,7 +438,7 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
             } else {
                 (*build).previous = ptr::null();
             }
-            let old = MemoryContextSwitchTo(cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             if by_granule {
                 sift_preagg_build_range(
                     heap,
@@ -458,7 +457,7 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
             if !records.is_null() {
                 share_records(&mut *(sh), records, build);
             }
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             MemoryContextReset(cx.cast());
             sift_host_derived_trim_part_scratch();
             (*build).previous = ptr::null();
@@ -535,12 +534,12 @@ pub unsafe fn sift_rs_derived_par_worker_exec(
                 if idx >= ((*sh).nranges - 1) as u32 {
                     break;
                 }
-                let old = MemoryContextSwitchTo(cx.cast());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 build_range_one(sh, idx as i32, parts.cast(), heap, index, base, spec, build);
                 if !records.is_null() {
                     share_records(&mut *(sh), records, build);
                 }
-                MemoryContextSwitchTo(old);
+                drop(_mcxt);
                 MemoryContextReset(cx.cast());
                 sift_host_derived_trim_part_scratch();
             }
@@ -607,7 +606,7 @@ pub unsafe fn sift_rs_derived_par_leader_range(
             sift_f2c_current_mem_ctx(),
             c"sift derived leader range".as_ptr(),
         );
-        let old = MemoryContextSwitchTo(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let saved_budget = (*build).budget;
         build_range_one(
             sh,
@@ -620,7 +619,7 @@ pub unsafe fn sift_rs_derived_par_leader_range(
             build,
         );
         (*build).budget = saved_budget;
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         MemoryContextDelete(cx.cast());
     }
 }

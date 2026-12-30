@@ -3,7 +3,6 @@ use crate::f2::preagg::lookup::orch::{
     sift_derived_list_dirty_view, sift_derived_list_view_cache,
     sift_host_lookup_cache_reset_scratch,
 };
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::{
     SiftRdepLookupHashArgs, host_alloc_bytes, sift_derived_list_stamps_current,
     sift_rdep_lookup_hash, sift_rdep_lookup_i64,
@@ -238,10 +237,10 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
             return true;
         }
         if !(*msrc).rdep_dirty_ready {
-            let old = MemoryContextSwitchTo((*msrc).cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*msrc).cx.cast());
             let ng = (*(*src).part).hdr.ngranules;
             (*msrc).rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
-            MemoryContextSwitchTo(old);
+            drop(_mcxt);
             (*msrc).rdep_dirty_ready = true;
         }
         if rdep_bm_bit_clear((*msrc).rdep_dirty_bm, g) {
@@ -377,7 +376,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
             size_of::<ViewPackMeta>(),
         );
         let tail = buf.cast::<u8>().add(size_of::<ViewPackMeta>());
-        let old = MemoryContextSwitchTo(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let view = host_alloc_array::<CDerivedListBuildView>(1, true);
         (*view).snapshot = snapshot.cast();
         (*view).stamps_raw = meta.stamps;
@@ -397,7 +396,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
             (*view).where_str = wbuf.cast();
         }
         (*view).cx = cx.cast();
-        MemoryContextSwitchTo(old);
+        drop(_mcxt);
         view
     }
 }

@@ -14,9 +14,9 @@ use crate::scope::store::abi::{
     CScopeStorageFull, SIFT_F2_SCOPE_REFRESHES, SIFT_TEST_F2_SCOPE_CAS_MISSES,
 };
 use crate::scope::store::pg::phase_stats::{
-    sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_rel_name, sift_pg_rel_nblocks,
-    sift_pg_rel_oid, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
-    sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am,
+    sift_pg_mcxt_create, sift_pg_rel_name, sift_pg_rel_nblocks, sift_pg_rel_oid,
+    sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock,
+    sift_pg_w5b_rel_is_scope_am,
 };
 use crate::scope::store::pg::test_sql::cases::*;
 use crate::scope::store::test_rt::{
@@ -652,7 +652,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                         )
                     });
                 }
-                let old = sift_pg_mcxt_switch(cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let mut ok = true;
                 let steps_ptr = crate::scope::store::slot_rt::SIFT_F2S_META_PROBE_STEPS.as_ptr();
                 {
@@ -662,7 +662,7 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(
                 let v = [{ *steps_ptr } as usize, usize::from(ok)];
                 let n = [false; 2];
                 {
-                    let _ = sift_pg_mcxt_switch(old);
+                    drop(_mcxt);
                     pg_rs_call(ptr::null_mut(), |eb| {
                         crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(cx, eb)
                     });

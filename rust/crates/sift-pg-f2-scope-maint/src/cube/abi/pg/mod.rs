@@ -360,9 +360,9 @@ impl KeyIdxTab {
     ) -> SiftStatus {
         let cap = init_cap.next_power_of_two().max(64);
         let bytes = (cap as usize) * size_of::<KeyIdxSlot>();
-        let old = unsafe { crate::cube::abi::sift_f2a_mcxt_switch(cx) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let mem = unsafe { palloc(bytes, true) }.cast::<KeyIdxSlot>();
-        unsafe { crate::cube::abi::sift_f2a_mcxt_switch(old) };
+        drop(_mcxt);
         if mem.is_null() {
             return set_err(err, SiftStatus::ErrOom, "key_index palloc failed");
         }

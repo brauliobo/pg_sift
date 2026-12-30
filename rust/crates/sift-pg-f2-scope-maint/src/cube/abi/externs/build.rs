@@ -25,15 +25,9 @@ pub(super) unsafe fn gran_src_in_ctx<T>(
 ) -> Result<T, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let old = if !caller.is_null() {
-                sift_f2a_mcxt_switch(caller)
-            } else {
-                ptr::null_mut()
-            };
+            let _mcxt = (!caller.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller));
             let r = f();
-            if !old.is_null() {
-                sift_f2a_mcxt_switch(old);
-            }
+            drop(_mcxt);
             r
         })
     }

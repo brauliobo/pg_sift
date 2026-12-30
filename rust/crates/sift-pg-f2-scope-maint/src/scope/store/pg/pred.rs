@@ -218,6 +218,7 @@ unsafe fn pred_match(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let pr = &*(*p).predicate.cast::<ScopePredicate>();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut ba_p2 = ptr::null_mut();
         crate::try_status!(storage::sift_f2s_pg_exec_clear_tuple(
             pr.slot.cast(),
@@ -246,14 +247,12 @@ unsafe fn pred_match(
                     }
                 });
                 if st_v != SiftStatus::Ok {
-                    let _ = crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch(old_cx);
                     return st_v;
                 }
                 sb.as_ptr()
             } else {
                 let st_lf = crate::status_of(err, pred_lf(p, s, lf, &mut ph));
                 if st_lf != SiftStatus::Ok {
-                    let _ = crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch(old_cx);
                     return st_lf;
                 }
                 vws.add(lf as usize)
@@ -276,7 +275,6 @@ unsafe fn pred_match(
             };
             let st_d = SiftStatus::Ok;
             if st_d != SiftStatus::Ok {
-                let _ = crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch(old_cx);
                 return st_d;
             }
         }
@@ -291,8 +289,6 @@ unsafe fn pred_match(
         );
         if st_q == SiftStatus::Ok {
             *mt_out = qa_u1 != 0;
-        } else {
-            let _ = crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch(old_cx);
         }
         st_q
     })

@@ -31,7 +31,6 @@ use crate::scope::store::over::exec::{
 use crate::scope::store::over::rowset::{
     sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows, sift_rs_f2b_rowset_room,
 };
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::query_rt::sift_pg_vis_snap_xmin;
 use crate::scope::store::slot_abi::{
     CScopeRowSetFull, CScopeRowsFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
@@ -74,7 +73,7 @@ pub(crate) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
     let s = unsafe { &mut *s_ptr.cast::<CScopeSlotFull>() };
     if s.tix.is_null() {
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
-        let old = unsafe { sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr)) };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr)) };
         let (mut raw, mut len) = (ptr::null_mut(), 0u64);
         unsafe {
             crate::pg_try_fn((*p_ptr).rel, || {
@@ -85,7 +84,7 @@ pub(crate) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
                     &mut raw,
                     &mut len,
                 );
-                let _ = sift_pg_mcxt_switch(old);
+                drop(_mcxt);
                 rs?;
                 let phdr = &(*part).hdr;
                 if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
@@ -128,9 +127,9 @@ pub(crate) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
                         &mut dead,
                         &mut ndead,
                     )?;
-                    let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
                     let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
-                    let _ = sift_pg_mcxt_switch(old);
+                    drop(_mcxt);
                     sift_pg_base::guard::free_opt(dead);
                     rs
                 });

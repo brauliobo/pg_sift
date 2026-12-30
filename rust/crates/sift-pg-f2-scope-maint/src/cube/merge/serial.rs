@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 break;
             }
             if nhave > 0 {
-                let old = sift_f2a_mcxt_switch(key_cx);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
                 let mut can_copy =
                     nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map.is_null();
                 if can_copy {
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                         &mut has_coal,
                     );
                     if !status.is_ok() {
-                        sift_f2a_mcxt_switch(old);
+                        drop(_mcxt);
                         break;
                     }
                     if has_coal {
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 if status.is_ok() && ((o & 63) == 0 || o + 1 == key_hi) {
                     merge_sample_peak(jr, root_cx);
                 }
-                sift_f2a_mcxt_switch(old);
+                drop(_mcxt);
                 sift_f2a_mcxt_reset(key_cx);
                 if !status.is_ok() {
                     break;

@@ -200,13 +200,18 @@ pub(super) fn for_each_ent_month_cube(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let ids = crate::guard::opt_slice(prep.ids_ptr, prep.nent as usize);
-        let mut scratch_cx = ptr::null_mut();
-        let mut old_cx = ptr::null_mut();
-        let st = crate::status_of(
-            &mut *err,
-            pg_scope_scratch_enter(scratch_name.as_ptr(), &mut scratch_cx, &mut old_cx),
-        );
-        st.into_result()?;
+        let scratch_cx = match crate::f2::scope::exec::run::pg::pg_mcxt_create(
+            ptr::null_mut(),
+            scratch_name.as_ptr(),
+        ) {
+            Ok(cx) => cx,
+            Err(e) => {
+                let st = crate::status_of(&mut *err, Err(e));
+                st.into_result()?;
+                unreachable!()
+            }
+        };
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx);
         let mut ret_st = SiftStatus::Ok;
         for (ei, &id) in ids.iter().enumerate() {
             if *inexact {
@@ -247,7 +252,8 @@ pub(super) fn for_each_ent_month_cube(
                 break;
             }
         }
-        pg_scope_scratch_leave(scratch_cx, old_cx.cast());
+        drop(_mcxt);
+        crate::f2::scope::exec::run::pg::pg_mcxt_delete(scratch_cx);
         ret_st.into_result()?;
         Ok(!*inexact)
     }

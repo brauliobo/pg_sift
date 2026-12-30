@@ -2,7 +2,6 @@ use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
@@ -135,12 +134,12 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
             };
             let mut h = CHrefIo::zero();
             sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
-            let old_cx = sift_r3_mcxt_current();
             let budgeted = !started.is_null();
             let mut loc = CRelFileLocator::default();
             stor_rel_info(rel, (&raw mut loc).cast());
             let mut rb = ptr::null_mut();
             if shm.is_null() && !budgeted {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
                 let run = (|| -> Result<(), SiftError> {
                     let adm = hot_flush_read_write_part(
                         rel,
@@ -160,8 +159,8 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     }
                     Ok(())
                 })();
+                drop(_mcxt);
                 if let Err(e) = run {
-                    sift_r3_mcxt_switch(old_cx);
                     if hf.committed {
                         sift_l0_dir_release((&raw const h.io).cast(), anchor, true);
                     } else if hf.has_part {
@@ -200,6 +199,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     before_write: Some(rs_admit_hot_part),
                     arg: (&raw mut hf).cast(),
                 };
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
                 let run = (|| -> Result<(), SiftError> {
                     f.floor = hot_xid_floor();
                     if !shm.is_null() {
@@ -276,8 +276,8 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     rb = ptr::null_mut();
                     Ok(())
                 })();
+                drop(_mcxt);
                 if let Err(e) = run {
-                    sift_r3_mcxt_switch(old_cx);
                     if hf.has_part && !hf.committed {
                         sift_compact_release_outputs_quiet(
                             rel,

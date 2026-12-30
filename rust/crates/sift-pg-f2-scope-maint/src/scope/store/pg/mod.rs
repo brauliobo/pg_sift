@@ -236,13 +236,13 @@ pub(crate) unsafe fn pg_mcxt_enter(
     parent: *mut HostMemCtx,
     name: *const core::ffi::c_char,
     err: *mut SiftErrBuf,
-) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftStatus> {
+) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), SiftStatus> {
     let mut scx = ptr::null_mut();
     crate::check_status(unsafe {
         crate::scope::store::pg::phase_stats::sift_pg_mcxt_create(
             parent, name, false, &mut scx, err,
         )
     })?;
-    let prev = unsafe { crate::scope::store::pg::phase_stats::sift_pg_mcxt_switch(scx) };
+    let prev = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scx) };
     Ok((scx, prev))
 }

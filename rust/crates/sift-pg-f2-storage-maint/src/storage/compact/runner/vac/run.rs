@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_top_xact_mcxt,
+    pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_top_xact_mcxt,
 };
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -287,7 +287,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 };
             }
             41 => {
-                let old = sift_f2d_mcxt_switch(sift_f2d_top_xact_mcxt());
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_f2d_top_xact_mcxt());
                 let sz = size_of::<OwedCompactHdr>()
                     + (vr.mr.n.max(0) as usize) * size_of::<CSiftPartitionEntry>();
                 let buf = pg_alloc(ptr::null_mut(), sz, false);
@@ -299,7 +299,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                         (vr.mr.n.max(0) as usize) * size_of::<CSiftPartitionEntry>(),
                     );
                 }
-                sift_f2d_mcxt_switch(old);
+                drop(_mcxt);
                 if !sift_vacuum_owes(vr.info, owed_lookup_compact, buf.cast()) {
                     pg_free(buf);
                 }

@@ -1,5 +1,5 @@
 use crate::f2::consts::SIFT_CLNG_GRANULE_CONCAT;
-use crate::f2::storage::abi::base::{sift_f2d_mcxt_switch, sift_f2d_part_section};
+use crate::f2::storage::abi::base::sift_f2d_part_section;
 use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc, CSiftPartSpec,
 };
@@ -467,7 +467,7 @@ pub unsafe fn sift_transform_capture_inline_full(
         let mut tmp: CSiftPartDesc = FromZeros::new_zeroed();
         tmp.part_gen = part_gen;
         tmp.ngranules = ng;
-        let prev = sift_f2d_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         sift_transform_draft_capture_full(
             d,
             rel,
@@ -482,7 +482,7 @@ pub unsafe fn sift_transform_capture_inline_full(
             &tmp,
             out_nrows,
         );
-        sift_f2d_mcxt_switch(prev);
+        drop(_mcxt);
         let mut granule_only = false;
         sift_transform_preagg_caps(rel, ptr::null_mut(), &mut granule_only);
         if granule_only && ((*d).flags & SIFT_XFORM_F_EXACT_RUNS) == 0 {

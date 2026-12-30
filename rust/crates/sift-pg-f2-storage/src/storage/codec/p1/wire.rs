@@ -6,7 +6,7 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_gran_part_buf_pad8, sift_f2d_gran_part_buf_zero, sift_fsst_read_table,
 };
 use crate::f2::storage::abi::granule_gp::{
-    CR3DictEnc, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
+    CR3DictEnc, sift_r3_mcxt_current, sift_r3_part_buf_append,
 };
 use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
@@ -172,9 +172,7 @@ fn shared_codecs_deserialize_impl(
     unsafe {
         let old = sift_r3_mcxt_current();
         let cx = rb_ctx_create_named(old, c"sift f2 shared codecs")?;
-        {
-            let _ = sift_r3_mcxt_switch(cx);
-        }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
             let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
                 .cast::<CBuildSharedCodecs>();
@@ -293,9 +291,7 @@ fn shared_codecs_deserialize_impl(
             }
             Ok(sc_ptr)
         })();
-        {
-            let _ = sift_r3_mcxt_switch(old);
-        }
+        drop(_mcxt);
         if res.is_err() {
             sift_r3_p1_mem_delete_release(cx);
         }

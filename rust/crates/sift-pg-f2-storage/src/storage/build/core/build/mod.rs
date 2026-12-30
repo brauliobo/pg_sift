@@ -6,7 +6,7 @@ use self::run::{build_ranges, flush_stage_work, serial_end, write_run};
 pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_abort_ranged, sift_r3_f2_build_commit_ranged, sift_r3_f2_build_drop,
     sift_r3_f2_build_fuse_begin, sift_r3_f2_build_fuse_decide, sift_r3_f2_build_fuse_end,
@@ -410,10 +410,9 @@ fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {
         sift_r3_bs_rowbuf_free(*b_rb(b));
         sift_r3_bs_shred_reset_keys_try(b.index().cast())?;
         sift_r3_p1_mem_release_os(freed);
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(b.cx());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx());
         let res = bs_rowbuf_new(f2rel_spec(b.f()));
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         *b_rb(b) = res?;
         Ok(())
     }

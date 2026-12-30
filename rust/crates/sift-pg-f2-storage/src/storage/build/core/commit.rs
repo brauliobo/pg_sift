@@ -1,6 +1,5 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::build::check_host;
 use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;
 use crate::f2::storage::build::core::{
@@ -179,8 +178,7 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
 ) -> Result<(), SiftError> {
     unsafe {
         let b = CBuildPtr(bs.cast());
-        let old = sift_r3_mcxt_current();
-        sift_r3_mcxt_switch(b.cx());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cx());
         let res = (|| {
             if !parallel {
                 let bytes = (*b.ranges() as usize) * core::mem::size_of::<CBuildRangeOut>();
@@ -213,7 +211,7 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
             *b.stage() = st.cast();
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }

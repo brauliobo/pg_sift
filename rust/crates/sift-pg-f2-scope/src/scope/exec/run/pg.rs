@@ -165,7 +165,7 @@ pub unsafe fn pg_realloc(old: *mut u8, bytes: usize) -> Result<*mut u8, SiftErro
 
 pub use crate::host::pg_list_len as list_len;
 pub use crate::host::pg_list_nth as list_nth;
-use crate::host::{pg_list_nth_int, pg_mcxt_switch};
+use crate::host::pg_list_nth_int;
 use leaf::primitives as primitive;
 
 pub unsafe fn list_const(l: *const c_void, idx: i32) -> (Datum, bool) {
@@ -261,7 +261,7 @@ unsafe fn child_run(child: *mut c_void, rescan: bool) -> Result<*mut c_void, Sif
             leaf::preaggregate::EsQueryCxt::new(estate.cast()),
             |r, err| r.call(err),
         )?;
-        let old = pg_mcxt_switch(query.arg0.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(query.arg0.cast());
         let res = if rescan {
             call_host_init(
                 leaf::custom_scan::ExecReScan::new(child.cast()),
@@ -281,7 +281,7 @@ unsafe fn child_run(child: *mut c_void, rescan: bool) -> Result<*mut c_void, Sif
                 }
             })
         };
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         res
     }
 }

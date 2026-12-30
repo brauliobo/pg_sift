@@ -16,7 +16,7 @@ use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMetaC};
 use crate::f2::scope::exec::run::abi::{
     CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL, ScopeViewBorrowed,
 };
-use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of, switch_cx};
+use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of};
 use crate::f2::scope::exec::run::pg::{
     PV_TWO_LEVEL, element_leaf_supported, f2s_pg_phase_visit, init_and_eval_expr, list_len,
     list_nth, load_scope_config, pair_layout_supported, pg_mcxt_create, pg_mcxt_delete,
@@ -225,7 +225,7 @@ unsafe fn level_impl(
             return Ok(false);
         }
         let tcx = pg_mcxt_create(ptr::null_mut(), c"sift two scope".as_ptr())?;
-        let old_cx = switch_cx(tcx);
+        let _tcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tcx);
         let mut sc: *mut sift_abi::HostScope = ptr::null_mut();
         let run_res = (|| -> Result<bool, SiftError> {
             let mut storage = CSiftScopeStorage {
@@ -458,7 +458,7 @@ unsafe fn level_impl(
                 }
             }
             tp.scratch = pg_mcxt_create(tcx, c"sift two scope period".as_ptr())?;
-            switch_cx(tp.scratch);
+            let _scratch_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tp.scratch);
             let mut ok = true;
             let col_res = (|| -> Result<bool, SiftError> {
                 if !tp.rdim.is_null() {
@@ -491,7 +491,7 @@ unsafe fn level_impl(
                 }
                 Ok(ok)
             })();
-            switch_cx(tcx);
+            drop(_scratch_mcxt);
             pg_mcxt_delete(tp.scratch);
             ok = col_res?;
             if ok && tp.stage.len() > 0 {
@@ -511,7 +511,7 @@ unsafe fn level_impl(
         } else if summary != index {
             rel_close(summary, false, false);
         }
-        switch_cx(old_cx.cast());
+        drop(_tcx_mcxt);
         pg_mcxt_delete(tcx);
         run_res
     }

@@ -1,13 +1,13 @@
 use super::dir::{
     CDerivedMetaInfo, CERT_BRANCH_CAP, CERT_ROOT_LEAF_CAP, DERIVED_DIR_V3_MAGIC,
-    DERIVED_ROOT_V3_SIZE, MemoryContextDelete, MemoryContextReset, MemoryContextSwitchTo,
-    SIFT_F24_SCOPE_ABSORBED, SIFT_FSM_QUEUE_CAP, SIFT_ROCOMPAT_SCOPE_BASE_ROWS,
-    SiftDerivedPgIoCtxC, entry_count, shape_of, sift_bsort_finish, sift_bsort_next_raw,
-    sift_derived_dir_read, sift_derived_io_host_make, sift_derived_read_root_branches_raw,
-    sift_f2c_current_mem_ctx, sift_fsm_release, sift_host_derived_bsort_begin,
-    sift_host_derived_chain_read_first, sift_host_derived_chain_read_full,
-    sift_host_derived_corrupt, sift_host_derived_ledger_write_below_pg,
-    sift_host_derived_maint_budget_div, sift_host_derived_meta_info, sift_host_derived_part_blocks,
+    DERIVED_ROOT_V3_SIZE, MemoryContextDelete, MemoryContextReset, SIFT_F24_SCOPE_ABSORBED,
+    SIFT_FSM_QUEUE_CAP, SIFT_ROCOMPAT_SCOPE_BASE_ROWS, SiftDerivedPgIoCtxC, entry_count, shape_of,
+    sift_bsort_finish, sift_bsort_next_raw, sift_derived_dir_read, sift_derived_io_host_make,
+    sift_derived_read_root_branches_raw, sift_f2c_current_mem_ctx, sift_fsm_release,
+    sift_host_derived_bsort_begin, sift_host_derived_chain_read_first,
+    sift_host_derived_chain_read_full, sift_host_derived_corrupt,
+    sift_host_derived_ledger_write_below_pg, sift_host_derived_maint_budget_div,
+    sift_host_derived_meta_info, sift_host_derived_part_blocks,
     sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict,
     sift_host_derived_preagg_verdict_certify, sift_maint_page_write_cost, sift_mem_allocset_create,
     sift_spool_budget,
@@ -503,13 +503,13 @@ pub unsafe fn sift_rs_derived_retire_records(
                 derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, &one, 1, horizon);
                 continue;
             }
-            let outer = MemoryContextSwitchTo(part_cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());
             #[cfg(feature = "testing")]
             sift_host_derived_test_track_retired(part_cx.cast(), live);
             let mut n: c_int = 0;
             let ext = sift_host_derived_part_blocks(index, &desc, &mut n);
             derived_retire_push(index, batch.as_mut_ptr(), &mut nbatch, ext, n, horizon);
-            MemoryContextSwitchTo(outer);
+            drop(_mcxt);
             MemoryContextReset(part_cx.cast());
         }
         MemoryContextDelete(part_cx.cast());

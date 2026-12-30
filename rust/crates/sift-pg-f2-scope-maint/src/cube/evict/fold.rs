@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
         } else {
             sift_f2a_mcxt_reset(fold_cx);
         }
-        let old_cx = sift_f2a_mcxt_switch(fold_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fold_cx);
         let folds = palloc_in(
             fold_cx,
             size_of::<SiftMemberFoldC>() * (nuniq as usize),
@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             sift_f2a_bld_testing_fanout_folds(add);
             *out = folds;
         }
-        sift_f2a_mcxt_switch(old_cx);
+        drop(_mcxt);
         status
     }
 }

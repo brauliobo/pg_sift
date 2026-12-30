@@ -184,26 +184,26 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
     unsafe {
         let p = &mut *arg.cast::<CowOverlayState>();
         if !p.has_mat {
-            let oldcx = sift_f2a_mcxt_switch(p.mcxt);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.mcxt);
             let st = sift_f2a_scpool_init(
                 p.mat_pool.as_mut_ptr().cast(),
                 p.mcxt,
                 SIFT_SCOPE_POOL_INLINE,
             );
             if !st.is_ok() {
-                sift_f2a_mcxt_switch(oldcx);
+                drop(_mcxt);
                 return st;
             }
             let mut sw = [0u64; 11];
             sift_f2a_scpool_write_init((sw.as_mut_ptr()).cast(), p.mat_pool.as_mut_ptr().cast());
             let st = sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast());
             if !st.is_ok() {
-                sift_f2a_mcxt_switch(oldcx);
+                drop(_mcxt);
                 return st;
             }
             sift_f2a_scpool_section(p.mat_pool.as_ptr().cast(), &mut p.mat_sec);
             p.has_mat = true;
-            sift_f2a_mcxt_switch(oldcx);
+            drop(_mcxt);
         }
         sift_rs_f2a_pck2_pairmap(&p.mat_sec, out)
     }

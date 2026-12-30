@@ -281,11 +281,11 @@ pub(crate) fn derived_scan_lookup_rs(c: *mut CDerivedListCache) -> Result<bool, 
             c,
             scan,
         };
-        let old = mcxt_switch((*c).scratch_cx)?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c).scratch_cx);
         let res = run_in_owner_ctx(c, (&raw mut arg).cast());
         let _ = sift_pdl_pg_exec_clear_tuple(ef.slot.cast());
         let _ = sift_pdl_pg_table_endscan(scan);
-        let _ = mcxt_switch(old);
+        drop(_mcxt);
         let _ = mcxt_reset((*c).scratch_cx);
         res?;
         Ok(arg.ok)

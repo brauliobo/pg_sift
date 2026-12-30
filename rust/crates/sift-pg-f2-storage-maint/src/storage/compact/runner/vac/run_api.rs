@@ -12,7 +12,7 @@ pub unsafe fn sift_list_lookup_option(rel: *mut HostRel) -> *const core::ffi::c_
 pub(crate) use crate::f2::consts::SIFT_MK_SLAB_FLUSH;
 use crate::f2::storage::abi::base::{
     CRelFileLocator, pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete,
-    sift_f2d_mcxt_reset, sift_f2d_mcxt_switch, sift_f2d_rel_locator,
+    sift_f2d_mcxt_reset, sift_f2d_rel_locator,
 };
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_COMPACT_FOREGROUND, SIFT_MK_COMPACT_L2};
 use crate::f2::storage::abi::structs::{
@@ -325,7 +325,7 @@ pub unsafe fn sift_f2_vac_compact_group(
         } else {
             ptr::null_mut()
         };
-        let old = sift_f2d_mcxt_switch(if !cx.is_null() { cx } else { tmp });
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(if !cx.is_null() { cx } else { tmp });
         let ok = sift_partition_compact_opts(
             rel,
             (*e).part_id,
@@ -348,7 +348,7 @@ pub unsafe fn sift_f2_vac_compact_group(
                 || r.aborted_dropped > 0
                 || (r.nparts_out > 0 && r.nparts_out < ngens);
         }
-        sift_f2d_mcxt_switch(old);
+        drop(_mcxt);
         if !tmp.is_null() {
             sift_f2d_mcxt_delete(tmp);
             if ok {

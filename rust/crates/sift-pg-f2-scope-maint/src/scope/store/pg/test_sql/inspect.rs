@@ -10,9 +10,9 @@ use crate::f2::cube::route_api::object::{
 };
 use crate::scope::store::abi::{CScopeOptions, CScopeStorageFull};
 use crate::scope::store::pg::phase_stats::{
-    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_mcxt_switch, sift_pg_rel_oid,
-    sift_pg_stringinfo_init, sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock,
-    sift_pg_w4_table_close_nolock, sift_pg_w6b_index_close_share,
+    sift_pg_mcxt_allocated, sift_pg_mcxt_create, sift_pg_rel_oid, sift_pg_stringinfo_init,
+    sift_pg_w4_index_close_nolock, sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock,
+    sift_pg_w6b_index_close_share,
 };
 use crate::scope::store::pg::test_sql::cases::*;
 use crate::scope::store::pg::test_sql::*;
@@ -146,7 +146,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
                 )
             })
         };
-        let old = sift_pg_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let bytes = sift_pg_mcxt_allocated(cx);
         let mut moved = false;
         for _ in 0..16 {
@@ -165,7 +165,7 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
         }
         let released = { sift_pg_mcxt_allocated(cx) } == bytes;
         {
-            let _ = sift_pg_mcxt_switch(old);
+            drop(_mcxt);
             pg_rs_call(index, |eb| {
                 crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(cx, eb)
             });

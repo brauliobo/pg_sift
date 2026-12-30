@@ -1,7 +1,7 @@
 use crate::c::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
 use crate::f2::consts::{VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB};
 use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::build::{
     SIFT_BUDGET_MAINT_MEM, sift_r3_bld_progress_build_count, sift_r3_bld_small_allocset_try,
 };
@@ -373,10 +373,10 @@ unsafe fn validate_parallel(
                 ),
                 &eb,
             )?;
-            sift_r3_mcxt_switch(c.cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
             let cres = sift_r3_val_cands_begin_try(c.cx, VALIDATE_STORE_PAYLOAD_KB);
             c.peak = sift_r3_p1_ctx_mem_allocated(c.cx);
-            sift_r3_mcxt_switch(cur_cx);
+            drop(_mcxt);
             let (desc, rows) = cres?;
             c.desc = desc.cast();
             c.rows = rows;

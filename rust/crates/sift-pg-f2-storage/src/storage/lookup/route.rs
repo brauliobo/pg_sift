@@ -7,7 +7,7 @@ use crate::f2::storage::part::base::read::sift_part_section;
 use crate::guard::opt_slice;
 use crate::host::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftLookupDepsHdr,
-    SiftLookupDepsSlot, SiftLookupDirtyView, format_24_ext_write_allowed, pg_memctx_switch,
+    SiftLookupDepsSlot, SiftLookupDirtyView, format_24_ext_write_allowed,
     sift_deps_sec_validate_header, sift_derived_append, sift_derived_append_carried,
     sift_derived_get, sift_derived_lower, sift_lookup_deps_note_written,
     sift_lookup_route_validate_header,
@@ -162,7 +162,7 @@ pub(crate) unsafe fn lookup_route_open(
         }
         {
             let cx = sift_mem_allocset_create(parent_cx, c"sift lookup route view".as_ptr());
-            let saved = pg_memctx_switch(cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let rv = crate::f2::storage::common::host_alloc_bytes(
                 size_of::<SiftLookupRouteView>(),
                 true,
@@ -172,7 +172,7 @@ pub(crate) unsafe fn lookup_route_open(
             let Ok((rs, _)) =
                 sift_pg_base::pg::mcxt::pg_own_box(cx.cast(), RouteViewEngine::default())
             else {
-                pg_memctx_switch(saved);
+                drop(_mcxt);
                 MemoryContextDelete(cx.cast());
                 return ptr::null_mut();
             };
@@ -181,7 +181,7 @@ pub(crate) unsafe fn lookup_route_open(
             for i in 0..n {
                 let rec = sift_derived_get(ledger, first + i, &raw mut item);
                 let Some((data, len)) = open_route_sec(index, &*rec) else {
-                    pg_memctx_switch(saved);
+                    drop(_mcxt);
                     MemoryContextDelete(cx.cast());
                     return ptr::null_mut();
                 };
@@ -197,12 +197,12 @@ pub(crate) unsafe fn lookup_route_open(
                     }
                 };
                 if !ok {
-                    pg_memctx_switch(saved);
+                    drop(_mcxt);
                     MemoryContextDelete(cx.cast());
                     return ptr::null_mut();
                 }
             }
-            pg_memctx_switch(saved);
+            drop(_mcxt);
             rv
         }
     }
@@ -425,7 +425,7 @@ pub unsafe fn lookup_route_finish(
             sift_f2c_current_mem_ctx(),
             c"sift lookup route build".as_ptr(),
         );
-        let saved = pg_memctx_switch(cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         if !sp.is_null() {
             sift_spool_rewind(sp.cast());
         }
@@ -448,7 +448,7 @@ pub unsafe fn lookup_route_finish(
             sift_spool_rewind(sp.cast());
         }
         if npairs == 0 {
-            pg_memctx_switch(saved);
+            drop(_mcxt);
             MemoryContextDelete(cx.cast());
             return;
         }
@@ -650,7 +650,7 @@ pub unsafe fn lookup_route_finish(
         } else {
             publish_leaves(build, prior_recs, prior_valid, prior_fold, pn, ptr::null());
         }
-        pg_memctx_switch(saved);
+        drop(_mcxt);
         MemoryContextDelete(cx.cast());
     }
 }

@@ -3,7 +3,7 @@ use crate::f2::consts::{
 };
 use crate::f2::storage::abi::base::{
     CRelFileLocator, INVALID_BLOCK_NUMBER, SEC_COMPACT_SOURCE_GENS, SEC_GRANULE_SOURCE_GENS,
-    pg_free, sift_f2d_mcxt_switch, sift_f2d_part_section, sift_f2d_rel_locator,
+    pg_free, sift_f2d_part_section, sift_f2d_rel_locator,
 };
 use crate::f2::storage::abi::structs::{
     CSiftCompactLineageGran, CSiftCompactLineageSrc, CSiftPart, CSiftTransformEvent,
@@ -163,9 +163,9 @@ fn read_event_section_kept(
     cx: *mut HostMemCtx,
 ) -> Result<(*mut u8, u64), SiftError> {
     unsafe {
-        let prev = sift_f2d_mcxt_switch(cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = read_sec_try(rel, part, tag);
-        sift_f2d_mcxt_switch(prev);
+        drop(_mcxt);
         let (raw, len) = res?;
         if raw.is_null() {
             return Err(corrupt_err(format!(

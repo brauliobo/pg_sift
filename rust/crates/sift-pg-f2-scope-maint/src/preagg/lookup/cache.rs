@@ -2,7 +2,6 @@ use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::lookup::{
     sift_derived_cache_prefetch_fks, sift_derived_str_hash, sift_host_lookup_entity_full_find,
     sift_host_lookup_entity_probe_one, sift_host_lookup_free_estate,
@@ -178,7 +177,7 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
         if read_ptr(c, OFF_ENTITY_IDX).is_null() || nrows <= 0 {
             return;
         }
-        let old = MemoryContextSwitchTo(granule_cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(granule_cx);
         let miss = host_alloc_array::<i64>(nrows as usize, false);
         let mut nmiss: c_int = 0;
         let fk_i = *fk.byte_add(COLIN_OFF_I).cast::<*const i64>();
@@ -207,7 +206,7 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
             })
         });
         sift_derived_cache_prefetch_fks(c.cast(), miss, nmiss, granule_cx);
-        let _ = MemoryContextSwitchTo(old);
+        drop(_mcxt);
     }
 }
 pub unsafe fn sift_derived_cache_entity(

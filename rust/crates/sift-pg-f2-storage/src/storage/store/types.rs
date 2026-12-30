@@ -653,14 +653,11 @@ pub(crate) fn scan_mask_intersect(src: *const u64, dst: &mut [u64], n: usize) {
 #[derive(Debug)]
 pub struct StoreMcxtGuard {
     pub cx: *mut sift_abi::HostMemCtx,
-    pub prev: *mut sift_abi::HostMemCtx,
+    pub prev: Option<sift_pg_base::pg::PgMcxtGuard>,
 }
 impl StoreMcxtGuard {
     fn owned(cx: *mut sift_abi::HostMemCtx) -> Self {
-        Self {
-            cx,
-            prev: core::ptr::null_mut(),
-        }
+        Self { cx, prev: None }
     }
     pub(crate) fn new_allocset(
         parent: *mut sift_abi::HostMemCtx,
@@ -690,13 +687,10 @@ impl StoreMcxtGuard {
         Ok(Self::owned(cx))
     }
     pub fn switch_to(&mut self) {
-        self.prev = pg_mcxt_switch(self.cx);
+        self.prev = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) });
     }
     pub(crate) fn restore(&mut self) {
-        if !self.prev.is_null() {
-            pg_mcxt_switch(self.prev);
-            self.prev = core::ptr::null_mut();
-        }
+        self.prev.take();
     }
     pub(crate) fn disarm(&mut self) -> *mut sift_abi::HostMemCtx {
         self.restore();
@@ -742,9 +736,6 @@ pub fn pg_free(p: *mut c_void) {
     if !p.is_null() {
         unsafe { crate::c::sift_host_free(p) };
     }
-}
-pub fn pg_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, cx) }
 }
 pub(crate) fn pg_check_interrupts() -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();

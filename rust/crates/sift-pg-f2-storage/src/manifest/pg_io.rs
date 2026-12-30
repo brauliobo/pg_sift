@@ -153,11 +153,10 @@ pub(crate) use crate::manifest::core_f2_wrap::{
     sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
     sift_f2_pg_struct_epoch_advance, sift_f2_pg_struct_epoch_attach,
     sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
-    sift_f2_pg_struct_reuse_log_try, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_mcxt_enter_try,
-    sift_f2_pg_sweep_mcxt_leave, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try,
-    sift_f2_pg_swept_clean_op, sift_f2_pg_top_fxid, sift_f2_pg_wal_conflict_try,
-    sift_f2_pg_xact_touch, sift_f2_pg_xid_unassignable, sift_f2_pg_xlog_abort,
-    sift_f2_pg_xlog_release_except,
+    sift_f2_pg_struct_reuse_log_try, sift_f2_pg_sweep_lock_try, sift_f2_pg_sweep_unlock,
+    sift_f2_pg_sweep_walk_try, sift_f2_pg_swept_clean_op, sift_f2_pg_top_fxid,
+    sift_f2_pg_wal_conflict_try, sift_f2_pg_xact_touch, sift_f2_pg_xid_unassignable,
+    sift_f2_pg_xlog_abort, sift_f2_pg_xlog_release_except,
 };
 pub use crate::manifest::core_f2_wrap::{
     sift_f2_pg_blk_read_try, sift_f2_pg_buf_blkno, sift_f2_pg_buf_page,

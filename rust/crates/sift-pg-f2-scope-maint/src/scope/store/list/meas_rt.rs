@@ -22,7 +22,6 @@ use crate::scope::store::pg::sift_pg_w4_granule_elems;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
 };
-use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::SiftMeasMaskC;
 use core::ffi::{c_char, c_void};
@@ -420,7 +419,7 @@ unsafe extern "C" fn list_scan_part_cb(
                 };
                 let (ng, pf) = ((*s).ng, (*s).phys_first);
                 for off in 0..ng {
-                    let old_cx = sift_pg_mcxt_switch(cx);
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);
                     let rs = crate::status_of(
                         &mut *err,
@@ -442,7 +441,7 @@ unsafe extern "C" fn list_scan_part_cb(
                             }
                         }
                     }
-                    let _ = sift_pg_mcxt_switch(old_cx);
+                    drop(_mcxt);
                     sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
                     if rs != SiftStatus::Ok {
                         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());

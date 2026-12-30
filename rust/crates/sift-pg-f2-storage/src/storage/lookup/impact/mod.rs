@@ -21,7 +21,6 @@ use crate::f2::storage::lookup::route::{
     CDerivedListBuildView, SiftLookupRouteView, lookup_route_affected, lookup_route_close,
     lookup_route_open, lookup_route_payload_clean,
 };
-use crate::host::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_mem_allocset_create;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_refresh_stats;
@@ -252,7 +251,7 @@ unsafe fn verify_first_payload_identity(
                 sift_f2c_current_mem_ctx(),
                 c"sift lookup cert check".as_ptr(),
             );
-            let saved = MemoryContextSwitchTo(cx.cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let part = sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
             let dlp = sift_derived_list_open_plan(index, part);
             let _ = sift_plan_budget_charge(budget, BLCKSZ as u64);
@@ -267,7 +266,7 @@ unsafe fn verify_first_payload_identity(
             } else {
                 false
             };
-            MemoryContextSwitchTo(saved);
+            drop(_mcxt);
             MemoryContextDelete(cx.cast());
             return ok;
         }
@@ -381,7 +380,7 @@ unsafe fn base_part_pruned(
             sift_f2c_current_mem_ctx(),
             c"sift lookup impact base prune".as_ptr(),
         );
-        let saved = MemoryContextSwitchTo(pcx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast());
         let mut fk: c_int = -1;
         let dirty = if !lctx.is_null() && !(*lctx).cert_dirty.is_null() && (*lctx).cert_fk >= 0 {
             fk = (*lctx).cert_fk;
@@ -414,7 +413,7 @@ unsafe fn base_part_pruned(
                 }
             }
         }
-        MemoryContextSwitchTo(saved);
+        drop(_mcxt);
         MemoryContextDelete(pcx.cast());
         pruned
     }
@@ -727,7 +726,7 @@ pub unsafe fn sift_lookup_plan_part(
                     continue;
                 }
             }
-            let saved = MemoryContextSwitchTo(payload_cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(payload_cx);
             let part = sift_part_open_desc(index, &rec_ref.part, SIFT_DERIVED_PART_ID);
             let dlp = sift_derived_list_open_plan(index, part);
             let _ = sift_plan_budget_charge(budget, BLCKSZ as u64);
@@ -802,7 +801,7 @@ pub unsafe fn sift_lookup_plan_part(
                     );
                 }
             }
-            MemoryContextSwitchTo(saved);
+            drop(_mcxt);
             MemoryContextReset(payload_cx);
             if bail {
                 break;

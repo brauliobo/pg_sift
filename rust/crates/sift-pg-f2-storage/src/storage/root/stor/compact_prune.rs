@@ -9,7 +9,6 @@ use crate::f2::storage::abi::consts::{
     SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTITION_MERGE_BYTES,
 };
 use crate::f2::storage::abi::granule::CZone;
-use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftCompactIn, CSiftF2Rel, CSiftPartDesc};
 use crate::f2::storage::build::core::CBuildPtr;
 use crate::f2::storage::build::du::{
@@ -495,8 +494,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
             }
             let bs = CBuildPtr(bs_p.cast());
             let cx = stor_mcxt_create(st.cx, c"sift f2 unique validation".as_ptr(), 0)?;
-            let old = sift_r3_mcxt_current();
-            sift_r3_mcxt_switch(cx);
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut part: u32 = 0;
             let loop_res = (|| -> Result<(), SiftError> {
                 loop {
@@ -531,7 +529,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                 Ok(())
             })();
             {
-                sift_r3_mcxt_switch(old);
+                drop(_mcxt);
                 sift_mem_delete_release(cx);
             }
             loop_res?;

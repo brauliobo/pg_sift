@@ -5,7 +5,7 @@ use super::super::ent_cb_rt::{sift_f2s_entity, sift_f2s_source};
 use super::super::ent_rt::sift_f2s_parts_add;
 use super::super::named_parts::{CBridgeDeletes, CBridgeRecord, CPlanPartition, CScopeReadMask};
 use super::super::open::{COpenRequest, COpenResult, sift_rs_f2b_scope_open};
-use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_mcxt_switch};
+use super::super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::slot_abi::{
     CPlanSnapshot, CScopeRowSetFull, parts_field, sift_pg_w5a_store_time_cols,
@@ -165,7 +165,6 @@ pub(super) unsafe fn scope_abandon(
     unsafe {
         sift_pg_w4_xs_fallback(reason);
         sift_f2s_close_reader(&mut *o.sc);
-        let _ = sift_pg_mcxt_switch(o.old);
         let _eb = SiftErrBuf::default();
         sift_pg_base::pg::mcxt::pg_mcxt_delete((o.cx).cast());
         if o.heap != o.rel {
@@ -235,6 +234,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                 nwords: 0,
             };
             let parent = sift_host_current_mcxt();
+            let mut _mcxt = None;
             pg_rs_call(o.rel, |eb| {
                 crate::try_status!(sift_pg_mcxt_create(
                     parent,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_f2s_scope_open(
                     sift_pg_w5b_plan_hydrated_get(o.rel, o.cx, &mut pl)
                 ));
                 o.plan = pl.cast();
-                o.old = sift_pg_mcxt_switch(o.cx);
+                _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(o.cx));
                 o.sc = crate::f2::scope::store::common::host_alloc_cur(
                     size_of::<CScopeHandle>(),
                     true,
@@ -280,17 +280,20 @@ pub(crate) unsafe fn sift_f2s_scope_open(
             };
             crate::pg_result(o.rel, || sift_rs_f2b_scope_open(&mut o, &req, &mut res));
             if res.state == 0 {
-                let _ = sift_pg_mcxt_switch(o.old);
+                _mcxt.take();
                 return o.sc;
             }
             if res.state == 1 {
+                _mcxt.take();
                 return scope_abandon(&mut o, res.why);
             }
             if res.state != 2 {
+                _mcxt.take();
                 crate::pg_result(o.rel, || {
                     sift_pg_w5b_open_stale_err(o.rel, o.ord, res.state, res.missing)
                 });
             }
+            _mcxt.take();
             let _ = scope_abandon(&mut o, ptr::null());
             req.retried = true;
         }

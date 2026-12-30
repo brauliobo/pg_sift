@@ -501,48 +501,6 @@ pub(crate) unsafe fn sift_f2_pg_sweep_unlock(rel: *mut HostRel, had_rel: bool, g
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_enter_try(
-    out_old: &mut *mut c_void,
-    out_cx: &mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let cx = crate::host::sift_mem_allocset_create(
-                sift_pg_base::pg::externs::CurrentMemoryContext,
-                c"sift orphan sweep".as_ptr(),
-            );
-            let old = sift_pg_base::pg::mcxt_switch(cx);
-            (old, cx)
-        })
-    } {
-        Ok((old, cx)) => {
-            *out_old = old.cast();
-            *out_cx = cx;
-            SiftStatus::Ok
-        }
-        Err(e) => {
-            *out_old = ptr::null_mut();
-            *out_cx = ptr::null_mut();
-            write_err_buf(err, &e)
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_sweep_mcxt_leave(
-    old: *mut sift_abi::HostMemCtx,
-    cx: *mut sift_abi::HostMemCtx,
-) {
-    unsafe {
-        if !old.is_null() {
-            sift_pg_base::pg::mcxt::mcxt_switch(old.cast());
-        }
-        if !cx.is_null() {
-            MemoryContextDelete(cx);
-        }
-    }
-}
-
 pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
     rel: *mut HostRel,
     emit: SiftF2BlockEmitFn,

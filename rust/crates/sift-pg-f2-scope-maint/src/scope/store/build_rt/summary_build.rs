@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
         }
         let _ = sift_pg_w6b_mem_used(&mut mem);
         sift_pg_w6b_mem_end(&mut mem);
-        let _ = sift_pg_mcxt_switch(old);
+        drop(old);
         sift_pg_w6b_mem_delete_release(cx.cast());
         built_ref
     }
@@ -419,7 +419,7 @@ pub(crate) unsafe fn sift_f2s_build_scratch(
         let (cx, old) = mcxt_create_switch(rel, c"sift scope summary", false);
         let built_ref = one(heap, rel, store, base, mr, snap);
         {
-            let _ = sift_pg_mcxt_switch(old);
+            drop(old);
             pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));
             crate::host::sift_mem_trim_os();
         }
