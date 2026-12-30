@@ -338,14 +338,16 @@ pub unsafe fn cds_point_read_try(
             ptr::null_mut(),
             ptr::null_mut(),
         );
+        let (mut loc, mut rfl) = (CRelFileLocator::default(), 0u8);
+        sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), &mut rfl);
+        let recovery = (rfl & (1 << 1)) != 0;
         let mut meta = SiftColMetaPageData::default();
-        let cacheable = if ver != 0 && snap_ty == SNAPSHOT_MVCC && !v.serializable {
+        let cacheable = if !recovery && ver != 0 && snap_ty == SNAPSHOT_MVCC && !v.serializable {
             sift_pg_base::host_result!(sift_f2_pg_col_meta_read_try(rel, &mut meta))?;
             meta.manifest_version == ver
         } else {
             false
         };
-        let loc = crate::leaf::file_locator(rel);
         let app = if cacheable {
             sift_part_appends(&loc, now.part_id as u32)
         } else {

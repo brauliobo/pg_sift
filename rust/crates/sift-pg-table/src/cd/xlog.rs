@@ -1,5 +1,5 @@
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
-use crate::cd::dir_cov_pg::SIFT_CDDIR_MAX_ENTRIES;
+use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry, SIFT_CDDIR_MAX_ENTRIES};
 use crate::common::{SIFT_XL_CDDIR_NEW_PAGE, err_from_buf, pg_alloc_in};
 use crate::host::{
     sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_rel_needs_wal,
@@ -349,13 +349,28 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
         } else {
             ptr::null()
         };
-        let ents = cursor.cast();
-        let cov = if v2_cov && ncov > 0 {
-            cursor
-                .add(usize::from(rec.nentries) * 32 + size_of::<u32>())
-                .cast()
+        let mut ents_buf = vec![CSiftColDeltaDirEntry::default(); usize::from(rec.nentries)];
+        sift_pg_base::guard::copy_opt(
+            cursor,
+            ents_buf.as_mut_ptr().cast::<u8>(),
+            usize::from(rec.nentries) * size_of::<CSiftColDeltaDirEntry>(),
+        );
+        let ents = ents_buf.as_ptr().cast();
+        let cov_buf = if v2_cov && ncov > 0 {
+            let mut v = vec![CSiftCdCoverage::default(); ncov as usize];
+            sift_pg_base::guard::copy_opt(
+                cursor.add(usize::from(rec.nentries) * 32 + size_of::<u32>()),
+                v.as_mut_ptr().cast::<u8>(),
+                (ncov as usize) * size_of::<CSiftCdCoverage>(),
+            );
+            v
         } else {
+            Vec::new()
+        };
+        let cov = if cov_buf.is_empty() {
             ptr::null()
+        } else {
+            cov_buf.as_ptr().cast()
         };
         sift_pg_base::host_result!(sift_r3_cdxl_cddir_redo_apply_try(
             r, &rec, nh_ptr, ents, cov, ncov
