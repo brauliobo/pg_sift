@@ -26,7 +26,7 @@ pub(crate) const SIFT_SLC_MAX_STR: usize = 3;
 pub(crate) const SIFT_SLC_MAX_VAL: usize = 2;
 pub(crate) const SIFT_SLC_MAX_STRINGS: usize = 65_536;
 pub(crate) const SIFT_SLC_MAX_CELLS: usize = 262_144;
-pub(crate) const SIFT_SLC_MAX_CELLS_V2: usize = 1_048_576;
+pub(crate) const SIFT_SLC_MAX_CELLS_V2: usize = 8_388_608;
 pub(crate) const SIFT_SLC_KEY_LZ4: u32 = 1;
 
 pub const SLC_HDR_SIZE: usize = 64;
@@ -516,7 +516,12 @@ impl ListCubeBuilder {
             month,
             str_id,
         };
-        if !self.cells.contains_key(&key) && self.cells.len() >= SIFT_SLC_MAX_CELLS {
+        let max_cells = if self.day_bucketed {
+            SIFT_SLC_MAX_CELLS_V2
+        } else {
+            SIFT_SLC_MAX_CELLS
+        };
+        if !self.cells.contains_key(&key) && self.cells.len() >= max_cells {
             self.groups[gi].invalidate();
             return;
         }

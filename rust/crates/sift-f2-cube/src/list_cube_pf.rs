@@ -21,7 +21,7 @@ pub const SIFT_SLC_FLAG_PER_FACT: u32 = 1 << 1;
 pub(crate) const SIFT_SLPF_MAGIC: u32 = 0x534C_5046; // "SLPF"
 pub(crate) const SIFT_SLPF_VER: u16 = 1;
 pub const SIFT_SLC_PF_BINS: usize = 5;
-pub(crate) const SIFT_SLC_MAX_PF_CELLS: usize = 524_288;
+pub(crate) const SIFT_SLC_MAX_PF_CELLS: usize = 8_388_608;
 const SLPF_HDR_SIZE: usize = 16;
 const SLPF_GROUP_SIZE: usize = 40;
 
