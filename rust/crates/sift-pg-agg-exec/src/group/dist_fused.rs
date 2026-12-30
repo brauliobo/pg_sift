@@ -12,20 +12,20 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 const FUSED_TILE_LEN: usize = 256;
 struct FusedTile {
-    gids: [core::mem::MaybeUninit<u32>; FUSED_TILE_LEN],
-    vals: [core::mem::MaybeUninit<u64>; FUSED_TILE_LEN],
-    masks: [core::mem::MaybeUninit<u64>; FUSED_TILE_LEN],
-    sidx: [core::mem::MaybeUninit<u16>; FUSED_TILE_LEN],
+    gids: [u32; FUSED_TILE_LEN],
+    vals: [u64; FUSED_TILE_LEN],
+    masks: [u64; FUSED_TILE_LEN],
+    sidx: [u16; FUSED_TILE_LEN],
     m: usize,
 }
 impl FusedTile {
     #[inline]
     fn new() -> Self {
         Self {
-            gids: [core::mem::MaybeUninit::uninit(); FUSED_TILE_LEN],
-            vals: [core::mem::MaybeUninit::uninit(); FUSED_TILE_LEN],
-            masks: [core::mem::MaybeUninit::uninit(); FUSED_TILE_LEN],
-            sidx: [core::mem::MaybeUninit::uninit(); FUSED_TILE_LEN],
+            gids: [0; FUSED_TILE_LEN],
+            vals: [0; FUSED_TILE_LEN],
+            masks: [0; FUSED_TILE_LEN],
+            sidx: [0; FUSED_TILE_LEN],
             m: 0,
         }
     }
@@ -102,9 +102,9 @@ unsafe fn fused_flush_tile(
             g,
             set,
             f,
-            t.gids.as_ptr().cast::<u32>(),
-            t.vals.as_ptr().cast::<u64>(),
-            t.masks.as_ptr().cast::<u64>(),
+            t.gids.as_ptr(),
+            t.vals.as_ptr(),
+            t.masks.as_ptr(),
             t.m as u32,
             &mut done,
         ))?;
@@ -114,18 +114,11 @@ unsafe fn fused_flush_tile(
         let grouped = (*set).nk > 0;
         for i in (done as usize)..t.m {
             let s = if grouped {
-                (*g).slots[usize::from(t.sidx[i].assume_init())].cast_const()
+                (*g).slots[usize::from(t.sidx[i])].cast_const()
             } else {
                 ptr::null()
             };
-            (sift_r3_dt_fused_emit_mask_to_dist(
-                g,
-                set,
-                f,
-                s,
-                t.vals[i].assume_init(),
-                t.masks[i].assume_init(),
-            ))?;
+            (sift_r3_dt_fused_emit_mask_to_dist(g, set, f, s, t.vals[i], t.masks[i]))?;
         }
     }
     Ok(())
@@ -141,10 +134,10 @@ unsafe fn fused_tile_push(
     k: u16,
 ) -> Result<(), sift_host::SiftError> {
     let idx = t.m;
-    t.gids[idx].write(gid);
-    t.vals[idx].write(val);
-    t.masks[idx].write(mask);
-    t.sidx[idx].write(k);
+    t.gids[idx] = gid;
+    t.vals[idx] = val;
+    t.masks[idx] = mask;
+    t.sidx[idx] = k;
     t.m += 1;
     if t.m == FUSED_TILE_LEN {
         let res = unsafe { fused_flush_tile(g, set, f, t) };

@@ -71,6 +71,7 @@ pub struct CSiftStarCursor {
     pub hit_cap: u32,
     pub hit: *mut u32,
 }
+sift_pg_base::from_zeros!(CSiftStarCursor);
 /// C-ABI mirror of `SiftStarRange` (`src/agg/engine.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

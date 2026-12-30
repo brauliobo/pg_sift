@@ -50,8 +50,8 @@ pub unsafe fn sift_rs_par_win_seal_col(
     nan: *mut u64,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(valid, 0, VEC_WORDS);
-        ptr::write_bytes(nan, 0, VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(valid, VEC_WORDS).fill(0);
+        sift_pg_base::guard::opt_slice_mut(nan, VEC_WORDS).fill(0);
         let mut has_nan = false;
         for (i, &st) in sift_pg_base::guard::opt_slice(state, m as usize)
             .iter()

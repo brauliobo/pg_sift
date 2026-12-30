@@ -222,12 +222,12 @@ pub fn host_code_grow(a: &mut CGrpArgs) -> Result<(), SiftError> {
             };
             let old_cap = g.code_cap as usize;
             if n > old_cap {
-                ptr::write_bytes(g.code_epoch.add(old_cap), 0, n - old_cap);
+                sift_pg_base::guard::opt_slice_mut(g.code_epoch.add(old_cap), n - old_cap).fill(0);
             }
             g.code_cap = a.u32_a;
         }
         if a.flag_b && !g.code_epoch.is_null() {
-            ptr::write_bytes(g.code_epoch, 0, g.code_cap as usize);
+            sift_pg_base::guard::opt_slice_mut(g.code_epoch, g.code_cap as usize).fill(0);
         }
         Ok(())
     }

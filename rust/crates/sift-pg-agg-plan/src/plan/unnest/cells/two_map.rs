@@ -579,7 +579,11 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
     ext_out: *mut CSiftTwoExtPlan,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        ptr::write_bytes(ext_out, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            ext_out.cast::<u8>(),
+            core::mem::size_of::<CSiftTwoExtPlan>(),
+        )
+        .fill(0);
         let ext = &mut *ext_out;
         ext.base.month_key_idx = -1;
         ext.magic = SIFT_TWO_EXT_MAGIC;
@@ -600,7 +604,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         };
         ext.jexpr_elem_slot =
             mcxt_alloc(ptr::null_mut(), ext.njexpr.max(1) as usize, false)?.cast();
-        ptr::write_bytes(ext.jexpr_elem_slot, 0xff, ext.njexpr as usize);
+        sift_pg_base::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr as usize).fill(-1);
         if !sift_rs_two_plan_header_ok(outer_ptr, inner_ptr, true) {
             return Ok(false);
         }

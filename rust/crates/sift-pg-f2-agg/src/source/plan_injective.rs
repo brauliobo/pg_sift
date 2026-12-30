@@ -168,7 +168,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
             let ref_bytes = size_of::<crate::scan::fill::scan::CSiftParPartRef>();
             let refs = f2_palloc_in(ptr::null_mut(), ref_bytes, false, err);
             if !err_failed(err) {
-                ptr::write_bytes(out, 0, 1);
+                sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftParPlan>())
+                    .fill(0);
                 (*out).refs = refs.cast();
                 (*out).ref_bytes = ref_bytes;
             }
@@ -331,7 +332,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             let sv0 = (*out_data_arr.add(slot0)).cast::<CSiftStrView>();
             let valid0 = *out_valid_arr.add(slot0);
             *out_arr.add(slot0) = outv_arr.add(slot0);
-            ptr::write_bytes(valid0, 0xff, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(valid0, VEC_WORDS).fill(u64::MAX);
             for r in 0..(cnt as usize) {
                 let off0 = *dict.off.add(base as usize + r);
                 let off1 = *dict.off.add(base as usize + r + 1);
@@ -348,7 +349,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             };
             v0.r#type = SVEC_STRVIEW;
             ptr::write(outv_arr.add(slot0), v0);
-            ptr::write_bytes(keep, 0, VEC_WORDS + 1);
+            sift_pg_base::guard::opt_slice_mut(keep, VEC_WORDS + 1).fill(0);
             if filter_dict {
                 sift_f2as_pg_inj_elem_eval_batch(eev.cast(), &v0, cnt, keep, err);
                 if err_failed(err) {
@@ -361,7 +362,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             }
             let nwords = (cnt as usize).div_ceil(64);
             let mut nact = 0u32;
-            ptr::write_bytes(bs, 0, 1);
+            *bs = sift_pg_base::zero::FromZeros::new_zeroed();
             (*bs).n_raw = cnt as u16;
             let bs_mask = (*bs).mask.as_mut_ptr();
             for (w, &kw) in sift_pg_base::guard::opt_slice(keep, nwords)

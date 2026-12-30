@@ -58,7 +58,7 @@ pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
     let vals = sinfo.values.cast::<usize>();
     let nulls = sinfo.nulls.cast::<bool>();
     let natts = sinfo.columns.max(0) as usize;
-    unsafe { ptr::write_bytes(nulls, 1, natts) };
+    unsafe { sift_pg_base::guard::opt_slice_mut(nulls, natts).fill(true) };
     let cs = unsafe { &*cols };
     for i in 0..cs.n.max(0) as usize {
         let leaf = i32::from(cs.leaf[i]);
@@ -280,7 +280,8 @@ pub unsafe fn sift_r3_pg_sort_cursor_step(
         let rows = nr.rows.cast::<CSiftRowBuf>();
         let r = nr.count;
         for c in 0..ncols.max(0) as usize {
-            ptr::write_bytes(row_out.add(c).cast::<u8>(), 0, size_of::<CSiftCell>());
+            sift_pg_base::guard::opt_slice_mut(row_out.add(c).cast::<u8>(), size_of::<CSiftCell>())
+                .fill(0);
             (*row_out.add(c)).isnull = true;
         }
         let nlay: c_int = (*part_spec).nlay;

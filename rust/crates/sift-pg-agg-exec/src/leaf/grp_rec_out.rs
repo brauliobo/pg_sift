@@ -46,7 +46,8 @@ pub unsafe fn group_key_datums_rs(
     want: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut pg_cols = [core::mem::MaybeUninit::<CGroupKeyCol>::uninit(); SIFT_AGG_MAX_KEYS];
+        let mut pg_cols: [CGroupKeyCol; SIFT_AGG_MAX_KEYS] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let npg = sift_rs_group_decode_keys_direct(
             g.cast(),
             set.cast(),
@@ -58,8 +59,7 @@ pub unsafe fn group_key_datums_rs(
         );
         if npg > 0 {
             c_try(|| {
-                for slot in &pg_cols[..npg] {
-                    let col = slot.assume_init_ref();
+                for col in &pg_cols[..npg] {
                     let k = col.kidx as usize;
                     *values.add(k) = if col.is_text {
                         crate::abi::pg_sys::cstring_to_text_with_len(

@@ -11,7 +11,6 @@ use crate::group::gid_fold::{
 use crate::host::nan_mask;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
 use sift_vec::{SEL_SLACK, VEC_LEN};
@@ -33,34 +32,29 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
         };
         let (naggs, aggs) = (spec.naggs as usize, spec.agg);
         let gsel = g.sel.as_ptr();
-        let mut gid_buf = [MaybeUninit::<u32>::uninit(); VEC_LEN];
-        let mut uniq_buf = [MaybeUninit::<*mut c_void>::uninit(); VEC_LEN];
-        let mut all_cnt_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
-        let mut cnt_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
-        let mut sel_v_buf = [MaybeUninit::<u16>::uninit(); VEC_LEN + SEL_SLACK];
+        let mut gid_buf = [0u32; VEC_LEN];
+        let mut uniq_buf: [*mut c_void; VEC_LEN] = [ptr::null_mut(); VEC_LEN];
+        let mut all_cnt_buf = [0i64; VEC_LEN];
+        let mut cnt_buf = [0i64; VEC_LEN];
+        let mut sel_v_buf = [0u16; VEC_LEN + SEL_SLACK];
         let mut cached_valid: *const u64 = ptr::null();
         let mut cached_nv = 0u16;
         let mut mm_vec: *const CSiftVec = ptr::null();
-        let mut fmn_buf = [MaybeUninit::<f64>::uninit(); VEC_LEN];
-        let mut fmx_buf = [MaybeUninit::<f64>::uninit(); VEC_LEN];
-        let mut imn_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
-        let mut imx_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
+        let mut fmn_buf = [0.0f64; VEC_LEN];
+        let mut fmx_buf = [0.0f64; VEC_LEN];
+        let mut imn_buf = [0i64; VEC_LEN];
+        let mut imx_buf = [0i64; VEC_LEN];
         let mut n_fb = 0usize;
         let ng = gid_map_ptrs_raw(
             cslots.cast(),
             gsel,
             n,
-            gid_buf.as_mut_ptr().cast(),
-            uniq_buf.as_mut_ptr().cast(),
-            all_cnt_buf.as_mut_ptr().cast(),
+            gid_buf.as_mut_ptr(),
+            uniq_buf.as_mut_ptr(),
+            all_cnt_buf.as_mut_ptr(),
         ) as usize;
-        let gid_by_row = gid_buf.as_ptr().cast::<u32>();
-        let (uniq, all_cnt) = (
-            crate::guard::opt_slice(uniq_buf.as_ptr().cast::<*mut c_void>(), ng),
-            crate::guard::opt_slice(all_cnt_buf.as_ptr().cast::<i64>(), ng),
-        );
-        let cnt_ptr = cnt_buf.as_mut_ptr().cast::<i64>();
-        let sel_v_ptr = sel_v_buf.as_mut_ptr().cast::<[u16; VEC_LEN + SEL_SLACK]>();
+        let gid_by_row = gid_buf.as_ptr();
+        let (uniq, all_cnt) = (&uniq_buf[..ng], &all_cnt_buf[..ng]);
         let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for j in 0..naggs {
             let wo = (*(*c).word.add(j)) as i32;
@@ -76,23 +70,19 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                 (gsel, all_cnt, n)
             } else {
                 if v.valid.cast_const() != cached_valid {
-                    cached_nv = gid_compact_sel(gsel, n, v.valid, ptr::null(), &mut *sel_v_ptr);
+                    cached_nv = gid_compact_sel(gsel, n, v.valid, ptr::null(), &mut sel_v_buf);
                     if cached_nv > 0 {
-                        ptr::write_bytes(cnt_ptr, 0, ng);
+                        cnt_buf[..ng].fill(0);
                         (crate::common::aggk().count_gid)(
-                            cnt_ptr,
+                            cnt_buf.as_mut_ptr(),
                             gid_by_row,
-                            sel_v_ptr.cast(),
+                            sel_v_buf.as_ptr(),
                             cached_nv,
                         );
                     }
                     cached_valid = v.valid.cast_const();
                 }
-                (
-                    sel_v_ptr.cast(),
-                    crate::guard::opt_slice(cnt_ptr, ng),
-                    cached_nv,
-                )
+                (sel_v_buf.as_ptr(), &cnt_buf[..ng], cached_nv)
             };
             if nv == 0 {
                 continue;
@@ -224,21 +214,13 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                         {
                             let st = uniq[bg].cast::<u64>().add(wo_u);
                             if is_f64 {
-                                let cand = if is_min {
-                                    fmn_buf[bg].assume_init()
-                                } else {
-                                    fmx_buf[bg].assume_init()
-                                };
+                                let cand = if is_min { fmn_buf[bg] } else { fmx_buf[bg] };
                                 let cur = f64::from_bits(*st.add(1));
                                 if *st == 0 || f8_takes(cand, cur, is_min) {
                                     *st.add(1) = cand.to_bits();
                                 }
                             } else {
-                                let cand = if is_min {
-                                    imn_buf[bg].assume_init()
-                                } else {
-                                    imx_buf[bg].assume_init()
-                                };
+                                let cand = if is_min { imn_buf[bg] } else { imx_buf[bg] };
                                 let cur = *st.add(1) as i64;
                                 if *st == 0 || if is_min { cand < cur } else { cand > cur } {
                                     *st.add(1) = cand as u64;

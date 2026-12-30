@@ -45,7 +45,7 @@ unsafe fn load_granule_knulls(
             if kn.is_null() {
                 return None;
             }
-            ptr::write_bytes(kn, 0, ld.nact as usize);
+            sift_pg_base::guard::opt_slice_mut(kn, ld.nact as usize).fill(0);
             *kn_out = kn;
         }
         Some(ld.nact)
@@ -428,7 +428,7 @@ pub unsafe fn sift_rs_par_rows_fill(
         let shape = &*sh;
         let sl = sift_pin_win_slot(win.cast(), lo);
         let nk = shape.rs.nkeys as usize;
-        let mut ld = core::mem::MaybeUninit::<CParLoad>::zeroed().assume_init();
+        let mut ld: CParLoad = sift_pg_base::zero::FromZeros::new_zeroed();
         if !par_load(sh, sl.cast(), sc, err, &mut ld) {
             return false;
         }

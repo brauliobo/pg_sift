@@ -131,7 +131,7 @@ unsafe fn decode_cells(
 }
 unsafe fn decode_row(mut p: *const u8, sh: &CSiftStarShape, row: &mut CSiftStarRow) {
     unsafe {
-        ptr::write_bytes(row, 0, 1);
+        *row = sift_pg_base::zero::FromZeros::new_zeroed();
         p = decode_cells(
             p,
             sh.nkeys as usize,
@@ -209,14 +209,13 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
         rx.parts = sift_agg2_spill_create(rx.cx, rx.nparts.max(2))?.cast();
         rx.nrows = 0;
         rx.bytes = 0;
-        let mut row = core::mem::MaybeUninit::<CSiftStarRow>::zeroed();
         if dim.dense {
             for s in 0..dim.dcap {
                 if !star_dense_has(dim, u64::from(s)) {
                     continue;
                 }
-                ptr::write_bytes(row.as_mut_ptr(), 0, 1);
-                let r = &mut *row.as_mut_ptr();
+                let mut row: CSiftStarRow = sift_pg_base::zero::FromZeros::new_zeroed();
+                let r = &mut row;
                 r.key_i[0] = dim.dbase.wrapping_add(i64::from(s));
                 for c in 0..(sh.npay as usize) {
                     let isnull = (((*dim.dnull[c].add((s >> 6) as usize)) >> (s & 63)) & 1) != 0;
@@ -262,8 +261,8 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
         };
         for i in 0..dim.nrows {
             let idx = i as usize;
-            ptr::write_bytes(row.as_mut_ptr(), 0, 1);
-            let r = &mut *row.as_mut_ptr();
+            let mut row: CSiftStarRow = sift_pg_base::zero::FromZeros::new_zeroed();
+            let r = &mut row;
             load_slots(
                 0,
                 sh.nkeys as usize,

@@ -152,7 +152,7 @@ pub unsafe fn sift_agg_scope_union_probe_open(
             if pr.is_null() {
                 return Ok(false);
             }
-            ptr::write_bytes(pr, 0, 1);
+            *pr = CSiftScopeUnionProbe::default();
             let p = &mut *pr;
             p.scope_ix = scope_ix;
             p.scope_ord = scope_ord;

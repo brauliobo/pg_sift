@@ -93,7 +93,11 @@ pub unsafe fn tail_build(
     unsafe {
         let sp = &*(*(*l).env).spec;
         let naggs = sp.naggs;
-        ptr::write_bytes(out, 0, naggs as usize);
+        sift_pg_base::guard::opt_slice_mut(
+            out.cast::<u8>(),
+            (naggs as usize) * size_of::<CAggAcc>(),
+        )
+        .fill(0);
         if tc.first {
             for k in 0..(naggs as usize) {
                 let a = &*sp.agg.add(k);
@@ -302,7 +306,7 @@ pub unsafe extern "C" fn park_dist_cb(
             );
             let tail_off = size_of::<CSiftAggRecHdr>() + (len as usize);
             if sz > tail_off {
-                ptr::write_bytes(rec.add(tail_off), 0, sz - tail_off);
+                sift_pg_base::guard::opt_slice_mut(rec.add(tail_off), sz - tail_off).fill(0);
             }
             let e = (*l).env;
             let old = mcxt_switch((*e).cx);

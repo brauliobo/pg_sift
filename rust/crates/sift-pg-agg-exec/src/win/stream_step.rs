@@ -30,7 +30,7 @@ fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
     let d = col_ptr(w, c);
     let dv = colv_ptr(w, c);
     unsafe {
-        ptr::write_bytes(dv, 0, VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(dv, VEC_WORDS).fill(0);
         for j in 0..(w.cn as usize) {
             let r = if !w.batch.mask.is_null() {
                 usize::from(*w.sel.add(j))
@@ -123,7 +123,7 @@ unsafe fn fill_row(w: &CSiftWindowExec, i: usize, row: *mut u8) {
         ptr::write_unaligned(row.add(8).cast::<u64>(), w.n_recv);
         let nfuncs = w.spec.n_funcs as usize;
         let flags = row.add(16).cast::<CSiftWinVal>().add(nfuncs).cast::<u8>();
-        ptr::write_bytes(flags, 0, 2 * nfuncs);
+        sift_pg_base::guard::opt_slice_mut(flags, 2 * nfuncs).fill(0);
     }
 }
 fn topk_value(w: &CSiftWindowExec, peer_start: bool) -> i64 {
@@ -178,7 +178,7 @@ unsafe fn take_row(w: &mut CSiftWindowExec, i: usize, peer_start: bool) -> Resul
             grow_ring(w)?;
         }
         let row = slot_of(w, w.n_recv);
-        ptr::write_bytes(row, 0, w.row_size);
+        sift_pg_base::guard::opt_slice_mut(row, w.row_size).fill(0);
         fill_row(w, i, row);
         let nfuncs = w.spec.n_funcs as usize;
         for (f, &fn_spec) in sift_pg_base::guard::opt_slice(w.spec.funcs, nfuncs)

@@ -492,7 +492,7 @@ pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, Sif
         }? != 0
         && !mx;
     if ok {
-        unsafe { ptr::write_bytes(column.cast::<u8>(), 0, 44) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(column.cast::<u8>(), 44).fill(0) };
         fd_set(column, FD_SIFTAGGCOL_ATTNO, (-1i64) as u64);
         fd_set(column, FD_SIFTAGGCOL_TYPID, 700);
     }

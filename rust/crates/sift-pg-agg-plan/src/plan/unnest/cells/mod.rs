@@ -105,7 +105,7 @@ pub unsafe fn dist_notnull_elem_inner(
         if fclause <= 0 || fclause > spec.nfilters {
             return Ok(-1);
         }
-        let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+        let mut cl: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
         let cx = mcxt_current()?;
         if !clause_bind(
             cx,
@@ -136,7 +136,7 @@ pub unsafe fn filter_cols(
         let (spec, mut cols) = (&*spec_ptr, 0u64);
         let cx = mcxt_current()?;
         for f in 0..spec.nfilters {
-            let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+            let mut cl: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
             let bound = clause_bind(
                 cx,
                 list_nth(spec.filter.cast(), f)?.cast(),

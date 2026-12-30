@@ -33,7 +33,6 @@ use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_qual;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT8OID, TEXTOID};
 use sift_cost::plan_tail::{prednorm::escape_like_infix, run_plan_tail_entry};
@@ -302,9 +301,9 @@ fn run_filter_pt(
     p: *mut CAggPlan,
     clause: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let snap_cell = core::cell::RefCell::new(unsafe {
-        MaybeUninit::<CSiftAggCompileSnap>::zeroed().assume_init()
-    });
+    let snap_cell = core::cell::RefCell::new(
+        <CSiftAggCompileSnap as sift_pg_base::zero::FromZeros>::new_zeroed(),
+    );
     let _ext = PtRestHost::bind(|_op, a, b, _c, d, _u, _i| {
         let mut out = [0u64; 4];
         match d {
@@ -390,7 +389,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             return Ok(None);
         }
         filter = nf;
-        let mut snap: CSiftAggCompileSnap = MaybeUninit::zeroed().assume_init();
+        let mut snap: CSiftAggCompileSnap = sift_pg_base::zero::FromZeros::new_zeroed();
         let _ = invoke::compile_snapshot(p.cast(), (&raw mut snap).cast())?;
         let orig = filter;
         filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;

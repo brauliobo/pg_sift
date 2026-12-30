@@ -9,7 +9,6 @@ use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::host::{fields, invoke};
 use core::ffi::c_void;
 use core::ffi::{CStr, c_char};
-use core::mem::MaybeUninit;
 use core::ptr;
 
 use sift_abi::agg::{
@@ -406,7 +405,7 @@ pub fn compile_agg_native_impl(
     p: *mut CAggPlan,
     agg: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut snap: CSiftAggCompileSnap = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut snap: CSiftAggCompileSnap = sift_pg_base::zero::FromZeros::new_zeroed();
     let _ = invoke::compile_snapshot(p.cast(), (&raw mut snap).cast())?;
     let fc = invoke::ptr_ptr_ptr(
         sift_agg_unnest_filter_as_case as *mut sift_abi::PgNode,
@@ -415,7 +414,7 @@ pub fn compile_agg_native_impl(
     )?;
     let a = distinct_case_as_filter(fc)?;
     let a0 = nodes::aggregate(a);
-    let mut g: CSiftAggCall = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
     g.restype = (a0[0] >> 32) as u32;
     let unfiltered = copy_object(a)? as usize as *mut sift_abi::PgNode;
     set::agg_filter(unfiltered, 0);
@@ -585,7 +584,7 @@ pub fn compile_agg_native_impl(
 }
 
 fn compile_agg_gen(p: *mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut g: CSiftAggCall = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
     let unfiltered = copy_object(a)? as usize as *mut sift_abi::PgNode;
     set::agg_filter(unfiltered, 0);
     // SAFETY: `p` is valid.
@@ -681,7 +680,7 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool,
         let fi = ap.spec.nfuncs;
         *ap.spec.func.cast::<CSiftAggFunc>().add(fi as usize) = f;
         ap.spec.nfuncs += 1;
-        let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+        let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
         call.kind = SAGG_GROUPING;
         call.arg.attno = fi;
         call.restype = INT4OID;

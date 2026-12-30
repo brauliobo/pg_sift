@@ -24,7 +24,6 @@ use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
 use crate::plan::rewrites::path_build::make_path_impl;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::INT4OID;
 use sift_cost::plan_tail::rows_topn::{
@@ -445,7 +444,7 @@ pub fn rows_scan_target(
     for i in 0..sp.nderive as usize {
         let d = &sp.derive[i];
         if d.kind == SVD_PG_EXPR {
-            let mut it: CSiftAggPgItem = unsafe { MaybeUninit::zeroed().assume_init() };
+            let mut it: CSiftAggPgItem = sift_pg_base::zero::FromZeros::new_zeroed();
             let _ = invoke::void_ptr_ptr_ptr(
                 sift_agg_pgexpr_item as *mut sift_abi::PgNode,
                 spec.cast_mut().cast(),

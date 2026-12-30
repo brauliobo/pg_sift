@@ -787,7 +787,7 @@ unsafe fn outer_cmp(
 }
 fn elem_clause_ok(q: *mut sift_abi::handles::Expr) -> Result<bool, SiftError> {
     unsafe {
-        let mut clause = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+        let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut col = [0; SIFT_AGG_MAX_FCOLS];
         let mut nvec = 0;
         unnest_elem_clause_exec_inner(

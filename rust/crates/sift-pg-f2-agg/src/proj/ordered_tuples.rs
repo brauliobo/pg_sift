@@ -12,7 +12,6 @@ use crate::scan::layout::{IndexScanPrefix, OrderedCursor, OrderedScan, ScanState
 use crate::scan::ord_cursor::COrdRow;
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::handles::{F2Scan, HeapTupleData, ScanKeyData};
@@ -473,12 +472,11 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
             {
                 return crate::common::err_status(eb);
             }
-            let mut ck = MaybeUninit::<CColKeys>::zeroed();
-            sift_r3_pg_scan_col_keys(index, ck.as_mut_ptr().cast(), eb);
+            let mut ck: CColKeys = sift_pg_base::zero::FromZeros::new_zeroed();
+            sift_r3_pg_scan_col_keys(index, (&raw mut ck).cast(), eb);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
-            let mut ck = ck.assume_init();
             let f_rel = fr_ptr1.cast::<sift_pg_table::types::CSiftF2Rel>();
             if spec_int_keys_rs(&(*f_rel).spec) > 0 {
                 let kc0 = i32::from((*f_rel).key_cols[0]);

@@ -232,7 +232,11 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             h.len = rl as u32;
                             let rec = rec_room(l, rl)?;
                             if rl > base + klen {
-                                ptr::write_bytes(rec.add(base + klen), 0, rl - base - klen);
+                                sift_pg_base::guard::opt_slice_mut(
+                                    rec.add(base + klen),
+                                    rl - base - klen,
+                                )
+                                .fill(0);
                             }
                             if klen != 0 {
                                 ptr::copy_nonoverlapping(kb, rec.add(base), klen);

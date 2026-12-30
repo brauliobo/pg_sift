@@ -225,7 +225,13 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             let sk = a
                 .input
                 .wrapping_byte_add((idx * struct_size(SZ_SCANKEYDATA)) as usize);
-            unsafe { ptr::write_bytes(sk.cast::<u8>(), 0, struct_size(SZ_SCANKEYDATA) as usize) };
+            unsafe {
+                sift_pg_base::guard::opt_slice_mut(
+                    sk.cast::<u8>(),
+                    struct_size(SZ_SCANKEYDATA) as usize,
+                )
+                .fill(0);
+            }
             let (strat, arg) = if key.is_null() {
                 let st = int_val(q.cast(), 3) as u64;
                 let nn = u64::from(int_val(q.cast(), 4) as u32);
@@ -473,7 +479,11 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (2, 6) => {
-                ptr::write_bytes(a.sql.cast::<u8>(), 0, 2 * mem::size_of::<SiftScopeLeg>());
+                sift_pg_base::guard::opt_slice_mut(
+                    a.sql.cast::<u8>(),
+                    2 * mem::size_of::<SiftScopeLeg>(),
+                )
+                .fill(0);
                 let n = crate::plan::host::invoke::int_ptr_int_ptr(
                     sift_scope_legs_find as *mut sift_abi::PgNode,
                     a.query.cast(),
@@ -521,7 +531,11 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     s.n = a.index as c_int;
                     s.legs = cp;
                 } else {
-                    ptr::write_bytes(s.legs.as_mut_ptr(), 0, 2);
+                    sift_pg_base::guard::opt_slice_mut(
+                        s.legs.as_mut_ptr().cast::<u8>(),
+                        mem::size_of_val(&s.legs),
+                    )
+                    .fill(0);
                     s.index = 0;
                     s.n = 0;
                 }
@@ -555,7 +569,11 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             (4, 2) => {
                 let q = a.query;
                 let (np, nv) = (a.flags as usize, a.count as usize);
-                ptr::write_bytes(q.cast::<u8>(), 0, struct_size(SZ_SIFTAGGCARDQUERY) as usize);
+                sift_pg_base::guard::opt_slice_mut(
+                    q.cast::<u8>(),
+                    struct_size(SZ_SIFTAGGCARDQUERY) as usize,
+                )
+                .fill(0);
                 let preds = fd_addr(q.cast(), FD_SIFTAGGCARDQUERY_PREDS);
                 let eq = fd_addr(q.cast(), FD_SIFTAGGCARDQUERY_EQ);
                 let vals = if nv > 0 {

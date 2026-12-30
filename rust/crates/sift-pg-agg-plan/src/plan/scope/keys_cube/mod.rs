@@ -31,7 +31,6 @@ use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, measure_of};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
@@ -682,7 +681,7 @@ pub fn list_cube_agg(
     };
     let restype = nodes::aggref_args_fields(written)?.2 as u32;
     unsafe {
-        let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+        let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
         call.kind = kind as u32;
         call.arg = plain_agg_col(att, typ, 0);
         call.restype = restype;

@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_keytab_init_direct(
         }
         let words = (n as usize) * (tab.ew as usize);
         if words > 0 {
-            ptr::write_bytes(tab.ent, 0, words);
+            sift_pg_base::guard::opt_slice_mut(tab.ent, words).fill(0);
         }
         tab.count = n;
     }
@@ -188,7 +188,7 @@ unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
         }
         let id = t.count;
         let e = t.ent.add((id as usize) * (t.ew as usize));
-        ptr::write_bytes(e, 0, t.ew as usize);
+        sift_pg_base::guard::opt_slice_mut(e, t.ew as usize).fill(0);
         *e = k.h;
         *e.add(1) = p as usize as u64;
         *e.add(2) = u64::from(k.len);

@@ -252,7 +252,7 @@ pub fn op_args(
         let strat = invoke::int_u32_u32(sift_agg_qual_private_strategy as *mut PgNode, opno, opf)?;
         let aty = pg::expression_info(arg.cast())?;
         let k = u2p(a3 + (i1 as u64) * sk_sz);
-        unsafe { ptr::write_bytes(k.cast::<u8>(), 0, sk_sz as usize) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(k.cast::<u8>(), sk_sz as usize).fill(0) };
         fd_set(k, FD_SCANKEYDATA_SK_ATTNO, vatt as u64);
         fd_set(k, FD_SCANKEYDATA_SK_STRATEGY, strat);
         fd_set(k, FD_SCANKEYDATA_SK_SUBTYPE, aty.ty);

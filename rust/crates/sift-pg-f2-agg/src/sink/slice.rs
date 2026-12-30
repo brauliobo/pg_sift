@@ -421,7 +421,7 @@ unsafe fn fill_slab_col(p: *mut c_void, i: c_int, off: u16, cnt: u16, err: *mut 
         );
         let is_bools = !(*bools_arr.add(idx)).is_null();
         let rb = pull_field::<*const CSiftRowBuf>(p, OFF_RB);
-        ptr::write_bytes(p_valid, 0, VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(p_valid, VEC_WORDS).fill(0);
         sift_f2_pull_nan_reset(p, i);
         let mut nulls = false;
         for j in 0..u32::from(cnt) {
@@ -561,7 +561,11 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     };
                     *sv_out.add(j) = sv;
                 }
-                ptr::write_bytes(sv_out.add(usize::from(cnt)).cast::<u8>(), 0, VEC_PAD);
+                sift_pg_base::guard::opt_slice_mut(
+                    sv_out.add(usize::from(cnt)).cast::<u8>(),
+                    VEC_PAD,
+                )
+                .fill(0);
                 b.r#type = v.r#type;
                 b.data = v.data;
                 *v = b;
@@ -586,7 +590,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
             let midx = m as usize;
             let (mb, leaf) = (*mbits_arr.add(midx), (*spec.mask.add(midx)).leaf);
             if is_slab {
-                ptr::write_bytes(mb, 0, VEC_WORDS);
+                sift_pg_base::guard::opt_slice_mut(mb, VEC_WORDS).fill(0);
                 for j in 0..u32::from(cnt) {
                     if rowbuf_key_present(rb, leaf, u32::from(off) + j) {
                         let ju = j as usize;

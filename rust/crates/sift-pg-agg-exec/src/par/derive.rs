@@ -50,6 +50,7 @@ pub struct CParLoad {
     pub active: *mut u64,
     pub cv: *mut CColView,
 }
+sift_pg_base::from_zeros!(CParLoad);
 #[inline]
 unsafe fn vx_strlen(d: &CSiftAggDerive, p: *const u8, len: u32) -> u32 {
     if d.utf8 {

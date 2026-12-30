@@ -268,8 +268,8 @@ pub unsafe fn sift_f2as_pg_stage_plan_init(
                 };
                 sift_plan_hydrated_get(rel, target)
             });
-            if st == SiftStatus::Ok {
-                *plan_out = pr_out.assume_init().cast();
+            if let (SiftStatus::Ok, Some(pr)) = (st, pr_out) {
+                *plan_out = pr.cast();
             }
         }
     }
@@ -373,9 +373,9 @@ pub unsafe fn sift_f2as_pg_pin_exc(
     unsafe {
         let mut n = 0;
         let (st, out) = try_pg_err(err, || sift_f2_pin_exc(rel, pin.cast(), &raw mut n));
-        if st == SiftStatus::Ok {
+        if let (SiftStatus::Ok, Some(val)) = (st, out) {
             *nexc_out = n;
-            out.assume_init().cast()
+            val.cast()
         } else {
             ptr::null()
         }
@@ -565,11 +565,11 @@ pub unsafe fn sift_f2as_pg_gran_exc_payload(
         let (st, out) = try_pg_in_mcxt(cx, err, || {
             sift_granule_exc_payload(gv.cast(), leaf, at, &raw mut r_oid0)
         });
-        if st == SiftStatus::Ok {
+        if let (SiftStatus::Ok, Some(val)) = (st, out) {
             if !len.is_null() {
                 *len = r_oid0;
             }
-            out.assume_init()
+            val
         } else {
             ptr::null()
         }
@@ -651,14 +651,12 @@ pub unsafe fn sift_f2as_pg_vec_cursor_key_present(
         try_pg_err(err, || {
             let ms = sift_vec_cursor_key_present(cur.cast(), off, cnt, bits_out);
             if ms != SIFT_MASK_BITS as i32 {
-                ptr::write_bytes(
-                    bits_out,
+                sift_pg_base::guard::opt_slice_mut(bits_out, SIFT_VEC_WORDS).fill(
                     if ms == SIFT_MASK_ALL_ONE as i32 {
-                        0xff
+                        u64::MAX
                     } else {
                         0
                     },
-                    SIFT_VEC_WORDS,
                 );
             }
         })
@@ -695,10 +693,10 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
     unsafe {
         if (*rb_io).is_null() {
             let (st, rb_out) = try_pg_err(err, || sift_rowbuf_new(spec.cast()));
-            if st != SiftStatus::Ok {
+            let (SiftStatus::Ok, Some(rb)) = (st, rb_out) else {
                 return false;
-            }
-            *rb_io = rb_out.assume_init().cast();
+            };
+            *rb_io = rb.cast();
         }
         if l0_head == u32::MAX && !e.is_null() {
             let mut hr_oid0: u32 = Default::default();
@@ -718,10 +716,10 @@ pub unsafe fn sift_f2as_pg_l0_slab_read(
             let (st, rr_out) = try_pg_err(err, || {
                 sift_l0_slab_read_cols(rel, pid, l0_head, (*rb_io).cast(), spec.cast(), snap, want)
             });
-            if st != SiftStatus::Ok {
+            let (SiftStatus::Ok, Some(rr)) = (st, rr_out) else {
                 return false;
-            }
-            ok = rr_out.assume_init();
+            };
+            ok = rr;
         }
         if sort_rb
             && try_pg_err(err, || sift_rowbuf_sort((*rb_io).cast(), spec.cast())).0
@@ -857,10 +855,10 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             let p = *part_io;
             if !p.is_null() {
                 let (st, out) = try_pg_err(err, || sift_f2_store_part_next(p.cast(), b_out.cast()));
-                if st != SiftStatus::Ok {
+                let (SiftStatus::Ok, Some(next_ok)) = (st, out) else {
                     return false;
-                }
-                if out.assume_init() {
+                };
+                if next_ok {
                     return true;
                 }
             }
@@ -874,10 +872,9 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             }
             *part_io = ptr::null_mut();
             let (st, nr_out) = try_pg_err(err, || sift_f2_store_scan_next_run(sc.cast(), false));
-            if st != SiftStatus::Ok {
+            let (SiftStatus::Ok, Some(nr_ptr1)) = (st, nr_out) else {
                 return false;
-            }
-            let nr_ptr1 = nr_out.assume_init();
+            };
             *run_io = nr_ptr1;
             if nr_ptr1.is_null() {
                 return false;

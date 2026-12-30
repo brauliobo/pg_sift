@@ -232,8 +232,8 @@ pub unsafe fn sift_f2as_pg_agg_dict_leaves(s: *const c_void, err: *mut SiftErrBu
             crate::scan::fill::sift_f2_agg_dict_leaves(s.cast())
         })
     };
-    if st == SiftStatus::Ok {
-        unsafe { out.assume_init() }.cast()
+    if let (SiftStatus::Ok, Some(val)) = (st, out) {
+        val.cast()
     } else {
         ptr::null()
     }
@@ -280,9 +280,9 @@ pub unsafe fn sift_f2as_pg_agg_zone_tests(
             )
         })
     };
-    if st == SiftStatus::Ok {
+    if let (SiftStatus::Ok, Some(val)) = (st, out) {
         unsafe { *nz_out = r_index1 };
-        unsafe { out.assume_init() }.cast()
+        val.cast()
     } else {
         ptr::null()
     }
@@ -348,10 +348,9 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
                 stats.cast(),
             )
         });
-        if st != SiftStatus::Ok {
+        let (SiftStatus::Ok, Some(pa)) = (st, pa_out) else {
             return ptr::null_mut();
-        }
-        let pa = pa_out.assume_init();
+        };
         if !pa.is_null() && !star.is_null() {
             crate::preagg::core::sift_agg_preagg_set_star(pa, star.cast());
         }
@@ -377,9 +376,9 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
                     &raw mut cr_index2,
                 )
             });
-            if cst == SiftStatus::Ok {
+            if let (SiftStatus::Ok, Some(plan)) = (cst, plan_res) {
                 *nskip_io = cr_index2;
-                *plan_out = plan_res.assume_init().cast();
+                *plan_out = plan.cast();
             }
         }
         pa.cast()
@@ -484,8 +483,8 @@ pub unsafe fn sift_f2as_pg_agg_vet_slice(
             )
         })
     };
-    if st == SiftStatus::Ok {
-        unsafe { out.assume_init() }
+    if let (SiftStatus::Ok, Some(val)) = (st, out) {
+        val
     } else {
         0
     }

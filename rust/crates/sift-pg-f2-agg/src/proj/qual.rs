@@ -198,7 +198,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                     (hv, if hs { SIFT_COL_CMP_LT } else { SIFT_COL_CMP_LE }),
                 ];
                 fill_bounds(p, values, lane, &bounds);
-                ptr::write_bytes(out, 0, 1);
+                sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftColPrune>())
+                    .fill(0);
                 (*out).preds = p;
                 (*out).npreds = 2;
                 (*out).range_head = if is_table { i32::from((*d).id) + 1 } else { 0 };
@@ -226,7 +227,11 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                     && str_r.alternatives == 1
                     && str_r.count > 0
                 {
-                    ptr::write_bytes(out, 0, 1);
+                    sift_pg_base::guard::opt_slice_mut(
+                        out.cast::<u8>(),
+                        size_of::<CSiftColPrune>(),
+                    )
+                    .fill(0);
                     (*out).preds = str_r.predicates.cast();
                     (*out).npreds = str_r.count;
                     (*out).range_head = if is_table { i32::from((*d).id) + 1 } else { 0 };
@@ -267,7 +272,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 }
             }
             if n > 0 {
-                ptr::write_bytes(out, 0, 1);
+                sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftColPrune>())
+                    .fill(0);
                 (*out).any = any;
                 (*out).kids = kids.cast();
                 (*out).nkids = n;

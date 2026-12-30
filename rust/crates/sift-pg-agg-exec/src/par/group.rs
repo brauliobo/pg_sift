@@ -265,11 +265,11 @@ unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bo
             );
         }
         {
-            ptr::write_bytes(
+            sift_pg_base::guard::opt_slice_mut(
                 w.local.tab,
-                0,
                 (w.local.cap as usize) * (w.local.sw as usize),
-            );
+            )
+            .fill(0);
         }
         w.local.null_group.fill(0);
         w.local.count = 0;

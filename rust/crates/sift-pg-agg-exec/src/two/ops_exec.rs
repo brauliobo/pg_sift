@@ -76,8 +76,8 @@ pub(super) unsafe fn store_dimension(
             ptr::copy_nonoverlapping(sv, dv.add(off), nc);
             ptr::copy_nonoverlapping(sn, dn.add(off), nc);
         } else {
-            ptr::write_bytes(dv.add(off), 0, nc);
-            ptr::write_bytes(dn.add(off), 1, nc);
+            sift_pg_base::guard::opt_slice_mut(dv.add(off), nc).fill(0);
+            sift_pg_base::guard::opt_slice_mut(dn.add(off), nc).fill(true);
         }
         Ok(())
     }

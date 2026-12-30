@@ -58,7 +58,9 @@ pub fn set_slot_value(
 }
 pub fn set_slot_nulls(slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let cells = pg::slot_info(slot, 0)?;
-    unsafe { ptr::write_bytes(cells.nulls.cast::<u8>(), 1, cells.natts as usize) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(cells.nulls.cast::<u8>(), cells.natts as usize).fill(1)
+    };
     Ok(())
 }
 pub fn expression_context(

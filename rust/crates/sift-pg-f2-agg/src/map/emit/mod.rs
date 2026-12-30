@@ -155,7 +155,11 @@ pub unsafe fn sift_agg_map_dim_batch_reset(m: *mut CMapPreagg) {
         let em = &(*mr.u).em;
         let dc = &mr.dim_ctx;
         for i in 0..(dc.nattr.max(0) as usize) {
-            ptr::write_bytes(*em.out_valid.add(dc.attr[i].slot as usize), 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(
+                *em.out_valid.add(dc.attr[i].slot as usize),
+                VEC_WORDS,
+            )
+            .fill(0);
         }
         if dc.month_shifted {
             let vp = if dc.month_in_jexpr {
@@ -163,19 +167,19 @@ pub unsafe fn sift_agg_map_dim_batch_reset(m: *mut CMapPreagg) {
             } else {
                 *em.out_valid.add(dc.month_date_slot as usize)
             };
-            ptr::write_bytes(vp, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(vp, VEC_WORDS).fill(0);
         }
         let mut mask = dc.ldim_pay_used;
         while mask != 0 {
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
-            ptr::write_bytes(dc.lvalid[p], 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(dc.lvalid[p], VEC_WORDS).fill(0);
         }
         let mut mask = dc.kdim_pay_used;
         while mask != 0 {
             let p = mask.trailing_zeros() as usize;
             mask &= mask - 1;
-            ptr::write_bytes(dc.kvalid[p], 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(dc.kvalid[p], VEC_WORDS).fill(0);
         }
     }
 }

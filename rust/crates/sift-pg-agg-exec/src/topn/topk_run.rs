@@ -186,7 +186,7 @@ impl GroupOffer {
                 }
             }
             let g = &*self.g;
-            ptr::write_bytes(r.isnull, true as u8, (*g.spec).nkeys as usize);
+            sift_pg_base::guard::opt_slice_mut(r.isnull, (*g.spec).nkeys as usize).fill(true);
             let mut c = Cand {
                 g: self.g,
                 set: g.set,

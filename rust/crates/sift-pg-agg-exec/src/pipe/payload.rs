@@ -118,7 +118,7 @@ pub unsafe fn sift_agg_pipe_null_payload(
             return;
         }
         let dim_row = (*p).dim_row;
-        ptr::write_bytes(dim_row, 0, n as usize);
+        sift_pg_base::guard::opt_slice_mut(dim_row, n as usize).fill(0);
         sift_agg_pipe_gather_payload(p, d, dim, b, dim_row, n);
     }
 }

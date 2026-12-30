@@ -638,7 +638,7 @@ pub unsafe fn sift_rs_vexpr_quals(
 unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut u8, mode: i64) {
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |_| {
-            ptr::write_bytes(inp, 0, 1);
+            *inp = sift_pg_base::zero::FromZeros::new_zeroed();
             match mode {
                 0 => vx::sift_vx_index(inp.cast(), src.cast()),
                 1 => vx::sift_vx_relation(inp.cast(), src.cast()),

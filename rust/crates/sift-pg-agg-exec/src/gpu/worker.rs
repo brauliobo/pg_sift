@@ -49,7 +49,7 @@ pub unsafe fn sift_rs_gpu_shm_init(shm: *mut CSiftGpuShm) {
         return;
     }
     unsafe {
-        ptr::write_bytes(shm, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(shm.cast::<u8>(), size_of::<CSiftGpuShm>()).fill(0);
         (*shm).magic = SIFT_GPU_SHM_WIRE_MAGIC;
         (*shm).version = SIFT_GPU_SHM_VERSION;
         (*shm)

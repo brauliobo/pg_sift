@@ -363,13 +363,13 @@ unsafe fn batch_start(s: *mut JoinSrc, err: &mut SiftErrBuf) {
     unsafe {
         let _ = sift_host_pg_mcxt_reset((*s).out.cx, err);
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
-            ptr::write_bytes((*s).out.valid[i], 0, VEC_WORDS);
-            ptr::write_bytes((*s).out.nan[i], 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut((*s).out.valid[i], VEC_WORDS).fill(0);
+            sift_pg_base::guard::opt_slice_mut((*s).out.nan[i], VEC_WORDS).fill(0);
             (*s).out.has_nan[i] = false;
         }
         for m in 0..((*s).in_r.nmasks.max(0) as usize) {
-            ptr::write_bytes((*s).out.mbits[m], 0, VEC_WORDS);
-            ptr::write_bytes((*s).out.mvalid[m], 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut((*s).out.mbits[m], VEC_WORDS).fill(0);
+            sift_pg_base::guard::opt_slice_mut((*s).out.mvalid[m], VEC_WORDS).fill(0);
         }
     }
 }

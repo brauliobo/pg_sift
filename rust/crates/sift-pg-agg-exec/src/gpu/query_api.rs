@@ -141,7 +141,7 @@ unsafe fn agg_gpu_agg_inner(
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let (sp, gr) = {
-            ptr::write_bytes(gpu, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(gpu.cast::<u8>(), size_of::<CSiftAggGpu>()).fill(0);
             (&*spec, &mut *gpu)
         };
         let mut keys_plain = true;
@@ -393,7 +393,7 @@ unsafe fn agg_gpu_topn_inner(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let gr = {
-            ptr::write_bytes(gpu, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(gpu.cast::<u8>(), size_of::<CSiftAggGpu>()).fill(0);
             &mut *gpu
         };
         let order = top_order(spec);

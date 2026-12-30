@@ -21,7 +21,6 @@ use crate::plan::scope::union_probe::{
     sift_agg_scope_union_probe_open, union_ix_cache_inval,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -358,7 +357,7 @@ pub fn union_try_match_ix(
         let mut out = None;
         if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
             let nspecs = summary::spec_count(ix)? as i32;
-            let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
+            let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
             for ord in 0..nspecs {
                 let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
                 if nlegs != 2 {
@@ -510,7 +509,7 @@ pub fn find_outer_via_const(
     if ix.is_null() {
         return Ok(None);
     }
-    let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
     let nlegs = summary::scope_legs(ix, scope_ord as u64, legs.as_mut_ptr().cast())? as i32;
     let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
     if nlegs != 2 || legs[1].via_rel != via_rel {

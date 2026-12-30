@@ -89,7 +89,7 @@ unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput) -> Result<(), sift_
             sl.valid[(r >> 6) as usize] |= 1u64 << (r & 63);
             if t == (SVEC_STRVIEW as i32) {
                 let s = &mut *sl.data.cast::<SiftStrView>().add(r as usize);
-                ptr::write_bytes(core::ptr::from_mut(s).cast::<u8>(), 0, 16);
+                sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(s).cast::<u8>(), 16).fill(0);
                 s.len = len;
                 if len <= 12 {
                     ptr::copy_nonoverlapping(
@@ -116,7 +116,7 @@ unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput) -> Result<(), sift_
             }
         } else {
             sl.all_valid = false;
-            ptr::write_bytes(sl.data.add((r as usize) * width), 0, width);
+            sift_pg_base::guard::opt_slice_mut(sl.data.add((r as usize) * width), width).fill(0);
         }
         if (flags & ROW_NAN) != 0 {
             sl.nan[(r >> 6) as usize] |= 1u64 << (r & 63);

@@ -516,7 +516,8 @@ unsafe fn eval_part_cb(
             } else {
                 let start = (lo / 64) as usize;
                 let end = hi.div_ceil(64) as usize;
-                ptr::write_bytes(keep.add(start), 0xff, end.saturating_sub(start));
+                sift_pg_base::guard::opt_slice_mut(keep.add(start), end.saturating_sub(start))
+                    .fill(u64::MAX);
             }
             Ok(())
         })

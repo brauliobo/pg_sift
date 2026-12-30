@@ -232,7 +232,7 @@ pub fn pipe_batch_init(
     cx: *mut sift_abi::PgNode,
     desc: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    unsafe { ptr::write_bytes(b as *mut CSiftPipeBatch, 0, 1) };
+    *b = sift_pg_base::zero::FromZeros::new_zeroed();
     let natts = if !desc.is_null() {
         (join_host::structs::tail::attribute(desc, 0)?[3] >> 32) as usize
     } else {
@@ -422,7 +422,7 @@ pub fn pipe_batch_slot_cols(
     let sl = join_host::complex::tail::slot_values(slot, 0)?;
     let (vals, nulls) = (sl.0.cast::<usize>(), sl.1.cast::<bool>());
     if b.ncols > 0 {
-        unsafe { ptr::write_bytes(nulls, 1, b.ncols as usize) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(nulls, b.ncols as usize).fill(true) };
     }
     for ci in bms_members(cols)? {
         fill_slot_col(b, row, ci as usize, vals, nulls)?;
@@ -507,7 +507,7 @@ pub fn batch_puller_init(
 ) -> Result<(), SiftError> {
     unsafe {
         let unwrapped = unwrap_passthrough(ps)?;
-        ptr::write_bytes(p as *mut CSiftBatchPuller, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         p.estate = estate;
         p.ps = ps.cast();
         p.prod = batch_lookup(estate, ps)?;
@@ -630,7 +630,11 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
             sel.has_sel = false;
             sel.mask = [0u64; SIFT_VEC_WORDS];
             if batch.ncols > 0 && !batch.valid.is_null() {
-                ptr::write_bytes(batch.valid, 0, batch.ncols as usize * SIFT_VEC_WORDS);
+                sift_pg_base::guard::opt_slice_mut(
+                    batch.valid,
+                    batch.ncols as usize * SIFT_VEC_WORDS,
+                )
+                .fill(0);
             }
             for c in 0..batch.ncols as usize {
                 batch.col[c].len = 0;
@@ -652,7 +656,7 @@ pub unsafe fn pipe_batch_free(b: *mut CSiftPipeBatch) -> Result<(), SiftError> {
         }
         host_free_ptr(batch.valid);
         host_free_ptr(batch.sel);
-        ptr::write_bytes(b, 0, 1);
+        *b = sift_pg_base::zero::FromZeros::new_zeroed();
         Ok(())
     }
 }
@@ -690,7 +694,7 @@ pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
             }
             host_free_ptr(puller.arm_pullers);
         }
-        ptr::write_bytes(p, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe fn batch_emitter_reset(e: &mut CSiftBatchEmitter) {
@@ -707,7 +711,7 @@ pub unsafe fn batch_emitter_free(e: *mut CSiftBatchEmitter) -> Result<(), SiftEr
         if (*e).initialized {
             pipe_batch_free(&mut (*e).batch)?;
         }
-        ptr::write_bytes(e, 0, 1);
+        *e = sift_pg_base::zero::FromZeros::new_zeroed();
         Ok(())
     }
 }

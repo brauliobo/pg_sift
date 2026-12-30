@@ -174,7 +174,7 @@ unsafe fn decode_with_meta(
     out: *mut CSiftColPlanSynopsis,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = CSiftColPlanSynopsis::default();
         if (mi.compat_flags & SIFT_F25_COL_SYNOPSIS) == 0
             || tail.is_null()
             || tail_len < size_of::<CSiftColPlanSynopsisHdr>()

@@ -414,7 +414,7 @@ unsafe fn gather_star_col(
     out.typbyval = typbyval;
     unsafe {
         if dim.is_null() || ((*dim).nrows == 0 && (*dim).lazy.is_null()) || matches.is_null() {
-            ptr::write_bytes(pvalid, 0, SIFT_VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(pvalid, SIFT_VEC_WORDS).fill(0);
             return;
         }
         if ptype == SVEC_STRVIEW {
@@ -816,7 +816,7 @@ pub unsafe fn dim_test_eval_inner(
                     any = 0;
                     break;
                 } else {
-                    ptr::write_bytes(lk.r#match, 0, cnt as usize);
+                    sift_pg_base::guard::opt_slice_mut(lk.r#match, cnt as usize).fill(0);
                 }
             }
             if any == 0 {

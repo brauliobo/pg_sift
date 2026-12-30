@@ -464,7 +464,11 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
             }
             v.all_valid = valid;
             let rv = *rvalid.add(i);
-            ptr::write_bytes(rv, if valid { 0xff } else { 0x00 }, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(rv, VEC_WORDS).fill(if valid {
+                u64::MAX
+            } else {
+                0
+            });
         }
     }
 }

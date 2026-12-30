@@ -107,7 +107,7 @@ unsafe fn eval_filters_inner(
         for f in 0..(nf_out as usize) {
             let out = bits.add(f * VEC_WORDS);
             if ((mask >> f) & 1) == 0 {
-                ptr::write_bytes(out, 0, VEC_WORDS);
+                sift_pg_base::guard::opt_slice_mut(out, VEC_WORDS).fill(0);
             } else if ((all_true >> f) & 1) != 0 {
                 ptr::copy_nonoverlapping(active, out, VEC_WORDS);
             } else {

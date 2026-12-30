@@ -456,7 +456,7 @@ fn handle_state_flags_low(
             let off = typealign(256, a.index as usize);
             let g: [u32; 1] = [a.count as u32];
             if p3.is_null() {
-                unsafe { ptr::write_bytes(hdr, 0, a.index as usize) };
+                unsafe { sift_pg_base::guard::opt_slice_mut(hdr, a.index as usize).fill(0) };
             } else {
                 let mb = fd_get(shape.cast_const().cast(), FD_SIFTAGGPARSHAPE_MEM_BUDGET);
                 unsafe {

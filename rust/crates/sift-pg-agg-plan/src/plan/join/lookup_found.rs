@@ -269,7 +269,8 @@ pub fn sift_agg_resid_new(cx: *mut sift_abi::PgNode, x: *const CSiftAggExt) -> *
             let sl =
                 join_host::complex::tail::slot_values(r.slot as usize as *mut sift_abi::PgNode, 0)?;
             if r.ncols > 0 && !sl.1.is_null() {
-                ptr::write_bytes(sl.1.cast::<bool>(), 1, r.ncols as usize);
+                sift_pg_base::guard::opt_slice_mut(sl.1.cast::<bool>(), r.ncols as usize)
+                    .fill(true);
             }
             join_host::set_exprcontext_ecxt_scantuple(
                 r.econtext,

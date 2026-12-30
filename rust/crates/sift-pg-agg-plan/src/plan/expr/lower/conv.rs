@@ -512,7 +512,11 @@ fn start_ctx(
     out: *mut CSiftAggVexprFull,
 ) -> Result<ConvCtx, SiftError> {
     unsafe {
-        ptr::write_bytes(out.cast::<CSiftAggVexprFull>(), 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            out.cast::<u8>(),
+            core::mem::size_of::<CSiftAggVexprFull>(),
+        )
+        .fill(0);
         let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_host_pg_mcxt_create_small(
                 ptr::null_mut(),

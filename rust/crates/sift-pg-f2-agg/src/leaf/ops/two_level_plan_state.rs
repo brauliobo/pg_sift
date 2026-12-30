@@ -156,7 +156,13 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     out: &mut CTwoPsStep,
     err: &mut SiftErrBuf,
 ) {
-    unsafe { ptr::write_bytes(out, 0, 1) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            (&raw mut *out).cast::<u8>(),
+            core::mem::size_of::<CTwoPsStep>(),
+        )
+        .fill(0);
+    }
     let ov = &mut *out;
     let hb = h_ptr.cast::<u8>();
     let (entity_relid, entity_pk_attnum, entity_attr_attnum) = unsafe {

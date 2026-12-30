@@ -24,7 +24,7 @@ use sift_pg_agg_abi::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, Default)]
 struct CSipParDsm {
     nrefs: u32,
     ref_bytes: u32,
@@ -709,7 +709,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
         let st = unsafe { &mut *u64_ptr::<RsSipState>(csw[0]) };
         let dsm = coord.cast::<CSipParDsm>();
         unsafe {
-            ptr::write_bytes(dsm, 0, 1);
+            *dsm = CSipParDsm::default();
             (*dsm).nrefs = st.par_plan.nrefs as u32;
             (*dsm).ref_bytes = st.par_plan.ref_bytes as u32;
             (*dsm).nstaged = st.par_plan.nstaged;

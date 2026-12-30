@@ -243,7 +243,7 @@ unsafe fn wire_emit(stage: *mut u8, p0: u64, p1: u64, pos: &mut u64, src: *const
         if !src.is_null() {
             ptr::copy_nonoverlapping(src.add((lo - cur) as usize), dst, n);
         } else {
-            ptr::write_bytes(dst, 0, n);
+            sift_pg_base::guard::opt_slice_mut(dst, n).fill(0);
         }
     }
 }

@@ -38,7 +38,7 @@ unsafe fn extend_bitmap(bits: *mut u64, old_cap: u64, cap: u64) -> *mut u64 {
     unsafe {
         let nb = host_realloc_ptr(bits.cast(), new).cast::<u64>();
         if new > old {
-            ptr::write_bytes(nb.cast::<u8>().add(old), 0, new - old);
+            sift_pg_base::guard::opt_slice_mut(nb.cast::<u8>().add(old), new - old).fill(0);
         }
         nb
     }

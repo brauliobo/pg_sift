@@ -482,7 +482,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             if slots.is_null() {
                 return false;
             }
-            ptr::write_bytes(slots, 0xFF, ext.njexpr as usize);
+            sift_pg_base::guard::opt_slice_mut(slots, ext.njexpr as usize).fill(-1);
             ext.jexpr_elem_slot = slots;
             for ji in 0..ext.njexpr {
                 let je = sift_pg_map_list_nth(xr.jexpr.cast(), ji);

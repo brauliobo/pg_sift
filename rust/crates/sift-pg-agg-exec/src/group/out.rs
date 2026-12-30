@@ -157,7 +157,7 @@ pub struct CGroupKeyCol {
     pub ival: i64,
     pub sptr: *const c_char,
 }
-use core::mem::MaybeUninit;
+sift_pg_base::from_zeros!(CGroupKeyCol);
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
 
 #[inline(always)]
@@ -177,14 +177,14 @@ unsafe fn write_int_or_numeric_key(
     x: i64,
     values: *mut u64,
     isnull: *mut bool,
-    pg_cols_out: *mut MaybeUninit<CGroupKeyCol>,
+    pg_cols_out: *mut CGroupKeyCol,
     pg_n: &mut usize,
 ) {
     unsafe {
         let ku = k as usize;
         *isnull.add(ku) = false;
         if typid == NUMERICOID {
-            (*pg_cols_out.add(*pg_n)).write(CGroupKeyCol {
+            *pg_cols_out.add(*pg_n) = CGroupKeyCol {
                 kidx: k,
                 is_null: false,
                 is_text: false,
@@ -193,7 +193,7 @@ unsafe fn write_int_or_numeric_key(
                 slen: 0,
                 ival: x,
                 sptr: ptr::null(),
-            });
+            };
             *pg_n += 1;
         } else {
             *values.add(ku) = int_datum_fast(typid, x);
@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
     want: u32,
     values: *mut u64,
     isnull: *mut bool,
-    pg_cols_out: *mut MaybeUninit<CGroupKeyCol>,
+    pg_cols_out: *mut CGroupKeyCol,
 ) -> usize {
     unsafe {
         let g = &*g_raw;
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                 p = p.add(4 + slen as usize);
                 if wanted {
                     *isnull.add(ku) = false;
-                    (*pg_cols_out.add(pg_n)).write(CGroupKeyCol {
+                    *pg_cols_out.add(pg_n) = CGroupKeyCol {
                         kidx: k,
                         is_null: false,
                         is_text: true,
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
                         slen,
                         ival: 0,
                         sptr: sptr.cast(),
-                    });
+                    };
                     pg_n += 1;
                     rem_want &= !kbit;
                     if rem_want == 0 {

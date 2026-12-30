@@ -54,7 +54,7 @@ impl ScratchPlan {
         if self.0.is_null() {
             self.0 = pg_alloc_typed::<CScopePlan>(1, true)?;
         } else {
-            unsafe { ptr::write_bytes(self.0, 0, 1) };
+            unsafe { *self.0 = sift_pg_base::zero::FromZeros::new_zeroed() };
         }
         Ok(self.0)
     }

@@ -148,7 +148,7 @@ fn arena_put(s: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<u64, SiftE
         }
         let pad_len = (size as usize) - hdr_sz - bytes.len();
         if pad_len > 0 {
-            ptr::write_bytes(base.add(hdr_sz + bytes.len()), 0, pad_len);
+            sift_pg_base::guard::opt_slice_mut(base.add(hdr_sz + bytes.len()), pad_len).fill(0);
         }
         s.arena_used += size;
         Ok(at)

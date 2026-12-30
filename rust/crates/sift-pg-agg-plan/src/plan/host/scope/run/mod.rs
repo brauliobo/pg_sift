@@ -701,7 +701,11 @@ pub fn scope_catalog(
                 )? != 0
                 {
                     unsafe {
-                        ptr::write_bytes(f.cast::<u8>(), 0, struct_size(SZ_AGGPLAN) as usize)
+                        sift_pg_base::guard::opt_slice_mut(
+                            f.cast::<u8>(),
+                            struct_size(SZ_AGGPLAN) as usize,
+                        )
+                        .fill(0)
                     };
                     init_fact();
                     let bound = if !ix.is_null() {

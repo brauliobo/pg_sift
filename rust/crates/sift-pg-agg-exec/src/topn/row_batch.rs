@@ -30,7 +30,8 @@ use sift_pg_base::abi::externs::MemoryContextDelete;
 pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut HostMemCtx) {
     unsafe {
         pwt_pg_entry(|| {
-            ptr::write_bytes(b, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftTopNWinBatch>())
+                .fill(0);
             (*b).mcx =
                 c_try(|| sift_mem_allocset_create(parent, c"sift topn win batch".as_ptr()))?.cast();
             Ok(())
@@ -62,7 +63,8 @@ pub unsafe fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
                 let cx = (*b).mcx;
                 c_try(|| MemoryContextDelete(cx))?;
             }
-            ptr::write_bytes(b, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftTopNWinBatch>())
+                .fill(0);
             Ok(())
         });
     }

@@ -169,7 +169,11 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
             *v.memo_cap = LAZY_MEMO_INIT;
             *v.memo = nm;
         } else {
-            ptr::write_bytes(*v.memo, 0, *v.memo_cap as usize);
+            sift_pg_base::guard::opt_slice_mut(
+                (*v.memo).cast::<u8>(),
+                (*v.memo_cap as usize) * size_of::<CLazyMemoEntry>(),
+            )
+            .fill(0);
         }
         if *v.memo_arena_cap > 1024 {
             let na = host_alloc_in(v.cx, 1024, false).cast::<c_char>();
@@ -530,7 +534,7 @@ pub unsafe fn sift_rs_lazy_shared_probe(
         if ((*ent).pay_valid & view.shared_pay_mask) != view.shared_pay_mask {
             return 3;
         }
-        ptr::write_bytes(row_out, 0, 1);
+        *row_out = sift_pg_base::zero::FromZeros::new_zeroed();
         let row = &mut *row_out;
         for k in 0..nkeys {
             row.key_null[k] = false;

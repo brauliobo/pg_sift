@@ -114,8 +114,8 @@ unsafe fn f2as_excl_part_vis(
                     (&raw const *d).cast(),
                 )
             });
-            if st == SiftStatus::Ok {
-                vin.dirty_vm = !vr_out.assume_init();
+            if let (SiftStatus::Ok, Some(vr)) = (st, vr_out) {
+                vin.dirty_vm = !vr;
             }
             let all_dirty: bool = (*projection_visibility).dirty.all_dirty;
             let nheap_blks: u32 = (*projection_visibility).dirty.nheap_blocks;

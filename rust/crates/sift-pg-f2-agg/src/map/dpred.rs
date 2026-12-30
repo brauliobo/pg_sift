@@ -168,10 +168,9 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                     &raw mut mr_flag1,
                 )
             });
-            if st != SiftStatus::Ok {
+            let (SiftStatus::Ok, Some(mr_flag0)) = (st, mr_out) else {
                 return;
-            }
-            let mr_flag0 = mr_out.assume_init();
+            };
             if mr_flag0 {
                 let d0 = mr_index1;
                 let in_jexpr: bool = (*dc).month_in_jexpr;

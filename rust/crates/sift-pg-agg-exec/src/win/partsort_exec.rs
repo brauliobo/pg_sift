@@ -265,7 +265,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
             };
             let state = vec_state_at(v, r);
             *valid.add(idx) = state;
-            ptr::write_bytes(data.add(idx * esz), 0, esz);
+            sift_pg_base::guard::opt_slice_mut(data.add(idx * esz), esz).fill(0);
             if state != SIFT_CELL_STATE_VALUE {
                 continue;
             }

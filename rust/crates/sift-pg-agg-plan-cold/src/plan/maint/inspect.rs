@@ -93,7 +93,7 @@ fn rel_obs_find_locked(v: &CMaintObsView, db: u32, rel: u32, create: bool) -> *m
             ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS)
         };
         let dst = v.rel_obs.add(idx);
-        ptr::write_bytes(dst, 0, 1);
+        *dst = CMaintRelObs::default();
         (*dst).db = db;
         (*dst).rel = rel;
         dst
@@ -108,7 +108,7 @@ pub unsafe fn sift_maint_obs_read(
 ) -> bool {
     unsafe {
         sift_maint_host_phase_visit_obs(1);
-        ptr::write_bytes(out, 0, 1);
+        *out = CMaintRelObs::default();
         let v = obs_view(m);
         sift_maint_host_lock(m);
         let e = rel_obs_find_locked(&v, db, rel, false);

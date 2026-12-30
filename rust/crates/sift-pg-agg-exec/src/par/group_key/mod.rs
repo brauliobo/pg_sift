@@ -197,7 +197,7 @@ pub unsafe fn pgk_layout(proto: *mut CSiftCompact, s: &CSiftParGroupSpec, rows_b
     unsafe {
         let alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
         let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
-        ptr::write_bytes(proto, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(proto.cast::<u8>(), size_of::<CSiftCompact>()).fill(0);
         (*proto).kw = c_int::from(s.nk);
         (*proto).strk = if alone { 0 } else { -1 };
         (*proto).nsum = c_int::from(s.nsum);
@@ -239,7 +239,7 @@ pub unsafe fn pgk_slot_row(
     r: *mut CSiftParGroupRow,
 ) {
     unsafe {
-        ptr::write_bytes(r, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(r.cast::<u8>(), size_of::<CSiftParGroupRow>()).fill(0);
         let (t, spec, row) = (c, sp, &mut *r);
         if t.strm && ptr::eq(s, t.null_group.as_ptr()) {
             row.str_vals[0].len = SIFT_STR_NULL;

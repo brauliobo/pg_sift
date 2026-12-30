@@ -403,7 +403,8 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
         }
         let ctxr = &*ctx.cast::<CTwoPreaggCtx>();
         let rows_pass = (*o).rows_pass;
-        ptr::write_bytes(spec, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<CSiftPreaggReadSpec>())
+            .fill(0);
         let (cdr, spr) = (&*cd, &mut *spec);
         if !rows_pass {
             let mut sv = CTwoStarReadView {

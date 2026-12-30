@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
             return Ok(());
         }
         let old = mcxt_switch(cx)?;
-        let mut scan = core::mem::MaybeUninit::<CSiftTwoDeadLookupPlan>::zeroed().assume_init();
+        let mut scan: CSiftTwoDeadLookupPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         let ok_res = inspect_dead_dim_plan(ps.cast(), fact.cast(), &mut scan);
         let _ = mcxt_switch(old);
         if !ok_res? {

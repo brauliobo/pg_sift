@@ -643,7 +643,8 @@ pub(crate) unsafe fn bind_cube(
                     exact_float,
                 };
                 if let Some(dec) = bind_preagg_agg_core(&inp) {
-                    ptr::write_bytes(out, 0, 1);
+                    sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CPaAggBind>())
+                        .fill(0);
                     (*out).src = dec.src;
                     (*out).idx = dec.idx;
                     (*out).leaf = dec.leaf;

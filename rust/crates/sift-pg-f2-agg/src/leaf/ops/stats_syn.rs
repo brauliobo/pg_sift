@@ -91,7 +91,13 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     out: &mut CCardShmViewImport,
     err: *mut SiftErrBuf,
 ) {
-    unsafe { ptr::write_bytes(out, 0, 1) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            (&raw mut *out).cast::<u8>(),
+            core::mem::size_of::<CCardShmViewImport>(),
+        )
+        .fill(0);
+    }
     let old = unsafe { pg_mcxt_switch(card_cx) };
     let mut al = leaf::preaggregate::F2CardViewAlloc::new(
         ncols,
@@ -184,7 +190,13 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     o: *const CSiftF2GranOffer,
     out: &mut CPatchCheckView,
 ) {
-    unsafe { ptr::write_bytes(out, 0, 1) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            (&raw mut *out).cast::<u8>(),
+            core::mem::size_of::<CPatchCheckView>(),
+        )
+        .fill(0);
+    }
     let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
     let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
     let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };

@@ -511,7 +511,8 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
         if pa.is_null() || pb.is_null() || o.is_null() || spec.is_null() {
             return;
         }
-        ptr::write_bytes(spec, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(spec.cast::<u8>(), size_of::<CSiftPreaggReadSpec>())
+            .fill(0);
         let mut cd = ptr::null();
         let mut dict = ptr::null();
         let mut pred_dim = ptr::null();

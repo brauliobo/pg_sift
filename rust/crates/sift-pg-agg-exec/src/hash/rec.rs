@@ -115,7 +115,7 @@ unsafe fn build_distinct(
         let (kb, klen) = slot_key_bytes(ht, sr);
         let len = align_up(REC_DIST_FIXED + (klen as usize) + (vlen as usize), 8);
         rec_buf_reserve(b, len)?;
-        ptr::write_bytes(b.p, 0, len);
+        sift_pg_base::guard::opt_slice_mut(b.p, len).fill(0);
         let mut at = b.p;
         ptr::copy_nonoverlapping((len as u32).to_ne_bytes().as_ptr(), at, 4);
         ptr::copy_nonoverlapping(kind.to_ne_bytes().as_ptr(), at.add(4), 4);

@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_star_dim_init(
     shape_ptr: *const CSiftStarShape,
 ) {
     unsafe {
-        ptr::write_bytes(d_ptr, 0, 1);
+        *d_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let (d, shape) = (&mut *d_ptr, *shape_ptr);
         d.shape = shape;
         d.dense = star_dense_shape(&shape);
@@ -763,6 +763,6 @@ pub unsafe fn sift_rs_star_dim_free_buffers(d_ptr: *mut CSiftStarDim) {
         host_free_ptr(d.exact);
         host_free_ptr(d.matched);
         sift_star_dense_free(d);
-        ptr::write_bytes(d_ptr, 0, 1);
+        *d_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

@@ -458,7 +458,7 @@ pub unsafe fn sift_rs_win_frame_push(
     unsafe {
         let fb = &mut *fb_ptr;
         let (b, fr) = (&*b_ptr, fb.cur);
-        ptr::write_bytes(fr, 0, fb.row_size);
+        sift_pg_base::guard::opt_slice_mut(fr, fb.row_size).fill(0);
         frame_row_set_tag(fr, tag);
         if fb.npeers == 0 || peer_start {
             if fb.npeers == fb.peer_cap {

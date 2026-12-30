@@ -403,17 +403,31 @@ unsafe fn dist_note_stats(g: &mut CSiftAggGroup, d: *const c_void) {
         g.dist_peak_bytes = st.peak_bytes;
     }
 }
+unsafe fn reset_set_dstate(
+    owner: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+    free_dist: bool,
+) -> *mut c_void {
+    unsafe {
+        let dist = (*set).dstate.dist;
+        if !dist.is_null() {
+            dist_note_stats(&mut *owner, dist);
+            if free_dist {
+                sift_distinct_free(dist.cast());
+            } else {
+                sift_distinct_reset(dist.cast());
+            }
+        }
+        dist_state_release(set);
+        (*set).dstate = sift_pg_base::zero::FromZeros::new_zeroed();
+        dist
+    }
+}
 unsafe fn group_dist_free_set(set: *mut CAggSet) {
     unsafe {
         let owner = (*set).owner;
         group_dist_note_peak(owner.cast());
-        let dist = (*set).dstate.dist;
-        if !dist.is_null() {
-            dist_note_stats(&mut *owner, dist);
-            sift_distinct_free(dist.cast());
-        }
-        dist_state_release(set);
-        ptr::write_bytes(&raw mut (*set).dstate, 0, 1);
+        let _ = reset_set_dstate(owner, set, true);
         (*set).dstate.phase = DIST_PHASE_FINISHED;
     }
 }
@@ -423,13 +437,7 @@ pub unsafe fn group_dist_recycle(g: *mut CSiftAggGroup) {
         let (nsets, sets) = ((*g).nsets as usize, (*g).set);
         for s in 0..nsets {
             let set = sets.add(s);
-            let dist = (*set).dstate.dist;
-            if !dist.is_null() {
-                dist_note_stats(&mut *g, dist);
-                sift_distinct_reset(dist.cast());
-            }
-            dist_state_release(set);
-            ptr::write_bytes(&raw mut (*set).dstate, 0, 1);
+            let dist = reset_set_dstate(g, set, false);
             (*set).dstate.dist = dist;
         }
     }

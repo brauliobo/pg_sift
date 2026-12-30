@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
         let gd = &*s.dict.cast::<CSiftGranuleDict>();
         let codes = s.data.cast::<u32>();
         let dst = out_data.cast::<CSiftStrView>();
-        ptr::write_bytes(out_valid, 0, SIFT_VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS).fill(0);
         for (i, &r) in sift_pg_base::guard::opt_slice(idx, n as usize)
             .iter()
             .enumerate()
@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
         for i in 0..m as usize {
             *rows.add(i) = i64::from(*pidx.add(i));
         }
-        ptr::write_bytes(out_valid, 0xff, SIFT_VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS).fill(u64::MAX);
         *outv = CSiftVec {
             data: out_data.cast(),
             valid: out_valid,

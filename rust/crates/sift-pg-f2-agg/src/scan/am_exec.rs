@@ -164,7 +164,7 @@ pub(crate) unsafe fn scan_amrescan_impl(
             let ord_off = (*state).ord_off;
             let rescans = (*state).rescans;
             let rescan = (*state).rescan;
-            ptr::write_bytes(s.cast::<u8>(), 0, F2_SCAN_SIZE);
+            sift_pg_base::guard::opt_slice_mut(s.cast::<u8>(), F2_SCAN_SIZE).fill(0);
             (*state).hdr = hdr;
             (*state).cx = cx;
             (*state).itupdesc = itupdesc;

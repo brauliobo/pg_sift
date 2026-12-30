@@ -53,7 +53,7 @@ impl ScopeTopkHost for DirectTopkHost {
             self.plan = fresh;
             fresh
         } else {
-            unsafe { ptr::write_bytes(self.plan, 0, 1) };
+            unsafe { *self.plan = sift_pg_base::zero::FromZeros::new_zeroed() };
             self.plan
         };
         let Ok(fact) = rel_at(self.root.cast(), self.rtis[fi as usize]) else {

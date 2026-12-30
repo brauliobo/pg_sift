@@ -148,7 +148,7 @@ pub fn sift_radix_parts(participants: c_int) -> u32 {
 #[inline]
 pub unsafe fn sift_hbytes_init(b: *mut CSiftHugeBytes, cx: *mut HostMemCtx) {
     unsafe {
-        ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftHugeBytes>());
+        sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftHugeBytes>()).fill(0);
         (*b).cx = cx;
     }
 }
@@ -158,7 +158,7 @@ pub unsafe fn sift_hbytes_free(b: *mut CSiftHugeBytes) {
         if !(*b).buf.is_null() {
             pfree((*b).buf.cast());
         }
-        ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftHugeBytes>());
+        sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftHugeBytes>()).fill(0);
     }
 }
 #[inline]
@@ -216,7 +216,7 @@ pub unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n: usize
 #[inline]
 pub unsafe fn sift_bytes_init(b: *mut CSiftBytes, cx: *mut HostMemCtx) {
     unsafe {
-        ptr::write_bytes(b.cast::<u8>(), 0, size_of::<CSiftBytes>());
+        sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftBytes>()).fill(0);
         (*b).cx = cx;
     }
 }

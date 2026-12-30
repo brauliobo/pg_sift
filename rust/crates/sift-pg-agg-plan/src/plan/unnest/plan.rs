@@ -328,10 +328,8 @@ pub unsafe fn unnest_where_inner(p: *mut sift_abi::PgNode) -> Result<bool, SiftE
                 Ok(true)
             };
         }
-        let mut clause = core::mem::MaybeUninit::new(
-            <sift_pg_agg_abi::core_filter_eval::CSiftClause as FromZeros>::new_zeroed(),
-        )
-        .assume_init();
+        let mut clause =
+            <sift_pg_agg_abi::core_filter_eval::CSiftClause as FromZeros>::new_zeroed();
         let mut cr = requests::TupleExec::default();
         cr.i32s[0] = 2;
         cr.arg0 = mcxt_current()?.cast();

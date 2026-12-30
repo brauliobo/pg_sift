@@ -13,7 +13,6 @@ use crate::plan::scope::pg_leaf::{expr_eq, list_len, rel_at};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_scope_plan::match_core::{
     check_union_arms_why, check_union_header_why, decide_union_arms,
@@ -169,7 +168,7 @@ impl ScopeMatchHost for DirectMatchHost {
     }
 }
 pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
-    let legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut host = DirectMatchHost { p, legs };
     drive_scope_matches(&mut host, ord)
 }

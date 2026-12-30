@@ -373,7 +373,7 @@ unsafe fn remote_run_impl(
         let mut gen_id = 0u32;
         let mut slot_idx = -1;
 
-        ptr::write_bytes(res, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(res.cast::<u8>(), size_of::<CSiftVkResult>()).fill(0);
         let Some((s, stage)) =
             (claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx, err))?
         else {
@@ -519,7 +519,7 @@ unsafe fn resident_remote(
     unsafe {
         let shm = c.shm;
 
-        ptr::write_bytes(out, 0, m as usize);
+        sift_pg_base::guard::opt_slice_mut(out, m as usize).fill(0);
         let mut gen_id = 0u32;
         let mut slot_idx = -1;
         let Some((s, stage)) =

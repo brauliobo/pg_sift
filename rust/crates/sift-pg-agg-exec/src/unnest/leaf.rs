@@ -448,7 +448,8 @@ pub unsafe fn sift_agg_image_elems_seed(
                 && (d.flags & (SIFT_COLD_SHAPE | SIFT_COLD_NOIMAGE | SIFT_COLD_LOSSY)) == 0
             {
                 let prev = *e;
-                ptr::write_bytes(e, 0, 1);
+                sift_pg_base::guard::opt_slice_mut(e.cast::<u8>(), size_of::<CSiftAggXElem>())
+                    .fill(0);
                 let out = &mut *e;
                 out.r#fn = prev.r#fn;
                 out.attno = prev.attno;

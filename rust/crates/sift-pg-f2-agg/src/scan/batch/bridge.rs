@@ -644,7 +644,7 @@ pub(crate) unsafe fn eval_rows_impl(
     unsafe {
         let mut total = 0u32;
         let total_words = (g.n.max(0) as usize).div_ceil(64);
-        ptr::write_bytes(pass, 0, total_words);
+        sift_pg_base::guard::opt_slice_mut(pass, total_words).fill(0);
         let mut r0: c_int = 0;
         while r0 < g.n {
             let n = (VEC_LEN as i32).min(g.n - r0);

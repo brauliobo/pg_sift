@@ -48,7 +48,6 @@ use crate::plan::scope::plan_path::{
     plan_out_walk_and_exprs,
 };
 use core::ffi::c_int;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_scope_plan::plan_core::{compile_agg_arg_ok, is_int_oid};
@@ -124,7 +123,7 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(
                 ok = true;
                 return Ok(());
             }
-            let mut g: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+            let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
             g.restype = restype;
             let handled_map = plan.spec.map_each
                 && sift_agg_scope_map_each_agg(p, written.cast(), a.cast(), &mut g);
@@ -495,7 +494,7 @@ pub unsafe fn compile_scan_rs(
                 plan.spec.key_array,
                 plan.layout.member_col,
             );
-            let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
+            let mut sp: CScopeSpec = sift_pg_base::zero::FromZeros::new_zeroed();
             sp.relid = relid;
             sp.is_table = is_table;
             sp.ord = ord;

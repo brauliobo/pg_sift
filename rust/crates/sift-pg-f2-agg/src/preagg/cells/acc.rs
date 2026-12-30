@@ -238,8 +238,8 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) 
         if !v.fc.is_null() && v.eval_fclause_mask != 0 {
             sift_agg_preagg_fcols_reset(&mut *v.fc, pb);
         }
-        ptr::write_bytes(v.kb_valid, 0, v.nkeys as usize);
-        ptr::write_bytes(v.kb_any_null, 0, v.nkeys as usize);
+        sift_pg_base::guard::opt_slice_mut(v.kb_valid, v.nkeys as usize).fill([0; VEC_WORDS]);
+        sift_pg_base::guard::opt_slice_mut(v.kb_any_null, v.nkeys as usize).fill(false);
         for (i, &d) in sift_pg_base::guard::opt_slice(v.key_dim, v.nkeys as usize)
             .iter()
             .enumerate()

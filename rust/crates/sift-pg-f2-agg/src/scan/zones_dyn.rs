@@ -16,6 +16,15 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan::plan::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
 /* ---- 2. agg/zones_dyn.c ---- */
+unsafe fn zero_dyn_pred(dst: *mut sift_pg_table::types::CSiftDynPred) {
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            dst.cast::<u8>(),
+            size_of::<sift_pg_table::types::CSiftDynPred>(),
+        )
+        .fill(0);
+    }
+}
 unsafe fn f2as_dyn_typeof_num(
     clause: *const sift_abi::PgNode,
     jatt: i16,
@@ -439,7 +448,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                                 let dst = out
                                     .cast::<sift_pg_table::types::CSiftDynPred>()
                                     .add(nout as usize);
-                                ptr::write_bytes(dst, 0, 1);
+                                zero_dyn_pred(dst);
                                 (*dst).attno = attno;
                                 (*dst).key = kdup_p.cast();
                                 (*dst).klen = CStr::from_ptr(key).to_bytes().len() as u32;
@@ -519,7 +528,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     let dst = out
                         .cast::<sift_pg_table::types::CSiftDynPred>()
                         .add(nout as usize);
-                    ptr::write_bytes(dst, 0, 1);
+                    zero_dyn_pred(dst);
                     (*dst).attno = attno;
                     (*dst).key = kdup_p.cast();
                     (*dst).klen = CStr::from_ptr(key).to_bytes().len() as u32;

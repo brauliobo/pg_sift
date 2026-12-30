@@ -412,7 +412,7 @@ pub unsafe fn sift_rs_sweep_route_batch(
             let mut cur = plan.band_head[b];
             plan.band_head[b] = -1;
             let m_ptr = masks_out.add(i * VEC_WORDS);
-            ptr::write_bytes(m_ptr, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(m_ptr, VEC_WORDS).fill(0);
             let mut cnt = 0u16;
             while cur >= 0 {
                 let cu = cur as usize;

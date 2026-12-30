@@ -690,7 +690,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                 }
             }
         } else {
-            ptr::write_bytes(pass, 0, ncells as usize);
+            sift_pg_base::guard::opt_slice_mut(pass, ncells as usize).fill(false);
             for c in 0..ncells {
                 if (*pag_group(cdr, cells, c)).row_count != 0 {
                     checked += 1;

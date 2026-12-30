@@ -172,18 +172,18 @@ pub(crate) unsafe fn batch_reset_impl(m: *mut CMapPreagg) {
         let mr = &mut *m;
         let nel = (*mr.u).nel.max(0) as usize;
         for c in 0..nel {
-            ptr::write_bytes(mr.ev[c].valid, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(mr.ev[c].valid, VEC_WORDS).fill(0);
         }
         if mr.month_key_idx >= 0 && !mr.dim_ctx.month_shifted {
             let slot = *(*(*mr.u).pipe).key_slot.add(mr.month_key_idx as usize) as usize;
-            ptr::write_bytes(*(*mr.u).em.out_valid.add(slot), 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(*(*mr.u).em.out_valid.add(slot), VEC_WORDS).fill(0);
         }
         if mr.use_month_cells {
             let nkeys = (*mr.spec).nkeys.max(0) as usize;
             for i in 0..nkeys.min(SIFT_AGG_MAX_KEYS) {
                 if mr.rpay[i] >= 0 {
                     mr.rvec[i].all_valid = false;
-                    ptr::write_bytes(mr.rvalid[i], 0, VEC_WORDS);
+                    sift_pg_base::guard::opt_slice_mut(mr.rvalid[i], VEC_WORDS).fill(0);
                 }
             }
         }

@@ -25,7 +25,6 @@ use crate::plan::scope::plan_driver::{
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::pg::FLOAT8OID;
@@ -451,7 +450,7 @@ unsafe fn compile_outer_agg(
         if has_order {
             return Ok(false);
         }
-        let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+        let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
         call.restype = restype;
         if af.1 != 0 {
             if has_distinct {
@@ -592,12 +591,12 @@ fn two_level_summary_covered(cand: &CScopePlan) -> Result<bool, SiftError> {
     }
     unsafe {
         let mut route: sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute =
-            MaybeUninit::zeroed().assume_init();
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mut dummy_key: u8 = 0;
         route.keys = (&raw mut dummy_key).cast();
         route.summary_oid = cand.spec.summary_oid;
         let mut spec: sift_pg_agg_exec::abi::spec::CSiftAggSpec =
-            MaybeUninit::zeroed().assume_init();
+            sift_pg_base::zero::FromZeros::new_zeroed();
         spec.relid = cand.spec.relid;
         spec.is_table = cand.spec.is_table;
         spec.nparts = -1;
@@ -630,7 +629,7 @@ unsafe fn try_two_level_pair(
         {
             return Ok(false);
         }
-        let mut p: CScopePlan = MaybeUninit::zeroed().assume_init();
+        let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
         p.scope = tc.scope.cast();
         p.root = subroot;
         p.fact = fact.cast();
@@ -646,7 +645,7 @@ unsafe fn try_two_level_pair(
         let ixs = scope_pg::relation_size(fact)?[2];
         for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
             let ixinfo = item as usize as *mut sift_abi::PgNode;
-            let mut cand: CScopePlan = MaybeUninit::zeroed().assume_init();
+            let mut cand: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
             ptr::copy_nonoverlapping(&p, &mut cand, 1);
             if crate::plan::host::scope::summary::scope_candidate(
                 (&raw mut cand).cast(),

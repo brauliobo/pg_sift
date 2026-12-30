@@ -79,7 +79,8 @@ pub unsafe fn sift_par_word_shape(
         if !(1..=(SIFT_PAR_WORD_AGGS as i32)).contains(&naggs) || nkeys > max_keys {
             return false;
         }
-        ptr::write_bytes(sh_raw, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(sh_raw.cast::<u8>(), size_of::<CSiftParWordShape>())
+            .fill(0);
         sh.nk = nkeys;
         let mut strs = 0u32;
         for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys as usize)

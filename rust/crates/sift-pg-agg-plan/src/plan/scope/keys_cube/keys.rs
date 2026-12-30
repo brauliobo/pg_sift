@@ -325,7 +325,7 @@ pub fn distinct_count(
         return Ok(false);
     };
     unsafe {
-        let mut call: CSiftAggCall = MaybeUninit::zeroed().assume_init();
+        let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
         call.kind = 6;
         call.arg = plain_agg_col(slot, vt, 0);
         call.restype = at;
@@ -632,7 +632,7 @@ pub fn route_match_query(
     pairs_att: i16,
     keys_out: *mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
     let legs_ptr = legs.as_mut_ptr();
     let _ext = PgScopeHost::bind(|op, a, b, c, iu, ii, ib| {
         rm_ext(
@@ -693,7 +693,7 @@ pub fn route_member_matches(
             {
                 continue;
             }
-            let mut legs: [CSiftScopeLeg; 2] = MaybeUninit::zeroed().assume_init();
+            let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
             let nlegs = crate::plan::host::scope::summary::scope_legs(
                 owner.cast(),
                 o as u64,
@@ -800,7 +800,7 @@ pub fn route_members(
             }
         }
         let (mut n, cap_u) = (0usize, cap as usize);
-        let mut p: CScopePlan = MaybeUninit::zeroed().assume_init();
+        let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
         p.scope = scope.cast();
         p.root = root;
         p.fact = fact.cast();
@@ -832,7 +832,7 @@ pub fn route_members(
             } else {
                 0
             };
-            let mut cp: CScopePlan = MaybeUninit::zeroed().assume_init();
+            let mut cp: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
             cp.scope = scope.cast();
             cp.root = root;
             cp.fact = fact.cast();

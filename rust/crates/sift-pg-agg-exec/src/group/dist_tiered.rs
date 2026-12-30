@@ -255,7 +255,8 @@ pub unsafe fn sift_rs_group_dist_fused_init(
                 g.fused_plan = np.cast();
             }
             let fg_ptr = g.fused_plan.add(nfused as usize);
-            ptr::write_bytes(fg_ptr, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(fg_ptr.cast::<u8>(), size_of::<CAggFusedGroup>())
+                .fill(0);
             let fg = &mut *fg_ptr;
             fg.narms = nm as i32;
             let (mut unf, mut fcm, mut multi_vec) = (0u64, 0u64, false);

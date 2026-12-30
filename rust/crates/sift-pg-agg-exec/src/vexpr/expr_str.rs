@@ -80,7 +80,7 @@ pub unsafe fn sift_vx_out_init_sized(o: *mut CSiftVxOut, cx: *mut HostMemCtx, el
         return;
     }
     unsafe {
-        ptr::write_bytes(o, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(o.cast::<u8>(), size_of::<CSiftVxOut>()).fill(0);
         let total = VEC_LEN.saturating_mul(elem_bytes).saturating_add(VEC_PAD);
         (*o).data = host_alloc_in(cx, total, VEC_ALIGN, false).cast();
     }

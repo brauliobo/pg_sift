@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_agg_pipe_take_emit(
 pub unsafe extern "C" fn sift_agg_pipe_semi_reset(p: *mut CSiftAggPipe) {
     unsafe {
         if !(*p).semi_seen.is_null() {
-            ptr::write_bytes((*p).semi_seen, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut((*p).semi_seen, VEC_WORDS).fill(0);
         }
     }
 }

@@ -475,7 +475,7 @@ fn agg_kind_of(b: &mut CSiftGpuEmit, kind: u32, is_float: bool) -> u8 {
 }
 pub unsafe extern "C" fn sift_gpu_emit_init(e: *mut CSiftGpuEmit) {
     unsafe {
-        ptr::write_bytes(e, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(e.cast::<u8>(), size_of::<CSiftGpuEmit>()).fill(0);
         let b = &mut *e;
         b.nmasks = 1;
         b.dist_slot = -1;

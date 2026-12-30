@@ -349,7 +349,7 @@ pub unsafe fn unnest_elem_clause_exec_inner(
     nvec: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut tmp = core::mem::MaybeUninit::<CSiftAggSpec>::zeroed().assume_init();
+        let mut tmp: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut r = requests::TupleExec::default();
         r.i32s[0] = 1;
         r.i32s[1] = i32::from(allow_unbound);
@@ -379,7 +379,7 @@ unsafe fn elem_native_step(
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
-        let mut compiled = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
+        let mut compiled: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut col = [0; SIFT_AGG_MAX_FCOLS];
         let mut nvec = 0;
         let cx = mcxt_current()?;

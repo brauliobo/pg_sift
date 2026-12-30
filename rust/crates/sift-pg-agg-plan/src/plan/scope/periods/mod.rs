@@ -35,7 +35,6 @@ use crate::plan::scope::plan_path::{fact_ok, index_col, opfamily};
 use crate::plan::scope::route_plan::route_keys_eval;
 use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::window::{
@@ -559,7 +558,7 @@ pub fn try_key_rels(
                             && scope_pg::relation_shape(fact)?.2 == 0,
                     );
                 } else if b == 1 {
-                    let mut p: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
+                    let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
                     p.scope = scope.cast();
                     p.root = root;
                     p.fact = fact.cast();
@@ -574,7 +573,7 @@ pub fn try_key_rels(
                     let krels = in_u64[0] as usize as *mut PgNode;
                     let pcol = in_u64[1] as usize as *mut PgNode;
                     let rvar = in_u64[2];
-                    let mut p: CScopePlan = unsafe { MaybeUninit::zeroed().assume_init() };
+                    let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
                     p.scope = scope.cast();
                     p.root = root;
                     p.fact = fact.cast();

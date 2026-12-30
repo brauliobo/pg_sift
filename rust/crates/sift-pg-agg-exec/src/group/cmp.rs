@@ -32,7 +32,7 @@ impl CSiftArena {
         }
         let p = unsafe { self.base.add(off) };
         if zero && n > 0 {
-            unsafe { ptr::write_bytes(p, 0, n) };
+            unsafe { sift_pg_base::guard::opt_slice_mut(p, n).fill(0) };
         }
         p.cast()
     }

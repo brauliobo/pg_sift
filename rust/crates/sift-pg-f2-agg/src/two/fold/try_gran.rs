@@ -85,18 +85,19 @@ impl RsTwoFoldHost<'_> {
                 let _ = sift_host_pg_mcxt_reset(self.ctx.sp.batch_cx, self.err);
             }
             for c in 0..((*self.ctx.u).nel.max(0) as usize) {
-                ptr::write_bytes(self.ctx.ev[c].valid, 0, TWO_VEC_WORDS);
+                sift_pg_base::guard::opt_slice_mut(self.ctx.ev[c].valid, TWO_VEC_WORDS).fill(0);
             }
             let nkeys = (*self.ctx.outer_spec).nkeys.max(0) as usize;
             for i in 0..nkeys {
                 if !self.ctx.kv_buf[i].valid.is_null() {
-                    ptr::write_bytes(self.ctx.kv_buf[i].valid, 0, TWO_VEC_WORDS);
+                    sift_pg_base::guard::opt_slice_mut(self.ctx.kv_buf[i].valid, TWO_VEC_WORDS)
+                        .fill(0);
                 }
             }
             for i in 0..nkeys {
                 if self.ctx.rpay[i] >= 0 {
                     self.ctx.rvec[i].all_valid = false;
-                    ptr::write_bytes(self.ctx.rvalid[i], 0, TWO_VEC_WORDS);
+                    sift_pg_base::guard::opt_slice_mut(self.ctx.rvalid[i], TWO_VEC_WORDS).fill(0);
                 }
             }
             for fg in &mut self.fused_dist {

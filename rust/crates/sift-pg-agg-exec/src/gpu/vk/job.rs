@@ -359,7 +359,7 @@ fn stage_chunk(
             .map
             .cast::<u32>()
             .add(b.njobs as usize * SIFT_VK_DJ_WORDS as usize);
-        ptr::write_bytes(dj, 0, SIFT_VK_DJ_WORDS as usize);
+        sift_pg_base::guard::opt_slice_mut(dj, SIFT_VK_DJ_WORDS as usize).fill(0);
         ptr::copy_nonoverlapping(
             c.bytes.cast::<u8>(),
             vk.slot[slot_idx].stage.map.cast::<u8>().add(up as usize),

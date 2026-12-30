@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_par_star_shape(
         return false;
     }
     unsafe {
-        ptr::write_bytes(sh, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(sh.cast::<u8>(), size_of::<CSiftParWordShape>()).fill(0);
         let s = &*sp;
         if s.ext.is_null() || s.nfcols != 0 {
             return false;
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_par_unnest_shape(
         return false;
     }
     unsafe {
-        ptr::write_bytes(sh, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(sh.cast::<u8>(), size_of::<CSiftParWordShape>()).fill(0);
         let s = &*spec;
         if s.ext.is_null() {
             return false;
@@ -219,7 +219,8 @@ pub unsafe fn sift_rs_par_ts_shape(
         return false;
     }
     unsafe {
-        ptr::write_bytes(sh_out, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(sh_out.cast::<u8>(), size_of::<CSiftTsShapeFull>())
+            .fill(0);
         *nleaves_out = 0;
         let s = &*sp;
         let max_keys =

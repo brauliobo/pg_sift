@@ -121,7 +121,11 @@ unsafe fn f2as_row_bound_err(
             m = m.add(1);
         }
         {
-            ptr::write_bytes(lead, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(
+                lead.cast::<u8>(),
+                size_of::<sift_pg_col::host::types::CColPred>(),
+            )
+            .fill(0);
             (*lead).col = i32::from((*f_rel).key_cols[0]);
             (*lead).op = if op == BTLESS || op == BTLESSEQUAL {
                 SIFT_COL_CMP_LE
@@ -151,13 +155,12 @@ pub(crate) unsafe fn f2_scan_prepare_err(
     let index_scan = scan.cast::<IndexScanPrefix>();
     unsafe {
         let idx_rel = (*index_scan).index_rel;
-        let mut ck = MaybeUninit::<CColKeys>::zeroed();
+        let mut ck: CColKeys = sift_pg_base::zero::FromZeros::new_zeroed();
 
-        sift_r3_pg_scan_col_keys(idx_rel.cast(), ck.as_mut_ptr().cast(), err);
+        sift_r3_pg_scan_col_keys(idx_rel.cast(), (&raw mut ck).cast(), err);
         if crate::common::err_failed(err) {
             return;
         }
-        let ck = ck.assume_init();
         let all: *mut u8 = (*index_scan).keys;
         let nall: c_int = (*index_scan).nkeys;
         let mut plain_buf = [MaybeUninit::<CScanKeyData>::uninit(); 32];

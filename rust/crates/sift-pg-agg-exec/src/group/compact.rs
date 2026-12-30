@@ -306,9 +306,14 @@ unsafe fn codes_of_part(
         }
     }
     if c.strm {
-        unsafe { ptr::write_bytes(c.code_ent, 0, kd.d.n as usize) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(c.code_ent, kd.d.n as usize).fill(0);
+        }
     } else {
-        unsafe { ptr::write_bytes(c.code_id.cast::<u8>(), 0xff, (kd.d.n as usize) * 4) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(c.code_id.cast::<u8>(), (kd.d.n as usize) * 4)
+                .fill(0xff);
+        }
     }
     c.map_gen = kd.gen_id;
     c.map_n = kd.d.n;

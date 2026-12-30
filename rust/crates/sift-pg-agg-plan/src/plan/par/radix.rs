@@ -184,7 +184,7 @@ pub unsafe fn sift_rs_dist_fill_value(
         }
         let pad = (rlen as usize).saturating_sub(at + plen as usize);
         if pad > 0 {
-            ptr::write_bytes(rec.add(at + plen as usize), 0, pad);
+            sift_pg_base::guard::opt_slice_mut(rec.add(at + plen as usize), pad).fill(0);
         }
     }
 }

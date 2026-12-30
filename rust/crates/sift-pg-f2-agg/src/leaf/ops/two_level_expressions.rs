@@ -634,8 +634,8 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
             let sl = lcall!(err, ignore => leaf::custom_scan::TtsValues::new(21, slot.cast()));
             let n = sl.index0 as usize;
             unsafe {
-                ptr::write_bytes(sl.arg1.cast::<bool>(), 1, n);
-                ptr::write_bytes(sl.arg0.cast::<usize>(), 0, n);
+                sift_pg_base::guard::opt_slice_mut(sl.arg1.cast::<bool>(), n).fill(true);
+                sift_pg_base::guard::opt_slice_mut(sl.arg0.cast::<usize>(), n).fill(0);
             }
         }
         1 => {

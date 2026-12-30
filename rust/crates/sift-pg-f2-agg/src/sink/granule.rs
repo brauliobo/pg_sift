@@ -458,7 +458,8 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
         let p_poison =
             (host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false)).cast::<u64>();
         if !p_poison.is_null() {
-            ptr::write_bytes(p_poison.cast::<u8>(), 0xff, words * size_of::<u64>());
+            sift_pg_base::guard::opt_slice_mut(p_poison.cast::<u8>(), words * size_of::<u64>())
+                .fill(0xff);
         }
         *pull_field_mut::<*mut u64>(p, OFF_POISON) = p_poison;
         let ngroups = pull_spec(p).ngroups;

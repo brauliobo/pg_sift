@@ -606,7 +606,11 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
             crate::group::compact_emit::group_compact_free(set.cast());
             if (*set).nk == 0 {
                 let plain: *mut u8 = (*set).plain.cast();
-                ptr::write_bytes(plain, 0, (naggs.max(1) as usize) * SIZEOF_AGG_ACC);
+                sift_pg_base::guard::opt_slice_mut(
+                    plain.cast::<u8>(),
+                    (naggs.max(1) as usize) * SIZEOF_AGG_ACC,
+                )
+                .fill(0);
             } else {
                 crate::hash::table::sift_ht_clear(&raw mut (*set).ht);
             }

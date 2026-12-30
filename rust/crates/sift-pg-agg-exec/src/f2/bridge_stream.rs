@@ -242,7 +242,7 @@ pub unsafe fn sift_f2_pull_nan_reset(p_raw: *mut c_void, i: c_int) {
         (*p.vec.add(idx)).nan = ptr::null();
         let nan_p = *p.nan.add(idx);
         if !nan_p.is_null() {
-            ptr::write_bytes(nan_p, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(nan_p, VEC_WORDS).fill(0);
         }
     }
 }

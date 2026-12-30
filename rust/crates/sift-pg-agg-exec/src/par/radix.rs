@@ -110,7 +110,8 @@ unsafe fn coord_init(
     let morsel_span = typealign(SIFT_PAR_SHM_ALIGN, sift_morsel_size(1));
     let one = 1u32;
     unsafe {
-        ptr::write_bytes(aligned, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(aligned.cast::<u8>(), size_of::<CSiftParCoord>())
+            .fill(0);
         let c = &mut *aligned;
         c.n_participants = (n_workers + 1) as u32;
         c.n_parts = n_parts;

@@ -17,7 +17,7 @@ pub(crate) fn sort_support(
             .cast::<u8>()
             .add(index as usize * ssz))
         .cast::<c_void>();
-        ptr::write_bytes(ssup.cast::<u8>(), 0, ssz);
+        sift_pg_base::guard::opt_slice_mut(ssup.cast::<u8>(), ssz).fill(0);
         let cx = fd_ptr(lz, FD_SIFTSTARLAZY_CX);
         fd_set_ptr(ssup.cast(), FD_SORTSUPPORTDATA_SSUP_CXT, cx);
         fd_set(ssup.cast(), FD_SORTSUPPORTDATA_SSUP_COLLATION, collation);

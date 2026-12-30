@@ -271,7 +271,8 @@ unsafe fn poison_granule(p: *mut c_void) {
         let poison = pull_field::<*mut u64>(p, OFF_POISON);
         let words = n.div_ceil(64);
         if !poison.is_null() && words > 0 {
-            ptr::write_bytes(poison.cast::<u8>(), 0xff, words * size_of::<u64>());
+            sift_pg_base::guard::opt_slice_mut(poison.cast::<u8>(), words * size_of::<u64>())
+                .fill(0xff);
         }
     }
 }
@@ -287,9 +288,14 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void, err: *mut SiftErrBu
         let spec = pull_spec(p);
         let ng = spec.ngroups.max(1) as usize;
         let nc = spec.ncols.max(1) as usize;
-        ptr::write_bytes(pull_field::<*mut CPullGroup>(p, OFF_GRP), 0, ng);
-        ptr::write_bytes(pull_field::<*mut CSiftF2ElemStream>(p, OFF_ES), 0, ng);
-        ptr::write_bytes(pull_field::<*mut *mut u8>(p, OFF_XTAG), 0, nc);
+        unsafe fn zero_slice<T>(p: *mut T, n: usize) {
+            unsafe {
+                sift_pg_base::guard::opt_slice_mut(p.cast::<u8>(), n * size_of::<T>()).fill(0)
+            };
+        }
+        zero_slice(pull_field::<*mut CPullGroup>(p, OFF_GRP), ng);
+        zero_slice(pull_field::<*mut CSiftF2ElemStream>(p, OFF_ES), ng);
+        zero_slice(pull_field::<*mut *mut u8>(p, OFF_XTAG), nc);
         let vec_arr = pull_field::<*mut CSiftVec>(p, OFF_VEC);
         for i in 0..spec.ncols.max(0) as usize {
             (*vec_arr.add(i)).dict = ptr::null();

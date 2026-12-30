@@ -33,7 +33,7 @@ pub unsafe fn sift_r3_pg_proj_ctx_open_parts(
 ) -> bool {
     unsafe {
         let h = &*h_p.cast::<CSiftAggProjHost>();
-        ptr::write_bytes(c.cast::<u8>(), 0, 152);
+        sift_pg_base::guard::opt_slice_mut(c.cast::<u8>(), 152).fill(0);
         (*c).h = h_p;
         if h.derived.is_null() {
             return false;
@@ -125,7 +125,11 @@ pub unsafe fn sift_r3_pg_proj_ctx_choose_env(
             cost_out.cpu_tuple = ce.cpu_tuple;
             cost_out.cpu_operator = ce.cpu_operator;
             cost_out.cpu_index_tuple = icr.cpu_index_tuple;
-            ptr::write_bytes(base_order_out, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(
+                base_order_out.cast::<u8>(),
+                size_of::<sift_pg_agg_exec::f2_proj::CSiftProjSpec>(),
+            )
+            .fill(0);
             let nkey: c_int = (*store).nkey;
             (*base_order_out).nkeys = nkey;
             for k in 0..nkey.max(0) as usize {
@@ -559,18 +563,17 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
             (*host.as_mut_ptr()).rel = base.cast();
             (*host.as_mut_ptr()).snap = snap;
 
-            let mut parts = MaybeUninit::<crate::proj::ctx_key::CSiftAggBaseParts>::zeroed();
+            let mut pr = crate::proj::ctx_key::CSiftAggBaseParts::default();
 
             crate::proj::host::sift_r3_pg_host_base_build(
                 host.as_ptr().cast(),
                 &mut plan,
                 false,
-                parts.as_mut_ptr().cast(),
+                (&raw mut pr).cast(),
                 err,
             );
 
             if !crate::common::err_failed(err) {
-                let pr = parts.assume_init();
                 for p in 0..pr.n.max(0) as usize {
                     let d = pr.part.add(p);
                     if (*d).ngranules > 0 {

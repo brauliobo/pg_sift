@@ -506,7 +506,11 @@ pub(crate) unsafe fn map_try_bound_rs(
                     let mr = &mut *m;
                     let or = &*o;
                     if !sp.is_null() {
-                        ptr::write_bytes(sp, 0, 1);
+                        sift_pg_base::guard::opt_slice_mut(
+                            sp.cast::<u8>(),
+                            size_of::<CMapCombineSpan>(),
+                        )
+                        .fill(0);
                     }
                     if !or.patch.is_null() && mr.pb.stored.is_null() {
                         set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, false);

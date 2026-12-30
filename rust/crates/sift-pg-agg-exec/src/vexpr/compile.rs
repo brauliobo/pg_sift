@@ -701,7 +701,7 @@ pub unsafe extern "C" fn sift_vexpr_compile(
         if root.is_null() || out.is_null() {
             return false;
         }
-        ptr::write_bytes(out, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftVexprProg>()).fill(0);
         let prog = &mut *out;
         prog.n_masks = 1;
         let root_ref = &*root;

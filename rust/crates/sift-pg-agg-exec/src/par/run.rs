@@ -110,7 +110,7 @@ pub unsafe fn par_src_of(
         } else {
             ptr::null()
         };
-        ptr::write_bytes(s, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(s.cast::<u8>(), size_of::<CParSrc>()).fill(0);
         (*s).d = d;
         if d.is_null() {
             let at = if par_plain_col(c) {

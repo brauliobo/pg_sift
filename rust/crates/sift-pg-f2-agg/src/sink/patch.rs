@@ -595,7 +595,8 @@ unsafe fn own_valid(p: *mut c_void, i: usize, cnt: u16) {
         );
         let (v, pv) = (&mut *vec_arr.add(i), *valid_arr.add(i));
         if v.all_valid {
-            ptr::write_bytes(pv.cast::<u8>(), 0xff, VEC_WORDS * size_of::<u64>());
+            sift_pg_base::guard::opt_slice_mut(pv.cast::<u8>(), VEC_WORDS * size_of::<u64>())
+                .fill(0xff);
         } else {
             let words = usize::from(cnt).div_ceil(64);
             ptr::copy_nonoverlapping(v.valid, pv, words);

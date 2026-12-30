@@ -173,10 +173,11 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
         gr.child_valid[cu] = out_valid;
         gr.child_type[cu] = vtype;
         let zero_cells = |from: usize, to: usize, pad: usize| {
-            out_data
-                .cast::<u8>()
-                .add(from * es)
-                .write_bytes(0, to.saturating_sub(from) * es + pad);
+            sift_pg_base::guard::opt_slice_mut(
+                out_data.cast::<u8>().add(from * es),
+                to.saturating_sub(from) * es + pad,
+            )
+            .fill(0);
         };
         let mut filled = 0usize;
         let mut tv = [0u64; VEC_WORDS];
@@ -316,7 +317,8 @@ unsafe fn decode_child_kinds(p: *mut c_void, g: c_int, c: c_int, err: *mut SiftE
         )
         .cast::<u64>();
         if !valid.is_null() && words > 0 {
-            ptr::write_bytes(valid.cast::<u8>(), 0xff, words * size_of::<u64>());
+            sift_pg_base::guard::opt_slice_mut(valid.cast::<u8>(), words * size_of::<u64>())
+                .fill(0xff);
         }
         gr.child_data[cu] = kind.cast();
         gr.child_valid[cu] = valid;

@@ -252,11 +252,11 @@ fn ht_ext_new(ht: &mut CSiftSaltedHT) -> Result<u32, SiftError> {
     }
     let idx = ht.ext_used;
     unsafe {
-        ptr::write_bytes(
+        sift_pg_base::guard::opt_slice_mut(
             ht.ext_slab.add((idx as usize) * (ht.ext_stride as usize)),
-            0,
             ht.ext_stride as usize,
-        );
+        )
+        .fill(0);
     }
     ht.ext_used += 1;
     Ok(idx)
@@ -577,7 +577,7 @@ pub(crate) unsafe fn init(
     let cap = ht_clamp_cap(min_slots);
     unsafe {
         let cxt = sift_host_current_mcxt();
-        ptr::write_bytes(ht, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(ht.cast::<u8>(), size_of::<CSiftSaltedHT>()).fill(0);
         let t = &mut *ht;
         (t.gen_id, t.cxt, t.key_is_wide, t.ext_dist_off) = (1, cxt, wide_key, ext_dist_off);
         t.ext_stride = align_up(ext_stride as usize, 16) as u32;
@@ -598,7 +598,7 @@ pub unsafe extern "C" fn sift_ht_destroy(ht: *mut CSiftSaltedHT) {
             sift_host_free(t.ext_slab);
         }
         ht_arena_clear(t);
-        ptr::write_bytes(ht, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(ht.cast::<u8>(), size_of::<CSiftSaltedHT>()).fill(0);
         crate::host::sift_mem_release_os(bytes as usize);
     }
 }
@@ -607,7 +607,8 @@ pub unsafe fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
         let t = &mut *ht;
         ht_free_sets(t);
         ht_new_gen(t);
-        ptr::write_bytes(t.ctrl, 0, (t.capacity as usize) + SIFT_HT_GROUP_WIDTH);
+        sift_pg_base::guard::opt_slice_mut(t.ctrl, (t.capacity as usize) + SIFT_HT_GROUP_WIDTH)
+            .fill(0);
         (t.count, t.ext_used) = (0, 0);
         ht_arena_clear(t);
     }

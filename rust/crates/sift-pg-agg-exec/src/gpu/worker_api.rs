@@ -399,7 +399,11 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
         w.gen_id = gen_id;
 
         (*s).error[0] = 0;
-        ptr::write_bytes(&mut (*s).res, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            (&raw mut (*s).res).cast::<u8>(),
+            size_of::<CSiftVkResult>(),
+        )
+        .fill(0);
 
         let mut tup = (w as *mut WorkerState, s, stage);
         let mut eb = SiftErrBuf::zero();

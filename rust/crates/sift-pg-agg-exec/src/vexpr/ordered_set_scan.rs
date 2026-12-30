@@ -269,9 +269,8 @@ pub unsafe extern "C" fn exec_agg_explain(
 ) {
     use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
     pg_run_void(|| unsafe {
-        let mut snap = core::mem::MaybeUninit::<ExplainStateSnap>::zeroed();
-        sift_explain_snapshot(node.cast(), es, snap.as_mut_ptr());
-        let s = snap.assume_init();
+        let mut s = ExplainStateSnap::default();
+        sift_explain_snapshot(node.cast(), es, &mut s);
         if !s.fallback.is_null() && (s.analyze || (s.eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0) {
             return explain_text(es, c"Aggregate Source", c"PostgreSQL".as_ptr());
         }

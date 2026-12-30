@@ -737,7 +737,7 @@ pub(super) unsafe fn append_live_row(
         let csize = cd.cell_size();
         let base = gran.cells.add((gran.ncells as usize) * csize);
         gran.ncells += 1;
-        ptr::write_bytes(base, 0, csize);
+        sift_pg_base::guard::opt_slice_mut(base.cast::<u8>(), csize).fill(0);
         let grp = &mut *base.cast::<CSiftPreaggGroupHdr>();
         grp.row_count = 1;
         let mut bin = SIFT_PAG_NBINS;

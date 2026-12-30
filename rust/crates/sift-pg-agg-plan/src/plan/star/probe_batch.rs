@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_star_cursor_init(
 ) {
     unsafe {
         let d = &*d_ptr;
-        ptr::write_bytes(cur_ptr, 0, 1);
+        *cur_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let cur = &mut *cur_ptr;
         if d.nrng > 0 {
             cur.hit_cap = if d.rng_disjoint { 1 } else { d.nrng };
@@ -392,7 +392,11 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
         let null_safe = d.shape.null_safe;
         let ht_mask = d.ht_cap - 1;
         let mut used = [0u64; PROBE_MEMO_WORDS];
-        let mut memo = [core::mem::MaybeUninit::<ProbeMemoEntry<N, W>>::uninit(); PROBE_MEMO_SLOTS];
+        let mut memo = [ProbeMemoEntry {
+            word: [[0; W]; N],
+            nulls: 0,
+            row: 0,
+        }; PROBE_MEMO_SLOTS];
         let mut miss_r = [0u32; PROBE_AHEAD];
         let mut miss_memo_slot = [0u8; PROBE_AHEAD];
         let mut miss_ht_slot = [0u32; PROBE_AHEAD];
@@ -435,7 +439,7 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                     let w = slot >> 6;
                     let bit = 1u64 << (slot & 63);
                     if (used[w] & bit) != 0 {
-                        let cached = memo[slot].assume_init_ref();
+                        let cached = &memo[slot];
                         if key.matches_entry(cached) {
                             let row = cached.row;
                             *match_out.add(r as usize) = row;
@@ -472,11 +476,11 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                     let row = slot_first(d, miss_ht_slot[j], &miss_cells[j]);
                     let slot = usize::from(miss_memo_slot[j]);
                     let mk = &miss_keys[j];
-                    memo[slot].write(ProbeMemoEntry {
+                    memo[slot] = ProbeMemoEntry {
                         word: mk.word,
                         nulls: mk.nulls,
                         row,
-                    });
+                    };
                     used[slot >> 6] |= 1u64 << (slot & 63);
                     *match_out.add(miss_r[j] as usize) = row;
                     hits += u32::from(row != 0);

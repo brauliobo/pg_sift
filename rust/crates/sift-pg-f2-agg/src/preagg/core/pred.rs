@@ -258,7 +258,7 @@ pub(crate) unsafe fn compile_qual_inner(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(q, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(q.cast::<u8>(), size_of::<CSiftPreaggQual>()).fill(0);
         let nv = node_view(clause.cast(), false);
         if nv.kind == 4 {
             let n = pg_list_len(nv.args.cast());

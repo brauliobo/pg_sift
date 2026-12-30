@@ -53,7 +53,7 @@ pub unsafe fn sift_f2_cfilt_apply_res(
             return false;
         }
         if res == SIFT_CFILT_ALL_FALSE as u32 {
-            core::ptr::write_bytes(active, 0, SIFT_CFILT_WORDS);
+            sift_pg_base::guard::opt_slice_mut(active, SIFT_CFILT_WORDS).fill(0);
             *nactive = 0;
             *decided = true;
             return true;

@@ -43,7 +43,7 @@ unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
 pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const HostPreaggBlock) {
     unsafe {
         let info = read_pb_fcols_info(pb);
-        ptr::write_bytes(fr.valid, 0, (fr.nfcols as usize) * VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(fr.valid, (fr.nfcols as usize) * VEC_WORDS).fill(0);
         let (cd, fcol_dim) = (&*info.cd, info.fcol_dim);
         for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize)
             .iter()
@@ -159,7 +159,7 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
             let mut fc = CFcolInfo::default();
             crate::abi_readers::fcol_at(fr.spec.cast(), c as c_int, &mut fc);
             let vp = fr.vec.add(c);
-            ptr::write_bytes((*vp).valid, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut((*vp).valid, VEC_WORDS).fill(0);
             crate::abi_readers::star_gather_col(
                 *dims.add(fc.dim as usize),
                 fc.slot,

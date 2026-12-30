@@ -745,39 +745,37 @@ pub unsafe fn two_filter_eq_ok(
     if fclause < 1 || fclause > inner.nfilters {
         return Ok(false);
     }
-    unsafe {
-        let mut cl = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
-        let cx = mcxt_current()?;
-        let quals = list_nth(inner.filter.cast(), fclause - 1)?;
-        if !clause_bind(cx, quals.cast(), inner, &mut cl)? {
-            return Ok(false);
-        }
-        if cl.npred != 1
-            || cl.pred[0].op != SPO_EQ
-            || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT)
-        {
-            return Ok(false);
-        }
-        let fc = &inner.fcol[cl.pred[0].vec as usize];
-        if fc.derive != 0
-            || fc.src != SAGG_SRC_ELEM
-            || fc.slot < 0
-            || fc.slot >= SIFT_AGG_XELEM_COLS as c_int
-        {
-            return Ok(false);
-        }
-        if cl.pred[0].kind == SPK_STR {
-            if list_len(quals.cast())? != 1 {
-                return Ok(false);
-            }
-            let qn = node_inspect(list_nth(quals.cast(), 0)?)?;
-            if qn.tag != TAG_OPEXPR || !text_bytes_equal(qn.u32s[3])? {
-                return Ok(false);
-            }
-        }
-        *ecol_out = fc.slot;
-        Ok(true)
+    let mut cl: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
+    let cx = mcxt_current()?;
+    let quals = list_nth(inner.filter.cast(), fclause - 1)?;
+    if !clause_bind(cx, quals.cast(), inner, &mut cl)? {
+        return Ok(false);
     }
+    if cl.npred != 1
+        || cl.pred[0].op != SPO_EQ
+        || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT)
+    {
+        return Ok(false);
+    }
+    let fc = &inner.fcol[cl.pred[0].vec as usize];
+    if fc.derive != 0
+        || fc.src != SAGG_SRC_ELEM
+        || fc.slot < 0
+        || fc.slot >= SIFT_AGG_XELEM_COLS as c_int
+    {
+        return Ok(false);
+    }
+    if cl.pred[0].kind == SPK_STR {
+        if list_len(quals.cast())? != 1 {
+            return Ok(false);
+        }
+        let qn = node_inspect(list_nth(quals.cast(), 0)?)?;
+        if qn.tag != TAG_OPEXPR || !text_bytes_equal(qn.u32s[3])? {
+            return Ok(false);
+        }
+    }
+    *ecol_out = fc.slot;
+    Ok(true)
 }
 pub fn inner_id_col(
     sub_tlist: *const sift_abi::PgNode,

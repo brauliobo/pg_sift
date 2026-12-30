@@ -223,11 +223,11 @@ pub(crate) fn cbs_ext() -> expr::F2AsCosts {
 pub(crate) unsafe fn try_pg_err<T, F: FnOnce() -> T>(
     err: *mut SiftErrBuf,
     f: F,
-) -> (SiftStatus, core::mem::MaybeUninit<T>) {
-    let mut out = core::mem::MaybeUninit::uninit();
+) -> (SiftStatus, Option<T>) {
+    let mut out = None;
     let status = unsafe {
         sift_pg_base::pg::pg_try_eb(err, || {
-            out.write(f());
+            out = Some(f());
         })
     };
     (status, out)
@@ -241,7 +241,7 @@ pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
     f: F,
-) -> (SiftStatus, core::mem::MaybeUninit<T>) {
+) -> (SiftStatus, Option<T>) {
     let old = if cx.is_null() {
         ptr::null_mut()
     } else {

@@ -144,10 +144,9 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 0,
             )
         });
-        if st != SiftStatus::Ok {
+        let (SiftStatus::Ok, Some(vp)) = (st, vp_out) else {
             return ptr::null();
-        }
-        let vp = vp_out.assume_init();
+        };
         let nclean: c_int = vp.nclean;
         if nclean <= 0 || plan.is_null() {
             return ptr::null();
@@ -418,7 +417,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         let outer = outer_spec.cast::<CSiftAggSpec>();
         let cells = plan.cast::<CSiftTwoCellsPlan>();
         let extended = ext.cast::<CSiftTwoExtPlan>();
-        ptr::write_bytes(state, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(state.cast::<u8>(), size_of::<CTwoPreaggCtx>()).fill(0);
         let inner_ext = (*inner).ext;
         let elem_gleaf = (*inner_ext).elem.group_leaf;
         let elem_fn = (*inner_ext).elem.r#fn;
@@ -557,10 +556,10 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                     npred,
                 )
             });
-            if st != SiftStatus::Ok {
+            let (SiftStatus::Ok, Some(ps)) = (st, ps_out) else {
                 return false;
-            }
-            (*state).psets = ps_out.assume_init().cast();
+            };
+            (*state).psets = ps.cast();
         }
         let nel: c_int = (*run).nel;
         let cur_cx = f2_cur_mcxt();
@@ -681,7 +680,8 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             return false;
         }
         let list = list_bind.cast::<CSiftDerivedListBindCtx>();
-        ptr::write_bytes(list, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(list.cast::<u8>(), size_of::<CSiftDerivedListBindCtx>())
+            .fill(0);
         (*list).u = run;
         (*list).ext = extended;
         (*list).cache_cx = gcx;
@@ -714,10 +714,10 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 let (st, out) = crate::leaf::pg_req::try_pg_err(err, || {
                     sift_pg_base::pg::server::lappend(out_list.cast(), s.cast())
                 });
-                if st != SiftStatus::Ok {
+                let (SiftStatus::Ok, Some(next_list)) = (st, out) else {
                     return false;
-                }
-                out_list = out.assume_init().cast();
+                };
+                out_list = next_list.cast();
                 let sr = &*s.cast::<CSiftPreaggStored>();
                 sgran |= sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup);
                 let att: bool = (*s.cast::<CSiftPreaggStored>()).attached;

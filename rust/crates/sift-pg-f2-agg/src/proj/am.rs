@@ -163,10 +163,10 @@ pub unsafe fn sift_r3_pg_proj_am_indexes(
                 let (st, out) = crate::leaf::pg_req::try_pg_err(err, || {
                     sift_pg_base::pg::server::lappend(idxs.cast(), ix.cast())
                 });
-                if st != SiftStatus::Ok {
+                let (SiftStatus::Ok, Some(next_idxs)) = (st, out) else {
                     return ptr::null_mut();
-                }
-                idxs = out.assume_init().cast();
+                };
+                idxs = next_idxs.cast();
             } else if sift_agg_arms_noted() {
                 let mut cand = crate::preagg::core::abi::CSiftRefusalCandidate {
                     indexoid: ir.oid,
@@ -337,7 +337,11 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             return false;
         }
         let src = src.cast::<crate::proj::ctx_key::CSiftAggProjSource>();
-        ptr::write_bytes(src, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            src.cast::<u8>(),
+            size_of::<crate::proj::ctx_key::CSiftAggProjSource>(),
+        )
+        .fill(0);
         (*src).rel = idx.cast();
         (*src).parts.parts = parts_arr;
         (*src).parts.links = links_arr;
@@ -609,8 +613,8 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
                 let (st, out) = crate::leaf::pg_req::try_pg_err(err, || {
                     sift_pg_base::pg::externs::bms_make_singleton(vr.attribute)
                 });
-                let sgl_ptr0 = if st == SiftStatus::Ok {
-                    out.assume_init()
+                let sgl_ptr0 = if let (SiftStatus::Ok, Some(val)) = (st, out) {
+                    val
                 } else {
                     ptr::null_mut()
                 };

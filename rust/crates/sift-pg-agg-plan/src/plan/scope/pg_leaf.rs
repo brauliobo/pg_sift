@@ -376,7 +376,8 @@ pub fn init_aux_scope_plan(
 ) -> Result<crate::plan::abi::scope::CScopePlan, SiftError> {
     unsafe {
         let semi = &*tc.semi;
-        let mut p: crate::plan::abi::scope::CScopePlan = mem::MaybeUninit::zeroed().assume_init();
+        let mut p: crate::plan::abi::scope::CScopePlan =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         p.scope = tc.scope.cast();
         p.root = tc.root;
         p.fact = rel_at(tc.root.cast(), fact_rti)?.cast();

@@ -828,7 +828,7 @@ unsafe fn gather_scalar(
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        ptr::write_bytes(valid_out, 0, SIFT_VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(valid_out, SIFT_VEC_WORDS).fill(0);
         let pay_u = pay as usize;
         for i in 0..usize::from(n) {
             {
@@ -951,7 +951,7 @@ pub unsafe fn sift_star_gather_str(
             });
         }
         let used = n.div_ceil(64);
-        ptr::write_bytes(valid_out.add(used), 0, SIFT_VEC_WORDS - used);
+        sift_pg_base::guard::opt_slice_mut(valid_out.add(used), SIFT_VEC_WORDS - used).fill(0);
     }
 }
 

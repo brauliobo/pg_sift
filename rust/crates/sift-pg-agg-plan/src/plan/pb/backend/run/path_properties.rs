@@ -209,7 +209,7 @@ pub(crate) fn clear_memo(
             sift_cache_delete_context(context.cast());
         })
     }?;
-    unsafe { ptr::write_bytes(slot.cast::<u8>(), 0, stride) };
+    unsafe { sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), stride).fill(0) };
     Ok(())
 }
 pub(crate) fn cached_specs(

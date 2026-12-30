@@ -318,7 +318,8 @@ pub(crate) unsafe fn map_part_cache_at_rs(
             let cx = (*ce).cx;
             part_cache_drop_derived_rs(ce);
             sift_pg_map_mcxt_reset(cx.cast(), false);
-            ptr::write_bytes(ce, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(ce.cast::<u8>(), size_of::<CMapStoredPartCache>())
+                .fill(0);
             (*ce).cx = cx;
             (*ce).stored = stored;
             (*ce).rej_cube = -1;

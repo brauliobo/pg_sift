@@ -84,6 +84,7 @@ struct CardShmData {
     joints: [CSiftCardJoint; SIFT_CARD_JOINT_MAX],
     sampled: [CSiftPlanCardPart; SIFT_AGG_CARD_PARTS],
 }
+sift_pg_base::from_zeros!(CardShmData);
 #[repr(C)]
 struct CardShmSlot {
     seq: AtomicU32,
@@ -286,7 +287,8 @@ pub(crate) unsafe fn card_shm_make_key_impl(
         {
             return false;
         }
-        ptr::write_bytes(out, 0, 1);
+        sift_pg_base::guard::opt_slice_mut((&raw mut *out).cast::<u8>(), size_of::<CCardShmKey>())
+            .fill(0);
         *out = CCardShmKey {
             locator,
             manifest_version,
@@ -328,18 +330,17 @@ pub(crate) unsafe fn card_shm_load_impl(
         if s1 == 0 || (s1 & 1) != 0 {
             return ptr::null_mut();
         }
-        let mut copy = Box::<CardShmData>::new_uninit();
+        let mut copy: Box<CardShmData> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let k = ptr::read_volatile(&raw const sl.key);
         ptr::copy_nonoverlapping(
             (&raw const sl.data).cast::<u8>(),
-            copy.as_mut_ptr().cast::<u8>(),
+            (&raw mut *copy).cast::<u8>(),
             size_of::<CardShmData>(),
         );
         fence(Ordering::Acquire);
         if sl.seq.load(Ordering::Relaxed) != s1 || !card_shm_key_eq(&k, key_ref) {
             return ptr::null_mut();
         }
-        let copy = copy.assume_init();
         if (copy.ncols as usize) > CARD_SHM_MAX_COLS
             || (copy.nparts as usize) > CARD_SHM_MAX_PARTS
             || (copy.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES

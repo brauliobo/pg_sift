@@ -21,3 +21,4 @@ pub struct CSiftAggScopeRoute {
     pub total: i64,
     pub next: *mut CSiftAggScopeRoute,
 }
+sift_pg_base::from_zeros!(CSiftAggScopeRoute);

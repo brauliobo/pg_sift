@@ -447,7 +447,13 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
     out: &mut CSynBuiltView,
     err: *mut SiftErrBuf,
 ) {
-    unsafe { ptr::write_bytes(out, 0, 1) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            (&raw mut *out).cast::<u8>(),
+            core::mem::size_of::<CSynBuiltView>(),
+        )
+        .fill(0);
+    }
     let old = unsafe { pg_mcxt_current() };
     let mut mc = leaf::primitives::AllocSetContextCreateInternal::new(
         old.cast(),

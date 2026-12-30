@@ -711,7 +711,7 @@ pub unsafe fn par_quals_apply(
                 if p.is_null() {
                     return par_arena_full(sc, err);
                 }
-                ptr::write_bytes(p, 0, n);
+                sift_pg_base::guard::opt_slice_mut(p, n).fill(0);
                 p
             } else {
                 ptr::null_mut()

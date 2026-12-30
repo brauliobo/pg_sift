@@ -453,7 +453,7 @@ pub unsafe extern "C" fn sift_vk_run(
 ) -> u32 {
     unsafe {
         let t0 = now_ms();
-        ptr::write_bytes(res, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(res.cast::<u8>(), size_of::<SiftVkResult>()).fill(0);
         let Some(v) = vk.as_mut() else {
             return SIFT_VK_FAIL;
         };

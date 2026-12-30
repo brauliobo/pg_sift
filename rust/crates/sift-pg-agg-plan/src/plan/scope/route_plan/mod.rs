@@ -24,7 +24,6 @@ use crate::plan::scope::route_cache::{
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::route_plan::{
@@ -568,7 +567,7 @@ fn collect_index_scope_rels(
     mut rels: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let nspecs = crate::plan::host::scope::summary::spec_count(index)? as i32;
-    let mut legs: [CSiftScopeLeg; 2] = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
     for ord in 0..nspecs {
         let n = crate::plan::host::scope::summary::scope_legs(
             index,

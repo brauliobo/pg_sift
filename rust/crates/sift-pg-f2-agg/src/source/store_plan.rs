@@ -137,10 +137,10 @@ unsafe fn f2as_excl_add_part_units(
                         u.cap as usize * size_of::<CSiftParPartRef>(),
                     )
                 });
-                if st != SiftStatus::Ok {
+                let (SiftStatus::Ok, Some(ptr_val)) = (st, new_ptr) else {
                     return;
-                }
-                (*u.out).refs = new_ptr.assume_init().cast();
+                };
+                (*u.out).refs = ptr_val.cast();
             }
         }
         let items = spans.items;
@@ -273,11 +273,9 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
         if crate::common::err_failed(err) {
             return;
         }
-        {
-            ptr::write_bytes(out, 0, 1);
-            (*out).refs = refs;
-            (*out).ref_bytes = size_of::<CSiftParPartRef>();
-        }
+        sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftParPlan>()).fill(0);
+        (*out).refs = refs;
+        (*out).ref_bytes = size_of::<CSiftParPartRef>();
         let o = (*scan).o;
         let rel: *mut HostRel = (*o).rel;
         let snap: *mut sift_abi::HostSnap = (*o).snap;
@@ -327,8 +325,8 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
             return;
         };
         let count = nstaged as u64;
-        let mut shared = MaybeUninit::<StringInfoDataC>::zeroed();
-        let buffer = shared.as_mut_ptr().cast();
+        let mut shared: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
+        let buffer = (&raw mut shared).cast();
         if crate::leaf::pg_req::try_pg_err(err, || {
             sift_pg_base::pg::externs::initStringInfo(buffer);
             sift_pg_base::pg::externs::appendBinaryStringInfo(buffer, (&raw const count).cast(), 8);
@@ -385,7 +383,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                             let mut cr_oid0: u32 = Default::default();
                             if {
                                 scan::sift_pg_f2scan_par_cdview_append(
-                                    (shared.as_mut_ptr()).cast(),
+                                    (&raw mut shared).cast(),
                                     (tv.cast_mut()).cast(),
                                     &raw mut cr_oid0,
                                     err,
@@ -407,7 +405,6 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
             }
         }
         {
-            let shared = shared.assume_init();
             (*out).staged_dead = shared.data.cast();
             (*out).nstaged = shared.len.max(0) as u32 / 8;
         }
@@ -521,7 +518,8 @@ unsafe fn f2as_excl_key_of_op(
         let (_, vr) = expr::read_node_info(var_n.cast_mut().cast(), err);
         let attno = vr.attribute as i16;
         {
-            ptr::write_bytes(out_sk, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(out_sk.cast::<u8>(), size_of::<CScanKeyData>())
+                .fill(0);
             (*out_sk).sk_flags = flags;
             (*out_sk).sk_attno = attno;
             (*out_sk).sk_collation = collid;
@@ -567,7 +565,8 @@ pub unsafe fn sift_r3_pg_store_key_preds(
     unsafe {
         let old = f2_mcxt_switch(cx);
         {
-            ptr::write_bytes(out, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftStoreQuals>())
+                .fill(0);
             (*out).keys = keys.cast_mut().cast();
             (*out).nkeys = nkeys;
             (*out).cx = cx.cast();
@@ -610,7 +609,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             let opnd = if nr.kind == 7 {
                 let (_, vr) = expr::read_node_info(nr.arguments.cast(), err);
                 {
-                    ptr::write_bytes(sk, 0, 1);
+                    sift_pg_base::guard::opt_slice_mut(sk.cast::<u8>(), size_of::<CScanKeyData>())
+                        .fill(0);
                     (*sk).sk_attno = vr.attribute as i16;
                     (*sk).sk_flags = SK_ISNULL
                         | if nr.is_null {
@@ -683,14 +683,16 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             if crate::common::err_failed(err) {
                 return;
             }
-            {
-                ptr::write_bytes(out, 0, 1);
-                (*out).keys = keys.cast();
-                (*out).nkeys = nkeys;
-                (*out).cx = qcx.cast();
-                (*out).nrt = rt_indices.len() as c_int;
-                (*out).rt = rt_arr;
-            }
+            sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftStoreQuals>())
+                .fill(0);
+            let q = &mut *out;
+            (q.keys, q.nkeys, q.cx, q.nrt, q.rt) = (
+                keys.cast(),
+                nkeys,
+                qcx.cast(),
+                rt_indices.len() as c_int,
+                rt_arr,
+            );
             for (i, &k) in rt_indices.iter().enumerate() {
                 let cl = sift_r3_pg_list_nth(quals, k);
                 let (_, nr) = expr::read_node_info(cl.cast(), err);

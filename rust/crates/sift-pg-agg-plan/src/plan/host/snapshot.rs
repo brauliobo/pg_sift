@@ -1,6 +1,5 @@
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use std::sync::OnceLock;
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct ApImmutableTags {
@@ -82,7 +81,7 @@ pub(crate) fn bump_ast_memo_gen() {
     });
 }
 #[inline]
-fn cached_plan_setting<T: Copy>(
+fn cached_plan_setting<T: Copy + sift_pg_base::zero::FromZeros>(
     get_cached: impl FnOnce() -> Option<(u64, T)>,
     set_cached: impl FnOnce(Option<(u64, T)>),
     fetch: unsafe extern "C" fn(*mut T),
@@ -95,11 +94,8 @@ fn cached_plan_setting<T: Copy>(
             return cached;
         }
     }
-    let mut out = MaybeUninit::<T>::uninit();
-    let settings = unsafe {
-        fetch(out.as_mut_ptr());
-        out.assume_init()
-    };
+    let mut settings = T::new_zeroed();
+    unsafe { fetch(&raw mut settings) };
     if plan_gen != 0 {
         set_cached(Some((plan_gen, settings)));
     }
@@ -195,14 +191,18 @@ pub(crate) fn plan_methods() -> ApPlanMethods {
     if let Some(m) = PLAN_METHODS_CACHE.with(Cell::get) {
         return m;
     }
-    let mut out = MaybeUninit::<ApPlanMethods>::uninit();
-    let m = unsafe {
-        sift_ap_plan_methods(out.as_mut_ptr());
-        out.assume_init()
-    };
+    let mut m: ApPlanMethods = sift_pg_base::zero::FromZeros::new_zeroed();
+    unsafe { sift_ap_plan_methods(&raw mut m) };
     PLAN_METHODS_CACHE.with(|c| c.set(Some(m)));
     m
 }
+sift_pg_base::from_zeros!(
+    ApPlannerSettings,
+    ApPlanMethods,
+    ApPathSettings,
+    ApStoreSettings,
+    ApScanSettings
+);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApPathSettings {

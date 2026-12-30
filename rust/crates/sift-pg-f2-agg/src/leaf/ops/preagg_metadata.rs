@@ -114,7 +114,11 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        ptr::write_bytes(o, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            (&raw mut *o).cast::<u8>(),
+            core::mem::size_of::<CPgRelInfo>(),
+        )
+        .fill(0);
         if rel.is_null() {
             return;
         }
@@ -282,7 +286,11 @@ pub(crate) unsafe fn sift_pg_pp_node_view(
     o: &mut CPgNodeView,
 ) {
     unsafe {
-        ptr::write_bytes(o, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            (&raw mut *o).cast::<u8>(),
+            core::mem::size_of::<CPgNodeView>(),
+        )
+        .fill(0);
         let a = node_view(n.cast_mut().cast(), strip_relabel);
         let ov = &mut *o;
         let (k, fl, opno, coll, sub, args, inner): (

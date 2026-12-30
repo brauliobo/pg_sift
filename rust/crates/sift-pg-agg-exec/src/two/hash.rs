@@ -100,7 +100,7 @@ pub unsafe fn build_buckets(h: &mut CTwoHash) -> Result<(), SiftError> {
     unsafe {
         let bp =
             pg_alloc_bytes(h.rows_cx, (nb as usize) * size_of::<i64>(), 8, false)?.cast::<i64>();
-        ptr::write_bytes(bp, 0xff, nb as usize);
+        sift_pg_base::guard::opt_slice_mut(bp, nb as usize).fill(-1);
         h.bucket = bp;
         for i in 0..h.nrows {
             let ri = h.row.add(i as usize);

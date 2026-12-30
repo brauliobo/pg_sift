@@ -182,7 +182,7 @@ pub fn prepare_batch(
     fd_set(hd, FD_SIFTBATCHSEL_N_ACTIVE, 0);
     fd_set(hd, FD_SIFTBATCHSEL_ALL_ACTIVE, 0);
     let hmask = fd_addr(hd, FD_SIFTBATCHSEL_MASK);
-    unsafe { ptr::write_bytes(hmask.cast::<u8>(), 0, 256) };
+    unsafe { sift_pg_base::guard::opt_slice_mut(hmask.cast::<u8>(), 256).fill(0) };
     let off_p = if !zn.is_null() {
         let t = vdata.cast::<i64>();
         let valp = vval.cast::<u64>();

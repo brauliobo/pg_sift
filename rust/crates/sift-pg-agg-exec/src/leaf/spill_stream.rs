@@ -46,7 +46,7 @@ pub unsafe fn sift_r3_sp_hbytes_room_zero(
     super::direct::try_pg(|| unsafe {
         let dst = crate::abi::inline::sift_hbytes_room(hb.cast(), len);
         if len > 0 {
-            ptr::write_bytes(dst, 0, len);
+            sift_pg_base::guard::opt_slice_mut(dst, len).fill(0);
         }
     })
 }
@@ -459,7 +459,8 @@ pub unsafe fn sift_r3_rw_hbytes_align(hb: *mut u8) -> Result<(), sift_host::Sift
         let hb = hb.cast::<crate::abi::agg::CSiftHugeBytes>();
         let pad = (((*hb).len + 7) & !7) - (*hb).len;
         if pad > 0 {
-            ptr::write_bytes(crate::abi::inline::sift_hbytes_room(hb, pad), 0, pad);
+            sift_pg_base::guard::opt_slice_mut(crate::abi::inline::sift_hbytes_room(hb, pad), pad)
+                .fill(0);
             (*hb).len += pad;
         }
     })

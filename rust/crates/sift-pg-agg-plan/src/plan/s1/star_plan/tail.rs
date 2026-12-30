@@ -111,7 +111,13 @@ pub fn set_aggjoinshape_dim_fields(
 ) -> Result<(), SiftError> {
     let dm = fd_addr(a0, FD_SIFTAGGJOINSHAPE_DIM)
         .wrapping_byte_add((a1 * struct_size(SZ_SIFTAGGJOINDIM)) as usize);
-    unsafe { ptr::write_bytes(dm.cast::<u8>(), 0, struct_size(SZ_SIFTAGGJOINDIM) as usize) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            dm.cast::<u8>(),
+            struct_size(SZ_SIFTAGGJOINDIM) as usize,
+        )
+        .fill(0);
+    }
     fd_set_batch(
         dm,
         [
@@ -131,7 +137,13 @@ pub fn set_aggguarddim_rels_fields(
     a4: u64,
 ) -> Result<(), SiftError> {
     let dm = u2p(a0 + a1 * struct_size(SZ_SIFTAGGGUARDDIM));
-    unsafe { ptr::write_bytes(dm.cast::<u8>(), 0, struct_size(SZ_SIFTAGGGUARDDIM) as usize) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            dm.cast::<u8>(),
+            struct_size(SZ_SIFTAGGGUARDDIM) as usize,
+        )
+        .fill(0);
+    }
     fd_set_batch(
         dm,
         [

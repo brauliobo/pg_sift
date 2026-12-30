@@ -361,7 +361,7 @@ pub unsafe fn sift_vk_resident_batch(
         let v = &*vk;
         if v.released {
             if n > 0 {
-                ptr::write_bytes(resident, 0, n as usize);
+                sift_pg_base::guard::opt_slice_mut(resident, n as usize).fill(0);
             }
             return 0;
         }

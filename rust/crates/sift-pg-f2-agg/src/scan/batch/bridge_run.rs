@@ -403,13 +403,13 @@ pub(super) unsafe fn batch_reset(s: *mut CF2Src, err: *mut SiftErrBuf) {
         (*s).batch_why = SIFT_VET_VM;
         (*s).batch_vet = true;
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
-            ptr::write_bytes((*s).valid[i], 0, VEC_WORDS);
-            ptr::write_bytes((*s).nan[i], 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut((*s).valid[i], VEC_WORDS).fill(0);
+            sift_pg_base::guard::opt_slice_mut((*s).nan[i], VEC_WORDS).fill(0);
             (*s).has_nan[i] = false;
         }
         for m in 0..((*s).in_r.nmasks.max(0) as usize) {
-            ptr::write_bytes((*s).mbits[m], 0, VEC_WORDS);
-            ptr::write_bytes((*s).mvalid[m], 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut((*s).mbits[m], VEC_WORDS).fill(0);
+            sift_pg_base::guard::opt_slice_mut((*s).mvalid[m], VEC_WORDS).fill(0);
         }
     }
 }

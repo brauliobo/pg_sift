@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_un_month_column(
         let v = SiftUnMonths::col_ptr(m, i as usize);
         let old = mcxt_switch(cx)?;
         let res = (|| -> Result<CSiftVec, SiftError> {
-            ptr::write_bytes((*v).valid, 0, SIFT_VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut((*v).valid, SIFT_VEC_WORDS).fill(0);
             let nwords = ((n + 63) / 64).max(0) as usize;
             for (w, &mw) in sift_pg_base::guard::opt_slice(mask, nwords)
                 .iter()
@@ -614,7 +614,7 @@ pub unsafe fn late_row_gate_inner(
         g.raise = raise_fn.cast_const().cast();
         g.raise_arg = read.cast();
         g.derive_on = on;
-        ptr::write_bytes(on, 0, di.nderive.max(1) as usize);
+        sift_pg_base::guard::opt_slice_mut(on, di.nderive.max(1) as usize).fill(false);
         let mut conds = list_concat(list_copy(x.kexpr.cast())?, x.resid.cast())?;
         for d in 0..x.ndims as usize {
             conds = list_concat(conds, x.on[d].cast_const().cast())?;

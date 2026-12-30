@@ -537,24 +537,20 @@ pub unsafe fn sift_f2as_pg_inj_pgexpr_inputs(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let mut item = Box::<crate::preagg::core::abi::CSiftAggPgItem>::new_uninit();
-        item.as_mut_ptr().write_bytes(0, 1);
+        let mut item: Box<crate::preagg::core::abi::CSiftAggPgItem> =
+            Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         if scan::sift_pg_f2scan_agg_pgexpr_item(
             spec.cast_mut().cast(),
             drv.cast_mut().cast(),
-            item.as_mut_ptr().cast(),
+            (&raw mut *item).cast(),
             err,
         ) == SiftStatus::Ok
         {
-            let nin: c_int = (*item.as_ptr()).nin;
+            let nin: c_int = item.nin;
             {
                 *nin_out = nin;
                 let nbytes = (nin.max(0) as usize) * 44; // sizeof(SiftAggCol)
-                ptr::copy_nonoverlapping(
-                    (&raw const (*item.as_ptr()).col).cast(),
-                    cols_out,
-                    nbytes,
-                );
+                ptr::copy_nonoverlapping((&raw const item.col).cast(), cols_out, nbytes);
             }
         }
     }

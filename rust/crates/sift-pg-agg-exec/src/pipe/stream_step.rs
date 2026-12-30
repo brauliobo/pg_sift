@@ -211,7 +211,11 @@ fn group_open(se: &mut CSiftStreamExec, r: &CSiftStreamRow) {
     let (nkeys, nvals) = (se.nkeys as usize, se.nvals as usize);
     se.cur_group.rows = 0;
     unsafe {
-        ptr::write_bytes(se.cur_group.v, 0, nvals);
+        sift_pg_base::guard::opt_slice_mut(
+            se.cur_group.v.cast::<u8>(),
+            nvals * size_of::<CSiftStreamVal>(),
+        )
+        .fill(0);
         ptr::copy_nonoverlapping(r.key, se.cur_group.key, nkeys);
         ptr::copy_nonoverlapping(r.key_nulls, se.cur_group.key_nulls, nkeys);
     }
@@ -388,7 +392,7 @@ pub unsafe fn sift_rs_stream_init(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ptr::write_bytes(se, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(se.cast::<u8>(), size_of::<CSiftStreamExec>()).fill(0);
         let s = &mut *se;
         s.nkeys = nkeys;
         s.nvals = nvals;
@@ -467,7 +471,7 @@ pub unsafe fn sift_rs_stream_add_source(
         }
         s.cursors = ptr.cast();
         let slot = s.cursors.add(s.n_parts as usize);
-        ptr::write_bytes(slot, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), size_of::<CSiftPartCursor>()).fill(0);
         (*slot).next = next;
         (*slot).src = src.cast();
         (*slot).live = true;

@@ -248,7 +248,7 @@ fn init_null_joined_vec(
         let restype = direct::key_expr_restype((*p.joined.add(j)).cast());
         {
             let valid_ptr = b.valid.add(s * VEC_WORDS);
-            ptr::write_bytes(valid_ptr, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(valid_ptr, VEC_WORDS).fill(0);
             *b.vec.add(s) = CSiftVec {
                 data: (*b.data.add(s)).cast(),
                 valid: valid_ptr,

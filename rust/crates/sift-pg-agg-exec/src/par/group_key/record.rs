@@ -129,7 +129,7 @@ unsafe fn put_mixed(
             if body > 0 {
                 let len = t.len as usize;
                 ptr::copy_nonoverlapping(t.p, q, len);
-                ptr::write_bytes(q.add(len), 0, body - len);
+                sift_pg_base::guard::opt_slice_mut(q.add(len), body - len).fill(0);
                 q = q.add(body);
             }
         }

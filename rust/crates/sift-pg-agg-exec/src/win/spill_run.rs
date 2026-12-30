@@ -396,7 +396,7 @@ pub unsafe fn sift_win_spill_put(
             fast_tuple(opaque(sl_in), opaque(tsf.as_mut_ptr()));
             let vals: *mut u64 = u64_p(tsf[0]);
             let nulls: *mut bool = u64_p(tsf[1]);
-            ptr::write_bytes(nulls, 0, 2 * n + 2);
+            sift_pg_base::guard::opt_slice_mut(nulls, 2 * n + 2).fill(false);
             for k in 0..n {
                 let key = &*(*sp).spec.ord.add(k);
                 let sl = key.slot as usize;
@@ -573,7 +573,7 @@ fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8
             }
             let key_bytes = keys * size_of::<u64>();
             ptr::copy_nonoverlapping(row, vals.cast::<u8>(), key_bytes);
-            ptr::write_bytes(nulls, 0, keys);
+            sift_pg_base::guard::opt_slice_mut(nulls, keys).fill(false);
             *len_out = (len as usize) - key_bytes - VARHDR_BYTES;
             return Ok(row.add(key_bytes + VARHDR_BYTES));
         }

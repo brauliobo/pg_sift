@@ -605,10 +605,10 @@ impl PipeHost for PipeBridge {
             let types = opt_slice(p.r#type, pay_d);
             for (s, &ty) in types.iter().enumerate() {
                 let valid = (*nb).valid.add(s * VEC_WORDS);
-                ptr::write_bytes(valid, 0, VEC_WORDS);
+                sift_pg_base::guard::opt_slice_mut(valid, VEC_WORDS).fill(0);
                 let data_ptr = *(*nb).data.add(s);
                 let w = sift_gather_width(ty);
-                ptr::write_bytes(data_ptr, 0, VEC_LEN * w);
+                sift_pg_base::guard::opt_slice_mut(data_ptr.cast::<u8>(), VEC_LEN * w).fill(0);
                 *(*nb).vec.add(s) = CSiftVec {
                     data: data_ptr.cast(),
                     valid,

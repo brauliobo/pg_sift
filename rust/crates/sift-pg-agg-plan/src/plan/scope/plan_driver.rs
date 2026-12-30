@@ -32,7 +32,6 @@ use crate::plan::scope::plan_path::{
     fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::SiftScopeOps;
 use sift_scope_plan::plan_core::validate_summary_target;
@@ -134,7 +133,7 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
         } else {
             tail::relation_info(plan.summary.cast()).map_or(0, |r| r[0] as u32)
         };
-        let mut sp: CScopeSpec = MaybeUninit::zeroed().assume_init();
+        let mut sp: CScopeSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         sp.relid = relid;
         sp.summary_oid = summary_oid;
         sp.is_table = plan.index.is_null();
@@ -465,7 +464,7 @@ impl ScopePlanHost for DirectUpperHost {
             self.plan = fresh;
             fresh
         } else {
-            unsafe { ptr::write_bytes(self.plan, 0, 1) };
+            unsafe { *self.plan = sift_pg_base::zero::FromZeros::new_zeroed() };
             self.plan
         };
         let fact = rel_at(self.root.cast(), fact_rti)

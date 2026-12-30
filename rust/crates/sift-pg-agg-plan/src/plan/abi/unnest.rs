@@ -265,6 +265,7 @@ pub struct CSiftTwoDeadLookupPlan {
     pub has_limit_one: bool,
     pub parameterized: bool,
 }
+sift_pg_base::from_zeros!(CSiftTwoDeadLookupPlan);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTwoDeadLookup {

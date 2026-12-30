@@ -90,7 +90,7 @@ pub(crate) unsafe fn init(
     min_slots: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        ptr::write_bytes(tl, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(tl.cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         (*tl).shape = *shape;
         (*tl).cxt = sift_host_current_mcxt();
         let (sh, cxt) = ((*tl).shape, (*tl).cxt);
@@ -134,7 +134,7 @@ pub(crate) unsafe fn init_from_ht(
     src: *mut CSiftSaltedHT,
 ) -> Result<(), SiftError> {
     unsafe {
-        ptr::write_bytes(tl, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(tl.cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
         (*tl).shape = *shape;
         (*tl).cxt = if !(*src).cxt.is_null() {
             (*src).cxt
@@ -143,7 +143,7 @@ pub(crate) unsafe fn init_from_ht(
         };
         (*tl).single = *src;
         (*tl).count = u64::from((*src).count);
-        ptr::write_bytes(src, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(src.cast::<u8>(), size_of::<CSiftSaltedHT>()).fill(0);
         convert(&mut *tl)
     }
 }
@@ -289,6 +289,6 @@ pub unsafe extern "C" fn sift_tlht_destroy(tl: *mut CSiftTwoLevelHT) {
                 }
             }
         }
-        ptr::write_bytes(tl, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(tl.cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
     }
 }

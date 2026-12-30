@@ -78,6 +78,7 @@ pub struct CAggDistState {
     pub fused_spill: *mut *mut c_void,
     pub fused_moved: *mut bool,
 }
+sift_pg_base::from_zeros!(CAggDistState);
 /// C-ABI mirror of `AggSet` (`src/agg/gen/gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -155,7 +155,7 @@ unsafe fn hook_unpack_group_hdr(
             {
                 let b = sift_pg_base::guard::opt_slice(raw, 48);
                 *null_mask_out = u16::from(b[8]);
-                ptr::write_bytes(keys_out, 0, 16);
+                sift_pg_base::guard::opt_slice_mut(keys_out, 16).fill(0);
                 ptr::copy_nonoverlapping(raw.add(16), keys_out.cast::<u8>(), 4 * 8);
             }
         }

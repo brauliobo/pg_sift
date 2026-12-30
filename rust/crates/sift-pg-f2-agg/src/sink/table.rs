@@ -112,7 +112,7 @@ pub(crate) unsafe fn pull_table_fill_slice_impl(
                 *valid_arr.add(idx),
             );
             let is_bools = !(*bools_arr.add(idx)).is_null();
-            ptr::write_bytes(p_valid, 0, VEC_WORDS);
+            sift_pg_base::guard::opt_slice_mut(p_valid, VEC_WORDS).fill(0);
             sift_f2_pull_nan_reset(p, i);
             let mut nulls = false;
             for j in 0..u32::from(cnt) {

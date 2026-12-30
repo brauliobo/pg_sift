@@ -182,9 +182,7 @@ unsafe fn scope_table_unit_quals(
         }
         let entries = opt_slice(weights.entries, weights.mask as usize + 1);
         let n = entries.iter().filter(|entry| entry.count != 0).count();
-        let mut copy = Box::<CSiftAggSpec>::new_uninit();
-        ptr::copy_nonoverlapping(spec, copy.as_mut_ptr(), 1);
-        let copy = spec_buf.insert(copy.assume_init());
+        let copy = spec_buf.insert(Box::new(*spec));
         copy.scope_weights = ptr::null();
         (*scan).spec = &**copy;
         *quals_out = *quals;

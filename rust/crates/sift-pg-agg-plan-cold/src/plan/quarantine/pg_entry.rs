@@ -171,7 +171,8 @@ unsafe extern "C" {
 /* ---- DSM init callbacks for QSet & QuarShm ---- */
 pub unsafe fn qset_init_rs(ptr_raw: *mut sift_abi::PgNode) {
     unsafe {
-        ptr::write_bytes(ptr_raw.cast::<u8>(), 0, core::mem::size_of::<CSiftQSet>());
+        sift_pg_base::guard::opt_slice_mut(ptr_raw.cast::<u8>(), core::mem::size_of::<CSiftQSet>())
+            .fill(0);
         let q = &mut *ptr_raw.cast::<CSiftQSet>();
         q.generation.store(1, Ordering::Relaxed);
         q.dsa_state.store(0, Ordering::Relaxed);
@@ -182,7 +183,8 @@ pub unsafe fn qset_init_rs(ptr_raw: *mut sift_abi::PgNode) {
 }
 pub unsafe fn quar_init_rs(ptr_raw: *mut sift_abi::PgNode) {
     unsafe {
-        ptr::write_bytes(ptr_raw.cast::<u8>(), 0, core::mem::size_of::<CQuarShm>());
+        sift_pg_base::guard::opt_slice_mut(ptr_raw.cast::<u8>(), core::mem::size_of::<CQuarShm>())
+            .fill(0);
         let q = &mut *ptr_raw.cast::<CQuarShm>();
         LWLockInitialize(
             q.lock.as_mut_ptr().cast(),
