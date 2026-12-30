@@ -228,6 +228,9 @@ pub unsafe extern "C" fn sift_agg_part_prune_plan(
         Ok(())
     });
 }
+/// The partitions a scan reads; PostgreSQL stores the empty set as a NULL `Bitmapset`.
+#[derive(Copy, Clone)]
+struct KeptParts(*mut u8);
 unsafe fn part_prune_keep_unit(
     nparts: c_int,
     prune: *mut u8,
@@ -235,7 +238,7 @@ unsafe fn part_prune_keep_unit(
     prune_array: *mut u8,
     ps: *mut sift_abi::handles::PlanState,
     eflags: c_int,
-) -> Result<Option<*mut u8>, SiftError> {
+) -> Result<Option<KeptParts>, SiftError> {
     unsafe {
         if prune.is_null() || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
             return Ok(None);
@@ -304,7 +307,7 @@ unsafe fn part_prune_keep_unit(
         })();
         let result = c_try(|| sift_prune_end(ctx, run.is_ok()));
         run?;
-        result.map(|p| Some(p.cast()))
+        result.map(|p| Some(KeptParts(p.cast())))
     }
 }
 unsafe fn part_prune_keep_all_rs(
@@ -315,14 +318,16 @@ unsafe fn part_prune_keep_all_rs(
     prune_opt: *mut sift_abi::PgList,
     ps: *mut sift_abi::handles::PlanState,
     eflags: c_int,
-) -> Result<Option<*mut u8>, SiftError> {
+) -> Result<Option<KeptParts>, SiftError> {
     unsafe {
         if (prune.is_null() && prune_opt.is_null()) || (eflags & EXEC_FLAG_EXPLAIN_GENERIC) != 0 {
             return Ok(None);
         }
         let mut keep = ptr::null_mut();
         let mut ran = false;
-        if let Some(k) = part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)? {
+        if let Some(KeptParts(k)) =
+            part_prune_keep_unit(nparts, prune, prune_rels, prune_array, ps, eflags)?
+        {
             keep = k;
             ran = true;
         }
@@ -348,7 +353,9 @@ unsafe fn part_prune_keep_all_rs(
                 if !enabled {
                     continue;
                 }
-                if let Some(ok) = part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)? {
+                if let Some(KeptParts(ok)) =
+                    part_prune_keep_unit(nparts, plan, rels, array, ps, eflags)?
+                {
                     keep = if ran {
                         bms_intersect(keep.cast(), ok.cast())?.cast()
                     } else {
@@ -358,7 +365,7 @@ unsafe fn part_prune_keep_all_rs(
                 }
             }
         }
-        Ok((ran && !keep.is_null()).then_some(keep))
+        Ok(ran.then_some(KeptParts(keep)))
     }
 }
 pub unsafe extern "C" fn sift_agg_part_prune_exec(
@@ -368,7 +375,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_exec(
 ) {
     pg_run_void(|| unsafe {
         let sp = &mut *spec;
-        let Some(keep) = part_prune_keep_all_rs(
+        let Some(KeptParts(keep)) = part_prune_keep_all_rs(
             sp.nparts,
             sp.prune.cast(),
             sp.prune_rels.cast(),
@@ -489,7 +496,7 @@ pub unsafe extern "C" fn sift_agg_part_prune_packed(
                 },
             )
         };
-        if let Some(keep) = part_prune_keep_all_rs(
+        if let Some(KeptParts(keep)) = part_prune_keep_all_rs(
             np,
             pr.cast(),
             pr_rels.cast(),
