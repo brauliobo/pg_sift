@@ -259,8 +259,10 @@ pub unsafe fn upg_execute_try(rel: *mut HostRel) -> Result<(), sift_host::SiftEr
     Ok(())
 }
 pub(crate) fn damage_other(message: &str) -> SiftError {
-    let msg = std::ffi::CString::new(message).unwrap_or_default();
-    unsafe { aux_damage_other_try(msg.as_ptr()) }.expect_err("SIFT_DAMAGE_OTHER_DATA raises ERROR")
+    let msg = sift_pg_base::cstr::cstring_lossy(message);
+    unsafe { aux_damage_other_try(msg.as_ptr()) }
+        .err()
+        .unwrap_or_else(|| SiftError::corrupt_other_data(message))
 }
 unsafe fn aux_damage_other_try(msg: *const c_char) -> Result<(), sift_host::SiftError> {
     crate::leaf::cd_report_err(ptr::null_mut(), 1, msg)

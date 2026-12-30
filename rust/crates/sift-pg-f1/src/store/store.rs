@@ -66,7 +66,9 @@ pub(crate) fn store_corrupt(index: *mut HostRel, detail: String) -> SiftError {
 }
 fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
     if ptype == SiftPageType::Live as u16 {
-        sift_f1c_err_live_corrupt_try(index, &detail).unwrap_err()
+        sift_f1c_err_live_corrupt_try(index, &detail)
+            .err()
+            .unwrap_or_else(|| crate::common::corrupt_err(detail))
     } else {
         store_corrupt(index, detail)
     }

@@ -30,7 +30,7 @@ pub(crate) unsafe fn pg_result_val<T>(
     }
     match out {
         Some(v) => v,
-        None => unreachable!(),
+        None => sift_pg_base::guard::diverge_abort("pg_result_val"),
     }
 }
 #[cfg(feature = "host-pg")]

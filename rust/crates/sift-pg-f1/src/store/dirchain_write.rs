@@ -22,7 +22,9 @@ use std::collections::HashMap;
 const BELOW_STRICT: i32 = 0;
 const BELOW_DEFER: i32 = 2;
 fn no_free_below_err(index: *mut HostRel, below: u32) -> SiftError {
-    sift_f1c_err_no_free_below_try(index, below).unwrap_err()
+    sift_f1c_err_no_free_below_try(index, below)
+        .err()
+        .unwrap_or_else(|| SiftError::invariant("no free page below threshold"))
 }
 #[derive(Copy, Clone)]
 struct GenPos {

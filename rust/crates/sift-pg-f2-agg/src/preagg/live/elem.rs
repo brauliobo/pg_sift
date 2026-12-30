@@ -798,12 +798,12 @@ pub(super) unsafe fn append_live_row(
                 .position(|ab| ab.src == ASRC_DIST && ab.idx == d as i32);
             let dleaf = c_int::from(cd.dist_leaf[d]);
             let (mut x, mut is_null) = (0i64, false);
-            let is_dict_dist = agg_j.is_some_and(|j| {
+            let dict_dist_j = agg_j.filter(|&j| {
                 let dk = (*pa.pb.agg.add(j)).dist_kind;
                 dk == SIFT_PDIM_DICT32 || dk == 19
             });
-            if is_dict_dist {
-                let kd = &mut *pa.pb.dist_dict.cast_mut().add(agg_j.unwrap());
+            if let Some(j) = dict_dist_j {
+                let kd = &mut *pa.pb.dist_dict.cast_mut().add(j);
                 if !live_dict_code(o, v, dleaf, row, kd, dict_cx, &mut x, &mut is_null)? {
                     return Ok(false);
                 }
