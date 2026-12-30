@@ -2,7 +2,7 @@ use super::*;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
-use core::ffi::c_void;
+use crate::plan::views::{ScopePlanView, ScopeSpecView};
 /* ---- Path engine (`agg_plan_scope_path.c`) ---- */
 pub fn path_ext(
     op: u32,
@@ -294,10 +294,8 @@ pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, S
         y.member_col = 0;
         x.bin_band_meas = 0;
         y.bin_band_meas = 0;
-        let mut xa: Vec<CSiftAggCall> =
-            (crate::guard::opt_slice(pa.spec.agg, pa.spec.naggs.max(0) as usize)).to_vec();
-        let mut ya: Vec<CSiftAggCall> =
-            (crate::guard::opt_slice(pb.spec.agg, pb.spec.naggs.max(0) as usize)).to_vec();
+        let mut xa: Vec<CSiftAggCall> = ScopePlanView::new(pa).aggs().to_vec();
+        let mut ya: Vec<CSiftAggCall> = ScopePlanView::new(pb).aggs().to_vec();
         for a in &mut xa {
             a.arg.attno = 0;
         }
@@ -348,7 +346,7 @@ pub fn compile_scan_fact(
     if nodes::rinfos_may_raise(fbr)? != 0 {
         return Ok(false);
     }
-    let root = pl.root.cast::<c_void>();
+    let root = pl.root;
     let parse = scope_pg::planner_query(root.cast())?.0;
     let saved_tlist = scope_pg::query_shape(parse)?[3];
     let saved_target = scope_pg::relation_paths(out_rel)?.0 as usize as *mut sift_abi::PgNode;
@@ -451,17 +449,17 @@ pub fn input_layout(
 ) -> Result<(), SiftError> {
     unsafe {
         let (s, mut n_sets) = (&*sp, 0i32);
-        for df in sift_pg_base::guard::opt_slice(s.dim_filters, s.ndim_filters.max(0) as usize) {
+        let sv = ScopeSpecView::new(s);
+        for df in sv.dim_filters() {
             if df.op == 7 {
                 n_sets += 1;
             }
         }
         let (mut n_dn, mut n_dfn, mut n_lkn) = (0i32, 0i32, 0i32);
         if !s.topk && !s.scan {
-            let dim_joins =
-                sift_pg_base::guard::opt_slice(s.dim_joins, s.ndim_joins.max(0) as usize);
-            let lookups = sift_pg_base::guard::opt_slice(s.lookups, s.nlookups.max(0) as usize);
-            for dg in sift_pg_base::guard::opt_slice(s.dim_groups, s.ngroup_dims.max(0) as usize) {
+            let dim_joins = sv.dim_joins();
+            let lookups = sv.lookups();
+            for dg in sv.dim_groups() {
                 if dg.join >= 0 && dim_joins.get(dg.join as usize).is_some_and(|dj| dj.left) {
                     n_dn += 1;
                 }
@@ -476,9 +474,7 @@ pub fn input_layout(
                     n_dfn += 1;
                 }
             }
-            for lg in
-                sift_pg_base::guard::opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize)
-            {
+            for lg in sv.lookup_groups() {
                 if lookups.get(lg.lookup as usize).is_some_and(|lk| lk.left) {
                     n_lkn += if lg.has_map_key { s.nmap_active } else { 1 };
                 }
@@ -642,10 +638,10 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     };
     // Only member COUNT(DISTINCT) (not fact-PK count folded to COUNT(*) or dim distinct)
     // triggers `range_fill_dsets`, and only for windows with partial calendar-month bounds.
-    let has_member_distinct =
-        unsafe { sift_pg_base::guard::opt_slice(p.spec.agg, p.spec.naggs.max(0) as usize) }
-            .iter()
-            .any(|a| a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause != 1024);
+    let has_member_distinct = ScopePlanView::new(p)
+        .aggs()
+        .iter()
+        .any(|a| a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause != 1024);
     let dist_day_periods = if has_member_distinct && p.spec.ranged {
         unsafe { crate::plan::scope::window::sift_agg_scope_partial_month_periods(p) }
     } else {

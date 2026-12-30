@@ -1,6 +1,7 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::plan::s1::exec::star_leaves;
+use crate::plan::views::StarDimView;
 use sift_pg_base::zero::FromZeros;
 pub fn star_try_scope_probe(
     r_u64: *mut sift_abi::PgNode,
@@ -50,8 +51,8 @@ pub fn star_try_scope_probe(
         {
             return Ok(false);
         }
-        let nm = r.dim[src as usize].nexact as usize;
-        let members = (opt_slice(r.dim[src as usize].exact, nm)).to_vec();
+        let members = StarDimView::new(&r.dim[src as usize]).exact().to_vec();
+        let nm = members.len();
         let mut keep = vec![false; nm];
         let ok = star_leaves::scope_probe_members(
             r.fact_src.cast_mut().cast(),

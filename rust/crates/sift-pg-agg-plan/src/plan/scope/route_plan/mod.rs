@@ -125,7 +125,7 @@ fn route_build_one(
                 (summary) as usize as u64,
                 ord as u64,
                 (snap) as usize as u64,
-                (keys.cast_mut().cast::<c_void>()) as usize as u64,
+                keys as usize as u64,
                 n as u64,
                 (cx) as usize as u64,
             ],
@@ -725,7 +725,7 @@ fn host_ext(
                 | ((r.ord as u32 as u64) << 32)
                 | (u64::from(r.once) << 63);
             out[1] = (r.keys) as usize as u64;
-            out[2] = (r.next.cast::<c_void>()) as usize as u64;
+            out[2] = r.next as usize as u64;
         }
         _ => {}
     }

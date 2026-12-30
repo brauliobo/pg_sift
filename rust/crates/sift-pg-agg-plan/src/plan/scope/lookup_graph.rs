@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{CScopeLookupGroup, CScopePlan, pg_regrow_array};
 use crate::plan::scope::dim_map::layout_dims_vec;
 use crate::plan::scope::lookup_map::{
@@ -10,21 +10,18 @@ use crate::plan::scope::pg_leaf::{
     cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, u2p,
 };
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
+use crate::plan::views::ScopePlanView;
 use core::ffi::c_int;
 use sift_host::SiftError;
 use sift_scope_plan::lookup::{
     LookupKeyCompileIn, LookupKeyCompileOut, compile_lookup_keys, finalize_lookups,
     lookup_group_rows_clamp, lookup_total_cost,
 };
-unsafe fn find_lookup_group(
+fn find_lookup_group(
     plan: &CScopePlan,
     target: *mut sift_abi::PgNode,
 ) -> Result<Option<c_int>, sift_host::SiftError> {
-    let ng = plan.spec.nlookup_groups.max(0) as usize;
-    for (i, lg) in unsafe { opt_slice(plan.spec.lookup_groups, ng) }
-        .iter()
-        .enumerate()
-    {
+    for (i, lg) in ScopePlanView::new(plan).lookup_groups().iter().enumerate() {
         if expr_eq(target, lg.expr.cast())? {
             return Ok(Some(i as c_int));
         }
@@ -55,7 +52,7 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
             }
             let dims = layout_dims_vec(&plan.layout);
             for k in 0..n {
-                let lr = (opt_slice(plan.lookup_rels, n))[k];
+                let lr = ScopePlanView::new(plan).lookup_rels()[k];
                 let nk = (lr.nkeys.max(0) as usize).min(lr.keys.len());
                 let mut kin = [LookupKeyCompileIn::default(); 8];
                 let mut kout = [LookupKeyCompileOut::default(); 8];
@@ -110,8 +107,8 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
                 ok = true;
                 return Ok(());
             }
-            let nlk = plan.spec.nlookups.max(0) as usize;
-            let lks = opt_slice(plan.spec.lookups, nlk);
+            let view = ScopePlanView::new(plan);
+            let lks = view.lookups();
             let has_member = lks.iter().any(|lk| {
                 let nk = (lk.nkeys.max(0) as usize).min(lk.keys.len());
                 lk.keys[..nk].iter().any(|k| k.kind == 3)
@@ -121,13 +118,10 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
             } else {
                 0
             };
-            let naggs = plan.spec.naggs.max(0) as usize;
-            let aggs = opt_slice(plan.spec.agg, naggs);
+            let aggs = view.aggs();
             let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
             let fclauses: Vec<i32> = aggs.iter().map(|a| a.fclause).collect();
-            let ncols = plan.spec.ncols.max(0) as usize;
-            let cols = opt_slice(plan.spec.col, ncols);
-            let has_keys_col = cols.contains(&-3);
+            let has_keys_col = view.spec().cols().contains(&-3);
             let whole = sift_agg_scope_windows_whole_units(p);
             ok = finalize_lookups(
                 plan.spec.nlookups,
@@ -159,11 +153,11 @@ pub unsafe fn sift_agg_scope_lookup_cost(p: *const CScopePlan, out_rows: f64) ->
             let Some(plan) = p.as_ref() else {
                 return Ok(());
             };
-            let n = plan.nlookup_rels.max(0) as usize;
+            let lrs = ScopePlanView::new(plan).lookup_rels();
+            let n = lrs.len();
             if n == 0 {
                 return Ok(());
             }
-            let lrs = opt_slice(plan.lookup_rels, n);
             let mut dcs = Vec::with_capacity(n);
             let mut rrs = Vec::with_capacity(n);
             let mut nks = Vec::with_capacity(n);
@@ -206,9 +200,7 @@ pub unsafe fn sift_agg_scope_lookup_group_rows(
             let (Some(plan), Some(dim_slot)) = (p.as_ref(), dim.as_mut()) else {
                 return Ok(());
             };
-            let ng = plan.spec.nlookup_groups.max(0) as usize;
-            let lgs = opt_slice(plan.spec.lookup_groups, ng);
-            for lg in lgs {
+            for lg in ScopePlanView::new(plan).lookup_groups() {
                 if lg.is_key && expr_eq(expr, lg.expr.cast())? {
                     let est = lookup_est_groups(p, lg.lookup, expr.cast())?;
                     *dim_slot = lookup_group_rows_clamp(*dim_slot, est);
@@ -234,9 +226,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            let ng = plan.spec.nlookup_groups.max(0) as usize;
-            let existing = opt_slice(plan.spec.lookup_groups, ng);
-            for (i, lg) in existing.iter().enumerate() {
+            for (i, lg) in ScopePlanView::new(plan).lookup_groups().iter().enumerate() {
                 if expr_eq(lg.expr.cast(), e)? {
                     slot = i as c_int;
                     return Ok(());
@@ -257,7 +247,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
                 (e) as usize as u64,
             )?);
             let attr = list_len((lks[ku].out_exprs) as usize as u64)? - 1;
-            if (opt_slice(plan.lookup_rels, ku + 1))[ku].left {
+            if ScopePlanView::new(plan).lookup_rels()[ku].left {
                 lookup_append_nulls(p, k, e, has_map_key)?;
             }
             let s = plan.spec.nlookup_groups;

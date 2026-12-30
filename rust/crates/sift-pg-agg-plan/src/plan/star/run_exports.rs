@@ -171,7 +171,7 @@ pub unsafe fn sift_agg_star_open_deferred(r: *mut CSiftAggStarRun, scans: u32, d
 pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
     unsafe {
         s1_pg_call((), || {
-            let ru = r.cast::<c_void>();
+            let ru: *mut sift_abi::PgNode = r.cast();
             let r = &mut *r;
             let d = r.deferred;
             if d < 0 || !r.pass[d as usize].dirty {
@@ -179,12 +179,12 @@ pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
             }
             if star_guards_ok_impl(r, d as usize) {
                 let p = u32::from(r.pass[d as usize].nparts > 1 || r.pass[d as usize].chunk > 0);
-                star_build_dim(ru.cast(), d as usize, p)?;
+                star_build_dim(ru, d as usize, p)?;
             } else {
-                star_skip_dim(ru.cast(), d as usize)?;
+                star_skip_dim(ru, d as usize)?;
             }
             r.pass[d as usize].dirty = false;
-            star_record_and_pair(ru.cast())?;
+            star_record_and_pair(ru)?;
             let _ = star_leaves::mem_used((&raw mut r.mt).cast())?;
             Ok(())
         });
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_agg_star_open_raw(r: *mut CSiftAggStarRun) {
 pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool {
     unsafe {
         s1_pg_call(false, || {
-            let ru = r.cast::<c_void>();
+            let ru: *mut sift_abi::PgNode = r.cast();
             let rr = &mut *r;
             if rr.deferred < 0 || !star_dim_split(rr, rr.deferred as usize) {
                 return Ok(false);
@@ -203,12 +203,12 @@ pub unsafe extern "C" fn sift_agg_star_next_raw(r: *mut CSiftAggStarRun) -> bool
             if ok {
                 if star_guards_ok_impl(rr, d) {
                     let p = u32::from(rr.pass[d].nparts > 1 || rr.pass[d].chunk > 0);
-                    star_build_dim(ru.cast(), d, p)?;
+                    star_build_dim(ru, d, p)?;
                 } else {
-                    star_skip_dim(ru.cast(), d)?;
+                    star_skip_dim(ru, d)?;
                 }
                 rr.pass[d].dirty = false;
-                star_record_and_pair(ru.cast())?;
+                star_record_and_pair(ru)?;
                 let _ = star_leaves::mem_used((&raw mut rr.mt).cast())?;
             }
             Ok(ok)
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_states(r: *const CSiftAggStarRun) -> 
 pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut c_void) {
     unsafe {
         s1_pg_call((), || {
-            let ru = r.cast::<c_void>();
+            let ru: *mut sift_abi::PgNode = r.cast();
             let r = &mut *r;
             if r.deferred >= 0 {
                 let _ = star_leaves::pipe_finish(p.cast())?;

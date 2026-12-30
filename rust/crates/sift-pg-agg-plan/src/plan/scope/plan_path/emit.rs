@@ -5,6 +5,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
+use crate::plan::views::{ScopePlanView, ScopeSpecView};
 use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
@@ -37,7 +38,7 @@ pub fn candidate_cost(p: *const CScopePlan) -> Result<f64, SiftError> {
                         u64::from(pl.spec.relid),
                         u64::from(pl.spec.summary_oid),
                         pl.spec.ord as u64,
-                        (keys.cast::<c_void>()) as usize as u64,
+                        keys as usize as u64,
                         1,
                         (pl.scope.cast_mut()) as usize as u64,
                     ],
@@ -65,7 +66,7 @@ pub fn out_price_delta_for(p: &CScopePlan, rows: f64) -> Result<(f64, f64), Sift
     unsafe {
         let mut dim_sum = 0.0f64;
         if !p.spec.topk {
-            for dr_ref in crate::guard::opt_slice(p.dim_rels, p.ndim_rels.max(0) as usize) {
+            for dr_ref in ScopePlanView::new(p).dim_rels() {
                 let dr = dr_ref.rel;
                 let ch = scope_pg::relation_shape(dr.cast())?.3;
                 dim_sum += f64::from_bits(nodes::path_startup_cost_fields(ch)?.1);
@@ -189,9 +190,7 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
                 continue;
             }
             let mut is_dim = false;
-            for dg in
-                crate::guard::opt_slice(p.spec.dim_groups, p.spec.ngroup_key_dims.max(0) as usize)
-            {
+            for dg in ScopePlanView::new(p).dim_key_groups() {
                 if expr_eq(expr, dg.expr.cast())? {
                     let est = f64::from_bits(summary::card_group_estimate(
                         p.root.cast(),
@@ -275,7 +274,7 @@ pub fn add_path_parts(
     unsafe {
         let p_ptr = u2p::<CScopePlan>(list_nth(parts, 0)?);
         let p = &*p_ptr;
-        let root = p.root.cast::<c_void>();
+        let root = p.root;
         let nparts = list_len(parts)?;
         let mut prune: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         prune.nparts = nparts;
@@ -598,9 +597,8 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
                     let _ = cat::append_oid(root.cast(), u64::from(fidx))?;
                 }
             }
-            let tds = spec.topk_dims.cast::<CScopeTopkDim>();
-            for k in 0..spec.ntopk_dims.max(0) as usize {
-                let pk_ix = (*tds.add(k)).pk_index;
+            for td in ScopeSpecView::new(spec).topk_dims::<CScopeTopkDim>() {
+                let pk_ix = td.pk_index;
                 if pk_ix != 0 {
                     let _ = cat::append_oid(root.cast(), u64::from(pk_ix))?;
                     let tab = tail::index_relation(u64::from(pk_ix))?;

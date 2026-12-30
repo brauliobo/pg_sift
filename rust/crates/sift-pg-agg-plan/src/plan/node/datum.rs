@@ -182,12 +182,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
     }
 }
 
-pub(crate) fn result_put_res(
-    typid: u32,
-    data: *mut c_void,
-    r: u16,
-    d: usize,
-) -> Result<(), SiftError> {
+pub(crate) fn result_put_res(typid: u32, data: *mut u8, r: u16, d: usize) -> Result<(), SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let idx = usize::from(r);
@@ -458,7 +453,7 @@ pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
 /// `data` must point to a writable array of the appropriate element type covering row `r`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_result_put(typid: u32, data: *mut c_void, r: u16, d: usize) {
-    rs_void(|| result_put_res(typid, data, r, d));
+    rs_void(|| result_put_res(typid, data.cast(), r, d));
 }
 fn f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))

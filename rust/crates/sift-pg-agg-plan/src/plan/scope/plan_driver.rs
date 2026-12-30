@@ -31,7 +31,7 @@ use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{
     fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::SiftScopeOps;
 use sift_scope_plan::plan_core::validate_summary_target;
@@ -521,7 +521,7 @@ impl ScopePlanHost for DirectUpperHost {
             if first_part.is_null() {
                 first_part = part;
             }
-            parts = lappend(parts, (part.cast::<c_void>()) as usize as u64).unwrap_or(0);
+            parts = lappend(parts, part as usize as u64).unwrap_or(0);
         }
         let emitted = if ok && parts != 0 {
             let _ = add_path_parts(parts, self.input_rel, self.out, self.extra);
@@ -536,7 +536,7 @@ impl ScopePlanHost for DirectUpperHost {
         emitted
     }
     fn emit_single_path(&mut self) {
-        if let Ok(list) = lappend(0, (self.plan.cast::<c_void>()) as usize as u64) {
+        if let Ok(list) = lappend(0, self.plan as usize as u64) {
             let _ = add_path_parts(list, self.input_rel, self.out, self.extra);
             let _ = list_free(list);
         }

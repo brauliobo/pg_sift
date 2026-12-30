@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{
     CScopeKeyGroup, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, pg_regrow_array, plain_agg_col,
 };
@@ -358,10 +358,12 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 } else if sift_agg_scope_compile_dim_group(p, g)
                     || sift_agg_scope_compile_dim_out_group(p, g)
                 {
-                    let ndg = plan.spec.ngroup_dims;
-                    let mut slot = ndg - 1;
-                    let dgs = opt_slice(plan.spec.dim_groups, ndg.max(0) as usize);
-                    for (i, dg) in dgs.iter().enumerate() {
+                    let mut slot = plan.spec.ngroup_dims - 1;
+                    for (i, dg) in crate::plan::views::ScopePlanView::new(plan)
+                        .dim_groups()
+                        .iter()
+                        .enumerate()
+                    {
                         if expr_eq(g, dg.expr.cast())? {
                             slot = i as c_int;
                         }

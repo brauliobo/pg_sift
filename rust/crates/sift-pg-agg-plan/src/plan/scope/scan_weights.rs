@@ -156,9 +156,9 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
                     13,
                     [
                         (arg) as usize as u64,
-                        ((&raw const active).cast_mut().cast::<c_void>()) as usize as u64,
-                        (keys.cast_mut().cast::<c_void>()) as usize as u64,
-                        (args.cast_mut().cast::<c_void>()) as usize as u64,
+                        (&raw const active) as usize as u64,
+                        keys as usize as u64,
+                        args as usize as u64,
                     ],
                 )?;
                 decrement_weights(n_raw, &mut weight, &mut active.mask, &mut active.n_active);
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
             let mut active: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
             let add_rows = |rows: &CSiftBatchSel| {
                 let inputs = [
-                    core::ptr::from_ref(rows).cast::<c_void>(),
+                    core::ptr::from_ref(rows).cast::<u8>(),
                     keys.cast(),
                     args.cast(),
                 ];

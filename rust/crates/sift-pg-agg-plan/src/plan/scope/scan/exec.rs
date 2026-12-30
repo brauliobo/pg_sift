@@ -83,12 +83,12 @@ pub fn scan_source_begin(
                 ps,
                 11,
                 [
-                    (src.scan_spec.cast::<c_void>()) as usize as u64,
+                    src.scan_spec as usize as u64,
                     src.rel,
-                    ((&raw mut src.keys).cast::<c_void>()) as usize as u64,
-                    ((&raw mut src.nkeys).cast::<c_void>()) as usize as u64,
-                    ((&raw mut src.rtkeys).cast::<c_void>()) as usize as u64,
-                    ((&raw mut src.nrt).cast::<c_void>()) as usize as u64,
+                    (&raw mut src.keys) as usize as u64,
+                    (&raw mut src.nkeys) as usize as u64,
+                    (&raw mut src.rtkeys) as usize as u64,
+                    (&raw mut src.nrt) as usize as u64,
                 ],
             )?[0];
         }
@@ -442,12 +442,12 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
                     src.ops as usize as *mut PgNode,
                     17,
                     [
-                        (spec_ptr.cast::<c_void>()) as usize as u64,
+                        spec_ptr as usize as u64,
                         st.group,
                         src.rel,
                         snap,
                         src.router,
-                        ((&raw mut st.stats).cast::<c_void>()) as usize as u64,
+                        (&raw mut st.stats) as usize as u64,
                     ],
                 )?[0];
             } else {
@@ -456,12 +456,12 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
                     src.ops as usize as *mut PgNode,
                     16,
                     [
-                        (spec_ptr.cast::<c_void>()) as usize as u64,
+                        spec_ptr as usize as u64,
                         st.group,
                         src.rel,
                         src.table_quals,
                         snap,
-                        ((&raw mut st.stats).cast::<c_void>()) as usize as u64,
+                        (&raw mut st.stats) as usize as u64,
                     ],
                 )?[0];
             }
@@ -502,9 +502,9 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
                 sp.member_col as u64,
                 st.group,
                 snap,
-                (st.serial_because.cast_mut().cast::<c_void>()) as usize as u64,
+                st.serial_because as usize as u64,
                 u64::from(unnest),
-                ((&raw mut st.stats).cast::<c_void>()) as usize as u64,
+                (&raw mut st.stats) as usize as u64,
                 u64::from(!st.serial_why.is_null()),
             ],
         )?;
@@ -577,8 +577,8 @@ pub fn scan_run_groups(
                         src.nkeys as u64,
                         st.gcx,
                         u64::from(by_key),
-                        (km.as_mut_ptr().add(i * ng).cast::<c_void>()) as usize as u64,
-                        (kr.as_mut_ptr().add(i * ng).cast::<c_void>()) as usize as u64,
+                        km.as_mut_ptr().add(i * ng) as usize as u64,
+                        kr.as_mut_ptr().add(i * ng) as usize as u64,
                     ],
                 )?[0];
             }
@@ -667,14 +667,8 @@ pub fn scan_run(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<(), SiftError
         let desc = exec::slot_desc(ps1.0)?;
         let by_key = (*st.sources[0].spec).by_key;
         st.started = true;
-        st.gcx = exec::create_context(
-            ps0.2,
-            c"sift agg scope groups"
-                .as_ptr()
-                .cast_mut()
-                .cast::<c_void>()
-                .cast(),
-        )? as usize as u64;
+        st.gcx = exec::create_context(ps0.2, c"sift agg scope groups".as_ptr().cast_mut().cast())?
+            as usize as u64;
         let (keys, n) = run_keys(st, ps0.0)?;
         st.nscope_keys = i64::from(n);
         let _ = exec::switch_context(st.gcx as usize as *mut PgNode)?;
@@ -833,11 +827,7 @@ pub fn scan_explain(
     if st.nsources != 1 {
         let _ = exec::explain_count(
             es,
-            c"Partitions Considered"
-                .as_ptr()
-                .cast_mut()
-                .cast::<c_void>()
-                .cast(),
+            c"Partitions Considered".as_ptr().cast_mut().cast(),
             st.nsources as u64,
         )?;
     }
@@ -879,22 +869,10 @@ pub fn scan_explain(
             3,
             [src.router],
         )?;
+        let _ = exec::explain_count(es, c"Scope Granules Kept".as_ptr().cast_mut().cast(), rc[0])?;
         let _ = exec::explain_count(
             es,
-            c"Scope Granules Kept"
-                .as_ptr()
-                .cast_mut()
-                .cast::<c_void>()
-                .cast(),
-            rc[0],
-        )?;
-        let _ = exec::explain_count(
-            es,
-            c"Scope Granules Total"
-                .as_ptr()
-                .cast_mut()
-                .cast::<c_void>()
-                .cast(),
+            c"Scope Granules Total".as_ptr().cast_mut().cast(),
             rc[1],
         )?;
     }

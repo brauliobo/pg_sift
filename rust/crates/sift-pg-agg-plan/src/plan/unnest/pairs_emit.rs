@@ -20,6 +20,7 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::host_plan::{pgexpr_derive, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
 use crate::plan::unnest::pairs::{join_reads, late_row_gate_inner, slot_holds};
+use crate::plan::views::UnnestPipeView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -34,8 +35,12 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::guard::opt_slice;
 pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Result<(), SiftError> {
+    let view = UnnestPipeView::new(em);
+    let Some(spec) = view.spec() else {
+        return Ok(());
+    };
     unsafe {
-        let d = &(*em.spec).derive[k as usize];
+        let d = &spec.derive[k as usize];
         let ar = &*em.arith.cast::<CSiftUnArith>().add(k as usize);
         let slot = (em.ncols + em.nel + k) as usize;
         let mut in_vecs = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_CASE + 1];
@@ -88,15 +93,18 @@ pub unsafe extern "C" fn sift_un_emit_pg_pairs(em: *const CSiftUnEmit, k: c_int)
     pg_call(|| unsafe { emit_pg_pairs_inner(&*em, k) });
 }
 pub unsafe fn emit_derive_pairs_inner(em: &CSiftUnEmit, m: u32) -> Result<(), SiftError> {
+    let view = UnnestPipeView::new(em);
+    let (Some(pipe), Some(spec)) = (view.pipe(), view.spec()) else {
+        return Ok(());
+    };
     unsafe {
         let pairs = *em.obs;
-        let pipe = &*em.pipe.cast::<CSiftAggPipe>();
         let on = if pipe.gate.is_null() {
             ptr::null()
         } else {
             (*pipe.gate).derive_on
         };
-        let nderive = (*em.spec).nderive;
+        let nderive = spec.nderive;
         let res = (|| -> Result<(), SiftError> {
             for k in 0..nderive {
                 let active = on.is_null() || *on.add(k as usize);
@@ -105,7 +113,7 @@ pub unsafe fn emit_derive_pairs_inner(em: &CSiftUnEmit, m: u32) -> Result<(), Si
                 } else {
                     *em.obs = batch_sel_zero(pairs.n_raw);
                 }
-                if (*em.spec).derive[k as usize].kind == SVD_PG_EXPR {
+                if spec.derive[k as usize].kind == SVD_PG_EXPR {
                     emit_pg_pairs_inner(em, k)?;
                 } else {
                     emit_arith_pairs_inner(em, k, m)?;
@@ -153,15 +161,20 @@ pub unsafe extern "C" fn sift_un_emit_cells(
 ) {
     pg_call(|| unsafe {
         let em = &*em_ptr;
+        let view = UnnestPipeView::new(em);
         let bs = em.obs;
         sift_rs_un_prep_cells_sel(m, keep, em.eidx, bs);
-        for c in 0..em.nel as usize {
-            if *em.eused.add(c) {
+        let nslots = (em.ncols + em.nel).max(0) as usize;
+        let out = view.out(nslots);
+        let out_valid = view.out_valid(nslots);
+        let out_data = view.out_data(nslots);
+        for (c, &used) in view.eused().iter().enumerate() {
+            if used {
                 let s = em.ncols as usize + c;
                 sift_vec_gather(
-                    *em.out.add(s),
-                    *em.out_valid.add(s),
-                    *em.out_data.add(s),
+                    out[s],
+                    out_valid[s],
+                    out_data[s].cast(),
                     ev.add(c),
                     em.eidx,
                     m,
@@ -205,7 +218,9 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
 ) {
     pg_call(|| unsafe {
         let em = &*em_ptr;
-        let x = &*em.x;
+        let Some(x) = UnnestPipeView::new(em).ext() else {
+            return Ok(());
+        };
         let di = sift_un_emit_derive_ins(em_ptr);
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
         let all = mcxt_alloc(
@@ -308,7 +323,9 @@ unsafe extern "C" fn reach_late_cb(
         }
         let em = &*lp.em;
         late_probe_check_inner(em.probe.cast(), em.econtext, lp.member, lp.err.cast())?;
-        let pipe = &*em.pipe.cast::<CSiftAggPipe>();
+        let Some(pipe) = UnnestPipeView::new(em).pipe() else {
+            return Ok(());
+        };
         let mut r = requests::PipeExec::default();
         if !pipe.sink.is_null() {
             r.i32s[0] = 8;
@@ -338,8 +355,11 @@ unsafe fn emit_late_pair_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let em = &*em_ptr;
-        let pipe = &*em.pipe.cast::<CSiftAggPipe>();
-        let (outer, x) = (&*pipe.gate, &*em.x);
+        let view = UnnestPipeView::new(em);
+        let (Some(pipe), Some(x)) = (view.pipe(), view.ext()) else {
+            return Ok(());
+        };
+        let outer = &*pipe.gate;
         let mut di = sift_un_emit_derive_ins(em_ptr);
         let mut lp = LatePair {
             em: em_ptr,

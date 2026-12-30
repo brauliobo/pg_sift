@@ -29,3 +29,5 @@ pub mod spill;
 pub mod star;
 pub mod tail;
 pub mod unnest;
+#[cfg(feature = "host-pg")]
+pub mod views;

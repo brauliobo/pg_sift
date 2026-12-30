@@ -7,6 +7,7 @@ use crate::plan::star::probe::{
     DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first,
     key_slot, probe_cell, sift_star_probe_i64, slot_first, with_star_cache,
 };
+use crate::plan::views::StarDimView;
 use core::{ptr, slice};
 use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
@@ -23,51 +24,48 @@ const fn lo_holds(d: &CSiftStarDim, lo: i64, x: i64) -> bool {
 const fn hi_holds(d: &CSiftStarDim, hi: i64, x: i64) -> bool {
     x < hi || (d.shape.hi_inc && x == hi)
 }
-unsafe fn stab(
-    d: &CSiftStarDim,
+fn stab(
+    view: StarDimView<'_>,
     node: u32,
     nl: u32,
     nr: u32,
     p: u32,
     x: i64,
-    out: *mut u32,
-    cap: u32,
+    out: &mut [u32],
     mut n: u32,
 ) -> u32 {
-    unsafe {
-        let node_max = *d.rng_max.add(node as usize);
-        if (cap == 1 && n > 0) || nl > p || !hi_holds(d, node_max, x) {
-            return n;
-        }
-        if nl == nr {
-            if n < cap {
-                *out.add(n as usize) = *d.rng_ord.add(nl as usize);
-            }
-            return n + 1;
-        }
-        let mid = nl + (nr - nl) / 2;
-        n = stab(d, 2 * node, nl, mid, p, x, out, cap, n);
-        stab(d, 2 * node + 1, mid + 1, nr, p, x, out, cap, n)
+    let d = view.as_raw();
+    let node_max = view.rng_max()[node as usize];
+    if (out.len() == 1 && n > 0) || nl > p || !hi_holds(d, node_max, x) {
+        return n;
     }
+    if nl == nr {
+        if (n as usize) < out.len() {
+            out[n as usize] = view.rng_ord()[nl as usize];
+        }
+        return n + 1;
+    }
+    let mid = nl + (nr - nl) / 2;
+    n = stab(view, 2 * node, nl, mid, p, x, out, n);
+    stab(view, 2 * node + 1, mid + 1, nr, p, x, out, n)
 }
-unsafe fn range_hits(d: &CSiftStarDim, x: i64, out: *mut u32, cap: u32) -> u32 {
-    unsafe {
-        let los = crate::guard::opt_slice(d.rng_lo, d.nrng as usize);
-        let lo = los.partition_point(|&v| lo_holds(d, v, x)) as u32;
-        if lo == 0 {
+fn range_hits(view: StarDimView<'_>, x: i64, out: &mut [u32]) -> u32 {
+    let d = view.as_raw();
+    let los = view.rng_lo();
+    let lo = los.partition_point(|&v| lo_holds(d, v, x)) as u32;
+    if lo == 0 {
+        return 0;
+    }
+    if d.rng_disjoint {
+        if !hi_holds(d, view.rng_hi()[(lo - 1) as usize], x) {
             return 0;
         }
-        if d.rng_disjoint {
-            if !hi_holds(d, *d.rng_hi.add((lo - 1) as usize), x) {
-                return 0;
-            }
-            if cap > 0 {
-                *out = *d.rng_ord.add((lo - 1) as usize);
-            }
-            return 1;
+        if !out.is_empty() {
+            out[0] = view.rng_ord()[(lo - 1) as usize];
         }
-        stab(d, 1, 0, d.rng_size - 1, lo - 1, x, out, cap, 0)
+        return 1;
     }
+    stab(view, 1, 0, d.rng_size - 1, lo - 1, x, out, 0)
 }
 #[inline(always)]
 fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStarCursor) -> u32 {
@@ -75,12 +73,13 @@ fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStar
         let mut c = ProbeCell::default();
         probe_cell(p.key[0], r, false, &mut c);
         cur.hit_at = 0;
+        let out = crate::guard::opt_slice_mut(cur.hit, cur.hit_cap as usize);
         cur.nhit = if c.isnull {
             0
         } else {
-            range_hits(d, c.i, cur.hit, cur.hit_cap)
+            range_hits(StarDimView::new(d), c.i, out)
         };
-        if cur.nhit > 0 { *cur.hit + 1 } else { 0 }
+        if cur.nhit > 0 { out[0] + 1 } else { 0 }
     }
 }
 #[inline(always)]
@@ -104,20 +103,15 @@ unsafe fn first_match(
 }
 #[inline(always)]
 fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
-    unsafe {
-        if star_period(d.shape.mode) {
-            cur.hit_at += 1;
-            return if cur.hit_at < cur.nhit {
-                *cur.hit.add(cur.hit_at as usize) + 1
-            } else {
-                0
-            };
-        }
-        if d.dense || d.unique_keys {
-            0
-        } else {
-            *d.next.add((chain - 1) as usize)
-        }
+    if star_period(d.shape.mode) {
+        cur.hit_at += 1;
+        let hits = unsafe { crate::guard::opt_slice(cur.hit, cur.nhit as usize) };
+        return hits.get(cur.hit_at as usize).map_or(0, |&h| h + 1);
+    }
+    if d.dense || d.unique_keys {
+        0
+    } else {
+        StarDimView::new(d).next()[(chain - 1) as usize]
     }
 }
 pub unsafe extern "C" fn sift_star_cursor_init(

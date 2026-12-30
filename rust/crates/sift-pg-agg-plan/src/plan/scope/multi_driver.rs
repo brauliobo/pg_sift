@@ -26,7 +26,7 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR};
 use sift_host::SiftError;
@@ -121,7 +121,7 @@ fn compile_and_emit_summary(
     if !unsafe { sift_agg_scope_compile_summary_rel(p, extra, out) } {
         return Ok(false);
     }
-    let list = lappend(0, (p.cast::<c_void>()) as usize as u64)?;
+    let list = lappend(0, p as usize as u64)?;
     let res = add_path_parts(list, input_rel, out, extra);
     let _ = list_free(list);
     res?;

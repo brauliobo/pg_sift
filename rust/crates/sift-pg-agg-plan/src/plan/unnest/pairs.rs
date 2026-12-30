@@ -19,6 +19,7 @@ use crate::plan::unnest::host::{
     mcxt_alloc_aligned, mcxt_current, mcxt_switch, node_inspect, pull_var_clause, requests,
 };
 use crate::plan::unnest::host_plan::{pgexpr_item, throw_errdata, xdim_key_col};
+use crate::plan::views::UnnestPipeView;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::{align_of, size_of};
 use core::ptr;
@@ -199,15 +200,10 @@ fn un_slot_of(
     c: &CSiftAggCol,
     month: bool,
 ) -> Result<c_int, SiftError> {
+    let view = UnnestPipeView::new(em);
+    let nderive = view.spec().map_or(0, |s| s.nderive);
     unsafe {
-        let s = sift_rs_un_non_attr_slot(
-            c,
-            em.ncols,
-            em.nel,
-            (*em.spec).nderive,
-            em.flag_used,
-            em.eused,
-        );
+        let s = sift_rs_un_non_attr_slot(c, em.ncols, em.nel, nderive, em.flag_used, em.eused);
         if s >= 0 {
             return Ok(s);
         }

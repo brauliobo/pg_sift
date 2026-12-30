@@ -545,19 +545,18 @@ pub fn dim_extract_pred(
     Ok(None)
 }
 pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let (root, dr, pk_att, pk_type, out_exprs, flt_exprs) = unsafe {
-        let pl = &*p;
-        let dr_s = &*pl.dim_rels.add(k as usize);
-        let dj = &*pl.spec.dim_joins.add(k as usize);
-        (
-            pl.root.cast::<c_void>(),
-            dr_s.rel,
-            dr_s.pk_att,
-            dr_s.pk_type,
-            (dj.out_exprs) as usize as u64,
-            (dj.filter_exprs) as usize as u64,
-        )
-    };
+    let pl = unsafe { &*p };
+    let view = crate::plan::views::ScopePlanView::new(pl);
+    let dr_s = &view.dim_rels()[k as usize];
+    let dj = &view.dim_joins()[k as usize];
+    let (root, dr, pk_att, pk_type, out_exprs, flt_exprs) = (
+        pl.root,
+        dr_s.rel,
+        dr_s.pk_att,
+        dr_s.pk_type,
+        (dj.out_exprs) as usize as u64,
+        (dj.filter_exprs) as usize as u64,
+    );
     let dr_id = scope_pg::relation_base(dr.cast())?.0;
     let v = cat::make_var(dr_id, u64::from(pk_type), u64::MAX, 0, pk_att as u64)?;
     let pt = cat::empty_target()?;

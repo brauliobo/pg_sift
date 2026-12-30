@@ -141,9 +141,8 @@ pub fn joined_by_member(p: *const CScopePlan, fk: i16) -> Result<bool, SiftError
                 if pl.folded != 0 && bms_is_member(pl.folded as i32, em_relids)? {
                     extra += 1;
                 } else {
-                    for k in 0..pl.nlookup_rels as usize {
-                        let lr_id =
-                            scope_pg::relation_base((*pl.lookup_rels.add(k)).rel.cast())?.0 as i32;
+                    for lr in crate::plan::views::ScopePlanView::new(pl).lookup_rels() {
+                        let lr_id = scope_pg::relation_base(lr.rel.cast())?.0 as i32;
                         if bms_is_member(lr_id, em_relids)? {
                             extra += 1;
                             break;
@@ -341,7 +340,7 @@ pub fn semi_joins(root: *mut sift_abi::PgNode, pairs_relid: u32) -> Result<bool,
 }
 pub fn match_pairs_joined_flags(p: *const CScopePlan) -> Result<(bool, bool, bool), SiftError> {
     let pl = unsafe { &*p };
-    let root = pl.root.cast::<c_void>();
+    let root = pl.root;
     let (pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root.cast())?.1)?;
     let f_id = scope_pg::relation_base(pl.fact.cast())?.0 as u32;
     let p_id = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
@@ -485,7 +484,7 @@ pub fn match_pairs_ok_eval(
 ) -> Result<Option<(bool, *mut sift_abi::PgNode, *mut sift_abi::PgNode)>, SiftError> {
     let pl = unsafe { &*p };
     let rel = pl.pairs;
-    let root = pl.root.cast::<c_void>();
+    let root = pl.root;
     if rel.is_null() {
         return Ok(None);
     }
@@ -542,7 +541,7 @@ pub fn match_planned(
 ) -> Result<*mut sift_abi::handles::Query, SiftError> {
     unsafe {
         let pl = &mut *p;
-        let root = pl.root.cast::<c_void>();
+        let root = pl.root;
         let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
         let written = scope_pg::range_entry(rte_fetch(root.cast(), pid)?)?.1 as usize
             as *mut sift_abi::PgNode;

@@ -143,7 +143,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(p: *mut CScopePlan) -> bool {
                 if d < 0 {
                     return Ok(());
                 }
-                let dr = opt_slice(plan.dim_rels, n)[k];
+                let dr = crate::plan::views::ScopePlanView::new(plan).dim_rels()[k];
                 let dj = &mut opt_slice_mut(plan.spec.dim_joins, n)[k];
                 dj.dim = d;
                 dj.left = dr.left;
@@ -185,8 +185,8 @@ pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
             } else {
                 0
             };
-            let naggs = plan.spec.naggs.max(0) as usize;
-            let aggs: Vec<DimAggCheck> = opt_slice(plan.spec.agg, naggs)
+            let aggs: Vec<DimAggCheck> = crate::plan::views::ScopePlanView::new(plan)
+                .aggs()
                 .iter()
                 .map(|a| DimAggCheck {
                     kind: a.kind,
@@ -289,14 +289,10 @@ pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c
             let Some(spec) = s.as_ref() else {
                 return Ok(ptr::null_mut());
             };
-            let fs: Vec<DimFilterPack> = map_opt_vec(opt_slice(
-                spec.dim_filters,
-                spec.ndim_filters.max(0) as usize,
-            ));
-            let gs: Vec<DimGroupPack> =
-                map_opt_vec(opt_slice(spec.dim_groups, spec.ngroup_dims.max(0) as usize));
-            let js: Vec<DimJoinPack> =
-                map_opt_vec(opt_slice(spec.dim_joins, spec.ndim_joins.max(0) as usize));
+            let sv = crate::plan::views::ScopeSpecView::new(spec);
+            let fs: Vec<DimFilterPack> = map_opt_vec(sv.dim_filters());
+            let gs: Vec<DimGroupPack> = map_opt_vec(sv.dim_groups());
+            let js: Vec<DimJoinPack> = map_opt_vec(sv.dim_joins());
             let hdr = DimPackHdr {
                 group_dim: spec.group_dim,
                 group_dim_type: spec.group_dim_type,

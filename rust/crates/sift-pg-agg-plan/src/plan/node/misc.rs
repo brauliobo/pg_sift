@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
         let orig_tlist = p1.keys;
         let mut out_tlist = ptr::null_mut();
         for te in crate::plan::node::pg_list_ptrs(orig_tlist.cast()) {
-            let expr = pg_fields::target_expr(te as *const _).cast::<c_void>();
+            let expr = pg_fields::target_expr(te as *const _);
             let new_expr = if pg_fields::tag(expr as *const _) == 13 {
                 // WindowFunc -> Aggref via op 25
                 let wf = ca::Window {
@@ -531,7 +531,7 @@ pub unsafe fn sift_agg_agg_linear(
             if pg_fields::tag(e.cast_const()) != 4 {
                 return Ok(false);
             }
-            let args = pg_fields::op_args(e.cast_const()).cast::<c_void>();
+            let args = pg_fields::op_args(e.cast_const());
             let opfuncid = (pg_fields::operator(e.cast_const()) >> 32) as u32;
             let res_type = native_ast::expr_type(e.cast_const())? as u32;
             if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {

@@ -84,9 +84,8 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut sift_abi::
             if plan.ndim_rels == 0 || n.is_null() {
                 return Ok(());
             }
-            let ng = plan.spec.ngroup_dims.max(0) as usize;
-            let dgs = opt_slice(plan.spec.dim_groups, ng);
-            for (i, dg) in dgs.iter().enumerate() {
+            let view = crate::plan::views::ScopePlanView::new(plan);
+            for (i, dg) in view.dim_groups().iter().enumerate() {
                 if dg.join >= 0 && expr_eq(dg.expr.cast(), n)? {
                     slot = i as c_int;
                     return Ok(());
@@ -96,9 +95,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut sift_abi::
             if !pext_expr_single_rel(plan.root, n, false, true, &mut rid)? {
                 return Ok(());
             }
-            let nd = plan.ndim_rels.max(0) as usize;
-            let drs = opt_slice(plan.dim_rels, nd);
-            for (k, dr) in drs.iter().enumerate() {
+            for (k, dr) in view.dim_rels().iter().enumerate() {
                 if scope_pg::relation_base(dr.rel.cast())?.0 as u32 == rid {
                     let d = dim_rel_layout_dim(p, k as c_int)?;
                     if d >= 0 {
@@ -198,7 +195,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
             }
             let nd = plan.ndim_rels.max(0) as usize;
             for k in 0..nd {
-                let dr = opt_slice(plan.dim_rels, nd)[k];
+                let dr = crate::plan::views::ScopePlanView::new(plan).dim_rels()[k];
                 if scope_pg::relation_base(dr.rel.cast())?.0 as u32 != rid {
                     continue;
                 }

@@ -6,6 +6,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
+use crate::plan::views::ScopePlanView;
 use core::ffi::c_void;
 use sift_abi::PgNode;
 /* ---- plan_ext (`agg_plan_scope_plan_ext.c`) ---- */
@@ -669,17 +670,13 @@ pub fn register_dim_out_expr(
 ) -> Result<i32, SiftError> {
     unsafe {
         let pl = &mut *p;
-        for (i, dg) in
-            crate::guard::opt_slice(pl.spec.dim_groups, pl.spec.ngroup_dims.max(0) as usize)
-                .iter()
-                .enumerate()
-        {
+        for (i, dg) in ScopePlanView::new(pl).dim_groups().iter().enumerate() {
             if expr_eq(dg.expr.cast(), e)? {
                 return Ok(i as i32);
             }
         }
         let (is_left, drel) = {
-            let dr = &*pl.dim_rels.add(k as usize);
+            let dr = &ScopePlanView::new(pl).dim_rels()[k as usize];
             (dr.left, dr.rel)
         };
         let nout_list = {
@@ -772,9 +769,8 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
         return Ok(());
     }
     let pl = unsafe { &*p };
-    for dg in
-        unsafe { crate::guard::opt_slice(pl.spec.dim_groups, pl.spec.ngroup_dims.max(0) as usize) }
-    {
+    let view = ScopePlanView::new(pl);
+    for dg in view.dim_groups() {
         if expr_eq(dg.expr.cast(), n as usize as *mut PgNode)? {
             return Ok(());
         }
@@ -783,10 +779,7 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
     let t = tag(n)?;
     if bms_count(vnos)? == 1 && t != 28 && t != 29 && t != 49 {
         let rid = bms_singleton_member(vnos)? as u32;
-        for (k, dr) in unsafe { crate::guard::opt_slice(pl.dim_rels, pl.ndim_rels.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
+        for (k, dr) in view.dim_rels().iter().enumerate() {
             let k = k as i32;
             let dr_id = scope_pg::relation_base(dr.rel.cast())?.0 as u32;
             if dr_id == rid {
@@ -842,8 +835,10 @@ pub fn topk_dim_expr(
     {
         return Ok(-1);
     }
-    for k in 0..pl.ndim_rels as usize {
-        let dr_id = scope_pg::relation_base(unsafe { (*pl.dim_rels.add(k)).rel.cast() })?.0 as u32;
+    let dim_rels_len = ScopePlanView::new(pl).dim_rels().len();
+    for k in 0..dim_rels_len {
+        let dr_id =
+            scope_pg::relation_base(ScopePlanView::new(pl).dim_rels()[k].rel.cast())?.0 as u32;
         if dr_id == rid {
             let rew = strip_nullingrels(e)?;
             let idx = list_len((pl.spec.topk_dim_exprs) as usize as u64)?;
@@ -858,7 +853,7 @@ pub fn topk_dim_expr(
     Ok(-1)
 }
 pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftError> {
-    let dr = unsafe { (*(*p).dim_rels.add(k as usize)).rel };
+    let dr = ScopePlanView::new(unsafe { &*p }).dim_rels()[k as usize].rel;
     let d0 = scope_pg::relation_base(dr.cast())?;
     let mut quals = 0u64;
     for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {

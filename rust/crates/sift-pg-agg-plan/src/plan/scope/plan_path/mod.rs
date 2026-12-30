@@ -35,6 +35,7 @@ use crate::plan::scope::pg_leaf::{
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;
 use crate::plan::scope::route_plan::route_keys_eval;
+use crate::plan::views::ScopePlanView;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
@@ -136,16 +137,11 @@ pub fn fact_attno(p: *const CScopePlan, col: i32) -> Result<i16, SiftError> {
     )? as i64 as i16)
 }
 pub fn opfamily(p: *const CScopePlan, col: i32) -> Result<u32, SiftError> {
-    unsafe {
-        let pl = &*p;
-        if pl.index.is_null() {
-            if pl.table_opfamily.is_null() {
-                return Ok(0);
-            }
-            Ok(*pl.table_opfamily.add(col as usize))
-        } else {
-            Ok(nodes::indexoptinfo_indexkeys_fields(pl.index.cast(), (col - 1) as u64)?.1 as u32)
-        }
+    let pl = unsafe { &*p };
+    if pl.index.is_null() {
+        Ok(ScopePlanView::new(pl).table_opfamily_at(col as usize))
+    } else {
+        Ok(nodes::indexoptinfo_indexkeys_fields(pl.index.cast(), (col - 1) as u64)?.1 as u32)
     }
 }
 pub fn measure_col(
@@ -214,11 +210,7 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             sift_rs_scope_plan_add_col(p, n, -2);
             return Ok(false);
         }
-        for (i, dg) in
-            crate::guard::opt_slice(pl.spec.dim_groups, pl.spec.ngroup_dims.max(0) as usize)
-                .iter()
-                .enumerate()
-        {
+        for (i, dg) in ScopePlanView::new(pl).dim_groups().iter().enumerate() {
             if expr_eq(n, dg.expr.cast())? {
                 sift_rs_scope_plan_add_col(p, n, -6 - (i as i32) * 8);
                 return Ok(false);
@@ -745,10 +737,7 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
         pl.spec.ntopk_dims = pl.ndim_rels;
         let tds = pg_alloc_typed::<CScopeTopkDim>(pl.ndim_rels.max(0) as usize, true)?;
         pl.spec.topk_dims = tds.cast();
-        for (k, dr) in (sift_pg_base::guard::opt_slice(pl.dim_rels, pl.ndim_rels as usize))
-            .iter()
-            .enumerate()
-        {
+        for (k, dr) in ScopePlanView::new(pl).dim_rels().iter().enumerate() {
             let td = &mut *tds.add(k);
             td.left = dr.left;
             td.pk_index = if dim_needed[k] { dr.pk_index } else { 0 };

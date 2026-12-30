@@ -545,7 +545,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let mut keys = ptr::null_mut();
             for i in 0..nkeys {
                 let tle = pg_list_nth(tlist.cast(), i)?;
-                let e = pg_fields::target_expr(tle as *const _).cast::<c_void>();
+                let e = pg_fields::target_expr(tle as *const _);
                 let col = &*spec.key.add(i);
                 let mut comp = col.derive > 0;
                 for bin in spec.bin.iter().take(spec.nbins.max(0) as usize) {

@@ -30,6 +30,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::agg_plan_view;
 use crate::plan::unnest::jsonb::{rte_column, seed_recordset, table_column};
+use crate::plan::views::UnnestLeavesView;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
@@ -51,8 +52,8 @@ pub unsafe fn unnest_member_type_inner(
         } else {
             rte_column(p.cast(), rte, &mut key)? + 1
         };
-        let r = &*pv.leaves;
-        if att <= 0 || !*r.json.add(att as usize) {
+        let leaves = UnnestLeavesView::new(&*pv.leaves);
+        if att <= 0 || !leaves.is_json(att) {
             return Ok(0);
         }
         let group = sift_agg_unnest_group_of(pv.leaves, att, key);
@@ -67,13 +68,9 @@ pub unsafe fn unnest_member_type_inner(
         if leaf < 0 {
             return Ok(0);
         }
-        let Some(schema) = r.schema.as_ref() else {
+        let Some(d) = leaves.cols().get(leaf as usize) else {
             return Ok(0);
         };
-        if schema.cols.is_null() {
-            return Ok(0);
-        }
-        let d = &*schema.cols.add(leaf as usize);
         *astext = (d.flags & SIFT_COLD_ASTEXT) != 0;
         Ok(sift_rs_un_leaf_type(
             u32::from(d.kind),
@@ -105,7 +102,7 @@ pub unsafe fn unnest_doc_leaf_inner(
         Ok(rte.key.is_null() || *leaf >= 0)
     }
 }
-unsafe fn fn_seed(
+fn fn_seed(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     rte: &CSiftAggElemRte,
     e: &mut CSiftAggXElem,
@@ -175,7 +172,8 @@ pub unsafe fn unnest_elem_seed_inner(
         *e = seed;
         *names = ptr::null_mut();
         if att <= 0
-            || (!(*pv.leaves).schema.is_null() && fn_seed(p.cast(), rte, e, key, att, names)?)
+            || (UnnestLeavesView::new(&*pv.leaves).schema().is_some()
+                && fn_seed(p.cast(), rte, e, key, att, names)?)
         {
             return Ok(att > 0);
         }
@@ -245,7 +243,7 @@ pub unsafe extern "C" fn sift_agg_unnest_seed(
         unnest_seed_inner(p.cast(), elem_rel.cast(), &*rte, left)
     })
 }
-unsafe fn is_value_var(
+fn is_value_var(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     n: *const sift_abi::PgNode,
     typid: u32,
@@ -261,7 +259,7 @@ unsafe fn is_value_var(
         Ok(vn.i32s[0] == er.execute()?.i32s[0])
     }
 }
-unsafe fn is_value_text(
+fn is_value_text(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     n: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
@@ -269,7 +267,7 @@ unsafe fn is_value_text(
     if op.tag != TAG_OPEXPR
         || get_opcode(op.u32s[0])? != F_JSONB_EXTRACT_PATH_TEXT
         || list_len(op.ptrs[0].cast())? != 2
-        || !unsafe { is_value_var(p, list_nth(op.ptrs[0].cast(), 0)?.cast(), JSONBOID)? }
+        || !is_value_var(p, list_nth(op.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
     {
         return Ok(false);
     }
@@ -282,7 +280,7 @@ unsafe fn is_value_text(
     ar.u64s[0] = path.u64s[0];
     Ok(ar.execute()?.i32s[0] == 0)
 }
-unsafe fn is_typeof_number(
+fn is_typeof_number(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     arg: *const sift_abi::handles::Expr,
     test: *const sift_abi::PgNode,
@@ -309,7 +307,7 @@ unsafe fn is_typeof_number(
     let rn = node_inspect(r)?;
     if ln.tag != TAG_FUNCEXPR
         || ln.u32s[0] != F_JSONB_TYPEOF
-        || !unsafe { is_value_var(p, list_nth(ln.ptrs[0].cast(), 0)?.cast(), JSONBOID)? }
+        || !is_value_var(p, list_nth(ln.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
         || rn.tag != TAG_CONST
         || rn.i32s[2] != 0
     {
@@ -318,7 +316,7 @@ unsafe fn is_typeof_number(
     let s = text_datum_to_cstr(rn.u64s[0])?;
     Ok(unsafe { sift_pg_base::cstr::cstr_bytes(s) } == b"number")
 }
-unsafe fn is_number_guard(
+fn is_number_guard(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     e: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
@@ -334,14 +332,12 @@ unsafe fn is_number_guard(
     }
     let w = node_inspect(list_nth(c.ptrs[1].cast(), 0)?)?;
     let cast = node_inspect(w.ptrs[1].cast_const().cast())?;
-    unsafe {
-        Ok(cast.tag == TAG_FUNCEXPR
-            && cast.u32s[0] == F_FLOAT8_JSONB
-            && is_value_var(p, list_nth(cast.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
-            && is_typeof_number(p, c.ptrs[0].cast(), w.ptrs[0].cast())?)
-    }
+    Ok(cast.tag == TAG_FUNCEXPR
+        && cast.u32s[0] == F_FLOAT8_JSONB
+        && is_value_var(p, list_nth(cast.ptrs[0].cast(), 0)?.cast(), JSONBOID)?
+        && is_typeof_number(p, c.ptrs[0].cast(), w.ptrs[0].cast())?)
 }
-unsafe fn value_read(
+fn value_read(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     el: &CSiftAggXElem,
     e: *const sift_abi::PgNode,
@@ -390,7 +386,7 @@ unsafe fn value_read(
         )
     }
 }
-unsafe fn present_column(
+fn present_column(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     out: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
@@ -475,7 +471,7 @@ pub unsafe fn each_kind_slot_inner(
         Ok(sift_rs_un_each_kind_slot(&mut (*(*pv.xseed)).elem))
     }
 }
-unsafe fn value_column(
+fn value_column(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     e: *const sift_abi::handles::Expr,
     out: &mut CSiftAggCol,

@@ -375,7 +375,7 @@ pub fn lazy_probe(
                                 BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
                                 u64::from(spec.key_typid[k]),
                                 iv_lo[k] as u64,
-                                ((&raw const sv_lo[k]).cast_mut().cast::<c_void>()) as usize as u64,
+                                (&raw const sv_lo[k]) as usize as u64,
                             ],
                             spec.key_coll[k],
                         )?;
@@ -405,7 +405,7 @@ pub fn lazy_probe(
                                 strat | (proc_o << 16),
                                 u64::from(spec.key_typid[lk]),
                                 val as u64,
-                                ((&raw const zsv).cast_mut().cast::<c_void>()) as usize as u64,
+                                (&raw const zsv) as usize as u64,
                             ],
                             spec.key_coll[lk],
                         )?;
@@ -524,7 +524,7 @@ pub fn lazy_probe(
                                 BT_EQ_STRAT | (u64::from(eq_proc[k]) << 16),
                                 u64::from(spec.key_typid[k]),
                                 ivals[k] as u64,
-                                ((&raw const svals[k]).cast_mut().cast::<c_void>()) as usize as u64,
+                                (&raw const svals[k]) as usize as u64,
                             ],
                             spec.key_coll[k],
                         )?;
