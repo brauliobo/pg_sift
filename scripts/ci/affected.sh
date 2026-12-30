@@ -111,7 +111,7 @@ regress_within() {
 	for f; do [[ $f =~ ^test/(sql|expected)/(.+)\.(sql|out)$ ]] && changed[${BASH_REMATCH[2]}]=1; done
 	for t in $(tests sql .sql); do
 		[[ -z ${skip[$t]:-} && installcheck-$t =~ $re ]] && printf '%s\t%s\t%s\n' "$(( ! ${changed[$t]:-0} ))" "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}" "$t"
-	done | LC_ALL=C sort -t$'\t' -k1,1n -k2,2n -k3,3 | awk -F'\t' -v secs="$secs" '{ total += $2 } total > secs { exit } { print $3 }'
+	done | LC_ALL=C sort -t$'\t' -k1,1n -k2,2n -k3,3 | awk -F'\t' -v secs="$secs" '(total += $2) <= secs { print $3 }'
 }
 if [[ $MODE == affected ]]; then
 	shift

@@ -129,6 +129,7 @@ CHECKS+=(
 	'ci-build-fail	scripts/test/ci-build-fail.sh'
 	'ci-summary	scripts/test/ci-summary.sh'
 	'ci-ready	scripts/test/ci-ready.sh'
+	'ci-base	scripts/ci/base.sh --selftest'
 	'scaling-lock	scripts/test/scaling-gate.sh'
 	'scaling-discovery	scripts/test/scaling-discovery.sh'
 	'stability-dispatch	scripts/test/stability-dispatch.sh'
