@@ -29,6 +29,7 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
         let flags = u16::from_le_bytes([b[2], b[3]]);
         let n = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
         let v = u64::from_le_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
+        let body_len = (len as usize) - SIFT_CSET_HDR;
         let sr = &mut *s;
         *sr = SiftCSetC {
             kind,
@@ -37,7 +38,7 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
             base: 0,
             nbits: 0,
             data: blob.add(SIFT_CSET_HDR),
-            dlen: 0,
+            dlen: body_len as u32,
         };
         let min_n = if matches!(kind, SIFT_CSET_PRES | SIFT_CSET_PLIST | SIFT_CSET_RUNS) {
             1
@@ -47,7 +48,6 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
         if flags != 0 || n < min_n {
             return false;
         }
-        let body_len = (len as usize) - SIFT_CSET_HDR;
         match kind {
             SIFT_CSET_RUNS => {
                 let ws = usize::from(runs_ws(sr));
@@ -62,7 +62,6 @@ pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftC
                     return false;
                 }
                 sr.base = vi;
-                sr.dlen = body_len as u32;
                 let nr = runs_nr(sr);
                 let (mut keys, mut prev) = (0u64, 0u64);
                 for i in 0..nr {
