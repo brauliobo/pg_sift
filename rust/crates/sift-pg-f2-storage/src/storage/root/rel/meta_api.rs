@@ -30,12 +30,10 @@ use sift_f2_wire::caps::{
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
 use sift_host::SiftError;
 const SIFT_AM_TABLE: i32 = 3;
+use super::meta_ops::meta_edit_inner;
 use crate::f2::consts::SIFT_AM_SCOPE;
-use crate::f2::storage::abi::consts::SIFT_META_FLAG_TRACK_PROBED;
-use crate::f2::storage::abi::consts::{
-    SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_L0_COUNT, SIFT_META_FLAG_QUARANTINE_INFO,
-    SIFT_META_FLAG_QUARANTINED,
-};
+use crate::f2::storage::abi::consts::SIFT_META_FLAG_L0_COUNT;
+use sift_f2_manifest::meta::edit::MetaEdit;
 const SIFT_SHM_SLOT_PRIVATE: u32 = 1 << 3;
 use crate::f2::storage::root::api::check_pg_st as check_pg;
 #[inline]
@@ -121,192 +119,30 @@ pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostR
     check_pg(st, &eb);
     c
 }
-struct HeardArg {
-    heard: bool,
-    probed_only: bool,
-    try_only: bool,
-    witness: u32,
-    xid: u32,
-}
-unsafe extern "C" fn edit_heard_cb(
-    m: *mut SiftColMetaPageData,
-    arg: *const c_void,
-    check_only: bool,
-) -> bool {
-    let (m, a) = unsafe { (&mut *m, &*arg.cast::<HeardArg>()) };
-    if check_only {
-        if a.try_only {
-            return (m.state_flags & (SIFT_META_FLAG_TRACK_PROBED | SIFT_META_FLAG_QUARANTINED))
-                == SIFT_META_FLAG_TRACK_PROBED
-                && m.track_witness == a.witness
-                && m.track_xid == a.xid;
-        }
-        if a.probed_only {
-            return !((m.state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0
-                && m.track_witness == a.witness
-                && m.track_xid == a.xid
-                && (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) == 0);
-        }
-        return true;
-    }
-    if a.probed_only {
-        m.state_flags =
-            (m.state_flags | SIFT_META_FLAG_TRACK_PROBED) & !SIFT_META_FLAG_DELETES_HEARD;
-        m.track_witness = a.witness;
-        m.track_xid = a.xid;
-    } else if a.heard {
-        m.state_flags |= SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED;
-        m.track_witness = a.witness;
-        m.track_xid = a.xid;
-    } else {
-        m.state_flags &= !(SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED);
-        m.track_witness = 0;
-        m.track_xid = 0;
-    }
-    true
-}
-fn run_meta_edit(
-    rel: *mut HostRel,
-    cb: unsafe extern "C" fn(*mut SiftColMetaPageData, *const c_void, bool) -> bool,
-    arg: *const c_void,
-    skip_rec: bool,
-    try_lock: bool,
-) -> bool {
-    crate::f2::manifest::pg_io::pg_call_res(rel, || {
-        crate::f2::storage::root::rel::meta_ops::meta_edit_inner(rel, cb, arg, skip_rec, try_lock)
-    })
-}
-pub(crate) fn set_heard_inner(
-    rel: *mut HostRel,
-    heard: bool,
-    witness: u32,
-    xid: u32,
-) -> Result<(), SiftError> {
-    let a = HeardArg {
-        heard,
-        probed_only: false,
-        try_only: false,
-        witness,
-        xid,
-    };
-    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
-        rel,
-        edit_heard_cb,
-        (&raw const a).cast(),
-        false,
-        false,
-    )
-    .map(|_| ())
-}
-pub(crate) fn try_heard_inner(
-    rel: *mut HostRel,
-    witness: u32,
-    xid: u32,
-) -> Result<bool, SiftError> {
-    let a = HeardArg {
-        heard: true,
-        probed_only: false,
-        try_only: true,
-        witness,
-        xid,
-    };
-    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
-        rel,
-        edit_heard_cb,
-        (&raw const a).cast(),
-        false,
-        true,
-    )
-}
-pub(crate) fn set_copy_trigger_inner(rel: *mut HostRel, trigger: u32) -> Result<(), SiftError> {
-    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
-        rel,
-        edit_copy_trig_cb,
-        (&raw const trigger).cast(),
-        true,
-        false,
-    )
-    .map(|_| ())
-}
-pub(crate) fn set_probed_inner(rel: *mut HostRel, witness: u32, xid: u32) -> Result<(), SiftError> {
-    let a = HeardArg {
-        heard: false,
-        probed_only: true,
-        try_only: false,
-        witness,
-        xid,
-    };
-    crate::f2::storage::root::rel::meta_ops::meta_edit_inner(
-        rel,
-        edit_heard_cb,
-        (&raw const a).cast(),
-        false,
-        false,
-    )
-    .map(|_| ())
-}
 pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
-    crate::f2::manifest::pg_io::pg_call_res(rel, || set_probed_inner(rel, witness, xid));
-}
-unsafe extern "C" fn edit_copy_trig_cb(
-    m: *mut SiftColMetaPageData,
-    arg: *const c_void,
-    check_only: bool,
-) -> bool {
-    if !check_only {
-        unsafe { (*m).next_vblock = u64::from(arg.cast::<u32>().read_unaligned()) };
-    }
-    true
-}
-struct FailNote {
-    errcode: u32,
-    now_ts: i64,
-    msg: [u8; SIFT_COL_MAINT_ERR_LEN],
-}
-unsafe extern "C" fn edit_fail_cb(
-    m: *mut SiftColMetaPageData,
-    arg: *const c_void,
-    check_only: bool,
-) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
-        if check_only {
-            return true;
-        }
-        let (m, n) = unsafe { (&mut *m, &*arg.cast::<FailNote>()) };
-        let keep_first =
-            m.failures_consec > 0 && m.maint_errcode == n.errcode && m.maint_errmsg[0] != 0;
-        m.failures_consec = m.failures_consec.saturating_add(1).min(u32::MAX - 1);
-        m.failures_total = m.failures_total.saturating_add(1).min(u32::MAX - 1);
-        m.maint_failed_at = n.now_ts;
-        if (m.state_flags & SIFT_META_FLAG_QUARANTINE_INFO) != 0 || keep_first {
-            return true;
-        }
-        m.maint_errcode = n.errcode;
-        m.maint_errmsg = n.msg;
-        true
-    })
+    crate::f2::manifest::pg_io::pg_call_res(rel, || unsafe {
+        meta_edit_inner(rel, MetaEdit::Probed { witness, xid })
+    });
 }
 pub unsafe extern "C" fn sift_col_meta_note_failure(
     rel: *mut HostRel,
     err: *const sift_abi::PgErrorData,
 ) {
-    let mut note = FailNote {
-        errcode: 0,
-        now_ts: 0,
-        msg: [0u8; SIFT_COL_MAINT_ERR_LEN],
-    };
+    let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
     unsafe {
-        leaf::f2r_error_note(
-            err.cast(),
-            note.msg.as_mut_ptr(),
-            SIFT_COL_MAINT_ERR_LEN,
-            &mut c,
-        )
-    };
-    note.errcode = c.sqlstate;
-    note.now_ts = c.ts;
-    run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false);
+        leaf::f2r_error_note(err.cast(), msg.as_mut_ptr(), msg.len(), &mut c);
+        crate::f2::manifest::pg_io::pg_call_res(rel, || {
+            meta_edit_inner(
+                rel,
+                MetaEdit::Failure {
+                    errcode: c.sqlstate,
+                    now_ts: c.ts,
+                    msg: &msg,
+                },
+            )
+        });
+    }
 }
 pub unsafe fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
     unsafe {

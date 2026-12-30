@@ -21,6 +21,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BUFFER;
+use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_f2_manifest::wire::{SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SiftColMetaPageData};
 use sift_f2_wire::caps::{SIFT_COMPAT_PACK_OWNERS, SIFT_FORMAT2_MAJOR};
 use sift_f2_wire::page::{
@@ -228,22 +229,19 @@ pub(crate) fn meta_copies_trigger_inner(
             && (m.next_vblock as u32) == trigger)
     }
 }
-pub(crate) fn meta_edit_inner(
+pub(crate) unsafe fn meta_edit_inner(
     rel: *mut HostRel,
-    cb: unsafe extern "C" fn(*mut SiftColMetaPageData, *const c_void, bool) -> bool,
-    arg: *const c_void,
-    skip_rec: bool,
-    try_lock: bool,
+    edit: MetaEdit<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if skip_rec {
+        if matches!(edit, MetaEdit::CopyTrigger(_) | MetaEdit::Failure { .. }) {
             let mut rc = leaf::RootRefreshInfo::default();
             (sift_pg_base::host_result!(leaf::f2r_refresh_info(rel, &mut rc)))?;
             if rc.recovery {
                 return Ok(false);
             }
         }
-        let buf = if try_lock {
+        let buf = if matches!(edit, MetaEdit::TryHeard { .. }) {
             let mut tc = leaf::RootTryMetaLock::default();
             (sift_pg_base::host_result!(leaf::f2r_try_meta_lock(rel, true, &mut tc)))?;
             if !tc.locked {
@@ -256,16 +254,19 @@ pub(crate) fn meta_edit_inner(
         } else {
             PgBuf::lock_meta(rel, BUFFER_LOCK_EXCLUSIVE)?
         };
-        let ok = cb(buf.page.add(SIFT_PAGE_DATA_OFFSET).cast(), arg, true);
-        if !ok {
+        let current = &*buf
+            .page
+            .add(SIFT_PAGE_DATA_OFFSET)
+            .cast::<SiftColMetaPageData>();
+        if !edit.should_apply(current) {
             return Ok(false);
         }
         let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
         let p0 = x.register_owned(buf, 0)?;
         {
-            let m = p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
-            cb(m, arg, false);
-            sift_rs_f2_meta_seal(p0, (*m).common.struct_size as usize);
+            let m = &mut *p0.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>();
+            edit.apply(m);
+            sift_rs_f2_meta_seal(p0, m.common.struct_size as usize);
         }
         x.finish()?;
         Ok(true)

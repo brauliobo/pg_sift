@@ -1,7 +1,9 @@
 use crate::f2::storage::root::leaf;
+use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_host::SiftError;
 use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::host_result;
@@ -50,20 +52,14 @@ pub(super) fn meta_run_seal_one(
                 })?;
             }
             if whole && w.id == witness && xmin_ok {
-                if !reindex && c.workers_off {
-                    crate::f2::storage::root::rel::meta_api::set_probed_inner(
-                        idx.cast(),
-                        w.id,
-                        c.top_xid,
-                    )?;
+                let witness = w.id;
+                let xid = c.top_xid;
+                let edit = if !reindex && c.workers_off {
+                    MetaEdit::Probed { witness, xid }
                 } else {
-                    crate::f2::storage::root::rel::meta_api::set_heard_inner(
-                        idx.cast(),
-                        true,
-                        w.id,
-                        c.top_xid,
-                    )?;
-                }
+                    MetaEdit::Heard { witness, xid }
+                };
+                meta_edit_inner(idx.cast(), edit)?;
             } else {
                 crate::f2::storage::compact::runner::vac::req_plan_api::sift_f2_maint_request(
                     idx.cast(),

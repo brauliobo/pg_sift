@@ -2,15 +2,14 @@ use crate::f2::consts::{MAINT_STEP_GONE, SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE, SIFT_
 use crate::f2::storage::abi::consts::{SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_TRACK_PROBED};
 use crate::f2::storage::root::dml::track::{CTrackReadinessInfo, CTrackWitness};
 use crate::f2::storage::root::leaf;
-use crate::f2::storage::root::rel::meta_api::{
-    set_copy_trigger_inner, set_heard_inner, try_heard_inner,
-};
+use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use crate::f2::storage::root::rel::meta_ops::{
     meta_copies_trigger_inner, read_meta_inner, read_meta_now_inner,
 };
 use core::ffi::{c_int, c_void};
 use sift_abi::pg::{FROZEN_XID, USECS_PER_SEC};
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
@@ -83,7 +82,7 @@ pub(crate) unsafe fn trk_install(
             && (!sc.ric || sc.trigger != 0)
         {
             if sc.ric && sc.trigger != 0 {
-                return set_copy_trigger_inner(index, sc.trigger);
+                return meta_edit_inner(index, MetaEdit::CopyTrigger(sc.trigger)).map(|_| ());
             }
             return Ok(());
         }
@@ -154,7 +153,12 @@ unsafe fn trk_set_heard(
         } else {
             xid
         };
-        set_heard_inner(index, heard, witness, txid)
+        let edit = if heard {
+            MetaEdit::Heard { witness, xid: txid }
+        } else {
+            MetaEdit::Clear
+        };
+        meta_edit_inner(index, edit).map(|_| ())
     }
 }
 pub(super) unsafe fn trk_seal(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
@@ -228,7 +232,7 @@ pub(super) unsafe fn trk_seal_step(
                         & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED))
                         != 0
                     {
-                        set_heard_inner(index, false, 0, 0)?;
+                        meta_edit_inner(index, MetaEdit::Clear)?;
                     }
                 }
                 return Ok(step);
@@ -349,7 +353,14 @@ pub(super) unsafe fn trk_inline_seal(
         let removable = host_out(false, |output, eb| {
             leaf::f2r_removable(heap, witness.xmin, output, eb)
         })?;
-        Ok(removable && try_heard_inner(index, witness.id, track_xid)?)
+        Ok(removable
+            && meta_edit_inner(
+                index,
+                MetaEdit::TryHeard {
+                    witness: witness.id,
+                    xid: track_xid,
+                },
+            )?)
     }
 }
 

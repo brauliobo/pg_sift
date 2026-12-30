@@ -1,7 +1,9 @@
+use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
+use sift_f2_manifest::meta::edit::MetaEdit;
 #[cfg(feature = "testing")]
 static WRITE_DETOASTS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -32,7 +34,6 @@ use crate::f2::storage::l0::ops::CL0Bounds;
 use crate::f2::storage::root::dml::track::sift_f2s3_trk_unchanged_take_rs;
 use crate::f2::storage::root::journal::lookup::journal_ended_inner;
 use crate::f2::storage::root::leaf;
-use crate::f2::storage::root::rel::meta_api::set_heard_inner;
 use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner};
 use crate::guard::{call_host, run_ffi};
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
@@ -403,7 +404,7 @@ pub(super) unsafe fn trk_trigger_rust(
                 let idx = oc;
                 let m = read_meta_inner(idx.cast())?;
                 if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 {
-                    set_heard_inner(idx.cast(), false, 0, 0)?;
+                    meta_edit_inner(idx.cast(), MetaEdit::Clear)?;
                 }
                 leaf::f2r_mute_track(idx.cast(), entry);
             }

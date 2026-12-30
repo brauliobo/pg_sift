@@ -3,6 +3,8 @@
 //! optional `SiftOwnerRoot` and tail synopsis preservation, `manifest_version` bump,
 //! and generation / partition-ID counters via `XlogGuard` + `SiftPageValidator`.
 
+pub mod edit;
+
 use sift_f2_wire::caps::{
     SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS,
     SIFT_F21_DERIVED_INDEX, SIFT_FORMAT2_MAJOR, SIFT_MAGIC, SIFT_ROCOMPAT_META_INLINE, SiftAmKind,

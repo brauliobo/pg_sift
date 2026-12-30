@@ -3,12 +3,13 @@ use crate::f2::storage::root::dml::write::sift_f2s3_write_set_cic_scope_rs;
 use crate::f2::storage::root::journal::prims::{
     CJrnlXactInfo, sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_xid_info_try,
 };
-use crate::f2::storage::root::rel::meta_api::set_probed_inner;
+use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use crate::storage::root::dml::write_host::{CIndexBulkDeleteResult, wr_probe_index_parts_rs};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_pg_base::host_result;
 struct BulkDelGuard {
     irel: *mut c_void,
@@ -183,7 +184,13 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                         sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
                             sift_f2s3_jrnl_xid_info_try(false, true, false, output, eb)
                         })?;
-                    set_probed_inner(irel.cast(), witness, xc.top_xid)?;
+                    meta_edit_inner(
+                        irel.cast(),
+                        MetaEdit::Probed {
+                            witness,
+                            xid: xc.top_xid,
+                        },
+                    )?;
                 }
                 if jrnl_on {
                     let xc =
