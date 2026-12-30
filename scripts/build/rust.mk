@@ -43,6 +43,9 @@ ifeq ($(SIFT_RUST_TSAN),1)
   SIFT_RUST_SAN_FLAGS := -Zsanitizer=thread
   SIFT_RUST_SAN_ENV := RUSTC_BOOTSTRAP=1 CARGO_NET_OFFLINE=false
   SIFT_RUST_SAN_ARGS := -Zbuild-std=std,panic_unwind --target $(SIFT_RUST_TRIPLE)
+else ifneq ($(SIFT_RUST_SAN_FLAGS),)
+  SIFT_RUST_TRIPLE := $(shell uname -m)-unknown-linux-gnu
+  SIFT_RUST_SAN_ARGS := --target $(SIFT_RUST_TRIPLE)
 endif
 SIFT_CARGO_OUT := $(SIFT_CARGO_TARGET)/$(if $(SIFT_RUST_TRIPLE),$(SIFT_RUST_TRIPLE)/)$(SIFT_CARGO_PROFILE)
 SIFT_RS_LIB := $(or $(SIFT_RS_PREBUILT),$(SIFT_CARGO_OUT)/libsift_rs.a)

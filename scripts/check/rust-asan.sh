@@ -17,7 +17,7 @@ case ${1:?expected build, regress or --selftest} in
 	build)
 		export RUSTC_BOOTSTRAP=1 SIFT_RUST_SAN_FLAGS=-Zsanitizer=address CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-${SIFT_TMP:?}/target}
 		scripts/pgtest.sh install
-		nm -u "$CARGO_TARGET_DIR/sift-opt/libsift_rs.a" 2>/dev/null | instrumented || { echo "rust-asan: the Rust archive has no ASan checks: fix the flags passed to rustc" >&2; exit 1; }
+		nm -u "$CARGO_TARGET_DIR/$(uname -m)-unknown-linux-gnu/sift-opt/libsift_rs.a" 2>/dev/null | instrumented || { echo "rust-asan: the Rust archive has no ASan checks: fix the flags passed to rustc" >&2; exit 1; }
 		;;
 	regress)
 		shift

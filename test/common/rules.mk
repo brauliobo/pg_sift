@@ -105,6 +105,7 @@ HOST_PG_OBJS := $$(patsubst $$(ROOT)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
 HOST_PG_LIB  := $(1)/libhost_pg.a
 
 $$(HOST_PG_OBJS): private CFLAGS += $$(if $$(SIFT_TESTING),-DSIFT_TESTING)
+$(2)/postgres/rt/guard.o: private CFLAGS += -fexceptions
 
 $$(HOST_PG_LIB): $$(HOST_PG_OBJS)
 	@mkdir -p $$(@D)/weak_host_pg
