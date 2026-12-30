@@ -202,8 +202,11 @@ SELECT check_plan(
     $q$,
     1, 1
 );
-ERROR:  twolevel_8d_buckets: got summary=0 stored=0, want summary=1 stored=1
-CONTEXT:  PL/pgSQL function check_plan(text,text,integer,integer) line 19 at RAISE
+               check_plan                
+-----------------------------------------
+ twolevel_8d_buckets: summary=1 stored=1
+(1 row)
+
 SELECT check_parity(
     'twolevel_8d_buckets',
     $q$

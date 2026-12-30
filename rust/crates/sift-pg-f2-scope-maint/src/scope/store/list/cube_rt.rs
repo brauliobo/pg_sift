@@ -21,6 +21,7 @@ use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{
     CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
 };
+use crate::scope::store::list::cube_lookup::{SLC_GRP_LIST_LOOKUP, SlcLookupState};
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::ops_api::sift_f2s_exclude_absorbed;
@@ -147,6 +148,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
         ng
     }
 }
+#[allow(clippy::too_many_arguments)]
 unsafe fn slc_scan_grp(
     lcb: *mut c_void,
     gi: u8,
@@ -155,6 +157,7 @@ unsafe fn slc_scan_grp(
     s_ptr: *mut c_void,
     v: &CGranuleView,
     nr: usize,
+    member_leaf: i32,
     mem: &[i64],
     mn: &[bool],
     tm: &[i64],
@@ -163,6 +166,7 @@ unsafe fn slc_scan_grp(
     ksid: u32,
     ksn: u32,
     day_bucketed: bool,
+    lookup: Option<&SlcLookupState>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pp = -1i32;
@@ -237,10 +241,26 @@ unsafe fn slc_scan_grp(
                 Err(e) => return Err(e),
             }
         }
+        let is_lookup = (g.complete & SLC_GRP_LIST_LOOKUP) != 0;
+        let lk_meta = if is_lookup {
+            let Some(lk) = lookup.filter(|l| l.group_idx == gi) else {
+                sift_rs_slc_builder_invalidate(lcb, gi);
+                return Ok(());
+            };
+            let Some(meta) = lk.read_granule_meta(p_ptr, s_ptr.cast(), v, nr, member_leaf, mem, mn)?
+            else {
+                sift_rs_slc_builder_invalidate(lcb, gi);
+                return Ok(());
+            };
+            Some((lk, meta))
+        } else {
+            None
+        };
         let p = &*p_ptr;
         let t_unit = (*p.sc).time_unit;
         let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
         let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
+        let mut mapped_arena: Vec<Vec<u8>> = Vec::new();
         for r in 0..nr {
             let (e0, e1) = (eoff[r] as usize, eoff[r + 1] as usize);
             if e0 == e1 || mn[r] || tn[r] || (!ex.is_null() && *ex.add(r) != 0) {
@@ -278,6 +298,32 @@ unsafe fn slc_scan_grp(
                 elem_strs.push(s_row);
                 elem_vals.push(v_row);
             }
+            let mut mapped_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
+            let mut mapped_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
+            let (feed_strs, feed_vals): (
+                &[[Option<&[u8]>; SIFT_SLC_MAX_STR]],
+                &[[Option<f64>; SIFT_SLC_MAX_VAL]],
+            ) = if let Some((lk, (fks, fk_nulls, bypass))) = &lk_meta {
+                if !lk.map_fact_elems(
+                    fks[r],
+                    fk_nulls[r],
+                    bypass[r],
+                    &elem_strs,
+                    &elem_vals,
+                    &mut mapped_arena,
+                    &mut mapped_strs,
+                    &mut mapped_vals,
+                ) {
+                    sift_rs_slc_builder_invalidate(lcb, gi);
+                    return Ok(());
+                }
+                if mapped_strs.is_empty() {
+                    continue;
+                }
+                (&mapped_strs, &mapped_vals)
+            } else {
+                (&elem_strs, &elem_vals)
+            };
             let mut it = SiftScopeOwnersC::default();
             sift_rs_f2a_spm_owners(p.pm.cast(), mem[r], &mut it)?;
             let mut ord = 0u32;
@@ -292,7 +338,7 @@ unsafe fn slc_scan_grp(
                 }
                 let mut sk = 0i64;
                 sift_rs_f2a_spm_key_of(p.pm.cast(), ord, &mut sk)?;
-                sift_rs_slc_builder_add_fact(lcb, gi, sk, mem[r], time_b, &elem_strs, &elem_vals);
+                sift_rs_slc_builder_add_fact(lcb, gi, sk, mem[r], time_b, feed_strs, feed_vals);
             }
         }
         Ok(())
@@ -318,10 +364,13 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             return Ok(());
         }
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-        let ng = sift_f2b_hook_list_cube_detect(scan.store, scan.cfg.cast(), groups.as_mut_ptr());
+        let mut ng = sift_f2b_hook_list_cube_detect(scan.store, scan.cfg.cast(), groups.as_mut_ptr());
         if ng == 0 {
             return Ok(());
         }
+        let parent_cx = sift_host_current_mcxt();
+        let lookup =
+            SlcLookupState::try_open(scan.rel, scan.store, parent_cx.cast(), &mut groups, &mut ng);
         let lcb = sift_rs_slc_builder_new(
             opt_slice(groups.as_ptr().cast::<CListCubeGroup>(), ng as usize),
             ng,
@@ -350,7 +399,6 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 }
             }
         }
-        let parent_cx = sift_host_current_mcxt();
         let mut gcx = ptr::null_mut();
         if let Err(e) = crate::call_host_ptr(|err| {
             sift_pg_mcxt_create(
@@ -415,6 +463,14 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 }
                                 for &lf in &grp.val_leaf[..usize::from(grp.nval)] {
                                     mark_want_leaf(p_ptr, s_ptr.cast(), lf, &mut want)?;
+                                }
+                            }
+                            if let Some(ref lk) = lookup {
+                                if lk.fk_leaf >= 0 && lk.fk_leaf != cfg.member_leaf {
+                                    mark_want_leaf(p_ptr, s_ptr.cast(), lk.fk_leaf as u16, &mut want)?;
+                                }
+                                if lk.bypass_leaf >= 0 {
+                                    mark_want_leaf(p_ptr, s_ptr.cast(), lk.bypass_leaf as u16, &mut want)?;
                                 }
                             }
                             let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -483,6 +539,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                             s_ptr.cast(),
                                             &gv.v,
                                             nr,
+                                            cfg.member_leaf,
                                             &mem,
                                             &mn,
                                             &tm,
@@ -491,6 +548,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                             ksid,
                                             ksn,
                                             has_list_meas,
+                                            lookup.as_ref(),
                                         )?;
                                     }
                                 }

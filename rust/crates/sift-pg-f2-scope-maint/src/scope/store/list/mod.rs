@@ -1,4 +1,5 @@
 pub mod cube;
+pub mod cube_lookup;
 pub mod cube_overlay;
 pub mod cube_overlay_scan;
 pub mod cube_rt;

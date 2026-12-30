@@ -322,6 +322,11 @@ pub unsafe fn list_cube_run(
         };
         let bound = sp.key_given || sp.key_rel;
         if !clean && !w.empty {
+            if (reader.groups[gi].complete & 2) != 0 {
+                st.inexact = true;
+                st.fallback = c"list cube lookup group requires clean summary".as_ptr();
+                return Ok(false);
+            }
             return super::list_cube_overlay::run_list_cube_overlay(
                 st_ptr,
                 sc,

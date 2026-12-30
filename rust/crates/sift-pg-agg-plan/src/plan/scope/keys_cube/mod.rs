@@ -2,6 +2,12 @@
 pub mod keys;
 #[cfg(feature = "host-pg")]
 mod two_level;
+#[cfg(feature = "host-pg")]
+mod two_level_lookup;
+#[cfg(feature = "host-pg")]
+mod two_level_outer;
+#[cfg(feature = "host-pg")]
+mod two_level_periods;
 use crate::guard;
 use crate::plan::abi::scope::{
     CScopeListCubeFilter, CScopePlan, CSiftScopeLeg, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_COLS_C,
@@ -373,6 +379,12 @@ pub(super) fn lc_var_col_idx(
     Ok(if idx < 0 { None } else { Some(i32::from(idx)) })
 }
 pub(super) fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
+    lc_prepare_schema_ex(p, false)
+}
+pub(super) fn lc_prepare_schema_ex(
+    p: *mut CScopePlan,
+    want_mapped: bool,
+) -> Result<Option<i32>, SiftError> {
     unsafe {
         let pl = &mut *p;
         if pl.lc_rel.is_null() || pl.layout.nlist_cubes == 0 {
@@ -383,7 +395,7 @@ pub(super) fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftE
             pl.root,
             pl.lc_rel.cast_const().cast(),
             p,
-            false,
+            want_mapped,
             true,
             Some(&mut col),
             None,
@@ -396,10 +408,11 @@ pub(super) fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftE
             return Ok(None);
         };
         let ncols = cat::tail::schema_col(p.cast(), 0, 0)?[0] as i32;
+        let want_complete: u8 = if want_mapped { 3 } else { 1 };
         let mut matched = -1i32;
         for g in 0..pl.layout.nlist_cubes as usize {
             let lc = &pl.layout.list_cubes[g];
-            if lc.complete != 0 && (lc.parent_leaf as i32) < ncols {
+            if (lc.complete & 3) == want_complete && (lc.parent_leaf as i32) < ncols {
                 let ci = cat::tail::schema_col(p.cast(), 0, u64::from(lc.parent_leaf))?;
                 let pstr = guard::cstr_or_empty(u2p::<c_char>(ci[2]));
                 if ci[2] != 0 && pstr == wp {

@@ -63,6 +63,7 @@ impl SiftScopeListCubeGroup {
         self.parent_leaf == other.parent_leaf
             && self.nstr == other.nstr
             && self.nval == other.nval
+            && (self.complete & 2) == (other.complete & 2)
             && self.str_leaf == other.str_leaf
             && self.val_leaf == other.val_leaf
     }
