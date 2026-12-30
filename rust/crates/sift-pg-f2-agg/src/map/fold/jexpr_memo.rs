@@ -239,14 +239,16 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                 let cap = (n_active * 2).next_power_of_two().clamp(16, 4096);
                 let mask = cap - 1;
                 let mut tab_raw = [core::mem::MaybeUninit::<u16>::uninit(); 4096];
-                let tab =
-                    sift_pg_base::guard::opt_slice_mut(tab_raw.as_mut_ptr().cast::<u16>(), cap);
+                let tab = {
+                    let ptr: *mut u16 = tab_raw.as_mut_ptr().cast();
+                    sift_pg_base::guard::opt_slice_mut(ptr, cap)
+                };
                 let mut tab_init = false;
                 let mut dup_src_raw = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
-                let dup_src = sift_pg_base::guard::opt_slice_mut(
-                    dup_src_raw.as_mut_ptr().cast::<u16>(),
-                    VEC_LEN,
-                );
+                let dup_src = {
+                    let ptr: *mut u16 = dup_src_raw.as_mut_ptr().cast();
+                    sift_pg_base::guard::opt_slice_mut(ptr, VEC_LEN)
+                };
                 let mut uniq_bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
                 uniq_bs.n_raw = bsr.n_raw;
                 let mut uniq_count = 0u16;

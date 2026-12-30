@@ -211,35 +211,41 @@ pub(crate) fn prog_reg_hooks() -> u64 {
 }
 pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
-        let mut raw = [0u8; 16 + 64];
+        let mut raw = [0u32; 20];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        let u = sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u32>(), 4);
         let out = &mut *p1.cast_mut().cast::<progress::CRelStartInfo>();
         out.db = MyDatabaseId;
         out.role = GetUserId();
         out.session = GetSessionUserId();
-        out.rel = u[0];
-        out.heap = u[1];
-        out.file = u[2];
+        out.rel = raw[0];
+        out.heap = raw[1];
+        out.file = raw[2];
         out.leader = MyProcPid;
         out.proc_num = crate::crt::host::pg_syms::MyProcNumber;
         out.leader_start = crate::crt::host::pg_syms::MyStartTimestamp;
-        out.am = u[3];
-        sift_pg_base::guard::copy_opt(raw.as_ptr().add(16).cast(), out.name.as_mut_ptr(), 64);
+        out.am = raw[3];
+        sift_pg_base::guard::copy_opt(
+            raw.as_ptr().cast::<u8>().add(16).cast(),
+            out.name.as_mut_ptr(),
+            64,
+        );
         0
     }
 }
 pub(crate) unsafe fn prog_rel_name_am(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
-        let mut raw = [0u8; 16 + 64];
+        let mut raw = [0u32; 20];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        let u = sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u32>(), 4);
         if !p1.is_null() {
-            sift_pg_base::guard::copy_opt(raw.as_ptr().add(16), p1.cast_mut().cast(), 64);
+            sift_pg_base::guard::copy_opt(
+                raw.as_ptr().cast::<u8>().add(16),
+                p1.cast_mut().cast(),
+                64,
+            );
         }
         let am_out = i0 as usize as *mut u32;
         if !am_out.is_null() {
-            *am_out = u[3];
+            *am_out = raw[3];
         }
         0
     }

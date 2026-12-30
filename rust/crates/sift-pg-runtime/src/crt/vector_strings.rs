@@ -36,9 +36,18 @@ pub unsafe fn sift_rs_vx_ext_str_concat(
         let nw = usize::from(n).div_ceil(64);
         let (act_sl, av, bv, out) = (
             opt_slice(act, nw),
-            opt_slice(a.data.cast::<CSiftStrView>(), usize::from(n)),
-            opt_slice(b.data.cast::<CSiftStrView>(), usize::from(n)),
-            opt_slice_mut(d.data.cast::<CSiftStrView>(), usize::from(n)),
+            {
+                let ptr: *const CSiftStrView = a.data.cast();
+                opt_slice(ptr, usize::from(n))
+            },
+            {
+                let ptr: *const CSiftStrView = b.data.cast();
+                opt_slice(ptr, usize::from(n))
+            },
+            {
+                let ptr: *mut CSiftStrView = d.data.cast();
+                opt_slice_mut(ptr, usize::from(n))
+            },
         );
         for (w, &aw) in act_sl.iter().enumerate() {
             let va = sift_rs_vx_vword(a, w as i32, n);
@@ -136,8 +145,14 @@ pub unsafe fn sift_rs_vx_ext_str_unary(
             }
             let (act_sl, av, out) = (
                 opt_slice(act, nw),
-                opt_slice(a_ref.data.cast::<CSiftStrView>(), usize::from(n)),
-                opt_slice_mut(d_ref.data.cast::<CSiftStrView>(), usize::from(n)),
+                {
+                    let ptr: *const CSiftStrView = a_ref.data.cast();
+                    opt_slice(ptr, usize::from(n))
+                },
+                {
+                    let ptr: *mut CSiftStrView = d_ref.data.cast();
+                    opt_slice_mut(ptr, usize::from(n))
+                },
             );
             let mut chk = [0u64; 32];
             for w in 0..nw {

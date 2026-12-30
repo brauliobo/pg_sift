@@ -275,7 +275,12 @@ pub fn sql_f2_scope_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     c.call()?;
     let n = c.count as usize;
     if n > 0 && !c.scopes.is_null() {
-        let refs = unsafe { sift_pg_base::guard::opt_slice(c.scopes.cast::<CScopeRef>(), n) };
+        let refs = unsafe {
+            {
+                let ptr: *const CScopeRef = c.scopes.cast();
+                sift_pg_base::guard::opt_slice(ptr, n)
+            }
+        };
         for r in refs {
             let v = [
                 d_i32(i32::from(r.scope_ord)),

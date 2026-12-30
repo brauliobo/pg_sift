@@ -598,7 +598,10 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
             sift_f1lt_srun_range_try(&log.hotspilled, key, key, older, n, cap, eb)
         })?;
         if n > 0 && !older.is_null() {
-            let links = opt_slice(older.cast::<CHotLink>(), n as usize);
+            let links = {
+                let ptr: *const CHotLink = older.cast();
+                opt_slice(ptr, n as usize)
+            };
             if let Some(p) = pred_out.as_mut() {
                 *p = links[links.len() - 1].pred;
             }

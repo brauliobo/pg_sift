@@ -246,7 +246,10 @@ pub unsafe fn sift_rs_sip_dsm_layout(
 pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: &CSiftSipStats) {
     let (atomics, st) = unsafe {
         (
-            crate::guard::opt_slice(dsm_counters.cast::<AtomicU64>(), 4),
+            {
+                let ptr: *const AtomicU64 = dsm_counters.cast();
+                crate::guard::opt_slice(ptr, 4)
+            },
             local,
         )
     };
@@ -258,7 +261,10 @@ pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: &CSiftSipSt
 pub unsafe fn sift_rs_sip_load_totals(dsm_counters: *const u64, out: *mut CSiftSipStats) {
     let (atomics, dst) = unsafe {
         (
-            crate::guard::opt_slice(dsm_counters.cast::<AtomicU64>(), 4),
+            {
+                let ptr: *const AtomicU64 = dsm_counters.cast();
+                crate::guard::opt_slice(ptr, 4)
+            },
             &mut *out,
         )
     };

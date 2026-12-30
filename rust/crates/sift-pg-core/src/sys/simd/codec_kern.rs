@@ -169,7 +169,10 @@ pub(crate) unsafe fn call_range_u<T>(
     unsafe {
         if n > 0 {
             f(
-                sift_pg_base::guard::opt_slice(a.cast::<T>(), n as usize),
+                {
+                    let ptr: *const T = a.cast();
+                    sift_pg_base::guard::opt_slice(ptr, n as usize)
+                },
                 sift_pg_base::guard::opt_slice_mut(bits, (n as usize).div_ceil(64)),
             );
         }
@@ -245,7 +248,10 @@ pub(crate) unsafe fn call_for_i64_u<T>(
     }
     unsafe {
         f(
-            sift_pg_base::guard::opt_slice(a.cast::<T>(), n as usize),
+            {
+                let ptr: *const T = a.cast();
+                sift_pg_base::guard::opt_slice(ptr, n as usize)
+            },
             base,
             sift_pg_base::guard::opt_slice_mut(dst, n as usize),
         );

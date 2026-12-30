@@ -87,7 +87,9 @@ unsafe fn sum_sec_recs<T: Copy + Default>(
 }
 /// Rejects append-only patching once accumulated dead L1 nodes or dayblock pool
 /// bytes exceed 12.5% of live data, forcing a streaming refresh to reclaim space.
-pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool, sift_host::SiftError> {
+pub(crate) unsafe fn try_patch_old_bloated(
+    oldr: &SiftScopeMetaC,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut old_nnodes, mut old_l1_roff, mut old_l1_pool, mut f1) = (0u32, 0u64, 0u64, false);
         let (mut old_nl2, mut old_l2_roff, mut old_l2_pool, mut f2) = (0u32, 0u64, 0u64, false);
@@ -110,9 +112,10 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
             &mut f2,
         );
         if f1 && f2 && old_nnodes > 0 && old_nl2 > 0 {
-            let live_nnodes = sum_sec_recs(&oldr.l2, old_l2_roff, old_nl2, |r: &SiftScopeL2RootC| {
-                u64::from(r.l1_count)
-            })?;
+            let live_nnodes =
+                sum_sec_recs(&oldr.l2, old_l2_roff, old_nl2, |r: &SiftScopeL2RootC| {
+                    u64::from(r.l1_count)
+                })?;
             if u64::from(old_nnodes) * 8 > live_nnodes * 9 {
                 return Ok(true);
             }
@@ -129,10 +132,12 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
                 &mut fdb,
             );
             if fdb && db_pool > 0 && ndb > 0 {
-                let live_db =
-                    sum_sec_recs(&oldr.dayblocks, db_roff, ndb, |e: &SiftScopeDayBlockEntryC| {
-                        u64::from(e.len)
-                    })?;
+                let live_db = sum_sec_recs(
+                    &oldr.dayblocks,
+                    db_roff,
+                    ndb,
+                    |e: &SiftScopeDayBlockEntryC| u64::from(e.len),
+                )?;
                 if db_pool * 8 > live_db * 9 {
                     return Ok(true);
                 }

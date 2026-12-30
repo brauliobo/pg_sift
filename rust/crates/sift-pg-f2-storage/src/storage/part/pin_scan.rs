@@ -395,7 +395,10 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
             return Ok(());
         }
         let nex = (len as usize) / core::mem::size_of::<CVariantExcSummary>();
-        let eslice = sift_pg_base::guard::opt_slice(raw.cast::<CVariantExcSummary>(), nex);
+        let eslice = {
+            let ptr: *const CVariantExcSummary = raw.cast();
+            sift_pg_base::guard::opt_slice(ptr, nex)
+        };
         let mut gdir = ptr::null_mut();
         let mut found = false;
         let mut res_err: Option<sift_host::SiftError> = None;

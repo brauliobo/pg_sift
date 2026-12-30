@@ -628,7 +628,10 @@ pub(crate) unsafe fn rel_is_plain_slow(p0: *const u8, i0: i64) -> u64 {
                 && la_ret > 0
                 && !la_p0.is_null()
             {
-                let oids = sift_pg_base::guard::opt_slice(la_p0.cast::<u32>(), la_ret as usize);
+                let oids = {
+                    let ptr: *const u32 = la_p0.cast();
+                    sift_pg_base::guard::opt_slice(ptr, la_ret as usize)
+                };
                 for &id in oids {
                     let am = queries::relid_relam(id);
                     if am == cat.am

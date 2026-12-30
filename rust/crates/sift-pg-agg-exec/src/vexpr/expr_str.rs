@@ -133,8 +133,14 @@ pub unsafe extern "C" fn sift_vx_derive(
         match d_ref.kind {
             SVD_STRLEN => {
                 let (sv, oi) = (
-                    opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
-                    opt_slice_mut(o.data.cast::<i64>(), n_raw),
+                    {
+                        let ptr: *const CSiftStrView = src_ref.data.cast();
+                        opt_slice(ptr, n_raw)
+                    },
+                    {
+                        let ptr: *mut i64 = o.data.cast();
+                        opt_slice_mut(ptr, n_raw)
+                    },
                 );
                 prepare_strlen_valid(&bs_ref.mask, src_valid, n_raw, &mut o.valid, oi);
                 if !d_ref.utf8 && all_valid {
@@ -161,8 +167,14 @@ pub unsafe extern "C" fn sift_vx_derive(
             }
             SVD_URL_HOST => {
                 let (sv, ov) = (
-                    opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
-                    opt_slice_mut(o.data.cast::<CSiftStrView>(), n_raw),
+                    {
+                        let ptr: *const CSiftStrView = src_ref.data.cast();
+                        opt_slice(ptr, n_raw)
+                    },
+                    {
+                        let ptr: *mut CSiftStrView = o.data.cast();
+                        opt_slice_mut(ptr, n_raw)
+                    },
                 );
                 for w in 0..nw {
                     let mut bits = bs_ref.mask[w];
@@ -189,7 +201,10 @@ pub unsafe extern "C" fn sift_vx_derive(
                 make_out_vec(o, bs_ref.n_raw, all_valid, SVEC_STRVIEW);
             }
             SVD_EXTRACT => {
-                let oi = opt_slice_mut(o.data.cast::<i64>(), n_raw);
+                let oi = {
+                    let ptr: *mut i64 = o.data.cast();
+                    opt_slice_mut(ptr, n_raw)
+                };
                 let all_ok = eval_derive_extract(
                     &bs_ref.mask,
                     src_valid,
@@ -205,8 +220,14 @@ pub unsafe extern "C" fn sift_vx_derive(
                 let else_len = d_ref.else_len.clamp(0, SIFT_AGG_ELSE_BYTES as c_int) as usize;
                 let ncond = d_ref.ncond.clamp(0, SIFT_AGG_MAX_CASE as c_int) as usize;
                 let (sv, ov, else_view, conds) = (
-                    opt_slice(src_ref.data.cast::<CSiftStrView>(), n_raw),
-                    opt_slice_mut(o.data.cast::<CSiftStrView>(), n_raw),
+                    {
+                        let ptr: *const CSiftStrView = src_ref.data.cast();
+                        opt_slice(ptr, n_raw)
+                    },
+                    {
+                        let ptr: *mut CSiftStrView = o.data.cast();
+                        opt_slice_mut(ptr, n_raw)
+                    },
                     make_strview(&d_ref.else_bytes[..else_len]),
                     opt_slice(cond, ncond),
                 );

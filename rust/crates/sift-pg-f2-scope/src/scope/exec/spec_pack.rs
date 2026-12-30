@@ -182,22 +182,25 @@ fn fill_extra_scalars(extra: &mut ScopeSpecExtra, s: &CScopeSpec) {
 fn build_extra_vec(s: &CScopeSpec) -> Vec<i32> {
     let (kr, td, ps, lk, lg) = unsafe {
         (
-            opt_slice(
-                s.key_rel_groups.cast::<CScopeKeyGroup>(),
-                s.nkey_rel_groups.max(0) as usize,
-            ),
-            opt_slice(
-                s.topk_dims.cast::<CScopeTopkDim>(),
-                s.ntopk_dims.max(0) as usize,
-            ),
-            opt_slice(
-                s.period_shift.cast::<CScopeInterval>(),
-                if s.has_period_shift {
-                    s.nperiods.max(0) as usize
-                } else {
-                    0
-                },
-            ),
+            {
+                let ptr: *const CScopeKeyGroup = s.key_rel_groups.cast();
+                opt_slice(ptr, s.nkey_rel_groups.max(0) as usize)
+            },
+            {
+                let ptr: *const CScopeTopkDim = s.topk_dims.cast();
+                opt_slice(ptr, s.ntopk_dims.max(0) as usize)
+            },
+            {
+                let ptr: *const CScopeInterval = s.period_shift.cast();
+                opt_slice(
+                    ptr,
+                    if s.has_period_shift {
+                        s.nperiods.max(0) as usize
+                    } else {
+                        0
+                    },
+                )
+            },
             opt_slice(s.lookups, s.nlookups.max(0) as usize),
             opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize),
         )

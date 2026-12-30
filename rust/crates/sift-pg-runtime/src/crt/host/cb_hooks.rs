@@ -52,7 +52,10 @@ fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
         };
         let mut found = false;
         if n > 0 && !la_p0.is_null() {
-            for &id in sift_pg_base::guard::opt_slice(la_p0.cast::<u32>(), n) {
+            for &id in {
+                let ptr: *const u32 = la_p0.cast();
+                sift_pg_base::guard::opt_slice(ptr, n)
+            } {
                 if pred(id) {
                     found = true;
                     break;
@@ -112,7 +115,10 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
         {
             return;
         }
-        let raw_oids = sift_pg_base::guard::opt_slice(ia_p0.cast::<u32>(), ia_ret as usize);
+        let raw_oids = {
+            let ptr: *const u32 = ia_p0.cast();
+            sift_pg_base::guard::opt_slice(ptr, ia_ret as usize)
+        };
         let mut stack_heaps = [0u32; 64];
         let mut nheaps = 0usize;
         let mut overflow_heaps = std::vec::Vec::new();

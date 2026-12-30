@@ -259,10 +259,16 @@ fn eval_conj_base_ffi<'a>(
             None
         };
         if let Some(d) = dict {
-            let codes = opt_slice(vvec.data.cast::<u32>().add(abs_at), cnt);
+            let codes = {
+                let ptr = vvec.data.cast::<u32>().add(abs_at);
+                opt_slice(ptr, cnt)
+            };
             cj.eval_dict_chunk(codes, d.n, vvalid, &mut bits[..nwords]);
         } else if cj.is_text {
-            let svs = opt_slice(vvec.data.cast::<CSiftStrView>().add(abs_at), cnt);
+            let svs = {
+                let ptr = vvec.data.cast::<CSiftStrView>().add(abs_at);
+                opt_slice(ptr, cnt)
+            };
             let target = cj.str_val.as_slice();
             let want_eq = cj.op == (SCMP_EQ as u32);
             for w in 0..nwords {
@@ -284,7 +290,10 @@ fn eval_conj_base_ffi<'a>(
             }
             let _ = SCMP_NE;
         } else {
-            let vals = sift_pg_base::guard::opt_slice(vvec.data.cast::<i64>().add(abs_at), cnt);
+            let vals = {
+                let ptr = vvec.data.cast::<i64>().add(abs_at);
+                sift_pg_base::guard::opt_slice(ptr, cnt)
+            };
             cj.eval_i64_chunk(vals, vvalid, &mut bits[..nwords]);
         }
         vvalid
@@ -303,7 +312,10 @@ fn apply_kcol_jnull(
     unsafe {
         let nwords = cnt.div_ceil(64);
         let kvec = &ev[kcol];
-        let kinds = sift_pg_base::guard::opt_slice(kvec.data.cast::<i64>().add(abs_at), cnt);
+        let kinds = {
+            let ptr = kvec.data.cast::<i64>().add(abs_at);
+            sift_pg_base::guard::opt_slice(ptr, cnt)
+        };
         let kvalid = if kvec.all_valid || kvec.valid.is_null() {
             None
         } else {

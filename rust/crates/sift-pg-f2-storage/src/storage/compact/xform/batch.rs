@@ -404,7 +404,10 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                         let (gptr, glen) = read_sec_try(rel, part, SEC_GRANULE_SOURCE_GENS)?;
                         if !gptr.is_null() && glen == u64::from(view.hdr.nsources) * 8 {
                             let c_srcs = opt_slice(view.sources, view.hdr.nsources as usize);
-                            let ggens = opt_slice(gptr.cast::<u64>(), view.hdr.nsources as usize);
+                            let ggens = {
+                                let ptr: *const u64 = gptr.cast();
+                                opt_slice(ptr, view.hdr.nsources as usize)
+                            };
                             let r_srcs: Vec<CompactLineageSrc> =
                                 c_srcs.iter().map(c_src_to_rust).collect();
                             match match_lineage_source_gens(&r_srcs, ggens, part_ng) {
@@ -483,7 +486,10 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
             ));
         }
         let n = (glen / 8) as usize;
-        let gens = opt_slice(gptr.cast::<u64>(), n);
+        let gens = {
+            let ptr: *const u64 = gptr.cast();
+            opt_slice(ptr, n)
+        };
         let (hdr, srcs) = build_legacy_lineage_fallback(gens, joined, gran_concat, part_nrows);
         let c_srcs: Vec<CSiftCompactLineageSrc> = srcs.iter().map(rust_src_to_c).collect();
         let sptr = pg_dup_slice(&c_srcs)?;

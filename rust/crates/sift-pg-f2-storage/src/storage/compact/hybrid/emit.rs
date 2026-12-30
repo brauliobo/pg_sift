@@ -168,17 +168,32 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
             let zones = if og.is_pass || og.zones.is_null() {
                 &[][..]
             } else {
-                opt_slice(og.zones.cast::<ZoneRaw>(), nc)
+                {
+                    let ptr: *const ZoneRaw = og.zones.cast();
+                    opt_slice(ptr, nc)
+                }
             };
             let (excs, rzs) = (
-                opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize),
-                opt_slice(og.rz.cast::<RangeZoneRaw>(), og.nrz.max(0) as usize),
+                {
+                    let ptr: *const ExcRaw = og.excs.cast();
+                    opt_slice(ptr, og.nexcs.max(0) as usize)
+                },
+                {
+                    let ptr: *const RangeZoneRaw = og.rz.cast();
+                    opt_slice(ptr, og.nrz.max(0) as usize)
+                },
             );
-            let tstrides = opt_slice(og.tstrides.cast::<TStrideRaw>(), og.ntstrides as usize);
+            let tstrides = {
+                let ptr: *const TStrideRaw = og.tstrides.cast();
+                opt_slice(ptr, og.ntstrides as usize)
+            };
             let vers = if og.vers.is_null() {
                 &[][..]
             } else {
-                opt_slice(og.vers.cast::<RowVerRaw>(), usize::from(og.gd.nrows))
+                {
+                    let ptr: *const RowVerRaw = og.vers.cast();
+                    opt_slice(ptr, usize::from(og.gd.nrows))
+                }
             };
             outs_meta.push(EmitOutGranMeta {
                 is_pass: og.is_pass,
@@ -426,7 +441,10 @@ unsafe fn splice_col_stats(
                 }
             } else {
                 let (zslice, gh) = (
-                    opt_slice(og.zones.cast::<ZoneRaw>(), nc),
+                    {
+                        let ptr: *const ZoneRaw = og.zones.cast();
+                        opt_slice(ptr, nc)
+                    },
                     opt_slice(og.rec.cast::<u8>(), 16 + (nc + 1) * 16),
                 );
                 for (c, z) in zslice.iter().enumerate() {

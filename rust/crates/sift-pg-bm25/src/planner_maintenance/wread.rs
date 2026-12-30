@@ -403,7 +403,10 @@ pub(crate) fn collect_docs_cb(
         let docs =
             wbuf_collect_page_docs(rslice, r.hs).map_err(|msg| SiftError::corrupt_index(msg))?;
         if !docs.is_empty() && !offsets.is_null() && !tids.is_null() {
-            let odst = opt_slice_mut(offsets.cast::<usize>(), docs.len());
+            let odst = {
+                let ptr: *mut usize = offsets.cast();
+                opt_slice_mut(ptr, docs.len())
+            };
             let tdst = opt_slice_mut(tids.cast::<[u16; 3]>(), docs.len());
             for (i, &(off, tid)) in docs.iter().enumerate() {
                 odst[i] = off;

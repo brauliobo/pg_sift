@@ -251,7 +251,10 @@ pub unsafe fn tier_refs_impl(
         tier_op_manifest_refs(&mut ro)?;
         let got_n = ro.n1.max(0) as usize;
         *n_out = ro.n1;
-        let slice = crate::guard::opt_slice(ro.p0.cast::<SiftTierPartRefC>(), got_n);
+        let slice = {
+            let ptr: *const SiftTierPartRefC = ro.p0.cast();
+            crate::guard::opt_slice(ptr, got_n)
+        };
         let cached = refs_cache_put(spc, db, rnum, ro.u1, slice);
         if !ro.p0.is_null() {
             sift_host_free(ro.p0);

@@ -128,10 +128,10 @@ impl<'a> ExecScopeSpecView<'a> {
     pub fn key_rel_groups(&self) -> &'a [CScopeKeyGroup] {
         // SAFETY: `SpecView` contract guarantees `key_rel_groups` has `nkey_rel_groups` valid entries.
         unsafe {
-            sift_pg_base::guard::opt_slice(
-                self.raw.key_rel_groups.cast::<CScopeKeyGroup>(),
-                self.raw.nkey_rel_groups.max(0) as usize,
-            )
+            {
+                let ptr: *const CScopeKeyGroup = self.raw.key_rel_groups.cast();
+                sift_pg_base::guard::opt_slice(ptr, self.raw.nkey_rel_groups.max(0) as usize)
+            }
         }
     }
 

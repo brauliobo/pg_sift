@@ -148,7 +148,10 @@ unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBa
                         if ty == TIMESTAMPTZOID || ty == TIMESTAMPOID {
                             cover_zone_update_minmax(
                                 opt_slice((*s).out.valid[i], nu.div_ceil(64)),
-                                opt_slice((*s).out.data[i].cast::<i64>(), nu),
+                                {
+                                    let ptr: *const i64 = (*s).out.data[i].cast();
+                                    opt_slice(ptr, nu)
+                                },
                                 nu,
                                 &mut lo,
                                 &mut hi,

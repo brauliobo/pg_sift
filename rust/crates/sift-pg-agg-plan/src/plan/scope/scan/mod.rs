@@ -240,7 +240,10 @@ pub fn scan_weigh_rows(
                 guard::opt_slice(mv.valid, (n_raw + 63) / 64)
             };
             let (na, mx) = if mv.r#type == SVEC_I64 {
-                let vals = guard::opt_slice(mv.data.cast::<i64>(), n_raw);
+                let vals = {
+                    let ptr: *const i64 = mv.data.cast();
+                    guard::opt_slice(ptr, n_raw)
+                };
                 weigh_rows_sorted(
                     sorted,
                     bsel.n_raw,
@@ -253,7 +256,10 @@ pub fn scan_weigh_rows(
                     a_mask,
                 )
             } else {
-                let vals = guard::opt_slice(mv.data.cast::<i32>(), n_raw);
+                let vals = {
+                    let ptr: *const i32 = mv.data.cast();
+                    guard::opt_slice(ptr, n_raw)
+                };
                 weigh_rows_sorted(
                     sorted,
                     bsel.n_raw,

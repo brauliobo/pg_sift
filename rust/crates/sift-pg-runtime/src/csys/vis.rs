@@ -120,7 +120,10 @@ pub unsafe fn sift_rs_vis_count(
             let words: &[u64] = if raw_ptr.is_null() {
                 &ZERO_WORDS[..n]
             } else {
-                sift_pg_base::guard::opt_slice(raw_ptr.cast::<u64>(), n)
+                {
+                    let ptr: *const u64 = raw_ptr.cast();
+                    sift_pg_base::guard::opt_slice(ptr, n)
+                }
             };
             gw += n as u64;
             if gw == nw {

@@ -235,14 +235,17 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
             && ((d.list_need_mask >> (d.cnt_slot as u32)) & 1) != 0;
         for i in 0..(dim.ngroups as usize) {
             let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
-            let keys = opt_slice(rec_ptr.cast::<i64>(), nk as usize);
+            let keys = {
+                let ptr: *const i64 = rec_ptr.cast();
+                opt_slice(ptr, nk as usize)
+            };
             let cnt = core::ptr::read_unaligned(
                 rec_ptr.add((nk as usize) * size_of::<i64>()).cast::<u64>(),
             );
-            let gm = opt_slice(
-                rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
-                usize::from(c.shape.nmeas),
-            );
+            let gm = {
+                let ptr: *const SiftScopeGroupMC = rec_ptr.add(gm_off).cast();
+                opt_slice(ptr, usize::from(c.shape.nmeas))
+            };
             let avg_m = &gm[avg_slot];
             let avg_sum_f = avg_m.val.sum_f;
             let cnt_sum = if need_cnt {
@@ -366,14 +369,17 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
         let mut nmatched = 0usize;
         for i in 0..(dim.ngroups as usize) {
             let rec_ptr = dim.groups.cast::<u8>().add(i * rec_size);
-            let keys = sift_pg_base::guard::opt_slice(rec_ptr.cast::<i64>(), enk as usize);
+            let keys = {
+                let ptr: *const i64 = rec_ptr.cast();
+                sift_pg_base::guard::opt_slice(ptr, enk as usize)
+            };
             let cnt = core::ptr::read_unaligned(
                 rec_ptr.add((enk as usize) * size_of::<i64>()).cast::<u64>(),
             );
-            let gm = sift_pg_base::guard::opt_slice(
-                rec_ptr.add(gm_off).cast::<SiftScopeGroupMC>(),
-                usize::from(c.shape.nmeas),
-            );
+            let gm = {
+                let ptr: *const SiftScopeGroupMC = rec_ptr.add(gm_off).cast();
+                sift_pg_base::guard::opt_slice(ptr, usize::from(c.shape.nmeas))
+            };
             if cnt == 0 || gm[avg_slot as usize].nn == 0 {
                 continue;
             }
@@ -463,7 +469,12 @@ pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
 }
 #[inline]
 unsafe fn splat_first<T: Copy>(data: *mut u8, count: usize) {
-    let sl = unsafe { sift_pg_base::guard::opt_slice_mut(data.cast::<T>(), count) };
+    let sl = unsafe {
+        {
+            let ptr: *mut T = data.cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, count)
+        }
+    };
     let v0 = sl[0];
     sl[1..].fill(v0);
 }

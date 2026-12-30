@@ -378,7 +378,10 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             &mut ng,
         );
         let lcb = sift_rs_slc_builder_new(
-            opt_slice(groups.as_ptr().cast::<CListCubeGroup>(), ng as usize),
+            {
+                let ptr: *const CListCubeGroup = groups.as_ptr().cast();
+                opt_slice(ptr, ng as usize)
+            },
             ng,
         );
         let cfg_init = &*scan.cfg.cast::<CScopeCfgFull>();

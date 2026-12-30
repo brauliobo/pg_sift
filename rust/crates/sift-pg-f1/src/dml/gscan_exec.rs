@@ -413,7 +413,10 @@ pub(crate) fn find_tid_rs(
                 continue;
             }
             let start = sift_rs_f1_gscan_block_start(
-                sift_pg_base::guard::opt_slice(u.tid.as_ptr().cast::<CItemPointer>(), u.n as usize),
+                {
+                    let ptr: *const CItemPointer = u.tid.as_ptr().cast();
+                    sift_pg_base::guard::opt_slice(ptr, u.n as usize)
+                },
                 u.n,
                 vb,
             );
@@ -709,7 +712,10 @@ pub(crate) fn gscan_block_rs(
         for k in 0..gs.cu.len() {
             let n = gs.cu[k].n as usize;
             let first = sift_rs_f1_gscan_block_start(
-                sift_pg_base::guard::opt_slice(gs.cu[k].tid.as_ptr().cast::<CItemPointer>(), n),
+                {
+                    let ptr: *const CItemPointer = gs.cu[k].tid.as_ptr().cast();
+                    sift_pg_base::guard::opt_slice(ptr, n)
+                },
                 n as u32,
                 vblock,
             ) as usize;

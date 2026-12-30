@@ -294,19 +294,27 @@ unsafe fn stream_emit_trampoline(
         }
         let bridge = &mut *arg.cast::<ChunkCbBridge<'_, '_>>();
         let chunk = if part == RES_PART_RETRY {
-            let words =
-                crate::guard::opt_slice(data.cast::<u64>(), (nrec as usize) * SIFT_VK_RETRY_WORDS);
+            let words = {
+                let ptr: *const u64 = data.cast();
+                crate::guard::opt_slice(ptr, (nrec as usize) * SIFT_VK_RETRY_WORDS)
+            };
             GpuChunkData::Retry {
                 words,
                 ngran: nrec,
                 first_rec,
             }
         } else if part == RES_PART_CAND {
-            let words = crate::guard::opt_slice(data.cast::<i64>(), (nrec as usize) * 2);
+            let words = {
+                let ptr: *const i64 = data.cast();
+                crate::guard::opt_slice(ptr, (nrec as usize) * 2)
+            };
             GpuChunkData::Cand { words, ncand: nrec }
         } else if part == RES_PART_ACC {
             let nw = (nrec as usize) * (rec_words as usize);
-            let words = crate::guard::opt_slice(data.cast::<i64>(), nw);
+            let words = {
+                let ptr: *const i64 = data.cast();
+                crate::guard::opt_slice(ptr, nw)
+            };
             GpuChunkData::Acc {
                 words,
                 ngroups: nrec,

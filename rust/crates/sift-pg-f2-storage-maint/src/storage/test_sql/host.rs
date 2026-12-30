@@ -207,7 +207,12 @@ pub fn arg_array_copy<T: Copy>(
     if n == 0 || c.elements.is_null() {
         return Ok((Vec::new(), c.has_nulls));
     }
-    let s = unsafe { sift_pg_base::guard::opt_slice(c.elements.cast::<T>(), n) };
+    let s = unsafe {
+        {
+            let ptr: *const T = c.elements.cast();
+            sift_pg_base::guard::opt_slice(ptr, n)
+        }
+    };
     Ok((s.to_vec(), c.has_nulls))
 }
 pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>, SiftError> {
@@ -216,7 +221,12 @@ pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>
     if n == 0 || c.elements.is_null() {
         return Ok(Vec::new());
     }
-    let ds = unsafe { sift_pg_base::guard::opt_slice(c.elements.cast::<u64>(), n) };
+    let ds = unsafe {
+        {
+            let ptr: *const u64 = c.elements.cast();
+            sift_pg_base::guard::opt_slice(ptr, n)
+        }
+    };
     let mut out = Vec::with_capacity(n);
     for &d in ds {
         let mut sc = sift_pg_base::req!(requests::CString; datum: d);

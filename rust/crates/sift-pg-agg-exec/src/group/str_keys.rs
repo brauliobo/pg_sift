@@ -49,8 +49,14 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
             (
                 &mut *c,
                 kv,
-                crate::guard::opt_slice(g_base.add(1472).cast::<u16>(), n_u),
-                crate::guard::opt_slice_mut(g_base.add(5584).cast::<u64>(), n_u),
+                {
+                    let ptr: *const u16 = g_base.add(1472).cast();
+                    crate::guard::opt_slice(ptr, n_u)
+                },
+                {
+                    let ptr: *mut u64 = g_base.add(5584).cast();
+                    crate::guard::opt_slice_mut(ptr, n_u)
+                },
             )
         };
         let max_row = sel

@@ -496,8 +496,14 @@ pub(crate) unsafe fn two_preagg_scale_accs(
                 v1: ac[j].v1,
             });
         }
-        let descs_init = sift_pg_base::guard::opt_slice(descs.as_ptr().cast::<TwoAggDesc>(), na);
-        let tvec_init = sift_pg_base::guard::opt_slice_mut(tvec.as_mut_ptr().cast::<TwoAcc>(), na);
+        let descs_init = {
+            let ptr: *const TwoAggDesc = descs.as_ptr().cast();
+            sift_pg_base::guard::opt_slice(ptr, na)
+        };
+        let tvec_init = {
+            let ptr: *mut TwoAcc = tvec.as_mut_ptr().cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, na)
+        };
         if !scale_two_accs(descs_init, tvec_init, exact_float, mult) {
             sift_f2pg_two_err_op(1, ptr::null(), err);
             return;
@@ -808,8 +814,14 @@ fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoF
         let aok_s = opt_slice(f.acc_ok, nc);
         let kok_s = opt_slice(f.key_ok, nc);
         let kval_s = opt_slice(f.key_valid, nc);
-        let keys_s = opt_slice(f.keys.cast::<RawTwoKey>(), nc * nk);
-        let accs_s = opt_slice(f.acc.cast::<RawAggAcc>(), nc * na);
+        let keys_s = {
+            let ptr: *const RawTwoKey = f.keys.cast();
+            opt_slice(ptr, nc * nk)
+        };
+        let accs_s = {
+            let ptr: *const RawAggAcc = f.acc.cast();
+            opt_slice(ptr, nc * na)
+        };
         let all_ok = sel_s.iter().all(|&c| {
             let cu = c as usize;
             cu < nc && pass_s[cu] && aok_s[cu] && (nk == 0 || kok_s[cu])
@@ -872,8 +884,10 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         for j in 0..na_descs {
             descs_buf[j].write(two_agg_desc_at(ctx, Some(&f.bind), j));
         }
-        let descs =
-            sift_pg_base::guard::opt_slice(descs_buf.as_ptr().cast::<TwoAggDesc>(), na_descs);
+        let descs = {
+            let ptr: *const TwoAggDesc = descs_buf.as_ptr().cast();
+            sift_pg_base::guard::opt_slice(ptr, na_descs)
+        };
         for &c in sift_pg_base::guard::opt_slice(f.sel, f.nsel as usize) {
             let grp_p = pag_group(cd, f.gran.cells, c);
             let grp = &*grp_p;

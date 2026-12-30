@@ -36,11 +36,20 @@ pub unsafe fn scan_batch(
             let v = &*kv_ptrs[k];
             let valid = (!v.valid.is_null()).then(|| crate::guard::opt_slice(v.valid, nwords));
             let data = if ktyps[k] == FLOAT8OID {
-                TopnColData::F64(crate::guard::opt_slice(v.data.cast::<f64>(), nu))
+                TopnColData::F64({
+                    let ptr: *const f64 = v.data.cast();
+                    crate::guard::opt_slice(ptr, nu)
+                })
             } else if v.r#type == VEC_I32 {
-                TopnColData::I32(crate::guard::opt_slice(v.data.cast::<i32>(), nu))
+                TopnColData::I32({
+                    let ptr: *const i32 = v.data.cast();
+                    crate::guard::opt_slice(ptr, nu)
+                })
             } else {
-                TopnColData::I64(crate::guard::opt_slice(v.data.cast::<i64>(), nu))
+                TopnColData::I64({
+                    let ptr: *const i64 = v.data.cast();
+                    crate::guard::opt_slice(ptr, nu)
+                })
             };
             cols.push(TopnColView {
                 all_valid: v.all_valid,

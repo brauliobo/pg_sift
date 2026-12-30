@@ -313,8 +313,16 @@ pub(crate) fn find_segment_rs(
             let h = p.add(SIFT_PAGE_DATA_OFFSET);
             let nextents =
                 (ptr::read_unaligned(h.add(128).cast::<u32>()) as usize).min(SIFT_MAX_EXTENTS);
-            let exts =
-                sift_pg_base::guard::opt_slice(h.add(132).cast::<CSiftExtent>(), nextents).to_vec();
+            let exts: Vec<CSiftExtent> = sift_pg_base::guard::opt_slice(
+                h.add(132).cast::<u8>(),
+                nextents.saturating_mul(size_of::<CSiftExtent>()),
+            )
+            .chunks_exact(8)
+            .map(|c| CSiftExtent {
+                start: u32::from_le_bytes([c[0], c[1], c[2], c[3]]),
+                nblocks: u32::from_le_bytes([c[4], c[5], c[6], c[7]]),
+            })
+            .collect();
             TestSegRs {
                 generation,
                 header: s.header_blk,

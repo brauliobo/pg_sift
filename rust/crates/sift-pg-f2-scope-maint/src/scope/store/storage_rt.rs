@@ -136,10 +136,10 @@ unsafe fn refs_extents(
                 sift_rs_f2b_scope_part_blocks(rel, rp, kp, keep.is_none(), &mut nb, &mut e),
             ))?;
             if nb > 0 {
-                out.extend_from_slice(sift_pg_base::guard::opt_slice(
-                    e.cast::<CSiftExtent>(),
-                    nb.max(0) as usize,
-                ));
+                out.extend_from_slice({
+                    let ptr: *const CSiftExtent = e.cast();
+                    sift_pg_base::guard::opt_slice(ptr, nb.max(0) as usize)
+                });
             }
             if !e.is_null() {
                 sift_host_free(e);
@@ -226,10 +226,10 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
                 let (mut e, mut nb) = (ptr::null_mut(), 0i32);
                 sift_rs_f2b_scope_part_blocks(rel, op, np_p, false, &mut nb, &mut e)?;
                 if nb > 0 {
-                    release.extend_from_slice(sift_pg_base::guard::opt_slice(
-                        e.cast::<CSiftExtent>(),
-                        nb.max(0) as usize,
-                    ));
+                    release.extend_from_slice({
+                        let ptr: *const CSiftExtent = e.cast();
+                        sift_pg_base::guard::opt_slice(ptr, nb.max(0) as usize)
+                    });
                 }
                 if !e.is_null() {
                     sift_host_free(e);

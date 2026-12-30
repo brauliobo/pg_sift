@@ -56,7 +56,10 @@ pub(crate) unsafe fn write_pod_and_tail<'a, H, T>(
 ) -> &'a mut [T] {
     unsafe {
         sift_pg_base::guard::copy_opt(core::ptr::from_ref(hdr).cast::<u8>(), buf, size_of::<H>());
-        sift_pg_base::guard::opt_slice_mut(buf.add(size_of::<H>()).cast::<T>(), count)
+        {
+            let ptr: *mut T = buf.add(size_of::<H>()).cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, count)
+        }
     }
 }
 #[inline]

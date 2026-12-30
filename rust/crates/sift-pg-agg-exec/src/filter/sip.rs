@@ -302,13 +302,19 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
                 return record_rows(st_opt, rows_in, rows_in);
             }
             let left = if kv.r#type == SVEC_STRVIEW {
-                let svs = opt_slice(kv.data.cast::<CSiftStrView>(), n);
+                let svs = {
+                    let ptr: *const CSiftStrView = kv.data.cast();
+                    opt_slice(ptr, n)
+                };
                 sip_filter_bits(mask, n, |r| {
                     let h = hash1(hash_lenpfx(svs[r].as_bytes()));
                     sbbf_probe_words(blocks, f.n_blocks, h)
                 })
             } else {
-                let datums = opt_slice(kv.data.cast::<usize>(), n);
+                let datums = {
+                    let ptr: *const usize = kv.data.cast();
+                    opt_slice(ptr, n)
+                };
                 sip_filter_bits(mask, n, |r| {
                     let uuid_ptr = datums[r] as *const u8;
                     let h = hash_bytes(opt_slice(uuid_ptr, UUID_LEN));
@@ -321,7 +327,10 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
         let max_key = f.max_key.load(Ordering::Relaxed);
         let exact = &f.exact_keys[..usize::from(f.n_exact)];
         let left = if kv.r#type == SVEC_I32 {
-            let xs = opt_slice(kv.data.cast::<i32>(), n);
+            let xs = {
+                let ptr: *const i32 = kv.data.cast();
+                opt_slice(ptr, n)
+            };
             sip_probe_ints_mask(
                 flags,
                 min_key,
@@ -334,7 +343,10 @@ pub unsafe extern "C" fn sift_sip_probe_vec(
                 |r| i64::from(xs[r]),
             )
         } else {
-            let xs = opt_slice(kv.data.cast::<i64>(), n);
+            let xs = {
+                let ptr: *const i64 = kv.data.cast();
+                opt_slice(ptr, n)
+            };
             sip_probe_ints_mask(
                 flags,
                 min_key,

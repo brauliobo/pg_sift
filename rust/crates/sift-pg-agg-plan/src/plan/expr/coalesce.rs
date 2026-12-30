@@ -96,8 +96,14 @@ unsafe fn scatter_vec<S: Copy, D>(
 ) {
     let (s, d) = unsafe {
         (
-            opt_slice(v.data.cast::<S>(), need),
-            opt_slice_mut(out_data.cast::<D>(), need),
+            {
+                let ptr: *const S = v.data.cast();
+                opt_slice(ptr, need)
+            },
+            {
+                let ptr: *mut D = out_data.cast();
+                opt_slice_mut(ptr, need)
+            },
         )
     };
     scatter_masked_slice(s, d, base_r, take, conv);

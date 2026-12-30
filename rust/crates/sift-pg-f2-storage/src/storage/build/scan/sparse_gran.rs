@@ -148,8 +148,10 @@ pub(crate) unsafe fn scan_run_granule_impl(
                     ..Default::default()
                 };
                 pg_op(44, &mut sop)?;
-                let strides =
-                    crate::guard::opt_slice(sop.p0.cast::<CTimeStride>(), sop.n.max(0) as usize);
+                let strides = {
+                    let ptr: *const CTimeStride = sop.p0.cast();
+                    crate::guard::opt_slice(ptr, sop.n.max(0) as usize)
+                };
                 let pairs: Vec<(i64, i64)> = strides
                     .iter()
                     .map(|st| (st.time_min, st.time_max))

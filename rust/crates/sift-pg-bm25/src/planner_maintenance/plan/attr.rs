@@ -54,7 +54,12 @@ pub(crate) fn scan_include_col(
     }
     let nkey = idx.nkeys as usize;
     let ncols = idx.columns as usize;
-    let keys = unsafe { opt_slice(idx.keys.cast::<i32>(), ncols) };
+    let keys = unsafe {
+        {
+            let ptr: *const i32 = idx.keys.cast();
+            opt_slice(ptr, ncols)
+        }
+    };
     let end = ncols.min(nkey + SIFT_ATTR_MAXCOLS);
     for (j, &k) in keys[nkey..end].iter().enumerate() {
         if k == varattno {

@@ -96,9 +96,18 @@ unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
         ] {
             sift_f2s3_tail_mcxt_alloc_in_try(cx.cast(), sz, zero, dst)?;
         }
-        let gd = opt_slice(gdir.cast::<GranuleDescC>(), ng as usize);
-        let slots = sift_pg_base::guard::opt_slice_mut(sl_p.cast::<GranSlotC>(), ng as usize);
-        let tree = sift_pg_base::guard::opt_slice_mut(mx_p.cast::<u64>(), (leaves as usize) * 2);
+        let gd = {
+            let ptr: *const GranuleDescC = gdir.cast();
+            opt_slice(ptr, ng as usize)
+        };
+        let slots = {
+            let ptr: *mut GranSlotC = sl_p.cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, ng as usize)
+        };
+        let tree = {
+            let ptr: *mut u64 = mx_p.cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, (leaves as usize) * 2)
+        };
         build_gran_interval_from_gdir(gd, slots, tree, leaves);
         let ix = ix_p.cast::<CGranIntervalIdx>();
         {
@@ -235,7 +244,10 @@ unsafe fn visit_desc(
                     sift_f2s3_loc_hash_find_try(rel, pin, lo, &mut hits_ptr, &mut nhits)?;
                     let nh = usize::try_from(nhits).unwrap_or(0);
                     let hits = opt_slice(hits_ptr, nh);
-                    let gd = opt_slice(gdir.cast::<GranuleDescC>(), ng as usize);
+                    let gd = {
+                        let ptr: *const GranuleDescC = gdir.cast();
+                        opt_slice(ptr, ng as usize)
+                    };
                     let mut out = vec![0u32; nh];
                     let ok_n = validate_dedup_hash_hits_gdir(hits, gd, &mut out);
                     let mut packed_taken = false;

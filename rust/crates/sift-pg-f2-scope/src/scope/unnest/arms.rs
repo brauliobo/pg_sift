@@ -256,8 +256,10 @@ unsafe fn union_arm(
             m.group[g] = gi;
             m.child[g] = ch;
         }
-        let upreds =
-            crate::guard::opt_slice(u.ps.pred.cast::<SiftColPred>(), u.ps.npred.max(0) as usize);
+        let upreds = {
+            let ptr: *const SiftColPred = u.ps.pred.cast();
+            crate::guard::opt_slice(ptr, u.ps.npred.max(0) as usize)
+        };
         sh.preds
             .retain(|sp| upreds.iter().any(|up| same_pred(sch, sp, up)));
         let uzones = crate::guard::opt_slice(u.ps.zones, u.ps.nzones.max(0) as usize);
@@ -331,7 +333,10 @@ pub unsafe fn sift_rs_agg_unnest_run_arms(
 ) -> SiftStatus {
     unsafe {
         let n = (*cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
-        let arms_sl = sift_pg_base::guard::opt_slice(arms.cast::<CSiftAggScanArm>(), n);
+        let arms_sl = {
+            let ptr: *const CSiftAggScanArm = arms.cast();
+            sift_pg_base::guard::opt_slice(ptr, n)
+        };
         let u_raw = u_pg_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
@@ -409,9 +414,11 @@ pub unsafe fn sift_rs_agg_unnest_run_arms(
             xtest_open_inner(ui);
             crate::try_status!(crate::status_of(err, u_pg_map_begin(ui, &mut maps[i])));
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {
-                sh.preds =
-                    crate::guard::opt_slice(ui.ps.pred.cast::<SiftColPred>(), ui.ps.npred as usize)
-                        .to_vec();
+                sh.preds = {
+                    let ptr: *const SiftColPred = ui.ps.pred.cast();
+                    crate::guard::opt_slice(ptr, ui.ps.npred as usize)
+                }
+                .to_vec();
             }
             if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
                 sh.zones = crate::guard::opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();

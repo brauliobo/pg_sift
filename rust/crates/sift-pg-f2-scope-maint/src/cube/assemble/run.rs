@@ -345,8 +345,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             pool_inline,
             &mut fast_done,
         )?;
-        let old_bloated = !fast_done
-            && crate::cube::assemble_em::try_patch::try_patch_old_bloated(oldr)?;
+        let old_bloated =
+            !fast_done && crate::cube::assemble_em::try_patch::try_patch_old_bloated(oldr)?;
         if !fast_done && !old_bloated {
             sift_rs_f2a_refresh_try_patch(
                 job,

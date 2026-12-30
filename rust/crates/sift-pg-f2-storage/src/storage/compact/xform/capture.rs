@@ -480,7 +480,10 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
                 if !og.has_col_lineage || og.out_col_digests.is_null() {
                     continue;
                 }
-                let digs = opt_slice(og.out_col_digests.cast::<SiftTransformColDigest>(), nc);
+                let digs = {
+                    let ptr: *const SiftTransformColDigest = og.out_col_digests.cast();
+                    opt_slice(ptr, nc)
+                };
                 col_lins.push(DraftColLineageInput {
                     src_part: u32::from(og.src_part),
                     src_g: og.src_g,

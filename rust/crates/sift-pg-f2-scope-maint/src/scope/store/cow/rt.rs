@@ -148,8 +148,10 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
         Phase::ScopeCowRead.visit();
         let r = &mut *r_ptr;
         let dir = &*r.cow;
-        let spans =
-            sift_pg_base::guard::opt_slice(r.cow.add(1).cast::<CScopeCowSpan>(), dir.n as usize);
+        let spans = {
+            let ptr: *const CScopeCowSpan = r.cow.add(1).cast();
+            sift_pg_base::guard::opt_slice(ptr, dir.n as usize)
+        };
         if !range_within(off, len, dir.len) {
             let part_gen = (*r.part.cast::<PartHdrPrefix>()).part_gen;
             return sift_pg_seg_corrupt(
@@ -586,17 +588,17 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     unsafe {
         if !d1.is_null() {
             let n1 = (*d1).n as usize;
-            all_spans.extend_from_slice(sift_pg_base::guard::opt_slice(
-                d1.add(1).cast::<CScopeCowSpan>(),
-                n1,
-            ));
+            all_spans.extend_from_slice({
+                let ptr: *const CScopeCowSpan = d1.add(1).cast();
+                sift_pg_base::guard::opt_slice(ptr, n1)
+            });
         }
         if !d2.is_null() {
             let n2 = (*d2).n as usize;
-            all_spans.extend_from_slice(sift_pg_base::guard::opt_slice(
-                d2.add(1).cast::<CScopeCowSpan>(),
-                n2,
-            ));
+            all_spans.extend_from_slice({
+                let ptr: *const CScopeCowSpan = d2.add(1).cast();
+                sift_pg_base::guard::opt_slice(ptr, n2)
+            });
         }
         sift_host::sort::sort_unstable_by_key(&mut all_spans[..], |s| s.part_gen);
         let mut last_gen = 0u64;

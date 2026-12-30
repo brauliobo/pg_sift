@@ -110,10 +110,10 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_ctx(
         *ch = sc.changed;
         *nch = sc.nchanged;
         if !p.key_edits.is_null() && p.nkey_edits > 0 {
-            let edits = sift_pg_base::guard::opt_slice(
-                p.key_edits.cast::<SiftScopeDirtyC>(),
-                p.nkey_edits as usize,
-            );
+            let edits = {
+                let ptr: *const SiftScopeDirtyC = p.key_edits.cast();
+                sift_pg_base::guard::opt_slice(ptr, p.nkey_edits as usize)
+            };
             if let Ok(idx) = edits.binary_search_by_key(&key, |e| e.key) {
                 *ch = edits[idx].members;
                 *nch = edits[idx].nmembers;

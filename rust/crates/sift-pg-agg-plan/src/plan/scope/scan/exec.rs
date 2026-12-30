@@ -544,7 +544,11 @@ pub fn scan_run_groups(
                 st.gcx as usize as *mut PgNode,
                 (keys_in.len().max(1) * 8) as u64,
             )?;
-            crate::guard::opt_slice_mut(kb.cast::<u64>(), keys_in.len()).copy_from_slice(keys_in);
+            {
+                let ptr: *mut u64 = kb.cast();
+                crate::guard::opt_slice_mut(ptr, keys_in.len())
+            }
+            .copy_from_slice(keys_in);
             st.scope_keys = kb.cast();
             st.groups = exec::context_zero(
                 st.gcx as usize as *mut PgNode,

@@ -160,25 +160,30 @@ pub unsafe fn sift_rs_vcal_extract(
         let nw = vec_word_count(count as u16);
         let res = if is_date {
             let mut in_dt = [0i32; VEC_LEN];
-            in_dt[..count].copy_from_slice(crate::guard::opt_slice(a.cast::<i32>(), count));
+            let src: *const i32 = a.cast();
+            in_dt[..count].copy_from_slice(crate::guard::opt_slice(src, count));
             vcal_extract_date(&in_dt[..count], count as u16, fld)
         } else {
             let mut in_ts = [0i64; VEC_LEN];
-            in_ts[..count].copy_from_slice(crate::guard::opt_slice(a.cast::<i64>(), count));
+            let src: *const i64 = a.cast();
+            in_ts[..count].copy_from_slice(crate::guard::opt_slice(src, count));
             let mask = load_mask(chk, count as u16);
             let zone = build_zone(zone_from, zone_off, zone_n);
             vcal_extract_ts(&in_ts[..count], count as u16, fld, zone.as_ref(), &mask)
         };
         match res {
             sift_agg_vexpr::cal::ExtractOutput::I64 { vals, null_special } => {
-                let dst = sift_pg_base::guard::opt_slice_mut(out.cast::<i64>(), count);
+                let out_ptr: *mut i64 = out.cast();
+                let dst = sift_pg_base::guard::opt_slice_mut(out_ptr, count);
                 dst.copy_from_slice(&vals[..dst.len()]);
                 let sp_dst = sift_pg_base::guard::opt_slice_mut(special, nw);
                 sp_dst.copy_from_slice(&null_special.words[..sp_dst.len()]);
             }
             sift_agg_vexpr::cal::ExtractOutput::I128 { vals, null_special } => {
-                let dst = sift_pg_base::guard::opt_slice_mut(out.cast::<i128>(), count);
-                dst.copy_from_slice(&vals[..dst.len()]);
+                let dst_bytes = sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), count * 16);
+                for (chunk, &v) in dst_bytes.chunks_exact_mut(16).zip(vals.iter()) {
+                    chunk.copy_from_slice(&v.to_le_bytes());
+                }
                 let sp_dst = sift_pg_base::guard::opt_slice_mut(special, nw);
                 sp_dst.copy_from_slice(&null_special.words[..sp_dst.len()]);
             }

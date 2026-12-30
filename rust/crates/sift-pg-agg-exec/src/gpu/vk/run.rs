@@ -316,7 +316,12 @@ pub struct RunCtx<'a> {
 }
 fn write_init(rc: &mut RunCtx<'_>) {
     let total = SIFT_VK_RES_ACC_OFF as usize + rc.plan.acc_words as usize;
-    let w = unsafe { crate::guard::opt_slice_mut(rc.vk.rinit.map.cast::<i64>(), total) };
+    let w = unsafe {
+        {
+            let ptr: *mut i64 = rc.vk.rinit.map.cast();
+            crate::guard::opt_slice_mut(ptr, total)
+        }
+    };
     w.fill(0);
     w[SIFT_VK_RES_ERR] = i64::MAX;
     if rc.job.mode != SIFT_VK_UNGROUPED && rc.job.mode != SIFT_VK_DENSE {

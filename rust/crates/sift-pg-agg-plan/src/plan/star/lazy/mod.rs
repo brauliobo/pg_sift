@@ -248,7 +248,12 @@ fn match_ix(
     if sq.is_null() {
         return Ok(false);
     }
-    let indkey = unsafe { opt_slice(hdr.1.cast::<i16>(), nka.max(0) as usize) };
+    let indkey = unsafe {
+        {
+            let ptr: *const i16 = hdr.1.cast();
+            opt_slice(ptr, nka.max(0) as usize)
+        }
+    };
     let (mut ixe, mut eidx, mut le) = (ptr::null_mut::<PgList>(), 0i64, false);
     let mut c = 0i32;
     while (c as usize) < STAR_MAX_KEYS && c + 1 + nk <= nka {
@@ -312,9 +317,18 @@ fn tb_dir(
     }
     let (ik, io_s, ic) = unsafe {
         (
-            opt_slice(hdr.1.cast::<i16>().add(off), n),
-            opt_slice(hdr.2.cast::<i16>().add(off), n),
-            opt_slice(hdr.3.cast::<u32>().add(off), n),
+            {
+                let ptr = hdr.1.cast::<i16>().add(off);
+                opt_slice(ptr, n)
+            },
+            {
+                let ptr = hdr.2.cast::<i16>().add(off);
+                opt_slice(ptr, n)
+            },
+            {
+                let ptr = hdr.3.cast::<u32>().add(off);
+                opt_slice(ptr, n)
+            },
         )
     };
     Ok(index_matches_tiebreak(
@@ -442,8 +456,16 @@ fn pick_ix(
         )?
     {
         unsafe {
-            opt_slice_mut(arrs[1].cast::<i16>(), STAR_MAX_KEYS).copy_from_slice(&ic);
-            opt_slice_mut(arrs[2].cast::<u32>(), STAR_MAX_KEYS).copy_from_slice(&eq);
+            {
+                let ptr: *mut i16 = arrs[1].cast();
+                opt_slice_mut(ptr, STAR_MAX_KEYS)
+            }
+            .copy_from_slice(&ic);
+            {
+                let ptr: *mut u32 = arrs[2].cast();
+                opt_slice_mut(ptr, STAR_MAX_KEYS)
+            }
+            .copy_from_slice(&eq);
         }
         let md = if wtb {
             tb_dir(pix, spec.nconst, spec)?

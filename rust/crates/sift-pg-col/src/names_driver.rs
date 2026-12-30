@@ -201,7 +201,11 @@ fn follow_column(heapoid: u32, attno: i16, ch: &SiftNameChange) -> Result<(), Si
                 .map(|()| (oids, count))
         }?;
         let colam = crate::am::tramps::sift_col_am_oid();
-        let indexes = crate::guard::opt_slice(oids.cast::<u32>(), count.max(0) as usize).to_vec();
+        let indexes = {
+            let ptr: *const u32 = oids.cast();
+            crate::guard::opt_slice(ptr, count.max(0) as usize)
+        }
+        .to_vec();
         let mut derived: Vec<(u32, u32, u32)> = Vec::new();
         for &indexoid in &indexes {
             let (_, am_b0) = derived_am(indexoid)?;

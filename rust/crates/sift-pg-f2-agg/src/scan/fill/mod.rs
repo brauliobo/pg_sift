@@ -301,7 +301,10 @@ unsafe fn fill_col_impl(
                     let buf = ensure_col_buf(s, c, &mut *err);
                     return_on_error!(err);
                     cr.vec.data = buf.cast();
-                    let out = opt_slice_mut(buf.cast::<CSiftStrView>(), n);
+                    let out = {
+                        let ptr: *mut CSiftStrView = buf.cast();
+                        opt_slice_mut(ptr, n)
+                    };
                     if cv.kind == SIFT_CELL_INT {
                         let iv = opt_slice(cv.i.add(off), n);
                         for (dst, &val) in out.iter_mut().zip(iv.iter()) {
@@ -366,7 +369,10 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
             } else {
                 Some(opt_slice(cv.tag.add(off), n))
             };
-            let out = opt_slice_mut(c.vec.data.cast::<i64>(), n);
+            let out = {
+                let ptr: *mut i64 = c.vec.data.cast();
+                opt_slice_mut(ptr, n)
+            };
             fill_key_presence_i64(keyp, isnull, tag, SIFT_COLTAG_NONE, out);
             c.vec.r#type = SVEC_I64;
             c.vec.valid = ptr::null_mut();
@@ -379,7 +385,10 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
         }
         let nw = n.div_ceil(64).min(VEC_WORDS);
         c.valid[..nw].fill(0);
-        let out = opt_slice_mut(c.vec.data.cast::<CSiftStrView>(), n);
+        let out = {
+            let ptr: *mut CSiftStrView = c.vec.data.cast();
+            opt_slice_mut(ptr, n)
+        };
         let isnull = opt_slice(cv.isnull.add(off), n);
         let mut all = true;
         for i in 0..n {
@@ -649,10 +658,10 @@ pub(crate) unsafe fn fill_one_col_impl(
             let buf = ensure_col_buf(s, c, &mut *err);
             return_on_error!(err);
             cr.vec.data = buf.cast();
-            widen_scores_f32_to_f64(
-                opt_slice(score.add(offu), nu),
-                opt_slice_mut(buf.cast::<f64>(), nu),
-            );
+            widen_scores_f32_to_f64(opt_slice(score.add(offu), nu), {
+                let ptr: *mut f64 = buf.cast();
+                opt_slice_mut(ptr, nu)
+            });
             cr.vec.r#type = SVEC_F64;
             cr.vec.valid = ptr::null_mut();
             cr.vec.nan = ptr::null_mut();

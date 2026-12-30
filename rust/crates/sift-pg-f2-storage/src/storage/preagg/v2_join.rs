@@ -398,10 +398,14 @@ pub unsafe fn sift_rs_preagg_v2_join(
                     flags |= hdr.flags;
                     for k in 0..usize::from(h0.ncubes) {
                         let gdo = cd[k].gran_dir_off as usize;
-                        let pf = sift_pg_base::guard::opt_slice(
-                            sec_s.as_ptr().add(gdo).cast::<u32>(),
-                            (hdr.ngranules as usize) + 1,
-                        );
+                        let pf_len = (hdr.ngranules as usize) + 1;
+                        let pf_end = gdo
+                            .saturating_add(pf_len.saturating_mul(4))
+                            .min(sec_s.len());
+                        let pf: Vec<u32> = sec_s[gdo.min(pf_end)..pf_end]
+                            .chunks_exact(4)
+                            .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                            .collect();
                         let sk_n = usize::from(cd[k].nsketches);
                         let sk_bytes = sk_n * size_of::<SiftPreaggSketchSpec>();
                         let sk_off = (cd[k].cells_off as usize) - sk_bytes;
@@ -419,7 +423,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                         {
                             return Ok(false);
                         }
-                        check_granule_dir_impl(&cd[k], layout, pf, hdr.ngranules, slen)?;
+                        check_granule_dir_impl(&cd[k], layout, &pf, hdr.ngranules, slen)?;
                         cube[k].flags |= cd[k].flags;
                     }
                     for g in 0..hdr.ngranules {

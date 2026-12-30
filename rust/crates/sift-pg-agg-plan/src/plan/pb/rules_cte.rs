@@ -356,7 +356,10 @@ pub(super) fn const_key_groupings_rs(
         let nkeys = sp.keys as i32;
         let nsets = sp.sets_count as usize;
         let masks = if nsets > 0 {
-            crate::guard::opt_slice(sp.sets.cast::<u32>(), nsets)
+            {
+                let ptr: *const u32 = sp.sets.cast();
+                crate::guard::opt_slice(ptr, nsets)
+            }
         } else {
             &[]
         };

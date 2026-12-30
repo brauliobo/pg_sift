@@ -426,10 +426,16 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
             11 => {
                 let n = a.n.max(0) as usize;
                 if a.b0 {
-                    let sl = crate::guard::opt_slice(a.p0.cast::<u64>(), n.div_ceil(64));
+                    let sl = {
+                        let ptr: *const u64 = a.p0.cast();
+                        crate::guard::opt_slice(ptr, n.div_ceil(64))
+                    };
                     a.b1 = scan_mask_empty(sl, n);
                 } else {
-                    let dst = crate::guard::opt_slice_mut(a.p1.cast::<u64>(), n.div_ceil(64));
+                    let dst = {
+                        let ptr: *mut u64 = a.p1.cast();
+                        crate::guard::opt_slice_mut(ptr, n.div_ceil(64))
+                    };
                     scan_mask_intersect(a.p0.cast(), dst, n);
                 }
             }
@@ -526,7 +532,12 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     if np == 0 {
         return Ok(());
     }
-    let pages = unsafe { crate::guard::opt_slice(a.p0.cast::<u64>(), np) };
+    let pages = unsafe {
+        {
+            let ptr: *const u64 = a.p0.cast();
+            crate::guard::opt_slice(ptr, np)
+        }
+    };
     let mut reqs = Vec::with_capacity(np);
     for &p in pages {
         let blk = unsafe { crate::f2::storage::part::base::read::sift_part_page_block(a.part, p) };

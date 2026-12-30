@@ -692,7 +692,10 @@ pub fn sift_agg_found_open(
             let (ks, kps, po) = (
                 opt_slice(found.changed.keys, ch_n),
                 opt_slice(found.changed.kept, ch_n),
-                opt_slice_mut(probe.cast::<i64>(), alloc_n),
+                {
+                    let ptr: *mut i64 = probe.cast();
+                    opt_slice_mut(ptr, alloc_n)
+                },
             );
             found_collect_probes(ks, kps, po).unwrap_or(0)
         };

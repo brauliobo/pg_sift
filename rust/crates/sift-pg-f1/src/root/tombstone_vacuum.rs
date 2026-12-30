@@ -229,8 +229,10 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                     if r_en.p1.is_null() {
                         break;
                     }
-                    let arr =
-                        crate::guard::opt_slice(r_en.p1.cast::<SiftTombC>(), r_en.u32s_0 as usize);
+                    let arr = {
+                        let ptr: *const SiftTombC = r_en.p1.cast();
+                        crate::guard::opt_slice(ptr, r_en.u32s_0 as usize)
+                    };
                     for item in arr {
                         if d.changed != 0 {
                             break;

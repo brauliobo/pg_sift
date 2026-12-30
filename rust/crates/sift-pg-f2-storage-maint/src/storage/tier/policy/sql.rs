@@ -541,7 +541,10 @@ pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_abi::handles::Re
         let mut all = CTierPgOp::default();
         tier_op(3, &mut all)?;
         let rows = unsafe {
-            crate::guard::opt_slice(all.p0.cast::<CSiftTierPolicyRow>(), all.n0.max(0) as usize)
+            {
+                let ptr: *const CSiftTierPolicyRow = all.p0.cast();
+                crate::guard::opt_slice(ptr, all.n0.max(0) as usize)
+            }
         };
         for row in rows {
             if !may_read_policy(row.relid) {
@@ -575,7 +578,10 @@ pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_abi::handles::Re
             };
             tier_op(9, &mut ro)?;
             let refs = unsafe {
-                crate::guard::opt_slice(ro.p0.cast::<SiftTierPartRefC>(), ro.n1.max(0) as usize)
+                {
+                    let ptr: *const SiftTierPartRefC = ro.p0.cast();
+                    crate::guard::opt_slice(ptr, ro.n1.max(0) as usize)
+                }
             };
             let uri_s = unsafe { sift_pg_base::cstr::cstr_lossy(row.uri) };
             let sep = if uri_s.ends_with('/') { "" } else { "/" };

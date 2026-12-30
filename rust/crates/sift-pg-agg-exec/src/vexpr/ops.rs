@@ -236,22 +236,24 @@ pub unsafe fn exec_cast_values(
         n: usize,
         f: impl FnMut(S) -> D,
     ) {
-        unsafe {
-            cast_lanes(
-                opt_slice(src.cast::<S>(), n),
-                opt_slice_mut(dst.cast::<D>(), n),
-                f,
-            )
-        }
+        let s: *const S = src.cast();
+        let d: *mut D = dst.cast();
+        unsafe { cast_lanes(opt_slice(s, n), opt_slice_mut(d, n), f) }
     }
     unsafe {
         match (ty, ty_to) {
             (SVEC_I32, SVEC_I64 | SVEC_NUM64) => cast_raw::<i32, i64>(src, dst, n_usize, i64::from),
             (SVEC_I32, SVEC_F64) => cast_raw::<i32, f64>(src, dst, n_usize, f64::from),
             (SVEC_I64, SVEC_F64) => cast_raw::<i64, f64>(src, dst, n_usize, |x| x as f64),
-            (SVEC_I32, SVEC_NUM128) => cast_raw::<i32, i128>(src, dst, n_usize, i128::from),
+            (SVEC_I32, SVEC_NUM128) => {
+                cast_raw::<i32, sift_abi::ffi::CSiftI128>(src, dst, n_usize, |x| {
+                    sift_abi::ffi::CSiftI128::from(i128::from(x))
+                })
+            }
             (SVEC_I64 | SVEC_NUM64, SVEC_NUM128) => {
-                cast_raw::<i64, i128>(src, dst, n_usize, i128::from)
+                cast_raw::<i64, sift_abi::ffi::CSiftI128>(src, dst, n_usize, |x| {
+                    sift_abi::ffi::CSiftI128::from(i128::from(x))
+                })
             }
             (SVEC_NUM64, SVEC_F64) => {
                 let div = pow10_f64(scale_from);
@@ -259,11 +261,14 @@ pub unsafe fn exec_cast_values(
             }
             _ => {
                 let div = pow10_f64(scale_from);
-                cast_raw::<i128, f64>(src, dst, n_usize, |x| (x as f64) / div);
+                cast_raw::<sift_abi::ffi::CSiftI128, f64>(src, dst, n_usize, |x| {
+                    (i128::from(x) as f64) / div
+                });
             }
         }
         if ty_to == SVEC_F64 && a.nan().is_some() {
-            let ds = opt_slice_mut(dst.cast::<f64>(), n_usize);
+            let dst_f64: *mut f64 = dst.cast();
+            let ds = opt_slice_mut(dst_f64, n_usize);
             for (i, slot) in ds.iter_mut().enumerate() {
                 if ((nword(nw, tail, a, i >> 6) >> (i & 63)) & 1) != 0 {
                     *slot = f64::NAN;

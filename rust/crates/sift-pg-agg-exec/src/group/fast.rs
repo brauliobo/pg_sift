@@ -765,7 +765,11 @@ pub(crate) unsafe fn wide_dict_upsert(
                         append_dict32_code(b, &mut at, &vv, val_i as usize)?;
                     } else {
                         batch_room(b, at + 8)?;
-                        sift_pg_base::guard::copy_opt(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
+                        sift_pg_base::guard::copy_opt(
+                            val_i.to_ne_bytes().as_ptr(),
+                            b.buf.add(at),
+                            8,
+                        );
                         at += 8;
                     }
                 }

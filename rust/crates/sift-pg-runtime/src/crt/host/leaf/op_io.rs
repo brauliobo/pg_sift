@@ -293,7 +293,10 @@ pub(crate) unsafe fn wt_log_batch(
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
-        let blknos = sift_pg_base::guard::opt_slice(a_p1.cast::<u32>(), a_i0.max(0) as usize);
+        let blknos = {
+            let ptr: *const u32 = a_p1.cast();
+            sift_pg_base::guard::opt_slice(ptr, a_i0.max(0) as usize)
+        };
         let pages_base = a_p2.cast::<u8>();
         let n = blknos.len();
         if wt.paced {
@@ -645,7 +648,10 @@ pub(crate) unsafe fn sr_read_ranges(
 ) -> SiftStatus {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
-        let ranges = sift_pg_base::guard::opt_slice(a_p1.cast::<CSrRange>(), a_i0.max(0) as usize);
+        let ranges = {
+            let ptr: *const CSrRange = a_p1.cast();
+            sift_pg_base::guard::opt_slice(ptr, a_i0.max(0) as usize)
+        };
         let mut reads = 0u64;
         for r in ranges {
             let first = (r.off / SIFT_PAGE_PAYLOAD as u64) as u32;
@@ -673,7 +679,10 @@ pub(crate) unsafe fn sr_multi_wave(
 ) -> SiftStatus {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
-        let blks = sift_pg_base::guard::opt_slice(a_p1.cast::<u32>(), a_i0.max(0) as usize);
+        let blks = {
+            let ptr: *const u32 = a_p1.cast();
+            sift_pg_base::guard::opt_slice(ptr, a_i0.max(0) as usize)
+        };
         for &blk in blks {
             st_try!(prefetch_block(sr.index, blk, &mut 0, err));
         }

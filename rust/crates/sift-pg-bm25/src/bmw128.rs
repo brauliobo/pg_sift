@@ -19,7 +19,12 @@ pub unsafe fn sift_post_bmw128_ub_scan(
     if n == 0 || arr.is_null() {
         return 0.0f32;
     }
-    let slice = unsafe { sift_pg_base::guard::opt_slice(arr.cast::<Bmw128>(), n as usize) };
+    let slice = unsafe {
+        {
+            let ptr: *const Bmw128 = arr.cast();
+            sift_pg_base::guard::opt_slice(ptr, n as usize)
+        }
+    };
     bmw128_ub(slice, k1_1mb, k1_b_inv, w_scale)
 }
 use crate::consts::SIFT_BLKS_PER_SB as LIVE2_BLKS_PER_SB;

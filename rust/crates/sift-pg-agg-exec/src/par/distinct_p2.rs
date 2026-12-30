@@ -228,9 +228,11 @@ unsafe extern "C" fn text_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
     unsafe {
         let p = &mut *arg.cast::<P2>();
         let src_vals = &(*p.src).vals;
-        let words = (len as usize) / size_of::<u64>();
-        let vals = crate::guard::opt_slice(data.cast::<u64>(), words);
-        for &code in vals {
+        let bytes = crate::guard::opt_slice(data, (len as usize) & !7);
+        for chunk in bytes.chunks_exact(8) {
+            let code = u64::from_le_bytes([
+                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
+            ]);
             if keytab_intern_of(&mut p.v2, keytab_at(src_vals, code as u32)) == SIFT_KEYTAB_NONE {
                 return false;
             }
@@ -296,11 +298,14 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
                 return false;
             }
             let mut tile = [CSiftDuPair::default(); DIST_TILE];
-            let rec = crate::guard::opt_slice(data.add(off).cast::<CSiftDuPair>(), m);
-            if as_written {
-                tile[..m].copy_from_slice(rec);
-            } else {
-                for (dst_p, &rp) in tile.iter_mut().zip(rec.iter()) {
+            sift_pg_base::guard::copy_opt(
+                data.add(off),
+                tile.as_mut_ptr().cast::<u8>(),
+                m * size_of::<CSiftDuPair>(),
+            );
+            if !as_written {
+                for dst_p in &mut tile[..m] {
+                    let rp = *dst_p;
                     let kid = rp.gid1 - 1;
                     let g = if direct {
                         kid

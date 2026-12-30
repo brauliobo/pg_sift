@@ -221,7 +221,11 @@ pub unsafe fn sift_sdim_group_for(
         dr.ngroups += 1;
         let rec = dim_rec(sr, dr, at);
         opt_slice_mut(rec.cast::<u8>(), gs).fill(0);
-        opt_slice_mut(rec.cast::<i64>(), nk as usize).copy_from_slice(key);
+        {
+            let ptr: *mut i64 = rec.cast();
+            opt_slice_mut(ptr, nk as usize)
+        }
+        .copy_from_slice(key);
         if dr.unsorted {
             if dr.ngroups * 2 > dr.ht_cap {
                 ht_build(sr, dr, dr.ngroups);

@@ -57,7 +57,12 @@ unsafe fn jmember_single_key(spec: *const CSiftAggSpec, jmember: c_int) -> Optio
 
 unsafe fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
     let ncols = schema.ncols.max(0) as usize;
-    let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols.cast::<SiftColDef>(), ncols) };
+    let cols = unsafe {
+        {
+            let ptr: *const SiftColDef = schema.cols.cast();
+            sift_pg_base::guard::opt_slice(ptr, ncols)
+        }
+    };
     for (c, d) in cols.iter().enumerate() {
         if i32::from(d.parent) == parent && !d.path.is_null() {
             let bytes = unsafe { core::ffi::CStr::from_ptr(d.path).to_bytes() };
@@ -136,7 +141,10 @@ pub(crate) unsafe fn detect_single_key_map_spec(
         }
         let sch = &*schema;
         let ncols = sch.ncols.max(0) as usize;
-        let cols = sift_pg_base::guard::opt_slice(sch.cols.cast::<SiftColDef>(), ncols);
+        let cols = {
+            let ptr: *const SiftColDef = sch.cols.cast();
+            sift_pg_base::guard::opt_slice(ptr, ncols)
+        };
         let mut raw_refs: Vec<(i32, i32, i32, Vec<u8>)> = Vec::new();
         let mut collect_col = |c: &CSiftAggCol| -> bool {
             if c.jleaf <= 0 && c.jmember <= 0 {

@@ -275,7 +275,10 @@ pub(crate) unsafe fn verify_wbuf_lanes(
                 None,
             );
         }
-        let heads = sift_pg_base::guard::opt_slice_mut(a_p2.cast::<u32>(), 8);
+        let heads = {
+            let ptr: *mut u32 = a_p2.cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, 8)
+        };
         for (l, h) in heads.iter_mut().enumerate() {
             *h = page_buf
                 .as_ptr()

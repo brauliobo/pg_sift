@@ -265,8 +265,13 @@ pub fn read_parts_vec(
     unsafe {
         let (ptr, np) = { mf_read_parts(rel, entry) }?;
         let out = if np > 0 && !ptr.is_null() {
-            { sift_pg_base::guard::opt_slice(ptr.cast::<CSiftPartDesc>(), np.max(0) as usize) }
-                .to_vec()
+            {
+                {
+                    let ptr: *const CSiftPartDesc = ptr.cast();
+                    sift_pg_base::guard::opt_slice(ptr, np.max(0) as usize)
+                }
+            }
+            .to_vec()
         } else {
             Vec::new()
         };
@@ -690,12 +695,13 @@ pub fn open_part_granule_rs(
 pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef> {
     unsafe {
         let nc = ((*v.hdr).nchunks as usize).min(max_chunks);
-        sift_pg_base::guard::opt_slice(
-            v.hdr
+        {
+            let ptr: *const CChunkRef = v
+                .hdr
                 .byte_add(core::mem::size_of::<CGranuleHeader>())
-                .cast::<CChunkRef>(),
-            nc,
-        )
+                .cast();
+            sift_pg_base::guard::opt_slice(ptr, nc)
+        }
         .to_vec()
     }
 }

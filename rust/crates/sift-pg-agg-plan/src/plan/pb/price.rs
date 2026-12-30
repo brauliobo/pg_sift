@@ -156,7 +156,10 @@ pub(crate) fn key_skew_or_excess(
         let null_frac = sa.value;
         let n = sa.count as usize;
         let freqs = if n > 0 && !sa.numbers.is_null() {
-            crate::guard::opt_slice(sa.numbers.cast::<f32>(), n)
+            {
+                let ptr: *const f32 = sa.numbers.cast();
+                crate::guard::opt_slice(ptr, n)
+            }
         } else {
             &[]
         };
@@ -208,7 +211,12 @@ pub fn sets_groups_rs(
             est_one(group_exprs)?
         };
     } else {
-        let masks = unsafe { crate::guard::opt_slice(sp.sets.cast::<u32>(), nsets) };
+        let masks = unsafe {
+            {
+                let ptr: *const u32 = sp.sets.cast();
+                crate::guard::opt_slice(ptr, nsets)
+            }
+        };
         let nge = list_len(group_exprs.cast());
         for &mask in masks {
             if mask == 0 {

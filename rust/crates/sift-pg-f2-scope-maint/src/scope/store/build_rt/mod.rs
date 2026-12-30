@@ -374,7 +374,10 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) {
             .cast();
         }
         let ncols = store.ncols.max(0) as usize;
-        let stats = sift_pg_base::guard::opt_slice_mut(scan.stats.cast::<CScopeLeafStats>(), ncols);
+        let stats = {
+            let ptr: *mut CScopeLeafStats = scan.stats.cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, ncols)
+        };
         let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
         for (idx, (d, st)) in schema.cols().iter().zip(stats.iter_mut()).enumerate() {
             let l = idx as i32;

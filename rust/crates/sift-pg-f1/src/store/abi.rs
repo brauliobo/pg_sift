@@ -359,14 +359,18 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
                 let live_first = ptr::read_unaligned(hdr_ptr.add(44).cast::<u32>());
                 let live_npages = ptr::read_unaligned(hdr_ptr.add(48).cast::<u32>());
                 let nextents = ptr::read_unaligned(hdr_ptr.add(128).cast::<u32>()) as usize;
-                let exts =
-                    crate::guard::opt_slice(hdr_ptr.add(132).cast::<CSiftExtent>(), nextents);
+                let exts_bytes = crate::guard::opt_slice(
+                    hdr_ptr.add(132).cast::<u8>(),
+                    nextents.saturating_mul(size_of::<CSiftExtent>()),
+                );
                 if u32::from(ptype) == SIFT_PT_LIVE {
                     found = blk >= live_first && blk - live_first < live_npages;
                 } else {
-                    found = exts
-                        .iter()
-                        .any(|e| blk >= e.start && blk - e.start < e.nblocks);
+                    found = exts_bytes.chunks_exact(8).any(|c| {
+                        let start = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                        let nblocks = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
+                        blk >= start && blk - start < nblocks
+                    });
                 }
                 sift_host_free(hdr_ptr);
             }

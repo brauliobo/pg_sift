@@ -55,9 +55,15 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
                 valid_s[c] = Some(crate::guard::opt_slice(v.valid, words));
             }
             if f64_s[c] {
-                f64_d[c] = Some(crate::guard::opt_slice(v.data.cast::<f64>(), m_u));
+                f64_d[c] = Some({
+                    let ptr: *const f64 = v.data.cast();
+                    crate::guard::opt_slice(ptr, m_u)
+                });
             } else {
-                i64_d[c] = Some(crate::guard::opt_slice(v.data.cast::<i64>(), m_u));
+                i64_d[c] = Some({
+                    let ptr: *const i64 = v.data.cast();
+                    crate::guard::opt_slice(ptr, m_u)
+                });
             }
         }
         (
@@ -402,8 +408,10 @@ unsafe fn flush_pair_buf_inner(
         }; 16];
         for (c, vec) in vecs.iter_mut().enumerate().take(nel) {
             if buf.types[c] == UNNEST_VEC_STRVIEW {
-                let dst =
-                    crate::guard::opt_slice_mut(buf.data[c].as_mut_ptr().cast::<CSiftStrView>(), m);
+                let dst = {
+                    let ptr: *mut CSiftStrView = buf.data[c].as_mut_ptr().cast();
+                    crate::guard::opt_slice_mut(ptr, m)
+                };
                 for (r, slot) in dst.iter_mut().enumerate() {
                     if ((buf.valid[c][r >> 6] >> (r & 63)) & 1) != 0 {
                         *slot = make_strview(buf.str_bytes(c, r));

@@ -275,13 +275,22 @@ pub fn lazy_probe(
         let f4 = star_lazy::lazy_slot_state(lz.cast())?;
         let (probe_cx, econtext, lz_slot, best_slot, qual) = (m10[0], f4[0], f4[1], f4[2], f4[3]);
         let spec = &*m1.1.cast::<SiftRsLazySpecPrefix>();
-        let idx_col = opt_slice(arrs[1].cast::<i16>(), spec.nkeys.max(0) as usize);
-        let eq_proc = opt_slice(arrs[2].cast::<u32>(), spec.nkeys.max(0) as usize);
+        let idx_col = {
+            let ptr: *const i16 = arrs[1].cast();
+            opt_slice(ptr, spec.nkeys.max(0) as usize)
+        };
+        let eq_proc = {
+            let ptr: *const u32 = arrs[2].cast();
+            opt_slice(ptr, spec.nkeys.max(0) as usize)
+        };
         let const_skey = arrs[3].cast::<u8>();
         let dim_cx = *lz.cast::<*mut sift_abi::PgNode>().add(1);
         let mut view: CLazyProbeView = FromZeros::new_zeroed();
         fill_probe_view(lz.cast(), dim_cx.cast(), &mut view)?;
-        let pay_att = opt_slice(arrs[0].cast::<i16>(), view.npay.max(0) as usize);
+        let pay_att = {
+            let ptr: *const i16 = arrs[0].cast();
+            opt_slice(ptr, view.npay.max(0) as usize)
+        };
         sift_rs_lazy_maybe_reset(&view, d);
         let mut hits = 0u32;
         let mut pending_row = [0u32; VEC_LEN];

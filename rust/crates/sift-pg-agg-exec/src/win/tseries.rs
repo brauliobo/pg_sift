@@ -58,7 +58,10 @@ pub unsafe fn sift_datebin_batch_run(
         let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
         let nw = n_raw.div_ceil(64);
         let (xs, valid, dst) = {
-            let xs = opt_slice(iv.data.cast::<i64>(), n_raw);
+            let xs = {
+                let ptr: *const i64 = iv.data.cast();
+                opt_slice(ptr, n_raw)
+            };
             let valid = (!iv.all_valid && !iv.valid.is_null()).then(|| opt_slice(iv.valid, nw));
             let dst = opt_slice_mut(out, n_raw);
             (xs, valid, dst)

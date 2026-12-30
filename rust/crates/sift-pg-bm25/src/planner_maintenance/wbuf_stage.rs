@@ -371,14 +371,19 @@ pub(crate) fn aminsert(
     }
     let tid = unsafe { *heap_tid.cast::<[u16; 3]>() };
     let terms = unsafe {
-        opt_slice(
-            prep.terms.cast::<SiftTermFreq>(),
-            prep.terms_count.max(0) as usize,
-        )
+        {
+            let ptr: *const SiftTermFreq = prep.terms.cast();
+            opt_slice(ptr, prep.terms_count.max(0) as usize)
+        }
     };
     let dl = prep.length as u32;
     let nfields = prep.fields.max(0) as usize;
-    let fdl = unsafe { opt_slice(prep.lengths.cast::<u16>(), nfields) };
+    let fdl = unsafe {
+        {
+            let ptr: *const u16 = prep.lengths.cast();
+            opt_slice(ptr, nfields)
+        }
+    };
     let keyed = prep.keyed;
     let stage_ok = prep.stage;
     let use_pos = prep.positions;

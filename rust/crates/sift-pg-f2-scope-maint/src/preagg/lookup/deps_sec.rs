@@ -164,14 +164,15 @@ unsafe fn validated_dependencies(
             return Err(rerr);
         }
         let sec_slice = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), len as usize);
-        let slots = sift_pg_base::guard::opt_slice(
-            sec.byte_add(h.directory_off as usize)
-                .cast::<SiftLookupDepsSlot>(),
-            ngranules as usize,
-        );
-        for s in slots {
+        let slot_sz = core::mem::size_of::<SiftLookupDepsSlot>();
+        let slots_off = (h.directory_off as usize).min(sec_slice.len());
+        let slots_end = slots_off
+            .saturating_add((ngranules as usize).saturating_mul(slot_sz))
+            .min(sec_slice.len());
+        for chunk in sec_slice[slots_off..slots_end].chunks_exact(slot_sz) {
+            let s = chunk.as_ptr().cast::<SiftLookupDepsSlot>().read_unaligned();
             if let Some(err) =
-                deps_slot_validate(sec_slice, s, h.version, h.flags, dir_end, payload_end)
+                deps_slot_validate(sec_slice, &s, h.version, h.flags, dir_end, payload_end)
             {
                 return Err(err.as_ptr());
             }

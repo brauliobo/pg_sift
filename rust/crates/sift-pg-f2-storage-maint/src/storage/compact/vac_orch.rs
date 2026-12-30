@@ -127,7 +127,12 @@ impl PgMaintHost {
             1,
             sift_pg_base::req!(CW14VacOp; b0: whole, cp0: key_lo.cast()),
         )?;
-        let slice = unsafe { opt_slice(r.p0.cast::<CSiftPartitionEntry>(), r.i0.max(0) as usize) };
+        let slice = unsafe {
+            {
+                let ptr: *const CSiftPartitionEntry = r.p0.cast();
+                opt_slice(ptr, r.i0.max(0) as usize)
+            }
+        };
         self.last_raw = slice.to_vec();
         let infos = self.last_raw.iter().map(entry_to_info).collect();
         let _ = call_maint(self.ctx, 2, sift_pg_base::req!(CW14VacOp; p0: r.p0))?;

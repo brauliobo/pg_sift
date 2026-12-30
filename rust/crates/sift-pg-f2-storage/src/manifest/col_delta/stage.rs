@@ -83,10 +83,10 @@ fn stage_book_inner(
         if (st.part_bytes_n + 1) * 2 > st.part_bytes_cap {
             part_bytes_grow(st)?;
         }
-        let tab = sift_pg_base::guard::opt_slice_mut(
-            st.part_bytes_tab.cast::<CSiftCdPartBytes>(),
-            st.part_bytes_cap as usize,
-        );
+        let tab = {
+            let ptr: *mut CSiftCdPartBytes = st.part_bytes_tab.cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, st.part_bytes_cap as usize)
+        };
         let idx = part_slot_idx(tab, it.part_id);
         let ent = &mut tab[idx];
         if !ent.used {
@@ -355,10 +355,10 @@ pub unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, par
         if stage.part_bytes_cap == 0 {
             return 0;
         }
-        sift_pg_base::guard::opt_slice(
-            stage.part_bytes_tab.cast::<CSiftCdPartBytes>(),
-            stage.part_bytes_cap as usize,
-        )
+        {
+            let ptr: *const CSiftCdPartBytes = stage.part_bytes_tab.cast();
+            sift_pg_base::guard::opt_slice(ptr, stage.part_bytes_cap as usize)
+        }
     };
     let ent = &tab[part_slot_idx(tab, part_id)];
     if ent.used { ent.bytes } else { 0 }
@@ -422,10 +422,10 @@ pub unsafe fn sift_rs_col_delta_stage_compact(
                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         }
         if !stage.part_bytes_tab.is_null() {
-            sift_pg_base::guard::opt_slice_mut(
-                stage.part_bytes_tab.cast::<CSiftCdPartBytes>(),
-                stage.part_bytes_cap as usize,
-            )
+            {
+                let ptr: *mut CSiftCdPartBytes = stage.part_bytes_tab.cast();
+                sift_pg_base::guard::opt_slice_mut(ptr, stage.part_bytes_cap as usize)
+            }
             .fill(Default::default());
         }
         if stage.bytes == 0 {

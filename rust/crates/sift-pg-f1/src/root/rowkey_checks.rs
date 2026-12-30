@@ -134,7 +134,10 @@ unsafe fn own_tomb_entry(log: *mut c_void, key: u64) -> bool {
     unsafe {
         let mut n: c_int = 0;
         let ptr = crate::tomb::entry::sift_tomb_find(log.cast(), key, &mut n);
-        let slice = crate::guard::opt_slice(ptr.cast::<SiftTombC>(), n.max(0) as usize);
+        let slice = {
+            let ptr: *const SiftTombC = ptr.cast();
+            crate::guard::opt_slice(ptr, n.max(0) as usize)
+        };
         slice.iter().any(|e| xid_is_current(e.xid))
     }
 }

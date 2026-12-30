@@ -200,7 +200,12 @@ fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
     c.call()?;
     let n = c.count as usize;
     if n > 0 && !c.scopes.is_null() {
-        let refs = unsafe { sift_pg_base::guard::opt_slice(c.scopes.cast::<CScopeRef>(), n) };
+        let refs = unsafe {
+            {
+                let ptr: *const CScopeRef = c.scopes.cast();
+                sift_pg_base::guard::opt_slice(ptr, n)
+            }
+        };
         for r in refs {
             if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
                 return part_open_rs(rel, r.header_blk, r.meta_gen, 0);

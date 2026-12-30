@@ -66,7 +66,10 @@ pub(crate) unsafe fn cow_spans<'a>(dir: *const CScopeCowDir) -> &'a [CScopeCowSp
         if n == 0 {
             return &[];
         }
-        sift_pg_base::guard::opt_slice(dir.add(1).cast::<CScopeCowSpan>(), n)
+        {
+            let ptr: *const CScopeCowSpan = dir.add(1).cast();
+            sift_pg_base::guard::opt_slice(ptr, n)
+        }
     }
 }
 #[inline]
@@ -76,7 +79,10 @@ pub(crate) unsafe fn cow_spans_mut<'a>(dir: *mut CScopeCowDir) -> &'a mut [CScop
         if n == 0 {
             return &mut [];
         }
-        sift_pg_base::guard::opt_slice_mut(dir.add(1).cast::<CScopeCowSpan>(), n)
+        {
+            let ptr: *mut CScopeCowSpan = dir.add(1).cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, n)
+        }
     }
 }
 pub(crate) use sift_abi::bytes::range_within;

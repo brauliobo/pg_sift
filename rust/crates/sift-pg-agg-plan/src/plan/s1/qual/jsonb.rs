@@ -287,7 +287,10 @@ pub fn path_arg(
                     Ok(out[0])
                 };
             }
-            let o = crate::guard::opt_slice_mut(a2.cast::<u64>(), 8);
+            let o = {
+                let ptr: *mut u64 = a2.cast();
+                crate::guard::opt_slice_mut(ptr, 8)
+            };
             o[1] = u64::from(is_ne);
             o[2] = u64::from(lit.kind);
             if lit.kind == b'n' {

@@ -506,7 +506,10 @@ impl<'a> ScanBatchView<'a> {
         unsafe {
             Self {
                 raw: None,
-                views: opt_slice(batch.views.cast::<CColView>(), ncols),
+                views: {
+                    let ptr: *const CColView = batch.views.cast();
+                    opt_slice(ptr, ncols)
+                },
                 views_ptr: batch.views.cast::<CColView>(),
                 tids: opt_slice(batch.tid, n),
                 live: opt_slice(batch.live, words),

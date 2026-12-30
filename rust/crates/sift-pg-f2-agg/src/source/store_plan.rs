@@ -731,10 +731,10 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
             return;
         }
         let old = f2_mcxt_switch(qcx);
-        let runtime = sift_pg_base::guard::opt_slice(
-            (*q).rt.cast::<StoreRuntimeKey>(),
-            (*q).nrt.max(0) as usize,
-        );
+        let runtime = {
+            let ptr: *const StoreRuntimeKey = (*q).rt.cast();
+            sift_pg_base::guard::opt_slice(ptr, (*q).nrt.max(0) as usize)
+        };
         let keys = (*q).keys.cast::<CScanKeyData>();
         for &StoreRuntimeKey {
             index: kidx,

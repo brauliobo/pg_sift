@@ -521,7 +521,10 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                     let n = usize::from(bs.n_raw);
                     if n > 0 {
                         let (src_s, dst_s) = (
-                            crate::guard::opt_slice(sv.data.cast::<i64>(), n),
+                            {
+                                let ptr: *const i64 = sv.data.cast();
+                                crate::guard::opt_slice(ptr, n)
+                            },
                             crate::guard::opt_slice_mut(bq.narrow[i], n),
                         );
                         qual_narrow_i64_to_i32(src_s, dst_s);

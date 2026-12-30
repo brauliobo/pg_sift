@@ -32,7 +32,10 @@ pub fn setup_point_cols(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (cols, store_index) = (
-            opt_slice(cols_p.cast::<CSiftAggFoldCol>(), ncols),
+            {
+                let ptr: *const CSiftAggFoldCol = cols_p.cast();
+                opt_slice(ptr, ncols)
+            },
             (*ptr).store_index as usize as *mut sift_abi::PgNode,
         );
         let indkey_p = if !store_index.is_null() {

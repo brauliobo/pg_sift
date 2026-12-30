@@ -418,7 +418,10 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
         let out_excs: Vec<(bool, u16, u32, &[ExcRaw])> = cgrs
             .iter()
             .map(|og| {
-                let ex = opt_slice(og.excs.cast::<ExcRaw>(), og.nexcs.max(0) as usize);
+                let ex = {
+                    let ptr: *const ExcRaw = og.excs.cast();
+                    opt_slice(ptr, og.nexcs.max(0) as usize)
+                };
                 (og.is_pass, og.src_part, og.src_g, ex)
             })
             .collect();

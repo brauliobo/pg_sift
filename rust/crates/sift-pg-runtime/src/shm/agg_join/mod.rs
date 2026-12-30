@@ -91,7 +91,10 @@ impl JoinHost for PgJoinHost {
                 &[]
             } else {
                 let elems = sift_pg_sys::pg_list_elements(list_ptr as usize as *const _);
-                sift_pg_base::guard::opt_slice(elems.cast::<u64>(), len)
+                {
+                    let ptr: *const u64 = elems.cast();
+                    sift_pg_base::guard::opt_slice(ptr, len)
+                }
             }
         };
         Ok(sift_host::StackVec::from_slice(slice))

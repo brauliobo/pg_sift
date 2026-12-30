@@ -113,7 +113,10 @@ pub unsafe fn sift_scope_apply_repair(
                     ((*dd).ngroups, u32::from((*dd).nk), u32::from((*sd).nk));
                 for j in 0..dd_ng {
                     let to = dim_rec(&ash, &*dd, j);
-                    let key = sift_pg_base::guard::opt_slice(to.cast::<i64>(), sd_nk as usize);
+                    let key = {
+                        let ptr: *const i64 = to.cast();
+                        sift_pg_base::guard::opt_slice(ptr, sd_nk as usize)
+                    };
                     if let Ok(idx) = sift_sdim_search(&rsh, &*sd, key) {
                         let from = dim_rec(&rsh, &*sd, idx);
                         let se = rec_ext(&rsh, from, sd_nk);

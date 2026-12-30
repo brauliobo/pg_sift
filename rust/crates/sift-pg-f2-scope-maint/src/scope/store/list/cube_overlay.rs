@@ -203,7 +203,10 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
             return None;
         }
 
-        let grp_sl = opt_slice(ptr::from_ref(&grp).cast::<CListCubeGroup>(), 1);
+        let grp_sl = {
+            let ptr: *const CListCubeGroup = ptr::from_ref(&grp).cast();
+            opt_slice(ptr, 1)
+        };
         let add_lcb = sift_rs_slc_builder_new(grp_sl, 1);
         let sub_lcb = sift_rs_slc_builder_new(grp_sl, 1);
         configure_overlay_builder(add_lcb.cast(), &grp, cfg, is_day);

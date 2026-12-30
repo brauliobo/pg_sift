@@ -202,7 +202,10 @@ unsafe fn relocate_tail_in_cx(
             } else {
                 let dir_ptr = open_cow_dir(ix, rt_ptr)?;
                 let dir_n = (*dir_ptr).n as usize;
-                let spans = opt_slice(dir_ptr.add(1).cast::<CScopeCowSpan>(), dir_n);
+                let spans = {
+                    let ptr: *const CScopeCowSpan = dir_ptr.add(1).cast();
+                    opt_slice(ptr, dir_n)
+                };
                 for sp in spans {
                     if !ok_cut {
                         break;
@@ -296,7 +299,10 @@ unsafe fn relocate_tail_exec(
                 any = true;
                 let dir_ptr = open_cow_dir(ix, rt_ptr)?;
                 let dir_n = (*dir_ptr).n as usize;
-                let spans = opt_slice(dir_ptr.add(1).cast::<CScopeCowSpan>(), dir_n);
+                let spans = {
+                    let ptr: *const CScopeCowSpan = dir_ptr.add(1).cast();
+                    opt_slice(ptr, dir_n)
+                };
                 let sgens: Vec<u64> = spans.iter().map(|s| s.part_gen).collect();
                 let cm = sift_rs_f2b_cow_dir_any_moved(&sgens, &mgens);
                 let rt = &*rt_ptr;
@@ -417,8 +423,10 @@ unsafe fn relocate_tail_exec(
             })?;
             sift_pg_base::guard::copy_opt(od_ptr.cast::<u8>(), nd_raw.cast::<u8>(), ds);
             let nd = nd_raw.cast::<CScopeCowDir>();
-            let nd_spans =
-                sift_pg_base::guard::opt_slice_mut(nd.add(1).cast::<CScopeCowSpan>(), nd_n);
+            let nd_spans = {
+                let ptr: *mut CScopeCowSpan = nd.add(1).cast();
+                sift_pg_base::guard::opt_slice_mut(ptr, nd_n)
+            };
             let sgens: Vec<u64> = nd_spans.iter().map(|s| s.part_gen).collect();
             let mut sblks: Vec<u32> = nd_spans.iter().map(|s| s.header_blk).collect();
             let chg = sift_rs_f2b_cow_dir_patch_headers(

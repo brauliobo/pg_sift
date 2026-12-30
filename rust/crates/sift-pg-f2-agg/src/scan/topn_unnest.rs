@@ -32,15 +32,22 @@ unsafe fn unpack_attr_i64(attr_type: u32, attr_data: *const c_void, alen: usize)
             return vec![0i64; alen];
         }
         match attr_type {
-            SVEC_I32 => opt_slice(attr_data.cast::<i32>(), alen)
-                .iter()
-                .map(|&v| i64::from(v))
-                .collect(),
+            SVEC_I32 => {
+                let ptr: *const i32 = attr_data.cast();
+                opt_slice(ptr, alen)
+            }
+            .iter()
+            .map(|&v| i64::from(v))
+            .collect(),
             SVEC_BOOL => opt_slice(attr_data.cast::<u8>(), alen)
                 .iter()
                 .map(|&v| i64::from(v))
                 .collect(),
-            _ => opt_slice(attr_data.cast::<i64>(), alen).to_vec(),
+            _ => {
+                let ptr: *const i64 = attr_data.cast();
+                opt_slice(ptr, alen)
+            }
+            .to_vec(),
         }
     }
 }

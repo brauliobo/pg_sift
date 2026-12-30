@@ -280,7 +280,12 @@ pub(crate) fn ptr_list_slice<'a>(l: *const sift_abi::PgList) -> &'a [u64] {
     if n == 0 {
         return &[];
     }
-    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }
+    unsafe {
+        {
+            let ptr: *const u64 = pg::pg_list_elements(l.cast()).cast();
+            crate::guard::opt_slice(ptr, n)
+        }
+    }
 }
 #[inline]
 fn emit_node<E>(

@@ -70,7 +70,10 @@ pub unsafe extern "C" fn sift_f2s3_chk_run_units_rs(
     unsafe {
         let _f = || {
             let (sl, next) = (
-                opt_slice(units.cast::<KeyCheckUnit>(), nunits as usize),
+                {
+                    let ptr: *const KeyCheckUnit = units.cast();
+                    opt_slice(ptr, nunits as usize)
+                },
                 &*next_atomic.cast::<AtomicU32>(),
             );
             let c = run_key_units_impl(rel, sl, next)?;

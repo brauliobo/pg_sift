@@ -737,12 +737,18 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
         let n = w * 64;
         let is_i32 = dv.r#type == SVEC_I32;
         let d32 = if is_i32 {
-            sift_pg_base::guard::opt_slice(dv.data.cast::<i32>(), n)
+            {
+                let ptr: *const i32 = dv.data.cast();
+                sift_pg_base::guard::opt_slice(ptr, n)
+            }
         } else {
             &[]
         };
         let d64 = if !is_i32 {
-            sift_pg_base::guard::opt_slice(dv.data.cast::<i64>(), n)
+            {
+                let ptr: *const i64 = dv.data.cast();
+                sift_pg_base::guard::opt_slice(ptr, n)
+            }
         } else {
             &[]
         };

@@ -402,11 +402,10 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
             buf,
             size_of::<SiftGranuleStateHeaderC>(),
         );
-        let dst = opt_slice_mut(
-            buf.add(size_of::<SiftGranuleStateHeaderC>())
-                .cast::<SiftGranuleStateC>(),
-            n,
-        );
+        let dst = {
+            let ptr: *mut SiftGranuleStateC = buf.add(size_of::<SiftGranuleStateHeaderC>()).cast();
+            opt_slice_mut(ptr, n)
+        };
         for (d, e) in dst.iter_mut().zip(entries.iter()) {
             *d = SiftGranuleStateC {
                 slot: e.slot,

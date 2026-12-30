@@ -492,11 +492,20 @@ fn part_preagg_cov(
         }
     } else {
         let ncubes = get_count.max(0) as usize;
-        let cubes =
-            unsafe { crate::guard::opt_slice(get_descs.cast::<SiftPreaggCubeDesc>(), ncubes) };
+        let cubes = unsafe {
+            {
+                let ptr: *const SiftPreaggCubeDesc = get_descs.cast();
+                crate::guard::opt_slice(ptr, ncubes)
+            }
+        };
         let phys = get_physical.cast::<i16>();
         let cov_loaded = get_loaded;
-        let cov_cached = unsafe { crate::guard::opt_slice(get_coverage.cast::<f64>(), ncubes) };
+        let cov_cached = unsafe {
+            {
+                let ptr: *const f64 = get_coverage.cast();
+                crate::guard::opt_slice(ptr, ncubes)
+            }
+        };
         let mut part: *const CSiftPart = ptr::null();
         let mut pp: *const CSiftPreaggPart = ptr::null();
         for (k, cd) in cubes.iter().enumerate() {

@@ -96,7 +96,12 @@ pub(crate) fn index_matches_key(
         return Ok(false);
     }
     let nkey = idx.nkeys.max(0) as usize;
-    let keys = unsafe { opt_slice(idx.keys.cast::<i32>(), nkey) };
+    let keys = unsafe {
+        {
+            let ptr: *const i32 = idx.keys.cast();
+            opt_slice(ptr, nkey)
+        }
+    };
     key_is_whole(nkey, keys, idx.expressions, idx.relid as u32, expr)
 }
 fn unwrap_promotable_clause(

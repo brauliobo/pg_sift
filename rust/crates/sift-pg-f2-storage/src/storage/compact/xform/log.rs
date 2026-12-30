@@ -439,8 +439,10 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                                 flags: u32::from(ld.flags),
                                 manifest_after: lev.hdr.base_manifest_version.wrapping_add(1),
                             });
-                            let outs =
-                                opt_slice(ld.outs.cast::<SiftTransformPart>(), ld.nout as usize);
+                            let outs = {
+                                let ptr: *const SiftTransformPart = ld.outs.cast();
+                                opt_slice(ptr, ld.nout as usize)
+                            };
                             for (o, op) in outs.iter().enumerate() {
                                 legacy_out.push(CSiftTransformOutEntry {
                                     out_gen: op.generation,
@@ -451,10 +453,10 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                             sift_transform_draft_free(&mut ld);
                         }
                         if legacy_out.len() > 1 {
-                            sort_out_idx_entries(sift_pg_base::guard::opt_slice_mut(
-                                legacy_out.as_mut_ptr().cast::<OutIdxEntry>(),
-                                legacy_out.len(),
-                            ));
+                            sort_out_idx_entries({
+                                let ptr: *mut OutIdxEntry = legacy_out.as_mut_ptr().cast();
+                                sift_pg_base::guard::opt_slice_mut(ptr, legacy_out.len())
+                            });
                             note_full_sort();
                         }
                         Ok(())
@@ -497,7 +499,10 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                     flags: u32::from(d.flags),
                     manifest_after: m_after,
                 });
-                let outs = opt_slice(d.outs.cast::<SiftTransformPart>(), d.nout as usize);
+                let outs = {
+                    let ptr: *const SiftTransformPart = d.outs.cast();
+                    opt_slice(ptr, d.nout as usize)
+                };
                 for (o, op) in outs.iter().enumerate() {
                     new_out_r.push(OutIdxEntry {
                         out_gen: op.generation,

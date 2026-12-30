@@ -341,7 +341,10 @@ pub(crate) unsafe fn sift_f2s_build_view(
             let generation = s.part_gen;
             let base = (*sift_pg_w5a_part_section(s.part, SEC_GRANULES)).off + gd.data_off;
             let count = usize::from((*gv.hdr).nchunks);
-            let chunks = opt_slice(gv.hdr.add(1).cast::<CChunkRef>(), count);
+            let chunks = {
+                let ptr: *const CChunkRef = gv.hdr.add(1).cast();
+                opt_slice(ptr, count)
+            };
             super::pg_leaf::span(&format!(
                 "record {pid} {generation} {g} {base} {} {count}",
                 gd.data_len
@@ -370,7 +373,10 @@ pub(crate) unsafe fn sift_f2s_project(
             (
                 &*p_ptr,
                 &*s_ptr.cast::<CScopeSlotFull>(),
-                sift_pg_base::guard::opt_slice(view.hdr.add(1).cast::<CChunkRef>(), n),
+                {
+                    let ptr: *const CChunkRef = view.hdr.add(1).cast();
+                    sift_pg_base::guard::opt_slice(ptr, n)
+                },
                 opt_slice_mut(want, n.saturating_sub(1)),
             )
         };

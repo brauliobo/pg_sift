@@ -498,16 +498,16 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
                     || (!sketches.is_null() && {
                         let ns = usize::from(cube_s[k].nsketches);
                         let s0 = {
-                            sift_pg_base::guard::opt_slice(
-                                sketches.cast::<SiftPreaggSketchSpec>(),
-                                ns,
-                            )
+                            {
+                                let ptr: *const SiftPreaggSketchSpec = sketches.cast();
+                                sift_pg_base::guard::opt_slice(ptr, ns)
+                            }
                         };
                         let sk = {
-                            sift_pg_base::guard::opt_slice(
-                                sketches.add(k).cast::<SiftPreaggSketchSpec>(),
-                                ns,
-                            )
+                            {
+                                let ptr: *const SiftPreaggSketchSpec = sketches.add(k).cast();
+                                sift_pg_base::guard::opt_slice(ptr, ns)
+                            }
                         };
                         s0 == sk
                     });

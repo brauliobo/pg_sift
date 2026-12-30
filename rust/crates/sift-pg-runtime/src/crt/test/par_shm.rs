@@ -640,7 +640,10 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         let mut ia = pg_leaf!(TestParallel; n3: (workers + 1) as u32, n2: parts, n1: 2, n0: 6, p2: weights.as_ptr().cast_mut(), p1: sizes.as_ptr().cast_mut(), p0: q);
         crate::crt::test::checked(ia.call(err))?;
         let n_lanes = ptr::read_unaligned(q.add(12).cast::<u32>()) as usize;
-        let part_starts = sift_pg_base::guard::opt_slice(q.add(4360).cast::<u32>(), sizes.len());
+        let part_starts = {
+            let ptr: *const u32 = q.add(4360).cast();
+            sift_pg_base::guard::opt_slice(ptr, sizes.len())
+        };
         let read_lane = |l: usize| -> (u32, u32) {
             let lp = q.add(128 + l * 128);
             let lo = (*(lp.cast::<AtomicU32>())).load(Ordering::Relaxed);

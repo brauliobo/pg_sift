@@ -307,19 +307,28 @@ pub unsafe fn sift_rs_vexpr_step(
                     }
                     (*d_ptr).all_valid = true;
                     (*d_ptr).valid = ptr::null_mut();
+                    let data = (*d_ptr).data;
                     match ty {
-                        SVEC_I32 => opt_slice_mut((*d_ptr).data.cast::<i32>(), n_usize)
-                            .fill(op.imm.imm_i64 as i32),
-                        SVEC_I64 | SVEC_NUM64 => {
-                            opt_slice_mut((*d_ptr).data.cast::<i64>(), n_usize).fill(op.imm.imm_i64)
+                        SVEC_I32 => {
+                            let ptr: *mut i32 = data.cast();
+                            opt_slice_mut(ptr, n_usize).fill(op.imm.imm_i64 as i32)
                         }
-                        SVEC_NUM128 => opt_slice_mut((*d_ptr).data.cast::<i128>(), n_usize)
-                            .fill(i128::from(op.imm.imm_i64)),
+                        SVEC_I64 | SVEC_NUM64 => {
+                            let ptr: *mut i64 = data.cast();
+                            opt_slice_mut(ptr, n_usize).fill(op.imm.imm_i64)
+                        }
+                        SVEC_NUM128 => {
+                            let ptr: *mut sift_abi::ffi::CSiftI128 = data.cast();
+                            opt_slice_mut(ptr, n_usize)
+                                .fill(sift_abi::ffi::CSiftI128::from(i128::from(op.imm.imm_i64)))
+                        }
                         SVEC_DATUM => {
-                            opt_slice_mut((*d_ptr).data.cast::<usize>(), n_usize).fill(op.imm.value)
+                            let ptr: *mut usize = data.cast();
+                            opt_slice_mut(ptr, n_usize).fill(op.imm.value)
                         }
                         _ => {
-                            opt_slice_mut((*d_ptr).data.cast::<f64>(), n_usize).fill(op.imm.imm_f64)
+                            let ptr: *mut f64 = data.cast();
+                            opt_slice_mut(ptr, n_usize).fill(op.imm.imm_f64)
                         }
                     }
                 }

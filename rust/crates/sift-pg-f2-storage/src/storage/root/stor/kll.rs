@@ -87,10 +87,13 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                     ));
                 }
                 let n = ar.count.max(0) as usize;
-                sift_pg_base::guard::opt_slice(ar.context.cast::<u64>(), n)
-                    .iter()
-                    .map(|&bits| f64::from_bits(bits))
-                    .collect()
+                {
+                    let ptr: *const u64 = ar.context.cast();
+                    sift_pg_base::guard::opt_slice(ptr, n)
+                }
+                .iter()
+                .map(|&bits| f64::from_bits(bits))
+                .collect()
             };
             let np = ps_vec.len() as u32;
             let mut out_vals = vec![0.0f64; ps_vec.len().max(1)];

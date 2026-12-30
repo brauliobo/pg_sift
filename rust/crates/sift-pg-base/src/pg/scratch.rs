@@ -43,7 +43,12 @@ pub fn alloc_slice_in<'a, T: FromZeros>(
     // SAFETY: `palloc_aligned_in_checked` returned a non-null, zero-initialized
     // allocation of at least `bytes` bytes aligned to `align_of::<T>()`, and
     // `T: FromZeros` guarantees all-zero bytes are a valid `T`.
-    Ok(unsafe { crate::guard::opt_slice_mut(ptr.cast::<T>(), len) })
+    Ok(unsafe {
+        {
+            let ptr: *mut T = ptr.cast();
+            crate::guard::opt_slice_mut(ptr, len)
+        }
+    })
 }
 
 /// Allocates a single zero-initialized `T` inside PostgreSQL `MemoryContext` `cx`

@@ -105,10 +105,10 @@ impl<'a> ScopeSpecView<'a> {
     pub fn topk_dims<T>(&self) -> &'a [T] {
         // SAFETY: caller supplies the C-ABI `CScopeTopkDim` type matching `topk_dims` of length `ntopk_dims`.
         unsafe {
-            opt_slice(
-                self.spec.topk_dims.cast::<T>(),
-                self.spec.ntopk_dims.max(0) as usize,
-            )
+            {
+                let ptr: *const T = self.spec.topk_dims.cast();
+                opt_slice(ptr, self.spec.ntopk_dims.max(0) as usize)
+            }
         }
     }
 }

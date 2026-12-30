@@ -145,7 +145,10 @@ pub(crate) unsafe fn colk_lut_sc<T: Copy>(
     to_idx: impl Fn(T) -> usize,
 ) {
     unsafe {
-        let values = opt_slice(a.cast::<T>(), n as usize);
+        let values = {
+            let ptr: *const T = a.cast();
+            opt_slice(ptr, n as usize)
+        };
         let out = opt_slice_mut(bits.cast(), values.len().div_ceil(64));
         super::agg_kern_scalar::write_mask(out, values, |&value| {
             let v = to_idx(value);

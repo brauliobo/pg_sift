@@ -104,10 +104,10 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
         dr.nfolded_del = ndel;
         dr.nfolded_upd = nupd;
         let (new_corrs, new_pay) = build_fold_corrections(dr.corr_payload_bytes, &frows);
-        let old_corrs = opt_slice(
-            dr.corrs.cast::<SiftTransformCorrection>(),
-            dr.ncorrections as usize,
-        );
+        let old_corrs = {
+            let ptr: *const SiftTransformCorrection = dr.corrs.cast();
+            opt_slice(ptr, dr.ncorrections as usize)
+        };
         let mut all_corrs = Vec::with_capacity(old_corrs.len() + new_corrs.len());
         all_corrs.extend_from_slice(old_corrs);
         all_corrs.extend_from_slice(&new_corrs);
@@ -148,7 +148,13 @@ pub(crate) unsafe fn sift_rs_xform_draft_clone(
                 p: *const c_void,
                 n: u32,
             ) -> Result<*mut c_void, sift_host::SiftError> {
-                Ok(unsafe { pg_dup_slice(opt_slice(p.cast::<T>(), n as usize))? }.cast())
+                Ok(unsafe {
+                    pg_dup_slice({
+                        let ptr: *const T = p.cast();
+                        opt_slice(ptr, n as usize)
+                    })?
+                }
+                .cast())
             }
             d.srcs = dup_void::<SiftTransformPart>(s.srcs, s.nsrc)?;
             d.outs = dup_void::<SiftTransformPart>(s.outs, s.nout)?;

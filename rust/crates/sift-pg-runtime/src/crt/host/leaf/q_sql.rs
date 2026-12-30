@@ -29,10 +29,9 @@ unsafe extern "C" fn par_lease_init(ptr: *mut c_void, _arg: *mut c_void) {
 }
 pub(crate) unsafe fn sql_rel_am(p0: *const u8) -> u64 {
     unsafe {
-        let mut raw = [0u8; 80];
+        let mut raw = [0u32; 20];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        let u = sift_pg_base::guard::opt_slice(raw.as_ptr().cast::<u32>(), 4);
-        u64::from(u[3])
+        u64::from(raw[3])
     }
 }
 pub(crate) unsafe fn sql_rel_close_share(p0: *const u8) -> u64 {

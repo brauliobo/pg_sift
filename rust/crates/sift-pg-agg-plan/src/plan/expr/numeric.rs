@@ -122,7 +122,10 @@ pub unsafe fn sift_rs_vn_derive(
             let c = nprefix as usize + i;
             let cv = &*cond_ptrs[c];
             let m = pow10_i64_exact(i32::from(dr.else_bytes[4 * c + 1]));
-            let x = opt_slice(cv.data.cast::<i64>(), n);
+            let x = {
+                let ptr: *const i64 = cv.data.cast();
+                opt_slice(ptr, n)
+            };
             *fac = AffineCol {
                 x,
                 k: dr.cval[c],
@@ -165,25 +168,37 @@ pub unsafe fn sift_rs_vn_derive(
             typlen: 0,
             typbyval: false,
         };
+        #[inline]
+        unsafe fn pre_slice<'a, T>(
+            pre: Option<&CSiftVec>,
+            n: usize,
+            keep: impl FnOnce(u32) -> bool,
+        ) -> &'a [T] {
+            pre.filter(|p| keep(p.r#type)).map_or(&[], |p| {
+                let ptr: *const T = p.data.cast();
+                unsafe { opt_slice(ptr, n) }
+            })
+        }
+        #[inline]
+        unsafe fn out_slice<'a, T>(out: &mut CSiftVxOut, n: usize) -> &'a mut [T] {
+            let ptr: *mut T = out.data.cast();
+            unsafe { opt_slice_mut(ptr, n) }
+        }
         if pre_ref.is_none_or(|p| p.r#type == SVEC_NUM64) {
-            let pre64 = pre_ref.map(|p| opt_slice(p.data.cast::<i64>(), n));
-            let out64 = opt_slice_mut(out.data.cast::<i64>(), n);
+            let pre64 = pre_ref.map(|p| {
+                let ptr: *const i64 = p.data.cast();
+                opt_slice(ptr, n)
+            });
+            let out64 = out_slice::<i64>(out, n);
             if eval_affine_64(&facs[..nf], pre64, n, out64) {
                 return SiftStatus::Ok;
             }
         }
         out.vec.r#type = SVEC_NUM128;
         if pre_ref.is_none_or(|p| p.r#type != SVEC_NUM256) {
-            let (pre64, pre128, out128) = {
-                let p64 = pre_ref
-                    .filter(|p| p.r#type != SVEC_NUM128)
-                    .map_or(&[][..], |p| opt_slice(p.data.cast::<i64>(), n));
-                let p128 = pre_ref
-                    .filter(|p| p.r#type == SVEC_NUM128)
-                    .map_or(&[][..], |p| opt_slice(p.data.cast::<CSiftI128>(), n));
-                let o128 = opt_slice_mut(out.data.cast::<CSiftI128>(), n);
-                (p64, p128, o128)
-            };
+            let pre64 = pre_slice::<i64>(pre_ref, n, |t| t != SVEC_NUM128);
+            let pre128 = pre_slice::<CSiftI128>(pre_ref, n, |t| t == SVEC_NUM128);
+            let out128 = out_slice::<CSiftI128>(out, n);
             let ok = eval_affine_128(
                 &facs[..nf],
                 pre_ref.is_some(),
@@ -202,19 +217,10 @@ pub unsafe fn sift_rs_vn_derive(
                 return SiftStatus::Ok;
             }
         }
-        let (pre64, pre128, pre256, out256) = {
-            let p64 = pre_ref
-                .filter(|p| p.r#type != SVEC_NUM128 && p.r#type != SVEC_NUM256)
-                .map_or(&[][..], |p| opt_slice(p.data.cast::<i64>(), n));
-            let p128 = pre_ref
-                .filter(|p| p.r#type == SVEC_NUM128)
-                .map_or(&[][..], |p| opt_slice(p.data.cast::<CSiftI128>(), n));
-            let p256 = pre_ref
-                .filter(|p| p.r#type == SVEC_NUM256)
-                .map_or(&[][..], |p| opt_slice(p.data.cast::<CSiftI256>(), n));
-            let o256 = opt_slice_mut(out.data.cast::<CSiftI256>(), n);
-            (p64, p128, p256, o256)
-        };
+        let pre64 = pre_slice::<i64>(pre_ref, n, |t| t != SVEC_NUM128 && t != SVEC_NUM256);
+        let pre128 = pre_slice::<CSiftI128>(pre_ref, n, |t| t == SVEC_NUM128);
+        let pre256 = pre_slice::<CSiftI256>(pre_ref, n, |t| t == SVEC_NUM256);
+        let out256 = out_slice::<CSiftI256>(out, n);
         let ok256 = eval_affine_256(
             &facs[..nf],
             pre_ref.is_some(),

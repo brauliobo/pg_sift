@@ -671,10 +671,10 @@ pub unsafe fn vm_io_try(
                 _ => {}
             },
             16 => {
-                let ranges = sift_pg_base::guard::opt_slice(
-                    io.cp0.cast::<CSiftVmClearRange>(),
-                    io.i0.max(0) as usize,
-                );
+                let ranges = {
+                    let ptr: *const CSiftVmClearRange = io.cp0.cast();
+                    sift_pg_base::guard::opt_slice(ptr, io.i0.max(0) as usize)
+                };
                 sift_tbl_vm_recycle_sweep(rel, io.a, io.b, ranges);
             }
             _ => {}

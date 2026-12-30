@@ -185,7 +185,10 @@ pub unsafe fn sift_rs_win_rg_memory_batch(
                 let esz = rg.esz[c];
                 let st_dst = opt_slice_mut(ostates[c], m);
                 if rg.types[c] == VEC_STRVIEW {
-                    let sv_dst = opt_slice_mut(obufs[c].cast::<CSiftStrView>(), m);
+                    let sv_dst = {
+                        let ptr: *mut CSiftStrView = obufs[c].cast();
+                        opt_slice_mut(ptr, m)
+                    };
                     for i in 0..m {
                         let row = rg.order[pos0 + i] as usize;
                         let st = rg.valid[c][row];

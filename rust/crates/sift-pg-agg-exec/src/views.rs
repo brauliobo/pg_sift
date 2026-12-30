@@ -183,7 +183,12 @@ impl<'a> VecView<'a> {
 
     #[inline]
     pub fn slice<T: Copy>(&self) -> &'a [T] {
-        unsafe { opt_slice(self.raw.data.cast::<T>(), self.len) }
+        unsafe {
+            {
+                let ptr: *const T = self.raw.data.cast();
+                opt_slice(ptr, self.len)
+            }
+        }
     }
 
     #[inline]
@@ -330,7 +335,12 @@ impl<'a> VecViewMut<'a> {
 
     #[inline]
     pub fn slice_mut<T: Copy>(&mut self) -> &mut [T] {
-        unsafe { opt_slice_mut(self.raw.data.cast::<T>(), self.len) }
+        unsafe {
+            {
+                let ptr: *mut T = self.raw.data.cast();
+                opt_slice_mut(ptr, self.len)
+            }
+        }
     }
 
     #[inline]

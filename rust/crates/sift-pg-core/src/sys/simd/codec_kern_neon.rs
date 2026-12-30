@@ -40,16 +40,7 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u32_neon(
     base: i64,
     dst: *mut i64,
 ) {
-    if n == 0 {
-        return;
-    }
-    unsafe {
-        for_i64_u32_neon(
-            sift_pg_base::guard::opt_slice(a.cast::<u32>(), n as usize),
-            base,
-            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
-        );
-    }
+    unsafe { super::codec_kern::call_for_i64_u::<u32>(a, n, base, dst, for_i64_u32_neon) };
 }
 #[inline(never)]
 pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(
@@ -58,16 +49,7 @@ pub(crate) unsafe extern "C" fn cc_for_i64_u64_neon(
     base: i64,
     dst: *mut i64,
 ) {
-    if n == 0 {
-        return;
-    }
-    unsafe {
-        for_i64_u64_neon(
-            sift_pg_base::guard::opt_slice(a.cast::<u64>(), n as usize),
-            base,
-            sift_pg_base::guard::opt_slice_mut(dst, n as usize),
-        );
-    }
+    unsafe { super::codec_kern::call_for_i64_u::<u64>(a, n, base, dst, for_i64_u64_neon) };
 }
 #[inline(never)]
 pub(crate) unsafe extern "C" fn cc_f8_from_keys_neon(a: *mut i64, n: u32) {

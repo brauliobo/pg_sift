@@ -420,7 +420,12 @@ pub unsafe fn sift_rs_scope_time_leaf(
     n: c_int,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize) };
+    let cols = unsafe {
+        {
+            let ptr: *const SiftColDef = defs.cast();
+            crate::guard::opt_slice(ptr, n.max(0) as usize)
+        }
+    };
     unsafe { *out = time_leaf(cols) };
     Ok(())
 }
@@ -495,7 +500,12 @@ pub unsafe fn sift_rs_scope_leaves(
         unsafe { *leaf.add(c as usize) = n };
         n += 1;
     }
-    let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize) };
+    let cols = unsafe {
+        {
+            let ptr: *const SiftColDef = defs.cast();
+            crate::guard::opt_slice(ptr, n.max(0) as usize)
+        }
+    };
     let time = time_leaf(&cols[..first as usize]);
     for c in 0..(nsp as usize) {
         let (kc_has_cols, kc_attrs, kc_count) =

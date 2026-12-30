@@ -116,7 +116,10 @@ pub unsafe fn sift_lock_set_rows(
         let n = usize::from(n_raw).min(VEC_LEN);
         let nw = n.div_ceil(64);
         let (vals, in_mask, out_mask) = (
-            crate::guard::opt_slice(vec.data.cast::<i64>(), n),
+            {
+                let ptr: *const i64 = vec.data.cast();
+                crate::guard::opt_slice(ptr, n)
+            },
             crate::guard::opt_slice(mask, nw),
             crate::guard::opt_slice_mut(out, nw),
         );

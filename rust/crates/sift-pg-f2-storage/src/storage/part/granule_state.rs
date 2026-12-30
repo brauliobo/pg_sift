@@ -336,10 +336,10 @@ pub unsafe fn sift_rs_granule_state_read(
         {
             return Err(corrupt_err("The granule state section is invalid."));
         }
-        let entries = sift_pg_base::guard::opt_slice_mut(
-            sec_ptr.add(hdr_sz).cast::<GranuleState>(),
-            hdr.count as usize,
-        );
+        let entries = {
+            let ptr: *mut GranuleState = sec_ptr.add(hdr_sz).cast();
+            sift_pg_base::guard::opt_slice_mut(ptr, hdr.count as usize)
+        };
         for i in 0..entries.len() {
             let e = &entries[i];
             if (e.flags & !SIFT_GSTATE_KNOWN) != 0

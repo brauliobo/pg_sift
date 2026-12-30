@@ -433,8 +433,10 @@ impl StreamParState {
                     b.argvec[j].all_valid = av.all_valid;
                     b.argvec[j].len = nraw;
                     if ((self.info.averages >> j) & 1) != 0 {
-                        let dsrc =
-                            crate::guard::opt_slice(av.data.cast::<f64>(), usize::from(nraw));
+                        let dsrc = {
+                            let ptr: *const f64 = av.data.cast();
+                            crate::guard::opt_slice(ptr, usize::from(nraw))
+                        };
                         b.arg_data[j][..usize::from(nraw)].copy_from_slice(dsrc);
                     }
                     if !av.all_valid && !av.valid.is_null() {

@@ -393,4 +393,3 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         Ok(())
     }
 }
-

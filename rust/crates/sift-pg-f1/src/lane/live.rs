@@ -642,10 +642,10 @@ pub unsafe fn sift_dir_clear_order(snap: *const CSiftDirSnapshot, order: *mut c_
     unsafe {
         let s = &*snap;
         dir_clear_order_rs(
-            opt_slice(
-                s.segs_ptr().cast::<SiftSegEntryC>(),
-                s.nsegs.max(0) as usize,
-            ),
+            {
+                let ptr: *const SiftSegEntryC = s.segs_ptr().cast();
+                opt_slice(ptr, s.nsegs.max(0) as usize)
+            },
             s.nsegs,
             order,
         )

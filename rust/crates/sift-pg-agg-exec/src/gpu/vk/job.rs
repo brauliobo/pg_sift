@@ -623,8 +623,7 @@ pub unsafe fn batch_build(
                 if fs != BuildStatus::Ok {
                     break;
                 }
-                let flat: &[u32] =
-                    crate::guard::opt_slice(row.as_ptr().cast::<u32>(), nc as usize * 8);
+                let flat: &[u32] = &row.as_flattened()[..nc as usize * 8];
                 sift_pg_base::guard::copy_opt(
                     flat.as_ptr(),
                     ctl_ptr.add(dt_w as usize + i as usize * nc as usize * 8),

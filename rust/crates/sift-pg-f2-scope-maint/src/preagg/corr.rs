@@ -243,10 +243,10 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
                 ncols,
                 ngranules,
                 by_granule,
-                opt_slice(
-                    cr.corrs.cast::<SiftTransformCorrectionC>(),
-                    cr.ncorrs as usize,
-                ),
+                {
+                    let ptr: *const SiftTransformCorrectionC = cr.corrs.cast();
+                    opt_slice(ptr, cr.ncorrs as usize)
+                },
                 opt_slice(cr.payload, cr.payload_bytes as usize),
                 opt_slice(filters, nfilters.max(0) as usize),
                 out_data,

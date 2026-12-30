@@ -243,14 +243,14 @@ impl Drop for RootViewGuard {
 fn root_view_slices(rv: &CSiftTransformRootView) -> RootDirSlices<'_> {
     let (dir, out_idx) = unsafe {
         (
-            opt_slice(
-                rv.dir.cast::<SiftTransformDirEntry>(),
-                rv.dir_hdr.ndir as usize,
-            ),
-            opt_slice(
-                rv.out_idx.cast::<OutIdxEntry>(),
-                rv.dir_hdr.nout_idx as usize,
-            ),
+            {
+                let ptr: *const SiftTransformDirEntry = rv.dir.cast();
+                opt_slice(ptr, rv.dir_hdr.ndir as usize)
+            },
+            {
+                let ptr: *const OutIdxEntry = rv.out_idx.cast();
+                opt_slice(ptr, rv.dir_hdr.nout_idx as usize)
+            },
         )
     };
     RootDirSlices {
@@ -357,27 +357,39 @@ unsafe fn materialize_lineage_view(
 fn event_view_to_owned(ev: &CSiftTransformEventView) -> Result<XformEventData, SiftError> {
     unsafe {
         let (srcs, outs) = (
-            opt_slice(ev.srcs.cast::<SiftTransformPart>(), ev.hdr.nsrc as usize),
-            opt_slice(ev.outs.cast::<SiftTransformPart>(), ev.hdr.nout as usize),
+            {
+                let ptr: *const SiftTransformPart = ev.srcs.cast();
+                opt_slice(ptr, ev.hdr.nsrc as usize)
+            },
+            {
+                let ptr: *const SiftTransformPart = ev.outs.cast();
+                opt_slice(ptr, ev.hdr.nout as usize)
+            },
         );
-        let runs = opt_slice(ev.runs.cast::<SiftTransformRun>(), ev.hdr.nruns as usize);
-        let states = opt_slice(
-            ev.states.cast::<SiftTransformState>(),
-            ev.hdr.nstates as usize,
-        );
+        let runs = {
+            let ptr: *const SiftTransformRun = ev.runs.cast();
+            opt_slice(ptr, ev.hdr.nruns as usize)
+        };
+        let states = {
+            let ptr: *const SiftTransformState = ev.states.cast();
+            opt_slice(ptr, ev.hdr.nstates as usize)
+        };
         let (dicts, codes) = (
-            opt_slice(ev.dicts.cast::<SiftTransformDict>(), ev.hdr.ndicts as usize),
+            {
+                let ptr: *const SiftTransformDict = ev.dicts.cast();
+                opt_slice(ptr, ev.hdr.ndicts as usize)
+            },
             opt_slice(ev.codes, ev.hdr.ncodes as usize),
         );
-        let col_digests = opt_slice(
-            ev.col_digests.cast::<SiftTransformColDigest>(),
-            ev.ncol_digests as usize,
-        );
+        let col_digests = {
+            let ptr: *const SiftTransformColDigest = ev.col_digests.cast();
+            opt_slice(ptr, ev.ncol_digests as usize)
+        };
         let (corrs, corr_payload) = if !ev.corrs.is_null() {
-            let cs = opt_slice(
-                ev.corrs.cast::<SiftTransformCorrection>(),
-                ev.hdr.ncorrections as usize,
-            );
+            let cs = {
+                let ptr: *const SiftTransformCorrection = ev.corrs.cast();
+                opt_slice(ptr, ev.hdr.ncorrections as usize)
+            };
             let cp = opt_slice(ev.corr_payload, ev.corr_payload_bytes as usize);
             (cs.to_vec(), cp.to_vec())
         } else {

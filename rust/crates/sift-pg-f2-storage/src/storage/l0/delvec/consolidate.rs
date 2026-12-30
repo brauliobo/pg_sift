@@ -203,14 +203,22 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 let need_zlen =
                     u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);
                 if !zones_ptr.is_null() && (tcol as u32) < p_nc && zlen >= need_zlen {
-                    let ents = {
+                    let dirty_gids: Vec<u32> = {
                         let eoff = dv_entries_off(h_ptr.cast::<u8>()) as usize;
-                        opt_slice(
-                            h_ptr.byte_add(eoff).cast::<CDvGranuleEntry>(),
-                            ndirty as usize,
-                        )
+                        let esz = core::mem::size_of::<CDvGranuleEntry>();
+                        let raw = opt_slice(
+                            h_ptr.byte_add(eoff).cast::<u8>(),
+                            (ndirty as usize).saturating_mul(esz),
+                        );
+                        raw.chunks_exact(esz)
+                            .map(|c| {
+                                c.as_ptr()
+                                    .cast::<CDvGranuleEntry>()
+                                    .read_unaligned()
+                                    .granule_id
+                            })
+                            .collect()
                     };
-                    let dirty_gids: Vec<u32> = ents.iter().map(|e| e.granule_id).collect();
                     let tz = {
                         let base_z = zones_ptr
                             .cast::<CZone>()

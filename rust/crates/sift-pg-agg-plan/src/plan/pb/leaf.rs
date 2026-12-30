@@ -20,7 +20,12 @@ pub fn is_widening_int_cast(funcid: u64, include_float4: bool) -> bool {
 #[inline]
 pub unsafe fn pb_slice_ro<'a, T>(ptr: *const u8, n: usize) -> &'a [T] {
     if n > 0 && !ptr.is_null() {
-        unsafe { crate::guard::opt_slice(ptr.cast::<T>(), n) }
+        unsafe {
+            {
+                let ptr: *const T = ptr.cast();
+                crate::guard::opt_slice(ptr, n)
+            }
+        }
     } else {
         &[]
     }
@@ -28,7 +33,12 @@ pub unsafe fn pb_slice_ro<'a, T>(ptr: *const u8, n: usize) -> &'a [T] {
 #[inline]
 pub unsafe fn pb_slice_mut<'a, T>(ptr: *mut u8, n: usize) -> &'a mut [T] {
     if n > 0 && !ptr.is_null() {
-        unsafe { crate::guard::opt_slice_mut(ptr.cast::<T>(), n) }
+        unsafe {
+            {
+                let ptr: *mut T = ptr.cast();
+                crate::guard::opt_slice_mut(ptr, n)
+            }
+        }
     } else {
         &mut []
     }

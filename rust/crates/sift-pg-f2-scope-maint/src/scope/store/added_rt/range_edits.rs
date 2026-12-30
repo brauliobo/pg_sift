@@ -84,7 +84,10 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
         let p = &*sc.entity.arg;
         let (mut ch, mut nch): (*const i64, u32) = (sc.changed.cast_const(), sc.nchanged);
         if !p.key_edits.is_null() && p.nkey_edits > 0 {
-            let edits = opt_slice(p.key_edits.cast::<SiftScopeDirtyC>(), p.nkey_edits as usize);
+            let edits = {
+                let ptr: *const SiftScopeDirtyC = p.key_edits.cast();
+                opt_slice(ptr, p.nkey_edits as usize)
+            };
             if let Ok(idx) = edits.binary_search_by_key(&key, |e| e.key) {
                 ch = edits[idx].members;
                 nch = edits[idx].nmembers;

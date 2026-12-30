@@ -193,11 +193,11 @@ unsafe fn upgrade_dir_mask(page: *mut c_char) {
         let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
         if (h.flags & SIFT_CDDIR_CHAIN_MASK) == 0 {
             let mut mask = if h.next_dir_blk == INVALID_BLOCK_NUMBER {
-                let ents = opt_slice(
-                    data.add(size_of::<CSiftColDeltaDirHdr>())
-                        .cast::<CSiftColDeltaDirEntry>(),
-                    h.nentries as usize,
-                );
+                let ents = {
+                    let ptr: *const CSiftColDeltaDirEntry =
+                        data.add(size_of::<CSiftColDeltaDirHdr>()).cast();
+                    opt_slice(ptr, h.nentries as usize)
+                };
                 let mut m = 0u32;
                 for e in ents {
                     m |= cd_chain_mask(e.attnum_bloom);
@@ -373,11 +373,10 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
             return ERR_DEPTH.as_ptr();
         }
         let prefix = cddir_prefix(h);
-        let ents = opt_slice(
-            dp.add(size_of::<CSiftColDeltaDirHdr>())
-                .cast::<CSiftColDeltaDirEntry>(),
-            h.nentries as usize,
-        );
+        let ents = {
+            let ptr: *const CSiftColDeltaDirEntry = dp.add(size_of::<CSiftColDeltaDirHdr>()).cast();
+            opt_slice(ptr, h.nentries as usize)
+        };
         for e in ents {
             if (cd_chain_mask(e.attnum_bloom) & !prefix) != 0 {
                 return ERR_MASK.as_ptr();

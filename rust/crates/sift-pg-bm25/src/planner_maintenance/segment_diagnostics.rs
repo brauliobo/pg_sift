@@ -398,7 +398,12 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
     let index = r.index;
     let q_ptr = r.query.cast::<c_char>();
     let q_len = r.len as c_int;
-    let tids = unsafe { opt_slice(r.tids.cast::<CItemPointerData>(), r.count.max(0) as usize) };
+    let tids = unsafe {
+        {
+            let ptr: *const CItemPointerData = r.tids.cast();
+            opt_slice(ptr, r.count.max(0) as usize)
+        }
+    };
     let k = r.limit;
     let bud = (r.flags as usize) * 1024;
     let mut keys: Vec<u64> = tids

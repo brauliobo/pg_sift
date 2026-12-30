@@ -30,6 +30,24 @@ use sift_pg_agg_abi::agg::{
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
+#[inline]
+unsafe fn cast_slice<'a, A, B>(ptr: *const A, len: usize) -> &'a [B] {
+    const {
+        assert!(mem::size_of::<A>() == mem::size_of::<B>());
+        assert!(mem::align_of::<A>() >= mem::align_of::<B>());
+    }
+    let typed: *const B = ptr.cast();
+    unsafe { opt_slice(typed, len) }
+}
+#[inline]
+unsafe fn cast_slice_mut<'a, A, B>(ptr: *mut A, len: usize) -> &'a mut [B] {
+    const {
+        assert!(mem::size_of::<A>() == mem::size_of::<B>());
+        assert!(mem::align_of::<A>() >= mem::align_of::<B>());
+    }
+    let typed: *mut B = ptr.cast();
+    unsafe { opt_slice_mut(typed, len) }
+}
 pub unsafe fn sift_agg_ext_new() -> Result<*mut CSiftAggExt, sift_host::SiftError> {
     ext_new_impl()
 }
@@ -77,19 +95,13 @@ fn ext_pack(x: *const CSiftAggExt) -> Result<*mut sift_abi::PgNode, SiftError> {
             skeys = list_append(skeys, ex.dim[d].scope_keys.cast())?;
         }
         let buf = pack_ext_ints(
-            opt_slice(ex.dim.as_ptr().cast::<SpecXDim>(), nd),
-            opt_slice(ex.rcol.as_ptr().cast::<SpecCol>(), ex.nrcol.max(0) as usize),
+            cast_slice::<_, SpecXDim>(ex.dim.as_ptr(), nd),
+            cast_slice::<_, SpecCol>(ex.rcol.as_ptr(), ex.nrcol.max(0) as usize),
             &tail,
             &*(&raw const ex.series).cast::<SpecXSeries>(),
             &*(&raw const ex.elem).cast::<SpecXElem>(),
-            opt_slice(
-                ex.streams.as_ptr().cast::<SpecXElem>(),
-                ex.nstreams.max(0) as usize,
-            ),
-            opt_slice(
-                ex.test.as_ptr().cast::<SpecXTest>(),
-                ex.ntests.max(0) as usize,
-            ),
+            cast_slice::<_, SpecXElem>(ex.streams.as_ptr(), ex.nstreams.max(0) as usize),
+            cast_slice::<_, SpecXTest>(ex.test.as_ptr(), ex.ntests.max(0) as usize),
         );
         let ints = ints_to_list(&buf)?;
         list_make_ptrs(&[
@@ -126,18 +138,18 @@ fn ext_unpack(l: *const PgList) -> Result<*mut CSiftAggExt, SiftError> {
         let x = &mut *xp;
         unpack_ext_ints(UnpackExtIntsArgs {
             inp: &buf,
-            dims: opt_slice_mut(x.dim.as_mut_ptr().cast::<SpecXDim>(), SIFT_STAR_MAX_DIMS),
+            dims: cast_slice_mut::<_, SpecXDim>(x.dim.as_mut_ptr(), SIFT_STAR_MAX_DIMS),
             ndims_out: &mut x.ndims,
-            rcols: opt_slice_mut(x.rcol.as_mut_ptr().cast::<SpecCol>(), SIFT_AGG_RESID_COLS),
+            rcols: cast_slice_mut::<_, SpecCol>(x.rcol.as_mut_ptr(), SIFT_AGG_RESID_COLS),
             nrcol_out: &mut x.nrcol,
             tail_out: &mut tail,
             series_out: &mut *(&raw mut x.series).cast::<SpecXSeries>(),
             elem_out: &mut *(&raw mut x.elem).cast::<SpecXElem>(),
-            streams_out: opt_slice_mut(
-                x.streams.as_mut_ptr().cast::<SpecXElem>(),
+            streams_out: cast_slice_mut::<_, SpecXElem>(
+                x.streams.as_mut_ptr(),
                 SIFT_AGG_XSTREAMS - 1,
             ),
-            tests_out: opt_slice_mut(x.test.as_mut_ptr().cast::<SpecXTest>(), SIFT_AGG_XTESTS),
+            tests_out: cast_slice_mut::<_, SpecXTest>(x.test.as_mut_ptr(), SIFT_AGG_XTESTS),
         });
         x.unnest = tail[0] != 0;
         x.row_tests = tail[1] != 0;
@@ -237,15 +249,12 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::Pg
         let buf = pack_spec_core_ints(PackSpecCoreIntsArgs {
             relid: sp.relid,
             is_table: sp.is_table,
-            keys: opt_slice(sp.key.cast::<SpecCol>(), sp.nkeys.max(0) as usize),
-            aggs: opt_slice(sp.agg.cast::<SpecCall>(), sp.naggs.max(0) as usize),
+            keys: cast_slice::<_, SpecCol>(sp.key, sp.nkeys.max(0) as usize),
+            aggs: cast_slice::<_, SpecCall>(sp.agg, sp.naggs.max(0) as usize),
             set_masks: opt_slice(sp.set_mask, sp.nsets.max(0) as usize),
-            funcs: opt_slice(sp.func.cast::<SpecFunc>(), sp.nfuncs.max(0) as usize),
-            fcols: opt_slice(
-                sp.fcol.as_ptr().cast::<SpecCol>(),
-                sp.nfcols.max(0) as usize,
-            ),
-            bins: opt_slice(sp.bin.as_ptr().cast::<SpecBin>(), sp.nbins.max(0) as usize),
+            funcs: cast_slice::<_, SpecFunc>(sp.func, sp.nfuncs.max(0) as usize),
+            fcols: cast_slice::<_, SpecCol>(sp.fcol.as_ptr(), sp.nfcols.max(0) as usize),
+            bins: cast_slice::<_, SpecBin>(sp.bin.as_ptr(), sp.nbins.max(0) as usize),
             part_index: opt_slice(sp.part_index, sp.nparts.max(0) as usize),
             part_is_table: opt_slice(sp.part_is_table, sp.nparts.max(0) as usize),
             tail: &tail,
@@ -367,13 +376,13 @@ pub(crate) fn spec_unpack_impl(
         let mut dtail = [0i32; 7];
         let at = unpack_spec_core_ints(UnpackSpecCoreIntsArgs {
             inp: &buf,
-            keys: opt_slice_mut(s.key.cast::<SpecCol>(), s.nkeys.max(0) as usize),
-            aggs: opt_slice_mut(s.agg.cast::<SpecCall>(), s.naggs.max(0) as usize),
+            keys: cast_slice_mut::<_, SpecCol>(s.key, s.nkeys.max(0) as usize),
+            aggs: cast_slice_mut::<_, SpecCall>(s.agg, s.naggs.max(0) as usize),
             set_masks: opt_slice_mut(s.set_mask, s.nsets.max(0) as usize),
-            funcs: opt_slice_mut(s.func.cast::<SpecFunc>(), s.nfuncs.max(0) as usize),
-            fcols: opt_slice_mut(s.fcol.as_mut_ptr().cast::<SpecCol>(), SIFT_AGG_MAX_FCOLS),
+            funcs: cast_slice_mut::<_, SpecFunc>(s.func, s.nfuncs.max(0) as usize),
+            fcols: cast_slice_mut::<_, SpecCol>(s.fcol.as_mut_ptr(), SIFT_AGG_MAX_FCOLS),
             nfcols_out: &mut s.nfcols,
-            bins: opt_slice_mut(s.bin.as_mut_ptr().cast::<SpecBin>(), SIFT_AGG_MAX_KEYS),
+            bins: cast_slice_mut::<_, SpecBin>(s.bin.as_mut_ptr(), SIFT_AGG_MAX_KEYS),
             nbins_out: &mut s.nbins,
             part_index: opt_slice_mut(s.part_index, s.nparts.max(0) as usize),
             part_is_table: opt_slice_mut(s.part_is_table, s.nparts.max(0) as usize),

@@ -206,7 +206,10 @@ fn ttl_commit(
 ) -> Result<(), SiftError> {
     unsafe {
         let (parts_raw, np) = mf_read_parts(s.rel, e)?;
-        let parts = crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize);
+        let parts = {
+            let ptr: *const CSiftPartDesc = parts_raw.cast();
+            crate::guard::opt_slice(ptr, np.max(0) as usize)
+        };
         let eff_cut = if time_dirty(s.rel, e, slot)? {
             i64::MIN
         } else {
@@ -477,7 +480,10 @@ fn commit_tiered(
             return Ok(());
         }
         let (parts_raw, np) = mf_read_parts(s.rel, &e)?;
-        let parts = crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize);
+        let parts = {
+            let ptr: *const CSiftPartDesc = parts_raw.cast();
+            crate::guard::opt_slice(ptr, np.max(0) as usize)
+        };
         let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
         let mut remote = Vec::with_capacity(uploaded.len());
         let mut gens = Vec::with_capacity(uploaded.len());
@@ -701,9 +707,11 @@ impl TierPartitions for TierOutRunner<'_> {
                 return Ok(None);
             }
             self.e = e;
-            self.parts =
-                crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize)
-                    .to_vec();
+            self.parts = {
+                let ptr: *const CSiftPartDesc = parts_raw.cast();
+                crate::guard::opt_slice(ptr, np.max(0) as usize)
+            }
+            .to_vec();
             Ok(Some(self.parts.len()))
         }
     }

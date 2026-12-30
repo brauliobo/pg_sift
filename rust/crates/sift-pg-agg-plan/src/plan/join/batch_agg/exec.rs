@@ -220,7 +220,10 @@ fn eval_batch_col(
             ce.vec.r#type = ce.vtype;
             let dv = opt_slice_mut(ce.valid, SIFT_VEC_WORDS);
             if ce.is_count_filt {
-                let d64 = opt_slice_mut(ce.data.cast::<i64>(), usize::from(n));
+                let d64 = {
+                    let ptr: *mut i64 = ce.data.cast();
+                    opt_slice_mut(ptr, usize::from(n))
+                };
                 bagg_fill_count_filt(n, mask_opt, d64, dv);
                 return Ok(&raw mut ce.vec);
             }

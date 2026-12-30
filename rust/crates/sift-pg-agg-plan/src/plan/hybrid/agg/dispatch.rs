@@ -142,7 +142,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let fold = fio_out[0];
                     let cols_p = fio_out[1] as usize as *mut sift_abi::PgNode;
                     let ncols = fio_out[2] as usize;
-                    let fcols = opt_slice(cols_p.cast::<CSiftAggFoldCol>(), ncols);
+                    let fcols = {
+                        let ptr: *const CSiftAggFoldCol = cols_p.cast();
+                        opt_slice(ptr, ncols)
+                    };
                     let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
                     (*ptr).gcx = u64_p(gcx);
                     (*ptr).batch_cx = u64_p(batch_cx);

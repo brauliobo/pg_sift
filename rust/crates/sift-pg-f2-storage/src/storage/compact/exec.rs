@@ -109,8 +109,13 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
             let slot_p = slots_base.add(s * slot_stride);
             let cnt = (slot_p.add(nout_off).cast::<u32>().read_unaligned()) as usize;
             if cnt > 0 {
-                let parts = opt_slice(slot_p.add(out_off).cast::<CSiftPartDesc>(), cnt);
-                all.extend_from_slice(parts);
+                let raw = opt_slice(
+                    slot_p.add(out_off),
+                    cnt.saturating_mul(size_of::<CSiftPartDesc>()),
+                );
+                for chunk in raw.chunks_exact(size_of::<CSiftPartDesc>()) {
+                    all.push(chunk.as_ptr().cast::<CSiftPartDesc>().read_unaligned());
+                }
             }
         }
         *out_ptr = pg_dup_array(&all)?;

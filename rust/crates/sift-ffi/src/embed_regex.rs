@@ -125,7 +125,12 @@ fn regexec_inner(
             Ok(()) => {
                 if !match_slice.is_empty() && !pmatch.is_null() {
                     // SAFETY: `pmatch` is non-null and valid for `nmatch` `EmbedRegMatch` entries.
-                    let out = unsafe { opt_slice_mut(pmatch.cast::<EmbedRegMatch>(), nmatch) };
+                    let out = unsafe {
+                        {
+                            let ptr: *mut EmbedRegMatch = pmatch.cast();
+                            opt_slice_mut(ptr, nmatch)
+                        }
+                    };
                     for (dst, src) in out.iter_mut().zip(match_slice.iter()) {
                         dst.rm_so = src.rm_so as c_long;
                         dst.rm_eo = src.rm_eo as c_long;

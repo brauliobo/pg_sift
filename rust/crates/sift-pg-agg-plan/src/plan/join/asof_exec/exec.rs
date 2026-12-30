@@ -68,9 +68,15 @@ fn vec_int_slice<'a>(
     unsafe {
         let col = {
             match v.r#type {
-                SVEC_I32 => IntColSlice::I32(opt_slice(v.data.cast::<i32>(), n)),
+                SVEC_I32 => IntColSlice::I32({
+                    let ptr: *const i32 = v.data.cast();
+                    opt_slice(ptr, n)
+                }),
                 SVEC_BOOL => IntColSlice::Bool(opt_slice(v.data.cast::<u8>(), n)),
-                _ => IntColSlice::I64(opt_slice(v.data.cast::<i64>(), n)),
+                _ => IntColSlice::I64({
+                    let ptr: *const i64 = v.data.cast();
+                    opt_slice(ptr, n)
+                }),
             }
         };
         let valid = if v.all_valid || v.valid.is_null() {
@@ -330,11 +336,17 @@ fn merge_row(
             &st.col[..nout],
             &st.fetch_at[..nout],
             found,
-            opt_slice(fsl.0.cast::<u64>(), nfact),
+            {
+                let ptr: *const u64 = fsl.0.cast();
+                opt_slice(ptr, nfact)
+            },
             opt_slice(fsl.1.cast::<bool>(), nfact),
             dvals,
             dnulls,
-            opt_slice_mut(osl.0.cast::<u64>(), nout),
+            {
+                let ptr: *mut u64 = osl.0.cast();
+                opt_slice_mut(ptr, nout)
+            },
             opt_slice_mut(osl.1.cast::<bool>(), nout),
         );
     }
