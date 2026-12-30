@@ -20,7 +20,6 @@ use sift_f2_preagg::soa_read::{
 };
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_host::SiftError;
-use sift_pg_base::backend_cell::PgBackendCell;
 
 const _: () = assert!(core::mem::align_of::<SiftPreaggMeasure>() <= 8);
 pub(super) fn span_unref(span: *mut CPreaggSpan) {
@@ -344,7 +343,9 @@ fn materialize_soa_gran(
     Ok(())
 }
 
-static PLANNED_SOA_SCRATCH: PgBackendCell<RefCell<Option<PreaggSoaGran>>> = PgBackendCell::new(RefCell::new(None));
+sift_pg_base::pg_backend_local! {
+    static PLANNED_SOA_SCRATCH: RefCell<Option<PreaggSoaGran>> = const { RefCell::new(None) };
+}
 
 fn finish_planned_decode(
     cd: &SiftPreaggCubeDesc,

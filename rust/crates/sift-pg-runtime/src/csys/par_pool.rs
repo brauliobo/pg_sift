@@ -216,6 +216,7 @@ fn effective_idle_seconds(idle_seconds: i32) -> i32 {
     idle_seconds
 }
 fn worker_main(slot_idx: usize) {
+    sift_pg_base::backend_cell::mark_pool_worker();
     unsafe {
         let id = (slot_idx + 1) as i32;
         let p = pool();

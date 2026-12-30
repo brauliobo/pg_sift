@@ -254,3 +254,22 @@ fn cpu_registration_keeps_callback_provenance_across_rebinds() {
         assert!(core::ptr::eq(table, expected));
     }
 }
+
+#[test]
+#[cfg(not(feature = "host-pg"))]
+fn a_pool_worker_cannot_use_backend_state() {
+    use sift_pg_base::backend_cell::mark_pool_worker;
+    sift_pg_base::pg_backend_local! {
+        static STATE: Cell<i32> = const { Cell::new(1) };
+        static LAZY: RefCell<Vec<i32>> = RefCell::new(vec![1]);
+    }
+    std::thread::spawn(|| assert_eq!((STATE.get(), LAZY.with_borrow(Vec::len)), (1, 1))).join().unwrap();
+    for (name, use_state) in [("STATE", (|| STATE.set(2)) as fn()), ("LAZY", || LAZY.with_borrow(|_| ()))] {
+        let worker = std::thread::spawn(move || {
+            mark_pool_worker();
+            use_state();
+        });
+        let panic = worker.join().unwrap_err();
+        assert!(panic.downcast_ref::<String>().is_some_and(|text| text.contains(&format!("used {name},"))));
+    }
+}

@@ -105,27 +105,13 @@ impl StarThreadCache {
     }
 }
 
-#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-struct StarCache(RefCell<StarThreadCache>);
-
-#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-// SAFETY: Only PostgreSQL's single backend thread executes star probes.
-unsafe impl Sync for StarCache {}
+sift_pg_base::pg_backend_local! {
+    static CACHE: RefCell<StarThreadCache> = const { RefCell::new(StarThreadCache::new()) };
+}
 
 #[inline]
 pub(super) fn with_star_cache<T>(f: impl FnOnce(&mut StarThreadCache) -> T) -> T {
-    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
-    {
-        static CACHE: StarCache = StarCache(RefCell::new(StarThreadCache::new()));
-        f(&mut CACHE.0.borrow_mut())
-    }
-    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
-    {
-        thread_local! {
-            static CACHE: RefCell<StarThreadCache> = const { RefCell::new(StarThreadCache::new()) };
-        }
-        CACHE.with(|cache| f(&mut cache.borrow_mut()))
-    }
+    CACHE.with(|cache| f(&mut cache.borrow_mut()))
 }
 
 #[inline]

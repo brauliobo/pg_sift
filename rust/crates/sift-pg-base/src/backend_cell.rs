@@ -7,11 +7,14 @@
 //! memory, eliminating dynamic TLS descriptor lookups, lazy TLS destructors,
 //! and `LocalKey::with` monomorphizations. Under `testing` or
 //! non-`host-pg` (`host-embed`), [`crate::pg_backend_local!`] expands to
-//! `std::thread_local!` so multi-threaded unit tests and TSan stay race-free.
+//! [`PgBackendTls`], so multi-threaded unit tests and TSan stay race-free and a
+//! pool worker that uses backend state fails.
 
 use core::cell::{Cell, OnceCell, RefCell};
 use core::convert::Infallible;
 use core::fmt;
+use core::ops::Deref;
+use std::thread::LocalKey;
 
 /// Direct static cell for `const`-initialized single-threaded PG backend state.
 #[repr(transparent)]
@@ -254,6 +257,44 @@ impl<T: fmt::Debug> fmt::Debug for PgBackendLazy<T> {
     }
 }
 
+std::thread_local! {
+    static POOL_WORKER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marks this thread as a pool worker, which must not use backend state.
+pub fn mark_pool_worker() {
+    POOL_WORKER.set(true);
+}
+
+/// Per-thread backend state of test builds, where production has one static.
+pub struct PgBackendTls<T: 'static> {
+    slot: &'static LocalKey<T>,
+    name: &'static str,
+}
+
+impl<T> PgBackendTls<T> {
+    /// Wraps the thread-local slot behind a [`crate::pg_backend_local!`] static.
+    pub const fn new(slot: &'static LocalKey<T>, name: &'static str) -> Self {
+        Self { slot, name }
+    }
+}
+
+impl<T> Deref for PgBackendTls<T> {
+    type Target = LocalKey<T>;
+
+    #[track_caller]
+    fn deref(&self) -> &LocalKey<T> {
+        assert!(!POOL_WORKER.get(), "a pool worker used {}, state of the backend thread", self.name);
+        self.slot
+    }
+}
+
+impl<T> fmt::Debug for PgBackendTls<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("PgBackendTls").field(&self.name).finish()
+    }
+}
+
 /// Type alias matching the static type produced by [`crate::pg_backend_local!`]
 /// for `const`-initialized entries (for helpers that accept `&'static` handles).
 #[cfg(all(feature = "host-pg", not(feature = "testing")))]
@@ -262,7 +303,7 @@ pub type PgBackendStatic<T> = PgBackendCell<T>;
 /// Type alias matching the static type produced by [`crate::pg_backend_local!`]
 /// for `const`-initialized entries under `testing` or `host-embed`.
 #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
-pub type PgBackendStatic<T> = std::thread::LocalKey<T>;
+pub type PgBackendStatic<T> = PgBackendTls<T>;
 
 /// Declares single-threaded PostgreSQL backend statics without TLS overhead in
 /// production `host-pg` builds, while falling back to `std::thread_local!` in
@@ -284,10 +325,11 @@ macro_rules! pg_backend_local {
         $vis static $name: $crate::backend_cell::PgBackendCell<$ty> =
             $crate::backend_cell::PgBackendCell::new($init);
         #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
-        ::std::thread_local! {
-            $(#[$attr])*
-            $vis static $name: $ty = const { $init };
-        }
+        $(#[$attr])*
+        $vis static $name: $crate::backend_cell::PgBackendTls<$ty> = {
+            ::std::thread_local! { static SLOT: $ty = const { $init }; }
+            $crate::backend_cell::PgBackendTls::new(&SLOT, stringify!($name))
+        };
         $crate::pg_backend_local!($($rest)*);
     };
     (
@@ -309,10 +351,11 @@ macro_rules! pg_backend_local {
         $vis static $name: $crate::backend_cell::PgBackendLazy<$ty> =
             $crate::backend_cell::PgBackendLazy::new(|| $init);
         #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
-        ::std::thread_local! {
-            $(#[$attr])*
-            $vis static $name: $ty = $init;
-        }
+        $(#[$attr])*
+        $vis static $name: $crate::backend_cell::PgBackendTls<$ty> = {
+            ::std::thread_local! { static SLOT: $ty = $init; }
+            $crate::backend_cell::PgBackendTls::new(&SLOT, stringify!($name))
+        };
         $crate::pg_backend_local!($($rest)*);
     };
     (
