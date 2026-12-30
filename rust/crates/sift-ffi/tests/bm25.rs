@@ -109,9 +109,8 @@ pub unsafe extern "C" fn sift_host_ts_stem(
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn sift_bm25_pg_free(ptr: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+unsafe extern "C" fn pfree(ptr: *mut c_void) {
     unsafe { sift_host_free(ptr) };
-    SiftStatus::Ok
 }
 
 #[unsafe(no_mangle)]
@@ -150,8 +149,6 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
     let mut cfg: SiftAnalyzerConfig = FromZeros::new_zeroed();
     // SAFETY: valid uninit pointer passed to `sift_analyzer_config_default`.
     unsafe { sift_analyzer_config_default(&raw mut cfg) };
-    // SAFETY: initialized above.
-    let mut cfg = unsafe { cfg.assume_init() };
     assert!(cfg.case_fold && cfg.accent_fold && cfg.stemmer == 0);
 
     let mut eb = SiftErrBuf::default();
@@ -214,16 +211,19 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
     assert!(st.is_ok());
     assert_eq!(ntok, 4);
 
-    let mut ts: SiftTokenStream = FromZeros::new_zeroed();
-    let mut tok: SiftToken = FromZeros::new_zeroed();
+    let mut ts = MaybeUninit::<SiftTokenStream>::zeroed();
+    let mut tok = MaybeUninit::<SiftToken>::zeroed();
     let mut stream_cnt = 0;
     // SAFETY: valid pointers.
     unsafe {
-        sift_analyze_begin(&raw mut ts, doc.as_ptr().cast::<c_char>(), doc.len() as i32);
-        let ts_ref = &mut ts;
+        sift_analyze_begin(ts.as_mut_ptr(), doc.as_ptr().cast::<c_char>(), doc.len() as i32);
+        let ts_ref = ts.assume_init_mut();
         loop {
             let mut has_next = false;
-            assert_eq!(sift_rs_analyze_next(an, ts_ref, &raw mut tok, &lim, &mut has_next, &mut eb), SiftStatus::Ok);
+            assert_eq!(
+                sift_rs_analyze_next(an, ts_ref, tok.as_mut_ptr(), &lim, &mut has_next, &mut eb),
+                SiftStatus::Ok
+            );
             if !has_next {
                 break;
             }

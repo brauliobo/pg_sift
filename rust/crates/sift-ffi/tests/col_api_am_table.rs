@@ -1,8 +1,8 @@
 //! Live FFI integration tests (`col-api`, `table-*`, `f1-*`).
 
 use core::ffi::{CStr, c_char, c_void};
+use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -226,9 +226,9 @@ fn ident_schema_and_arr_img_roundtrip() {
     img.extend_from_slice(&10i32.to_le_bytes());
     img.extend_from_slice(&20i32.to_le_bytes());
 
-    let mut arr: SiftArrImg = FromZeros::new_zeroed();
+    let mut arr = MaybeUninit::<SiftArrImg>::zeroed();
     // SAFETY: `img` is valid int4[] image.
-    assert!(unsafe { sift_arr_img_open(&raw mut arr, 2, img.as_ptr(), img.len() as u32) });
+    assert!(unsafe { sift_arr_img_open(arr.as_mut_ptr(), 2, img.as_ptr(), img.len() as u32) });
     // SAFETY: initialized above.
     let mut arr = unsafe { arr.assume_init() };
     let mut v = 0i64;
@@ -424,9 +424,9 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
     let mut set_blob: Vec<u8> = Vec::new();
     // SAFETY: valid keys and Vec-as-StringInfo.
     assert!(unsafe { sift_cset_build(skeys.as_ptr(), 4, 32, (&raw mut set_blob).cast()) });
-    let mut cset: SiftCSetC = FromZeros::new_zeroed();
+    let mut cset = MaybeUninit::<SiftCSetC>::zeroed();
     // SAFETY: valid blob.
-    assert!(unsafe { sift_cset_open(set_blob.as_ptr(), set_blob.len() as u32, &raw mut cset) });
+    assert!(unsafe { sift_cset_open(set_blob.as_ptr(), set_blob.len() as u32, cset.as_mut_ptr()) });
     // SAFETY: initialized above.
     let cset = unsafe { cset.assume_init() };
     // SAFETY: opened `cset`.
