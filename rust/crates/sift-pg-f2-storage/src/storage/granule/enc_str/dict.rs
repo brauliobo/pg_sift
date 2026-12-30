@@ -168,10 +168,7 @@ fn dict_enc_build_impl(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftEr
             return Ok(ptr::null_mut());
         }
         let target = ((nn as u64).min(2 * SIFT_DICT_PART_MAX as u64) * 2) as usize;
-        let mut cap = 16usize;
-        while cap < target {
-            cap *= 2;
-        }
+        let cap = target.max(16).next_power_of_two();
         let mut code = vec![0u32; nn as usize];
         let mut first = vec![0i32; maxnd as usize + 1];
         let mut slot = vec![0i32; cap];
@@ -426,10 +423,7 @@ pub(crate) fn chunk_put_str_impl(
                 } else {
                     (nn * 35 / 100).min(SIFT_DICT_MAX)
                 };
-                let mut cap = 16usize;
-                while cap < (nn as usize) * 2 {
-                    cap *= 2;
-                }
+                let cap = ((nn as usize) * 2).max(16).next_power_of_two();
                 let mut first = vec![0i32; maxnd.max(0) as usize + 1];
                 let mut slot = vec![0i32; cap];
                 let nd = if maxnd > 0 {

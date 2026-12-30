@@ -1,5 +1,4 @@
 use crate::abi::consts::SIFT_BATCH_DIRECT;
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CDv, CDvGran, CPartHeaderData, INVALID_BLOCK_NUMBER, pg_alloc, pg_free,
     sift_f2d_part_read_sec_bytes_try, sift_f2d_part_read_sec_try, sift_f2d_xid_cache_init,
@@ -552,25 +551,18 @@ pub unsafe fn sift_rs_f2_check_section_sums(
                 continue;
             }
             let mut h = Crc32cHasher::new();
-            let mut off = 0u64;
-            while off < s.len {
+            for off in (0..s.len).step_by(SUM_WINDOW) {
                 let n = (SUM_WINDOW as u64).min(s.len - off);
-                let mut ieb = SiftErrBuf::default();
-                let ist = sift_host_check_interrupts(&mut ieb);
-                sift_pg_base::pg::error::check_status(ist, &ieb)?;
-                let mut reb = SiftErrBuf::default();
-                let rst = sift_f2d_part_read_sec_bytes_try(
+                sift_pg_base::pg::error::check_interrupts()?;
+                sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                     rel,
                     part,
                     s,
                     off,
                     n,
                     buf.as_mut_ptr().cast(),
-                    &mut reb,
-                );
-                sift_pg_base::pg::error::check_status(rst, &reb)?;
+                ))?;
                 h.update(&buf[..n as usize]);
-                off += n;
             }
             if h.finalize() != s.crc32c {
                 return Err(corrupt_err(format!(
@@ -588,14 +580,10 @@ pub unsafe fn sift_rs_f2_check_l0(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::guard::run_host_try(err, |eb| sift_f2d_check_l0_try(rel, spec, entry.cast(), eb))
-    })
+    unsafe { sift_f2d_check_l0_try(rel, spec, entry.cast()) }
 }
 pub unsafe fn sift_rs_f2_check_objects(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::guard::run_host_try(err, |eb| sift_f2d_check_objects_try(rel, eb))
-    })
+    unsafe { sift_f2d_check_objects_try(rel) }
 }
 /* ---- 6. core/f2/walk.c + core/f2/manifest/pages.c ---- */
 use crate::f2::consts::SIFT_WALK_EAGER;

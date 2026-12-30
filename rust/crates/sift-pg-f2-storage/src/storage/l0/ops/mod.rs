@@ -232,12 +232,13 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
-            rel,
-            key_lo,
-            entry_buf.cast(),
-            err,
-        )
+        crate::guard::run_ffi(err, || {
+            crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
+                rel,
+                key_lo,
+                entry_buf.cast(),
+            )
+        })
     }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{

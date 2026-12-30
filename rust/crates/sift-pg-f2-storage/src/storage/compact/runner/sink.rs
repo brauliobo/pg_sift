@@ -94,19 +94,17 @@ impl SinkHost for PgCompact<'_> {
                 let max_elems =
                     u64::from(crate::f2::storage::compact::runner::pg_try::rowbuf_elem_cap());
                 let mut r = from;
-                while r < s.n {
-                    let mut fits = d.n < max_rows;
-                    let mut gi = 0isize;
-                    while fits && gi < isize::from(d.ngroups) {
-                        let g = *d.groups.offset(gi) as usize;
-                        let est = *s.estart.add(g);
-                        let add = (*est.add((r + 1) as usize)) - (*est.add(r as usize));
-                        fits = u64::from(*d.nelem.add(g)) + u64::from(add) <= max_elems;
-                        gi += 1;
-                    }
+                for row in from..s.n {
+                    let fits = d.n < max_rows
+                        && (0..isize::from(d.ngroups)).all(|gi| {
+                            let g = *d.groups.offset(gi) as usize;
+                            let est = *s.estart.add(g);
+                            let add = (*est.add((row + 1) as usize)) - (*est.add(row as usize));
+                            u64::from(*d.nelem.add(g)) + u64::from(add) <= max_elems
+                        });
                     if (d.n > 0 && !fits)
                         || (split
-                            && sift_epoch_of_row(cut.cast(), mspec_ptr.cast(), src.cast(), r)
+                            && sift_epoch_of_row(cut.cast(), mspec_ptr.cast(), src.cast(), row)
                                 != epoch)
                     {
                         break;
@@ -114,12 +112,12 @@ impl SinkHost for PgCompact<'_> {
                     sift_rowbuf_copy_row(
                         dst.cast(),
                         src.cast(),
-                        r,
-                        *s.xmin.add(r as usize),
-                        *s.cmin.add(r as usize),
+                        row,
+                        *s.xmin.add(row as usize),
+                        *s.cmin.add(row as usize),
                         0,
                     );
-                    r += 1;
+                    r = row + 1;
                 }
                 r
             })

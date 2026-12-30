@@ -289,8 +289,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                     if end > cr.nrows as u32 {
                         return Err(corrupt_err("sift: element run is past its chunk"));
                     }
-                    let mut at = start;
-                    while at < end {
+                    for at in (start..end).step_by(1024) {
                         let cnt = 1024u32.min(end - at);
                         if cr.nnonnull == cr.nrows {
                             sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(
@@ -346,7 +345,6 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                 }
                             }
                         }
-                        at += cnt;
                     }
                 }
                 Ok(())

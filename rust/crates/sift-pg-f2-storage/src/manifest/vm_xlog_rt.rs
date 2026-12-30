@@ -594,20 +594,17 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let is_idx = which == 0;
-        let mut oa = pg_leaf!(Cf2OpenRelation; b0: is_idx, n0: relid);
-        sift_pg_base::try_status!(oa.call(err));
-        let rel = oa.p0;
-        let res = match which {
-            0 => {
-                let meta = match sift_pg_base::pg::pg_try_call(|| {
-                    crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
-                }) {
-                    Ok(m) => m,
-                    Err(e) => return crate::guard::write_err_buf(err, &e),
-                };
-                let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
-                crate::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
+            let is_idx = which == 0;
+            let mut oa = pg_leaf!(Cf2OpenRelation; b0: is_idx, n0: relid);
+            oa.try_call()?;
+            let rel = oa.p0;
+            let res = match which {
+                0 => {
+                    let meta = sift_pg_base::pg::pg_try_call(|| {
+                        crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
+                    })?;
+                    let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
                     super::core_walk_meta::sift_rs_f2_check_meta_compat(
                         rname,
                         meta.common.compat_flags,
@@ -615,51 +612,50 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                         arg1 as u64,
                         false,
                     )
-                })
-            }
-            1 => {
-                *out_val = i64::from(crate::manifest::mf::rt_read::sift_rs_test_f2_middle_leaf(
-                    rel.cast(),
-                ));
-                SiftStatus::Ok
-            }
-            2 => {
-                let loc = cf2_rel_flags(rel.cast()).p1.cast::<CRelFileLocator>();
-                crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc);
-                SiftStatus::Ok
-            }
-            3 | 4 => {
-                match crate::manifest::rt::io_meta::blk_read_inner(rel.cast(), 1, BUFFER_LOCK_SHARE)
-                {
-                    Ok(b) => {
-                        let page = buf_page(b);
-                        let swept_start = u32::from_ne_bytes(
-                            *page.add(SIFT_PAGE_DATA_OFFSET + 104).cast::<[u8; 4]>(),
-                        );
-                        UnlockReleaseBuffer(b);
-                        *out_val = if which == 3 {
-                            i64::from(swept_start)
-                        } else {
-                            i64::from(swept_start == super::core_f2_dsm_rt::orphan_hints_life())
-                        };
-                        SiftStatus::Ok
-                    }
-                    Err(e) => crate::guard::write_err_buf(err, &e),
                 }
+                1 => {
+                    *out_val = i64::from(
+                        crate::manifest::mf::rt_read::sift_rs_test_f2_middle_leaf(rel.cast()),
+                    );
+                    Ok(())
+                }
+                2 => {
+                    let loc = cf2_rel_flags(rel.cast()).p1.cast::<CRelFileLocator>();
+                    crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans(loc);
+                    Ok(())
+                }
+                3 | 4 => {
+                    let b = crate::manifest::rt::io_meta::blk_read_inner(
+                        rel.cast(),
+                        1,
+                        BUFFER_LOCK_SHARE,
+                    )?;
+                    let page = buf_page(b);
+                    let swept_start = u32::from_ne_bytes(
+                        *page.add(SIFT_PAGE_DATA_OFFSET + 104).cast::<[u8; 4]>(),
+                    );
+                    UnlockReleaseBuffer(b);
+                    *out_val = if which == 3 {
+                        i64::from(swept_start)
+                    } else {
+                        i64::from(swept_start == super::core_f2_dsm_rt::orphan_hints_life())
+                    };
+                    Ok(())
+                }
+                _ => Ok(()),
+            };
+            if is_idx {
+                index_close(
+                    rel.cast(),
+                    sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+                );
+            } else {
+                relation_close(
+                    rel.cast(),
+                    sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+                );
             }
-            _ => SiftStatus::Ok,
-        };
-        if is_idx {
-            index_close(
-                rel.cast(),
-                sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
-            );
-        } else {
-            relation_close(
-                rel.cast(),
-                sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
-            );
-        }
-        res
+            res
+        })
     }
 }

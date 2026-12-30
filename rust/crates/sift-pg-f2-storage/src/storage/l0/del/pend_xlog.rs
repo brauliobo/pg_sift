@@ -20,16 +20,19 @@ fn run_pairs(recs: *const CPendDelRec, n: c_int, max: c_int) -> c_int {
     unsafe {
         let (r0, r1) = (*recs, *recs.add(1));
         let mut k: c_int = 1;
-        while k < max && is_pair(recs.add((2 * k) as usize), n - 2 * k) {
-            let (rk0, rk1) = (*recs.add((2 * k) as usize), *recs.add((2 * k + 1) as usize));
+        for j in 1..max {
+            if !is_pair(recs.add((2 * j) as usize), n - 2 * j) {
+                break;
+            }
+            let (rk0, rk1) = (*recs.add((2 * j) as usize), *recs.add((2 * j + 1) as usize));
             if rk0.xmax != r0.xmax
                 || rk0.cmax != r0.cmax
-                || rk0.tid != r0.tid.wrapping_add(k as u64)
-                || rk1.tid != r1.tid.wrapping_add(k as u64)
+                || rk0.tid != r0.tid.wrapping_add(j as u64)
+                || rk1.tid != r1.tid.wrapping_add(j as u64)
             {
                 break;
             }
-            k += 1;
+            k = j + 1;
         }
         k
     }
@@ -45,7 +48,7 @@ pub unsafe fn sift_pd_encode(
     unsafe {
         let mut done: c_int = 0;
         let mut h: c_int = 0;
-        while done < n && h < room {
+        while n > done && room > h {
             let cur = recs.add(done as usize);
             let pair = is_pair(cur, n - done);
             let pairs = if pair {

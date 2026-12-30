@@ -350,9 +350,8 @@ fn encode_str_dict_sec(
         off: sec.len,
         len: 0,
     };
-    let mut from = 0u32;
     let mut eb = SiftErrBuf::default();
-    while from < d.n {
+    for from in (0..d.n).step_by(SIFT_DICTS_CHUNK as usize) {
         unsafe {
             let cnt = SIFT_DICTS_CHUNK.min(d.n - from);
             let mut off = vec![0u32; cnt as usize + 1];
@@ -400,7 +399,6 @@ fn encode_str_dict_sec(
             })();
             sift_rs_cc_buf_free(ptr_out, len_out, cap_out);
             r?;
-            from += SIFT_DICTS_CHUNK;
         }
     }
     ent.len = sec.len - ent.off;

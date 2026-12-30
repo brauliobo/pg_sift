@@ -800,7 +800,11 @@ pub(super) fn scan_unique_lookup(
     unsafe {
         pg_try(move || {
             let info = CScanPgInfo::load(s);
-            let mut mop = sift_pg_base::req!(CScanOp; s, p0: scan.cast());
+            let mut mop = CScanOp {
+                s,
+                p0: scan.cast(),
+                ..Default::default()
+            };
             sift_scan_pg_misc_cb_c(4, &mut mop);
             let hit = crate::f2::storage::l0::uniq::api::sift_f2_unique_lookup(
                 scan.cast(),

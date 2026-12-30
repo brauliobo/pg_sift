@@ -525,8 +525,11 @@ fn reclaim_struct_head(
                 .nentries
                 .min(limit)
                 .min(SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as u32);
-            while n < max_n && (*live_ptr.add(n as usize)).fence <= through {
-                let blk = (*live_ptr.add(n as usize)).start;
+            for idx in 0..max_n {
+                if (*live_ptr.add(idx as usize)).fence > through {
+                    break;
+                }
+                let blk = (*live_ptr.add(idx as usize)).start;
                 if slab_contains_in_inner(rel, root, &mut x.raw, blk)? != in_slab {
                     break;
                 }
@@ -536,13 +539,13 @@ fn reclaim_struct_head(
                     }
                     slab_put_inner(rel, &mut x.raw, root, blk)?;
                 } else {
-                    data[n as usize] = SiftFsmExtent {
+                    data[idx as usize] = SiftFsmExtent {
                         start: blk,
                         nblocks: 1,
                         fence: 0,
                     };
                 }
-                n += 1;
+                n = idx + 1;
             }
             if !in_slab {
                 n = push_class_in_inner(c, &mut x.raw, root, 0, data.as_ptr(), n as c_int)? as u32;
@@ -602,11 +605,11 @@ pub(crate) fn reclaim_struct_batch_inner(
             }
         }
         let (mut freed, mut root_lsn) = (0u64, 0u64);
-        while freed < u64::from(max_pages) {
+        while let Some(rem) = u64::from(max_pages).checked_sub(freed).filter(|&r| r > 0) {
             let mut need_cap = false;
             let n = reclaim_struct_head(
                 c,
-                (u64::from(max_pages) - freed) as u32,
+                rem as u32,
                 floor,
                 replayed,
                 &mut root_lsn,

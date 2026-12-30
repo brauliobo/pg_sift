@@ -165,11 +165,10 @@ impl DelOrder {
     pub fn build(recs: *const CPendDelRec, n: c_int) -> Self {
         let nu = n.max(0) as usize;
         let mut ord: Vec<u32> = (0..nu as u32).collect();
-        let mut ordered = 1usize;
-        while ordered < nu && unsafe { (*recs.add(ordered - 1)).tid <= (*recs.add(ordered)).tid } {
-            ordered += 1;
-        }
-        if ordered < nu {
+        let sorted = unsafe { sift_pg_base::guard::opt_slice(recs, nu) }
+            .windows(2)
+            .all(|w| w[0].tid <= w[1].tid);
+        if !sorted {
             sift_host::sort::sort_unstable_by(&mut ord[..], &mut |&a, &b| {
                 let (ta, tb) =
                     unsafe { ((*recs.add(a as usize)).tid, (*recs.add(b as usize)).tid) };
@@ -314,10 +313,11 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
             {
                 return;
             }
-            let mut c = ctx.cur_ord;
-            while c < ctx.o.ord.len() && (*ctx.o.recs.add(ctx.o.ord[c] as usize)).tid == ctx.cur_tid
+            for &idx in ctx.o.ord[ctx.cur_ord..]
+                .iter()
+                .take_while(|&&idx| (*ctx.o.recs.add(idx as usize)).tid == ctx.cur_tid)
             {
-                let i = ctx.o.ord[c] as usize;
+                let i = idx as usize;
                 if !*ctx.done.add(i) {
                     *ctx.done.add(i) = true;
                     if ctx.hits.len() < ctx.cap {
@@ -325,7 +325,6 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
                     }
                     break;
                 }
-                c += 1;
             }
         }
     })
@@ -400,19 +399,15 @@ fn locate_via_tid_hash(
         }
         let mut targets: Vec<(u32, usize)> = Vec::with_capacity(range_rem);
         let mut k = from;
-        while k < to {
-            let tid = (*o.recs.add(o.ord[k] as usize)).tid;
-            let mut first_unres: Option<usize> = None;
-            while k < to && (*o.recs.add(o.ord[k] as usize)).tid == tid {
-                if !*done.add(o.ord[k] as usize) && first_unres.is_none() {
-                    first_unres = Some(k);
-                }
-                k += 1;
-            }
-            if let Some(fu) = first_unres {
+        for grp in o.ord[from..to]
+            .chunk_by(|&a, &b| (*o.recs.add(a as usize)).tid == (*o.recs.add(b as usize)).tid)
+        {
+            let tid = (*o.recs.add(grp[0] as usize)).tid;
+            if let Some(off) = grp.iter().position(|&idx| !*done.add(idx as usize)) {
                 let bkt = sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets);
-                targets.push((bkt, fu));
+                targets.push((bkt, k + off));
             }
+            k += grp.len();
         }
         if targets.is_empty() {
             return Ok(true);
@@ -506,15 +501,16 @@ fn mark_granule(
             {
                 continue;
             }
-            let mut c = (first - 1) as usize;
-            while c < o.ord.len() && (*o.recs.add(o.ord[c] as usize)).tid == tid {
-                let i = o.ord[c] as usize;
+            for &idx in o.ord[(first - 1) as usize..]
+                .iter()
+                .take_while(|&&idx| (*o.recs.add(idx as usize)).tid == tid)
+            {
+                let i = idx as usize;
                 if !*done.add(i) {
                     *done.add(i) = true;
                     hits.push((i as u32, r));
                     break;
                 }
-                c += 1;
             }
         }
         sift_host::sort::sort_unstable_by_key(&mut hits[..], |h| h.0);
@@ -736,16 +732,12 @@ pub(crate) unsafe fn sift_r3_del_drop_aborted(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut hc = CXidHorizonCacheBuf([0; 528]);
-        let mut eb = SiftErrBuf::default();
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
         let mut out = 0usize;
         for i in 0..n.max(0) as usize {
             let rec = *recs.add(i);
             let hst = if xid_is_normal(rec.xmax) {
-                let mut h = 0;
-                let st2 = sift_r3_dv_horizon_status_try(&mut hc, rec.xmax, &mut h, &mut eb);
-                sift_pg_base::pg::error::check_status(st2, &eb)?;
-                h
+                sift_r3_dv_horizon_status_try(&mut hc, rec.xmax)
             } else {
                 SIFT_H_COMMITTED_OLD
             };

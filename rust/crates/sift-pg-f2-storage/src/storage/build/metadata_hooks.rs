@@ -110,25 +110,18 @@ pub unsafe fn sift_f2d_ensure_gstate_compat_try(
 }
 pub unsafe fn sift_f2d_meta_read_f2(
     rel: *mut HostRel,
-    is_f2: &mut bool,
-    fmt_minor: &mut u16,
-    compat_flags: &mut u64,
-    f25_allowed: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<(u16, u64, bool)>, sift_host::SiftError> {
     unsafe {
-        *is_f2 = false;
         if !sift_meta_is_f2(rel) {
-            return SiftStatus::Ok;
+            return Ok(None);
         }
-        let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        let st = crate::f2::storage::build::pruning_hooks::read_col_meta_page(rel, &mut meta, err);
-        sift_pg_base::try_status!(st);
-        *is_f2 = true;
-        *fmt_minor = meta.common.format_minor;
-        *compat_flags = meta.common.compat_flags;
-        *f25_allowed = sift_f2d_format_version() >= 25 && sift_f2d_write_ceiling() >= 25;
-        SiftStatus::Ok
+        let meta = crate::f2::storage::build::pruning_hooks::read_col_meta_page_res(rel)?;
+        let f25_allowed = sift_f2d_format_version() >= 25 && sift_f2d_write_ceiling() >= 25;
+        Ok(Some((
+            meta.common.format_minor,
+            meta.common.compat_flags,
+            f25_allowed,
+        )))
     }
 }
 use sift_pg_base::pg::externs::sift_format_write_ceiling;
@@ -213,28 +206,22 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
     rel: *mut HostRel,
     desc: *const CPartDesc,
     part_id: u32,
-    out_pin: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
-        *out_pin = ptr::null_mut();
-        let mut store = ptr::null();
-        let st = sift_f2d_store_open_try(rel, &mut store, err);
-        sift_pg_base::try_status!(st);
-        let mut pin = ptr::null_mut();
-        let st = crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
-            rel,
-            store.cast_mut(),
-            desc,
-            part_id,
-            false,
-            &mut pin,
-            err,
-        );
-        sift_pg_base::try_status!(st);
+        let store = sift_f2d_store_open_try(rel)?;
+        let pin = sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
+            crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
+                rel,
+                store.cast_mut(),
+                desc,
+                part_id,
+                false,
+                p,
+                err,
+            )
+        })?;
         crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_mark_scan(pin);
-        *out_pin = pin;
-        SiftStatus::Ok
+        Ok(pin)
     }
 }
 pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
@@ -385,19 +372,20 @@ pub unsafe fn sift_f2d_strinfo_append_zeros_try(
     out: *mut c_void,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        static ZEROS: [u8; 256] = [0u8; 256];
-        let mut rem = n.max(0) as usize;
-        while rem > 0 {
-            let take = rem.min(ZEROS.len());
-            let st = unsafe {
-                crate::c::sift_host_stringinfo_append(out.cast(), ZEROS.as_ptr(), take, err)
-            };
-            sift_pg_base::try_status!(st);
-            rem -= take;
-        }
-        SiftStatus::Ok
-    })
+    static ZEROS: [u8; 256] = [0u8; 256];
+    let mut rem = n.max(0) as usize;
+    while rem > 0 {
+        let take = rem.min(ZEROS.len());
+        unsafe {
+            sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(
+                out.cast(),
+                ZEROS.as_ptr(),
+                take,
+            ))
+        }?;
+        rem -= take;
+    }
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_granule_point_ints_try(
@@ -479,30 +467,26 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
     has_hi_out: &mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         use sift_pg_core::sys::root::range::{
             SiftBound, sift_bound_pack, sift_bound_prefix_next, sift_bound_unpack,
         };
         *ok_out = false;
         *has_hi_out = false;
-        let st = crate::f2::storage::l0::rowbuf::sift_r3_row_key(
+        sift_pg_base::host_result!(crate::f2::storage::l0::rowbuf::sift_r3_row_key(
             spec.cast(),
             cells.cast(),
             0,
             false,
             lo_out,
-            err,
-        );
-        sift_pg_base::try_status!(st);
+        ))?;
         if *lo_out != 0 {
             let mut prefix: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut next: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
             if !(sift_bound_unpack(lo_out, &mut prefix)) {
-                let msg = b"sift: invalid row key prefix\0";
-                (*err).status = SiftStatus::ErrCorruptIndex as u32;
-                (*err).msg_len = (msg.len() - 1) as u32;
-                sift_pg_base::guard::write_slice((*err).msg.as_mut_ptr(), msg.as_ref());
-                return SiftStatus::ErrCorruptIndex;
+                return Err(sift_host::SiftError::corrupt_index(
+                    "sift: invalid row key prefix",
+                ));
             }
             let has_hi = sift_bound_prefix_next(&prefix, &mut next);
             *has_hi_out = has_hi;
@@ -511,8 +495,8 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
             }
             *ok_out = true;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_leaf_search(entries: *const c_void, n: c_int, key: *const u8) -> c_int {
@@ -615,38 +599,39 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
     pred: *const crate::f2::storage::abi::base::CColPred,
     none_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         use crate::f2::consts::SIFT_DICT_KIND_STR;
         const SIFT_COL_CMP_EXT_MIN: i32 = 100;
         *none_out = false;
         let p = &*pred;
-        let mut d = ptr::null();
-        let st = crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
-            index,
-            part,
-            p.col,
-            SIFT_DICT_KIND_STR,
-            &mut d,
-            err,
-        );
-        if st != SiftStatus::Ok || d.is_null() {
-            return st;
-        }
-        if p.op >= SIFT_COL_CMP_EXT_MIN || crate::host::sift_f2_collation_undecided(pred.cast()) {
-            return SiftStatus::Ok;
+        let d = sift_pg_base::guard::host_out(ptr::null(), |out, err| {
+            crate::f2::storage::granule::part::read_exports::sift_r3_part_dict_load(
+                index,
+                part,
+                p.col,
+                SIFT_DICT_KIND_STR,
+                out,
+                err,
+            )
+        })?;
+        if d.is_null()
+            || p.op >= SIFT_COL_CMP_EXT_MIN
+            || crate::host::sift_f2_collation_undecided(pred.cast())
+        {
+            return Ok(());
         }
         let dr = &*d;
-        let mut dc = ptr::null_mut();
-        let st = crate::f2::storage::granule::filter::sift_r3_dict_pred_prepare(
-            pred, dr.n, dr.off, dr.bytes, &mut dc, err,
-        );
-        sift_pg_base::try_status!(st);
+        let dc = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
+            crate::f2::storage::granule::filter::sift_r3_dict_pred_prepare(
+                pred, dr.n, dr.off, dr.bytes, out, err,
+            )
+        })?;
         if !dc.is_null() {
             let dcr = &*dc;
             *none_out = dcr.n_matches + dcr.n_maybe == 0;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_zone_verdict_try(

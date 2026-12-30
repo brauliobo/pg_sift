@@ -109,8 +109,7 @@ pub(super) unsafe fn add_scopes(
                                     } else {
                                         0
                                     };
-                                    let extra =
-                                        1 + u64::try_from(pr.nextlist_pages).unwrap_or(0);
+                                    let extra = 1 + u64::try_from(pr.nextlist_pages).unwrap_or(0);
                                     for j in start_j..ndir {
                                         let at_limit = resuming && t.n == (*t.resume).limit;
                                         let de = *rv.dir.add(j as usize);

@@ -286,11 +286,10 @@ pub unsafe fn sift_rs_col_delta_apply_cells(
         let mut i = it.n;
         while i > 0 {
             i -= 1;
-            let mut p = it.at[i as usize];
-            let end = it.end[i as usize];
-            while p < end {
-                apply_cell(c, &*p, attnum)?;
-                p = p.add(1);
+            let base = it.at[i as usize];
+            let len = it.end[i as usize].offset_from(base).max(0) as usize;
+            for patch in sift_pg_base::guard::opt_slice(base, len) {
+                apply_cell(c, patch, attnum)?;
             }
         }
         Ok(())

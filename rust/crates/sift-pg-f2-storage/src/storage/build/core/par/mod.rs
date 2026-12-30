@@ -130,7 +130,7 @@ pub(crate) struct ParLayout {
     parts_size: usize,
     staged: bool,
 }
-use crate::f2::storage::build::core::build::{check_host, run_status};
+use crate::f2::storage::build::core::build::run_status;
 #[inline]
 fn bufferalign(n: usize) -> usize {
     (n + 31) & !31
@@ -403,7 +403,6 @@ unsafe fn init_shared(
         sift_r3_par_spin_init(&mut sh.mutex);
         sift_r3_par_barrier_init(sh.phase.as_mut_ptr());
         let seg = sift_r3_par_pcxt_seg(ldr.pcxt);
-        let mut eb = SiftErrBuf::default();
         if lay.staged {
             let worker_budget =
                 sift_r3_f2_build_budget(sh.nparticipants, if lay.sort_bytes > 0 { 2 } else { 1 })
@@ -413,11 +412,7 @@ unsafe fn init_shared(
             let total_pool_cap = (pool_cap * (sh.nparticipants as usize)).min(maint_cap);
             let est_comp = *b.field::<f64>(8256);
             let init_seg = pool_cap.clamp(DSA_MIN_SEGMENT_SIZE, DSA_DEFAULT_INIT_SEGMENT_SIZE);
-            let mut first_gen = 0u64;
-            check_host(
-                sift_r3_bld_manifest_new_gen_try(index, *b.ranges(), &mut first_gen, &mut eb),
-                &eb,
-            )?;
+            let first_gen = sift_r3_bld_manifest_new_gen_try(index, *b.ranges())?;
             sh.direct_spill = stage_direct_spill_impl(est_comp, total_pool_cap);
             sh.est_stage_bytes = est_comp as usize;
             sh.gens.first = first_gen;
@@ -450,11 +445,7 @@ unsafe fn init_shared(
             )?;
         } else {
             let ngen = (SIFT_F2_BUILD_GENS_PER_PARTICIPANT as i32) * sh.nparticipants;
-            let mut first_gen = 0u64;
-            check_host(
-                sift_r3_bld_manifest_new_gen_try(index, ngen, &mut first_gen, &mut eb),
-                &eb,
-            )?;
+            let first_gen = sift_r3_bld_manifest_new_gen_try(index, ngen)?;
             sh.commit_tranche = sift_r3_par_commit_tranche_try()?;
             sift_r3_par_lwlock_init(sh.commit_lock.as_mut_ptr(), sh.commit_tranche);
             sh.gens.next.store(first_gen, Ordering::Relaxed);

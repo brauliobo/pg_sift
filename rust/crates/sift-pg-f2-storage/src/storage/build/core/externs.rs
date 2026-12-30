@@ -111,7 +111,6 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let (mut pages, mut npages) = (ptr::null_mut(), 0);
-        let mut eb = SiftErrBuf::default();
         if extlist_blk != sift_abi::pg::INVALID_BLOCK_NUMBER {
             let mut ext_ign = ptr::null_mut();
             let _ = crate::f2::manifest::core_ext_vis::sift_rs_extlist_read(
@@ -150,7 +149,6 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
                 rel,
                 opt_slice(back.as_ptr(), back.len()),
                 back.len() as i32,
-                &mut eb,
             );
         }
         drop(_mcxt);
@@ -188,7 +186,6 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
                 rel,
                 opt_slice(blocks, nb.max(0) as usize),
                 nb,
-                &mut eb,
             );
         }
         if !blocks.is_null() {

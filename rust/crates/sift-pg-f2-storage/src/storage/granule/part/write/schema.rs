@@ -253,7 +253,7 @@ pub(super) fn write_rows_impl(
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             (*w).gstart = (*w).gstart_buf.data.cast();
             let (mut from, mut ng) = (0, 0);
-            while from < n {
+            while n > from {
                 if (ng as usize) + 2 > gcap {
                     gcap *= 2;
                     let rc = sift_r3_gpw_buf_reserve_try(

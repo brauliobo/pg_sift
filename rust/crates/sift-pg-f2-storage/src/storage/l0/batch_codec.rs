@@ -373,42 +373,30 @@ pub unsafe fn sift_rs_l0_encode_batches(
         let rbr = &*rb.cast::<CSiftRowBuf>();
         let (n, xmins, cmins, mut from) = (rbr.n as usize, rbr.xmin, rbr.cmin, 0usize);
         let mut out_n: c_int = 0;
-        while from < n {
+        while from != n {
             let (xm0, cm0) = (*xmins.add(from), *cmins.add(from));
-            let mut to = from + 1;
-            while to < n && *xmins.add(to) == xm0 && *cmins.add(to) == cm0 {
-                to += 1;
-            }
+            let to = from
+                + 1
+                + ((from + 1)..n)
+                    .take_while(|&j| *xmins.add(j) == xm0 && *cmins.add(j) == cm0)
+                    .count();
             if ((to - from) as i32) < SIFT_L0_COMPACT_ROWS {
                 if compact_bytes_bound(rbr, from, to) >= (PG_MAX_ALLOC_SIZE as u64) {
                     return Ok(());
                 }
                 let buf = encode_compact_buf(rbr, from, to);
-                let si = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as i32, output, eb)
-                })?;
+                let si = sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as i32)?;
                 *recs.add(out_n as usize) = si;
                 out_n += 1;
                 *nrecs = out_n;
                 from = to;
                 continue;
             }
-            let mut actual_to: c_int = to as i32;
-            let mut si = ptr::null_mut();
-            let wide = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2d_encode_granule_batch_try(
-                    rb,
-                    from as i32,
-                    to as i32,
-                    &mut actual_to,
-                    &mut si,
-                    output,
-                    eb,
-                )
-            })?;
-            if wide {
+            let Some((actual_to, si)) =
+                sift_f2d_encode_granule_batch_try(rb, from as i32, to as i32)?
+            else {
                 return Ok(());
-            }
+            };
             *recs.add(out_n as usize) = si;
             out_n += 1;
             *nrecs = out_n;
@@ -682,8 +670,11 @@ pub unsafe fn sift_rs_l0_batch_tids(
                     let st = (mask[lk / 4] >> (2 * (lk % 4))) & 3;
                     let cell = get_cell(data, &mut len_pos, *kinds.add(c), st)?;
                     lk += 1;
-                    while ci < child_pairs.len() && (child_pairs[ci] >> 16) == (c as u32) {
-                        let col = (child_pairs[ci] & 0xFFFF) as usize;
+                    for &cp in child_pairs[ci..]
+                        .iter()
+                        .take_while(|&&cp| (cp >> 16) == (c as u32))
+                    {
+                        let col = (cp & 0xFFFF) as usize;
                         ci += 1;
                         let ck = *kinds.add(col);
                         for _ in 0..(cell.i as u32) {

@@ -382,25 +382,18 @@ pub unsafe fn sift_r3_uniq_walk_init(
 pub unsafe fn sift_r3_uniq_walk_on_try(
     w: *mut crate::f2::storage::root::entry::CWalk,
     blk: u32,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let wr = &mut *w.cast::<crate::f2::storage::root::entry::CWalk>();
         if blk == INVALID_BLOCK_NUMBER {
-            *out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         wr.steps += 1;
         if wr.steps > wr.bound {
-            let st = crate::guard::run_ffi(err, || {
-                crate::f2::storage::root::entry::sift_rs_walk_grow(&mut *wr, blk)
-            });
-            sift_pg_base::try_status!(st);
+            crate::f2::storage::root::entry::sift_rs_walk_grow(&mut *wr, blk)?;
         }
-        *out = true;
+        Ok(true)
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_slab_lru_find(loc: &CRelFileLocator, part_id: u64) -> *mut c_void {

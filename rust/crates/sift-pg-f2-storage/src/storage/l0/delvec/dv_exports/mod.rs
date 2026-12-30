@@ -23,22 +23,11 @@ use sift_pg_base::pg::frame::pg_result;
 pub unsafe fn sift_dv_granule(dv: *const CDv, granule: u32) -> *const CDvGran {
     unsafe {
         let dv = &*dv;
-        let mut lo: c_int = 0;
-        let mut hi: c_int = dv.ndirty - 1;
-        while lo <= hi {
-            let mid = (lo + hi) / 2;
-            let g = dv.gran.add(mid as usize);
-            let gid = (*g).granule_id;
-            if gid == granule {
-                return g;
-            }
-            if gid < granule {
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
+        let grans = sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize);
+        match grans.binary_search_by_key(&granule, |g| g.granule_id) {
+            Ok(idx) => dv.gran.add(idx),
+            Err(_) => ptr::null(),
         }
-        ptr::null()
     }
 }
 pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv, rg: u32) -> bool {
@@ -79,24 +68,14 @@ pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
 pub unsafe fn sift_dv_find(g: *const CDvGran, row: u16, dead: *mut bool) -> *const CDvXmaxEntry {
     unsafe {
         let g = &*g;
-        let mut lo: c_int = 0;
-        let mut hi: c_int = g.ndead - 1;
-        while lo <= hi {
-            let mid = (lo + hi) / 2;
-            let r = *g.rows.add(mid as usize);
-            if r == row {
-                *dead = true;
-                return if g.xmax.is_null() {
-                    ptr::null()
-                } else {
-                    g.xmax.add(mid as usize)
-                };
-            }
-            if r < row {
-                lo = mid + 1;
+        let rows = sift_pg_base::guard::opt_slice(g.rows, g.ndead.max(0) as usize);
+        if let Ok(idx) = rows.binary_search(&row) {
+            *dead = true;
+            return if g.xmax.is_null() {
+                ptr::null()
             } else {
-                hi = mid - 1;
-            }
+                g.xmax.add(idx)
+            };
         }
         *dead = false;
         ptr::null()
@@ -120,26 +99,17 @@ pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderDa
 pub unsafe fn sift_dv_image_dead(img: *const CDvImage, granule: u32, row: u16) -> bool {
     unsafe {
         let img = &*img;
-        let mut lo: c_int = 0;
-        let mut hi: c_int = img.n as i32 - 1;
-        while lo <= hi {
-            let mid = (lo + hi) / 2;
-            let s = &*img.g.add(mid as usize);
-            if s.granule_id == granule {
-                if !s.ent.is_null() {
-                    return raw_dead(&*s.ent, img.bytes, row);
-                }
-                let mut dead = false;
-                let _ = sift_dv_find(&s.patch, row, &mut dead);
-                return dead;
-            }
-            if s.granule_id < granule {
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
+        let slots = sift_pg_base::guard::opt_slice(img.g, img.n as usize);
+        let Ok(idx) = slots.binary_search_by_key(&granule, |s| s.granule_id) else {
+            return false;
+        };
+        let s = &slots[idx];
+        if !s.ent.is_null() {
+            return raw_dead(&*s.ent, img.bytes, row);
         }
-        false
+        let mut dead = false;
+        let _ = sift_dv_find(&s.patch, row, &mut dead);
+        dead
     }
 }
 pub unsafe fn sift_dv_gran_free(g: *mut CDvGran) {
@@ -314,10 +284,7 @@ pub unsafe fn sift_r3_dv_settle(
             for r in 0..g.ndead as usize {
                 let mut x = *g.xmax.add(r);
                 if xid_is_valid(x.xmax) && sift_r3_dv_horizon_older(&hc, x.xmax) {
-                    let mut hst = 0;
-                    sift_pg_base::host_result!(sift_r3_dv_horizon_status_try(
-                        &mut hc, x.xmax, &mut hst
-                    ))?;
+                    let hst = sift_r3_dv_horizon_status_try(&mut hc, x.xmax);
                     if hst == SIFT_H_COMMITTED_OLD {
                         let f = sift_r3_dv_xid_fxid_at(hc.next_fxid(), x.xmax);
                         if !fxid_is_valid(strip) || fxid_follows(f, strip) {

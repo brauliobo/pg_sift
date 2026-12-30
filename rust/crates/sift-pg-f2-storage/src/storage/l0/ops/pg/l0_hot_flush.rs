@@ -347,7 +347,7 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
         if has_part {
             return StageRows {
                 result_code: i32::from(part_level),
-                ..StageRows::new(2, 4, rel.cast())
+                ..StageRows::new(2, 4, rel)
             }
             .append(err);
         }

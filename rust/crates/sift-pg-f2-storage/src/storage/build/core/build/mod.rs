@@ -395,13 +395,7 @@ fn next_gen(b: CBuildPtr) -> Result<u64, SiftError> {
                 return Ok(g);
             }
         }
-        let mut eb = SiftErrBuf::default();
-        let mut g = 0u64;
-        check_host(
-            sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1, &mut g, &mut eb),
-            &eb,
-        )?;
-        Ok(g)
+        sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1)
     }
 }
 fn reset_rowbuf(b: CBuildPtr) -> Result<(), SiftError> {

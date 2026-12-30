@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free,
+    corrupt_err, invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free,
 };
 use crate::f2::storage::l0::delvec::dv_delta::{
     dvd_deserialize_impl, dvd_gran_union_impl, dvd_read_granule_impl, dvd_read_tail_impl,
@@ -17,7 +17,7 @@ use crate::f2::storage::l0::delvec::{
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::delvec_algo::dv_gran_merge_union;
 use sift_host::SiftError;
 #[derive(Copy, Clone)]
@@ -134,16 +134,15 @@ pub(super) fn marks_sorted(
 }
 pub(super) fn marks_run(t: &mut [Tup], i: &mut usize, gid: u32) -> (usize, usize) {
     let start = *i;
-    let mut j = start;
+    let cnt = t[start..].iter().take_while(|x| x.granule == gid).count();
     let mut m = 0usize;
-    while j < t.len() && t[j].granule == gid {
+    for j in start..start + cnt {
         if j == start || t[j].row != t[j - 1].row {
             t[start + m] = t[j];
             m += 1;
         }
-        j += 1;
     }
-    *i = j;
+    *i = start + cnt;
     (start, m)
 }
 pub(super) fn dv_row_seen(
@@ -179,9 +178,7 @@ pub(crate) fn read_stream_impl(
         )
     };
     let mut page0 = [0u8; SIFT_PAGE_PAYLOAD];
-    let used = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-        sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr(), output, eb)
-    })?;
+    let used = unsafe { sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page0.as_mut_ptr())? };
     let hsz = core::mem::size_of::<CDvHeaderData>();
     if (used as usize) < hsz {
         return Err(corrupt_err(format!(
@@ -245,21 +242,11 @@ pub(crate) fn read_stream_impl(
                     break;
                 }
                 let blk = (ext.start as u64 + p as u64) as u32;
-                let mut u = 0u32;
-                let mut eb2 = SiftErrBuf::default();
-                let st2 = unsafe {
-                    sift_r3_dv_read_page_try(
-                        rel,
-                        blk,
-                        dv_gen,
-                        page_buf.as_mut_ptr(),
-                        &mut u,
-                        &mut eb2,
-                    )
-                };
-                if st2 != SiftStatus::Ok {
+                if let Err(e) =
+                    unsafe { sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr()) }
+                {
                     unsafe { scope_free(bytes) };
-                    return Err(err_from_buf(st2, &eb2));
+                    return Err(e);
                 }
                 let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
                 unsafe {
@@ -287,29 +274,22 @@ pub(crate) fn read_stream_impl(
     }
     let _ = part_gen;
     let bytes = alloc_huge(slen as usize, false)?.cast::<u8>();
-    let mut from = 0u64;
-    let mut p = 0u64;
     let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-    while from < slen {
+    for (p, from) in (0..slen).step_by(SIFT_PAGE_PAYLOAD).enumerate() {
         let src = if p == 0 {
             page0.as_ptr()
         } else {
-            let blk = (dv_blk as u64 + p) as u32;
-            let mut u = 0u32;
-            let mut eb2 = SiftErrBuf::default();
-            let st2 = unsafe {
-                sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr(), &mut u, &mut eb2)
-            };
-            if st2 != SiftStatus::Ok {
+            let blk = (dv_blk as u64 + p as u64) as u32;
+            if let Err(e) =
+                unsafe { sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr()) }
+            {
                 unsafe { scope_free(bytes) };
-                return Err(err_from_buf(st2, &eb2));
+                return Err(e);
             }
             page_buf.as_ptr()
         };
         let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
         unsafe { sift_pg_base::guard::copy_opt(src, bytes.add(from as usize), take) };
-        from += SIFT_PAGE_PAYLOAD as u64;
-        p += 1;
     }
     Ok(bytes.cast())
 }
@@ -321,13 +301,8 @@ pub(super) fn gran_unabort(
         let mut k = 0usize;
         for r in 0..g.ndead as usize {
             let xm = (*g.xmax.add(r)).xmax;
-            if xid_is_normal(xm) {
-                let st_out = sift_pg_base::guard::host_out(0, |output, eb| {
-                    sift_r3_dv_horizon_status_try(hc, xm, output, eb)
-                })?;
-                if st_out == SIFT_H_ABORTED {
-                    continue;
-                }
+            if xid_is_normal(xm) && sift_r3_dv_horizon_status_try(hc, xm) == SIFT_H_ABORTED {
+                continue;
             }
             *g.rows.add(k) = *g.rows.add(r);
             *g.xmax.add(k) = *g.xmax.add(r);
@@ -483,9 +458,7 @@ pub(crate) fn dv_extents_impl(
         }
         if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
             let mut page = [0u8; SIFT_PAGE_PAYLOAD];
-            let used = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page.as_mut_ptr(), output, eb)
-            })?;
+            let used = sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page.as_mut_ptr())?;
             let hsz = core::mem::size_of::<CDvHeaderData>();
             let esz = core::mem::size_of::<CExtent>();
             if (used as usize) >= hsz {
@@ -567,26 +540,10 @@ pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: *const c_char, row: u16) -> b
             SIFT_DV_ALL_DEAD => true,
             SIFT_DV_BITMAP => (((*p.add((row >> 3) as usize)) >> (row & 7)) & 1) != 0,
             _ => {
-                let mut lo: c_int = 0;
-                let mut hi: c_int = i32::from(e.ndead) - 1;
-                while lo <= hi {
-                    let mid = (lo + hi) / 2;
-                    let mut r = 0u16;
-                    sift_pg_base::guard::copy_opt(
-                        p.add((mid as usize) * 2),
-                        (&raw mut r).cast(),
-                        2,
-                    );
-                    if r == row {
-                        return true;
-                    }
-                    if r < row {
-                        lo = mid + 1;
-                    } else {
-                        hi = mid - 1;
-                    }
-                }
-                false
+                let (rows, _) =
+                    sift_pg_base::guard::opt_slice(p, usize::from(e.ndead) * 2).as_chunks::<2>();
+                rows.binary_search_by_key(&row, |&b| u16::from_ne_bytes(b))
+                    .is_ok()
             }
         }
     }

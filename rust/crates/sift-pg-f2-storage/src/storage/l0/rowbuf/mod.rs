@@ -168,20 +168,31 @@ pub(crate) fn rowbuf_is_group(rb: &CRowBuf, c: usize) -> bool {
 #[inline]
 pub(crate) fn spec_int_keys(spec: &CPartSpec) -> c_int {
     unsafe {
-        let mut n = 0;
-        while n < spec.nsort {
-            let col = (*spec.sort_cols.add(n as usize)) as usize;
-            if *spec.kinds.add(col) != crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as i32 {
-                break;
-            }
-            n += 1;
-        }
-        n
+        (0..spec.nsort)
+            .take_while(|&n| {
+                let col = (*spec.sort_cols.add(n as usize)) as usize;
+                *spec.kinds.add(col) == crate::f2::storage::abi::granule_gp::SIFT_CELL_INT as i32
+            })
+            .count() as c_int
     }
 }
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::f2::storage::common::pg_mcxt_reset(cx) };
+}
+pub(crate) unsafe fn rb_ctx_create_res(
+    parent: *mut sift_abi::HostMemCtx,
+    name: *const c_char,
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+    let mut eb = SiftErrBuf::default();
+    let cx = unsafe { sift_r3_rb_ctx_create(parent, name, &mut eb) };
+    if cx.is_null() {
+        return Err(crate::f2::storage::common::err_from_buf(
+            SiftStatus::ErrOom,
+            &eb,
+        ));
+    }
+    Ok(cx)
 }
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx) {
@@ -250,9 +261,10 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     out_ptr: &mut *const c_char,
     out_len: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let mut d = 0u64;
-        sift_pg_base::try_status!(crate::host::sift_r3_rs_num64_datum(v, scale, &mut d, err));
+    unsafe {
+        let d = sift_pg_base::guard::host_out(0u64, |out, err| {
+            crate::host::sift_r3_rs_num64_datum(v, scale, out, err)
+        })?;
         let p = d as usize as *const u8;
         let len = {
             let b0 = *p;
@@ -265,8 +277,8 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
         };
         *out_ptr = p.cast::<c_char>();
         *out_len = len;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     s: *mut CStringInfoData,
@@ -275,28 +287,25 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     rf: &mut CChunkRef,
     o: &CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
         use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
         let mut ptr = core::ptr::null_mut();
         let mut len: usize = 0;
         let mut cap: usize = 0;
         let mut cref = CSiftChunkRef::default();
-        let st = sift_pg_base::guard::run_ffi(err, || {
-            sift_rs_chunk_put_tids(
-                opt_slice(tids, n.max(0) as usize),
-                n,
-                o.tier,
-                o.alg,
-                o.framed,
-                o.framed_large,
-                &mut cref,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-            )
-        });
-        sift_pg_base::try_status!(st);
+        sift_rs_chunk_put_tids(
+            opt_slice(tids, n.max(0) as usize),
+            n,
+            o.tier,
+            o.alg,
+            o.framed,
+            o.framed_large,
+            &mut cref,
+            &mut ptr,
+            &mut len,
+            &mut cap,
+        )?;
         *rf = CChunkRef {
             off: cref.off,
             len: cref.len,
@@ -304,12 +313,12 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
             flags: cref.flags,
             nnonnull: cref.nnonnull,
         };
-        let st2 = if len > 0 {
-            crate::c::sift_host_stringinfo_append(s.cast(), ptr, len, err)
+        let res = if len > 0 {
+            sift_pg_base::host_result!(crate::c::sift_host_stringinfo_append(s.cast(), ptr, len))
         } else {
-            SiftStatus::Ok
+            Ok(())
         };
         sift_rs_cc_buf_free(ptr, len, cap);
-        st2
-    })
+        res
+    }
 }

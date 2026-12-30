@@ -216,12 +216,15 @@ pub(crate) fn gbuf_ensure_chunks_impl(
         let part = gb.pin().part();
         let mut bytes_read = 0u64;
         let mut from = 0usize;
-        while from < reqs.len() {
+        while from != reqs.len() {
             let mut batch = reqs[from].len as u64;
             let mut to = from + 1;
-            while to < reqs.len() && batch + reqs[to].len as u64 <= SIFT_GBUF_SLICE_BATCH_BYTES {
-                batch += reqs[to].len as u64;
-                to += 1;
+            for (idx, req) in reqs.iter().enumerate().skip(from + 1) {
+                if batch + req.len as u64 > SIFT_GBUF_SLICE_BATCH_BYTES {
+                    break;
+                }
+                batch += req.len as u64;
+                to = idx + 1;
             }
             bytes_read += read_slice_batch(rel, part.cast(), gb, &reqs[from..to])?;
             from = to;

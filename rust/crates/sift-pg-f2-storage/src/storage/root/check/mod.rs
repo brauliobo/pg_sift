@@ -154,16 +154,13 @@ unsafe fn section_of_size(
 }
 fn spec_int_keys(spec: &CSiftPartSpec) -> usize {
     unsafe {
-        let mut n = 0usize;
         let nsort = usize::try_from(spec.nsort).unwrap_or(0);
-        while n < nsort {
-            let col = (*spec.sort_cols.add(n)) as usize;
-            if *spec.kinds.add(col) != SIFT_CELL_INT as i32 {
-                break;
-            }
-            n += 1;
-        }
-        n
+        (0..nsort)
+            .take_while(|&n| {
+                let col = (*spec.sort_cols.add(n)) as usize;
+                *spec.kinds.add(col) == SIFT_CELL_INT as i32
+            })
+            .count()
     }
 }
 fn cstr_to_string(p: *const c_char) -> String {

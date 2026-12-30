@@ -30,10 +30,7 @@ fn text_tag(tag: u8) -> bool {
 }
 fn derive_prefix(s: &[u8]) -> Option<CSiftPromoPrefix> {
     let len = s.len();
-    let mut d = 0usize;
-    while d < len && s[len - 1 - d].is_ascii_digit() {
-        d += 1;
-    }
+    let d = s.iter().rev().take_while(|b| b.is_ascii_digit()).count();
     if d == 0 || d > PREFIX_DIGITS || len - d > PREFIX_MAX {
         return None;
     }
@@ -60,9 +57,10 @@ fn format_prefix(cx: &CSiftPromoPrefix, mut v: i64, out: &mut [u8]) -> usize {
             break;
         }
     }
-    while k < usize::from(cx.min_digits) {
-        tmp[k] = b'0';
-        k += 1;
+    let min_d = usize::from(cx.min_digits);
+    if k < min_d {
+        tmp[k..min_d].fill(b'0');
+        k = min_d;
     }
     let mut n = plen;
     for i in (0..k).rev() {

@@ -318,13 +318,13 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
                 let mut meta = [0u8; 384];
                 let mut mr = ColumnProjection {
                     index: (meta.as_mut_ptr()).cast(),
-                    ..ColumnProjection::new(6, 0, rel.cast())
+                    ..ColumnProjection::new(6, 0, rel)
                 };
                 mr.buffer_result()?;
                 let mut vr = PartitionTier {
                     partition: store.cast(),
                     data: (meta.as_mut_ptr()).cast(),
-                    ..PartitionTier::new(5, 0, rel.cast())
+                    ..PartitionTier::new(5, 0, rel)
                 };
                 vr.partition_result()?;
                 *vet_out = vr.value != 0;
@@ -337,7 +337,7 @@ pub unsafe fn sift_r3_gpu_needs_heap_vet(
 fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftError> {
     unsafe {
         let mut b = first;
-        while b <= last {
+        while last >= b {
             let page_end = (u64::from(last)).min(
                 (u64::from(b) / u64::from(VM_BLOCKS_PER_PAGE) + 1) * u64::from(VM_BLOCKS_PER_PAGE)
                     - 1,
@@ -353,7 +353,7 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
             }
             let mut vr = ColumnProjection {
                 oid: b,
-                ..ColumnProjection::new(2, vm.vmbuf, vm.heap.cast())
+                ..ColumnProjection::new(2, vm.vmbuf, vm.heap)
             };
             vr.buffer_result()?;
             vm.vmbuf = vr.mode;
@@ -361,7 +361,7 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
                 return Ok(false);
             }
             let map = vr.index.cast::<u8>();
-            while b <= page_end {
+            while page_end >= b {
                 let at = b % VM_BLOCKS_PER_PAGE;
                 if at % VM_WORD_BLOCKS == 0 && b + VM_WORD_BLOCKS - 1 <= page_end {
                     let w = u64::from_ne_bytes(
@@ -429,20 +429,20 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             let store = store_open_impl(rel)?;
             let mut pr = ColumnProjection {
                 index: mcxt.cast(),
-                ..ColumnProjection::new(8, 0, rel.cast())
+                ..ColumnProjection::new(8, 0, rel)
             };
             pr.buffer_result()?;
             let mut view = pr.predicate;
             if plan_tails(view).is_null() {
                 let mut hr = ColumnProjection {
                     index: plan_cx.cast(),
-                    ..ColumnProjection::new(8, 1, rel.cast())
+                    ..ColumnProjection::new(8, 1, rel)
                 };
                 hr.buffer_result()?;
                 view = hr.predicate;
             }
             let ver = plan_manifest_ver(view);
-            let mut si = StorageMetadata::new(4, 0, snap.cast());
+            let mut si = StorageMetadata::new(4, 0, snap);
             si.inspect();
             {
                 (*w).q = q;
@@ -639,7 +639,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         index: (w.vm.guard.as_mut_ptr()).cast(),
                         predicate: e.cast_mut().cast(),
                         context: d.cast_mut().cast(),
-                        ..ColumnProjection::new(5, 1, rel.cast())
+                        ..ColumnProjection::new(5, 1, rel)
                     };
                     pr.buffer_result()?;
                     if heap_vm_clean(&mut w.vm, (tid_min >> 16) as u32, (tid_max >> 16) as u32)? {

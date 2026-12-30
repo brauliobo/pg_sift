@@ -1,4 +1,4 @@
-use crate::c::{sift_host_check_interrupts, sift_host_realloc};
+use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{
     CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
     sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_current_mcxt,
@@ -16,7 +16,7 @@ use sift_abi::col::{
     SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE,
     SIFT_COL_CMP_SUFFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_granule::skip::{
     SKIP_BLOOM_MAX_PROBES, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT, SKIP_MAGIC,
     SKIP_NKINDS, SKIP_SPAN, SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipKind, skip_hash_bytes,
@@ -177,15 +177,14 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
         }
         _ => {
             let ivals = unsafe { sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize) };
-            let mut lo = ivals.partition_point(|&v| v < base);
+            let lo = ivals.partition_point(|&v| v < base);
             let mut hit = 0u64;
-            while lo < ivals.len() {
-                let diff = (ivals[lo] as u64).wrapping_sub(base as u64);
+            for &v in &ivals[lo..] {
+                let diff = (v as u64).wrapping_sub(base as u64);
                 if diff >= SKIP_SPAN {
                     break;
                 }
                 hit |= 1u64 << diff;
-                lo += 1;
             }
             if p.op == (SIFT_COL_CMP_IN as i32) {
                 hit
@@ -467,12 +466,9 @@ pub unsafe fn sift_rs_skip_check(
                         )));
                     }
                 }
-                let mut at = 0u64;
-                while at < u64::from(ng) {
+                for at in (0..u64::from(ng)).step_by(SKIP_CHECK_CHUNK) {
                     let n = (SKIP_CHECK_CHUNK as u64).min(u64::from(ng) - at) as usize;
-                    let mut ieb = SiftErrBuf::default();
-                    let ist = sift_host_check_interrupts(&mut ieb);
-                    sift_pg_base::pg::error::check_status(ist, &ieb)?;
+                    sift_pg_base::pg::error::check_interrupts()?;
                     sift_pg_base::host_result!(sift_f2d_part_read_sec_bytes_try(
                         rel,
                         part,
@@ -523,7 +519,6 @@ pub unsafe fn sift_rs_skip_check(
                         }
                     }
                     last_off = off_buf[n];
-                    at += n as u64;
                 }
                 if u64::from(d.data_off) + u64::from(last_off) > rr.sec.len {
                     return Err(corrupt_err(

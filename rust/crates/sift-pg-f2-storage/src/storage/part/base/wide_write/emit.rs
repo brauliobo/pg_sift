@@ -72,8 +72,7 @@ pub(crate) fn wide_write_impl(
                         fbuf.resize(SIFT_WIDE_BLOCK_SIZE, 0);
                     }
                     let mut scrc = sift_r3_pf_crc_init();
-                    let mut off = 0u64;
-                    while off < s.len {
+                    for off in (0..s.len).step_by(SIFT_WIDE_BLOCK_SIZE as usize) {
                         let take = (s.len - off).min(SIFT_WIDE_BLOCK_SIZE as u64) as usize;
                         sift_r3_pf_call_fill_try(
                             fill,
@@ -84,7 +83,6 @@ pub(crate) fn wide_write_impl(
                         )?;
                         scrc = sift_r3_pf_crc_comp(scrc, fbuf.as_ptr().cast(), take);
                         hdr_w.append(&mut spool, &mut comp_buf, &fbuf[..take], false)?;
-                        off += take as u64;
                     }
                     let fin = sift_r3_pf_crc_fin(scrc);
                     d.crc32c = if (s.flags & SIFT_SEC_FLAG_NO_CRC) != 0 {

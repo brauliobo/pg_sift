@@ -257,11 +257,10 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         let dr = &*d;
         let entries = sift_pg_base::guard::opt_slice(dr.entry, dr.n as usize);
         let lo = entries.partition_point(|&e| (e >> GRANULE_BITS) < tid);
-        let mut hi = lo;
-        while hi < entries.len() && (entries[hi] >> GRANULE_BITS) == tid {
-            hi += 1;
-        }
-        let cnt = hi - lo;
+        let cnt = entries[lo..]
+            .iter()
+            .take_while(|&&e| (e >> GRANULE_BITS) == tid)
+            .count();
         let out = pg_alloc(ptr::null_mut(), cnt.max(1) * 4, false).cast::<u32>();
         if out.is_null() {
             return Err(oom_err());

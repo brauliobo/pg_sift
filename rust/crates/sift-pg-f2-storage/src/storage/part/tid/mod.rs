@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{
     CGranuleDesc, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc,
     pg_free, sift_f2d_alloc_huge, sift_f2d_cache_adopt_and_commit, sift_f2d_cache_room,
@@ -356,8 +355,7 @@ pub unsafe fn sift_rs_tid_hash_check(
         let ngranules = (*part).hdr.ngranules;
         let mut starts = [0u32; CHECK_CHUNK];
         let mut prev = 0u32;
-        let mut at = 0u64;
-        while at < nb + 1 {
+        for at in (0..nb + 1).step_by(CHECK_CHUNK) {
             let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
@@ -375,7 +373,6 @@ pub unsafe fn sift_rs_tid_hash_check(
                 }
                 prev = cur;
             }
-            at += n;
         }
         if u64::from(prev) != nrows {
             return Err(corrupt_err(format!(
@@ -383,12 +380,9 @@ pub unsafe fn sift_rs_tid_hash_check(
             )));
         }
         let mut raw_buf = vec![0u8; CHECK_CHUNK * core::mem::size_of::<TidHashSlotV3>()];
-        at = 0;
-        while at < nrows {
+        for at in (0..nrows).step_by(CHECK_CHUNK) {
             let n = (CHECK_CHUNK as u64).min(nrows - at);
-            let mut ieb = SiftErrBuf::default();
-            let ist = sift_host_check_interrupts(&mut ieb);
-            sift_pg_base::pg::error::check_status(ist, &ieb)?;
+            sift_pg_base::pg::error::check_interrupts()?;
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                 rel,
                 part,
@@ -414,7 +408,6 @@ pub unsafe fn sift_rs_tid_hash_check(
                     }
                 }
             }
-            at += n;
         }
         Ok(())
     }

@@ -146,7 +146,7 @@ fn store_xact_find(
     relid: u32,
 ) -> Result<*mut CSiftF2Store, SiftError> {
     let mut start = 0usize;
-    while start < 8 {
+    while 8 > start {
         let (ag, ig) = STORE_FAST.with(|f| {
             let b = f.borrow();
             (b.att_gen, b.idx_gen)

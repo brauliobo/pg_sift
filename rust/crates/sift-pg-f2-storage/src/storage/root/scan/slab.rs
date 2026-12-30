@@ -243,13 +243,10 @@ pub(super) unsafe fn slab_locate_rs(
                     },
                 )
             })?;
-            let (nr, mut r) = ((*rb).n, 0);
-            while r < nr && *(*rb).tid.add(r as usize) != tid {
-                r += 1;
-            }
-            if r < nr {
+            let tids = sift_pg_base::guard::opt_slice((*rb).tid, (*rb).n.max(0) as usize);
+            if let Some(r) = tids.iter().position(|&t| t == tid) {
                 let mut gb = ptr::null_mut();
-                sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r, &mut gb)?;
+                sift_r3_gbuf_single_row(rel, e.cast(), l0_head, rb, r as c_int, &mut gb)?;
                 let loc = &mut *loc_out.cast::<CSiftF2Loc>();
                 *loc = FromZeros::new_zeroed();
                 loc.entry = *e;

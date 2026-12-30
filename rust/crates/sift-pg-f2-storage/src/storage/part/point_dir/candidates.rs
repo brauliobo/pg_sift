@@ -362,16 +362,17 @@ pub unsafe fn sift_point_cands_rows(
         } else {
             sift_pg_base::guard::opt_slice(pcr.rref, pcr.n as usize)
         };
-        let mut i = first_at(refs, g);
         let mut n: c_int = 0;
         let mask = (1u32 << SIFT_POINT_ROW_BITS) - 1;
-        while i < refs.len() && (refs[i] >> SIFT_POINT_ROW_BITS) == g {
+        for &r in refs[first_at(refs, g)..]
+            .iter()
+            .take_while(|&&r| (r >> SIFT_POINT_ROW_BITS) == g)
+        {
             if n == cap {
                 return -1;
             }
-            *rows.add(n as usize) = (refs[i] & mask) as u16;
+            *rows.add(n as usize) = (r & mask) as u16;
             n += 1;
-            i += 1;
         }
         n
     }

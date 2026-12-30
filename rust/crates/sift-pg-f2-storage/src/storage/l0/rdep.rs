@@ -265,14 +265,12 @@ pub unsafe fn sift_rdep_add_composite(
             return;
         }
         if builder.keys_len + need > builder.keys_cap {
-            let mut next = if builder.keys_cap == 0 {
+            let next = if builder.keys_cap == 0 {
                 256u64
             } else {
                 builder.keys_cap * 2
             };
-            while next < builder.keys_len + need {
-                next *= 2;
-            }
+            let next = (builder.keys_len + need).max(next).next_power_of_two();
             let new_keys = host_grow_copy(
                 builder.cx,
                 builder.keys.cast(),
@@ -336,7 +334,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         delta_sz += varint_size(u64::from(slices[i] - slices[i - 1] - 1));
     }
     let (mut nruns, mut rbody, mut prev_end, mut i) = (0u32, 0u64, 0u32, 0usize);
-    while i < n {
+    while i != n {
         let (start, end) = next_run(slices, &mut i);
         let gap = if nruns == 0 {
             start
@@ -370,7 +368,7 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         entry.enc = SIFT_RDEP_ENC_RUNS;
         varint_put(pbuf, u64::from(nruns));
         let (mut prev, mut r, mut pos) = (0u32, 0u32, 0usize);
-        while pos < n {
+        while pos != n {
             let (start, end) = next_run(slices, &mut pos);
             let gap = if r == 0 { start } else { start - prev - 1 };
             varint_put(pbuf, u64::from(gap));
@@ -423,33 +421,27 @@ pub unsafe fn sift_rdep_builder_finish(
         let mut kbuf: Vec<u8> = Vec::new();
         let mut pbuf: Vec<u8> = Vec::new();
         let mut slices: Vec<u32> = Vec::with_capacity(64);
-        let mut i = 0usize;
-        while i < recs.len() {
-            let first = recs[i];
-            let first_key = if first.key_len > 0 {
-                &keys_slice
-                    [first.key_off as usize..first.key_off as usize + usize::from(first.key_len)]
+        let key_of = |key_off: u32, key_len: u16| {
+            if key_len > 0 {
+                &keys_slice[key_off as usize..key_off as usize + usize::from(key_len)]
             } else {
                 &[]
-            };
+            }
+        };
+        for grp in recs.chunk_by(|a, b| {
+            a.domain == b.domain
+                && a.binding_id == b.binding_id
+                && a.key_hash == b.key_hash
+                && a.key_len == b.key_len
+                && (a.key_len == 0 || key_of(a.key_off, a.key_len) == key_of(b.key_off, b.key_len))
+        }) {
+            let first = grp[0];
+            let first_key = key_of(first.key_off, first.key_len);
             slices.clear();
-            while i < recs.len() {
-                let cur = recs[i];
-                let same = cur.domain == first.domain
-                    && cur.binding_id == first.binding_id
-                    && cur.key_hash == first.key_hash
-                    && cur.key_len == first.key_len
-                    && (cur.key_len == 0
-                        || &keys_slice[cur.key_off as usize
-                            ..cur.key_off as usize + usize::from(cur.key_len)]
-                            == first_key);
-                if !same {
-                    break;
-                }
+            for &cur in grp {
                 if slices.last().copied() != Some(cur.slice_id) {
                     slices.push(cur.slice_id);
                 }
-                i += 1;
             }
             let mut e = RdepEntry {
                 binding_id: first.binding_id,

@@ -372,18 +372,18 @@ unsafe fn interleave_side(
                 if it.rewrite || it.epoch_id != epoch_id {
                     continue;
                 }
-                while rpos < rn {
+                while rn > rpos {
                     sift_hybrid_row_key_bytes(hx, rb, rpos, rk.as_mut_ptr(), ptr::null_mut());
                     if &rk[..kb] >= &it.lo[..kb] {
                         break;
                     }
                     let mut rto = rpos + 1;
-                    while rto < rn {
-                        sift_hybrid_row_key_bytes(hx, rb, rto, rk.as_mut_ptr(), ptr::null_mut());
+                    for j in (rpos + 1)..rn {
+                        sift_hybrid_row_key_bytes(hx, rb, j, rk.as_mut_ptr(), ptr::null_mut());
                         if &rk[..kb] >= &it.lo[..kb] {
                             break;
                         }
-                        rto += 1;
+                        rto = j + 1;
                     }
                     emit_rew_range(
                         hx, rb, &mut rows, &mut rpos, rto, epoch_id, &mut out, &mut cap, &mut ng,
@@ -645,7 +645,10 @@ pub unsafe fn sift_compact_hybrid_write(
                 return Err(e);
             }
             (*hx_ptr).corr_buf = corr_ptr.cast();
-            let mut hres = sift_pg_base::req!(CSiftCompactResult; nparts_in: (*res).nparts_in);
+            let mut hres = CSiftCompactResult {
+                nparts_in: (*res).nparts_in,
+                ..Default::default()
+            };
             let rew_ok = match decode_rewrites(hx_ptr, items, total_g, &mut hres, &mut he) {
                 Ok(ok) => ok,
                 Err(e) => {

@@ -215,8 +215,7 @@ fn check_exceptions(cc: &ChunkCheckState, g: u32, c: usize, ck: &CChunk) -> Resu
     unsafe {
         let mut listed = 0u32;
         if !cc.exc.is_null() {
-            let mut i = cc.exc_at;
-            while i < cc.nexc {
+            for i in cc.exc_at..cc.nexc {
                 let ex = *cc.exc.add(i as usize);
                 if ex.granule != g {
                     break;
@@ -225,7 +224,6 @@ fn check_exceptions(cc: &ChunkCheckState, g: u32, c: usize, ck: &CChunk) -> Resu
                     listed = ex.n_entries;
                     break;
                 }
-                i += 1;
             }
         }
         let (held, flags) = {

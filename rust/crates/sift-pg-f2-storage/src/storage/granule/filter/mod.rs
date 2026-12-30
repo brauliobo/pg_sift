@@ -210,19 +210,17 @@ pub(crate) fn dict_pred_prepare_impl(
                             sift_pg_base::guard::opt_slice(vs.cast::<u8>(), v.len as usize)
                         };
                         let from = dict_lower(bytes, off, n, vs, v.len);
-                        let mut to = from;
-                        while to < n {
-                            let (o0, o1) = (*off.add(to as usize), *off.add(to as usize + 1));
-                            let slen = (o1 - o0) as usize;
-                            if slen < pfx.len() {
-                                break;
-                            }
-                            let head = opt_slice(bytes.add(o0 as usize).cast::<u8>(), pfx.len());
-                            if head != pfx {
-                                break;
-                            }
-                            to += 1;
-                        }
+                        let to = from
+                            + (from..n)
+                                .take_while(|&idx| {
+                                    let (o0, o1) =
+                                        (*off.add(idx as usize), *off.add(idx as usize + 1));
+                                    let slen = (o1 - o0) as usize;
+                                    slen >= pfx.len()
+                                        && opt_slice(bytes.add(o0 as usize).cast::<u8>(), pfx.len())
+                                            == pfx
+                                })
+                                .count() as u32;
                         set_codes(r, from, to);
                     }
                 }
@@ -684,12 +682,10 @@ fn float_dense(
         if alp_rd {
             sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, nn, (&raw mut rd).cast())?;
         }
-        let mut base = 0u32;
-        while base < nn {
+        for base in (0..nn).step_by(GRANULE_FRAME_ROWS as usize) {
             let n = (nn - base).min(GRANULE_FRAME_ROWS);
             if !frame_is_live(live, base, nn) {
                 sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_SKIPPED, 1);
-                base += GRANULE_FRAME_ROWS;
                 continue;
             }
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_BLOCKS_TOUCHED, 1);
@@ -712,7 +708,6 @@ fn float_dense(
                     *dense.add(idx >> 6) |= 1u64 << (idx & 63);
                 }
             }
-            base += GRANULE_FRAME_ROWS;
         }
         Ok(dense_result_live(dense, live, nn, live_nn))
     }

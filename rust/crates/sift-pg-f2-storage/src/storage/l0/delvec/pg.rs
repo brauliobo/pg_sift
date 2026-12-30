@@ -64,7 +64,10 @@ pub unsafe fn sift_r3_dv_ops_fxid(
     xmax: u32,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(WriteDeletes; relation: ops.cast_mut().cast(), oid: xmax);
+    let mut r = WriteDeletes {
+        oid: xmax,
+        ..WriteDeletes::new(0, 0, ops)
+    };
     unsafe { r.delete_result() }?;
     *out = r.value;
     Ok(())
@@ -74,20 +77,20 @@ pub unsafe fn sift_r3_dv_ops_committed(
     xmax: u32,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut r =
-        sift_pg_base::req!(WriteDeletes; kind: 1, relation: ops.cast_mut().cast(), oid: xmax);
+    let mut r = WriteDeletes {
+        oid: xmax,
+        ..WriteDeletes::new(1, 0, ops)
+    };
     unsafe { r.delete_result() }?;
     *out = r.value != 0;
     Ok(())
 }
 pub unsafe fn sift_r3_dv_meta_upgrade_v2(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 2, relation: rel.cast());
+    let mut r = WriteDeletes::new(2, 0, rel);
     unsafe { r.delete_result() }
 }
 pub unsafe fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
-    let mut r = sift_pg_base::req!(DeleteMetadata; kind: 2, oid: dv_blk);
-    unsafe { r.inspect(3) };
-    r.mode != 0
+    unsafe { DeleteMetadata::run_oid(3, 2, dv_blk).mode != 0 }
 }
 pub unsafe fn sift_r3_dv_fsm_alloc_meta(
     rel: *mut HostRel,
@@ -139,7 +142,11 @@ pub unsafe fn sift_r3_dv_write_fn_try(
     q: *const CDvQPage,
     nq: c_int,
 ) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 3, mode: nq, relation: rel.cast(), snapshot: (write_fn as *const ()).cast_mut().cast(), page: q.cast_mut().cast());
+    let mut r = WriteDeletes {
+        snapshot: (write_fn as *const ()).cast_mut().cast(),
+        page: q.cast_mut().cast(),
+        ..WriteDeletes::new(3, nq, rel)
+    };
     unsafe { r.delete_result() }
 }
 pub unsafe fn sift_r3_dv_settle_aux_try(
@@ -174,13 +181,16 @@ pub unsafe fn sift_r3_dv_write_delta_try(
     d: *const CPartDesc,
     append: *const CDvAppend,
 ) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 9, relation: rel.cast(), snapshot: d.cast_mut().cast(), page: append.cast_mut().cast());
+    let mut r = WriteDeletes {
+        snapshot: d.cast_mut().cast(),
+        page: append.cast_mut().cast(),
+        ..WriteDeletes::new(9, 0, rel)
+    };
     unsafe { r.delete_result() }
 }
 pub unsafe fn sift_r3_dv_phase_visit(which: c_int) {
     if (0..=3).contains(&which) {
-        let mut r = sift_pg_base::req!(DeleteMetadata; kind: which);
-        unsafe { r.inspect(2) };
+        unsafe { DeleteMetadata::run_op(2, which) };
     }
 }
 pub unsafe fn sift_r3_dv_count_image_walk() {
@@ -192,14 +202,17 @@ pub unsafe fn sift_r3_dv_conflict_out_try(
     xmax: u32,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 6, relation: rel.cast(), snapshot: snap.cast(), oid: xmax);
+    let mut r = WriteDeletes {
+        snapshot: snap.cast(),
+        oid: xmax,
+        ..WriteDeletes::new(6, 0, rel)
+    };
     unsafe { r.delete_result() }
 }
 /// Boxed: `ops.ctx` points at the horizon itself, whose address must outlive every use of `ops`.
 pub fn dv_horizon_open() -> Result<Box<CDvHorizon>, SiftError> {
     let mut hz = Box::new(<CDvHorizon as sift_pg_base::zero::FromZeros>::new_zeroed());
-    let mut r =
-        sift_pg_base::req!(WriteDeletes; kind: 5, relation: core::ptr::from_mut(&mut *hz).cast());
+    let mut r = WriteDeletes::new(5, 0, core::ptr::from_mut(&mut *hz));
     unsafe { r.delete_result()? };
     Ok(hz)
 }
@@ -211,7 +224,13 @@ pub unsafe fn sift_r3_dv_write_streams_try(
     n: c_int,
     guard: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 4, mode: n, oid: part_id, relation: rel.cast(), snapshot: streams.cast_mut().cast(), page: descs.cast(), records: guard.cast());
+    let mut r = WriteDeletes {
+        oid: part_id,
+        snapshot: streams.cast_mut().cast(),
+        page: descs.cast(),
+        records: guard.cast(),
+        ..WriteDeletes::new(4, n, rel)
+    };
     unsafe { r.delete_result() }
 }
 /* ---- Pure-Rust DV consolidation orchestration (replaces f2_del_pg.c) ---- */
@@ -245,8 +264,7 @@ struct GenIdxGuard(*mut c_void);
 impl Drop for GenIdxGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            let mut r = sift_pg_base::req!(DeleteMetadata; kind: 3, relation: self.0.cast());
-            unsafe { r.inspect(4) };
+            unsafe { DeleteMetadata::run(4, 3, self.0) };
         }
     }
 }
@@ -279,7 +297,12 @@ unsafe fn dv_tail_stamp(
         return Ok(false);
     }
     let mut h = CDvHeaderData::default();
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 14, relation: rel.cast(), snapshot: (&raw mut h).cast(), oid: d.dv_blk, value: d.dv_gen);
+    let mut r = WriteDeletes {
+        snapshot: (&raw mut h).cast(),
+        oid: d.dv_blk,
+        value: d.dv_gen,
+        ..WriteDeletes::new(14, 0, rel)
+    };
     unsafe { r.delete_result()? };
     let lsn = r.size;
     let ver_ok = h.version == 1 || h.version == 2;
@@ -354,9 +377,10 @@ unsafe fn dv_folds_flush(
             let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
                 return Ok(0);
             };
-            let mut r = sift_pg_base::req!(WriteDeletes; kind: 10);
-            r.snapshot = parts.as_ptr().cast_mut().cast();
-            r.mode = parts.len() as i32;
+            let mut r = WriteDeletes {
+                snapshot: parts.as_ptr().cast_mut().cast(),
+                ..WriteDeletes::op(10, parts.len() as i32)
+            };
 
             r.delete_result()?;
             let gen_idx = GenIdxGuard(r.relation.cast());
@@ -365,8 +389,10 @@ unsafe fn dv_folds_flush(
             let mut release = ptr::null_mut();
             let mut nrel: c_int = 0;
             for f in folds.iter() {
-                let mut fr = sift_pg_base::req!(WriteDeletes; kind: 11, relation: gen_idx.0.cast(), value: f.part.part_gen);
-
+                let mut fr = WriteDeletes {
+                    value: f.part.part_gen,
+                    ..WriteDeletes::new(11, 0, gen_idx.0)
+                };
                 fr.delete_result()?;
                 let now = fr.snapshot.cast::<CPartDesc>();
                 if !{ dv_fold_current(rel, f, now)? } {

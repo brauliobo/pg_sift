@@ -24,7 +24,7 @@ pub unsafe fn sift_r3_val_concurrent_scan_try(
     let mut r = BuildIndex {
         index: index.cast(),
         info: scan.cast(),
-        ..BuildIndex::new(0, 0, heap.cast())
+        ..BuildIndex::new(0, 0, heap)
     };
     unsafe { r.validate_result()? };
     Ok(r.state)
@@ -35,29 +35,29 @@ pub unsafe fn sift_r3_val_capture_try(
 ) -> Result<*mut CBuildSnapshot, SiftError> {
     let mut r = BuildIndex {
         index: ctx.cast(),
-        ..BuildIndex::new(0, 1, scan.cast())
+        ..BuildIndex::new(0, 1, scan)
     };
     unsafe { r.validate_result()? };
     Ok(r.info.cast())
 }
 pub unsafe fn sift_r3_val_heap_blocks(heap: *mut HostRel) -> u64 {
-    let mut r = BuildMetadata::new(4, 0, heap.cast());
+    let mut r = BuildMetadata::new(4, 0, heap);
     unsafe { r.inspect() };
     r.value
 }
 pub unsafe fn sift_r3_val_cv_init(cv: *mut u8) {
-    let mut r = BuildMetadata::new(2, 3, cv.cast());
+    let mut r = BuildMetadata::new(2, 3, cv);
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_val_cv_sleep_try(cv: *mut u8) -> Result<(), SiftError> {
-    unsafe { BuildIndex::new(0, 3, cv.cast()).validate_result() }
+    unsafe { BuildIndex::new(0, 3, cv).validate_result() }
 }
 pub unsafe fn sift_r3_val_cv_broadcast(cv: *mut u8) {
-    let mut r = BuildMetadata::new(2, 4, cv.cast());
+    let mut r = BuildMetadata::new(2, 4, cv);
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_val_open_temp_try() -> Result<c_int, SiftError> {
-    let mut r = sift_pg_base::req!(BuildIndex; kind: 1);
+    let mut r = BuildIndex::op(1, 0);
     unsafe { r.validate_result()? };
     Ok(r.result_code)
 }
@@ -71,7 +71,7 @@ pub unsafe fn sift_r3_val_file_write_try(
         result_code: fd,
         value: bytes as u64,
         position: off,
-        ..BuildIndex::new(1, 1, buf.cast_mut().cast())
+        ..BuildIndex::new(1, 1, buf)
     };
     unsafe { r.validate_result() }
 }
@@ -85,13 +85,12 @@ pub unsafe fn sift_r3_val_file_read_try(
         result_code: fd,
         value: bytes as u64,
         position: off,
-        ..BuildIndex::new(1, 2, buf.cast())
+        ..BuildIndex::new(1, 2, buf)
     };
     unsafe { r.validate_result() }
 }
 pub unsafe fn sift_r3_val_file_close(fd: c_int) {
-    let mut r = sift_pg_base::req!(BuildMetadata; kind: 4, mode: 1, result_code: fd);
-    unsafe { r.inspect() };
+    unsafe { BuildMetadata::run_code(4, 1, fd) };
 }
 pub unsafe fn sift_r3_val_fill_vm_window_try(
     heap: *mut HostRel,
@@ -112,7 +111,7 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
         for bit in 0..width {
             let mut vr = ColumnProjection {
                 oid: (base + u64::from(bit)) as u32,
-                ..ColumnProjection::new(2, vm, heap.cast())
+                ..ColumnProjection::new(2, vm, heap)
             };
             unsafe { vr.buffer_result()? };
             vm = vr.mode;
@@ -127,8 +126,7 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
     Ok(sel)
 }
 pub unsafe fn sift_r3_val_release_vm_buf(vm_buf: c_int) {
-    let mut r = sift_pg_base::req!(BuildMetadata; kind: 4, mode: 2, result_code: vm_buf);
-    unsafe { r.inspect() };
+    unsafe { BuildMetadata::run_code(4, 2, vm_buf) };
 }
 pub unsafe fn sift_r3_val_scan_ctx_begin_try(
     heap: *mut HostRel,
@@ -136,7 +134,7 @@ pub unsafe fn sift_r3_val_scan_ctx_begin_try(
 ) -> Result<(*mut sift_abi::HostSlot, *mut c_void), SiftError> {
     let mut r = BuildIndex {
         index: snap.cast(),
-        ..BuildIndex::new(2, 0, heap.cast())
+        ..BuildIndex::new(2, 0, heap)
     };
     unsafe { r.validate_result()? };
     Ok((r.info.cast(), r.state))
@@ -149,7 +147,7 @@ pub unsafe fn sift_r3_val_scan_ctx_end(
     let mut r = BuildMetadata {
         info: moves.cast(),
         descriptor: scan.cast(),
-        ..BuildMetadata::new(4, 3, slot.cast())
+        ..BuildMetadata::new(4, 3, slot)
     };
     unsafe { r.inspect() };
 }
@@ -168,7 +166,13 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
     scanned: &mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut br = sift_pg_base::req!(BuildIndex; kind: 2, mode: 1, heap: heap.cast(), index: snap.cast(), info: (*scan_io).cast(), oid: lo_blk, block: hi_blk);
+        let mut br = BuildIndex {
+            index: snap.cast(),
+            info: (*scan_io).cast(),
+            oid: lo_blk,
+            block: hi_blk,
+            ..BuildIndex::new(2, 1, heap)
+        };
         br.validate_result()?;
         let scan = br.info;
         *scan_io = scan.cast();
@@ -180,7 +184,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
                 info: build_snap.cast(),
                 state: (roots.as_mut_ptr()).cast(),
                 oid: rblk,
-                ..BuildIndex::new(2, 2, scan.cast())
+                ..BuildIndex::new(2, 2, scan)
             };
             nr.validate_result()?;
             if nr.result_code == 0 {
@@ -202,7 +206,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
             let mut hr = BuildIndex {
                 index: moves.cast(),
                 value: root_tid,
-                ..BuildIndex::new(2, 4, index.cast())
+                ..BuildIndex::new(2, 4, index)
             };
             hr.validate_result()?;
             if hr.result_code != 0 {
@@ -212,13 +216,13 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
                 let mut ir = BuildIndex {
                     index: nr.slot.cast(),
                     value: root_tid,
-                    ..BuildIndex::new(2, 3, arg.cast())
+                    ..BuildIndex::new(2, 3, arg)
                 };
                 ir.validate_result()?;
             } else if mode == 1 {
                 let mut sr = BuildIndex {
                     position: root_tid as i64,
-                    ..BuildIndex::new(2, 5, arg.cast())
+                    ..BuildIndex::new(2, 5, arg)
                 };
                 sr.validate_result()?;
                 if sr.result_code == 0 {
@@ -227,7 +231,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
             } else {
                 let mut kr = BuildIndex {
                     position: root_tid as i64,
-                    ..BuildIndex::new(2, 6, arg.cast())
+                    ..BuildIndex::new(2, 6, arg)
                 };
                 kr.validate_result()?;
             }
@@ -236,16 +240,20 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
     }
 }
 pub unsafe fn sift_r3_val_progress_incr_blocks(progress: u32) {
-    let mut r = sift_pg_base::req!(BuildMetadata; mode: 5, oid: progress);
+    let mut r = BuildMetadata {
+        mode: 5,
+        oid: progress,
+        ..Default::default()
+    };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_val_restore_snap_try(raw: *const u8) -> Result<*mut c_void, SiftError> {
-    let mut r = BuildIndex::new(0, 2, raw.cast_mut().cast());
+    let mut r = BuildIndex::new(0, 2, raw);
     unsafe { r.validate_result()? };
     Ok(r.index.cast())
 }
 pub unsafe fn sift_r3_val_est_snap_space(snap: *mut sift_abi::HostSnap) -> usize {
-    let mut r = BuildMetadata::new(4, 4, snap.cast());
+    let mut r = BuildMetadata::new(4, 4, snap);
     unsafe { r.inspect() };
     r.value as usize
 }
@@ -255,7 +263,7 @@ pub unsafe fn sift_r3_val_workers_try(
 ) -> Result<c_int, SiftError> {
     let mut r = BuildIndex {
         oid: selected,
-        ..BuildIndex::new(3, 0, heap.cast())
+        ..BuildIndex::new(3, 0, heap)
     };
     unsafe { r.validate_result()? };
     let w = r.result_code;
@@ -266,9 +274,7 @@ pub unsafe fn sift_r3_val_workers_try(
     })
 }
 pub unsafe fn sift_r3_val_debug_query_len() -> usize {
-    let mut r = sift_pg_base::req!(BuildMetadata; kind: 4, mode: 5);
-    unsafe { r.inspect() };
-    r.value as usize
+    unsafe { BuildMetadata::run(4, 5).value as usize }
 }
 pub unsafe fn sift_r3_val_setup_par_try(
     ldr: *mut CParLeader,
@@ -283,7 +289,7 @@ pub unsafe fn sift_r3_val_setup_par_try(
         detail: 1,
         value: shared_sz as u64,
         size: parts_sz as u64,
-        ..BuildIndex::new(3, 1, ldr.cast())
+        ..BuildIndex::new(3, 1, ldr)
     };
     unsafe { r.parallel_result()? };
     Ok(r.count != 0)
@@ -295,14 +301,14 @@ pub unsafe fn sift_r3_val_mq_create_receivers_try(
     for w in 0..workers {
         let mut r = BuildIndex {
             result_code: w,
-            ..BuildIndex::new(3, 1, parts.cast())
+            ..BuildIndex::new(3, 1, parts)
         };
         unsafe { r.validate_result()? };
     }
     Ok(())
 }
 pub unsafe fn sift_r3_val_launch_workers_try(ldr: *mut CParLeader) -> Result<c_int, SiftError> {
-    let mut r = BuildIndex::new(3, 5, ldr.cast());
+    let mut r = BuildIndex::new(3, 5, ldr);
     unsafe { r.parallel_result()? };
     Ok(r.result_code)
 }
@@ -314,20 +320,24 @@ pub unsafe fn sift_r3_val_worker_mq_attach_try(
     let mut r = BuildIndex {
         result_code: worker,
         index: seg.cast(),
-        ..BuildIndex::new(3, 2, parts.cast())
+        ..BuildIndex::new(3, 2, parts)
     };
     unsafe { r.validate_result()? };
     Ok(r.info.cast())
 }
 pub unsafe fn sift_r3_val_mq_detach(handle: *mut c_void) {
-    let mut r = BuildMetadata::new(4, 6, handle.cast());
+    let mut r = BuildMetadata::new(4, 6, handle);
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_val_cands_begin_try(
     _cx: *mut sift_abi::HostMemCtx,
     payload_kb: c_int,
 ) -> Result<(*mut c_void, *mut sift_abi::handles::Tuplestorestate), SiftError> {
-    let mut r = sift_pg_base::req!(BuildIndex; kind: 4, result_code: payload_kb);
+    let mut r = BuildIndex {
+        kind: 4,
+        result_code: payload_kb,
+        ..Default::default()
+    };
     unsafe { r.validate_result()? };
     Ok((r.index.cast(), r.info.cast()))
 }
@@ -340,20 +350,20 @@ pub unsafe fn sift_r3_val_cands_collect_try(
         for w in 0..nw {
             let mut ar = BuildIndex {
                 result_code: w,
-                ..BuildIndex::new(3, 3, ldr.cast())
+                ..BuildIndex::new(3, 3, ldr)
             };
             ar.validate_result()?;
             let h = ar.index;
             let loop_res = (|| -> Result<(), SiftError> {
                 loop {
-                    let mut rr = BuildIndex::new(3, 4, h.cast());
+                    let mut rr = BuildIndex::new(3, 4, h);
                     rr.validate_result()?;
                     if rr.result_code == 0 {
                         break;
                     }
                     let mut kr = BuildIndex {
                         position: rr.position,
-                        ..BuildIndex::new(2, 6, core::ptr::from_mut(c).cast())
+                        ..BuildIndex::new(2, 6, core::ptr::from_mut(c))
                     };
                     kr.validate_result()?;
                 }
@@ -373,7 +383,7 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
     unsafe {
         let mut br = BuildIndex {
             index: c.cast(),
-            ..BuildIndex::new(4, 1, ins.cast())
+            ..BuildIndex::new(4, 1, ins)
         };
         br.validate_result()?;
         let (sl, hsl, ft) = (br.info, br.state, br.slot);
@@ -391,7 +401,7 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
                 state: sl.cast(),
                 slot: hsl.cast(),
                 fetch: ft.cast(),
-                ..BuildIndex::new(4, 2, ins.cast())
+                ..BuildIndex::new(4, 2, ins)
             };
             sr.validate_result()?;
             if sr.result_code == 0 {
@@ -402,7 +412,7 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
             index: sl.cast(),
             info: hsl.cast(),
             state: ft.cast(),
-            ..BuildIndex::new(4, 3, c.cast())
+            ..BuildIndex::new(4, 3, c)
         };
         er.validate_result()
     }
@@ -417,7 +427,7 @@ pub unsafe fn sift_r3_val_ins_begin_try(
         index: index.cast(),
         info,
         state: state.cast(),
-        ..BuildIndex::new(4, 4, heap.cast())
+        ..BuildIndex::new(4, 4, heap)
     };
     unsafe { r.validate_result()? };
     Ok(r.slot.cast())
@@ -425,7 +435,7 @@ pub unsafe fn sift_r3_val_ins_begin_try(
 pub unsafe fn sift_r3_val_ins_end(ins: *mut c_void, info: *mut sift_abi::PgIndexInfo) {
     let mut r = BuildMetadata {
         info: info.cast(),
-        ..BuildMetadata::new(4, 7, ins.cast())
+        ..BuildMetadata::new(4, 7, ins)
     };
     unsafe { r.inspect() };
 }
@@ -435,18 +445,23 @@ pub unsafe fn sift_r3_val_progress_start_try(
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
         oid: selected,
-        ..BuildIndex::new(4, 5, index.cast())
+        ..BuildIndex::new(4, 5, index)
     };
     unsafe { r.validate_result() }
 }
 pub unsafe fn sift_r3_val_progress_finish_try(completed: u32) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(BuildIndex; kind: 4, mode: 6, oid: completed);
+    let mut r = BuildIndex {
+        kind: 4,
+        mode: 6,
+        oid: completed,
+        ..Default::default()
+    };
     unsafe { r.validate_result() }
 }
 pub unsafe fn sift_r3_val_snapshot_usage(buf_out: *mut u8, wal_out: *mut u8) {
     let mut r = BuildMetadata {
         info: wal_out.cast(),
-        ..BuildMetadata::new(4, 8, buf_out.cast())
+        ..BuildMetadata::new(4, 8, buf_out)
     };
     unsafe { r.inspect() };
 }
@@ -470,7 +485,7 @@ pub unsafe fn sift_r3_val_log_done(
         sift_r3_val_snapshot_usage(cur_buf.as_mut_ptr(), cur_wal.as_mut_ptr());
         let log_s = |s: String| {
             if let Ok(cs) = CString::new(s) {
-                let mut r = BuildMetadata::new(4, 9, (cs.as_ptr().cast_mut()).cast());
+                let mut r = BuildMetadata::new(4, 9, cs.as_ptr());
                 r.inspect();
             }
         };

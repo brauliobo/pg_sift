@@ -1,4 +1,4 @@
-use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
 use crate::f2::storage::l0::uniq::shm::{sift_uniq_shm_release, uniq_shm_reserve_impl};
 use crate::f2::storage::l0::uniq::{
@@ -15,7 +15,7 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_warm_probe_try,
 };
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 const FOUND_NONE: c_int = 0;
 const FOUND_LIVE: c_int = 1;
@@ -39,10 +39,7 @@ fn buf_ensure(ptr_p: &mut *mut u8, cap: &mut usize, need: usize) -> Result<(), S
     if need <= *cap {
         return Ok(());
     }
-    let mut ncap = if *cap == 0 { 64 } else { *cap };
-    while ncap < need {
-        ncap *= 2;
-    }
+    let ncap = need.max((*cap).max(64)).next_power_of_two();
     let nb = scope_alloc(ncap, false)?.cast::<u8>();
     if !ptr_p.is_null() && *cap > 0 {
         unsafe { sift_pg_base::guard::copy_opt(*ptr_p, nb, *cap) };
@@ -234,8 +231,7 @@ pub unsafe fn sift_r3_f2_unique_insert(
                 true,
                 warm_buf.as_mut_ptr().cast(),
             )?;
-            let rc = sift_r3_uniq_lock_page_try(index, lock, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_uniq_lock_page_try(index, lock)?;
             let mut c = CUniqConflict::default();
             let find_res = sift_r3_uniq_find_conflict_try(
                 u,
@@ -256,12 +252,13 @@ pub unsafe fn sift_r3_f2_unique_insert(
                 && check == UNIQUE_CHECK_PARTIAL
                 && !(c.found == FOUND_RUNNING && c.in_stage);
             if write && !published && (c.found == FOUND_NONE || deferred) {
-                let mut cur_xid = 0u32;
-                let xrc = sift_r3_uniq_cur_xid_try(&mut cur_xid, &mut eb);
-                if xrc != SiftStatus::Ok {
-                    sift_r3_uniq_unlock_page(index, lock);
-                    return Err(err_from_buf(xrc, &eb));
-                }
+                let cur_xid = match sift_r3_uniq_cur_xid_try() {
+                    Ok(v) => v,
+                    Err(e) => {
+                        sift_r3_uniq_unlock_page(index, lock);
+                        return Err(e);
+                    }
+                };
                 let reserved = match uniq_shm_reserve_impl(&rk, cur_xid, *heap_tid) {
                     Ok(v) => v,
                     Err(e) => {

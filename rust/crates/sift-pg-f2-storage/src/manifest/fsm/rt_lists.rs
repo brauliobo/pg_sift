@@ -397,13 +397,13 @@ pub(crate) unsafe fn slab_mark_inner(
         if n <= 0 || blk.is_null() {
             return Ok(());
         }
-        let (mut idx, total) = (0usize, n as usize);
-        while idx < total {
+        let mut rem = sift_pg_base::guard::opt_slice(blk, n as usize);
+        while !rem.is_empty() {
             let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
             let root_buf = PgBuf::read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_EXCLUSIVE)?;
             let root = x.register_owned(root_buf, 0)?;
-            while idx < total {
-                let b = *blk.add(idx);
+            let mut taken = 0usize;
+            for &b in rem {
                 let owner = slab_owner_inner(rel, root, &mut x.raw, b)?;
                 if owner != SIFT_FSM_BLKNO
                     && x.raw.n == XLOG_PAGE_LIMIT
@@ -412,8 +412,9 @@ pub(crate) unsafe fn slab_mark_inner(
                     break;
                 }
                 slab_set_inner(rel, &mut x.raw, root, owner, b, free)?;
-                idx += 1;
+                taken += 1;
             }
+            rem = &rem[taken..];
             sift_fsm_root_seal(root);
             x.finish()?;
         }

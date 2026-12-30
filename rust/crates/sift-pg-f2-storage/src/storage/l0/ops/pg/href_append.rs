@@ -88,7 +88,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), Sift
             }
             let mut cr = StageRows {
                 rows: blks.as_mut_ptr().cast(),
-                ..StageRows::new(0, 6, h.rel.cast())
+                ..StageRows::new(0, 6, h.rel)
             };
             cr.result_code = h.nspare;
 
@@ -107,7 +107,7 @@ pub unsafe fn sift_r3_l0h_spare_release_try(h_raw: *mut CHrefIo) -> Result<(), S
             }
             let mut r = StageRows {
                 rows: blks.as_mut_ptr().cast(),
-                ..StageRows::new(0, 8, h.rel.cast())
+                ..StageRows::new(0, 8, h.rel)
             };
             r.page = (&raw mut h.nspare).cast();
 
@@ -248,7 +248,7 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                 oid: tail,
                 block: part_id as u32,
                 part_id: u32::from(SIFT_PT_L0_SLAB),
-                ..StageRows::new(1, 2, rel.cast())
+                ..StageRows::new(1, 2, rel)
             };
 
             br.flush_result()?;
@@ -274,7 +274,7 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                     let mut x = [0u8; 80];
                     let mut xr = StageRows {
                         rows: (x.as_mut_ptr()).cast(),
-                        ..StageRows::new(1, 3, rel.cast())
+                        ..StageRows::new(1, 3, rel)
                     };
 
                     xr.flush_result()?;
@@ -347,7 +347,7 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     { sift_r3_l0h_io_rec_begin_try(&h.io) }?;
                     let mut first_b: u32 = INVALID_BLOCK_NUMBER;
                     { sift_r3_l0_href_first(&h.io, refs, k, &mut first_b) }?;
-                    { host_result!(sift_r3_l0h_io_rec_done_try(&h.io)) }?;
+                    sift_r3_l0h_io_rec_done_try(&h.io)?;
                     if k < n {
                         let mut tb: u32 = INVALID_BLOCK_NUMBER;
                         {
@@ -638,7 +638,7 @@ pub(crate) unsafe fn alloc_head_pages(
         }
         let mut xr = StageRows {
             rows: x.cast(),
-            ..StageRows::new(1, 3, rel.cast())
+            ..StageRows::new(1, 3, rel)
         };
         xr.flush_result()
     }
@@ -708,7 +708,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     let mut br = StageRows {
                         result_code: 2,
                         oid: tv.l0_head,
-                        ..StageRows::new(1, 2, rel.cast())
+                        ..StageRows::new(1, 2, rel)
                     };
 
                     br.flush_result()?;
@@ -739,7 +739,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                     let mut br = StageRows {
                         result_code: 1,
                         oid: tv.l0_head,
-                        ..StageRows::new(1, 2, rel.cast())
+                        ..StageRows::new(1, 2, rel)
                     };
 
                     br.flush_result()?;
@@ -808,7 +808,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                         pd.add(12).cast::<u32>().read_unaligned(),
                         pd.add(24).cast::<u64>().read_unaligned(),
                     );
-                    let mut wr = StageRows::new(1, 9, rel.cast());
+                    let mut wr = StageRows::new(1, 9, rel);
 
                     wr.flush_result()?;
                     head_ready = (pflags
@@ -855,14 +855,11 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 sift_host_free(guard);
             }
             if edit.set_l0_slab || edit.set_pend_del {
-                let mut rr = sift_pg_base::req!(
-                    StageRows;
-                    kind: 1,
-                    mode: 10,
-                    relation: rel.cast(),
+                let mut rr = StageRows {
                     value: part_id,
-                    rows: key_lo.cast_mut().cast()
-                );
+                    rows: key_lo.cast_mut().cast(),
+                    ..StageRows::new(1, 10, rel)
+                };
                 rr.flush_result()?;
             } else {
                 let mut rr = StageRows {
@@ -880,7 +877,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
 
             part_change_unlock_l0(rel, part_id);
             if edit.set_l0_slab {
-                { host_result!(sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)) }?;
+                sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)?;
             }
 
             *out = SIFT_L0_APPENDED;

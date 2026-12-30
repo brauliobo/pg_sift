@@ -431,7 +431,6 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
         let nr = nrows as usize;
         let mut raw_h = vec![0u64; nr];
         let mut raw_r = vec![0u32; nr];
-        let mut eb = SiftErrBuf::default();
         let pcols = usize::from(pdr.hdr.ncols).min(SIFT_POINT_MAX_COLS);
         for k in 0..pcols {
             if kept.len() >= SIFT_POINT_MAX_COLS {
@@ -500,8 +499,7 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
         let (bd, bl) = (*body_data, (*body_len).max(0) as usize);
         let body_sl = opt_slice(bd, bl);
         let wire = assemble_point_dir_wire(&kept, body_sl);
-        let st = sift_f2d_part_buf_append_try(out_buf, wire.as_ptr(), wire.len() as u64, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_f2d_part_buf_append_try(out_buf, wire.as_ptr(), wire.len() as u64)?;
         *ok_out = true;
         Ok(())
     }

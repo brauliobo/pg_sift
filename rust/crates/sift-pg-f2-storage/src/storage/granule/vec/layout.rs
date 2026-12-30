@@ -389,8 +389,12 @@ pub(super) fn vec_cursor_key_present_impl(
                 )
                 .partition_point(|&r| r < row_off) as u32;
                 let end = row_off as u32 + nrows as u32;
-                while lo < kp.count as u32 && ((*rows.add(lo as usize)) as u32) < end {
-                    let d = ((*rows.add(lo as usize)) - row_off) as usize;
+                let row_sl = sift_pg_base::guard::opt_slice(rows, kp.count as usize);
+                for &r in row_sl[lo as usize..]
+                    .iter()
+                    .take_while(|&&r| u32::from(r) < end)
+                {
+                    let d = (r - row_off) as usize;
                     *out_mask.add(d >> 6) ^= 1u64 << (d & 63);
                     lo += 1;
                 }

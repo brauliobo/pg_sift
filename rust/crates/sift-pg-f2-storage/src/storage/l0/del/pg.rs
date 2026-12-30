@@ -128,7 +128,11 @@ fn lock_pd_page_buf(
     part_id: u32,
     mode: c_int,
 ) -> Result<(c_int, *mut u8), SiftError> {
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 2, mode: mode, relation: rel.cast(), oid: blk, block: part_id);
+    let mut r = WriteDeletes {
+        oid: blk,
+        block: part_id,
+        ..WriteDeletes::new(2, mode, rel)
+    };
     unsafe { r.pending_result()? };
     Ok((r.result_code, r.snapshot.cast()))
 }
@@ -348,7 +352,13 @@ pub(crate) unsafe fn pend_del_first_inner(
             "the first page of pending deletes holds all of its records",
         ));
     }
-    let mut r = sift_pg_base::req!(WriteDeletes; kind: 7, oid: page.blk, relation: rel.cast(), snapshot: x.cast(), page: ((&raw const rec).cast_mut()).cast(), records: (enc.as_ptr().cast_mut()).cast());
+    let mut r = WriteDeletes {
+        oid: page.blk,
+        snapshot: x.cast(),
+        page: (&raw const rec).cast_mut().cast(),
+        records: enc.as_ptr().cast_mut().cast(),
+        ..WriteDeletes::new(7, 0, rel)
+    };
     unsafe { r.pending_result()? };
     Ok(page.blk)
 }
@@ -377,10 +387,13 @@ pub(crate) unsafe fn pend_del_place_inner(
                 "pending deletes fit after the preflight under the partition lock",
             ));
         }
-        let mut r = sift_pg_base::req!(WriteDeletes; kind: 7, mode: 1, relation: rel.cast(), snapshot: x.cast());
-        r.result_code = buf;
-        r.page = (&raw const rec).cast_mut().cast();
-        r.records = enc.as_ptr().cast_mut().cast();
+        let mut r = WriteDeletes {
+            result_code: buf,
+            snapshot: x.cast(),
+            page: (&raw const rec).cast_mut().cast(),
+            records: enc.as_ptr().cast_mut().cast(),
+            ..WriteDeletes::new(7, 1, rel)
+        };
 
         r.pending_result()?;
         Ok(r.source.cast())
@@ -401,13 +414,13 @@ pub(super) unsafe fn write_new_pages_inner(
     unsafe {
         let mut pool = vec![CPendDelRec::default(); MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP];
         let mut done: c_int = 0;
-        while done < n {
+        while n > done {
             let mut batch = [CXlPdAppend::default(); MAX_GENERIC_XLOG_PAGES];
             let mut meta = [CMetaNew::default(); MAX_GENERIC_XLOG_PAGES];
             let mut enc_ptrs: [*const CPendDelRec; MAX_GENERIC_XLOG_PAGES] =
                 [ptr::null(); MAX_GENERIC_XLOG_PAGES];
             let mut nb: usize = 0;
-            while nb < MAX_GENERIC_XLOG_PAGES && done < n {
+            while MAX_GENERIC_XLOG_PAGES > nb && n > done {
                 let out = pool.as_mut_ptr().add(nb * SIFT_PEND_DEL_CAP);
                 let mut held: c_int = 0;
                 let cur_recs = recs.add(done as usize);
@@ -444,8 +457,12 @@ pub(super) unsafe fn write_new_pages_inner(
                 done += take;
                 nb += 1;
             }
-            let mut r = sift_pg_base::req!(WriteDeletes; mode: nb as i32, relation: rel.cast(), snapshot: (meta.as_ptr().cast_mut()).cast(), page: (batch.as_mut_ptr()).cast(), records: (enc_ptrs.as_ptr().cast_mut()).cast());
-
+            let mut r = WriteDeletes {
+                snapshot: meta.as_ptr().cast_mut().cast(),
+                page: batch.as_mut_ptr().cast(),
+                records: enc_ptrs.as_ptr().cast_mut().cast(),
+                ..WriteDeletes::new(0, nb as i32, rel)
+            };
             r.pending_result()?;
         }
         Ok(())
@@ -542,11 +559,19 @@ unsafe fn extend_chain_inner(
         let page = meta_new_inner(rel, ptr::null_mut())?;
         let mut enc = [CPendDelRec::default(); SIFT_PEND_DEL_CAP];
         let (rec, take) = pd_build_new_rec(page, part_id, waiting, recs, n, &mut enc);
-        let mut wr = sift_pg_base::req!(WriteDeletes; kind: 5, oid: page.blk, relation: rel.cast(), snapshot: ((&raw const rec).cast_mut()).cast(), page: (enc.as_ptr().cast_mut()).cast());
-
+        let mut wr = WriteDeletes {
+            oid: page.blk,
+            snapshot: (&raw const rec).cast_mut().cast(),
+            page: enc.as_ptr().cast_mut().cast(),
+            ..WriteDeletes::new(5, 0, rel)
+        };
         wr.pending_result()?;
-        let mut lr = sift_pg_base::req!(WriteDeletes; kind: 6, relation: rel.cast(), oid: part_id as u32, block: old, part_id: page.blk);
-
+        let mut lr = WriteDeletes {
+            oid: part_id as u32,
+            block: old,
+            part_id: page.blk,
+            ..WriteDeletes::new(6, 0, rel)
+        };
         lr.pending_result()?;
         *pages += 1;
         Ok(take)
@@ -593,7 +618,11 @@ pub(super) unsafe fn pend_del_append_inner(
                         ..CXlPdAppend::default()
                     };
                     let t = pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr());
-                    let mut ar = sift_pg_base::req!(WriteDeletes; kind: 4, mode: buf, relation: rel.cast(), snapshot: ((&raw const rec).cast_mut()).cast(), page: (enc.as_ptr().cast_mut()).cast());
+                    let mut ar = WriteDeletes {
+                        snapshot: (&raw const rec).cast_mut().cast(),
+                        page: enc.as_ptr().cast_mut().cast(),
+                        ..WriteDeletes::new(4, buf, rel)
+                    };
                     ar.pending_result()?;
                     t
                 } else {

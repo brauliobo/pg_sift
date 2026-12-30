@@ -406,10 +406,9 @@ pub(crate) unsafe fn dir_add_inner(
             let chain_cap =
                 (sift_host_limit_get(c"fsm_chain_slabs".as_ptr(), SIFT_FSM_CHAIN_SLABS as i64))
                     as u32;
-            let mut p: c_int = 1;
-            while p < dir.npages && (*table_of(dir, p)).nslabs >= chain_cap {
-                p += 1;
-            }
+            let p = (1..dir.npages)
+                .find(|&p| (*table_of(dir, p)).nslabs < chain_cap)
+                .unwrap_or(dir.npages);
             if p == dir.npages {
                 let last = dir.npages - 1;
                 let buf = PgBuf::new_blk(dir.rel, start)?;

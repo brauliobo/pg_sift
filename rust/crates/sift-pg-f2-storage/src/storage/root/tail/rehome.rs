@@ -64,14 +64,7 @@ impl RehomeHost {
     }
 
     fn snap(&self, need_fsm_stats: bool) -> Result<CTailRelSnap, SiftError> {
-        let mut out = CTailRelSnap::default();
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `sift_f2s3_tail_rel_snap_try` uses `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_f2s3_tail_rel_snap_try(self.rel, ptr::null(), need_fsm_stats, &mut out, &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(out)
+        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, ptr::null(), need_fsm_stats) }
     }
 
     fn fsm_u64(&self, action: c_int, a: u64, b: u64) -> Result<u64, SiftError> {

@@ -99,7 +99,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(
                 };
                 let dres = (|| -> Result<(), sift_host::SiftError> {
                     let mut i = 0usize;
-                    while i < wr.jobs.len() {
+                    while wr.jobs.len() > i {
                         let part_id = wr.jobs[i].part;
                         let pt = &wr.parts[part_id as usize];
                         let mut gids = [0u32; SIFT_GRANULE_READ_BATCH];

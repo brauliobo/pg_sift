@@ -1,6 +1,5 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 fn append_section(
     sections: &mut [CSecInput],
     count: &mut c_int,
@@ -628,11 +627,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 } else {
                     (*(*w.extents()).add((*w.nextents() - 1) as usize)).nblocks = *w.cur_ext_blk();
                 }
-                host_result!(sift_r3_bs_fsm_release_try(
-                    *w.rel(),
-                    opt_slice(&unused, 1),
-                    1
-                ))?;
+                sift_r3_bs_fsm_release_try(*w.rel(), opt_slice(&unused, 1), 1)?;
             }
             let ninline =
                 (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_bytes) / 8).min(*w.nextents() as u32);

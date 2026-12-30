@@ -10,7 +10,7 @@ use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_free};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
-use crate::f2::storage::l0::del::sift_r3_del_manifest_find_entry_try;
+use crate::f2::storage::l0::del::del_manifest_find_entry;
 use crate::f2::storage::l0::ops::hot::{sift_l0_hot_active, sift_r3_l0_lock_range};
 use crate::f2::storage::l0::ops::href::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
 use crate::f2::storage::l0::ops::slab::{sift_r3_l0_slab_append, sift_r3_l0_slab_append_deleting};
@@ -283,9 +283,7 @@ unsafe fn write_part_rust(
         if level > 0 {
             sift_r3_sf_note_direct_l1();
         }
-        let pgen = sift_pg_base::guard::host_out(0u64, |out, eb| {
-            sift_r3_bld_manifest_new_gen_try(rel, 1, out, eb)
-        })?;
+        let pgen = sift_r3_bld_manifest_new_gen_try(rel, 1)?;
         let mut d: CPartDesc = FromZeros::new_zeroed();
         crate::f2::storage::granule::part::sift_r3_part_write_rows(
             crate::f2::storage::granule::part::SiftR3PartWriteRowsArgs {
@@ -489,7 +487,7 @@ pub(crate) unsafe fn flush_part_rust(
                 done = SIFT_L0_APPENDED;
                 let mut first = 0;
                 let mut next = 0;
-                while first < n {
+                while n > first {
                     let d2 = {
                         let cur = sift_r3_mcxt_current();
                         let _sc = ScratchTopCx::enter(cur, c"sift stage heap values".as_ptr())?;
@@ -716,16 +714,12 @@ pub(crate) unsafe fn write_stage_rust(
             let mut entries: Vec<CSiftPartitionEntry> = Vec::with_capacity(fl.len());
             for f in &fl {
                 let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
-                let found = sift_pg_base::guard::host_out(false, |out, eb| {
-                    sift_r3_del_manifest_find_entry_try(
-                        rel,
-                        f.part_id,
-                        f.key_lo.as_ptr(),
-                        (&raw mut e).cast(),
-                        out,
-                        eb,
-                    )
-                })?;
+                let found = del_manifest_find_entry(
+                    rel,
+                    f.part_id,
+                    f.key_lo.as_ptr(),
+                    (&raw mut e).cast(),
+                )?;
                 if found {
                     entries.push(e);
                 }

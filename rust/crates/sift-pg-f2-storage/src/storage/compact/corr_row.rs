@@ -133,15 +133,15 @@ fn reserve_corr(buf: &mut CCorrRowBuf, extra_payload: u32) -> bool {
             buf.corr_cap = ncap;
         }
         if buf.payload_len + extra_payload > buf.payload_cap {
-            let mut ncap = if buf.payload_cap > 0 {
+            let ncap = if buf.payload_cap > 0 {
                 buf.payload_cap * 2
             } else {
                 1024
             };
-            while ncap < buf.payload_len + extra_payload {
-                ncap = ncap.saturating_mul(2);
-            }
-            ncap = ncap.min(SIFT_TRANSFORM_CORR_CAP);
+            let ncap = (buf.payload_len + extra_payload)
+                .max(ncap)
+                .next_power_of_two()
+                .min(SIFT_TRANSFORM_CORR_CAP);
             let mut eb = SiftErrBuf::default();
             let next = if !buf.payload.is_null() {
                 sift_host_realloc(buf.payload.cast(), ptr::null_mut(), ncap as usize, &mut eb)
@@ -437,9 +437,7 @@ pub unsafe fn sift_rs_corr_row_init(
         } else {
             sift_f2d_current_memctx()
         };
-        let enabled = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_f2d_corr_row_enabled_try(rel, output, eb)
-        })?;
+        let enabled = sift_f2d_corr_row_enabled_try(rel)?;
         (*buf).cx = use_cx;
         (*buf).enabled = enabled;
         Ok(())

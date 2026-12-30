@@ -710,33 +710,25 @@ pub(crate) fn uuid_clustered(col: &CColIn, n: c_int) -> bool {
     unsafe {
         let mut seen = [0u32; UUID_PREFIX_MAX];
         let (mut ns, mut probed) = (0usize, 0);
-        let step = (n / UUID_PROBE_ROWS).max(1);
-        let mut i = 0;
-        while i < n && probed < UUID_PROBE_ROWS {
-            if !col.isnull.is_null() && *col.isnull.add(i as usize) {
-                i += step;
+        let step = (n / UUID_PROBE_ROWS).max(1) as usize;
+        for i in (0..n as usize).step_by(step) {
+            if probed >= UUID_PROBE_ROWS {
+                break;
+            }
+            if !col.isnull.is_null() && *col.isnull.add(i) {
                 continue;
             }
             probed += 1;
             let mut tb = [0u8; 4];
-            sift_pg_base::guard::copy_opt(
-                (*col.s.add(i as usize)).cast::<u8>(),
-                tb.as_mut_ptr(),
-                4,
-            );
+            sift_pg_base::guard::copy_opt((*col.s.add(i)).cast::<u8>(), tb.as_mut_ptr(), 4);
             let top = u32::from_ne_bytes(tb);
-            let mut k = 0;
-            while k < ns && seen[k] != top {
-                k += 1;
-            }
-            if k == ns {
+            if !seen[..ns].contains(&top) {
                 if ns == UUID_PREFIX_MAX {
                     return false;
                 }
                 seen[ns] = top;
                 ns += 1;
             }
-            i += step;
         }
         probed > 0
     }

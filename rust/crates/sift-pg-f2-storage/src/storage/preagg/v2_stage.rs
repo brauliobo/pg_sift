@@ -144,10 +144,7 @@ fn part_buf_reserve_cur(buf: &mut SiftPartBuf, need: u64) -> Result<(), SiftErro
         if need <= buf.cap {
             return Ok(());
         }
-        let mut ncap = if buf.cap == 0 { 64u64 } else { buf.cap };
-        while ncap < need {
-            ncap = ncap.saturating_mul(2);
-        }
+        let ncap = need.max(buf.cap.max(64)).next_power_of_two();
         let raw = pg_alloc_cur(ncap as usize, false)?;
         if !buf.data.is_null() {
             if buf.len > 0 {

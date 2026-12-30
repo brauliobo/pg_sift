@@ -464,7 +464,7 @@ pub unsafe fn sift_mstats_merge_hists(
         for b in 1..SIFT_MSTATS_HIST_BINS {
             let target = total * (b as f64) / (SIFT_MSTATS_HIST_BINS as f64);
             let (mut a, mut c) = (lo, hi);
-            while a < c {
+            while a != c {
                 let mid = a.wrapping_add(((c as u64).wrapping_sub(a as u64) / 2) as i64);
                 if merged_rows_le(srcs, all_rest, kept_slice, mid) < target {
                     a = mid + 1;

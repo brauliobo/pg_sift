@@ -247,7 +247,7 @@ impl HeapVisibilityProbe {
             let keep = self.entries.len();
             let mut hits: Vec<ProbeDeadHitC> = Vec::new();
             let mut i = 0usize;
-            while i < keep {
+            while keep > i {
                 let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
                 sift_pg_base::pg::error::check_status(st, &eb)?;
                 let tid = self.entries[i].tid;

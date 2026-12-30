@@ -12,19 +12,13 @@ pub unsafe fn sift_r3_f2_build_part_gen(
             *out = next_gen(b)?;
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
         if (*b_range_gen_taken(b)).is_null() {
             let p = crate::f2::storage::common::mcxt_alloc(b.cx(), *b.ranges() as usize, true)?;
             *b_range_gen_taken(b) = p.cast();
         }
         let slot = (*b_range_gen_taken(b)).add(range as usize);
         if *slot {
-            let mut g = 0u64;
-            check_host(
-                sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1, &mut g, &mut eb),
-                &eb,
-            )?;
-            *out = g;
+            *out = sift_r3_bld_manifest_new_gen_try(b.index().cast(), 1)?;
             return Ok(());
         }
         *slot = true;

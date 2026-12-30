@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_pack_assign_bins(
             idx
         } else {
             let mut v = 1usize;
-            while v < leaves {
+            for _ in 0..leaves.trailing_zeros() {
                 v = if room.get(v << 1).copied().unwrap_or(0) >= len {
                     v << 1
                 } else {

@@ -397,7 +397,11 @@ pub unsafe fn sift_f2v_maint_read_claim(
     }
 }
 pub unsafe fn sift_vac_rel_close_nolock(rel: *mut HostRel) {
-    let mut op = sift_pg_base::req!(crate::f2::storage::tier::policy::CTierPgOp; rel, n0: 4, n1: 0);
+    let mut op = crate::f2::storage::tier::policy::CTierPgOp {
+        rel,
+        n0: 4,
+        ..Default::default()
+    };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 #[cfg(feature = "testing")]

@@ -398,9 +398,8 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
                     sift_transform_abort(rel, prep_ptr);
                     sift_spool_rewind(outputs.cast());
                     let total = sift_spool_len(outputs.cast());
-                    let step = size_of::<CSiftPartDesc>() as u64;
-                    let mut at = 0u64;
-                    while at < total {
+                    let step = size_of::<CSiftPartDesc>();
+                    for _ in (0..total).step_by(step) {
                         let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                         sift_spool_read(
                             outputs.cast(),
@@ -418,7 +417,6 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
                             );
                         }
                         sift_f2d_mcxt_reset(cx);
-                        at += step;
                     }
                 })?;
             } else {

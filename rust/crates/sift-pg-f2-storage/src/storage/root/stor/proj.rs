@@ -32,10 +32,10 @@ use crate::host::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::{BOOLOID, INVALID_BLOCK_NUMBER, JSONBOID, NUMERICOID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_derived::{SIFT_PROJ_OVERLAY_DEAD_DENOM, SIFT_PROJ_SORT_DV_OVERLAY_MAX};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
@@ -55,9 +55,13 @@ pub unsafe fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
             sift_rs_proj_oid_orderable(typid, &mut res)
         });
         if res < 0 {
-            let mut r = sift_pg_base::req!(ColumnProjection; kind: 6, oid: typid, block: collid);
-            let mut eb = SiftErrBuf::default();
-            return r.project(&mut eb) == SiftStatus::Ok && r.result_code != 0;
+            let mut r = ColumnProjection {
+                kind: 6,
+                oid: typid,
+                block: collid,
+                ..Default::default()
+            };
+            return r.project_result().is_ok() && r.result_code != 0;
         }
         res != 0
     }
@@ -77,10 +81,10 @@ unsafe fn derived_proj_spec_inner(
         *spec = sift_pg_base::zero::FromZeros::new_zeroed();
         spec.nkeys = nkeys;
         spec.all_columns = ri.status != 0;
-        let mut expr_r = ColumnProjection::new(6, 1, index.cast());
+        let mut expr_r = ColumnProjection::new(6, 1, index);
         expr_r.project_result()?;
         let has_exprs = expr_r.result_code != 0;
-        let mut pred_r = ColumnProjection::new(6, 2, index.cast());
+        let mut pred_r = ColumnProjection::new(6, 2, index);
         pred_r.project_result()?;
         let pred_ok = pred_r.result_code != 0;
         let max_order = sift_host_limit_get(c"key_order_cols".as_ptr(), SIFT_KEY_ORDER_MAX as i64);
@@ -166,7 +170,7 @@ unsafe fn derived_proj_spec_inner(
             loop {
                 let mut br = StorageMetadata {
                     result_code: bit,
-                    ..StorageMetadata::new(5, 6, base.required.cast())
+                    ..StorageMetadata::new(5, 6, base.required)
                 };
                 br.inspect();
                 bit = br.mode;
@@ -290,8 +294,12 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
                 att = i32::from(*indkey.add((att - 1) as usize));
             }
             if att > 0 {
-                let mut br = sift_pg_base::req!(StoreLayout; kind: 8, mode: 10);
-                br.result_code = att;
+                let mut br = StoreLayout {
+                    kind: 8,
+                    mode: 10,
+                    result_code: att,
+                    ..Default::default()
+                };
                 br.inspect();
                 bloom |= br.value;
             }
@@ -396,7 +404,7 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
         let mut r = StorageAccess {
             result_code: 1,
             context: spec_si.cast(),
-            ..StorageAccess::new(8, s.len() as i32, (s.as_ptr().cast_mut()).cast())
+            ..StorageAccess::new(8, s.len() as i32, s.as_ptr())
         };
         let _ = r.open_result();
     }
@@ -460,7 +468,11 @@ pub unsafe fn sift_r3_pa_spool_new_try(
     budget: u64,
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(PartitionTier; kind: 14, value: budget);
+    let mut r = PartitionTier {
+        kind: 14,
+        value: budget,
+        ..Default::default()
+    };
     unsafe { r.read_result() }?;
     *out = r.relation.cast();
     Ok(())
@@ -473,7 +485,7 @@ pub unsafe fn sift_r3_pa_spool_write_try(
     let mut r = PartitionTier {
         partition: data.cast_mut().cast(),
         value: len as u64,
-        ..PartitionTier::new(14, 1, sp.cast())
+        ..PartitionTier::new(14, 1, sp)
     };
     unsafe { r.read_result() }
 }
@@ -485,19 +497,18 @@ pub unsafe fn sift_r3_pa_spool_read_try(
     let mut r = PartitionTier {
         partition: dst.cast(),
         value: len as u64,
-        ..PartitionTier::new(14, 2, sp.cast())
+        ..PartitionTier::new(14, 2, sp)
     };
     unsafe { r.read_result() }
 }
 pub unsafe fn sift_r3_pa_spool_rewind_try(
     sp: *mut sift_abi::handles::SiftAggSpec,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier::new(14, 3, sp.cast());
+    let mut r = PartitionTier::new(14, 3, sp);
     unsafe { r.read_result() }
 }
 pub unsafe fn sift_r3_pa_spool_close(sp: *mut sift_abi::handles::SiftAggSpec) {
-    let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 7, store: sp.cast());
-    unsafe { r.inspect() };
+    unsafe { StoreLayout::run_store(8, 7, sp) };
 }
 
 pub unsafe fn sift_r3_pa_merge_setup_try(

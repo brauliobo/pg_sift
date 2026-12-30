@@ -218,11 +218,12 @@ impl TierEditCtx<'_> {
                     let mut any_changed = false;
                     let mut oi = 0usize;
                     let mut i = 0usize;
-                    while i < nc {
+                    while i != nc {
                         let lo = oi;
-                        while oi < ops.len() && int_route(&keys, ops[oi].part_gen) == i {
-                            oi += 1;
-                        }
+                        oi += ops[lo..]
+                            .iter()
+                            .take_while(|op| int_route(&keys, op.part_gen) == i)
+                            .count();
                         if lo == oi {
                             nk.push(keys[i]);
                         } else if level == 1
@@ -443,30 +444,25 @@ unsafe fn prepare_tier_ops(
             )));
         }
         let mut ops = Vec::with_capacity(set.len() + drops.len());
-        let (mut di, mut si) = (0usize, 0usize);
-        while di < drops.len() || si < set.len() {
-            if si == set.len() || (di < drops.len() && drops[di] < set[si].part_gen) {
+        let (mut ds, mut ss) = (drops.as_slice(), set.as_slice());
+        while !ds.is_empty() || !ss.is_empty() {
+            if ss.is_empty() || (!ds.is_empty() && ds[0] < ss[0].part_gen) {
                 ops.push(TierOp {
-                    part_gen: drops[di],
+                    part_gen: ds[0],
                     is_drop: true,
                     tref: SiftTierPartRef::default(),
                 });
-                di += 1;
-            } else if di < drops.len() && drops[di] == set[si].part_gen {
-                di += 1;
-                ops.push(TierOp {
-                    part_gen: set[si].part_gen,
-                    is_drop: false,
-                    tref: set[si],
-                });
-                si += 1;
+                ds = &ds[1..];
             } else {
+                if !ds.is_empty() && ds[0] == ss[0].part_gen {
+                    ds = &ds[1..];
+                }
                 ops.push(TierOp {
-                    part_gen: set[si].part_gen,
+                    part_gen: ss[0].part_gen,
                     is_drop: false,
-                    tref: set[si],
+                    tref: ss[0],
                 });
-                si += 1;
+                ss = &ss[1..];
             }
         }
         let _ = Ordering::Equal;

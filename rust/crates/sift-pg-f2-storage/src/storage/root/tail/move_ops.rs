@@ -1,5 +1,5 @@
 use super::prims::{
-    CTailItem, CTailPart, CTailRelSnap, HEADER_ONLY, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED,
+    CTailItem, CTailPart, HEADER_ONLY, PIECES_MOVED, PIECES_NO_ROOM, PIECES_SKIPPED,
     SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT,
     SIFT_SCOPE_LINEAGE_ORD, SIFT_TAIL_LIST_PAGES, SIFT_TAIL_MAX_PIECES, TAIL_SCOPE,
     TAIL_SCOPE_CHUNK, sift_f2s3_tail_compact_lock_try, sift_f2s3_tail_compact_pref_try,
@@ -362,9 +362,7 @@ unsafe fn move_pieces_locked(
         let mut dv = TailDvMove::default();
         if cut != HEADER_ONLY {
             let below = whole.map_or(cut, |w| w.below_part.max(w.below_cut));
-            let mut snap = CTailRelSnap::default();
-            let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let snap = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false)?;
             let extents = 2 * part.hdr.total_extents + (to.len() as u32);
             let inline_ext = ((SIFT_PAGE_PAYLOAD.saturating_sub(
                 (part.hdr.extents_off as usize) + (part.hdr.inline_meta_len as usize),
@@ -400,17 +398,7 @@ unsafe fn move_pieces_locked(
         if want == 0 && dv.to.is_empty() && cut != HEADER_ONLY {
             return Ok(PIECES_SKIPPED);
         }
-        let mut mv: CPartMove = FromZeros::new_zeroed();
-        let st = sift_f2s3_tail_part_move_try(
-            rel,
-            part,
-            cut,
-            to.as_ptr(),
-            to.len() as i32,
-            &mut mv,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let mv = sift_f2s3_tail_part_move_try(rel, part, cut, to.as_ptr(), to.len() as i32)?;
         let ok = publish_move(rel, it, &planned, &mv, &dv)?;
         Ok(if ok { PIECES_MOVED } else { PIECES_SKIPPED })
     }
@@ -442,9 +430,7 @@ unsafe fn move_scope(
             });
         }
         if cut != HEADER_ONLY {
-            let mut snap = CTailRelSnap::default();
-            let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let snap = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false)?;
             let below = whole.map_or(cut, |w| w.below_part.max(w.below_cut));
             let extents = (2 * part.nstream.max(0) as u32) + (to.len() as u32);
             let extra = extents.saturating_sub(it.inline_extents);

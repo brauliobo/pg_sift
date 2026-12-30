@@ -193,9 +193,7 @@ pub unsafe fn sift_rs_col_digest_cols(
         if cols.is_null() || ncols <= 0 {
             return Ok(());
         }
-        let store = sift_pg_base::guard::host_out(ptr::null(), |store, eb| {
-            sift_f2d_store_open_try(rel, store, eb)
-        })?;
+        let store = sift_f2d_store_open_try(rel)?;
         if store.is_null() {
             return Ok(());
         }

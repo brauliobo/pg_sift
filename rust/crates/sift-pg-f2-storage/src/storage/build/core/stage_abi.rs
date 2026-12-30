@@ -271,15 +271,13 @@ pub unsafe fn stage_set_cut_epoch_kind(st: &mut CF2Stage, kind: c_int) {
 }
 #[inline]
 pub unsafe fn spec_int_keys(spec: &CPartSpec) -> c_int {
-    let mut n = 0;
     unsafe {
-        while n < spec.nsort
-            && *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as i32
-        {
-            n += 1;
-        }
+        (0..spec.nsort)
+            .take_while(|&n| {
+                *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as i32
+            })
+            .count() as c_int
     }
-    n
 }
 #[inline]
 pub fn stage_rowbuf_used(rb: &CRowBuf) -> u64 {

@@ -64,12 +64,7 @@ impl RelocateHost {
         }
     }
     fn snap(&self) -> Result<CTailRelSnap, SiftError> {
-        let mut out = CTailRelSnap::default();
-        let mut eb = SiftErrBuf::default();
-        let st =
-            unsafe { sift_f2s3_tail_rel_snap_try(self.rel, self.store, false, &mut out, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(out)
+        unsafe { sift_f2s3_tail_rel_snap_try(self.rel, self.store, false) }
     }
     fn fsm_u64(&self, action: c_int, a: u64, b: u64) -> Result<u64, SiftError> {
         unsafe { prims::tail_fsm_u64(self.rel, action, a, b) }
@@ -416,10 +411,7 @@ pub unsafe extern "C" fn sift_tail_collect(
                 let mut k = [0u8; SIFT_BOUND_BYTES];
                 sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
                 let hw = sift_f2s3_tail_meta_hw(meta.cast());
-                let mut snap = CTailRelSnap::default();
-                let mut ceb = SiftErrBuf::default();
-                let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                let snap = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false)?;
                 let t = tail_collect(rel, hw, snap.nscopes, slab_lo, &mut k, resume)?;
                 sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
                 *out = t;

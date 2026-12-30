@@ -191,20 +191,19 @@ pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaB
 fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_char {
     let mut seen = empty_batch();
     let used = page_get_used(page) as usize;
-    let mut off = SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>();
-    let end_off = SIFT_PAGE_DATA_OFFSET + used;
+    let mut rem = &page
+        [SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()..SIFT_PAGE_DATA_OFFSET + used];
     let mut n: c_int = 0;
-    while off < end_off {
-        let slice = &page[off..end_off];
-        let why = unsafe { record_check(slice.as_ptr(), slice.len() as u32, &mut seen) };
+    while !rem.is_empty() {
+        let why = unsafe { record_check(rem.as_ptr(), rem.len() as u32, &mut seen) };
         if !why.is_null() {
             return why;
         }
-        let Ok(rh) = SiftColDeltaEntryHdr::decode(slice) else {
+        let Ok(rh) = SiftColDeltaEntryHdr::decode(rem) else {
             return c"a record of a page is truncated".as_ptr();
         };
-        n += unsafe { sift_col_delta_rec_rows(slice.as_ptr()) } as i32;
-        off += rh.rec_bytes as usize;
+        n += unsafe { sift_col_delta_rec_rows(rem.as_ptr()) } as i32;
+        rem = &rem[rh.rec_bytes as usize..];
     }
     if n != c_int::from(h.nentries) {
         return c"the records of a page are not as many as its header says".as_ptr();
@@ -235,18 +234,17 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
         let (buf, out) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), &mut *seen) };
         *out = empty_batch();
         let used = page_get_used(buf) as usize;
-        let mut off = SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>();
-        let end_off = SIFT_PAGE_DATA_OFFSET + used;
-        while off < end_off {
-            let slice = &buf[off..end_off];
-            let rh = SiftColDeltaEntryHdr::decode(slice)?;
+        let mut rem = &buf[SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()
+            ..SIFT_PAGE_DATA_OFFSET + used];
+        while !rem.is_empty() {
+            let rh = SiftColDeltaEntryHdr::decode(rem)?;
             unsafe {
-                bloom_of_record(out, &rh, slice.as_ptr())?;
+                bloom_of_record(out, &rh, rem.as_ptr())?;
                 out.nentries = out
                     .nentries
-                    .wrapping_add(sift_col_delta_rec_rows(slice.as_ptr()) as u16);
+                    .wrapping_add(sift_col_delta_rec_rows(rem.as_ptr()) as u16);
             }
-            off += rh.rec_bytes as usize;
+            rem = &rem[rh.rec_bytes as usize..];
         }
         Ok(())
     };
@@ -283,18 +281,15 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u
     };
     let mut pages = 0u32;
     let mut room = 0u32;
-    let mut off = 0usize;
-    while off < bytes.len() {
-        let Ok(h) = SiftColDeltaEntryHdr::decode(&bytes[off..]) else {
-            break;
-        };
+    let mut rem = bytes;
+    while let Ok(h) = SiftColDeltaEntryHdr::decode(rem) {
         let rec_b = u32::from(h.rec_bytes);
         if pages == 0 || room < rec_b {
             pages += 1;
             room = DELTA_PAGE_CAPACITY as u32;
         }
         room -= rec_b;
-        off += rec_b as usize;
+        rem = &rem[rec_b as usize..];
     }
     pages
 }
@@ -364,7 +359,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             added.reserve(npages as usize);
         }
         let mut off = 0u32;
-        while off < batch.nbytes && u32::from(anchor.npages) < max_pages {
+        while batch.nbytes > off && u32::from(anchor.npages) < max_pages {
             let mut part = batch_slice(batch, off, DELTA_PAGE_CAPACITY as u32, next)?;
             off += part.nbytes;
             remaining -= u32::from(part.nentries);

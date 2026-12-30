@@ -54,13 +54,23 @@ pub struct StorageMetadata {
 }
 const _: () = assert!(size_of::<StorageMetadata>() == 208);
 impl StorageMetadata {
-    pub(crate) fn new(kind: i32, mode: i32, relation: *mut sift_abi::HostRel) -> Self {
+    pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
         Self {
             kind,
             mode,
-            relation,
+            relation: relation.cast_mut().cast(),
             ..Default::default()
         }
+    }
+    pub(crate) unsafe fn run_oid(kind: i32, mode: i32, oid: u32) -> Self {
+        let mut r = Self {
+            kind,
+            mode,
+            oid,
+            ..Default::default()
+        };
+        unsafe { r.inspect() };
+        r
     }
     pub unsafe fn inspect(&mut self) {
         unsafe {
@@ -103,6 +113,28 @@ pub struct StoreLayout {
 }
 const _: () = assert!(size_of::<StoreLayout>() == 208);
 impl StoreLayout {
+    pub(crate) fn new<T>(kind: i32, mode: i32, store: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            store: store.cast_mut().cast(),
+            ..Default::default()
+        }
+    }
+    pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
+        let mut r = Self {
+            kind,
+            mode,
+            ..Default::default()
+        };
+        unsafe { r.inspect() };
+        r
+    }
+    pub(crate) unsafe fn run_store<T>(kind: i32, mode: i32, store: *const T) -> Self {
+        let mut r = Self::new(kind, mode, store);
+        unsafe { r.inspect() };
+        r
+    }
     pub unsafe fn inspect(&mut self) {
         unsafe {
             match self.kind {
@@ -137,11 +169,18 @@ pub struct StorageAccess {
 }
 const _: () = assert!(size_of::<StorageAccess>() == 208);
 impl StorageAccess {
-    pub(crate) fn new(kind: i32, mode: i32, relation: *mut sift_abi::HostRel) -> Self {
+    pub(crate) fn op(kind: i32, mode: i32) -> Self {
         Self {
             kind,
             mode,
-            relation,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            relation: relation.cast_mut().cast(),
             ..Default::default()
         }
     }
@@ -222,11 +261,18 @@ pub struct PartitionTier {
 }
 const _: () = assert!(size_of::<PartitionTier>() == 208);
 impl PartitionTier {
-    pub(crate) fn new(kind: i32, mode: i32, relation: *mut sift_abi::HostRel) -> Self {
+    pub(crate) fn op(kind: i32, mode: i32) -> Self {
         Self {
             kind,
             mode,
-            relation,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            relation: relation.cast_mut().cast(),
             ..Default::default()
         }
     }
@@ -283,11 +329,11 @@ pub struct ColumnProjection {
 }
 const _: () = assert!(size_of::<ColumnProjection>() == 208);
 impl ColumnProjection {
-    pub(crate) fn new(kind: i32, mode: i32, relation: *mut sift_abi::HostRel) -> Self {
+    pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
         Self {
             kind,
             mode,
-            relation,
+            relation: relation.cast_mut().cast(),
             ..Default::default()
         }
     }
@@ -343,14 +389,14 @@ pub(crate) fn sql_err(
 pub(crate) unsafe fn stor_rel_info(rel: *mut HostRel, loc_out: *mut c_void) -> StorageMetadata {
     let mut r = StorageMetadata {
         name: loc_out.cast(),
-        ..StorageMetadata::new(3, 0, rel.cast())
+        ..StorageMetadata::new(3, 0, rel)
     };
     unsafe { r.inspect() };
     r
 }
 #[inline]
 pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> StorageMetadata {
-    let mut r = StorageMetadata::new(8, idx, rel.cast());
+    let mut r = StorageMetadata::new(8, idx, rel);
     unsafe { r.inspect() };
     r
 }
@@ -388,7 +434,7 @@ pub(crate) unsafe fn stor_mcxt_alloc_zero(
     cx: *mut HostMemCtx,
     bytes: usize,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = StorageAccess::new(2, 3, cx.cast());
+    let mut r = StorageAccess::new(2, 3, cx);
     r.value = bytes as u64;
     call_host(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })?;
     Ok(r.result)
@@ -402,7 +448,7 @@ pub(crate) unsafe fn stor_mcxt_create(
     let r = sift_pg_base::guard::host_out(
         StorageAccess {
             context: name.cast_mut().cast(),
-            ..StorageAccess::new(2, kind, parent.cast())
+            ..StorageAccess::new(2, kind, parent)
         },
         |output, eb| unsafe { sift_pg_f2_stor_op_mcxt(output, eb) },
     )?;
@@ -417,7 +463,7 @@ pub(crate) unsafe fn stor_mcxt_reg_cb(
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         context: func.cast(),
-        ..StorageAccess::new(3, 0, cx.cast())
+        ..StorageAccess::new(3, 0, cx)
     };
     r.result = arg;
     r.source = slot.cast();
@@ -425,7 +471,7 @@ pub(crate) unsafe fn stor_mcxt_reg_cb(
 }
 #[inline]
 pub(crate) unsafe fn stor_mcxt_delete(cx: *mut HostMemCtx) {
-    let mut r = StorageAccess::new(4, 0, cx.cast());
+    let mut r = StorageAccess::new(4, 0, cx);
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_pg_f2_stor_op_mcxt(&mut r, &mut eb) };
 }

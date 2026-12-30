@@ -164,16 +164,11 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
             return Ok(());
         }
         let index = prr.index;
-        let tv: CSiftPartTailView = sift_pg_base::guard::host_out(
-            <CSiftPartTailView as FromZeros>::new_zeroed(),
-            |output, eb| {
-                crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
-                    index,
-                    e.cast(),
-                    (ptr::from_mut(output).cast::<u8>()).cast(),
-                    eb,
-                )
-            },
+        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
+        crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
+            index,
+            e.cast(),
+            ptr::from_mut(&mut tv).cast(),
         )?;
         let cd_flags = if tv.has_col_delta {
             tv.col_delta.flags

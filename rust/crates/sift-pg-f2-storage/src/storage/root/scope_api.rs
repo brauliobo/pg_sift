@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_skip_join(
         let count = n as usize;
         let mut eb = SiftErrBuf::default();
         let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
-        let st = (|| -> SiftStatus {
+        let st = crate::guard::run_ffi(&mut eb, || {
             let (mut secs, mut lens, mut ngs) = (
                 vec![ptr::null::<u8>(); count],
                 vec![0u64; count],
@@ -124,15 +124,15 @@ pub unsafe extern "C" fn sift_skip_join(
             for i in 0..count {
                 let p = (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>();
                 let (mut slen, mut sptr) = (0u64, ptr::null_mut());
-                let s = crate::f2::storage::part::base::read::sift_r3_part_read_section(
-                    rel,
-                    p,
-                    sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
-                    &mut slen,
-                    &mut sptr,
-                    &mut eb,
-                );
-                sift_pg_base::try_status!(s);
+                sift_pg_base::host_result!(
+                    crate::f2::storage::part::base::read::sift_r3_part_read_section(
+                        rel,
+                        p,
+                        sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
+                        &mut slen,
+                        &mut sptr,
+                    )
+                )?;
                 secs[i] = sptr.cast();
                 lens[i] = slen;
                 ngs[i] = (*p).hdr.ngranules;
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_skip_join(
                 &mut explicit_cap,
                 &mut off_max,
             );
-            sift_rs_skip_join(
+            sift_pg_base::host_result!(sift_rs_skip_join(
                 secs.as_ptr(),
                 lens.as_ptr(),
                 ngs.as_ptr(),
@@ -158,9 +158,8 @@ pub unsafe extern "C" fn sift_skip_join(
                 &mut ptr,
                 &mut len,
                 &mut cap,
-                &mut eb,
-            )
-        })();
+            ))
+        });
         finish_cc_buf(
             f2e_append_part,
             out.cast(),

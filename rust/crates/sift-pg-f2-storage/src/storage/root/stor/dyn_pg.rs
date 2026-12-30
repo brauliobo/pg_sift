@@ -76,7 +76,7 @@ unsafe fn dyn_decode_jsonb(
             return Ok(jbuf.as_mut_ptr().cast());
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
-        let mut r = PartitionTier::new(12, 0, (jbuf.as_mut_ptr()).cast());
+        let mut r = PartitionTier::new(12, 0, jbuf.as_mut_ptr());
         let res = r.read_result();
         drop(_mcxt);
         res?;
@@ -94,9 +94,9 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         *out = CDynProbe::default();
         let ri = stor_rel_info(rel, ptr::null_mut());
         let is_index = ri.result_code == RELKIND_INDEX;
-        let mut chk = StorageMetadata::new(9, 0, rel.cast());
+        let mut chk = StorageMetadata::new(9, 0, rel);
         chk.inspect();
-        let mut idx_chk = StorageMetadata::new(5, 5, rel.cast());
+        let mut idx_chk = StorageMetadata::new(5, 5, rel);
         idx_chk.inspect();
         if is_index {
             if idx_chk.mode == 0 {
@@ -283,7 +283,7 @@ pub unsafe fn sift_r3_dyn_builder_create_try(
         granule_ends: gran_ends,
         ngranule_ends: ng,
     };
-    let mut r = PartitionTier::new(12, 2, (&raw const cfg).cast_mut().cast());
+    let mut r = PartitionTier::new(12, 2, &raw const cfg);
     unsafe { r.read_result()? };
     *out = r.partition;
     Ok(())
@@ -292,7 +292,7 @@ pub unsafe fn sift_r3_dyn_builder_free(b: *mut c_void) {
     if b.is_null() {
         return;
     }
-    let mut r = PartitionTier::new(12, 3, b.cast());
+    let mut r = PartitionTier::new(12, 3, b);
     let _ = unsafe { r.read_result() };
 }
 pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
@@ -304,7 +304,7 @@ pub unsafe fn sift_r3_dyn_builder_finish_serialize_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut r = PartitionTier {
         partition: out_cx.cast(),
-        ..PartitionTier::new(12, 4, b.cast())
+        ..PartitionTier::new(12, 4, b)
     };
     r.result_code = i32::from(is_index);
     unsafe { r.read_result()? };
@@ -466,7 +466,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         }
                         let mut ar = PartitionTier {
                             partition: jb,
-                            ..PartitionTier::new(12, 5, b.cast())
+                            ..PartitionTier::new(12, 5, b)
                         };
                         ar.read_result()?;
                         *non_empty += 1;
@@ -537,7 +537,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             partition: jb.cast(),
                             data: ks.cast_mut().cast(),
                             oid: kl,
-                            ..PartitionTier::new(13, 0, b.cast())
+                            ..PartitionTier::new(13, 0, b)
                         };
                         pr.read_result()?;
                     }
@@ -582,7 +582,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         if !rref.is_null() && rlen > 0 {
                             let mut wr = PartitionTier {
                                 partition: probe.store.cast(),
-                                ..PartitionTier::new(4, 0, rel.cast())
+                                ..PartitionTier::new(4, 0, rel)
                             };
                             wr.data = rref.cast_mut().cast();
                             wr.source = row_cx.cast();
@@ -591,12 +591,12 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                             let mut jr = PartitionTier::new(
                                 12,
                                 0,
-                                core::ptr::with_exposed_provenance_mut(wr.value as usize),
+                                core::ptr::with_exposed_provenance_mut::<u8>(wr.value as usize),
                             );
                             jr.read_result()?;
                             let mut ar = PartitionTier {
                                 partition: jr.partition,
-                                ..PartitionTier::new(12, 5, b.cast())
+                                ..PartitionTier::new(12, 5, b)
                             };
                             ar.read_result()?;
                             *non_empty += 1;
@@ -614,7 +614,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                 if !jb.is_null() {
                     let mut ar = PartitionTier {
                         partition: jb,
-                        ..PartitionTier::new(12, 5, b.cast())
+                        ..PartitionTier::new(12, 5, b)
                     };
                     ar.read_result()?;
                     *non_empty += 1;

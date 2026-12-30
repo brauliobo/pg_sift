@@ -18,7 +18,7 @@ use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, sift_f2d_gran_part
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current,
 };
-use crate::f2::storage::build::core::build::{check_host, run_status};
+use crate::f2::storage::build::core::build::run_status;
 use crate::f2::storage::build::core::stream_finish::{
     ensure_gran_arrays_impl, stream_write_bytes_impl,
 };
@@ -134,8 +134,7 @@ unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
             };
         }
         sift_f2d_gran_part_buf_reset(b);
-        let mut eb = SiftErrBuf::default();
-        check_host(sift_r3_saux_part_buf_reserve(b, 1, &mut eb), &eb)
+        sift_r3_saux_part_buf_reserve(b, 1)
     }
 }
 fn shared_dict_col(w: CStreamPtr, c: usize) -> *const c_void {
@@ -170,9 +169,7 @@ fn dict_codes(w: CStreamPtr, c: usize, cnt: c_int) -> Result<*mut u32, SiftError
         let seen = *(*w.dict_seen()).add(c);
         let dcbuf = (*w.dcodes()).add(c);
         sift_f2d_gran_part_buf_reset(dcbuf);
-        crate::guard::call_host(|eb| {
-            sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4, eb)
-        })?;
+        sift_r3_saux_part_buf_reserve(dcbuf, (nv.max(1) as u64) * 4)?;
         let dc = (*dcbuf).data.cast::<u32>();
         for i in 0..nv {
             let is_null = !col.isnull.is_null() && *col.isnull.add(i);

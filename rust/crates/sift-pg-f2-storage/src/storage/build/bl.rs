@@ -35,8 +35,32 @@ pub struct BuildMetadata {
 }
 const _: () = assert!(size_of::<BuildMetadata>() == 224);
 impl BuildMetadata {
-    pub(crate) fn new(kind: i32, mode: i32, index: *mut sift_abi::HostRel) -> Self {
-        sift_pg_base::req!(Self; kind, mode, index)
+    pub(crate) fn new<T>(kind: i32, mode: i32, index: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            index: index.cast_mut().cast(),
+            ..Default::default()
+        }
+    }
+    pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
+        let mut r = Self {
+            kind,
+            mode,
+            ..Default::default()
+        };
+        unsafe { r.inspect() };
+        r
+    }
+    pub(crate) unsafe fn run_code(kind: i32, mode: i32, result_code: i32) -> Self {
+        let mut r = Self {
+            kind,
+            mode,
+            result_code,
+            ..Default::default()
+        };
+        unsafe { r.inspect() };
+        r
     }
     pub unsafe fn inspect(&mut self) {
         unsafe { sift_pg_f2_bl_fast1(self) }
@@ -65,6 +89,25 @@ pub struct BuildRuntime {
 }
 const _: () = assert!(size_of::<BuildRuntime>() == 224);
 impl BuildRuntime {
+    pub(crate) unsafe fn run(kind: i32, mode: i32) -> Self {
+        let mut r = Self {
+            kind,
+            mode,
+            ..Default::default()
+        };
+        unsafe { r.inspect() };
+        r
+    }
+    pub(crate) unsafe fn run_state<T>(kind: i32, mode: i32, state: *const T) -> Self {
+        let mut r = Self {
+            kind,
+            mode,
+            state: state.cast_mut().cast(),
+            ..Default::default()
+        };
+        unsafe { r.inspect() };
+        r
+    }
     pub unsafe fn inspect(&mut self) {
         unsafe { sift_pg_f2_bl_fast2(self) }
     }
@@ -103,8 +146,20 @@ pub struct BuildIndex {
 }
 const _: () = assert!(size_of::<BuildIndex>() == 224);
 impl BuildIndex {
-    pub(crate) fn new(kind: i32, mode: i32, heap: *mut sift_abi::HostRel) -> Self {
-        sift_pg_base::req!(Self; kind, mode, heap)
+    pub(crate) fn op(kind: i32, mode: i32) -> Self {
+        Self {
+            kind,
+            mode,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn new<T>(kind: i32, mode: i32, heap: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            heap: heap.cast_mut().cast(),
+            ..Default::default()
+        }
     }
     pub unsafe fn validate(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_bl_op3(self, err) }
@@ -155,8 +210,28 @@ pub struct StageRows {
 }
 const _: () = assert!(size_of::<StageRows>() == 224);
 impl StageRows {
-    pub(crate) fn new(kind: i32, mode: i32, relation: *mut sift_abi::HostRel) -> Self {
-        sift_pg_base::req!(Self; kind, mode, relation)
+    pub(crate) fn op(kind: i32, mode: i32) -> Self {
+        Self {
+            kind,
+            mode,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            relation: relation.cast_mut().cast(),
+            ..Default::default()
+        }
+    }
+    pub(crate) fn by_oid(kind: i32, mode: i32, oid: u32) -> Self {
+        Self {
+            kind,
+            mode,
+            oid,
+            ..Default::default()
+        }
     }
     pub unsafe fn flush_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.flush(err) })
@@ -184,20 +259,23 @@ sift_pg_base::pg_status! {
 }
 #[inline]
 pub unsafe fn bl_dsm_fail(tag: &CStr) -> bool {
-    let mut r = sift_pg_base::req!(BuildRuntime; kind: 1, mode: 14, state: (tag.as_ptr().cast_mut()).cast());
-    unsafe { r.inspect() };
-    r.result_code != 0
+    unsafe { BuildRuntime::run_state(1, 14, tag.as_ptr()).result_code != 0 }
 }
 #[inline]
 pub unsafe fn bl_phase_visit(group: i32, which: c_int) {
-    let mut r = sift_pg_base::req!(BuildMetadata; kind: 3, mode: group, result_code: which);
-    unsafe { r.inspect() };
+    unsafe { BuildMetadata::run_code(3, group, which) };
 }
 #[inline]
 pub unsafe fn bl_guard_cmd(guard: *mut u8, rel: *mut HostRel, sub: i32, pub_flag: bool) {
-    let mut r = sift_pg_base::req!(BuildRuntime; kind: 2, mode: 9, state: guard.cast(), relation: rel.cast());
-    r.result_code = sub;
-    r.count = i32::from(pub_flag);
+    let mut r = BuildRuntime {
+        kind: 2,
+        mode: 9,
+        state: guard.cast(),
+        relation: rel.cast(),
+        result_code: sub,
+        count: i32::from(pub_flag),
+        ..Default::default()
+    };
     unsafe { r.inspect() };
 }
 #[inline]
@@ -210,7 +288,7 @@ pub unsafe fn bl_xlog_cmd(
 ) -> Result<*mut c_char, SiftError> {
     let mut r = StageRows {
         rows: x.cast(),
-        ..StageRows::new(1, 3, rel.cast())
+        ..StageRows::new(1, 3, rel)
     };
     r.result_code = sub;
     r.count = buf;
@@ -227,7 +305,7 @@ pub unsafe fn bl_blk_open(
     pid: u32,
     ptype: u16,
 ) -> Result<(c_int, *mut c_char), SiftError> {
-    let mut r = StageRows::new(1, 2, rel.cast());
+    let mut r = StageRows::new(1, 2, rel);
     r.result_code = mode;
     r.count = i32::from(expect);
     r.oid = blk;

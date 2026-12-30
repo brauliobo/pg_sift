@@ -344,10 +344,8 @@ pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
             let nplan = plan.suffix.len() as u32;
             let mut suffix_got = exec_suffix_plan(c, &plan.suffix);
             if nplan == suffix_cap && limit > suffix_cap && suffix_got > 0 {
-                suffix_got = suffix_got.wrapping_add(sift_fsm_trim_slab_suffixes(
-                    c,
-                    limit - suffix_cap,
-                ));
+                suffix_got =
+                    suffix_got.wrapping_add(sift_fsm_trim_slab_suffixes(c, limit - suffix_cap));
             }
             if suffix_got > 0 {
                 total_got = suffix_got;

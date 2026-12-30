@@ -136,15 +136,14 @@ fn put_alp_rd(
     for (i, &v) in val_slice.iter().enumerate() {
         let u = v.to_bits();
         let left = (u >> (64 - lb)) as u16;
-        let mut d = 0;
-        while d < n_dict && dict[d] != left {
-            d += 1;
-        }
-        if d == n_dict {
-            exc_pos.push(i as u16);
-            exc_left.push(left);
-            d = 0;
-        }
+        let d = match dict[..n_dict].iter().position(|&v| v == left) {
+            Some(pos) => pos,
+            None => {
+                exc_pos.push(i as u16);
+                exc_left.push(left);
+                0
+            }
+        };
         put_rd_bits(codes.as_mut_ptr(), (i as u64) * 3, d as u64, 3);
         put_rd_bits(
             rights.as_mut_ptr(),

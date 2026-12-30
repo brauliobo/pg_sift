@@ -22,7 +22,7 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
     nrecs_out: &mut c_int,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *recs_out = ptr::null_mut();
         *lens_out = ptr::null_mut();
         *sbufs_out = ptr::null_mut();
@@ -36,15 +36,12 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
         )
         .cast::<*mut c_void>();
         if sbufs.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(sift_host::SiftError::oom("out of memory", ""));
         }
         let (mut nrecs, mut ok) = (0, false);
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
-                rows, sbufs, &mut nrecs, &mut ok,
-            )
-        });
-        sift_pg_base::try_status!(st);
+        crate::f2::storage::l0::batch_codec::sift_rs_l0_encode_batches(
+            rows, sbufs, &mut nrecs, &mut ok,
+        )?;
         *sbufs_out = sbufs.cast();
         *nrecs_out = nrecs;
         *ok_out = ok;
@@ -59,7 +56,7 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
             let lp = crate::f2::storage::abi::base::pg_alloc(ptr::null_mut(), nr * 4, false)
                 .cast::<u32>();
             if rp.is_null() || lp.is_null() {
-                return SiftStatus::ErrOom;
+                return Err(sift_host::SiftError::oom("out of memory", ""));
             }
             for i in 0..nr {
                 let si =
@@ -70,8 +67,8 @@ pub unsafe fn sift_r3_l0c_encode_batches_try(
             *recs_out = rp;
             *lens_out = lp;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_r3_l0c_free_batches(sbufs: *mut c_void, nrecs: c_int) {
     unsafe {

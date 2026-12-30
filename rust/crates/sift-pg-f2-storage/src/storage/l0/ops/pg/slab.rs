@@ -28,7 +28,6 @@ use crate::f2::storage::part::base::format_abi::{
     sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
 };
 use crate::f2::storage::root::stor::stor_rel_info;
-use crate::guard::call_host;
 pub use crate::storage::l0::ops::pg::href::*;
 pub use crate::storage::l0::ops::pg::href_append::*;
 pub use crate::storage::l0::ops::pg::href_io::*;
@@ -44,7 +43,7 @@ pub unsafe fn sift_r3_l0c_slab_dropped_refs_conflict_try(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
-        let mut r = StageRows::new(1, 0, rel.cast());
+        let mut r = StageRows::new(1, 0, rel);
         unsafe { r.flush(err) }
     })
 }
@@ -373,7 +372,7 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
                     ab += u64::from(*lens.add(i));
                 }
                 if ab > 0 {
-                    let mut pr = StageRows::new(1, 4, rel.cast());
+                    let mut pr = StageRows::new(1, 4, rel);
                     pr.value = ab;
 
                     pr.flush_result()?;
@@ -434,10 +433,11 @@ unsafe fn slab_chain_to_append(
         }
         let mut is_dir = false;
         { sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir) }?;
-        let mut is_href = false;
-        if !is_dir {
-            { sift_pg_base::host_result!(sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href)) }?;
-        }
+        let is_href = if is_dir {
+            false
+        } else {
+            sift_r3_l0h_slab_is_href_try(rel, head)?
+        };
         if is_dir || is_href {
             return Ok(SlabChain {
                 tail: INVALID_BLOCK_NUMBER,
@@ -625,7 +625,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                             if fused && ndel > 0 {
                                 let mut rr = StageRows {
                                     rows: key_lo.cast_mut().cast(),
-                                    ..StageRows::new(1, 10, rel.cast())
+                                    ..StageRows::new(1, 10, rel)
                                 };
                                 rr.value = part_id;
 
@@ -634,9 +634,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
 
                             part_change_unlock_l0(rel, part_id);
                             if fused && edit.set_l0_slab {
-                                call_host(|eb| {
-                                    sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false, eb)
-                                })?;
+                                sift_r3_l0h_request_flush_try(rel, part_id, key_lo, false)?;
                             }
                             res_code = if fused {
                                 SIFT_L0_APPENDED

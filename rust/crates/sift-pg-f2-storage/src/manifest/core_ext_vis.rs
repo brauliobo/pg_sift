@@ -384,18 +384,14 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             }
             let mut run_res = Ok(());
             let mut i = 0usize;
-            while i < cand.len() {
-                let mut j = i + 1;
-                while j < cand.len() && cand[j].0 == cand[i].0 {
-                    j += 1;
-                }
+            for grp in cand.chunk_by(|a, b| a.0 == b.0) {
                 if ((bits[i / 64] >> (i % 64)) & 1) == 0
-                    && let Err(e) = filter_run(v.cast(), tids, &cand[i..j], sel)
+                    && let Err(e) = filter_run(v.cast(), tids, grp, sel)
                 {
                     run_res = Err(e);
                     break;
                 }
-                i = j;
+                i += grp.len();
             }
             if own_stream {
                 sift_vis_stream_end(vis_ptr);

@@ -195,15 +195,19 @@ fn release_unpublished_batch(
                 *extents.add(i as usize)
             };
             if slab_contains_in_inner(rel, root, &mut x.raw, ext.start)? {
-                while off < ext.nblocks
-                    && slab_can_put_inner(rel, root, &mut x.raw, ext.start + off)?
-                {
-                    slab_put_inner(rel, &mut x.raw, root, ext.start + off)?;
-                    off += 1;
+                for k in off..ext.nblocks {
+                    if !slab_can_put_inner(rel, root, &mut x.raw, ext.start + k)? {
+                        break;
+                    }
+                    slab_put_inner(rel, &mut x.raw, root, ext.start + k)?;
+                    off = k + 1;
                 }
             } else {
-                while off < ext.nblocks && x.raw.n < XLOG_PAGE_LIMIT {
-                    let cls = sift_fsm_class_floor(u64::from(ext.nblocks - off));
+                while let Some(rem) = ext.nblocks.checked_sub(off).filter(|&r| r > 0) {
+                    if x.raw.n >= XLOG_PAGE_LIMIT {
+                        break;
+                    }
+                    let cls = sift_fsm_class_floor(u64::from(rem));
                     let part = SiftFsmExtent {
                         start: ext.start + off,
                         nblocks: 1u32 << cls,
@@ -463,21 +467,18 @@ pub(crate) fn release_inner(
         ..CFsmCtx::default()
     });
     ctx_lock_inner(&mut cg.0)?;
-    let mut off = 0usize;
-    while off < ext.len() {
-        let take = (ext.len() - off).min(SIFT_FSM_QUEUE_CAP);
-        if !release_room_inner(rel, take as i32)? {
+    for chunk in ext.chunks(SIFT_FSM_QUEUE_CAP) {
+        if !release_room_inner(rel, chunk.len() as i32)? {
             queue_new_head_inner(&mut cg.0)?;
         }
         let mut x = PgXlog::start(rel, cg.0.buf0)?;
         let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
         let root = x.register_owned(root_buf, 0)?;
         unsafe {
-            sift_rs_fsm_release_guard(rel, root.cast_const(), ext.as_ptr().add(off), take as i32)
+            sift_rs_fsm_release_guard(rel, root.cast_const(), chunk.as_ptr(), chunk.len() as i32)
         }?;
-        release_mvcc_in_inner(rel, &mut x.raw, root, &ext[off..off + take], safexid)?;
+        release_mvcc_in_inner(rel, &mut x.raw, root, chunk, safexid)?;
         x.finish()?;
-        off += take;
     }
     Ok(())
 }

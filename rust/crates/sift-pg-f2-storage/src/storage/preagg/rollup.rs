@@ -55,16 +55,15 @@ fn group_end(cells: &[u8], csize: usize, ndims: usize, idx: &[usize], at: usize)
     let first = &cells[idx[at] * csize..(idx[at] + 1) * csize];
     let (fm, fk) = read_hdr(first);
     let pm = projected_mask(fm, ndims);
-    let mut end = at + 1;
-    while end < idx.len() {
-        let cur = &cells[idx[end] * csize..(idx[end] + 1) * csize];
-        let (cm, ck) = read_hdr(cur);
-        if key_cmp(projected_mask(cm, ndims), &ck, pm, &fk, ndims) != Ordering::Equal {
-            break;
-        }
-        end += 1;
-    }
-    end
+    at + 1
+        + idx[at + 1..]
+            .iter()
+            .take_while(|&&ix| {
+                let cur = &cells[ix * csize..(ix + 1) * csize];
+                let (cm, ck) = read_hdr(cur);
+                key_cmp(projected_mask(cm, ndims), &ck, pm, &fk, ndims) == Ordering::Equal
+            })
+            .count()
 }
 fn project_child(child: &[u8], ndims: usize, out: &mut [u8]) {
     out.copy_from_slice(child);
@@ -285,7 +284,7 @@ pub unsafe fn sift_preagg_rollup_fill(
         };
         let idx = children_by_group(full_s, nf, csize, ndims);
         let (mut n, mut at, mut j) = (0usize, 0usize, 0usize);
-        while at < nf || j < ns {
+        while at != nf || j != ns {
             let end = if at < nf {
                 group_end(full_s, csize, ndims, &idx, at)
             } else {

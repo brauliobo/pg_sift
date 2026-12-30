@@ -11,14 +11,13 @@ use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf};
+use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SLAB_FLUSH_ROWS,
     raw_page_free, shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw,
     shard_slab_add_batch_raw, shard_slab_format_raw,
 };
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[repr(C)]
 struct CL0ShardCtx {
     io: *const CL0PageIO,
@@ -156,7 +155,7 @@ pub(crate) fn note_flush_dir_impl(dir: &CL0ShardDirData, shm: &CL0ShardShm, limi
             lim,
         );
         let mut cur = shm.flush_wanted.load(Ordering::Relaxed);
-        while cur < SIFT_L0_FLUSH_RUNNING && want > cur {
+        while SIFT_L0_FLUSH_RUNNING > cur && want > cur {
             match shm.flush_wanted.compare_exchange_weak(
                 cur,
                 want,
@@ -198,7 +197,6 @@ pub(crate) unsafe fn shard_apply_impl(
             }
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
         let mut nsucc = 0usize;
         {
             let tail = shm.tail[s].load(Ordering::Relaxed);
@@ -208,24 +206,14 @@ pub(crate) unsafe fn shard_apply_impl(
                 tb += slot_slab_bytes(it.cast());
                 td += u32::from(slot_ndels(it.cast()));
             }
-            let mut pg_ptr = ptr::null();
-            let rc = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB, &mut pg_ptr, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
-            let mut fits = raw_page_free(&*pg_ptr.cast::<[u8; SIFT_RS_BLCKSZ]>()) >= tb;
+            let pg = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB)?;
+            let mut fits = raw_page_free(&*pg.cast::<[u8; SIFT_RS_BLCKSZ]>()) >= tb;
             sift_r3_l0h_io_rdunlock(c.io, tail);
             if fits && td > 0 {
                 if pdb == INVALID_BLOCK_NUMBER {
                     fits = false;
                 } else {
-                    let mut pd_ptr = ptr::null();
-                    let rc2 = sift_r3_l0h_io_rdlock_try(
-                        c.io,
-                        pdb,
-                        SIFT_PT_PEND_DEL,
-                        &mut pd_ptr,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(rc2, &eb)?;
+                    let pd_ptr = sift_r3_l0h_io_rdlock_try(c.io, pdb, SIFT_PT_PEND_DEL)?;
                     fits = raw_page_free(&*pd_ptr.cast::<[u8; SIFT_RS_BLCKSZ]>()) >= td * 16;
                     sift_r3_l0h_io_rdunlock(c.io, pdb);
                 }
@@ -234,16 +222,11 @@ pub(crate) unsafe fn shard_apply_impl(
                 let mut slab_cp = [0u8; SIFT_RS_BLCKSZ];
                 let mut pd_cp = [0u8; SIFT_RS_BLCKSZ];
                 let mut has_pd = pdb != INVALID_BLOCK_NUMBER;
-                let mut sp = ptr::null();
-                let rc_s = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB, &mut sp, &mut eb);
-                sift_pg_base::pg::error::check_status(rc_s, &eb)?;
+                let sp = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB)?;
                 slab_cp.copy_from_slice(opt_slice(sp.cast::<u8>(), SIFT_RS_BLCKSZ));
                 sift_r3_l0h_io_rdunlock(c.io, tail);
                 if has_pd {
-                    let mut pp = ptr::null();
-                    let rc_p =
-                        sift_r3_l0h_io_rdlock_try(c.io, pdb, SIFT_PT_PEND_DEL, &mut pp, &mut eb);
-                    sift_pg_base::pg::error::check_status(rc_p, &eb)?;
+                    let pp = sift_r3_l0h_io_rdlock_try(c.io, pdb, SIFT_PT_PEND_DEL)?;
                     pd_cp.copy_from_slice(opt_slice(pp.cast::<u8>(), SIFT_RS_BLCKSZ));
                     sift_r3_l0h_io_rdunlock(c.io, pdb);
                 }
@@ -299,27 +282,15 @@ pub(crate) unsafe fn shard_apply_impl(
             let pdb = shm.pd_tail[s].load(Ordering::Relaxed);
             let from = ln.done;
             sift_r3_l0h_io_rec_begin_try(c.io)?;
-            let mut slab_pg = ptr::null_mut();
-            let rc_s = sift_r3_l0h_io_rec_page_try(
+            let slab_pg = sift_r3_l0h_io_rec_page_try(
                 c.io,
                 shm.tail[s].load(Ordering::Relaxed),
                 SIFT_PT_L0_SLAB,
                 false,
-                &mut slab_pg,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc_s, &eb)?;
+            )?;
             let mut pd_pg = ptr::null_mut();
             if pdb != INVALID_BLOCK_NUMBER {
-                let rc_p = sift_r3_l0h_io_rec_page_try(
-                    c.io,
-                    pdb,
-                    SIFT_PT_PEND_DEL,
-                    false,
-                    &mut pd_pg,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc_p, &eb)?;
+                pd_pg = sift_r3_l0h_io_rec_page_try(c.io, pdb, SIFT_PT_PEND_DEL, false)?;
             }
             let changed = {
                 let slab_ref = &mut *slab_pg.cast::<[u8; SIFT_RS_BLCKSZ]>();
@@ -331,8 +302,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 place_pages(slab_ref, pd_opt, items, &mut ln)
             };
             if changed {
-                let rc_end = sift_r3_l0h_io_rec_done_try(c.io, &mut eb);
-                sift_pg_base::pg::error::check_status(rc_end, &eb)?;
+                sift_r3_l0h_io_rec_done_try(c.io)?;
             } else {
                 sift_r3_l0s_io_rec_abort_try(c.io)?;
             }
@@ -353,9 +323,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 sift_r3_l0s_test_rotate_fail_try()?;
                 sift_r3_l0h_io_rec_begin_try(c.io)?;
                 let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
-                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, output, eb)
-                    })
+                    sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full)
                 };
                 let commit_dir = |dp: *mut c_char,
                                   update: &mut dyn FnMut(&mut ShardDirFull)|
@@ -371,7 +339,7 @@ pub(crate) unsafe fn shard_apply_impl(
                             c.flush_now_pages,
                         );
                     }
-                    host_result!(sift_r3_l0h_io_rec_done_try(c.io))
+                    sift_r3_l0h_io_rec_done_try(c.io)
                 };
                 let np = rec_pg(nb, SIFT_PT_L0_SLAB, true)?;
                 let op = rec_pg(old_blk, SIFT_PT_L0_SLAB, false)?;
@@ -409,9 +377,7 @@ pub(crate) unsafe fn shard_apply_impl(
                 let old_blk = shm.pd_tail[s].load(Ordering::Relaxed);
                 sift_r3_l0h_io_rec_begin_try(c.io)?;
                 let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
-                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, output, eb)
-                    })
+                    sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full)
                 };
                 let np = rec_pg(nb, SIFT_PT_PEND_DEL, true)?;
                 if old_blk != INVALID_BLOCK_NUMBER {
@@ -437,7 +403,7 @@ pub(crate) unsafe fn shard_apply_impl(
                         c.flush_now_pages,
                     );
                 }
-                host_result!(sift_r3_l0h_io_rec_done_try(c.io))?;
+                sift_r3_l0h_io_rec_done_try(c.io)?;
                 shm.pd_tail[s].store(nb, Ordering::Release);
             }
         }

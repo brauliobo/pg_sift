@@ -157,7 +157,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             sift_r3_sf_del_flush_aux(if at_end { 1 } else { 0 }, st, 0, &mut top_xid)?;
             let spec = st_spec(st);
             let mut i: c_int = 0;
-            while i < ndels {
+            while ndels > i {
                 let mut key_ptr: *const u8 = (*v.add(i as usize))._head.as_ptr();
                 let (mut part_id, mut r_lo, mut r_hi) =
                     (0u64, [0u8; SIFT_BOUND_BYTES], [0u8; SIFT_BOUND_BYTES]);

@@ -4,11 +4,13 @@ use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::plan::cost::{CAmCostPgInput, CScatteredInArg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 const fn ord_is_time(t: u32) -> bool {
@@ -26,25 +28,44 @@ fn card_ndv(ndv: f64, rows: f64, sample: f64) -> f64 {
     let ratio = (sample / rows).min(1.0);
     ndv * (1.0 - (-ratio * (rows / ndv.max(1.0))).exp())
 }
+unsafe fn read_filter_clause(
+    root: *mut sift_abi::HostPlannerInfo,
+    rinfos: *mut *mut sift_abi::handles::RestrictInfo,
+    j: usize,
+    fam: u32,
+) -> Result<leaf::RootFilterClause, SiftError> {
+    let mut rc = leaf::RootFilterClause::default();
+    if let Err(e) = unsafe {
+        host_result!(leaf::f2r_filter_clause(
+            root.cast(),
+            (*rinfos.add(j)).cast(),
+            fam,
+            &mut rc
+        ))
+    } {
+        if !rinfos.is_null() {
+            unsafe { pg_free(rinfos) };
+        }
+        return Err(e);
+    }
+    Ok(rc)
+}
 unsafe fn enough_groups(
     root: *mut sift_abi::HostPlannerInfo,
     path: *mut sift_abi::PgNode,
     exprs: &[*mut c_void],
     rows: f64,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     let mut estimate = 0.0;
-    let st = unsafe {
-        leaf::f2r_num_groups(
+    unsafe {
+        host_result!(leaf::f2r_num_groups(
             root.cast(),
             path,
             exprs.as_ptr(),
             exprs.len() as i32,
             &mut estimate,
-            err,
-        )
-    };
-    st.into_result()?;
+        ))?;
+    }
     let sample = SIFT_POINT_SAMPLE as f64;
     Ok(card_ndv(estimate, rows, sample) >= sample / 4.0)
 }
@@ -54,17 +75,16 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
     rel: *mut HostRel,
 ) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             let mut bc = leaf::RootPlannerIndexes::default();
-            sift_pg_base::try_status!(leaf::f2r_planner_indexes(root, rel.cast(), &mut bc, eb));
+            host_result!(leaf::f2r_planner_indexes(root, rel.cast(), &mut bc))?;
             crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(bc.glob);
             let n = bc.count as usize;
             let list_ptr: *mut *mut c_void = bc.indexes.cast();
-            let mut out_st = SiftStatus::Ok;
+            let mut res = Ok(());
             for i in 0..n {
-                let st = leaf::f2r_withhold_order(*list_ptr.add(i), eb);
-                if st != SiftStatus::Ok {
-                    out_st = st;
+                if let Err(e) = host_result!(leaf::f2r_withhold_order(*list_ptr.add(i))) {
+                    res = Err(e);
                     break;
                 }
             }
@@ -72,7 +92,7 @@ pub unsafe extern "C" fn sift_f2s3_ord_withhold_rs(
                 pg_free(list_ptr);
             }
             crate::f2::storage::meta::plan::sift_meta_plan_cache_end_glob(true);
-            out_st
+            res
         });
     }
 }
@@ -82,84 +102,76 @@ pub unsafe extern "C" fn sift_f2s3_ord_pathlist_rs(
     rel: *mut HostRel,
 ) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             let mut c = leaf::RootOrderedPaths::default();
-            sift_pg_base::try_status!(leaf::f2r_ordered_paths(rel.cast(), &mut c, eb));
+            host_result!(leaf::f2r_ordered_paths(rel.cast(), &mut c))?;
             let paths: *mut *mut c_void = c.paths.cast();
             let npaths = c.npaths as usize;
             let rinfos = c.restrictions;
             let nrinfos = c.nrestrictions as usize;
             let mut added: Vec<*mut c_void> = Vec::new();
-            let mut out_st = SiftStatus::Ok;
-            'outer: for pi in 0..npaths {
-                let p = *paths.add(pi);
-                let mut picked: *mut c_void = ptr::null_mut();
-                let mut picked_n: i32 = 0;
-                for &ri in sift_pg_base::guard::opt_slice(rinfos, nrinfos) {
-                    let mut vc = leaf::RootCompareShape::default();
-                    leaf::f2r_compare_shape(p.cast(), ri.cast(), &mut vc);
-                    let ncomp = vc.nargs;
-                    let max_comp = vc.nkeys.min(SIFT_BOUND_COMPS as i32);
-                    if ncomp <= 0 || ncomp > max_comp || vc.present {
-                        continue;
-                    }
-                    let mut ok = true;
-                    for comp in 0..ncomp {
-                        let mut cc = leaf::RootCompareTypes::default();
-                        let st = leaf::f2r_compare_types(
-                            root.cast(),
-                            rel.cast(),
-                            p,
-                            ri.cast(),
-                            comp,
-                            &mut cc,
-                            eb,
-                        );
-                        if st != SiftStatus::Ok {
-                            out_st = st;
-                            break 'outer;
+            let res: Result<(), SiftError> = (|| {
+                for pi in 0..npaths {
+                    let p = *paths.add(pi);
+                    let mut picked: *mut c_void = ptr::null_mut();
+                    let mut picked_n: i32 = 0;
+                    for &ri in sift_pg_base::guard::opt_slice(rinfos, nrinfos) {
+                        let mut vc = leaf::RootCompareShape::default();
+                        leaf::f2r_compare_shape(p.cast(), ri.cast(), &mut vc);
+                        let ncomp = vc.nargs;
+                        let max_comp = vc.nkeys.min(SIFT_BOUND_COMPS as i32);
+                        if ncomp <= 0 || ncomp > max_comp || vc.present {
+                            continue;
                         }
-                        let lt = cc.left_type;
-                        let rt = cc.right_type;
-                        if !cc.matches
-                            || !ord_key_type(lt)
-                            || !ord_key_type(rt)
-                            || (lt != rt && ord_is_time(lt))
-                        {
-                            ok = false;
+                        let mut ok = true;
+                        for comp in 0..ncomp {
+                            let mut cc = leaf::RootCompareTypes::default();
+                            host_result!(leaf::f2r_compare_types(
+                                root.cast(),
+                                rel.cast(),
+                                p,
+                                ri.cast(),
+                                comp,
+                                &mut cc,
+                            ))?;
+                            let lt = cc.left_type;
+                            let rt = cc.right_type;
+                            if !cc.matches
+                                || !ord_key_type(lt)
+                                || !ord_key_type(rt)
+                                || (lt != rt && ord_is_time(lt))
+                            {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if ok {
+                            picked = ri.cast();
+                            picked_n = ncomp;
                             break;
                         }
                     }
-                    if ok {
-                        picked = ri.cast();
-                        picked_n = ncomp;
-                        break;
+                    if !picked.is_null() {
+                        let mut ac = core::ptr::null_mut();
+                        host_result!(leaf::f2r_compare_path(root, p, picked, picked_n, &mut ac))?;
+                        if !ac.is_null() {
+                            added.push(ac);
+                        }
                     }
                 }
-                if !picked.is_null() {
-                    let mut ac = core::ptr::null_mut();
-                    let st = leaf::f2r_compare_path(root, p, picked, picked_n, &mut ac, eb);
-                    if st != SiftStatus::Ok {
-                        out_st = st;
-                        break 'outer;
-                    }
-                    if !ac.is_null() {
-                        added.push(ac);
-                    }
-                }
-            }
+                Ok(())
+            })();
             if !paths.is_null() {
                 pg_free(paths);
             }
             if !rinfos.is_null() {
                 pg_free(rinfos);
             }
-            if out_st == SiftStatus::Ok {
-                for np in added {
-                    sift_pg_base::try_status!(leaf::f2r_add_path(rel.cast(), np.cast(), eb));
-                }
+            res?;
+            for np in added {
+                host_result!(leaf::f2r_add_path(rel.cast(), np.cast()))?;
             }
-            out_st
+            Ok(())
         });
     }
 }
@@ -169,11 +181,11 @@ pub(super) unsafe fn cost_gather_rust(
     inp: *mut CAmCostPgInput,
     sin: *mut CScatteredInArg,
     rel_out: &mut *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         *rel_out = ptr::null_mut();
         let mut c0 = leaf::RootCostInputs::default();
-        sift_pg_base::try_status!(leaf::f2r_cost_inputs(root, path, &mut c0, err));
+        host_result!(leaf::f2r_cost_inputs(root, path, &mut c0))?;
         let irel = c0.irel;
         *rel_out = irel.cast();
         crate::f2::storage::meta::plan::sift_meta_plan_cache_begin_glob(c0.glob);
@@ -194,7 +206,7 @@ pub(super) unsafe fn cost_gather_rust(
         ));
         let lead_corr = if has_pathkeys && has_sortopfamily {
             let mut cc = 0.0;
-            sift_pg_base::try_status!(leaf::f2r_correlation(root.cast(), path, &mut cc, err));
+            host_result!(leaf::f2r_correlation(root.cast(), path, &mut cc))?;
             cc
         } else {
             0.0
@@ -205,7 +217,7 @@ pub(super) unsafe fn cost_gather_rust(
         let mut all_in_lists: Vec<*mut c_void> = Vec::new();
         for k in 0..index_ncols {
             let mut kc = leaf::RootColumnClauses::default();
-            sift_pg_base::try_status!(leaf::f2r_column_clauses(root.cast(), path, k, &mut kc, err));
+            host_result!(leaf::f2r_column_clauses(root.cast(), path, k, &mut kc))?;
             let nr = kc.count as usize;
             if nr == 0 {
                 continue;
@@ -219,12 +231,7 @@ pub(super) unsafe fn cost_gather_rust(
             let mut in_l: Vec<*mut c_void> = Vec::new();
             for j in 0..nr {
                 let ri = *rinfos.add(j);
-                let mut rc = leaf::RootFilterClause::default();
-                let st = leaf::f2r_filter_clause(root.cast(), ri.cast(), fam, &mut rc, err);
-                if st != SiftStatus::Ok {
-                    pg_free(rinfos);
-                    return st;
-                }
+                let rc = read_filter_clause(root, rinfos, j, fam)?;
                 let (kind, eq_strat, is_const) = (rc.kind, rc.equality, rc.is_const);
                 let use_or = rc.use_or;
                 if kind == 1 {
@@ -252,13 +259,12 @@ pub(super) unsafe fn cost_gather_rust(
         }
         let in_lists_cost = if !all_in_lists.is_empty() {
             let mut estimate = 0.0;
-            sift_pg_base::try_status!(leaf::f2r_in_lists_cost(
+            host_result!(leaf::f2r_in_lists_cost(
                 path,
                 all_in_lists.as_ptr(),
                 all_in_lists.len() as i32,
                 &mut estimate,
-                err,
-            ));
+            ))?;
             estimate
         } else {
             0.0
@@ -271,8 +277,7 @@ pub(super) unsafe fn cost_gather_rust(
             let mut fewest: c_int = 0;
             for ci in 0..n_clauses {
                 let mut cc = leaf::RootPointClause::default();
-                let st = leaf::f2r_point_clause(path, ci, &mut cc, err);
-                sift_pg_base::try_status!(st);
+                host_result!(leaf::f2r_point_clause(path, ci, &mut cc))?;
                 let (icol, et, det, nv) = (cc.col, cc.expr_type, cc.deterministic, cc.values);
                 let expr = cc.expr;
                 let ok_ty = ord_key_type(et)
@@ -283,11 +288,7 @@ pub(super) unsafe fn cost_gather_rust(
                 }
                 if fewest == 0 || (nv as c_int) < fewest {
                     let one = [expr.cast()];
-                    let enough = sift_pg_base::try_status!(
-                        value,
-                        enough_groups(root, path, &one, rel_tuples, err)
-                    );
-                    if enough {
+                    if enough_groups(root, path, &one, rel_tuples)? {
                         fewest = nv as c_int;
                     }
                 }
@@ -298,14 +299,9 @@ pub(super) unsafe fn cost_gather_rust(
                 && exprs.len() > 1
                 && exprs.len() <= point_max_comp
                 && prod <= f64::from(point_max_vals)
+                && enough_groups(root, path, &exprs, rel_tuples)?
             {
-                let enough = sift_pg_base::try_status!(
-                    value,
-                    enough_groups(root, path, &exprs, rel_tuples, err)
-                );
-                if enough {
-                    fewest = prod as c_int;
-                }
+                fewest = prod as c_int;
             }
             lookups = fewest;
         }
@@ -341,28 +337,19 @@ pub(super) unsafe fn cost_gather_rust(
         };
         if nkey > 0 && lead_col >= 0 {
             let mut kc = leaf::RootColumnClauses::default();
-            sift_pg_base::try_status!(leaf::f2r_column_clauses(
+            host_result!(leaf::f2r_column_clauses(
                 root.cast(),
                 path,
                 lead_col,
-                &mut kc,
-                err
-            ));
+                &mut kc
+            ))?;
             let (nr, rinfos, fam) = (kc.count as usize, kc.clauses, kc.family);
             let (mut cs_loaded, mut cs_has_range, mut cs_min) = (false, false, 0i64);
             let mut cs_max = 0i64;
             let mut mnc: f64 = 0.0;
             let mut arrs: Vec<*mut c_void> = Vec::new();
             for j in 0..nr {
-                let ri = *rinfos.add(j);
-                let mut rc = leaf::RootFilterClause::default();
-                let st = leaf::f2r_filter_clause(root.cast(), ri.cast(), fam, &mut rc, err);
-                if st != SiftStatus::Ok {
-                    if !rinfos.is_null() {
-                        pg_free(rinfos);
-                    }
-                    return st;
-                }
+                let rc = read_filter_clause(root, rinfos, j, fam)?;
                 let (kind, eq_strat, is_const) = (rc.kind, rc.equality, rc.is_const);
                 let (use_or, const_nonnull) = (rc.use_or, rc.nonnull);
                 if kind == 2 && eq_strat {
@@ -378,12 +365,13 @@ pub(super) unsafe fn cost_gather_rust(
                         if is_const && const_nonnull && nv <= 256.0 && arrs.len() < 8 {
                             if !cs_loaded {
                                 let mut vc = leaf::RootCardRange::default();
-                                let st = leaf::f2r_card_range(path, irel.cast(), &mut vc, err);
-                                if st != SiftStatus::Ok {
+                                if let Err(e) =
+                                    host_result!(leaf::f2r_card_range(path, irel.cast(), &mut vc))
+                                {
                                     if !rinfos.is_null() {
                                         pg_free(rinfos);
                                     }
-                                    return st;
+                                    return Err(e);
                                 }
                                 cs_loaded = true;
                                 cs_has_range = vc.has_range;
@@ -413,13 +401,12 @@ pub(super) unsafe fn cost_gather_rust(
             let mut val_off: c_int = 0;
             for arr in arrs {
                 let mut ac = leaf::RootArrayValues::default();
-                sift_pg_base::try_status!(leaf::f2r_array_values(
+                host_result!(leaf::f2r_array_values(
                     arr.cast(),
-                    (&raw mut (*sin).list_vals[val_off as usize]),
+                    &raw mut (*sin).list_vals[val_off as usize],
                     256 - val_off,
                     &mut ac,
-                    err,
-                ));
+                ))?;
                 if ac.fits {
                     let nl = (*sin).nlists as usize;
                     (*sin).list_offs[nl] = val_off;
@@ -434,6 +421,6 @@ pub(super) unsafe fn cost_gather_rust(
                 }
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

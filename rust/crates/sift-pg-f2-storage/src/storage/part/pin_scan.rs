@@ -16,7 +16,6 @@ use sift_abi::col::{
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_1;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 const EXC_CLS_LOADED: u8 = 1 << 0;
 const EXC_CLS_WIDE_BLOB: u8 = 1 << 1;
@@ -161,8 +160,10 @@ pub unsafe fn sift_rs_f2_scan_pin(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_pin_open_scan_try(rel, d, part_id, out_pin, eb)
+        crate::guard::run_ffi(err, || {
+            *out_pin = ptr::null_mut();
+            *out_pin = sift_f2d_pin_open_scan_try(rel, d, part_id)?;
+            Ok(())
         })
     }
 }
@@ -265,7 +266,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
         let gdir = if !pin_p.is_null() {
             (*pin_p).gdir.cast_const()
         } else {
-            host_result!(sift_f2d_part_granule_dir_try(rel, part, &mut owned_gdir))?;
+            owned_gdir = sift_f2d_part_granule_dir_try(rel, part)?;
             owned_gdir.cast_const()
         };
         let cls_res = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col);
@@ -348,7 +349,7 @@ unsafe fn classify_exc_lazy(
     col: c_int,
 ) -> Result<ExcClassEntry, sift_host::SiftError> {
     if gdir.is_null() {
-        unsafe { host_result!(sift_f2d_part_granule_dir_try(rel, part, gdir)) }?;
+        *gdir = unsafe { sift_f2d_part_granule_dir_try(rel, part)? };
     }
     let (tm, fl) = unsafe { sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col)? };
     Ok(ExcClassEntry {

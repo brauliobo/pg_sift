@@ -164,19 +164,17 @@ fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
                 sift_host::sort::sort_by_key(&mut to_drop, |o| o.stripe);
             }
             let u = &mut *shm_ptr;
-            let mut n = 0usize;
-            while n < to_drop.len() {
-                let st_idx = to_drop[n].stripe as usize;
+            for grp in to_drop.chunk_by(|a, b| a.stripe == b.stripe) {
+                let st_idx = grp[0].stripe as usize;
                 let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
                 sift_r3_uniq_lwlock_acq(lock_ptr, true);
-                while n < to_drop.len() && to_drop[n].stripe as usize == st_idx {
-                    let sl = to_drop[n].slot;
+                for item in grp {
+                    let sl = item.slot;
                     if u.slot[sl as usize].state == SIFT_UNIQ_ACTIVE
-                        && u.slot[sl as usize].xid == to_drop[n].xid
+                        && u.slot[sl as usize].xid == item.xid
                     {
                         entry_free(u, sl);
                     }
-                    n += 1;
                 }
                 sift_r3_uniq_lwlock_rel(lock_ptr);
             }

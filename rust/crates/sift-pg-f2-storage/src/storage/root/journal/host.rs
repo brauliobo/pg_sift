@@ -241,20 +241,17 @@ unsafe fn collect_depend_edges(
     objid: u32,
     dependents: bool,
     consumer_heap: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut CDependEdge, usize), SiftStatus> {
+) -> Result<(*mut CDependEdge, usize), sift_host::SiftError> {
     let (mut edges, mut count) = (ptr::null_mut(), 0);
-    let st = unsafe {
-        sift_jrnl_edges(
+    unsafe {
+        sift_pg_base::host_result!(sift_jrnl_edges(
             objid,
             dependents,
             consumer_heap,
             &mut edges,
             &mut count,
-            err,
-        )
-    };
-    st.into_result()?;
+        ))?;
+    }
     Ok((edges, count))
 }
 pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host::SiftError> {
@@ -264,25 +261,18 @@ pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host
 }
 unsafe fn collect_index_oids(
     heap: *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut u32, usize), SiftStatus> {
+) -> Result<(*mut u32, usize), sift_host::SiftError> {
     let (mut oids, mut count) = (ptr::null_mut(), 0);
-    let st = unsafe { sift_jrnl_index_oids(heap, &mut oids, &mut count, err) };
-    st.into_result()?;
+    unsafe {
+        sift_pg_base::host_result!(sift_jrnl_index_oids(heap, &mut oids, &mut count))?;
+    }
     Ok((oids, count))
 }
 pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
     heap: *mut HostRel,
-    atts_out: &mut *mut i16,
-    oids_out: &mut *mut u32,
-    n_out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut i16, *mut u32, c_int), sift_host::SiftError> {
     unsafe {
-        *atts_out = ptr::null_mut();
-        *oids_out = ptr::null_mut();
-        *n_out = 0;
-        let (raw_oids, nmax) = sift_pg_base::try_status!(value, collect_index_oids(heap, err));
+        let (raw_oids, nmax) = collect_index_oids(heap)?;
         let mut atts: *mut i16 = ptr::null_mut();
         let mut coids: *mut u32 = ptr::null_mut();
         if nmax > 0 {
@@ -290,7 +280,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
                 Ok(p) => p.cast(),
                 Err(e) => {
                     pg_free(raw_oids);
-                    return run_ffi(err, || Err(e));
+                    return Err(e);
                 }
             };
             coids = match pg_alloc_cur(nmax * size_of::<u32>(), false) {
@@ -298,7 +288,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
                 Err(e) => {
                     pg_free(atts);
                     pg_free(raw_oids);
-                    return run_ffi(err, || Err(e));
+                    return Err(e);
                 }
             };
         }
@@ -306,12 +296,11 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
         for i in 0..nmax {
             let ioid = *raw_oids.add(i);
             let mut att = 0;
-            let st = sift_jrnl_unique_att(heap, ioid, &mut att, err);
-            if st != SiftStatus::Ok {
+            if let Err(e) = sift_pg_base::host_result!(sift_jrnl_unique_att(heap, ioid, &mut att)) {
                 if !raw_oids.is_null() {
                     pg_free(raw_oids);
                 }
-                return st;
+                return Err(e);
             }
             if att != 0 {
                 *atts.add(nc) = att;
@@ -322,10 +311,7 @@ pub unsafe fn sift_f2s3_jrnl_sole_unique_cands_try(
         if !raw_oids.is_null() {
             pg_free(raw_oids);
         }
-        *atts_out = atts;
-        *oids_out = coids;
-        *n_out = nc as i32;
-        SiftStatus::Ok
+        Ok((atts, coids, nc as i32))
     }
 }
 pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
@@ -333,23 +319,20 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     heap: *mut HostRel,
     att_out: &mut i16,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *att_out = 0;
         let heap_oid = sift_pg_base::sys::pg_relation_id(heap.cast());
-        let (edges, ne) = sift_pg_base::try_status!(
-            value,
-            collect_depend_edges(journal_oid, true, heap_oid, err)
-        );
+        let (edges, ne) = collect_depend_edges(journal_oid, true, heap_oid)?;
         let (mut found, mut conflict) = (0i16, false);
         for i in 0..ne {
             let e = *edges.add(i);
-            let (cedges, nce) = match collect_depend_edges(e.rel, false, 0, err) {
+            let (cedges, nce) = match collect_depend_edges(e.rel, false, 0) {
                 Ok(v) => v,
-                Err(st) => {
+                Err(e) => {
                     if !edges.is_null() {
                         pg_free(edges);
                     }
-                    return st;
+                    return Err(e);
                 }
             };
             for j in 0..nce {
@@ -362,15 +345,16 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
                     continue;
                 }
                 let mut att = 0;
-                let st = sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att, err);
-                if st != SiftStatus::Ok {
+                if let Err(err) =
+                    sift_pg_base::host_result!(sift_jrnl_consumer_att(ce.rel, heap_oid, &mut att))
+                {
                     if !cedges.is_null() {
                         pg_free(cedges);
                     }
                     if !edges.is_null() {
                         pg_free(edges);
                     }
-                    return st;
+                    return Err(err);
                 }
                 if att == 0 {
                     continue;
@@ -394,8 +378,8 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
             pg_free(edges);
         }
         *att_out = found;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
     heap_oid: u32,
@@ -403,54 +387,56 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut heap = ptr::null_mut();
-        sift_pg_base::try_status!(sift_jrnl_heap_open(heap_oid, &mut heap, err));
-        let res = (|| -> Result<(), SiftStatus> {
-            let (oids, noids) = collect_index_oids(heap.cast(), &mut *err)?;
-            for i in 0..noids {
-                let ioid = *oids.add(i);
-                let mut key = 0;
-                let st = sift_jrnl_key_att(ioid, &mut key, err);
-                if st != SiftStatus::Ok {
-                    pg_free(oids);
-                    return Err(st);
-                }
-                if key != att {
-                    continue;
-                }
-                let (edges, ne) = match collect_depend_edges(ioid, true, 0, &mut *err) {
-                    Ok(v) => v,
-                    Err(st) => {
+        run_ffi(err, || {
+            let mut heap = ptr::null_mut();
+            sift_pg_base::host_result!(sift_jrnl_heap_open(heap_oid, &mut heap))?;
+            let res: Result<(), sift_host::SiftError> = (|| {
+                let (oids, noids) = collect_index_oids(heap.cast())?;
+                for i in 0..noids {
+                    let ioid = *oids.add(i);
+                    let mut key = 0;
+                    if let Err(e) = sift_pg_base::host_result!(sift_jrnl_key_att(ioid, &mut key)) {
                         pg_free(oids);
-                        return Err(st);
+                        return Err(e);
                     }
-                };
-                for j in 0..ne {
-                    let e = *edges.add(j);
-                    if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0 {
+                    if key != att {
                         continue;
                     }
-                    let st = sift_jrnl_check_dependency(heap.cast(), e.rel, att, err);
-                    if st != SiftStatus::Ok {
+                    let (edges, ne) = match collect_depend_edges(ioid, true, 0) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            pg_free(oids);
+                            return Err(e);
+                        }
+                    };
+                    for j in 0..ne {
+                        let e = *edges.add(j);
+                        if e.deptype != DEPENDENCY_NORMAL || e.other_subid != 0 || e.rel_subid != 0
+                        {
+                            continue;
+                        }
+                        if let Err(err) = sift_pg_base::host_result!(sift_jrnl_check_dependency(
+                            heap.cast(),
+                            e.rel,
+                            att
+                        )) {
+                            pg_free(edges);
+                            pg_free(oids);
+                            return Err(err);
+                        }
+                    }
+                    if !edges.is_null() {
                         pg_free(edges);
-                        pg_free(oids);
-                        return Err(st);
                     }
                 }
-                if !edges.is_null() {
-                    pg_free(edges);
+                if !oids.is_null() {
+                    pg_free(oids);
                 }
-            }
-            if !oids.is_null() {
-                pg_free(oids);
-            }
-            Ok(())
-        })();
-        sift_pg_base::pg::externs::table_close(heap.cast(), sift_pg_base::abi::consts::NO_LOCK);
-        match res {
-            Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
-        }
+                Ok(())
+            })();
+            sift_pg_base::pg::externs::table_close(heap.cast(), sift_pg_base::abi::consts::NO_LOCK);
+            res
+        })
     }
 }
 
@@ -462,15 +448,10 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
     k1_out: *mut i16,
     sig_out: *mut u32,
     max_out: c_int,
-    n_out: &mut c_int,
-    ovf_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(c_int, bool), sift_host::SiftError> {
     unsafe {
-        *n_out = 0;
-        *ovf_out = false;
-        let (edges, ne) =
-            sift_pg_base::try_status!(value, collect_depend_edges(index_oid, true, 0, err));
+        let mut ovf = false;
+        let (edges, ne) = collect_depend_edges(index_oid, true, 0)?;
         let mut n: c_int = 0;
         for i in 0..ne {
             let e = *edges.add(i);
@@ -478,14 +459,13 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
                 continue;
             }
             let (mut lk, mut k0, mut k1, mut valid) = (0, 0, 0, false);
-            let st = sift_jrnl_lookup_spec(
-                heap, e.rel, &mut lk, &mut k0, &mut k1, &mut valid, ovf_out, err,
-            );
-            if st != SiftStatus::Ok {
+            if let Err(err) = sift_pg_base::host_result!(sift_jrnl_lookup_spec(
+                heap, e.rel, &mut lk, &mut k0, &mut k1, &mut valid, &mut ovf
+            )) {
                 if !edges.is_null() {
                     pg_free(edges);
                 }
-                return st;
+                return Err(err);
             }
             if valid {
                 if n < max_out {
@@ -495,15 +475,14 @@ pub unsafe fn sift_f2s3_jrnl_discover_specs_try(
                     *sig_out.add(n as usize) = sift_lookup_spec_sig(lk, k0, k1);
                     n += 1;
                 } else {
-                    *ovf_out = true;
+                    ovf = true;
                 }
             }
         }
         if !edges.is_null() {
             pg_free(edges);
         }
-        *n_out = n;
-        SiftStatus::Ok
+        Ok((n, ovf))
     }
 }
 
@@ -515,9 +494,7 @@ unsafe fn tuple_map_hash_one(
     isnull: *const bool,
     spec: &JournalMapSpec,
     covered_out: *mut bool,
-    hash_out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<Option<i64>, sift_host::SiftError> {
     unsafe {
         let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
         let mut ptrs = [ptr::null::<c_char>(); 3];
@@ -529,7 +506,7 @@ unsafe fn tuple_map_hash_one(
             if atts[i] == 0 {
                 continue;
             }
-            let st = sift_jrnl_tuple_text(
+            if let Err(err) = sift_pg_base::host_result!(sift_jrnl_tuple_text(
                 heap,
                 index,
                 tup.cast(),
@@ -540,33 +517,33 @@ unsafe fn tuple_map_hash_one(
                 &mut lens[i],
                 &mut detoast[i],
                 covered_out,
-                err,
-            );
-            if st != SiftStatus::Ok {
+            )) {
                 for p in detoast {
                     if !p.is_null() {
                         pg_free(p);
                     }
                 }
-                return Err(st);
+                return Err(err);
             }
             if ptrs[i].is_null() {
                 ok = false;
                 break;
             }
         }
-        if ok {
+        let hash = if ok {
             sift_f2s3_jrnl_test_add(2, 1);
-            *hash_out = sift_map_key_hash(
+            Some(sift_map_key_hash(
                 spec.sig, ptrs[0], lens[0], ptrs[1], lens[1], ptrs[2], lens[2],
-            ) as i64;
-        }
+            ) as i64)
+        } else {
+            None
+        };
         for p in detoast {
             if !p.is_null() {
                 pg_free(p);
             }
         }
-        Ok(ok)
+        Ok(hash)
     }
 }
 
@@ -578,29 +555,14 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
     isnull: *const bool,
     spec: &JournalMapSpec,
     covered_out: *mut bool,
-    hash_out: &mut i64,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(i64, bool), sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
-        match tuple_map_hash_one(
-            heap,
-            index,
-            tup,
-            values,
-            isnull,
-            spec,
-            covered_out,
-            &mut *(hash_out),
-            err,
-        ) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        Ok(
+            match tuple_map_hash_one(heap, index, tup, values, isnull, spec, covered_out)? {
+                Some(h) => (h, true),
+                None => (0, false),
+            },
+        )
     }
 }
 
@@ -612,26 +574,22 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
     start_i: c_int,
     has_map_out: *mut bool,
     hashes_out: *mut i64,
-    fetch_ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *fetch_ok_out = false;
         sift_f2s3_jrnl_test_add(1, 1);
         let mut tup_buf = [0u64; 8];
         let mut buf = 0;
-        sift_pg_base::try_status!(sift_jrnl_fetch(
+        let mut fetch_ok = false;
+        sift_pg_base::host_result!(sift_jrnl_fetch(
             heap,
             heap_tid,
             tup_buf.as_mut_ptr().cast(),
             &mut buf,
-            fetch_ok_out,
-            err,
-        ));
-        let mut out_st = SiftStatus::Ok;
-        if *fetch_ok_out {
+            &mut fetch_ok,
+        ))?;
+        let mut out_res = Ok(fetch_ok);
+        if fetch_ok {
             for i in start_i..nspecs {
-                let mut h = 0i64;
                 match tuple_map_hash_one(
                     heap,
                     ptr::null_mut(),
@@ -640,15 +598,17 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
                     ptr::null(),
                     &*specs.add(i as usize),
                     ptr::null_mut(),
-                    &mut h,
-                    err,
                 ) {
-                    Ok(ok) => {
-                        *has_map_out.add(i as usize) = ok;
+                    Ok(Some(h)) => {
+                        *has_map_out.add(i as usize) = true;
                         *hashes_out.add(i as usize) = h;
                     }
+                    Ok(None) => {
+                        *has_map_out.add(i as usize) = false;
+                        *hashes_out.add(i as usize) = 0;
+                    }
                     Err(e) => {
-                        out_st = e;
+                        out_res = Err(e);
                         break;
                     }
                 }
@@ -657,7 +617,7 @@ pub unsafe fn sift_f2s3_jrnl_heap_fetch_map_try(
         if buf != 0 {
             sift_jrnl_release(buf);
         }
-        out_st
+        out_res
     }
 }
 sift_pg_base::pg_extern! {

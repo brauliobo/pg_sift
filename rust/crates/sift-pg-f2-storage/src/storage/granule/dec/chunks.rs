@@ -102,8 +102,7 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
         let mut n = 0u16;
         let mut tmp = [0u16; SIFT_VEC_LEN + SIFT_SEL_SLACK];
         let mut words = [0u64; SIFT_VEC_WORDS];
-        let mut base = 0;
-        while base < nrows {
+        for base in (0..nrows).step_by(SIFT_VEC_LEN) {
             let chunk = (nrows - base).min(SIFT_VEC_LEN as i32) as u16;
             let nw = ((chunk as usize) + 63) >> 6;
             words[nw - 1] = 0;
@@ -124,7 +123,6 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
                 *out.add(n as usize) = (base as u16) + t;
                 n += 1;
             }
-            base += SIFT_VEC_LEN as i32;
         }
         n
     }

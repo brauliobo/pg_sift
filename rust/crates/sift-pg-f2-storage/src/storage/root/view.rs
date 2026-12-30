@@ -648,13 +648,11 @@ pub unsafe extern "C" fn sift_f2_decode_keyp(
         let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();
         let mut cur: CGranVecCursor = FromZeros::new_zeroed();
         sift_vec_cursor_open_key_present(v, c, &mut cur);
-        let mut off = 0;
-        while off < n {
+        for off in (0..n).step_by(SIFT_VEC_LEN) {
             let mut mask = [0u64; SIFT_VEC_WORDS];
             let cnt = (SIFT_VEC_LEN as i32).min(n - off) as u16;
             let st = sift_vec_cursor_key_present(&mut cur, off as u16, cnt, mask.as_mut_ptr());
             sift_f2rs_expand_keyp_mask(st, mask.as_ptr(), cnt, kp.add(off as usize));
-            off += SIFT_VEC_LEN as i32;
         }
         sift_vec_cursor_close(&mut cur);
         kp

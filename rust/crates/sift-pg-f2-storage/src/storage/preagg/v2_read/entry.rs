@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
             return Ok(());
         }
         let mut i = 0usize;
-        while i < nu {
+        while i != nu {
             let Some(r0) = ref_s[i].as_ref() else {
                 i += 1;
                 continue;
@@ -182,8 +182,8 @@ pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
             }
             let mut lo = u64::from(r0.off);
             let (mut hi, mut end) = (lo + u64::from(r0.len), i + 1);
-            while end < nu {
-                if let Some(rk) = ref_s[end].as_ref()
+            for k in (i + 1)..nu {
+                if let Some(rk) = ref_s[k].as_ref()
                     && rk.len > 0
                     && (rk.mode & SIFT_PDIST_PATCHED) == 0
                 {
@@ -195,7 +195,7 @@ pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
                     lo = nlo;
                     hi = nhi;
                 }
-                end += 1;
+                end = k + 1;
             }
             let span = dist_span_read_impl(rel, pp, lo, hi - lo)?;
             for k in i..end {

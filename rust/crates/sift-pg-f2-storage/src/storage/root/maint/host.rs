@@ -171,16 +171,10 @@ pub(super) unsafe fn pack_commit_batch_rs(
         if !eds_meta.is_empty() {
             let before_ret = sift_owner_stats.retired;
             let mut i = 0usize;
-            while i < nu {
+            while nu > i {
                 let bin = (*cands.add(i)).bin;
-                let mut end = i;
-                let mut live = false;
-                while end < nu && (*cands.add(end)).bin == bin {
-                    if tgts[end].is_some() {
-                        live = true;
-                    }
-                    end += 1;
-                }
+                let end = i + (i..nu).take_while(|&k| (*cands.add(k)).bin == bin).count();
+                let live = tgts[i..end].iter().any(Option::is_some);
                 if live {
                     let mut blk = 0u32;
                     crate::f2::storage::part::packed::sift_rs_pack_write(

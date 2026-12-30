@@ -113,7 +113,7 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                     let mut last_off = 0u32;
                     let mut ddata = cs.dict_bytes.data;
                     let mut i = 0u32;
-                    while i < nv {
+                    while nv > i {
                         let iu = i as usize;
                         if !isnull_opt.is_some_and(|nu| nu[iu]) {
                             let s = sv[iu];
@@ -209,14 +209,14 @@ pub(super) fn p1_summary_observe_rowbuf_impl(
                 let prb = &mut *sum.preagg_rb;
                 if (prb.n as u32) < sum.preagg_cap && (prb.mem_bytes as usize) < sum.preagg_mem_cap
                 {
-                    let step = (rb.n / 64).max(1);
-                    let mut r = 0;
-                    while r < rb.n
-                        && (prb.n as u32) < sum.preagg_cap
-                        && (prb.mem_bytes as usize) < sum.preagg_mem_cap
-                    {
+                    let step = (rb.n / 64).max(1) as usize;
+                    for r in (0..rb.n).step_by(step) {
+                        if (prb.n as u32) >= sum.preagg_cap
+                            || (prb.mem_bytes as usize) >= sum.preagg_mem_cap
+                        {
+                            break;
+                        }
                         sift_r3_rowbuf_copy_row(prb, rb, r, FROZEN_TRANSACTION_ID, 0, 0)?;
-                        r += step;
                     }
                 }
             }

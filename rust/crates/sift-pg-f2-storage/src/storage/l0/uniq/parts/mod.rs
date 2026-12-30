@@ -393,12 +393,13 @@ fn union_reset(f: &mut PartsFilter, blocks: u32, keep: &[Covered]) -> Result<usi
         f.ublocks = blocks;
         let cap = union_capacity(f);
         let mut k = 0usize;
-        while k < keep.len()
-            && (keep[k].tags.is_null() || f.count.saturating_add(keep[k].ntags) <= cap)
-        {
-            if !keep[k].tags.is_null() {
-                for i in 0..keep[k].ntags as usize {
-                    union_put(f, *keep[k].tags.add(i));
+        for item in keep {
+            if !item.tags.is_null() && f.count.saturating_add(item.ntags) > cap {
+                break;
+            }
+            if !item.tags.is_null() {
+                for &tag in sift_pg_base::guard::opt_slice(item.tags, item.ntags as usize) {
+                    union_put(f, tag);
                 }
             }
             k += 1;
@@ -408,12 +409,13 @@ fn union_reset(f: &mut PartsFilter, blocks: u32, keep: &[Covered]) -> Result<usi
     }
 }
 fn union_fit(f: &mut PartsFilter, rows: u64, keep: &[Covered]) -> Result<usize, SiftError> {
-    let mut blocks = UNION_BLOCKS_MIN;
-    while blocks < UNION_BLOCKS_MAX
-        && (blocks as u64) * (UNION_BLOCK_WORDS as u64) * 64 < rows * 4 * UNION_BITS_PER_KEY
-    {
-        blocks <<= 1;
-    }
+    let need_blocks = (rows * 4 * UNION_BITS_PER_KEY)
+        .div_ceil((UNION_BLOCK_WORDS as u64) * 64)
+        .min(UNION_BLOCKS_MAX as u64) as u32;
+    let blocks = need_blocks
+        .max(UNION_BLOCKS_MIN)
+        .next_power_of_two()
+        .min(UNION_BLOCKS_MAX);
     if f.ubits.is_null()
         || (!f.full && blocks > f.ublocks)
         || (f.count as u64) > 2 * rows + STALE_SLACK

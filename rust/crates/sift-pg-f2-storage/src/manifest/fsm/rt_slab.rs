@@ -68,11 +68,10 @@ unsafe fn next_slab_blocks(t: *const CSiftFsmSlabTableHdr) -> u32 {
             };
             total = total.max(res + 1);
         }
-        let mut n = SIFT_FSM_SLAB_FIRST;
-        while n < total && n < SIFT_FSM_META_SLAB {
-            n *= 2;
-        }
-        n
+        total
+            .min(SIFT_FSM_META_SLAB)
+            .max(SIFT_FSM_SLAB_FIRST)
+            .next_power_of_two()
     }
 }
 #[inline]

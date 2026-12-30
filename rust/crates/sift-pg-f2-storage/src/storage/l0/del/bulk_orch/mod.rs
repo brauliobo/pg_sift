@@ -16,7 +16,7 @@ use crate::f2::storage::l0::del::pend::{
 };
 use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_chain_ready_at;
 use crate::f2::storage::l0::del::{
-    CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, sift_r3_del_manifest_find_entry_try,
+    CPartTailViewBuf, CPartitionEntryBuf, CPendDelRec, del_manifest_find_entry,
     sift_r3_del_manifest_find_key_try, sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try,
     sift_r3_del_pd_append_try,
 };
@@ -118,30 +118,19 @@ pub(super) unsafe fn del_entry_tail(
     tv: &mut CPartTailViewBuf,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut found = false;
-        let mut eb = SiftErrBuf::default();
-        check_st(
-            sift_r3_del_manifest_find_entry_try(
-                rel,
-                part_id,
-                key_lo,
-                core::ptr::from_mut(e).cast::<CPartitionEntryBuf>(),
-                &mut found,
-                &mut eb,
-            ),
-            &eb,
+        let found = del_manifest_find_entry(
+            rel,
+            part_id,
+            key_lo,
+            core::ptr::from_mut(e).cast::<CPartitionEntryBuf>(),
         )?;
         if !found {
             return Ok(false);
         }
-        check_st(
-            sift_r3_del_part_tail_read_try(
-                rel,
-                core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(),
-                tv,
-                &mut eb,
-            ),
-            &eb,
+        sift_r3_del_part_tail_read_try(
+            rel,
+            core::ptr::from_ref(e).cast::<CPartitionEntryBuf>(),
+            tv,
         )?;
         Ok(true)
     }
@@ -223,13 +212,8 @@ pub(super) unsafe fn write_merged_dv(
     outp: *mut CPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         if *dv_gen_cur == *gen_end {
-            let mut g0 = 0u64;
-            check_st(
-                sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int, &mut g0, &mut eb),
-                &eb,
-            )?;
+            let g0 = sift_r3_bld_manifest_new_gen_try(rel, nwant as c_int)?;
             *dv_gen_cur = g0;
             *gen_end = g0 + nwant;
         }
@@ -433,23 +417,7 @@ pub(super) unsafe fn append_pd_recs(
     if n <= 0 {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::default();
-    let mut pages_ign = 0;
-    check_st(
-        unsafe {
-            sift_r3_del_pd_append_try(
-                rel,
-                part_id,
-                key_lo,
-                recs,
-                n,
-                waiting,
-                &mut pages_ign,
-                &mut eb,
-            )
-        },
-        &eb,
-    )
+    unsafe { sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, n, waiting).map(|_| ()) }
 }
 
 unsafe fn build_stage_and_commit(

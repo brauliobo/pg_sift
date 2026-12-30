@@ -803,8 +803,7 @@ pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *
             c = crc32c_extend(c, img);
         }
         let mut buf = vec![0u8; DIGEST_CHUNK as usize];
-        let mut off = 0u64;
-        while off < part.stream_len {
+        for off in (0..part.stream_len).step_by(DIGEST_CHUNK as usize) {
             let n = DIGEST_CHUNK.min(part.stream_len - off);
             let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_host_check_interrupts(&mut eb);
@@ -815,7 +814,6 @@ pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *
             hasher.update(chunk);
             c = crc32c_extend(c, chunk);
             stream_crc_feed(o, off, chunk);
-            off += n;
         }
         if o.is_v2 {
             v2_finalize_tail(o);

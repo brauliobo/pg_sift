@@ -179,12 +179,11 @@ unsafe fn add_set(c: &SiftKeyCol, k: &mut ColCon, vals: *const SiftKeyValC, n: i
         sift_host::sort::sort_by(&mut vs[..], &mut |&a, &b| cmp_val(c, a, b).cmp(&0));
         if let Some(existing) = k.set.as_mut() {
             let mut kept = Vec::with_capacity(existing.len().min(vs.len()));
-            let mut j = 0usize;
+            let mut rem = vs.as_slice();
             for &cur in existing.iter() {
-                while j < vs.len() && cmp_val(c, vs[j], cur) < 0 {
-                    j += 1;
-                }
-                if j < vs.len() && cmp_val(c, vs[j], cur) == 0 {
+                let skip = rem.iter().take_while(|&&v| cmp_val(c, v, cur) < 0).count();
+                rem = &rem[skip..];
+                if rem.first().is_some_and(|&v| cmp_val(c, v, cur) == 0) {
                     kept.push(cur);
                 }
             }
@@ -489,17 +488,15 @@ fn range_depth(spec: &SiftKeySpec, con: &[ColCon], first: usize) -> usize {
     };
     let budget = PG_MAX_ALLOC_SIZE.min(wm_bytes) / (2 * core::mem::size_of::<SiftMarkRangeC>());
     let (mut count, mut col) = (1usize, first);
-    while col < usize::from(spec.ncols) {
-        if con[col].is_null {
-            col += 1;
-            continue;
+    for c_idx in first..usize::from(spec.ncols) {
+        if !con[c_idx].is_null {
+            let nset = con[c_idx].set.as_ref().map_or(0, Vec::len);
+            if nset == 0 || (count > 1 && nset > budget / count) {
+                break;
+            }
+            count *= nset;
         }
-        let nset = con[col].set.as_ref().map_or(0, Vec::len);
-        if nset == 0 || (count > 1 && nset > budget / count) {
-            break;
-        }
-        count *= nset;
-        col += 1;
+        col = c_idx + 1;
     }
     col
 }

@@ -440,22 +440,24 @@ impl ParPlanAcc {
         end: u32,
     ) -> Result<(), SiftError> {
         unsafe {
-            while first < end {
+            while end > first {
                 if !self.router.is_null()
                     && !{ sift_scope_router_wants(self.router.cast(), r.desc.part_gen, first) }
                 {
                     first += 1;
                     continue;
                 }
-                let mut next = end;
-                if !self.router.is_null() {
-                    next = first + 1;
-                    while next < end && {
-                        sift_scope_router_wants(self.router.cast(), r.desc.part_gen, next)
-                    } {
-                        next += 1;
-                    }
-                }
+                let next = if self.router.is_null() {
+                    end
+                } else {
+                    first
+                        + 1
+                        + ((first + 1)..end)
+                            .take_while(|&g| {
+                                sift_scope_router_wants(self.router.cast(), r.desc.part_gen, g)
+                            })
+                            .count() as u32
+                };
                 r.g_base = first;
                 r.hdr.ngranules = next - first;
                 r.hdr.est_work = par_est_work(&r.desc, r.hdr.ngranules);

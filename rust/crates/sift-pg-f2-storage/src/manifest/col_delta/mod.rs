@@ -559,11 +559,12 @@ pub(super) unsafe fn record_check(
         if end.offset_from(p) >= 8 {
             return c"a record has bytes past its columns".as_ptr();
         }
-        while p < end {
-            if *p != 0 {
-                return c"the padding of a record is not zero".as_ptr();
-            }
-            p = p.add(1);
+        let pad_len = end.offset_from(p).max(0) as usize;
+        if sift_pg_base::guard::opt_slice(p, pad_len)
+            .iter()
+            .any(|&b| b != 0)
+        {
+            return c"the padding of a record is not zero".as_ptr();
         }
         ptr::null()
     }
@@ -643,7 +644,7 @@ pub(super) const fn empty_batch() -> CSiftColDeltaBatch {
 }
 pub(super) fn batch_slice(
     b: &CSiftColDeltaBatch,
-    mut off: u32,
+    off: u32,
     room: u32,
     next: u64,
 ) -> Result<CSiftColDeltaBatch, SiftError> {
@@ -654,9 +655,17 @@ pub(super) fn batch_slice(
         } else {
             b.bytes.add(off as usize)
         };
-        while off < b.nbytes {
+        let mut rem = if b.bytes.is_null() {
+            &[][..]
+        } else {
+            sift_pg_base::guard::opt_slice(
+                b.bytes.add(off as usize),
+                (b.nbytes.saturating_sub(off)) as usize,
+            )
+        };
+        while !rem.is_empty() {
             let mut h = SiftColDeltaEntryHdr::default();
-            let rec = b.bytes.add(off as usize);
+            let rec = rem.as_ptr();
             sift_pg_base::guard::copy_opt(
                 rec,
                 (&raw mut h).cast::<u8>(),
@@ -666,7 +675,7 @@ pub(super) fn batch_slice(
                 break;
             }
             batch_note_record(&mut part, next, rec, &h)?;
-            off += u32::from(h.rec_bytes);
+            rem = &rem[h.rec_bytes as usize..];
         }
         Ok(part)
     }

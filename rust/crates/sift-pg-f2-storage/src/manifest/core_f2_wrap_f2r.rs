@@ -13,7 +13,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_SCOPE;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc};
 use sift_pg_base::pg_leaf;
 use std::collections::HashSet;
@@ -112,21 +112,12 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
     l0_head: u32,
     emit_ctx: *mut c_void,
     on_slab_page: unsafe extern "C" fn(*mut c_void, u32, u32),
-    out_is_dir: &mut bool,
-    out_bad: &mut bool,
-    out_wide: &mut *mut CSiftExtent,
-    out_nwide: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, bool, *mut CSiftExtent, c_int), sift_host::SiftError> {
     unsafe {
-        *out_is_dir = false;
-        *out_bad = false;
-        *out_wide = ptr::null_mut();
-        *out_nwide = 0;
         let (mut buf, mut page) = (INVALID_BUFFER, ptr::null_mut());
-        sift_pg_base::try_status!(sift_f2_pg_blk_read_try(
-            rel, l0_head, 1, &mut buf, &mut page, err
-        ));
+        sift_pg_base::host_result!(sift_f2_pg_blk_read_try(
+            rel, l0_head, 1, &mut buf, &mut page
+        ))?;
         let mut pg = [0u8; SIFT_RS_BLCKSZ];
         sift_pg_base::guard::copy_opt(page, pg.as_mut_ptr(), SIFT_RS_BLCKSZ);
         UnlockReleaseBuffer(buf);
@@ -146,19 +137,13 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
             || ptype != SIFT_PT_L0_SLAB
             || magic != SIFT_L0_SLAB_MAGIC
         {
-            *out_bad = true;
-            return SiftStatus::Ok;
+            return Ok((false, true, ptr::null_mut(), 0));
         }
         let is_dir =
             crate::f2::storage::l0::ops::shard_dir::scan::sift_l0_page_is_dir(pg.as_ptr().cast());
-        *out_is_dir = is_dir;
         let mut a = pg_leaf!(Cf2StoreExtents; p3: (on_slab_page as usize) as *mut u8, p2: emit_ctx, p1: open_cx, p0: rel, u0: part_id, n0: l0_head, b0: is_dir);
-        let st2 = a.call(err);
-        if st2 == SiftStatus::Ok {
-            *out_wide = a.p4.cast();
-            *out_nwide = a.i0 as c_int;
-        }
-        st2
+        a.try_call()?;
+        Ok((is_dir, false, a.p4.cast(), a.i0 as c_int))
     }
 }
 pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
@@ -169,9 +154,9 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
     on_emit: unsafe fn(*mut c_void, u32, u64, u32, u32),
     on_packed: unsafe fn(*mut c_void, u32),
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut a = pg_leaf!(Cf2Ledger; p1: meta.cast_mut(), p0: rel);
-        sift_pg_base::try_status!(a.call(err));
+        a.try_call()?;
         let blocks = a.p2.cast::<u32>();
         let nblocks = a.i0.max(0) as usize;
         let records = a.p3.cast::<SiftPartDesc>();
@@ -181,7 +166,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
             on_emit(emit_ctx, SIFT_BLK_PROJ_DIR, link_gen, *blocks.add(i), 1);
         }
         let mut seen = HashSet::with_capacity(nrec.max(1));
-        let mut res = SiftStatus::Ok;
+        let mut res = Ok(());
         for i in 0..nrec {
             let part = &*records.byte_add(i * 384 + 32);
             if part.part_gen != 0 && seen.insert(part.part_gen) {
@@ -201,7 +186,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
                 ) {
                     Ok(v) => v,
                     Err(e) => {
-                        res = crate::guard::write_err_buf(err, &e);
+                        res = Err(e);
                         break;
                     }
                 };
@@ -222,7 +207,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
             pfree(records.cast());
         }
         res
-    })
+    }
 }
 #[inline]
 pub(crate) fn sift_f2r_pg_am_is_derived(am_kind: u16) -> bool {

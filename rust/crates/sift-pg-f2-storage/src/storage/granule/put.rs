@@ -193,12 +193,9 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                 pad: 0,
             };
             sift_rs_granule_chunk_put(&mut tmp, ref_, &*in_, c)?;
-            let mut aeb = SiftErrBuf::default();
-            let ast =
-                sift_f2d_part_buf_append_try(body, tmp.data.cast::<u8>(), tmp.len as u64, &mut aeb);
+            let res = sift_f2d_part_buf_append_try(body, tmp.data.cast::<u8>(), tmp.len as u64);
             sift_f2d_scope_free(tmp.data.cast());
-            sift_pg_base::pg::error::check_status(ast, &aeb)?;
-            Ok(())
+            res
         })
     }
 }
@@ -226,7 +223,7 @@ pub unsafe fn sift_rs_granule_assemble_buf(
             nulls |= r.nnonnull != ir.nrows as u32;
             r.len = b.len as u32;
             if b.len > 0 {
-                sift_pg_base::host_result!(sift_f2d_part_buf_append_try(out, b.data, b.len))?;
+                sift_f2d_part_buf_append_try(out, b.data, b.len)?;
             }
             sift_pg_base::host_result!(sift_f2d_gran_part_buf_pad8(out))?;
             let ref_off = (start as usize)
@@ -445,11 +442,11 @@ pub unsafe fn sift_rs_range_zone_build(
                         max: [0; 2],
                     };
                     if zone_of_range(&mut z, &cslice[c], nrows.max(0) as usize) {
-                        host_result!(sift_f2d_part_buf_append_try(
+                        sift_f2d_part_buf_append_try(
                             out,
                             (&raw const z).cast::<u8>(),
-                            core::mem::size_of::<CRangeZone>() as u64
-                        ))?;
+                            core::mem::size_of::<CRangeZone>() as u64,
+                        )?;
                     }
                 }
             }
@@ -496,11 +493,11 @@ pub unsafe fn sift_rs_range_zone_join(
         for &rz in rzs {
             let mut shifted = rz;
             shifted.granule += goff;
-            sift_pg_base::host_result!(sift_f2d_part_buf_append_try(
+            sift_f2d_part_buf_append_try(
                 out,
                 (&raw const shifted).cast::<u8>(),
-                core::mem::size_of::<CRangeZone>() as u64
-            ))?;
+                core::mem::size_of::<CRangeZone>() as u64,
+            )?;
         }
         Ok(())
     }

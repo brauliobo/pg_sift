@@ -48,7 +48,7 @@ pub(crate) unsafe fn stage_reduce_impl(
             sift_r3_st_stats_add(STAT_REDUCE_PASSES, 1);
             reduce_append(st, rd, rslot)?;
             let mut off: c_int = 0;
-            while off < k {
+            while off != k {
                 let take = if off < batch_limit {
                     fanin.min(batch_limit - off)
                 } else {

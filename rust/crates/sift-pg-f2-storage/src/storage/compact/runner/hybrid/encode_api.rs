@@ -10,7 +10,6 @@ use crate::f2::storage::abi::consts::{
 use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftRowBuf, CSiftRows,
 };
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::compact::digest::{sift_col_digest_cols, sift_col_lineage_write_allowed};
 use crate::f2::storage::compact::hybrid::ops::{
     CHybXidOut, sift_rs_hyb_classify_xids, sift_rs_hyb_encode_zones_and_strides,
@@ -244,20 +243,15 @@ pub unsafe fn sift_hybrid_encode_slice(
                 (&raw mut ogr.vers).cast(),
             )
         });
-        let mut is_f2 = false;
-        let mut fmt_minor = 0u16;
-        let mut compat = 0u64;
-        let mut f25 = false;
-        let mut meta_eb = sift_abi::SiftErrBuf::default();
-        let meta_ok = !h.rel.is_null()
-            && sift_f2d_meta_read_f2(
-                h.rel,
-                &mut is_f2,
-                &mut fmt_minor,
-                &mut compat,
-                &mut f25,
-                &mut meta_eb,
-            ) == sift_abi::SiftStatus::Ok;
+        let (meta_ok, fmt_minor) = if !h.rel.is_null() {
+            match sift_f2d_meta_read_f2(h.rel) {
+                Ok(Some((fm, _, _))) => (true, fm),
+                Ok(None) => (true, 0),
+                Err(_) => (false, 0),
+            }
+        } else {
+            (false, 0)
+        };
         let codecs = h.dp.codecs.cast::<CSiftPartCodecs>();
         let gi = CSiftGranuleIn {
             nrows: cnt,
@@ -373,12 +367,11 @@ pub unsafe fn sift_hybrid_encode_slice(
                 };
                 es.class_flags = sift_exc_classify_col(&*gc, nv, &mut es.n_entries);
                 if es.n_entries > 0 {
-                    pg_rs_call(h.rel, |eb| {
+                    pg_result(h.rel, || {
                         sift_f2d_part_buf_append_try(
                             &mut exb,
                             (&raw const es).cast(),
                             size_of::<CVariantExcSummary>() as u64,
-                            eb,
                         )
                     });
                 }

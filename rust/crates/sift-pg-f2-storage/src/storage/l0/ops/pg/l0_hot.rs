@@ -52,7 +52,6 @@ use sift_abi::handles::SiftPartitionEntry;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Pure-Rust Hot settle / write / flush orchestration ---- */
 pub(super) fn hot_xid_floor() -> u64 {
@@ -148,7 +147,7 @@ pub(crate) unsafe fn requeue_draining_flush(
 ) {
     let sh = shm;
     let mut cur = sh.flush_wanted.load(Ordering::Relaxed);
-    while cur < SIFT_L0_FLUSH_ASYNC {
+    while SIFT_L0_FLUSH_ASYNC > cur {
         match sh.flush_wanted.compare_exchange_weak(
             cur,
             SIFT_L0_FLUSH_ASYNC,
@@ -167,8 +166,7 @@ pub(crate) unsafe fn requeue_draining_flush(
             Ordering::Relaxed,
         );
     }
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true, &mut eb) };
+    let _ = unsafe { sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true) };
 }
 unsafe fn flush_if_wanted(
     rel: *mut HostRel,
@@ -192,7 +190,7 @@ unsafe fn flush_if_wanted(
                 )
                 .is_ok()
         {
-            { host_result!(sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true)) }?;
+            sift_r3_l0h_request_flush_try(rel, part_id, key_lo, true)?;
         } else if want == SIFT_L0_FLUSH_NOW
             && dir != INVALID_BLOCK_NUMBER
             && sh
@@ -378,7 +376,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
                 let mut ar = PartitionTier {
                     partition: ((&raw const adm_check).cast_mut()).cast(),
                     value: bytes.saturating_add(rot),
-                    ..PartitionTier::new(2, 0, rel.cast())
+                    ..PartitionTier::new(2, 0, rel)
                 };
 
                 ar.read_result()?;
@@ -433,15 +431,11 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 let mut cur = *entry.cast::<sift_f2_manifest::SiftPartitionEntry>();
                 let mut cur_tv = *tv_buf.cast::<CSiftPartTailView>();
                 if anchor != INVALID_BLOCK_NUMBER {
-                    let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                        crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
-                            &h.io,
-                            anchor,
-                            SIFT_PT_L0_SLAB,
-                            output,
-                            eb,
-                        )
-                    })?;
+                    let pg = crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
+                        &h.io,
+                        anchor,
+                        SIFT_PT_L0_SLAB,
+                    )?;
                     let pg_bytes = sift_pg_base::guard::opt_slice(pg.cast::<u8>(), 24 + 6);
                     let flags = u16::from_le_bytes([pg_bytes[24 + 4], pg_bytes[24 + 5]]);
 
@@ -542,14 +536,11 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     .store(SIFT_L0_FLUSH_NONE, Ordering::Relaxed);
 
                 sift_r3_l0_shm_load(&h.io, sh, dir)?;
-                let mut sr = sift_pg_base::req!(
-                    StageRows;
-                    kind: 2,
-                    mode: 6,
-                    relation: rel.cast(),
+                let mut sr = StageRows {
                     value: part_id,
-                    rows: key_lo.cast_mut().cast()
-                );
+                    rows: key_lo.cast_mut().cast(),
+                    ..StageRows::new(2, 6, rel)
+                };
                 sr.append_result()?;
             } else {
                 hot_shm_load_sync(t, &h.io, sh, rel, part_id, l0_head)?;
@@ -587,15 +578,11 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
                 let mut h = CHrefIo::zeroed();
 
                 sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
-                let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
-                        &h.io,
-                        tv.l0_head,
-                        SIFT_PT_L0_SLAB,
-                        output,
-                        eb,
-                    )
-                })?;
+                let pg = crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
+                    &h.io,
+                    tv.l0_head,
+                    SIFT_PT_L0_SLAB,
+                )?;
                 let is_d = sift_l0_page_is_dir(pg);
                 let doff = 24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6;
                 let pg_bytes = sift_pg_base::guard::opt_slice(pg.cast::<u8>(), doff + 2);
@@ -758,7 +745,7 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
                             result_code: i32::from(bl_dsm_fail(c"l0_shard_wait_follower_2")),
                             value: part_id,
                             oid: shard & SIFT_L0_GC_SHARD_MASK as u32,
-                            ..StageRows::new(2, 3, rel.cast())
+                            ..StageRows::new(2, 3, rel)
                         };
                         wr.append_result()?;
                     }

@@ -66,7 +66,7 @@ fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
         }
         let last = hi / 64;
         let mut w = next_nonempty(ds, lo / 64, last);
-        while w <= last {
+        while last >= w {
             let mut bits = dirty_in_word(ds, w, lo, hi);
             if bloom == u64::MAX && bits != 0 {
                 return true;
@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
         let last = hi / 64;
         let mut n: c_int = 0;
         let mut w = next_nonempty(d, lo / 64, last);
-        while w <= last {
+        while last >= w {
             let mut bits = dirty_in_word(d, w, lo, hi);
             while bits != 0 {
                 if n == max {

@@ -251,6 +251,12 @@ pub(crate) unsafe fn sift_cd_pg_serial_err_try(
     let code = crate::f2::storage::tier::policy::pg_errcode(b"40001");
     let m = std::ffi::CString::new(msg).unwrap_or_default();
     let h = hint.map(|s| std::ffi::CString::new(s).unwrap_or_default());
-    let mut top = sift_pg_base::req!(crate::f2::storage::tier::policy::CTierPgOp; n0: crate::f2::storage::tier::policy::PG_ERROR, n1: code, s0: m.as_ptr(), s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()));
+    let mut top = crate::f2::storage::tier::policy::CTierPgOp {
+        n0: crate::f2::storage::tier::policy::PG_ERROR,
+        n1: code,
+        s0: m.as_ptr(),
+        s1: h.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+        ..Default::default()
+    };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_op_try(8, &mut top, err) }
 }

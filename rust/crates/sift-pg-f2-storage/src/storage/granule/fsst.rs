@@ -381,18 +381,14 @@ fn selected_offsets(
         }
         let mut i = 0usize;
         let mut off = [0u32; (SIFT_FSST_CHECKPOINT_ROWS as usize) + 1];
-        while i < idx.len() {
-            let base = (idx[i] / SIFT_FSST_CHECKPOINT_ROWS) * SIFT_FSST_CHECKPOINT_ROWS;
-            let mut top = idx[i];
-            let mut end = i + 1;
-            while end < idx.len() && idx[end] >= base && idx[end] < base + SIFT_FSST_CHECKPOINT_ROWS
-            {
-                top = top.max(idx[end]);
-                end += 1;
-            }
+        for grp in
+            idx.chunk_by(|a, b| a / SIFT_FSST_CHECKPOINT_ROWS == b / SIFT_FSST_CHECKPOINT_ROWS)
+        {
+            let base = (grp[0] / SIFT_FSST_CHECKPOINT_ROWS) * SIFT_FSST_CHECKPOINT_ROWS;
+            let top = grp.iter().copied().max().unwrap_or(grp[0]);
             checkpoint_offsets(f, base, top - base + 1, &mut off)?;
-            while i < end {
-                let rel = (idx[i] - base) as usize;
+            for &ix in grp {
+                let rel = (ix - base) as usize;
                 start[i] = off[rel];
                 len[i] = off[rel + 1] - off[rel];
                 i += 1;

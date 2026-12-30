@@ -277,9 +277,12 @@ fn promote_entries(
             piece.fence = 0;
             if cls == SIFT_FSM_NCLASSES as c_int {
                 let mut k = 0u32;
-                while k < piece.nblocks && slab_can_put_inner(c.rel, root, x, piece.start + k)? {
-                    slab_put_inner(c.rel, x, root, piece.start + k)?;
-                    k += 1;
+                for j in 0..piece.nblocks {
+                    if !slab_can_put_inner(c.rel, root, x, piece.start + j)? {
+                        break;
+                    }
+                    slab_put_inner(c.rel, x, root, piece.start + j)?;
+                    k = j + 1;
                 }
                 if k == 0 {
                     break;
@@ -345,10 +348,11 @@ fn reclaim_head_inner(
                 read_list_page_inner(c.rel, head, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
             let page = x.register_owned(hbuf, 0)?;
             let q = list_page_mut(page);
-            let (nentries, mut first) = (q.nentries as usize, 0usize);
-            while first < nentries && !eligible[first] {
-                first += 1;
-            }
+            let nentries = q.nentries as usize;
+            let first = eligible[..nentries]
+                .iter()
+                .position(|&e| e)
+                .unwrap_or(nentries);
             if first == nentries || *promoted == RECLAIM_BATCH_EXTENTS {
                 if nentries == 0 {
                     let m = fsm_meta_mut(root);
@@ -418,7 +422,7 @@ fn reclaim_batch_impl(c: &mut CFsmCtx, recycle_empty: bool) -> Result<(), SiftEr
         ctx_exclusive_inner(c)?;
         c.reclaimed_batch = true;
         let mut promoted = 0usize;
-        while promoted < RECLAIM_BATCH_EXTENTS {
+        while RECLAIM_BATCH_EXTENTS > promoted {
             let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
             let (m, v2) = (*fsm_meta_mut(root_buf.page), *fsm_v2_mut(root_buf.page));
             let (head, mut lag) = (m.quarantine_head, 0u64);

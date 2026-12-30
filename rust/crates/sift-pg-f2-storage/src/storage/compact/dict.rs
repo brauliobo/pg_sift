@@ -252,15 +252,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                 let part = if !opened_k.is_null() {
                     opened_k
                 } else {
-                    let mut p = ptr::null_mut();
-                    sift_pg_base::host_result!(sift_f2d_compact_open_input_try(
-                        rel,
-                        (*at.add(k)).cast(),
-                        part_id,
-                        &mut icx,
-                        &mut p
-                    ))?;
-                    p
+                    sift_f2d_compact_open_input_try(rel, (*at.add(k)).cast(), part_id, &mut icx)?
                 };
                 let mut held = 0usize;
                 let mut load_err: Option<sift_host::SiftError> = None;

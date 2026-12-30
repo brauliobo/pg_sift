@@ -24,14 +24,10 @@ pub unsafe fn sift_rs_compact_open_input(
     cx: &mut *mut sift_abi::HostMemCtx,
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx, part_out, &mut eb)
-    };
-    if st != SiftStatus::Ok {
-        return Err(crate::storage::common::err_from_buf(st, &eb));
+    unsafe {
+        *part_out = sift_f2d_compact_open_input_raw_try(rel, d.cast(), part_id, cx)?;
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn sift_compact_adopt_part_dicts(
     p_0: *mut sift_abi::HostRel,
@@ -41,8 +37,8 @@ pub unsafe fn sift_compact_adopt_part_dicts(
     p_4: &mut *mut sift_abi::HostMemCtx,
 ) -> *const c_void {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            sift_rs_compact_adopt_part_dicts(p_0, p_1, p_2, p_3, p_4, out, eb)
+        pg_result_out(p_0, core::ptr::null(), |out| {
+            sift_rs_compact_adopt_part_dicts(p_0, p_1, p_2, p_3, p_4, out)
         })
     }
 }
@@ -53,13 +49,8 @@ pub unsafe fn sift_rs_compact_adopt_part_dicts(
     parent: *mut sift_abi::HostMemCtx,
     cx: &mut *mut sift_abi::HostMemCtx,
     out_ds: *mut *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_adopt_dicts_try(rel, d, part_id, parent, cx, out_ds, eb)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_f2d_compact_adopt_dicts_try(rel, d, part_id, parent, cx, out_ds) }
 }
 pub unsafe fn sift_compact_release_part(
     p_0: *const sift_pg_col::host::types::CSiftPart,
@@ -186,23 +177,20 @@ pub unsafe fn sift_rs_compact_join_outputs(
     horizon: u64,
     res: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_join_outputs_try(
-                rel,
-                part_id,
-                out,
-                slots,
-                n,
-                spec,
-                cut,
-                bounds_hold,
-                horizon,
-                res,
-                eb,
-            )
-        })
-    })
+    unsafe {
+        sift_f2d_compact_join_outputs_try(
+            rel,
+            part_id,
+            out,
+            slots,
+            n,
+            spec,
+            cut,
+            bounds_hold,
+            horizon,
+            res,
+        )
+    }
 }
 pub unsafe fn sift_compact_drop_dead_outputs(
     out: *mut u8,
@@ -417,8 +405,8 @@ pub unsafe fn sift_compact_join_parts_at_level(
     out: *mut u8,
 ) -> bool {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(rel, false, |j, eb| {
-            sift_rs_compact_join_parts(
+        pg_result_out(rel, false, |j| {
+            *j = sift_rs_compact_join_parts(
                 rel,
                 part_id,
                 at,
@@ -433,9 +421,8 @@ pub unsafe fn sift_compact_join_parts_at_level(
                 nrel,
                 res,
                 out,
-                j,
-                eb,
-            )
+            )?;
+            Ok(())
         })
     }
 }
@@ -455,29 +442,23 @@ pub unsafe fn sift_rs_compact_join_parts(
     nrel: *mut c_int,
     res: *mut u8,
     out: *mut u8,
-    joined_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_join_scratch_try(
-                rel,
-                part_id,
-                at,
-                n,
-                spec,
-                cut.cast(),
-                bounds_hold,
-                horizon,
-                keep_level,
-                allow_micro,
-                rel_ext,
-                nrel,
-                res,
-                out,
-                joined_out,
-                eb,
-            )
-        })
+        sift_f2d_compact_join_scratch_try(
+            rel,
+            part_id,
+            at,
+            n,
+            spec,
+            cut.cast(),
+            bounds_hold,
+            horizon,
+            keep_level,
+            allow_micro,
+            rel_ext,
+            nrel,
+            res,
+            out,
+        )
     }
 }

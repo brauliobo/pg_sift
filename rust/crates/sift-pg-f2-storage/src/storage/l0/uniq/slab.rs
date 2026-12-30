@@ -326,14 +326,7 @@ fn refresh_refs(
             f.shard[s_idx.1]
         };
         let mut blk = tail;
-        let mut eb = SiftErrBuf::default();
-        loop {
-            let mut go = false;
-            let rc = sift_r3_uniq_walk_on_try(walk.as_mut_ptr().cast(), blk, &mut go, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
-            if !go {
-                break;
-            }
+        while sift_r3_uniq_walk_on_try(walk.as_mut_ptr().cast(), blk)? {
             let mut pgen = 0u64;
             let mut prows = 0u32;
             let mut prev = INVALID_BLOCK_NUMBER;

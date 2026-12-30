@@ -107,7 +107,7 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
             }
             let mut r1 = StageRows {
                 rows: blks.cast(),
-                ..StageRows::new(0, 9, h.rel.cast())
+                ..StageRows::new(0, 9, h.rel)
             };
             r1.result_code = n;
 
@@ -125,7 +125,7 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
             h.nbare += n;
             let mut r2 = StageRows {
                 rows: blks.cast(),
-                ..StageRows::new(0, 10, h.rel.cast())
+                ..StageRows::new(0, 10, h.rel)
             };
             r2.result_code = n;
 
@@ -164,7 +164,7 @@ unsafe extern "C" fn rs_href_begin(ctx: *mut c_void) {
     let h = unsafe { &mut *ctx.cast::<CHrefIo>() };
     let mut r = StageRows {
         rows: (&raw mut h.x).cast(),
-        ..StageRows::new(1, 3, h.rel.cast())
+        ..StageRows::new(1, 3, h.rel)
     };
     unsafe { crate::f2::storage::common::pg_rs_call(h.rel, |eb| r.flush(eb)) };
 }
@@ -211,7 +211,7 @@ unsafe extern "C" fn rs_href_page(
                 count: br.detail,
                 detail: i32::from(full),
                 rows: (&raw mut h.x).cast(),
-                ..StageRows::new(1, 3, h.rel.cast())
+                ..StageRows::new(1, 3, h.rel)
             };
 
             crate::f2::storage::common::pg_rs_call(h.rel, |eb| xr.flush(eb));
@@ -239,7 +239,7 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
             let mut r = StageRows {
                 result_code: 3,
                 rows: (&raw mut h.x).cast(),
-                ..StageRows::new(1, 3, h.rel.cast())
+                ..StageRows::new(1, 3, h.rel)
             };
 
             crate::f2::storage::common::pg_rs_call(h.rel, |eb| r.flush(eb));
@@ -262,7 +262,7 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
             let mut r2 = StageRows {
                 result_code: 4,
                 rows: (&raw mut h.x).cast(),
-                ..StageRows::new(1, 3, h.rel.cast())
+                ..StageRows::new(1, 3, h.rel)
             };
 
             crate::f2::storage::common::pg_rs_call(h.rel, |eb| r2.flush(eb));
@@ -277,7 +277,7 @@ unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *
             oid: blk,
             block: h.part_id,
             part_id: u32::from(ptype),
-            ..StageRows::new(1, 2, h.rel.cast())
+            ..StageRows::new(1, 2, h.rel)
         };
         let ho = stor_globals().part_id;
 
@@ -347,18 +347,14 @@ pub unsafe fn sift_r3_l0h_request_flush_try(
     part_id: u64,
     key_lo: *const u8,
     wake_backoff: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut r = StageRows {
-        kind: 0,
-        mode: 5,
         result_code: i32::from(wake_backoff),
-        relation: rel.cast(),
         value: part_id,
         rows: key_lo.cast_mut().cast(),
-        ..StageRows::default()
+        ..StageRows::new(0, 5, rel)
     };
-    unsafe { r.flush(err) }
+    unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_l0h_vis_xid_status_try(
     vis: *const CHrefVis,
@@ -367,7 +363,7 @@ pub unsafe fn sift_r3_l0h_vis_xid_status_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut r = StageRows {
         oid: xid,
-        ..StageRows::new(4, 1, vis.cast_mut().cast())
+        ..StageRows::new(4, 1, vis)
     };
     unsafe { r.append_result()? };
     *out = r.result_code;
@@ -380,7 +376,7 @@ pub unsafe fn sift_r3_l0h_vis_pend_del_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut r = StageRows {
         rows: href.cast_mut().cast(),
-        ..StageRows::new(4, 2, vis.cast_mut().cast())
+        ..StageRows::new(4, 2, vis)
     };
     unsafe { r.append_result()? };
     *out = r.result_code != 0;
@@ -394,7 +390,7 @@ pub unsafe fn sift_r3_l0h_heap_fetch_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut r = StageRows {
         rows: href.cast_mut().cast(),
-        ..StageRows::new(4, 3, heap.cast_mut().cast())
+        ..StageRows::new(4, 3, heap)
     };
     r.page = out.cast();
     unsafe { r.append_result()? };
@@ -411,7 +407,7 @@ pub unsafe fn sift_r3_l0h_heap_hit_try(
         rows: href.cast_mut().cast(),
         oid: xmin,
         block: cmin,
-        ..StageRows::new(4, 4, heap.cast_mut().cast())
+        ..StageRows::new(4, 4, heap)
     };
     unsafe { r.append_result() }
 }
@@ -436,7 +432,7 @@ pub unsafe fn sift_r3_l0h_io_alloc_try(
     io: *const CL0PageIO,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = StageRows::new(4, 6, io.cast_mut().cast());
+    let mut r = StageRows::new(4, 6, io);
     unsafe { r.append_result()? };
     unsafe { *out = r.oid };
     Ok(())
@@ -444,7 +440,7 @@ pub unsafe fn sift_r3_l0h_io_alloc_try(
 pub unsafe fn sift_r3_l0h_io_rec_begin_try(
     io: *const CL0PageIO,
 ) -> Result<(), sift_host::SiftError> {
-    let mut r = StageRows::new(4, 8, io.cast_mut().cast());
+    let mut r = StageRows::new(4, 8, io);
     unsafe { r.append_result() }
 }
 pub unsafe fn sift_r3_l0h_io_rec_page_try(
@@ -452,43 +448,34 @@ pub unsafe fn sift_r3_l0h_io_rec_page_try(
     blk: u32,
     ptype: u16,
     full: bool,
-    out: &mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = StageRows::new(4, 9, io.cast_mut().cast());
-    r.result_code = i32::from(full);
-    r.oid = blk;
-    r.block = u32::from(ptype);
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        *out = r.rows.cast();
-    }
-    st
+) -> Result<*mut c_char, sift_host::SiftError> {
+    let mut r = StageRows {
+        result_code: i32::from(full),
+        oid: blk,
+        block: u32::from(ptype),
+        ..StageRows::new(4, 9, io)
+    };
+    unsafe { r.append_result()? };
+    Ok(r.rows.cast())
 }
 pub unsafe fn sift_r3_l0h_io_rec_done_try(
     io: *const CL0PageIO,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = StageRows::new(4, 10, io.cast_mut().cast());
-    unsafe { r.append(err) }
+) -> Result<(), sift_host::SiftError> {
+    let mut r = StageRows::new(4, 10, io);
+    unsafe { r.append_result() }
 }
 pub unsafe fn sift_r3_l0h_io_rdlock_try(
     io: *const CL0PageIO,
     blk: u32,
     ptype: u16,
-    out: &mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const c_char, sift_host::SiftError> {
     let mut r = StageRows {
         oid: blk,
         block: u32::from(ptype),
-        ..StageRows::new(4, 12, io.cast_mut().cast())
+        ..StageRows::new(4, 12, io)
     };
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        *out = r.rows.cast();
-    }
-    st
+    unsafe { r.append_result()? };
+    Ok(r.rows.cast())
 }
 pub unsafe fn sift_r3_l0h_io_rdunlock(io: *const CL0PageIO, blk: u32) {
     let mut r = BuildRuntime {

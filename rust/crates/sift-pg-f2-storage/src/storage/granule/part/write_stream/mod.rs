@@ -51,10 +51,7 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
         if need <= w.gcap {
             return Ok(());
         }
-        let mut ncap = if w.gcap == 0 { 16 } else { w.gcap };
-        while ncap < need {
-            ncap *= 2;
-        }
+        let ncap = (need.max(w.gcap.max(16)) as u32).next_power_of_two() as i32;
         let mut eb = SiftErrBuf::default();
         let reserve =
             |buf: &mut CPartBuf, bytes: u64, eb: &mut SiftErrBuf| -> Result<(), SiftError> {
@@ -302,7 +299,7 @@ pub(crate) fn part_rows_writer_append_impl(
             sift_pg_base::pg::error::check_status(rc, &eb)?;
         }
         let mut from = 0;
-        while from < n {
+        while n > from {
             let cnt = rows_granule_len_impl(rows, from)?;
             let g = w.ng;
             let rc = crate::c::sift_host_check_interrupts(&mut eb);

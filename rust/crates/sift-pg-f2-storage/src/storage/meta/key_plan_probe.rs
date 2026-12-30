@@ -231,7 +231,7 @@ pub unsafe fn sift_key_plan_overlaps(
         };
         let (mut a, mut b) = (0u64, count);
         if !pl.lead.is_null() {
-            while a < b {
+            while a != b {
                 let m = a + (b - a) / 2;
                 let r = lead_range(pl, m, key_bytes);
                 if range_ends_before(&r, lo_s) {
@@ -246,7 +246,7 @@ pub unsafe fn sift_key_plan_overlaps(
             let r = lead_range(pl, a, key_bytes);
             !r.has_lo || r.lo[..kb] <= *hi_s
         } else {
-            while a < b {
+            while a != b {
                 let m = a + (b - a) / 2;
                 let r = plan_range(pl, m as usize);
                 if range_ends_before(r, lo_s) {

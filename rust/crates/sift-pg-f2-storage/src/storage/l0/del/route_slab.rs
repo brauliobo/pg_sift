@@ -8,14 +8,14 @@ use crate::f2::storage::l0::del::{
     SIFT_BOUND_BYTES, SIFT_BULK_DEL_MIN, SIFT_DEL_FINISH_TRIES, SIFT_L0_GRACE_PAGES,
     SIFT_PD_TID_SUCC, SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_FOLD_PAGES, SIFT_PEND_DEL_PLAIN,
     SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_MASK,
-    SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, sift_r3_del_bulk_try,
+    SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, del_manifest_find_entry, sift_r3_del_bulk_try,
     sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
     sift_r3_del_l0_slab_flush_at_try, sift_r3_del_maint_here_available,
     sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
-    sift_r3_del_manifest_find_entry_try, sift_r3_del_manifest_find_key_try,
-    sift_r3_del_next_forced_blocker_try, sift_r3_del_page_get_used, sift_r3_del_part_lock_held,
-    sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try,
-    sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
+    sift_r3_del_manifest_find_key_try, sift_r3_del_next_forced_blocker_try,
+    sift_r3_del_page_get_used, sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try,
+    sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid,
+    sift_r3_del_xid_in_progress,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
 use core::ffi::c_int;
@@ -63,7 +63,7 @@ fn chain_ready_impl(
     unsafe {
         let mut local_tv = CPartTailViewBuf([0; 264]);
         let tv = if tv_in.is_null() {
-            host_result!(sift_r3_del_part_tail_read_try(rel, e, &mut local_tv))?;
+            sift_r3_del_part_tail_read_try(rel, e, &mut local_tv)?;
             &local_tv
         } else {
             &*tv_in
@@ -145,9 +145,7 @@ fn find_entry(
     key_lo: *const u8,
     out: &mut CPartitionEntryBuf,
 ) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_del_manifest_find_entry_try(rel, part_id, key_lo, out, output, eb)
-    })
+    unsafe { del_manifest_find_entry(rel, part_id, key_lo, out) }
 }
 fn note_dead(rel: *mut HostRel, part_id: u64, key_lo: *const u8) -> Result<(), SiftError> {
     let mut e = CPartitionEntryBuf([0; 192]);
@@ -164,9 +162,8 @@ fn forced_fold_at(
 ) -> Result<bool, SiftError> {
     unsafe {
         *blocked_slab = INVALID_BLOCK_NUMBER;
-        let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
-            sift_r3_del_part_tail_read_try(rel, e, tv, eb)
-        })?;
+        let mut tv = CPartTailViewBuf([0; 264]);
+        sift_r3_del_part_tail_read_try(rel, e, &mut tv)?;
         let mut foldable = false;
         if tv.pd_head() != INVALID_BLOCK_NUMBER {
             let mut stamp = CChainStamp::default();
@@ -202,9 +199,8 @@ fn fills_last_page(
         if !find_entry(rel, part_id, key_lo, &mut e)? {
             return Ok(false);
         }
-        let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
-            sift_r3_del_part_tail_read_try(rel, &e, tv, eb)
-        })?;
+        let mut tv = CPartTailViewBuf([0; 264]);
+        sift_r3_del_part_tail_read_try(rel, &e, &mut tv)?;
         if tv.pd_head() == INVALID_BLOCK_NUMBER {
             return Ok(false);
         }
@@ -279,17 +275,15 @@ fn route_finish_impl(
                 &mut resolved,
             )?;
             sift_r3_del_gate_finish_try()?;
-            host_result!(sift_r3_del_next_forced_blocker_try(
+            more = sift_r3_del_next_forced_blocker_try(
                 rel,
                 &mut part_id,
                 cur_key.as_mut_ptr(),
                 &mut blocked_slab,
-                &mut more
-            ))?;
+            )?;
         }
-        let e = sift_pg_base::guard::host_out(CPartitionEntryBuf([0; 192]), |e, eb| {
-            sift_r3_del_manifest_find_key_try(rel, cur_key.as_ptr(), e, eb)
-        })?;
+        let mut e = CPartitionEntryBuf([0; 192]);
+        sift_r3_del_manifest_find_key_try(rel, cur_key.as_ptr(), &mut e)?;
         sift_r3_del_maint_note_parts_try(rel, &e)?;
         Ok(())
     }
@@ -495,9 +489,7 @@ pub unsafe fn sift_r3_del_route(
                 blocked_slab = blocked_forced_slab(rel, part_id, key_lo)?;
             }
         } else {
-            let pages = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, n, 0, output, eb)
-            })?;
+            let pages = sift_r3_del_pd_append_try(rel, part_id, key_lo, recs, n, 0)?;
             let forced = pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES;
             let watchdog = pages >= 2 * SIFT_PEND_DEL_FOLD_PAGES;
             if maint && pages < SIFT_PEND_DEL_FOLD_PAGES {

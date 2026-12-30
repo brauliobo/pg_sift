@@ -264,14 +264,10 @@ fn dir_write(
     floor: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         sift_r3_l0h_io_rec_begin_try(io)?;
-        let pg = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
-            sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true, out, err)
-        })?;
+        let pg = sift_r3_l0h_io_rec_page_try(io, blk, SIFT_PT_L0_SLAB, true)?;
         dir_format(pg, d, floor);
-        let rc = sift_r3_l0h_io_rec_done_try(io, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_l0h_io_rec_done_try(io)?;
         Ok(())
     }
 }
@@ -283,44 +279,30 @@ fn alloc_shards(
     href: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let dp = core::ptr::from_mut(d).cast::<u8>();
         for s in from..nshards {
             sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s])?;
             dp.add(56 + s * 2).cast::<u16>().write_unaligned(1); // slab_pages[s]
         }
-        let mut i = from;
-        while i < nshards {
+        for i in (from..nshards).step_by(SIFT_L0_REC_PAGES) {
             sift_r3_l0h_io_rec_begin_try(io)?;
             let end = (i + SIFT_L0_REC_PAGES).min(nshards);
             for j in i..end {
-                let mut pg = ptr::null_mut();
-                let rc = sift_r3_l0h_io_rec_page_try(
-                    io,
-                    d.slab_tail[j],
-                    SIFT_PT_L0_SLAB,
-                    true,
-                    &mut pg,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                let pg = sift_r3_l0h_io_rec_page_try(io, d.slab_tail[j], SIFT_PT_L0_SLAB, true)?;
                 if href {
                     sift_l0_href_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
                 } else {
                     slab_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
                 }
             }
-            let rc = sift_r3_l0h_io_rec_done_try(io, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
-            i += SIFT_L0_REC_PAGES;
+            sift_r3_l0h_io_rec_done_try(io)?;
         }
         Ok(())
     }
 }
 fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, SiftError> {
     unsafe {
-        let mut pg = ptr::null();
-        sift_pg_base::host_result!(sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg))?;
+        let pg = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB)?;
         let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
         let d = ptr::read_unaligned(sl.add(1).cast::<CL0ShardDirData>());
         sift_r3_l0h_io_rdunlock(io, blk);
@@ -420,13 +402,13 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
         if lower < first || lower > 8192 {
             return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));
         }
-        let mut off = first;
-        let _eb = SiftErrBuf::default();
-        while off < lower {
-            if lower - off < SIFT_L0_COMPACT_HDR {
+        let mut rem =
+            sift_pg_base::guard::opt_slice(pg.cast::<u8>().add(first), lower.saturating_sub(first));
+        while !rem.is_empty() {
+            if rem.len() < SIFT_L0_COMPACT_HDR {
                 return Err(corrupt_err("sift: truncated L0 batch header"));
             }
-            let rec = pg.cast::<u8>().add(off);
+            let rec = rem.as_ptr();
             let bytes = (rec.add(4).cast::<u32>().read_unaligned()) as usize;
             let flags = rec.add(2).cast::<u16>().read_unaligned();
             let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
@@ -434,7 +416,7 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
             } else {
                 96
             };
-            if bytes <= hdr || !bytes.is_multiple_of(8) || bytes > lower - off {
+            if bytes <= hdr || !bytes.is_multiple_of(8) || bytes > rem.len() {
                 return Err(corrupt_err(format!(
                     "sift: an L0 batch record of {bytes} bytes is not one (its header takes {hdr}, and a record is a multiple of 8 bytes)"
                 )));
@@ -445,7 +427,7 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
             if visit_stop(v)? {
                 return Ok(false);
             }
-            off += bytes;
+            rem = &rem[bytes..];
         }
         Ok(true)
     }
@@ -458,15 +440,11 @@ fn scan_slab_chain(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut walked, mut blk) = (0u32, tail);
-        let mut eb = SiftErrBuf::default();
         while blk != INVALID_BLOCK_NUMBER {
             let pg = if !first_pg.is_null() && walked == 0 {
                 first_pg
             } else {
-                let mut p = ptr::null();
-                let rc = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut p, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
-                p
+                sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB)?
             };
             let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
             let (flags, prev) = ((*sl).flags, (*sl).link_blk);
@@ -519,9 +497,7 @@ fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<
     unsafe {
         let (mut walked, mut blk) = (0u32, tail);
         while blk != INVALID_BLOCK_NUMBER {
-            let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL, output, eb)
-            })?;
+            let pg = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_PEND_DEL)?;
             let (pd, nrecs, prev) = {
                 let pd = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
                 (

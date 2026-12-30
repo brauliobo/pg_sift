@@ -280,7 +280,7 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
         }
         let cx = sift_r3_mcxt_current();
         let mut from = 0usize;
-        while from < nu {
+        while nu > from {
             let g0 = *granules.add(from);
             let first_sz = maxalign_u64(gd_data_len(dir.add(g0 as usize)) as u64) as usize;
             if first_sz > GRANULE_BATCH_BYTES {
@@ -309,20 +309,21 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
             } else {
                 let (mut total, mut to) = (0usize, from);
                 let mut prefixes = Vec::with_capacity(nu - from);
-                while to < nu {
-                    let g = *granules.add(to);
+                for idx in from..nu {
+                    let g = *granules.add(idx);
                     let sz = maxalign_u64(gd_data_len(dir.add(g as usize)) as u64) as usize;
-                    if (to > from && total + sz > GRANULE_BATCH_BYTES) || sz > GRANULE_BATCH_BYTES {
+                    if (idx > from && total + sz > GRANULE_BATCH_BYTES) || sz > GRANULE_BATCH_BYTES
+                    {
                         break;
                     }
-                    let b = &*batch.add(to);
+                    let b = &*batch.add(idx);
                     prefixes.push(CByteRange {
                         off: b.base,
                         len: b.prefix_len,
                         dst_off: total as u32,
                     });
                     total += sz;
-                    to += 1;
+                    to = idx + 1;
                 }
                 let records = scope_alloc(total.max(1), false)?.cast::<c_char>();
                 host_result!(sift_r3_gp_part_read_ranges_try(

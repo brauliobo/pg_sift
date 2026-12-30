@@ -369,8 +369,8 @@ fn wide_read_one(
             continue;
         }
         let cs = unsafe { wp.chunks.add(gi.chunk_base as usize) };
-        let mut ci = first_chunk(cs, gi.nchunks_stored, rel_lo);
-        while ci < gi.nchunks_stored {
+        let start = first_chunk(cs, gi.nchunks_stored, rel_lo);
+        for ci in start..gi.nchunks_stored {
             let c = unsafe { &*cs.add(ci as usize) };
             if c.virt_off >= rel_hi {
                 break;
@@ -388,7 +388,6 @@ fn wide_read_one(
                     cache_put,
                 )?;
             }
-            ci += 1;
         }
     }
     Ok(())

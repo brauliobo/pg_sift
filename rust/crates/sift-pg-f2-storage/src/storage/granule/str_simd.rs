@@ -357,10 +357,10 @@ fn fsst_live(
                 let mut bits = *live.add(w);
                 while bits != 0 {
                     let k = ((w as u32) << 6) + bits.trailing_zeros();
-                    while next <= k {
-                        *outoff.add(next as usize) = at as u32;
-                        next += 1;
+                    for idx in next..=k {
+                        *outoff.add(idx as usize) = at as u32;
                     }
+                    next = k + 1;
                     let mut decoded = [0u32; 2];
                     let ok = sift_fsst_decode_strs(
                         f.t.cast(),
@@ -381,9 +381,8 @@ fn fsst_live(
                     bits &= bits - 1;
                 }
             }
-            while next <= nn {
-                *outoff.add(next as usize) = at as u32;
-                next += 1;
+            for idx in next..=nn {
+                *outoff.add(idx as usize) = at as u32;
             }
             Ok(())
         })();

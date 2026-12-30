@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         let mut old_root_ext: Vec<CExtent> = Vec::new();
         let mut new_root_ext: Vec<CExtent> = Vec::new();
         let mut new_raw: *mut u8 = ptr::null_mut();
-        let (mut new_raw_len, mut eb) = (0u64, SiftErrBuf::default());
+        let mut new_raw_len = 0u64;
         {
             let _vac = VacReadGuard::begin(rel)?;
             let mut meta_buf = [0u8; 512];
@@ -423,9 +423,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         }
         if !moved {
             if nto > 0 {
-                let st =
-                    sift_f2d_fsm_release_try(rel, opt_slice(to, nto.max(0) as usize), nto, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_f2d_fsm_release_try(rel, opt_slice(to, nto.max(0) as usize), nto)?;
             }
             return Ok(());
         }
@@ -476,7 +474,6 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                     rel,
                     opt_slice(mv.made, mv.nmade.max(0) as usize),
                     mv.nmade,
-                    &mut eb,
                 );
             }
             if !new_root_ext.is_empty() {
@@ -487,7 +484,6 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                         (new_root_ext.len() as c_int).max(0) as usize,
                     ),
                     new_root_ext.len() as c_int,
-                    &mut eb,
                 );
             }
             free_raw_opt(new_raw);

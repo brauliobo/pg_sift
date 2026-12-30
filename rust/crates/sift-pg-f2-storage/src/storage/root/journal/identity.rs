@@ -7,7 +7,6 @@ use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::common::{pg_rs_call_out, unsupported_err};
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::key_journal::identity::{
@@ -64,7 +63,6 @@ pub unsafe fn resolve_identity(
 ) -> Result<CJournalIdentity, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(12, 1);
-        let mut eb = SiftErrBuf::default();
         let explicit_att = sift_jrnl_explicit(index);
         let bound_att = if inspect_header {
             peek_bound_att(index)?
@@ -106,16 +104,7 @@ pub unsafe fn resolve_identity(
                 });
             }
         }
-        let (mut atts_ptr, mut oids_ptr) = (ptr::null_mut(), ptr::null_mut());
-        let mut nc: c_int = 0;
-        let st = sift_f2s3_jrnl_sole_unique_cands_try(
-            heap,
-            &mut atts_ptr,
-            &mut oids_ptr,
-            &mut nc,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let (atts_ptr, oids_ptr, nc) = sift_f2s3_jrnl_sole_unique_cands_try(heap)?;
         let len = usize::try_from(nc).unwrap_or(0);
         let pairs: Vec<(i16, u32)> = opt_slice(atts_ptr, len)
             .iter()

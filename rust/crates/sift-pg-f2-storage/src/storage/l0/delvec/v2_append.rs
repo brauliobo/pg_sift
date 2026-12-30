@@ -20,7 +20,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 fn read_cov_pages(
     rel: *mut HostRel,
     first_blk: u32,
@@ -30,22 +29,17 @@ fn read_cov_pages(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_r3_dv_phase_visit(0);
-        let (mut copied, mut page_no) = (0usize, 0u32);
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        while copied < need_bytes {
+        for (page_no, chunk) in dst[..need_bytes].chunks_mut(SIFT_PAGE_PAYLOAD).enumerate() {
             let blk = (first_blk as u64 + page_no as u64) as u32;
-            let used = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr(), output, eb)
-            })?;
-            let take = (need_bytes - copied).min(SIFT_PAGE_PAYLOAD);
+            let used = sift_r3_dv_read_page_try(rel, blk, dv_gen, page_buf.as_mut_ptr())?;
+            let take = chunk.len();
             if (used as usize) < take {
                 return Err(corrupt_err(format!(
                     "Block {blk}: truncated v2 deletion vector coverage page."
                 )));
             }
-            dst[copied..copied + take].copy_from_slice(&page_buf[..take]);
-            copied += take;
-            page_no += 1;
+            chunk.copy_from_slice(&page_buf[..take]);
         }
         Ok(())
     }
@@ -70,9 +64,7 @@ fn dv_read_coverage_impl(
             return Ok(false);
         }
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let mut used = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page_buf.as_mut_ptr(), output, eb)
-        })?;
+        let mut used = sift_r3_dv_read_page_try(rel, dv_blk, dv_gen, page_buf.as_mut_ptr())?;
         let hsz = core::mem::size_of::<CDvHeaderData>();
         let csz = core::mem::size_of::<CDvCoverage>();
         let hcopy = ptr::read_unaligned(page_buf.as_ptr().cast::<CDvHeaderData>());
@@ -94,13 +86,7 @@ fn dv_read_coverage_impl(
             }
             let first_ext = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CExtent>());
             data_blk = first_ext.start;
-            host_result!(sift_r3_dv_read_page_try(
-                rel,
-                data_blk,
-                dv_gen,
-                page_buf.as_mut_ptr(),
-                &mut used
-            ))?;
+            used = sift_r3_dv_read_page_try(rel, data_blk, dv_gen, page_buf.as_mut_ptr())?;
         }
         let expect_nwords = (hcopy.ngranules as u64).div_ceil(64);
         let need_bytes = (hsz as u64) + (csz as u64) + expect_nwords * 8;
@@ -229,20 +215,19 @@ fn encode_chunks(
     let mut rows = [0u16; SIFT_DV_DELTA_MAX_MARKS];
     let mut granule = u32::MAX;
     let mut from = 0usize;
-    while from < marks.len() {
+    while from != marks.len() {
         let m = marks[from];
         if m.granule != granule {
             granule = m.granule;
             seen.fill(0);
         }
         let mut count = 0usize;
-        while from < marks.len()
-            && count < SIFT_DV_DELTA_MAX_MARKS
-            && marks[from].granule == m.granule
-            && marks[from].xmax == m.xmax
-            && marks[from].cmax == m.cmax
+        for mk in marks[from..]
+            .iter()
+            .take(SIFT_DV_DELTA_MAX_MARKS)
+            .take_while(|mk| mk.granule == m.granule && mk.xmax == m.xmax && mk.cmax == m.cmax)
         {
-            let row = marks[from].row as usize;
+            let row = mk.row as usize;
             from += 1;
             let bit = 1u8 << (row & 7);
             if (seen[row >> 3] & bit) != 0 {

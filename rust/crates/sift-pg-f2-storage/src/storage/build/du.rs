@@ -32,6 +32,32 @@ pub struct DeleteMetadata {
 }
 const _: () = assert!(size_of::<DeleteMetadata>() == 192);
 impl DeleteMetadata {
+    pub(crate) unsafe fn run_op(op: u32, kind: i32) -> Self {
+        let mut r = Self {
+            kind,
+            ..Default::default()
+        };
+        unsafe { r.inspect(op) };
+        r
+    }
+    pub(crate) unsafe fn run<T>(op: u32, kind: i32, relation: *const T) -> Self {
+        let mut r = Self {
+            kind,
+            relation: relation.cast_mut().cast(),
+            ..Default::default()
+        };
+        unsafe { r.inspect(op) };
+        r
+    }
+    pub(crate) unsafe fn run_oid(op: u32, kind: i32, oid: u32) -> Self {
+        let mut r = Self {
+            kind,
+            oid,
+            ..Default::default()
+        };
+        unsafe { r.inspect(op) };
+        r
+    }
     pub unsafe fn inspect(&mut self, op: u32) {
         let sift = match op {
             1 => matches!(self.kind, 4 | 5),
@@ -72,6 +98,21 @@ pub struct WriteDeletes {
 }
 const _: () = assert!(size_of::<WriteDeletes>() == 192);
 impl WriteDeletes {
+    pub(crate) fn op(kind: i32, mode: i32) -> Self {
+        Self {
+            kind,
+            mode,
+            ..Default::default()
+        }
+    }
+    pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            relation: relation.cast_mut().cast(),
+            ..Default::default()
+        }
+    }
     pub(crate) unsafe fn granule_directory(
         rel: *mut HostRel,
         part: *mut sift_abi::handles::SiftPart,
@@ -130,6 +171,14 @@ pub struct UniqueIndex {
 }
 const _: () = assert!(size_of::<UniqueIndex>() == 192);
 impl UniqueIndex {
+    pub(crate) fn new<T>(kind: i32, mode: i32, index: *const T) -> Self {
+        Self {
+            kind,
+            mode,
+            index: index.cast_mut().cast(),
+            ..Default::default()
+        }
+    }
     pub unsafe fn probe(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_du_op_uniq(10, self, err) }
     }

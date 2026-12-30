@@ -183,7 +183,7 @@ pub(crate) unsafe fn pin_slot_detach(s: *mut CGbufPinSlot) {
 unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
     let mut r = StorageMetadata {
         result_code: kind,
-        ..StorageMetadata::new(10, i32::from(is_gbuf), obj.cast())
+        ..StorageMetadata::new(10, i32::from(is_gbuf), obj)
     };
     unsafe { r.inspect() };
 }
@@ -432,7 +432,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                 index: store.cast(),
                 predicate: d.cast_mut().cast(),
                 oid: part_id,
-                ..ColumnProjection::new(9, 0, rel.cast())
+                ..ColumnProjection::new(9, 0, rel)
             };
             vr.buffer_result()?;
             let part = vr.predicate.cast::<CSiftPart>();
@@ -453,7 +453,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                     partition: store.cast(),
                     data: part.cast(),
                     target: cx.cast(),
-                    ..PartitionTier::new(3, 0, rel.cast())
+                    ..PartitionTier::new(3, 0, rel)
                 };
                 cmr.partition_result()?;
                 (*pin).col_map = core::ptr::with_exposed_provenance_mut(cmr.value as usize);
@@ -599,7 +599,7 @@ pub unsafe fn sift_r3_gb_patch_try(
 ) -> Result<(), SiftError> {
     let mut r = ColumnProjection {
         index: gb.cast(),
-        ..ColumnProjection::new(1, phys, (patch as *mut u8).cast())
+        ..ColumnProjection::new(1, phys, patch as *mut u8)
     };
     unsafe { r.buffer_result() }
 }

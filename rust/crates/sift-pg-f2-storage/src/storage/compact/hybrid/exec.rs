@@ -549,18 +549,10 @@ pub unsafe fn sift_dicts_section(
                 if nd == 0 {
                     return Ok(());
                 }
-                let mut eb = SiftErrBuf::default();
                 let hdr = [(nd as u32).to_le_bytes(), 0u32.to_le_bytes()].concat();
-                let st = sift_f2d_part_buf_append_try(sec_out, hdr.as_ptr(), 8, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_f2d_part_buf_append_try(sec_out, hdr.as_ptr(), 8)?;
                 let dir_zeros = vec![0u8; nd * 24];
-                let st = sift_f2d_part_buf_append_try(
-                    sec_out,
-                    dir_zeros.as_ptr(),
-                    dir_zeros.len() as u64,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_f2d_part_buf_append_try(sec_out, dir_zeros.as_ptr(), dir_zeros.len() as u64)?;
                 let mut entries: Vec<[u8; 24]> = Vec::with_capacity(nd);
                 for c in 0..ncols {
                     if !ds[c].is_null() {
@@ -602,24 +594,16 @@ pub unsafe fn sift_dicts_section(
                         ent[8..16].copy_from_slice(&off.to_le_bytes());
                         ent[16..24].copy_from_slice(&u64::from(flen[c]).to_le_bytes());
                         entries.push(ent);
-                        let st = sift_f2d_part_buf_append_try(
+                        sift_f2d_part_buf_append_try(
                             sec_out,
                             fraw[c].cast::<u8>(),
                             u64::from(flen[c]),
-                            &mut eb,
-                        );
-                        sift_pg_base::pg::error::check_status(st, &eb)?;
+                        )?;
                         let cur_len = sec_out.len;
                         let pad = ((8 - (cur_len & 7)) & 7) as usize;
                         if pad > 0 {
                             let z = [0u8; 8];
-                            let st = sift_f2d_part_buf_append_try(
-                                sec_out,
-                                z.as_ptr(),
-                                pad as u64,
-                                &mut eb,
-                            );
-                            sift_pg_base::pg::error::check_status(st, &eb)?;
+                            sift_f2d_part_buf_append_try(sec_out, z.as_ptr(), pad as u64)?;
                         }
                     }
                 }

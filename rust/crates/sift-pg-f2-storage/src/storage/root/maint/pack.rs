@@ -224,7 +224,7 @@ unsafe fn pack_batch(
         let mut packed: c_int = 0;
         let res = (|| -> Result<(), SiftError> {
             let (mut b, mut at) = (0usize, 0usize);
-            while b < bins.len()
+            while bins.len() > b
                 && !crate::f2::storage::compact::runner::vac::maint_api::sift_maint_step_spent(
                     budget,
                 )

@@ -119,31 +119,36 @@ pub unsafe fn sift_f2d_part_key_marks_load_try(
     spec: *const CKeySpec,
     km_out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *km_out = ptr::null();
         let p = &mut *part;
         if p.key_marks_read {
             if !p.key_marks.is_null() {
                 *km_out = ptr::addr_of!((*p.key_marks.cast::<W5KeyMarksCache>()).km).cast();
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         p.key_marks_read = true;
         if sift_f2d_part_section(part, SEC_KEY_MARKS).is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let part_cx = sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(part.cast());
-        let (cache, len, blob, st) = {
+        let (cache, len, blob) = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
             let cache = pg_alloc(part_cx, core::mem::size_of::<W5KeyMarksCache>(), true)
                 .cast::<W5KeyMarksCache>();
             let (mut len, mut blob) = (0u64, ptr::null_mut());
-            let st = sift_f2d_part_read_sec_try(rel, part, SEC_KEY_MARKS, &mut len, &mut blob, err);
-            (cache, len, blob, st)
+            sift_pg_base::host_result!(sift_f2d_part_read_sec_try(
+                rel,
+                part,
+                SEC_KEY_MARKS,
+                &mut len,
+                &mut blob,
+            ))?;
+            (cache, len, blob)
         };
-        sift_pg_base::try_status!(st);
         if cache.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(sift_host::SiftError::oom("out of memory", ""));
         }
         (*cache).blob = blob;
         let emsg = sift_key_marks_open(
@@ -155,12 +160,12 @@ pub unsafe fn sift_f2d_part_key_marks_load_try(
         );
         if !emsg.is_null() {
             let s = CStr::from_ptr(emsg).to_str().unwrap_or("corrupt key marks");
-            return set_err_msg(err, SiftStatus::ErrCorruptIndex, &format!("{s}."));
+            return Err(sift_host::SiftError::corrupt_index(format!("{s}.")));
         }
         p.key_marks = cache.cast();
         *km_out = ptr::addr_of!((*cache).km).cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_col_stats_granule(
@@ -254,13 +259,8 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     from: c_int,
     to_in: c_int,
-    to_out: &mut c_int,
-    si_out: &mut *mut c_void,
-    wide_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<(c_int, *mut c_void)>, sift_host::SiftError> {
     unsafe {
-        *wide_out = false;
         let rbr = &*rb.cast::<CSiftRowBuf>();
         let ncols = rbr.ncols.max(0) as usize;
         let mut cols: Vec<CColIn> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)];
@@ -274,14 +274,11 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
             ptr::addr_of!(spec).cast(),
         );
         let mut room = 0;
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::part::sift_r3_rows_granule_len(
-                ptr::addr_of!(all).cast(),
-                from,
-                &mut room,
-            )
-        });
-        sift_pg_base::try_status!(st);
+        crate::f2::storage::granule::part::sift_r3_rows_granule_len(
+            ptr::addr_of!(all).cast(),
+            from,
+            &mut room,
+        )?;
         let to = to_in.min(from + room);
         let all_cols = all.cols;
         for c in 0..ncols {
@@ -300,30 +297,18 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
         gi.tid = rbr.tid.add(from as usize);
         gi.cols = gcols.as_ptr();
         let mut wide = false;
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::put::sift_rs_granule_has_wide_str(&gi, &mut wide)
-        });
-        sift_pg_base::try_status!(st);
+        crate::f2::storage::granule::put::sift_rs_granule_has_wide_str(&gi, &mut wide)?;
         if wide {
-            *wide_out = true;
-            return SiftStatus::Ok;
+            return Ok(None);
         }
         let zeros = [0u8; SIFT_L0_BATCH_HDR_SIZE];
-        let mut s = ptr::null_mut();
-        let st = sift_f2d_make_strinfo_bytes_try(
-            zeros.as_ptr(),
-            SIFT_L0_BATCH_HDR_SIZE as c_int,
-            &mut s,
-            err,
-        );
-        sift_pg_base::try_status!(st);
+        let s = sift_f2d_make_strinfo_bytes_try(zeros.as_ptr(), SIFT_L0_BATCH_HDR_SIZE as c_int)?;
         let mut gdesc = CGranuleDesc::default();
-        sift_pg_base::try_status!(crate::f2::storage::granule::put::sift_rs_granule_encode(
+        sift_pg_base::host_result!(crate::f2::storage::granule::put::sift_rs_granule_encode(
             s.cast::<CStringInfoData>(),
             &gi,
             &mut gdesc,
-            err,
-        ));
+        ))?;
         let mut lo = *rbr.keys.add(from as usize);
         let mut hi = lo;
         for r in (from + 1)..to {
@@ -343,9 +328,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
         h.cmin = *rbr.cmin.add(from as usize);
         h.key_lo = lo;
         h.key_hi = hi;
-        *to_out = to;
-        *si_out = s;
-        SiftStatus::Ok
+        Ok(Some((to, s)))
     }
 }
 unsafe fn open_l0_granule_batch(
@@ -405,11 +388,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
                 nrows as c_int,
                 tids.as_mut_ptr(),
             )?;
-            let mut r = 0usize;
-            while r < nrows as usize && tids[r] != tid {
-                r += 1;
-            }
-            if r < nrows as usize {
+            if let Some(r) = tids[..nrows as usize].iter().position(|&t| t == tid) {
                 let mut vers = vec![CRowVer { xmin: 0, cmin: 0 }; r + 1];
                 vers[r] = CRowVer { xmin, cmin };
                 return crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add_granule_ex(
@@ -498,8 +477,7 @@ pub unsafe fn sift_f2d_l0_dir_release_try(
     io: *const CL0PageIO,
     anchor: u32,
     follow_draining: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let io_p = io.cast::<CL0PageIO>();
         let mut pages = W5RelPages {
@@ -512,22 +490,19 @@ pub unsafe fn sift_f2d_l0_dir_release_try(
             ctx: ptr::addr_of_mut!(pages).cast(),
             ..CL0ScanVisitor::default()
         };
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_scan(
-                io_p,
-                anchor,
-                &visitor,
-                follow_draining,
-            )
-        });
-        sift_pg_base::try_status!(st);
+        crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_scan(
+            io_p,
+            anchor,
+            &visitor,
+            follow_draining,
+        )?;
         if pages.n > 0 {
             let ior = &*io_p;
             if let Some(rel_fn) = ior.release {
                 rel_fn(ior.ctx, pages.blocks.as_ptr(), pages.n);
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 /* ---- Uniq bloom filter hooks ---- */
@@ -626,25 +601,21 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out_ptr = ptr::null_mut();
         if rel.is_null() || est_rows == 0 || est_rows > SIFT_UNIQ_FILTER_MAX_ROWS {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ver = 0u16;
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
-                rel, 0, &mut ver,
-            )
-        });
-        if st != SiftStatus::Ok || ver < SIFT_PARTHDR_VERSION_2_3 {
-            return st;
+        crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
+            rel, 0, &mut ver,
+        )?;
+        if ver < SIFT_PARTHDR_VERSION_2_3 {
+            return Ok(());
         }
         let mut info: CUniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut ok = false;
-        let st = sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast(), &mut ok, err);
-        if st != SiftStatus::Ok || !ok {
-            return st;
+        if !sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast())? {
+            return Ok(());
         }
         let nblocks = uniq_bloom_nblocks(est_rows as u32, SIFT_UNIQ_BLOOM_BPK);
         let max_keys = SIFT_UNIQ_FILTER_MAX_ROWS
@@ -654,18 +625,13 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
             + (nblocks as usize) * (SIFT_UNIQ_BLOOM_BLOCK_BYTES as usize);
         let buf = pg_alloc(cx, total_bytes, true);
         if buf.is_null() {
-            return SiftStatus::ErrOom;
+            return Err(sift_host::SiftError::oom("out of memory", ""));
         }
         let scratch = if info.need_scratch {
-            let s = crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create(
+            crate::f2::storage::l0::rowbuf::rb_ctx_create_res(
                 cx,
                 c"sift uniq filter scratch".as_ptr(),
-                err,
-            );
-            if s.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            s
+            )?
         } else {
             ptr::null_mut()
         };
@@ -683,8 +649,8 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
             words,
         }));
         *out_ptr = boxed.cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
     b: *mut UniqFilterBuild,
@@ -692,14 +658,14 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
     ncols: c_int,
     nrows: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let br = &mut *b.cast::<UniqFilterBuild>();
         if br.aborted {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if cols.is_null() {
             br.aborted = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let cols_p = cols.cast::<CColInFull>();
         for r in 0..nrows as usize {
@@ -741,15 +707,12 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
                 if nl {
                     has_null = true;
                 } else {
-                    let st = sift_f2d_uniq_filter_pg_hash_try(
+                    h64 = sift_f2d_uniq_filter_pg_hash_try(
                         br.info.pg_ctx.cast(),
                         k as c_int,
                         v.as_ptr().cast(),
                         br.scratch,
-                        &mut h64,
-                        err,
-                    );
-                    sift_pg_base::try_status!(st);
+                    )?;
                 }
                 let mix = h64
                     .wrapping_add(SIFT_FIB64)
@@ -776,8 +739,8 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
         if !br.scratch.is_null() {
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(br.scratch);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_f2d_uniq_filter_finish(
     b: *mut UniqFilterBuild,

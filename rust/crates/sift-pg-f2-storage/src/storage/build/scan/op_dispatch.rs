@@ -325,7 +325,11 @@ pub(super) unsafe fn sift_part_read_tstride(
 pub(crate) unsafe fn scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
     unsafe {
         if field == 11 || field == 12 {
-            let mut a = sift_pg_base::req!(CScanOp; s, u0: add);
+            let mut a = CScanOp {
+                s,
+                u0: add,
+                ..Default::default()
+            };
             super::types::sift_scan_pg_misc_cb_c(if field == 11 { 14 } else { 15 }, &mut a);
             return;
         }

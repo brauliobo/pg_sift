@@ -8,7 +8,7 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_XSTAT_NOT_SEEN: c_int = 2;
@@ -46,35 +46,31 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut buf = sift_abi::HostBuf::INVALID;
-            sift_pg_base::try_status!(crate::c::sift_host_buf_read(
-                rel,
-                tail,
-                sift_abi::SIFT_BUF_LOCK_SHARE,
-                &mut buf,
-                err,
-            ));
-            let st_exp = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+        let mut buf = sift_abi::HostBuf::INVALID;
+        sift_pg_base::host_result!(crate::c::sift_host_buf_read(
+            rel,
+            tail,
+            sift_abi::SIFT_BUF_LOCK_SHARE,
+            &mut buf,
+        ))?;
+        let res = sift_pg_base::host_result!(
+            crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
                 rel,
                 buf.page.cast(),
                 tail,
                 crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB,
                 0,
                 part_id as u32,
-                err,
-            );
-            if st_exp == SiftStatus::Ok {
-                {
-                    let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
-                    let hdr = sift_f2_l0::l0_wire::L0SlabPageHeader::decode(&page[24..])
-                        .unwrap_or_default();
-                    *out = hdr.chain_rows;
-                }
-            }
-            crate::c::sift_host_buf_release(&mut buf);
-            st_exp
-        })
+            )
+        );
+        if res.is_ok() {
+            let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
+            let hdr =
+                sift_f2_l0::l0_wire::L0SlabPageHeader::decode(&page[24..]).unwrap_or_default();
+            *out = hdr.chain_rows;
+        }
+        crate::c::sift_host_buf_release(&mut buf);
+        res
     }
 }
 pub use crate::f2::storage::l0::ops::pg::slab::{
@@ -301,7 +297,7 @@ pub unsafe fn sift_r3_l0_slab_is_href(
     blk: u32,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_r3_l0h_slab_is_href_try(rel, blk, out)) }?;
+    *out = unsafe { sift_r3_l0h_slab_is_href_try(rel, blk) }?;
     let _ = (SIFT_L0_DIR_HEAPREF, SIFT_L0_SLAB_HEAPREF);
     Ok(())
 }
@@ -359,13 +355,5 @@ pub unsafe fn sift_r3_l0_slab_request_flush_ex(
     key_lo: *const u8,
     wake_backoff: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_r3_l0h_request_flush_try(
-            rel,
-            part_id,
-            key_lo,
-            wake_backoff
-        ))
-    }?;
-    Ok(())
+    unsafe { sift_r3_l0h_request_flush_try(rel, part_id, key_lo, wake_backoff) }
 }

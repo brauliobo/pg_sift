@@ -112,7 +112,7 @@ fn bits_put(buf: &mut [u8], pos: &mut u64, mut v: u64, mut width: u32) {
 }
 fn bits_get(buf: &[u8], pos: &mut u64, width: u32) -> u64 {
     let (mut v, mut got) = (0u64, 0u32);
-    while got < width {
+    while got != width {
         let at = (*pos & 7) as u32;
         let take = (width - got).min(8 - at);
         let mask = ((1u32 << take) - 1) as u8;

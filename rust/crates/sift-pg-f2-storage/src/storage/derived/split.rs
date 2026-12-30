@@ -480,7 +480,7 @@ fn split_lineage_part(
         let mut any_carried = false;
         let mut dirty_start = u32::MAX;
         let (saved_carried, saved_dirty, mut g) = (out.ncarried, out.ndirty, 0u32);
-        while g < desc.ngranules {
+        while desc.ngranules > g {
             let gr = grans_ptr.add((g as usize) * SIZEOF_LGRAN);
             let rec = if split_lineage_dv_dirty(dirty_bits, cur_dv, g) {
                 ptr::null()
@@ -492,11 +492,11 @@ fn split_lineage_part(
                 let range = sift_r3_derived_payload_range(rec);
                 let max_sub = (range.logical_start + range.len - g).min(desc.ngranules - g);
                 let gr_src = gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read_unaligned();
-                while span < max_sub {
-                    if split_lineage_dv_dirty(dirty_bits, cur_dv, g + span) {
+                for s in 1..max_sub {
+                    if split_lineage_dv_dirty(dirty_bits, cur_dv, g + s) {
                         break;
                     }
-                    let gr_next = grans_ptr.add(((g + span) as usize) * SIZEOF_LGRAN);
+                    let gr_next = grans_ptr.add(((g + s) as usize) * SIZEOF_LGRAN);
                     if gr_next
                         .add(OFF_LGRAN_SRC_IDX)
                         .cast::<u32>()
@@ -505,11 +505,10 @@ fn split_lineage_part(
                     {
                         break;
                     }
-                    if split_lineage_clean_rec(&lin, gr_next, g + span, previous, att_bloom)? != rec
-                    {
+                    if split_lineage_clean_rec(&lin, gr_next, g + s, previous, att_bloom)? != rec {
                         break;
                     }
-                    span += 1;
+                    span = s + 1;
                 }
                 let mut kept = [0u8; SIZEOF_DERIVED_REC];
                 sift_pg_base::guard::copy_opt(rec, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
@@ -616,7 +615,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
             let saved_carried = out_ref.ncarried;
             let mut prefix_cov = 0u32;
             sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
-            while prefix_cov < start && has_next {
+            while start > prefix_cov && has_next {
                 let (pr, rec_ptr) = {
                     let ip = it.as_ptr();
                     (
@@ -771,16 +770,16 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                     let carry_unsettled =
                         unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
                     let mut g = seg_start;
-                    while g < end {
+                    while end > g {
                         let mut run_end = g;
                         if !sift_derived_range_has_dirty(dirty_bits, g, 1) {
                             let mut rows = 0u64;
-                            while run_end < end {
-                                if sift_derived_range_has_dirty(dirty_bits, run_end, 1) {
+                            for r in g..end {
+                                if sift_derived_range_has_dirty(dirty_bits, r, 1) {
                                     break;
                                 }
-                                rows += u64::from((*dir.add(run_end as usize)).nrows);
-                                run_end += 1;
+                                rows += u64::from((*dir.add(r as usize)).nrows);
+                                run_end = r + 1;
                             }
                             let mut kept = [0u8; SIZEOF_DERIVED_REC];
                             {
@@ -812,12 +811,10 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                             }
                             push_carried(out_ref, kept.as_ptr())?;
                         } else {
-                            while run_end < end {
-                                if !sift_derived_range_has_dirty(dirty_bits, run_end, 1) {
-                                    break;
-                                }
-                                run_end += 1;
-                            }
+                            run_end = g
+                                + (g..end)
+                                    .take_while(|&r| sift_derived_range_has_dirty(dirty_bits, r, 1))
+                                    .count() as u32;
                             push_dirty(
                                 out_ref,
                                 CPreaggDirtyRange {

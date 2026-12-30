@@ -228,7 +228,14 @@ pub(crate) unsafe fn sift_f2c_edit_init_online(
     key_sig: u32,
 ) {
     unsafe {
-        *edit = sift_pg_base::req!(CSiftManifestEdit; part_id, key_lo, drop_gens: gens, ndrop: ngens, key_sig);
+        *edit = CSiftManifestEdit {
+            part_id,
+            key_lo,
+            drop_gens: gens,
+            ndrop: ngens,
+            key_sig,
+            ..Default::default()
+        };
     }
 }
 pub(crate) unsafe fn sift_f2c_edit_set_publish(
@@ -256,7 +263,15 @@ pub(crate) unsafe fn sift_f2c_manifest_commit_scope(
     nrel: c_int,
 ) -> bool {
     let mut applied = false;
-    let mut ed = sift_pg_base::req!(CSiftManifestEdit; update_scopes: new_ref.cast(), nupdate_scopes: 1, expect_scopes: old_ref.cast(), scope_applied: &mut applied, release: rel_ext, nrelease: nrel);
+    let mut ed = CSiftManifestEdit {
+        update_scopes: new_ref.cast(),
+        nupdate_scopes: 1,
+        expect_scopes: old_ref.cast(),
+        scope_applied: &mut applied,
+        release: rel_ext,
+        nrelease: nrel,
+        ..Default::default()
+    };
     unsafe {
         let _ = crate::f2::manifest::mf::rt_write::sift_manifest_commit_directory(rel, &mut ed);
     }

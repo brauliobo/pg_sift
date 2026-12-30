@@ -364,8 +364,7 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
         let nc = usize::from(sr.ncols);
         let nr = nrows.max(0) as usize;
         let gcols_p = gcols.cast::<CColIn>();
-        let mut f0 = 0usize;
-        while f0 < nr {
+        for f0 in (0..nr).step_by(SIFT_KEY_SUBGRAN_ROWS as usize) {
             let f1 = (f0 + SIFT_KEY_SUBGRAN_ROWS as usize).min(nr);
             let mut sfirst = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
             let mut slast = [CKeyVal::default(); SIFT_KEY_COLS_MAX];
@@ -404,7 +403,6 @@ pub unsafe fn sift_f2_marks_add_granule_sub(
                 tmin,
                 tmax,
             );
-            f0 += SIFT_KEY_SUBGRAN_ROWS as usize;
         }
     }
 }

@@ -32,9 +32,7 @@ unsafe fn tuple_map_hash(
 ) -> Result<(i64, bool), SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(18, 1);
-        let (mut h, mut has) = (0i64, false);
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_jrnl_tuple_map_hash_try(
+        sift_f2s3_jrnl_tuple_map_hash_try(
             heap,
             ptr::null_mut(),
             tup,
@@ -42,12 +40,7 @@ unsafe fn tuple_map_hash(
             ptr::null(),
             spec,
             ptr::null_mut(),
-            &mut h,
-            &mut has,
-            &mut eb,
-        );
-        check_eb(st, &eb)?;
-        Ok((h, has))
+        )
     }
 }
 unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
@@ -70,9 +63,7 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
         let mut k0 = [0i16; 64];
         let mut k1 = [0i16; 64];
         let mut sig = [0u32; 64];
-        let mut n_raw: c_int = 0;
-        let mut ovf_raw = false;
-        let st = sift_f2s3_jrnl_discover_specs_try(
+        let (n_raw, ovf_raw) = sift_f2s3_jrnl_discover_specs_try(
             heap,
             index_oid,
             lk.as_mut_ptr(),
@@ -80,11 +71,7 @@ unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, Si
             k1.as_mut_ptr(),
             sig.as_mut_ptr(),
             64,
-            &mut n_raw,
-            &mut ovf_raw,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        )?;
         let mut set = MapSpecSet {
             specs: [JournalMapSpec::default(); MAP_SPECS_MAX],
             n: 0,
@@ -343,11 +330,9 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                     let mut all_ok = true;
                     for i in 0..set.n {
                         let spec = &set.specs[i];
-                        let mut h = 0i64;
                         let mut covered = false;
-                        let mut has_map = false;
                         sift_f2s3_jrnl_visit(18, 1);
-                        let st = sift_f2s3_jrnl_tuple_map_hash_try(
+                        let (mut h, mut has_map) = sift_f2s3_jrnl_tuple_map_hash_try(
                             heap,
                             index,
                             ptr::null_mut(),
@@ -355,14 +340,10 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                             isnull,
                             spec,
                             &mut covered,
-                            &mut h,
-                            &mut has_map,
-                            &mut ceb,
-                        );
-                        sift_pg_base::pg::error::check_status(st, &ceb)?;
+                        )?;
                         if !covered {
                             if !fetched {
-                                let st = sift_f2s3_jrnl_heap_fetch_map_try(
+                                fetch_ok = sift_f2s3_jrnl_heap_fetch_map_try(
                                     heap,
                                     heap_tid.cast(),
                                     set.specs.as_ptr(),
@@ -370,10 +351,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                                     i as c_int,
                                     fetched_has.as_mut_ptr(),
                                     fetched_h.as_mut_ptr(),
-                                    &mut fetch_ok,
-                                    &mut ceb,
-                                );
-                                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                                )?;
                                 fetched = true;
                             }
                             if !fetch_ok {

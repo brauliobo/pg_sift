@@ -107,13 +107,7 @@ pub unsafe fn sift_rs_part_release_preferred(
         }
     });
     if let Some((ptr_ext, n)) = held {
-        unsafe {
-            sift_pg_base::host_result!(sift_f2d_fsm_release_try(
-                rel,
-                opt_slice(ptr_ext, n.max(0) as usize),
-                n
-            ))
-        }?;
+        unsafe { sift_f2d_fsm_release_try(rel, opt_slice(ptr_ext, n.max(0) as usize), n) }?;
     }
     Ok(())
 }

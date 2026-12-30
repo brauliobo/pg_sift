@@ -202,7 +202,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             let mut pr = ColumnProjection {
                 index: index.cast(),
                 predicate: pred.cast(),
-                ..ColumnProjection::new(6, 3, heap.cast())
+                ..ColumnProjection::new(6, 3, heap)
             };
             pr.project_result()?;
             let mut remap: *mut c_void = ptr::null_mut();
@@ -213,7 +213,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 let mut rmr = PartitionTier {
                     partition: base.store.cast(),
                     data: opart.cast(),
-                    ..PartitionTier::new(2, 0, base.rel.cast())
+                    ..PartitionTier::new(2, 0, base.rel)
                 };
                 rmr.partition_result()?;
                 remap = core::ptr::with_exposed_provenance_mut(rmr.value as usize);
@@ -313,11 +313,12 @@ pub unsafe fn sift_r3_pa_eval_row_try(
                 *where_exc_out = false;
                 (*build_ptr.cast::<SiftDerivedBuildPrefix>()).base_rows_rescanned += 1;
             }
-            let mut pr = sift_pg_base::req!(ColumnProjection; kind: 6, mode: 4);
-            pr.count = row;
-            pr.relation = pred.cast();
-            pr.index = base.cast_mut().cast();
-            pr.predicate = rb_ptr.cast_mut();
+            let mut pr = ColumnProjection {
+                count: row,
+                index: base.cast_mut().cast(),
+                predicate: rb_ptr.cast_mut(),
+                ..ColumnProjection::new(6, 4, pred)
+            };
             pr.project_result()?;
             let pass = pr.result_code != 0;
             *pass_out = pass;
@@ -415,7 +416,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
                 rec.link.src_gen = part.part_gen;
             }
             sift_derived_append(build_ptr, &rec);
-            let mut er = ColumnProjection::new(6, 5, pred.cast());
+            let mut er = ColumnProjection::new(6, 5, pred);
             er.project_result()?;
             {
                 sift_host_free(pred);
@@ -543,7 +544,7 @@ pub unsafe fn sift_r3_proj_seek_try(
             }
             let cap = sift_key_span_capacity(plan.cast(), ng);
             if read.marks.base.is_null() {
-                let mut cr = StorageAccess::new(2, 4, read_ptr.cast());
+                let mut cr = StorageAccess::new(2, 4, read_ptr);
                 cr.access_result()?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cr.result.cast());
                 let mut len: u64 = 0;

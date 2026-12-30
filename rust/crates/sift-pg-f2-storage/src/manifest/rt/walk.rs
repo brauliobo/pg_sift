@@ -366,23 +366,13 @@ fn walk_slab(
             );
         }
         let w_ptr = core::ptr::from_mut(w).cast();
-        let (is_dir, bad, wext, wn) = sift_pg_base::guard::host_out(
-            (false, false, ptr::null_mut(), 0i32),
-            |(is_dir, bad, wext, wn), eb| {
-                sift_f2r_pg_walk_slab_try(
-                    w.rel,
-                    w.open_cx,
-                    e.part_id,
-                    l0_head,
-                    w_ptr,
-                    on_slab_page_cb,
-                    is_dir,
-                    bad,
-                    wext,
-                    wn,
-                    eb,
-                )
-            },
+        let (is_dir, bad, wext, wn) = sift_f2r_pg_walk_slab_try(
+            w.rel,
+            w.open_cx,
+            e.part_id,
+            l0_head,
+            w_ptr,
+            on_slab_page_cb,
         )?;
         if bad {
             free_opt(wext);

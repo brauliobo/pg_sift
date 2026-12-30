@@ -513,8 +513,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             Ok(())
         };
         let ntids_u = ntids.max(0) as usize;
-        let mut w0 = 0usize;
-        while w0 < ntids_u {
+        for w0 in (0..ntids_u).step_by(SIFT_SPARSE_HASH_BATCH) {
             let wn = (ntids_u - w0).min(SIFT_SPARSE_HASH_BATCH);
             let mut cands: Vec<(u32, u64, u16)> = Vec::with_capacity(wn);
             for i in 0..wn {
@@ -534,12 +533,9 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             let mut uc_span: Vec<(usize, usize)> = Vec::with_capacity(wn);
             let mut branges: Vec<CSiftByteRange> = Vec::with_capacity(wn);
             let mut i = 0usize;
-            while i < wn {
-                let b = cands[i].0;
-                let mut end = i + 1;
-                while end < wn && cands[end].0 == b {
-                    end += 1;
-                }
+            for grp in cands.chunk_by(|a, b| a.0 == b.0) {
+                let end = i + grp.len();
+                let b = grp[0].0;
                 let nu = uc_span.len();
                 uc_span.push((i, end));
                 branges.push(CSiftByteRange {
@@ -563,12 +559,12 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             }
             let mut vfy: Vec<(u32, u32, u64)> = Vec::new();
             let mut u0 = 0usize;
-            while u0 < nu {
+            while u0 != nu {
                 let mut u1 = u0;
                 let (mut nnon, mut total_slot_bytes) = (0usize, 0usize);
-                while u1 < nu {
-                    let s0 = spans[2 * u1];
-                    let s1 = spans[2 * u1 + 1];
+                for u in u0..nu {
+                    let s0 = spans[2 * u];
+                    let s1 = spans[2 * u + 1];
                     if s0 > s1 || u64::from(s1) > nrows {
                         return Err(corrupt_err(
                             "sift: an address hash directory has a bucket past its entries",
@@ -582,7 +578,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     if s1 > s0 {
                         nnon += 1;
                     }
-                    u1 += 1;
+                    u1 = u + 1;
                 }
                 if nnon == 0 {
                     u0 = u1;
@@ -661,13 +657,8 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             }
             if !vfy.is_empty() {
                 vfy.sort_unstable();
-                let mut g0 = 0usize;
-                while g0 < vfy.len() {
-                    let g = vfy[g0].0;
-                    let mut g1 = g0 + 1;
-                    while g1 < vfy.len() && vfy[g1].0 == g {
-                        g1 += 1;
-                    }
+                for grp in vfy.chunk_by(|a, b| a.0 == b.0) {
+                    let g = grp[0].0;
                     let gtids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                         crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
                             rel,
@@ -679,12 +670,12 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                         )
                     })?;
                     let mut rec_err: Option<SiftError> = None;
-                    for j in g0..g1 {
-                        if j > g0 && vfy[j].2 == vfy[j - 1].2 && vfy[j].1 == vfy[j - 1].1 {
+                    for (j, &(_, row, tid)) in grp.iter().enumerate() {
+                        if j > 0 && tid == grp[j - 1].2 && row == grp[j - 1].1 {
                             continue;
                         }
-                        if *gtids.add(vfy[j].1 as usize) == vfy[j].2 {
-                            if let Err(e) = sift_r3_vac_record_tid_try(record, arg, vfy[j].2) {
+                        if *gtids.add(row as usize) == tid {
+                            if let Err(e) = sift_r3_vac_record_tid_try(record, arg, tid) {
                                 rec_err = Some(e);
                                 break;
                             }
@@ -694,10 +685,8 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                     if let Some(e) = rec_err {
                         return Err(e);
                     }
-                    g0 = g1;
                 }
             }
-            w0 += SIFT_SPARSE_HASH_BATCH;
         }
         Ok(())
     }

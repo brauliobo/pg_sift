@@ -18,7 +18,6 @@ use crate::f2::storage::build::core::build::{
 };
 use crate::f2::storage::build::core::par::sift_r3_f2_build_workers;
 use crate::f2::storage::build::core::{CBuildPtr, CManifestEdit};
-use crate::f2::storage::build::du::res_to_status;
 use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_gbuf_forget;
@@ -34,9 +33,9 @@ use crate::host::sift_derived_list_prepare;
 pub use crate::storage::build::core::pg::stream::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 /* ---- `build_ffi/build/mod.rs` hooks ---- */
 pub unsafe fn sift_r3_bld_f2_rel_try(index: *mut HostRel) -> *const CF2Rel {
@@ -51,14 +50,8 @@ pub unsafe fn sift_r3_bld_manifest_commit_try(
 pub unsafe fn sift_r3_bld_manifest_new_gen_try(
     index: *mut HostRel,
     n: c_int,
-    out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (v, st) = unsafe { res_to_status(new_gen_inner(index, n as u32), err) };
-    if let Some(g) = v {
-        *out = g;
-    }
-    st
+) -> Result<u64, SiftError> {
+    new_gen_inner(index, n as u32)
 }
 pub unsafe fn sift_r3_bld_manifest_split_empty_try(
     index: *mut HostRel,
@@ -100,7 +93,7 @@ pub unsafe fn sift_r3_bld_epoch_split_try(
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
         index: spec.cast_mut().cast(),
-        ..BuildIndex::new(2, 3, cut.cast_mut().cast())
+        ..BuildIndex::new(2, 3, cut)
     };
     r.info = rb.cast();
     r.state = es.cast();
@@ -110,19 +103,18 @@ pub unsafe fn sift_r3_bld_epoch_split_try(
     Ok(())
 }
 pub unsafe fn sift_r3_bld_f2_progress_phase(phase: c_int) {
-    let mut r = sift_pg_base::req!(BuildMetadata; result_code: phase);
-    unsafe { r.inspect() };
+    unsafe { BuildMetadata::run_code(0, 0, phase) };
 }
 pub unsafe fn sift_r3_bld_f2_progress_row(tick: *mut c_void) {
-    let mut r = BuildMetadata::new(0, 1, tick.cast());
+    let mut r = BuildMetadata::new(0, 1, tick);
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_bld_f2_progress_rows_flush(tick: *mut c_void) {
-    let mut r = BuildMetadata::new(0, 2, tick.cast());
+    let mut r = BuildMetadata::new(0, 2, tick);
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_bld_f2_progress_heap(heap: *mut HostRel) {
-    let mut r = BuildMetadata::new(0, 3, heap.cast());
+    let mut r = BuildMetadata::new(0, 3, heap);
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_bld_read_ended_try(
@@ -136,7 +128,7 @@ pub unsafe fn sift_r3_bld_read_ended_try(
     let mut r = BuildIndex {
         index: tid.cast_mut().cast(),
         info: del.cast(),
-        ..BuildIndex::new(0, 0, heap.cast())
+        ..BuildIndex::new(0, 0, heap)
     };
     unsafe { r.build_result() }?;
     *xmin = r.oid;
@@ -166,7 +158,7 @@ pub unsafe fn sift_r3_bld_f2_row_try(
         context: cells.cast(),
         snapshot: elem.cast(),
         worker: key.cast(),
-        ..BuildIndex::new(1, 0, index.cast())
+        ..BuildIndex::new(1, 0, index)
     };
     unsafe { r.build_result() }?;
     *tid64_out = r.value;
@@ -183,7 +175,7 @@ pub unsafe fn sift_r3_bld_f2_key_of_try(
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
         index: f.cast_mut().cast(),
-        ..BuildIndex::new(1, 1, index.cast())
+        ..BuildIndex::new(1, 1, index)
     };
     r.info = cells.cast();
     r.state = tid.cast_mut();
@@ -207,7 +199,7 @@ pub unsafe fn sift_r3_bld_table_index_scan_try(
         info,
         state: bs.cast(),
         slot: scan.cast(),
-        ..BuildIndex::new(2, 0, heap.cast())
+        ..BuildIndex::new(2, 0, heap)
     };
     unsafe { r.build_result()? };
     Ok(r.rows_estimate)
@@ -218,7 +210,7 @@ pub unsafe fn sift_r3_bld_sample_plan_try(
     tuples_out: &mut f64,
     toast_pages_out: &mut u32,
 ) -> Result<(), SiftError> {
-    let mut r = BuildIndex::new(2, 1, heap.cast());
+    let mut r = BuildIndex::new(2, 1, heap);
     unsafe { r.build_result() }?;
     (*pages_out, *tuples_out, *toast_pages_out) = (r.oid, r.rows_estimate, r.block);
     Ok(())
@@ -235,12 +227,12 @@ pub unsafe fn sift_r3_bld_sample_visit_try(
         info: plan.cast_mut().cast(),
         state: sample.cast(),
         slot: sample_cx.cast(),
-        ..BuildIndex::new(2, 2, heap.cast())
+        ..BuildIndex::new(2, 2, heap)
     };
     unsafe { r.build_result() }
 }
 pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {
-    let mut r = BuildMetadata::new(0, 4, view.cast());
+    let mut r = BuildMetadata::new(0, 4, view);
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel) -> Result<(), SiftError> {
@@ -255,12 +247,11 @@ pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel) -> Result<(), SiftE
         sift_uniq_parts_forget(&raw const loc);
         sift_uniq_slab_forget(&raw const loc);
         sift_uniq_shm_release(&raw const loc);
-        BuildIndex::new(2, 4, rel.cast()).build_result()
+        BuildIndex::new(2, 4, rel).build_result()
     }
 }
 pub unsafe fn sift_r3_bld_stats_monotonic() {
-    let mut r = sift_pg_base::req!(BuildMetadata; kind: 1, mode: 2);
-    unsafe { r.inspect() };
+    unsafe { BuildMetadata::run(1, 2) };
 }
 pub unsafe fn sift_r3_bld_stats_set(
     stats: *const sift_abi::handles::SiftAggScanStats,
@@ -280,11 +271,14 @@ pub unsafe fn sift_r3_bld_stats_set(
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_bld_stats_on_error() {
-    let mut r = sift_pg_base::req!(BuildMetadata; kind: 1, mode: 4);
-    unsafe { r.inspect() };
+    unsafe { BuildMetadata::run(1, 4) };
 }
 pub unsafe fn sift_r3_bld_set_col_building(oid: u32) {
-    let mut r = sift_pg_base::req!(BuildMetadata; kind: 1, oid: oid);
+    let mut r = BuildMetadata {
+        kind: 1,
+        oid,
+        ..Default::default()
+    };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_bld_info_flags(
@@ -293,7 +287,7 @@ pub unsafe fn sift_r3_bld_info_flags(
     concurrent_out: &mut bool,
     workers_out: &mut c_int,
 ) {
-    let mut r = BuildMetadata::new(1, 1, info.cast_mut().cast());
+    let mut r = BuildMetadata::new(1, 1, info);
     unsafe { r.inspect() };
     *unique_out = r.result_code != 0;
     *concurrent_out = r.count != 0;
@@ -308,15 +302,19 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
     choices_out: *mut [u8; 3],
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut ts = sift_pg_base::req!(BuildMetadata; kind: 1, mode: 21);
-        ts.inspect();
-        let mut og = BuildMetadata::new(1, 17, index.cast());
+        let ts = BuildMetadata::run(1, 21);
+        let mut og = BuildMetadata::new(1, 17, index);
         og.inspect();
         {
             *outer_out = og.oid;
             *start_out = ts.position;
-            let mut lg =
-                sift_pg_base::req!(BuildMetadata; kind: 1, mode: 18, oid: og.oid, block: og.block);
+            let mut lg = BuildMetadata {
+                kind: 1,
+                mode: 18,
+                oid: og.oid,
+                block: og.block,
+                ..Default::default()
+            };
             lg.inspect();
         }
         let nw: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
@@ -328,7 +326,7 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
             index: index.cast(),
             info: info.cast(),
             state: choices_out.cast(),
-            ..BuildIndex::new(3, 0, heap.cast())
+            ..BuildIndex::new(3, 0, heap)
         };
         r.build_result()?;
         let relid = stor_rel_info(index, ptr::null_mut()).block;
@@ -354,7 +352,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sample_cx);
         let mut pending: u32 = 0;
         let sample_res = (|| -> Result<(), SiftError> {
-            let mut mr = BuildIndex::new(3, 2, index.cast());
+            let mut mr = BuildIndex::new(3, 2, index);
             mr.build_result()?;
             let auto_pend = mr.result_code != 0;
             let ch_paths = (*choices)[1] != 0;
@@ -401,7 +399,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
                 value: (budget / 4) as u64,
                 index: index.cast(),
                 state: plan.cast(),
-                ..BuildIndex::new(3, 1, heap.cast())
+                ..BuildIndex::new(3, 1, heap)
             };
             sr.build_result()?;
             pending = sr.oid;
@@ -419,7 +417,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
         let derived = sift_derived_list_prepare(index);
         let bp = CBuildPtr(bs.cast());
         *bp.field(24) = derived;
-        let mut mr = BuildIndex::new(3, 2, index.cast());
+        let mut mr = BuildIndex::new(3, 2, index);
         mr.build_result()?;
         let compat = if mr.count != 0 {
             SIFT_COMPAT_TRACK_DELETES
@@ -435,7 +433,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
             oid: compat,
             block: mr.oid,
             part_id: flags,
-            ..BuildIndex::new(3, 6, index.cast())
+            ..BuildIndex::new(3, 6, index)
         };
         ir.build_result()?;
         *bs_out = bs;
@@ -450,7 +448,7 @@ pub unsafe fn sift_r3_bld_ambuild_after_ranges_try(
     let mut r = BuildIndex {
         index: sample_cx.cast(),
         info: heap.cast(),
-        ..BuildIndex::new(3, 3, index.cast())
+        ..BuildIndex::new(3, 3, index)
     };
     unsafe { r.build_result() }
 }
@@ -470,7 +468,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
             oid: fused,
             index: index.cast(),
             info: info.cast(),
-            ..BuildIndex::new(3, 4, heap.cast())
+            ..BuildIndex::new(3, 4, heap)
         };
         r.build_result()?;
         let scoped = r.count != 0;
@@ -489,7 +487,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
             info: info.cast(),
             state: res_in.cast(),
             slot: choices.cast_mut().cast(),
-            ..BuildIndex::new(3, 5, heap.cast())
+            ..BuildIndex::new(3, 5, heap)
         };
         r2.build_result()?;
         let mut uniq = false;
@@ -499,7 +497,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
         if !conc {
             let mut dr = StageRows {
                 result_code: 2,
-                ..StageRows::new(2, 4, index.cast())
+                ..StageRows::new(2, 4, index)
             };
             dr.append_result()?;
         }
@@ -509,7 +507,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
 pub unsafe fn sift_r3_bld_ambuildempty_try(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let f = sift_f2_rel(index);
-        let mut mr = BuildIndex::new(3, 2, index.cast());
+        let mut mr = BuildIndex::new(3, 2, index);
         mr.build_result()?;
         let pending = if mr.detail != 0 || mr.result_code != 0 {
             SIFT_META_FLAG_AUTO_PENDING
@@ -531,17 +529,17 @@ pub unsafe fn sift_r3_bld_ambuildempty_try(index: *mut HostRel) -> Result<(), Si
             oid: compat,
             block: mr.oid,
             part_id: flags,
-            ..BuildIndex::new(3, 6, index.cast())
+            ..BuildIndex::new(3, 6, index)
         };
         ir.build_result()
     }
 }
 pub use crate::f2::storage::tier::build_anchor::sift_rs_f2_stage_check_unique as sift_r3_bld_stage_check_unique_try;
 pub unsafe fn sift_r3_bld_gate_scan_try() -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(BuildIndex; kind: 4);
+    let mut r = BuildIndex::op(4, 0);
     unsafe { r.build_result() }
 }
 pub unsafe fn sift_r3_bld_gate_write_try() -> Result<(), SiftError> {
-    let mut r = sift_pg_base::req!(BuildIndex; kind: 4, mode: 1);
+    let mut r = BuildIndex::op(4, 1);
     unsafe { r.build_result() }
 }

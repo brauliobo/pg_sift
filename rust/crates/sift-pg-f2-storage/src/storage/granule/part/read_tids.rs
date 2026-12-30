@@ -122,7 +122,7 @@ pub unsafe fn sift_r3_part_visit_tids(
         let ends = part_tid_ends_impl(rel, part)?;
         let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
         let mut w0 = 0u32;
-        while w0 < n {
+        while n > w0 {
             let mut wn = 0u32;
             let mut total = 0usize;
             while w0 + wn < n && wn < TID_VISIT_BATCH_GRANULES {

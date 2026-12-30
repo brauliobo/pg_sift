@@ -315,11 +315,7 @@ pub unsafe fn sift_r3_saux_meta_minor(
     }
     st
 }
-pub unsafe fn sift_r3_saux_part_buf_reserve(
-    b: *mut CPartBuf,
-    extra: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Result<(), SiftError> {
     unsafe {
         let buf = &mut *b;
         let need = buf.len.saturating_add(extra);
@@ -330,28 +326,29 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(
                 buf.cap.saturating_add(buf.cap / 2)
             };
             let new_cap = grown.max(need);
+            let mut eb = SiftErrBuf::default();
             let p = if !buf.data.is_null() {
                 crate::f2::storage::abi::base::sift_f2d_repalloc_huge(
                     buf.data.cast(),
                     new_cap as usize,
-                    err,
+                    &mut eb,
                 )
             } else {
                 crate::f2::storage::abi::base::sift_f2d_alloc_huge(
                     core::ptr::null_mut(),
                     new_cap as usize,
                     false,
-                    err,
+                    &mut eb,
                 )
             };
             if p.is_null() {
-                return status_from_eb(&*err, SiftStatus::ErrOom);
+                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
             buf.data = p.cast();
             buf.cap = new_cap;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_r3_saux_part_buf_free(b: *mut CPartBuf) {
@@ -383,43 +380,32 @@ pub unsafe fn sift_r3_saux_skip_write_section(
     kept: c_int,
     body: &mut CPartBuf,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|__eb| {
-        let err: *mut sift_abi::SiftErrBuf = __eb;
-        let shift = ((nslots - kept) as u32) * (core::mem::size_of::<CSkipColDesc>() as u32);
-        unsafe {
-            let dmut = desc.cast_mut();
-            for i in 0..kept.max(0) as usize {
-                (*dmut.add(i)).meta_off -= shift;
-                (*dmut.add(i)).data_off -= shift;
-            }
-            let hmut = h.cast_mut();
-            (*hmut).nentries = kept as u32;
-            let append = |src: *const u8, n: u64| -> SiftStatus {
-                if n == 0 {
-                    return SiftStatus::Ok;
-                }
-                sift_pg_base::try_status!(sift_r3_saux_part_buf_reserve(out, n, &mut *err));
-                sift_pg_base::guard::copy_opt(
-                    src,
-                    (*out).data.add((*out).len as usize),
-                    n as usize,
-                );
-                (*out).len += n;
-                SiftStatus::Ok
-            };
-            sift_pg_base::try_status!(append(
-                h.cast(),
-                core::mem::size_of::<CSkipIndexHeader>() as u64
-            ));
-            sift_pg_base::try_status!(append(
-                desc.cast(),
-                (kept.max(0) as u64) * (core::mem::size_of::<CSkipColDesc>() as u64),
-            ));
-            let st = append((*body).data, (*body).len);
-            sift_r3_saux_part_buf_free(body);
-            st
+    let shift = ((nslots - kept) as u32) * (core::mem::size_of::<CSkipColDesc>() as u32);
+    unsafe {
+        let dmut = desc.cast_mut();
+        for i in 0..kept.max(0) as usize {
+            (*dmut.add(i)).meta_off -= shift;
+            (*dmut.add(i)).data_off -= shift;
         }
-    })
+        (*h.cast_mut()).nentries = kept as u32;
+        crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
+            out,
+            h.cast(),
+            core::mem::size_of::<CSkipIndexHeader>() as u64,
+        )?;
+        crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
+            out,
+            desc.cast(),
+            (kept.max(0) as u64) * (core::mem::size_of::<CSkipColDesc>() as u64),
+        )?;
+        let res = crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
+            out,
+            (*body).data,
+            (*body).len,
+        );
+        sift_r3_saux_part_buf_free(body);
+        res
+    }
 }
 pub use crate::f2::storage::part::point_dir::sift_point_col_bytes as sift_r3_saux_point_col_bytes;
 pub use crate::f2::storage::part::point_dir::sift_point_dir_fits as sift_r3_saux_point_dir_fits;
@@ -475,24 +461,19 @@ fn km_save_prev(
             let _mcxt = (!cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
             let pbuf = w.prev_km_buf();
             sift_f2d_gran_part_buf_reset(pbuf);
-            let mut eb = SiftErrBuf::default();
-            let st = sift_r3_saux_part_buf_reserve(pbuf, total, &mut eb);
-            let res: Result<(), SiftError> = if st != SiftStatus::Ok {
-                Err(err_from_buf(st, &eb))
-            } else {
-                let mut r = Ok(());
+            let res: Result<(), SiftError> = (|| {
+                sift_r3_saux_part_buf_reserve(pbuf, total)?;
                 for item in last.iter().take(ncols) {
                     if !item.isnull && !item.p.is_null() && item.len > 0 {
-                        let st2 =
-                            sift_r3_part_buf_append(pbuf, item.p.cast(), item.len as u64, &mut eb);
-                        if st2 != SiftStatus::Ok {
-                            r = Err(err_from_buf(st2, &eb));
-                            break;
-                        }
+                        crate::f2::storage::build::hooks::sift_f2d_part_buf_append_try(
+                            pbuf,
+                            item.p.cast(),
+                            item.len as u64,
+                        )?;
                     }
                 }
-                r
-            };
+                Ok(())
+            })();
             drop(_mcxt);
             res?;
         }

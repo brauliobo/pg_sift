@@ -272,8 +272,12 @@ pub(super) unsafe fn for_each_cd_record(
         } else {
             size_of::<CSiftColDeltaPageData>()
         };
-        let (mut p, end) = (data.add(start_off), data.add(to_used as usize));
-        while p < end {
+        let mut rem = sift_pg_base::guard::opt_slice(
+            data.add(start_off),
+            (to_used as usize).saturating_sub(start_off),
+        );
+        while !rem.is_empty() {
+            let p = rem.as_ptr();
             let mut h = SiftColDeltaEntryHdr::default();
             sift_pg_base::guard::copy_opt(
                 p,
@@ -283,7 +287,7 @@ pub(super) unsafe fn for_each_cd_record(
             if !body(data, p, &h)? {
                 break;
             }
-            p = p.add(h.rec_bytes as usize);
+            rem = &rem[h.rec_bytes as usize..];
         }
         Ok(())
     }
@@ -407,31 +411,17 @@ pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let buf = &*page.cast::<[u8; BLCKSZ]>();
-        let data = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET);
-        let mut p = if from_used > 0 {
-            data.add(from_used as usize)
-        } else {
-            data.add(size_of::<CSiftColDeltaPageData>())
-        };
-        let end = data.add(to_used as usize);
-        while p < end {
-            let mut h = SiftColDeltaEntryHdr::default();
-            sift_pg_base::guard::copy_opt(
-                p,
-                (&raw mut h).cast::<u8>(),
-                size_of::<SiftColDeltaEntryHdr>(),
-            );
+        for_each_cd_record(buf, from_used, to_used, |_, p, h| {
             if sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid)? {
                 let mut col = ptr::null_mut();
                 sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col)?;
                 if !col.is_null() {
                     let rec_end = p.add(h.rec_bytes as usize);
                     (*col).cur_cut = record_cut(buf, rec_end);
-                    collect_entry(&mut *col, p, &h)?;
+                    collect_entry(&mut *col, p, h)?;
                 }
             }
-            p = p.add(h.rec_bytes as usize);
-        }
-        Ok(())
+            Ok(true)
+        })
     }
 }

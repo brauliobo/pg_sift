@@ -72,12 +72,14 @@ pub(super) fn refresh(
         sift_host::sort::sort_by_key(&mut now[..], |c| c.id.part_gen);
         if !f.covered.is_null() {
             let old = sift_pg_base::guard::opt_slice(f.covered, f.ncovered.max(0) as usize);
-            let mut j = 0usize;
+            let mut rem = now.as_slice();
             for o in old {
-                while j < now.len() && now[j].id.part_gen < o.id.part_gen {
-                    j += 1;
-                }
-                if j == now.len() || now[j].bloom != o.bloom {
+                let skip = rem
+                    .iter()
+                    .take_while(|n| n.id.part_gen < o.id.part_gen)
+                    .count();
+                rem = &rem[skip..];
+                if rem.first().is_none_or(|n| n.bloom != o.bloom) {
                     scope_free(o.bloom);
                     if !o.tags.is_null() {
                         scope_free(o.tags);

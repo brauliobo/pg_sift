@@ -1,7 +1,9 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 pub use crate::f2::storage::abi::consts::{PG_EXCLUSIVE_LOCK, SIFT_PART_CHANGE};
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-pub use crate::f2::storage::l0::del::pg_hooks::sift_r3_del_manifest_find_entry_try;
+pub use crate::f2::storage::l0::del::pg_hooks::{
+    del_manifest_find_entry, sift_r3_del_manifest_find_entry_try,
+};
 pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_pace_pay_try, sift_r3_l0_part_lock_acquire_try,
 };
@@ -95,16 +97,7 @@ pub unsafe fn mf_find_entry(
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
         let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-        let found = sift_pg_base::guard::host_out(false, |out, eb| {
-            sift_r3_del_manifest_find_entry_try(
-                rel,
-                part_id,
-                key_lo,
-                (&raw mut entry).cast(),
-                out,
-                eb,
-            )
-        })?;
+        let found = del_manifest_find_entry(rel, part_id, key_lo, (&raw mut entry).cast())?;
         Ok(found.then_some(entry))
     }
 }

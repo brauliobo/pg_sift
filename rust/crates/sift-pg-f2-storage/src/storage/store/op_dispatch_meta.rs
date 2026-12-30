@@ -514,7 +514,10 @@ pub(super) fn build_storage_router(
                     context,
                 )
             } else {
-                let span = sift_pg_base::req!(super::types::CSiftScopeSpan; all: true);
+                let span = super::types::CSiftScopeSpan {
+                    all: true,
+                    ..Default::default()
+                };
                 crate::host::sift_f2_scope_build_router_storage(
                     &storage,
                     ord,

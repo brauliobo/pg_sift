@@ -445,19 +445,21 @@ fn append_slice_perm_impl(
     let (mut raw, mut comp_tmp, mut payloads) = (Vec::new(), Vec::new(), Vec::new());
     let (mut d_at, mut raw_len) = (0usize, 0usize);
     let mut c_lo = lo;
-    while c_lo < hi {
+    while c_lo != hi {
         let (mut c_hi, mut est, d_start) = (c_lo, 0u64, d_at);
-        while c_hi < hi && (c_hi - c_lo) < RS_STAGE_CHUNK_ROWS {
-            let add = row_raw_est(rb, rs_row_at(perm, c_hi));
-            if c_hi > c_lo && est + add > SIFT_STAGE_CHUNK_TARGET_RAW {
+        let lim = hi.min(c_lo + RS_STAGE_CHUNK_ROWS);
+        for row in c_lo..lim {
+            let add = row_raw_est(rb, rs_row_at(perm, row));
+            if row > c_lo && est + add > SIFT_STAGE_CHUNK_TARGET_RAW {
                 break;
             }
             est += add;
-            c_hi += 1;
+            c_hi = row + 1;
         }
-        while d_at < dels_all.len() && dels_all[d_at].row_idx < (c_hi - lo) as u32 {
-            d_at += 1;
-        }
+        d_at += dels_all[d_at..]
+            .iter()
+            .take_while(|d| d.row_idx < (c_hi - lo) as u32)
+            .count();
         let hdr = encode_chunk(
             rb,
             perm,

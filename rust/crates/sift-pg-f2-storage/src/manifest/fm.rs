@@ -698,11 +698,11 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
     mut attempts: c_int,
     out: &mut CSiftTailShrinkResult,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out = CSiftTailShrinkResult::default();
         if sift_fsm_scanned_here(rel) || crate::host::sift_horizon_vacuum_reading(rel) {
             out.lock_skipped = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let db = cf2_env_flags().n1;
         loop {
@@ -712,7 +712,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
             }
             let mut la = pg_leaf!(Cf2TryRelation; p0: rel);
             la.b1 = true;
-            sift_pg_base::try_status!(la.call(err));
+            la.try_call()?;
             if la.b0 {
                 break;
             }
@@ -722,7 +722,7 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
                 break;
             }
             let mut wa = Cf2WaitTail { b0: foreground };
-            sift_pg_base::try_status!(wa.call(err));
+            wa.try_call()?;
         }
         if !out.lock_skipped && !out.standby_skipped {
             out.standby_skipped = crate::host::sift_maint_standby_blocks_tail();
@@ -731,8 +731,8 @@ pub(crate) unsafe fn sift_r3_fsm_try_lock_truncate_try(
                 UnlockRelation(rel, ACCESS_EXCLUSIVE_LOCK);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_fsm_truncate_main_try(
@@ -740,10 +740,9 @@ pub(crate) unsafe fn sift_r3_fsm_truncate_main_try(
     nblocks: u32,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a = pg_leaf!(Cf2InvalidateBlocks; p0: rel, n0: nblocks);
-        let st = unsafe { a.call(err) };
-        *out_ok = st == SiftStatus::Ok && a.b0;
-        st
-    })
+    *out_ok = false;
+    let mut a = pg_leaf!(Cf2InvalidateBlocks; p0: rel, n0: nblocks);
+    unsafe { a.try_call()? };
+    *out_ok = a.b0;
+    Ok(())
 }

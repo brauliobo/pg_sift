@@ -242,29 +242,19 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     need_fsm_stats: bool,
-    out: &mut CTailRelSnap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<CTailRelSnap, sift_host::SiftError> {
     unsafe {
         let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        let st =
-            crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m, err);
-        sift_pg_base::try_status!(st);
-        let mut reusable = 0u64;
-        let st = crate::guard::run_ffi(err, || {
-            reusable = crate::f2::manifest::fsm::check::sift_rs_fsm_reusable_blocks(rel)?;
-            Ok(())
-        });
-        sift_pg_base::try_status!(st);
+        sift_pg_base::host_result!(
+            crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m)
+        )?;
+        let reusable = crate::f2::manifest::fsm::check::sift_rs_fsm_reusable_blocks(rel)?;
         let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
         if need_fsm_stats {
-            let st = crate::guard::run_ffi(err, || {
-                crate::f2::manifest::fsm::check::sift_rs_fsm_stats_fast(rel, &mut fsm_shrink)
-            });
-            sift_pg_base::try_status!(st);
+            crate::f2::manifest::fsm::check::sift_rs_fsm_stats_fast(rel, &mut fsm_shrink)?;
         }
         let am_derived = m.common.am_kind == 3 || m.common.am_kind == 4;
-        *out = CTailRelSnap {
+        let mut out = CTailRelSnap {
             high_water: m.high_water,
             partdir_level: m.partdir_level,
             nscopes: m.nscopes as i32,
@@ -276,7 +266,8 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
             meta_free: fsm_shrink.meta_free,
             ..CTailRelSnap::default()
         };
-        sift_tail_rel_info(rel, store, am_derived, out, err)
+        sift_pg_base::host_result!(sift_tail_rel_info(rel, store, am_derived, &mut out))?;
+        Ok(out)
     }
 }
 pub unsafe fn sift_f2s3_tail_owner_counters(out: &mut CTailOwnerCounters) {
@@ -469,7 +460,13 @@ pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
     relist: bool,
     relist_scopes: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let edit = sift_pg_base::req!(crate::f2::manifest::mf::io::CSiftManifestEdit; part_id, key_lo, relist, relist_scopes);
+    let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
+        part_id,
+        key_lo,
+        relist,
+        relist_scopes,
+        ..Default::default()
+    };
     crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
 }
 pub fn sift_f2s3_tail_mf_rehome_owners_try(
@@ -491,28 +488,21 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
     cut: u32,
     to: *const CExtent,
     nto: c_int,
-    mv_out: &mut CPartMove,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<CPartMove, sift_host::SiftError> {
     unsafe {
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
-                rel,
-                part,
-                cut,
-                to,
-                nto,
-                core::ptr::null_mut(),
-                mv_out,
-            )
-        });
-        sift_pg_base::try_status!(st);
+        let mut mv: CPartMove = sift_pg_base::zero::FromZeros::new_zeroed();
+        crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
+            rel,
+            part,
+            cut,
+            to,
+            nto,
+            core::ptr::null_mut(),
+            &mut mv,
+        )?;
         #[cfg(feature = "testing")]
-        {
-            let st2 = sift_tail_test_move(err);
-            sift_pg_base::try_status!(st2);
-        }
-        SiftStatus::Ok
+        sift_pg_base::host_result!(sift_tail_test_move())?;
+        Ok(mv)
     }
 }
 pub use super::prims_tail::*;

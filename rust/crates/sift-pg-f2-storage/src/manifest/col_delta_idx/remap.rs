@@ -90,10 +90,7 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
         if m.n <= SIFT_CD_REMAP_HASH_MIN {
             return Ok(());
         }
-        let mut cap = 64u32;
-        while cap < 2 * (m.n as u32) {
-            cap *= 2;
-        }
+        let cap = (2 * (m.n as u32)).max(64).next_power_of_two();
         m.ht_mask = cap - 1;
         let (slot_ht, new_ht, by_new) = {
             let cx = sift_r3_current_mcxt();

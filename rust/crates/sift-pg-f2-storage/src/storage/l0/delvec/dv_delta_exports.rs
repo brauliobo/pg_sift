@@ -253,7 +253,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
         }
         if (h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 {
             let mut pos = h.pad;
-            while pos < end {
+            while end > pos {
                 let mut c = CDvDeltaChunkHdr32::default();
                 let (mut need, mut hbytes) = (0u32, 0usize);
                 let w = decode_chunk_hdr(

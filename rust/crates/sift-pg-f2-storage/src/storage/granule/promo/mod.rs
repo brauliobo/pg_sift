@@ -115,10 +115,11 @@ fn promo_int(s: &[u8]) -> Option<i64> {
 fn promo_num64(s: &[u8], scale: usize) -> Option<i64> {
     let neg = !s.is_empty() && s[0] == b'-';
     let from = usize::from(neg);
-    let mut dot = from;
-    while dot < s.len() && s[dot] != b'.' {
-        dot += 1;
-    }
+    let dot = from
+        + s[from..]
+            .iter()
+            .position(|&b| b == b'.')
+            .unwrap_or(s.len() - from);
     if dot == from
         || dot == s.len()
         || s.len() - dot - 1 != scale

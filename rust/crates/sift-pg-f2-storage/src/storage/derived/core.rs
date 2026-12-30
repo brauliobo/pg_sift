@@ -584,7 +584,7 @@ pub unsafe fn sift_deps_pooled_refs_validate(
     }
     let buf = unsafe { sift_pg_base::guard::opt_slice(refs_ptr.cast::<u8>(), len) };
     let mut pos = 0usize;
-    while pos < buf.len() {
+    while buf.len() > pos {
         crate::host::f2c_phase_visit(36);
         if svarint_get(buf, &mut pos).is_none() {
             return c"a pooled lookup dependencies ref record is truncated".as_ptr();

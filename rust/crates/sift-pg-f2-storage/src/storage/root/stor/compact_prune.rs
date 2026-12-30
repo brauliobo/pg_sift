@@ -3,7 +3,7 @@ use crate::f2::manifest::mf::rt_owners::require_owners_inner;
 use crate::f2::manifest::mf::rt_parts::read_col_delta_inner;
 use crate::f2::manifest::mf::rt_read::collect_range_inner;
 use crate::f2::storage::abi::base::{
-    CColPred, CExtent, CGranuleDesc, CPartDesc, CRelFileLocator, CSecDirEntry, CVariantExcSummary,
+    CColPred, CExtent, CPartDesc, CRelFileLocator, CSecDirEntry, CVariantExcSummary,
 };
 use crate::f2::storage::abi::consts::{
     SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTITION_MERGE_BYTES,
@@ -52,8 +52,7 @@ const SIFT_PHASE_MERGE_NEIGHBOURS: c_int = 8;
 use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
 /* ---- Compact hooks (f2_storage_pg_compact.c) ---- */
 pub unsafe fn sift_f2d_phase_compact_marks_overlap() {
-    let mut r = sift_pg_base::req!(StoreLayout; kind: 7, mode: 30);
-    unsafe { r.inspect() };
+    unsafe { StoreLayout::run(7, 30) };
 }
 pub unsafe fn sift_f2d_compact_drop_row_wide_try(
     rel: *mut HostRel,
@@ -66,7 +65,7 @@ pub unsafe fn sift_f2d_compact_drop_row_wide_try(
         let mut r = PartitionTier {
             partition: rb.cast_mut().cast(),
             data: ev.cast(),
-            ..PartitionTier::new(0, row, rel.cast())
+            ..PartitionTier::new(0, row, rel)
         };
         r.target = store.cast();
         unsafe { r.partition_result() }
@@ -120,7 +119,7 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
                 data: (&raw mut ev).cast(),
                 source: (drop_flags.as_ptr().cast_mut()).cast(),
                 target: store.cast(),
-                ..PartitionTier::new(1, ncols, rel.cast())
+                ..PartitionTier::new(1, ncols, rel)
             };
             let st = r.partition_result();
             if st.is_ok() && ev.n > 0 {
@@ -140,7 +139,7 @@ pub unsafe fn sift_f2d_spool_read_desc_try(
     let mut r = PartitionTier {
         partition: dst.cast(),
         value: size_of::<CPartDesc>() as u64,
-        ..PartitionTier::new(14, 2, source.cast())
+        ..PartitionTier::new(14, 2, source)
     };
     unsafe { r.read_result() }
 }
@@ -157,9 +156,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
             let si = stor_store_info(store, 0);
             let mut icx = ptr::null_mut();
             let part = sift_compact_open_input(rel, found, part_id as u32, &mut icx);
-            let mut gr = sift_pg_base::req!(WriteDeletes; kind: 12, relation: rel.cast(), snapshot: part.cast());
-            gr.delete_result()?;
-            let dir = gr.snapshot.cast::<CGranuleDesc>();
+            let dir = WriteDeletes::granule_directory(rel, part.cast())?;
             let ng = part_ngranules(part);
             let dst = &mut *dst_in.cast::<CSiftCompactIn>();
             dst.d = *found.cast();
@@ -175,7 +172,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
                 let mut rmr = PartitionTier {
                     partition: store.cast(),
                     data: part.cast(),
-                    ..PartitionTier::new(2, 0, rel.cast())
+                    ..PartitionTier::new(2, 0, rel)
                 };
                 rmr.partition_result()?;
                 dst.remap = (rmr.value as *mut u8).cast();
@@ -244,15 +241,16 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
         let Some(first) = first else {
             return Ok(0);
         };
-        let mut lr = sift_pg_base::req!(StoreLayout; kind: 6, mode: 1, store: rel.cast());
-        unsafe { lr.inspect() };
-        if lr.result_code == 0 {
+        if unsafe { StoreLayout::run_store(6, 1, rel).result_code == 0 } {
             return Ok(0);
         }
         struct SplitLockG(*mut c_void);
         impl Drop for SplitLockG {
             fn drop(&mut self) {
-                let mut ur = sift_pg_base::req!(StoreLayout; kind: 6, store: self.0.cast(), oid: SIFT_F2_SPLIT_LOCK_BLKNO);
+                let mut ur = StoreLayout {
+                    oid: SIFT_F2_SPLIT_LOCK_BLKNO,
+                    ..StoreLayout::new(6, 0, self.0)
+                };
                 unsafe { ur.inspect() };
             }
         }
@@ -318,7 +316,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             }
             unsafe { part_change_unlock(rel, lo) };
             if step_res? {
-                let mut dr = PartitionTier::new(6, 0, rel.cast());
+                let mut dr = PartitionTier::new(6, 0, rel);
                 unsafe { dr.partition_result()? };
                 merged += 1;
                 entries[i].total_bytes += entries[j].total_bytes;
@@ -338,14 +336,8 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
 }
 pub unsafe fn sift_f2d_store_open_try(
     rel: *mut HostRel,
-    store_out: &mut *const sift_pg_table::types::CSiftF2Store,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (v, st) = unsafe { res_to_status(store_open_impl(rel), err) };
-    if let Some(s) = v {
-        *store_out = s;
-    }
-    st
+) -> Result<*const sift_pg_table::types::CSiftF2Store, SiftError> {
+    store_open_impl(rel).map(|p| p.cast_const())
 }
 pub unsafe fn sift_f2d_store_delta_attnum(
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -354,7 +346,10 @@ pub unsafe fn sift_f2d_store_delta_attnum(
     unsafe {
         let si = stor_store_info(store, 0);
         if c < si.mode {
-            let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 8, result_code: c, store: store.cast_mut().cast());
+            let mut r = StoreLayout {
+                result_code: c,
+                ..StoreLayout::new(8, 8, store)
+            };
             r.inspect();
             r.value as i64 as i16
         } else {
@@ -366,7 +361,7 @@ pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granu
     let mut r = StorageMetadata {
         value: src_gen,
         oid: granule,
-        ..StorageMetadata::new(5, 4, fold.cast())
+        ..StorageMetadata::new(5, 4, fold)
     };
     unsafe { r.inspect() };
     r.mode != 0
@@ -474,7 +469,7 @@ pub unsafe fn sift_f2d_mask_and_gran(
         name: a.cast_mut().cast(),
         descriptor: b.cast_mut().cast(),
         oid: u32::from(nrows),
-        ..StorageMetadata::new(7, 0, dst.cast())
+        ..StorageMetadata::new(7, 0, dst)
     };
     unsafe { r.inspect() };
     r.oid
@@ -522,7 +517,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                 }
                 for f in &mut st.reduce.files {
                     if !f.is_null() {
-                        let mut cr = PartitionTier::new(14, 4, core::ptr::from_mut(f).cast());
+                        let mut cr = PartitionTier::new(14, 4, core::ptr::from_mut(f));
                         cr.read_result()?;
                     }
                 }
@@ -547,7 +542,7 @@ pub unsafe fn sift_f2d_tier_refs_try(
     n_out: &mut c_int,
     refs_out: &mut *const u8,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier::new(0, 0, rel.cast());
+    let mut r = PartitionTier::new(0, 0, rel);
     unsafe { r.tier_result() }?;
     *n_out = r.mode;
     *refs_out = r.partition.cast();
@@ -565,7 +560,7 @@ pub unsafe fn sift_f2d_tier_check_one_try(
         partition: tier_ref.cast_mut().cast(),
         data: msg_buf.cast(),
         value: msg_cap as u64,
-        ..PartitionTier::new(1, 0, rel.cast())
+        ..PartitionTier::new(1, 0, rel)
     };
     unsafe { r.tier_result() }?;
     *st_out = r.mode;
@@ -579,7 +574,7 @@ pub unsafe fn sift_f2d_tier_raise_try(
 ) -> SiftStatus {
     let mut r = PartitionTier {
         partition: what.cast_mut().cast(),
-        ..PartitionTier::new(2, st_code, msg.cast_mut().cast())
+        ..PartitionTier::new(2, st_code, msg)
     };
     unsafe { r.tier(err) }
 }
@@ -591,7 +586,7 @@ pub unsafe fn sift_f2d_tier_host_open_try(
     remote_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut r = PartitionTier::new(3, 0, rel.cast());
+        let mut r = PartitionTier::new(3, 0, rel);
         r.value = part_gen;
         { r.tier_result() }?;
         {
@@ -664,7 +659,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
                     let mut pr = PartitionTier {
                         oid: pid,
                         partition: (batch.as_ptr().cast_mut()).cast(),
-                        ..PartitionTier::new(5, count as i32, rel.cast())
+                        ..PartitionTier::new(5, count as i32, rel)
                     };
                     pr.tier_result()?;
                 }
@@ -681,7 +676,7 @@ pub unsafe fn sift_f2d_tier_host_pf_open_try(
     unsafe {
         let mut r = PartitionTier {
             partition: remote.cast(),
-            ..PartitionTier::new(4, 0, rel.cast())
+            ..PartitionTier::new(4, 0, rel)
         };
         { r.tier_result() }?;
         *pf_out = r.data.cast();
@@ -701,7 +696,7 @@ pub unsafe fn sift_f2d_tier_host_read_try(
         data: dst.cast(),
         value: off,
         size: len,
-        ..PartitionTier::new(4, 1, rel.cast())
+        ..PartitionTier::new(4, 1, rel)
     };
     unsafe { r.tier(err) }
 }
@@ -717,7 +712,7 @@ pub unsafe fn sift_f2d_tier_host_read_ranges_try(
         partition: remote.cast(),
         data: ranges.cast_mut().cast(),
         source: dst_base.cast(),
-        ..PartitionTier::new(4, 2, rel.cast())
+        ..PartitionTier::new(4, 2, rel)
     };
     unsafe { r.tier_result() }
 }
@@ -727,7 +722,12 @@ pub fn sift_f2d_part_lock_acquire(
     kind: c_int,
     conditional: bool,
 ) -> bool {
-    let mut r = sift_pg_base::req!(StoreLayout; kind: 6, mode: 2, result_code: kind, count: i32::from(conditional), store: rel.cast(), value: part_id);
+    let mut r = StoreLayout {
+        result_code: kind,
+        count: i32::from(conditional),
+        value: part_id,
+        ..StoreLayout::new(6, 2, rel)
+    };
     unsafe { r.inspect() };
     r.result_code != 0
 }

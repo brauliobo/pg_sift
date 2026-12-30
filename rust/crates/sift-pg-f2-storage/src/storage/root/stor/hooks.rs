@@ -7,7 +7,7 @@ use crate::f2::manifest::mf::rt_read::StructReadGuard;
 use crate::f2::storage::abi::base::{CExtent, CRelFileLocator};
 use crate::f2::storage::abi::consts::{INDEX_MAX_KEYS, SIFT_PRED_BOTH};
 use crate::f2::storage::abi::structs::CSiftF2Rel;
-use crate::f2::storage::build::du::{buf_page_and_blk, reset_mcxt, unit_to_status};
+use crate::f2::storage::build::du::{buf_page_and_blk, reset_mcxt};
 use crate::f2::storage::meta::plan::sift_col_meta_plan_put_page;
 use crate::f2::storage::root::rel::rel::sift_f2_row;
 use crate::f2::storage::root::stor::{
@@ -31,7 +31,7 @@ pub unsafe fn sift_f2d_alloc_huge(
 ) -> *mut c_void {
     let mut r = StorageAccess {
         value: bytes as u64,
-        ..StorageAccess::new(0, i32::from(zero), cx.cast())
+        ..StorageAccess::new(0, i32::from(zero), cx)
     };
     unsafe { r.access_ctx_ptr(err) }
 }
@@ -42,7 +42,7 @@ pub unsafe fn sift_f2d_repalloc_huge(
 ) -> *mut c_void {
     let mut r = StorageAccess {
         value: bytes as u64,
-        ..StorageAccess::new(1, 0, p.cast())
+        ..StorageAccess::new(1, 0, p)
     };
     unsafe { r.access_ctx_ptr(err) }
 }
@@ -56,7 +56,7 @@ pub unsafe fn sift_f2d_mcxt_create(
 ) -> *mut HostMemCtx {
     let mut r = StorageAccess {
         context: name.cast_mut().cast(),
-        ..StorageAccess::new(2, 0, parent.cast())
+        ..StorageAccess::new(2, 0, parent)
     };
     unsafe { r.access_ptr(err) }
 }
@@ -67,14 +67,14 @@ pub unsafe fn sift_f2d_mcxt_create_exact(
 ) -> *mut HostMemCtx {
     let mut r = StorageAccess {
         context: name.cast_mut().cast(),
-        ..StorageAccess::new(2, 1, parent.cast())
+        ..StorageAccess::new(2, 1, parent)
     };
     unsafe { r.access_ptr(err) }
 }
 pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_char) -> i32 {
     let mut r = StorageMetadata {
         name: dst.cast(),
-        ..StorageMetadata::new(1, slen, src.cast_mut().cast())
+        ..StorageMetadata::new(1, slen, src)
     };
     unsafe { r.inspect() };
     r.mode
@@ -88,7 +88,7 @@ pub unsafe fn sift_f2d_pglz_decompress(
     let mut r = StorageMetadata {
         result_code: rawsize,
         name: dst.cast(),
-        ..StorageMetadata::new(2, slen, src.cast_mut().cast())
+        ..StorageMetadata::new(2, slen, src)
     };
     unsafe { r.inspect() };
     r.mode
@@ -104,7 +104,7 @@ pub unsafe fn sift_f2d_snap_info(
     snap_type: &mut c_int,
     xmin: &mut u32,
 ) {
-    let mut r = StorageMetadata::new(4, 0, snap.cast_mut().cast());
+    let mut r = StorageMetadata::new(4, 0, snap);
     unsafe { r.inspect() };
     *snap_type = r.mode;
     *xmin = r.oid;
@@ -115,7 +115,7 @@ pub unsafe fn sift_f2d_register_preferred_cbs(
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         context: (subxact_cb as *const ()).cast_mut().cast(),
-        ..StorageAccess::new(5, 0, (xact_cb as *const ()).cast_mut().cast())
+        ..StorageAccess::new(5, 0, xact_cb as *const ())
     };
     unsafe { r.access_result() }
 }
@@ -126,7 +126,7 @@ pub unsafe fn sift_f2d_xlog_write_packed_try(
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         context: page_img.cast_mut().cast(),
-        ..StorageAccess::new(6, 0, rel.cast())
+        ..StorageAccess::new(6, 0, rel)
     };
     unsafe { r.access_result() }?;
     *blk_out = r.oid;
@@ -136,14 +136,11 @@ pub unsafe fn sift_f2d_fsm_release_try(
     rel: *mut HostRel,
     exts: &[CExtent],
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        if n <= 0 || exts.is_empty() {
-            return SiftStatus::Ok;
-        }
-        unit_to_status(release_inner(rel, exts, 0), err)
+) -> Result<(), SiftError> {
+    if n <= 0 || exts.is_empty() {
+        return Ok(());
     }
+    release_inner(rel, exts, 0)
 }
 pub unsafe fn sift_f2d_meta_upgrade_minor_try(
     rel: *mut HostRel,
@@ -165,7 +162,7 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
     *out_n = 0;
     let mut r = StorageAccess {
         context: pred.cast_mut().cast(),
-        ..StorageAccess::new(6, 0, ps.cast())
+        ..StorageAccess::new(6, 0, ps)
     };
     unsafe { r.open_result() }?;
     *out_ptr = r.result.cast();
@@ -173,7 +170,13 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
     Ok(())
 }
 pub unsafe fn sift_f2d_cache_stats_zone(hit: bool) {
-    let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 11, result_code: SIFT_CACHE_CLS_ZONE, count: i32::from(hit));
+    let mut r = StoreLayout {
+        kind: 8,
+        mode: 11,
+        result_code: SIFT_CACHE_CLS_ZONE,
+        count: i32::from(hit),
+        ..Default::default()
+    };
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_f2d_range_zone_read_try(
@@ -186,7 +189,7 @@ pub unsafe fn sift_f2d_range_zone_read_try(
     *out_ptr = ptr::null_mut();
     let mut r = StorageAccess {
         context: part.cast_mut().cast(),
-        ..StorageAccess::new(7, 0, rel.cast())
+        ..StorageAccess::new(7, 0, rel)
     };
     unsafe { r.open_result() }?;
     *n_out = r.mode;
@@ -202,7 +205,7 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
     unsafe {
         *out_ptr = ptr::null_mut();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut r = PartitionTier::new(12, 1, buf.cast_mut().cast());
+        let mut r = PartitionTier::new(12, 1, buf);
         r.value = len;
         let result = r.read_result();
         drop(_mcxt);
@@ -221,7 +224,7 @@ pub unsafe fn sift_f2d_xid_snapshot_sees(
         result_code: i32::from(is_ins),
         oid: xid,
         block: cid,
-        ..StorageMetadata::new(5, 2, snap.cast_mut().cast())
+        ..StorageMetadata::new(5, 2, snap)
     };
     unsafe { r.inspect() };
     r.mode != 0
@@ -236,7 +239,7 @@ pub unsafe fn sift_f2d_xid_visible_cached(
         result_code: i32::from(is_ins),
         oid: xid,
         block: cid,
-        ..StorageMetadata::new(5, 3, cache.cast())
+        ..StorageMetadata::new(5, 3, cache)
     };
     unsafe { r.inspect() };
     r.mode != 0
@@ -250,7 +253,7 @@ pub unsafe fn sift_f2d_prefetch_blocks_try(
     let mut r = StorageAccess {
         context: blks.cast_mut().cast(),
         oid: n,
-        ..StorageAccess::new(8, 0, rel.cast())
+        ..StorageAccess::new(8, 0, rel)
     };
     unsafe { r.access(err) }
 }
@@ -262,7 +265,7 @@ pub unsafe fn sift_f2d_mf_write_image_try(
     let mut r = StorageAccess {
         context: image.cast_mut().cast(),
         oid: blk,
-        ..StorageAccess::new(7, 0, rel.cast())
+        ..StorageAccess::new(7, 0, rel)
     };
     unsafe { r.access_result() }
 }
@@ -301,7 +304,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             let mut cr = StorageAccess {
                 context: inline_entries.cast(),
                 result: n.cast(),
-                ..StorageAccess::new(9, 0, pg.cast())
+                ..StorageAccess::new(9, 0, pg)
             };
             unsafe { cr.access_result()? };
         }
@@ -345,7 +348,7 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
 ) -> Result<c_int, SiftError> {
     let mut r = StorageAccess {
         context: callback_state.cast(),
-        ..StorageAccess::new(0, max_out, callback.cast_mut().cast())
+        ..StorageAccess::new(0, max_out, callback)
     };
     r.oid = blk;
     r.result = out_tids.cast();
@@ -360,12 +363,17 @@ pub unsafe fn sift_r3_vac_record_tid_try(
     let mut r = StorageAccess {
         context: arg.cast(),
         value: tid,
-        ..StorageAccess::new(1, 0, record.cast_mut().cast())
+        ..StorageAccess::new(1, 0, record)
     };
     unsafe { r.open_result() }
 }
 pub unsafe fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
-    let mut r = sift_pg_base::req!(StorageMetadata; kind: 6, value: a as u64, size: b as u64);
+    let mut r = StorageMetadata {
+        kind: 6,
+        value: a as u64,
+        size: b as u64,
+        ..Default::default()
+    };
     unsafe { r.inspect() };
     r.mode != 0
 }
@@ -478,7 +486,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                 context: tuple.cast_mut().cast(),
                 result: (values.as_mut_ptr()).cast(),
                 source: (nulls.as_mut_ptr()).cast(),
-                ..StorageAccess::new(2, 0, env_ptr.cast_mut().cast())
+                ..StorageAccess::new(2, 0, env_ptr)
             };
             { req.open_result() }?;
             Ok::<_, SiftError>(req.mode != 0)
@@ -505,7 +513,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
             let changed = sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn);
             (*res).nchanged_atts = changed.count_ones() as c_int;
             if changed != 0 {
-                let mut rcr = StorageAccess::new(11, 0, env.index.cast());
+                let mut rcr = StorageAccess::new(11, 0, env.index);
                 rcr.open_result()?;
                 let rowcxt = rcr.result;
                 let f = &*env.f;
@@ -576,7 +584,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
             }
         }
         if !env.direct {
-            let mut rr = StorageAccess::new(3, 0, env.estate.cast());
+            let mut rr = StorageAccess::new(3, 0, env.estate);
             rr.open_result()?;
         }
         Ok(())

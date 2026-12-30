@@ -15,16 +15,8 @@ pub(crate) fn pend_del_stamp_impl(
             if steps > WALK_MAX {
                 return Err(corrupt_err("the pending deletes chain loops".to_string()));
             }
-            let mut eb = SiftErrBuf::default();
             sift_pg_base::pg::check_interrupts()?;
-            let sr = sift_r3_del_pd_read_page_try(
-                rel,
-                blk,
-                part_id as u32,
-                page_buf.as_mut_ptr(),
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(sr, &eb)?;
+            sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_buf.as_mut_ptr())?;
             let pd = &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>();
             if scope == SIFT_PD_CHAIN_UNSETTLED && (pd.flags & SIFT_PEND_DEL_SETTLED) != 0 {
                 break;
@@ -259,12 +251,7 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
             return Ok(());
         }
         let mut page_buf = [0u8; BLCKSZ];
-        sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
-            rel,
-            s.tail_blk,
-            part_id as u32,
-            page_buf.as_mut_ptr()
-        ))?;
+        sift_r3_del_pd_read_page_try(rel, s.tail_blk, part_id as u32, page_buf.as_mut_ptr())?;
         let pd = &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>();
         let nrecs = pd.nrecs;
         let held = pd_held(page_buf.as_ptr()) as u16;
@@ -354,24 +341,14 @@ pub unsafe fn sift_r3_pend_del_settleable(
         let mut k: c_int = 0;
         let mut page_buf = [0u8; BLCKSZ];
         let hdr_sz = core::mem::size_of::<CPendDelPageData>();
-        while k < npages {
-            let blk = *pages.add(k as usize);
-            sift_pg_base::host_result!(sift_r3_del_pd_read_page_try(
-                rel,
-                blk,
-                part_id as u32,
-                page_buf.as_mut_ptr()
-            ))?;
+        for idx in 0..npages {
+            let blk = *pages.add(idx as usize);
+            sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_buf.as_mut_ptr())?;
             let pd = &*page_buf.as_ptr().add(24).cast::<CPendDelPageData>();
             let held = pd_held(page_buf.as_ptr());
             let recs = page_buf.as_ptr().add(24 + hdr_sz).cast::<CPendDelRec>();
-            let mut all_kept = true;
-            for i in 0..held {
-                if ((*recs.add(i)).tid & SIFT_PD_TID_SUCC) == 0 && !pair_kept(recs, i, held) {
-                    all_kept = false;
-                    break;
-                }
-            }
+            let all_kept = (0..held)
+                .all(|i| ((*recs.add(i)).tid & SIFT_PD_TID_SUCC) != 0 || pair_kept(recs, i, held));
             let ok = (pd.flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAIT_MASK))
                 == SIFT_PEND_DEL_REV
                 && nrecs + (pd.nrecs as i32) < nsettle
@@ -380,7 +357,7 @@ pub unsafe fn sift_r3_pend_del_settleable(
                 break;
             }
             nrecs += i32::from(pd.nrecs);
-            k += 1;
+            k = idx + 1;
         }
         *nrecs_out = nrecs;
         *out_k = k;

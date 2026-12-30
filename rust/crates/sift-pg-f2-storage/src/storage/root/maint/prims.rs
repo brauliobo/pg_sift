@@ -161,7 +161,11 @@ pub(super) unsafe fn pack_rehome_tail_commit(
     e: *const CSiftPartitionEntry,
 ) -> Result<(), SiftError> {
     unsafe {
-        let edit = sift_pg_base::req!(crate::f2::manifest::mf::io::CSiftManifestEdit; part_id: (*e).part_id, key_lo: (*e).key_lo.as_ptr());
+        let edit = crate::f2::manifest::mf::io::CSiftManifestEdit {
+            part_id: (*e).part_id,
+            key_lo: (*e).key_lo.as_ptr(),
+            ..Default::default()
+        };
         let _ = crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit)?;
         let _ = crate::f2::manifest::fsm::rt_release::reclaim_rel_inner(rel, true, true)?;
         Ok(())

@@ -124,9 +124,8 @@ unsafe fn plan_validation(
             *spill = sift_r3_val_open_temp_try()?;
         }
         let mut vm_buf: c_int = 0;
-        let mut start = 0u32;
         let loop_res = (|| -> Result<(), SiftError> {
-            while start < nwords {
+            for start in (0..nwords).step_by(capacity as usize) {
                 let count = window_size(plan, start);
                 let bytes = (count as usize) * 8;
                 check_host(sift_host_check_interrupts(&mut eb), &eb)?;
@@ -146,7 +145,6 @@ unsafe fn plan_validation(
                         (start as i64) * 8,
                     )?;
                 }
-                start += capacity;
             }
             Ok(())
         })();

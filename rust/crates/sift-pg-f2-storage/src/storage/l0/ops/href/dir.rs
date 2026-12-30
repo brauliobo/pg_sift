@@ -19,10 +19,7 @@ pub(crate) fn href_chain_read_impl(
     bad_blk_out: &mut u32,
 ) -> Result<*mut CL0HeapRef, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let mut apg = ptr::null();
-        let rc = sift_r3_l0h_io_rdlock_try(io, tail, SIFT_PT_L0_SLAB, &mut apg, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        let apg = sift_r3_l0h_io_rdlock_try(io, tail, SIFT_PT_L0_SLAB)?;
         let is_dir = sift_l0_page_is_dir(apg);
         sift_r3_l0h_io_rdunlock(io, tail);
         if is_dir {
@@ -71,9 +68,8 @@ pub(crate) fn href_chain_read_impl(
         let mut why: *const c_char = ptr::null();
         let mut blk = tail;
         while blk != INVALID_BLOCK_NUMBER && why.is_null() {
-            let (cur, mut pg) = (blk, ptr::null());
-            let rc = sift_r3_l0h_io_rdlock_try(io, cur, SIFT_PT_L0_SLAB, &mut pg, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            let cur = blk;
+            let pg = sift_r3_l0h_io_rdlock_try(io, cur, SIFT_PT_L0_SLAB)?;
             if segs.len() == seg_max {
                 why = c"the chain is longer than a chain can be".as_ptr();
             } else if let Some(w) = href_verify(pg) {
@@ -136,8 +132,7 @@ pub unsafe fn sift_r3_l0_href_submit(
     let max_refs = (SIFT_L0_GC_MAX_BYTES / core::mem::size_of::<CL0HeapRef>()) as u32;
     *applied = 0;
     let mut done = 0u32;
-    let _eb = SiftErrBuf::default();
-    while done < n {
+    while n > done {
         let take = (n - done).min(max_refs);
         let mut result = 0u32;
         unsafe {
@@ -252,33 +247,37 @@ pub unsafe fn sift_r3_l0_href_append(
                     return Ok(());
                 }
             }
-            let mut takes = head == INVALID_BLOCK_NUMBER;
-            if !takes {
-                let rc = sift_r3_l0h_chain_takes_try(rel, part_id, head, n, &mut takes, &mut eb);
-                if rc != SiftStatus::Ok {
-                    sift_r3_l0_part_lock_release(rel, part_id, 0);
-                    return Err(err_from_buf(rc, &eb));
+            let takes = if head == INVALID_BLOCK_NUMBER {
+                true
+            } else {
+                match sift_r3_l0h_chain_takes_try(rel, part_id, head, n) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        sift_r3_l0_part_lock_release(rel, part_id, 0);
+                        return Err(e);
+                    }
                 }
-            }
+            };
             if takes {
                 break;
             }
             if flush_cold && n < SIFT_L0_MICRO_MIN as u32 {
                 let mut is_dir = false;
-                let mut is_href = false;
-                let rc1 = crate::guard::run_ffi(&mut eb, || {
-                    sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir)
+                let check_res = sift_r3_l0_hot_is_dir_try(rel, head, &mut is_dir).and_then(|()| {
+                    if is_dir {
+                        Ok(false)
+                    } else {
+                        sift_r3_l0h_slab_is_href_try(rel, head)
+                    }
                 });
-                let rc2 = if rc1 == SiftStatus::Ok && !is_dir {
-                    sift_r3_l0h_slab_is_href_try(rel, head, &mut is_href, &mut eb)
-                } else {
-                    rc1
+                let is_href = match check_res {
+                    Ok(v) => v,
+                    Err(e) => {
+                        sift_r3_l0_part_lock_release(rel, part_id, 0);
+                        return Err(e);
+                    }
                 };
-                if rc2 != SiftStatus::Ok {
-                    sift_r3_l0_part_lock_release(rel, part_id, 0);
-                    return Err(err_from_buf(rc2, &eb));
-                }
-                if !is_dir && is_href {
+                if is_href {
                     sift_r3_l0_part_lock_release(rel, part_id, 0);
                     sift_r3_l0h_note_cold_href_flush();
                     let mut fl = false;
@@ -313,8 +312,7 @@ pub unsafe fn sift_r3_l0_href_append(
         sift_r3_l0_part_lock_release(rel, part_id, 0);
         sift_pg_base::pg::error::check_status(rc, &eb)?;
         if first || watchdog {
-            let rc = sift_r3_l0h_request_flush_try(rel, part_id, key_lo, watchdog, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0h_request_flush_try(rel, part_id, key_lo, watchdog)?;
         }
         *out = SIFT_L0_APPENDED;
         Ok(())

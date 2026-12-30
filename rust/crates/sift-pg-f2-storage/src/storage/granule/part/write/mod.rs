@@ -68,8 +68,7 @@ fn zone_of_values(z: &mut CZone, col: &CColIn, nv: c_int) {
 }
 fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(), SiftError> {
     unsafe {
-        let mut from = 0;
-        while from < cnt {
+        for from in (0..cnt).step_by(SIFT_TSTRIDE_ROWS as usize) {
             let mut st = CTimeStride {
                 time_min: i64::MAX,
                 time_max: i64::MIN,
@@ -87,7 +86,6 @@ fn part_put_strides(out: *mut CPartBuf, time: &CColIn, cnt: c_int) -> Result<(),
                 (&raw const st).cast(),
                 core::mem::size_of::<CTimeStride>() as u64
             ))?;
-            from += SIFT_TSTRIDE_ROWS;
         }
         Ok(())
     }
@@ -190,23 +188,19 @@ pub(crate) fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, 
         ) as u64;
         let nc = rows.ncols as usize;
         let cols = rows.cols;
-        while to < cap && to - from < max_rows {
-            let mut fits = true;
-            for c in 0..nc {
+        let lim = cap.min(from + max_rows);
+        for cur in from..lim {
+            let fits = (0..nc).all(|c| {
                 let eoff = (*cols.add(c)).eoff;
-                if !eoff.is_null()
-                    && ((*eoff.add(to as usize + 1) - *eoff.add(from as usize)) as u64)
-                        > (SIFT_GRANULE_ROWS as u64)
-                {
-                    fits = false;
-                    break;
-                }
-            }
-            bytes += row_string_bytes(rows, to);
-            if !fits || (to > from && bytes > max_bytes) {
+                eoff.is_null()
+                    || ((*eoff.add(cur as usize + 1) - *eoff.add(from as usize)) as u64)
+                        <= (SIFT_GRANULE_ROWS as u64)
+            });
+            bytes += row_string_bytes(rows, cur);
+            if !fits || (cur > from && bytes > max_bytes) {
                 break;
             }
-            to += 1;
+            to = cur + 1;
         }
         if to == from {
             row_elems_fit_impl((SIFT_GRANULE_ROWS as u64) + 1)?;
@@ -282,8 +276,7 @@ pub(crate) fn part_put_str_dict_impl(
             off,
             len: 0,
         };
-        let mut from = 0u32;
-        while from < dn {
+        for from in (0..dn).step_by(SIFT_DICTS_CHUNK as usize) {
             let cnt = SIFT_DICTS_CHUNK.min(dn - from);
             host_result!(sift_r3_gpw_put_str_dict_chunk_try(
                 sec,
@@ -292,7 +285,6 @@ pub(crate) fn part_put_str_dict_impl(
                 cnt,
                 pol
             ))?;
-            from += SIFT_DICTS_CHUNK;
         }
         ent.len = (*sec).len - ent.off;
         Ok(ent)

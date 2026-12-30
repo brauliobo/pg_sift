@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
             } else {
                 let mut ar = StorageAccess {
                     value: fr.value,
-                    ..StorageAccess::new(10, 1, fcinfo.cast())
+                    ..StorageAccess::new(10, 1, fcinfo)
                 };
                 ar.access_result()?;
                 if ar.result_code != 0 {
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
                 mode_out: &mut mode,
             })?;
             if mode == 0 {
-                let mut nr = StorageAccess::new(10, 3, fcinfo.cast());
+                let mut nr = StorageAccess::new(10, 3, fcinfo);
                 nr.access_result()?;
                 return Ok(0);
             }
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
             let mut cr = StorageAccess {
                 result_code: np as i32,
                 context: (out_vals.as_ptr().cast_mut()).cast(),
-                ..StorageAccess::new(10, 2, fcinfo.cast())
+                ..StorageAccess::new(10, 2, fcinfo)
             };
             cr.access_result()?;
             Ok(cr.value as usize)
@@ -227,7 +227,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                 ));
             }
             if typid == NUMERICOID {
-                let mut nr = ColumnProjection::new(0, 0, ai.descriptor.cast());
+                let mut nr = ColumnProjection::new(0, 0, ai.descriptor);
                 nr.project_result()?;
                 if nr.mode == 0 {
                     return Err(sql_err(
@@ -295,7 +295,7 @@ unsafe fn kll_index_column(idx: *mut HostRel, heap_att: i16) -> Result<c_int, Si
     }
 }
 unsafe fn kll_rel_close_op(rel: *mut HostRel, sub: i32) {
-    let mut cr = ColumnProjection::new(2, sub, rel.cast());
+    let mut cr = ColumnProjection::new(2, sub, rel);
     let _ = unsafe { cr.project_result() };
 }
 fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, SiftError> {
@@ -313,7 +313,7 @@ fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, Si
         let mut ok = false;
         let step = (|| -> Result<(), SiftError> {
             if ci.mode != 0 {
-                let mut wi = StorageMetadata::new(9, 0, idx.cast());
+                let mut wi = StorageMetadata::new(9, 0, idx);
                 wi.inspect();
                 let leaf = kll_index_column(idx.cast(), t.heap_att)?;
                 t.leaf = leaf;
@@ -369,7 +369,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
         let res = (|| -> Result<(), SiftError> {
             let mut r = ColumnProjection {
                 oid: relid,
-                ..ColumnProjection::new(1, 0, col.cast_mut().cast())
+                ..ColumnProjection::new(1, 0, col)
             };
             r.project_result()?;
             let t = &mut *t_ptr;
@@ -387,7 +387,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
                 let rel = or.index;
                 let inner = (|| -> Result<(), SiftError> {
                     if kind == RELKIND_INDEX {
-                        let mut wi = StorageMetadata::new(9, 0, rel.cast());
+                        let mut wi = StorageMetadata::new(9, 0, rel);
                         wi.inspect();
                         if wi.count == SIFT_AM_PREAGG {
                             t.index = relid;
@@ -395,7 +395,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(
                             let _ = kll_f2_index_with_col(relid, t)?;
                         }
                     } else {
-                        let mut lr = ColumnProjection::new(2, 7, rel.cast());
+                        let mut lr = ColumnProjection::new(2, 7, rel);
                         lr.project_result()?;
                         let oids = lr.index.cast::<u32>();
                         let n = lr.result_code as usize;
@@ -454,7 +454,7 @@ unsafe fn kll_parts_sketch(
     let mut hr = ColumnProjection {
         index: heap.cast(),
         predicate: snap.cast(),
-        ..ColumnProjection::new(5, 4, idx.cast())
+        ..ColumnProjection::new(5, 4, idx)
     };
     unsafe { hr.project_result()? };
     let heard_xmin = if hr.result_code != 0 {
@@ -486,7 +486,7 @@ unsafe fn kll_parts_sketch(
         let mut vis = [0u8; 152];
         let mut vr = ColumnProjection {
             index: read_cx.cast(),
-            ..ColumnProjection::new(5, 0, (vis.as_mut_ptr()).cast())
+            ..ColumnProjection::new(5, 0, vis.as_mut_ptr())
         };
         unsafe { vr.project_result()? };
         struct VisFree(*mut u8);
@@ -517,7 +517,7 @@ unsafe fn kll_parts_sketch(
             index: (vis.as_mut_ptr()).cast(),
             predicate: snap.cast(),
             value: ver,
-            ..ColumnProjection::new(5, 1, idx.cast())
+            ..ColumnProjection::new(5, 1, idx)
         };
         unsafe { fnr.project_result()? };
         let mut rows_total = 0u64;
@@ -621,7 +621,7 @@ unsafe fn kll_parts_sketch(
                         predicate: (d as *const _ as *mut u8).cast(),
                         value: d.tid_min,
                         size: d.tid_max,
-                        ..ColumnProjection::new(5, 2, heap.cast())
+                        ..ColumnProjection::new(5, 2, heap)
                     };
                     unsafe { vr2.project_result()? };
                     seen = vr2.result_code != 0;
@@ -636,7 +636,7 @@ unsafe fn kll_parts_sketch(
                         if !unsafe { sift_r3_uniq_xid_is_current(xid) } {
                             let mut ir = ColumnProjection {
                                 oid: xid,
-                                ..ColumnProjection::new(5, 8, snap.cast())
+                                ..ColumnProjection::new(5, 8, snap)
                             };
                             unsafe { ir.project_result()? };
                             seen = ir.result_code != 0;
@@ -661,7 +661,7 @@ unsafe fn kll_parts_sketch(
                         context: part_p.cast(),
                         values: (&raw mut xc).cast(),
                         value: ver,
-                        ..ColumnProjection::new(5, 3, idx.cast())
+                        ..ColumnProjection::new(5, 3, idx)
                     };
                     unsafe { mr.project_result()? };
                     let map = mr.columns.cast::<u8>();
@@ -748,10 +748,10 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(
                 if !idx.is_null() {
                     let ri = stor_rel_info(idx.cast(), ptr::null_mut());
                     let ours = ri.result_code == RELKIND_INDEX && ri.flags == t.heap;
-                    let mut wi = StorageMetadata::new(9, 0, idx.cast());
+                    let mut wi = StorageMetadata::new(9, 0, idx);
                     wi.inspect();
                     if ours && wi.count == SIFT_AM_PREAGG {
-                        let mut cr = ColumnProjection::new(2, 2, idx.cast());
+                        let mut cr = ColumnProjection::new(2, 2, idx);
                         cr.project_result()?;
                         let mut pr = ColumnProjection {
                             kind: 4,
@@ -765,7 +765,7 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(
                         ok = pr.mode != 0;
                         return Ok(());
                     }
-                    let mut ci = StorageMetadata::new(5, 5, idx.cast());
+                    let mut ci = StorageMetadata::new(5, 5, idx);
                     ci.inspect();
                     if ours && ci.mode != 0 && wi.result_code == SIFT_FORMAT2_MAJOR && wi.mode != 0
                     {
@@ -796,7 +796,7 @@ pub unsafe fn sift_r3_kll_sql_quote_ident(
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null();
-        let mut r = ColumnProjection::new(2, 9, ident.cast_mut().cast());
+        let mut r = ColumnProjection::new(2, 9, ident);
         let st = r.project(err);
         if st == SiftStatus::Ok {
             *out = r.index.cast();
@@ -836,7 +836,7 @@ pub unsafe fn sift_r3_kll_sql_exec_exact(
         *found_out = false;
         let mut r = ColumnProjection {
             value: ps_datum as u64,
-            ..ColumnProjection::new(3, i32::from(scalar), sql.cast_mut().cast())
+            ..ColumnProjection::new(3, i32::from(scalar), sql)
         };
         let st = r.project(err);
         if st == SiftStatus::Ok {

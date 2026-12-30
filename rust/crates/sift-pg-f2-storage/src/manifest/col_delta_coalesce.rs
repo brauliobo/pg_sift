@@ -81,20 +81,20 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
         };
         let mut merged = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
         let mut n = 0usize;
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < nx || j < ny {
+        let (mut xs, mut ys) = (&x[..nx], &y[..ny]);
+        while !xs.is_empty() || !ys.is_empty() {
             if n == SIFT_COL_DELTA_MAX_COLS_PER_REC {
                 return 0;
             }
-            if j == ny || (i < nx && x[i].attnum < y[j].attnum) {
-                merged[n] = x[i];
-                i += 1;
+            if ys.is_empty() || (!xs.is_empty() && xs[0].attnum < ys[0].attnum) {
+                merged[n] = xs[0];
+                xs = &xs[1..];
             } else {
-                if i < nx && x[i].attnum == y[j].attnum {
-                    i += 1;
+                if !xs.is_empty() && xs[0].attnum == ys[0].attnum {
+                    xs = &xs[1..];
                 }
-                merged[n] = y[j];
-                j += 1;
+                merged[n] = ys[0];
+                ys = &ys[1..];
             }
             n += 1;
         }

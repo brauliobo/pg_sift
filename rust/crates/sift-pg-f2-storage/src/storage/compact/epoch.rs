@@ -389,10 +389,7 @@ unsafe fn ht_rebuild(
     cx: *mut HostMemCtx,
 ) {
     unsafe {
-        let mut ncap = 64usize;
-        while ncap < n * 2 {
-            ncap *= 2;
-        }
+        let ncap = (n * 2).max(64).next_power_of_two();
         let mut eb = SiftErrBuf::default();
         let nht = sift_host_alloc(
             cx,

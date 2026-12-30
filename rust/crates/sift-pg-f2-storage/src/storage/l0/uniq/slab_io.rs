@@ -157,10 +157,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
         write_opt(ntids_out, 0);
         write_opt(skip_out, false);
         write_opt(matched_out, false);
-        let (mut spec, mut snap) = (ptr::null(), ptr::null_mut());
-        sift_pg_base::host_result!(sift_r3_uniq_rel_spec_snap_try(
-            index, !rev, &mut spec, &mut snap
-        ))?;
+        let (spec, snap) = sift_r3_uniq_rel_spec_snap_try(index, !rev)?;
         let mut rb_ptr = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
             spec.cast(),

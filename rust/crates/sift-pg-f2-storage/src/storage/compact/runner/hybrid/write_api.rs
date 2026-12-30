@@ -134,13 +134,11 @@ unsafe fn sift_f2_kll_add_section(
 pub(crate) unsafe fn spec_int_keys(spec: *const CSiftPartSpec) -> c_int {
     unsafe {
         let sp = &*spec;
-        let mut n = 0;
-        while n < sp.nsort
-            && *sp.kinds.add(usize::from(*sp.sort_cols.add(n as usize))) == (SIFT_CELL_INT as i32)
-        {
-            n += 1;
-        }
-        n
+        (0..sp.nsort)
+            .take_while(|&n| {
+                *sp.kinds.add(usize::from(*sp.sort_cols.add(n as usize))) == (SIFT_CELL_INT as i32)
+            })
+            .count() as c_int
     }
 }
 #[inline]
@@ -348,14 +346,15 @@ pub(crate) unsafe fn part_key_bounds(
         granule_range(hx, grans, &mut first);
         sift_pg_base::guard::copy_opt(first.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
         let mut kr = first;
-        let mut g = 1u32;
-        while g < ng && kr.phi == first.plo {
+        for g in 1..ng {
+            if kr.phi != first.plo {
+                break;
+            }
             granule_range(hx, grans.add(g as usize), &mut kr);
             let lo_sl = sift_pg_base::guard::opt_slice(lo, SIFT_BOUND_BYTES);
             if kr.lo.as_slice() < lo_sl {
                 sift_pg_base::guard::copy_opt(kr.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
             }
-            g += 1;
         }
         let mut last: CSiftGranuleKeyRange = FromZeros::new_zeroed();
         granule_range(hx, grans.add((ng - 1) as usize), &mut last);

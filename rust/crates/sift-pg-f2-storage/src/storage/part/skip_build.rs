@@ -850,11 +850,7 @@ pub unsafe fn sift_rs_skip_build(
             out_bytes.extend_from_slice(&d.data_off.to_le_bytes());
         }
         out_bytes.extend_from_slice(&body);
-        sift_pg_base::host_result!(sift_f2d_part_buf_append_try(
-            out,
-            out_bytes.as_ptr(),
-            out_bytes.len() as u64
-        ))?;
+        sift_f2d_part_buf_append_try(out, out_bytes.as_ptr(), out_bytes.len() as u64)?;
         *built_out = true;
         Ok(())
     }

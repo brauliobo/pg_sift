@@ -256,7 +256,7 @@ pub(crate) fn dvd_read_tail_impl(
         let mut buckets: HashMap<u32, DeltaBucket> = HashMap::new();
         let (mut seq, mut pos) = (0u32, from);
         let mut why: *const c_char = ptr::null();
-        while pos < len && why.is_null() {
+        while len > pos && why.is_null() {
             let mut c = CDvDeltaChunkHdr32::default();
             let (mut need, mut hdr_bytes) = (0u32, 0usize);
             why = decode_chunk_hdr(
@@ -342,9 +342,12 @@ pub(crate) fn dvd_read_tail_impl(
             let (mut a, mut k) = (0usize, 0usize);
             let dnd = dv.ndirty as usize;
             for b in &blist {
-                while a < dnd && (*dv.gran.add(a)).granule_id < b.gid {
-                    *out.add(k) = *dv.gran.add(a);
-                    a += 1;
+                for j in a..dnd {
+                    if (*dv.gran.add(j)).granule_id >= b.gid {
+                        break;
+                    }
+                    *out.add(k) = *dv.gran.add(j);
+                    a = j + 1;
                     k += 1;
                 }
                 if a < dnd && (*dv.gran.add(a)).granule_id == b.gid {
@@ -360,9 +363,8 @@ pub(crate) fn dvd_read_tail_impl(
                     k += 1;
                 }
             }
-            while a < dnd {
-                *out.add(k) = *dv.gran.add(a);
-                a += 1;
+            for j in a..dnd {
+                *out.add(k) = *dv.gran.add(j);
                 k += 1;
             }
             scope_free(dv.gran);

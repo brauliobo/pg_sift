@@ -232,10 +232,10 @@ unsafe fn emit_subpart(
         let mut fmt21_flags = 0u32;
         if vers.len > 0 {
             let allow_compact = if !h.rel.is_null() {
-                let (mut is_f2, mut fm, mut cf, mut f25) = (false, 0u16, 0u64, false);
-                let st =
-                    sift_f2d_meta_read_f2(h.rel, &mut is_f2, &mut fm, &mut cf, &mut f25, &mut eb);
-                st == sift_abi::SiftStatus::Ok && fm >= SIFT_F2_FMT_2_4
+                matches!(
+                    sift_f2d_meta_read_f2(h.rel),
+                    Ok(Some((fm, _, _))) if fm >= SIFT_F2_FMT_2_4
+                )
             } else {
                 sift_f2d_format_version() >= c_int::from(SIFT_F2_FMT_2_4)
             };

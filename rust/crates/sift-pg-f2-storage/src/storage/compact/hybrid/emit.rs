@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
                 if len == 0 {
                     return Ok(());
                 }
-                sift_pg_base::host_result!(sift_f2d_part_buf_append_try(buf, ptr, len as u64))?;
+                sift_f2d_part_buf_append_try(buf, ptr, len as u64)?;
                 Ok(())
             };
         append_buf(excs_buf, asm.excs.as_ptr().cast(), asm.excs.len() * 16)?;

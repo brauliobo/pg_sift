@@ -339,16 +339,11 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
         let mut flushed = 0i32;
         let mut eb = SiftErrBuf::default();
         let flush_res = (|| -> Result<(), SiftError> {
-            let mut i = 0usize;
-            while i < recs.len() {
-                let idx_oid = recs[i].index;
-                let mut j = i;
-                while j < recs.len() && recs[j].index == idx_oid {
-                    j += 1;
-                }
+            for grp in recs.chunk_by(|a, b| a.index == b.index) {
+                let idx_oid = grp[0].index;
                 let rel = sift_jrnl_index_open(idx_oid)?;
                 if rel.is_null() {
-                    flushed += (j - i) as i32;
+                    flushed += grp.len() as i32;
                 } else {
                     let mut meta = CJrnlRelMeta::default();
                     let ires = (|| -> Result<(), SiftError> {
@@ -361,22 +356,15 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                         );
                         sift_pg_base::pg::error::check_status(st, &eb)?;
                         if meta.skip_write {
-                            flushed += (j - i) as i32;
+                            flushed += grp.len() as i32;
                             return Ok(());
                         }
                         let Some(h) = read_header(rel.cast())? else {
-                            flushed += (j - i) as i32;
+                            flushed += grp.len() as i32;
                             return Ok(());
                         };
-                        let mut p = i;
-                        while p < j {
-                            let slot = recs[p].slot;
-                            let mut q = p;
-                            while q < j && recs[q].slot == slot {
-                                q += 1;
-                            }
-                            append_run(rel.cast(), &h, slot as usize, &recs[p..q], &mut flushed)?;
-                            p = q;
+                        for sgrp in grp.chunk_by(|a, b| a.slot == b.slot) {
+                            append_run(rel.cast(), &h, sgrp[0].slot as usize, sgrp, &mut flushed)?;
                         }
                         Ok(())
                     })();
@@ -385,7 +373,6 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                     ires?;
                     sift_pg_base::pg::error::check_status(cst, &eb)?;
                 }
-                i = j;
             }
             Ok(())
         })();

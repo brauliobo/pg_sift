@@ -357,13 +357,11 @@ pub unsafe fn sift_rs_part_check_blocked_section(
         if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
             let mut h = Crc32cHasher::new();
             let mut buf = vec![0u8; SIFT_SEC_BLOCK_SIZE as usize];
-            let mut off = 0u64;
-            while off < sr.len {
+            for off in (0..sr.len).step_by(SIFT_SEC_BLOCK_SIZE as usize) {
                 let n = u64::from(SIFT_SEC_BLOCK_SIZE).min(sr.len - off);
                 check_interrupts()?;
                 read_sec_raw(rel, part, sr, off, n, buf.as_mut_ptr())?;
                 h.update(&buf[..n as usize]);
-                off += n;
             }
             if h.finalize() != sr.crc32c {
                 return Err(corrupt_err(format!(
@@ -565,20 +563,9 @@ pub unsafe fn sift_rs_part_publish_caps(
         if rel.is_null() || add_bits == 0 || sift_f2d_rel_nblocks(rel) == 0 {
             return Ok(());
         }
-        let (mut is_f2, mut fmt_minor, mut compat_flags) = (false, 0u16, 0u64);
-        let f25_allowed = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_f2d_meta_read_f2(
-                rel,
-                &mut is_f2,
-                &mut fmt_minor,
-                &mut compat_flags,
-                output,
-                eb,
-            )
-        })?;
-        if !is_f2 {
+        let Some((fmt_minor, compat_flags, f25_allowed)) = sift_f2d_meta_read_f2(rel)? else {
             return Ok(());
-        }
+        };
         let target_minor = if (req_compat & SIFT_F25_PAG2_SEEK) != 0
             && f25_allowed
             && fmt_minor >= SIFT_F2_FMT_2_4

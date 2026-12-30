@@ -60,14 +60,10 @@ pub(super) unsafe fn del_bulk_locked(
             active: true,
         };
         let mut tv = CPartTailViewBuf([0; 264]);
-        check_st(
-            sift_r3_del_part_tail_read_try(
-                rel,
-                (&raw const entry).cast::<CPartitionEntryBuf>(),
-                &mut tv,
-                &mut eb,
-            ),
-            &eb,
+        sift_r3_del_part_tail_read_try(
+            rel,
+            (&raw const entry).cast::<CPartitionEntryBuf>(),
+            &mut tv,
         )?;
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
             let mut ready = false;
@@ -163,23 +159,15 @@ pub(super) unsafe fn del_bulk_locked(
             }
             if absorbed >= 0 {
                 resolved += absorbed;
-                check_st(
-                    sift_r3_del_manifest_find_key_try(
-                        rel,
-                        key_lo,
-                        (&raw mut entry).cast::<CPartitionEntryBuf>(),
-                        &mut eb,
-                    ),
-                    &eb,
+                sift_r3_del_manifest_find_key_try(
+                    rel,
+                    key_lo,
+                    (&raw mut entry).cast::<CPartitionEntryBuf>(),
                 )?;
-                check_st(
-                    sift_r3_del_part_tail_read_try(
-                        rel,
-                        (&raw const entry).cast::<CPartitionEntryBuf>(),
-                        &mut tv,
-                        &mut eb,
-                    ),
-                    &eb,
+                sift_r3_del_part_tail_read_try(
+                    rel,
+                    (&raw const entry).cast::<CPartitionEntryBuf>(),
+                    &mut tv,
                 )?;
             }
         }

@@ -80,8 +80,8 @@ pub(crate) fn wide_read_ranges_impl(
         }
         if rel_hi > gi.hdr_len && gi.nchunks_stored > 0 {
             let cs = unsafe { wp.chunks.add(gi.chunk_base as usize) };
-            let mut ci = first_chunk(cs, gi.nchunks_stored, rel_lo);
-            while ci < gi.nchunks_stored {
+            let start = first_chunk(cs, gi.nchunks_stored, rel_lo);
+            for ci in start..gi.nchunks_stored {
                 let c = unsafe { &*cs.add(ci as usize) };
                 if c.virt_off >= rel_hi {
                     break;
@@ -96,7 +96,6 @@ pub(crate) fn wide_read_ranges_impl(
                         r.dst_off + (c_lo - rel_lo),
                     ));
                 }
-                ci += 1;
             }
         }
     }

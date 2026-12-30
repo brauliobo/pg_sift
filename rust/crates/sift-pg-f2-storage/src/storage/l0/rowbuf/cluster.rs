@@ -161,7 +161,7 @@ fn morton_nth(
         let piv = perm[mid];
         let (mut lt, mut i) = (lo, lo);
         let mut gt = hi - 1;
-        while i <= gt {
+        while gt >= i {
             match morton_axis_cmp(p, axis, perm[i], piv) {
                 Ordering::Less => {
                     perm.swap(lt, i);
@@ -203,11 +203,12 @@ fn morton_order_run(p: &ClusterPlan<'_>, perm: &mut [c_int], lo: usize, hi: usiz
 }
 pub(super) fn order_rows(p: &ClusterPlan<'_>, perm: &mut [c_int], limit: usize) {
     let (mut lo, mut g) = (0, 0usize);
-    while lo < limit {
-        let mut hi = lo + 1;
-        while hi < limit && same_group(p.rb, p.spec, lo as i32, hi as i32) {
-            hi += 1;
-        }
+    while lo != limit {
+        let hi = lo
+            + 1
+            + ((lo + 1)..limit)
+                .take_while(|&j| same_group(p.rb, p.spec, lo as i32, j as i32))
+                .count();
         if hi - lo >= 2 {
             if p.kind == ClusterKind::Morton && p.g0 > 0 {
                 morton_order_run(p, perm, lo, hi, 0);

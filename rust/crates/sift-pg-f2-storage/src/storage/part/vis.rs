@@ -166,9 +166,7 @@ pub unsafe fn sift_rs_part_inserts_visible(
     out_vis: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let dir_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2d_part_granule_dir_try(rel, part, output, eb)
-        })?;
+        let dir_ptr = sift_f2d_part_granule_dir_try(rel, part)?;
         let ng = (*part).hdr.ngranules;
         let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
         sift_f2d_xid_cache_init(xc.as_mut_ptr().cast(), snap);
@@ -276,9 +274,7 @@ unsafe fn open_part_and_gdir(
         let part_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_f2d_part_open_desc_try(rel, d, part_id, output, eb)
         })?;
-        let dir_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2d_part_granule_dir_try(rel, part_ptr, output, eb)
-        })?;
+        let dir_ptr = sift_f2d_part_granule_dir_try(rel, part_ptr)?;
         let ng = (*part_ptr).hdr.ngranules;
         Ok((part_ptr.cast(), dir_ptr, ng))
     }

@@ -19,11 +19,9 @@ pub unsafe fn sift_r3_dv_release(
         let mut exts = ptr::null_mut();
         let n = dv_extents_impl(rel, d, &mut exts)?;
         if n > 0 {
-            let mut eb = SiftErrBuf::default();
-            let st =
-                sift_r3_dv_fsm_release_try(rel, opt_slice(exts, n.max(0) as usize), n, &mut eb);
+            let res = sift_r3_dv_fsm_release_try(rel, opt_slice(exts, n.max(0) as usize), n);
             scope_free(exts);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            res?;
         }
         Ok(())
     }
@@ -40,10 +38,8 @@ pub unsafe fn sift_r3_dv_extents_push(
         if ne <= 0 {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_dv_ext_append_try(v, n, exts, ne, &mut eb);
+        sift_r3_dv_ext_append_try(v, n, exts, ne);
         scope_free(exts);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
         Ok(())
     }
 }
@@ -240,7 +236,7 @@ pub unsafe fn sift_r3_dv_image_merge(
         let b = sift_dvb_new(&hz.ops, ngranules, part_gen, dv_gen);
         let mut a = 0u32;
         let mut i = 0usize;
-        while a < nimg || i < t.len() {
+        while a != nimg || i != t.len() {
             let gid = if a == nimg {
                 t[i].granule
             } else if i == t.len() {

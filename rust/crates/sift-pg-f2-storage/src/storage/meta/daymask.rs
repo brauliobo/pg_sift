@@ -78,11 +78,11 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     if need <= b.pcap {
         return true;
     }
-    let mut ncap = if b.pcap != 0 { b.pcap * 2 } else { 256 };
-    while ncap < need {
-        ncap = ncap.saturating_mul(2);
-    }
-    ncap = ncap.min(PG_MAX_ALLOC_SIZE as u64);
+    let base = if b.pcap != 0 { b.pcap * 2 } else { 256 };
+    let ncap = need
+        .max(base)
+        .next_power_of_two()
+        .min(PG_MAX_ALLOC_SIZE as u64);
     let next = unsafe {
         if b.payload.is_null() {
             host_palloc(ncap as usize, false)

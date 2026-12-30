@@ -12,7 +12,7 @@ use crate::f2::storage::l0::del::pend::{
 use crate::f2::storage::l0::del::pg::{sift_r3_del_grace_visit, sift_r3_del_note_flushes_try};
 use crate::f2::storage::l0::del::route_slab::{sift_l0_grace_due, sift_r3_pend_del_foldable};
 use crate::f2::storage::l0::del::{
-    CPartTailViewBuf, CPartitionEntryBuf, CSlabDue, sift_r3_del_manifest_find_entry_try,
+    CPartTailViewBuf, CPartitionEntryBuf, CSlabDue, del_manifest_find_entry,
     sift_r3_del_part_tail_read_try,
 };
 use crate::f2::storage::l0::delvec::{
@@ -123,10 +123,8 @@ fn build_settled_deletes(
         for i in 0..recs.len() {
             let mut is_settled = false;
             if hit[i] && xid_is_normal(recs[i].xmax) {
-                let hst: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                    sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax, output, eb)
-                })?;
-                is_settled = hst == SIFT_H_COMMITTED_OLD;
+                is_settled =
+                    sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax) == SIFT_H_COMMITTED_OLD;
             }
             settled[i] = is_settled;
             if is_settled {
@@ -262,16 +260,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
             done[i] |= settled[i];
         }
         let mut entry = CPartitionEntryBuf([0; 192]);
-        let mut have_entry = false;
-        let st_fe = sift_r3_del_manifest_find_entry_try(
-            rel,
-            part_id,
-            key_lo,
-            &mut entry,
-            &mut have_entry,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st_fe, &eb)?;
+        let have_entry = del_manifest_find_entry(rel, part_id, key_lo, &mut entry)?;
         drop(rb_guard);
         drop(px_guard);
         drop(lock_guard);
@@ -324,7 +313,7 @@ pub(crate) unsafe fn l0_slab_due_impl(
 ) -> Result<CSlabDue, SiftError> {
     unsafe {
         let mut tv = CPartTailViewBuf([0; 264]);
-        sift_pg_base::host_result!(sift_r3_del_part_tail_read_try(rel, entry, &mut tv))?;
+        sift_r3_del_part_tail_read_try(rel, entry, &mut tv)?;
         let head = tv.l0_head();
         let mut d = CSlabDue {
             state: SIFT_SLAB_ABSENT,
@@ -361,56 +350,47 @@ pub(crate) unsafe fn next_forced_blocker_impl(
     part_id: &mut u64,
     key_lo: *mut u8,
     blocked_slab: &mut u32,
-    out_more: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut e = CPartitionEntryBuf([0; 192]);
         let mut tv = CPartTailViewBuf([0; 264]);
         let mut k: *const u8 = key_lo.cast_const();
-        sift_pg_base::try_status!(sift_r3_l0_manifest_lock_part_try(
+        sift_pg_base::host_result!(sift_r3_l0_manifest_lock_part_try(
             rel,
             part_id,
             &mut k,
             (&raw mut e).cast(),
-            err
-        ));
-        {
-            let pid = *part_id;
-            sift_pg_base::guard::copy_opt(e.key_lo(), key_lo, SIFT_BOUND_BYTES);
-            *blocked_slab = INVALID_BLOCK_NO;
-            let mut st_op = sift_r3_del_part_tail_read_try(rel, &e, &mut tv, err);
+        ))?;
+        let pid = *part_id;
+        sift_pg_base::guard::copy_opt(e.key_lo(), key_lo, SIFT_BOUND_BYTES);
+        *blocked_slab = INVALID_BLOCK_NO;
+        let res: Result<bool, sift_host::SiftError> = (|| {
+            sift_r3_del_part_tail_read_try(rel, &e, &mut tv)?;
             let mut foldable = false;
-            if st_op == SiftStatus::Ok && tv.pd_head() != INVALID_BLOCK_NO {
+            if tv.pd_head() != INVALID_BLOCK_NO {
                 let mut stamp = CChainStamp::default();
-                st_op = crate::guard::run_ffi(err, || {
-                    sift_r3_pend_del_stamp(
+                sift_r3_pend_del_stamp(
+                    rel,
+                    pid,
+                    tv.pd_head(),
+                    SIFT_PD_CHAIN_UNSETTLED,
+                    &raw mut stamp,
+                )?;
+                if stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
+                    sift_r3_pend_del_foldable(
                         rel,
                         pid,
-                        tv.pd_head(),
-                        SIFT_PD_CHAIN_UNSETTLED,
-                        (&raw mut stamp),
-                    )
-                });
-                if st_op == SiftStatus::Ok && stamp.pages >= (4 * SIFT_PEND_DEL_FOLD_PAGES) as u32 {
-                    st_op = crate::guard::run_ffi(err, || {
-                        sift_r3_pend_del_foldable(
-                            rel,
-                            pid,
-                            e.key_lo(),
-                            0,
-                            false,
-                            blocked_slab,
-                            &mut foldable,
-                        )
-                    });
+                        e.key_lo(),
+                        0,
+                        false,
+                        blocked_slab,
+                        &mut foldable,
+                    )?;
                 }
             }
-            if st_op == SiftStatus::Ok {
-                *out_more = *blocked_slab != INVALID_BLOCK_NO || foldable;
-            }
-            sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_CHANGE);
-            st_op
-        }
+            Ok(*blocked_slab != INVALID_BLOCK_NO || foldable)
+        })();
+        sift_r3_l0_part_lock_release(rel, pid, PART_LOCK_CHANGE);
+        res
     }
 }

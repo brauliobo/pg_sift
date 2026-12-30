@@ -228,22 +228,17 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
         if cnt_n == 0 {
             return Ok(());
         }
-        let islice = idx;
         let mut i = 0usize;
-        while i < cnt_n {
-            let frame = islice[i] / GRANULE_FRAME_ROWS;
+        for grp in idx[..cnt_n].chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
+            let frame = grp[0] / GRANULE_FRAME_ROWS;
             let base = frame * GRANULE_FRAME_ROWS;
             let mut off = ptr::null_mut();
             let mut bytes = ptr::null_mut();
             let mut fcnt: c_int = 0;
-            let mut eb = SiftErrBuf::default();
-            let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
-            });
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)?;
             let res = (|| -> Result<(), sift_host::SiftError> {
-                while i < cnt_n && islice[i] / GRANULE_FRAME_ROWS == frame {
-                    let k = islice[i] - base;
+                for &idx_val in grp {
+                    let k = idx_val - base;
                     if k >= fcnt as u32 {
                         return Err(corrupt_err("sift: a string rank is past its frame"));
                     }
@@ -441,16 +436,16 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         if cnt_m == 0 {
             return Ok(());
         }
-        let (nn, islice) = ((*c).nnonnull, idx);
+        let nn = (*c).nnonnull;
         let mut fbuf = [0.0f64; GRANULE_FRAME_ROWS as usize];
         let mut i = 0usize;
-        while i < cnt_m {
-            let frame = islice[i] / GRANULE_FRAME_ROWS;
+        for grp in idx[..cnt_m].chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
+            let frame = grp[0] / GRANULE_FRAME_ROWS;
             let base = (frame * GRANULE_FRAME_ROWS) as i32;
             let cnt = (GRANULE_FRAME_ROWS as i32).min(nn - base);
             sift_rs_frames_f8(&*c, base, base + cnt, fbuf.as_mut_ptr())?;
-            while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
-                let k = islice[i] - (base as u32);
+            for &idx_val in grp {
+                let k = idx_val - (base as u32);
                 if k >= cnt as u32 {
                     return Err(corrupt_err("sift: a double rank is past its frame"));
                 }
@@ -490,18 +485,18 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
     if cnt_m == 0 {
         return Ok(());
     }
-    let (cr, islice) = (c, idx);
+    let cr = c;
     let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
     let mut i = 0usize;
-    while i < cnt_m {
-        let frame = islice[i] / GRANULE_FRAME_ROWS;
+    for grp in idx[..cnt_m].chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
+        let frame = grp[0] / GRANULE_FRAME_ROWS;
         let base = frame * GRANULE_FRAME_ROWS;
         let (p, len, cnt) = frame_at(cr, frame)?;
         unsafe {
             sift_f2d_gran_cc_blob_ints_try(p.cast::<c_char>(), len, cnt, 0, cnt, fbuf.as_mut_ptr())
         }?;
-        while i < cnt_m && islice[i] / GRANULE_FRAME_ROWS == frame {
-            let k = islice[i] - base;
+        for &idx_val in grp {
+            let k = idx_val - base;
             if k >= cnt as u32 {
                 return Err(corrupt_err("sift: an integer rank is past its frame"));
             }

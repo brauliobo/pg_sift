@@ -67,19 +67,16 @@ pub unsafe fn sift_f2d_part_buf_append_try(
     buf: *mut CPartBuf,
     src: *const u8,
     len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     if len == 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
-    let st =
-        unsafe { crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(buf, len, err) };
-    sift_pg_base::try_status!(st);
     unsafe {
+        crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(buf, len)?;
         sift_pg_base::guard::copy_opt(src, (*buf).data.add((*buf).len as usize), len as usize);
         (*buf).len += len;
     }
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_undecided(def: *const c_void, pred: *const c_void) -> bool {
@@ -95,17 +92,12 @@ pub use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as 
 pub unsafe fn sift_f2d_part_granule_dir_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    out_ptr: *mut *mut CGranuleDesc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut gdir = ptr::null_mut();
-        let st = crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
-            rel, part, &mut gdir, err,
-        );
-        *out_ptr = gdir;
-        st
-    }
+) -> Result<*mut CGranuleDesc, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |gdir, err| unsafe {
+        crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
+            rel, part, gdir, err,
+        )
+    })
 }
 #[inline]
 pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {

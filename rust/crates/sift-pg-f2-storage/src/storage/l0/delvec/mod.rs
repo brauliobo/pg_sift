@@ -358,14 +358,8 @@ pub unsafe fn sift_r3_dv_horizon_older(hc: *const CXidHorizonCacheBuf, xid: u32)
     }
 }
 #[inline]
-pub unsafe fn sift_r3_dv_horizon_status_try(
-    hc: *mut CXidHorizonCacheBuf,
-    xid: u32,
-    out: &mut c_int,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = crate::host::sift_xid_horizon_status(hc.cast(), xid) };
-    SiftStatus::Ok
+pub unsafe fn sift_r3_dv_horizon_status_try(hc: *mut CXidHorizonCacheBuf, xid: u32) -> c_int {
+    unsafe { crate::host::sift_xid_horizon_status(hc.cast(), xid) }
 }
 pub use crate::f2::storage::abi::base::sift_f2d_fsm_release_try as sift_r3_dv_fsm_release_try;
 #[inline]
@@ -374,10 +368,8 @@ pub unsafe fn sift_r3_dv_ext_append_try(
     n: *mut c_int,
     exts: *const CExtent,
     ne: c_int,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe { sift_pg_core::sys::root::extent::sift_ext_append(v.cast(), n, exts.cast(), ne) };
-    SiftStatus::Ok
 }
 #[inline]
 pub unsafe fn sift_r3_dv_alloc_scratch_cx(
@@ -438,15 +430,10 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
     blk: u32,
     dv_gen: u64,
     out_data: *mut u8,
-    out_used: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut lsn = 0u64;
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_r3_dv_read_page_lsn_try(rel, blk, dv_gen, out_data, out_used, &mut lsn)
-        })
-    }
+) -> Result<u32, sift_host::SiftError> {
+    let (mut used, mut lsn) = (0u32, 0u64);
+    unsafe { sift_r3_dv_read_page_lsn_try(rel, blk, dv_gen, out_data, &mut used, &mut lsn)? };
+    Ok(used)
 }
 pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
     rel: *mut HostRel,

@@ -406,18 +406,17 @@ unsafe fn lay_over(
             },
             sift_pg_base::guard::opt_slice_mut(g, total_cap),
         );
-        let (mut i, mut j, mut n) = (0usize, 0usize, 0usize);
-        while i < m_grans.len() || j < u_grans.len() {
-            let u = u_grans.get(j);
-            let own =
-                i < m_grans.len() && u.is_none_or(|ur| m_grans[i].granule_id <= ur.granule_id);
+        let (mut ms, mut us, mut n) = (m_grans, u_grans, 0usize);
+        while !ms.is_empty() || !us.is_empty() {
+            let u = us.first();
+            let own = !ms.is_empty() && u.is_none_or(|ur| ms[0].granule_id <= ur.granule_id);
             let mut entry = if own {
-                let e = m_grans[i];
-                i += 1;
+                let e = ms[0];
+                ms = &ms[1..];
                 e
             } else {
                 CSiftColDeltaGranMap {
-                    granule_id: u_grans[j].granule_id,
+                    granule_id: us[0].granule_id,
                     npatches: 0,
                     attnum_bloom: 0,
                     delta_cut: 0,
@@ -431,7 +430,7 @@ unsafe fn lay_over(
                 entry.under = ptr::from_ref(ur);
                 entry.attnum_bloom |= ur.attnum_bloom;
                 entry.delta_cut = entry.delta_cut.max(ur.delta_cut);
-                j += 1;
+                us = &us[1..];
             }
             out_grans[n] = entry;
             n += 1;
@@ -644,10 +643,10 @@ pub unsafe fn sift_rs_col_delta_build_gran_map_at_cut(
                 continue;
             }
             let used = page_get_used(buf) as usize;
-            let data = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET);
-            let mut p = data.add(size_of::<CSiftColDeltaPageData>());
-            let end = data.add(used);
-            while p < end {
+            let mut rem = &buf[SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()
+                ..SIFT_PAGE_DATA_OFFSET + used];
+            while !rem.is_empty() {
+                let p = rem.as_ptr();
                 let mut h = SiftColDeltaEntryHdr::default();
                 sift_pg_base::guard::copy_opt(
                     p,
@@ -680,7 +679,7 @@ pub unsafe fn sift_rs_col_delta_build_gran_map_at_cut(
                         }
                     }
                 }
-                p = p.add(h.rec_bytes as usize);
+                rem = &rem[h.rec_bytes as usize..];
             }
         }
         let m = if ok && (*c).n > 0 {

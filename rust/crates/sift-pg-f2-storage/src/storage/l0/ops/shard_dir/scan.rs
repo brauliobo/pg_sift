@@ -9,11 +9,8 @@ pub(crate) fn l0_scan_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut walked, mut blk) = (0u32, anchor);
-        let mut eb = SiftErrBuf::default();
         while blk != INVALID_BLOCK_NUMBER {
-            let mut pg = ptr::null();
-            let rc = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, &mut pg, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            let pg = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB)?;
             if !sift_l0_page_is_dir(pg) {
                 if v.slab.is_some() {
                     sift_r3_l0h_io_rdunlock(io, blk);
@@ -41,15 +38,7 @@ pub(crate) fn l0_scan_impl(
             let dp = (&raw const d).cast::<u8>();
             for s in 0..d.nshards as usize {
                 if v.slab.is_some() {
-                    let mut spg = ptr::null();
-                    let rc = sift_r3_l0h_io_rdlock_try(
-                        io,
-                        d.slab_tail[s],
-                        SIFT_PT_L0_SLAB,
-                        &mut spg,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    let spg = sift_r3_l0h_io_rdlock_try(io, d.slab_tail[s], SIFT_PT_L0_SLAB)?;
                     let has_rows = (*sift_r3_pf_page_data(spg.cast_mut())
                         .cast::<sift_f2_l0::l0_wire::L0SlabPageHeader>())
                     .chain_rows
@@ -265,9 +254,7 @@ pub unsafe fn sift_r3_l0_dir_promote(
                     "sift: the L0 chain through block {cold_tail} exceeds {SIFT_L0_HEAPREF_HARD_PAGES} pages"
                 )));
             }
-            let pg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, output, eb)
-            })?;
+            let pg = sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB)?;
             let (flags, prev, cpages, crows, smn) = {
                 let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
                 (
@@ -387,19 +374,15 @@ pub unsafe fn sift_r3_l0_flush_seal(
             }
         }
         targets.push((fr.old_dir, false));
-        let mut i = 0usize;
-        while i < targets.len() {
+        for chunk in targets.chunks(SIFT_L0_REC_PAGES) {
             sift_r3_l0h_io_rec_begin_try(fr.io)?;
-            let end = (i + SIFT_L0_REC_PAGES).min(targets.len());
-            for &(blk, is_pd) in &targets[i..end] {
+            for &(blk, is_pd) in chunk {
                 let ptype = if is_pd {
                     SIFT_PT_PEND_DEL
                 } else {
                     SIFT_PT_L0_SLAB
                 };
-                let pg = sift_pg_base::guard::host_out(ptr::null_mut(), |pg, eb| {
-                    sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false, pg, eb)
-                })?;
+                let pg = sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false)?;
                 if is_pd {
                     let hdr = &mut *sift_r3_pf_page_data(pg).cast::<super::CPendDelHdr>();
                     hdr.flags |= SIFT_PEND_DEL_SEALED;
@@ -414,8 +397,7 @@ pub unsafe fn sift_r3_l0_flush_seal(
                     }
                 }
             }
-            sift_pg_base::host_result!(sift_r3_l0h_io_rec_done_try(fr.io))?;
-            i += SIFT_L0_REC_PAGES;
+            sift_r3_l0h_io_rec_done_try(fr.io)?;
         }
         Ok(())
     }

@@ -316,20 +316,20 @@ pub unsafe fn sift_rs_cdi_exceptions(
             false,
         )?
         .cast();
-        let (mut n, mut i) = (0usize, 0usize);
+        let mut n = 0usize;
+        let mut rem = sift_pg_base::guard::opt_slice(exc, nexc_u);
         for gi in 0..m.ndirty_granules as usize {
             pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds);
             for cd in &cds {
-                while i < nexc_u {
-                    let cur = &*exc.add(i);
+                while let Some((cur, tail)) = rem.split_first() {
                     match exc_cmp(cur, cd) {
                         Ordering::Less => {
                             *out.add(n) = *cur;
                             n += 1;
-                            i += 1;
+                            rem = tail;
                         }
                         Ordering::Equal => {
-                            i += 1;
+                            rem = tail;
                             break;
                         }
                         Ordering::Greater => break,
@@ -339,10 +339,9 @@ pub unsafe fn sift_rs_cdi_exceptions(
                 n += 1;
             }
         }
-        while i < nexc_u {
-            *out.add(n) = *exc.add(i);
+        for cur in rem {
+            *out.add(n) = *cur;
             n += 1;
-            i += 1;
         }
         *nout = n as i32;
         *out_ptr = out;
