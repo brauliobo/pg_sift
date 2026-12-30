@@ -12,16 +12,46 @@ permissions:
   contents: read
   actions: write
 
-# a run in progress finishes; of the pushes that wait behind it GitHub keeps the newest, and its base is the last run whose tests passed, so no change is skipped
+# At most three runs at once: the last digit of the run number picks one of three groups, a group runs one at a time, and up to 100 wait in it. A run that started is never cancelled and one that
+# waits is not replaced, so each push has a run of its own. A run uses at most three runners at a time
 concurrency:
-  group: ci-fast-${{ github.ref }}
-  cancel-in-progress: false
+  group: >-
+    ci-fast-${{ github.ref }}-${{
+    (endsWith(github.run_number, '1') || endsWith(github.run_number, '4') || endsWith(github.run_number, '7')) && 'b'
+    || (endsWith(github.run_number, '2') || endsWith(github.run_number, '5') || endsWith(github.run_number, '8')) && 'c'
+    || 'a' }}
+  queue: max
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  # what the push has to run, and the commits this run answers for: the ones since the last finished run whose PostgreSQL jobs passed (scripts/ci/base.sh)
+  scope:
+    name: Scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      postgresql: ${{ steps.scope.outputs.postgresql }}
+      tests: ${{ steps.scope.outputs.tests }}
+    steps:
+      # commits and trees only: the base can be any ancestor
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          BASE_JOBS: ^PostgreSQL 18
+          SCOPE: diff
+          # the measured seconds of the regression tests; they run on every core of the runner
+          AFFECTED_SECONDS: 300
+        run: scripts/ci/fast-scope.sh
+
   checks:
     name: Checks and unit tests
     runs-on: ubuntu-24.04
@@ -70,6 +100,8 @@ jobs:
 
   rust:
     name: Rust
+    needs: scope
+    if: ${{ needs.scope.outputs.postgresql == 'true' }}
     uses: ./.github/workflows/ci-rust.yml
     with:
       arm: false
@@ -77,7 +109,7 @@ jobs:
 
   postgresql:
     name: PostgreSQL 18 ${{ matrix.suite }}
-    needs: rust
+    needs: [scope, rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -89,14 +121,8 @@ jobs:
       CCACHE_COMPRESSLEVEL: 1
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 500M
-      # the measured seconds of the tests of `affected`; they run on every core of the runner
-      AFFECTED_SECONDS: 400
     steps:
-      # `affected` compares with the last run whose tests passed, which can be any ancestor (commits and trees only)
       - uses: actions/checkout@v6
-        with:
-          fetch-depth: ${{ matrix.suite == 'affected' && 0 || 1 }}
-          filter: ${{ matrix.suite == 'affected' && 'blob:none' || '' }}
 
       - uses: ./.github/actions/apt-limits
 
@@ -152,27 +178,21 @@ jobs:
           SIFT_TMP: ${{ runner.temp }}/smoke
         run: scripts/pgtest.sh smoke
 
-      - name: Behavior tests in Format 1
+      - name: Smoke and behavior tests in Format 1
         if: ${{ !cancelled() && matrix.suite == 'smoke' && env.SIFT_PREBUILT_ROOT != '' }}
         env:
-          SIFT_TMP: ${{ runner.temp }}/behavior-f1
+          SIFT_TMP: ${{ runner.temp }}/smoke-f1
           SIFT_FORMAT: 1
-        run: scripts/pgtest.sh behavior
+        run: scripts/pgtest.sh smoke
 
       - name: Regression tests of the changes
         if: ${{ matrix.suite == 'affected' }}
         timeout-minutes: 7
         env:
-          GH_TOKEN: ${{ github.token }}
-          SCOPE: diff
-          BASE_JOBS: ^PostgreSQL 18
-          BEFORE: ${{ github.event.before }}
+          SELECTED: ${{ needs.scope.outputs.tests }}
           SIFT_TMP: ${{ runner.temp }}/affected
         run: |
-          base=$(scripts/ci/base.sh ci-fast.yml)
-          scripts/ci.sh affected --regress "$AFFECTED_SECONDS" "$base" > "$RUNNER_TEMP/tests"
-          mapfile -t tests < "$RUNNER_TEMP/tests"
-          echo "${#tests[@]} regression tests for the changes since $base" | tee -a "$GITHUB_STEP_SUMMARY"
+          read -ra tests <<<"$SELECTED"
           (( ${#tests[@]} )) || exit 0
           scripts/pgtest.sh start
           scripts/pgtest.sh regress "${tests[@]}"

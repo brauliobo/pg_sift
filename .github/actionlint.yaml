@@ -1,3 +1,8 @@
 self-hosted-runner:
   labels:
     - pg-sift-local
+paths:
+  .github/workflows/ci-fast.yml:
+    ignore:
+      # actionlint 1.7.7 is older than the queue of a concurrency group
+      - 'unexpected key "queue" for "concurrency" section'
