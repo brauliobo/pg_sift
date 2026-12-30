@@ -25,6 +25,7 @@ use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 pub(crate) unsafe fn rank_post_bounds(pc: *mut c_void, n: *mut c_int) -> *const CSiftGroupBounds {
@@ -62,8 +63,8 @@ pub(crate) unsafe fn rank_post_block_tf(
             pg_post_stats_push();
             sift_post_group_tf(pc.cast(), all);
             pg_post_stats_pop();
-            let eq = sift_pg_base::guard::opt_slice(all.add(rank as usize), cnt as usize)
-                == sift_pg_base::guard::opt_slice(dst, cnt as usize);
+            let all_sl = opt_slice(all, total_n as usize);
+            let eq = &all_sl[rank as usize..(rank + cnt) as usize] == opt_slice(dst, cnt as usize);
             pg_pfree(all);
             if !eq {
                 let msg = format!("block tf differs from the group tf at rank {rank} of {cnt}");
@@ -83,32 +84,33 @@ pub(crate) unsafe fn rank_post_clone(
 #[inline]
 pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut SiftCur, k: c_int) {
     unsafe {
-        let c = orc;
-        sift_pg_base::guard::copy_opt(kids, (*c).u.op.kid, k.max(0) as usize);
-        (*c).u.op.k = k;
+        let c = &mut *orc;
+        sift_pg_base::guard::copy_opt(kids, c.u.op.kid, k.max(0) as usize);
+        c.u.op.k = k;
     }
 }
 #[inline]
 pub(crate) unsafe fn rank_cur_is_at_gid(pc: *mut CSiftPostingCursor, gid: u32) -> bool {
     unsafe {
-        let c = sift_post_cursor(pc);
-        (*c).state == 1 && (*c).g.gid == gid
+        let c = &*sift_post_cursor(pc);
+        c.state == 1 && c.g.gid == gid
     }
 }
 unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: *const u64) -> bool {
     unsafe {
-        if (*c).cur_kind != 1 {
+        let cr = &*c;
+        if cr.cur_kind != 1 {
             return true;
         }
         if sift_cur_peek_gid(c, gid) != gid {
             return false;
         }
-        let m = sift_pg_base::guard::opt_slice(mask, 4);
+        let m = opt_slice(mask, 4);
         if m.len() < 4 {
             return false;
         }
-        if (*c).state == 1 && (*c).g.gid == gid {
-            let p = (*c).g.pages;
+        if cr.state == 1 && cr.g.gid == gid {
+            let p = cr.g.pages;
             return ((p[0] & m[0]) | (p[1] & m[1]) | (p[2] & m[2]) | (p[3] & m[3])) != 0;
         }
         let mut pbuf = [0u64; 4];
@@ -123,14 +125,14 @@ pub(crate) unsafe fn rank_seek_eq_cand(
     cmask: *const u64,
 ) -> *const SiftGrp {
     unsafe {
-        let cur = c;
+        let cur = &*c;
         let mut ok = true;
         if !cmask.is_null() {
-            if (*cur).cur_kind == 1 && !cur_pages_match(cur, gid, cmask) {
+            if cur.cur_kind == 1 && !cur_pages_match(c, gid, cmask) {
                 ok = false;
-            } else if (*cur).cur_kind == 2 {
-                for i in 0..((*cur).u.op.k as usize) {
-                    if !cur_pages_match(*(*cur).u.op.kid.add(i), gid, cmask) {
+            } else if cur.cur_kind == 2 {
+                for &kid in opt_slice(cur.u.op.kid, cur.u.op.k.max(0) as usize) {
+                    if !cur_pages_match(kid, gid, cmask) {
                         ok = false;
                         break;
                     }
@@ -138,7 +140,7 @@ pub(crate) unsafe fn rank_seek_eq_cand(
             }
         }
         if ok {
-            sift_seek_eq(cur, gid)
+            sift_seek_eq(c, gid)
         } else {
             ptr::null()
         }
@@ -171,7 +173,7 @@ pub(crate) unsafe fn rank_deadkeys_clear(
     b: c_int,
     res: &mut BlockMask,
 ) -> bool {
-    unsafe { sift_deadkeys_clear(seg, sb, b, (*res).as_mut_ptr()) }
+    unsafe { sift_deadkeys_clear(seg, sb, b, res.as_mut_ptr()) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rank_deadkeys_tighten(
@@ -193,13 +195,14 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
 ) -> SiftStatus {
     let (mut live_pages, mut changed) = (0u32, false);
     unsafe {
+        let tmc_ptr = (&mut *tmc).as_mut_ptr();
         sift_pg_base::guard::write_opt(need_tf, false);
         let st1 = deadkeys_live_block_status(
             seg,
             dc,
             b,
-            (*tm).as_ptr(),
-            (*tmc).as_mut_ptr(),
+            tm.as_ptr(),
+            tmc_ptr,
             &mut live_pages,
             &mut changed,
             err,
@@ -221,8 +224,8 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
                 bf,
                 field as u8,
                 cur_bound,
-                (*tm).as_ptr(),
-                (*tmc).as_mut_ptr(),
+                tm.as_ptr(),
+                tmc_ptr,
                 0,
                 ptr::null(),
                 zero,
@@ -239,8 +242,8 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
             bf,
             field as u8,
             cur_bound,
-            (*tm).as_ptr(),
-            (*tmc).as_mut_ptr(),
+            tm.as_ptr(),
+            tmc_ptr,
             live_pages,
             if live_pages != 0 { tf } else { ptr::null() },
             zero,
@@ -260,7 +263,7 @@ pub(crate) unsafe fn rank_doc_pass_score(
 /* ---- Direct Rust parallel coordination calls ---- */
 #[inline]
 pub(crate) unsafe fn rank_par_nplanned(par: *const CSiftPar) -> c_int {
-    unsafe { crate::dispatch::par::par_nplanned((*par).sh.cast()) }
+    unsafe { crate::dispatch::par::par_nplanned((&*par).sh.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn rank_par_units_grow(par: *mut c_void, cur_n: i64, new_cap: i64) -> *mut CUnit {

@@ -6,7 +6,7 @@ use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
 use crate::host::{
     host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete,
-    pg_mcxt_reset, pg_pfree,
+    pg_mcxt_reset, pg_pfree, raise_sift_err, unwrap_or_raise,
 };
 #[cfg(not(feature = "host-embed"))]
 use crate::livebounds_api::pg_seg_index_nfields_pg;
@@ -18,7 +18,6 @@ use crate::livebounds_walk::sift_rs_doc_rank;
 use crate::liveness::{live2_rs, seg_live_totals_rs, seg_page_live_rs};
 use crate::posting_api::sift_post_cursor;
 use crate::posting_tf_api::sift_post_group_tf;
-use crate::query_api::{check_r3, copy_c_field};
 #[cfg(not(feature = "host-embed"))]
 use crate::seg_abi::SIFT_SEGFMT_FIELDDL;
 use crate::seg_abi::{
@@ -34,7 +33,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::walk_driver::FieldDlHost;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -49,10 +47,11 @@ pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     #[cfg(not(feature = "host-embed"))]
     {
         unsafe {
-            if (*seg).fmt >= SIFT_SEGFMT_FIELDDL {
-                crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg))
+            let seg_ref = &*seg;
+            if seg_ref.fmt >= SIFT_SEGFMT_FIELDDL {
+                unwrap_or_raise(seg_nfields_rs(&mut *seg))
             } else {
-                crate::host::unwrap_or_raise(pg_seg_index_nfields_pg((*seg).index))
+                unwrap_or_raise(pg_seg_index_nfields_pg(seg_ref.index))
             }
         }
     }
@@ -82,13 +81,12 @@ pub(crate) unsafe fn doc_rank_local(
 ) -> u64 {
     unsafe {
         let p = page as usize;
-        let ix = &*(*dm).ix;
+        let dm = &*dm;
+        let ix = &*dm.ix;
         sift_rs_doc_rank(
-            (*dc).rank_base,
+            (&*dc).rank_base,
             ix.before[p],
-            (*dm)
-                .om
-                .add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS),
+            dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS),
             off,
         )
     }
@@ -164,62 +162,57 @@ impl FieldDlHost for FdlCtx {
     }
 }
 pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *mut u64) {
-    let mut eb = SiftErrBuf::default();
     unsafe {
-        let nf = crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg));
-        crate::host::unwrap_or_raise(seg_field_sums_rs(&mut *seg, sum_dl));
-        if ((*seg).entry.flags & SIFT_SEG_DIRTY) == 0 {
+        let nf = unwrap_or_raise(seg_nfields_rs(&mut *seg));
+        let nf_u = nf.max(0) as usize;
+        unwrap_or_raise(seg_field_sums_rs(&mut *seg, sum_dl));
+        let (flags, fmt, hdr) = {
+            let s = &*seg;
+            (s.entry.flags, s.fmt, &*s.hdr)
+        };
+        if (flags & SIFT_SEG_DIRTY) == 0 {
             return;
         }
-        if (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
+        let sum_sl = opt_slice_mut(sum_dl, nf_u);
+        if fmt >= SIFT_SEGFMT_LIVEROWS {
             let l = seg_live_of(&*seg);
-            let l2 = crate::host::unwrap_or_raise(live2_rs(&mut *seg));
+            let l2 = &*unwrap_or_raise(live2_rs(&mut *seg));
             let mut dead = [0u64; SIFT_MAX_FIELDS];
-            let ok = crate::host::unwrap_or_raise(pg_live2_dead_fields(
-                &l,
-                &raw const (*l2).h,
-                dead.as_mut_ptr(),
-            ));
+            let ok = unwrap_or_raise(pg_live2_dead_fields(&l, &raw const l2.h, dead.as_mut_ptr()));
             if ok {
-                for (f, &d) in dead.iter().enumerate().take(nf as usize) {
-                    *sum_dl.add(f) -= d;
+                for (dst, &d) in sum_sl.iter_mut().zip(dead.iter()) {
+                    *dst -= d;
                 }
                 return;
             }
         }
         let mut ndocs: u64 = 0;
         let mut sum: u64 = 0;
-        crate::host::unwrap_or_raise(seg_live_totals_rs(&mut *seg, &mut ndocs, &mut sum));
-        if ndocs < (*(*seg).hdr).ndocs {
+        unwrap_or_raise(seg_live_totals_rs(&mut *seg, &mut ndocs, &mut sum));
+        if ndocs < hdr.ndocs {
             let mut obj = ptr::null_mut();
             let mut handle = ptr::null_mut();
-            let hit = crate::host::unwrap_or_raise(segcache_get(
+            let hit = unwrap_or_raise(segcache_get(
                 seg,
                 SIFT_SEGCACHE_FIELDDEAD,
-                (*(*seg).hdr).ndocs - ndocs,
-                (nf as usize) * size_of::<u64>(),
+                hdr.ndocs - ndocs,
+                nf_u * size_of::<u64>(),
                 &mut obj,
                 &mut handle,
             ));
-            let dead = obj.cast::<u64>();
+            let dead_ptr = obj.cast::<u64>();
+            let dead = opt_slice_mut(dead_ptr, nf_u);
             if !hit {
                 let mut fctx = FdlCtx::new(seg, nf);
-                let st = crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_fdl_dead_sums(
-                        &mut fctx,
-                        nf,
-                        (*(*seg).hdr).sb_lo,
-                        (*(*seg).hdr).sb_hi,
-                        opt_slice_mut(dead, nf.max(0) as usize),
-                    )
-                });
-                check_r3(st, &eb);
+                unwrap_or_raise(sift_rs_fdl_dead_sums(
+                    &mut fctx, nf, hdr.sb_lo, hdr.sb_hi, dead,
+                ));
                 if !handle.is_null() {
                     segcache_ready(handle);
                 }
             }
-            for f in 0..(nf as usize) {
-                *sum_dl.add(f) -= *dead.add(f);
+            for (dst, &d) in sum_sl.iter_mut().zip(dead.iter()) {
+                *dst -= d;
             }
         }
     }
@@ -239,64 +232,63 @@ unsafe extern "C" fn legacy_term_cb(
     info: *const SiftTermInfo,
 ) -> bool {
     sift_pg_base::ffi_catch_or!(false, {
-        let lf = arg.cast::<LegacyFields>();
         unsafe {
-            if len < 2 || *term.add(1).cast::<u8>() == SIFT_PREFIX_SEP {
+            let lf = &*arg.cast::<LegacyFields>();
+            let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
+            if tbytes.len() < 2 || tbytes[1] == SIFT_PREFIX_SEP {
                 return true;
             }
-            let f = usize::from(*term.cast::<u8>() - SIFT_FIELD_BASE);
-            let c = seg_post_open_local((*lf).seg, info, (*lf).cx);
+            let f = usize::from(tbytes[0] - SIFT_FIELD_BASE);
+            let c = seg_post_open_local(lf.seg, info, lf.cx);
             let cur = sift_post_cursor(c);
-            let mut eb = SiftErrBuf::default();
+            let ndocs = (&*(&*lf.seg).hdr).ndocs as usize;
+            let nf_u = lf.nf as usize;
+            let dl_sl = opt_slice_mut(lf.dl, ndocs * nf_u);
             loop {
-                let g = sift_next(cur);
-                if g.is_null() {
+                let g_ptr = sift_next(cur);
+                if g_ptr.is_null() {
                     break;
                 }
-                let k = sift_grp_tids(g, ptr::null(), (*lf).tids);
-                sift_post_group_tf(c, (*lf).tf);
+                let g = &*g_ptr;
+                let k = sift_grp_tids(g_ptr, ptr::null(), lf.tids);
+                sift_post_group_tf(c, lf.tf);
                 let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                let has = crate::host::unwrap_or_raise(seg_docs_next_rs(
-                    &mut *(*lf).seg,
-                    (*g).gid,
-                    &mut dc,
-                ));
-                if !has || dc.sb != (*g).gid {
-                    let msg = format!("sift: a posting lies in SB {}, which has no docs", (*g).gid);
-                    eb.status = SiftStatus::ErrInvariant as u32;
-                    copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
-                    drop(msg);
-                    check_r3(SiftStatus::ErrInvariant, &eb);
+                let has = unwrap_or_raise(seg_docs_next_rs(&mut *lf.seg, g.gid, &mut dc));
+                if !has || dc.sb != g.gid {
+                    raise_sift_err(SiftError::invariant(format!(
+                        "sift: a posting lies in SB {}, which has no docs",
+                        g.gid
+                    )));
                 }
-                let dm = crate::host::unwrap_or_raise(indexed_rs(&mut *(*lf).seg, &dc));
-                for j in 0..(k as usize) {
-                    let key = *(*lf).tids.add(j);
+                let dm = unwrap_or_raise(indexed_rs(&mut *lf.seg, &dc));
+                let ix = &*(&*dm).ix;
+                let tids_sl = opt_slice(lf.tids, k as usize);
+                let tf_sl = opt_slice(lf.tf, k as usize);
+                for (&key, &tf_v) in tids_sl.iter().zip(tf_sl.iter()) {
                     let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
                     let off = ((key & 0xFFFF) as i32) - 1;
-                    if (*(*dm).ix).rows[page].is_null()
-                        || off < 0
-                        || off >= c_int::from((*(*dm).ix).rowlen[page])
-                    {
+                    if ix.rows[page].is_null() || off < 0 || off >= c_int::from(ix.rowlen[page]) {
                         let msg = format!(
                             "A posting of SB {} is at offset {} of page {}, which has no doc there.\0",
                             dc.sb,
                             off + 1,
                             page
                         );
+                        let seg_ref = &*lf.seg;
                         let res = seg_corrupt_msg(
-                            (*(*lf).seg).index,
-                            (*(*lf).seg).entry.seg_gen,
+                            seg_ref.index,
+                            seg_ref.entry.seg_gen,
                             msg.as_ptr().cast(),
                         );
                         drop(msg);
-                        crate::host::unwrap_or_raise(res);
+                        unwrap_or_raise(res);
                     }
                     let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
-                    let slot = (*lf).dl.add(rank * ((*lf).nf as usize) + f);
-                    *slot = (*slot).saturating_add(u16::from(*(*lf).tf.add(j)));
+                    let slot = &mut dl_sl[rank * nf_u + f];
+                    *slot = slot.saturating_add(u16::from(tf_v));
                 }
             }
-            pg_mcxt_reset((*lf).cx);
+            pg_mcxt_reset(lf.cx);
             true
         }
     })
@@ -307,21 +299,18 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut u16 {
     unsafe {
-        let bytes = ((*(*seg).hdr).ndocs as usize) * (nf as usize) * size_of::<u16>();
+        let seg_ref = &*seg;
+        let ndocs = (&*seg_ref.hdr).ndocs as usize;
+        let bytes = ndocs * (nf as usize) * size_of::<u16>();
         let lim_kb = (seg_maint_budget() / 1024) as i32;
-        crate::host::unwrap_or_raise(pg_budget_check_label(
+        unwrap_or_raise(pg_budget_check_label(
             bytes,
             lim_kb,
             c"the field lengths of a segment of an older format".as_ptr(),
             c"maintenance_work_mem".as_ptr(),
         ));
         let cur = pg_mcxt_current();
-        let dl_ptr = host_alloc_arr_checked::<u16>(
-            mcxt,
-            ((*(*seg).hdr).ndocs as usize) * (nf as usize),
-            true,
-            true,
-        );
+        let dl_ptr = host_alloc_arr_checked::<u16>(mcxt, ndocs * (nf as usize), true, true);
         let cx = host_mcxt_create_checked(cur, c"sift legacy field lengths", false);
         let tids_ptr = host_alloc_arr_checked::<u64>(cur, SIFT_GRP_MAXTIDS, false, false);
         let tf_ptr =
@@ -337,7 +326,7 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         let lo = SIFT_FIELD_BASE as c_char;
         let hi = (SIFT_FIELD_BASE + (nf as u8)) as c_char;
         sift_dict_scan(
-            (*seg).dict.cast::<CSiftDict>(),
+            seg_ref.dict.cast::<CSiftDict>(),
             &lo,
             1,
             &hi,
@@ -353,12 +342,13 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
 }
 pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_int) -> f32 {
     unsafe {
-        let dm = crate::host::unwrap_or_raise(docmap_rs(&mut *seg));
-        let ft = (*dm).ft;
-        if ft.is_null() || (field as u32) >= (*ft).nfields {
-            return (*(*seg).hdr).avgdl_ref;
+        let dm = &*unwrap_or_raise(docmap_rs(&mut *seg));
+        let hdr = &*(&*seg).hdr;
+        let ft = dm.ft;
+        if ft.is_null() || (field as u32) >= (&*ft).nfields {
+            return hdr.avgdl_ref;
         }
-        ((*ft).sum_dl[field as usize] as f64 / ((*(*seg).hdr).ndocs as f64)) as f32
+        ((&*ft).sum_dl[field as usize] as f64 / (hdr.ndocs as f64)) as f32
     }
 }
 pub(crate) unsafe fn sift_seg_doc_field_dl(
@@ -372,14 +362,15 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
 ) -> u16 {
     unsafe {
         if !legacy.is_null() {
-            let dm = crate::host::unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
+            let dm = unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
             let rank = doc_rank_local(dc, dm, page, off) as usize;
-            return *legacy.add(rank * (nf as usize) + (field as usize));
+            let idx = rank * (nf as usize) + (field as usize);
+            return opt_slice(legacy, idx + 1)[idx];
         }
         let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
         let blk = (page / (SIFT_BLK_PAGES as i32)) as usize;
         let pg = (page % (SIFT_BLK_PAGES as i32)) as usize;
-        crate::host::unwrap_or_raise(seg_block_field_dl_rs(
+        unwrap_or_raise(seg_block_field_dl_rs(
             &mut *seg,
             &*dc,
             blk,
@@ -387,7 +378,7 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
             field as usize,
             rows.as_mut_ptr(),
         ));
-        *rows[pg].add(off as usize)
+        opt_slice(rows[pg], (off as usize) + 1)[off as usize]
     }
 }
 pub(crate) unsafe fn sift_seg_doc_fields(
@@ -400,53 +391,52 @@ pub(crate) unsafe fn sift_seg_doc_fields(
     out: *mut u16,
 ) {
     unsafe {
+        let nf_u = nf.max(0) as usize;
         if !legacy.is_null() {
-            let dm = crate::host::unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
+            let dm = unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
             let rank = doc_rank_local(dc, dm, page, off) as usize;
-            sift_pg_base::guard::copy_opt(
-                legacy.add(rank * (nf as usize)),
-                out,
-                nf.max(0) as usize,
-            );
+            let base = rank * nf_u;
+            let src = &opt_slice(legacy, base + nf_u)[base..base + nf_u];
+            sift_pg_base::guard::copy_opt(src.as_ptr(), out, nf_u);
             return;
         }
         let blk = (page / (SIFT_BLK_PAGES as i32)) as usize;
         let pg = (page % (SIFT_BLK_PAGES as i32)) as usize;
-        for f in 0..nf {
+        let out_sl = opt_slice_mut(out, nf_u);
+        for (f, dst) in out_sl.iter_mut().enumerate() {
             let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
-            crate::host::unwrap_or_raise(seg_block_field_dl_rs(
+            unwrap_or_raise(seg_block_field_dl_rs(
                 &mut *seg,
                 &*dc,
                 blk,
                 1u32 << pg,
-                f as usize,
+                f,
                 rows.as_mut_ptr(),
             ));
-            *out.add(f as usize) = *rows[pg].add(off as usize);
+            *dst = opt_slice(rows[pg], (off as usize) + 1)[off as usize];
         }
     }
 }
 pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
-    let mut eb = SiftErrBuf::default();
     unsafe {
-        let nf = crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg));
+        let nf = unwrap_or_raise(seg_nfields_rs(&mut *seg));
+        let nf_u = nf.max(0) as usize;
         let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current());
         let mut stored = [0u64; SIFT_MAX_FIELDS];
-        crate::host::unwrap_or_raise(seg_field_sums_rs(&mut *seg, stored.as_mut_ptr()));
-        let dm = crate::host::unwrap_or_raise(docmap_rs(&mut *seg));
+        unwrap_or_raise(seg_field_sums_rs(&mut *seg, stored.as_mut_ptr()));
+        let dm = &*unwrap_or_raise(docmap_rs(&mut *seg));
+        let hdr = &*(&*seg).hdr;
         let mut fctx = FdlCtx::new(seg, nf);
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_fdl_verify(
-                &mut fctx,
-                nf,
-                (*(*seg).hdr).sb_lo,
-                (*(*seg).hdr).sb_hi,
-                opt_slice(want, ((*(*seg).hdr).ndocs as usize) * (nf.max(0) as usize)),
-                opt_slice(stored.as_ptr(), nf.max(0) as usize),
-                opt_slice((*(*dm).ft).ndocs_nz.as_ptr(), nf.max(0) as usize),
-            )
-        });
+        let res = sift_rs_fdl_verify(
+            &mut fctx,
+            nf,
+            hdr.sb_lo,
+            hdr.sb_hi,
+            opt_slice(want, (hdr.ndocs as usize) * nf_u),
+            &stored[..nf_u],
+            &(&*dm.ft).ndocs_nz[..nf_u],
+        );
         pg_pfree(want);
-        check_r3(st, &eb);
+        unwrap_or_raise(res);
     }
 }

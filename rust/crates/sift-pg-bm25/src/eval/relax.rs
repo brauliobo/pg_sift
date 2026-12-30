@@ -17,6 +17,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 #[repr(transparent)]
@@ -46,8 +47,8 @@ pub(super) fn state_segment(
     i: usize,
 ) -> Result<*mut CSiftSegment, SiftError> {
     unsafe {
-        let slot = st.priv_segs.add(i);
-        if (*slot).is_null() {
+        let slot = &mut opt_slice_mut(st.priv_segs, i + 1)[i];
+        if slot.is_null() {
             let entry = eval_dir_seg(st.dir, i as i32);
             let mut seg = ptr::null_mut();
             host_result!(sift_rs_r3_seg_open(
@@ -57,7 +58,7 @@ pub(super) fn state_segment(
                 false,
                 &raw mut seg
             ))?;
-            seg_sr_release(&raw mut (*seg).sr);
+            seg_sr_release(&raw mut (&mut *seg).sr);
             *slot = seg;
         }
         Ok(*slot)
@@ -96,18 +97,19 @@ unsafe fn en_leaf(
         if p.nleaves == p.maxleaves {
             host_grow_typed(p.mcxt, &mut p.leaves, &mut p.maxleaves, 8, false)?;
         }
-        let slot = p.leaves.add(p.nleaves as usize);
+        let idx = p.nleaves as usize;
+        let slot = &mut opt_slice_mut(p.leaves, p.maxleaves as usize)[idx];
         sift_pg_base::zero::zero_slice(slot, 1);
-        (*slot).node = node;
-        (*slot).field = field;
-        (*slot).scoring = at.positive;
-        (*slot).phrase = phrase;
-        (*slot).optional = -1;
+        slot.node = node;
+        slot.field = field;
+        slot.scoring = at.positive;
+        slot.phrase = phrase;
+        slot.optional = -1;
         if field != 0 && at.positive {
             p.fmask |= 1u32 << (field - 1);
         }
         p.rescore |= !phrase.is_null() && at.positive && !at.required;
-        (*n).leaf = p.nleaves;
+        (&mut *n).leaf = p.nleaves;
         p.nleaves += 1;
         Ok(n)
     }
@@ -137,20 +139,22 @@ fn indexed_leaf(p: &mut CSiftPlan, n: &CSiftQNode, at: Place) -> Result<*mut CEv
             let len = eval_term_encode_field(term, n.field, n.text.cast(), n.textlen);
             return term_leaf(p, n, term.cast(), len, at, ptr::null());
         }
+        let term_sl = opt_slice_mut(term, cap);
         let mut len = 0usize;
         if n.field != 0 {
-            *term.add(len) = SIFT_FIELD_BASE + n.field - 1;
+            term_sl[len] = SIFT_FIELD_BASE + n.field - 1;
             len += 1;
         }
-        *term.add(len) = SIFT_PREFIX_SEP;
+        term_sl[len] = SIFT_PREFIX_SEP;
         len += 1;
         sift_pg_base::guard::copy_opt(
             n.text.cast::<u8>(),
-            term.add(len),
+            term_sl[len..].as_mut_ptr(),
             n.textlen.max(0) as usize,
         );
         let e = term_leaf(p, n, term.cast(), (len as i32) + n.textlen, at, ptr::null())?;
-        (*p.leaves.add((*e).leaf as usize)).gram = true;
+        let leaf_idx = (&*e).leaf as usize;
+        opt_slice_mut(p.leaves, p.nleaves as usize)[leaf_idx].gram = true;
         Ok(e)
     }
 }
@@ -165,17 +169,17 @@ fn relax_phrase(
     unsafe {
         let kids = alloc_typed::<*mut CEvalNode>(p.mcxt, nt.max(1), false, false)?;
         let leaf = alloc_typed::<c_int>(p.mcxt, nt.max(1), false, false)?;
+        let kids_sl = opt_slice_mut(kids, nt.max(1));
+        let leaf_sl = opt_slice_mut(leaf, nt.max(1));
+        let termlens = opt_slice(n.termlens, nt);
         let mut seen: std::collections::HashMap<&[u8], usize> =
             std::collections::HashMap::with_capacity(nt);
         let mut nk = 0usize;
-        for (i, &tptr) in sift_pg_base::guard::opt_slice(n.terms, nt)
-            .iter()
-            .enumerate()
-        {
-            let tlen = *n.termlens.add(i);
-            let bytes = sift_pg_base::guard::opt_slice(tptr.cast::<u8>(), tlen.max(0) as usize);
+        for (i, &tptr) in opt_slice(n.terms, nt).iter().enumerate() {
+            let tlen = termlens[i];
+            let bytes = opt_slice(tptr.cast::<u8>(), tlen.max(0) as usize);
             if let Some(&prev_idx) = seen.get(bytes) {
-                *leaf.add(i) = *leaf.add(prev_idx);
+                leaf_sl[i] = leaf_sl[prev_idx];
                 continue;
             }
             seen.insert(bytes, i);
@@ -186,8 +190,8 @@ fn relax_phrase(
             } else {
                 term_leaf(p, n, tptr, tlen, at, n)?
             };
-            *kids.add(nk) = k;
-            *leaf.add(i) = (*k).leaf;
+            kids_sl[nk] = k;
+            leaf_sl[i] = (&*k).leaf;
             nk += 1;
         }
         let and = en_make(p, EN_AND, nk as i32, kids)?;
@@ -198,7 +202,7 @@ fn relax_phrase(
             host_grow_typed(p.mcxt, &mut p.phr, &mut p.phrcap, 4, false)?;
         }
         let ph_idx = p.nphr;
-        *p.phr.add(ph_idx as usize) = CPhraseCheck {
+        opt_slice_mut(p.phr, p.phrcap as usize)[ph_idx as usize] = CPhraseCheck {
             nterms: n.nterms,
             leaf,
             order: ptr::null_mut(),
@@ -208,10 +212,11 @@ fn relax_phrase(
             node: and,
         };
         if !at.required {
-            (*and).phrase = ph_idx;
+            (&mut *and).phrase = ph_idx;
             if at.positive {
-                for i in 0..nt {
-                    (*p.leaves.add(*leaf.add(i) as usize)).optional = ph_idx;
+                let leaves = opt_slice_mut(p.leaves, p.nleaves as usize);
+                for &lf_i in &leaf_sl[..nt] {
+                    leaves[lf_i as usize].optional = ph_idx;
                 }
             }
         }
@@ -243,9 +248,10 @@ pub(super) unsafe fn relax(
                     },
                     sure,
                 )?;
-                if (*e).kind == EN_NOTHING {
+                let e_kind = (&*e).kind;
+                if e_kind == EN_NOTHING {
                     Ok((&raw const ALL_NODE.0).cast_mut())
-                } else if (*e).kind == EN_ALL {
+                } else if e_kind == EN_ALL {
                     Ok((&raw const NOTHING_NODE.0).cast_mut())
                 } else {
                     let kid = alloc_typed::<*mut CEvalNode>(p.mcxt, 1, false, false)?;
@@ -269,11 +275,12 @@ pub(super) unsafe fn relax(
                 let is_and = n.kind == SQ_AND as i32;
                 let nch = n.nchild.max(0) as usize;
                 let kids = alloc_typed::<*mut CEvalNode>(p.mcxt, nch.max(1), false, false)?;
+                let kids_sl = opt_slice_mut(kids, nch.max(1));
                 let (mut nk, mut any_all) = (0usize, false);
-                for i in 0..nch {
+                for &ch in opt_slice(n.child, nch) {
                     let e = relax(
                         p,
-                        *n.child.add(i),
+                        ch,
                         over,
                         Place {
                             positive: at.positive,
@@ -281,12 +288,13 @@ pub(super) unsafe fn relax(
                         },
                         sure,
                     )?;
-                    if (*e).kind == EN_NOTHING && is_and {
+                    let e_kind = (&*e).kind;
+                    if e_kind == EN_NOTHING && is_and {
                         return Ok((&raw const NOTHING_NODE.0).cast_mut());
                     }
-                    any_all |= (*e).kind == EN_ALL;
-                    if (*e).kind != EN_NOTHING && !((*e).kind == EN_ALL && is_and) {
-                        *kids.add(nk) = e;
+                    any_all |= e_kind == EN_ALL;
+                    if e_kind != EN_NOTHING && !(e_kind == EN_ALL && is_and) {
+                        kids_sl[nk] = e;
                         nk += 1;
                     }
                 }
@@ -324,8 +332,8 @@ pub(super) unsafe fn complement_branch(n: *const CEvalNode) -> Result<bool, Sift
             EN_NOT => Ok(!complement_branch(*node.child)?),
             EN_AND | EN_OR => {
                 let is_or = node.kind == EN_OR;
-                for i in 0..(node.nchild as usize) {
-                    if complement_branch(*node.child.add(i))? == is_or {
+                for &ch in opt_slice(node.child, node.nchild.max(0) as usize) {
+                    if complement_branch(ch)? == is_or {
                         return Ok(is_or);
                     }
                 }
@@ -371,20 +379,21 @@ unsafe fn expand_add(
             };
             e.cap = ncap;
         }
-        let slot = e.terms.add(e.n as usize);
+        let idx = e.n as usize;
         e.n += 1;
+        let slot = &mut opt_slice_mut(e.terms, e.cap as usize)[idx];
         sift_pg_base::zero::zero_slice(slot, 1);
-        (*slot).len = len;
-        (*slot).info = *info;
+        slot.len = len;
+        slot.info = *info;
         let tbuf = pg_alloc_res::<u8>(mcxt, (len.max(0) as usize).max(1), false, false)?;
         if len > 0 {
             sift_pg_base::guard::copy_opt(term, tbuf, len.max(0) as usize);
         }
-        (*slot).term = tbuf.cast();
+        slot.term = tbuf.cast();
         if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
             let pbuf = pg_alloc_res::<u8>(mcxt, info.pos_len as usize, false, false)?;
             sift_pg_base::guard::copy_opt(info.inline_pos, pbuf, info.pos_len as usize);
-            (*slot).info.inline_pos = pbuf;
+            slot.info.inline_pos = pbuf;
         }
     }
     Ok(())

@@ -164,28 +164,30 @@ pub(crate) unsafe fn dict_writer_begin(
     arena: *mut c_void,
 ) -> Result<*mut CSiftDictWriter, SiftError> {
     unsafe {
-        let w = alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false)?;
-        (*w).sw = sw;
-        (*w).fmt64 = fmt64;
-        (*w).pool = pool;
+        let w_ptr = alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false)?;
+        let w = &mut *w_ptr;
+        w.sw = sw;
+        w.fmt64 = fmt64;
+        w.pool = pool;
         if fmt64 {
             let fsp = alloc_dict_spool(pool, arena)?;
-            let fb = match alloc_typed::<CSiftFstBuilder>(pg_mcxt_current(), 1, true, false) {
+            let fb_ptr = match alloc_typed::<CSiftFstBuilder>(pg_mcxt_current(), 1, true, false) {
                 Ok(p) => p,
                 Err(e) => {
                     pg_spool_close(fsp);
                     return Err(e);
                 }
             };
-            (*fb).rs = crate::fst::sift_rs_fst_builder_new();
-            (*fb).spool = fsp;
-            (*w).fst = fb;
+            let fb = &mut *fb_ptr;
+            fb.rs = crate::fst::sift_rs_fst_builder_new();
+            fb.spool = fsp;
+            w.fst = fb_ptr;
         }
-        (*w).spool = alloc_dict_spool(pool, arena)?;
-        (*w).idx = alloc_dict_spool(pool, arena)?;
-        (*w).rs = sift_rs_dw_new(packed, pos2, fmt64, seg_sw_tell(sw));
-        (*w).drop_handle = rs_register_drop_handle(pg_mcxt_current(), (*w).rs.cast(), dw_drop_void);
-        Ok(w)
+        w.spool = alloc_dict_spool(pool, arena)?;
+        w.idx = alloc_dict_spool(pool, arena)?;
+        w.rs = sift_rs_dw_new(packed, pos2, fmt64, seg_sw_tell(sw));
+        w.drop_handle = rs_register_drop_handle(pg_mcxt_current(), w.rs.cast(), dw_drop_void);
+        Ok(w_ptr)
     }
 }
 pub(crate) unsafe fn dict_add(
@@ -195,11 +197,12 @@ pub(crate) unsafe fn dict_add(
     info: *const SiftTermInfo,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rs = (*w).rs;
-        let fmt64 = (*w).fmt64;
+        let w = &mut *w;
+        let rs = w.rs;
+        let fmt64 = w.fmt64;
         sift_rs_dw_add(
             &mut *rs,
-            &mut *w,
+            w,
             term,
             len,
             info,
@@ -210,13 +213,14 @@ pub(crate) unsafe fn dict_add(
 }
 pub(crate) unsafe fn sift_dict_writer_external_fst(w: *mut CSiftDictWriter) {
     unsafe {
-        if (*w).fst.is_null() || sift_rs_dw_nterms(&*(*w).rs) != 0 {
+        let w = &mut *w;
+        if w.fst.is_null() || sift_rs_dw_nterms(&*w.rs) != 0 {
             raise_sift_err(SiftError::invariant(
                 "sift: external FST after dictionary entries",
             ));
         }
-        sift_fst_builder_abort((*w).fst);
-        (*w).fst = ptr::null_mut();
+        sift_fst_builder_abort(w.fst);
+        w.fst = ptr::null_mut();
     }
 }
 pub(crate) unsafe fn sift_dict_writer_adopt_fst(
@@ -225,8 +229,9 @@ pub(crate) unsafe fn sift_dict_writer_adopt_fst(
     estimate: u64,
 ) {
     unsafe {
-        (*w).fst_spool = sp.cast();
-        (*w).fst_estimate = estimate;
+        let w = &mut *w;
+        w.fst_spool = sp.cast();
+        w.fst_estimate = estimate;
     }
 }
 pub(crate) unsafe fn dict_writer_finish(
@@ -236,10 +241,12 @@ pub(crate) unsafe fn dict_writer_finish(
     let (mut nterms, mut nslots, mut dict_len, mut idx_len, mut root_ptr, mut root_n) =
         (0u64, 0u32, 0u64, 0u64, ptr::null(), 0u32);
     unsafe {
-        let rs = (*w).rs;
+        let w = &mut *w;
+        let hdr = &mut *hdr;
+        let rs = w.rs;
         sift_rs_dw_finish(
             &mut *rs,
-            &mut *w,
+            w,
             dict_block_bytes_limit(),
             &mut nterms,
             &mut nslots,
@@ -248,53 +255,55 @@ pub(crate) unsafe fn dict_writer_finish(
             &mut root_ptr,
             &mut root_n,
         )?;
-        (*hdr).nterms = nterms;
-        let write_spool = |sec: usize,
-                           len: u64,
-                           sp: *mut sift_abi::handles::SiftAggSpec|
+        hdr.nterms = nterms;
+        let sw = w.sw;
+        let mut write_spool = |sec: usize,
+                               len: u64,
+                               sp: *mut sift_abi::handles::SiftAggSpec|
          -> Result<(), SiftError> {
-            (*hdr).sections[sec].off = seg_sw_tell((*w).sw);
-            (*hdr).sections[sec].len = len;
-            seg_sw_write_spool((*w).sw, sp)
+            hdr.sections[sec].off = seg_sw_tell(sw);
+            hdr.sections[sec].len = len;
+            seg_sw_write_spool(sw, sp)
         };
-        write_spool(SIFT_SEC_DICT, dict_len, (*w).spool.cast())?;
-        write_spool(SIFT_SEC_DICTIDX, idx_len, (*w).idx.cast())?;
-        (*hdr).dictroot_off = seg_sw_tell((*w).sw);
-        (*hdr).dictroot_n = root_n;
+        write_spool(SIFT_SEC_DICT, dict_len, w.spool.cast())?;
+        write_spool(SIFT_SEC_DICTIDX, idx_len, w.idx.cast())?;
+        hdr.dictroot_off = seg_sw_tell(sw);
+        hdr.dictroot_n = root_n;
         if root_n > 0 {
             crate::dispatch::io::seg_sw_write(
-                (*w).sw,
+                sw,
                 root_ptr.cast(),
                 (root_n as usize) * core::mem::size_of::<u64>(),
             )?;
         }
-        if (*w).fmt64 {
+        if w.fmt64 {
             let empty = CSiftFstHeader {
                 magic: SIFT_FST_MAGIC,
                 version: SIFT_FST_VERSION,
                 fst_bytes: 0,
             };
-            if !(*w).fst_spool.is_null() && (*w).fst_estimate <= dict_len {
+            if !w.fst_spool.is_null() && w.fst_estimate <= dict_len {
                 let fhdr = CSiftFstHeader {
                     magic: SIFT_FST_MAGIC,
                     version: SIFT_FST_VERSION,
                     fst_bytes: sift_pg_core::sys::runtime::spool::sift_spool_len(
-                        (*w).fst_spool.cast(),
+                        w.fst_spool.cast(),
                     ),
                 };
                 crate::dispatch::io::seg_sw_write(
-                    (*w).sw,
+                    sw,
                     (&raw const fhdr).cast(),
                     core::mem::size_of::<CSiftFstHeader>(),
                 )?;
-                seg_sw_write_spool((*w).sw, (*w).fst_spool.cast())?;
-                (*w).fst_spool = ptr::null_mut();
-            } else if !(*w).fst.is_null() && sift_fst_builder_bytes(&*(*w).fst) <= dict_len {
-                let fb = (*w).fst;
-                (*w).fst = ptr::null_mut();
-                crate::fst::sift_rs_fst_builder_seal((*fb).rs);
-                let flush_res = fst_flush_chunk(fb);
-                let payload_len = crate::fst::sift_rs_fst_builder_written((*fb).rs);
+                seg_sw_write_spool(sw, w.fst_spool.cast())?;
+                w.fst_spool = ptr::null_mut();
+            } else if !w.fst.is_null() && sift_fst_builder_bytes(&*w.fst) <= dict_len {
+                let fb_ptr = w.fst;
+                w.fst = ptr::null_mut();
+                let fb = &mut *fb_ptr;
+                crate::fst::sift_rs_fst_builder_seal(fb.rs);
+                let flush_res = fst_flush_chunk(fb_ptr);
+                let payload_len = crate::fst::sift_rs_fst_builder_written(fb.rs);
                 let res = flush_res.and_then(|()| {
                     let fhdr = CSiftFstHeader {
                         magic: SIFT_FST_MAGIC,
@@ -302,32 +311,32 @@ pub(crate) unsafe fn dict_writer_finish(
                         fst_bytes: payload_len,
                     };
                     crate::dispatch::io::seg_sw_write(
-                        (*w).sw,
+                        sw,
                         (&raw const fhdr).cast(),
                         core::mem::size_of::<CSiftFstHeader>(),
                     )?;
-                    seg_sw_write_spool((*w).sw, (*fb).spool.cast())
+                    seg_sw_write_spool(sw, fb.spool.cast())
                 });
-                crate::fst::sift_rs_fst_builder_drop((*fb).rs);
-                pg_pfree(fb);
+                crate::fst::sift_rs_fst_builder_drop(fb.rs);
+                pg_pfree(fb_ptr);
                 res?;
             } else {
                 crate::dispatch::io::seg_sw_write(
-                    (*w).sw,
+                    sw,
                     (&raw const empty).cast(),
                     core::mem::size_of::<CSiftFstHeader>(),
                 )?;
             }
-            if !(*w).fst.is_null() {
-                sift_fst_builder_abort((*w).fst);
-                (*w).fst = ptr::null_mut();
+            if !w.fst.is_null() {
+                sift_fst_builder_abort(w.fst);
+                w.fst = ptr::null_mut();
             }
-            if !(*w).fst_spool.is_null() {
-                pg_spool_close((*w).fst_spool);
-                (*w).fst_spool = ptr::null_mut();
+            if !w.fst_spool.is_null() {
+                pg_spool_close(w.fst_spool);
+                w.fst_spool = ptr::null_mut();
             }
         }
-        rs_drop_handle_now((*w).drop_handle);
+        rs_drop_handle_now(w.drop_handle);
     }
     Ok(nslots)
 }

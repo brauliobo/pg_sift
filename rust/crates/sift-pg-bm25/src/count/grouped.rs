@@ -27,6 +27,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::hash::fmix64;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
@@ -63,38 +64,45 @@ unsafe fn group_counts_add(
                 gc.counts = repalloc_res(gc.counts, cs, false)?;
             }
             let slots = alloc_typed::<u32>(ptr::null_mut(), new_htcap as usize, true, false)?;
+            let slots_sl = opt_slice_mut(slots, new_htcap as usize);
+            let ng = gc.ngroups as usize;
+            let keys_sl = opt_slice(gc.keys, ng * nk);
+            let nulls_sl = opt_slice(gc.nulls, ng);
             let mask = new_htcap - 1;
-            for i in 0..(gc.ngroups as usize) {
-                let slice = sift_pg_base::guard::opt_slice(gc.keys.add(i * nk), nk);
-                let mut h = (group_hash(slice, *gc.nulls.add(i)) as u32) & mask;
-                while *slots.add(h as usize) != 0 {
+            for i in 0..ng {
+                let slice = &keys_sl[i * nk..(i + 1) * nk];
+                let mut h = (group_hash(slice, nulls_sl[i]) as u32) & mask;
+                while slots_sl[h as usize] != 0 {
                     h = (h + 1) & mask;
                 }
-                *slots.add(h as usize) = (i + 1) as u32;
+                slots_sl[h as usize] = (i + 1) as u32;
             }
             pg_pfree(gc.slots);
             gc.slots = slots;
             gc.cap = new_cap;
             gc.htcap = new_htcap;
         }
+        let cap_u = gc.cap as usize;
+        let slots_sl = opt_slice_mut(gc.slots, gc.htcap as usize);
+        let keys_sl = opt_slice_mut(gc.keys, cap_u * nk);
+        let nulls_sl = opt_slice_mut(gc.nulls, cap_u);
+        let counts_sl = opt_slice_mut(gc.counts, cap_u);
         let mask = gc.htcap - 1;
         let mut h = (group_hash(keys, nullmask) as u32) & mask;
-        while *gc.slots.add(h as usize) != 0 {
-            let idx = (*gc.slots.add(h as usize) - 1) as usize;
-            if *gc.nulls.add(idx) == nullmask
-                && sift_pg_base::guard::opt_slice(gc.keys.add(idx * nk), nk) == keys
-            {
-                *gc.counts.add(idx) += 1;
+        while slots_sl[h as usize] != 0 {
+            let idx = (slots_sl[h as usize] - 1) as usize;
+            if nulls_sl[idx] == nullmask && &keys_sl[idx * nk..(idx + 1) * nk] == keys {
+                counts_sl[idx] += 1;
                 return Ok(());
             }
             h = (h + 1) & mask;
         }
         let idx = gc.ngroups as usize;
         gc.ngroups += 1;
-        sift_pg_base::guard::copy_opt(keys.as_ptr(), gc.keys.add(idx * nk), nk);
-        *gc.nulls.add(idx) = nullmask;
-        *gc.counts.add(idx) = 1;
-        *gc.slots.add(h as usize) = (idx + 1) as u32;
+        keys_sl[idx * nk..(idx + 1) * nk].copy_from_slice(keys);
+        nulls_sl[idx] = nullmask;
+        counts_sl[idx] = 1;
+        slots_sl[h as usize] = (idx + 1) as u32;
     }
     Ok(())
 }
@@ -188,8 +196,8 @@ unsafe fn count_group_grouped(
 ) -> Result<i64, SiftError> {
     unsafe {
         let plan = &*cc.plan;
-        let dirty =
-            ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(&mut *seg, g.gid)?;
+        let seg_flags = (&*seg).entry.flags;
+        let dirty = (seg_flags & SIFT_SEG_DIRTY) != 0 && seg_sb_dirty_rs(&mut *seg, g.gid)?;
         let mut seg_ncols = 0;
         host_result!(sift_rs_r3_seg_attr_ncols(seg, &raw mut seg_ncols))?;
         if plan.nattrs > 0 && seg_ncols > 0 {
@@ -202,7 +210,7 @@ unsafe fn count_group_grouped(
                 &raw mut excl
             ))?;
             if excl {
-                seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (&mut *seg).sr);
                 return Ok(0);
             }
         }
@@ -214,10 +222,10 @@ unsafe fn count_group_grouped(
                 all_gcols = false;
             }
         }
-        for t in 0..(plan.nattrs as usize) {
-            let col = (*plan.attrs.add(t)).col;
-            if col < seg_ncols {
-                need_cols |= 1u8 << col;
+        let attrs_sl = opt_slice(plan.attrs, plan.nattrs.max(0) as usize);
+        for at in attrs_sl {
+            if at.col < seg_ncols {
+                need_cols |= 1u8 << at.col;
             }
         }
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
@@ -260,10 +268,9 @@ unsafe fn count_group_grouped(
                         }
                         cur_block = b;
                     }
-                    for t in 0..(plan.nattrs as usize) {
-                        let at = plan.attrs.add(t);
-                        let ab = if has_dc && (*at).col < seg_ncols {
-                            &raw const attr_blk[(*at).col as usize]
+                    for at in attrs_sl {
+                        let ab = if has_dc && at.col < seg_ncols {
+                            &raw const attr_blk[at.col as usize]
                         } else {
                             ptr::null()
                         };
@@ -321,7 +328,7 @@ unsafe fn count_group_grouped(
                 m &= m - 1;
             }
         }
-        seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&raw mut (&mut *seg).sr);
         Ok(total)
     }
 }
@@ -398,16 +405,19 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         sb: u32::MAX,
                         allvis: [0; SIFT_PAGEMASK_WORDS],
                     };
-                    let it = iter_begin_rs(plan, false)?;
+                    let it_ptr = iter_begin_rs(plan, false)?;
+                    let it = &mut *it_ptr;
                     let (mut sb, mut total) = (0u32, 0i64);
                     let res = (|| -> Result<(), SiftError> {
-                        while iter_find_sb_rs(&mut *it, &mut sb)? {
-                            for s in 0..((*plan).nsegs as usize) {
-                                let g = *(*it).grp.add(s);
-                                if !g.is_null() && (*g).gid == sb {
+                        while iter_find_sb_rs(it, &mut sb)? {
+                            let nsegs = (&*plan).nsegs.max(0) as usize;
+                            for s in 0..nsegs {
+                                let g = opt_slice(it.grp, nsegs)[s];
+                                if !g.is_null() && (&*g).gid == sb {
+                                    let seg = opt_slice((&*plan).seg, nsegs)[s];
                                     total += count_group_grouped(
                                         &mut cc,
-                                        *(*plan).seg.add(s),
+                                        seg,
                                         &*g,
                                         iter_filter_sb(it),
                                         gcols,
@@ -417,12 +427,14 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                     )?;
                                 }
                             }
-                            while (*it).mpos < (*plan).nmhit {
-                                let key = (*(*plan).mhit.add((*it).mpos as usize)).key;
+                            let nmhit = (&*plan).nmhit.max(0) as usize;
+                            let mhits = opt_slice((&*plan).mhit, nmhit);
+                            while (it.mpos as usize) < mhits.len() {
+                                let key = mhits[it.mpos as usize].key;
                                 if sift_block_sb(sift_key_block(key)) != sb {
                                     break;
                                 }
-                                (*it).mpos += 1;
+                                it.mpos += 1;
                                 let mut tid = sift_key_to_tid(key);
                                 verify_and_count_group_tid(
                                     &mut *plan,
@@ -434,14 +446,14 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                     &mut total,
                                 )?;
                             }
-                            (*it).next_sb = sb + 1;
-                            (*plan).stats.sb_scanned += 1;
+                            it.next_sb = sb + 1;
+                            (&mut *plan).stats.sb_scanned += 1;
                         }
                         Ok(())
                     })();
-                    sift_iter_end(it);
+                    sift_iter_end(it_ptr);
                     res?;
-                    (*plan).stats.verified = total;
+                    (&mut *plan).stats.verified = total;
                     return Ok(total);
                 }
                 let (mut cc, it) =
@@ -453,13 +465,14 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         check_interrupts_err()?;
                         let mut sure = [0u64; SIFT_OFFMASK_WORDS];
                         let mut any = 0u64;
+                        let nattrs = (&*plan).nattrs;
                         for (wd, sw) in sure.iter_mut().enumerate() {
                             *sw = if pm.recheck {
                                 pm.sure[wd]
                             } else {
                                 pm.offmask[wd]
                             };
-                            if (*plan).nattrs > 0 {
+                            if nattrs > 0 {
                                 *sw &= pm.attr_sure[wd];
                             }
                             any |= *sw;
@@ -474,7 +487,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                 let mut doc = ptr::null_mut();
                                 let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
                                 let mut nm = 0u8;
-                                (*plan).stats.candidates += 1;
+                                (&mut *plan).stats.candidates += 1;
                                 let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cc.tmpcx);
                                 let vres = eval_call_group_verify(
                                     verify,
@@ -503,10 +516,10 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                             let page = (pm.blk as usize) & (SIFT_SB_PAGES - 1);
                             let b = (page / SIFT_BLK_PAGES) as i32;
                             let pg = page % SIFT_BLK_PAGES;
-                            for s in 0..((*plan).nsegs as usize) {
-                                let seg = *(*plan).seg.add(s);
-                                let (sb_lo, sb_hi) = ((*(*seg).hdr).sb_lo, (*(*seg).hdr).sb_hi);
-                                if sb < sb_lo || sb > sb_hi {
+                            let nsegs = (&*plan).nsegs.max(0) as usize;
+                            for &seg in opt_slice((&*plan).seg, nsegs) {
+                                let hdr = &*(&*seg).hdr;
+                                if sb < hdr.sb_lo || sb > hdr.sb_hi {
                                     continue;
                                 }
                                 let mut seg_ncols = 0;
@@ -514,7 +527,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                 let all_in = gcols.iter().all(|&c| c < seg_ncols);
                                 let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
                                 if !all_in || !seg_docs_rs(&mut *seg, sb, &mut dc)? {
-                                    seg_sr_release(&raw mut (*seg).sr);
+                                    seg_sr_release(&raw mut (&mut *seg).sr);
                                     continue;
                                 }
                                 let mut live = [0u64; SIFT_OFFMASK_WORDS];
@@ -544,7 +557,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                         gc_ref,
                                     )?;
                                 }
-                                seg_sr_release(&raw mut (*seg).sr);
+                                seg_sr_release(&raw mut (&mut *seg).sr);
                             }
                             for (k, &word) in sure.iter().enumerate() {
                                 let mut bits = word;

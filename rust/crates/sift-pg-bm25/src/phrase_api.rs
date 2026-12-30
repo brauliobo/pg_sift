@@ -6,7 +6,9 @@ use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::eval_abi::{CEvalLeaf, CIterCurs, CPhraseCheck, CSiftPlan};
-use crate::host::{bm25_raise, check_interrupts_err, pg_alloc, pg_alloc_aligned, unwrap_or_raise};
+use crate::host::{
+    bm25_raise, check_interrupts_err, host_alloc_arr_checked, pg_alloc_aligned, unwrap_or_raise,
+};
 use crate::query_api::check_r3 as raise_r3_if_err;
 use crate::query_api::{
     sift_doc_leaf_tf, sift_doc_match, sift_doc_open, sift_doc_recheck, sift_doc_term_tf,
@@ -15,11 +17,10 @@ use crate::query_match::{RsDoc, sift_doc_field_dl, sift_doc_ntokens};
 use crate::{SiftPosBuf, SiftQNode, SiftQuery};
 use core::ffi::{c_int, c_void};
 use core::fmt::Write as _;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::bm25::simd::SiftGrp;
 /// C-ABI mirror of `PosCtx` in `src/bm25/runs.h`.
 #[repr(C)]
@@ -50,13 +51,6 @@ struct PhraseCur {
 use crate::dispatch::pos_text_slice;
 use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
 use crate::wbind::scoring::leaf_weighed;
-unsafe fn alloc_zero_array<T>(mcxt: *mut HostMemCtx, count: usize) -> *mut T {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { pg_alloc(mcxt, count * size_of::<T>(), true, false, &mut raw, &mut eb) };
-    raise_r3_if_err(st, &eb);
-    raw.cast::<T>()
-}
 #[inline]
 pub(crate) unsafe fn posctx_group(
     c: *mut CPosCtx,
@@ -66,86 +60,85 @@ pub(crate) unsafe fn posctx_group(
 ) {
     let i = leaf as usize;
     unsafe {
-        *(*c).pc.add(i) = pc;
-        *(*c).g.add(i) = g;
-        *(*c).wpage.add(i) = 0;
-        *(*c).widx.add(i) = 0;
-        *(*c).wrank.add(i) = 0;
+        let c = &mut *c;
+        let n = (&*c.plan).nleaves.max(1) as usize;
+        opt_slice_mut(c.pc, n)[i] = pc;
+        opt_slice_mut(c.g, n)[i] = g;
+        opt_slice_mut(c.wpage, n)[i] = 0;
+        opt_slice_mut(c.widx, n)[i] = 0;
+        opt_slice_mut(c.wrank, n)[i] = 0;
     }
 }
 pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
     unsafe {
-        let (mcxt, n) = ((*p).mcxt, (*p).nleaves.max(1) as usize);
-        {
-            let c = alloc_zero_array::<CPosCtx>(mcxt, 1);
-            (*c).plan = p;
-            (*c).mcxt = mcxt;
-            (*c).pc = alloc_zero_array::<*mut c_void>(mcxt, n);
-            (*c).g = alloc_zero_array::<*const SiftGrp>(mcxt, n);
-            (*c).wpage = alloc_zero_array::<c_int>(mcxt, n);
-            (*c).widx = alloc_zero_array::<u32>(mcxt, n);
-            (*c).wrank = alloc_zero_array::<u32>(mcxt, n);
-            (*c).pb = alloc_zero_array::<SiftPosBuf>(mcxt, n);
-            (*c).stamp = alloc_zero_array::<u64>(mcxt, n);
-            for i in 0..n {
-                (*(*c).pb.add(i)).mcxt = mcxt;
-            }
-            c
+        let p_ref = &*p;
+        let (mcxt, n) = (p_ref.mcxt, p_ref.nleaves.max(1) as usize);
+        let c_ptr = host_alloc_arr_checked::<CPosCtx>(mcxt, 1, true, false);
+        let c = &mut *c_ptr;
+        c.plan = p;
+        c.mcxt = mcxt;
+        c.pc = host_alloc_arr_checked::<*mut c_void>(mcxt, n, true, false);
+        c.g = host_alloc_arr_checked::<*const SiftGrp>(mcxt, n, true, false);
+        c.wpage = host_alloc_arr_checked::<c_int>(mcxt, n, true, false);
+        c.widx = host_alloc_arr_checked::<u32>(mcxt, n, true, false);
+        c.wrank = host_alloc_arr_checked::<u32>(mcxt, n, true, false);
+        c.pb = host_alloc_arr_checked::<SiftPosBuf>(mcxt, n, true, false);
+        c.stamp = host_alloc_arr_checked::<u64>(mcxt, n, true, false);
+        for pb in opt_slice_mut(c.pb, n) {
+            pb.mcxt = mcxt;
         }
+        c_ptr
     }
 }
 unsafe fn phrase_match_rs(
-    c: *mut CPosCtx,
+    c: &mut CPosCtx,
     ph: &CPhraseCheck,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    if let Err(e) = check_interrupts_err() {
-        return unsafe { sift_pg_base::guard::write_error(err, &e) };
-    }
+) -> Result<bool, sift_host::SiftError> {
+    check_interrupts_err()?;
     // SAFETY: `c` and `ph` are valid for the duration of the phrase match.
     unsafe {
-        crate::guard::run_ffi(err, || {
-            *ok_out = sift_rs_phrase_match_eval(ph.nterms, ph.order, ph.leaf, ph.offs, |leaf| {
-                let idx = leaf as usize;
-                if *(*c).stamp.add(idx) != (*c).doc {
-                    let g = *(*c).g.add(idx);
-                    let rank = sift_rs_posctx_rank(
-                        (*g).pages.as_ptr(),
-                        (*g).off,
-                        (*g).w,
-                        (*g).base,
-                        (*c).page,
-                        (*c).off,
-                        (*c).wpage.add(idx),
-                        (*c).widx.add(idx),
-                        (*c).wrank.add(idx),
-                    );
-                    post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx))?;
-                    *(*c).stamp.add(idx) = (*c).doc;
-                }
-                let pb = (*c).pb.add(idx);
-                Ok(((*pb).v, (*pb).n as usize))
-            })?;
-            Ok(())
+        let n = (&*c.plan).nleaves.max(1) as usize;
+        sift_rs_phrase_match_eval(ph.nterms, ph.order, ph.leaf, ph.offs, |leaf| {
+            let idx = leaf as usize;
+            let stamps = opt_slice_mut(c.stamp, n);
+            let pbs = opt_slice_mut(c.pb, n);
+            if stamps[idx] != c.doc {
+                let g = &*opt_slice(c.g, n)[idx];
+                let wpage = opt_slice_mut(c.wpage, n);
+                let widx = opt_slice_mut(c.widx, n);
+                let wrank = opt_slice_mut(c.wrank, n);
+                let rank = sift_rs_posctx_rank(
+                    g.pages.as_ptr(),
+                    g.off,
+                    g.w,
+                    g.base,
+                    c.page,
+                    c.off,
+                    &raw mut wpage[idx],
+                    &raw mut widx[idx],
+                    &raw mut wrank[idx],
+                );
+                post_positions_rs(opt_slice(c.pc, n)[idx], rank, &raw mut pbs[idx])?;
+                stamps[idx] = c.doc;
+            }
+            let pb = &pbs[idx];
+            Ok((pb.v, pb.n as usize))
         })
     }
 }
 pub(crate) unsafe fn phrases_hold(c: *mut CPosCtx, s: c_int, page: c_int, off: c_int) -> bool {
-    let mut eb = SiftErrBuf::default();
     unsafe {
-        let p = (*c).plan;
-        (*c).doc = (*c).doc.wrapping_add(1);
-        (*c).page = page;
-        (*c).off = off;
-        let nphr = (*p).nphr;
-        let phrases = crate::guard::opt_slice((*p).phr, nphr.max(0) as usize);
+        let c = &mut *c;
+        let p = &*c.plan;
+        c.doc = c.doc.wrapping_add(1);
+        c.page = page;
+        c.off = off;
+        let nphr = p.nphr;
+        let phrases = opt_slice(p.phr, nphr.max(0) as usize);
+        let phok = opt_slice(p.phok, ((s + 1).max(0) * nphr.max(0)) as usize);
         for (i, ph) in phrases.iter().enumerate() {
-            if ph.required && *(*p).phok.add((s * nphr) as usize + i) {
-                let mut ok = false;
-                let st = phrase_match_rs(c, ph, &mut ok, &mut eb);
-                raise_r3_if_err(st, &eb);
-                if !ok {
+            if ph.required && phok[(s * nphr) as usize + i] {
+                if !unwrap_or_raise(phrase_match_rs(c, ph)) {
                     return false;
                 }
             }
@@ -185,57 +178,48 @@ fn raise_phrase_invariant(gid: u32) -> ! {
     eb.msg_len = len as u32;
     unsafe { bm25_raise(SiftStatus::ErrInvariant, &eb) };
 }
-unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
-    let mut matched = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        let ctx = (*(*pc).ic).pos.cast::<CPosCtx>();
-        let ph = (*(*ctx).plan).phr.add((*pc).ph as usize);
-        for &leaf in crate::guard::opt_slice((*ph).leaf, (*ph).nterms.max(0) as usize) {
-            let tc = *(*(*(*pc).ic).leafpc.add(leaf as usize));
-            let cur = sift_post_cursor(tc.cast::<CSiftPostingCursor>());
-            if (*cur).state != 1 || (*cur).g.gid != (*g).gid {
-                raise_phrase_invariant((*g).gid);
+unsafe fn phrase_group(pc: &mut PhraseCur, g_ptr: *const SiftGrp) -> bool {
+    unsafe {
+        let g = &*g_ptr;
+        let ic = &*pc.ic;
+        let ctx = &mut *ic.pos.cast::<CPosCtx>();
+        let plan = &*ctx.plan;
+        let ph = &opt_slice(plan.phr, plan.nphr.max(0) as usize)[pc.ph as usize];
+        let leafpc = opt_slice(ic.leafpc, plan.nleaves.max(1) as usize);
+        for &leaf in opt_slice(ph.leaf, ph.nterms.max(0) as usize) {
+            let tc = *leafpc[leaf as usize];
+            let cur = &*sift_post_cursor(tc.cast::<CSiftPostingCursor>());
+            if cur.state != 1 || cur.g.gid != g.gid {
+                raise_phrase_invariant(g.gid);
             }
-            posctx_group(ctx, leaf, tc, &raw const (*cur).g);
+            posctx_group(ctx, leaf, tc, &raw const cur.g);
         }
-        crate::guard::run_ffi(&mut eb, || {
-            matched = sift_rs_phrase_filter_group(
-                g,
-                (*pc).c.buf,
-                |page, off| {
-                    (*ctx).doc = (*ctx).doc.wrapping_add(1);
-                    (*ctx).page = page;
-                    (*ctx).off = off;
-                    let mut ok = false;
-                    let mut peb = SiftErrBuf::default();
-                    let st = phrase_match_rs(ctx, &*ph, &mut ok, &mut peb);
-                    if st != SiftStatus::Ok {
-                        return Err(sift_host::SiftError::from_err_buf(st, &peb));
-                    }
-                    Ok(ok)
-                },
-                &raw mut (*pc).c.g,
-            )?;
-            Ok(())
-        })
-    };
-    raise_r3_if_err(st, &eb);
-    matched
+        unwrap_or_raise(sift_rs_phrase_filter_group(
+            g_ptr,
+            pc.c.buf,
+            |page, off| {
+                ctx.doc = ctx.doc.wrapping_add(1);
+                ctx.page = page;
+                ctx.off = off;
+                phrase_match_rs(ctx, ph)
+            },
+            &raw mut pc.c.g,
+        ))
+    }
 }
 unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const SiftGrp {
     sift_pg_base::ffi_catch_or!(core::ptr::null(), {
-        let pc = c.cast::<PhraseCur>();
         unsafe {
-            if (*c).state == 2 {
+            let pc = &mut *c.cast::<PhraseCur>();
+            if pc.c.state == 2 {
                 return ptr::null();
             }
-            if (*c).state == 1 && (*c).g.gid >= target {
-                return &raw const (*c).g;
+            if pc.c.state == 1 && pc.c.g.gid >= target {
+                return &raw const pc.c.g;
             }
-            let kid = (*pc).kidp[0];
-            let Some(seek_fn) = (*kid).seek else {
-                (*c).state = 2;
+            let kid = pc.kidp[0];
+            let Some(seek_fn) = (&*kid).seek else {
+                pc.c.state = 2;
                 return ptr::null();
             };
             loop {
@@ -245,12 +229,12 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
                 }
                 unwrap_or_raise(check_interrupts_err());
                 if phrase_group(pc, g) {
-                    (*c).state = 1;
-                    return &raw const (*c).g;
+                    pc.c.state = 1;
+                    return &raw const pc.c.g;
                 }
-                target = (*g).gid.wrapping_add(1);
+                target = (&*g).gid.wrapping_add(1);
             }
-            (*c).state = 2;
+            pc.c.state = 2;
             ptr::null()
         }
     })
@@ -264,28 +248,31 @@ pub(crate) unsafe fn phrase_cursor(
     cx: *mut HostMemCtx,
 ) -> *mut SiftCur {
     unsafe {
-        let phok = *(*p).phok.add((s * (*p).nphr + ph) as usize);
+        let p = &*p;
+        let phok = opt_slice(p.phok, ((s + 1).max(0) * p.nphr.max(0)) as usize)
+            [(s * p.nphr + ph) as usize];
         if kid.is_null() || ic.is_null() || !phok {
-            return if (*(*p).phr.add(ph as usize)).exclude {
+            return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude {
                 ptr::null_mut()
             } else {
                 kid
             };
         }
-        let pc = alloc_zero_array::<PhraseCur>(cx, 1);
+        let pc_ptr = host_alloc_arr_checked::<PhraseCur>(cx, 1, true, false);
+        let pc = &mut *pc_ptr;
         let mut buf = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         let st = pg_alloc_aligned(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
         raise_r3_if_err(st, &eb);
-        (*pc).c.seek = Some(phrase_seek);
-        (*pc).c.buf = buf.cast::<u8>();
-        (*pc).c.ub1 = 255;
-        (*pc).kidp[0] = kid;
-        (*pc).c.u.op.kid = (*pc).kidp.as_mut_ptr();
-        (*pc).c.u.op.k = 1;
-        (*pc).ic = ic;
-        (*pc).ph = ph;
-        &raw mut (*pc).c
+        pc.c.seek = Some(phrase_seek);
+        pc.c.buf = buf.cast::<u8>();
+        pc.c.ub1 = 255;
+        pc.kidp[0] = kid;
+        pc.c.u.op.kid = pc.kidp.as_mut_ptr();
+        pc.c.u.op.k = 1;
+        pc.ic = ic;
+        pc.ph = ph;
+        &raw mut pc.c
     }
 }
 #[inline]
@@ -302,14 +289,14 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
         if !l.wide.is_null() {
             let tf = sift_doc_leaf_tf(d, l.node.cast::<SiftQNode>());
             if tf > 0 {
-                let w = (*leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize))).w;
+                let w = (&*leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize))).w;
                 return kern_bm25(w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
             }
             return 0.0;
         }
         let mut best = 0.0f32;
-        for j in 0..l.nuniq.max(0) as usize {
-            let u = &*(*l.uniq.add(j));
+        for &u_ptr in opt_slice(l.uniq, l.nuniq.max(0) as usize) {
+            let u = &*u_ptr;
             let tf = sift_doc_term_tf(d, u.term, u.len);
             if tf > 0 {
                 let sc = kern_bm25(u.w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
@@ -321,18 +308,17 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
         best
     }
 }
-unsafe fn doc_score(p: *mut CSiftPlan, d: *mut RsDoc) -> f32 {
+unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
     unsafe {
         let ntok = sift_doc_ntokens(d).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
-        let kn = kern_knorm1(&(*p).bm, ntok);
+        let kn = kern_knorm1(&p.bm, ntok);
         let mut score = 0.0f32;
-        for i in 0..(*p).nleaves.max(0) as usize {
-            let l = &*(*p).leaves.add(i);
+        for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
             if l.scoring && (l.phrase.is_null() || sift_doc_match(d, l.phrase.cast::<SiftQNode>()))
             {
-                let lkn = if l.field != 0 && (*p).fscored {
+                let lkn = if l.field != 0 && p.fscored {
                     let fdl = sift_doc_field_dl(d, c_int::from(l.field)).max(0) as u16;
-                    kern_knorm1(&(*p).bmf[(l.field - 1) as usize], fdl)
+                    kern_knorm1(&p.bmf[(l.field - 1) as usize], fdl)
                 } else {
                     kn
                 };
@@ -350,14 +336,15 @@ pub(crate) unsafe fn doc_pass(
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
+        let p = &*p;
         pos_text_slice(doc, &mut ptr, &mut len);
-        let d = sift_doc_open((*(*p).st).analyzer.cast::<RsAnalyzer>(), ptr, len);
-        for i in 0..(*p).nqueries.max(0) as usize {
-            if !sift_doc_recheck((*(*p).queries.add(i)).cast::<SiftQuery>(), d) {
+        let d = sift_doc_open((&*p.st).analyzer.cast::<RsAnalyzer>(), ptr, len);
+        for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
+            if !sift_doc_recheck(q.cast::<SiftQuery>(), d) {
                 return false;
             }
         }
-        if !score.is_null() && (*p).rescore {
+        if !score.is_null() && p.rescore {
             *score = doc_score(p, d);
         }
     }
@@ -371,15 +358,15 @@ pub unsafe fn sift_plan_eval_doc(
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
+        let p = &*p;
         pos_text_slice(doc, &mut ptr, &mut len);
-        let d = sift_doc_open((*(*p).st).analyzer.cast::<RsAnalyzer>(), ptr, len);
-        for i in 0..(*p).nqueries.max(0) as usize {
-            let q = *(*p).queries.add(i);
-            if !sift_doc_match(d, (*q).root.cast::<SiftQNode>()) {
+        let d = sift_doc_open((&*p.st).analyzer.cast::<RsAnalyzer>(), ptr, len);
+        for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
+            if !sift_doc_match(d, (&*q).root.cast::<SiftQNode>()) {
                 return false;
             }
         }
-        *score = if (*p).scoring { doc_score(p, d) } else { 0.0 };
+        *score = if p.scoring { doc_score(p, d) } else { 0.0 };
     }
     true
 }
@@ -392,7 +379,7 @@ pub unsafe extern "C" fn sift_plan_recheck(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck_needed(plan: *const CSiftPlan) -> bool {
-    unsafe { (*plan).heap }
+    unsafe { (&*plan).heap }
 }
 pub fn sift_plan_recheck_possible(plan: &CSiftPlan) -> bool {
     plan.nphr > 0 || plan.recheck

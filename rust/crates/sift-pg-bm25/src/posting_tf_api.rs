@@ -44,19 +44,14 @@ pub unsafe fn sift_post_bmw128_ub(
     w_scale: f32,
 ) -> f32 {
     unsafe {
-        if !(*c).stream.is_null() {
+        let c_ref = &*c;
+        if !c_ref.stream.is_null() {
+            let stream = &*c_ref.stream;
             let mut out: f32 = -1.0;
             let mut host = PostCursorHost::new(c);
             crate::query_api::checked_result(|| {
                 out = sift_rs_ps_bmw128_ub(
-                    &*(*c).stream,
-                    &mut host,
-                    rank_lo,
-                    rank_hi,
-                    k1,
-                    b,
-                    avgdl,
-                    w_scale,
+                    stream, &mut host, rank_lo, rank_hi, k1, b, avgdl, w_scale,
                 )?;
                 Ok(())
             });
@@ -68,8 +63,8 @@ pub unsafe fn sift_post_bmw128_ub(
         if !sift_rs_post_bmw128_ub_params(
             rank_lo,
             rank_hi,
-            (*c).info.df,
-            (*c).nbmw,
+            c_ref.info.df,
+            c_ref.nbmw,
             k1,
             b,
             avgdl,
@@ -80,49 +75,52 @@ pub unsafe fn sift_post_bmw128_ub(
         ) {
             return -1.0;
         }
+        let bmw = opt_slice(c_ref.bmw, c_ref.nbmw as usize);
         let best =
-            sift_post_bmw128_ub_scan((*c).bmw.add(blo as usize), cnt, k1_1mb, k1_b_inv, w_scale);
+            sift_post_bmw128_ub_scan(bmw[blo as usize..].as_ptr(), cnt, k1_1mb, k1_b_inv, w_scale);
         if best > 0.0 { best * (1.0 + 1e-5) } else { 0.0 }
     }
 }
 unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const SiftGrp {
     unsafe {
-        let c = cursor_from_cur(cur);
-        if (*cur).state == 2 {
+        let c = &mut *cursor_from_cur(cur);
+        if c.cur.state == 2 {
             return ptr::null();
         }
-        if (*cur).state == 1 && (*cur).g.gid >= target {
-            return &raw const (*cur).g;
+        if c.cur.state == 1 && c.cur.g.gid >= target {
+            return &raw const c.cur.g;
         }
-        if (*c).nlist_restart > 0 {
+        if c.nlist_restart > 0 {
             let (mut off, mut prev, mut rr) = (0u64, 0u64, 0u32);
-            let tkey = (u64::from(target) << SIFT_GROUP_SHIFT) << (*cur).u.ls.ob;
+            let tkey = (u64::from(target) << SIFT_GROUP_SHIFT) << c.cur.u.ls.ob;
             let rc = sift_rs_list_restart_seek(
-                opt_slice((*c).list_restarts, ((*c).nlist_restart as usize) * 24),
-                (*c).nlist_restart,
+                opt_slice(c.list_restarts, (c.nlist_restart as usize) * 24),
+                c.nlist_restart,
                 tkey,
-                (*cur).u.ls.i,
-                (*c).info.codec_len,
+                c.cur.u.ls.i,
+                c.info.codec_len,
                 &mut off,
                 &mut prev,
                 &mut rr,
             );
             if rc < 0 {
-                raise_corrupt_blob(&raw const (*c).info);
+                raise_corrupt_blob(&raw const c.info);
             }
             if rc > 0 {
-                (*cur).u.ls.p = (*c).blob.add(off as usize);
-                (*cur).u.ls.prev = prev;
-                (*cur).u.ls.i = rr;
-                (*cur).u.ls.bi = rr;
-                (*cur).u.ls.cstart = rr;
-                (*cur).u.ls.bn = 0;
-                (*cur).u.ls.ck = 0;
-                (*cur).u.ls.cb.cnt = 0;
+                c.cur.u.ls.p = opt_slice(c.blob, c.bloblen)[off as usize..].as_ptr();
+                c.cur.u.ls.prev = prev;
+                c.cur.u.ls.i = rr;
+                c.cur.u.ls.bi = rr;
+                c.cur.u.ls.cstart = rr;
+                c.cur.u.ls.bn = 0;
+                c.cur.u.ls.ck = 0;
+                c.cur.u.ls.cb.cnt = 0;
             }
         }
-        if let Some(f) = (*c).ls_seek {
-            f(cur, target)
+        let ls_seek = c.ls_seek;
+        let cur_ptr = &raw mut c.cur;
+        if let Some(f) = ls_seek {
+            f(cur_ptr, target)
         } else {
             ptr::null()
         }
@@ -133,11 +131,14 @@ unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const 
     // SAFETY: `cur` is embedded inside a valid `CSiftPostingCursor`.
     unsafe {
         let c = cursor_from_cur(cur);
+        let c_ref = &*c;
+        let stream = c_ref.stream;
+        let ls_seek = c_ref.ls_seek;
         let mut host = PostCursorHost::new(c);
         crate::query_api::checked_result(|| {
-            g = sift_rs_ps_list_seek(&mut *(*c).stream, cur, &mut host, target, |cur, tgt| {
+            g = sift_rs_ps_list_seek(&mut *stream, cur, &mut host, target, |cur, tgt| {
                 let saved = (*cur).seek;
-                (*cur).seek = (*c).ls_seek;
+                (*cur).seek = ls_seek;
                 let mut out = ptr::null();
                 let mut eb = SiftErrBuf::default();
                 let st = cur_seek_ext_try(cur, tgt, &mut out, &mut eb);
@@ -153,57 +154,55 @@ unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const 
     g
 }
 static EMPTY_LIST: [u8; 3] = [SIFT_LIST as u8, 0, 0];
-pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
+fn post_rewind(c: &mut CSiftPostingCursor) {
     unsafe {
-        if !(*c).stream.is_null() && sift_rs_ps_is_list(&*(*c).stream) {
-            let (ob, w) = sift_rs_ps_rewind_list(&mut *(*c).stream);
+        if !c.stream.is_null() && sift_rs_ps_is_list(&*c.stream) {
+            let (ob, w) = sift_rs_ps_rewind_list(&mut *c.stream);
             sift_cur_blob(
-                &raw mut (*c).cur,
+                &raw mut c.cur,
                 EMPTY_LIST.as_ptr(),
                 EMPTY_LIST.len(),
-                (*c).curbuf,
+                c.curbuf,
             );
-            (*c).ls_seek = (*c).cur.seek;
-            (*c).cur.seek = Some(list_stream_seek);
-            (*c).cur.u.ls.ob = u32::from(ob);
-            (*c).cur.u.ls.w = w;
-            (*c).cur.u.ls.lim = 1u64 << (32 + u32::from(ob));
-        } else if !(*c).stream.is_null() {
+            c.ls_seek = c.cur.seek;
+            c.cur.seek = Some(list_stream_seek);
+            c.cur.u.ls.ob = u32::from(ob);
+            c.cur.u.ls.w = w;
+            c.cur.u.ls.lim = 1u64 << (32 + u32::from(ob));
+        } else if !c.stream.is_null() {
             sift_cur_window(
-                &raw mut (*c).cur,
-                (*c).ng,
-                (*c).info.df,
-                sift_rs_ps_plen(&*(*c).stream),
-                (*c).curbuf,
+                &raw mut c.cur,
+                c.ng,
+                c.info.df,
+                sift_rs_ps_plen(&*c.stream),
+                c.curbuf,
                 Some(post_locate),
                 Some(post_group_read),
             );
-            (*c).cur.group_peek = Some(post_group_peek);
-        } else if !(*c).blob.is_null() {
-            sift_cur_blob(
-                &raw mut (*c).cur,
-                (*c).blob,
-                (*c).info.codec_len as usize,
-                (*c).curbuf,
-            );
-            if (*c).nlist_restart > 0 {
-                (*c).ls_seek = (*c).cur.seek;
-                (*c).cur.seek = Some(list_restart_seek);
+            c.cur.group_peek = Some(post_group_peek);
+        } else if !c.blob.is_null() {
+            sift_cur_blob(&raw mut c.cur, c.blob, c.info.codec_len as usize, c.curbuf);
+            if c.nlist_restart > 0 {
+                c.ls_seek = c.cur.seek;
+                c.cur.seek = Some(list_restart_seek);
             }
         } else {
             sift_cur_tids(
-                &raw mut (*c).cur,
-                (*c).info.inline_keys.as_ptr(),
-                (*c).info.df,
-                (*c).curbuf,
+                &raw mut c.cur,
+                c.info.inline_keys.as_ptr(),
+                c.info.df,
+                c.curbuf,
             );
         }
-        (*c).next = CTfPos {
+        c.next = CTfPos {
             rank: 0,
             nib: 0,
             esc: 0,
         };
     }
+}
+pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
+    unsafe { post_rewind(&mut *c) }
 }
 unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, lo: u32, cnt: u32) {
     unsafe {
@@ -236,18 +235,19 @@ pub unsafe extern "C" fn sift_post_bounds(
     n: *mut c_int,
 ) -> *const CGroupBounds {
     unsafe {
+        let c = &mut *c;
         pg_post_phase(6);
-        if !(*c).stream.is_null() && !sift_rs_ps_is_list(&*(*c).stream) {
-            *n = (*c).ng as i32;
+        if !c.stream.is_null() && !sift_rs_ps_is_list(&*c.stream) {
+            *n = c.ng as i32;
             return ptr::null();
         }
         let mut eb = SiftErrBuf::default();
-        if (*c).bounds.is_null() && !(*c).stream.is_null() {
+        if c.bounds.is_null() && !c.stream.is_null() {
             let (mut cap, mut ng) = (0u32, 0u32);
             let mut gids: *mut u32 = ptr::null_mut();
-            sift_post_rewind(c);
+            post_rewind(c);
             loop {
-                let g = sift_next(&raw mut (*c).cur);
+                let g = sift_next(&raw mut c.cur);
                 if g.is_null() {
                     break;
                 }
@@ -266,111 +266,117 @@ pub unsafe extern "C" fn sift_post_bounds(
                     }
                     gids = nb.cast::<u32>();
                 }
-                *gids.add(ng as usize) = (*g).gid;
+                opt_slice_mut(gids, cap as usize)[ng as usize] = (&*g).gid;
                 ng += 1;
             }
-            fill_uniform_bounds_free(&mut *(c), gids, 0, ng);
-            sift_post_rewind(c);
-            *n = (*c).nbounds;
-            return (*c).bounds;
+            fill_uniform_bounds_free(c, gids, 0, ng);
+            post_rewind(c);
+            *n = c.nbounds;
+            return c.bounds;
         }
-        if (*c).bounds.is_null() && !(*c).gs.is_null() {
+        if c.bounds.is_null() && !c.gs.is_null() {
             let (mut handle, mut obj) = (ptr::null_mut(), ptr::null_mut());
-            let bytes = ((*c).ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
-            let kept = !(*c).sr.is_null() && !(*c).uncached && (*c).ng >= BOUNDS_CACHE_MIN_NG;
+            let bytes = (c.ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
+            let kept = !c.sr.is_null() && !c.uncached && c.ng >= BOUNDS_CACHE_MIN_NG;
             if kept {
                 let hit = crate::host::unwrap_or_raise(pg_segcache_get_sr(
-                    (*c).sr,
+                    c.sr,
                     SIFT_SEGCACHE_BOUNDS,
-                    (*c).info.post_off,
+                    c.info.post_off,
                     bytes,
-                    (*c).mcxt,
+                    c.mcxt,
                     &mut obj,
                     &mut handle,
                 ));
                 if hit {
-                    (*c).bounds = obj.cast::<CGroupBounds>();
-                    (*c).nbounds = (*c).ng as i32;
-                    *n = (*c).nbounds;
-                    return (*c).bounds;
+                    c.bounds = obj.cast::<CGroupBounds>();
+                    c.nbounds = c.ng as i32;
+                    *n = c.nbounds;
+                    return c.bounds;
                 }
-                (*c).bounds = obj.cast::<CGroupBounds>();
+                c.bounds = obj.cast::<CGroupBounds>();
             } else {
                 let mut braw = ptr::null_mut();
-                let st = pg_alloc((*c).mcxt, bytes, false, true, &mut braw, &mut eb);
+                let st = pg_alloc(c.mcxt, bytes, false, true, &mut braw, &mut eb);
                 check_r3(st, &eb);
-                (*c).bounds = braw.cast::<CGroupBounds>();
+                c.bounds = braw.cast::<CGroupBounds>();
             }
             pg_post_phase(3);
-            let keys_ptr = (*c).blob.add(12).cast::<u32>();
+            let keys_bytes = &opt_slice(c.blob, c.bloblen)[12..];
+            let keys_ptr = keys_bytes.as_ptr().cast::<u32>();
             sift_rs_post_expand_bounds(
-                (*c).bounds,
-                opt_slice(keys_ptr, (*c).ng as usize),
-                (*c).gs,
-                (*c).blkrows,
-                (*c).ng,
+                c.bounds,
+                opt_slice(keys_ptr, c.ng as usize),
+                c.gs,
+                c.blkrows,
+                c.ng,
             );
             if !handle.is_null() {
                 segcache_ready(handle);
             }
-            (*c).nbounds = (*c).ng as i32;
-        } else if (*c).bounds.is_null() {
+            c.nbounds = c.ng as i32;
+        } else if c.bounds.is_null() {
             let (mut lo, mut hi, mut cnt) = (0u32, 0u32, 0usize);
-            sift_post_rewind(c);
-            if !(*c).blob.is_null() && (*c).info.df > SIFT_SPAN_MIN_DF {
-                sift_cur_gid_span(&raw mut (*c).cur, &mut lo, &mut hi);
+            post_rewind(c);
+            if !c.blob.is_null() && c.info.df > SIFT_SPAN_MIN_DF {
+                sift_cur_gid_span(&raw mut c.cur, &mut lo, &mut hi);
             }
             let mode =
-                sift_rs_post_bounds_span_plan(!(*c).blob.is_null(), (*c).info.df, lo, hi, &mut cnt);
+                sift_rs_post_bounds_span_plan(!c.blob.is_null(), c.info.df, lo, hi, &mut cnt);
             if mode < 0 {
-                raise_corrupt_blob(&raw const (*c).info);
+                raise_corrupt_blob(&raw const c.info);
             }
             if mode > 0 {
-                fill_uniform_bounds_free(&mut *(c), ptr::null_mut(), lo, cnt as u32);
+                fill_uniform_bounds_free(c, ptr::null_mut(), lo, cnt as u32);
             } else {
                 let gid = host_alloc_arr_checked::<u32>(pg_mcxt_current(), cnt, false, true);
-                let got = sift_cur_gids(&raw mut (*c).cur, gid);
-                fill_uniform_bounds_free(&mut *(c), gid, 0, got);
+                let got = sift_cur_gids(&raw mut c.cur, gid);
+                fill_uniform_bounds_free(c, gid, 0, got);
             }
-            sift_post_rewind(c);
+            post_rewind(c);
         }
-        *n = (*c).nbounds;
-        (*c).bounds
+        *n = c.nbounds;
+        c.bounds
     }
 }
 pub unsafe fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
     unsafe {
-        if ((*c).info.flags & SIFT_TERM_INLINE) != 0 {
+        let c_ref = &*c;
+        if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
             return false;
         }
-        if ((*c).info.flags & SIFT_TERM_ALL_TF1) != 0 {
+        if (c_ref.info.flags & SIFT_TERM_ALL_TF1) != 0 {
             return true;
         }
-        if !(*c).stream.is_null() && !sift_rs_ps_is_list(&*(*c).stream) {
+        if !c_ref.stream.is_null() && !sift_rs_ps_is_list(&*c_ref.stream) {
+            let stream = c_ref.stream;
+            let gr_i = c_ref.cur.u.gr.i;
             let mut out = false;
             let mut host = PostCursorHost::new(c);
             crate::query_api::checked_result(|| {
-                out = sift_rs_ps_group_all_tf1(&mut *(*c).stream, &mut host, (*c).cur.u.gr.i)?;
+                out = sift_rs_ps_group_all_tf1(&mut *stream, &mut host, gr_i)?;
                 Ok(())
             });
             return out;
         }
-        !(*c).gs.is_null()
-            && ((*(*c).gs.add((*c).cur.u.gr.i as usize)).flags & SIFT_GS_ALL_TF1) != 0
+        !c_ref.gs.is_null()
+            && (opt_slice(c_ref.gs, c_ref.ng as usize)[c_ref.cur.u.gr.i as usize].flags
+                & SIFT_GS_ALL_TF1)
+                != 0
     }
 }
 /* ---- TF decoding & verification (`bm25/posting/tf.h`) ---- */
-unsafe fn list_tf_seek(c: *const CSiftPostingCursor, r: u32) -> CTfPos {
+fn list_tf_seek(c: &CSiftPostingCursor, r: u32) -> CTfPos {
     unsafe {
-        let mut pos = (*c).next;
+        let mut pos = c.next;
         if !sift_rs_tf_list_seek(
             &mut pos,
             r,
-            opt_slice((*c).list_restarts, ((*c).nlist_restart as usize) * 24),
-            (*c).nlist_restart,
-            (*c).l1,
-            (*c).nib,
-            (*c).info.nnib,
+            opt_slice(c.list_restarts, (c.nlist_restart as usize) * 24),
+            c.nlist_restart,
+            c.l1,
+            c.nib,
+            c.info.nnib,
         ) {
             sift_codec_corrupt(
                 c"tf stream: the L1 bits count more nibbles than the stream holds".as_ptr(),
@@ -379,10 +385,13 @@ unsafe fn list_tf_seek(c: *const CSiftPostingCursor, r: u32) -> CTfPos {
         pos
     }
 }
-unsafe fn tf_check_bounds(c: *const CSiftPostingCursor, pos: CTfPos, n: u32) {
+fn tf_check_bounds(c: &CSiftPostingCursor, pos: CTfPos, n: u32) {
     unsafe {
-        let elen = (*c).blob.add((*c).bloblen).offset_from((*c).esc) as u64;
-        let rc = sift_rs_tf_check_bounds((*c).l1, (*c).nib, (*c).info.nnib, elen, pos, n);
+        let elen = opt_slice(c.blob, c.bloblen)
+            .as_ptr_range()
+            .end
+            .offset_from(c.esc) as u64;
+        let rc = sift_rs_tf_check_bounds(c.l1, c.nib, c.info.nnib, elen, pos, n);
         if rc == 1 {
             sift_codec_corrupt(c"tf stream: a group starts past the nibbles".as_ptr());
         }
@@ -408,42 +417,36 @@ unsafe fn post_tf_fast(
     is_block: bool,
 ) -> bool {
     unsafe {
-        if ((*c).info.flags & SIFT_TERM_INLINE) != 0 {
+        let c_ref = &*c;
+        if (c_ref.info.flags & SIFT_TERM_INLINE) != 0 {
             sift_pg_base::guard::copy_opt(
-                (*c).info.inline_tf.as_ptr().add((g.base + off) as usize),
+                c_ref.info.inline_tf[(g.base + off) as usize..].as_ptr(),
                 tf,
                 cnt as usize,
             );
             return true;
         }
         if sift_post_group_all_tf1(c) {
-            sift_pg_base::guard::opt_slice_mut(tf, cnt as usize).fill(1);
+            opt_slice_mut(tf, cnt as usize).fill(1);
             return true;
         }
-        if u64::from(g.base) + u64::from(n) > u64::from((*c).info.df) {
+        if u64::from(g.base) + u64::from(n) > u64::from(c_ref.info.df) {
             sift_codec_corrupt(c"tf stream: a group lies past the last posting".as_ptr());
         }
-        if !(*c).stream.is_null() {
+        if !c_ref.stream.is_null() {
+            let stream = c_ref.stream;
+            let gr_i = c_ref.cur.u.gr.i;
             let mut host = PostCursorHost::with_tf(c, tf);
             crate::query_api::checked_result(|| {
-                sift_rs_ps_tf_range(
-                    &mut *(*c).stream,
-                    &mut host,
-                    (*c).cur.u.gr.i,
-                    g.base,
-                    n,
-                    off,
-                    cnt,
-                    is_block,
-                )
+                sift_rs_ps_tf_range(&mut *stream, &mut host, gr_i, g.base, n, off, cnt, is_block)
             });
             return true;
         }
         false
     }
 }
-unsafe fn decode_tf_and_note(
-    c: *const CSiftPostingCursor,
+fn decode_tf_and_note(
+    c: &CSiftPostingCursor,
     pos: &mut CTfPos,
     cnt: u32,
     stat_kind: c_int,
@@ -454,39 +457,33 @@ unsafe fn decode_tf_and_note(
         pg_post_stat(stat_kind, 1);
         pg_post_stat(12, u64::from(cnt));
         let k = &*sift_kern.load(Ordering::Relaxed);
-        (k.tf_decode)(
-            tf,
-            (*c).l1,
-            (*c).nib,
-            (*c).esc,
-            core::ptr::from_mut(pos).cast(),
-            cnt,
-        );
+        (k.tf_decode)(tf, c.l1, c.nib, c.esc, core::ptr::from_mut(pos).cast(), cnt);
     }
 }
 pub unsafe extern "C" fn sift_post_group_tf(c: *mut CSiftPostingCursor, tf: *mut u8) {
     unsafe {
-        let g = &raw const (*c).cur.g;
-        let n = if (*g).n != 0 {
-            (*g).n
+        let g = (&*c).cur.g;
+        let n = if g.n != 0 {
+            g.n
         } else {
-            sift_grp_count(g) as u32
+            sift_grp_count(&g) as u32
         };
-        if post_tf_fast(c, &*(g), n, 0, n, tf, false) {
+        if post_tf_fast(c, &g, n, 0, n, tf, false) {
             return;
         }
-        let mut pos = if !(*c).gs.is_null() {
-            let gs = &*(*c).gs.add((*c).cur.u.gr.i as usize);
+        let c = &mut *c;
+        let mut pos = if !c.gs.is_null() {
+            let gs = &opt_slice(c.gs, c.ng as usize)[c.cur.u.gr.i as usize];
             CTfPos {
-                rank: (*g).base,
+                rank: g.base,
                 nib: gs.nib_base,
                 esc: gs.esc_base,
             }
         } else {
-            list_tf_seek(c, (*g).base)
+            list_tf_seek(c, g.base)
         };
         decode_tf_and_note(c, &mut pos, n, 11, tf);
-        (*c).next = pos;
+        c.next = pos;
     }
 }
 pub(crate) unsafe fn sift_post_block_tf(
@@ -499,34 +496,36 @@ pub(crate) unsafe fn sift_post_block_tf(
         return;
     }
     unsafe {
-        let g = &raw const (*c).cur.g;
-        let n = if (*g).n != 0 {
-            (*g).n
+        let g = (&*c).cur.g;
+        let n = if g.n != 0 {
+            g.n
         } else {
-            sift_grp_count(g) as u32
+            sift_grp_count(&g) as u32
         };
         if u64::from(blk_rank) + u64::from(blk_cnt) > u64::from(n) {
             sift_codec_corrupt(c"tf stream: a block lies past its group".as_ptr());
         }
-        if post_tf_fast(c, &*(g), n, blk_rank, blk_cnt, tf, true) {
+        if post_tf_fast(c, &g, n, blk_rank, blk_cnt, tf, true) {
             return;
         }
-        let mut pos = if !(*c).gs.is_null() {
+        let c = &mut *c;
+        let mut pos = if !c.gs.is_null() {
             let mut p = CTfPos {
                 rank: 0,
                 nib: 0,
                 esc: 0,
             };
+            let gs_i = &opt_slice(c.gs, c.ng as usize)[c.cur.u.gr.i as usize];
             if !sift_rs_tf_grouped_block_seek(
-                (*g).base,
+                g.base,
                 n,
                 blk_rank,
-                (*c).gs.add((*c).cur.u.gr.i as usize),
-                (*c).cur.u.gr.i,
-                opt_slice((*c).tf_ckpts, (*c).ntf_ckpts as usize),
-                (*c).l1,
-                (*c).nib,
-                (*c).info.nnib,
+                gs_i,
+                c.cur.u.gr.i,
+                opt_slice(c.tf_ckpts, c.ntf_ckpts as usize),
+                c.l1,
+                c.nib,
+                c.info.nnib,
                 &mut p,
             ) {
                 sift_codec_corrupt(
@@ -535,32 +534,33 @@ pub(crate) unsafe fn sift_post_block_tf(
             }
             p
         } else {
-            list_tf_seek(c, (*g).base + blk_rank)
+            list_tf_seek(c, g.base + blk_rank)
         };
         decode_tf_and_note(c, &mut pos, blk_cnt, 10, tf);
-        if (*c).gs.is_null() {
-            (*c).next = pos;
+        if c.gs.is_null() {
+            c.next = pos;
         }
     }
 }
 pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
     unsafe {
+        let c = &*c;
         if !sift_rs_post_check_mem(
-            &raw const (*c).info,
-            (*c).blob,
-            (*c).bloblen,
-            (*c).ng,
-            (*c).gs,
-            (*c).blkrows,
-            opt_slice((*c).tf_ckpts, (*c).ntf_ckpts as usize),
-            opt_slice((*c).windir, (*c).nwin as usize),
-            opt_slice((*c).list_restarts, ((*c).nlist_restart as usize) * 24),
-            (*c).nlist_restart,
-            (*c).l1,
-            (*c).nib,
-            (*c).esc,
+            &raw const c.info,
+            c.blob,
+            c.bloblen,
+            c.ng,
+            c.gs,
+            c.blkrows,
+            opt_slice(c.tf_ckpts, c.ntf_ckpts as usize),
+            opt_slice(c.windir, c.nwin as usize),
+            opt_slice(c.list_restarts, (c.nlist_restart as usize) * 24),
+            c.nlist_restart,
+            c.l1,
+            c.nib,
+            c.esc,
         ) {
-            raise_corrupt_blob(&raw const (*c).info);
+            raise_corrupt_blob(&raw const c.info);
         }
     }
 }
@@ -584,15 +584,16 @@ pub(crate) unsafe fn pos_cursor_view(
     mcxt: &mut *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
-        *post_off = (*c).info.post_off;
-        *poslen = (*c).poslen;
-        *df = (*c).info.df;
-        *nck = (*c).nck;
-        *flags = (*c).info.flags;
-        *inline_pos = (*c).info.inline_pos;
-        *sr = (*c).sr.cast();
-        *posoff = (*c).posoff;
-        *cache_slot = &raw mut (*c).pos_cache;
-        *mcxt = (*c).mcxt;
+        let c = &mut *c;
+        *post_off = c.info.post_off;
+        *poslen = c.poslen;
+        *df = c.info.df;
+        *nck = c.nck;
+        *flags = c.info.flags;
+        *inline_pos = c.info.inline_pos;
+        *sr = c.sr.cast();
+        *posoff = c.posoff;
+        *cache_slot = &raw mut c.pos_cache;
+        *mcxt = c.mcxt;
     }
 }

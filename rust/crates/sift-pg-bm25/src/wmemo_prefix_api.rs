@@ -42,16 +42,16 @@ static PREFIX_REG: AtomicBool = AtomicBool::new(false);
 /* =========================================================================
  * 3. bm25/wmemo.h
  * ========================================================================= */
-unsafe fn memo_eligible(p: *const CSiftPlan, l: *const CEvalLeaf) -> bool {
+fn memo_eligible(p: &CSiftPlan, l: &CEvalLeaf) -> bool {
     unsafe {
         pg_cache_limit_bytes() > 0
-            && (*l).deferred
-            && !(*l).wide_key.is_null()
-            && (*p).nsegs > 0
-            && ((*l).mtab.is_null() || eval_mtab_count((*l).mtab.cast()) == 0)
+            && l.deferred
+            && !l.wide_key.is_null()
+            && p.nsegs > 0
+            && (l.mtab.is_null() || eval_mtab_count(l.mtab.cast()) == 0)
     }
 }
-unsafe fn memo_name_key(
+fn memo_name_key(
     p: &CSiftPlan,
     key: *const c_char,
     keylen: c_int,
@@ -70,29 +70,30 @@ unsafe fn memo_name_key(
             out[pos..pos + src.len()].copy_from_slice(src);
             pos += src.len();
         };
-        let rel = *pg_rel_locator((**p.seg).index);
+        let segs = opt_slice(p.seg, nsegs);
+        let rel = *pg_rel_locator((&*segs[0]).index);
         put(&rel.spc_oid.to_ne_bytes());
         put(&rel.db_oid.to_ne_bytes());
         put(&rel.rel_number.to_ne_bytes());
         put(&p.stats.ndocs.to_ne_bytes());
         put(&p.nsegs.to_ne_bytes());
         put(&keylen.to_ne_bytes());
-        for s in 0..nsegs {
-            let seg = *p.seg.add(s);
+        for &seg in segs {
             let live_ndocs = match seg_live_ndocs(&mut *seg) {
                 Ok(n) => {
-                    seg_sr_release(&raw mut (*seg).sr);
+                    seg_sr_release(&raw mut (&mut *seg).sr);
                     n
                 }
                 Err(e) => {
-                    seg_sr_release(&raw mut (*seg).sr);
+                    seg_sr_release(&raw mut (&mut *seg).sr);
                     pg_pfree(b);
                     return Err(e);
                 }
             };
-            put(&(*seg).entry.seg_gen.to_ne_bytes());
+            let seg_ref = &*seg;
+            put(&seg_ref.entry.seg_gen.to_ne_bytes());
             put(&live_ndocs.to_ne_bytes());
-            put(&u64::from((*seg).entry.header_blk).to_ne_bytes());
+            put(&u64::from(seg_ref.entry.header_blk).to_ne_bytes());
         }
         put(opt_slice(key.cast::<u8>(), klen));
         Ok((b, total))
@@ -105,30 +106,27 @@ pub(crate) unsafe fn sift_wide_memo_check(
     lim: c_int,
 ) -> bool {
     unsafe {
+        let p = &*p;
         if pg_cache_limit_bytes() == 0
             || key.is_null()
             || keylen <= 0
-            || (*p).nsegs == 0
-            || (*p).nwbuf > 0
+            || p.nsegs == 0
+            || p.nwbuf > 0
         {
             return false;
         }
-        let (name, len) = unwrap_or_raise(memo_name_key(&*p, key, keylen));
+        let (name, len) = unwrap_or_raise(memo_name_key(p, key, keylen));
         let hit = sift_rs_wmemo_check(opt_slice(name, len), lim as u64);
         pg_pfree(name);
         hit
     }
 }
-unsafe fn with_memo_name(
-    p: *const CSiftPlan,
-    l: *const CEvalLeaf,
-    f: impl FnOnce(*const u8, usize),
-) {
+fn with_memo_name(p: &CSiftPlan, l: &CEvalLeaf, f: impl FnOnce(*const u8, usize)) {
     unsafe {
         if !memo_eligible(p, l) {
             return;
         }
-        let (name, len) = unwrap_or_raise(memo_name_key(&*p, (*l).wide_key, (*l).wide_keylen));
+        let (name, len) = unwrap_or_raise(memo_name_key(p, l.wide_key, l.wide_keylen));
         f(name, len);
         pg_pfree(name);
     }
@@ -141,6 +139,7 @@ pub(crate) unsafe fn sift_wide_memo_store(
     nterms: u64,
 ) {
     unsafe {
+        let (p, l) = (&*p, &*l);
         with_memo_name(p, l, |name, len| {
             pg_cache_lock();
             ensure_cache_reg(
@@ -157,7 +156,7 @@ pub(crate) unsafe fn sift_wide_memo_store(
                 len,
                 df_blend,
                 all_mb,
-                (*p).nsegs as usize,
+                p.nsegs as usize,
                 nterms,
                 pg_cache_limit_bytes(),
                 pg_cache_tick(),
@@ -174,7 +173,7 @@ pub(crate) unsafe fn sift_wide_memo_hint(
     theta: f32,
 ) {
     unsafe {
-        with_memo_name(p, l, |name, len| {
+        with_memo_name(&*p, &*l, |name, len| {
             sift_rs_wmemo_hint(opt_slice(name, len), k, theta)
         })
     };
@@ -185,12 +184,13 @@ pub(crate) unsafe fn sift_wide_memo_warm(
     df_blend: *mut f64,
 ) -> bool {
     unsafe {
+        let (p, l) = (&*p, &mut *l);
         if !memo_eligible(p, l) {
             return false;
         }
-        let nsegs = (*p).nsegs as usize;
+        let nsegs = p.nsegs as usize;
         let mb = unwrap_or_raise(pg_alloc_res::<u8>(pg_mcxt_current(), nsegs, false, false));
-        let (name, len) = match memo_name_key(&*p, (*l).wide_key, (*l).wide_keylen) {
+        let (name, len) = match memo_name_key(p, l.wide_key, l.wide_keylen) {
             Ok(v) => v,
             Err(e) => {
                 pg_pfree(mb);
@@ -201,8 +201,8 @@ pub(crate) unsafe fn sift_wide_memo_warm(
         let hit = sift_rs_wmemo_find(opt_slice(name, len), nsegs, &mut m, mb, pg_cache_tick())
             && m.theta > f32::NEG_INFINITY;
         if hit {
-            let allocs = pg_alloc_res::<u8>((*p).mcxt, nsegs, false, false)
-                .and_then(|t1| Ok((t1, pg_alloc_res::<u8>((*p).mcxt, nsegs, false, false)?)));
+            let allocs = pg_alloc_res::<u8>(p.mcxt, nsegs, false, false)
+                .and_then(|t1| Ok((t1, pg_alloc_res::<u8>(p.mcxt, nsegs, false, false)?)));
             let (t1, t2) = match allocs {
                 Ok(pair) => pair,
                 Err(e) => {
@@ -213,11 +213,11 @@ pub(crate) unsafe fn sift_wide_memo_warm(
             };
             sift_pg_base::guard::copy_opt(mb, t1, nsegs);
             sift_pg_base::guard::copy_opt(mb, t2, nsegs);
-            (*l).tail_mb = t1;
-            (*l).all_mb = t2;
-            (*l).warm = true;
-            (*l).warm_theta = m.theta;
-            (*l).warm_k = m.k;
+            l.tail_mb = t1;
+            l.all_mb = t2;
+            l.warm = true;
+            l.warm_theta = m.theta;
+            l.warm_k = m.k;
             *df_blend = m.df_blend;
         }
         pg_pfree(name);
@@ -253,9 +253,9 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         {
             return false;
         }
-        let h = (*seg).hdr;
-        sb_lo = sb_lo.max((*h).sb_lo);
-        sb_hi = sb_hi.min((*h).sb_hi);
+        let h = &*(&*seg).hdr;
+        sb_lo = sb_lo.max(h.sb_lo);
+        sb_hi = sb_hi.min(h.sb_hi);
         if sb_lo > sb_hi {
             return false;
         }
@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_prefix_cache_has(
     }
 }
 #[allow(clippy::too_many_arguments)]
-unsafe fn make_prefix_probe(
+fn make_prefix_probe(
     seg: &CSiftSegment,
     live_ndocs: u64,
     sb_lo: u32,
@@ -278,14 +278,14 @@ unsafe fn make_prefix_probe(
     keylen: c_int,
 ) -> PrefixProbe {
     unsafe {
-        let h = seg.hdr;
+        let h = &*seg.hdr;
         PrefixProbe {
             rel: pg_rel_locator(seg.index),
             seg_gen: seg.entry.seg_gen,
             header_blk: seg.entry.header_blk,
             live_ndocs,
-            seg_sb_lo: (*h).sb_lo,
-            seg_sb_hi: (*h).sb_hi,
+            seg_sb_lo: h.sb_lo,
+            seg_sb_hi: h.sb_hi,
             sb_lo,
             sb_hi,
             scoring,
@@ -295,7 +295,7 @@ unsafe fn make_prefix_probe(
         }
     }
 }
-unsafe fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
+fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
     let (mut ndocs, mut sum_dl) = (0u64, 0u64);
     unsafe { seg_live_totals_rs(seg, &mut ndocs, &mut sum_dl)? };
     Ok(ndocs)
@@ -316,14 +316,15 @@ pub(crate) unsafe fn prefix_union(
     left_out: *mut u8,
 ) -> Result<(*const u8, bool), SiftError> {
     unsafe {
-        let h = (*seg).hdr;
+        let h = &*(&*seg).hdr;
         let cached =
             !key.is_null() && keylen <= SIFT_PREFIX_KEY_MAX as i32 && pg_cache_limit_bytes() > 0;
-        sb_lo = sb_lo.max((*h).sb_lo);
-        sb_hi = sb_hi.min((*h).sb_hi);
+        sb_lo = sb_lo.max(h.sb_lo);
+        sb_hi = sb_hi.min(h.sb_hi);
         if sb_lo > sb_hi {
-            *info = sift_pg_base::zero::FromZeros::new_zeroed();
-            (*info).slot = -1;
+            let info_ref = &mut *info;
+            *info_ref = sift_pg_base::zero::FromZeros::new_zeroed();
+            info_ref.slot = -1;
             sift_pg_base::guard::write_opt(left_out, 0);
             return Ok((ptr::null(), false));
         }
@@ -363,6 +364,7 @@ pub(crate) unsafe fn prefix_union(
         })?;
         if cached {
             let live_ndocs = seg_live_ndocs(&mut *seg)?;
+            let seg_ref = &*seg;
             pg_cache_lock();
             ensure_cache_reg(
                 &PREFIX_REG,
@@ -374,9 +376,9 @@ pub(crate) unsafe fn prefix_union(
                 sift_rs_prefix_bytes,
             );
             sift_rs_prefix_cache_put(
-                pg_rel_locator((*seg).index),
-                (*seg).entry.seg_gen,
-                (*seg).entry.header_blk,
+                pg_rel_locator(seg_ref.index),
+                seg_ref.entry.seg_gen,
+                seg_ref.entry.header_blk,
                 live_ndocs,
                 sb_lo,
                 sb_hi,

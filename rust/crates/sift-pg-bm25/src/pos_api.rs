@@ -187,9 +187,10 @@ unsafe extern "C" fn ks_drop_void(p: *mut c_void) {
 pub(crate) unsafe fn keyspool_add(ks: *mut CSiftKeySpool, keys: &[u64]) -> Result<(), SiftError> {
     // SAFETY: `ks` and `keys` are valid.
     unsafe {
-        let mut ctx = KsCtx::spool_only((*ks).sp);
-        sift_rs_ks_add(&mut ctx, keys, &mut (*ks).last, &mut (*ks).maxoff)?;
-        (*ks).n = (*ks).n.wrapping_add(keys.len() as u32);
+        let ks = &mut *ks;
+        let mut ctx = KsCtx::spool_only(ks.sp);
+        sift_rs_ks_add(&mut ctx, keys, &mut ks.last, &mut ks.maxoff)?;
+        ks.n = ks.n.wrapping_add(keys.len() as u32);
     }
     Ok(())
 }
@@ -200,10 +201,12 @@ pub(crate) unsafe fn keyspool_read(
 ) -> Result<(), SiftError> {
     // SAFETY: `ks` and `r` are valid.
     unsafe {
-        let mut ctx = KsCtx::spool_only((*ks).sp);
-        (*r).rs = sift_rs_ks_read_open(&mut ctx, (*ks).n)?;
-        (*r).sp = (*ks).sp;
-        (*r).drop_handle = rs_register_drop_handle(pg_mcxt_current(), (*r).rs.cast(), ks_drop_void);
+        let ks = &*ks;
+        let r = &mut *r;
+        let mut ctx = KsCtx::spool_only(ks.sp);
+        r.rs = sift_rs_ks_read_open(&mut ctx, ks.n)?;
+        r.sp = ks.sp;
+        r.drop_handle = rs_register_drop_handle(pg_mcxt_current(), r.rs.cast(), ks_drop_void);
     }
     Ok(())
 }
@@ -213,23 +216,21 @@ pub(crate) unsafe fn keyspool_group(
     keys: &mut [u64],
 ) -> Result<usize, SiftError> {
     // SAFETY: `r` is valid.
-    let rs = unsafe { (*r).rs };
-    if rs.is_null() {
-        return Ok(0);
-    }
-    let cap = SIFT_GRP_MAXTIDS.min(keys.len());
-    let k = unsafe {
-        let mut ctx = KsCtx::spool_only((*r).sp);
-        sift_rs_ks_read_group(&mut *rs, &mut ctx, &mut keys[..cap])?
-    };
-    if k == 0 {
-        // SAFETY: drops reader handle once exhausted.
-        unsafe {
-            rs_drop_handle_now((*r).drop_handle);
-            (*r).rs = ptr::null_mut();
+    unsafe {
+        let r = &mut *r;
+        let rs = r.rs;
+        if rs.is_null() {
+            return Ok(0);
         }
+        let cap = SIFT_GRP_MAXTIDS.min(keys.len());
+        let mut ctx = KsCtx::spool_only(r.sp);
+        let k = sift_rs_ks_read_group(&mut *rs, &mut ctx, &mut keys[..cap])?;
+        if k == 0 {
+            rs_drop_handle_now(r.drop_handle);
+            r.rs = ptr::null_mut();
+        }
+        Ok(k as usize)
     }
-    Ok(k as usize)
 }
 
 pub(crate) unsafe fn keyspool_encode_list(
@@ -240,16 +241,17 @@ pub(crate) unsafe fn keyspool_encode_list(
 ) -> Result<u64, SiftError> {
     // SAFETY: `ks` is valid.
     unsafe {
+        let ks = &*ks;
         let mut ctx = KsCtx {
-            sp: (*ks).sp,
+            sp: ks.sp,
             sw,
             tf_restarts,
             out_restarts,
         };
         sift_rs_ks_encode_list(
             &mut ctx,
-            (*ks).n,
-            (*ks).maxoff,
+            ks.n,
+            ks.maxoff,
             !sw.is_null(),
             !tf_restarts.is_null(),
             !out_restarts.is_null(),
@@ -304,6 +306,7 @@ pub(super) unsafe fn post_positions_rs(
             }
             *view.cache_slot
         };
+        let out_ref = &mut *out;
         let mut host = PosCursorHost(c.cast());
         sift_rs_pos_get(
             &mut *cache,
@@ -312,11 +315,11 @@ pub(super) unsafe fn post_positions_rs(
             view.inline_pos,
             rank,
             |n| {
-                if n > (*out).cap {
-                    sift_posbuf_grow(&mut *out, n);
+                if n > out_ref.cap {
+                    sift_posbuf_grow(out_ref, n);
                 }
-                (*out).n = n;
-                (*out).v
+                out_ref.n = n;
+                out_ref.v
             },
         )
     }
@@ -336,21 +339,23 @@ pub unsafe extern "C" fn sift_post_pos_reader(
 ) -> *mut CSiftPosReader {
     // SAFETY: allocates `CSiftPosReader` in `mcxt` and registers drop callback for `RsPosReader`.
     unsafe {
-        let r = unwrap_or_raise(alloc_typed::<CSiftPosReader>(mcxt, 1, true, false));
+        let r_ptr = unwrap_or_raise(alloc_typed::<CSiftPosReader>(mcxt, 1, true, false));
+        let r = &mut *r_ptr;
         let view = read_cursor_view(c.cast());
-        (*r).c = c.cast();
+        r.c = c.cast();
         let rs = sift_rs_pr_open(view.meta, view.inline_pos);
-        (*r).rs = rs;
+        r.rs = rs;
         rs_register_drop(mcxt, rs.cast(), pr_drop_void);
-        r
+        r_ptr
     }
 }
 
 pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u32) -> *const u8 {
     // SAFETY: `r` and `len` are valid.
     unsafe {
-        let mut host = PosCursorHost((*r).c.cast());
-        let s = unwrap_or_raise(sift_rs_pr_next(&mut *(*r).rs, &mut host));
+        let r = &*r;
+        let mut host = PosCursorHost(r.c.cast());
+        let s = unwrap_or_raise(sift_rs_pr_next(&mut *r.rs, &mut host));
         *len = s.len() as u32;
         s.as_ptr()
     }
@@ -363,8 +368,9 @@ pub(crate) unsafe fn sift_post_pos_record(
 ) -> *const u8 {
     // SAFETY: `r` and `len` are valid.
     unsafe {
-        let mut host = PosCursorHost((*r).c.cast());
-        let s = unwrap_or_raise(sift_rs_pr_record(&mut *(*r).rs, &mut host, rank));
+        let r = &*r;
+        let mut host = PosCursorHost(r.c.cast());
+        let s = unwrap_or_raise(sift_rs_pr_record(&mut *r.rs, &mut host, rank));
         *len = s.len() as u32;
         s.as_ptr()
     }
@@ -373,12 +379,13 @@ pub(crate) unsafe fn sift_post_pos_record(
 pub(crate) unsafe fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) -> bool {
     // SAFETY: `r` is valid.
     unsafe {
-        let mut host = PosCursorHost((*r).c.cast());
-        unwrap_or_raise(sift_rs_pr_ckpt_ok(&*(*r).rs, &mut host, rank))
+        let r = &*r;
+        let mut host = PosCursorHost(r.c.cast());
+        unwrap_or_raise(sift_rs_pr_ckpt_ok(&*r.rs, &mut host, rank))
     }
 }
 
 pub(crate) unsafe fn sift_post_pos_rest(r: *const CSiftPosReader) -> u64 {
     // SAFETY: `r` is valid.
-    unsafe { sift_rs_pr_rest(&*(*r).rs) }
+    unsafe { sift_rs_pr_rest(&*(&*r).rs) }
 }

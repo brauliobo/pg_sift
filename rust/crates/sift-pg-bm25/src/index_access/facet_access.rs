@@ -30,8 +30,18 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SPI_OK_SELECT;
 const TIDARRAYOID: u32 = 1010;
 const SPI_OK_CONNECT: c_int = 1;
+#[cfg(feature = "testing")]
+fn facet_sort_note_mem(sort: *mut sift_abi::handles::Tuplesortstate, col: i64) {
+    unsafe {
+        requests::FacetSort::run_checked(|r| {
+            r.action = 4;
+            r.column = col;
+            r.descriptor = sort.cast();
+        });
+    }
+}
 #[allow(clippy::too_many_arguments)]
-unsafe fn facet_sort_next_rs(
+fn facet_sort_next_rs(
     sort: *mut sift_abi::handles::Tuplesortstate,
     got: *mut HostSlot,
     out_cap: c_int,
@@ -165,17 +175,19 @@ pub(crate) unsafe fn facet_rls_spi_rs(
             let query = qcall.query.cast::<c_char>();
             let es = palloc(n.max(1) * core::mem::size_of::<usize>()).cast::<usize>();
             let ts = palloc(n.max(1) * 6).cast::<u16>();
+            let es_sl = sift_pg_base::guard::opt_slice_mut(es, n);
+            let ts_sl = sift_pg_base::guard::opt_slice_mut(ts, n * 3);
             for (i, &v) in sift_pg_base::guard::opt_slice(versions, n)
                 .iter()
                 .enumerate()
             {
                 let blk = (v >> 16) as u32;
                 let off = (v & 0xFFFF) as u16;
-                let tp = ts.add(i * 3);
-                *tp = (blk >> 16) as u16;
-                *tp.add(1) = (blk & 0xFFFF) as u16;
-                *tp.add(2) = off;
-                *es.add(i) = tp as usize;
+                let base = i * 3;
+                ts_sl[base] = (blk >> 16) as u16;
+                ts_sl[base + 1] = (blk & 0xFFFF) as u16;
+                ts_sl[base + 2] = off;
+                es_sl[i] = (&raw const ts_sl[base]) as usize;
             }
             let arr = construct_array(es, n as c_int, TIDOID, 6, false, b's' as c_char);
             let (mut at, mut arg) = (TIDARRAYOID, arr as usize);
@@ -297,7 +309,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                     let mut dlen: c_int = 0;
                     pos_text_slice(doc, &mut dp, &mut dlen);
                     let (mut ts, mut dl) = (ptr::null_mut(), 0u32);
-                    let an = (*fst).analyzer;
+                    let an = (&*fst).analyzer;
                     if sift_analyze_doc(an.cast(), dp, dlen, &mut ts, &mut dl) > 0 {
                         let t0 = &*ts;
                         sift_pg_base::guard::copy_opt(
@@ -347,7 +359,8 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
     unsafe {
         guarded_call(|| {
             if op == 0 {
-                let bs = palloc0(core::mem::size_of::<RsFctBufSort>()).cast::<RsFctBufSort>();
+                let bs_ptr = palloc0(core::mem::size_of::<RsFctBufSort>()).cast::<RsFctBufSort>();
+                let bs = &mut *bs_ptr;
                 let desc = CreateTemplateTupleDesc(1);
                 TupleDescInitEntry(desc, 1, c"r".as_ptr(), BYTEAOID, -1, 0);
                 let a = requests::FacetSort::run_checked(|r| {
@@ -355,8 +368,8 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                     r.descriptor = desc.cast();
                 });
                 let (mut col, mut sop, mut coll, mut nf) = (1i16, BYTEA_LESS_OP, 0u32, false);
-                (*bs).desc = desc;
-                (*bs).sort = tuplesort_begin_heap(
+                bs.desc = desc;
+                bs.sort = tuplesort_begin_heap(
                     desc,
                     1,
                     &mut col,
@@ -367,57 +380,52 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                     ptr::null_mut(),
                     0,
                 );
-                (*bs).put = MakeSingleTupleTableSlot(desc, a.ops.cast());
-                *state_slot = bs.cast();
+                bs.put = MakeSingleTupleTableSlot(desc, a.ops.cast());
+                *state_slot = bs_ptr.cast();
             } else if op == 1 {
-                let bs = (*state_slot).cast::<RsFctBufSort>();
+                let bs = &*(*state_slot).cast::<RsFctBufSort>();
                 requests::FacetSort::run_checked(|r| {
                     r.action = 1;
                     r.column = i64::from(rec_len);
-                    r.descriptor = (*bs).put.cast();
+                    r.descriptor = bs.put.cast();
                     r.ops = rec.cast_mut().cast();
-                    r.sort = (*bs).sort.cast();
+                    r.sort = bs.sort.cast();
                 });
             } else if op == 2 {
-                let bs = (*state_slot).cast::<RsFctBufSort>();
-                ExecDropSingleTupleTableSlot((*bs).put);
-                (*bs).put = ptr::null_mut();
+                let bs = &mut *(*state_slot).cast::<RsFctBufSort>();
+                ExecDropSingleTupleTableSlot(bs.put);
+                bs.put = ptr::null_mut();
                 let a = requests::FacetSort::run_checked(|r| r.action = 0);
-                (*bs).got = MakeSingleTupleTableSlot((*bs).desc, a.slot.cast());
-                tuplesort_performsort((*bs).sort);
+                bs.got = MakeSingleTupleTableSlot(bs.desc, a.slot.cast());
+                tuplesort_performsort(bs.sort);
                 #[cfg(feature = "testing")]
-                {
-                    requests::FacetSort::run_checked(|r| {
-                        r.action = 4;
-                        r.column = 0;
-                        r.descriptor = (*bs).sort.cast();
-                    });
-                }
+                facet_sort_note_mem(bs.sort, 0);
             } else if op == 3 {
-                let bs = (*state_slot).cast::<RsFctBufSort>();
+                let bs = &*(*state_slot).cast::<RsFctBufSort>();
                 facet_sort_next_rs(
-                    (*bs).sort,
-                    (*bs).got,
+                    bs.sort,
+                    bs.got,
                     out_cap,
                     out_buf,
                     false,
-                    &mut *(ok_out),
-                    &mut *(out_len),
+                    ok_out,
+                    out_len,
                     ptr::null_mut(),
                 );
             } else if op == 4 && !(*state_slot).is_null() {
-                let bs = (*state_slot).cast::<RsFctBufSort>();
-                if !(*bs).got.is_null() {
-                    ExecDropSingleTupleTableSlot((*bs).got);
+                let bs_ptr = (*state_slot).cast::<RsFctBufSort>();
+                let bs = &*bs_ptr;
+                if !bs.got.is_null() {
+                    ExecDropSingleTupleTableSlot(bs.got);
                 }
-                if !(*bs).put.is_null() {
-                    ExecDropSingleTupleTableSlot((*bs).put);
+                if !bs.put.is_null() {
+                    ExecDropSingleTupleTableSlot(bs.put);
                 }
-                if !(*bs).sort.is_null() {
-                    tuplesort_end((*bs).sort);
+                if !bs.sort.is_null() {
+                    tuplesort_end(bs.sort);
                 }
-                FreeTupleDesc((*bs).desc);
-                pfree(bs.cast());
+                FreeTupleDesc(bs.desc);
+                pfree(bs_ptr.cast());
                 *state_slot = ptr::null_mut();
             }
         })
@@ -450,7 +458,8 @@ pub(crate) unsafe fn facet_reduce_op_rs(
     unsafe {
         guarded_status(err, || {
             if op == 0 {
-                let rd = palloc0(core::mem::size_of::<RsFctRedSort>()).cast::<RsFctRedSort>();
+                let rd_ptr = palloc0(core::mem::size_of::<RsFctRedSort>()).cast::<RsFctRedSort>();
+                let rd = &mut *rd_ptr;
                 let a = requests::FacetSort::run_checked(|r| {
                     r.valid = partial;
                     r.action = 6;
@@ -471,25 +480,25 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 let mut nfs = [false, false];
                 let fst = usize::from(partial);
                 let bnd = !partial && lim > 0;
-                (*rd).sort = tuplesort_begin_heap(
+                rd.sort = tuplesort_begin_heap(
                     desc.cast(),
                     (2 - fst) as c_int,
-                    cols.as_mut_ptr().add(fst),
-                    ops.as_mut_ptr().add(fst),
-                    colls.as_mut_ptr().add(fst),
-                    nfs.as_mut_ptr().add(fst),
+                    cols[fst..].as_mut_ptr(),
+                    ops[fst..].as_mut_ptr(),
+                    colls[fst..].as_mut_ptr(),
+                    nfs[fst..].as_mut_ptr(),
                     kb,
                     ptr::null_mut(),
                     if bnd { allow_bnd } else { 0 },
                 );
                 if bnd {
-                    tuplesort_set_bound((*rd).sort, lim);
+                    tuplesort_set_bound(rd.sort, lim);
                 }
-                (*rd).put = MakeSingleTupleTableSlot(desc.cast(), ops_v.cast());
-                (*rd).got = MakeSingleTupleTableSlot(desc.cast(), ops_m.cast());
-                *state_slot = rd.cast();
+                rd.put = MakeSingleTupleTableSlot(desc.cast(), ops_v.cast());
+                rd.got = MakeSingleTupleTableSlot(desc.cast(), ops_m.cast());
+                *state_slot = rd_ptr.cast();
             } else if op == 1 {
-                let rd = (*state_slot).cast::<RsFctRedSort>();
+                let rd = &*(*state_slot).cast::<RsFctRedSort>();
                 let t = if term.is_null() {
                     ptr::null_mut()
                 } else {
@@ -498,40 +507,28 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 let mut a = requests::FacetSort::run_checked(|r| {
                     r.action = 2;
                     r.column = count;
-                    r.descriptor = (*rd).put.cast();
+                    r.descriptor = rd.put.cast();
                     r.ops = t.cast();
                 });
-                tuplesort_puttupleslot((*rd).sort, (*rd).put);
+                tuplesort_puttupleslot(rd.sort, rd.put);
                 a.action = 3;
                 a.invoke_checked();
                 if !t.is_null() {
                     pfree(t.cast());
                 }
             } else if op == 2 {
-                let rd = (*state_slot).cast::<RsFctRedSort>();
-                tuplesort_performsort((*rd).sort);
+                let rd = &*(*state_slot).cast::<RsFctRedSort>();
+                tuplesort_performsort(rd.sort);
                 #[cfg(feature = "testing")]
-                {
-                    requests::FacetSort::run_checked(|r| {
-                        r.action = 4;
-                        r.column = if partial { 1 } else { 2 };
-                        r.descriptor = (*rd).sort.cast();
-                    });
-                }
+                facet_sort_note_mem(rd.sort, if partial { 1 } else { 2 });
             } else if op == 3 {
-                let rd = (*state_slot).cast::<RsFctRedSort>();
+                let rd = &*(*state_slot).cast::<RsFctRedSort>();
                 facet_sort_next_rs(
-                    (*rd).sort,
-                    (*rd).got,
-                    out_cap,
-                    out_buf,
-                    true,
-                    &mut *(ok_out),
-                    &mut *(out_len),
-                    out_count,
+                    rd.sort, rd.got, out_cap, out_buf, true, ok_out, out_len, out_count,
                 );
             } else if op == 4 || op == 5 {
-                let rd = (*state_slot).cast::<RsFctRedSort>();
+                let rd_ptr = (*state_slot).cast::<RsFctRedSort>();
+                let rd = &*rd_ptr;
                 if op == 5 {
                     let set_res = requests::FacetSort::run_checked(|r| {
                         r.valid = true;
@@ -542,23 +539,17 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                     let mut eb = SiftErrBuf::default();
                     let mut i = 0i64;
                     while (lim < 0 || i < lim)
-                        && tuplesort_gettupleslot(
-                            (*rd).sort,
-                            true,
-                            false,
-                            (*rd).got,
-                            ptr::null_mut(),
-                        )
+                        && tuplesort_gettupleslot(rd.sort, true, false, rd.got, ptr::null_mut())
                     {
                         check_st(bm25a_check_interrupts_try(&mut eb), &eb);
-                        tuplestore_puttupleslot(set_res.cast(), (*rd).got);
+                        tuplestore_puttupleslot(set_res.cast(), rd.got);
                         i += 1;
                     }
                 }
-                ExecDropSingleTupleTableSlot((*rd).got);
-                ExecDropSingleTupleTableSlot((*rd).put);
-                tuplesort_end((*rd).sort);
-                pfree(rd.cast());
+                ExecDropSingleTupleTableSlot(rd.got);
+                ExecDropSingleTupleTableSlot(rd.put);
+                tuplesort_end(rd.sort);
+                pfree(rd_ptr.cast());
                 *state_slot = ptr::null_mut();
             }
         })

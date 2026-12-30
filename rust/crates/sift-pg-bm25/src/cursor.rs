@@ -2,7 +2,7 @@ use super::{
     PACKED_TYPE, SIFT_GROUP_PAGES, SiftCur, active_kernels, group_width_ok, ld64u, packed_bytes,
     packed_w_of, sift_stn,
 };
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_char;
 use core::ptr;
 use sift_bm25::bitmap;
@@ -95,7 +95,8 @@ pub(crate) unsafe fn cur_found(
     n: u32,
 ) -> *const SiftGrp {
     unsafe {
-        (*c).g = SiftGrp {
+        let c = &mut *c;
+        c.g = SiftGrp {
             gid,
             w,
             base,
@@ -103,8 +104,8 @@ pub(crate) unsafe fn cur_found(
             pages,
             off,
         };
-        (*c).state = 1;
-        &(*c).g
+        c.state = 1;
+        &c.g
     }
 }
 #[inline]
@@ -128,10 +129,11 @@ unsafe fn next_set(bits: *const u8, mut from: u32, n: u32) -> u32 {
 #[inline]
 pub(crate) fn gr_poff(c: &SiftCur, i: u32) -> u64 {
     unsafe {
+        let iu = i as usize;
         if c.u.gr.poff_is_64 != 0 {
-            ld64u(c.u.gr.poff64.add((i as usize) * 8))
+            ld64u(opt_slice(c.u.gr.poff64, (iu + 1) * 8)[iu * 8..].as_ptr())
         } else {
-            u64::from(*c.u.gr.poff.add(i as usize))
+            u64::from(opt_slice(c.u.gr.poff, iu + 1)[iu])
         }
     }
 }
@@ -147,7 +149,12 @@ unsafe fn packed_decode(
     err_out: &mut *const c_char,
 ) -> *const SiftGrp {
     unsafe {
-        let ob = if len != 0 { u32::from(*p) } else { 0 };
+        let p_sl = opt_slice(p, len as usize);
+        let ob = if !p_sl.is_empty() {
+            u32::from(p_sl[0])
+        } else {
+            0
+        };
         if len < 33 || ob == 0 || ob > 8 * w || ob > 16 || (len as usize) != packed_bytes(n, ob) {
             set_err(err_out, c"GROUPED packed group has the wrong size".as_ptr());
             return ptr::null();
@@ -155,13 +162,12 @@ unsafe fn packed_decode(
         let olim = 8 * w;
         let omask = (1u64 << ob) - 1;
         let mut pages = [0u64; 4];
-        sift_pg_base::guard::copy_opt(p.add(1), pages.as_mut_ptr().cast::<u8>(), 32);
-        let (offs, last) = {
-            let offs = p.add(33);
-            let last = offs.add((((u64::from(n) * u64::from(ob)) + 7) >> 3) as usize);
-            (offs, last)
-        };
-        let mut row = (*c).buf;
+        sift_pg_base::guard::copy_opt(p_sl[1..].as_ptr(), pages.as_mut_ptr().cast::<u8>(), 32);
+        let offs_len = (((u64::from(n) * u64::from(ob)) + 7) >> 3) as usize;
+        let offs_sl = &p_sl[33..];
+        let last = offs_sl[offs_len..].as_ptr();
+        let buf = (&*c).buf;
+        let mut row = buf;
         let (mut k, mut bit, mut bad) = (0u32, 0u64, false);
         for &pword in &pages {
             let mut m = pword;
@@ -178,8 +184,8 @@ unsafe fn packed_decode(
                 if w <= 8 {
                     let mut cur = 0u64;
                     for _ in k..kend {
-                        let o =
-                            ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
+                        let o = ((ld64u(offs_sl[(bit >> 3) as usize..].as_ptr()) >> (bit & 7))
+                            & omask) as u32;
                         bad |= o >= olim;
                         cur |= 1u64 << (o & 63);
                         bit += u64::from(ob);
@@ -187,14 +193,14 @@ unsafe fn packed_decode(
                     k = kend;
                     sift_stn(row, w, cur);
                 } else {
-                    sift_pg_base::guard::opt_slice_mut(row, w as usize).fill(0);
+                    let row_sl = opt_slice_mut(row, w as usize);
+                    row_sl.fill(0);
                     for _ in k..kend {
-                        let o =
-                            ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;
+                        let o = ((ld64u(offs_sl[(bit >> 3) as usize..].as_ptr()) >> (bit & 7))
+                            & omask) as u32;
                         bad |= o >= olim;
                         if o < olim {
-                            let dst = row.add(((o & 511) >> 3) as usize);
-                            *dst |= 1u8 << (o & 7);
+                            row_sl[((o & 511) >> 3) as usize] |= 1u8 << (o & 7);
                         }
                         bit += u64::from(ob);
                     }
@@ -211,7 +217,7 @@ unsafe fn packed_decode(
             );
             return ptr::null();
         }
-        cur_found(c, gid, w, pages, (*c).buf, base, n)
+        cur_found(c, gid, w, pages, buf, base, n)
     }
 }
 pub unsafe fn sift_rs_gr_prep_read(
@@ -223,16 +229,23 @@ pub unsafe fn sift_rs_gr_prep_read(
     unsafe {
         set_err(err_out, ptr::null());
         let cr = &*c;
-        let (i, key, base, bnext, lo, hi, plen, total) = {
+        let (key, base, bnext, lo, hi, plen, total) = {
             let i = cr.u.gr.i - cr.u.gr.first;
-            let key = *cr.u.gr.key.add(i as usize);
-            let base = *cr.u.gr.base.add(i as usize);
-            let bnext = *cr.u.gr.base.add((i + 1) as usize);
+            let iu = i as usize;
+            let key = opt_slice(cr.u.gr.key, iu + 1)[iu];
+            let bases = opt_slice(cr.u.gr.base, iu + 2);
             let lo = gr_poff(cr, i);
             let hi = gr_poff(cr, i + 1);
-            (i, key, base, bnext, lo, hi, cr.u.gr.plen, cr.u.gr.total)
+            (
+                key,
+                bases[iu],
+                bases[iu + 1],
+                lo,
+                hi,
+                cr.u.gr.plen,
+                cr.u.gr.total,
+            )
         };
-        let _ = i;
         let packed = (key & 0xff) >= PACKED_TYPE;
         let w = if packed { packed_w_of(key) } else { key & 0x7f };
         if !group_width_ok(w)
@@ -258,12 +271,12 @@ pub unsafe fn sift_rs_gr_decode(
 ) -> *const SiftGrp {
     unsafe {
         set_err(err_out, ptr::null());
-        let (key, base, n) = {
-            let i = (*c).u.gr.i - (*c).u.gr.first;
-            let key = *(*c).u.gr.key.add(i as usize);
-            let base = *(*c).u.gr.base.add(i as usize);
-            let n = *(*c).u.gr.base.add((i + 1) as usize) - base;
-            (key, base, n)
+        let (key, base, n, buf) = {
+            let cr = &*c;
+            let i = (cr.u.gr.i - cr.u.gr.first) as usize;
+            let key = opt_slice(cr.u.gr.key, i + 1)[i];
+            let bases = opt_slice(cr.u.gr.base, i + 2);
+            (key, bases[i], bases[i + 1] - bases[i], cr.buf)
         };
         let packed = (key & 0xff) >= PACKED_TYPE;
         let w = if packed { packed_w_of(key) } else { key & 0x7f };
@@ -278,8 +291,9 @@ pub unsafe fn sift_rs_gr_decode(
                 );
                 return ptr::null();
             }
+            let p_sl = opt_slice(p, len as usize);
             let mut pages = [0u64; 4];
-            sift_pg_base::guard::copy_opt(p, pages.as_mut_ptr().cast::<u8>(), 32);
+            sift_pg_base::guard::copy_opt(p_sl.as_ptr(), pages.as_mut_ptr().cast::<u8>(), 32);
             let np = (active_kernels().popcount)(pages.as_ptr().cast::<u8>(), 32);
             if u64::from(len - 32) != np * u64::from(w) {
                 set_err(
@@ -288,14 +302,14 @@ pub unsafe fn sift_rs_gr_decode(
                 );
                 return ptr::null();
             }
-            return cur_found(c, key >> 8, w, pages, p.add(32), base, n);
+            return cur_found(c, key >> 8, w, pages, p_sl[32..].as_ptr(), base, n);
         }
         let es = if w <= 32 { 2u64 } else { 4u64 };
         if u64::from(len) != u64::from(n) * es {
             set_err(err_out, c"GROUPED array group has the wrong size".as_ptr());
             return ptr::null();
         }
-        let mut b = GroupBuilder::new(w, (*c).buf);
+        let mut b = GroupBuilder::new(w, buf);
         let (mut bad, olim) = (false, 8 * w);
         let omask = if w <= 8 { 63u32 } else { 511u32 };
         for k in 0..n {
@@ -314,7 +328,7 @@ pub unsafe fn sift_rs_gr_decode(
             return ptr::null();
         }
         b.flush();
-        cur_found(c, key >> 8, w, b.pages, (*c).buf, base, n)
+        cur_found(c, key >> 8, w, b.pages, buf, base, n)
     }
 }
 pub unsafe fn sift_rs_gr_seek_mem(
@@ -324,27 +338,28 @@ pub unsafe fn sift_rs_gr_seek_mem(
 ) -> *const SiftGrp {
     unsafe {
         set_err(err_out, ptr::null());
-        if (*c).state == 2 {
+        let cm = &mut *c;
+        if cm.state == 2 {
             return ptr::null();
         }
-        if (*c).state == 1 && (*c).g.gid >= target {
-            return &(*c).g;
+        if cm.state == 1 && cm.g.gid >= target {
+            return &cm.g;
         }
-        let start = if (*c).state != 0 { (*c).u.gr.i + 1 } else { 0 };
+        let start = if cm.state != 0 { cm.u.gr.i + 1 } else { 0 };
         let idx = sift_rs_gallop32(
-            opt_slice((*c).u.gr.key, (*c).u.gr.ng as usize),
+            opt_slice(cm.u.gr.key, cm.u.gr.ng as usize),
             start,
             u64::from(target) << 8,
         );
-        (*c).u.gr.i = idx;
-        if idx == (*c).u.gr.ng {
-            return cur_ended(&mut *c);
+        cm.u.gr.i = idx;
+        if idx == cm.u.gr.ng {
+            return cur_ended(cm);
         }
         let (mut lo, mut len) = (0u64, 0u32);
-        if !sift_rs_gr_prep_read(c, &mut lo, &mut len, err_out) {
+        if !sift_rs_gr_prep_read(cm, &mut lo, &mut len, err_out) {
             return ptr::null();
         }
-        let p = (*c).u.gr.payload.add(lo as usize);
-        sift_rs_gr_decode(c, p, len, err_out)
+        let p = opt_slice(cm.u.gr.payload, cm.u.gr.plen as usize)[lo as usize..].as_ptr();
+        sift_rs_gr_decode(cm, p, len, err_out)
     }
 }

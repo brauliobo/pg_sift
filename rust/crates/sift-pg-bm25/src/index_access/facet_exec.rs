@@ -10,13 +10,12 @@ use crate::eval_api::{
     sift_state_query,
 };
 use crate::host::{
-    check_interrupts_err, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close,
+    alloc_typed, check_interrupts_err, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_close,
     unwrap_or_raise,
 };
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aHybridBatch;
 use crate::index_access::host::facet::bm25a_facet_stat_inc;
-use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
@@ -34,6 +33,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::root::tidbridge::{
     sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create,
 };
@@ -70,15 +70,12 @@ unsafe extern "C" fn fct_recheck_verify_tramp(
 }
 #[inline]
 fn fct_op9(sub: i64, fill: impl FnOnce(&mut requests::FacetRecheck)) -> requests::FacetRecheck {
-    let mut a = requests::FacetRecheck {
-        action: sub,
-        ..Default::default()
-    };
-    fill(&mut a);
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { a.call(&mut eb) };
-    check_st(st, &eb);
-    a
+    unsafe {
+        requests::FacetRecheck::run_checked(|a| {
+            a.action = sub;
+            fill(a);
+        })
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_eval_chunk_rs(
@@ -130,9 +127,8 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
             let mcxt = pg_mcxt_current();
-            for i in 0..(nsegs.max(0) as usize) {
-                let en = segs.add(i);
-                if (*en).kind == SIFT_SEG_IMMUTABLE {
+            for en in opt_slice(segs, nsegs.max(0) as usize) {
+                if en.kind == SIFT_SEG_IMMUTABLE {
                     continue;
                 }
                 let r = sift_wbuf_open(st.index, en, mcxt, None, ptr::null_mut());
@@ -209,7 +205,7 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
             );
             let _ = rls_flush_cb(rls_flush_arg);
             sift_tidbridge_finalize(br);
-            let ntids = (*br).ntids;
+            let ntids = (&*br).ntids;
             *ntids_out = ntids;
             if ntids > 0 {
                 let _ = fct_op9(3, |a| {
@@ -263,7 +259,7 @@ pub(crate) unsafe fn facet_state_open_rs(
         guarded_call(|| {
             let ist = sift_state_open(findex.cast(), mcxt);
             let mut nsegs = 0;
-            let _ = pg_dir_segs((*ist).dir.cast(), &mut nsegs);
+            let _ = pg_dir_segs((&*ist).dir.cast(), &mut nsegs);
             *st_out = ist.cast();
             *nsegs_out = nsegs;
         })
@@ -277,15 +273,14 @@ pub(crate) unsafe fn facet_dict_terms_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let st = &*fst.cast::<CSiftIndexState>();
+            let st = &*fst;
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
             let mut n = 0u64;
-            for i in 0..(nsegs.max(0) as usize) {
-                let en = segs.add(i);
-                if (*en).kind == SIFT_SEG_IMMUTABLE {
-                    let h = crate::host::unwrap_or_raise(seg_read_header(findex.cast(), en));
-                    n += (*h).nterms;
+            for en in opt_slice(segs, nsegs.max(0) as usize) {
+                if en.kind == SIFT_SEG_IMMUTABLE {
+                    let h = unwrap_or_raise(seg_read_header(findex.cast(), en));
+                    n += (&*h).nterms;
                     pg_pfree(h);
                     if n > cap {
                         break;
@@ -307,45 +302,33 @@ pub(crate) unsafe fn facet_fseg_open_all_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let st = &*fst.cast::<CSiftIndexState>();
+            let st = &*fst;
             let mut nsegs = 0;
             let segs = pg_dir_segs(st.dir.cast(), &mut nsegs);
-            let mut raw = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            check_st(
-                pg_alloc(
-                    chunkcx,
-                    (nsegs.max(1) as usize) * size_of::<FctSeg>(),
-                    true,
-                    false,
-                    &mut raw,
-                    &mut eb,
-                ),
-                &eb,
-            );
-            let fs = raw.cast::<FctSeg>();
+            let ns = nsegs.max(0) as usize;
+            let fs = unwrap_or_raise(alloc_typed::<FctSeg>(chunkcx, ns.max(1), true, false));
+            let fs_sl = opt_slice_mut(fs, ns);
+            let dirty_sl = opt_slice_mut(dirty_out, cap.max(0) as usize);
             let mut n = 0usize;
-            for i in 0..(nsegs.max(0) as usize) {
-                let en = segs.add(i);
-                if (*en).kind != SIFT_SEG_IMMUTABLE {
+            for en in opt_slice(segs, ns) {
+                if en.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                (*fs.add(n)).seg = sift_seg_open(findex.cast(), en, chunkcx);
-                if n < cap.max(0) as usize {
-                    *dirty_out.add(n) = ((*en).flags & SIFT_SEG_DIRTY) != 0;
+                fs_sl[n].seg = sift_seg_open(findex.cast(), en, chunkcx);
+                if n < dirty_sl.len() {
+                    dirty_sl[n] = (en.flags & SIFT_SEG_DIRTY) != 0;
                 }
                 n += 1;
             }
-            *fsegs_out = raw;
+            *fsegs_out = fs.cast();
             *nseg_out = n as c_int;
         })
     }
 }
 pub(crate) unsafe fn facet_fseg_close_all_rs(fsegs: *mut FctSeg, nseg: c_int) {
     unsafe {
-        let fs = fsegs.cast::<FctSeg>();
-        for i in 0..(nseg.max(0) as usize) {
-            sift_seg_close((*fs.add(i)).seg);
+        for f in opt_slice(fsegs, nseg.max(0) as usize) {
+            sift_seg_close(f.seg);
         }
     }
 }
@@ -357,12 +340,13 @@ pub(crate) unsafe fn facet_fseg_probe_sb_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
+            let idx = seg_idx as usize;
+            let fs = &mut opt_slice_mut(fsegs, idx + 1)[idx];
             if !sift_seg_docs(fs.seg, sb, &mut fs.dc) {
-                seg_sr_release(&raw mut (*fs.seg).sr);
+                seg_sr_release(&raw mut (&mut *fs.seg).sr);
                 *rc_out = -1;
             } else if !fs.dc.dirty {
-                seg_sr_release(&raw mut (*fs.seg).sr);
+                seg_sr_release(&raw mut (&mut *fs.seg).sr);
                 *rc_out = 0;
             } else {
                 *rc_out = 1;
@@ -378,15 +362,17 @@ pub(crate) unsafe fn facet_fseg_page_live_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
+            let idx = seg_idx as usize;
+            let fs = &opt_slice(fsegs, idx + 1)[idx];
             sift_seg_page_live(fs.seg, &fs.dc, page, live_out);
         })
     }
 }
 pub(crate) unsafe fn facet_fseg_probe_end_rs(fsegs: *mut FctSeg, seg_idx: c_int) {
     unsafe {
-        let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
-        seg_sr_release(&raw mut (*fs.seg).sr);
+        let idx = seg_idx as usize;
+        let fs = &opt_slice(fsegs, idx + 1)[idx];
+        seg_sr_release(&raw mut (&mut *fs.seg).sr);
     }
 }
 pub(crate) unsafe fn facet_fseg_dict_begin_rs(
@@ -396,10 +382,8 @@ pub(crate) unsafe fn facet_fseg_dict_begin_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let fs = fsegs.cast::<FctSeg>();
-            for i in 0..(nseg.max(0) as usize) {
-                let f = &mut *fs.add(i);
-                f.iter = sift_dict_iter((*f.seg).dict.cast(), ptr::null(), 0, chunkcx).cast();
+            for f in opt_slice_mut(fsegs, nseg.max(0) as usize) {
+                f.iter = sift_dict_iter((&*f.seg).dict.cast(), ptr::null(), 0, chunkcx).cast();
             }
         })
     }
@@ -413,14 +397,15 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
+            let idx = seg_idx as usize;
+            let fs = &mut opt_slice_mut(fsegs, idx + 1)[idx];
             let ok = sift_dict_iter_next(
                 fs.iter.cast(),
-                (&raw mut fs.term),
+                &raw mut fs.term,
                 &raw mut fs.len,
                 &raw mut fs.info,
             );
-            seg_sr_release(&raw mut (*fs.seg).sr);
+            seg_sr_release(&raw mut (&mut *fs.seg).sr);
             *term_out = fs.term;
             *len_out = fs.len;
             *more_out = ok;
@@ -435,7 +420,8 @@ pub(crate) unsafe fn facet_fseg_term_info_rs(
     df_out: &mut u32,
 ) {
     unsafe {
-        let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
+        let idx = seg_idx as usize;
+        let fs = &opt_slice(fsegs, idx + 1)[idx];
         *is_inline_out = (fs.info.flags & SIFT_TERM_INLINE) != 0;
         *keys_out = fs.info.inline_keys.as_ptr();
         *df_out = fs.info.df;
@@ -449,8 +435,9 @@ pub(crate) unsafe fn facet_fseg_post_open_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let fs = &mut *fsegs.cast::<FctSeg>().add(seg_idx as usize);
-            let pc = sift_post_open((&raw mut (*fs.seg).sr), &raw const fs.info, tmpcx);
+            let idx = seg_idx as usize;
+            let fs = &mut opt_slice_mut(fsegs, idx + 1)[idx];
+            let pc = sift_post_open(&raw mut (&mut *fs.seg).sr, &raw const fs.info, tmpcx);
             *cur_out = sift_post_cursor(pc).cast();
         })
     }
@@ -461,8 +448,9 @@ pub(crate) unsafe fn facet_fseg_post_close_rs(
     tmpcx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
-        let fs = &*fsegs.cast::<FctSeg>().add(seg_idx as usize);
-        seg_sr_release(&raw mut (*fs.seg).sr);
+        let idx = seg_idx as usize;
+        let fs = &opt_slice(fsegs, idx + 1)[idx];
+        seg_sr_release(&raw mut (&mut *fs.seg).sr);
         pg_mcxt_reset(tmpcx);
     }
 }

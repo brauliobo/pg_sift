@@ -1,17 +1,15 @@
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_tick, pg_rel_locator};
 use crate::host::{
-    alloc_typed, pg_alloc, pg_alloc_aligned, pg_mcxt_current, pg_pfree, pg_spool_close,
+    alloc_aligned, alloc_typed, pg_alloc_res, pg_mcxt_current, pg_pfree, pg_spool_close,
     rs_register_drop, spool_budget, spool_read, spool_rewind, spool_write, unwrap_or_raise,
 };
 use crate::index_access::build::progress::extract_tsort_begin_rs;
 use crate::index_access::requests::Request;
-use crate::query_api::check_r3;
 use crate::seg_abi::{CSiftDocSBRef, CSiftSegment, CSiftStreamReader};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use sift_abi::SiftErrBuf;
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
@@ -149,13 +147,14 @@ pub(crate) unsafe fn hitspill_begin(
     unsafe {
         let _mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut CSiftHitSpill, SiftError> {
-            let s = alloc_typed::<CSiftHitSpill>(mcxt, 1, true, false)?;
+            let s_ptr = alloc_typed::<CSiftHitSpill>(mcxt, 1, true, false)?;
+            let s = &mut *s_ptr;
             if ordered {
-                (*s).ordered = spool_budget((work_mem_kb.max(0) as usize) * 1024)?;
+                s.ordered = spool_budget((work_mem_kb.max(0) as usize) * 1024)?;
             } else {
-                (*s).sort = extract_tsort_begin_rs(work_mem_kb, false)?;
+                s.sort = extract_tsort_begin_rs(work_mem_kb, false)?;
             }
-            Ok(s)
+            Ok(s_ptr)
         })();
         drop(_mcxt);
         res
@@ -169,14 +168,15 @@ pub(crate) unsafe fn hitspill_put(
 ) -> Result<(), SiftError> {
     let mut raw = [0u8; HIT_BYTES];
     unsafe {
+        let s = &mut *s;
         sift_rs_hitspill_encode(key, root, score, raw.as_mut_ptr());
-        if !(*s).ordered.is_null() {
-            spool_write((*s).ordered, raw.as_ptr().cast(), HIT_BYTES)?;
-            (*s).remaining += 1;
+        if !s.ordered.is_null() {
+            spool_write(s.ordered, raw.as_ptr().cast(), HIT_BYTES)?;
+            s.remaining += 1;
             Ok(())
         } else {
             crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try(
-                (*s).sort,
+                s.sort,
                 raw.as_ptr(),
                 HIT_BYTES,
             )
@@ -185,13 +185,11 @@ pub(crate) unsafe fn hitspill_put(
 }
 pub(crate) unsafe fn hitspill_finish(s: *mut CSiftHitSpill) -> Result<(), SiftError> {
     unsafe {
-        if !(*s).ordered.is_null() {
-            spool_rewind((*s).ordered)
+        let s = &*s;
+        if !s.ordered.is_null() {
+            spool_rewind(s.ordered)
         } else {
-            crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(
-                (*s).sort,
-                false,
-            )
+            crate::index_access::host::ranges::bm25a_extract_tsort_bytea_perform_try(s.sort, false)
         }
     }
 }
@@ -203,13 +201,14 @@ pub(crate) unsafe fn hitspill_next_pair(
 ) -> Result<bool, SiftError> {
     let mut raw = [0u8; HIT_BYTES];
     unsafe {
-        if !(*s).ordered.is_null() {
-            if (*s).remaining == 0 {
+        let s = &mut *s;
+        if !s.ordered.is_null() {
+            if s.remaining == 0 {
                 return Ok(false);
             }
-            spool_read((*s).ordered, raw.as_mut_ptr().cast(), HIT_BYTES)?;
-            (*s).remaining -= 1;
-        } else if !pg_tsort_get_bytes((*s).sort, raw.as_mut_ptr(), HIT_BYTES)? {
+            spool_read(s.ordered, raw.as_mut_ptr().cast(), HIT_BYTES)?;
+            s.remaining -= 1;
+        } else if !pg_tsort_get_bytes(s.sort, raw.as_mut_ptr(), HIT_BYTES)? {
             return Ok(false);
         }
         sift_rs_hitspill_decode(raw.as_ptr(), key, root, score);
@@ -246,10 +245,11 @@ pub(crate) unsafe fn sift_hitspill_next(
 }
 pub(crate) unsafe fn sift_hitspill_end(s: *mut CSiftHitSpill) {
     unsafe {
-        if !(*s).ordered.is_null() {
-            pg_spool_close((*s).ordered);
+        let s_ref = &*s;
+        if !s_ref.ordered.is_null() {
+            pg_spool_close(s_ref.ordered);
         } else {
-            crate::index_access::host::ranges::bm25a_extract_tsort_end((*s).sort);
+            crate::index_access::host::ranges::bm25a_extract_tsort_end(s_ref.sort);
         }
         pg_pfree(s);
     }
@@ -300,12 +300,10 @@ pub unsafe fn sift_semi_cache_get(
         *nset = n;
         *set = ptr::null_mut();
         if n > 0 {
-            let mut raw = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
             let bytes = (n as usize) * size_of::<i64>();
-            check_r3(pg_alloc(into, bytes, false, false, &mut raw, &mut eb), &eb);
-            sift_pg_base::guard::copy_opt(src, raw.cast::<i64>(), n.max(0) as usize);
-            *set = raw.cast::<i64>();
+            let raw = unwrap_or_raise(pg_alloc_res::<i64>(into, bytes, false, false));
+            sift_pg_base::guard::copy_opt(src, raw, n.max(0) as usize);
+            *set = raw;
         }
         true
     }
@@ -359,12 +357,10 @@ pub unsafe fn sift_semi_cache_put(
         let vis = pg_semi_vis_copy(snapshot, cx, xbytes);
         let mut copy: *mut i64 = ptr::null_mut();
         if nset > 0 {
-            let mut raw = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
             let bytes = (nset as usize) * size_of::<i64>();
-            check_r3(pg_alloc(cx, bytes, false, false, &mut raw, &mut eb), &eb);
-            sift_pg_base::guard::copy_opt(set, raw.cast::<i64>(), nset.max(0) as usize);
-            copy = raw.cast::<i64>();
+            let raw = unwrap_or_raise(pg_alloc_res::<i64>(cx, bytes, false, false));
+            sift_pg_base::guard::copy_opt(set, raw, nset.max(0) as usize);
+            copy = raw;
         }
         let slot = CSemiSlot {
             cx: cx.cast(),
@@ -434,8 +430,8 @@ pub unsafe extern "C" fn sift_segcache_get(
     obj: *mut *mut c_void,
     handle: *mut *mut c_void,
 ) -> bool {
-    let mut eb = SiftErrBuf::default();
     unsafe {
+        let sr = &*sr;
         *handle = ptr::null_mut();
         if sift_segcache_can_keep(size) {
             let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
@@ -452,12 +448,12 @@ pub unsafe extern "C" fn sift_segcache_get(
                 );
                 SEGCACHE_CX.store(scx, Ordering::Relaxed);
             }
-            let loc = pg_rel_locator((*sr).index).cast();
+            let loc = pg_rel_locator(sr.index).cast();
             let mut ready = false;
             let mut o = ptr::null_mut();
             let mut h = sift_rs_segcache_lookup_pin(SiftRsSegcacheLookupPinArgs {
                 loc,
-                generation: (*sr).seg_gen,
+                generation: sr.seg_gen,
                 id,
                 size,
                 kind,
@@ -470,7 +466,7 @@ pub unsafe extern "C" fn sift_segcache_get(
                 if !o.is_null() {
                     h = sift_rs_segcache_insert_pin(
                         loc,
-                        (*sr).seg_gen,
+                        sr.seg_gen,
                         id,
                         size,
                         kind,
@@ -498,12 +494,8 @@ pub unsafe extern "C" fn sift_segcache_get(
             }
         }
         pg_misc_stat_inc(2);
-        let mut raw = ptr::null_mut();
-        check_r3(
-            pg_alloc_aligned(mcxt, size, SIFT_SIMD_ALIGN, false, &mut raw, &mut eb),
-            &eb,
-        );
-        *obj = raw;
+        let raw = unwrap_or_raise(alloc_aligned::<u8>(mcxt, size, SIFT_SIMD_ALIGN, false));
+        *obj = raw.cast();
         false
     }
 }
@@ -515,13 +507,8 @@ pub unsafe extern "C" fn sift_segcache_has(
     size: usize,
 ) -> bool {
     unsafe {
-        sift_rs_segcache_has(
-            pg_rel_locator((*sr).index).cast(),
-            (*sr).seg_gen,
-            id,
-            size,
-            kind,
-        )
+        let sr = &*sr;
+        sift_rs_segcache_has(pg_rel_locator(sr.index).cast(), sr.seg_gen, id, size, kind)
     }
 }
 pub unsafe fn sift_segcache_drop_file(loc: *const CRelFileLocator) {
@@ -545,46 +532,33 @@ pub unsafe extern "C" fn sift_docdir_get(
     rank_base: *mut *mut u64,
     handle: *mut *mut c_void,
 ) -> bool {
-    let mut eb = SiftErrBuf::default();
     unsafe {
+        let seg = &*seg;
         *handle = ptr::null_mut();
-        if (*seg).uncached || (nsb as c_int) < sift_docdir_min_sb {
-            let (mut d_raw, mut r_raw) = (ptr::null_mut(), ptr::null_mut());
-            check_r3(
-                pg_alloc(
-                    (*seg).mcxt,
-                    (nsb as usize) * size_of::<CSiftDocSBRef>(),
-                    false,
-                    false,
-                    &mut d_raw,
-                    &mut eb,
-                ),
-                &eb,
-            );
-            check_r3(
-                pg_alloc(
-                    (*seg).mcxt,
-                    ((nsb as usize) + 1) * size_of::<u64>(),
-                    false,
-                    false,
-                    &mut r_raw,
-                    &mut eb,
-                ),
-                &eb,
-            );
-            *dir = d_raw.cast();
-            *rank_base = r_raw.cast();
+        if seg.uncached || (nsb as c_int) < sift_docdir_min_sb {
+            *dir = unwrap_or_raise(pg_alloc_res::<CSiftDocSBRef>(
+                seg.mcxt,
+                (nsb as usize) * size_of::<CSiftDocSBRef>(),
+                false,
+                false,
+            ));
+            *rank_base = unwrap_or_raise(pg_alloc_res::<u64>(
+                seg.mcxt,
+                ((nsb as usize) + 1) * size_of::<u64>(),
+                false,
+                false,
+            ));
             return false;
         }
         let mut obj = ptr::null_mut();
         let bytes =
             (nsb as usize) * (size_of::<CSiftDocSBRef>() + size_of::<u64>()) + size_of::<u64>();
         let ready = sift_segcache_get(
-            &raw const (*seg).sr,
+            &raw const seg.sr,
             SIFT_SEGCACHE_DOCDIR,
-            u64::from((*seg).entry.header_blk),
+            u64::from(seg.entry.header_blk),
             bytes,
-            (*seg).mcxt,
+            seg.mcxt,
             &mut obj,
             handle,
         );

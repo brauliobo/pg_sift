@@ -9,6 +9,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 unsafe fn leaf_cursor_rs(
     p: &mut CSiftPlan,
@@ -22,34 +23,43 @@ unsafe fn leaf_cursor_rs(
     unsafe {
         let pv = Bm25PlanView::from_ref(p);
         let lv = pv.leaf_view(leaf_idx).unwrap_or_else(|| {
-            crate::views::EvalLeafView::from_ref(&*p.leaves.add(leaf_idx), pv.segs.len())
+            crate::views::EvalLeafView::from_ref(
+                &opt_slice(p.leaves, leaf_idx + 1)[leaf_idx],
+                pv.segs.len(),
+            )
         });
         let terms_slice = lv.seg_terms(s);
         let nt = terms_slice.len();
         let alloc_n = nt.max(1);
         let kid = alloc_typed::<*mut c_void>(cx, alloc_n, false, false)?;
         let pc = alloc_typed::<*mut c_void>(cx, alloc_n, false, false)?;
-        let narrowed = !cs.is_null() && !(*cs).leafor.is_null() && lv.raw.scoring && nt > 1;
+        let kid_sl = opt_slice_mut(kid, nt);
+        let pc_sl = opt_slice_mut(pc, nt);
+        let narrowed = !cs.is_null() && !(&*cs).leafor.is_null() && lv.raw.scoring && nt > 1;
         let seg = pv.segs[s];
-        for (i, t) in terms_slice.iter().enumerate() {
+        for ((t, pc_slot), kid_slot) in terms_slice
+            .iter()
+            .zip(pc_sl.iter_mut())
+            .zip(kid_sl.iter_mut())
+        {
             let pci = eval_post_open_blob_or_seg(seg, &raw const t.info, t.blob, cx);
-            *pc.add(i) = pci;
-            *kid.add(i) = crate::posting_api::sift_post_cursor(pci.cast()).cast();
+            *pc_slot = pci;
+            *kid_slot = crate::posting_api::sift_post_cursor(pci.cast()).cast();
             if !cs.is_null() && !narrowed {
-                eval_cs_append(&raw mut (*cs).posting, pci, cx)?;
+                eval_cs_append(&raw mut (&mut *cs).posting, pci, cx)?;
             }
         }
         let mut orc = ptr::null_mut();
         if nt > 0 {
             host_result!(eval_op_cursor(cs, cx, EN_OR, kid, nt as i32, &raw mut orc))?;
         }
-        if !cs.is_null() && !(*cs).leafpc.is_null() {
-            *(*cs).leafpc.add(leaf_idx) = pc;
+        if !cs.is_null() && !(&*cs).leafpc.is_null() {
+            opt_slice_mut((&*cs).leafpc, leaf_idx + 1)[leaf_idx] = pc;
         } else if !ic.is_null() {
-            *(*ic).leafpc.add(leaf_idx) = pc;
+            opt_slice_mut((&*ic).leafpc, leaf_idx + 1)[leaf_idx] = pc;
         }
         if narrowed {
-            *(*cs).leafor.add(leaf_idx) = orc;
+            opt_slice_mut((&*cs).leafor, leaf_idx + 1)[leaf_idx] = orc;
         }
         Ok(orc)
     }
@@ -62,13 +72,12 @@ unsafe fn all_cursor_rs(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let mut c = ptr::null_mut();
+        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s];
         host_result!(crate::seg_live_api::seg_live_cursor_new_rs(
-            *p.seg.add(s),
-            cx,
-            &raw mut c
+            seg, cx, &raw mut c
         ))?;
         if !cs.is_null() {
-            eval_cs_append(&raw mut (*cs).ops, c, cx)?;
+            eval_cs_append(&raw mut (&mut *cs).ops, c, cx)?;
         }
         Ok(c)
     }
@@ -86,7 +95,7 @@ unsafe fn make_phrase_cursor_rs(
     unsafe {
         let c = eval_phrase_cursor(p, s, ph, kid, ic, cx);
         if !cs.is_null() && !c.is_null() && c != kid {
-            eval_cs_append(&raw mut (*cs).ops, c, cx)?;
+            eval_cs_append(&raw mut (&mut *cs).ops, c, cx)?;
         }
         Ok(c)
     }
@@ -131,11 +140,14 @@ pub(crate) unsafe fn seg_cursor_rs(
         let nch = nv.children.len();
         let pos = alloc_typed::<*mut c_void>(cx, nch + 1, false, false)?;
         let neg = alloc_typed::<*mut c_void>(cx, nch.max(1), false, false)?;
+        let pos_sl = opt_slice_mut(pos, nch + 1);
+        let neg_sl = opt_slice_mut(neg, nch.max(1));
         let (mut npos, mut nneg, mut dead, mut required) = (0usize, 0usize, false, false);
         for &k in nv.children {
-            let isnot = (*k).kind == EN_NOT && nv.kind() == EN_AND;
+            let kr = &*k;
+            let isnot = kr.kind == EN_NOT && nv.kind() == EN_AND;
             required |= nv.kind() == EN_AND && !isnot;
-            let c = seg_cursor_rs(p, s, if isnot { *(*k).child } else { k }, cs, ic, cx)?;
+            let c = seg_cursor_rs(p, s, if isnot { *kr.child } else { k }, cs, ic, cx)?;
             if c.is_null() && nv.kind() == EN_AND && !isnot {
                 if cs.is_null() {
                     return Ok(ptr::null_mut());
@@ -144,16 +156,16 @@ pub(crate) unsafe fn seg_cursor_rs(
             }
             if !c.is_null() {
                 if isnot {
-                    *neg.add(nneg) = c;
+                    neg_sl[nneg] = c;
                     nneg += 1;
                 } else {
-                    *pos.add(npos) = c;
+                    pos_sl[npos] = c;
                     npos += 1;
                 }
             }
         }
         if nv.kind() == EN_AND && !required && !dead {
-            *pos.add(npos) = all_cursor_rs(p, s, cs, cx)?;
+            pos_sl[npos] = all_cursor_rs(p, s, cs, cx)?;
             npos += 1;
         }
         if npos == 0 || dead {
@@ -207,14 +219,16 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
                     *out = root;
                     return Ok(());
                 }
+                let cs_ref = &mut *cs;
                 let mut guard = CSegCurs {
-                    posting: (*cs).posting,
-                    ops: (*cs).ops,
+                    posting: cs_ref.posting,
+                    ops: cs_ref.ops,
                     leafpc: ptr::null_mut(),
                     leafor: ptr::null_mut(),
                 };
                 let kids = alloc_typed::<*mut c_void>(cx, 2, false, false)?;
-                *kids = root;
+                let kids_sl = opt_slice_mut(kids, 2);
+                kids_sl[0] = root;
                 let sc = seg_cursor_rs(
                     plan,
                     s as usize,
@@ -223,9 +237,9 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
                     ptr::null(),
                     cx,
                 )?;
-                *kids.add(1) = sc;
-                (*cs).ops = guard.ops;
-                (*cs).posting = guard.posting;
+                kids_sl[1] = sc;
+                cs_ref.ops = guard.ops;
+                cs_ref.posting = guard.posting;
                 if sc.is_null() {
                     *out = ptr::null_mut();
                     return Ok(());

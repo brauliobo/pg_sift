@@ -35,7 +35,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 const SIFT_MERGE_DEAD_PCT: c_int = 25;
 use crate::consts::SIFT_BLK_PAGES;
@@ -48,7 +48,8 @@ unsafe fn merge_mostly_dead(
     dead_pct: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if ((*e).flags & SIFT_SEG_DIRTY) == 0 {
+        let e_ref = &*e;
+        if (e_ref.flags & SIFT_SEG_DIRTY) == 0 {
             return Ok(false);
         }
         let segcx = mcxt_create(pg_mcxt_current(), c"sift merge dead check", true)?;
@@ -59,7 +60,7 @@ unsafe fn merge_mostly_dead(
             let live_res = host_result!(sift_rs_r3_seg_live_docs(seg, &mut live));
             sift_seg_close(seg);
             live_res?;
-            Ok(live * 100 <= (*e).ndocs * ((100 - dead_pct) as u64))
+            Ok(live * 100 <= e_ref.ndocs * ((100 - dead_pct) as u64))
         })();
         pg_mcxt_delete(segcx);
         res
@@ -78,14 +79,14 @@ pub unsafe fn sift_merge_irreducible(
 unsafe fn merge_immutables(
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     pol: &SiftMergePolicy,
-    q: *mut SiftMergeQueue,
+    q: &mut SiftMergeQueue,
 ) -> Result<(), SiftError> {
     let mut nsegs: c_int = 0;
     let mut comps = 0i64;
     unsafe {
         let segs = pg_dir_segs(snap, &mut nsegs);
         pg_merge_phase(0);
-        (*q).order = alloc_typed::<*const SiftSegEntry>(
+        q.order = alloc_typed::<*const SiftSegEntry>(
             pg_mcxt_current(),
             nsegs.max(1) as usize,
             false,
@@ -95,13 +96,13 @@ unsafe fn merge_immutables(
             opt_slice(segs, nsegs.max(0) as usize),
             nsegs,
             pol.max_merge_bytes,
-            &mut *q,
+            q,
             &mut comps,
         );
         #[cfg(all(feature = "testing", feature = "host-pg"))]
         update_merge_work(|m| {
             m.visits += i64::from(nsegs);
-            m.additions += i64::from((*q).n);
+            m.additions += i64::from(q.n);
             m.orderings += 1;
             m.comparisons += comps;
         });
@@ -135,8 +136,8 @@ unsafe fn merge_pick_dead_inner(
     sel: &mut SiftSegEntry,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        for i in 0..q.n {
-            let e = *q.order.add(i as usize);
+        let order = opt_slice(q.order, q.n.max(0) as usize);
+        for (i, &e) in order.iter().enumerate() {
             let is_dead = if let Some(cb) = pol.mostly_dead {
                 pg_call_mostly_dead_try(cb, index, e)?
             } else {
@@ -148,7 +149,7 @@ unsafe fn merge_pick_dead_inner(
                 merge_mostly_dead(index, e, pct)?
             };
             if is_dead {
-                q.first = i;
+                q.first = i as c_int;
                 *sel = *e;
                 return Ok(1);
             }
@@ -164,10 +165,10 @@ pub unsafe extern "C" fn sift_merge_pick_dead(
 ) -> c_int {
     let mut q = SiftMergeQueue::default();
     let res = unsafe {
-        let qp = &raw mut q;
-        merge_immutables(snap, &*pol, qp).and_then(|()| {
-            let r = merge_pick_dead_inner(index, &*pol, &mut *qp, &mut *sel);
-            pg_pfree((*qp).order);
+        let pol_ref = &*pol;
+        merge_immutables(snap, pol_ref, &mut q).and_then(|()| {
+            let r = merge_pick_dead_inner(index, pol_ref, &mut q, &mut *sel);
+            pg_pfree(q.order);
             r
         })
     };
@@ -182,25 +183,26 @@ pub unsafe extern "C" fn sift_merge_pick(
 ) -> c_int {
     let mut local = SiftMergeQueue::default();
     let res = unsafe {
+        let pol_ref = &*pol;
         pg_merge_phase(2);
-        let q = if !(*pol).queue.is_null() {
-            (*pol).queue
+        let q = if !pol_ref.queue.is_null() {
+            &mut *pol_ref.queue
         } else {
-            &raw mut local
+            &mut local
         };
         let r = (|| -> Result<c_int, SiftError> {
-            if (*q).order.is_null() {
-                merge_immutables(snap, &*pol, q)?;
+            if q.order.is_null() {
+                merge_immutables(snap, pol_ref, q)?;
             }
-            let picked = sift_rs_merge_pick_plan(pol, &mut *q, force, sel);
+            let picked = sift_rs_merge_pick_plan(pol, q, force, sel);
             if picked < 0 {
-                merge_pick_dead_inner(index, &*pol, &mut *q, &mut *sel)
+                merge_pick_dead_inner(index, pol_ref, q, &mut *sel)
             } else {
                 Ok(picked)
             }
         })();
-        if (*pol).queue.is_null() && !(*q).order.is_null() {
-            pg_pfree((*q).order);
+        if pol_ref.queue.is_null() && !q.order.is_null() {
+            pg_pfree(q.order);
         }
         r
     };
@@ -245,7 +247,10 @@ fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
     }
 }
 pub(crate) unsafe fn sift_deadkeys_has_bounds(seg: *const CSiftSegment) -> bool {
-    unsafe { sift_rs_deadkeys_has_bounds(pg_rel_locator((*seg).index), (*seg).entry.seg_gen) }
+    unsafe {
+        let seg = &*seg;
+        sift_rs_deadkeys_has_bounds(pg_rel_locator(seg.index), seg.entry.seg_gen)
+    }
 }
 pub(crate) unsafe fn sift_deadkeys_note_bound(
     seg: *const CSiftSegment,
@@ -255,10 +260,11 @@ pub(crate) unsafe fn sift_deadkeys_note_bound(
     bound: u8,
 ) {
     unsafe {
+        let seg = &*seg;
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note_bound(
-                pg_rel_locator((*seg).index),
-                (*seg).entry.seg_gen,
+                pg_rel_locator(seg.index),
+                seg.entry.seg_gen,
                 term_off,
                 sb,
                 b,
@@ -284,19 +290,19 @@ pub(crate) unsafe fn deadkeys_live_block_status(
     unsafe {
         res_to_status(
             (|| -> Result<(), SiftError> {
+                let dc_ref = &*dc;
                 sift_pg_base::guard::copy_opt(tm, tmc, SIFT_BLK_PAGES);
-                sift_deadkeys_clear(seg, (*dc).sb, b, tmc);
+                sift_deadkeys_clear(seg, dc_ref.sb, b, tmc);
                 let mut pages = 0u32;
-                for pg in 0..SIFT_BLK_PAGES {
-                    let row = &mut *tmc.add(pg);
+                for (pg, row) in opt_slice_mut(tmc, SIFT_BLK_PAGES).iter_mut().enumerate() {
                     let mut has = 0u64;
                     for &w in row.iter() {
                         has |= w;
                     }
-                    if has != 0 && (*dc).dirty {
+                    if has != 0 && dc_ref.dirty {
                         has = seg_page_mask_live_rs(
                             &mut *seg,
-                            &*dc,
+                            dc_ref,
                             (b as usize) * SIFT_BLK_PAGES + pg,
                             row.as_mut_ptr(),
                         )? as u64;
@@ -336,15 +342,16 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
     unsafe {
         res_to_status(
             (|| -> Result<(), SiftError> {
+                let dc_ref = &*dc;
                 if live_pages == 0 {
-                    sift_deadkeys_note_bound(seg, term_off, (*dc).sb, b, 0);
+                    sift_deadkeys_note_bound(seg, term_off, dc_ref.sb, b, 0);
                     *out_bound = 0;
                     return Ok(());
                 }
                 let mut r = SiftBm25 {
                     k1,
                     b: bm_b,
-                    avgdl: (*(*seg).hdr).avgdl_ref,
+                    avgdl: (&*(&*seg).hdr).avgdl_ref,
                     c0: 0.0,
                     c1: 0.0,
                 };
@@ -358,25 +365,27 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
                     r.avgdl = sift_seg_field_avgdl_ref(seg, c_int::from(field) - 1);
                     seg_block_field_dl_rs(
                         &mut *seg,
-                        &*dc,
+                        dc_ref,
                         b as usize,
                         live_pages,
                         (c_int::from(field) - 1) as usize,
                         dl.as_mut_ptr(),
                     )?;
                 } else {
-                    seg_block_dl_rs(&mut *seg, &*dc, b as usize, live_pages, dl.as_mut_ptr())?;
+                    seg_block_dl_rs(&mut *seg, dc_ref, b as usize, live_pages, dl.as_mut_ptr())?;
                 }
                 if r.avgdl <= 0.0 {
                     r.avgdl = 1.0;
                 }
+                let tm_sl = opt_slice(tm, SIFT_BLK_PAGES);
+                let tmc_sl = opt_slice(tmc, SIFT_BLK_PAGES);
                 let (mut max_q, mut rank) = (0u8, 0u32);
                 for (pg, &dl_pg) in dl.iter().enumerate() {
                     let drow = if !dl_pg.is_null() { dl_pg } else { zero };
                     max_q = sift_bm25_row_max_bound(
                         &r,
-                        (*tm.add(pg)).as_ptr(),
-                        (*tmc.add(pg)).as_ptr(),
+                        tm_sl[pg].as_ptr(),
+                        tmc_sl[pg].as_ptr(),
                         tf,
                         drow,
                         max_q,
@@ -389,7 +398,7 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
                     }
                 }
                 if max_q < cur_bound {
-                    sift_deadkeys_note_bound(seg, term_off, (*dc).sb, b, max_q);
+                    sift_deadkeys_note_bound(seg, term_off, dc_ref.sb, b, max_q);
                 }
                 *out_bound = max_q;
                 Ok(())
@@ -400,10 +409,11 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
 }
 pub(crate) unsafe fn sift_deadkeys_note(seg: *const CSiftSegment, key: u64) {
     unsafe {
+        let seg = &*seg;
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note(
-                pg_rel_locator((*seg).index),
-                (*seg).entry.seg_gen,
+                pg_rel_locator(seg.index),
+                seg.entry.seg_gen,
                 key,
                 limit,
                 tick,
@@ -419,9 +429,10 @@ pub(crate) unsafe fn sift_deadkeys_clear(
     res: *mut [u64; SIFT_OFFMASK_WORDS],
 ) -> bool {
     unsafe {
+        let seg = &*seg;
         sift_rs_deadkeys_clear(
-            pg_rel_locator((*seg).index),
-            (*seg).entry.seg_gen,
+            pg_rel_locator(seg.index),
+            seg.entry.seg_gen,
             sb,
             b,
             res,
@@ -437,9 +448,10 @@ pub(crate) unsafe fn sift_deadkeys_apply_bounds(
     out: *mut u8,
 ) -> bool {
     unsafe {
+        let seg = &*seg;
         sift_rs_deadkeys_apply_bounds(
-            pg_rel_locator((*seg).index),
-            (*seg).entry.seg_gen,
+            pg_rel_locator(seg.index),
+            seg.entry.seg_gen,
             term_off,
             sb,
             disk,

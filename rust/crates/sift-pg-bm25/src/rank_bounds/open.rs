@@ -20,6 +20,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use std::collections::HashMap;
 const RANK_SKEW: f32 = 2.5;
@@ -28,8 +29,9 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
     unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves.max(0) as usize;
+        let ns = p.nsegs.max(0) as usize;
         let mcxt = p.mcxt;
-        let seg = *p.seg.add(s);
+        let seg = opt_slice(p.seg, ns)[s];
         let mut rs = RankSeg {
             s,
             last: -1,
@@ -38,7 +40,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
         };
         rs.cs.leafpc = alloc_typed::<*mut *mut c_void>(mcxt, nl.max(1), true, false)?;
         rs.cs.leafor = alloc_typed::<*mut c_void>(mcxt, nl.max(1), true, false)?;
-        let ic = if p.nphr > 0 && !*p.segheap.add(s) {
+        let ic = if p.nphr > 0 && !opt_slice(p.segheap, ns)[s] {
             let ic_p = alloc_typed::<CIterCurs>(mcxt, 1, false, false)?;
             *ic_p = CIterCurs {
                 leafpc: rs.cs.leafpc,
@@ -62,6 +64,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             r.seg[s] = rs;
             return Ok(());
         }
+        let leaves = opt_slice(p.leaves, nl);
         if !ic.is_null() && p.rescore {
             let mut cs2 = CSegCurs {
                 posting: rs.cs.posting,
@@ -76,12 +79,9 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             };
             rs.phrase_score = vec![ptr::null_mut(); p.nphr as usize];
             rs.phrase_group = vec![ptr::null(); p.nphr as usize];
-            for (i, ph) in sift_pg_base::guard::opt_slice(p.phr, p.nphr.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, ph) in opt_slice(p.phr, p.nphr.max(0) as usize).iter().enumerate() {
                 let lf0 = *ph.leaf as usize;
-                if (*p.leaves.add(lf0)).optional == i as i32 {
+                if leaves[lf0].optional == i as i32 {
                     rs.phrase_score[i] = seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt)?;
                 }
             }
@@ -96,26 +96,24 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
         rs.lmax = vec![0.0; nl];
         rs.first = vec![0; nl];
         let mut nterms = 0usize;
-        for i in 0..nl {
+        for (i, l) in leaves.iter().enumerate() {
             rs.first[i] = nterms;
-            if (*p.leaves.add(i)).scoring {
-                nterms += *(*p.leaves.add(i)).nterms.add(s) as usize;
+            if l.scoring {
+                nterms += opt_slice(l.nterms, ns)[s] as usize;
             }
         }
         rs.term = (0..nterms).map(|_| RkTerm::default()).collect();
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
-            .iter()
-            .enumerate()
-        {
+        let leafpc_sl = opt_slice(rs.cs.leafpc, nl);
+        for (i, l) in leaves.iter().enumerate() {
             if !l.scoring {
                 continue;
             }
-            let nt = *l.nterms.add(s) as usize;
-            let lts = *l.terms.add(s);
-            let pcs = *rs.cs.leafpc.add(i);
-            for (j, lt) in sift_pg_base::guard::opt_slice(lts, nt).iter().enumerate() {
+            let nt = opt_slice(l.nterms, ns)[s] as usize;
+            let lts = opt_slice(opt_slice(l.terms, ns)[s], nt);
+            let pcs = opt_slice(leafpc_sl[i], nt);
+            for (j, (lt, &pc_j)) in lts.iter().zip(pcs.iter()).enumerate() {
                 let t = &mut rs.term[rs.first[i] + j];
-                t.pc = *pcs.add(j);
+                t.pc = pc_j;
                 t.w = lt.w;
                 t.post_off = if (lt.info.flags & SIFT_TERM_INLINE) != 0 {
                     u64::MAX
@@ -133,16 +131,14 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                     0
                 };
                 if !t.gb.is_null() && (t.ngb as u32) >= SIFT_POST_WINDOW as u32 {
+                    let gbs = opt_slice(t.gb, t.ngb as usize);
                     let nwin = (t.ngb as u32).div_ceil(SIFT_POST_WINDOW as u32);
                     let mut wmax = Vec::with_capacity(nwin as usize);
                     let mut varies = false;
                     for wi in 0..nwin {
                         let lo = (wi * SIFT_POST_WINDOW as u32) as usize;
                         let hi = ((lo as u32) + SIFT_POST_WINDOW as u32).min(t.ngb as u32) as usize;
-                        let mut wm = 0u8;
-                        for g in lo..hi {
-                            wm = wm.max((*t.gb.add(g)).bound);
-                        }
+                        let wm = gbs[lo..hi].iter().fold(0u8, |m, g| m.max(g.bound));
                         if wm < top {
                             varies = true;
                         }
@@ -160,7 +156,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             }
         }
         if !p.filter.is_null() || !p.bridge.is_null() {
-            let h = &*(*seg).hdr;
+            let h = &*(&*seg).hdr;
             let seg_sbs = if h.sb_hi >= h.sb_lo {
                 u64::from(h.sb_hi) - u64::from(h.sb_lo) + 1
             } else {
@@ -172,12 +168,14 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             } else {
                 let mut driver = 0u64;
                 let mut req_min = u64::MAX;
-                let conj = (*p.root).kind == EN_AND;
-                for i in 0..nl {
-                    if !(*p.leaves.add(i)).scoring {
+                let root_n = &*p.root;
+                let conj = root_n.kind == EN_AND;
+                let root_children = opt_slice(root_n.child, root_n.nchild.max(0) as usize);
+                for (i, l) in leaves.iter().enumerate() {
+                    if !l.scoring {
                         continue;
                     }
-                    let nt = *(*p.leaves.add(i)).nterms.add(s) as usize;
+                    let nt = opt_slice(l.nterms, ns)[s] as usize;
                     let mut lsbs = 0u64;
                     for j in 0..nt {
                         lsbs += rs.term[rs.first[i] + j].ngb.max(0) as u64;
@@ -185,9 +183,8 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                     lsbs = lsbs.min(seg_sbs);
                     driver = (driver + lsbs).min(seg_sbs);
                     if conj {
-                        let root_n = &*p.root;
-                        for c in 0..(root_n.nchild as usize) {
-                            let ch = &*(*root_n.child.add(c));
+                        for &ch_ptr in root_children {
+                            let ch = &*ch_ptr;
                             if ch.kind == EN_LEAF && ch.leaf == i as i32 {
                                 req_min = req_min.min(lsbs);
                             }
@@ -207,16 +204,14 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             let nku = rs.ug.len();
             rs.kidleaf = vec![-1; nku];
             rs.kidskip = vec![false; nku];
+            let leafor_sl = opt_slice(rs.cs.leafor, nl);
             let mut lcs: Vec<(usize, usize)> = Vec::new();
-            for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
-                .iter()
-                .enumerate()
-            {
-                let lor = *rs.cs.leafor.add(i);
+            for (i, l) in leaves.iter().enumerate() {
+                let lor = leafor_sl[i];
                 let lc = if !lor.is_null() {
                     lor
-                } else if l.scoring && *l.nterms.add(s) == 1 {
-                    crate::posting_api::sift_post_cursor((*(*rs.cs.leafpc.add(i))).cast()).cast()
+                } else if l.scoring && opt_slice(l.nterms, ns)[s] == 1 {
+                    crate::posting_api::sift_post_cursor((*leafpc_sl[i]).cast()).cast()
                 } else {
                     ptr::null_mut()
                 };
@@ -225,8 +220,8 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                 }
             }
             lcs.sort_unstable();
-            for k in 0..nku {
-                let addr = (*kid_ptr.add(k)) as usize;
+            for (k, &kp) in opt_slice(kid_ptr, nku).iter().enumerate() {
+                let addr = kp as usize;
                 let idx = lcs.partition_point(|&(a, _)| a <= addr);
                 if idx > 0 && lcs[idx - 1].0 == addr {
                     rs.kidleaf[k] = lcs[idx - 1].1 as i32;
@@ -251,13 +246,15 @@ fn choose_mode_fast(r: &Ranker) -> c_int {
             return forced;
         }
         let p = &*r.plan;
-        let nl = p.nleaves as usize;
+        let nl = p.nleaves.max(0) as usize;
+        let ns = p.nsegs.max(0) as usize;
+        let leaves = opt_slice(p.leaves, nl);
         let leaf_sbs = |leaf: usize| -> u64 {
+            let nterms = opt_slice(leaves[leaf].nterms, ns);
             let mut n = 0u64;
-            for s in 0..(p.nsegs as usize) {
+            for (s, &nt) in nterms.iter().enumerate() {
                 if !r.seg[s].root.is_null() {
-                    let nt = *(*p.leaves.add(leaf)).nterms.add(s) as usize;
-                    for j in 0..nt {
+                    for j in 0..(nt as usize) {
                         n += r.seg[s].term[r.seg[s].first[leaf] + j].ngb.max(0) as u64;
                     }
                 }
@@ -270,14 +267,14 @@ fn choose_mode_fast(r: &Ranker) -> c_int {
         let mut required_min = u64::MAX;
         let mut hi = 0.0f32;
         let mut lo = f32::INFINITY;
-        for i in 0..nl {
-            if (*p.leaves.add(i)).scoring {
+        for (i, l) in leaves.iter().enumerate() {
+            if l.scoring {
                 nscoring += 1;
                 sum += leaf_sbs(i);
                 let mut gmax = 0.0f32;
-                for s in 0..(p.nsegs as usize) {
-                    if !r.seg[s].root.is_null() && r.seg[s].lmax[i] > gmax {
-                        gmax = r.seg[s].lmax[i];
+                for seg in &r.seg[..ns] {
+                    if !seg.root.is_null() && seg.lmax[i] > gmax {
+                        gmax = seg.lmax[i];
                     }
                 }
                 if gmax > hi {
@@ -288,18 +285,18 @@ fn choose_mode_fast(r: &Ranker) -> c_int {
                 }
             }
         }
-        if (*p.root).kind == EN_AND {
-            let root = &*p.root;
-            for i in 0..(root.nchild as usize) {
-                let ch = &*(*root.child.add(i));
-                if ch.kind == EN_LEAF && (*p.leaves.add(ch.leaf as usize)).scoring {
+        let root = &*p.root;
+        if root.kind == EN_AND {
+            for &ch_ptr in opt_slice(root.child, root.nchild.max(0) as usize) {
+                let ch = &*ch_ptr;
+                if ch.kind == EN_LEAF && leaves[ch.leaf as usize].scoring {
                     nrequired += 1;
                     required_min = required_min.min(leaf_sbs(ch.leaf as usize));
                 }
             }
         }
         if r.k <= 0 {
-            return if (*p.root).kind == EN_AND {
+            return if root.kind == EN_AND {
                 SIFT_RM_CONJUNCTIVE
             } else {
                 SIFT_RM_MAXSCORE_SB
@@ -325,6 +322,7 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker) -> Result<(), SiftError> {
     unsafe {
         let p = &*r.plan;
         let ns = p.nsegs.max(0) as usize;
+        let segs = opt_slice(p.seg, ns);
         r.seg = (0..ns).map(|_| RankSeg::default()).collect();
         r.unit_own.clear();
         r.unit_ptr = ptr::null_mut();
@@ -333,10 +331,10 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker) -> Result<(), SiftError> {
         r.by_maxub = false;
         r.windowed = false;
         host_result!(crate::eval::sift_rs_r3_plan_prefetch_blobs(r.plan))?;
-        for s in 0..ns {
+        for (s, &seg) in segs.iter().enumerate() {
             check_interrupts_err()?;
             rank_open_seg(r, s)?;
-            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&raw mut (&mut *seg).sr);
         }
         r.mode = choose_mode_fast(r);
     }

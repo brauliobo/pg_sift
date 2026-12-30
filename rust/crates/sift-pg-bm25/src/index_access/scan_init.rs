@@ -30,6 +30,7 @@ unsafe extern "C" {
 use crate::consts::SIFT_BIND_SCORE;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
 fn attr_to_datum_rs(typid: u32, v: i64) -> u64 {
     match typid {
@@ -99,7 +100,8 @@ pub(crate) unsafe fn csc_bind_queries_inner(
         let n = init.count.max(0) as usize;
         let qs =
             palloc(n.max(1) * core::mem::size_of::<*mut CSiftQuery>()).cast::<*mut CSiftQuery>();
-        for i in 0..n {
+        let qs_sl = opt_slice_mut(qs, n);
+        for (i, q_slot) in qs_sl.iter_mut().enumerate() {
             let ev = requests::ScanAction::run_checked(|r| {
                 r.action = 1;
                 r.index = i as i64;
@@ -116,12 +118,15 @@ pub(crate) unsafe fn csc_bind_queries_inner(
                 sift_state_query(st, p, l)
             } else {
                 let (es, ns, an) = query_array(d);
-                let ts = palloc((an.max(1) as usize) * core::mem::size_of::<*mut c_void>())
-                    .cast::<*mut c_void>();
+                let an_u = an.max(0) as usize;
+                let ts =
+                    palloc(an_u.max(1) * core::mem::size_of::<*mut c_void>()).cast::<*mut c_void>();
+                let ts_sl = opt_slice_mut(ts, an_u);
                 let mut m = 0usize;
-                for j in 0..(an.max(0) as usize) {
-                    if !*ns.add(j) {
-                        *ts.add(m) = pg_detoast_datum_packed(((*es.add(j)) as *mut u8).cast());
+                for (&elem, &is_null) in opt_slice(es, an_u).iter().zip(opt_slice(ns, an_u).iter())
+                {
+                    if !is_null {
+                        ts_sl[m] = pg_detoast_datum_packed((elem as *mut u8).cast());
                         m += 1;
                     }
                 }
@@ -134,7 +139,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
             if q.is_null() {
                 return ptr::null_mut();
             }
-            *qs.add(i) = q;
+            *q_slot = q;
         }
         let fl = if mode == SIFT_MODE_RANKED {
             SIFT_BIND_SCORE
@@ -161,25 +166,28 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
         }
         kc.blk = INVALID_BLOCK_NUMBER;
         let nsegs = pl.nsegs.max(0) as usize;
+        let segs = opt_slice(pl.seg, nsegs);
+        let nkeys = h.nkeys.max(0) as usize;
         let nb = SIFT_OFFMASK_WORDS * 64 * 9 + 8;
+        let attrs_sl = opt_slice_mut(kc.attrs, nkeys);
+        let keyinclude_sl = opt_slice(kc.keyinclude, nkeys);
+        let rows_sl = opt_slice_mut(kc.rows, nkeys * nb);
         for i in 0..nsegs {
             let s = ((kc.hint as usize) + i) % nsegs;
-            let seg = *pl.seg.add(s);
-            let hdr = &*(*seg).hdr;
+            let seg = segs[s];
+            let hdr = &*(&*seg).hdr;
             if sb < hdr.sb_lo || sb > hdr.sb_hi {
                 continue;
             }
             let mut dc: CSiftDocChunk = sift_pg_base::zero::FromZeros::new_zeroed();
             if !sift_seg_docs(seg, sb, &mut dc) {
-                sift_sr_release((&raw mut (*seg).sr).cast());
+                sift_sr_release((&raw mut (&mut *seg).sr).cast());
                 continue;
             }
             sift_seg_page_live(seg, &dc, page as c_int, kc.live.as_mut_ptr());
             if ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
                 let ncols = sift_seg_attr_ncols(seg);
-                for k in 0..(h.nkeys.max(0) as usize) {
-                    let ab = &mut *kc.attrs.add(k);
-                    let col = *kc.keyinclude.add(k);
+                for (k, (ab, &col)) in attrs_sl.iter_mut().zip(keyinclude_sl.iter()).enumerate() {
                     ab.row[pg] = ptr::null();
                     if col < 0 || col >= ncols {
                         continue;
@@ -193,21 +201,21 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                         ab,
                     );
                     if !ab.row[pg].is_null() {
-                        let row = kc.rows.add(k * nb);
+                        let row_chunk = &mut rows_sl[k * nb..(k + 1) * nb];
                         let bs = if ab.width == c_int::from(SIFT_ATTR_RAW) {
                             (ab.nslots[pg] as usize) * 9
                         } else {
                             ((ab.nslots[pg] as usize) * (ab.width as usize) + 7) / 8
                         };
-                        sift_pg_base::guard::copy_opt(ab.row[pg], row, bs);
-                        sift_pg_base::guard::opt_slice_mut(row.add(bs), 8).fill(0);
-                        ab.row[pg] = row;
+                        sift_pg_base::guard::copy_opt(ab.row[pg], row_chunk.as_mut_ptr(), bs);
+                        row_chunk[bs..bs + 8].fill(0);
+                        ab.row[pg] = row_chunk.as_ptr();
                     }
                 }
                 kc.blk = blk;
                 kc.hint = s as c_int;
             }
-            sift_sr_release((&raw mut (*seg).sr).cast());
+            sift_sr_release((&raw mut (&mut *seg).sr).cast());
             if kc.blk == blk {
                 return pg as c_int;
             }
@@ -239,18 +247,19 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 });
                 h.kfilter = ptr::null_mut();
                 h.ktie_in = ptr::null_mut();
-                let kc = palloc0(core::mem::size_of::<RsKeyedPage>()).cast::<RsKeyedPage>();
-                (*kc).blk = INVALID_BLOCK_NUMBER;
-                (*kc).kkey = a.slot.cast();
-                (*kc).knull = a.key.cast();
-                (*kc).keyinclude = a.data.cast();
-                (*kc).keytype = a.output.cast();
+                let kc_ptr = palloc0(core::mem::size_of::<RsKeyedPage>()).cast::<RsKeyedPage>();
+                let kc = &mut *kc_ptr;
+                kc.blk = INVALID_BLOCK_NUMBER;
+                kc.kkey = a.slot.cast();
+                kc.knull = a.key.cast();
+                kc.keyinclude = a.data.cast();
+                kc.keytype = a.output.cast();
                 if h.kincluded {
                     let nk = h.nkeys.max(0) as usize;
-                    (*kc).attrs = palloc0(nk * core::mem::size_of::<CSiftAttrBlock>()).cast();
-                    (*kc).rows = palloc(nk * (SIFT_OFFMASK_WORDS * 64 * 9 + 8)).cast();
+                    kc.attrs = palloc0(nk * core::mem::size_of::<CSiftAttrBlock>()).cast();
+                    kc.rows = palloc(nk * (SIFT_OFFMASK_WORDS * 64 * 9 + 8)).cast();
                 }
-                h.kcache_rs = kc.cast();
+                h.kcache_rs = kc_ptr.cast();
                 h.it = sift_iter_begin(h.plan);
                 drop(_old_mcxt);
             } else if op == 1 {
@@ -261,20 +270,25 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                     -1
                 };
                 let off = ((key & 0xFFFF) as usize).saturating_sub(1);
-                for i in 0..(h.nkeys.max(0) as usize) {
+                let nk = h.nkeys.max(0) as usize;
+                let attrs_sl = opt_slice(kc.attrs, nk);
+                let knull_sl = opt_slice_mut(kc.knull, nk);
+                let kkey_sl = opt_slice_mut(kc.kkey, nk);
+                let keytype_sl = opt_slice(kc.keytype, nk);
+                for i in 0..nk {
                     let mut v = 0i64;
                     let stv = if pg < 0 {
                         SIFT_AV_UNKNOWN
                     } else {
-                        attr_get_rs(&*kc.attrs.add(i), pg as usize, off, &mut v)
+                        attr_get_rs(&attrs_sl[i], pg as usize, off, &mut v)
                     };
                     if stv != SIFT_AV_UNKNOWN {
                         let isn = stv == SIFT_AV_NULL;
-                        *kc.knull.add(i) = isn;
-                        *kc.kkey.add(i) = if isn {
+                        knull_sl[i] = isn;
+                        kkey_sl[i] = if isn {
                             0
                         } else {
-                            attr_to_datum_rs(*kc.keytype.add(i), v)
+                            attr_to_datum_rs(keytype_sl[i], v)
                         };
                     } else {
                         requests::KeyAction::run_checked(|r| {

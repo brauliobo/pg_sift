@@ -67,6 +67,14 @@ impl FfiCurHost {
         id as *mut SiftCur
     }
     #[inline]
+    unsafe fn cur_ref<'a>(id: usize) -> &'a SiftCur {
+        unsafe { &*Self::cur_ptr(id) }
+    }
+    #[inline]
+    unsafe fn cur_mut<'a>(id: usize) -> &'a mut SiftCur {
+        unsafe { &mut *Self::cur_ptr(id) }
+    }
+    #[inline]
     fn fn_eq(
         a: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
         b: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
@@ -76,14 +84,9 @@ impl FfiCurHost {
     fn locate_gr(&self, c: *mut SiftCur, target: u32) -> Result<u32, HostErr> {
         unsafe {
             let (start, has_loc, key, ng) = {
-                let st = (*c).state;
-                let start = if st != 0 { (*c).u.gr.i + 1 } else { 0 };
-                (
-                    start,
-                    (*c).u.gr.locate.is_some(),
-                    (*c).u.gr.key,
-                    (*c).u.gr.ng,
-                )
+                let cr = &*c;
+                let start = if cr.state != 0 { cr.u.gr.i + 1 } else { 0 };
+                (start, cr.u.gr.locate.is_some(), cr.u.gr.key, cr.u.gr.ng)
             };
             if !has_loc {
                 return Ok(sift_rs_gallop32(
@@ -109,7 +112,7 @@ impl FfiCurHost {
 impl CurHost for FfiCurHost {
     type Err = HostErr;
     fn kind(&self, id: usize) -> CurKind {
-        let seek = unsafe { (*Self::cur_ptr(id)).seek };
+        let seek = unsafe { Self::cur_ref(id).seek };
         if Self::fn_eq(seek, self.ops.gr_seek_fn) {
             CurKind::Grouped
         } else if Self::fn_eq(seek, self.ops.ls_seek_fn) {
@@ -125,27 +128,31 @@ impl CurHost for FfiCurHost {
         }
     }
     fn state(&self, id: usize) -> i32 {
-        unsafe { (*Self::cur_ptr(id)).state }
+        unsafe { Self::cur_ref(id).state }
     }
     fn set_state(&mut self, id: usize, st: i32) {
-        unsafe { (*Self::cur_ptr(id)).state = st };
+        unsafe { Self::cur_mut(id).state = st };
     }
     fn cur_gid(&self, id: usize) -> u32 {
-        unsafe { (*Self::cur_ptr(id)).g.gid }
+        unsafe { Self::cur_ref(id).g.gid }
     }
     fn cur_pages(&self, id: usize) -> [u64; 4] {
-        unsafe { (*Self::cur_ptr(id)).g.pages }
+        unsafe { Self::cur_ref(id).g.pages }
     }
     fn kids_len(&self, id: usize) -> usize {
-        unsafe { (*Self::cur_ptr(id)).u.op.k.max(0) as usize }
+        unsafe { Self::cur_ref(id).u.op.k.max(0) as usize }
     }
     fn kid(&self, id: usize, idx: usize) -> usize {
-        unsafe { (*(*Self::cur_ptr(id)).u.op.kid.add(idx)) as usize }
+        unsafe {
+            let c = Self::cur_ref(id);
+            opt_slice(c.u.op.kid, c.u.op.k.max(0) as usize)[idx] as usize
+        }
     }
     fn gr_locate_and_decode(&mut self, id: usize, target: u32) -> Result<bool, HostErr> {
         unsafe {
             let c = Self::cur_ptr(id);
-            let (has_loc, has_read) = ((*c).u.gr.locate.is_some(), (*c).group_read.is_some());
+            let cr = &*c;
+            let (has_loc, has_read) = (cr.u.gr.locate.is_some(), cr.group_read.is_some());
             if !has_loc && !has_read {
                 let mut err = ptr::null();
                 let g = sift_rs_gr_seek_mem(c, target, &mut err);
@@ -154,17 +161,17 @@ impl CurHost for FfiCurHost {
                 }
                 return Ok(!g.is_null());
             }
-            let st = (*c).state;
-            if st == 2 {
+            if cr.state == 2 {
                 return Ok(false);
             }
-            if st == 1 && (*c).g.gid >= target {
+            if cr.state == 1 && cr.g.gid >= target {
                 return Ok(true);
             }
             let idx = self.locate_gr(c, target)?;
-            (*c).u.gr.i = idx;
-            if idx == (*c).u.gr.ng {
-                cur_ended(&mut *c);
+            let cm = &mut *c;
+            cm.u.gr.i = idx;
+            if idx == cm.u.gr.ng {
+                cur_ended(cm);
                 return Ok(false);
             }
             let mut lo = 0u64;
@@ -186,7 +193,8 @@ impl CurHost for FfiCurHost {
                 }
                 ptr_out
             } else {
-                (*c).u.gr.payload.add(lo as usize)
+                let cr = &*c;
+                opt_slice(cr.u.gr.payload, cr.u.gr.plen as usize)[lo as usize..].as_ptr()
             };
             let g = sift_rs_gr_decode(c, p, len, &mut err);
             if !err.is_null() {
@@ -198,21 +206,25 @@ impl CurHost for FfiCurHost {
     fn gr_peek_gid(&mut self, id: usize, target: u32) -> Result<u32, HostErr> {
         unsafe {
             let c = Self::cur_ptr(id);
-            if (*c).state == 2 {
-                return Ok(u32::MAX);
-            }
-            if (*c).state == 1 && (*c).g.gid >= target {
-                (*c).u.gr.pi = (*c).u.gr.i;
-                return Ok((*c).g.gid);
+            {
+                let cm = &mut *c;
+                if cm.state == 2 {
+                    return Ok(u32::MAX);
+                }
+                if cm.state == 1 && cm.g.gid >= target {
+                    cm.u.gr.pi = cm.u.gr.i;
+                    return Ok(cm.g.gid);
+                }
             }
             let i = self.locate_gr(c, target)?;
-            if i == (*c).u.gr.ng {
-                cur_ended(&mut *c);
+            let cm = &mut *c;
+            if i == cm.u.gr.ng {
+                cur_ended(cm);
                 return Ok(u32::MAX);
             }
-            (*c).u.gr.pi = i;
-            let rel = (i - (*c).u.gr.first) as usize;
-            Ok((*(*c).u.gr.key.add(rel)) >> 8)
+            cm.u.gr.pi = i;
+            let rel = (i - cm.u.gr.first) as usize;
+            Ok(opt_slice(cm.u.gr.key, rel + 1)[rel] >> 8)
         }
     }
     fn gr_peek_pages(&mut self, id: usize) -> Result<Option<[u64; 4]>, HostErr> {
@@ -221,12 +233,13 @@ impl CurHost for FfiCurHost {
             if self.kind(id) != CurKind::Grouped {
                 return Ok(None);
             }
-            let (has_read, has_peek) = ((*c).group_read.is_some(), (*c).group_peek.is_some());
+            let cr = &*c;
+            let (has_read, has_peek) = (cr.group_read.is_some(), cr.group_peek.is_some());
             if has_read && !has_peek {
                 return Ok(None);
             }
             let mut off = 0u64;
-            if sift_rs_gr_peek_off(&*c, &mut off) == 0 {
+            if sift_rs_gr_peek_off(cr, &mut off) == 0 {
                 return Ok(None);
             }
             let mut pages = [0u64; 4];
@@ -241,8 +254,9 @@ impl CurHost for FfiCurHost {
                     return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
                 }
             } else {
+                let payload = opt_slice(cr.u.gr.payload, cr.u.gr.plen as usize);
                 sift_pg_base::guard::copy_opt(
-                    (*c).u.gr.payload.add(off as usize),
+                    payload[off as usize..].as_ptr(),
                     pages.as_mut_ptr().cast::<u8>(),
                     32,
                 );
@@ -273,88 +287,89 @@ impl CurHost for FfiCurHost {
         Ok(!g.is_null())
     }
     fn or_has_heap(&self, id: usize) -> bool {
-        unsafe { !(*Self::cur_ptr(id)).u.op.hp.is_null() }
+        unsafe { !Self::cur_ref(id).u.op.hp.is_null() }
     }
     fn or_heapified(&self, id: usize) -> bool {
-        unsafe { (*Self::cur_ptr(id)).u.op.heapified != 0 }
+        unsafe { Self::cur_ref(id).u.op.heapified != 0 }
     }
     fn set_or_heapified(&mut self, id: usize, v: bool) {
-        unsafe { (*Self::cur_ptr(id)).u.op.heapified = u8::from(v) };
+        unsafe { Self::cur_mut(id).u.op.heapified = u8::from(v) };
     }
     fn or_hlen(&self, id: usize) -> usize {
-        unsafe { (*Self::cur_ptr(id)).u.op.hlen.max(0) as usize }
+        unsafe { Self::cur_ref(id).u.op.hlen.max(0) as usize }
     }
     fn set_or_hlen(&mut self, id: usize, n: usize) {
-        unsafe { (*Self::cur_ptr(id)).u.op.hlen = n as i32 };
+        unsafe { Self::cur_mut(id).u.op.hlen = n as i32 };
     }
     fn or_heap_build(&mut self, id: usize) -> usize {
-        let c = Self::cur_ptr(id);
-        unsafe { sift_rs_or_heap_build((*c).u.op.hp, (*c).u.op.kid, (*c).u.op.k).max(0) as usize }
+        unsafe {
+            let c = Self::cur_ref(id);
+            sift_rs_or_heap_build(c.u.op.hp, c.u.op.kid, c.u.op.k).max(0) as usize
+        }
     }
     fn or_heap_top(&self, id: usize) -> usize {
-        unsafe { (*(*Self::cur_ptr(id)).u.op.hp) as usize }
+        unsafe { (*Self::cur_ref(id).u.op.hp) as usize }
     }
     fn or_heap_sift_down(&mut self, id: usize, hlen: usize, i: usize) {
-        unsafe { sift_rs_or_sift_down((*Self::cur_ptr(id)).u.op.hp, hlen as i32, i as i32) };
+        unsafe { sift_rs_or_sift_down(Self::cur_ref(id).u.op.hp, hlen as i32, i as i32) };
     }
     fn or_heap_park_top(&mut self, id: usize, new_hlen: usize) {
         unsafe {
-            let hp = (*Self::cur_ptr(id)).u.op.hp;
-            let top = *hp;
-            *hp = *hp.add(new_hlen);
-            *hp.add(new_hlen) = top;
+            let hp = opt_slice_mut(Self::cur_ref(id).u.op.hp, new_hlen + 1);
+            hp.swap(0, new_hlen);
         }
     }
     fn or_merge_at(&mut self, id: usize, mg: u32, hlen: usize) {
         unsafe { sift_rs_or_merge_at(Self::cur_ptr(id), mg, hlen as i32) };
     }
     fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: [u64; 4]) {
-        let dc = Self::cur_ptr(dst);
-        let ac = Self::cur_ptr(a);
-        let bc = Self::cur_ptr(b);
         unsafe {
-            (active_kernels().and2)(&(*ac).g, &(*bc).g, mask.as_ptr(), &mut (*dc).g, (*dc).buf)
+            let dc = Self::cur_mut(dst);
+            let ac = Self::cur_ref(a);
+            let bc = Self::cur_ref(b);
+            (active_kernels().and2)(&ac.g, &bc.g, mask.as_ptr(), &mut dc.g, dc.buf)
         };
     }
     fn and2_self(&mut self, dst: usize, b: usize) {
-        let dc = Self::cur_ptr(dst);
-        let bc = Self::cur_ptr(b);
         unsafe {
-            let m = (*dc).g.pages;
-            let g_copy = (*dc).g;
-            (active_kernels().and2)(&g_copy, &(*bc).g, m.as_ptr(), &mut (*dc).g, (*dc).buf);
+            let dc = Self::cur_mut(dst);
+            let bc = Self::cur_ref(b);
+            let m = dc.g.pages;
+            let g_copy = dc.g;
+            (active_kernels().and2)(&g_copy, &bc.g, m.as_ptr(), &mut dc.g, dc.buf);
         }
     }
     fn or2_into(&mut self, dst: usize, acc_is_dst: bool, acc_id: usize, b: usize, buf_slot: usize) {
-        let dc = Self::cur_ptr(dst);
-        let bc = Self::cur_ptr(b);
         unsafe {
-            let out_buf = (*dc).buf.add((buf_slot & 1) * SIFT_GRP_BYTES);
+            let dc = Self::cur_mut(dst);
+            let bc = Self::cur_ref(b);
+            let out_buf = dc.buf.add((buf_slot & 1) * SIFT_GRP_BYTES);
             if acc_is_dst {
-                let g_copy = (*dc).g;
-                (active_kernels().or2)(&g_copy, &(*bc).g, &mut (*dc).g, out_buf);
+                let g_copy = dc.g;
+                (active_kernels().or2)(&g_copy, &bc.g, &mut dc.g, out_buf);
             } else {
-                let ac = Self::cur_ptr(acc_id);
-                (active_kernels().or2)(&(*ac).g, &(*bc).g, &mut (*dc).g, out_buf);
+                let ac = Self::cur_ref(acc_id);
+                (active_kernels().or2)(&ac.g, &bc.g, &mut dc.g, out_buf);
             }
         }
     }
     fn andnot_into(&mut self, dst: usize, a: usize, b: usize) {
-        let dc = Self::cur_ptr(dst);
-        let ac = Self::cur_ptr(a);
-        let bc = Self::cur_ptr(b);
-        unsafe { (active_kernels().andnot)(&(*ac).g, &(*bc).g, &mut (*dc).g, (*dc).buf) };
+        unsafe {
+            let dc = Self::cur_mut(dst);
+            let ac = Self::cur_ref(a);
+            let bc = Self::cur_ref(b);
+            (active_kernels().andnot)(&ac.g, &bc.g, &mut dc.g, dc.buf)
+        };
     }
     fn copy_grp(&mut self, dst: usize, src: usize) {
-        unsafe { (*Self::cur_ptr(dst)).g = (*Self::cur_ptr(src)).g };
+        unsafe { Self::cur_mut(dst).g = Self::cur_ref(src).g };
     }
     fn and_count2(&self, a: usize, b: usize) -> u64 {
-        unsafe { (active_kernels().and_count)(&(*Self::cur_ptr(a)).g, &(*Self::cur_ptr(b)).g) }
+        unsafe { (active_kernels().and_count)(&Self::cur_ref(a).g, &Self::cur_ref(b).g) }
     }
     fn grp_count(&self, id: usize) -> u64 {
-        let c = Self::cur_ptr(id);
         unsafe {
-            let g = &(*c).g;
+            let g = &Self::cur_ref(id).g;
             if g.n != 0 {
                 u64::from(g.n)
             } else {
@@ -364,8 +379,7 @@ impl CurHost for FfiCurHost {
         }
     }
     fn cur_total(&self, id: usize) -> Option<u64> {
-        let c = Self::cur_ptr(id);
-        if unsafe { (*c).state } != 0 {
+        if unsafe { Self::cur_ref(id).state } != 0 {
             return None;
         }
         match self.kind(id) {
@@ -377,41 +391,44 @@ impl CurHost for FfiCurHost {
     fn grp_tids_append(&mut self, id: usize, out_pos: usize) -> usize {
         unsafe {
             (active_kernels().tids)(
-                &(*Self::cur_ptr(id)).g,
+                &Self::cur_ref(id).g,
                 ptr::null(),
                 self.tids_out.add(out_pos),
             ) as usize
         }
     }
     fn gr_total(&self, id: usize) -> u64 {
-        unsafe { u64::from((*Self::cur_ptr(id)).u.gr.total) }
+        unsafe { u64::from(Self::cur_ref(id).u.gr.total) }
     }
     fn ls_total(&self, id: usize) -> u64 {
-        unsafe { u64::from((*Self::cur_ptr(id)).u.ls.n) }
+        unsafe { u64::from(Self::cur_ref(id).u.ls.n) }
     }
     fn op_est(&self, id: usize) -> u64 {
-        unsafe { (*Self::cur_ptr(id)).u.op.est }
+        unsafe { Self::cur_ref(id).u.op.est }
     }
 }
 fn init_op_common(
-    c: *mut SiftCur,
+    c: &mut SiftCur,
     seek: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     kid: *mut *mut SiftCur,
     k: c_int,
     buf: *mut u8,
 ) {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(c.cast::<u8>(), core::mem::offset_of!(SiftCur, u))
-            .fill(0);
-        (*c).seek = seek;
-        (*c).buf = buf;
-        (*c).ub1 = 255;
-        (*c).u.op.kid = kid;
-        (*c).u.op.k = k;
-        (*c).u.op.hp = ptr::null_mut();
-        (*c).u.op.hlen = 0;
-        (*c).u.op.heapified = 0;
-        (*c).u.op.est = 0;
+        opt_slice_mut(
+            (c as *mut SiftCur).cast::<u8>(),
+            core::mem::offset_of!(SiftCur, u),
+        )
+        .fill(0);
+        c.seek = seek;
+        c.buf = buf;
+        c.ub1 = 255;
+        c.u.op.kid = kid;
+        c.u.op.k = k;
+        c.u.op.hp = ptr::null_mut();
+        c.u.op.hlen = 0;
+        c.u.op.heapified = 0;
+        c.u.op.est = 0;
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -426,19 +443,23 @@ pub unsafe fn sift_rs_cur_init_window(
     gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
 ) {
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(c.cast::<u8>(), core::mem::offset_of!(SiftCur, u))
-            .fill(0);
-        (*c).seek = gr_seek_fn;
-        (*c).buf = buf;
-        (*c).ub1 = 255;
-        (*c).group_read = read;
-        (*c).cur_kind = 1;
-        (*c).u.gr.ng = ng;
-        (*c).u.gr.total = total;
-        (*c).u.gr.plen = plen;
-        (*c).u.gr.locate = locate;
-        (*c).u.gr.i = 0;
-        (*c).u.gr.first = 0;
+        let c = &mut *c;
+        opt_slice_mut(
+            (c as *mut SiftCur).cast::<u8>(),
+            core::mem::offset_of!(SiftCur, u),
+        )
+        .fill(0);
+        c.seek = gr_seek_fn;
+        c.buf = buf;
+        c.ub1 = 255;
+        c.group_read = read;
+        c.cur_kind = 1;
+        c.u.gr.ng = ng;
+        c.u.gr.total = total;
+        c.u.gr.plen = plen;
+        c.u.gr.locate = locate;
+        c.u.gr.i = 0;
+        c.u.gr.first = 0;
     }
 }
 pub unsafe fn sift_rs_cur_init_and(
@@ -449,6 +470,7 @@ pub unsafe fn sift_rs_cur_init_and(
     buf: *mut u8,
 ) {
     unsafe {
+        let c = &mut *c;
         let ops_val = *ops;
         init_op_common(c, ops_val.and_seek_fn, kid, k, buf);
         let host = FfiCurHost {
@@ -458,21 +480,17 @@ pub unsafe fn sift_rs_cur_init_and(
         let ku = k.max(0) as usize;
         let mut ests = vec![0u64; ku];
         let mut min_est = u64::MAX;
-        for (i, slot) in ests.iter_mut().enumerate() {
-            let kp = (*kid.add(i)) as usize;
-            let e = cur_est(&host, kp);
+        let kids = opt_slice_mut(kid, ku);
+        for (&kp_ptr, slot) in kids.iter().zip(ests.iter_mut()) {
+            let e = cur_est(&host, kp_ptr as usize);
             *slot = e;
             if e < min_est {
                 min_est = e;
             }
         }
-        (*c).u.op.est = min_est;
-        (*c).cur_kind = 2;
-        sift_rs_sort_and_kids(
-            opt_slice_mut(kid, k.max(0) as usize),
-            opt_slice_mut(ests.as_mut_ptr(), k.max(0) as usize),
-            k,
-        );
+        c.u.op.est = min_est;
+        c.cur_kind = 2;
+        sift_rs_sort_and_kids(kids, &mut ests, k);
     }
 }
 pub unsafe fn sift_rs_cur_init_or(
@@ -483,6 +501,7 @@ pub unsafe fn sift_rs_cur_init_or(
     buf: *mut u8,
 ) {
     unsafe {
+        let c = &mut *c;
         let ops_val = *ops;
         init_op_common(c, ops_val.or_seek_fn, kid, k, buf);
         let host = FfiCurHost {
@@ -490,11 +509,10 @@ pub unsafe fn sift_rs_cur_init_or(
             tids_out: ptr::null_mut(),
         };
         let mut sum = 0u64;
-        for i in 0..k.max(0) as usize {
-            let kp = (*kid.add(i)) as usize;
-            sum = sum.wrapping_add(cur_est(&host, kp));
+        for &kp_ptr in opt_slice(kid, k.max(0) as usize) {
+            sum = sum.wrapping_add(cur_est(&host, kp_ptr as usize));
         }
-        (*c).u.op.est = sum;
+        c.u.op.est = sum;
     }
 }
 pub unsafe fn sift_rs_cur_init_andnot(
@@ -504,13 +522,14 @@ pub unsafe fn sift_rs_cur_init_andnot(
     buf: *mut u8,
 ) {
     unsafe {
+        let c = &mut *c;
         let ops_val = *ops;
         init_op_common(c, ops_val.andnot_seek_fn, kid, 2, buf);
         let host = FfiCurHost {
             ops: ops_val,
             tids_out: ptr::null_mut(),
         };
-        (*c).u.op.est = cur_est(&host, (*kid) as usize);
+        c.u.op.est = cur_est(&host, (*kid) as usize);
     }
 }
 unsafe fn run_cur_seek<E: Into<SiftError>>(
@@ -528,7 +547,7 @@ unsafe fn run_cur_seek<E: Into<SiftError>>(
                 tids_out: ptr::null_mut(),
             };
             let ok = f(&mut host, c as usize).map_err(Into::into)?;
-            *out_grp = if ok { &(*c).g } else { ptr::null() };
+            *out_grp = if ok { &(&*c).g } else { ptr::null() };
             Ok(())
         };
         sift_pg_base::guard::run_ffi(err, _f)

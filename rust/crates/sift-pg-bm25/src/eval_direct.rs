@@ -32,6 +32,7 @@ use crate::{SIFT_OR_HEAP_MIN, SiftCur, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 pub(crate) unsafe fn eval_state_query(
@@ -41,7 +42,7 @@ pub(crate) unsafe fn eval_state_query(
 ) -> *mut CSiftQuery {
     unsafe {
         let parsed = sift_query_parse(q, len);
-        sift_query_analyze(parsed, (*st).analyzer.cast()).cast()
+        sift_query_analyze(parsed, (&*st).analyzer.cast()).cast()
     }
 }
 pub(crate) unsafe fn eval_state_query_any(
@@ -64,13 +65,19 @@ pub(crate) unsafe fn eval_state_query_any(
                         return Err(e);
                     }
                 };
-                for i in 0..cnt {
-                    pos_text_slice((*texts.add(i)).cast(), srcs.add(i), lens.add(i));
+                let srcs_sl = opt_slice_mut(srcs, cnt);
+                let lens_sl = opt_slice_mut(lens, cnt);
+                for ((&txt, s_slot), l_slot) in opt_slice(texts, cnt)
+                    .iter()
+                    .zip(srcs_sl.iter_mut())
+                    .zip(lens_sl.iter_mut())
+                {
+                    pos_text_slice(txt.cast(), s_slot, l_slot);
                 }
                 let parsed = sift_query_parse_any(srcs, lens, n);
                 pg_pfree(srcs);
                 pg_pfree(lens);
-                *out = sift_query_analyze(parsed, (*st).analyzer.cast()).cast();
+                *out = sift_query_analyze(parsed, (&*st).analyzer.cast()).cast();
                 Ok(())
             })(),
             err,
@@ -208,7 +215,7 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg(
         let pc = if !blob.is_null() {
             sift_post_open_blob(info, blob, cx)
         } else {
-            sift_post_open(&raw mut (*seg).sr, info, cx)
+            sift_post_open(&raw mut (&mut *seg).sr, info, cx)
         };
         pc.cast()
     }
@@ -235,16 +242,17 @@ pub(crate) unsafe fn eval_post_bounds_span(
                 let gb = sift_post_bounds(pc, &mut ngb);
                 *out_has = !gb.is_null();
                 if !gb.is_null() {
-                    if ngb == 0 {
+                    let gbs = opt_slice(gb, ngb.max(0) as usize);
+                    if gbs.is_empty() {
                         *out_lo = 1;
                         *out_hi = 0;
                     } else {
-                        *out_lo = (*gb).gid;
-                        *out_hi = (*gb.add((ngb - 1) as usize)).gid;
+                        *out_lo = gbs[0].gid;
+                        *out_hi = gbs[gbs.len() - 1].gid;
                     }
                 }
                 pg_mcxt_delete(tcxt);
-                seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (&mut *seg).sr);
                 Ok(())
             })(),
             err,
@@ -259,7 +267,7 @@ pub(crate) unsafe fn eval_post_blob_range_uncached(
     len: *mut u64,
 ) -> bool {
     unsafe {
-        sift_post_blob_range(info, off, len) && !sift_post_blob_cached(&raw const (*seg).sr, info)
+        sift_post_blob_range(info, off, len) && !sift_post_blob_cached(&raw const (&*seg).sr, info)
     }
 }
 #[inline]
@@ -282,7 +290,7 @@ unsafe fn finish_op_cursor(
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     if !cs.is_null() {
-        unsafe { eval_cs_append(&raw mut (*cs).ops, c.cast(), cx)? };
+        unsafe { eval_cs_append(&raw mut (&mut *cs).ops, c.cast(), cx)? };
     }
     unsafe { *out = c.cast() };
     Ok(())
@@ -333,8 +341,9 @@ pub(crate) unsafe fn eval_andnot_cursor(
             (|| -> Result<(), sift_host::SiftError> {
                 let kid = alloc_typed::<*mut SiftCur>(cx, 2, false, false)?;
                 let (an, buf) = alloc_cur_pair::<SiftCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
-                *kid = keep.cast();
-                *kid.add(1) = drop_c.cast();
+                let kid_sl = opt_slice_mut(kid, 2);
+                kid_sl[0] = keep.cast();
+                kid_sl[1] = drop_c.cast();
                 sift_cur_andnot(an, kid, buf);
                 finish_op_cursor(cs, cx, an, out)
             })(),
@@ -367,12 +376,12 @@ pub(crate) unsafe fn eval_posctx_bind_leaf(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let c = sift_post_cursor(pc);
-        if (*c).state != 1 || (*c).g.gid != gid {
+        let c = &*sift_post_cursor(pc);
+        if c.state != 1 || c.g.gid != gid {
             let msg = format!("sift: a phrase term is not positioned at superblock {gid}");
             return set_err(err, SiftStatus::ErrInvariant, &msg);
         }
-        posctx_group(pos.cast(), leaf, pc.cast(), &raw const (*c).g);
+        posctx_group(pos.cast(), leaf, pc.cast(), &raw const c.g);
     }
     SiftStatus::Ok
 }

@@ -12,6 +12,7 @@ use crate::segment::seg_nfields_rs;
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 const TAIL_STAT_DIRECT: c_int = 0;
 const TAIL_STAT_UNIONED: c_int = 1;
@@ -40,7 +41,7 @@ pub(crate) fn tail_wide_key_rs(n: &CSiftQNode, key: &mut [u8; SIFT_PREFIX_KEY_MA
     if len + tlen > SIFT_PREFIX_KEY_MAX {
         return 0;
     }
-    unsafe { sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), key.as_mut_ptr().add(len), tlen) };
+    unsafe { sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), key[len..].as_mut_ptr(), tlen) };
     (len + tlen) as i32
 }
 pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Result<(), SiftError> {
@@ -48,17 +49,18 @@ pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
         let n = &*l.node;
         let tlen = n.textlen.max(0) as usize;
         let raw_k = pg_alloc_res::<u8>(p.mcxt, tlen + 4, false, false)?;
-        let kslice = sift_pg_base::guard::opt_slice_mut(raw_k, tlen + 4);
+        let kslice = opt_slice_mut(raw_k, tlen + 4);
         let len = wide_key_prefix(n, kslice);
-        sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), raw_k.add(len), tlen);
+        sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), kslice[len..].as_mut_ptr(), tlen);
         l.wide_keylen = (len + tlen) as i32;
         if n.kind == SQ_PREFIX as i32 {
             l.wide = raw_k.cast();
             l.widelen = l.wide_keylen;
         } else {
             let raw_w = pg_alloc_res::<u8>(p.mcxt, 2, false, false)?;
-            *raw_w = 0xFF;
-            *raw_w.add(1) = 0;
+            let wsl = opt_slice_mut(raw_w, 2);
+            wsl[0] = 0xFF;
+            wsl[1] = 0;
             l.wide = raw_w.cast();
             l.widelen = 1;
         }
@@ -76,15 +78,18 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
     s: usize,
 ) -> Result<(u32, u32), SiftError> {
     unsafe {
-        let h = &*(*(*p.seg.add(s))).hdr;
+        let segs = opt_slice(p.seg, p.nsegs.max(0) as usize);
+        let seg = segs[s];
+        let h = &*(&*seg).hdr;
         let (mut lo, mut hi) = (h.sb_lo, h.sb_hi);
         if !p.filter.is_null() {
             let f = &*p.filter;
             if f.nsb <= 0 {
                 return Ok((1, 0));
             }
-            lo = lo.max((*f.sb).sb);
-            hi = hi.min((*f.sb.add((f.nsb - 1) as usize)).sb);
+            let sbs = opt_slice(f.sb, f.nsb as usize);
+            lo = lo.max(sbs[0].sb);
+            hi = hi.min(sbs[sbs.len() - 1].sb);
             if lo > hi {
                 return Ok((1, 0));
             }
@@ -94,34 +99,36 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
             if br.nsbs == 0 {
                 return Ok((1, 0));
             }
-            lo = lo.max((*br.sbs).sb);
-            hi = hi.min((*br.sbs.add((br.nsbs - 1) as usize)).sb);
+            let sbs = opt_slice(br.sbs, br.nsbs as usize);
+            lo = lo.max(sbs[0].sb);
+            hi = hi.min(sbs[sbs.len() - 1].sb);
             if lo > hi {
                 return Ok((1, 0));
             }
         }
-        if lo <= hi && !p.root.is_null() && (*p.root).kind == EN_AND {
+        if lo <= hi && !p.root.is_null() && (&*p.root).kind == EN_AND {
             let root = &*p.root;
-            for c in 0..(root.nchild as usize) {
+            let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
+            for &ch_ptr in opt_slice(root.child, root.nchild.max(0) as usize) {
                 if lo > hi {
                     break;
                 }
-                let ch = &*(*root.child.add(c));
+                let ch = &*ch_ptr;
                 if ch.kind != EN_LEAF {
                     continue;
                 }
-                let sib = &*p.leaves.add(ch.leaf as usize);
+                let sib = &leaves[ch.leaf as usize];
                 if ptr::eq(sib, l) || sib.deferred || sib.nterms.is_null() {
                     continue;
                 }
-                let nt = *sib.nterms.add(s);
+                let nt = opt_slice(sib.nterms, s + 1)[s];
                 if nt == 0 {
                     return Ok((1, 0));
                 }
                 if nt != 1 || lo == hi || p.no_reads {
                     continue;
                 }
-                let t = &*(*sib.terms.add(s));
+                let t = &*opt_slice(sib.terms, s + 1)[s];
                 if (t.info.flags & SIFT_TERM_INLINE) != 0 {
                     let mut slo = u32::MAX;
                     let mut shi = 0u32;
@@ -135,7 +142,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
                 } else if t.info.df <= 4096 {
                     let (mut has, mut blo, mut bhi) = (false, 0u32, 0u32);
                     host_result!(eval_post_bounds_span(
-                        *p.seg.add(s),
+                        seg,
                         &raw const t.info,
                         t.blob,
                         &raw mut has,
@@ -159,9 +166,11 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(
 }
 fn leaf_release(l: &mut CEvalLeaf, s: usize) {
     unsafe {
-        let nt = *l.nterms.add(s) as usize;
-        let ts = *l.terms.add(s);
-        for t in sift_pg_base::guard::opt_slice(ts, nt) {
+        let nterms = opt_slice_mut(l.nterms, s + 1);
+        let terms = opt_slice_mut(l.terms, s + 1);
+        let nt = nterms[s] as usize;
+        let ts = terms[s];
+        for t in opt_slice(ts, nt) {
             if !t.blob.is_null() && !t.blob_pinned {
                 pg_pfree(t.blob.cast_mut());
             }
@@ -175,8 +184,8 @@ fn leaf_release(l: &mut CEvalLeaf, s: usize) {
         if !ts.is_null() {
             pg_pfree(ts);
         }
-        *l.nterms.add(s) = 0;
-        *l.terms.add(s) = ptr::null_mut();
+        nterms[s] = 0;
+        terms[s] = ptr::null_mut();
     }
 }
 unsafe fn union_seg(
@@ -189,15 +198,15 @@ unsafe fn union_seg(
     unsafe {
         let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, l, s)?;
         if sb_lo > sb_hi {
-            *l.nterms.add(s) = 0;
-            *l.terms.add(s) = ptr::null_mut();
+            opt_slice_mut(l.nterms, s + 1)[s] = 0;
+            opt_slice_mut(l.terms, s + 1)[s] = ptr::null_mut();
             sift_pg_base::guard::write_opt(left_out, 0);
             return Ok(());
         }
-        let seg = *p.seg.add(s);
+        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s];
         let mut rf = CSiftScoreRef::default();
-        eval_dir_k1_b((*p.st).dir, &raw mut rf.k1, &raw mut rf.b);
-        rf.avgdl = (*(*seg).hdr).avgdl_ref;
+        eval_dir_k1_b((&*p.st).dir, &raw mut rf.k1, &raw mut rf.b);
+        rf.avgdl = (&*(&*seg).hdr).avgdl_ref;
         if l.field != 0 {
             let nf = seg_nfields_rs(&mut *seg)?;
             if nf >= c_int::from(l.field) {
@@ -205,7 +214,8 @@ unsafe fn union_seg(
                 rf.avgdl_ref[usize::from(l.field - 1)] = fref;
             }
         }
-        let t = alloc_typed::<CLeafTerm>(p.mcxt, 1, true, false)?;
+        let t_ptr = alloc_typed::<CLeafTerm>(p.mcxt, 1, true, false)?;
+        let t = &mut *t_ptr;
         let (blob, pinned) = crate::wmemo_prefix_api::prefix_union(
             seg,
             l.m.cast(),
@@ -217,16 +227,16 @@ unsafe fn union_seg(
             sb_lo,
             sb_hi,
             p.mcxt,
-            &raw mut (*t).info,
+            &raw mut t.info,
             left_out,
         )?;
-        (*t).blob = blob;
-        (*t).blob_pinned = pinned;
-        (*t).term = l.wide;
-        (*t).len = l.widelen;
-        *l.nterms.add(s) = c_int::from((*t).info.df > 0);
-        *l.terms.add(s) = t;
-        seg_sr_release(&raw mut (*seg).sr);
+        t.blob = blob;
+        t.blob_pinned = pinned;
+        t.term = l.wide;
+        t.len = l.widelen;
+        opt_slice_mut(l.nterms, s + 1)[s] = c_int::from(t.info.df > 0);
+        opt_slice_mut(l.terms, s + 1)[s] = t_ptr;
+        seg_sr_release(&raw mut (&mut *seg).sr);
     }
     Ok(())
 }
@@ -258,15 +268,11 @@ pub(crate) unsafe fn tail_defer_leaf_rs(
 unsafe fn leaf_ub_max(p: &CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
     unsafe {
         let mb = if l.deferred {
-            *l.all_mb.add(s)
+            opt_slice(l.all_mb, s + 1)[s]
         } else {
-            let mut m = 0u8;
-            let nt = *l.nterms.add(s) as usize;
-            let ts = *l.terms.add(s);
-            for i in 0..nt {
-                m = m.max((*ts.add(i)).info.max_bound);
-            }
-            m
+            let nt = opt_slice(l.nterms, s + 1)[s] as usize;
+            let ts = opt_slice(opt_slice(l.terms, s + 1)[s], nt);
+            ts.iter().fold(0u8, |m, t| m.max(t.info.max_bound))
         };
         if mb == 0 {
             return 0.0;
@@ -274,7 +280,7 @@ unsafe fn leaf_ub_max(p: &CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
         let w = if l.deferred {
             l.wide_w
         } else {
-            (*(*l.terms.add(s))).w
+            (&*opt_slice(l.terms, s + 1)[s]).w
         };
         eval_leaf_ub_weight(p, l, s as i32, w) * f32::from(mb)
     }
@@ -285,7 +291,7 @@ pub(super) unsafe fn seg_ub_sums(p: &CSiftPlan) -> Result<Vec<f64>, SiftError> {
     unsafe {
         for (s, slot) in sum.iter_mut().enumerate() {
             check_interrupts_err()?;
-            for lf in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize) {
+            for lf in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
                 if lf.scoring {
                     *slot += f64::from(leaf_ub_max(p, lf, s));
                 }
@@ -302,8 +308,8 @@ pub(super) unsafe fn seg_settled(
     sum: &[f64],
 ) -> bool {
     unsafe {
-        let lf = &*p.leaves.add(i);
-        let mb = *lf.tail_mb.add(s);
+        let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[i];
+        let mb = opt_slice(lf.tail_mb, s + 1)[s];
         if mb == 0 {
             return true;
         }
@@ -327,7 +333,8 @@ pub(super) unsafe fn widen_seg(
     sum: &[f64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let lf = &mut *p.leaves.add(i);
+        let lf: &mut CEvalLeaf =
+            &mut *(&raw mut opt_slice_mut(p.leaves, p.nleaves.max(0) as usize)[i]);
         let own = if lf.scoring {
             f64::from(leaf_ub_max(p, lf, s))
         } else {
@@ -363,7 +370,8 @@ pub(super) unsafe fn widen_seg(
         };
         leaf_release(lf, s);
         let mut left_out = 0u8;
-        let dirty = ((*(*p.seg.add(s))).entry.flags & SIFT_SEG_DIRTY) != 0;
+        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s];
+        let dirty = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         let did_direct = direct
             && theta > f32::NEG_INFINITY
             && !expand_bounded_rs(p, lf, s, dirty, WIDE_MAX_MAX, bound, Some(&mut left_out))?;
@@ -374,12 +382,12 @@ pub(super) unsafe fn widen_seg(
             union_seg(p, lf, s, bound, &raw mut left_out)?;
             eval_tail_stat(TAIL_STAT_UNIONED);
         }
-        let nt = *lf.nterms.add(s) as usize;
-        let ts = *lf.terms.add(s);
-        for j in 0..nt {
-            (*ts.add(j)).w = lf.wide_w;
+        let nt = opt_slice(lf.nterms, s + 1)[s] as usize;
+        let ts = opt_slice_mut(opt_slice(lf.terms, s + 1)[s], nt);
+        for t in ts {
+            t.w = lf.wide_w;
         }
-        *lf.tail_mb.add(s) = left_out;
+        opt_slice_mut(lf.tail_mb, s + 1)[s] = left_out;
         if left_out > 0 {
             eval_tail_stat(TAIL_STAT_TRIMMED);
         }

@@ -57,6 +57,7 @@ unsafe fn ef_slice(
         let mask = (1u64 << l) - 1;
         let omask = (1u64 << ob) - 1;
         let nw = (b.end.offset_from(b.highs) as usize).div_ceil(8);
+        let out_sl = opt_slice_mut(out, m as usize);
         let mut n = 0u32;
         let start_wi = (pos / 64) as usize;
         for wi in start_wi..nw {
@@ -72,7 +73,7 @@ unsafe fn ef_slice(
                 let lp = u64::from(k) * u64::from(l);
                 let lo = (ld_upto8(b.lows.add((lp >> 3) as usize), b.highs) >> (lp & 7)) & mask;
                 let x = b.x0 + (((bit - u64::from(k)) << l) | lo);
-                *out.add(n as usize) = sift_tid((x >> ob) as u32, ((x & omask) + 1) as u32);
+                out_sl[n as usize] = sift_tid((x >> ob) as u32, ((x & omask) + 1) as u32);
                 *next = bit + 1;
                 w &= w - 1;
                 k += 1;
@@ -134,7 +135,7 @@ fn ls_at(
 ) -> Result<u64, *const c_char> {
     unsafe {
         if !ls.t.is_null() {
-            return Ok(*ls.t.add(*i as usize));
+            return Ok(opt_slice(ls.t, ls.n as usize)[*i as usize]);
         }
         while *i >= ls.bi + ls.bn {
             let mut start = ls.bi + ls.bn;
@@ -186,15 +187,17 @@ pub unsafe fn sift_rs_ls_seek(
     err_out: &mut *const c_char,
 ) -> *const SiftGrp {
     unsafe {
+        let c = &mut *c;
         set_err(err_out, ptr::null());
-        if (*c).state == 2 {
+        if c.state == 2 {
             return ptr::null();
         }
-        if (*c).state == 1 && (*c).g.gid >= target {
-            return &(*c).g;
+        if c.state == 1 && c.g.gid >= target {
+            return &c.g;
         }
-        let no_tf = (*c).tf.is_null();
-        let ls = &mut (*c).u.ls;
+        let no_tf = c.tf.is_null();
+        let buf = c.buf;
+        let ls = &mut c.u.ls;
         let (mut i, n) = (ls.i, ls.n);
         if !ls.t.is_null() {
             i = gallop_tid(ls.t, n, i, target);
@@ -221,23 +224,23 @@ pub unsafe fn sift_rs_ls_seek(
             i += 1;
         }
         if i >= n {
-            return cur_ended(&mut *c);
+            return cur_ended(c);
         }
         let base = i;
         let Some(first_tid) = next_tid_at(ls, &mut i) else {
             return ptr::null();
         };
         let gid = tid_gid(first_tid);
-        let mut b = GroupBuilder::new(ls.w, (*c).buf);
+        let mut b = GroupBuilder::new(ls.w, buf);
         loop {
             let is_raw = !ls.t.is_null();
-            let (t_ptr, o, end) = if is_raw {
-                (ls.t, 0u32, n)
+            let (t_sl, o, end) = if is_raw {
+                (opt_slice(ls.t, n as usize), 0u32, n)
             } else {
-                (ls.blk.as_ptr(), ls.bi, ls.bi + ls.bn)
+                (&ls.blk[..ls.bn as usize], ls.bi, ls.bi + ls.bn)
             };
             for idx in i..end {
-                let x = *t_ptr.add((idx - o) as usize);
+                let x = t_sl[(idx - o) as usize];
                 if tid_gid(x) != gid {
                     break;
                 }
@@ -261,42 +264,43 @@ pub unsafe fn sift_rs_ls_seek(
         }
         b.flush();
         ls.i = i;
-        cur_found(c, gid, b.w, b.pages, (*c).buf, base, i - base)
+        cur_found(c, gid, b.w, b.pages, buf, base, i - base)
     }
 }
 pub unsafe fn sift_rs_cur_gids(c: *mut SiftCur, out: *mut u32, err_out: &mut *const c_char) -> u32 {
     unsafe {
+        let c = &mut *c;
         set_err(err_out, ptr::null());
-        let (mut ng, n) = (0u32, (*c).u.ls.n);
+        let (mut ng, n) = (0u32, c.u.ls.n);
         let mut last = u32::MAX;
         let mut blk = [0u64; SIFT_LIST_BLOCK];
-        let t = (*c).u.ls.t;
+        let t = c.u.ls.t;
+        let t_sl = if t.is_null() {
+            &[]
+        } else {
+            opt_slice(t, n as usize)
+        };
+        let no_tf = c.tf.is_null();
+        let ls = &mut c.u.ls;
         for i in (0..n).step_by(SIFT_LIST_BLOCK) {
             let cnt = blk_cnt(n, i);
-            let src = if t.is_null() {
-                let Some(b) = read_ef_blk(
-                    (*c).u.ls.p,
-                    (*c).u.ls.end,
-                    (*c).u.ls.lim,
-                    (*c).u.ls.prev,
-                    cnt,
-                    (*c).tf.is_null(),
-                    err_out,
-                ) else {
+            let src: &[u64] = if t.is_null() {
+                let Some(b) = read_ef_blk(ls.p, ls.end, ls.lim, ls.prev, cnt, no_tf, err_out)
+                else {
                     return 0;
                 };
-                (*c).u.ls.p = b.end;
-                (*c).u.ls.prev = b.x0 + b.u - 1;
-                if let Err(msg) = ef_decode(&b, (*c).u.ls.ob, blk.as_mut_ptr()) {
+                ls.p = b.end;
+                ls.prev = b.x0 + b.u - 1;
+                if let Err(msg) = ef_decode(&b, ls.ob, blk.as_mut_ptr()) {
                     set_err(err_out, msg);
                     return 0;
                 }
-                blk.as_ptr()
+                &blk[..cnt as usize]
             } else {
-                t.add(i as usize)
+                &t_sl[i as usize..(i + cnt) as usize]
             };
-            for k in 0..cnt as usize {
-                let gid = tid_gid(*src.add(k));
+            for &x in src {
+                let gid = tid_gid(x);
                 if gid != last {
                     *out.add(ng as usize) = gid;
                     ng += 1;
@@ -341,23 +345,25 @@ pub unsafe fn sift_rs_cur_gid_span(
     err_out: &mut *const c_char,
 ) {
     unsafe {
+        let c = &*c;
         set_err(err_out, ptr::null());
-        let n = (*c).u.ls.n;
-        if !(*c).u.ls.t.is_null() {
-            *lo = tid_gid(*(*c).u.ls.t);
-            *hi = tid_gid(*(*c).u.ls.t.add((n - 1) as usize));
+        let n = c.u.ls.n;
+        if !c.u.ls.t.is_null() {
+            let ts = opt_slice(c.u.ls.t, n as usize);
+            *lo = tid_gid(ts[0]);
+            *hi = tid_gid(ts[(n - 1) as usize]);
             return;
         }
-        let (mut p, mut prev) = ((*c).u.ls.p, (*c).u.ls.prev);
+        let (mut p, mut prev) = (c.u.ls.p, c.u.ls.prev);
         let mut first = 0u64;
         for i in (0..n).step_by(SIFT_LIST_BLOCK) {
             let Some(b) = read_ef_blk(
                 p,
-                (*c).u.ls.end,
-                (*c).u.ls.lim,
+                c.u.ls.end,
+                c.u.ls.lim,
                 prev,
                 blk_cnt(n, i),
-                (*c).tf.is_null(),
+                c.tf.is_null(),
                 err_out,
             ) else {
                 return;
@@ -368,8 +374,8 @@ pub unsafe fn sift_rs_cur_gid_span(
             p = b.end;
             prev = b.x0 + b.u - 1;
         }
-        *lo = ((first >> (*c).u.ls.ob) >> SIFT_GROUP_SHIFT) as u32;
-        *hi = ((prev >> (*c).u.ls.ob) >> SIFT_GROUP_SHIFT) as u32;
+        *lo = ((first >> c.u.ls.ob) >> SIFT_GROUP_SHIFT) as u32;
+        *hi = ((prev >> c.u.ls.ob) >> SIFT_GROUP_SHIFT) as u32;
     }
 }
 pub unsafe fn sift_rs_cur_grouped_init(
@@ -382,12 +388,14 @@ pub unsafe fn sift_rs_cur_grouped_init(
     err_out: &mut *const c_char,
 ) {
     unsafe {
+        let c = &mut *c;
         set_err(err_out, ptr::null());
-        let b0 = *blob;
+        let blob_sl = opt_slice(blob, len);
+        let b0 = blob_sl[0];
         let wtf = ((b0 >> 4) & SIFT_F_TF) != 0;
         let p64 = ((b0 >> 4) & SIFT_F_POFF64) != 0;
-        let n = u64::from(ld32(blob.add(4)));
-        let ng = u64::from(ld32(blob.add(8)));
+        let n = u64::from(ld32(blob_sl[4..].as_ptr()));
+        let ng = u64::from(ld32(blob_sl[8..].as_ptr()));
         let tables = sift_bm25::bitmap::grouped_table_bytes(ng as u32, p64) as u64;
         if ng > n {
             set_err(err_out, c"GROUPED group count is out of range".as_ptr());
@@ -398,55 +406,54 @@ pub unsafe fn sift_rs_cur_grouped_init(
             return;
         }
         cur_zero_head(c, gr_seek_fn, buf);
-        (*c).group_read = read;
-        (*c).cur_kind = 1;
-        (*c).u.gr.ng = ng as u32;
-        (*c).u.gr.total = n as u32;
-        (*c).u.gr.plen = 0;
-        (*c).u.gr.locate = None;
-        (*c).u.gr.i = 0;
-        (*c).u.gr.first = 0;
-        (*c).u.gr.poff_is_64 = u8::from(p64);
-        let key_ptr = blob.add(12).cast::<u32>();
-        (*c).u.gr.key = key_ptr;
+        c.group_read = read;
+        c.cur_kind = 1;
+        c.u.gr.ng = ng as u32;
+        c.u.gr.total = n as u32;
+        c.u.gr.plen = 0;
+        c.u.gr.locate = None;
+        c.u.gr.i = 0;
+        c.u.gr.first = 0;
+        c.u.gr.poff_is_64 = u8::from(p64);
+        let key_ptr = blob_sl[12..].as_ptr().cast::<u32>();
+        c.u.gr.key = key_ptr;
         if p64 {
             let base_ptr = key_ptr.add(ng as usize);
-            (*c).u.gr.base = base_ptr;
-            (*c).u.gr.poff64 = base_ptr.add(ng as usize + 1).cast::<u8>();
-            (*c).u.gr.poff = ptr::null();
+            c.u.gr.base = base_ptr;
+            c.u.gr.poff64 = base_ptr.add(ng as usize + 1).cast::<u8>();
+            c.u.gr.poff = ptr::null();
         } else {
             let poff_ptr = key_ptr.add(ng as usize);
-            (*c).u.gr.poff = poff_ptr;
-            (*c).u.gr.base = poff_ptr.add(ng as usize + 1);
-            (*c).u.gr.poff64 = ptr::null();
+            c.u.gr.poff = poff_ptr;
+            c.u.gr.base = poff_ptr.add(ng as usize + 1);
+            c.u.gr.poff64 = ptr::null();
         }
-        (*c).u.gr.payload = if read.is_some() {
+        c.u.gr.payload = if read.is_some() {
             ptr::null()
         } else {
-            blob.add(tables as usize)
+            blob_sl[tables as usize..].as_ptr()
         };
-        let plen = gr_poff(&*c, ng as u32);
+        let plen = gr_poff(c, ng as u32);
         if plen > (len as u64) - tables
             || (wtf && (len as u64) - tables - plen < 9 * ng + n.div_ceil(2))
         {
             set_err(err_out, c"GROUPED payload overruns the blob".as_ptr());
             return;
         }
-        if gr_poff(&*c, 0) != 0
-            || *(*c).u.gr.base != 0
-            || u64::from(*(*c).u.gr.base.add(ng as usize)) != n
-        {
+        let bases = opt_slice(c.u.gr.base, ng as usize + 1);
+        if gr_poff(c, 0) != 0 || bases[0] != 0 || u64::from(bases[ng as usize]) != n {
             set_err(
                 err_out,
                 c"GROUPED offsets do not start at zero and end at the count".as_ptr(),
             );
             return;
         }
-        (*c).u.gr.plen = plen;
+        c.u.gr.plen = plen;
         if wtf {
-            (*c).ub = (*c).u.gr.payload.add(plen as usize);
-            (*c).blk = (*c).ub.add(ng as usize);
-            (*c).tf = (*c).blk.add(8 * ng as usize);
+            let tail = &blob_sl[(tables + plen) as usize..];
+            c.ub = tail.as_ptr();
+            c.blk = tail[ng as usize..].as_ptr();
+            c.tf = tail[9 * ng as usize..].as_ptr();
         }
     }
 }
@@ -465,12 +472,13 @@ pub unsafe fn sift_rs_cur_blob_init(
             set_err(err_out, c"blob header is invalid".as_ptr());
             return;
         }
-        let b0 = *blob;
+        let blob_sl = opt_slice(blob, len);
+        let b0 = blob_sl[0];
         if ((b0 >> 4) & !(SIFT_F_TF | SIFT_F_POFF64)) != 0 {
             set_err(err_out, c"blob header is invalid".as_ptr());
             return;
         }
-        let end = blob.add(len);
+        let end = blob_sl.as_ptr_range().end;
         let wtf = ((b0 >> 4) & SIFT_F_TF) != 0;
         let kind = sift_blob_kind(blob);
         if kind == SIFT_LIST {
@@ -478,12 +486,12 @@ pub unsafe fn sift_rs_cur_blob_init(
                 set_err(err_out, c"blob header is invalid".as_ptr());
                 return;
             }
-            let ob = u32::from(*blob.add(1));
+            let ob = u32::from(blob_sl[1]);
             if ob > SIFT_LIST_OB_MAX {
                 set_err(err_out, c"LIST offset bits out of range".as_ptr());
                 return;
             }
-            let Some((nn, mut p)) = get_varint_n(blob.add(2), end) else {
+            let Some((nn, mut p)) = get_varint_n(blob_sl[2..].as_ptr(), end) else {
                 set_err(err_out, c"LIST header overruns the blob".as_ptr());
                 return;
             };
@@ -491,30 +499,31 @@ pub unsafe fn sift_rs_cur_blob_init(
                 set_err(err_out, c"LIST header overruns the blob".as_ptr());
                 return;
             }
+            let c = &mut *c;
             let n = nn as u32;
             cur_zero_head(c, ls_seek_fn, buf);
-            (*c).u.ls.t = ptr::null();
-            (*c).u.ls.n = n;
-            (*c).u.ls.i = 0;
-            (*c).u.ls.bi = 0;
-            (*c).u.ls.bn = 0;
-            (*c).u.ls.ck = 0;
-            (*c).u.ls.cb.cnt = 0;
+            c.u.ls.t = ptr::null();
+            c.u.ls.n = n;
+            c.u.ls.i = 0;
+            c.u.ls.bi = 0;
+            c.u.ls.bn = 0;
+            c.u.ls.ck = 0;
+            c.u.ls.cb.cnt = 0;
             if wtf {
-                (*c).ub1 = u32::from(*p);
+                c.ub1 = u32::from(*p);
                 p = p.add(1);
             }
-            (*c).u.ls.p = p;
-            (*c).u.ls.end = end;
-            (*c).u.ls.lim = 1u64 << (32 + ob);
-            (*c).u.ls.ob = ob;
-            (*c).u.ls.w = sift_w_for(1u32 << ob);
-            (*c).u.ls.prev = 0;
+            c.u.ls.p = p;
+            c.u.ls.end = end;
+            c.u.ls.lim = 1u64 << (32 + ob);
+            c.u.ls.ob = ob;
+            c.u.ls.w = sift_w_for(1u32 << ob);
+            c.u.ls.prev = 0;
             if wtf {
                 let mut prev = 0u64;
                 for i in (0..n).step_by(SIFT_LIST_BLOCK) {
                     let Some(b) =
-                        read_ef_blk(p, end, (*c).u.ls.lim, prev, blk_cnt(n, i), true, err_out)
+                        read_ef_blk(p, end, c.u.ls.lim, prev, blk_cnt(n, i), true, err_out)
                     else {
                         return;
                     };
@@ -525,7 +534,7 @@ pub unsafe fn sift_rs_cur_blob_init(
                     set_err(err_out, c"LIST tf stream overruns the blob".as_ptr());
                     return;
                 }
-                (*c).tf = p;
+                c.tf = p;
             }
             return;
         }
@@ -542,16 +551,16 @@ pub unsafe fn sift_rs_cur_blob_init(
 }
 #[inline]
 unsafe fn cur_zero_head(
-    c: *mut SiftCur,
+    c: &mut SiftCur,
     seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     buf: *mut u8,
 ) {
     unsafe {
         let head_len = core::mem::offset_of!(SiftCur, u);
-        sift_pg_base::guard::opt_slice_mut(c.cast::<u8>(), head_len).fill(0);
-        (*c).seek = seek_fn;
-        (*c).buf = buf;
-        (*c).ub1 = 255;
+        opt_slice_mut((c as *mut SiftCur).cast::<u8>(), head_len).fill(0);
+        c.seek = seek_fn;
+        c.buf = buf;
+        c.ub1 = 255;
     }
 }
 pub unsafe fn sift_rs_cur_tids_init(
@@ -563,21 +572,22 @@ pub unsafe fn sift_rs_cur_tids_init(
 ) {
     let mut maxoff = 1u32;
     unsafe {
-        for i in 0..n as usize {
-            let off = tid_off(*t.add(i));
+        for &tid in opt_slice(t, n as usize) {
+            let off = tid_off(tid);
             if off > maxoff {
                 maxoff = off;
             }
         }
+        let c = &mut *c;
         cur_zero_head(c, ls_seek_fn, buf);
-        (*c).u.ls.t = t;
-        (*c).u.ls.n = n;
-        (*c).u.ls.i = 0;
-        (*c).u.ls.bi = 0;
-        (*c).u.ls.bn = 0;
-        (*c).u.ls.ck = 0;
-        (*c).u.ls.cb.cnt = 0;
-        (*c).u.ls.w = sift_w_for(maxoff);
+        c.u.ls.t = t;
+        c.u.ls.n = n;
+        c.u.ls.i = 0;
+        c.u.ls.bi = 0;
+        c.u.ls.bn = 0;
+        c.u.ls.ck = 0;
+        c.u.ls.cb.cnt = 0;
+        c.u.ls.w = sift_w_for(maxoff);
     }
 }
 pub fn sift_rs_sort_and_kids(kid: &mut [*mut SiftCur], est: &mut [u64], k: c_int) {
@@ -626,13 +636,15 @@ pub unsafe fn sift_rs_or_heap_build(
 ) -> c_int {
     let mut n = 0usize;
     unsafe {
-        for &c in opt_slice(kid, k.max(0) as usize) {
-            if (*c).state != 2 {
-                hp.add(n).write(c);
+        let ku = k.max(0) as usize;
+        let hp_sl = opt_slice_mut(hp, ku);
+        for &c in opt_slice(kid, ku) {
+            if (&*c).state != 2 {
+                hp_sl[n] = c;
                 n += 1;
             }
         }
-        let heap = opt_slice_mut(hp, n);
+        let heap = &mut hp_sl[..n];
         for idx in (0..n / 2).rev() {
             sift_down(heap, idx);
         }
@@ -641,46 +653,51 @@ pub unsafe fn sift_rs_or_heap_build(
 }
 pub unsafe fn sift_rs_or_merge_at(c: *mut SiftCur, mg: u32, hlen: c_int) {
     unsafe {
-        let kid = (*c).u.op.hp;
+        let c = &mut *c;
         let hlen_u = hlen.max(0) as usize;
+        let kids = opt_slice(c.u.op.hp, hlen_u);
         let mut acc: *const SiftGrp = ptr::null();
         let mut nb = 0usize;
         let mut stk = [0usize; 40];
         let (mut nstk, mut i) = (0usize, 0usize);
         let or2 = active_kernels().or2;
         loop {
-            if i < hlen_u && (**kid.add(i)).state == 1 && (**kid.add(i)).g.gid == mg {
-                let k = *kid.add(i);
-                if acc.is_null() {
-                    acc = &(*k).g;
-                } else {
-                    let dst = (*c).buf.add((nb & 1) * super::SIFT_GRP_BYTES);
-                    nb += 1;
-                    or2(acc, &(*k).g, &mut (*c).g, dst);
-                    acc = &(*c).g;
+            if i < hlen_u {
+                let k = &*kids[i];
+                if k.state == 1 && k.g.gid == mg {
+                    if acc.is_null() {
+                        acc = &k.g;
+                    } else {
+                        let dst = c.buf.add((nb & 1) * super::SIFT_GRP_BYTES);
+                        nb += 1;
+                        or2(acc, &k.g, &mut c.g, dst);
+                        acc = &c.g;
+                    }
+                    if 2 * i + 2 < hlen_u {
+                        stk[nstk] = 2 * i + 2;
+                        nstk += 1;
+                    }
+                    i = 2 * i + 1;
+                    continue;
                 }
-                if 2 * i + 2 < hlen_u {
-                    stk[nstk] = 2 * i + 2;
-                    nstk += 1;
-                }
-                i = 2 * i + 1;
-            } else if nstk != 0 {
+            }
+            if nstk != 0 {
                 nstk -= 1;
                 i = stk[nstk];
             } else {
                 break;
             }
         }
-        if !acc.is_null() && !ptr::eq(acc, &(*c).g) {
-            (*c).g = *acc;
+        if !acc.is_null() && !ptr::eq(acc, &c.g) {
+            c.g = *acc;
         }
-        (*c).state = 1;
+        c.state = 1;
     }
 }
 pub unsafe fn sift_rs_gr_peek_off(cr: &SiftCur, off_out: &mut u64) -> c_int {
     unsafe {
         let i = cr.u.gr.pi - cr.u.gr.first;
-        let key = *cr.u.gr.key.add(i as usize);
+        let key = opt_slice(cr.u.gr.key, (i + 1) as usize)[i as usize];
         let lo = gr_poff(cr, i);
         let hi = gr_poff(cr, i + 1);
         let skip = if (key & 0xff) >= PACKED_TYPE {

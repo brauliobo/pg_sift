@@ -5,6 +5,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::shm::bm25_eval_par::{
     sift_rs_par_cas_claim, sift_rs_par_estimate, sift_rs_par_morsel_size, sift_rs_par_next_range,
     sift_rs_par_next_task, sift_rs_par_next_units, sift_rs_par_units_claimed,
@@ -70,7 +71,7 @@ pub unsafe extern "C" fn sift_par_reinit(
     nsb: u32,
 ) {
     unsafe {
-        par_reinit_free(sh.cast(), area.cast());
+        par_reinit_free(sh.cast(), area);
         sift_par_init(sh, nworkers, nsb);
     }
 }
@@ -80,7 +81,7 @@ pub unsafe extern "C" fn sift_par_set_bind(
     data: *const u8,
     len: usize,
 ) {
-    unwrap_or_raise(unsafe { par_set_bind_try(sh.cast(), area.cast(), data.cast(), len) });
+    unwrap_or_raise(unsafe { par_set_bind_try(sh.cast(), area, data, len) });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize) -> *const c_void {
@@ -89,7 +90,7 @@ pub unsafe extern "C" fn sift_par_get_bind(par: *const CSiftPar, len: *mut usize
 pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
     unsafe {
         let slot = par_attach_raw(par);
-        if slot >= par_nslots((*par).sh.cast()) {
+        if slot >= par_nslots((&*par).sh.cast()) {
             raise_sift_err(SiftError::invariant(
                 "sift: more parallel participants than planned",
             ));
@@ -98,15 +99,15 @@ pub unsafe extern "C" fn sift_par_attach(par: *mut CSiftPar) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_par_next_range(arg: *mut c_void, lo: *mut u32, hi: *mut u32) -> bool {
-    let par = arg.cast::<CSiftPar>();
     let (mut next_ptr, mut morsel, mut nsb) = (ptr::null(), 0u32, 0u32);
     unsafe {
-        par_range_ptrs((*par).sh.cast(), &mut next_ptr, &mut morsel, &mut nsb);
+        let par = &*arg.cast::<CSiftPar>();
+        par_range_ptrs(par.sh.cast(), &mut next_ptr, &mut morsel, &mut nsb);
         sift_rs_par_next_range(next_ptr.cast(), morsel, nsb, lo, hi)
     }
 }
 pub unsafe fn sift_par_units_claim(par: *mut CSiftPar) -> bool {
-    unsafe { sift_rs_par_cas_claim(par_atomic_ptr((*par).sh, 1).cast()) }
+    unsafe { sift_rs_par_cas_claim(par_atomic_ptr((&*par).sh, 1).cast()) }
 }
 pub unsafe extern "C" fn sift_par_next_units(
     par: *mut CSiftPar,
@@ -115,10 +116,11 @@ pub unsafe extern "C" fn sift_par_next_units(
     hi: *mut i64,
 ) -> bool {
     unsafe {
-        (*par).slot != LATE
+        let par = &*par;
+        par.slot != LATE
             && sift_rs_par_next_units(
-                par_atomic_ptr((*par).sh, 0).cast(),
-                par_nplanned((*par).sh.cast()),
+                par_atomic_ptr(par.sh, 0).cast(),
+                par_nplanned(par.sh.cast()),
                 nunit,
                 lo,
                 hi,
@@ -127,29 +129,31 @@ pub unsafe extern "C" fn sift_par_next_units(
 }
 pub unsafe fn sift_par_next_task(par: *mut CSiftPar, ntasks: i64, task: *mut i64) -> bool {
     unsafe {
-        (*par).slot != LATE
-            && sift_rs_par_next_task(par_atomic_ptr((*par).sh, 0).cast(), ntasks, task)
+        let par = &*par;
+        par.slot != LATE && sift_rs_par_next_task(par_atomic_ptr(par.sh, 0).cast(), ntasks, task)
     }
 }
 pub unsafe fn sift_par_units_claimed(par: *const CSiftPar, nunit: i64) -> i64 {
     unsafe {
+        let par = &*par;
         sift_rs_par_units_claimed(
-            par_atomic_ptr((*par).sh, 0).cast(),
-            par_nplanned((*par).sh.cast()),
+            par_atomic_ptr(par.sh, 0).cast(),
+            par_nplanned(par.sh.cast()),
             nunit,
         )
     }
 }
 pub unsafe fn sift_par_filter_claim(par: *mut CSiftPar) -> bool {
-    unsafe { sift_rs_par_cas_claim(par_atomic_ptr((*par).sh, 2).cast()) }
+    unsafe { sift_rs_par_cas_claim(par_atomic_ptr((&*par).sh, 2).cast()) }
 }
 pub unsafe fn sift_par_theta(par: *const CSiftPar) -> f32 {
-    unsafe { par_theta_load((*par).sh) }
+    unsafe { par_theta_load((&*par).sh) }
 }
 pub unsafe fn sift_par_raise_theta(par: *mut CSiftPar, theta: f32) {
     unsafe {
-        if theta > par_theta_load((*par).sh) {
-            par_theta_raise((*par).sh, theta);
+        let sh = (&*par).sh;
+        if theta > par_theta_load(sh) {
+            par_theta_raise(sh, theta);
         }
     }
 }
@@ -169,36 +173,35 @@ pub unsafe fn sift_par_units_attach(par: *mut CSiftPar, nunit: *mut i64) -> *mut
 }
 pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter) {
     unsafe {
-        let sbbytes = ((*f).nsb as usize) * size_of::<CSiftFilterSB>();
-        let rowbytes = ((*f).nrow as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
+        let f = &*f;
+        let sbbytes = (f.nsb as usize) * size_of::<CSiftFilterSB>();
+        let rowbytes = (f.nrow as usize) * size_of::<[u64; SIFT_OFFMASK_WORDS]>();
         let hdr = ParFilterHdr {
-            nsb: (*f).nsb,
-            nrow: (*f).nrow,
-            exact_pages: (*f).exact_pages,
-            lossy_pages: (*f).lossy_pages,
-            tuples: (*f).tuples,
+            nsb: f.nsb,
+            nrow: f.nrow,
+            exact_pages: f.exact_pages,
+            lossy_pages: f.lossy_pages,
+            tuples: f.tuples,
         };
-        let (dp, dst_raw) = unwrap_or_raise(par_dsa_alloc_try(
-            (*par).area.cast(),
-            size_of::<ParFilterHdr>() + sbbytes + rowbytes,
-        ));
-        let dst = dst_raw.cast::<u8>();
+        let total = size_of::<ParFilterHdr>() + sbbytes + rowbytes;
+        let (dp, dst_raw) = unwrap_or_raise(par_dsa_alloc_try((&*par).area, total));
+        let dst_sl = opt_slice_mut(dst_raw.cast::<u8>(), total);
         sift_pg_base::guard::copy_opt(
             (&raw const hdr).cast::<u8>(),
-            dst,
+            dst_sl.as_mut_ptr(),
             size_of::<ParFilterHdr>(),
         );
         if sbbytes > 0 {
             sift_pg_base::guard::copy_opt(
-                (*f).sb.cast::<u8>(),
-                dst.add(size_of::<ParFilterHdr>()),
+                f.sb.cast::<u8>(),
+                dst_sl[size_of::<ParFilterHdr>()..].as_mut_ptr(),
                 sbbytes,
             );
         }
         if rowbytes > 0 {
             sift_pg_base::guard::copy_opt(
-                (*f).row.cast::<u8>(),
-                dst.add(size_of::<ParFilterHdr>() + sbbytes),
+                f.row.cast::<u8>(),
+                dst_sl[size_of::<ParFilterHdr>() + sbbytes..].as_mut_ptr(),
                 rowbytes,
             );
         }
@@ -210,43 +213,45 @@ pub unsafe fn sift_par_filter_attach(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut CSiftFilter {
     unsafe {
-        let f = unwrap_or_raise(pg_alloc_res::<CSiftFilter>(
+        let f_ptr = unwrap_or_raise(pg_alloc_res::<CSiftFilter>(
             mcxt,
             size_of::<CSiftFilter>(),
             true,
             false,
         ));
-        let hdr = par_filter_wait_raw(par).cast::<ParFilterHdr>();
-        let sb_ptr = hdr.add(1).cast::<CSiftFilterSB>().cast_mut();
-        (*f).sb = sb_ptr;
-        (*f).nsb = (*hdr).nsb;
-        (*f).capsb = (*hdr).nsb;
-        (*f).row = sb_ptr
-            .add((*hdr).nsb as usize)
+        let f = &mut *f_ptr;
+        let hdr_ptr = par_filter_wait_raw(par).cast::<ParFilterHdr>();
+        let hdr = &*hdr_ptr;
+        let sb_ptr = hdr_ptr.add(1).cast::<CSiftFilterSB>().cast_mut();
+        f.sb = sb_ptr;
+        f.nsb = hdr.nsb;
+        f.capsb = hdr.nsb;
+        f.row = sb_ptr
+            .add(hdr.nsb as usize)
             .cast::<[u64; SIFT_OFFMASK_WORDS]>();
-        (*f).nrow = (*hdr).nrow;
-        (*f).caprow = (*hdr).nrow;
-        (*f).exact_pages = (*hdr).exact_pages;
-        (*f).lossy_pages = (*hdr).lossy_pages;
-        (*f).tuples = (*hdr).tuples;
-        f
+        f.nrow = hdr.nrow;
+        f.caprow = hdr.nrow;
+        f.exact_pages = hdr.exact_pages;
+        f.lossy_pages = hdr.lossy_pages;
+        f.tuples = hdr.tuples;
+        f_ptr
     }
 }
 pub unsafe extern "C" fn sift_par_publish(par: *mut CSiftPar, hits: *const CSiftParHit, n: i64) {
     unsafe {
-        if (*par).slot != LATE {
+        if (&*par).slot != LATE {
             unwrap_or_raise(par_slot_publish_try(par, hits, n));
         }
     }
 }
 pub unsafe extern "C" fn sift_par_finish(par: *mut CSiftPar) -> bool {
-    unsafe { (*par).slot != LATE && par_finish_raw(par, false) }
+    unsafe { (&*par).slot != LATE && par_finish_raw(par, false) }
 }
 pub(crate) unsafe fn par_collect_res(
     par: *mut CSiftPar,
 ) -> Result<(i64, *mut CSiftParHit), SiftError> {
     unsafe {
-        let natt = par_nattached((*par).sh);
+        let natt = par_nattached((&*par).sh);
         let mut total = 0i64;
         for i in 0..natt {
             let mut nh = 0i64;
@@ -260,13 +265,18 @@ pub(crate) unsafe fn par_collect_res(
             false,
             true,
         )?;
+        let all_sl = opt_slice_mut(all, total.max(0) as usize);
         let mut off = 0i64;
         for i in 0..natt {
             let mut nh = 0i64;
             let (mut strm, mut addr) = (false, ptr::null());
             par_slot_info(par, i, &mut nh, &mut strm, &mut addr);
             if nh > 0 {
-                sift_pg_base::guard::copy_opt(addr, all.add(off as usize), nh.max(0) as usize);
+                sift_pg_base::guard::copy_opt(
+                    addr,
+                    all_sl[off as usize..].as_mut_ptr(),
+                    nh.max(0) as usize,
+                );
                 off += nh;
             }
         }
@@ -284,14 +294,17 @@ pub(crate) unsafe fn par_stream_finish_res(
     arg: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if (*par).slot == LATE {
+        let (sh, slot) = {
+            let p = &*par;
+            (p.sh, p.slot)
+        };
+        if slot == LATE {
             return Ok(false);
         }
         if par_finish_raw(par, true) {
             return Ok(true);
         }
         let buf = par_stream_alloc_slot_try(par, SIFT_PAR_STREAM_CHUNK * size_of::<CSiftParHit>())?;
-        let (sh, slot) = ((*par).sh, (*par).slot);
         loop {
             if par_stream_is_done(sh) {
                 par_stream_mark_eof(sh, slot);
@@ -314,7 +327,7 @@ pub(crate) unsafe fn par_stream_finish_res(
 }
 pub unsafe fn sift_par_needs_stream(par: *const CSiftPar, max_hits: i64) -> bool {
     unsafe {
-        let natt = par_nattached((*par).sh);
+        let natt = par_nattached((&*par).sh);
         let mut total = 0i64;
         for i in 0..natt {
             let mut nh = 0i64;
@@ -334,6 +347,12 @@ struct ParMergeSrc {
     buf: *const CSiftParHit,
     pos: i64,
     n: i64,
+}
+impl ParMergeSrc {
+    #[inline]
+    fn cur(&self) -> &CSiftParHit {
+        unsafe { &opt_slice(self.buf, self.n.max(0) as usize)[self.pos as usize] }
+    }
 }
 unsafe fn par_src_refill(
     par: *mut CSiftPar,
@@ -356,50 +375,36 @@ unsafe fn par_src_refill(
         if src.kind == 2 {
             return Ok(false);
         }
-        {
-            if src.n > 0 {
-                par_stream_consume_chunk((*par).sh, src.slot);
-                src.n = 0;
-            }
-            let (mut buf, mut n) = (ptr::null(), 0i64);
-            if !par_stream_wait_ready(par, src.slot, &mut buf, &mut n) {
-                return Ok(false);
-            }
-            src.buf = buf;
-            src.n = n;
-            src.pos = 0;
-            Ok(n > 0)
+        if src.n > 0 {
+            par_stream_consume_chunk((&*par).sh, src.slot);
+            src.n = 0;
         }
+        let (mut buf, mut n) = (ptr::null(), 0i64);
+        if !par_stream_wait_ready(par, src.slot, &mut buf, &mut n) {
+            return Ok(false);
+        }
+        src.buf = buf;
+        src.n = n;
+        src.pos = 0;
+        Ok(n > 0)
     }
 }
 fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
-    unsafe {
-        let n = heap.len();
-        loop {
-            let l = 2 * i + 1;
-            if l >= n {
-                break;
-            }
-            let (r, mut best) = (l + 1, l);
-            if r < n {
-                let (hr, hl) = (
-                    &*srcs[heap[r]].buf.add(srcs[heap[r]].pos as usize),
-                    &*srcs[heap[l]].buf.add(srcs[heap[l]].pos as usize),
-                );
-                if par_hit_before(hr, hl) {
-                    best = r;
-                }
-            }
-            let (hb, hi) = (
-                &*srcs[heap[best]].buf.add(srcs[heap[best]].pos as usize),
-                &*srcs[heap[i]].buf.add(srcs[heap[i]].pos as usize),
-            );
-            if !par_hit_before(hb, hi) {
-                break;
-            }
-            heap.swap(i, best);
-            i = best;
+    let n = heap.len();
+    loop {
+        let l = 2 * i + 1;
+        if l >= n {
+            break;
         }
+        let (r, mut best) = (l + 1, l);
+        if r < n && par_hit_before(srcs[heap[r]].cur(), srcs[heap[l]].cur()) {
+            best = r;
+        }
+        if !par_hit_before(srcs[heap[best]].cur(), srcs[heap[i]].cur()) {
+            break;
+        }
+        heap.swap(i, best);
+        i = best;
     }
 }
 pub(crate) unsafe fn par_merge_stream_res(
@@ -410,7 +415,11 @@ pub(crate) unsafe fn par_merge_stream_res(
     emit_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let natt = par_nattached((*par).sh).max(0) as usize;
+        let (sh, par_slot) = {
+            let p = &*par;
+            (p.sh, p.slot)
+        };
+        let natt = par_nattached(sh).max(0) as usize;
         let self_buf = if self_next.is_some() {
             pg_alloc_res::<CSiftParHit>(
                 pg_mcxt_current(),
@@ -428,7 +437,7 @@ pub(crate) unsafe fn par_merge_stream_res(
             let mut nh = 0i64;
             let (mut strm, mut addr) = (false, ptr::null());
             par_slot_info(par, i as i32, &mut nh, &mut strm, &mut addr);
-            let mut src = if (i as i32) == (*par).slot && self_next.is_some() {
+            let mut src = if (i as i32) == par_slot && self_next.is_some() {
                 ParMergeSrc {
                     kind: 0,
                     slot: i as i32,
@@ -473,7 +482,7 @@ pub(crate) unsafe fn par_merge_stream_res(
             }
             while !heap.is_empty() {
                 let top = heap[0];
-                let h = *srcs[top].buf.add(srcs[top].pos as usize);
+                let h = *srcs[top].cur();
                 srcs[top].pos += 1;
                 let keep = match par_call_emit_try(emit, emit_arg, &h) {
                     Ok(k) => k,
@@ -501,7 +510,7 @@ pub(crate) unsafe fn par_merge_stream_res(
                 }
             }
         }
-        par_stream_set_done((*par).sh);
+        par_stream_set_done(sh);
         if !self_buf.is_null() {
             pg_pfree(self_buf);
         }

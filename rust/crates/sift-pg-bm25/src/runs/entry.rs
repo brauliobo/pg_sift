@@ -68,10 +68,11 @@ pub(crate) fn merge_writer_bytes(budget: usize) -> usize {
 }
 pub unsafe fn runs_run_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbytes: u64) {
     unsafe {
+        let run = &mut *run;
         sift_rs_runs_note_term(
-            &raw mut (*run).maxdf,
-            &raw mut (*run).maxblob,
-            &raw mut (*run).dict,
+            &raw mut run.maxdf,
+            &raw mut run.maxblob,
+            &raw mut run.dict,
             len,
             df,
             posbytes,
@@ -111,14 +112,15 @@ pub unsafe fn run_new(
 ) -> *mut CSiftRun {
     unsafe {
         let total = size_of::<CSiftRun>() + (nfields.max(0) as usize) * size_of::<u64>();
-        let run = unwrap_or_raise(pg_alloc_res::<CSiftRun>(mcxt, total, true, false));
-        (*run).nfields = nfields;
-        (*run).resident_limit = usize::MAX;
-        (*run).fileset = fileset;
-        (*run).arena = arena;
-        (*run).worker = worker;
-        (*run).id = id;
-        run
+        let run_ptr = unwrap_or_raise(pg_alloc_res::<CSiftRun>(mcxt, total, true, false));
+        let run = &mut *run_ptr;
+        run.nfields = nfields;
+        run.resident_limit = usize::MAX;
+        run.fileset = fileset;
+        run.arena = arena;
+        run.worker = worker;
+        run.id = id;
+        run_ptr
     }
 }
 pub unsafe fn run_new_home(
@@ -127,41 +129,37 @@ pub unsafe fn run_new_home(
     fields: c_int,
 ) -> *mut CSiftRun {
     unsafe {
-        let id = (*home).nfiles;
-        (*home).nfiles += 1;
-        let run = run_new(
-            mcxt,
-            (*home).fileset,
-            (*home).arena,
-            (*home).worker,
-            id,
-            fields,
-        );
-        if (*home).resident_budget != 0 {
-            let reserved = (*home)
+        let home = &mut *home;
+        let id = home.nfiles;
+        home.nfiles += 1;
+        let run_ptr = run_new(mcxt, home.fileset, home.arena, home.worker, id, fields);
+        if home.resident_budget != 0 {
+            let reserved = home
                 .resident_budget
-                .saturating_sub((*home).resident_used.min((*home).resident_budget));
-            (*run).resident_limit = reserved.max(
-                sift_pg_core::sys::runtime::spool::sift_spool_arena_free((*home).arena.cast()),
+                .saturating_sub(home.resident_used.min(home.resident_budget));
+            (&mut *run_ptr).resident_limit = reserved.max(
+                sift_pg_core::sys::runtime::spool::sift_spool_arena_free(home.arena.cast()),
             );
         }
-        run
+        run_ptr
     }
 }
 pub(crate) unsafe fn run_open_write_res(run: *mut CSiftRun) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let sp = if !(*run).fileset.is_null() {
-            let name = fmt_run_file_stack((*run).worker, (*run).id);
-            let sp = spool_shared_named((*run).arena, (*run).fileset, name.as_ptr().cast())?;
-            pg_spool_limit_resident(sp.cast(), (*run).resident_limit);
+        let run_ptr = run;
+        let run = &mut *run_ptr;
+        let sp = if !run.fileset.is_null() {
+            let name = fmt_run_file_stack(run.worker, run.id);
+            let sp = spool_shared_named(run.arena, run.fileset, name.as_ptr().cast())?;
+            pg_spool_limit_resident(sp.cast(), run.resident_limit);
             sp
         } else {
-            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(pg_chunk_mcxt(run.cast()));
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(pg_chunk_mcxt(run_ptr.cast()));
             let res = spool_budget(0);
             drop(_old_mcxt);
             res?
         };
-        (*run).spool = sp;
+        run.spool = sp;
         Ok(sp)
     }
 }
@@ -170,16 +168,12 @@ pub unsafe fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
 }
 pub(crate) unsafe fn run_open_read_res(run: *mut CSiftRun) -> Result<*mut c_void, SiftError> {
     unsafe {
-        if (*run).spool.is_null() {
-            let name = fmt_run_file_stack((*run).worker, (*run).id);
-            (*run).spool = spool_open(
-                (*run).arena,
-                (*run).fileset,
-                name.as_ptr().cast(),
-                (*run).storage,
-            )?;
+        let run = &mut *run;
+        if run.spool.is_null() {
+            let name = fmt_run_file_stack(run.worker, run.id);
+            run.spool = spool_open(run.arena, run.fileset, name.as_ptr().cast(), run.storage)?;
         }
-        Ok((*run).spool)
+        Ok(run.spool)
     }
 }
 fn run_close_local(run: &mut CSiftRun) {
@@ -195,8 +189,9 @@ fn run_close_local(run: &mut CSiftRun) {
 }
 pub unsafe fn runs_run_release(run: *mut CSiftRun) {
     unsafe {
-        pg_spool_close((*run).spool);
-        (*run).spool = ptr::null_mut();
+        let run = &mut *run;
+        pg_spool_close(run.spool);
+        run.spool = ptr::null_mut();
     }
 }
 unsafe fn merge_to_run_res(
@@ -206,55 +201,61 @@ unsafe fn merge_to_run_res(
     home: *mut CRunHome,
 ) -> Result<*mut CSiftRun, SiftError> {
     unsafe {
-        let out = run_new_home(pg_mcxt_current(), home, (**runs).nfields);
+        let out_ptr = run_new_home(pg_mcxt_current(), home, (&*(*runs)).nfields);
         let cxt = mcxt_create(pg_mcxt_current(), c"sift run merge", true)?;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = (|| -> Result<*mut CSiftRun, SiftError> {
             let mut mo = CMergeOut {
-                run: out,
+                run: out_ptr,
                 home,
                 ..CMergeOut::default()
             };
-            sift_rs_r3_io_init_write(&raw mut mo.io, out, budget)?;
+            sift_rs_r3_io_init_write(&raw mut mo.io, out_ptr, budget)?;
             let (rd, positions, ndocs) = sift_rs_r3_runs_open_readers(runs, nruns, budget)?;
-            (*out).ndocs = ndocs;
+            let rd_ref = &*rd;
+            (&mut *out_ptr).ndocs = ndocs;
             io_varint_rs(&mut mo.io, ndocs)?;
             io_varint_rs(&mut mo.io, u64::from(positions))?;
-            io_varint_rs(&mut mo.io, (*rd).nf as u64)?;
-            io_varint_rs(&mut mo.io, u64::from((*rd).attr_layout))?;
+            io_varint_rs(&mut mo.io, rd_ref.nf as u64)?;
+            io_varint_rs(&mut mo.io, u64::from(rd_ref.attr_layout))?;
             sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
-            (*home).merge_done += (*out).ndocs;
-            if let Some(cb) = (*home).progress
-                && (*home).merge_total > 0
+            let home_ref = &mut *home;
+            home_ref.merge_done += (&*out_ptr).ndocs;
+            if let Some(cb) = home_ref.progress
+                && home_ref.merge_total > 0
             {
                 runs_report_progress(
                     cb,
-                    (*home).merge_done.min((*home).merge_total),
-                    (*home).merge_total,
+                    home_ref.merge_done.min(home_ref.merge_total),
+                    home_ref.merge_total,
                 )?;
             }
-            sift_rs_r3_run_finish(out, &raw mut mo.io)?;
-            let nf = (*rd).nf as usize;
-            let out_fdl = out.add(1).cast::<u64>();
-            for &r in opt_slice(runs, nruns.max(0) as usize) {
-                (*out).sum_dl += (*r).sum_dl;
-                let r_fdl = r.add(1).cast::<u64>();
-                for f in 0..nf {
-                    *out_fdl.add(f) += *r_fdl.add(f);
+            sift_rs_r3_run_finish(out_ptr, &raw mut mo.io)?;
+            let nf = rd_ref.nf as usize;
+            let out_fdl_ptr = out_ptr.add(1).cast::<u64>();
+            let out_fdl = opt_slice_mut(out_fdl_ptr, nf);
+            let out_ref = &mut *out_ptr;
+            for &r_ptr in opt_slice(runs, nruns.max(0) as usize) {
+                let r = &mut *r_ptr;
+                out_ref.sum_dl += r.sum_dl;
+                let r_fdl_ptr = r_ptr.add(1).cast::<u64>();
+                let r_fdl = opt_slice(r_fdl_ptr, nf);
+                for (dst, &src) in out_fdl.iter_mut().zip(r_fdl.iter()) {
+                    *dst += src;
                 }
-                if (*home).resident_budget != 0 && (*r).worker == (*home).worker {
-                    (*home).resident_used = (*home).resident_used.saturating_sub(
-                        sift_pg_core::sys::runtime::spool::sift_spool_resident((*r).storage),
+                if home_ref.resident_budget != 0 && r.worker == home_ref.worker {
+                    home_ref.resident_used = home_ref.resident_used.saturating_sub(
+                        sift_pg_core::sys::runtime::spool::sift_spool_resident(r.storage),
                     );
                 }
-                run_close_local(&mut *r);
-                pg_pfree(r);
+                run_close_local(r);
+                pg_pfree(r_ptr);
             }
-            if (*home).resident_budget != 0 {
-                (*home).resident_used +=
-                    sift_pg_core::sys::runtime::spool::sift_spool_resident((*out).storage);
+            if home_ref.resident_budget != 0 {
+                home_ref.resident_used +=
+                    sift_pg_core::sys::runtime::spool::sift_spool_resident(out_ref.storage);
             }
-            Ok(out)
+            Ok(out_ptr)
         })();
         drop(_old_mcxt);
         pg_mcxt_delete(cxt);
@@ -279,17 +280,19 @@ pub unsafe fn sift_shrink_work(
         return 0;
     }
     unsafe {
+        let nr = nruns as usize;
         let docs = unwrap_or_raise(pg_alloc_res::<u64>(
             pg_mcxt_current(),
-            (nruns as usize) * size_of::<u64>(),
+            nr * size_of::<u64>(),
             false,
             false,
         ));
-        for i in 0..(nruns as usize) {
-            *docs.add(i) = (**runs.add(i)).ndocs;
+        let docs_sl = opt_slice_mut(docs, nr);
+        for (slot, &r) in docs_sl.iter_mut().zip(opt_slice(runs, nr).iter()) {
+            *slot = (&*r).ndocs;
         }
         let work = sift_pg_core::sys::shm::bm25_runs::sift_rs_shrink_work_docs(
-            opt_slice(docs, nruns.max(0) as usize),
+            docs_sl,
             nruns,
             target,
             sift_merge_fanin(budget),
@@ -364,16 +367,17 @@ pub(super) unsafe fn runs_open_and_begin(
 ) -> Result<(*mut CRunReader, bool, CMergeOut), SiftError> {
     unsafe {
         let (rd, positions, _ndocs) = sift_rs_r3_runs_open_readers(runs, nruns, budget)?;
+        let rd_ref = &*rd;
         let sw = runs_segw_begin(
             wt,
             seg_gen,
             ref_p,
             mcxt,
             positions,
-            (*rd).nf,
-            (*rd).attr_layout,
+            rd_ref.nf,
+            rd_ref.attr_layout,
             budget,
-            (**runs).arena,
+            (&*(*runs)).arena,
         );
         let mo = CMergeOut {
             budget,
@@ -418,8 +422,8 @@ pub unsafe fn sift_runs_write_tracked(
                 );
                 sift_rs_r3_runs_merge_readers(rd, nruns, positions, &mut mo)?;
                 sift_segw_finish(mo.sw.cast(), entry);
-                for i in 0..(nruns as usize) {
-                    run_close_local(&mut *(*runs.add(i)));
+                for &r in opt_slice(runs, nruns.max(0) as usize) {
+                    run_close_local(&mut *r);
                 }
                 Ok(())
             },
@@ -454,15 +458,16 @@ pub unsafe extern "C" fn sift_runs_write(
 }
 pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
     unsafe {
-        for i in 0..(nruns as usize) {
-            run_close_local(&mut *(*runs.add(i)));
+        for &r in opt_slice(runs, nruns.max(0) as usize) {
+            run_close_local(&mut *r);
         }
     }
 }
 pub unsafe fn sift_runs_splittable(runs: &[*mut CSiftRun]) -> bool {
     unsafe {
         for &r in runs {
-            if (*r).trailer == 0 || (*r).fileset.is_null() {
+            let r = &*r;
+            if r.trailer == 0 || r.fileset.is_null() {
                 return false;
             }
         }

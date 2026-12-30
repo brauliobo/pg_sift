@@ -11,12 +11,12 @@ use crate::eval_abi::{
 };
 use crate::fielddl_api::{sift_seg_field_avgdl_ref, sift_seg_live_field_sums};
 use crate::host::{
-    host_alloc_arr_checked, host_in_temp_mcxt, pg_alloc, pg_check_stack, pg_mcxt_current, pg_pfree,
+    host_alloc_arr_checked, host_in_temp_mcxt, pg_check_stack, pg_mcxt_current, pg_pfree,
 };
 use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::seg_live_totals_rs;
-use crate::query_api::{check_r3, checked_call};
+use crate::query_api::checked_call;
 use crate::seg_abi::{SIFT_MAX_FIELDS, seg_sr_release};
 use crate::segment::seg_nfields_rs;
 use crate::wbind::{
@@ -24,11 +24,10 @@ use crate::wbind::{
     sift_rs_r3_state_open_shared,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
-use sift_pg_base::guard::opt_slice;
+use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::shm::bm25_eval_par::{
     CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
 };
@@ -340,31 +339,31 @@ pub(crate) unsafe fn bind_field_totals_rs(
     shared: *const CSharedBind,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !(*p).scoring || (*p).fmask == 0 {
+        let p = &mut *p;
+        if !p.scoring || p.fmask == 0 {
             return Ok(());
         }
         if !shared.is_null() {
-            let h = shared;
-            (*p).seg_fdocs = (*h).seg_fdocs;
-            (*p).seg_fsum = (*h).seg_fsum;
+            let h = &*shared;
+            p.seg_fdocs = h.seg_fdocs;
+            p.seg_fsum = h.seg_fsum;
             return Ok(());
         }
-        for s in 0..((*p).nsegs as usize) {
-            let seg = *(*p).seg.add(s);
+        for &seg in opt_slice(p.seg, p.nsegs.max(0) as usize) {
             let nf = seg_nfields_rs(&mut *seg)?;
             if nf == 0 {
-                seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&raw mut (&mut *seg).sr);
                 continue;
             }
             let mut sums = [0u64; SIFT_MAX_FIELDS];
             let (mut n, mut sum_dl) = (0u64, 0u64);
             sift_seg_live_field_sums(seg, sums.as_mut_ptr());
             let res2 = seg_live_totals_rs(&mut *seg, &mut n, &mut sum_dl);
-            seg_sr_release(&raw mut (*seg).sr);
+            seg_sr_release(&raw mut (&mut *seg).sr);
             res2?;
-            (*p).seg_fdocs += n;
+            p.seg_fdocs += n;
             for (f, &sum_f) in sums.iter().enumerate().take(nf as usize) {
-                (*p).seg_fsum[f] += sum_f;
+                p.seg_fsum[f] += sum_f;
             }
         }
         Ok(())
@@ -373,17 +372,18 @@ pub(crate) unsafe fn bind_field_totals_rs(
 pub unsafe fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
     let mut avgs = [0.0f32; SIFT_MAX_FIELDS];
     unsafe {
-        (*p).fscored = sift_rs_eval_field_avgs(
-            (*p).seg_fdocs,
-            (*p).wbuf_fdocs,
-            (*p).nfields,
-            (*p).seg_fsum.as_ptr(),
-            (*p).wbuf_fsum.as_ptr(),
+        let p = &mut *p;
+        p.fscored = sift_rs_eval_field_avgs(
+            p.seg_fdocs,
+            p.wbuf_fdocs,
+            p.nfields,
+            p.seg_fsum.as_ptr(),
+            p.wbuf_fsum.as_ptr(),
             avgs.as_mut_ptr(),
         );
-        for (f, &avg) in avgs.iter().enumerate().take((*p).nfields as usize) {
-            if (((*p).fmask >> f) & 1) != 0 {
-                sift_kern_bm25_init((&raw mut (*p).bmf[f]), k1, b, avg);
+        for (f, &avg) in avgs.iter().enumerate().take(p.nfields as usize) {
+            if ((p.fmask >> f) & 1) != 0 {
+                sift_kern_bm25_init(&raw mut p.bmf[f], k1, b, avg);
             }
         }
     }
@@ -395,14 +395,16 @@ pub unsafe fn sift_leaf_ub_weight(
     weight: f32,
 ) -> f32 {
     unsafe {
-        let seg = *(*p).seg.add(s as usize);
-        let mut avg = (*p).stats.avgdl;
-        let mut ref_v = f64::from((*(*seg).hdr).avgdl_ref);
-        if (*l).field != 0 {
+        let p = &*p;
+        let l = &*l;
+        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s as usize];
+        let mut avg = p.stats.avgdl;
+        let mut ref_v = f64::from((&*(&*seg).hdr).avgdl_ref);
+        if l.field != 0 {
             let nf = crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg));
-            if nf >= c_int::from((*l).field) {
-                let fi = usize::from((*l).field) - 1;
-                avg = f64::from((*p).bmf[fi].avgdl);
+            if nf >= c_int::from(l.field) {
+                let fi = usize::from(l.field) - 1;
+                avg = f64::from(p.bmf[fi].avgdl);
                 ref_v = f64::from(sift_seg_field_avgdl_ref(seg, fi as c_int));
             }
         }
@@ -410,50 +412,40 @@ pub unsafe fn sift_leaf_ub_weight(
             weight,
             avg,
             if ref_v > 0.0 { ref_v } else { 1.0 },
-            (*p).nleaves,
+            p.nleaves,
         )
     }
 }
-unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimate) -> f64 {
+unsafe fn leaf_prob(p: &CSiftPlan, l: &CEvalLeaf, est: *mut CEstimate) -> f64 {
     unsafe {
-        let (nsegs, mut total) = ((*p).nsegs as usize, 0usize);
-        for s in 0..nsegs {
-            total += (*(*l).nterms.add(s)) as usize;
-        }
+        let nsegs = p.nsegs.max(0) as usize;
+        let nterms = opt_slice(l.nterms, nsegs);
+        let terms_arr = opt_slice(l.terms, nsegs);
+        let total: usize = nterms.iter().map(|&nt| nt as usize).sum();
         let mut stack_ldfs = [0u32; 64];
-        let mut heap_raw = ptr::null_mut();
+        let mut heap_raw: *mut u32 = ptr::null_mut();
         let ldfs = if total <= 64 {
             stack_ldfs.as_mut_ptr()
         } else {
-            let mut eb = SiftErrBuf::default();
-            let st = pg_alloc(
-                pg_mcxt_current(),
-                total * size_of::<u32>(),
-                false,
-                false,
-                &mut heap_raw,
-                &mut eb,
-            );
-            check_r3(st, &eb);
-            heap_raw.cast::<u32>()
+            heap_raw = host_alloc_arr_checked::<u32>(pg_mcxt_current(), total, false, false);
+            heap_raw
         };
+        let ldfs_sl = opt_slice_mut(ldfs, total);
         let mut off = 0usize;
-        for s in 0..nsegs {
-            let nt = (*(*l).nterms.add(s)) as usize;
-            let terms = *(*l).terms.add(s);
-            for i in 0..nt {
-                *ldfs.add(off) = (*terms.add(i)).info.ldf;
+        for (&nt, &t_ptr) in nterms.iter().zip(terms_arr.iter()) {
+            for t in opt_slice(t_ptr, nt as usize) {
+                ldfs_sl[off] = t.info.ldf;
                 off += 1;
             }
         }
         let res = sift_rs_eval_leaf_prob(SiftRsEvalLeafProbArgs {
-            ndocs: (*p).stats.ndocs,
-            seg_nterms: opt_slice((*l).nterms, (*p).nsegs.max(0) as usize),
-            _nsegs: (*p).nsegs,
+            ndocs: p.stats.ndocs,
+            seg_nterms: nterms,
+            _nsegs: p.nsegs,
             ldfs,
-            tail_none: (*l).tail_none,
-            tail_postings: (*l).tail_postings,
-            tail_terms: (*l).tail_terms,
+            tail_none: l.tail_none,
+            tail_postings: l.tail_postings,
+            tail_terms: l.tail_terms,
             est,
         });
         if !heap_raw.is_null() {
@@ -462,24 +454,28 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
         res
     }
 }
-unsafe fn node_prob(p: *const CSiftPlan, n: *const CEvalNode, est: *mut CEstimate) -> f64 {
+unsafe fn node_prob(p: &CSiftPlan, n: &CEvalNode, est: *mut CEstimate) -> f64 {
     unsafe {
         checked_call(|eb| pg_check_stack(eb));
-        match (*n).kind {
+        match n.kind {
             EN_ALL => 1.0,
-            EN_LEAF => leaf_prob(p, (*p).leaves.add((*n).leaf as usize), est),
-            EN_NOT => 1.0 - node_prob(p, *(*n).child, est),
+            EN_LEAF => leaf_prob(
+                p,
+                &opt_slice(p.leaves, p.nleaves.max(0) as usize)[n.leaf as usize],
+                est,
+            ),
+            EN_NOT => 1.0 - node_prob(p, &*(*n.child), est),
             EN_AND => {
                 let mut prob = 1.0;
-                for i in 0..((*n).nchild as usize) {
-                    prob *= node_prob(p, *(*n).child.add(i), est);
+                for &ch in opt_slice(n.child, n.nchild.max(0) as usize) {
+                    prob *= node_prob(p, &*ch, est);
                 }
                 prob
             }
             EN_OR => {
                 let mut prob = 0.0;
-                for i in 0..((*n).nchild as usize) {
-                    prob = 1.0 - (1.0 - prob) * (1.0 - node_prob(p, *(*n).child.add(i), est));
+                for &ch in opt_slice(n.child, n.nchild.max(0) as usize) {
+                    prob = 1.0 - (1.0 - prob) * (1.0 - node_prob(p, &*ch, est));
                 }
                 prob
             }
@@ -489,7 +485,7 @@ unsafe fn node_prob(p: *const CSiftPlan, n: *const CEvalNode, est: *mut CEstimat
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_dir_version(p: *const CSiftPlan) -> u32 {
-    unsafe { pg_dir_version((*(*p).st).dir) }
+    unsafe { pg_dir_version((&*(&*p).st).dir) }
 }
 pub unsafe extern "C" fn sift_plan_docs(p: *const CSiftPlan) -> f64 {
     let mut e = CEstimate {
@@ -497,7 +493,10 @@ pub unsafe extern "C" fn sift_plan_docs(p: *const CSiftPlan) -> f64 {
         terms: 0.0,
         range_terms: 0.0,
     };
-    unsafe { node_prob(p, (*p).root, &mut e) * (*p).stats.ndocs }
+    unsafe {
+        let p = &*p;
+        node_prob(p, &*p.root, &mut e) * p.stats.ndocs
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
@@ -507,7 +506,8 @@ pub unsafe extern "C" fn sift_plan_est_postings(plan: *const CSiftPlan) -> f64 {
         range_terms: 0.0,
     };
     unsafe {
-        let _ = node_prob(plan, (*plan).root, &mut e);
+        let p = &*plan;
+        let _ = node_prob(p, &*p.root, &mut e);
     }
     e.postings
 }
@@ -520,14 +520,11 @@ pub unsafe fn sift_eval_estimate_src(
     unsafe {
         host_in_temp_mcxt(c"sift estimate", false, |cx, _eb| {
             let st = sift_state_open(index, cx.cast());
-            let q = host_alloc_arr_checked::<*mut CSiftQuery>(
-                cx.cast(),
-                nqueries as usize,
-                false,
-                false,
-            );
-            for (i, src) in opt_slice(srcs, nqueries.max(0) as usize).iter().enumerate() {
-                *q.add(i) = if src.any {
+            let nq = nqueries.max(0) as usize;
+            let q = host_alloc_arr_checked::<*mut CSiftQuery>(cx.cast(), nq, false, false);
+            let q_sl = opt_slice_mut(q, nq);
+            for (slot, src) in q_sl.iter_mut().zip(opt_slice(srcs, nq).iter()) {
+                *slot = if src.any {
                     sift_state_query_any(st, src.texts.cast(), src.ntexts)
                 } else {
                     let mut ptr_c = ptr::null();
@@ -536,17 +533,18 @@ pub unsafe fn sift_eval_estimate_src(
                     sift_state_query(st, ptr_c, len_c)
                 };
             }
-            let p = sift_plan_bind(st, q, nqueries, SIFT_BIND_CAPPED);
+            let p = &*sift_plan_bind(st, q, nqueries, SIFT_BIND_CAPPED);
             let mut e = CEstimate {
                 postings: 0.0,
                 terms: 0.0,
                 range_terms: 0.0,
             };
-            (*est).docs = node_prob(p, (*p).root, &mut e) * (*p).stats.ndocs;
-            (*est).postings = e.postings;
-            (*est).terms = e.terms;
-            (*est).range_terms = e.range_terms;
-            (*est).ndocs = (*p).stats.ndocs;
+            let est_ref = &mut *est;
+            est_ref.docs = node_prob(p, &*p.root, &mut e) * p.stats.ndocs;
+            est_ref.postings = e.postings;
+            est_ref.terms = e.terms;
+            est_ref.range_terms = e.range_terms;
+            est_ref.ndocs = p.stats.ndocs;
             sift_state_close(st);
         });
     }
