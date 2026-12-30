@@ -302,8 +302,8 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
         arg5: dead.cast(),
         ..Default::default()
     };
-    let any_dead = pg_try(|eb| unsafe { td.call(eb) }).is_ok() && td.flag0;
-    Ok((n, ld.value0, any_dead))
+    pg_try(|eb| unsafe { td.call(eb) })?;
+    Ok((n, ld.value0, td.flag0))
 }
 
 pub(crate) unsafe fn sift_f2e_pg_pbind_pred_class(pb: *const c_void) -> *const u8 {

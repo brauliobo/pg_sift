@@ -11,6 +11,7 @@ use core::ptr;
 pub use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 use sift_pg_agg_exec::f2_bridge_stream::{
     sift_f2_bridge_granule_excluded, sift_f2_bridge_part_excluded, sift_f2_bridge_probe_rows,
     sift_f2_bridge_slab_rows, sift_f2_tid_range_excludes,
@@ -198,26 +199,26 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         any_dead_out,
         dv_done_out,
     }: SiftF2ScanBridgeProbeArgs,
-) -> c_int {
+) -> Result<c_int, SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(tids_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(any_dead_out, false);
         sift_pg_base::guard::write_opt(dv_done_out, false);
         let Some(bv) = CF2ScanBridgeView::load(s) else {
-            return Default::default();
+            return Ok(0);
         };
         let n = sift_f2e_pg_lg_nrows(lg);
         if bv.bridge.is_null() {
             if bv.preloaded.is_null() {
                 sift_f2e_pg_f2scan_note_bridge_probe(s, 0, n, true);
             }
-            return n;
+            return Ok(n);
         }
         let nalloc = n.max(1) as usize;
         let tids =
             host_alloc_in(ptr::null_mut(), nalloc * size_of::<u64>(), 8, false).cast::<u64>();
         if tids.is_null() {
-            return 0;
+            return Ok(0);
         }
         let mut dead_local = [0u64; SIFT_DV_MASK_WORDS];
         let dead = if dead_out.is_null() {
@@ -226,8 +227,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
             dead_out
         };
         let (loaded_n, bytes_comp, any_dead) =
-            sift_f2e_pg_bridge_load_tids(rel, cd_map, g, lg, v, dg, snap, tids, dead)
-                .unwrap_or((n, 0, false));
+            sift_f2e_pg_bridge_load_tids(rel, cd_map, g, lg, v, dg, snap, tids, dead)?;
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores =
@@ -257,7 +257,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         } else {
             host_free_ptr(tids);
         }
-        kept
+        Ok(kept)
     }
 }
 pub unsafe fn sift_f2_scan_slab_bridge(

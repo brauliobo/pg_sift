@@ -305,7 +305,7 @@ rs_unsafe fn sift_f2_scan_bridge_probe(
     dead_out: *mut u64,
     any_dead_out: *mut bool,
     dv_done_out: *mut bool,
-) -> c_int;
+) -> Result<c_int, sift_host::SiftError>;
 rs_unsafe fn sift_f2_scan_slab_bridge(s: *mut sift_abi::HostF2Scan, tids: *const u64, n: c_int) -> *mut u64;
 rs_unsafe fn sift_f2_scan_tid_granule_miss(
     s: *const sift_abi::HostF2Scan,

@@ -2,6 +2,7 @@ use crate::f2::storage::abi::base::{
     CPartDesc, CSecDirEntry, SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_PREAGG, SEC_PREAGG_ROLLUP,
     SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE,
 };
+use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader};
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::shred_dyn::{
@@ -17,7 +18,7 @@ use crate::f2::storage::part::sec_comp::{
 };
 use crate::f2::storage::test_sql::common::{
     col_meta_read, for_each_part_rs, part_open_desc_rs, part_read_bytes_rs,
-    part_read_phys_bytes_rs, part_read_sec_bytes_rs, part_section_rs, read_all_partitions,
+    part_read_granule_rs, part_read_phys_bytes_rs, part_read_sec_bytes_rs, part_section_rs, read_all_partitions,
     read_parts_vec,
 };
 use crate::f2::storage::test_sql::host::{
@@ -35,7 +36,7 @@ use sift_host::SiftError;
 use sift_table_f2::row::pack::{SiftRowPackBlockEntryV2, SiftRowPackCol, SiftRowPackHdr};
 const F2T_PART_EXT_REMOTE: u8 = 1 << 0;
 const F2T_PART_DESC_F21_WIDE: u32 = 1 << 9;
-use crate::abi::consts::SEC_ROW_PACK;
+use crate::abi::consts::{SEC_GRANULES, SEC_ROW_PACK};
 use crate::f2::consts::SEC_WIDE_STREAMS;
 use crate::f2::manifest::wide_cache_rt::{sift_ios_wide_stats, sift_ios_wide_stats_reset};
 use crate::f2::storage::part::base::{CWideBlockDesc, CWideIdxHdr, CWideStreamHdr, CWideStreamLoc};
@@ -343,6 +344,19 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 }
                 let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
                 let has_wide = !(&*p).wide.is_null();
+                if mode == "granule_tids" {
+                    let Some(gsec) = part_section_rs(p, SEC_GRANULES) else {
+                        continue;
+                    };
+                    let (rec, gd) = part_read_granule_rs(rel.raw(), p, pd.ngranules.saturating_sub(1))?;
+                    let tid_chunk: CChunkRef =
+                        ptr::read_unaligned(rec.byte_add(size_of::<CGranuleHeader>()).cast());
+                    let rel_off = gd.data_off + u64::from(tid_chunk.off);
+                    if corrupt_sec_offset(rel.raw(), p, &gsec, rel_off)? {
+                        return Ok(SqlRet::i64(pd.part_gen as i64));
+                    }
+                    continue;
+                }
                 if is_blocked {
                     let Some(bsec) = find_blocked_sec(p) else {
                         continue;

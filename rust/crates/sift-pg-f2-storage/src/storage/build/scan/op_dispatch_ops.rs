@@ -907,11 +907,11 @@ pub(super) fn scan_bridge_probe_and_filter(
     decided: *mut bool,
 ) -> Result<(*mut u64, bool, bool, u32), SiftError> {
     unsafe {
-        pg_try(move || {
-            let mut tids_io = ptr::null_mut::<u64>();
-            let mut any_dead = false;
-            let mut dv_done = false;
-            let n = crate::host::sift_f2_scan_bridge_probe(
+        let mut tids_io = ptr::null_mut::<u64>();
+        let mut any_dead = false;
+        let mut dv_done = false;
+        let n = sift_pg_base::pg::pg_try_call(|| {
+            crate::host::sift_f2_scan_bridge_probe(
                 rel,
                 s,
                 (*pp).cd_map,
@@ -927,8 +927,10 @@ pub(super) fn scan_bridge_probe_and_filter(
                 dead,
                 &mut any_dead,
                 &mut dv_done,
-            );
-            let live = if n != 0 {
+            )
+        })??;
+        let live = if n != 0 {
+            pg_try(move || {
                 sift_f2_filter_chunks(
                     rel,
                     s,
@@ -940,11 +942,11 @@ pub(super) fn scan_bridge_probe_and_filter(
                     decided,
                     active,
                 )
-            } else {
-                0
-            };
-            (tids_io, any_dead, dv_done, live)
-        })
+            })?
+        } else {
+            0
+        };
+        Ok((tids_io, any_dead, dv_done, live))
     }
 }
 pub(super) use super::op_dispatch::{

@@ -12,6 +12,7 @@ TESTING_REGRESS += col/f2/arrlen_intexact
 TESTING_REGRESS += col/f2/bounded_probes
 TESTING_REGRESS += col/f2/build_compact_windows
 TESTING_REGRESS += col/f2/build_eff_col_preagg
+TESTING_REGRESS += col/f2/bridge_dead_rows_read_error
 TESTING_REGRESS += col/f2/build_eff_preagg_matrix
 TESTING_REGRESS += col/f2/build_eff_proj
 TESTING_REGRESS += col/f2/build_eff_scope_matrix
