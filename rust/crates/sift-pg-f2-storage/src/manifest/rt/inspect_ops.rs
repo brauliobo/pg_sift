@@ -75,10 +75,8 @@ fn tally_one_partition(
     let mut dirty_del = 0i64;
     let mut pend_px = ptr::null_mut();
     if tail.pd_head != INVALID_BLOCK_NUMBER {
-        let mut raw_ptr = ptr::null_mut();
-        let raw_n: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-            sift_f2i_pg_pend_read_live_try(rel, e.part_id, tail.pd_head, &mut raw_ptr, output, eb)
-        })?;
+        let (raw_ptr, raw_n) =
+            unsafe { sift_f2i_pg_pend_read_live_try(rel, e.part_id, tail.pd_head)? };
         let raw_slice = if raw_ptr.is_null() || raw_n <= 0 {
             &[]
         } else {
@@ -114,24 +112,9 @@ fn tally_one_partition(
     t.cold_parts += cold;
     for p in parts {
         if (p.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-            let mut secs = ptr::null();
-            let mut nsec = 0i32;
-            let mut stream_bytes = 0u64;
-            let mut ngranules = 0u32;
-            let dirty = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-                sift_f2i_pg_part_open_inspect_try(
-                    rel,
-                    e.part_id as u32,
-                    p,
-                    pend_px.cast(),
-                    &mut secs,
-                    &mut nsec,
-                    &mut stream_bytes,
-                    &mut ngranules,
-                    output,
-                    eb,
-                )
-            })?;
+            let (secs, nsec, stream_bytes, ngranules, dirty) = unsafe {
+                sift_f2i_pg_part_open_inspect_try(rel, e.part_id as u32, p, pend_px.cast())?
+            };
             let sec_slice = unsafe { opt_slice(secs, nsec.max(0) as usize) };
             let (d, s, sl) = part_section_sizes(sec_slice, stream_bytes);
             t.data_bytes += d;
@@ -140,9 +123,7 @@ fn tally_one_partition(
             t.granules += i64::from(ngranules);
             t.dirty_granules += i64::from(dirty);
         } else {
-            let dirty = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-                sift_f2i_pg_part_dirty_remote_try(rel, p, pend_px.cast(), output, eb)
-            })?;
+            let dirty = unsafe { sift_f2i_pg_part_dirty_remote_try(rel, p, pend_px.cast())? };
             t.dirty_granules += i64::from(dirty);
         }
     }
@@ -354,8 +335,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
             }
             let (a_dead, a_cnt, a_blks) = read_shape(rel)?;
             let sb_raw = col_meta_read(rel)?.shrink_blocked;
-            let mut sb: c_int = 0;
-            (sift_rs_fsm_shrink_block(rel, sb_raw, &mut sb))?;
+            let sb = sift_rs_fsm_shrink_block(rel, sb_raw)?;
             out.shrink_blocked = sb as u16;
             drop(_ul);
             out.blocks_before = b_blks;

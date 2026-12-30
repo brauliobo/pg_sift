@@ -540,8 +540,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
         if fn_id == SIFT_SQL_SHRINK_HISTORY {
             let g = open_f2(fcinfo, 0)?;
             let m = read_meta_inner(g.rel)?;
-            let mut why: c_int = 0;
-            sift_rs_fsm_shrink_block(g.rel, u16::from(m.shrink_blocked), &mut why)?;
+            let why = sift_rs_fsm_shrink_block(g.rel, u16::from(m.shrink_blocked))?;
             let mut name_out = ptr::null();
             f2e_shrink_name(why, &mut name_out);
             let fs = [

@@ -141,23 +141,22 @@ pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     }
 }
 unsafe fn mf_stream_file_op<T>(
-    write: impl FnOnce(*mut c_void, *mut c_void, u64, u32, &mut SiftErrBuf) -> SiftStatus,
+    write: impl FnOnce(*mut c_void, *mut c_void, u64, u32) -> Result<(), SiftError>,
     op: c_int,
     handle: *mut *mut T,
     buf: *mut u8,
     len: usize,
     close_fn: unsafe extern "C" fn(*mut T),
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         if op == 4 {
             if !(*handle).is_null() {
                 close_fn(*handle);
                 *handle = ptr::null_mut();
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        write(handle.cast(), buf.cast(), len as u64, op as u32, &mut *err)
+        write(handle.cast(), buf.cast(), len as u64, op as u32)
     }
 }
 pub(crate) unsafe fn sift_mf_pg_spool_op_try(
@@ -165,13 +164,11 @@ pub(crate) unsafe fn sift_mf_pg_spool_op_try(
     sp: &mut *mut sift_abi::handles::SiftSpool,
     buf: *mut u8,
     len: usize,
-    out_len: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u64, SiftError> {
     unsafe {
-        let st = mf_stream_file_op(
-            |p0, p1, u0, n0, err| {
-                sift_pg_base::pg::pg_try_eb(err, || {
+        mf_stream_file_op(
+            |p0, p1, u0, n0| {
+                sift_pg_base::pg::pg_try_call(|| {
                     let sp = p0.cast::<*mut sift_abi::handles::SiftSpool>();
                     if n0 == 0 {
                         *sp = sift_pg_core::sys::runtime::spool::sift_spool_budget(256);
@@ -197,12 +194,8 @@ pub(crate) unsafe fn sift_mf_pg_spool_op_try(
             buf.cast(),
             len,
             sift_spool_close,
-            err,
-        );
-        if st == SiftStatus::Ok && op == 2 && !out_len.is_null() {
-            *out_len = sift_spool_len(*sp);
-        }
-        st
+        )?;
+        Ok(if op == 2 { sift_spool_len(*sp) } else { 0 })
     }
 }
 pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
@@ -210,32 +203,29 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
     handle: *mut *mut c_void,
     buf: *mut u8,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         mf_stream_file_op(
-            |p0, p1, u0, n0, err| {
+            |p0, p1, u0, n0| {
                 let h = p0.cast::<*mut sift_abi::HostBufFile>();
                 if n0 == 2 {
-                    match sift_pg_base::pg::pg_try_call(|| {
+                    let rc = sift_pg_base::pg::pg_try_call(|| {
                         sift_pg_base::pg::server::BufFileSeek(*h, 0, 0, 0)
-                    }) {
-                        Ok(0) => SiftStatus::Ok,
-                        Ok(_) => crate::guard::write_err_buf(
-                            err,
-                            &SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-                                sqlstate: sift_col_am::am_orch::make_sqlstate(
-                                    b'5', b'8', b'0', b'3', b'0',
-                                ) as u32,
-                                msg: "could not rewind packed ownership run".to_owned(),
-                                detail: String::new(),
-                                hint: String::new(),
-                            }),
-                        ),
-                        Err(e) => crate::guard::write_err_buf(err, &e),
+                    })?;
+                    if rc == 0 {
+                        Ok(())
+                    } else {
+                        Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
+                            sqlstate: sift_col_am::am_orch::make_sqlstate(
+                                b'5', b'8', b'0', b'3', b'0',
+                            ) as u32,
+                            msg: "could not rewind packed ownership run".to_owned(),
+                            detail: String::new(),
+                            hint: String::new(),
+                        }))
                     }
                 } else {
-                    sift_pg_base::pg::pg_try_eb(err, || match n0 {
+                    sift_pg_base::pg::pg_try_call(|| match n0 {
                         0 => *h = sift_pg_base::pg::server::BufFileCreateTemp(false),
                         1 => sift_pg_base::pg::server::BufFileWrite(*h, p1.cast(), u0 as usize),
                         3 => sift_pg_base::pg::server::BufFileReadExact(*h, p1.cast(), u0 as usize),
@@ -248,7 +238,6 @@ pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
             buf.cast(),
             len,
             BufFileClose,
-            err,
         )
     }
 }
@@ -472,8 +461,7 @@ pub(crate) fn sift_mf_pg_log_scope_guarded(guarded: bool) {
 pub(crate) unsafe fn sift_mf_pg_store_open_meta_try(
     rel: *mut HostRel,
     page: *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let am_kind = unsafe {
         (*page
             .add(SIFT_PAGE_DATA_OFFSET)
@@ -481,17 +469,14 @@ pub(crate) unsafe fn sift_mf_pg_store_open_meta_try(
         .common
         .am_kind
     };
-    res_to_status(
-        crate::manifest::rt::io_meta::store_open_meta_inner(
-            rel,
-            page,
-            u32::from(am_kind),
-            core::mem::size_of::<SiftColMetaPageData>(),
-            false,
-        )
-        .map(|_| ()),
-        err,
+    crate::manifest::rt::io_meta::store_open_meta_inner(
+        rel,
+        page,
+        u32::from(am_kind),
+        core::mem::size_of::<SiftColMetaPageData>(),
+        false,
     )
+    .map(|_| ())
 }
 #[derive(Debug)]
 pub struct SiftMfPgPageExpectSnapTryArgs {
@@ -554,30 +539,21 @@ pub(crate) unsafe fn sift_mf_pg_lease_take_gen_try(
     rel: *mut HostRel,
     n: u32,
     grow: unsafe extern "C" fn(*mut c_void, u64, *mut u64) -> u64,
-    out_gen: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u64, SiftError> {
     let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut u8, p0: rel, n0: n);
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        *out_gen = a.u0;
-    }
-    st
+    unsafe { a.try_call()? };
+    Ok(a.u0)
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_write_image_try(
     rel: *mut HostRel,
     blk: u32,
     img: *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::root::entry::sift_mf_write_image(rel, blk, img.cast());
         })
-    } {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => write_err_buf(err, &e),
     }
 }
 unsafe extern "C" fn mf_copy_page_cb(
@@ -600,24 +576,20 @@ pub(crate) unsafe fn sift_mf_pg_write_pages_try(
     blks: *const u32,
     imgs: *const u8,
     n: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         if n == 1 {
-            sift_mf_pg_write_image_try(rel, *blks, imgs, err)
+            sift_mf_pg_write_image_try(rel, *blks, imgs)
         } else if n > 1 {
-            res_to_status(
-                crate::manifest::rt::bulk::pages_write_inner(
-                    rel,
-                    blks,
-                    n,
-                    mf_copy_page_cb,
-                    imgs.cast_mut().cast(),
-                ),
-                err,
+            crate::manifest::rt::bulk::pages_write_inner(
+                rel,
+                blks,
+                n,
+                mf_copy_page_cb,
+                imgs.cast_mut().cast(),
             )
         } else {
-            SiftStatus::Ok
+            Ok(())
         }
     }
 }
@@ -632,50 +604,40 @@ pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
     inputs_mode: bool,
     inputs: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|__eb| {
-        let err: *mut sift_abi::SiftErrBuf = __eb;
-        unsafe {
-            let vr = &mut *v;
-            let run_cd_op = |mcxt_p: *mut c_void,
-                             indexed: bool|
-             -> Result<Cf2TailView, SiftStatus> {
-                let mut a = pg_leaf!(Cf2TailView; p2: mcxt_p, p1: v, p0: rel, n0: part_id, u0: snap_ver, b0: indexed);
-                let st = a.call(err);
-                if st == SiftStatus::Ok { Ok(a) } else { Err(st) }
-            };
-            if inputs_mode && vr.has_col_delta {
-                if inputs == 0 {
-                    return SiftStatus::Ok;
-                }
-                if let Err(st) = run_cd_op(ptr::null_mut(), false) {
-                    return st;
-                }
-                let mask = (inputs | (inputs >> 32)) as u32;
-                if (vr.cd_mask & mask) == 0 {
-                    return SiftStatus::Ok;
-                }
+    unsafe {
+        let vr = &mut *v;
+        let run_cd_op = |mcxt_p: *mut c_void, indexed: bool| -> Result<Cf2TailView, SiftError> {
+            let mut a = pg_leaf!(Cf2TailView; p2: mcxt_p, p1: v, p0: rel, n0: part_id, u0: snap_ver, b0: indexed);
+            a.try_call()?;
+            Ok(a)
+        };
+        if inputs_mode && vr.has_col_delta {
+            if inputs == 0 {
+                return Ok(());
             }
-            if vr.has_col_delta && (vr.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-                let a = sift_pg_base::try_status!(value, run_cd_op(mcxt.cast(), true));
-                let dir_blks = a.p3.cast::<u32>();
-                let why = a.p4.cast::<c_char>();
-                if !why.is_null() {
-                    return res_to_status(
-                        crate::manifest::mf::rt_tail::cddir_handle_error_inner(
-                            rel,
-                            &vr.col_delta,
-                            part_id,
-                            snap_ver,
-                            dir_blks,
-                            why,
-                        ),
-                        err,
-                    );
-                }
+            run_cd_op(ptr::null_mut(), false)?;
+            let mask = (inputs | (inputs >> 32)) as u32;
+            if (vr.cd_mask & mask) == 0 {
+                return Ok(());
             }
-            SiftStatus::Ok
         }
-    })
+        if vr.has_col_delta && (vr.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+            let a = run_cd_op(mcxt.cast(), true)?;
+            let dir_blks = a.p3.cast::<u32>();
+            let why = a.p4.cast::<c_char>();
+            if !why.is_null() {
+                return crate::manifest::mf::rt_tail::cddir_handle_error_inner(
+                    rel,
+                    &vr.col_delta,
+                    part_id,
+                    snap_ver,
+                    dir_blks,
+                    why,
+                );
+            }
+        }
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_plan_cache_get_try(
@@ -724,11 +686,9 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
     src: *const CSiftPlanSnapshot,
     tails: *mut CSiftPartTailView,
     mcxt: *mut HostMemCtx,
-    out_copy: &mut *const CSiftPlanSnapshot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const CSiftPlanSnapshot, SiftError> {
     unsafe {
-        let dst = match sift_pg_base::pg::pg_try_call(|| {
+        let dst = sift_pg_base::pg::pg_try_call(|| {
             let cx = if mcxt.is_null() {
                 sift_pg_base::pg::externs::CurrentMemoryContext
             } else {
@@ -739,14 +699,11 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
                 core::mem::size_of::<CSiftPlanSnapshot>(),
                 0,
             )
-        }) {
-            Ok(p) => p.cast::<CSiftPlanSnapshot>(),
-            Err(e) => return write_err_buf(err, &e),
-        };
+        })?
+        .cast::<CSiftPlanSnapshot>();
         sift_pg_base::guard::copy_opt(src, dst, 1);
         (*dst).tails = tails;
-        *out_copy = dst;
-        SiftStatus::Ok
+        Ok(dst)
     }
 }
 #[inline]

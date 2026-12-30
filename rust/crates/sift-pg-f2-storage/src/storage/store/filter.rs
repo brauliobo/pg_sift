@@ -88,27 +88,24 @@ pub(super) fn load_dict(
     unsafe { pg_try(move || sift_part_dict_load(rel, part, col, kind).cast_mut().cast()) }
 }
 pub(super) fn prepare_dict(
-    pred: *mut c_void,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    pred: *const c_void,
+    part: *const CSiftPartDict,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
-            let dict = &*part.cast::<CSiftPartDict>();
-            let cache: *mut c_void =
-                sift_dict_pred_prepare(pred.cast(), dict.n, dict.off, dict.bytes).cast();
-            cache
+            let dict = &*part;
+            sift_dict_pred_prepare(pred.cast(), dict.n, dict.off, dict.bytes).cast()
         })
     }
 }
 pub(super) fn prepare_fsst(
-    pred: *mut c_void,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    pred: *const c_void,
+    part: *const CSiftPartDict,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         pg_try(move || {
-            let dict = &*part.cast::<CSiftPartDict>();
-            let cache = sift_fsst_pred_prepare(dict.fsst, pred);
-            cache
+            let dict = &*part;
+            sift_fsst_pred_prepare(dict.fsst, pred)
         })
     }
 }

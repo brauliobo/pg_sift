@@ -98,10 +98,7 @@ fn quarantine_backpressure_inner(
         } else {
             sift_f2_pg_next_fxid()
         };
-        let (mut h, mut vac) = (0u64, false);
-        let _stby_lag = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2_pg_horizon_try(rel, &mut h, &mut vac, output, eb)
-        })?;
+        let (h, vac, _stby_lag) = sift_f2_pg_horizon_try(rel)?;
         let horizon_pinned = (h != 0 && h < target) || vac || sift_f2_pg_standby_streams();
         let nblocks = rel_nblocks(rel)?;
         sift_rs_fsm_quarantine_backpressure_eval(

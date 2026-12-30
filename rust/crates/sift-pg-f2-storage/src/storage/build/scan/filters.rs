@@ -1,11 +1,11 @@
-use super::types::{CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, SIFT_COLS_STR};
+use super::types::{CPartPreds, CScanPgInfo, CSiftLazyGranule, SIFT_COLS_STR};
 use crate::host::SiftConjunctInit;
 use crate::storage::abi::granule_gp::{CCfiltPred, CR3ColDef};
 use crate::storage::abi::structs::{CSiftColSchema, CSiftF2PartPin};
 use crate::storage::granule::filter::cfilt_compile_impl;
 use crate::storage::meta::stats::{PredicateShape, predicate_prior};
 use crate::storage::store::types::pg_alloc0;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
@@ -55,19 +55,23 @@ unsafe extern "C" {
     fn sift_scan_finish(scan: *mut HostF2Scan, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
-pub(super) fn compile(a: &CScanOp) -> Result<(), SiftError> {
+pub(super) fn compile(s: *mut HostF2Scan, schema: *const CSiftColSchema) -> Result<(), SiftError> {
     unsafe {
-        let scan = CScanPgInfo::load(a.s);
+        let scan = CScanPgInfo::load(s);
         let _context = PgMcxtGuard::switch(scan.cx);
         let count = scan.npreds as usize;
         let compiled = pg_alloc0(scan.cx, count * size_of::<CCfiltPred>())?.cast::<CCfiltPred>();
         let valid = pg_alloc0(scan.cx, count)?.cast::<bool>();
         let mut init = Vec::with_capacity(count.max(1));
+        let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema);
         for (i, pred) in crate::guard::opt_slice(scan.preds, count)
             .iter()
             .enumerate()
         {
-            let def = &*(*a.schema).cols.add(pred.col as usize).cast::<CR3ColDef>();
+            let def = &*sv
+                .and_then(|s| s.col_ptr(pred.col as usize))
+                .unwrap_or(core::ptr::null())
+                .cast::<CR3ColDef>();
             *valid.add(i) = cfilt_compile_impl(&mut *compiled.add(i), def, pred)?;
             let (shape, pass_prior) = predicate_prior(pred.op);
             let cpu_ns_row = match shape {
@@ -84,12 +88,19 @@ pub(super) fn compile(a: &CScanOp) -> Result<(), SiftError> {
                 io_bytes_row: 0.0,
             });
         }
-        call_host(|err| sift_scan_bind_filter(a.s, compiled, valid, init.as_ptr(), err))
+        call_host(|err| sift_scan_bind_filter(s, compiled, valid, init.as_ptr(), err))
     }
 }
 
-pub(super) fn put(a: &CScanOp) -> Result<(), SiftError> {
-    call_host(|err| unsafe { sift_scan_put(a.s, a.schema, a.u0, a.b0, a.p0, a.k, err) })
+pub(super) fn put(
+    s: *mut HostF2Scan,
+    schema: *const CSiftColSchema,
+    tid: u64,
+    maybe: bool,
+    views: *const c_void,
+    row: c_int,
+) -> Result<(), SiftError> {
+    call_host(|err| unsafe { sift_scan_put(s, schema, tid, maybe, views, row, err) })
 }
 
 pub(super) fn load_framed(
@@ -114,28 +125,31 @@ pub(super) fn load_framed(
     })
 }
 
-pub(super) fn take(a: &mut CScanOp) -> Result<(), SiftError> {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn take(
+    s: *mut HostF2Scan,
+    rel: *mut HostRel,
+    schema: *const CSiftColSchema,
+    pin: *mut CSiftF2PartPin,
+    pp: *const CPartPreds,
+    g: u32,
+    decided: *const bool,
+    px: *const HostPendingIndex,
+    snap: *mut HostSnap,
+) -> Result<bool, SiftError> {
+    let mut taken = false;
     call_host(|err| unsafe {
         sift_scan_take(
-            a.s,
-            a.rel,
-            a.schema,
-            a.pin,
-            a.pp,
-            a.g,
-            a.p0.cast(),
-            a.px,
-            a.snap,
-            &mut a.b0,
-            err,
+            s, rel, schema, pin, pp, g, decided, px, snap, &mut taken, err,
         )
-    })
+    })?;
+    Ok(taken)
 }
 
-pub(super) fn count(a: &CScanOp) -> Result<(), SiftError> {
-    call_host(|err| unsafe { sift_scan_count(a.p0, err) })
+pub(super) fn count(scan: *mut c_void) -> Result<(), SiftError> {
+    call_host(|err| unsafe { sift_scan_count(scan, err) })
 }
 
-pub(super) fn finish(a: &CScanOp) -> Result<(), SiftError> {
-    call_host(|err| unsafe { sift_scan_finish(a.s, err) })
+pub(super) fn finish(s: *mut HostF2Scan) -> Result<(), SiftError> {
+    call_host(|err| unsafe { sift_scan_finish(s, err) })
 }

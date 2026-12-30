@@ -296,13 +296,9 @@ pub unsafe extern "C" fn sift_f2_quarantine_info(
 ) -> bool {
     unsafe {
         pg_call_res(index, || {
-            let mut m = SiftColMetaPageData::default();
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2i_pg_col_meta_read_now_try(index, &mut m, output, eb)
-            })?;
-            if !ok {
+            let Some(m) = sift_f2i_pg_col_meta_read_now_try(index)? else {
                 return Ok(false);
-            }
+            };
             let Some((code, msg)) =
                 extract_quarantine_info(m.state_flags, m.maint_errcode, &m.maint_errmsg)
             else {
@@ -389,8 +385,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
             sp.dead_rows = meta.total_dead as i64;
             sp.bytes = meta.total_bytes as i64;
             sp.last_shrink = meta.last_shrink_at;
-            let mut sb: c_int = 0;
-            sift_rs_fsm_shrink_block(rel, meta.shrink_blocked, &mut sb)?;
+            let sb = sift_rs_fsm_shrink_block(rel, meta.shrink_blocked)?;
             let (mut sb_str, mut cursor) = (ptr::null(), 0u64);
             sift_f2i_pg_space_extras(rel, sb as u16, &mut sb_str, &mut cursor);
             sp.shrink_blocked_by = sb_str;

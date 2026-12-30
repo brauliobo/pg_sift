@@ -190,9 +190,9 @@ pub(crate) unsafe fn quarantine_peek_inner(
         if p.blocks == 0 {
             return Ok(p);
         }
-        sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2_pg_horizon_try(rel, &mut p.horizon, &mut p.vacuum_reading, output, eb)
-        })?;
+        let (horizon, vac, _) = sift_f2_pg_horizon_try(rel)?;
+        p.horizon = horizon;
+        p.vacuum_reading = vac;
         p.feedback_horizon = sift_f2_pg_feedback_horizon();
         p.standby_horizon = if sift_f2_pg_standby_streams() {
             let mut sh = 0u64;
@@ -206,11 +206,8 @@ pub(crate) unsafe fn quarantine_peek_inner(
 }
 pub unsafe fn sift_rs_fsm_quarantine_peek(
     rel: *mut sift_abi::HostRel,
-    out: &mut CSiftFsmQuarantinePeek,
-) -> Result<(), SiftError> {
-    let p = unsafe { quarantine_peek_inner(rel)? };
-    *out = p;
-    Ok(())
+) -> Result<CSiftFsmQuarantinePeek, SiftError> {
+    unsafe { quarantine_peek_inner(rel) }
 }
 fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
     QuarantinePeek {
@@ -243,11 +240,8 @@ pub(super) fn reclaim_blocker_inner(
 pub fn sift_rs_fsm_reclaim_blocker(
     rel: *mut sift_abi::HostRel,
     p: &CSiftFsmQuarantinePeek,
-    out_str: &mut *const c_char,
-) -> Result<(), SiftError> {
-    let s = reclaim_blocker_inner(rel, p)?;
-    *out_str = s.as_ptr();
-    Ok(())
+) -> Result<*const c_char, SiftError> {
+    Ok(reclaim_blocker_inner(rel, p)?.as_ptr())
 }
 pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
     unsafe {
@@ -271,19 +265,13 @@ pub(super) unsafe fn tail_blocker_inner(rel: *mut sift_abi::HostRel) -> Result<c
         ))
     }
 }
-pub unsafe fn sift_rs_fsm_tail_blocker(
-    rel: *mut sift_abi::HostRel,
-    out_blk: &mut c_int,
-) -> Result<(), SiftError> {
-    let b = unsafe { tail_blocker_inner(rel)? };
-    *out_blk = b;
-    Ok(())
+pub unsafe fn sift_rs_fsm_tail_blocker(rel: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
+    unsafe { tail_blocker_inner(rel) }
 }
 pub unsafe fn sift_rs_fsm_shrink_block(
     rel: *mut sift_abi::HostRel,
     shrink_blocked: u16,
-    out_blk: &mut c_int,
-) -> Result<(), SiftError> {
+) -> Result<c_int, SiftError> {
     unsafe {
         let p = quarantine_peek_inner(rel)?;
         let nblocks = rel_nblocks(rel)?;
@@ -312,7 +300,6 @@ pub unsafe fn sift_rs_fsm_shrink_block(
         if res == SHRINK_STILL_OPEN {
             res = tail_blocker_inner(rel)?;
         }
-        *out_blk = res;
-        Ok(())
+        Ok(res)
     }
 }

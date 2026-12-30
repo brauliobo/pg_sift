@@ -12,13 +12,12 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::owners_ops::OwnerEditSet;
 use sift_f2_manifest::tree_tail::PartDirTreeState;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftOwnerRoot, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
 #[derive(Default, Debug)]
 pub(crate) struct MfCreated {
@@ -46,13 +45,7 @@ impl MfCreated {
         unsafe {
             let (p0, w0) = sift_mf_pg_usage();
             if self.staged.is_null() {
-                host_result!(sift_mf_pg_spool_op_try(
-                    0,
-                    &mut self.staged,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut()
-                ))?;
+                let _ = sift_mf_pg_spool_op_try(0, &mut self.staged, ptr::null_mut(), 0)?;
             }
             let blk = if preferred {
                 match sift_mf_pg_take_preferred_page_try(rel)? {
@@ -66,13 +59,12 @@ impl MfCreated {
             sift_owner_stats.alloc_pages += p1.saturating_sub(p0);
             sift_owner_stats.alloc_wal += w1.saturating_sub(w0);
             self.pending = blk;
-            host_result!(sift_mf_pg_spool_op_try(
+            let _ = sift_mf_pg_spool_op_try(
                 1,
                 &mut self.staged,
                 (&raw const blk).cast_mut().cast(),
                 size_of::<u32>(),
-                ptr::null_mut()
-            ))?;
+            )?;
             self.pending = 0;
             Ok(blk)
         }
@@ -81,16 +73,8 @@ impl MfCreated {
         if !self.staged.is_null() {
             let mut sp = self.staged;
             self.staged = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
             unsafe {
-                let _ = sift_mf_pg_spool_op_try(
-                    4,
-                    &mut sp,
-                    ptr::null_mut(),
-                    0,
-                    ptr::null_mut(),
-                    &mut eb,
-                );
+                let _ = sift_mf_pg_spool_op_try(4, &mut sp, ptr::null_mut(), 0);
             }
         }
     }
@@ -103,28 +87,19 @@ impl MfCreated {
             let mut n = 1i32;
             unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, &self.pending, &mut n) };
         }
-        let mut left = 0u64;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            sift_mf_pg_spool_op_try(2, &mut self.staged, ptr::null_mut(), 0, &mut left, &mut eb)
-        };
-        if st == SiftStatus::Ok {
+        if let Ok(mut left) =
+            unsafe { sift_mf_pg_spool_op_try(2, &mut self.staged, ptr::null_mut(), 0) }
+        {
             let mut blocks = [0u32; 64];
             let max_bytes = blocks.len() * size_of::<u32>();
             while left > 0 {
                 let bytes = (left as usize).min(max_bytes);
                 let mut n = (bytes / size_of::<u32>()) as i32;
-                let st2 = unsafe {
-                    sift_mf_pg_spool_op_try(
-                        3,
-                        &mut self.staged,
-                        blocks.as_mut_ptr().cast(),
-                        bytes,
-                        ptr::null_mut(),
-                        &mut eb,
-                    )
-                };
-                if st2 != SiftStatus::Ok {
+                if unsafe {
+                    sift_mf_pg_spool_op_try(3, &mut self.staged, blocks.as_mut_ptr().cast(), bytes)
+                }
+                .is_err()
+                {
                     break;
                 }
                 unsafe { sift_fsm_release_unpublished_blocks_quiet(rel, blocks.as_ptr(), &mut n) };
@@ -363,20 +338,13 @@ pub fn read_image_inner(
     }
 }
 pub fn write_image_inner(rel: *mut HostRel, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_mf_pg_write_image_try(rel, blk, img.as_ptr())) }
+    unsafe { sift_mf_pg_write_image_try(rel, blk, img.as_ptr()) }
 }
 pub fn write_pages_inner(rel: *mut HostRel, blks: &[u32], imgs: &[u8]) -> Result<(), SiftError> {
     if blks.is_empty() {
         return Ok(());
     }
-    unsafe {
-        sift_pg_base::host_result!(sift_mf_pg_write_pages_try(
-            rel,
-            blks.as_ptr(),
-            imgs.as_ptr(),
-            blks.len() as i32
-        ))
-    }
+    unsafe { sift_mf_pg_write_pages_try(rel, blks.as_ptr(), imgs.as_ptr(), blks.len() as i32) }
 }
 pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {
     unsafe {

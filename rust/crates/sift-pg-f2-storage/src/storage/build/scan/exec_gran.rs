@@ -11,7 +11,7 @@ use crate::f2::storage::build::scan::types::{
     GSTAT_PRUNED_ZONE, GSTAT_SCANNED, GSTAT_SURVEY, SIFT_COLS_INT, SIFT_NULL_SPARSE_MAX_DIV,
     SIFT_PF_FIRST_GRANULES, SIFT_PF_WINDOW_GRANULES, SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE,
     SIFT_STORE_PRUNE_SKIP, SIFT_STORE_PRUNE_ZONE, STAT_PART_PRUNED, STAT_READ, STAT_SKIP_PROBED,
-    STAT_SPARSE, STAT_ZONE_SKIPPED, exc_blocks_pred_op, pg_op, sift_scan_pg_gran_stat,
+    STAT_SPARSE, STAT_ZONE_SKIPPED, exc_blocks_pred_op, sift_scan_pg_gran_stat,
     sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat, skip_probe_one,
 };
 use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
@@ -352,24 +352,22 @@ unsafe fn scan_granules(
                     }
                 }
                 pg_mcxt_reset(gcx.cast());
-                let mut pfop = CScanOp {
+                super::op_dispatch_ops::scan_prefetch_window(
                     rel,
                     s,
                     pin,
-                    pp: pp.cast_mut(),
+                    pp,
                     schema,
                     g0,
                     snap,
                     px,
-                    p0: zones.as_ptr().cast_mut().cast(),
-                    p1: bound_zones.cast_mut().cast(),
-                    p2: (&raw mut win).cast(),
-                    p3: tix,
-                    p4: offer_zones.as_mut_ptr().cast(),
-                    p5: offer_exc.as_mut_ptr().cast(),
-                    ..Default::default()
-                };
-                pg_op(15, &mut pfop)?;
+                    zones.as_ptr(),
+                    bound_zones,
+                    &raw mut win,
+                    tix,
+                    offer_zones.as_mut_ptr(),
+                    offer_exc.as_mut_ptr(),
+                )?;
             }
             let wi = if info.preloaded.is_null() {
                 (g - win.base) as usize
@@ -406,20 +404,17 @@ unsafe fn scan_granules(
             }
             let dg = super::op_dispatch_ops::scan_pin_dv_granule(rel, pin, g)?.cast_mut();
             if mask.is_null() && info.flag(FLG_HAS_PINWIN) {
-                let mut pwop = CScanOp {
-                    rel,
+                if super::filters::take(
                     s,
+                    rel,
                     schema,
                     pin,
-                    pp: pp.cast_mut(),
+                    pp,
                     g,
-                    p0: win_dec[wi * np..].as_mut_ptr().cast(),
+                    win_dec[wi * np..].as_ptr(),
                     px,
                     snap,
-                    ..Default::default()
-                };
-                pg_op(16, &mut pwop)?;
-                if pwop.b0 {
+                )? {
                     if !dg.is_null() && dg.cast::<u16>().read_unaligned() > 0 {
                         sift_scan_pg_gran_stat(
                             s,
@@ -588,14 +583,10 @@ unsafe fn price_filter(
         }
         let np = info.npreds as usize;
         let mut init = vec![CConjunctInit::default(); np];
-        let mut read_op = CScanOp {
-            s,
-            p0: init.as_mut_ptr().cast(),
-            b0: false,
-            ..Default::default()
-        };
-        pg_op(20, &mut read_op)?;
-        let ng = { (*(*pin).part).hdr.ngranules } as usize;
+        super::op_dispatch_ops::scan_afilt_init(s, &mut init, false)?;
+        let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
+        let ng = crate::f2::storage::abi::PartViewRef::from_ptr((*pin).part)
+            .map_or(0, |pv| pv.ngranules() as usize);
         for (k, slot) in init.iter_mut().enumerate().take(np) {
             let p = &*info.preds.add(k);
             let mut dop = CScanOp {
@@ -604,9 +595,11 @@ unsafe fn price_filter(
             };
             sift_scan_pg_misc_cb(9, &mut dop);
             let has_dict = dop.b1;
-            let is_int_eq =
-                !has_dict && p.op == COL_CMP_EQ && { (*schema.cols.add(p.col as usize)).store }
-                    == SIFT_COLS_INT;
+            let is_int_eq = !has_dict
+                && p.op == COL_CMP_EQ
+                && sv
+                    .col(p.col as usize)
+                    .is_some_and(|c| c.store == SIFT_COLS_INT);
             let esel = if is_int_eq {
                 let zp = super::op_dispatch_ops::scan_pin_zones(rel, pin, p.col)?;
                 if zp.is_null() {
@@ -635,13 +628,7 @@ unsafe fn price_filter(
             slot.pass_prior = pass;
             slot.cpu_ns_row = cpu;
         }
-        let mut set_op = CScanOp {
-            s,
-            p0: init.as_mut_ptr().cast(),
-            b0: true,
-            ..Default::default()
-        };
-        pg_op(20, &mut set_op)
+        super::op_dispatch_ops::scan_afilt_init(s, &mut init, true)
     }
 }
 
@@ -693,14 +680,7 @@ pub(crate) unsafe fn part_open_slot_impl(
             sift_scan_pg_stat(STAT_PART_PRUNED, 1);
             return Ok(false);
         }
-        let mut sop = CScanOp {
-            rel,
-            s,
-            pin,
-            pp: &raw mut cxr.pp,
-            ..Default::default()
-        };
-        pg_op(21, &mut sop)?;
+        super::op_dispatch_ops::scan_stride_begin_and_seed(rel, s, pin, &raw mut cxr.pp)?;
         let info = CScanPgInfo::load(s);
         price_filter(rel, s, &info, pin, &cxr.pp, &*(schema))?;
         if info.npreds > 0 && info.flag(FLG_HAS_PART_SINK) {

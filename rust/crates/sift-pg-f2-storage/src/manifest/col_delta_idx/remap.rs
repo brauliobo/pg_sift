@@ -147,10 +147,7 @@ pub unsafe fn sift_rs_cd_remap_build(
                 while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
                     let mut mv = CSiftColDeltaMove::default();
                     if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) {
-                        let vis = sift_pg_base::guard::host_out(false, |output, eb| {
-                            sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb)
-                        })?;
-                        if vis {
+                        if sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid)? {
                             v.push(CSiftCdRemap {
                                 part_gen: mv.part_gen,
                                 granule_id: mv.granule_id,

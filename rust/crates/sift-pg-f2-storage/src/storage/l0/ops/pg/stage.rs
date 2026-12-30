@@ -9,7 +9,6 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc, CRelFileLocator};
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit};
-use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_stage_row_source_try;
 use crate::f2::storage::l0::ops::stage_exports::{sift_stage_bulk_budget, sift_stage_set_bulk};
@@ -22,8 +21,8 @@ use crate::f2::storage::root::stor::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const STG_CX: usize = 0;
 const STG_RELID: usize = 8;
@@ -273,28 +272,24 @@ pub unsafe fn sift_r3_sf_del_flush_aux(
     st: *mut sift_abi::HostTransactionStage,
     delta: u64,
     xid_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            if op == 0 || op == 1 {
-                bl_phase_visit(2, 5);
-                if op == 1 && !xid_out.is_null() {
-                    let mut r = sift_pg_base::req!(StageRows; kind: 2, mode: 8);
-                    r.flush_result()?;
-                    *xid_out = r.oid;
-                }
-            } else if op == 2 {
-                let mut r = StageRows::new(3, 0, st.cast());
+        if op == 0 || op == 1 {
+            bl_phase_visit(2, 5);
+            if op == 1 && !xid_out.is_null() {
+                let mut r = sift_pg_base::req!(StageRows; kind: 2, mode: 8);
                 r.flush_result()?;
-            } else if op == 3 {
-                let mut r = sift_pg_base::req!(StageRows; kind: 3, mode: 6);
-                r.value = delta;
-                r.flush_result()?;
+                *xid_out = r.oid;
             }
-            Ok(())
-        })();
-        unit_to_status(res, err)
+        } else if op == 2 {
+            let mut r = StageRows::new(3, 0, st.cast());
+            r.flush_result()?;
+        } else if op == 3 {
+            let mut r = sift_pg_base::req!(StageRows; kind: 3, mode: 6);
+            r.value = delta;
+            r.flush_result()?;
+        }
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_sf_release_rb_wide(
@@ -391,18 +386,14 @@ pub unsafe fn sift_r3_sf_release_rb_wide(
 pub unsafe fn sift_r3_sf_spill_wide_try(
     rel: *mut HostRel,
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r = StageRows {
-            rows: rb.cast(),
-            ..StageRows::new(3, 1, rel.cast())
-        };
-        r.page = store.cast();
-        unsafe { r.flush_result() }
-    })();
-    unsafe { unit_to_status(res, err) }
+) -> Result<(), SiftError> {
+    let store = crate::f2::storage::store::store_open_impl(rel)?;
+    let mut r = StageRows {
+        rows: rb.cast(),
+        ..StageRows::new(3, 1, rel.cast())
+    };
+    r.page = store.cast();
+    unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_sf_test_route_moved() -> bool {
     unsafe { bl_dsm_fail(c"stage_route_moved") }
@@ -418,23 +409,19 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     key_lo: *const u8,
     d: *const CPartDesc,
     key_sig: u32,
-    committed_out: &mut bool,
-    is_table_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, bool), SiftError> {
     unsafe {
-        *committed_out = false;
-        *is_table_out = stor_rel_info(rel, ptr::null_mut()).result_code != RELKIND_INDEX;
-
+        let mut committed = false;
+        let is_table = stor_rel_info(rel, ptr::null_mut()).result_code != RELKIND_INDEX;
         let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = part_id;
         edit.key_lo = key_lo;
         edit.add_parts = d.cast();
         edit.nadd = 1;
         edit.key_sig = key_sig;
-        edit.committed = committed_out;
-        let res = manifest_commit_inner(rel, &edit).map(|_| ());
-        unit_to_status(res, err)
+        edit.committed = &mut committed;
+        manifest_commit_inner(rel, &edit)?;
+        Ok((committed, is_table))
     }
 }
 pub unsafe fn sift_r3_sf_post_part_flushed_try(
@@ -443,64 +430,48 @@ pub unsafe fn sift_r3_sf_post_part_flushed_try(
     subs: *const u32,
     cnts: *const c_int,
     nruns: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let store = crate::f2::storage::store::store_open_impl(rel)?;
-            let mut r1 = StageRows::new(3, 1, rel.cast());
-            r1.result_code = 1;
-            r1.page = store.cast();
-            r1.flush_result()?;
-            let mut r2 = StageRows {
-                rows: subs.cast_mut().cast(),
-                ..StageRows::new(3, 2, rel.cast())
-            };
-            r2.result_code = i32::from(comp);
-            r2.count = nruns;
-            r2.page = cnts.cast_mut().cast();
-            r2.flush_result()?;
-            Ok(())
-        })();
-        unit_to_status(res, err)
+        let store = crate::f2::storage::store::store_open_impl(rel)?;
+        let mut r1 = StageRows::new(3, 1, rel.cast());
+        r1.result_code = 1;
+        r1.page = store.cast();
+        r1.flush_result()?;
+        let mut r2 = StageRows {
+            rows: subs.cast_mut().cast(),
+            ..StageRows::new(3, 2, rel.cast())
+        };
+        r2.result_code = i32::from(comp);
+        r2.count = nruns;
+        r2.page = cnts.cast_mut().cast();
+        r2.flush_result()
     }
 }
-pub unsafe fn sift_r3_sf_on_stage_written_try(
-    rel: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let res = (|| -> Result<(), SiftError> {
-        let store = crate::f2::storage::store::store_open_impl(rel)?;
-        let mut r = StageRows::new(3, 1, rel.cast());
-        r.result_code = 2;
-        r.page = store.cast();
-        unsafe { r.flush_result() }
-    })();
-    unsafe { unit_to_status(res, err) }
+pub unsafe fn sift_r3_sf_on_stage_written_try(rel: *mut HostRel) -> Result<(), SiftError> {
+    let store = crate::f2::storage::store::store_open_impl(rel)?;
+    let mut r = StageRows::new(3, 1, rel.cast());
+    r.result_code = 2;
+    r.page = store.cast();
+    unsafe { r.flush_result() }
 }
-pub unsafe fn sift_r3_sf_split_lock_try(
-    rel: *mut HostRel,
-    lock: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_sf_split_lock_try(rel: *mut HostRel, lock: bool) -> Result<(), SiftError> {
     let mut r = StageRows {
         result_code: i32::from(lock),
         ..StageRows::new(3, 5, rel.cast())
     };
-    unsafe { r.flush(err) }
+    unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_sf_note_flushes_try(
     rel: *mut HostRel,
     entries: *const CSiftPartitionEntry,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = StageRows {
         result_code: n,
         rows: entries.cast_mut().cast(),
         ..StageRows::new(3, 3, rel.cast())
     };
-    unsafe { r.flush(err) }
+    unsafe { r.flush_result() }
 }
 pub unsafe fn sift_r3_sf_maint_here_available() -> bool {
     let mut r = sift_pg_base::req!(BuildRuntime; kind: 1, mode: 6);

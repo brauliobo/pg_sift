@@ -25,8 +25,8 @@ use crate::host::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::visit::CompactVisit;
 use sift_f2_compact::xform_draft::{
     draft_from_legacy_slng, encode_corr_section_wire, should_skip_noop_drafts,
@@ -334,7 +334,6 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         let mut meta_buf = [0u8; 512];
         let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) =
             read_meta_dir_try(rel, &mut meta_buf)?;
-        let mut eb = SiftErrBuf::default();
         let mut prev: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut old_ref, mut old_ext) = (CSiftManifestScopeRef::default(), ptr::null_mut());
         let mut nold_ext: c_int = 0;
@@ -514,21 +513,9 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
             if new_out_r.len() > 1 {
                 sort_out_idx_entries(&mut new_out_r);
             }
-            let st = sift_f2d_meta_upgrade_minor_try(
-                rel,
-                SIFT_F2_FMT_2_3,
-                SIFT_F23_TRANSFORM_LOG,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_TRANSFORM_LOG)?;
             if any_col_lineage {
-                let st = sift_f2d_meta_upgrade_minor_try(
-                    rel,
-                    SIFT_F2_FMT_2_4,
-                    SIFT_F25_COL_LINEAGE_DIGEST,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_4, SIFT_F25_COL_LINEAGE_DIGEST)?;
             }
             let new_out_c: Vec<CSiftTransformOutEntry> = new_out_r
                 .iter()

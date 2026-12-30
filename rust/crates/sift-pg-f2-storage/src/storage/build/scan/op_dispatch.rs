@@ -426,16 +426,10 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
             11 => {
                 let n = a.n.max(0) as usize;
                 if a.b0 {
-                    let sl = {
-                        let ptr: *const u64 = a.p0.cast();
-                        crate::guard::opt_slice(ptr, n.div_ceil(64))
-                    };
+                    let sl = crate::guard::opt_slice(a.p0.cast::<u64>(), n.div_ceil(64));
                     a.b1 = scan_mask_empty(sl, n);
                 } else {
-                    let dst = {
-                        let ptr: *mut u64 = a.p1.cast();
-                        crate::guard::opt_slice_mut(ptr, n.div_ceil(64))
-                    };
+                    let dst = crate::guard::opt_slice_mut(a.p1.cast::<u64>(), n.div_ceil(64));
                     scan_mask_intersect(a.p0.cast(), dst, n);
                 }
             }
@@ -448,99 +442,92 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
         }
     }
 }
-pub(crate) fn dispatch_scan_pg_op(op: c_int, a: &mut CScanOp) -> Result<(), SiftError> {
-    match op {
-        1 => super::filters::put(a),
-        3 => super::filters::compile(a),
-        16 => super::filters::take(a),
-        36 => super::filters::count(a),
-        38 => super::filters::finish(a),
-        39 => dispatch_op39(a),
-        44 if a.b0 => dispatch_op44_read(a),
-        53 => dispatch_op53(a),
-        _ => super::op_dispatch_ops::dispatch_scan_pg_op_rs(op, a),
-    }
-}
-fn dispatch_op44_read(a: &mut CScanOp) -> Result<(), SiftError> {
-    let rel = a.rel;
-    let part = a.part;
-    let g = a.g;
+pub(super) fn scan_read_tstride(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    g: u32,
+    nrows: c_int,
+) -> Result<
+    (
+        *mut crate::f2::storage::build::proj_scan::CTimeStride,
+        c_int,
+    ),
+    SiftError,
+> {
     let mut n: c_int = 0;
     let np = &raw mut n;
     let strides = unsafe { pg_try(move || sift_part_read_tstride(rel, part, g, np))? };
-    a.n = n;
-    let want = (a.k + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;
-    if a.n != want {
-        return crate::f2::storage::tier::policy::pg_ereport(
+    let want = (nrows + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;
+    if n != want {
+        crate::f2::storage::tier::policy::pg_ereport(
             crate::f2::storage::tier::policy::PG_ERROR,
             crate::f2::storage::tier::policy::ERRCODE_DATA_CORRUPTED,
-            &format!("The time stride count does not match granule {}.", a.g),
+            &format!("The time stride count does not match granule {}.", g),
             None,
-        );
+        )?;
     }
-    a.p0 = strides;
-    Ok(())
+    Ok((strides.cast(), n))
 }
-fn dispatch_op39(a: &mut CScanOp) -> Result<(), SiftError> {
+
+pub(super) fn scan_read_l0_slab_page(
+    rel: *mut sift_abi::HostRel,
+    part_id: u32,
+    blk: u32,
+    out_buf: &mut [u8],
+) -> Result<(bool, u32, u64, c_int), SiftError> {
     let mut pg_buf = [0u8; 8192];
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe {
-        sift_host_pg_blk_read_copy(
-            a.rel,
-            a.g,
-            ptr::null_mut(),
-            pg_buf.as_mut_ptr().cast(),
-            &mut eb,
-        )
-    };
-    if st != sift_abi::SiftStatus::Ok {
-        return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-    }
+    sift_pg_base::guard::call_host(|eb| unsafe {
+        sift_host_pg_blk_read_copy(rel, blk, ptr::null_mut(), pg_buf.as_mut_ptr().cast(), eb)
+    })?;
     let pgp = pg_buf.as_ptr();
-    let ap: *mut CScanOp = a;
+    let dst = out_buf.as_mut_ptr();
     unsafe {
         pg_try(move || {
-            let a = &mut *ap;
             crate::f2::manifest::rt::io_meta::sift_page_expect(
-                a.rel,
+                rel,
                 pgp,
-                a.g,
+                blk,
                 SIFT_PT_L0_SLAB_U32,
                 0,
-                (*a.e).part_id as u32,
+                part_id,
             );
             let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(
                 pgp.cast_mut().cast(),
             );
             let sl = data.cast::<L0SlabPageHeader>();
-            a.b0 = (*sl).magic != SIFT_L0_SLAB_MAGIC
+            let bad = (*sl).magic != SIFT_L0_SLAB_MAGIC
                 || !crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pgp.cast(), false);
-            a.g0 = (*sl).link_blk;
-            if !a.b0 {
+            let link_blk = (*sl).link_blk;
+            if bad {
+                (true, link_blk, 0, 0)
+            } else {
                 let used = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(
                     pgp.cast(),
                 );
-                a.u0 = u64::from(used);
-                a.n = c_int::from((*sl).nbatches);
-                sift_pg_base::guard::copy_opt(data.cast::<u8>(), a.p0.cast::<u8>(), used as usize);
+                sift_pg_base::guard::copy_opt(data.cast::<u8>(), dst, used as usize);
+                (
+                    false,
+                    link_blk,
+                    u64::from(used),
+                    c_int::from((*sl).nbatches),
+                )
             }
         })
     }
 }
-fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
-    let np = a.n.max(0) as usize;
-    if np == 0 {
+
+pub(super) fn scan_prefetch_pages(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    pages: &[u64],
+) -> Result<(), SiftError> {
+    if pages.is_empty() {
         return Ok(());
     }
-    let pages = unsafe {
-        {
-            let ptr: *const u64 = a.p0.cast();
-            crate::guard::opt_slice(ptr, np)
-        }
-    };
+    let np = pages.len();
     let mut reqs = Vec::with_capacity(np);
     for &p in pages {
-        let blk = unsafe { crate::f2::storage::part::base::read::sift_part_page_block(a.part, p) };
+        let blk = unsafe { crate::f2::storage::part::base::read::sift_part_page_block(part, p) };
         reqs.push(crate::f2::manifest::rt::io_meta::CSiftBlockReq {
             blkno: blk,
             logical_page: p as u32,
@@ -551,8 +538,10 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
         sift_pg_base::zero::FromZeros::new_zeroed();
     let ios_p = &raw mut ios;
     let reqs_p = reqs.as_ptr();
-    let rel = a.rel;
-    let (pgen, pid) = unsafe { ((*a.part).hdr.part_gen, (*a.part).hdr.part_id) };
+    let (pgen, pid) = unsafe {
+        crate::f2::storage::abi::PartViewRef::from_ptr(part)
+            .map_or((0, 0), |pv| (pv.part_gen(), pv.part_id()))
+    };
     unsafe {
         pg_try(move || {
             crate::f2::manifest::rt::io_meta::sift_ios_begin_reqs(
@@ -593,4 +582,208 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
         })
     };
     res
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn scan_sparse_preload_zones(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    zs: *const crate::f2::storage::abi::base::CSecDirEntry,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    s: *mut sift_abi::HostF2Scan,
+    gids: *const u32,
+    ng: u32,
+    pred_z: *mut crate::f2::storage::l0::zone_verdict::SiftZone,
+    has_pred_z: *mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            crate::host::sift_f2_sparse_preload_zones(
+                rel,
+                part.cast(),
+                zs.cast(),
+                schema.cast(),
+                info.preds.cast(),
+                info.npreds,
+                gids,
+                ng,
+                pred_z.cast(),
+                has_pred_z,
+            );
+        })
+    }
+}
+pub(super) fn scan_prune_preload_zones(
+    rel: *mut sift_abi::HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    zs: *const crate::f2::storage::abi::base::CSecDirEntry,
+) -> Result<*mut *const crate::f2::storage::l0::zone_verdict::SiftZone, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            crate::host::sift_f2_prune_preload_zones(
+                rel,
+                info.zones.cast(),
+                info.nzones,
+                part.cast(),
+                zs.cast(),
+                ptr::null_mut(),
+            )
+            .cast()
+        })
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn scan_zones_filter_batch(
+    rel: *mut sift_abi::HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    zs: *const crate::f2::storage::abi::base::CSecDirEntry,
+    zone_by_leaf: *const *const crate::f2::storage::l0::zone_verdict::SiftZone,
+    gids: *const u32,
+    gds: *const CGranuleDesc,
+    ng: u32,
+    exc: *const crate::f2::storage::abi::base::CVariantExcSummary,
+    nexc: c_int,
+) -> Result<*const bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::host::sift_f2_zones_filter_batch(
+                rel,
+                s,
+                schema.cast(),
+                part.cast(),
+                zs.cast(),
+                zone_by_leaf.cast(),
+                gids,
+                gds.cast(),
+                ng,
+                exc.cast(),
+                nexc,
+            )
+            .cast_const()
+            .cast()
+        })
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn scan_zones_exclude_part(
+    rel: *mut sift_abi::HostRel,
+    s: *mut sift_abi::HostF2Scan,
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    zs: *const crate::f2::storage::abi::base::CSecDirEntry,
+    zone_by_leaf: *const *const crate::f2::storage::l0::zone_verdict::SiftZone,
+    g: u32,
+    nrows: u32,
+    exc: *const crate::f2::storage::abi::base::CVariantExcSummary,
+    nexc: c_int,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::host::sift_f2_zones_exclude_part(
+                rel,
+                s,
+                schema.cast(),
+                part.cast(),
+                zs.cast(),
+                zone_by_leaf.cast(),
+                g,
+                nrows,
+                exc.cast(),
+                nexc,
+            )
+        })
+    }
+}
+pub(super) fn scan_read_part_dv(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    desc: *const crate::f2::storage::abi::structs::CSiftPartDesc,
+    part_id: u32,
+) -> Result<*mut crate::f2::storage::l0::delvec::CDv, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let all_dir = sift_part_granule_dir(rel, part);
+            let ng = crate::f2::storage::abi::PartViewRef::from_ptr(part)
+                .map_or(0, |pv| pv.ngranules() as usize);
+            let mut dv = ptr::null_mut();
+            if let Ok(rows_p) = crate::f2::storage::common::pg_alloc_in(
+                crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut()),
+                ng.max(1) * size_of::<u16>(),
+                false,
+            ) {
+                let rp = rows_p.cast::<u16>();
+                for gg in 0..ng {
+                    *rp.add(gg) = (*all_dir.add(gg)).nrows;
+                }
+                dv = crate::f2::storage::l0::delvec::api::sift_dv_read(
+                    rel,
+                    desc.cast(),
+                    part_id,
+                    rp,
+                );
+                crate::c::sift_host_free(rp);
+            }
+            crate::c::sift_host_free(all_dir);
+            dv
+        })
+    }
+}
+pub(super) fn scan_call_gran_sink(
+    s: *mut sift_abi::HostF2Scan,
+    offer: *const crate::host::CSiftF2GranOffer,
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(move || {
+            let info = CScanPgInfo::load(s);
+            let call_old = if !info.caller_cx.is_null() {
+                crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, info.caller_cx)
+            } else {
+                ptr::null_mut()
+            };
+            let f: unsafe extern "C" fn(*mut c_void, *const crate::host::CSiftF2GranOffer) -> bool =
+                *(&raw const info.gran_sink).cast();
+            let res = f(info.gran_arg, offer);
+            if !info.caller_cx.is_null() {
+                let _ = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(2, call_old);
+            }
+            res
+        })
+    }
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn scan_cdi_patch_granule(
+    schema: *const sift_pg_table::types::CSiftColSchema,
+    cx: *mut sift_abi::HostMemCtx,
+    gm: *const crate::f2::manifest::col_delta_overlay::CSiftColDeltaGranMap,
+    views: *mut crate::f2::storage::abi::structs::CColView,
+    tids: *mut u64,
+    n: c_int,
+    has_group_cb: bool,
+    gl: *mut super::sparse_gran::F2GroupLoadCtx,
+) -> Result<(), SiftError> {
+    unsafe {
+        pg_try(move || {
+            let cb = if has_group_cb {
+                super::sparse_run::sift_rs_scan_group_load_leaves as *const u8
+            } else {
+                ptr::null()
+            };
+            let parent = crate::f2::manifest::fm_entry::sift_cdi_schema_parent(schema, cx);
+            crate::f2::manifest::fm_entry::sift_cdi_patch_granule(
+                gm.cast(),
+                (*schema).ncols,
+                parent,
+                views.cast(),
+                tids,
+                n,
+                cx,
+                cb.cast(),
+                gl.cast(),
+            );
+        })
+    }
 }

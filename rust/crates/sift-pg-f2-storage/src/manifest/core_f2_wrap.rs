@@ -46,23 +46,10 @@ pub unsafe fn sift_f2_pg_blk_read_try(
 pub(crate) unsafe fn sift_f2_pg_blk_new_try(
     rel: *mut HostRel,
     blk: u32,
-    out_buf: &mut i32,
-    out_page: *mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(i32, *mut u8), sift_host::SiftError> {
     unsafe {
-        *out_buf = INVALID_BUFFER;
-        sift_pg_base::guard::write_opt(out_page, ptr::null_mut());
-        match crate::manifest::rt::io_meta::blk_new_inner(rel, blk) {
-            Ok(b) => {
-                *out_buf = b;
-                if !out_page.is_null() {
-                    *out_page = sift_f2_pg_buf_page(b);
-                }
-                SiftStatus::Ok
-            }
-            Err(e) => write_err_buf(err, &e),
-        }
+        let b = crate::manifest::rt::io_meta::blk_new_inner(rel, blk)?;
+        Ok((b, sift_f2_pg_buf_page(b)))
     }
 }
 #[inline]
@@ -292,36 +279,21 @@ pub(crate) fn sift_f2_pg_phase_visit(which: c_int) {
 }
 pub(crate) unsafe fn sift_f2_pg_horizon_try(
     rel: *mut HostRel,
-    out_h: &mut u64,
-    out_vac: &mut bool,
-    out_stby_lag: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u64, bool, u64), sift_host::SiftError> {
     unsafe {
-        *out_h = 0;
-        *out_vac = false;
-        *out_stby_lag = 0;
-        let mut h = match sift_pg_base::pg::pg_try_call(|| crate::host::sift_horizon(rel).value) {
-            Ok(v) => v,
-            Err(e) => return write_err_buf(err, &e),
-        };
+        let mut h = sift_pg_base::pg::pg_try_call(|| crate::host::sift_horizon(rel).value)?;
         crate::host::sift_f2s_bridge_attach();
         let mut self_fence = sift_pg_core::sys::common::CFullTransactionId { value: 0 };
         let vac = crate::host::sift_horizon_vacuum_reading_other(rel, &mut self_fence);
         if !vac && self_fence.value != 0 && self_fence.value < h {
             h = self_fence.value;
         }
-        *out_h = h;
-        *out_vac = vac;
-        if sift_f2_pg_standby_streams() {
-            match sift_pg_base::pg::pg_try_call(|| {
-                crate::host::sift_standby_safe_horizon(rel, false)
-            }) {
-                Ok(v) => *out_stby_lag = v,
-                Err(e) => return write_err_buf(err, &e),
-            }
-        }
-        SiftStatus::Ok
+        let stby_lag = if sift_f2_pg_standby_streams() {
+            sift_pg_base::pg::pg_try_call(|| crate::host::sift_standby_safe_horizon(rel, false))?
+        } else {
+            0
+        };
+        Ok((h, vac, stby_lag))
     }
 }
 #[inline]
@@ -457,21 +429,15 @@ pub(crate) fn sift_f2_pg_cur_subxid() -> u32 {
 pub(crate) use crate::host::sift_xact_touch as sift_f2_pg_xact_touch;
 pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
     rel: *mut HostRel,
-    out_had_rel: &mut bool,
-    out_got: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, bool), sift_host::SiftError> {
     unsafe {
-        *out_had_rel = false;
-        *out_got = false;
         let had = CheckRelationLockedByMe(rel, EXCLUSIVE_LOCK, true);
-        *out_had_rel = had;
         if !had {
             let mut a = pg_leaf!(Cf2TryRelation; p0: rel);
             a.b1 = false;
-            let st = a.call(err);
-            if st != SiftStatus::Ok || !a.b0 {
-                return st;
+            a.try_call()?;
+            if !a.b0 {
+                return Ok((had, false));
             }
         }
         let got_load = match sift_pg_base::pg::pg_try_call(|| {
@@ -486,14 +452,14 @@ pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
                 if !had {
                     UnlockRelation(rel, EXCLUSIVE_LOCK);
                 }
-                return write_err_buf(err, &e);
+                return Err(e);
             }
         };
         if !got_load {
             if !had {
                 UnlockRelation(rel, EXCLUSIVE_LOCK);
             }
-            return SiftStatus::Ok;
+            return Ok((had, false));
         }
         match sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::externs::ConditionalLockPage(
@@ -504,22 +470,21 @@ pub(crate) unsafe fn sift_f2_pg_sweep_lock_try(
         }) {
             Ok(true) => {
                 UnlockPage(rel, SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
-                *out_got = true;
-                return SiftStatus::Ok;
+                Ok((had, true))
             }
             Ok(false) => {
                 UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
                 if !had {
                     UnlockRelation(rel, EXCLUSIVE_LOCK);
                 }
-                return SiftStatus::Ok;
+                Ok((had, false))
             }
             Err(e) => {
                 UnlockPage(rel, SIFT_F2_LOAD_LOCK_BLKNO, EXCLUSIVE_LOCK);
                 if !had {
                     UnlockRelation(rel, EXCLUSIVE_LOCK);
                 }
-                return write_err_buf(err, &e);
+                Err(e)
             }
         }
     }
@@ -585,16 +550,11 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
     out_meta_bytes: *mut u8,
     meta_cap: usize,
     out_root: *mut u8,
-    out_slabs: &mut CSiftFsmSlabDir,
-    out_why: &mut *const c_char,
-    out_ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, CSiftFsmSlabDir, *const c_char), sift_host::SiftError> {
     unsafe {
-        *out_ok = false;
-        *out_why = ptr::null();
-        let mut meta = SiftColMetaPageData::default();
-        sift_pg_base::try_status!(sift_f2_pg_col_meta_read_try(rel, &mut meta, err));
+        let meta = sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
+        })?;
         if meta_cap >= core::mem::size_of::<SiftColMetaPageData>() {
             sift_pg_base::guard::copy_opt(
                 (&raw const meta).cast::<u8>(),
@@ -605,16 +565,9 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
         let mut w = crate::manifest::rt::walk::CSiftF2BlockWalk::new(rel, meta, emit, ctx);
         w.walk_free = true;
         w.keep_slabs = true;
-        match crate::manifest::rt::walk::walk_blocks_inner(&mut w) {
-            Ok(ok) => {
-                *out_ok = ok;
-                sift_pg_base::guard::copy_opt(w.root.as_ptr(), out_root, SIFT_RS_BLCKSZ);
-                *out_slabs = w.slabs;
-                *out_why = w.why;
-                SiftStatus::Ok
-            }
-            Err(e) => write_err_buf(err, &e),
-        }
+        let ok = crate::manifest::rt::walk::walk_blocks_inner(&mut w)?;
+        sift_pg_base::guard::copy_opt(w.root.as_ptr(), out_root, SIFT_RS_BLCKSZ);
+        Ok((ok, w.slabs, w.why))
     }
 }
 #[inline]

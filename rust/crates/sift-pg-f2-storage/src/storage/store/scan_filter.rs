@@ -195,7 +195,7 @@ unsafe extern "C" fn store_gf_eval(
         let mut mask = [0u64; SIFT_DV_MASK_WORDS + 2];
         let mut recheck = [0u64; SIFT_DV_MASK_WORDS + 2];
         let Ok((op_status, op_recheck_needed)) = crate::storage::store::filter::filter_compressed(
-            (&raw const (*gf.gb).view).cast_mut().cast(),
+            (&raw const (*gf.gb).view).cast(),
             r.cf.add(slot as usize).cast(),
             active.cast(),
             mask.as_mut_ptr().cast(),
@@ -367,8 +367,7 @@ impl PartFilter for StorePartHost {
         if dict_p.is_null() {
             return Ok(None);
         }
-        let dp_cache =
-            crate::storage::store::filter::prepare_dict(ppred.cast(), dict_p.cast_mut().cast())?;
+        let dp_cache = crate::storage::store::filter::prepare_dict(ppred.cast(), dict_p.cast())?;
         let dc = dp_cache.cast::<CSiftDictPredCache>();
         unsafe {
             (*(*(*self.p).r).cf.add(pred)).part = dc.cast();
@@ -378,10 +377,8 @@ impl PartFilter for StorePartHost {
     fn load_fsst(&mut self, pred: usize) -> Result<(), SiftError> {
         let (ppred, dict_p) = self.load_pred_dict(pred, SIFT_DICT_KIND_FSST as i32)?;
         if !dict_p.is_null() {
-            let fp_cache = crate::storage::store::filter::prepare_fsst(
-                ppred.cast(),
-                dict_p.cast_mut().cast(),
-            )?;
+            let fp_cache =
+                crate::storage::store::filter::prepare_fsst(ppred.cast(), dict_p.cast())?;
             unsafe { (*(*(*self.p).r).cf.add(pred)).fsst_part = fp_cache };
         }
         Ok(())

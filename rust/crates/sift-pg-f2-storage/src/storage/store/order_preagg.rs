@@ -433,11 +433,7 @@ fn part_preagg_cov(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<f64, SiftError> {
     let (get_found, get_count, get_descs, get_physical, get_coverage, get_loaded) =
-        crate::storage::store::op_dispatch_meta::cached_preagg(
-            plan.cast_mut().cast(),
-            core::ptr::from_ref(st).cast_mut(),
-            d.cast_mut().cast(),
-        )?;
+        crate::storage::store::op_dispatch_meta::cached_preagg(plan.cast(), st, d)?;
     let mut cov = 0.0f64;
     if !get_found {
         let part = pg_part_open_desc(rel, d, part_id as u32)?;
@@ -475,37 +471,27 @@ fn part_preagg_cov(
         }
         if allow_put {
             let cubes_p = if pp.is_null() {
-                ptr::null_mut()
+                ptr::null()
             } else {
-                unsafe { (*pp).cube.as_ptr().cast_mut().cast() }
+                unsafe { (*pp).cube.as_ptr() }
             };
             crate::storage::store::op_dispatch_meta::cache_preagg(
-                plan.cast_mut().cast(),
-                core::ptr::from_ref(st).cast_mut(),
-                d.cast_mut().cast(),
+                plan.cast(),
+                st,
+                d,
                 ncubes as c_int,
                 cubes_p,
-                phys.cast_mut().cast(),
-                cov_buf.as_ptr().cast_mut().cast(),
+                phys,
+                cov_buf.as_ptr(),
                 cov_loaded,
             )?;
         }
     } else {
         let ncubes = get_count.max(0) as usize;
-        let cubes = unsafe {
-            {
-                let ptr: *const SiftPreaggCubeDesc = get_descs.cast();
-                crate::guard::opt_slice(ptr, ncubes)
-            }
-        };
-        let phys = get_physical.cast::<i16>();
+        let cubes = unsafe { crate::guard::opt_slice(get_descs, ncubes) };
+        let phys = get_physical;
         let cov_loaded = get_loaded;
-        let cov_cached = unsafe {
-            {
-                let ptr: *const f64 = get_coverage.cast();
-                crate::guard::opt_slice(ptr, ncubes)
-            }
-        };
+        let cov_cached = unsafe { crate::guard::opt_slice(get_coverage, ncubes) };
         let mut part: *const CSiftPart = ptr::null();
         let mut pp: *const CSiftPreaggPart = ptr::null();
         for (k, cd) in cubes.iter().enumerate() {
@@ -524,9 +510,9 @@ fn part_preagg_cov(
                         cube_granule_coverage(rel, part, unsafe { &*pp }, cd)?
                     };
                     crate::storage::store::op_dispatch_meta::set_coverage(
-                        plan.cast_mut().cast(),
-                        core::ptr::from_ref(st).cast_mut(),
-                        d.cast_mut().cast(),
+                        plan.cast(),
+                        st,
+                        d,
                         k as c_int,
                         cv,
                     )?;

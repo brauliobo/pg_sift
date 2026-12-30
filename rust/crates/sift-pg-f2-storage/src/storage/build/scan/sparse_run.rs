@@ -18,8 +18,8 @@ use crate::f2::storage::build::scan::sparse_gran::{
 use crate::f2::storage::build::scan::types::{
     CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_CD, FLG_HAS_SINK,
     FLG_KEYS_IN_OR_MULTI, FLG_SINK_DEFERRED, FLG_TID_RANGE, GSTAT_BYTES_DEC, SIFT_COL_TID_IDX,
-    SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, V_MAYBE, V_YES, pg_op, rel_key_sig,
-    sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_pdel_has,
+    SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, V_MAYBE, V_YES, rel_key_sig, sift_scan_pg_gran_stat,
+    sift_scan_pg_misc_cb, sift_scan_pg_pdel_has,
 };
 use crate::f2::storage::build::scan::{
     load_payload_chunks_impl, scan_emit_impl, sift_f2_scan_active_rows,
@@ -93,21 +93,19 @@ unsafe fn slab_batch_chain_wanted(
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         let mut any = false;
         while blk != INVALID_BLK {
-            let mut op = CScanOp {
+            let (bad, link_blk, used, nbatches) = super::op_dispatch::scan_read_l0_slab_page(
                 rel,
-                e,
-                g: blk,
-                p0: page_buf.as_mut_ptr().cast(),
-                ..Default::default()
-            };
-            pg_op(39, &mut op)?;
-            if op.b0 {
+                (*e).part_id as u32,
+                blk,
+                &mut page_buf,
+            )?;
+            if bad {
                 return Ok(true);
             }
             any = slab_batch_page_has_overlap(
-                &page_buf[..op.u0 as usize],
-                op.u0 as usize,
-                op.n.max(0) as usize,
+                &page_buf[..used as usize],
+                used as usize,
+                nbatches.max(0) as usize,
                 SIFT_L0_SLAB_HDR,
                 SIFT_L0_COMPACT_HDR,
                 SIFT_L0_BATCH_BYTES_OFF,
@@ -123,7 +121,7 @@ unsafe fn slab_batch_chain_wanted(
                     sift_f2_part_overlaps((&raw const bd).cast(), info.keys_ptr.cast())
                 },
             );
-            blk = op.g0;
+            blk = link_blk;
             if any {
                 break;
             }
@@ -200,7 +198,8 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 ptr::null()
             };
             if !gm.is_null() {
-                let has_children = (0..nc_sch).any(|c| (*(*d.schema).cols.add(c)).parent >= 0);
+                let has_children = crate::f2::storage::abi::ColSchemaRef::from_ptr(d.schema)
+                    .is_some_and(|sv| sv.cols().iter().any(|c| c.parent >= 0));
                 if has_children {
                     let mut parent = ptr::null_mut();
                     sift_rs_cdi_schema_parent(&*d.schema, d.gcx, &mut parent)?;
@@ -434,22 +433,20 @@ pub(crate) unsafe fn load_decode_payload(
                     views,
                     n,
                 };
-                let mut pop = CScanOp {
+                super::op_dispatch_ops::scan_cdi_patch_granule(
                     schema,
-                    cx: gcx,
-                    p0: gm.cast_mut(),
-                    p1: views.cast(),
-                    p2: if payload_tids {
-                        (*tids_out).cast()
+                    gcx,
+                    gm.cast(),
+                    views,
+                    if payload_tids {
+                        *tids_out
                     } else {
                         ptr::null_mut()
                     },
                     n,
-                    b0: true,
-                    p3: (&raw mut gl).cast(),
-                    ..Default::default()
-                };
-                pg_op(57, &mut pop)?;
+                    true,
+                    &raw mut gl,
+                )?;
                 hit = gran_remaps(gm.cast()) && !px.is_null();
             }
         }
@@ -492,18 +489,16 @@ pub(crate) unsafe fn emit_deferred_batch(
         gcx,
         outer_cx,
     };
-    let mut op = CScanOp {
+    super::op_dispatch_ops::scan_emit_batch(
         s,
-        p0: views.cast(),
-        p1: tids.cast(),
-        p2: sink_live.cast(),
-        p3: sink_maybe.cast(),
-        p4: (&raw mut dctx).cast(),
+        views,
+        tids,
+        sink_live,
+        sink_maybe,
+        &raw mut dctx,
         n,
-        b0: has_cdi,
-        ..Default::default()
-    };
-    pg_op(43, &mut op)
+        has_cdi,
+    )
 }
 pub(crate) unsafe fn emit_rows_mask(
     s: *mut sift_abi::HostF2Scan,

@@ -628,7 +628,5 @@ pub unsafe fn sift_rs_mf_write_image(
     blk: u32,
     image: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::guard::run_host_try(err, |eb| sift_f2d_mf_write_image_try(rel, blk, image, eb))
-    })
+    unsafe { sift_f2d_mf_write_image_try(rel, blk, image) }
 }

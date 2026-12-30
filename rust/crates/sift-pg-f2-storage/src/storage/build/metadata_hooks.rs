@@ -103,11 +103,7 @@ pub unsafe fn sift_f2d_ensure_gstate_compat_try(
         if meta.common.format_minor < SIFT_F2_FMT_2_3
             || (meta.common.compat_flags & SIFT_F23_GRANULE_STATE) == 0
         {
-            sift_pg_base::host_result!(sift_f2d_meta_upgrade_minor_try(
-                rel,
-                SIFT_F2_FMT_2_3,
-                SIFT_F23_GRANULE_STATE,
-            ))?;
+            sift_f2d_meta_upgrade_minor_try(rel, SIFT_F2_FMT_2_3, SIFT_F23_GRANULE_STATE)?;
         }
         Ok(())
     }

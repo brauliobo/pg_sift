@@ -182,10 +182,7 @@ impl PgBuf {
         Ok(Self { buf, page })
     }
     pub fn new_blk(rel: *mut sift_abi::HostRel, blk: u32) -> Result<Self, SiftError> {
-        let mut buf = INVALID_BUFFER;
-        let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_f2_pg_blk_new_try(rel, blk, &mut buf, output, eb)
-        })?;
+        let (buf, page) = unsafe { sift_f2_pg_blk_new_try(rel, blk)? };
         Ok(Self { buf, page })
     }
     pub fn lock_meta(rel: *mut sift_abi::HostRel, lockmode: c_int) -> Result<Self, SiftError> {

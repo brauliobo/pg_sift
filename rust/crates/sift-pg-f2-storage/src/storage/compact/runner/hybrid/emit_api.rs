@@ -16,7 +16,7 @@ use crate::f2::storage::abi::consts::SIFT_F25_COL_LINEAGE_DIGEST;
 use crate::f2::storage::abi::structs::{
     CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartDesc,
 };
-use crate::f2::storage::common::{corrupt_err, pg_rs_call};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::corr_row::sift_corr_row_attach_draft;
 use crate::f2::storage::compact::epoch::sift_epoch_part_flag;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -418,12 +418,11 @@ unsafe fn emit_subpart(
             let ev = sift_transform_encode_inline(draft_p, ng, &mut ev_len);
             if !ev.is_null() && ev_len > 0 {
                 if ((*draft_p).flags & SIFT_XFORM_F_COL_LINEAGE) != 0 {
-                    pg_rs_call(h.rel, |e| {
+                    sift_pg_base::pg::frame::pg_result(h.rel, || {
                         sift_f2d_meta_upgrade_minor_try(
                             h.rel,
                             SIFT_F2_FMT_2_4,
                             SIFT_F25_COL_LINEAGE_DIGEST,
-                            e,
                         )
                     });
                 }

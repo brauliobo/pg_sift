@@ -131,11 +131,7 @@ pub unsafe fn sift_rs_compact_release_outputs(
     out: *mut u8,
     nout: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_release_outputs_try(rel, part_id, out, nout, eb)
-        })
-    })
+    unsafe { sift_f2d_compact_release_outputs_try(rel, part_id, out, nout) }
 }
 pub unsafe fn sift_compact_release_outputs_quiet(
     rel: *mut sift_abi::HostRel,

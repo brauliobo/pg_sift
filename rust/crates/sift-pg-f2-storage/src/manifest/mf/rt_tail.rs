@@ -684,9 +684,7 @@ pub unsafe extern "C" fn sift_plan_hydrated_get_matching(
     pg_call_res(rel, || {
         let mut plan = ptr::null();
         let tails = plan_tails_inner(rel, &mut plan, mcxt, TailLoad::Directory, match_cb, arg)?;
-        sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-            sift_mf_pg_plan_snap_clone_try(plan, tails, mcxt, output, eb)
-        })
+        unsafe { sift_mf_pg_plan_snap_clone_try(plan, tails, mcxt) }
     })
     .cast()
 }
@@ -721,9 +719,7 @@ pub unsafe fn sift_plan_ensure_inputs(
             None,
             ptr::null_mut(),
         )?;
-        let copy = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-            sift_mf_pg_plan_snap_clone_try(*plan_p, tails, mcxt, output, eb)
-        })?;
+        let copy = unsafe { sift_mf_pg_plan_snap_clone_try(*plan_p, tails, mcxt)? };
         unsafe { *plan_p = copy };
         Ok(())
     });

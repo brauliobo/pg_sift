@@ -335,7 +335,6 @@ unsafe extern "C" {
 pub(crate) unsafe fn sift_scan_pg_gran_stat(s: *mut sift_abi::HostF2Scan, field: c_int, add: u64) {
     unsafe { super::op_dispatch::scan_pg_gran_stat(s, field, add) };
 }
-pub(crate) use super::op_dispatch::dispatch_scan_pg_op as pg_op;
 pub(crate) use super::op_dispatch::scan_pg_stat as sift_scan_pg_stat;
 pub(crate) use super::op_dispatch::{
     dispatch_scan_misc as sift_scan_pg_misc_cb, scan_pdel_has as sift_scan_pg_pdel_has,
@@ -470,21 +469,9 @@ pub(crate) unsafe fn exc_blocks_pred_op(
     nexc: c_int,
     g: u32,
 ) -> Result<bool, SiftError> {
-    let mut eop = CScanOp {
-        rel,
-        pin,
-        part,
-        schema,
-        k: p.col,
-        p0: core::ptr::from_ref(p).cast_mut().cast(),
-        p1: exc.cast_mut().cast(),
-        n: nexc,
-        g,
-        b1: false,
-        ..Default::default()
-    };
-    pg_op(5, &mut eop)?;
-    Ok(eop.b0)
+    super::op_dispatch_ops::scan_exc_blocks_pred(
+        rel, pin, part, schema, p.col, p, exc, nexc, g, false,
+    )
 }
 pub(crate) unsafe fn row_mask_for_granule(
     info: &CScanPgInfo,

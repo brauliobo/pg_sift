@@ -604,11 +604,10 @@ pub unsafe fn sift_rs_col_delta_build_part_map(
             ptr::null_mut()
         };
         if !observer.is_null() {
-            let st = sift_r3_cd_observer_notify_try(observer, ch.npages, &mut eb);
-            if st != SiftStatus::Ok {
+            if let Err(e) = sift_r3_cd_observer_notify_try(observer, ch.npages) {
                 sift_col_delta_chain_free(ch);
                 sift_col_delta_collector_free(c);
-                return Err(err_from_buf(st, &eb));
+                return Err(e);
             }
         }
         *why = w;
@@ -656,13 +655,14 @@ pub unsafe fn sift_rs_col_delta_build_gran_map_at_cut(
                     size_of::<SiftColDeltaEntryHdr>(),
                 );
                 if h.part_gen == part_gen {
-                    let mut vis = false;
-                    let st = sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, &mut vis, &mut eb);
-                    if st != SiftStatus::Ok {
-                        sift_col_delta_chain_free(ch);
-                        sift_col_delta_collector_free(c);
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    let vis = match sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            sift_col_delta_chain_free(ch);
+                            sift_col_delta_collector_free(c);
+                            return Err(e);
+                        }
+                    };
                     if vis {
                         if h.granule_id >= ngranules {
                             w = c"a column delta record names a granule the part does not have"

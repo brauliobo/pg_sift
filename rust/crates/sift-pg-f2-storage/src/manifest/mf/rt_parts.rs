@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_manifest_check(rel: *mut sift_abi::HostRel) -> u64
                     let b = PgBuf::read(rel, 0, BUFFER_LOCK_SHARE)?;
                     copy.copy_from_slice(b.bytes());
                 }
-                host_result!(sift_mf_pg_store_open_meta_try(rel, copy.as_ptr()))?;
+                sift_mf_pg_store_open_meta_try(rel, copy.as_ptr())?;
             }
             let mut nparts = 0u64;
             let mut visits = [0u64; 3];
@@ -380,9 +380,7 @@ unsafe extern "C" fn gen_chunk_cb(arg: *mut core::ffi::c_void, want: u64, got: *
     pg_call_res(arg.cast(), || bump_counter_inner(arg.cast(), false, want))
 }
 pub fn new_gen_inner(rel: *mut sift_abi::HostRel, n: u32) -> Result<u64, SiftError> {
-    sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
-        sift_mf_pg_lease_take_gen_try(rel, n, gen_chunk_cb, output, eb)
-    })
+    unsafe { sift_mf_pg_lease_take_gen_try(rel, n, gen_chunk_cb) }
 }
 pub unsafe extern "C" fn sift_rs_manifest_new_gen_impl(rel: *mut sift_abi::HostRel, n: u32) -> u64 {
     pg_call_res(rel, || new_gen_inner(rel, n))

@@ -3,7 +3,7 @@ use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::manifest::core::sift_manifest_overlaps;
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartDesc, CSiftPartTailView,
-    CSiftPartitionEntry, CSiftRowBuf,
+    CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::exec_gran::{part_open_slot_impl, scan_span_impl};
 use crate::f2::storage::build::scan::sparse_part::sparse_part_scan_impl;
@@ -14,7 +14,7 @@ use crate::f2::storage::build::scan::types::{
     FLG_HAS_PART_SINK, FLG_HAS_PINWIN, FLG_HAS_SINK, FLG_HAS_ZONE_SINK, FLG_POSSIBLE, FLG_SURVEY,
     FLG_TIDS_UNNEEDED, FLG_WHOLE_PARTS, GSTAT_L0_SLABS, GSTAT_PRUNED_DICT,
     STAT_PARTITIONS_TIME_SKIPPED, STAT_PARTS_READ, STAT_PARTS_TIME_SKIPPED, V_MAYBE, V_NO,
-    ensure_part_cx_guard, pg_op, rel_key_sig, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb,
+    ensure_part_cx_guard, rel_key_sig, sift_scan_pg_gran_stat, sift_scan_pg_misc_cb,
     sift_scan_pg_pdel_has, sift_scan_pg_set, sift_scan_pg_stat,
 };
 use crate::f2::storage::build::scan::{
@@ -123,30 +123,12 @@ unsafe fn scan_pinned(
         let dict_cd = has_cd
             && (!info_d.flag(FLG_HAS_PART_DICT_SINK)
                 || sink_leaves_patched(rel, s, &info_d, schema, e, tv, pin, ver, snap)?);
-        let mut dop = CScanOp {
-            rel,
-            s,
-            e,
-            pin,
-            px,
-            b1: dict_cd,
-            b2: true,
-            ..Default::default()
-        };
-        pg_op(24, &mut dop)?;
-        if dop.b0 {
+        if super::op_dispatch_ops::scan_part_dicts_answer(rel, s, e, dict_cd, pin, px)? {
             return Ok(());
         }
         let mut spans: CSiftF2Spans = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut gop = CScanOp {
-            rel,
-            s,
-            f: f.cast(),
-            pin,
-            p0: (&raw mut spans).cast(),
-            ..Default::default()
-        };
-        pg_op(25, &mut gop)?;
+        let mut nspans =
+            super::op_dispatch_ops::scan_granule_spans(rel, s, f, pin, &raw mut spans)?;
         struct SpansGuard(*mut CSiftF2Spans);
         impl Drop for SpansGuard {
             fn drop(&mut self) {
@@ -159,7 +141,6 @@ unsafe fn scan_pinned(
         }
         let _sg = SpansGuard(&raw mut spans);
         let info = CScanPgInfo::load(s);
-        let mut nspans = gop.n;
         if !info.router.is_null() {
             nspans = sift_scope_router_filter_spans(
                 info.router.cast(),
@@ -199,31 +180,25 @@ unsafe fn scan_pinned(
                     && !info.flag(FLG_SURVEY)
                     && !info.flag(FLG_HAS_GRAN_SINK)
                 {
-                    let mut pfop = CScanOp {
+                    super::op_dispatch_ops::scan_prefetch_spans(
                         rel,
                         pin,
-                        p0: spans.items.cast(),
-                        n: nspans.min(32),
-                        b0: false,
-                        ..Default::default()
-                    };
-                    pg_op(26, &mut pfop)?;
+                        spans.items,
+                        nspans.min(32),
+                    )?;
                 }
                 if info.flag(FLG_FRONTIER_READY) && info.preloaded.is_null() {
-                    let mut fop = CScanOp {
+                    super::op_dispatch_ops::scan_pinned_frontier(
                         rel,
                         s,
                         schema,
                         pin,
-                        pp: &raw mut cx.pp,
-                        p0: (&raw mut spans).cast(),
-                        n: nspans,
+                        &raw const cx.pp,
+                        &raw const spans,
+                        nspans,
                         px,
                         snap,
-                        b0: true,
-                        ..Default::default()
-                    };
-                    pg_op(26, &mut fop)?;
+                    )?;
                 } else {
                     for &sp in sift_pg_base::guard::opt_slice(spans.items, nspans.max(0) as usize) {
                         scan_span_impl(rel, s, schema, pin, &cx.pp, sp[0], sp[1], px, snap)?;
@@ -283,19 +258,7 @@ unsafe fn scan_part(
         let zone_cd = has_cd
             && (!info.flag(FLG_HAS_ZONE_SINK)
                 || sink_leaves_patched(rel, s, &info, schema, e, tv, pin, ver, snap)?);
-        let mut zop = CScanOp {
-            rel,
-            s,
-            pin,
-            e,
-            desc: d,
-            px,
-            b1: zone_cd,
-            b2: false,
-            ..Default::default()
-        };
-        pg_op(24, &mut zop)?;
-        if !zop.b0 {
+        if !super::op_dispatch_ops::scan_zones_answer(rel, s, pin, e, zone_cd, d, px)? {
             scan_pinned(rel, s, f, schema, e, tv, ver, pin, px, snap)?;
         }
         Ok(())
@@ -335,32 +298,13 @@ pub(crate) unsafe fn scan_slab_impl(
         sift_f2_scan_used_cols(s, schema.cast(), used, &mut all_used);
         let rb = {
             let _mg = McxtRestoreGuard::switch_to(slab_cx);
-            let mut rop = CScanOp {
-                rel,
-                f: f.cast(),
-                e,
-                g: l0_head,
-                snap,
-                b0: all_used,
-                p0: used.cast(),
-                ..Default::default()
-            };
-            pg_op(28, &mut rop)?;
-            rop.p1.cast::<CSiftRowBuf>()
+            super::op_dispatch_ops::scan_read_l0_slab_rows(
+                rel, f, e, l0_head, snap, all_used, used,
+            )?
         };
-        let mut vop = CScanOp {
-            s,
-            f: f.cast(),
-            b0: all_used,
-            p0: rb.cast(),
-            p1: views.cast(),
-            p2: used.cast(),
-            ..Default::default()
-        };
-        pg_op(29, &mut vop)?;
+        let bmask = super::op_dispatch_ops::scan_rowbuf_views(s, f, rb, views, all_used, used)?;
         let info = CScanPgInfo::load(s);
         let decided = pg_alloc_in(slab_cx, info.npreds.max(1) as usize, true)?.cast::<bool>();
-        let bmask = vop.p3.cast::<u64>();
         let rbn = { (*rb).n }.max(0) as usize;
         for p in sift_pg_base::guard::opt_slice(info.preds, info.npreds.max(0) as usize) {
             if p.op == COL_CMP_KEY_EXISTS {
@@ -455,18 +399,9 @@ pub(crate) unsafe fn walk_units_impl(
     unsafe {
         let info = CScanPgInfo::load(s);
         if want_px && info.flag(FLG_FRONTIER_READY) {
-            let mut fop = CScanOp {
-                rel,
-                s,
-                p0: plan.cast_mut().cast(),
-                snap,
-                p1: staged.cast_mut().cast(),
-                n: nstaged,
-                p2: fn_cb.cast_mut(),
-                p3: arg,
-                ..Default::default()
-            };
-            return pg_op(30, &mut fop);
+            return super::op_dispatch_ops::scan_walk_units_frontier(
+                rel, s, plan, snap, staged, nstaged, fn_cb, arg,
+            );
         }
         let staged_px = if want_px {
             sift_f2_staged_index(staged, nstaged)
@@ -481,14 +416,7 @@ pub(crate) unsafe fn walk_units_impl(
         let tails = if !tails_field.is_null() {
             tails_field
         } else {
-            let mut hop = CScanOp {
-                rel,
-                s,
-                p0: (&raw mut plan).cast(),
-                ..Default::default()
-            };
-            pg_op(31, &mut hop)?;
-            hop.p1.cast::<CSiftPartTailView>()
+            super::op_dispatch_ops::scan_hydrate_tails(rel, s, &raw mut plan)?
         };
         let key_sig = rel_key_sig(rel);
         let first = sift_f2_first_reaching(plan, info.keys_lo);
@@ -564,22 +492,14 @@ pub(crate) unsafe fn walk_units_impl(
                     pxg.0 = px;
                     loaded = true;
                 }
-                let mut unit = CF2Unit {
+                let unit = CF2Unit {
                     e,
                     d,
                     px,
                     tv,
                     manifest_ver: (*plan).manifest_version,
                 };
-                let mut uop = CScanOp {
-                    rel,
-                    s,
-                    p0: fn_cb.cast_mut(),
-                    p1: (&raw mut unit).cast(),
-                    p2: arg,
-                    ..Default::default()
-                };
-                pg_op(34, &mut uop)?;
+                super::op_dispatch_ops::scan_invoke_unit_cb(rel, s, fn_cb, &raw const unit, arg)?;
             }
             drop(pxg);
         }
@@ -707,14 +627,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
             let _mg = McxtRestoreGuard::switch_to(info.cx);
             if info.pinned_plan.is_null() && !meta.b0 {
                 let mut lu: CSiftUniqLookup = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut sop = CScanOp {
-                    s,
-                    p0: scan.cast(),
-                    p1: (&raw mut lu).cast(),
-                    ..Default::default()
-                };
-                pg_op(35, &mut sop)?;
-                if sop.b0 {
+                if super::op_dispatch_ops::scan_unique_lookup(s, scan, &raw mut lu)? {
                     sift_scan_pg_set(s, 5, lu.plan as usize);
                     for i in 0..lu.hits.n.max(0) as usize {
                         let mut top = CScanOp {
@@ -731,24 +644,13 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
             let (mut nstaged, mut staged) = (0i32, ptr::null_mut());
             sift_r3_stage_dead(rel, meta.snap, &mut nstaged, &mut staged)?;
             if !info.flag(FLG_COMPILED) {
-                let mut cop = CScanOp {
-                    s,
-                    schema: meta.schema,
-                    ..Default::default()
-                };
-                pg_op(3, &mut cop)?;
+                super::filters::compile(s, meta.schema)?;
             }
             let info2 = CScanPgInfo::load(s);
             let plan = if !info2.pinned_plan.is_null() {
                 info2.pinned_plan
             } else {
-                let mut pop = CScanOp {
-                    rel,
-                    s,
-                    ..Default::default()
-                };
-                pg_op(37, &mut pop)?;
-                pop.p0.cast::<CPlanSnapshotPrefix>()
+                super::op_dispatch_ops::scan_plan_hydrated_get_matching(rel, s)?
             };
             if info2.pinned_plan.is_null() {
                 sift_scan_pg_set(s, 9, (*plan).manifest_version as usize);
@@ -769,11 +671,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
                 (collect_unit_cb as *const u8).cast(),
                 (&raw mut ctx).cast(),
             )?;
-            let mut fin_op = CScanOp {
-                s,
-                ..Default::default()
-            };
-            pg_op(38, &mut fin_op)
+            super::filters::finish(s)
         });
     }
 }

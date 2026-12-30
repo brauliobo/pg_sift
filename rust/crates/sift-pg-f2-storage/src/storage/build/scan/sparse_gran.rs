@@ -1,7 +1,6 @@
 use crate::f2::consts::SEC_GRANULE_TSTRIDE;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart};
-use crate::f2::storage::build::proj_scan::CTimeStride;
 use crate::f2::storage::build::scan::sparse_run::{
     emit_deferred_batch, emit_rows_mask, load_decode_payload,
 };
@@ -9,7 +8,7 @@ use crate::f2::storage::build::scan::types::{
     CGranuleView, CPartPreds, CScanOp, CScanPgInfo, CSiftLazyGranule, FLG_HAS_SINK,
     FLG_HEAP_DECIDE, FLG_SINK_MAYBE, FLG_TIDS_UNNEEDED, GSTAT_BYTES_COMP, GSTAT_DIRTY,
     GSTAT_POINT_ROWS, SIFT_CFILT_WORDS, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK,
-    STAT_LATE_SKIPPED, STAT_STRIDES_PRUNED, V_MAYBE, V_NO, V_YES, load_dead_mask, pg_op,
+    STAT_LATE_SKIPPED, STAT_STRIDES_PRUNED, V_MAYBE, V_NO, V_YES, load_dead_mask,
     sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_pdel_has, sift_scan_pg_stat,
 };
 use crate::f2::storage::build::scan::{
@@ -139,19 +138,9 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 && !sift_f2_exc_has(ppr.exc, ppr.nexc, g, ppr.stride_leaf)
                 && !((sz.min_bits as i64) >= ppr.stride_lo && (sz.max_bits as i64) <= ppr.stride_hi)
             {
-                let mut sop = CScanOp {
-                    rel,
-                    part,
-                    g,
-                    k: n,
-                    b0: true,
-                    ..Default::default()
-                };
-                pg_op(44, &mut sop)?;
-                let strides = {
-                    let ptr: *const CTimeStride = sop.p0.cast();
-                    crate::guard::opt_slice(ptr, sop.n.max(0) as usize)
-                };
+                let (strides_ptr, nstrides) =
+                    super::op_dispatch::scan_read_tstride(rel, part, g, n)?;
+                let strides = crate::guard::opt_slice(strides_ptr, nstrides.max(0) as usize);
                 let pairs: Vec<(i64, i64)> = strides
                     .iter()
                     .map(|st| (st.time_min, st.time_max))
@@ -159,49 +148,31 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 let pruned =
                     time_stride_prune(&pairs, ppr.stride_lo, ppr.stride_hi, &mut active[..nwords]);
                 sift_scan_pg_stat(STAT_STRIDES_PRUNED, pruned);
-                crate::c::sift_host_free(sop.p0);
+                crate::c::sift_host_free(strides_ptr);
             }
         } else {
-            let mut sop = CScanOp {
-                rel,
-                part,
-                pp: pp.cast_mut(),
-                g,
-                n,
-                p0: active.as_mut_ptr().cast(),
-                b0: false,
-                ..Default::default()
-            };
-            pg_op(44, &mut sop)?;
+            super::op_dispatch_ops::scan_stride_mask(rel, part, pp, g, n, active.as_mut_ptr())?;
         }
         let gm = sift_cdi_map_granule(ppr.cd_map.cast(), g);
         let has_cdi = !gm.is_null();
         let need_tids = !(info.flag(FLG_TIDS_UNNEEDED) && !pend_hit && !has_cdi);
-        let mut bp = CScanOp {
-            rel,
-            s,
-            pp: pp.cast_mut(),
-            g,
-            lg,
-            gv: &raw mut v,
-            dg,
-            px,
-            b2: pend_hit,
-            snap,
-            p0: ptr::null_mut(),
-            p1: active.as_mut_ptr().cast(),
-            p2: dead.as_mut_ptr().cast(),
-            p3: exceptions.cast_mut().cast(),
-            p4: decided.cast(),
-            b0: false,
-            b1: false,
-            ..Default::default()
-        };
-        pg_op(45, &mut bp)?;
-        let mut tids = bp.p0.cast::<u64>();
-        let mut any_dead = bp.b0;
-        let dv_done = bp.b1;
-        let mut live = bp.u0 as u32;
+        let (mut tids, mut any_dead, dv_done, mut live) =
+            super::op_dispatch_ops::scan_bridge_probe_and_filter(
+                rel,
+                s,
+                pp,
+                g,
+                lg,
+                &raw mut v,
+                dg,
+                px,
+                pend_hit,
+                snap,
+                active.as_mut_ptr(),
+                dead.as_mut_ptr(),
+                exceptions,
+                decided,
+            )?;
         if live == 0 {
             sift_scan_pg_stat(STAT_LATE_SKIPPED, 1);
             return Ok(());
@@ -371,18 +342,16 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 views,
                 n,
             };
-            let mut pop = CScanOp {
+            super::op_dispatch_ops::scan_cdi_patch_granule(
                 schema,
-                cx: gcx,
-                p0: gm.cast_mut().cast(),
-                p1: views.cast(),
-                p2: ptr::null_mut(),
+                gcx,
+                gm.cast(),
+                views,
+                ptr::null_mut(),
                 n,
-                b0: true,
-                p3: (&raw mut gl).cast(),
-                ..Default::default()
-            };
-            pg_op(57, &mut pop)?;
+                true,
+                &raw mut gl,
+            )?;
             pend_hit |= gran_remaps(gm.cast()) && !px.is_null();
         }
         let mut act_rows = [0u16; SIFT_GRANULE_ROWS];

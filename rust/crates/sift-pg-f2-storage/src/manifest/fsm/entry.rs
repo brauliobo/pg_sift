@@ -28,34 +28,24 @@ use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 pub unsafe extern "C" fn sift_fsm_quarantine_peek(
     rel: *mut sift_abi::HostRel,
 ) -> CSiftFsmQuarantinePeek {
-    let mut p = CSiftFsmQuarantinePeek::default();
-    unsafe { pg_result(rel, || sift_rs_fsm_quarantine_peek(rel, &mut p)) };
-    p
+    pg_call_res(rel, || unsafe { sift_rs_fsm_quarantine_peek(rel) })
 }
 pub unsafe extern "C" fn sift_fsm_reclaim_blocker(
     rel: *mut sift_abi::HostRel,
     p: *const CSiftFsmQuarantinePeek,
 ) -> *const c_char {
-    let mut s = c"none".as_ptr();
-    unsafe { pg_result(rel, || sift_rs_fsm_reclaim_blocker(rel, &*p, &mut s)) };
-    s
+    pg_call_res(rel, || unsafe { sift_rs_fsm_reclaim_blocker(rel, &*p) })
 }
 pub unsafe extern "C" fn sift_fsm_tail_blocker(rel: *mut sift_abi::HostRel) -> c_int {
-    let mut b: c_int = 0;
-    unsafe { pg_result(rel, || sift_rs_fsm_tail_blocker(rel, &mut b)) };
-    b
+    pg_call_res(rel, || unsafe { sift_rs_fsm_tail_blocker(rel) })
 }
 pub unsafe extern "C" fn sift_fsm_shrink_block(
     rel: *mut sift_abi::HostRel,
     shrink_blocked: u16,
 ) -> c_int {
-    let mut b: c_int = 0;
-    unsafe {
-        pg_result(rel, || {
-            sift_rs_fsm_shrink_block(rel, shrink_blocked, &mut b)
-        })
-    };
-    b
+    pg_call_res(rel, || unsafe {
+        sift_rs_fsm_shrink_block(rel, shrink_blocked)
+    })
 }
 pub unsafe extern "C" fn sift_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,

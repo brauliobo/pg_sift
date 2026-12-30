@@ -8,13 +8,13 @@ use crate::manifest::core_f2_wrap::*;
 use crate::manifest::rt::inspect::{CF2StatusFill, CInspectSpace, SiftF2PartitionFn};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::inspect::CSecDirEntry;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry,
 };
-use sift_pg_base::pg::{pg_try_eb_or, pg_try_out};
+use sift_pg_base::pg::pg_try_out;
 use sift_pg_base::pg_leaf;
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
 #[inline]
@@ -142,20 +142,13 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
-    out_tids: &mut *mut u64,
-    out_n: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut u64, c_int), sift_host::SiftError> {
     unsafe {
-        *out_tids = ptr::null_mut();
-        *out_n = 0;
         let mut n_raw: c_int = 0;
-        let recs = match sift_pg_base::pg::pg_try_call(|| {
+        let recs = sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::l0::del::sift_pend_del_read_live(rel, part_id, pd_head, &mut n_raw)
-        }) {
-            Ok(p) => p.cast::<u8>(),
-            Err(e) => return crate::guard::write_err_buf(err, &e),
-        };
+        })?
+        .cast::<u8>();
         let n = n_raw.max(0) as usize;
         let raw = match sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::externs::MemoryContextAllocExtended(
@@ -167,16 +160,14 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
             Ok(p) => p.cast::<u64>(),
             Err(e) => {
                 pfree(recs.cast());
-                return crate::guard::write_err_buf(err, &e);
+                return Err(e);
             }
         };
         for i in 0..n {
             *raw.add(i) = recs.add(i * 16).cast::<u64>().read_unaligned();
         }
         pfree(recs.cast());
-        *out_tids = raw;
-        *out_n = n as i32;
-        SiftStatus::Ok
+        Ok((raw, n as i32))
     }
 }
 #[inline]
@@ -256,18 +247,14 @@ unsafe fn part_dirty_granules_rs(
     part: *mut sift_pg_col::host::types::CSiftPart,
     ng: u32,
     pend_px: *const c_void,
-    out_dirty: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        *out_dirty = 0;
         let dr = &*d;
         if ng == 0 {
-            return SiftStatus::Ok;
+            return Ok(0);
         }
         if dr.level == 0 {
-            *out_dirty = ng;
-            return SiftStatus::Ok;
+            return Ok(ng);
         }
         let pend_hits = if pend_px.is_null() {
             false
@@ -277,10 +264,10 @@ unsafe fn part_dirty_granules_rs(
             !sift_part_tid_excludes(&*d, tid_min, tid_max)
         };
         if dr.dv_blk == INVALID_BLOCK_NUMBER && !pend_hits {
-            return SiftStatus::Ok;
+            return Ok(0);
         }
         if !pend_hits {
-            return match sift_pg_base::pg::pg_try_call(|| {
+            return sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::storage::l0::delvec::api::sift_dv_dirty_granules(
                     rel,
                     d.cast(),
@@ -288,25 +275,17 @@ unsafe fn part_dirty_granules_rs(
                     ng,
                     ptr::null_mut(),
                 )
-            }) {
-                Ok(cnt) => {
-                    *out_dirty = cnt;
-                    SiftStatus::Ok
-                }
-                Err(e) => crate::guard::write_err_buf(err, &e),
-            };
+            });
         }
         let words = ng.div_ceil(64) as usize;
         let mut bits = vec![0u64; words];
         if dr.dv_blk != INVALID_BLOCK_NUMBER {
             let mut grows = Vec::new();
             if dr.dv_nblocks > 1 && !part.is_null() {
-                let dir = match sift_pg_base::pg::pg_try_call(|| {
+                let dir = sift_pg_base::pg::pg_try_call(|| {
                     crate::f2::storage::abi::sift_part_granule_dir(rel, part.cast())
-                }) {
-                    Ok(p) => p.cast::<u8>(),
-                    Err(e) => return crate::guard::write_err_buf(err, &e),
-                };
+                })?
+                .cast::<u8>();
                 grows.reserve(ng as usize);
                 for g in 0..ng as usize {
                     grows.push(dir.add(g * 64 + 12).cast::<u16>().read_unaligned());
@@ -318,7 +297,7 @@ unsafe fn part_dirty_granules_rs(
                 grows.as_ptr()
             };
             let bits_ptr = bits.as_mut_ptr();
-            if let Err(e) = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::storage::l0::delvec::api::sift_dv_dirty_granules(
                     rel,
                     d.cast(),
@@ -326,25 +305,21 @@ unsafe fn part_dirty_granules_rs(
                     ng,
                     bits_ptr,
                 )
-            }) {
-                return crate::guard::write_err_buf(err, &e);
-            }
+            })?;
         }
         if ng == 1 {
             bits[0] |= 1;
         } else if !part.is_null() {
             let mut tix_len = 0u64;
-            let tix = match sift_pg_base::pg::pg_try_call(|| {
+            let tix = sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::storage::part::base::api::sift_part_read_section(
                     rel,
                     part.cast(),
                     crate::abi::consts::SEC_TID_INDEX,
                     &mut tix_len,
                 )
-            }) {
-                Ok(p) => p.cast::<u8>(),
-                Err(e) => return crate::guard::write_err_buf(err, &e),
-            };
+            })?
+            .cast::<u8>();
             if !tix.is_null() && tix_len == u64::from(ng) * 24 {
                 for g in 0..ng as usize {
                     if (bits[g >> 6] & (1u64 << (g & 63))) == 0
@@ -355,8 +330,7 @@ unsafe fn part_dirty_granules_rs(
                 }
             }
         }
-        *out_dirty = bits.iter().map(|w| w.count_ones()).sum();
-        SiftStatus::Ok
+        Ok(bits.iter().map(|w| w.count_ones()).sum())
     }
 }
 
@@ -365,38 +339,18 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
     part_id: u32,
     d: *const SiftPartDesc,
     pend_px: *const c_void,
-    out_secs: &mut *const CSecDirEntry,
-    out_nsec: &mut i32,
-    out_stream_bytes: &mut u64,
-    out_ngranules: &mut u32,
-    out_dirty_granules: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*const CSecDirEntry, i32, u64, u32, u32), sift_host::SiftError> {
     unsafe {
-        *out_secs = ptr::null();
-        *out_nsec = 0;
-        *out_stream_bytes = 0;
-        *out_ngranules = 0;
-        *out_dirty_granules = 0;
-        let part = match sift_pg_base::pg::pg_try_call(|| {
+        let part = sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id)
-        }) {
-            Ok(p) => p,
-            Err(e) => return crate::guard::write_err_buf(err, &e),
-        };
-        *out_secs = (*part).secdir.cast();
-        *out_nsec = i32::from((*part).hdr.nsec);
-        *out_stream_bytes = (*part).hdr.stream_bytes;
-        *out_ngranules = (*part).hdr.ngranules;
-        part_dirty_granules_rs(
-            rel,
-            d,
-            part.cast(),
-            (*part).hdr.ngranules,
-            pend_px,
-            &mut *(out_dirty_granules),
-            err,
-        )
+        })?;
+        let pv = crate::f2::storage::abi::PartViewRef::from_ref(&*part);
+        let secs = pv.as_raw().secdir.cast();
+        let nsec = i32::from(pv.hdr().nsec);
+        let stream_bytes = pv.hdr().stream_bytes;
+        let ngranules = pv.ngranules();
+        let dirty = part_dirty_granules_rs(rel, d, part.cast(), ngranules, pend_px)?;
+        Ok((secs, nsec, stream_bytes, ngranules, dirty))
     }
 }
 #[inline]
@@ -404,20 +358,8 @@ pub(crate) unsafe fn sift_f2i_pg_part_dirty_remote_try(
     rel: *mut HostRel,
     d: *const SiftPartDesc,
     pend_px: *const c_void,
-    out_dirty: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        part_dirty_granules_rs(
-            rel,
-            d,
-            ptr::null_mut(),
-            (*d).ngranules,
-            pend_px,
-            &mut *(out_dirty),
-            err,
-        )
-    }
+) -> Result<u32, sift_host::SiftError> {
+    unsafe { part_dirty_granules_rs(rel, d, ptr::null_mut(), (*d).ngranules, pend_px) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_scope_inspect_try(
@@ -461,17 +403,14 @@ pub(crate) fn sift_f2i_pg_compact_l0_due_try(
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
     rel: *mut HostRel,
-    out_meta: *mut SiftColMetaPageData,
-    out_ok: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (st, ok) = unsafe {
-        pg_try_eb_or(err, false, || {
-            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read_now(rel, out_meta)
-        })
+) -> Result<Option<SiftColMetaPageData>, sift_host::SiftError> {
+    let mut meta = SiftColMetaPageData::default();
+    let ok = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read_now(rel, &mut meta)
+        })?
     };
-    *out_ok = ok;
-    st
+    Ok(ok.then_some(meta))
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut HostRel) {

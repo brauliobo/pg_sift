@@ -39,8 +39,8 @@ use crate::manifest::pg_io::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::edit::{apply_combined_entry_delta, combine_is_entry_only};
 use sift_f2_manifest::owners_ops::{
     OwnerRewriteHost, OwnerSpillHost, rewrite_owner_tree_spilled, walk_owner_tree_ops,
@@ -127,37 +127,22 @@ struct RsOwnerSpill;
 impl OwnerSpillHost for RsOwnerSpill {
     type Run = *mut c_void;
     fn create_run(&mut self) -> Result<Self::Run, SiftError> {
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_mf_pg_owner_spill_op_try(0, output, ptr::null_mut(), 0, eb)
-        })
+        let mut run = ptr::null_mut();
+        unsafe { sift_mf_pg_owner_spill_op_try(0, &mut run, ptr::null_mut(), 0)? };
+        Ok(run)
     }
     fn write_run(&mut self, run: &mut Self::Run, data: &[u8]) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(sift_mf_pg_owner_spill_op_try(
-                1,
-                run,
-                data.as_ptr().cast_mut(),
-                data.len()
-            ))
-        }
+        unsafe { sift_mf_pg_owner_spill_op_try(1, run, data.as_ptr().cast_mut(), data.len()) }
     }
     fn rewind_run(&mut self, run: &mut Self::Run) -> Result<(), SiftError> {
-        unsafe { host_result!(sift_mf_pg_owner_spill_op_try(2, run, ptr::null_mut(), 0)) }
+        unsafe { sift_mf_pg_owner_spill_op_try(2, run, ptr::null_mut(), 0) }
     }
     fn read_run(&mut self, run: &mut Self::Run, dst: &mut [u8]) -> Result<(), SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(sift_mf_pg_owner_spill_op_try(
-                3,
-                run,
-                dst.as_mut_ptr(),
-                dst.len()
-            ))
-        }
+        unsafe { sift_mf_pg_owner_spill_op_try(3, run, dst.as_mut_ptr(), dst.len()) }
     }
     fn close_run(&mut self, mut run: Self::Run) {
-        let mut eb = SiftErrBuf::default();
         unsafe {
-            let _ = sift_mf_pg_owner_spill_op_try(4, &mut run, ptr::null_mut(), 0, &mut eb);
+            let _ = sift_mf_pg_owner_spill_op_try(4, &mut run, ptr::null_mut(), 0);
         }
     }
 }

@@ -49,7 +49,6 @@ use sift_f2_fsm::wire::{
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 const RECLAIM_BATCH_EXTENTS: usize = 512;
 use crate::f2::consts::SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES;
 #[inline]
@@ -138,12 +137,10 @@ pub(crate) fn ctx_horizon_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
             fsm_meta_mut(root.page).quarantine_head != INVALID_BLOCK_NUMBER
         };
         if queued {
-            (host_result!(sift_f2_pg_horizon_try(
-                c.rel,
-                &mut c.horizon,
-                &mut c.vacuum_reading,
-                &mut c.standby_lag
-            )))?;
+            let (horizon, vacuum_reading, standby_lag) = sift_f2_pg_horizon_try(c.rel)?;
+            c.horizon = horizon;
+            c.vacuum_reading = vacuum_reading;
+            c.standby_lag = standby_lag;
         } else {
             c.horizon = 0;
             c.vacuum_reading = false;

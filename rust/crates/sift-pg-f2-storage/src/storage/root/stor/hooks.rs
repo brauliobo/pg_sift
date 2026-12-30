@@ -150,12 +150,8 @@ pub unsafe fn sift_f2d_meta_upgrade_minor_try(
     rel: *mut HostRel,
     minor: u16,
     bits: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let res = crate::f2::storage::root::rel::meta::upgrade_minor_inner(rel, minor, bits);
-        unit_to_status(res, err)
-    }
+) -> Result<(), SiftError> {
+    crate::f2::storage::root::rel::meta::upgrade_minor_inner(rel, minor, bits)
 }
 pub fn sift_f2d_format_version() -> c_int {
     crate::f2::storage::root::stor::stor_sift_globals().kind
@@ -264,14 +260,13 @@ pub unsafe fn sift_f2d_mf_write_image_try(
     rel: *mut HostRel,
     blk: u32,
     image: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         context: image.cast_mut().cast(),
         oid: blk,
         ..StorageAccess::new(7, 0, rel.cast())
     };
-    unsafe { r.access(err) }
+    unsafe { r.access_result() }
 }
 pub fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
     let g = stor_globals();
@@ -349,33 +344,27 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
     blk: u32,
     out_tids: *mut u64,
     max_out: c_int,
-    out_n: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     let mut r = StorageAccess {
         context: callback_state.cast(),
         ..StorageAccess::new(0, max_out, callback.cast_mut().cast())
     };
     r.oid = blk;
     r.result = out_tids.cast();
-    let st = unsafe { r.open(err) };
-    if st == SiftStatus::Ok {
-        *out_n = r.result_code;
-    }
-    st
+    unsafe { r.open_result()? };
+    Ok(r.result_code)
 }
 pub unsafe fn sift_r3_vac_record_tid_try(
     record: *const c_void,
     arg: *mut c_void,
     tid: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         context: arg.cast(),
         value: tid,
         ..StorageAccess::new(1, 0, record.cast_mut().cast())
     };
-    unsafe { r.open(err) }
+    unsafe { r.open_result() }
 }
 pub unsafe fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
     let mut r = sift_pg_base::req!(StorageMetadata; kind: 6, value: a as u64, size: b as u64);

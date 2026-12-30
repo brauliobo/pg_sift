@@ -338,10 +338,7 @@ pub(super) unsafe fn collect_page_inner(
     unsafe {
         for_each_cd_record(buf, from_used, to_used, |_, p, h| {
             if h.part_gen == part_gen {
-                let vis = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb)
-                })?;
-                if vis {
+                if sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid)? {
                     if h.granule_id >= ngranules {
                         *why = c"a column delta record names a granule the part does not have"
                             .as_ptr();
@@ -424,10 +421,7 @@ pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
                 (&raw mut h).cast::<u8>(),
                 size_of::<SiftColDeltaEntryHdr>(),
             );
-            let vis = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb)
-            })?;
-            if vis {
+            if sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid)? {
                 let mut col = ptr::null_mut();
                 sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col)?;
                 if !col.is_null() {

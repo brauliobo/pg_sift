@@ -17,7 +17,7 @@ use crate::f2::storage::build::scan::types::{
     COL_CMP_EQ, COL_CMP_IN, COL_CMP_PREFIX, CPartPreds, CScanBatchView, CScanOp, CScanPgInfo,
     CSiftCfiltPred, CSiftLazyGranule, FLG_HAS_SINK, FLG_RECHECK_ALL, FLG_TIDS_UNNEEDED,
     GSTAT_DIRTY, SIFT_CFILT_WORDS, SIFT_COL_CMP_EXT_BASE, SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX,
-    STAT_EXACT, STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask, pg_op,
+    STAT_EXACT, STAT_RECHECK, V_MAYBE, load_chunks_and_stat, load_dead_mask,
     sift_scan_pg_gran_stat, sift_scan_pg_misc_cb, sift_scan_pg_set, sift_scan_pg_stat,
 };
 use crate::f2::storage::col_delta::{CPlanSnapshotPrefix, run_pg, run_pg_out, sift_cd_pg_mcxt_op};
@@ -55,16 +55,7 @@ pub(crate) unsafe fn scan_emit_impl(
         let info = CScanPgInfo::load(s);
         let maybe = v == V_MAYBE as i32 || info.flag(FLG_RECHECK_ALL);
         sift_scan_pg_stat(if maybe { STAT_RECHECK } else { STAT_EXACT }, 1);
-        let mut op = CScanOp {
-            s,
-            schema,
-            p0: views.cast_mut().cast(),
-            u0: tid,
-            k: r,
-            b0: maybe,
-            ..Default::default()
-        };
-        pg_op(1, &mut op)?;
+        filters::put(s, schema, tid, maybe, views.cast(), r)?;
         sift_scan_pg_set(s, 7, 1);
         Ok(())
     }
@@ -172,14 +163,7 @@ pub unsafe extern "C" fn compile_preds(
     s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
 ) {
-    run_pg(ptr::null_mut(), || {
-        let mut op = CScanOp {
-            s,
-            schema,
-            ..Default::default()
-        };
-        pg_op(3, &mut op)
-    });
+    run_pg(ptr::null_mut(), || filters::compile(s, schema));
 }
 
 pub(crate) unsafe fn part_cfilt_impl(
@@ -197,7 +181,8 @@ pub(crate) unsafe fn part_cfilt_impl(
         if npreds <= 0 {
             return Ok(true);
         }
-        let nc = { (*schema).ncols }.max(0) as usize;
+        let sv = crate::f2::storage::abi::ColSchemaRef::from_ptr(schema);
+        let nc = sv.map_or(0, |s| s.ncols());
         let col_has_exc = if nexc > 0 {
             let mut ecols = Vec::with_capacity(nexc as usize);
             for i in 0..nexc as usize {
@@ -209,7 +194,9 @@ pub(crate) unsafe fn part_cfilt_impl(
         };
         for k in 0..npreds as usize {
             let (p, ok_k, cfk) = (&*preds.add(k), *cf_ok.add(k), &mut *cf.add(k));
-            let col_def = &*(*schema).cols.add(p.col as usize);
+            let Some(col_def) = sv.and_then(|s| s.col(p.col as usize)) else {
+                continue;
+            };
             let is_ext = p.op >= SIFT_COL_CMP_EXT_BASE;
             let is_str = (is_ext || (ok_k && cfk.str))
                 && !{
@@ -219,33 +206,24 @@ pub(crate) unsafe fn part_cfilt_impl(
                     )
                 };
             if is_str {
-                let mut op = CScanOp {
-                    rel,
-                    part,
-                    k: p.col,
-                    p0: (cfk as *mut CSiftCfiltPred).cast(),
-                    p1: core::ptr::from_ref(p).cast_mut().cast(),
-                    b0: false,
-                    ..Default::default()
-                };
-                pg_op(4, &mut op)?;
-                if op.b1 {
-                    if op.u0 == 0 {
+                let (loaded, count) =
+                    op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, false)?;
+                if loaded {
+                    if count == 0 {
                         let blocked = if let Some(ref flags) = col_has_exc {
                             if (p.col as usize) < flags.len() && flags[p.col as usize] {
-                                let mut eop = CScanOp {
+                                op_dispatch_ops::scan_exc_blocks_pred(
                                     rel,
+                                    ptr::null_mut(),
                                     part,
                                     schema,
-                                    k: p.col,
-                                    p0: core::ptr::from_ref(p).cast_mut().cast(),
-                                    p1: exc.cast_mut().cast(),
-                                    n: nexc,
-                                    b1: true,
-                                    ..Default::default()
-                                };
-                                pg_op(5, &mut eop)?;
-                                eop.b0
+                                    p.col,
+                                    p,
+                                    exc,
+                                    nexc,
+                                    0,
+                                    true,
+                                )?
                             } else {
                                 false
                             }
@@ -263,16 +241,7 @@ pub(crate) unsafe fn part_cfilt_impl(
                 && cfk.str
                 && (p.op == COL_CMP_EQ || p.op == COL_CMP_IN || p.op == COL_CMP_PREFIX)
             {
-                let mut op = CScanOp {
-                    rel,
-                    part,
-                    k: p.col,
-                    p0: (cfk as *mut CSiftCfiltPred).cast(),
-                    p1: core::ptr::from_ref(p).cast_mut().cast(),
-                    b0: true,
-                    ..Default::default()
-                };
-                pg_op(4, &mut op)?;
+                let _ = op_dispatch_ops::scan_dict_pred_load(rel, part, p.col, cfk, p, true)?;
             }
         }
         Ok(true)
@@ -486,26 +455,14 @@ pub unsafe extern "C" fn sift_f2_select_entry(
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_count(scan: *mut sift_abi::HostIndexScan) {
-    run_pg(ptr::null_mut(), || {
-        let mut op = CScanOp {
-            p0: scan.cast(),
-            ..Default::default()
-        };
-        pg_op(36, &mut op)
-    });
+    run_pg(ptr::null_mut(), || filters::count(scan.cast()));
 }
 pub unsafe extern "C" fn sift_f2_scan_plan_get(
     rel: *mut sift_abi::HostRel,
     s: *const sift_abi::HostF2Scan,
 ) -> *const CPlanSnapshotPrefix {
     run_pg_out(rel, ptr::null(), || {
-        let mut op = CScanOp {
-            rel,
-            s: s.cast_mut(),
-            ..Default::default()
-        };
-        pg_op(37, &mut op)?;
-        Ok(op.p0.cast())
+        op_dispatch_ops::scan_plan_hydrated_get_matching(rel, s)
     })
 }
 #[unsafe(no_mangle)]

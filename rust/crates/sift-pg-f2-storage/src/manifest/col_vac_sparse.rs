@@ -1,7 +1,7 @@
 use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
 use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, err_from_buf, sift_fmix64, sift_r3_current_mcxt,
-    sift_r3_pfree, sift_tid_block_bit, try_alloc, try_realloc,
+    INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree,
+    sift_tid_block_bit, try_alloc, try_realloc,
 };
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_idx::remap::{
@@ -11,7 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
@@ -251,7 +251,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
                 .min((dirty_budget / size_of::<u32>()).max(64)),
         );
         let mut dirty_blks = vec![0u32; max_dirty.max(1)];
-        let mut eb = SiftErrBuf::default();
         let ndirty_i = crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_collect(
             vm.cast(),
             0,
@@ -277,29 +276,27 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         let (mut ndead, mut ok) = (0usize, true);
         let mut blk_buf = [0u64; 512];
         for (b, &blk) in dirty_blks[..ndirty].iter().enumerate() {
-            let ist = sift_host_check_interrupts(&mut eb);
-            if ist != SiftStatus::Ok {
+            if let Err(e) = sift_pg_base::guard::call_host(|eb| sift_host_check_interrupts(eb)) {
                 sift_r3_pfree(dead_tids);
-                return Err(err_from_buf(ist, &eb));
+                return Err(e);
             }
             if sparse_too_dense(ndead, b, ndirty, max_dead) {
                 ok = false;
                 break;
             }
-            let mut nblk_dead: c_int = 0;
-            let st2 = sift_r3_vac_scan_block_cb_try(
+            let nblk_dead = match sift_r3_vac_scan_block_cb_try(
                 callback,
                 callback_state,
                 blk,
                 blk_buf.as_mut_ptr(),
                 blk_buf.len() as i32,
-                &mut nblk_dead,
-                &mut eb,
-            );
-            if st2 != SiftStatus::Ok {
-                sift_r3_pfree(dead_tids);
-                return Err(err_from_buf(st2, &eb));
-            }
+            ) {
+                Ok(n) => n,
+                Err(e) => {
+                    sift_r3_pfree(dead_tids);
+                    return Err(e);
+                }
+            };
             for &tid in &blk_buf[..nblk_dead as usize] {
                 if ndead == cap {
                     if cap >= max_dead {
@@ -414,7 +411,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
                     continue;
                 }
             }
-            host_result!(sift_r3_vac_record_tid_try(record, arg, m.new_tid))?;
+            sift_r3_vac_record_tid_try(record, arg, m.new_tid)?;
         }
         Ok(())
     }
@@ -474,7 +471,6 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             log2_buckets: 0,
             nrows: 0,
         };
-        let mut eb = SiftErrBuf::default();
         sift_r3_vac_tid_hash_setup_try(
             rel,
             part,
@@ -688,9 +684,8 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                             continue;
                         }
                         if *gtids.add(vfy[j].1 as usize) == vfy[j].2 {
-                            let st_r = sift_r3_vac_record_tid_try(record, arg, vfy[j].2, &mut eb);
-                            if st_r != SiftStatus::Ok {
-                                rec_err = Some(err_from_buf(st_r, &eb));
+                            if let Err(e) = sift_r3_vac_record_tid_try(record, arg, vfy[j].2) {
+                                rec_err = Some(e);
                                 break;
                             }
                         }

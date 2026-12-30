@@ -108,20 +108,15 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     out_head: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
-            sift_r3_extlist_chain_write_try(
-                rel,
-                n,
-                SIFT_EXTLIST_CAP as c_int,
-                guard,
-                part_gen,
-                part_id,
-                ext,
-                output,
-                eb,
-            )
-        })?;
-        *out_head = head;
+        *out_head = sift_r3_extlist_chain_write_try(
+            rel,
+            n,
+            SIFT_EXTLIST_CAP as c_int,
+            guard,
+            part_gen,
+            part_id,
+            ext,
+        )?;
         Ok(())
     }
 }
@@ -153,12 +148,8 @@ pub unsafe fn sift_rs_extlist_read(
             *pages = p;
             p
         };
-        let mut got: c_int = 0;
-        let np: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_extlist_chain_read_try(
-                rel, head, part_gen, part_id, n, ext_buf, pages_buf, &mut got, output, eb,
-            )
-        })?;
+        let (got, np) =
+            sift_r3_extlist_chain_read_try(rel, head, part_gen, part_id, n, ext_buf, pages_buf)?;
         if got != n {
             return Err(corrupt_err(format!(
                 "The extent list of part {part_gen} holds {got} extents, its header says {n}."
@@ -220,10 +211,7 @@ pub unsafe fn sift_rs_vis_f2_manifest_now(
     out_ver: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ver = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_r3_vis_f2_manifest_now_try(index, output, eb)
-        })?;
-        *out_ver = ver;
+        *out_ver = sift_r3_vis_f2_manifest_now_try(index)?;
         Ok(())
     }
 }
@@ -253,21 +241,15 @@ fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
             g.moved = cur_len != g.dv_len;
         }
         fence(Ordering::Acquire);
-        let now = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_r3_vis_f2_manifest_now_try(g.index, output, eb)
-        })?;
+        let now = sift_r3_vis_f2_manifest_now_try(g.index)?;
         if !g.moved && now != g.checked_ver {
-            let same = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_r3_vis_part_unchanged_try(
-                    g.index,
-                    g.part_id,
-                    g.key_lo.as_ptr(),
-                    g.part_gen,
-                    g.dv_gen,
-                    output,
-                    eb,
-                )
-            })?;
+            let same = sift_r3_vis_part_unchanged_try(
+                g.index,
+                g.part_id,
+                g.key_lo.as_ptr(),
+                g.part_gen,
+                g.dv_gen,
+            )?;
             g.moved = !same;
             g.checked_ver = now;
         }
