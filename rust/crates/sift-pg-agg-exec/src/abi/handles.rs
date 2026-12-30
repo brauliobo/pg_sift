@@ -1,9 +1,10 @@
 use crate::abi::externs::sift_rs_own;
+use crate::abi::pg_leaves::pg_realloc;
 use crate::abi::pg_leaves::{
     c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
     mcxt_switch, pwt_pg_entry,
 };
-use crate::abi::pg_sys::{proc_exit_inprogress, repalloc};
+use crate::abi::pg_sys::proc_exit_inprogress;
 use crate::abi::vec::CSiftBatchSel;
 use crate::par::group::CSiftRadixOut;
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec};
@@ -400,7 +401,7 @@ pub(crate) unsafe fn resize_text(
             return Ok(ptr::null_mut());
         }
         if !p.is_null() {
-            return c_try(|| repalloc(p, need));
+            return pg_realloc(p, need);
         }
         if ar.chunks.is_null() {
             ar.chunks = mcxt_create_small(ar.cx, c"Sift aggregate state chunks")?;

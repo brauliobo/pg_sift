@@ -174,7 +174,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     #[link_name = "sift_f2agg_resize"]
     pub fn pg_repalloc(ptr: *mut c_void, size: usize, err: *mut SiftErrBuf) -> *mut c_void;
-    fn repalloc0(pointer: *mut u8, oldsize: usize, size: usize) -> *mut u8;
 }
 #[inline]
 pub unsafe fn pg_mcxt_alloc(
@@ -220,13 +219,12 @@ pub unsafe fn pg_repalloc0(
     size: usize,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    match unsafe { sift_pg_base::pg::pg_try_call(|| repalloc0(ptr_val.cast(), old, size)) } {
-        Ok(p) => p.cast(),
-        Err(e) => {
-            let _ = crate::guard::write_err_buf(err, &e);
-            ptr::null_mut()
-        }
+    let p =
+        unsafe { sift_pg_base::c::sift_host_realloc(ptr_val.cast(), ptr::null_mut(), size, err) };
+    if !p.is_null() && size > old {
+        unsafe { sift_pg_base::guard::opt_slice_mut(p.add(old), size - old).fill(0) };
     }
+    p.cast()
 }
 #[inline]
 pub unsafe fn pg_pfree(ptr_val: *mut c_void) {

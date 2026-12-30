@@ -4,7 +4,7 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::{
     BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, mcxt_alloc,
-    ordering_op_properties, palloc, palloc0, phase_visit, pwt_pg_entry, repalloc, sift_mem_fits,
+    ordering_op_properties, palloc, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_mem_fits,
     sift_spool_arena_init, sift_spool_delete, sift_spool_export, sift_spool_open,
     sift_spool_shared,
 };
@@ -185,7 +185,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                         let sz = (nc as usize) * UNIT_ZONE_SIZE;
                         w.zbuf = if !w.zbuf.is_null() {
                             let old = w.zbuf.cast::<u8>();
-                            c_try(|| repalloc(old, sz))?.cast()
+                            pg_realloc(old, sz)?.cast()
                         } else {
                             palloc(sz)?.cast()
                         };
@@ -414,7 +414,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             let ab = size_of::<UnitsHdr>() + sift_spool_arena_size(ub * BLCKSZ);
             (*ar).nblocks = ub;
             if ab < bytes {
-                u = c_try(|| repalloc(u.cast(), ab))?.cast();
+                u = pg_realloc(u.cast(), ab)?.cast();
                 ar = units_arena(u);
                 let _ = ar;
                 (*pn).plan.refs = u.cast();

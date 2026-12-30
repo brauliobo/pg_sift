@@ -57,7 +57,7 @@ pub fn osa_accum_fused_val() -> bool {
 }
 use crate::abi::pg_sys::{
     ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger,
-    lappend, pstrdup,
+    lappend,
 };
 use crate::pg::externs::get_rel_name;
 unsafe extern "C" {
@@ -175,7 +175,13 @@ unsafe fn explain_doc_reads_inner(
             let mut list = ptr::null_mut();
             for item in &expansion {
                 let cstr = std::ffi::CString::new(item.as_str()).unwrap_or_default();
-                list = c_try(|| lappend(list, pstrdup(cstr.as_ptr()).cast()))?;
+                list = c_try(|| {
+                    let dup = crate::pg::externs::MemoryContextStrdup(
+                        crate::pg::externs::CurrentMemoryContext,
+                        cstr.as_ptr(),
+                    );
+                    lappend(list, dup.cast())
+                })?;
             }
             c_try(|| ExplainPropertyList(c"Expansion".as_ptr(), list.cast(), es))?;
         }

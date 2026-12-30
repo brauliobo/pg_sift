@@ -665,15 +665,11 @@ pub unsafe fn sift_r3_datum_copy_in(
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                if !cx.cast::<u8>().is_null() {
-                    crate::pg::externs::CurrentMemoryContext = cx;
-                }
-                crate::abi::pg_sys::datumCopy(d, typbyval, typlen as core::ffi::c_int)
-            },
-            |result_out| *out = result_out,
-        )
+        if !cx.cast::<u8>().is_null() {
+            crate::pg::externs::CurrentMemoryContext = cx;
+        }
+        *out = crate::abi::pg_sys::datum_copy_try(d, typbyval, typlen as core::ffi::c_int)?;
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_datum_size(

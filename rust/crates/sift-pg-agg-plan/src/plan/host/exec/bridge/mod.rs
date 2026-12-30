@@ -36,7 +36,7 @@ use crate::plan::star::host::key_filters::sift_agg_star_set_key_filters;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
 use sift_pg_agg_abi::externs::{
     DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, cstring_to_text_with_len,
-    index_close, index_open, numeric_int8, pnstrdup, pstrdup, table_close, table_open,
+    index_close, index_open, numeric_int8, pnstrdup, table_close, table_open,
 };
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(
@@ -49,7 +49,6 @@ unsafe extern "C" {
         pr: u32,
         arg: u64,
     );
-    pub fn palloc_aligned(sz: usize, al: usize, fl: c_int) -> *mut c_void;
     pub fn get_array_type(ty: u32) -> u32;
     pub fn DirectInputFunctionCallSafe(
         func: *mut c_void,
@@ -126,7 +125,13 @@ pub fn jb_exc_text(pl: *mut sift_abi::PgNode, ln: u64) -> Result<*mut sift_abi::
                 c"false".as_ptr()
             };
             Ok(unsafe {
-                pg_try_call(|| (pstrdup(s.cast_mut().cast())).cast::<sift_abi::PgNode>())
+                pg_try_call(|| {
+                    sift_pg_base::pg::externs::MemoryContextStrdup(
+                        sift_pg_base::pg::externs::CurrentMemoryContext,
+                        s.cast_mut().cast(),
+                    )
+                    .cast::<sift_abi::PgNode>()
+                })
             }?)
         }
         _ => Ok(ptr::null_mut()),
@@ -598,11 +603,12 @@ pub fn allocate_window(
     }
     let funcs = unsafe {
         pg_try_call(|| {
-            (palloc_aligned(
+            sift_pg_base::pg::server::MemoryContextAllocAligned(
+                sift_pg_base::pg::mcxt_current(),
                 ((nf as u64) * struct_size(SZ_SIFTWINFUNCSPEC)) as usize,
-                (16) as usize,
-                (0) as i32,
-            ))
+                16,
+                0,
+            )
             .cast::<sift_abi::PgNode>()
         })
     }?;

@@ -1,7 +1,7 @@
 use crate::abi::bridges::{sift_rs_win_func_kind_by_name, sift_rs_win_func_result_oid};
 use crate::abi::par::{PWT_TAG_CONST, PWT_TAG_VAR};
 use crate::abi::pg_leaves::{
-    c_try, datumCopy, get_func_namespace, list_len, list_nth_ptr, node_fields, node_tag,
+    c_try, datum_copy_try, get_func_namespace, list_len, list_nth_ptr, node_fields, node_tag,
     pg_type_len_byval, pwt_pg_entry, u64_p,
 };
 use crate::abi::vec::{SVEC_DATUM, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
@@ -73,7 +73,7 @@ unsafe fn lag_value(
             fs.default_val = CSiftWinVal::from_i64(i64::from((cf[2] & 0xff) != 0));
         } else if arg_type == SVEC_STRVIEW || arg_type == SVEC_DATUM {
             let (len, byval) = pg_type_len_byval(typid)?;
-            let cp = c_try(|| datumCopy(cf[2], byval, i32::from(len)))?;
+            let cp = datum_copy_try(cf[2], byval, i32::from(len))?;
             fs.default_val = CSiftWinVal::from_i64(cp as i64);
         } else if typid == INT2OID {
             fs.default_val = CSiftWinVal::from_i64(i64::from(cf[2] as i16));

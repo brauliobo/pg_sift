@@ -6,7 +6,7 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExecDropSingleTupleTableSlot, ExecStoreMinimalTuple, MakeSingleTupleTableSlot,
-    TTSOpsMinimalTuple, c_try, datumCopy, exprType, fast_clear, fast_relation, fast_store,
+    TTSOpsMinimalTuple, c_try, datum_copy_try, exprType, fast_clear, fast_relation, fast_store,
     fast_tuple, invariant_check, list_len, list_nth_ptr, mcxt_parent, mcxt_switch, node_fields,
     p_u64, pg_op, pg_type_len_byval, plan_op, pwt_pg_entry, sift_agg_spec_source_attno, table_open,
     table_slot_create, u64_p,
@@ -386,7 +386,7 @@ unsafe fn fill_dim_batch(
                         } else {
                             let bv = b.typbyval[i];
                             let tl = i32::from(b.typlen[i]);
-                            c_try(|| datumCopy(g[0], bv, tl))?
+                            datum_copy_try(g[0], bv, tl)?
                         };
                     }
                 }
@@ -441,7 +441,7 @@ unsafe fn fill_row_batch(
                         } else {
                             let bv = b.typbyval[i];
                             let tl = i32::from(b.typlen[i]);
-                            c_try(|| datumCopy(d, bv, tl))?
+                            datum_copy_try(d, bv, tl)?
                         };
                     } else if out.from == SAGG_OUT_TOTAL {
                         b.vals[n][i] = *totals.add(out.at as usize);
@@ -499,7 +499,7 @@ unsafe fn fill_row_batch(
                             } else {
                                 let bv = b.typbyval[i];
                                 let tl = i32::from(b.typlen[i]);
-                                c_try(|| datumCopy(g[0], bv, tl))?
+                                datum_copy_try(g[0], bv, tl)?
                             };
                         }
                     }

@@ -131,16 +131,16 @@ unsafe fn f2as_excl_add_part_units(
             let need = nrefs + nspans.max(0) as u32;
             if need > u.cap {
                 u.cap = (u.cap * 2).max(need);
-                let (st, new_ptr) = crate::leaf::pg_req::try_pg_err(err, || {
-                    sift_pg_agg_exec::abi::pg_sys::repalloc(
-                        (*u.out).refs.cast(),
-                        u.cap as usize * size_of::<CSiftParPartRef>(),
-                    )
-                });
-                let (SiftStatus::Ok, Some(ptr_val)) = (st, new_ptr) else {
+                let new_ptr = sift_pg_base::c::sift_host_realloc(
+                    (*u.out).refs.cast(),
+                    ptr::null_mut(),
+                    u.cap as usize * size_of::<CSiftParPartRef>(),
+                    err,
+                );
+                if new_ptr.is_null() {
                     return;
-                };
-                (*u.out).refs = ptr_val.cast();
+                }
+                (*u.out).refs = new_ptr.cast();
             }
         }
         let items = spans.items;

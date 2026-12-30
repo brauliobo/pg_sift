@@ -10,7 +10,7 @@ use crate::abi::pg_leaves::{
     BufFileWrite, MyLatch, ResetLatch, WaitLatch, c_try, check_interrupts, ereport_err,
     fast_barrier, fast_lock_acquire, fast_lock_release, invariant_check, mcxt_alloc,
     mcxt_alloc_huge, mcxt_create_small, mcxt_cur, mcxt_switch, palloc0, par_worker_num,
-    pwt_pg_entry, repalloc_huge, shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
+    pwt_pg_entry, repalloc_huge_try, shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
     sift_rs_own,
 };
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
@@ -504,7 +504,7 @@ pub unsafe fn radix_scan_part_inner(
                         let old = mcxt_switch((*sr).cx);
                         let nb = if !(*sr).buf.is_null() {
                             let oldb = (*sr).buf.cast::<u8>();
-                            c_try(|| repalloc_huge(oldb, len as usize))
+                            repalloc_huge_try(oldb, len as usize)
                         } else {
                             mcxt_alloc_huge((*sr).cx, len as usize, false)
                         };

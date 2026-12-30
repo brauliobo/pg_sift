@@ -25,7 +25,7 @@ use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
     AllocSetContextCreateInternal, ExplainPropertyFloat, ExplainPropertyInteger,
     ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll,
-    FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datumCopy,
+    FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datum_copy_try,
     datumGetSize, estimate_num_groups, float_overflow_error, tuplestore_begin_heap, tuplestore_end,
     tuplestore_putvalues,
 };
@@ -84,7 +84,7 @@ pub(crate) fn scaled_numeric(lo: u64, hi: i64, scale: i32) -> Result<u64, SiftEr
 
 #[inline]
 pub(crate) fn datum_copy(val: u64, byval: bool, typlen: i16) -> Result<u64, SiftError> {
-    unsafe { c_try(|| datumCopy(val, byval, i32::from(typlen))) }
+    unsafe { datum_copy_try(val, byval, i32::from(typlen)) }
 }
 
 #[inline]

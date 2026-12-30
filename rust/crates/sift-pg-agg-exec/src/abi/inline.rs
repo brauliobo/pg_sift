@@ -4,7 +4,7 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     MemoryContextAlloc, PG_MAX_ALLOC_SIZE, ereport_err, fast_budget_close, fast_budget_join,
     fast_budget_leave, fast_disabled, float_overflow_error, node_fields, node_tag, p_u64, pg_op,
-    pwt_pg_entry, repalloc, repalloc_huge, u64_p,
+    pg_realloc, pwt_pg_entry, repalloc_huge_try, u64_p,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_NO_EXT};
@@ -192,7 +192,9 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
             (*b).buf = if (*b).buf.is_null() {
                 MemoryContextAllocExtended((*b).cx, (*b).cap, MCXT_ALLOC_HUGE).cast()
             } else {
-                repalloc_huge((*b).buf.cast(), (*b).cap).cast()
+                crate::common::pg_run(ptr::null_mut(), || {
+                    repalloc_huge_try((*b).buf.cast(), (*b).cap)
+                })
             };
         }
         let at = if (*b).buf.is_null() {
@@ -248,7 +250,9 @@ pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
             (*b).buf = if (*b).buf.is_null() {
                 MemoryContextAlloc((*b).cx, cap as usize).cast()
             } else {
-                repalloc((*b).buf.cast(), cap as usize).cast()
+                crate::common::pg_run(ptr::null_mut(), || {
+                    pg_realloc((*b).buf.cast(), cap as usize)
+                })
             };
         }
         (*b).buf.add((*b).len as usize)

@@ -5,7 +5,7 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     CreateTemplateTupleDesc, DirectFunctionCall1Coll, ExecDropSingleTupleTableSlot,
     FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple, TTSOpsVirtual,
-    TupleDescInitEntry, c_try, check_interrupts, cstring_to_text_with_len, datumCopy,
+    TupleDescInitEntry, c_try, check_interrupts, cstring_to_text_with_len, datum_copy_try,
     datumEstimateSpace, datumRestore, datumSerialize, fast_clear, fast_store, fast_tuple,
     getBaseType, int8_numeric, mcxt_alloc, mcxt_create_small, mcxt_switch, p_u64, palloc, palloc0,
     pg_op, pg_type_len_byval, pwt_pg_entry, sift_alloc_grow, sift_rs_own, sift_tupdesc_finalize,
@@ -543,7 +543,7 @@ unsafe fn step_peers(
                 } else {
                     (false, -1)
                 };
-                let res = c_try(|| datumCopy(val, byval, len));
+                let res = datum_copy_try(val, byval, len);
                 mcxt_switch(old);
                 res
             },

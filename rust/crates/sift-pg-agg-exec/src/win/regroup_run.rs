@@ -1,7 +1,7 @@
 use crate::abi::agg::SIFT_AGG_MAX_COLS;
 use crate::abi::par::PG_TC_CMP_PROC_FINFO;
 use crate::abi::pg_leaves::{
-    FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datumCopy, datumGetSize,
+    FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datum_copy_try, datumGetSize,
     getBaseType, invariant_check, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_aligned,
     mcxt_alloc0, mcxt_create_small, mcxt_switch, p_u64, pg_op, pg_type_len_byval, pwt_pg_entry,
     sift_collate_is_c, sift_rs_own, varstr_cmp,
@@ -369,7 +369,7 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
                 let d_in = ptr::read_unaligned(v.data.cast::<u64>().add(r));
                 let tl = i32::from((*g).typlen[c]);
                 let old = mcxt_switch((*g).data_cx);
-                let cp = c_try(|| datumCopy(d_in, false, tl));
+                let cp = datum_copy_try(d_in, false, tl);
                 mcxt_switch(old);
                 copied[c] = cp?;
                 cells[c] = (&raw const copied[c]).cast();

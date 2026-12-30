@@ -114,10 +114,6 @@ pub(crate) fn pod_cast<A, B>(v: A) -> B {
 }
 pub use crate::pg::server::{MemoryContextAlloc, MemoryContextAllocZero, bms_add_member};
 unsafe extern "C" {
-    pub fn MemoryContextAllocHuge(
-        a0: *mut sift_abi::HostMemCtx,
-        a1: usize,
-    ) -> *mut core::ffi::c_void;
     pub fn sift_manifest_read_parts(
         a0: *mut sift_abi::HostRel,
         a1: *const sift_abi::handles::SiftPartitionEntry,

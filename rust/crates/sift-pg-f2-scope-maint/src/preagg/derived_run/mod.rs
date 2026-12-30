@@ -437,7 +437,17 @@ pub(crate) unsafe fn sift_host_derived_repalloc_sources(
     )
     .cast()
 }
-pub(crate) use sift_pg_agg_exec::abi::pg_sys::pstrdup as sift_host_derived_pstrdup;
+#[inline]
+pub(crate) unsafe fn sift_host_derived_pstrdup(
+    s: *const core::ffi::c_char,
+) -> *mut core::ffi::c_char {
+    unsafe {
+        crate::pg::pg_try_call(|| {
+            crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s)
+        })
+        .unwrap_or(ptr::null_mut())
+    }
+}
 #[inline]
 pub(crate) unsafe fn sift_host_derived_base_rel(base: *const CDerivedBase) -> *mut c_void {
     if base.is_null() {

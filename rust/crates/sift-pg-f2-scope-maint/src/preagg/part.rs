@@ -6,7 +6,10 @@ use crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::pdl::preagg::{
     sift_host_f25_write_allowed, sift_host_stat_add, sift_r3_memctx_switch,
 };
-use crate::host::{cd_att_bit, col_kind, patch_next, sift_col_delta_find_row, wire_layout_buf};
+use crate::host::{
+    cd_att_bit, col_kind, patch_next, sift_col_delta_find_row, sift_host_alloc_huge,
+    sift_host_realloc_huge, wire_layout_buf,
+};
 pub(crate) use crate::host::{sift_f2d_f24_ext_write_allowed, sift_r3_rb_granule_rows};
 use crate::preagg::api::abi::{CColDeltaPatch, CF2Store, CPart};
 use crate::preagg::delta::SiftStrCellC;
@@ -22,12 +25,10 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
-use sift_pg_agg_exec::abi::pg_sys::repalloc_huge;
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 unsafe extern "C" {
     pub(crate) fn sift_r3_trk_index_ready(index: *mut sift_abi::HostRel) -> bool;
 }
-use crate::f2::preagg::common::MemoryContextAllocHuge;
 #[inline]
 pub unsafe fn pg_memctx_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
     unsafe { sift_r3_memctx_switch(cx) }
@@ -94,10 +95,18 @@ pub(crate) unsafe fn part_buf_reserve(b: *mut SiftPartBuf, extra: u64) {
                 buf.cap.saturating_add(buf.cap / 2)
             };
             buf.cap = grown.max(need);
+            let mut eb = sift_abi::SiftErrBuf::uninit_header();
             buf.data = if !buf.data.is_null() {
-                repalloc_huge(buf.data.cast(), buf.cap as usize).cast()
+                sift_host_realloc_huge(buf.data.cast(), buf.cap as usize, eb.as_mut_ptr()).cast()
             } else {
-                MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), buf.cap as usize).cast()
+                sift_host_alloc_huge(
+                    sift_f2c_current_mem_ctx(),
+                    buf.cap as usize,
+                    0,
+                    false,
+                    eb.as_mut_ptr(),
+                )
+                .cast()
             };
         }
     }
@@ -359,8 +368,23 @@ fn u64set_alloc(s: &mut CSiftU64Set, cap: u64) {
             s.key = s.stack_key.as_mut_ptr();
             s.used = s.stack_used.as_mut_ptr();
         } else {
-            s.key = MemoryContextAllocHuge(s.cxt.cast(), cap as usize * size_of::<u64>()).cast();
-            s.used = MemoryContextAllocHuge(s.cxt.cast(), words * size_of::<u64>()).cast();
+            let mut eb = sift_abi::SiftErrBuf::uninit_header();
+            s.key = sift_host_alloc_huge(
+                s.cxt.cast(),
+                cap as usize * size_of::<u64>(),
+                0,
+                false,
+                eb.as_mut_ptr(),
+            )
+            .cast();
+            s.used = sift_host_alloc_huge(
+                s.cxt.cast(),
+                words * size_of::<u64>(),
+                0,
+                false,
+                eb.as_mut_ptr(),
+            )
+            .cast();
         }
         sift_pg_base::guard::opt_slice_mut(s.used, words).fill(0);
     }

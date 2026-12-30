@@ -6,10 +6,10 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::{
     c_try, elog_str, ereport_err, group_dist_live_bytes, group_ext_merge, group_ext_merge_text,
-    mcxt_alloc, mcxt_alloc0, mcxt_cur, mcxt_switch, my_proc_pid, palloc0, phase_visit,
-    pwt_pg_entry, repalloc, sift_agg_acc_combine, sift_agg_nan_op, sift_alloc_grow,
-    sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes,
-    sift_mem_fits, sift_tslot_bytes, test_phase_gate,
+    mcxt_alloc, mcxt_alloc0, mcxt_cur, mcxt_switch, my_proc_pid, palloc0, pg_realloc, phase_visit,
+    pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op, sift_alloc_grow, sift_dist_cache_seen,
+    sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes, sift_mem_fits,
+    sift_tslot_bytes, test_phase_gate,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
@@ -228,7 +228,7 @@ pub unsafe fn rec_room(l: *mut CParLocal, len: usize) -> Result<*mut u8, SiftErr
             })?;
             let (old_p, cx) = ((*l).rec, (*l).cx);
             (*l).rec = if !old_p.is_null() {
-                c_try(|| repalloc(old_p.cast(), nc))?.cast()
+                pg_realloc(old_p.cast(), nc)?.cast()
             } else {
                 mcxt_alloc(cx, nc)?.cast()
             };

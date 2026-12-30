@@ -192,8 +192,15 @@ pub(crate) unsafe fn read_granule_exec(
         };
         let two_stage =
             !pred_want.is_null() && !pred_phys.is_null() && !(*(*input).predicate).qual.is_null();
-        let bytes = MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), (*gd).data_len as usize)
-            .cast::<c_char>();
+        let mut eb = sift_abi::SiftErrBuf::uninit_header();
+        let bytes = crate::host::sift_host_alloc_huge(
+            sift_f2c_current_mem_ctx(),
+            (*gd).data_len as usize,
+            0,
+            false,
+            eb.as_mut_ptr(),
+        )
+        .cast::<c_char>();
         let mut selected = ptr::null_mut();
         let mut kept = c_int::from((*gd).nrows);
         let view: CGranuleView;
@@ -468,8 +475,15 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
     nrows: u16,
 ) -> bool {
     unsafe {
-        let bytes = MemoryContextAllocHuge(sift_f2c_current_mem_ctx(), (*gd).data_len as usize)
-            .cast::<c_char>();
+        let mut eb = sift_abi::SiftErrBuf::uninit_header();
+        let bytes = crate::host::sift_host_alloc_huge(
+            sift_f2c_current_mem_ctx(),
+            (*gd).data_len as usize,
+            0,
+            false,
+            eb.as_mut_ptr(),
+        )
+        .cast::<c_char>();
         sift_part_read_granule_into(base_rel, bpart, g, want, gd, bytes);
         #[cfg(feature = "testing")]
         {

@@ -236,12 +236,12 @@ direct_request!(
 );
 direct_request!(KeystoreRefresh { arg0: *mut sift_abi::PgNode } |a| { sift_pg_col::ks_catalog::sift_keystore_refresh(a.arg0.cast()); });
 direct_request!(KeystoreString { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, value0: u64, value1: u64 } |a| { let mut len = 0u32; a.arg1 = sift_pg_col::ks_catalog::sift_keystore_string(a.arg0.cast(), a.value0 as u32, &raw mut len).cast_mut().cast(); a.value1 = u64::from(len); });
-direct_request!(Lappend { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(server::lappend(a.arg0.cast(), sift_pg_agg_exec::abi::pg_sys::makeString(sift_pg_agg_exec::abi::pg_sys::pstrdup(a.arg1.cast())).cast())); });
+direct_request!(Lappend { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(server::lappend(a.arg0.cast(), sift_pg_agg_exec::abi::pg_sys::makeString(sift_pg_base::pg::externs::MemoryContextStrdup(sift_pg_base::pg::externs::CurrentMemoryContext, a.arg1.cast())).cast())); });
 direct_request!(Lappend2313 { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode } |a| { a.arg2 = server::lappend(a.arg2.cast(), server::get_sortgroupclause_expr(a.arg0.cast(), a.arg1.cast()).cast()).cast(); });
 pg_request!(Limit, sift_pg_plan_limit, out value0: u64);
 nothrow_request!(ListFree { arg0: *mut sift_abi::PgNode } |a| { externs::list_free(a.arg0.cast()); });
 nothrow_request!(ListFreeDeep { arg0: *mut sift_abi::PgNode } |a| { externs::list_free_deep(a.arg0.cast()); });
-direct_request!(ListMake1 { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(server::lappend(ptr::null_mut(), sift_pg_agg_exec::abi::pg_sys::makeString(sift_pg_agg_exec::abi::pg_sys::pstrdup(a.arg0.cast())).cast())); });
+direct_request!(ListMake1 { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(server::lappend(ptr::null_mut(), sift_pg_agg_exec::abi::pg_sys::makeString(sift_pg_base::pg::externs::MemoryContextStrdup(sift_pg_base::pg::externs::CurrentMemoryContext, a.arg0.cast())).cast())); });
 pg_request!(ListMake5, sift_pg_plan_list_make5, out arg0: *mut sift_abi::PgNode, in number1: i64, in number2: i64, in number3: i64, in value0: u64);
 pg_request!(LookupTypeCache, sift_pg_plan_lookup_type_cache, out value0: u64);
 direct_request!(

@@ -97,7 +97,6 @@ unsafe extern "C" {
     fn OidInputFunctionCall(fnid: u32, s: *mut c_void, iop: u32, tm: i32) -> u64;
     fn text_to_cstring(t: *const c_void) -> *mut c_void;
     fn DeleteExpandedObject(d: u64);
-    fn repalloc_extended(p: *mut c_void, sz: usize, flags: c_int) -> *mut c_void;
 }
 impl ApHugeBytes {
     fn room(&mut self, more: usize) -> Result<*mut u8, SiftError> {
@@ -117,7 +116,7 @@ impl ApHugeBytes {
                     pg_try_call(|| MemoryContextAllocExtended(self.cx.cast(), ncap, 1).cast::<u8>())
                 }?
             } else {
-                unsafe { pg_try_call(|| repalloc_extended(self.buf.cast(), ncap, 1).cast::<u8>()) }?
+                unsafe { sift_pg_agg_exec::abi::pg_sys::repalloc_huge_try(self.buf, ncap) }?
             };
         }
         Ok(if self.buf.is_null() {

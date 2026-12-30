@@ -5,7 +5,7 @@ use crate::abi::pg_leaves::{
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll,
-    TupleDescInitEntry, datumCopy, exprType, get_equality_op_for_ordering_op, get_opcode,
+    TupleDescInitEntry, datum_copy_try, exprType, get_equality_op_for_ordering_op, get_opcode,
     get_typlenbyval, getBaseType,
 };
 use crate::abi::spec::CSiftAggSpec;
@@ -576,7 +576,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                             } else if byval[k] {
                                 du
                             } else {
-                                c_try(|| datumCopy(du, false, i32::from(len[k])))?
+                                datum_copy_try(du, false, i32::from(len[k]))?
                             };
                             vals[p * nv + k] = v;
                             let hv = if isn {

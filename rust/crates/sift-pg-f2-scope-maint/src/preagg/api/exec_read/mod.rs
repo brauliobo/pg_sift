@@ -168,8 +168,7 @@ unsafe fn sift_granule_array_layout(
     unsafe { crate::host::sift_granule_array_layout(v.cast(), len_col, lay.cast()) }
 }
 use crate::f2::preagg::common::{
-    MemoryContextAllocHuge, MemoryContextAllocZero, MemoryContextReset, bms_is_member,
-    sift_f2c_phase_visit,
+    MemoryContextAllocZero, MemoryContextReset, bms_is_member, sift_f2c_phase_visit,
 };
 #[inline]
 unsafe fn sift_part_read_granule_into(

@@ -334,7 +334,7 @@ pub(crate) unsafe fn resize(
     ptr: *mut u8,
     new_bytes: usize,
 ) -> Result<*mut u8, sift_host::SiftError> {
-    unsafe { crate::abi::pg_leaves::c_try(|| crate::abi::pg_sys::repalloc_huge(ptr, new_bytes)) }
+    unsafe { crate::abi::pg_sys::repalloc_huge_try(ptr, new_bytes) }
 }
 #[inline]
 #[cfg(feature = "host-pg")]

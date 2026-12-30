@@ -16,12 +16,12 @@ use crate::index_access::{guarded_call, guarded_status, requests};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BuildIndexInfo, CreateExecutorState,
     CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FreeExecutorState, FreeTupleDesc,
-    GetActiveSnapshot, GetUserId, InitMaterializedSRF, MakeSingleTupleTableSlot, SPI_connect,
-    SPI_execute_with_args, SPI_finish, TIDOID, TupleDescInitEntry, aclcheck_error, construct_array,
-    cstring_to_text_with_len, get_relkind_objtype, index_open, palloc, palloc0, pfree,
-    pg_class_aclcheck, sift_rel_must_exist, table_open, table_slot_create, tuplesort_begin_heap,
-    tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
-    tuplesort_set_bound, tuplestore_puttupleslot,
+    GetActiveSnapshot, GetUserId, InitMaterializedSRF, MakeSingleTupleTableSlot, TIDOID,
+    TupleDescInitEntry, aclcheck_error, construct_array, cstring_to_text_with_len,
+    get_relkind_objtype, index_open, palloc, palloc0, pfree, pg_class_aclcheck,
+    sift_rel_must_exist, spi_connect_try, spi_execute_with_args_try, spi_finish_try, table_open,
+    table_slot_create, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot,
+    tuplesort_performsort, tuplesort_puttupleslot, tuplesort_set_bound, tuplestore_puttupleslot,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -182,7 +182,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
             }
             let arr = construct_array(es, n as c_int, TIDOID, 6, false, b's' as c_char);
             let (mut at, mut arg) = (TIDARRAYOID, arr as usize);
-            if SPI_connect() != SPI_OK_CONNECT {
+            if spi_connect_try().unwrap_or(-1) != SPI_OK_CONNECT {
                 check_st(
                     bm25a_ereport_try(
                         0,
@@ -194,7 +194,8 @@ pub(crate) unsafe fn facet_rls_spi_rs(
                     &eb,
                 );
             }
-            if SPI_execute_with_args(query, 1, &mut at, &mut arg, ptr::null(), true, 0)
+            if spi_execute_with_args_try(query, 1, &mut at, &mut arg, ptr::null(), true, 0)
+                .unwrap_or(-1)
                 != SPI_OK_SELECT
             {
                 check_st(
@@ -215,7 +216,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
             rcall.query = versions.cast();
             check_st(rcall.call(&mut eb), &eb);
             *out_n = rcall.count as usize;
-            let _ = SPI_finish();
+            let _ = spi_finish_try();
             pfree(es.cast());
             pfree(ts.cast());
         })

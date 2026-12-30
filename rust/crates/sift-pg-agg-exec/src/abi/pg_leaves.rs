@@ -620,9 +620,21 @@ pub fn pg_type_len_byval(typid: u32) -> Result<(i16, bool), SiftError> {
     Ok((tl, bv))
 }
 #[inline]
+pub unsafe fn pg_realloc(p: *mut u8, sz: usize) -> Result<*mut u8, SiftError> {
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let out = unsafe { sift_pg_base::c::sift_host_realloc(p, ptr::null_mut(), sz.max(1), &mut eb) };
+    if out.is_null() {
+        return Err(sift_pg_base::pg::err_from_buf(
+            sift_abi::SiftStatus::ErrOom,
+            &eb,
+        ));
+    }
+    Ok(out)
+}
+#[inline]
 pub fn alloc_null_safe_cstr(s: &str) -> Result<*mut c_char, SiftError> {
     let cs = std::ffi::CString::new(s).unwrap_or_default();
-    unsafe { c_try(|| pstrdup(cs.as_ptr())) }
+    unsafe { c_try(|| crate::pg::externs::MemoryContextStrdup(CurrentMemoryContext, cs.as_ptr())) }
 }
 #[inline]
 pub fn pwt_pg_entry<T: Default + Copy>(f: impl FnOnce() -> Result<T, SiftError>) -> T {

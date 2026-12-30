@@ -12,8 +12,8 @@ use crate::abi::pg_leaves::{
     datumRestore, datumSerialize, fast_mvcc, fast_relation, fast_size, fast_workers, index_open,
     invariant_check, is_parallel_worker, list_len, list_nth_ptr, mcxt_alloc_huge, mcxt_cur,
     mcxt_switch, nodeToString, p_u64, palloc, par_worker_num, pg_op, pwt_pg_entry,
-    shm_toc_allocate, shm_toc_insert, shm_toc_lookup, sift_parallel_scan, stringToNode, table_open,
-    u64_p,
+    shm_toc_allocate, shm_toc_insert, shm_toc_lookup, sift_parallel_scan, string_to_node_try,
+    table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftScopeMemberWeight, CSiftScopeWeights};
@@ -195,8 +195,8 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             let snap_raw = c_try(|| shm_toc_lookup(toc, 4, false))?;
             let snap = c_try(|| RegisterSnapshot(RestoreSnapshot(snap_raw.cast()).cast()))?;
             let spec_str = inp.cast::<c_char>().add(offset_of!(ScopeInHdr, spec));
-            let sp =
-                c_try(|| sift_agg_spec_unpack(stringToNode(spec_str).cast(), ptr::null_mut()))?;
+            let spec_node = string_to_node_try(spec_str)?;
+            let sp = c_try(|| sift_agg_spec_unpack(spec_node.cast(), ptr::null_mut()))?;
             if !wt.is_null() {
                 let n = ((*wt).mask as usize) + 1;
                 let w = palloc(size_of::<CSiftScopeWeights>())?.cast::<CSiftScopeWeights>();

@@ -441,10 +441,23 @@ pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, 
         let new_cap = if *cap == 0 { init_cap } else { *cap * 2 };
         let bytes = (new_cap as usize) * core::mem::size_of::<T>();
         let raw = unsafe {
-            if ptr.is_null() {
-                sift_pg_base::palloc(bytes)
+            let mut eb = sift_abi::SiftErrBuf::uninit_header();
+            if (*ptr).is_null() {
+                sift_pg_base::c::sift_host_alloc(
+                    core::ptr::null_mut(),
+                    core::ptr::null_mut(),
+                    bytes.max(1),
+                    0,
+                    false,
+                    eb.as_mut_ptr(),
+                )
             } else {
-                sift_pg_agg_exec::abi::pg_sys::repalloc(ptr.cast(), bytes).cast()
+                sift_pg_base::c::sift_host_realloc(
+                    (*ptr).cast(),
+                    core::ptr::null_mut(),
+                    bytes.max(1),
+                    eb.as_mut_ptr(),
+                )
             }
         };
         *ptr = raw.cast();

@@ -32,8 +32,8 @@ pub use sift_pg_agg_exec::abi::externs::{
 pub use sift_pg_agg_exec::abi::pg_sys::{
     DirectFunctionCall1Coll, ExecInitExpr, ExecStoreMinimalTuple, ExplainPropertyUInteger,
     FunctionCall1Coll, FunctionCall2Coll, GetMemoryChunkSpace, TupleDescInitEntryCollation,
-    create_gather_path, datumCopy, datumEstimateSpace, datumGetSize, datumRestore, datumSerialize,
-    dsm_find_mapping, float_overflow_error, get_attname, getBaseType, numeric_int8, pstrdup,
+    create_gather_path, datum_copy_try, datumEstimateSpace, datumGetSize, datumRestore,
+    datumSerialize, dsm_find_mapping, float_overflow_error, get_attname, getBaseType, numeric_int8,
     sift_pwt_try_call,
 };
 pub use sift_pg_agg_exec::abi::state::sift_agg_state_tail;

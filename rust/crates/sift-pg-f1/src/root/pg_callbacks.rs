@@ -362,9 +362,14 @@ pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError>
     Ok(p.cast())
 }
 pub(crate) unsafe fn repalloc(p: *mut c_void, bytes: usize) -> Result<*mut u8, SiftError> {
-    unsafe {
-        crate::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::repalloc(p.cast(), bytes.max(1)))
+    let mut eb = SiftErrBuf::default();
+    let out = unsafe {
+        sift_pg_base::c::sift_host_realloc(p.cast(), ptr::null_mut(), bytes.max(1), &mut eb)
+    };
+    if out.is_null() {
+        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
+    Ok(out)
 }
 pub unsafe fn pfree<T>(p: *mut T) {
     if !p.is_null() {
@@ -372,7 +377,11 @@ pub unsafe fn pfree<T>(p: *mut T) {
     }
 }
 pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
-    unsafe { crate::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::pstrdup(s)) }
+    unsafe {
+        crate::pg::pg_try_call(|| {
+            crate::pg::externs::MemoryContextStrdup(crate::pg::externs::CurrentMemoryContext, s)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_rs_f1a3_cb(
     id: u32,

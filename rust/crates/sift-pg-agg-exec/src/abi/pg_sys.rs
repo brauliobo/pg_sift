@@ -156,9 +156,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_plan_row(node: *mut sift_abi::PgNode, place: *mut c_void, arg: *mut c_void) -> *mut sift_abi::PgNode;
     pub fn sift_plan_source_cost(root: *mut HostPlannerInfo, rel: *const sift_abi::HostRelOptInfo, exprs: *mut sift_abi::PgList, source: *const SiftAggRelSource, r: *mut u64);
     pub fn sift_plan_sort_cost(root: *mut HostPlannerInfo, cost: f64, rows: f64, width: c_int, memory: c_int, limit: f64, r: *mut u64);
-    pub fn repalloc(p: *mut u8, sz: usize) -> *mut u8;
-    pub fn repalloc_huge(p: *mut u8, sz: usize) -> *mut u8;
-    pub fn pstrdup(s: *const c_char) -> *mut c_char;
+    fn repalloc_huge(p: *mut u8, sz: usize) -> *mut u8;
     pub fn quote_identifier(s: *const c_char) -> *const c_char;
     pub fn float_overflow_error() -> !;
     pub fn BarrierArriveAndWait(b: *mut sift_abi::handles::Barrier, ev: u32) -> bool;
@@ -188,12 +186,12 @@ sift_pg_base::pg_extern! {
     pub fn RegisterSnapshot(snap: *mut HostSnap) -> *mut HostSnap;
     pub fn InstrStartParallelQuery();
     pub fn nodeToString(n: *const c_void) -> *mut c_char;
-    pub fn stringToNode(s: *const c_char) -> *mut c_void;
+    fn stringToNode(s: *const c_char) -> *mut PgNode;
     pub fn getBaseType(typid: u32) -> u32;
     pub fn get_typavgwidth(typid: u32, typmod: i32) -> i32;
     pub fn get_attavgwidth(relid: u32, attno: i16) -> i32;
     pub fn get_attname(relid: u32, attno: i16, missing_ok: bool) -> *mut c_char;
-    pub fn datumCopy(val: u64, byval: bool, len: c_int) -> u64;
+    fn datumCopy(val: u64, byval: bool, len: c_int) -> u64;
     pub fn datumGetSize(val: u64, byval: bool, len: c_int) -> usize;
     pub fn datumEstimateSpace(val: u64, isnull: bool, byval: bool, len: c_int) -> usize;
     pub fn datumSerialize(val: u64, isnull: bool, byval: bool, len: c_int, start: *mut *mut c_char);
@@ -253,4 +251,20 @@ pub(crate) fn ordering_op_properties(
         })?
     };
     Ok(found.then_some((family, input, strategy)))
+}
+#[inline]
+pub unsafe fn repalloc_huge_try(p: *mut u8, sz: usize) -> Result<*mut u8, sift_host::SiftError> {
+    unsafe { super::pg_leaves::c_try(|| repalloc_huge(p, sz)) }
+}
+#[inline]
+pub unsafe fn string_to_node_try(s: *const c_char) -> Result<*mut PgNode, sift_host::SiftError> {
+    unsafe { super::pg_leaves::c_try(|| stringToNode(s)) }
+}
+#[inline]
+pub unsafe fn datum_copy_try(
+    val: u64,
+    byval: bool,
+    len: c_int,
+) -> Result<u64, sift_host::SiftError> {
+    unsafe { super::pg_leaves::c_try(|| datumCopy(val, byval, len)) }
 }

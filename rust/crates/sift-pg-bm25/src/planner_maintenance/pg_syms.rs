@@ -189,8 +189,8 @@ unsafe extern "C" {
     pub(crate) fn FreeTupleDesc(tupdesc: *mut sift_abi::PgTupleDesc);
     pub(crate) fn tuplesort_set_bound(state: *mut sift_abi::handles::Tuplesortstate, bound: i64);
     pub(crate) fn tuplestore_rescan(state: *mut sift_abi::handles::Tuplestorestate);
-    pub(crate) fn SPI_connect() -> c_int;
-    pub(crate) fn SPI_execute_with_args(
+    fn SPI_connect() -> c_int;
+    fn SPI_execute_with_args(
         src: *const c_char,
         nargs: c_int,
         argtypes: *mut u32,
@@ -199,9 +199,8 @@ unsafe extern "C" {
         read_only: bool,
         tcount: i64,
     ) -> c_int;
-    pub(crate) fn SPI_finish() -> c_int;
+    fn SPI_finish() -> c_int;
     pub fn get_relkind_objtype(relkind: c_char) -> c_int;
-    pub(crate) fn palloc0(size: usize) -> *mut c_void;
     pub(crate) fn tuplesort_begin_datum(
         datum_type: u32,
         sort_op: u32,
@@ -265,8 +264,39 @@ pub(crate) unsafe fn AllocSetContextCreateInternal(
 }
 pub(crate) use crate::pg::server::MemoryContextAllocZero as memory_context_alloc_zero;
 #[inline]
+pub(crate) unsafe fn spi_connect_try() -> Result<c_int, sift_host::SiftError> {
+    unsafe { crate::pg::pg_try_call(|| SPI_connect()) }
+}
+#[inline]
+pub(crate) unsafe fn spi_execute_with_args_try(
+    src: *const c_char,
+    nargs: c_int,
+    argtypes: *mut u32,
+    values: *mut usize,
+    nulls: *const c_char,
+    read_only: bool,
+    tcount: i64,
+) -> Result<c_int, sift_host::SiftError> {
+    unsafe {
+        crate::pg::pg_try_call(|| {
+            SPI_execute_with_args(src, nargs, argtypes, values, nulls, read_only, tcount)
+        })
+    }
+}
+#[inline]
+pub(crate) unsafe fn spi_finish_try() -> Result<c_int, sift_host::SiftError> {
+    unsafe { crate::pg::pg_try_call(|| SPI_finish()) }
+}
+#[inline]
 pub(crate) fn palloc(size: usize) -> *mut u8 {
     unsafe { crate::pg::server::MemoryContextAlloc(crate::pg::externs::CurrentMemoryContext, size) }
+}
+#[inline]
+pub(crate) unsafe fn palloc0(size: usize) -> *mut c_void {
+    unsafe {
+        crate::pg::server::MemoryContextAllocZero(crate::pg::externs::CurrentMemoryContext, size)
+            .cast()
+    }
 }
 #[inline]
 pub(crate) fn make_const(

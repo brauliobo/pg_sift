@@ -96,7 +96,27 @@ pg_try_fn!(list_free_pg(l: *mut sift_abi::PgList) -> () => if !l.is_null() { pge
 pg_try_fn!(bms_add_pg(b: *mut sift_abi::PgBitmapset, m: i32) -> *mut sift_abi::PgBitmapset => pgs::bms_add_member(b, m as c_int));
 pg_try_fn!(bms_free_pg(b: *mut sift_abi::PgBitmapset) -> () => if !b.is_null() { pge::bms_free(b); });
 leaf!(sift_pdl_pg_palloc0(u0: u64, u1: u64) -> (out_u0: u64));
-pg_try_fn!(sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> *mut c_void => if !p0.is_null() { sift_pg_agg_exec::abi::pg_sys::repalloc(p0.cast(), u0 as usize).cast() } else { sift_pg_base::palloc(u0 as usize) });
+pub(crate) fn sift_pdl_pg_repalloc(p0: *mut c_void, u0: u64) -> Result<*mut c_void, SiftError> {
+    if p0.is_null() {
+        return sift_pg_base::pg::mcxt::pg_alloc_cur(u0 as usize, false).map(|p| p.cast());
+    }
+    let mut eb = sift_abi::SiftErrBuf::default();
+    let ptr = unsafe {
+        sift_pg_base::c::sift_host_realloc(
+            p0.cast(),
+            core::ptr::null_mut(),
+            (u0 as usize).max(1),
+            &mut eb,
+        )
+    };
+    if ptr.is_null() {
+        return Err(sift_pg_base::pg::err_from_buf(
+            sift_abi::SiftStatus::ErrOom,
+            &eb,
+        ));
+    }
+    Ok(ptr.cast())
+}
 pg_try_fn!(pfree_pg(p: *mut c_void) -> () => if !p.is_null() { pge::pfree(p.cast()); });
 pg_try_fn!(sift_pdl_pg_pstrdup(p0: *mut c_void) -> *mut c_char => pge::MemoryContextStrdup(pge::CurrentMemoryContext, p0.cast()));
 pg_try_fn!(sift_pdl_pg_memory_context_alloc_zero(p0: *mut sift_abi::HostMemCtx, u0: u64) -> *mut c_void => pgs::MemoryContextAllocZero(p0, u0 as usize).cast());
