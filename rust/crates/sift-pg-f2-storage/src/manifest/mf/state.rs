@@ -145,7 +145,6 @@ pub(crate) struct MfChange {
     pub set_part_tail: bool,
     pub set_ptal_v2: bool,
     pub tail_bump_parts: Vec<u64>,
-    pub new_min_xid: u64,
     pub key_sig: u32,
     pub key_mixed: bool,
     pub key_cut: u64,
@@ -188,7 +187,6 @@ impl Default for MfChange {
             set_part_tail: false,
             set_ptal_v2: false,
             tail_bump_parts: Vec::new(),
-            new_min_xid: 0,
             key_sig: 0,
             key_mixed: false,
             key_cut: 0,
@@ -258,10 +256,6 @@ pub fn encode_tail(e: &mut SiftPartitionEntry, tail_blk: u32) {
     e.flags |= SIFT_PARTENTRY_TAIL_BACKED;
     e.l0_slab_blk = INVALID_BLOCK_NUMBER;
     e.pend_del_blk = tail_blk;
-}
-#[inline]
-pub fn older_active(a: u64, xid: u64) -> u64 {
-    if xid >= 3 && (a == 0 || xid < a) { xid } else { a }
 }
 #[inline]
 pub fn entry_pack_count(e: &SiftPartitionEntry) -> u32 {

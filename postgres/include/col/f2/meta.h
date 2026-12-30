@@ -46,7 +46,7 @@ typedef struct SiftColMetaPageData
 		uint64	next_vblock;
 		uint64	track_copy_trigger;	/* the trigger a concurrent reindex copy shares until the swap */
 	};
-	FullTransactionId oldest_active_xid;	/* the lowest min_xid of a part or deletion vector not yet frozen, or invalid */
+	uint64		reserved_xid;	/* files of earlier versions may hold a transaction id here */
 	BlockNumber scope_dir_blk;	/* the head SIFT_PT_SCOPEDIR page, or InvalidBlockNumber while the index has no scope */
 	uint32		nscopes;		/* the scope refs of the whole chain */
 	uint64		scope_dir_gen;	/* the generation of the chain: the pages carry it */

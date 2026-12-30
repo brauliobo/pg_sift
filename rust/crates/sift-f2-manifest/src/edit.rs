@@ -1,7 +1,6 @@
 //! Safe Rust `PartList` edit orchestration (`part_edit.c`) and `PartTail`
 //! snapshot/in-place record helpers (`tail.c`).
 
-use sift_abi::xid::fxid_older;
 use std::collections::HashSet;
 
 use sift_f2_wire::page::BLCKSZ;
@@ -32,7 +31,6 @@ pub struct EditedPartsOutcome {
     pub has_anchor: bool,
     pub use_delta: bool,
     pub set_cd_dir: bool,
-    pub new_min_xid: u64,
     pub least_gen: u64,
 }
 
@@ -65,7 +63,6 @@ pub fn apply_full_partlist_edit(
     let applied_updates = apply_part_updates_in_place(entry, &mut cur_parts, update_parts, expect_parts)?;
 
     let mut seen_gens: HashSet<u64> = cur_parts.iter().map(|p| p.part_gen).collect();
-    let mut new_min_xid = 0u64;
     for p in add_parts {
         check_part_in_partition(entry, p)?;
         if !seen_gens.insert(p.part_gen) {
@@ -75,7 +72,6 @@ pub fn apply_full_partlist_edit(
             )));
         }
         cur_parts.push(*p);
-        new_min_xid = fxid_older(new_min_xid, p.min_xid);
     }
 
     let mut anchor = cur_anchor;
@@ -89,7 +85,6 @@ pub fn apply_full_partlist_edit(
                 entry.part_id
             )));
         }
-        new_min_xid = fxid_older(new_min_xid, anchor.min_xid);
         set_cd_dir = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
     }
 
@@ -127,7 +122,6 @@ pub fn apply_full_partlist_edit(
         has_anchor,
         use_delta,
         set_cd_dir,
-        new_min_xid,
         least_gen,
     })
 }

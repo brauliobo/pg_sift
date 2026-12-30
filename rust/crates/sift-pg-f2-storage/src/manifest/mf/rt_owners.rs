@@ -15,7 +15,7 @@ use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, CSiftManifestEntryDelta, CSiftManifestExtent, MfChange, MfCreated, MfTree, OWNER_LEAVES,
     OWNER_RUN, SIFT_COMPAT_PACK_OWNERS, SIFT_MC_MAX_RELEASE, SIFT_OWNER_HEIGHT, SIFT_PARTENTRY_HAS_COL_DELTA,
-    ZERO_BOUND, free_opt, is_tail_backed, older_active, owner_root_ref, rel_name_str, sift_mf_pg_combine_available,
+    ZERO_BOUND, free_opt, is_tail_backed, owner_root_ref, rel_name_str, sift_mf_pg_combine_available,
     sift_mf_pg_combine_submit_try, sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_limit,
     sift_mf_pg_owner_spill_op_try, sift_mf_pg_owner_visit_cb_try, sift_mf_pg_phase_visit, sift_mf_pg_rs_own_try,
     sift_mf_pg_rs_owned_drop, sift_mf_pg_usage, sift_owner_stats, write_image_inner,
@@ -353,7 +353,6 @@ unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CS
                         if tb {
                             ch.note_tail_bump(after.part_id);
                         }
-                        ch.new_min_xid = older_active(ch.new_min_xid, d.min_xid);
                         ch.note_key_sig(d.key_sig);
                         ch.note_list(d.key_least_gen);
                         if (d.nrelease as usize) <= SIFT_MC_MAX_RELEASE {
@@ -440,7 +439,6 @@ pub(crate) fn commit_combined_inner(
         let idx = find_entry_idx(ch, part_id, key_lo)?;
         let mut d = CSiftManifestEntryDelta {
             part_id,
-            min_xid: ch.new_min_xid,
             key_least_gen: if ch.key_lists > 0 { ch.key_least_gen } else { 0 },
             nrelease: (ch.old.len() + ch.release.len()) as u32,
             key_sig: ch.key_sig,
@@ -555,7 +553,6 @@ pub(crate) fn batch_publish_inner(b: *mut c_void) -> Result<bool, SiftError> {
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            ptr::null_mut(),
             &mut nvectors,
         );
         let mut flushed = false;
@@ -582,7 +579,6 @@ pub(crate) fn batch_publish_inner(b: *mut c_void) -> Result<bool, SiftError> {
             let mut b_after = SiftPartitionEntry::default();
             let mut key_sig = 0u32;
             let mut least = 0u64;
-            let mut oldest = 0u64;
             let mut has_scope = false;
             let mut scope_ref = SiftManifestScopeRef::default();
             let mut nvecs = 0usize;
@@ -602,7 +598,6 @@ pub(crate) fn batch_publish_inner(b: *mut c_void) -> Result<bool, SiftError> {
                     &mut b_after,
                     &mut key_sig,
                     &mut least,
-                    &mut oldest,
                     &mut has_scope,
                     &mut scope_ref,
                     &mut nvecs,
@@ -630,7 +625,6 @@ pub(crate) fn batch_publish_inner(b: *mut c_void) -> Result<bool, SiftError> {
             ch.ents[idx] = b_after;
             ch.committed = comm_ptr;
             ch.batch = b;
-            ch.new_min_xid = oldest;
             if has_scope {
                 let se =
                     CSiftManifestEdit { update_scopes: &scope_ref, nupdate_scopes: 1, ..CSiftManifestEdit::default() };

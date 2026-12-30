@@ -2,7 +2,6 @@
 //! `PartTail` edit/head-commit/padding state machines (`tail.c`, `part_edit.c`),
 //! and `PartList` edit planner (`part_edit.c`).
 
-use sift_abi::xid::fxid_older;
 use sift_f2_wire::caps::{
     SIFT_COMPAT_COL_DELTA_DIR, SIFT_COMPAT_PART_TAIL, SIFT_F2_FMT_2_3, SIFT_F23_CDDIR_V2, SIFT_F23_PTAL_V2,
 };
@@ -522,7 +521,6 @@ pub struct TailEditPlan {
     pub need_new_tail: bool,
     pub new_tail_img: [u8; BLCKSZ],
     pub has_col_delta: bool,
-    pub new_min_xid: u64,
     pub set_cd_dir: bool,
     pub set_part_tail: bool,
     pub set_ptal_v2: bool,
@@ -547,7 +545,6 @@ pub fn plan_tail_edit(
     new_col_delta: SiftColDeltaAnchor,
     tail_gen: u64,
 ) -> Result<TailEditPlan, SiftError> {
-    let mut new_min_xid = 0u64;
     let mut set_cd_dir = false;
 
     if set_l0_slab {
@@ -575,7 +572,6 @@ pub fn plan_tail_edit(
         }
         view.col_delta = new_col_delta;
         view.has_col_delta = new_col_delta.has_chain();
-        new_min_xid = new_col_delta.min_xid;
         if (new_col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0
             && ((meta_compat_flags & SIFT_COMPAT_COL_DELTA_DIR) == 0
                 || (meta_format_minor >= SIFT_F2_FMT_2_3 && (meta_compat_flags & SIFT_F23_CDDIR_V2) == 0))
@@ -619,7 +615,6 @@ pub fn plan_tail_edit(
         need_new_tail: need,
         new_tail_img: img,
         has_col_delta: view.has_col_delta,
-        new_min_xid,
         set_cd_dir,
         set_part_tail: (meta_compat_flags & SIFT_COMPAT_PART_TAIL) == 0,
         set_ptal_v2: need && meta_format_minor >= SIFT_F2_FMT_2_3 && (meta_compat_flags & SIFT_F23_PTAL_V2) == 0,
@@ -638,7 +633,7 @@ pub fn eval_fast_add_path(
     key_order_change_gen: u64,
     has_new_anchor: bool,
     prev_depth: u16,
-) -> Result<Option<u64>, SiftError> {
+) -> Result<bool, SiftError> {
     for p in add_parts {
         if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
             return Err(SiftError::invariant("a packed descriptor must replace an existing generation"));
@@ -656,13 +651,8 @@ pub fn eval_fast_add_path(
         && key_order_change_gen == 0
         && delta_fits(0, add_parts.len(), 0, has_new_anchor)
         && usize::from(prev_depth + 1) < SIFT_PARTLIST_DELTA_MAX_DEPTH;
-    if !eligible {
-        return Ok(None);
+    if eligible {
+        add_parts.iter().try_for_each(|p| check_part_in_partition(ent, p))?;
     }
-    let mut min_xid = 0u64;
-    for p in add_parts {
-        check_part_in_partition(ent, p)?;
-        min_xid = fxid_older(min_xid, p.min_xid);
-    }
-    Ok(Some(min_xid))
+    Ok(eligible)
 }

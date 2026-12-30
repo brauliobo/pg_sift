@@ -14,6 +14,7 @@ use crate::host::{
     sift_stage_find_delete, store_open_impl,
 };
 use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
+use crate::leaf::dispatch::col_meta_update_raw;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan::sift_rs_test_last_scan_work;
@@ -404,8 +405,10 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(oid: u32, next_vb: u64, er
         let _f = || {
             let rel = test_open_rel(oid, 8, false)?;
             let res = (|| -> Result<(), sift_host::SiftError> {
-                let mut io = CSiftF2PgIo { p0: rel.cast(), a: 1, u0: next_vb, ..Default::default() };
-                d2_op(15, &mut io)?;
+                col_meta_update_raw(rel, |m| {
+                    m.next_vblock = next_vb;
+                    true
+                })?;
                 let mut loc = sift_abi::ffi::CRelFileLocator::default();
                 unsafe {
                     crate::leaf::sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());

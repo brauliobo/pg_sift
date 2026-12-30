@@ -334,7 +334,6 @@ typedef struct SiftManifestExtent
 typedef struct SiftManifestEntryDelta
 {
 	uint64		part_id;
-	uint64		min_xid;
 	uint64		key_least_gen;
 	uint32		nrelease;
 	uint32		key_sig;
@@ -343,7 +342,7 @@ typedef struct SiftManifestEntryDelta
 	BlockNumber release_blk;
 	uint32		pad;
 } SiftManifestEntryDelta;
-StaticAssertDecl(sizeof(SiftManifestEntryDelta) == 40 + SIFT_MC_ENTRY_BYTES + 8 * SIFT_MC_MAX_RELEASE,
+StaticAssertDecl(sizeof(SiftManifestEntryDelta) == 32 + SIFT_MC_ENTRY_BYTES + 8 * SIFT_MC_MAX_RELEASE,
 				 "SiftManifestEntryDelta must carry no padding");
 typedef struct SiftMcSlotHdr
 {

@@ -46,7 +46,6 @@ pub use sift_pg_table::types::{CSiftManifestPublish, CSiftManifestWalk, CSiftStr
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestEntryDelta {
     pub part_id: u64,
-    pub min_xid: u64,
     pub key_least_gen: u64,
     pub nrelease: u32,
     pub key_sig: u32,
@@ -55,7 +54,7 @@ pub struct CSiftManifestEntryDelta {
     pub release_blk: u32,
     pub pad: u32,
 }
-const _: () = assert!(size_of::<CSiftManifestEntryDelta>() == 40 + SIFT_MC_ENTRY_BYTES + 8 * SIFT_MC_MAX_RELEASE);
+const _: () = assert!(size_of::<CSiftManifestEntryDelta>() == 32 + SIFT_MC_ENTRY_BYTES + 8 * SIFT_MC_MAX_RELEASE);
 pub use sift_pg_table::types::{CSiftSourceCursor, CSiftSourcePage, CSiftWalk};
 pub type SiftMcPublishFn =
     unsafe extern "C" fn(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64;

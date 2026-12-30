@@ -10,12 +10,11 @@ use crate::manifest::fsm::rt_struct::{attach_batches_inner, stage_batch_inner, s
 use crate::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, PublishGuard, SIFT_F2_FMT_2_1, SIFT_META_INLINE_MAX_PARTS,
-    SIFT_RETRY_TRIES, SIFT_ROCOMPAT_PACK_COUNTS, ScratchMcxtGuard, ZERO_BOUND, older_active, owner_root_mut,
-    owner_root_ref, sift_mf_pg_bump_appends, sift_mf_pg_col_meta_set_inline, sift_mf_pg_gate_try,
-    sift_mf_pg_get_top_xid_try, sift_mf_pg_limit, sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try,
-    sift_mf_pg_phase_visit, sift_mf_pg_rel_unshared, sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock,
-    sift_mf_pg_test_fault_try, sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_waits_own_xid,
-    sift_owner_stats, write_pages_inner,
+    SIFT_RETRY_TRIES, SIFT_ROCOMPAT_PACK_COUNTS, ScratchMcxtGuard, ZERO_BOUND, owner_root_mut, owner_root_ref,
+    sift_mf_pg_bump_appends, sift_mf_pg_col_meta_set_inline, sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try,
+    sift_mf_pg_limit, sift_mf_pg_part_lock_release, sift_mf_pg_part_lock_try, sift_mf_pg_phase_visit,
+    sift_mf_pg_rel_unshared, sift_mf_pg_split_lock_try, sift_mf_pg_split_unlock, sift_mf_pg_test_fault_try,
+    sift_mf_pg_test_postwal_fault, sift_mf_pg_usage, sift_mf_pg_waits_own_xid, sift_owner_stats, write_pages_inner,
 };
 use crate::manifest::mf::rt_edit::apply_edit_inner;
 use crate::manifest::mf::rt_owners::{commit_combined_inner, prepare_owners_inner};
@@ -335,7 +334,6 @@ pub(crate) fn mf_publish_inner(
         if ch.set_tier {
             apply_tier_inner(m, ch);
         }
-        m.oldest_active_xid = older_active(m.oldest_active_xid, ch.new_min_xid);
         let sz = m.common.struct_size as usize;
         meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
         let r = ch.retire.as_deref_mut().ok_or_else(|| SiftError::invariant("retire not initialized"))?;

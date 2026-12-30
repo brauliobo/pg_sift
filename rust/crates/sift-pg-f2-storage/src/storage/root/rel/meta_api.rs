@@ -81,7 +81,6 @@ pub unsafe extern "C" fn sift_col_meta_shm(rel: *mut HostRel, m: *const SiftColM
             total_rows: mr.total_rows,
             total_dead: mr.total_dead,
             total_bytes: mr.total_bytes,
-            oldest_active_xid: mr.oldest_active_xid as u32,
             meta_flags: mr.state_flags,
             compat_flags: mr.common.compat_flags,
             ro_compat_flags: mr.common.ro_compat_flags,
@@ -280,7 +279,6 @@ unsafe extern "C" fn build_pages_cb(p0: *mut u8, p1: *mut u8, p2: *mut u8, arg: 
         m.high_water = hw;
         m.meta_slab_end = hw;
         m.npartitions = 1;
-        m.oldest_active_xid = 0;
         m.scope_dir_blk = INVALID_BLOCK_NUMBER;
         m.derived_link_blk = INVALID_BLOCK_NUMBER;
         m.tier_dir_blk = INVALID_BLOCK_NUMBER;

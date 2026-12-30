@@ -429,21 +429,6 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 Ok(())
             }
-            15 => {
-                let kind = io.a;
-                let val = io.u0;
-                col_meta_update_raw(io.p0.cast(), |m| {
-                    if kind == 0 && m.oldest_active_xid == val {
-                        return false;
-                    }
-                    if kind == 1 {
-                        m.next_vblock = val;
-                    } else {
-                        m.oldest_active_xid = val;
-                    }
-                    true
-                })
-            }
             18 => match io.a {
                 0 => {
                     sift_f2_vacuum_progress_begin(io.p0.cast());

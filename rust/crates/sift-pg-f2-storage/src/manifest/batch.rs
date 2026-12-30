@@ -224,7 +224,6 @@ pub unsafe fn sift_rs_mf_batch_meta(
     out_after: *mut SiftPartitionEntry,
     out_key_sig: *mut u32,
     out_least: *mut u64,
-    out_oldest: *mut u64,
     out_has_scope: *mut bool,
     out_scope: *mut SiftManifestScopeRef,
     out_nvectors: *mut usize,
@@ -245,9 +244,6 @@ pub unsafe fn sift_rs_mf_batch_meta(
         }
         if let Some(d) = out_least.as_mut() {
             *d = b.least;
-        }
-        if let Some(d) = out_oldest.as_mut() {
-            *d = b.oldest;
         }
         if let Some(d) = out_has_scope.as_mut() {
             *d = b.scope_ref.is_some();

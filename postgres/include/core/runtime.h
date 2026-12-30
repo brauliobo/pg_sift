@@ -801,7 +801,6 @@ typedef struct SiftShmIndexMeta
 	uint64		total_rows;
 	uint64		total_dead;
 	uint64		total_bytes;
-	TransactionId oldest_active_xid;
 	uint32		meta_flags;
 	uint64		compat_flags;
 	uint64		ro_compat_flags;

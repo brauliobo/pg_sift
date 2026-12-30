@@ -6,7 +6,7 @@ use crate::manifest::core::sift_rs_partlist_format_page;
 use crate::manifest::mf::io::{
     CSiftManifestEdit, MfChange, MfCreated, MfTree, SIFT_F2_FMT_2_1, SIFT_PART_FLAG_PACKED_SLOT,
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_SCOPE_ORD_MAX, disk_tail_blk, encode_tail, free_opt, is_tail_backed,
-    older_active, rel_name_str, sift_mf_pg_phase_visit, write_image_inner, write_pages_inner,
+    rel_name_str, sift_mf_pg_phase_visit, write_image_inner, write_pages_inner,
 };
 use crate::manifest::mf::rt_parts::{bump_counter_inner, new_gen_inner, peek_head_inner, read_parts_vec};
 use crate::manifest::mf::rt_tail::part_tail_read_inner;
@@ -281,9 +281,6 @@ fn apply_tail_edit(
     } else {
         ent.flags &= !SIFT_PARTENTRY_HAS_COL_DELTA;
     }
-    if plan.new_min_xid != 0 {
-        ch.new_min_xid = older_active(ch.new_min_xid, plan.new_min_xid);
-    }
     ch.set_cd_dir |= plan.set_cd_dir;
     ch.set_part_tail |= plan.set_part_tail;
     ch.set_ptal_v2 |= plan.set_ptal_v2;
@@ -330,7 +327,7 @@ pub(crate) fn apply_edit_inner(
                 let (pd, anc, peek_pages) = peek_head_inner(rel, &ent)?;
                 prev_depth = pd;
                 cur_anchor = anc;
-                if let Some(fast_min_xid) = eval_fast_add_path(
+                if eval_fast_add_path(
                     f21,
                     &ent,
                     e.relist,
@@ -343,7 +340,6 @@ pub(crate) fn apply_edit_inner(
                 )? {
                     t.state.pages_read += peek_pages;
                     note_key_edit(rel, ch, e)?;
-                    ch.new_min_xid = older_active(ch.new_min_xid, fast_min_xid);
                     if e.nupdate_scopes > 0 || e.relist_scopes {
                         build_scopes_inner(rel, t, ch, e, created)?;
                     }
@@ -407,9 +403,6 @@ pub(crate) fn apply_edit_inner(
                     }
                 }
                 note_key_edit(rel, ch, e)?;
-                if res.new_min_xid != 0 {
-                    ch.new_min_xid = older_active(ch.new_min_xid, res.new_min_xid);
-                }
                 ch.set_cd_dir |= res.set_cd_dir;
                 ch.note_list(res.least_gen);
                 if e.nupdate_scopes > 0 || e.relist_scopes {

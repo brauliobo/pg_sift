@@ -30,7 +30,6 @@ pub struct CShmIndexMeta {
     pub total_rows: u64,
     pub total_dead: u64,
     pub total_bytes: u64,
-    pub oldest_active_xid: u32,
     pub meta_flags: u32,
     pub compat_flags: u64,
     pub ro_compat_flags: u64,

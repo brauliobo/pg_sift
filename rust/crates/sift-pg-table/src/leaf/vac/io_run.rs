@@ -182,8 +182,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 },
             )?,
             28 => {
-                let h = if io.a < vr.old_fx { io.a } else { 0 };
-                d2_op(15, &mut CSiftF2PgIo { p0: vr.rel.cast(), u0: h, ..Default::default() })?;
                 d2_op(
                     17,
                     &mut CSiftF2PgIo {
@@ -272,8 +270,6 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         crate::leaf::check_interrupts()?;
                         lo = lo.min(vc_partition_limit(vr, &*ptr::from_ref(e).cast::<CSiftPartitionEntry>())?);
                     }
-                    let h = if lo < vr.old_fx { lo } else { 0 };
-                    d2_op(15, &mut CSiftF2PgIo { p0: vr.rel.cast(), u0: h, ..Default::default() })?;
                     let mt = crate::leaf::read_col_meta(vr.rel)?;
                     let mut nb_io = CSiftF2PgIo { p0: vr.rel.cast(), ..Default::default() };
                     c_op(6, &mut nb_io)?;
