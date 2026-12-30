@@ -19,9 +19,7 @@ use sift_col_am::expr_num::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_core::sys::crt::host_cb::{self as native_ast, pg_node_list};
-const F_COUNT_STAR: u64 = 2803;
-const F_COUNT_ANY: u64 = 2147;
-const IS_NOT_TRUE: u64 = 1;
+use sift_pg_sys::pg::{BoolTestType, F_COUNT_, F_COUNT_ANY};
 const SIFT_VN_MAX_FACTORS: usize = 3;
 struct CNumHost {
     rs: *mut u8,
@@ -35,7 +33,7 @@ impl CNumHost {
         copy_aggregate(
             a,
             AggregateCopy {
-                function: F_COUNT_STAR as u32,
+                function: F_COUNT_,
                 star: true,
                 argument: AggregateArgument::Star,
                 returns_count: true,
@@ -65,7 +63,7 @@ impl CNumHost {
         copy_aggregate(
             a,
             AggregateCopy {
-                function: F_COUNT_ANY as u32,
+                function: F_COUNT_ANY,
                 filter: Some(filter),
                 argument: AggregateArgument::Replace(vcopy),
                 returns_count: true,
@@ -258,7 +256,7 @@ impl ExprNumHost for CNumHost {
     }
     fn build_case_sum_else0(&self, a: u64, cond: u64, val: u64) -> Result<u64, SiftError> {
         let aggtype = (native_ast::agg_info(nptr(a)) >> 32) as u32;
-        let t = boolean_test(nptr(native_ast::copy(nptr(cond))?), IS_NOT_TRUE)?;
+        let t = boolean_test(nptr(native_ast::copy(nptr(cond))?), u64::from(BoolTestType::IS_NOT_TRUE.0))?;
         let ce = copy_aggregate(
             Self::count_star_of(nptr(a))?,
             AggregateCopy { star: true, filter: Some(t), ..AggregateCopy::default() },
