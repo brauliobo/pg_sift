@@ -146,7 +146,6 @@ fn is_member_lateral_unnest(
     d_ji: u64,
 ) -> Result<bool, SiftError> {
     if d_ji != 0 || bms_count(d_lat)? != 1 || !bms_is_member(p_id as i32, d_lat)? {
-        eprintln!("TRACE_UNNEST step1 d_ji={} lat_cnt={} lat_mem={}", d_ji, bms_count(d_lat)?, bms_is_member(p_id as i32, d_lat)?);
         return Ok(false);
     }
     let rte = rte_fetch(root, d_id)?;
@@ -157,13 +156,11 @@ fn is_member_lateral_unnest(
         || (re0.0 & 32) != 0
         || list_len(re2.1)? != 1
     {
-        eprintln!("TRACE_UNNEST step2 rkind={} re2_0={:#x} re0={:#x} flen={}", re0.0 & 0xF, re2.0, re0.0, list_len(re2.1)?);
         return Ok(false);
     }
     let rtf = list_nth(re2.1, 0)? as usize as *mut PgNode;
     let ri = nodes::rangetblfunction_funcexpr_fields(rtf)?;
     if ri.0 == 0 || tag(ri.0)? != 4 || ri.2 != 0 {
-        eprintln!("TRACE_UNNEST step3 ri0={} tag={} ri2={}", ri.0, if ri.0 != 0 { tag(ri.0)? } else { 0 }, ri.2);
         return Ok(false);
     }
     let fe = nodes::func_expr_fields(ri.0)?;
@@ -172,12 +169,10 @@ fn is_member_lateral_unnest(
         || cat::tail::function_info(fe.1)? as u32 != PG_CATALOG_NS
         || fname != "unnest"
     {
-        eprintln!("TRACE_UNNEST step4 nargs={} ns={} fname={}", list_len(fe.0)?, cat::tail::function_info(fe.1)?, fname);
         return Ok(false);
     }
     let (at, arg) = strip_relabel(list_nth(fe.0, 0)?)?;
     if at != 1 {
-        eprintln!("TRACE_UNNEST step5 at={}", at);
         return Ok(false);
     }
     let v0 = scope_pg::variable(arg, 0)?;
@@ -185,7 +180,6 @@ fn is_member_lateral_unnest(
         && v0[2] == 0
         && (v0[1] as i16) > 0
         && bms_is_empty(v0[3])?;
-    eprintln!("TRACE_UNNEST step6 ok={} v0={:?} p_id={}", ok, v0, p_id);
     Ok(ok)
 }
 
@@ -345,12 +339,10 @@ pub fn attach_member_2hop_jrel(
     let mut steps = Vec::with_capacity(unmatched.len());
     for &drel in unmatched {
         let Some((d_id, ojrelid)) = validate_member_2hop_rel(root, p_id, drel, pool, sjs)? else {
-            eprintln!("TRACE_2HOP validate_member_2hop_rel=None p_id={p_id}");
             return Ok(false);
         };
         let sj_ptr = find_left_sj_by_ojrelid(root, ojrelid);
         if sj_ptr.is_null() {
-            eprintln!("TRACE_2HOP sj_ptr=null oj={ojrelid}");
             return Ok(false);
         }
         allowed_pairs.push(d_id as i32);
@@ -379,13 +371,11 @@ pub fn attach_member_2hop_jrel(
             next = host_pg::join_rel(root, jids)?;
         }
         if next.is_null() || scope_pg::relation_shape(next)?.3 == 0 {
-            eprintln!("TRACE_2HOP join_rel_fail next_null={} ch={}", next.is_null(), if !next.is_null() { scope_pg::relation_shape(next)?.3 } else { 0 });
             let _ = host_pg::bms_free(jids);
             return Ok(false);
         }
         outer = next;
     }
-    eprintln!("TRACE_2HOP SUCCESS p_id={p_id}");
     let _ = host_pg::bms_free(jids);
     unsafe {
         *pl.lookup_rels.add(pl.nlookup_rels as usize) = empty_lookup_rel(outer, false);

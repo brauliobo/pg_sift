@@ -658,9 +658,23 @@ pub fn window_grain_buckets(p: &CScopePlan) -> Result<Option<f64>, SiftError> {
             }
             let base = b.strat & !BOUND_UTC_ONLY;
             let d = match b.btype {
-                OID_DATE => b.val + i64::from(base == 5),
+                OID_DATE => {
+                    if b.val == i64::from(i32::MIN) || b.val == i64::from(i32::MAX) {
+                        return Ok(None);
+                    }
+                    let Some(d) = b.val.checked_add(i64::from(base == 5)) else {
+                        return Ok(None);
+                    };
+                    d
+                }
                 OID_TIMESTAMP | OID_TIMESTAMPTZ => {
-                    (b.val + i64::from(base == 5)).div_euclid(USECS_PER_DAY)
+                    if b.val == i64::MIN || b.val == i64::MAX {
+                        return Ok(None);
+                    }
+                    b.val
+                        .checked_add(i64::from(base == 5))
+                        .map(|t| t.div_euclid(USECS_PER_DAY))
+                        .unwrap_or(i64::MAX)
                 }
                 _ => return Ok(None),
             };
@@ -678,9 +692,22 @@ pub fn window_grain_buckets(p: &CScopePlan) -> Result<Option<f64>, SiftError> {
             }
             let base = b.strat & !BOUND_UTC_ONLY;
             let d = match b.btype {
-                OID_DATE => b.val + i64::from(base == 2),
+                OID_DATE => {
+                    if b.val == i64::from(i32::MIN) || b.val == i64::from(i32::MAX) {
+                        return Ok(None);
+                    }
+                    let Some(d) = b.val.checked_add(i64::from(base == 2)) else {
+                        return Ok(None);
+                    };
+                    d
+                }
                 OID_TIMESTAMP | OID_TIMESTAMPTZ => {
-                    let t = b.val + i64::from(base == 2);
+                    if b.val == i64::MIN || b.val == i64::MAX {
+                        return Ok(None);
+                    }
+                    let Some(t) = b.val.checked_add(i64::from(base == 2)) else {
+                        return Ok(None);
+                    };
                     t.div_euclid(USECS_PER_DAY) + i64::from(t.rem_euclid(USECS_PER_DAY) != 0)
                 }
                 _ => return Ok(None),
