@@ -723,7 +723,7 @@ pub fn soa_gran_pack(
     let mut payload = Vec::new();
     let mut seek_buf = Vec::new();
     let mut pos = 0usize;
-    while pos < ncells {
+    while pos != ncells {
         let rem = ncells - pos;
         let take = if rem <= blk_max && rem <= target + blk_min / 2 {
             rem

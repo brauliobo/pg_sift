@@ -103,14 +103,13 @@ fn dv_data_slots(bytes: usize) -> usize {
 
 fn dv_record_take(rows: &[u32]) -> usize {
     let mut take = 1usize;
-    while take < rows.len() {
-        let span = (rows[take] - rows[0] + 1) as usize;
-        let list_fits =
-            (rows[take] - rows[0]) <= u32::from(u16::MAX) && (take + 1) * 2 <= SIFT_DV_DATA_MAX;
+    for (idx, &row) in rows.iter().enumerate().skip(1) {
+        let span = (row - rows[0] + 1) as usize;
+        let list_fits = (row - rows[0]) <= u32::from(u16::MAX) && (idx + 1) * 2 <= SIFT_DV_DATA_MAX;
         if !list_fits && span.div_ceil(8) > SIFT_DV_DATA_MAX {
             break;
         }
-        take += 1;
+        take = idx + 1;
     }
     take
 }

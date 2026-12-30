@@ -113,19 +113,17 @@ impl DimCacheRegistry {
     pub fn retire_by_key(&mut self, key: &str) -> (Vec<usize>, Vec<usize>) {
         let mut mark_dead = Vec::new();
         let mut drop_cxs = Vec::new();
-        let mut i = 0;
-        while i < self.entries.len() {
-            if !self.entries[i].dead && self.entries[i].key == key {
-                self.entries[i].dead = true;
-                mark_dead.push(self.entries[i].ent_ptr);
-                if self.entries[i].pins == 0 {
-                    let removed = self.entries.remove(i);
-                    drop_cxs.push(removed.cx_ptr);
-                    continue;
+        self.entries.retain_mut(|e| {
+            if !e.dead && e.key == key {
+                e.dead = true;
+                mark_dead.push(e.ent_ptr);
+                if e.pins == 0 {
+                    drop_cxs.push(e.cx_ptr);
+                    return false;
                 }
             }
-            i += 1;
-        }
+            true
+        });
         (mark_dead, drop_cxs)
     }
 

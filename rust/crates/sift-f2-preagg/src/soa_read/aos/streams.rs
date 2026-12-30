@@ -735,9 +735,10 @@ pub(super) fn unpack_aos_present(
         let mut si = 0usize;
         let mut dummy = vec![0u8; csize];
         compact_aos::unpack_present_stream_records(data, n, bm, errs.0, errs.1, errs.2, |sp, i| {
-            while si < sel_sl.len() && (sel_sl[si] as usize) < i {
-                si += 1;
-            }
+            si += sel_sl[si..]
+                .iter()
+                .take_while(|&&s| (s as usize) < i)
+                .count();
             if si < sel_sl.len() && sel_sl[si] as usize == i {
                 let cell = &mut aos_blk[si * csize..(si + 1) * csize];
                 si += 1;

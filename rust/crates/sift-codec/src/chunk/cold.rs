@@ -80,10 +80,11 @@ fn wrap_choose_keep_buf<H: Host>(
     let mut best_cost = (rawlen as f64) * (1.0 - CC_MIN_GAIN);
     let mut lz4_len = 0usize;
 
-    let mut k = 0usize;
-    while k < nalg {
-        let alg = algs[k];
-        k += 1;
+    let mut stop = false;
+    for &alg in &algs[..nalg] {
+        if stop {
+            break;
+        }
         let level = if matches!(pol.mode, CcMode::Layer) {
             i32::from(pol.level)
         } else {
@@ -115,7 +116,7 @@ fn wrap_choose_keep_buf<H: Host>(
             && role == CcRole::Hot
             && (clen == 0 || clen > rawlen - rawlen / 7)
         {
-            nalg = 1;
+            stop = true;
         }
         let mut cost =
             (align8(clen) as f64) + (CC_NHDR as f64) + rho * (rawlen as f64) * alg_ns(alg);
@@ -227,10 +228,12 @@ fn emit_delta_byte_node(v: &[i64], dmin: i64, b: u32) -> Vec<u8> {
     put_head(&mut out, CcTag::DeltaByte, b as u8, 0);
     put_i64_le(&mut out, v[0]);
     put_i64_le(&mut out, dmin);
-    let mut i = CC_DBYTE_BLOCK as usize;
-    while i < n {
-        put_i64_le(&mut out, v[i]);
-        i += CC_DBYTE_BLOCK as usize;
+    for &val in v
+        .iter()
+        .skip(CC_DBYTE_BLOCK as usize)
+        .step_by(CC_DBYTE_BLOCK as usize)
+    {
+        put_i64_le(&mut out, val);
     }
     let start = out.len();
     out.resize(start + body_len, 0);

@@ -437,13 +437,16 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
     let mut validated = meta.validated;
     validated.head = INVALID_BLOCK_NUMBER;
 
-    while read_n < meta.nrecords || !window.is_empty() {
+    while read_n != meta.nrecords || !window.is_empty() {
         let leaf_lim = if leaf_blks.is_empty() && pending_blks.is_empty() {
             V4_ROOT_LEAF_PAYLOAD
         } else {
             V4_LEAF_PAYLOAD
         };
-        while window.len() < V4_LEAF_LZ4_CAP && read_n < meta.nrecords {
+        let need = V4_LEAF_LZ4_CAP
+            .saturating_sub(window.len())
+            .min(meta.nrecords.saturating_sub(read_n) as usize);
+        for _ in 0..need {
             let Some(rec) = stream.next_raw()? else {
                 return Err(SiftError::corrupt_index(
                     "truncated sorted granule directory stream",

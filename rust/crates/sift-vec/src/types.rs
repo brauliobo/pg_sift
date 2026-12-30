@@ -285,28 +285,19 @@ impl Num256 {
     }
 
     pub const fn wrapping_neg(&self) -> Self {
-        let mut out = [0u64; 4];
-        let mut carry = 1u128;
-        let mut i = 0;
-        while i < 4 {
-            let v = (!self.0[i]) as u128 + carry;
-            out[i] = v as u64;
-            carry = v >> 64;
-            i += 1;
-        }
-        Self(out)
+        let (w0, c0) = (!self.0[0]).overflowing_add(1);
+        let (w1, c1) = (!self.0[1]).overflowing_add(c0 as u64);
+        let (w2, c2) = (!self.0[2]).overflowing_add(c1 as u64);
+        let w3 = (!self.0[3]).wrapping_add(c2 as u64);
+        Self([w0, w1, w2, w3])
     }
 
     pub const fn checked_add(self, rhs: Self) -> Option<Self> {
-        let mut out = [0u64; 4];
-        let mut carry = 0u128;
-        let mut i = 0;
-        while i < 4 {
-            let sum = (self.0[i] as u128) + (rhs.0[i] as u128) + carry;
-            out[i] = sum as u64;
-            carry = sum >> 64;
-            i += 1;
-        }
+        let s0 = (self.0[0] as u128) + (rhs.0[0] as u128);
+        let s1 = (self.0[1] as u128) + (rhs.0[1] as u128) + (s0 >> 64);
+        let s2 = (self.0[2] as u128) + (rhs.0[2] as u128) + (s1 >> 64);
+        let s3 = (self.0[3] as u128) + (rhs.0[3] as u128) + (s2 >> 64);
+        let out = [s0 as u64, s1 as u64, s2 as u64, s3 as u64];
         let a_neg = self.is_negative();
         let b_neg = rhs.is_negative();
         let r_neg = (out[3] as i64) < 0;

@@ -16,27 +16,23 @@ pub fn ident_take<'a>(input: &'a str, stops: &str) -> Result<(String, &'a str), 
     let s = input.trim_start_matches(|c: char| c.is_ascii_whitespace());
     if let Some(after_open) = s.strip_prefix('"') {
         let mut name = String::new();
-        let bytes = after_open.as_bytes();
-        let mut i = 0usize;
+        let mut rest = after_open;
         let mut closed = false;
-        while i < bytes.len() {
-            if bytes[i] == b'"' {
-                if i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+        while let Some(ch) = rest.chars().next() {
+            if ch == '"' {
+                if let Some(after) = rest.strip_prefix("\"\"") {
                     name.push('"');
-                    i += 2;
+                    rest = after;
                     continue;
                 }
-                i += 1;
+                rest = &rest[1..];
                 closed = true;
                 break;
             }
-            let ch = after_open[i..]
-                .chars()
-                .next()
-                .ok_or_else(|| SiftError::invalid("invalid UTF-8 in quoted identifier"))?;
             name.push(ch);
-            i += ch.len_utf8();
+            rest = &rest[ch.len_utf8()..];
         }
+        let i = after_open.len() - rest.len();
         if !closed {
             return Err(SiftError::invalid(format!(
                 "invalid list of column names: the quote that opens at \"{s}\" is not closed"

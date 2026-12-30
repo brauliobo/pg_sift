@@ -837,9 +837,7 @@ pub fn compute_unchanged_source_gens(
     let mut j = 0usize;
     for e in fresh {
         let ek = e.key();
-        while j < previous.len() && previous[j].key() < ek {
-            j += 1;
-        }
+        j += previous[j..].iter().take_while(|p| p.key() < ek).count();
         if j < previous.len() && previous[j] == *e && !col_delta_part_ids.contains(&e.part_id) {
             out.push(e.src_gen);
         }

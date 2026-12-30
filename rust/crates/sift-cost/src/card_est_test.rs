@@ -140,19 +140,14 @@ fn fold_zone(
 }
 
 fn parse_i64_prefix(s: &str) -> i64 {
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-        i += 1;
-    }
-    let start = i;
-    if i < bytes.len() && (bytes[i] == b'+' || bytes[i] == b'-') {
-        i += 1;
-    }
-    while i < bytes.len() && bytes[i].is_ascii_digit() {
-        i += 1;
-    }
-    s[start..i].parse::<i64>().unwrap_or(0)
+    let trimmed = s.trim_start();
+    let bytes = trimmed.as_bytes();
+    let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    let digits = bytes[sign..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    trimmed[..sign + digits].parse::<i64>().unwrap_or(0)
 }
 
 fn parse_list(s: &str) -> Vec<u64> {

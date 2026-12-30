@@ -272,9 +272,9 @@ fn read_name(text: &[u8], pos: usize) -> NameTok {
     let quoted = text.get(p) == Some(&b'"');
     if quoted {
         p += 1;
-        while p < text.len() {
-            if text[p] == b'"' {
-                if p + 1 < text.len() && text[p + 1] == b'"' {
+        while let Some(&b) = text.get(p) {
+            if b == b'"' {
+                if text.get(p + 1) == Some(&b'"') {
                     name.push(b'"');
                     p += 2;
                     continue;
@@ -282,14 +282,13 @@ fn read_name(text: &[u8], pos: usize) -> NameTok {
                 p += 1;
                 break;
             }
-            name.push(text[p]);
+            name.push(b);
             p += 1;
         }
     } else {
-        while p < text.len() && ident_char(text[p]) {
-            name.push(text[p]);
-            p += 1;
-        }
+        let len = text[p..].iter().take_while(|&&b| ident_char(b)).count();
+        name.extend_from_slice(&text[p..p + len]);
+        p += len;
     }
     NameTok {
         start: pos,
@@ -306,11 +305,11 @@ fn prev_char(text: &[u8], mut pos: usize) -> u8 {
     if pos > 0 { text[pos - 1] } else { 0 }
 }
 
-fn skip_space(text: &[u8], mut pos: usize) -> usize {
-    while pos < text.len() && text[pos].is_ascii_whitespace() {
-        pos += 1;
-    }
-    pos
+fn skip_space(text: &[u8], pos: usize) -> usize {
+    pos + text[pos..]
+        .iter()
+        .take_while(|b| b.is_ascii_whitespace())
+        .count()
 }
 
 fn is_word(t: &NameTok) -> bool {
@@ -404,8 +403,7 @@ pub fn rewrite_names(
     let mut entry = true;
     let mut changed = false;
     let mut p = 0usize;
-    while p < text.len() {
-        let b = text[p];
+    while let Some(&b) = text.get(p) {
         if b != b'"' && !ident_char(b) {
             if matches!(b, b'(' | b'[' | b'{') {
                 depth += 1;

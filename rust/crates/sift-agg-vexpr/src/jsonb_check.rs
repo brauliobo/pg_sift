@@ -139,11 +139,12 @@ pub(crate) fn is_typeof_match<H: PgAstHost>(
         return Ok(false);
     }
     let oi = h.op_or_func_info(s)?;
-    if oi.funcid != F_TEXTEQ || !h.coll_det(oi.inputcollid)? || oi.nargs != 2 {
+    if oi.funcid != F_TEXTEQ || !h.coll_det(oi.inputcollid)? {
         return Ok(false);
     }
-    let a0 = h.list_nth(oi.args, 0)?;
-    let a1 = h.list_nth(oi.args, 1)?;
+    let Some((a0, a1)) = h.list_pair(oi.args)? else {
+        return Ok(false);
+    };
     let lhs = if h.const_text_eq(a1, want_type)? {
         a0
     } else if h.const_text_eq(a0, want_type)? {
@@ -156,10 +157,12 @@ pub(crate) fn is_typeof_match<H: PgAstHost>(
         return Ok(false);
     }
     let fi = h.op_or_func_info(ls)?;
-    if fi.funcid != F_JSONB_TYPEOF || fi.nargs != 1 {
+    if fi.funcid != F_JSONB_TYPEOF {
         return Ok(false);
     }
-    let raw_doc = h.list_nth(fi.args, 0)?;
+    let Some(raw_doc) = h.list_single(fi.args)? else {
+        return Ok(false);
+    };
     let doc = h.strip_relabel(raw_doc)?;
     if doc == 0 || h.expr_type(doc)? != OID_JSONB {
         return Ok(false);
@@ -199,14 +202,12 @@ pub(crate) fn is_null_prefix<H: PgAstHost>(
         return Ok(false);
     }
     let vi = h.var_info(v)?;
-    let clen = h.list_len(cpath)?;
-    let plen = h.list_len(path)?;
-    if vi.varno != 1 || vi.varlevelsup != 0 || vi.varattno != attno || clen > plen {
+    let citems = h.list_items(cpath)?;
+    let pitems = h.list_items(path)?;
+    if vi.varno != 1 || vi.varlevelsup != 0 || vi.varattno != attno || citems.len() > pitems.len() {
         return Ok(false);
     }
-    for i in 0..clen {
-        let ca = h.list_nth(cpath, i)?;
-        let pa = h.list_nth(path, i)?;
+    for (&ca, &pa) in citems.iter().zip(&pitems) {
         if !h.equal_nodes(ca, pa)? {
             return Ok(false);
         }
@@ -228,9 +229,7 @@ pub(crate) fn typeof_expr_conj_matches<H: PgAstHost>(
     let s = h.strip_relabel(conjunct)?;
     if s != 0 && h.expr_kind(s)? == EK_BOOL_OR {
         let args = h.bool_args(s)?;
-        if h.list_len(args)? == 2 {
-            let a0 = h.list_nth(args, 0)?;
-            let a1 = h.list_nth(args, 1)?;
+        if let Some((a0, a1)) = h.list_pair(args)? {
             if (is_null_prefix(h, a0, attno, path)?
                 && is_typeof_match(h, a1, attno, path, want_type)?)
                 || (is_null_prefix(h, a1, attno, path)?

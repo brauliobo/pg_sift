@@ -187,11 +187,12 @@ fn equal_columns<H: PlanTailHost>(
                 continue;
             }
             let op = h.op_info(qual)?;
-            if h.list_len(op.args)? != 2 || op.opno >= PT_OID_FIRST_NORMAL {
+            if op.opno >= PT_OID_FIRST_NORMAL {
                 continue;
             }
-            let a = h.list_nth(op.args, 0)?;
-            let b = h.list_nth(op.args, 1)?;
+            let Some((a, b)) = h.list_pair(op.args)? else {
+                continue;
+            };
             let (at, _, _) = h.expr_type_info(a)?;
             if h.expr_op_props(op.opno, at, 0)?[2] == 0 {
                 continue;
@@ -327,10 +328,9 @@ fn drop_restated_slice<H: PlanTailHost>(
     }
     let qi = h.query_info(sub)?;
     let f = h.read_from(qi.jointree)?;
-    if h.list_len(f[0])? != 1 {
+    let Some(r0) = h.list_single(f[0])? else {
         return Ok(false);
-    }
-    let r0 = h.list_nth(f[0], 0)?;
+    };
     if h.tag(r0)? != PT_TAG_RTREF {
         return Ok(false);
     }

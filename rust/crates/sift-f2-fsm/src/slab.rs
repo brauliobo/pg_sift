@@ -195,11 +195,10 @@ pub(crate) fn next_slab_blocks(slabs: &[SiftFsmSlab]) -> u32 {
     if next_nslabs > SIFT_FSM_SMALL_SLAB_LIMIT {
         total = total.max(meta_reserve(next_nslabs) + 1);
     }
-    let mut n = SIFT_FSM_SLAB_FIRST;
-    while n < total && n < SIFT_FSM_META_SLAB {
-        n *= 2;
-    }
-    n
+    total
+        .min(SIFT_FSM_META_SLAB)
+        .next_power_of_two()
+        .clamp(SIFT_FSM_SLAB_FIRST, SIFT_FSM_META_SLAB)
 }
 
 /// Inserts a slab in ascending `start` order after index 0 (`sift_fsm_slab_insert`).

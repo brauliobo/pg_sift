@@ -116,8 +116,8 @@ pub fn pick_merge_plan(
     let bytes_only = |start: usize, max_n: usize| -> usize {
         let mut sum = 0u64;
         let mut k = 0usize;
-        while k < max_n && start + k < n {
-            let b = ordered[start + k].bytes;
+        for e in ordered[start..].iter().take(max_n) {
+            let b = e.bytes;
             if b > cap - sum {
                 break;
             }
@@ -128,7 +128,10 @@ pub fn pick_merge_plan(
     };
 
     let mut i = 0usize;
-    while picked < 0 && i + fanin_u <= eligible {
+    loop {
+        if picked >= 0 || i + fanin_u > eligible {
+            break;
+        }
         let ei = ordered[i];
         let ei1 = ordered[i + 1];
         let eend = ordered[i + fanin_u - 1];
@@ -140,8 +143,8 @@ pub fn pick_merge_plan(
             && ei1.bytes <= cap - ei.bytes
         {
             let mut same = fanin_u;
-            while same < 2 * fanin_u && i + same < eligible {
-                let es = ordered[i + same];
+            for cur in fanin_u..(2 * fanin_u).min(eligible - i) {
+                let es = ordered[i + cur];
                 if merge_tier(es.bytes, tier_base, fanin) != t {
                     break;
                 }
@@ -155,7 +158,7 @@ pub fn pick_merge_plan(
                         break;
                     }
                 }
-                same += 1;
+                same = cur + 1;
             }
             first = i;
             picked = if max_merge_bytes != 0 {
@@ -210,11 +213,7 @@ pub fn build_block_runs(runs: &[RunMetric], sealed_level: i32) -> usize {
         return 0;
     }
     let lvl = last.level;
-    let mut m = 1usize;
-    while m < runs.len() && runs[runs.len() - 1 - m].level == lvl {
-        m += 1;
-    }
-    m
+    runs.iter().rev().take_while(|r| r.level == lvl).count()
 }
 
 /// Returns the exclusive end index of the next run group starting at `first` that fits `lim`
@@ -226,8 +225,7 @@ pub fn build_group_runs(runs: &[RunMetric], first: usize, fanin: usize, lim: Run
     let mut blob = 0u64;
     let mut dict = 0u64;
     let mut last = first;
-    while last < runs.len() && last - first < fanin {
-        let r = runs[last];
+    for r in runs[first..].iter().take(fanin) {
         let nd = docs.saturating_add(r.ndocs);
         let nf = df.saturating_add(r.maxdf);
         let nb = blob.saturating_add(r.maxblob);
@@ -255,7 +253,10 @@ pub fn build_group_end(runs: &[RunMetric], first: usize, lim: RunLimits) -> usiz
 pub fn build_count_groups(runs: &[RunMetric], lim: RunLimits) -> usize {
     let mut n = 0usize;
     let mut first = 0usize;
-    while first < runs.len() {
+    loop {
+        if first >= runs.len() {
+            break;
+        }
         first = build_group_end(runs, first, lim);
         n += 1;
     }

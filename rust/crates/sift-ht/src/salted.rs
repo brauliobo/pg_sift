@@ -38,12 +38,10 @@ fn round_up_16(v: usize) -> usize {
 
 #[inline]
 fn cap_for_min_slots(min_slots: usize) -> usize {
-    let mut cap = HT_MIN_SLOTS;
-    let clamped = min_slots.min(1usize << 31);
-    while cap < clamped {
-        cap <<= 1;
-    }
-    cap
+    min_slots
+        .min(1usize << 31)
+        .next_power_of_two()
+        .max(HT_MIN_SLOTS)
 }
 
 #[inline]
@@ -305,14 +303,18 @@ impl SaltedHt {
         self.tombstones = 0;
         self.bump_gen();
 
-        let mut pos = ht_next_occupied(&old_ctrl[..old_cap], 0);
-        while pos < old_cap {
+        let mut pos = 0usize;
+        loop {
+            pos = ht_next_occupied(&old_ctrl[..old_cap], pos);
+            if pos >= old_cap {
+                break;
+            }
             let slot = old_slots[pos];
             let at = self.find_empty_for_rehash(slot.hash64);
             self.slots[at] = slot;
             self.set_ctrl(at, hash_salt(slot.hash64));
             self.count += 1;
-            pos = ht_next_occupied(&old_ctrl[..old_cap], pos + 1);
+            pos += 1;
         }
         Ok(())
     }

@@ -169,11 +169,12 @@ impl FoldIdxState {
         let gc = &self.gcount[g];
         if (granule_id as usize) < gc.len() {
             let mut patches = gc[granule_id as usize];
-            while win_hi < ngran
-                && (win_hi as usize) < gc.len()
-                && patches + gc[win_hi as usize] <= FOLD_WIN_MAX_PATCHES
-            {
-                patches += gc[win_hi as usize];
+            let hi_cap = ngran.min(gc.len() as u32);
+            for &gcnt in &gc[win_hi as usize..hi_cap as usize] {
+                if patches + gcnt > FOLD_WIN_MAX_PATCHES {
+                    break;
+                }
+                patches += gcnt;
                 win_hi += 1;
             }
             if patches == 0 {

@@ -570,17 +570,11 @@ unsafe extern "C" fn doc_sort_emit_cb(
             let h = sift_term_hash(term, len) as usize;
             let slot_idx = h % ds.pending.len();
             let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-            let mut evicted = DocOccurrence::default();
-            if coalesce_occurrence(
-                &mut ds.pending[slot_idx],
-                tbytes,
-                pos,
-                positioned,
-                &mut evicted,
-            ) {
-                if let Err(e) = ds.put_event(&evicted) {
-                    ds.err = Some(e);
-                }
+            if let Some(evicted) =
+                coalesce_occurrence(&mut ds.pending[slot_idx], tbytes, pos, positioned)
+                && let Err(e) = ds.put_event(&evicted)
+            {
+                ds.err = Some(e);
             }
         }
     })

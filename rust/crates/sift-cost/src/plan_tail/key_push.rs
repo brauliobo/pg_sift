@@ -123,11 +123,11 @@ fn join_equality<H: PlanTailHost>(
         return Ok(None);
     }
     let op = h.op_info(c)?;
-    if h.list_len(op.args)? != 2 {
+    let Some((a0, a1)) = h.list_pair(op.args)? else {
         return Ok(None);
-    }
-    let (lt, l0) = h.strip_relabel(h.list_nth(op.args, 0)?, 4)?;
-    let (rt, r0) = h.strip_relabel(h.list_nth(op.args, 1)?, 4)?;
+    };
+    let (lt, l0) = h.strip_relabel(a0, 4)?;
+    let (rt, r0) = h.strip_relabel(a1, 4)?;
     if lt != PT_TAG_VAR || rt != PT_TAG_VAR {
         return Ok(None);
     }
@@ -196,11 +196,9 @@ fn picks_rows<H: PlanTailHost>(h: &H, mut c: u64) -> Result<bool, H::Error> {
     } else {
         0
     };
-    if h.list_len(args)? != 2 {
+    let Some((a0, a1)) = h.list_pair(args)? else {
         return Ok(false);
-    }
-    let a0 = h.list_nth(args, 0)?;
-    let a1 = h.list_nth(args, 1)?;
+    };
     Ok(
         (h.strip_relabel(a0, 4)?.0 == PT_TAG_VAR && fixed_operand(h, a1)?)
             || (h.strip_relabel(a1, 4)?.0 == PT_TAG_VAR && fixed_operand(h, a0)?),
@@ -331,10 +329,12 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
         return Ok(0);
     }
     let f = h.read_from(sqi.jointree)?;
-    if h.list_len(f[0])? != 1 || h.list_len(sqi.rtable)? != 1 {
+    if h.list_len(sqi.rtable)? != 1 {
         return Ok(0);
     }
-    let r0 = h.list_nth(f[0], 0)?;
+    let Some(r0) = h.list_single(f[0])? else {
+        return Ok(0);
+    };
     if h.tag(r0)? != PT_TAG_RTREF || h.read_rtref(r0)?[0] != 1 {
         return Ok(0);
     }
@@ -352,11 +352,11 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
             return Ok(0);
         }
         let op = h.op_info(testexpr)?;
-        if h.list_len(op.args)? != 2 {
+        let Some((a0, a1)) = h.list_pair(op.args)? else {
             return Ok(0);
-        }
-        let (lt, l) = h.strip_relabel(h.list_nth(op.args, 0)?, 4)?;
-        let (rt, r) = h.strip_relabel(h.list_nth(op.args, 1)?, 4)?;
+        };
+        let (lt, l) = h.strip_relabel(a0, 4)?;
+        let (rt, r) = h.strip_relabel(a1, 4)?;
         let (av, opno) = if lt == PT_TAG_VAR && rt == PT_TAG_PARAM {
             let p = h.read_param(r)?;
             if p[0] != PT_PARAM_SUBLINK || p[1] != 1 {
@@ -424,9 +424,9 @@ fn sublink_keys_of<H: PlanTailHost>(h: &H, sub: u64, a: u32, sl: u64) -> Result<
         for c in h.list_collect(h.ands_implicit(f[1])?)? {
             if eq == 0 && h.tag(c)? == PT_TAG_OP {
                 let op = h.op_info(c)?;
-                if h.list_len(op.args)? == 2 {
-                    let (lt, l) = h.strip_relabel(h.list_nth(op.args, 0)?, 4)?;
-                    let (rt, r) = h.strip_relabel(h.list_nth(op.args, 1)?, 4)?;
+                if let Some((a0, a1)) = h.list_pair(op.args)? {
+                    let (lt, l) = h.strip_relabel(a0, 4)?;
+                    let (rt, r) = h.strip_relabel(a1, 4)?;
                     if lt == PT_TAG_VAR && rt == PT_TAG_VAR {
                         let lv = h.var_info(l)?;
                         let rv = h.var_info(r)?;

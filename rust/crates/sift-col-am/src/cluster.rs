@@ -63,11 +63,10 @@ fn order_correlation(p: &mut [Probe]) -> Option<f64> {
     }
     sift_host::sort::sort_by(&mut p[..], &mut |x, y| cmp_f64_c(x.mid, y.mid));
     let mut i = 0usize;
-    while i < n {
-        let mut j = i;
-        j += p[j..n].iter().take_while(|v| v.mid == p[i].mid).count();
+    for grp in p.chunk_by_mut(|a, b| a.mid == b.mid) {
+        let j = i + grp.len();
         let avg_rank = ((i + j - 1) as f64) / 2.0;
-        for slot in &mut p[i..j] {
+        for slot in grp {
             slot.rank = avg_rank;
         }
         i = j;

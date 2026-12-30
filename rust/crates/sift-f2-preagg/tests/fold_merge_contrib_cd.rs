@@ -250,7 +250,6 @@ fn fold_granule_200x4096x4_parity_and_bench() {
         let mut unfolded = 0u64;
         let mut cells_out = Vec::new();
         let mut dist_out = Vec::new();
-        let mut probes = 0u64;
         let (ncells, _cf) = fold_cube_granule(
             &host,
             cd,
@@ -265,8 +264,8 @@ fn fold_granule_200x4096x4_parity_and_bench() {
             &mut cells_out,
             &mut dist_out,
             0,
-            &mut probes,
         )
+        .0
         .expect("fold_cube_granule");
         let csize = cd.cell_size();
         let mut rows_sum = 0u64;
@@ -295,7 +294,6 @@ fn fold_granule_200x4096x4_parity_and_bench() {
     for g in 0..NGRANULES {
         for (k, cd) in cubes.iter().enumerate() {
             let mut unfolded = 0u64;
-            let mut probes = 0u64;
             cells_out.clear();
             dist_out.clear();
             acc.reconfigure(*cd, &[], opts);
@@ -311,8 +309,8 @@ fn fold_granule_200x4096x4_parity_and_bench() {
                     &mut cells_out,
                     &mut dist_out,
                     0,
-                    &mut probes,
                 )
+                .0
                 .expect("acc.fold_granule");
             total_groups += u64::from(ncells);
             assert_eq!(cells_out, ref_cells[k], "granule {g} cube {k} byte parity");

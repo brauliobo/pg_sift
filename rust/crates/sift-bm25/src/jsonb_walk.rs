@@ -63,14 +63,12 @@ fn emit_escaped_slice<H: JsonbWalkHost>(host: &mut H, off: i32, len: i32) -> Res
     let mut raw = [0u8; 512];
     let mut esc = [0u8; 6 * 512 + 1];
     host.write_text(b"\"")?;
-    let mut i = 0i32;
-    while i < len {
+    for i in (0..len).step_by(raw.len()) {
         let take = (len - i).min(raw.len() as i32) as usize;
         host.check_interrupts()?;
         host.read_datum(off + i, &mut raw[..take])?;
         let n = json_escape_into(&raw[..take], &mut esc);
         host.write_text(&esc[..n])?;
-        i += take as i32;
     }
     host.write_text(b"\"")
 }

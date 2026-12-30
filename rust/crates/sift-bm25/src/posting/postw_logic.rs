@@ -214,21 +214,23 @@ pub(crate) fn group_score(
     let esc_base = esc;
 
     let mut k = i;
-    while k < keys.len() && tid_gid(keys[k]) == g0 {
-        let key = keys[k];
+    for (off, &key) in keys[i..].iter().enumerate() {
+        if tid_gid(key) != g0 {
+            break;
+        }
         let b = ((tid_blk(key) & ((SIFT_GROUP_PAGES as u32) - 1)) >> SIFT_BLK_SHIFT) as usize;
         blk_mask |= 1u16 << b;
-        let bd = bound[k];
+        let bd = bound[i + off];
         if bd > blk[b] {
             blk[b] = bd;
         }
-        let t = tf[k];
+        let t = tf[i + off];
         if t > 1 {
             tf1 = false;
             nib += 1;
             esc += u32::from(t >= 17);
         }
-        k += 1;
+        k = i + off + 1;
     }
     *nib_io = nib;
     *esc_io = esc;
@@ -254,11 +256,12 @@ pub(crate) fn group_score(
                 nr += 1;
                 er += u32::from(t >= 17);
             }
-            while ci < 3 && m + 1 == r[ci] {
-                ck.nib_rel[ci] = put_u24(nr);
-                ck.esc_rel[ci] = put_u24(er);
-                ci += 1;
+            let adv = r[ci..3].iter().take_while(|&&rv| m + 1 == rv).count();
+            for c_slot in ci..ci + adv {
+                ck.nib_rel[c_slot] = put_u24(nr);
+                ck.esc_rel[c_slot] = put_u24(er);
             }
+            ci += adv;
         }
         ckpt = Some(ck);
     }
@@ -290,17 +293,9 @@ pub(crate) fn count_groups(keys: &[u64], tf: &[u8], fmt11: bool) -> (u32, u32, u
     let mut nrows = 0u32;
     let mut ntf = 0u32;
     let mut i = 0usize;
-    while i < keys.len() {
-        let g0 = tid_gid(keys[i]);
-        let mut tf1 = true;
-        let mut j = i;
-        while j < keys.len() && tid_gid(keys[j]) == g0 {
-            if tf[j] > 1 {
-                tf1 = false;
-            }
-            j += 1;
-        }
-        let cnt = j - i;
+    for grp in keys.chunk_by(|&a, &b| tid_gid(a) == tid_gid(b)) {
+        let cnt = grp.len();
+        let tf1 = tf[i..i + cnt].iter().all(|&t| t <= 1);
         if cnt >= SIFT_BLKBOUND_MIN {
             nrows += 1;
         }
@@ -308,7 +303,7 @@ pub(crate) fn count_groups(keys: &[u64], tf: &[u8], fmt11: bool) -> (u32, u32, u
             ntf += 1;
         }
         ng += 1;
-        i = j;
+        i += cnt;
     }
     (ng, nrows, ntf)
 }
@@ -337,7 +332,7 @@ pub(crate) fn fill_groups(
     let mut i = 0usize;
     let mut g = 0usize;
 
-    while i < keys.len() {
+    while i != keys.len() {
         if windir_out.is_some() && win_in == 0 {
             win_row_prefix = nrows as u32;
             win_max_bound = 0;
@@ -407,12 +402,13 @@ pub(crate) fn encode_list_restarts(
     let mut off = enc.write_head(n, maxoff, &mut codec_buf) as u64;
     let mut nib = 0u32;
     let mut esc = 0u32;
-    let mut b = 0u32;
     let mut ri = 0usize;
-    let mut i = 0usize;
-    while i < keys.len() {
-        let k = (keys.len() - i).min(SIFT_LIST_BLOCK);
-        if b > 0 && b.is_multiple_of(SIFT_LIST_RESTART_BLOCKS as u32) {
+    for (b, (kchunk, tchunk)) in keys
+        .chunks(SIFT_LIST_BLOCK)
+        .zip(tf.chunks(SIFT_LIST_BLOCK))
+        .enumerate()
+    {
+        if b > 0 && b.is_multiple_of(SIFT_LIST_RESTART_BLOCKS) {
             let rec_off = ri * 24;
             restarts[rec_off..rec_off + 8].copy_from_slice(&off.to_le_bytes());
             restarts[rec_off + 8..rec_off + 16].copy_from_slice(&enc.prev.to_le_bytes());
@@ -420,15 +416,13 @@ pub(crate) fn encode_list_restarts(
             restarts[rec_off + 20..rec_off + 24].copy_from_slice(&esc.to_le_bytes());
             ri += 1;
         }
-        off += enc.write_block(&keys[i..i + k], &mut codec_buf) as u64;
-        for &t in &tf[i..i + k] {
+        off += enc.write_block(kchunk, &mut codec_buf) as u64;
+        for &t in tchunk {
             if t > 1 {
                 nib += 1;
                 esc += u32::from(t >= 17);
             }
         }
-        i += SIFT_LIST_BLOCK;
-        b += 1;
     }
     out[..codec_buf.len()].copy_from_slice(&codec_buf);
     off

@@ -28,14 +28,20 @@ const fn inset_table_slot(h: u64, mask: u32) -> usize {
 /// Computes `(bloom_words, table_cap)` for an `InSet` of `n` distinct keys.
 #[must_use]
 pub const fn inset_table_dims(n: u32) -> (u32, u32) {
-    let mut words = 64u32;
-    let mut cap = 32u32;
-    while words < n / 4 && words < 2048 {
-        words *= 2;
-    }
-    while cap < 2 * n {
-        cap *= 2;
-    }
+    let w_need = n / 4;
+    let words = if w_need <= 64 {
+        64
+    } else if w_need >= 2048 {
+        2048
+    } else {
+        w_need.next_power_of_two()
+    };
+    let c_need = 2 * n;
+    let cap = if c_need <= 32 {
+        32
+    } else {
+        c_need.next_power_of_two()
+    };
     (words, cap)
 }
 
@@ -220,14 +226,13 @@ pub fn search_key_first(tuples: f64, sel: f64, postings: f64) -> bool {
 }
 
 /// Picks the smallest active block across multi-arm page matches, ORs their `offmask`s,
-/// and records matching arm indices into `matched_indices`. Returns `Some((min_blk, nmatched))`.
+/// and records matching arm indices into `matched_indices`. Returns `Some((min_blk, nmatched, offmask))`.
 pub fn text_union_pick_arms(
     has: &[bool],
     blks: &[u32],
     offmasks: &[[u64; 8]],
-    out_offmask: &mut [u64; 8],
     matched_indices: &mut [i32],
-) -> Option<(u32, usize)> {
+) -> Option<(u32, usize, [u64; 8])> {
     let mut min_blk: Option<u32> = None;
     for (&active, &blk) in has.iter().zip(blks.iter()) {
         if active {
@@ -235,18 +240,18 @@ pub fn text_union_pick_arms(
         }
     }
     let min_b = min_blk?;
-    *out_offmask = [0; 8];
+    let mut offmask = [0u64; 8];
     let mut nm = 0usize;
     for i in 0..has.len() {
         if has[i] && blks[i] == min_b {
             for w in 0..8 {
-                out_offmask[w] |= offmasks[i][w];
+                offmask[w] |= offmasks[i][w];
             }
             matched_indices[nm] = i as i32;
             nm += 1;
         }
     }
-    Some((min_b, nm))
+    Some((min_b, nm, offmask))
 }
 
 /// Parses `to_char` format bytes into `(window_kind, is_year4)`.
@@ -256,16 +261,14 @@ pub fn periodic_to_char_window(bytes: &[u8]) -> (i32, bool) {
     const WIN: [i32; 6] = [0, 1, 2, 3, 4, 5];
     let mut last: i32 = -1;
     let mut first: i32 = -1;
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let mut found = None;
-        for (t, tok) in TOK.iter().enumerate() {
-            if bytes[i..].starts_with(tok) {
-                found = Some((t as i32, tok.len()));
-                break;
-            }
-        }
-        if let Some((t, len)) = found {
+    let mut rest = bytes;
+    while let Some(&b0) = rest.first() {
+        if let Some((t, tok)) = TOK
+            .iter()
+            .enumerate()
+            .find(|(_, tok)| rest.starts_with(tok))
+        {
+            let t = t as i32;
             if t <= last {
                 return (-1, false);
             }
@@ -273,9 +276,9 @@ pub fn periodic_to_char_window(bytes: &[u8]) -> (i32, bool) {
                 first = t;
             }
             last = t;
-            i += len;
-        } else if matches!(bytes[i], b'-' | b'/' | b':' | b'.' | b' ') {
-            i += 1;
+            rest = &rest[tok.len()..];
+        } else if matches!(b0, b'-' | b'/' | b':' | b'.' | b' ') {
+            rest = &rest[1..];
         } else {
             return (-1, false);
         }

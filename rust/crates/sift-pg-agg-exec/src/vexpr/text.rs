@@ -90,16 +90,17 @@ pub unsafe fn sift_rs_text_union_pick(
             blks[i] = pm.blk;
             masks[i] = pm.offmask;
         }
-        text_union_pick_arms(has_s, &blks[..n], &masks[..n], &mut dst.offmask, idx_s)
+        text_union_pick_arms(has_s, &blks[..n], &masks[..n], idx_s)
     } else {
         let bv: Vec<u32> = pms_s.iter().map(|pm| pm.blk).collect();
         let mv: Vec<[u64; SIFT_OFFMASK_WORDS]> = pms_s.iter().map(|pm| pm.offmask).collect();
-        text_union_pick_arms(has_s, &bv, &mv, &mut dst.offmask, idx_s)
+        text_union_pick_arms(has_s, &bv, &mv, idx_s)
     };
-    let Some((min_blk, nm)) = picked else {
+    let Some((min_blk, nm, offmask)) = picked else {
         return false;
     };
     dst.blk = min_blk;
+    dst.offmask = offmask;
     *n_out = nm as i32;
     true
 }

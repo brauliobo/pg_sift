@@ -96,11 +96,9 @@ pub fn run_period_col<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<i32, H::Err
     let nperiods = info[2] as i32;
     let lists = h.ext0(PE_PLAN_LISTS, p, 0, 1)?;
     let pexprs = lists[0];
-    let len = h.slist_len(pexprs)?;
-    for i in 0..len {
-        let e = h.slist_nth(pexprs, i)?;
+    for (i, e) in h.slist_items(pexprs)?.into_iter().enumerate() {
         if h.sexpr_eq(e, n)? {
-            return Ok(scope_col_slot(COL_KIND_PERIOD, i));
+            return Ok(scope_col_slot(COL_KIND_PERIOD, i as i32));
         }
     }
     if nperiods > 0 {
@@ -177,10 +175,9 @@ pub fn run_period_rel_rows<H: ScopeHost>(h: &H, root: u64, rel: u64) -> Result<u
     }
     let jt = qi[2];
     let fromlist = h.snode(jt, SN_FROMEXPR)?[0];
-    if h.slist_len(fromlist)? != 1 {
+    let Some(f0) = h.slist_single(fromlist)? else {
         return Ok(0);
-    }
-    let f0 = h.slist_nth(fromlist, 0)?;
+    };
     if h.stag(f0)? != ST_RTREF {
         return Ok(0);
     }
@@ -205,15 +202,14 @@ pub fn run_period_rel_rows<H: ScopeHost>(h: &H, root: u64, rel: u64) -> Result<u
         return Ok(0);
     }
     let ncols = h.slist_len(h.slist_nth(vlists, 0)?)?;
-    let tlen = h.slist_len(tlist)?;
-    if tlen == 0 {
+    let tles = h.slist_items(tlist)?;
+    if tles.is_empty() {
         return Ok(0);
     }
-    let mut col_map: Vec<Result<u64, i32>> = Vec::with_capacity(tlen as usize);
-    for i in 0..tlen {
-        let te = h.slist_nth(tlist, i)?;
+    let mut col_map: Vec<Result<u64, i32>> = Vec::with_capacity(tles.len());
+    for (i, te) in tles.into_iter().enumerate() {
         let tf = h.snode(te, SN_TLE)?;
-        if tf[2] != 0 || tf[1] as i32 != i + 1 {
+        if tf[2] != 0 || tf[1] as i32 != (i as i32) + 1 {
             return Ok(0);
         }
         let (tag, inner) = h.strip_relabel(tf[0])?;
@@ -253,10 +249,8 @@ fn tighten_bound_list<H: ScopeHost>(
     time_type: u32,
     s: &mut TimeSpan,
 ) -> Result<bool, H::Error> {
-    let n = h.slist_len(exprs)?;
-    for i in 0..n {
-        let c = h.slist_nth(exprs, i)?;
-        let st = h.slist_nth_int(strats, i)? & !BOUND_FLAG_UTC_ONLY;
+    for (c, raw_st) in h.slist_items(exprs)?.into_iter().zip(h.slist_ints(strats)?) {
+        let st = raw_st & !BOUND_FLAG_UTC_ONLY;
         if h.stag(c)? != ST_CONST {
             return Ok(false);
         }
@@ -289,13 +283,9 @@ fn arm_span_from_plan<H: ScopeHost>(
 }
 
 fn strats_plain<H: ScopeHost>(h: &H, strats: u64) -> Result<bool, H::Error> {
-    let n = h.slist_len(strats)?;
-    for i in 0..n {
-        if (h.slist_nth_int(strats, i)? & BOUND_FLAG_UTC_ONLY) != 0 {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(h.slist_ints(strats)?
+        .into_iter()
+        .all(|st| (st & BOUND_FLAG_UTC_ONLY) == 0))
 }
 
 fn make_span_bounds<H: ScopeHost>(
@@ -684,10 +674,9 @@ pub fn run_compile_periods<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error
         period_rows = out_rows;
     }
 
-    for i in 0..nperiods {
-        let li = h.slist_nth(labels_list, i)?;
-        for j in 0..i {
-            let lj = h.slist_nth(labels_list, j)?;
+    let labels = h.slist_items(labels_list)?;
+    for (i, &li) in labels.iter().take(nperiods.max(0) as usize).enumerate() {
+        for &lj in &labels[..i] {
             if run_period_same_labels(h, li, lj)? {
                 return Ok(false);
             }

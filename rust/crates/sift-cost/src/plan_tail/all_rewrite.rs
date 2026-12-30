@@ -137,11 +137,12 @@ fn all_eq_op<H: PlanTailHost>(h: &H, sl: u64) -> Result<Option<(u64, u64)>, H::E
         return Ok(None);
     }
     let op = h.op_info(testexpr)?;
-    if h.list_len(op.args)? != 2 || op.opno >= PT_OID_FIRST_NORMAL {
+    if op.opno >= PT_OID_FIRST_NORMAL {
         return Ok(None);
     }
-    let a0 = h.list_nth(op.args, 0)?;
-    let a1 = h.list_nth(op.args, 1)?;
+    let Some((a0, a1)) = h.list_pair(op.args)? else {
+        return Ok(None);
+    };
     if h.tag(a1)? != PT_TAG_PARAM {
         return Ok(None);
     }

@@ -48,7 +48,10 @@ pub(crate) const fn exact_before_mask(page_mask: &[u64], lossy_mask: &[u64], pag
     let mut n = 0u32;
     let wi = page / 64;
     let mut w = 0usize;
-    while w < wi {
+    loop {
+        if w == wi {
+            break;
+        }
         n += (page_mask[w] & !lossy_mask[w]).count_ones();
         w += 1;
     }
@@ -336,10 +339,10 @@ pub fn probe_vec_slices<S: TidBridgeSbView, P: TidBridgePageView>(
     sb_shift: u32,
     tids: &[u64],
     live_in: Option<&[u64]>,
-    live_out: &mut [u64],
-    mut score_out: Option<&mut [f32]>,
+    live_dst: &mut [u64],
+    mut score_dst: Option<&mut [f32]>,
 ) -> i32 {
-    live_out.fill(0);
+    live_dst.fill(0);
     let mut kept = 0i32;
     let mut blk = u32::MAX;
     let mut page_idx = 0usize;
@@ -362,10 +365,10 @@ pub fn probe_vec_slices<S: TidBridgeSbView, P: TidBridgePageView>(
             && let Some(rank) =
                 page_has_offset(&pages[page_idx], array_pool, bm_pool, (t & 0xFFFF) as usize)
         {
-            if let (Some(sc_in), Some(sc_out)) = (scores, score_out.as_deref_mut()) {
+            if let (Some(sc_in), Some(sc_out)) = (scores, score_dst.as_deref_mut()) {
                 sc_out[r] = sc_in[(pages[page_idx].side_off() + rank) as usize];
             }
-            live_out[r / 64] |= 1u64 << (r % 64);
+            live_dst[r / 64] |= 1u64 << (r % 64);
             kept += 1;
         }
     }

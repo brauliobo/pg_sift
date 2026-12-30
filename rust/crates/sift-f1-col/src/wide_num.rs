@@ -91,18 +91,15 @@ pub fn encode_w128_numeric(v: i128, scale: i32, out: &mut [u8]) -> u32 {
         }
     }
     let frac_u = frac as usize;
-    while n < frac_u {
-        dig[n] = 0;
-        n += 1;
+    if n < frac_u {
+        dig[n..frac_u].fill(0);
+        n = frac_u;
     }
     let mut top = n;
     while top > 0 && dig[top - 1] == 0 {
         top -= 1;
     }
-    let mut lo = 0usize;
-    while lo < top && dig[lo] == 0 {
-        lo += 1;
-    }
+    let lo = dig[..top].iter().take_while(|&&d| d == 0).count();
     let weight = if top == lo {
         0i32
     } else {

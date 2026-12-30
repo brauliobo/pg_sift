@@ -231,12 +231,10 @@ impl DistinctU64Core {
                 return Some(0);
             }
         }
-        let mut idx = (*cursor - 1) as usize;
-        while idx < self.key.len() {
-            let v = self.key[idx];
-            idx += 1;
+        let start = (*cursor - 1) as usize;
+        for (off, &v) in self.key.get(start..)?.iter().enumerate() {
             if v != 0 {
-                *cursor = (idx + 1) as u64;
+                *cursor = (start + off + 2) as u64;
                 return Some(v);
             }
         }

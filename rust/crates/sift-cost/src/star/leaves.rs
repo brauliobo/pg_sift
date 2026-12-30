@@ -97,11 +97,7 @@ pub fn leaves_next_active_row(mask: &[u64], start_row: u16, batch_n: u16) -> i32
     }
     let mut r = start_row as usize;
     let end = batch_n as usize;
-    while r < end {
-        let widx = r >> 6;
-        if widx >= mask.len() {
-            return -1;
-        }
+    for widx in (r >> 6)..end.div_ceil(64).min(mask.len()) {
         let bit = r & 63;
         let shifted = mask[widx] >> bit;
         if shifted != 0 {

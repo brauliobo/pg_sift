@@ -269,14 +269,14 @@ pub fn parse_rss_anon_kb(buf: &[u8]) -> i64 {
     let Some(pos) = buf.windows(NEEDLE.len()).position(|w| w == NEEDLE) else {
         return 0;
     };
-    let mut i = pos + NEEDLE.len();
-    while i < buf.len() && (buf[i] == b' ' || buf[i] == b'\t') {
-        i += 1;
-    }
+    let rest = &buf[pos + NEEDLE.len()..];
+    let skip = rest
+        .iter()
+        .take_while(|&&b| b == b' ' || b == b'\t')
+        .count();
     let mut kb = 0i64;
-    while i < buf.len() && buf[i].is_ascii_digit() {
-        kb = kb.wrapping_mul(10).wrapping_add(i64::from(buf[i] - b'0'));
-        i += 1;
+    for &b in rest[skip..].iter().take_while(|b| b.is_ascii_digit()) {
+        kb = kb.wrapping_mul(10).wrapping_add(i64::from(b - b'0'));
     }
     kb
 }

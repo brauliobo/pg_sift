@@ -589,11 +589,11 @@ pub const fn rolling_ring_cap(frame_start: i32, frame_end: i32, unbounded_sentin
         let span = end_pos - frame_start;
         (if span > 0 { span as u32 } else { 0 }) + 4
     };
-    let mut cap = 8u32;
-    while cap < need {
-        cap *= 2;
+    if need <= 8 {
+        8
+    } else {
+        need.next_power_of_two()
     }
-    cap
 }
 
 /// Computes memory bytes needed for a rolling window state (`rolling_bytes`).

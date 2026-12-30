@@ -158,8 +158,7 @@ pub fn observe_f8_reservoir(
     prng: &mut u64,
 ) {
     let step = (nv / 64).max(1);
-    let mut i = 0usize;
-    while i < nv {
+    for i in (0..nv).step_by(step) {
         if !isnull.is_some_and(|nu| nu[i]) {
             let v = vals[i];
             *non_null_count += step as u64;
@@ -177,7 +176,6 @@ pub fn observe_f8_reservoir(
                 }
             }
         }
-        i += step;
     }
 }
 

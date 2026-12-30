@@ -524,11 +524,8 @@ fn parse_ascii_i64_prefix(s: &str) -> i64 {
         i += 1;
     }
     let mut val = 0i64;
-    while i < bytes.len() && bytes[i].is_ascii_digit() {
-        val = val
-            .saturating_mul(10)
-            .saturating_add(i64::from(bytes[i] - b'0'));
-        i += 1;
+    for &b in bytes[i..].iter().take_while(|b| b.is_ascii_digit()) {
+        val = val.saturating_mul(10).saturating_add(i64::from(b - b'0'));
     }
     if neg { -val } else { val }
 }
@@ -632,8 +629,7 @@ pub fn build_object_ranges(secs: &[SecRangeSpec]) -> Vec<RemoteRange> {
     sift_host::sort::sort_by_key(&mut active[..], |s| s.off);
     let mut ranges = Vec::new();
     for s in active {
-        let mut at = 0u64;
-        while at < s.len {
+        for at in (0..s.len).step_by(OBJECT_RANGE_BYTES as usize) {
             let len = OBJECT_RANGE_BYTES.min(s.len - at) as u32;
             ranges.push(RemoteRange {
                 col: u32::from(s.tag),
@@ -642,7 +638,6 @@ pub fn build_object_ranges(secs: &[SecRangeSpec]) -> Vec<RemoteRange> {
                 len,
                 crc32c: 0,
             });
-            at += OBJECT_RANGE_BYTES;
         }
     }
     ranges

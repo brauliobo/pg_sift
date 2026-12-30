@@ -76,16 +76,17 @@ pub(crate) fn pick_tiered(
             e = s;
             sum = 0;
         }
-        while e < n && e - s < SIFT_TIERED_MAX_PARTS {
-            let nb = items[e].1;
-            if e > s
+        let e_lim = n.min(s + SIFT_TIERED_MAX_PARTS);
+        for cur in e..e_lim {
+            let nb = items[cur].1;
+            if cur > s
                 && (sum.saturating_add(nb) > cap
                     || nb > min_b.saturating_mul(SIFT_TIERED_SIZE_RATIO))
             {
                 break;
             }
             sum = sum.saturating_add(nb);
-            e += 1;
+            e = cur + 1;
         }
         if e - s >= SIFT_TIERED_MIN_PARTS {
             let max_b = items[e - 1].1;

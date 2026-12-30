@@ -371,9 +371,7 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
         100_000.0, 500.0, 0.5, 1.0, 0.0, 2.0, 10.0, 90.0, 90.0, 0, 1
     ));
 
-    let mut dm = [0i32; 2];
-    let mut pm = [0i32; 1];
-    assert!(match_pair_rollup_dims(
+    let (dm, _pm) = match_pair_rollup_dims(
         14,
         0,
         [0, 0],
@@ -386,9 +384,8 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
         &[1],
         14,
         1,
-        &mut dm,
-        &mut pm
-    ));
+    )
+    .expect("pair rollup dims");
     let mut ridx = RollupCellIndex::new(1, 2);
     ridx.insert_rollup(0, 0, &[42]);
     ridx.add_fcnt(2, 0, &[42, 7], 1, &dm, 5);

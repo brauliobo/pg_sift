@@ -262,8 +262,7 @@ pub fn fuse_clustering_decide<E>(
     let mut sampled = 0u32;
     let mut epoch = 0u32;
 
-    let mut g = 0u64;
-    while g < ng {
+    for g in (0..ng).step_by(step as usize) {
         let lo = ((g * u64::from(nmembers)) / ng).min(u64::from(nmembers - 1)) as u32;
         let hi = (u64::from(lo) + m_per_g).min(u64::from(nmembers)) as u32;
         let mut u = 0u32;
@@ -283,7 +282,6 @@ pub fn fuse_clustering_decide<E>(
         }
         homes += u64::from(u);
         sampled += 1;
-        g += step;
     }
 
     let limit = u64::from(sampled) * u64::from((nkeys / 8).max(2));

@@ -8,9 +8,7 @@ use crate::soa::pack::SIFT_SOA_SLICE_ROW;
 use crate::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
 use crate::soa::pack::slice_is_blocks;
 use crate::soa::span_match::{SpanMatcher, ord_key};
-use crate::wire::{
-    DimKind, PreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, Span, corrupt, unzigzag,
-};
+use crate::wire::{DimKind, PreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, Span, corrupt, unzigzag};
 
 /// Dimension range / span / NULL pruning bound (`SiftPreaggDimBound`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -248,10 +246,9 @@ pub(crate) fn filter_blocks(
     let matchers = build_block_matchers(cd, spec);
 
     let mut keep = vec![false; nblocks];
-    let mut base = 0usize;
     let mut mn = [0i64; 64];
     let mut mx = [0i64; 64];
-    while base < nblocks {
+    for base in (0..nblocks).step_by(64) {
         let cnt = (nblocks - base).min(64);
         let mut alive = if cnt == 64 {
             u64::MAX
@@ -314,7 +311,6 @@ pub(crate) fn filter_blocks(
                 keep[idx] = true;
             }
         }
-        base += cnt;
     }
     keep
 }

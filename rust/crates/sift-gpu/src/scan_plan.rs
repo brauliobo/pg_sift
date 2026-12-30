@@ -56,15 +56,17 @@ pub fn job_end(
     granules_per_job: u32,
     cache_limit: u64,
 ) -> u32 {
-    let end = ghi.min(est_chunk.len() as u32);
+    let end = ghi
+        .min(est_chunk.len() as u32)
+        .min(g0.saturating_add(granules_per_job));
     let mut bytes = 0u64;
     let mut g = g0;
-    while g < end && g - g0 < granules_per_job {
-        bytes = bytes.saturating_add(u64::from(est_chunk[g as usize]));
-        if g > g0 && bytes > cache_limit {
+    for cur in g0..end {
+        bytes = bytes.saturating_add(u64::from(est_chunk[cur as usize]));
+        if cur > g0 && bytes > cache_limit {
             break;
         }
-        g += 1;
+        g = cur + 1;
     }
     g
 }
@@ -119,14 +121,14 @@ pub fn plan_dense_groups(
 /// Computes device hash-table byte size matching `agg/vk/job.c`.
 #[must_use]
 pub const fn hash_table_bytes(est_groups: u64, nkeys: u32, naggs: u32) -> u64 {
-    let mut slots = 4096u64;
     let need = est_groups.saturating_mul(2);
-    while slots < need {
-        slots = slots.saturating_mul(2);
-        if slots == u64::MAX {
-            return u64::MAX;
-        }
-    }
+    let slots = if need <= 4096 {
+        4096
+    } else if let Some(p) = need.checked_next_power_of_two() {
+        p
+    } else {
+        return u64::MAX;
+    };
     slots
         .saturating_mul((nkeys as u64) + 3 + 3 * (naggs as u64))
         .saturating_mul(8)

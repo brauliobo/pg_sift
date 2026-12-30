@@ -56,21 +56,18 @@ pub fn run_quals_ec_safe<H: PgAstHost>(
             (2u8, f, arg, lvl, att)
         } else if t == TAG_OP {
             let of = h.ast().operator_fields(c)?;
-            let n2 = h.list_len(of[0])? == 2;
-            let (at, a) = if n2 {
-                h.unwrap_relabel(h.list_nth(of[0], 0)?)?
-            } else {
-                (0, 0)
-            };
-            let (bt, b) = if n2 {
-                h.unwrap_relabel(h.list_nth(of[0], 1)?)?
-            } else {
-                (0, 0)
-            };
-            let (lht, lhs, kc) = if n2 && bt == TAG_CONST {
-                (at, a, b)
-            } else if n2 && at == TAG_CONST {
-                (bt, b, a)
+            let pair = h.list_pair(of[0])?;
+            let n2 = pair.is_some();
+            let (lht, lhs, kc) = if let Some((a0, b0)) = pair {
+                let (at, a) = h.unwrap_relabel(a0)?;
+                let (bt, b) = h.unwrap_relabel(b0)?;
+                if bt == TAG_CONST {
+                    (at, a, b)
+                } else if at == TAG_CONST {
+                    (bt, b, a)
+                } else {
+                    (0, 0, 0)
+                }
             } else {
                 (0, 0, 0)
             };
@@ -215,10 +212,12 @@ fn run_lat_fn_rte_ok<H: PgAstHost>(
         return Ok(false);
     }
     let fr = h.ast().fold_constants(ri[1], var_depth)?;
-    if fr[0] == 0 || h.tag(fr[1])? != TAG_LIST || h.list_len(fr[1])? != 1 {
+    if fr[0] == 0 || h.tag(fr[1])? != TAG_LIST {
         return Ok(false);
     }
-    let rtf = h.list_nth(fr[1], 0)?;
+    let Some(rtf) = h.list_single(fr[1])? else {
+        return Ok(false);
+    };
     let fe = h.ast().range_function(rtf)?;
     if h.tag(fe)? != TAG_FUNC {
         return Ok(false);
@@ -304,14 +303,12 @@ pub fn run_lat_fn_after_body<H: PgAstHost>(
         return Ok(false);
     }
     let qi = h.qinfo(q)?;
-    let nr = h.list_len(qi[1])?;
-    let mut lat_rti = 0i32;
-    for i in 0..nr {
-        if h.list_nth(qi[1], i)? == rte {
-            lat_rti = i + 1;
-            break;
-        }
-    }
+    let rts = h.list_items(qi[1])?;
+    let nr = rts.len() as i32;
+    let lat_rti = rts
+        .iter()
+        .position(|&r| r == rte)
+        .map_or(0, |i| (i + 1) as i32);
     if !lat_outer_query_ok(qi[0], uncond_nonempty, lat_rti, nr)
         || !run_lat_join_after_uncond(h, qi[2], lat_rti as u32, true)?
     {

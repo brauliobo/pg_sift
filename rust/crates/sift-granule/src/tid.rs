@@ -132,12 +132,15 @@ fn unpack_frame(src: &[u8], width: u8, out: &mut [u32; TID_MINI]) {
     };
     let mut acc = 0u64;
     let mut nbits = 0usize;
-    let mut k = 0usize;
+    let mut rest = src;
     for slot in out.iter_mut() {
-        while nbits < w {
-            acc |= u64::from(src[k]) << nbits;
-            k += 1;
-            nbits += 8;
+        if nbits < w {
+            let need = (w - nbits).div_ceil(8);
+            for &b in &rest[..need] {
+                acc |= u64::from(b) << nbits;
+                nbits += 8;
+            }
+            rest = &rest[need..];
         }
         *slot = (acc & mask) as u32;
         acc >>= w;

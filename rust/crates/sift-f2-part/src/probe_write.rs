@@ -45,20 +45,17 @@ pub fn sort_and_group_probe_hits(
     let n = hits.len().min(recs_dst.len());
     let mut runs = Vec::new();
     let mut s0 = 0usize;
-    while s0 < n {
-        let pslot = hits[s0].part_slot;
-        let mut s1 = s0;
-        while s1 < n && hits[s1].part_slot == pslot {
-            recs_dst[s1] = hits[s1].rec;
-            s1 += 1;
+    for grp in hits[..n].chunk_by(|a, b| a.part_slot == b.part_slot) {
+        for (off, hit) in grp.iter().enumerate() {
+            recs_dst[s0 + off] = hit.rec;
         }
         runs.push(ProbeSlotRunC {
-            part_slot: pslot,
+            part_slot: grp[0].part_slot,
             pad: 0,
             start: s0 as u32,
-            count: (s1 - s0) as u32,
+            count: grp.len() as u32,
         });
-        s0 = s1;
+        s0 += grp.len();
     }
     runs
 }
@@ -71,10 +68,12 @@ pub fn probe_stream_next_span(entries: &[ProbeEntryC], pos: usize) -> Option<(u3
     }
     let blk = (entries[pos].tid >> 16) as u32;
     let start = pos;
-    let mut end = pos + 1;
-    while end < entries.len() && ((entries[end].tid >> 16) as u32) == blk {
-        end += 1;
-    }
+    let end = start
+        + 1
+        + entries[start + 1..]
+            .iter()
+            .take_while(|e| ((e.tid >> 16) as u32) == blk)
+            .count();
     Some((blk, start, end - start))
 }
 
@@ -107,21 +106,19 @@ pub fn plan_granule_scan_runs(skip: &[bool], batch_granules: u32) -> (Vec<Granul
     let mut runs = Vec::new();
     let mut skipped = 0u32;
     let mut g = 0usize;
-    while g < ng {
-        if skip[g] {
-            skipped += 1;
-            g += 1;
+    for grp in skip[..ng].chunk_by(|a, b| a == b) {
+        if grp[0] {
+            skipped += grp.len() as u32;
+            g += grp.len();
             continue;
         }
-        let mut n = 1usize;
-        while n < max_run && g + n < ng && !skip[g + n] {
-            n += 1;
+        for chunk in grp.chunks(max_run) {
+            runs.push(GranuleScanRunC {
+                g0: g as u32,
+                count: chunk.len() as u32,
+            });
+            g += chunk.len();
         }
-        runs.push(GranuleScanRunC {
-            g0: g as u32,
-            count: n as u32,
-        });
-        g += n;
     }
     (runs, skipped)
 }

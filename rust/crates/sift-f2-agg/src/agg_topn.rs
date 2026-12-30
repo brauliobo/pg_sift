@@ -252,8 +252,7 @@ fn drop_worse_than_theta_chunks(
     let mut pruned = 0u32;
     let mut keep = [0u64; VEC_WORDS];
     let limit = n.min(isnull.len());
-    let mut r0 = 0usize;
-    while r0 < limit {
+    for r0 in (0..limit).step_by(VEC_LEN) {
         let len = VEC_LEN.min(limit - r0);
         let words = len.div_ceil(64);
         let w0 = r0 >> 6;
@@ -272,7 +271,6 @@ fn drop_worse_than_theta_chunks(
             }
             pruned += before - after;
         }
-        r0 += VEC_LEN;
     }
     pruned
 }

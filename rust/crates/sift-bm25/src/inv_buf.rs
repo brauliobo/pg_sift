@@ -325,7 +325,10 @@ pub(crate) fn rehash_slots(old_slots: &[u64], new_slots: &mut [u64], new_mask: u
 #[inline]
 fn grow_plan_cost(mut old: usize, need: usize, elem_bytes: usize, small_overhead: usize) -> usize {
     let mut cost = 0usize;
-    while old < need {
+    loop {
+        if old >= need {
+            break;
+        }
         cost = cost.saturating_add(
             old.saturating_mul(2)
                 .saturating_mul(elem_bytes)

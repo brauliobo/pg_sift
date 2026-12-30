@@ -300,10 +300,13 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
         return Ok(WindowPropsResult::default());
     }
     let fj = h.join_info(fqi.jointree);
-    if fj.quals.is_none() || h.list_len(fj.a) != 1 {
+    if fj.quals.is_none() {
         return Ok(WindowPropsResult::default());
     }
-    let first_from = h.join_info(h.list_nth(fj.a, 0));
+    let Some(f0) = h.list_single(fj.a) else {
+        return Ok(WindowPropsResult::default());
+    };
+    let first_from = h.join_info(f0);
     if first_from.kind != PG_NODE_RANGE_TBL_REF
         || first_from.rti <= 0
         || !window_quals_safe(h, fj.quals)?
@@ -363,10 +366,10 @@ fn run_window_subquery_props_inner<H: CteWindowHost>(
             break;
         }
         let fsub_j = h.join_info(fsub_qi.jointree);
-        if h.list_len(fsub_j.a) != 1 {
+        let Some(next0) = h.list_single(fsub_j.a) else {
             break;
-        }
-        let next_from = h.join_info(h.list_nth(fsub_j.a, 0));
+        };
+        let next_from = h.join_info(next0);
         if next_from.kind != PG_NODE_RANGE_TBL_REF || next_from.rti <= 0 {
             break;
         }

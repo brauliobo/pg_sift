@@ -644,19 +644,19 @@ fn children_by_group(full: &[PreaggCell], ndims: usize) -> Vec<usize> {
 fn group_end(full: &[PreaggCell], ndims: usize, idx: &[usize], at: usize) -> usize {
     let first = &full[idx[at]].hdr;
     let fmask = projected_mask(first, ndims);
-    let mut end = at + 1;
-    while end < idx.len()
-        && key_cmp(
-            projected_mask(&full[idx[end]].hdr, ndims),
-            &full[idx[end]].hdr.keys,
-            fmask,
-            &first.keys,
-            ndims,
-        ) == Ordering::Equal
-    {
-        end += 1;
-    }
-    end
+    at + 1
+        + idx[at + 1..]
+            .iter()
+            .take_while(|&&i| {
+                key_cmp(
+                    projected_mask(&full[i].hdr, ndims),
+                    &full[i].hdr.keys,
+                    fmask,
+                    &first.keys,
+                    ndims,
+                ) == Ordering::Equal
+            })
+            .count()
 }
 
 fn same_cell_payload(a: &PreaggCell, b: &PreaggCell, dist: &[u8]) -> bool {
@@ -743,7 +743,7 @@ pub(crate) fn rollup_elide(
         let mut kept = Vec::new();
         let mut at = 0usize;
         let mut j = 0usize;
-        while at < full.len() {
+        while at != full.len() {
             let end = group_end(full, nd, &idx, at);
             if j >= cells.len()
                 || key_cmp(
@@ -794,7 +794,7 @@ pub fn rollup_fill(
     let mut out = Vec::with_capacity(full.len().max(stored.len()));
     let mut at = 0usize;
     let mut j = 0usize;
-    while at < full.len() || j < stored.len() {
+    while at != full.len() || j != stored.len() {
         let end = if at < full.len() {
             group_end(full, nd, &idx, at)
         } else {

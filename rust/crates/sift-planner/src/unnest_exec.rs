@@ -39,14 +39,16 @@ pub(crate) fn next_elem(mask: Option<&[u64]>, mut from: u32, to: u32) -> u32 {
     let Some(m) = mask else {
         return from;
     };
-    while from < to {
+    loop {
+        if from >= to {
+            return to;
+        }
         let w = m[(from >> 6) as usize] >> (from & 63);
         if w != 0 {
             return to.min(from + w.trailing_zeros());
         }
         from = (from | 63) + 1;
     }
-    to
 }
 
 /// Counts set bits of `bits` in `[lo, hi)`.
@@ -116,16 +118,8 @@ pub fn unnest_expand(
         };
         let mut emitted = cur.emitted;
         if let Some(em) = elem_mask {
-            while elem < to && out < cap {
-                let mut e = elem;
-                while e < to {
-                    let w = em[(e >> 6) as usize] >> (e & 63);
-                    if w != 0 {
-                        e = to.min(e + w.trailing_zeros());
-                        break;
-                    }
-                    e = (e | 63) + 1;
-                }
+            for _ in 0..cap - out {
+                let e = next_elem(Some(em), elem, to);
                 if e >= to {
                     elem = to;
                     break;
@@ -193,6 +187,26 @@ pub fn unnest_any(
     }
 }
 
+fn for_each_live_parent(
+    n_parents: u32,
+    parent_mask: Option<&[u64]>,
+    poison: Option<&[u64]>,
+    fallback: &mut Option<&mut [u64]>,
+    mut on_ok: impl FnMut(u32),
+) {
+    let mut p = next_elem(parent_mask, 0, n_parents);
+    while p != n_parents {
+        if poison.is_some() && opt_bit_at(poison, p) {
+            if let Some(fb) = fallback.as_deref_mut() {
+                fb[(p >> 6) as usize] |= 1u64 << (p & 63);
+            }
+        } else {
+            on_ok(p);
+        }
+        p = next_elem(parent_mask, p + 1, n_parents);
+    }
+}
+
 /// Computes per-parent pair counts into `weight` and returns their sum.
 pub fn unnest_weights(
     n_parents: u32,
@@ -207,26 +221,18 @@ pub fn unnest_weights(
 ) -> u64 {
     weight.fill(0);
     let mut total = 0u64;
-    let mut p = next_elem(parent_mask, 0, n_parents);
-    while p < n_parents {
-        if poison.is_some() && opt_bit_at(poison, p) {
-            if let Some(fb) = fallback.as_deref_mut() {
-                fb[(p >> 6) as usize] |= 1u64 << (p & 63);
-            }
+    for_each_live_parent(n_parents, parent_mask, poison, &mut fallback, |p| {
+        let mut w = if opt_bit_at(doc_valid, p) {
+            unnest_count_bits(elem_mask, offsets[p as usize], offsets[(p + 1) as usize])
         } else {
-            let mut w = if opt_bit_at(doc_valid, p) {
-                unnest_count_bits(elem_mask, offsets[p as usize], offsets[(p + 1) as usize])
-            } else {
-                0
-            };
-            if w == 0 && left {
-                w = 1;
-            }
-            weight[p as usize] = w;
-            total += u64::from(w);
+            0
+        };
+        if w == 0 && left {
+            w = 1;
         }
-        p = next_elem(parent_mask, p + 1, n_parents);
-    }
+        weight[p as usize] = w;
+        total += u64::from(w);
+    });
     total
 }
 
@@ -249,7 +255,10 @@ pub fn unnest_elem_mask(
     let w_end = ((hi_v - 1) >> 6) as usize;
     out[w_start..=w_end].fill(0);
     let mut p = next_elem(parent_mask, 0, n_parents);
-    while p < n_parents {
+    loop {
+        if p >= n_parents {
+            break;
+        }
         let from = offsets[p as usize];
         let to = offsets[(p + 1) as usize];
         let keep_parent =
@@ -329,13 +338,8 @@ pub fn unnest_semi(
 ) -> u32 {
     hit_dst.fill(0);
     let mut n = 0u32;
-    let mut p = next_elem(parent_mask, 0, n_parents);
-    while p < n_parents {
-        if poison.is_some() && opt_bit_at(poison, p) {
-            if let Some(fb) = fallback.as_deref_mut() {
-                fb[(p >> 6) as usize] |= 1u64 << (p & 63);
-            }
-        } else if opt_bit_at(doc_valid, p) {
+    for_each_live_parent(n_parents, parent_mask, poison, &mut fallback, |p| {
+        if opt_bit_at(doc_valid, p) {
             let from = offsets[p as usize];
             let to = offsets[(p + 1) as usize];
             if next_elem(elem_mask, from, to) < to {
@@ -343,8 +347,7 @@ pub fn unnest_semi(
                 n += 1;
             }
         }
-        p = next_elem(parent_mask, p + 1, n_parents);
-    }
+    });
     n
 }
 

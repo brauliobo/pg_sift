@@ -186,18 +186,14 @@ fn numeric_spans(p: &[u8]) -> Option<(bool, usize, usize, usize, usize)> {
         i += 1;
     }
     let ip = i;
-    while i < p.len() && p[i].is_ascii_digit() {
-        i += 1;
-    }
+    i += p[i..].iter().take_while(|b| b.is_ascii_digit()).count();
     let ie = i;
     let mut fp = i;
     let mut fe = i;
-    if i < p.len() && p[i] == b'.' {
+    if p.get(i) == Some(&b'.') {
         i += 1;
         fp = i;
-        while i < p.len() && p[i].is_ascii_digit() {
-            i += 1;
-        }
+        i += p[i..].iter().take_while(|b| b.is_ascii_digit()).count();
         fe = i;
     }
     if i == p.len() && (ie != ip || fe != fp) {
@@ -221,17 +217,12 @@ fn enc_numeric(e: &mut Emit<'_>, p: &[u8]) -> Result<(), SiftError> {
     }
     let (neg, mut ip, mut ie, mut fp, mut fe) =
         numeric_spans(p).ok_or_else(|| SiftError::invalid("malformed numeric key value"))?;
-    while ip < ie && p[ip] == b'0' {
-        ip += 1;
-    }
+    ip += p[ip..ie].iter().take_while(|&&b| b == b'0').count();
     while fe > fp && p[fe - 1] == b'0' {
         fe -= 1;
     }
     let exp10: i32 = if ip == ie {
-        let mut z = 0usize;
-        while fp + z < fe && p[fp + z] == b'0' {
-            z += 1;
-        }
+        let z = p[fp..fe].iter().take_while(|&&b| b == b'0').count();
         fp += z;
         -(z as i32)
     } else {

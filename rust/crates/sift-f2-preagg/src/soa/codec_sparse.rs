@@ -141,10 +141,12 @@ fn decode_u64_sparse_inner(
                 let end = pos + run;
                 if si < sel.len() && (sel[si] as usize) < end {
                     let v = dec(raw_v);
-                    while si < sel.len() && (sel[si] as usize) < end {
-                        out[si] = v;
-                        si += 1;
-                    }
+                    let take = sel[si..]
+                        .iter()
+                        .take_while(|&&s| (s as usize) < end)
+                        .count();
+                    out[si..si + take].fill(v);
+                    si += take;
                 }
                 pos = end;
             }
@@ -217,12 +219,12 @@ fn decode_u64_sparse_inner(
                 ($shift:literal, $submask:literal, $mul:literal, $valmask:literal) => {
                     for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
                         let target = s_u as usize;
-                        while k < target {
+                        for idx in k..target {
                             val = val.wrapping_add(u64::from(
-                                (src[k >> $shift] >> ((k & $submask) * $mul)) & $valmask,
+                                (src[idx >> $shift] >> ((idx & $submask) * $mul)) & $valmask,
                             ));
-                            k += 1;
                         }
+                        k = target;
                         *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                     }
                 };
@@ -231,18 +233,19 @@ fn decode_u64_sparse_inner(
                 1 => {
                     for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
                         let target = s_u as usize;
-                        while k < target && (k & 7) != 0 {
-                            val = val.wrapping_add(u64::from((src[k >> 3] >> (k & 7)) & 1));
-                            k += 1;
+                        let head_end = target.min((k + 7) & !7);
+                        for idx in k..head_end {
+                            val = val.wrapping_add(u64::from((src[idx >> 3] >> (idx & 7)) & 1));
                         }
+                        k = head_end;
                         while k + 8 <= target {
                             val = val.wrapping_add(u64::from(src[k >> 3].count_ones()));
                             k += 8;
                         }
-                        while k < target {
-                            val = val.wrapping_add(u64::from((src[k >> 3] >> (k & 7)) & 1));
-                            k += 1;
+                        for idx in k..target {
+                            val = val.wrapping_add(u64::from((src[idx >> 3] >> (idx & 7)) & 1));
                         }
+                        k = target;
                         *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                     }
                 }
@@ -274,39 +277,41 @@ fn decode_u64_sparse_inner(
                         for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
                             let target = s_u as usize;
                             let lim = target.min(safe);
-                            while k < lim {
+                            loop {
+                                if k >= lim {
+                                    break;
+                                }
                                 let shift = bit & 7;
                                 let mut w = load_le_u64(src, bit >> 3) >> shift;
-                                let mut avail = 64 - shift;
-                                while avail >= width && k < lim {
+                                let take = ((64 - shift) / width).min(lim - k);
+                                for _ in 0..take {
                                     val = val.wrapping_add(w & mask);
                                     w >>= width;
-                                    avail -= width;
-                                    bit += width;
-                                    k += 1;
                                 }
+                                bit += width * take;
+                                k += take;
                             }
-                            while k < target {
+                            for _ in k..target {
                                 val = val.wrapping_add(
                                     (load_le_u64_partial(&src[bit >> 3..]) >> (bit & 7)) & mask,
                                 );
                                 bit += width;
-                                k += 1;
                             }
+                            k = target;
                             *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                         }
                     } else {
                         for (o, &s_u) in out_rem.iter_mut().zip(sel_rem) {
                             let target = s_u as usize;
                             let lim = target.min(safe);
-                            while k < lim {
+                            for _ in k..lim {
                                 let b = bit >> 3;
                                 let raw = (super::codec::load_le_u128(src, b) >> (bit & 7)) as u64;
                                 val = val.wrapping_add(raw & mask);
                                 bit += width;
-                                k += 1;
                             }
-                            while k < target {
+                            k = k.max(lim);
+                            for _ in k..target {
                                 let b = bit >> 3;
                                 let mut tail = [0u8; 16];
                                 tail[..src.len() - b].copy_from_slice(&src[b..]);
@@ -314,8 +319,8 @@ fn decode_u64_sparse_inner(
                                     ((u128::from_le_bytes(tail) >> (bit & 7)) as u64) & mask,
                                 );
                                 bit += width;
-                                k += 1;
                             }
+                            k = target;
                             *o = val.wrapping_add(dmin_u.wrapping_mul(target as u64));
                         }
                     }
@@ -345,9 +350,10 @@ fn decode_u64_sparse_inner(
                     return None;
                 }
                 idx += delta;
-                while si < sel.len() && (sel[si] as usize) < idx {
-                    si += 1;
-                }
+                si += sel[si..]
+                    .iter()
+                    .take_while(|&&s| (s as usize) < idx)
+                    .count();
                 if si < sel.len() && sel[si] as usize == idx {
                     out[si] = dec(v);
                     si += 1;

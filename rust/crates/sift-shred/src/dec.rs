@@ -36,17 +36,13 @@ impl<'a> ShredDec<'a> {
             p += 1;
         }
         let int_start = p;
-        while p < len && bytes[p].is_ascii_digit() {
-            p += 1;
-        }
+        p += bytes[p..].iter().take_while(|b| b.is_ascii_digit()).count();
         let int_digits = &bytes[int_start..p];
 
         let frac_digits = if p < len && bytes[p] == b'.' {
             p += 1;
             let frac_start = p;
-            while p < len && bytes[p].is_ascii_digit() {
-                p += 1;
-            }
+            p += bytes[p..].iter().take_while(|b| b.is_ascii_digit()).count();
             &bytes[frac_start..p]
         } else {
             &bytes[p..p]
@@ -67,12 +63,13 @@ impl<'a> ShredDec<'a> {
             if p >= len || !bytes[p].is_ascii_digit() {
                 return None;
             }
-            while p < len && bytes[p].is_ascii_digit() {
+            let edigits = bytes[p..].iter().take_while(|b| b.is_ascii_digit()).count();
+            for &b in &bytes[p..p + edigits] {
                 if exp < 100_000 {
-                    exp = exp * 10 + i64::from(bytes[p] - b'0');
+                    exp = exp * 10 + i64::from(b - b'0');
                 }
-                p += 1;
             }
+            p += edigits;
             if eneg {
                 exp = -exp;
             }
@@ -120,10 +117,9 @@ impl<'a> ShredDec<'a> {
         }
 
         let total = nint + nfrac;
-        let mut lead = 0usize;
-        while lead < total && self.digit_at(lead) == b'0' {
-            lead += 1;
-        }
+        let lead = (0..total)
+            .take_while(|&idx| self.digit_at(idx) == b'0')
+            .count();
         if lead == total {
             return Some(0);
         }

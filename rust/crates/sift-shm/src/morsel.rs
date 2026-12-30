@@ -54,13 +54,15 @@ pub fn atomic_raise_u64(atom: &AtomicU64, candidate: u64) -> u64 {
 #[inline]
 pub fn drain_lane_atomic(cursor: &AtomicU32, end: u32) -> u32 {
     let mut cur = cursor.load(Ordering::Acquire);
-    while cur < end {
+    loop {
+        if cur >= end {
+            return 0;
+        }
         match cursor.compare_exchange_weak(cur, end, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => return end - cur,
             Err(actual) => cur = actual,
         }
     }
-    0
 }
 
 /// Monotonic atomic Top-N threshold (`SiftAtomicBound`), isolated on its own
@@ -299,7 +301,10 @@ impl MorselQueue {
     fn lane_claim(&self, lane: &MorselLane, sharers: u32) -> Option<Morsel> {
         let end = lane.end.load(Ordering::Acquire);
         let mut cur = lane.cursor.load(Ordering::Acquire);
-        while cur < end {
+        loop {
+            if cur >= end {
+                break;
+            }
             let part = self.part_of(cur);
             let part_end = self.part_start[part as usize + 1];
             let run = morsel_run(end - cur, sharers).min(part_end - cur);

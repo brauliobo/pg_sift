@@ -195,11 +195,11 @@ pub fn run_from_covers_uncond<H: CteBodyHost>(h: &H, n: PgPtr, uncond_rtis: PgPt
         return h.bms_member(uncond_rtis, ji.rti);
     }
     if ji.kind == PG_NODE_FROM_EXPR {
-        let len = h.list_len(ji.a);
-        if len == 0 {
-            return false;
-        }
-        return (0..len).all(|i| run_from_covers_uncond(h, h.list_nth(ji.a, i), uncond_rtis));
+        let items = h.list_items(ji.a);
+        return !items.is_empty()
+            && items
+                .into_iter()
+                .all(|e| run_from_covers_uncond(h, e, uncond_rtis));
     }
     if ji.kind == PG_NODE_JOIN_EXPR {
         return match ji.jtype {

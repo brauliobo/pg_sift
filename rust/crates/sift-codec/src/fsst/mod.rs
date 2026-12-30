@@ -197,11 +197,12 @@ impl FsstTable {
         };
         let mut sample: Vec<&[u8]> = Vec::new();
         let mut sample_bytes = 0u64;
-        let mut i = 0usize;
-        while i < strings.len() && sample_bytes < (2 * FSST_SAMPLE_BYTES) as u64 {
-            sample.push(strings[i]);
-            sample_bytes += strings[i].len() as u64;
-            i += stride;
+        for &s in strings.iter().step_by(stride) {
+            if sample_bytes >= (2 * FSST_SAMPLE_BYTES) as u64 {
+                break;
+            }
+            sample.push(s);
+            sample_bytes += s.len() as u64;
         }
 
         let mut t = Self::default();
@@ -226,16 +227,15 @@ impl FsstTable {
     pub fn encode(&self, s: &[u8], out: &mut Vec<u8>) -> usize {
         let start = out.len();
         out.reserve(s.len());
-        let mut i = 0usize;
-        let n = s.len();
-        while i < n {
-            let w = load_le_bytes(&s[i..]);
-            let code = self.longest(w, n - i);
+        let mut rest = s;
+        while let Some(&b0) = rest.first() {
+            let w = load_le_bytes(rest);
+            let code = self.longest(w, rest.len());
             out.push(code);
             if code == FSST_ESCAPE {
-                out.push(s[i]);
+                out.push(b0);
             }
-            i += usize::from(self.len[usize::from(code)]);
+            rest = &rest[usize::from(self.len[usize::from(code)])..];
         }
         out.len() - start
     }
@@ -274,16 +274,14 @@ impl FsstTable {
     /// Decodes a single FSST-encoded string into `out` (`sift_fsst_decode`).
     pub fn decode(&self, input: &[u8], out: &mut Vec<u8>) -> Result<usize, SiftError> {
         let start = out.len();
-        let mut i = 0usize;
-        let len = input.len();
-        while i < len {
-            let code = input[i];
+        let mut rest = input;
+        while let Some((&code, tail)) = rest.split_first() {
             if code == FSST_ESCAPE {
-                if i + 1 >= len {
+                let Some((&lit, after)) = tail.split_first() else {
                     return Err(corrupt("FSST stream truncated inside escape"));
-                }
-                out.push(input[i + 1]);
-                i += 2;
+                };
+                out.push(lit);
+                rest = after;
             } else {
                 let ci = usize::from(code);
                 if ci >= self.nsym {
@@ -291,7 +289,7 @@ impl FsstTable {
                 }
                 let l = usize::from(self.len[ci]);
                 out.extend_from_slice(&self.sym[ci][..l]);
-                i += 1;
+                rest = tail;
             }
         }
         Ok(out.len() - start)
@@ -421,19 +419,18 @@ impl Counts {
 fn code_sample(t: &FsstTable, sample: &[&[u8]], mut cn: Option<&mut Counts>) -> u64 {
     let mut coded = 0u64;
     for &s in sample {
-        let n = s.len();
-        let mut i = 0usize;
+        let mut rest = s;
         let mut prev = IDS;
-        while i < n {
-            let w = load_le_bytes(&s[i..]);
-            let code = t.longest(w, n - i);
+        while let Some(&b0) = rest.first() {
+            let w = load_le_bytes(rest);
+            let code = t.longest(w, rest.len());
             let id = if code == FSST_ESCAPE {
-                LITERAL + usize::from(s[i])
+                LITERAL + usize::from(b0)
             } else {
                 usize::from(code)
             };
             coded += 1 + u64::from(code == FSST_ESCAPE);
-            i += usize::from(t.len[usize::from(code)]);
+            rest = &rest[usize::from(t.len[usize::from(code)])..];
             if let Some(counts) = cn.as_deref_mut() {
                 counts.single[id] += 1;
                 if prev != IDS

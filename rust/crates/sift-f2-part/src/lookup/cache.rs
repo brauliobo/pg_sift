@@ -546,7 +546,10 @@ pub fn collect_ref_prefetch_fks(
     let mut fks = Vec::new();
     let mut pos = 0usize;
     let mut prev_fk = 0i64;
-    while pos < refs_data.len() {
+    loop {
+        if pos >= refs_data.len() {
+            break;
+        }
         let (fk, o0_null) = if pooled {
             let zz = crate::rdep::varint_get(refs_data, &mut pos)?;
             let delta = ((zz >> 1) ^ (0u64.wrapping_sub(zz & 1))) as i64;

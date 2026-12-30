@@ -39,10 +39,9 @@ fn scalar_agg_arm_ok<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     let f = h.read_from(qi.jointree)?;
-    if h.list_len(f[0])? != 1 {
+    let Some(r0) = h.list_single(f[0])? else {
         return Ok(false);
-    }
-    let r0 = h.list_nth(f[0], 0)?;
+    };
     if h.tag(r0)? != PT_TAG_RTREF || h.read_rtref(r0)?[0] != 1 {
         return Ok(false);
     }
@@ -366,10 +365,11 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     let mut col_is_const = vec![false; ncols];
     let mut inner_aggs = Vec::new();
     let mut has_agg = false;
+    let col_types = h.list_oids(so1[3])?;
+    let col_mods = h.list_ints(so2[0])?;
+    let col_colls = h.list_oids(so2[1])?;
     for c in 0..ncols {
-        let wt = h.list_nth_oid(so1[3], c)?;
-        let wm = h.list_nth_int(so2[0], c)?;
-        let wc = h.list_nth_oid(so2[1], c)?;
+        let (wt, wm, wc) = (col_types[c], col_mods[c], col_colls[c]);
         let e0 = h.tle_info(arm_tles[0][c])?.expr;
         if !expr_matches_col(h, e0, wt, wm, wc)? {
             return Ok(0);
@@ -459,9 +459,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
         }
         let c = col as usize;
         let new_expr = if col_is_const[c] {
-            let wt = h.list_nth_oid(so1[3], c)?;
-            let wm = h.list_nth_int(so2[0], c)?;
-            let wc = h.list_nth_oid(so2[1], c)?;
+            let (wt, wm, wc) = (col_types[c], col_mods[c], col_colls[c]);
             h.build_var(
                 1u64 | ((val_att[c] as u64) << 32),
                 wt | (u64::from(wm as u32) << 32),

@@ -60,13 +60,12 @@ fn case_test<H: ScopeHost>(
         return Ok(None);
     }
     let op = h.snode(n, SN_OPEXPR)?;
-    let args = op[0];
-    if h.slist_len(args)? != 2 {
+    let Some((l0, r0)) = h.slist_pair(op[0])? else {
         return Ok(None);
-    }
+    };
     let mut opno = op[1] as u32;
-    let (_, mut l) = h.strip_relabel(h.slist_nth(args, 0)?)?;
-    let (_, mut r) = h.strip_relabel(h.slist_nth(args, 1)?)?;
+    let (_, mut l) = h.strip_relabel(l0)?;
+    let (_, mut r) = h.strip_relabel(r0)?;
     if h.ext2(PE_TIME_VAR, p, l)? == 0 {
         core::mem::swap(&mut l, &mut r);
         opno = h.sexpr_u64(SE_COMMUTATOR, u64::from(opno), 0)? as u32;
@@ -110,15 +109,20 @@ fn case_arm_span<H: ScopeHost>(
     } else {
         0
     };
-    let count = if is_and { h.slist_len(conj)? } else { 1 };
-    if count <= 0 {
+    let items = if is_and {
+        h.slist_items(conj)?
+    } else {
+        let mut one = sift_host::StackVec::new();
+        one.push(n);
+        one
+    };
+    if items.is_empty() {
         return Ok((SpanNorm::Invalid, TimeSpan::default()));
     }
     let mut raw = TimeSpan::default();
     let mut ttype = *time_type_io;
     let mut cmp_checked = false;
-    for i in 0..count {
-        let q = if is_and { h.slist_nth(conj, i)? } else { n };
+    for q in items {
         let Some((strat, c)) = case_test(h, p, q, &mut ttype)? else {
             return Ok((SpanNorm::Invalid, TimeSpan::default()));
         };
@@ -280,8 +284,10 @@ pub(crate) fn unwrap_case_expr<H: ScopeHost>(
     }
     if tag == ST_FUNCEXPR {
         let fe = h.snode(n, SN_FUNCEXPR)?;
-        if h.slist_len(fe[0])? == 1 && fe[1] as u32 == F_DATE_TIMESTAMP {
-            let (t2, n2) = h.strip_relabel(h.slist_nth(fe[0], 0)?)?;
+        if fe[1] as u32 == F_DATE_TIMESTAMP
+            && let Some(a0) = h.slist_single(fe[0])?
+        {
+            let (t2, n2) = h.strip_relabel(a0)?;
             tag = t2;
             n = n2;
         }
@@ -326,8 +332,10 @@ pub(crate) fn unwrap_case_expr<H: ScopeHost>(
     let (mut atag, mut arg) = h.strip_relabel(arg_raw)?;
     if arg != 0 && atag == ST_FUNCEXPR {
         let fe = h.snode(arg, SN_FUNCEXPR)?;
-        if h.slist_len(fe[0])? == 1 && fe[1] as u32 == F_TIMESTAMP_DATE {
-            let (t2, a2) = h.strip_relabel(h.slist_nth(fe[0], 0)?)?;
+        if fe[1] as u32 == F_TIMESTAMP_DATE
+            && let Some(a0) = h.slist_single(fe[0])?
+        {
+            let (t2, a2) = h.strip_relabel(a0)?;
             atag = t2;
             arg = a2;
         }
@@ -520,12 +528,9 @@ pub fn run_period_case_label<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<bool
 
 /// Matches `sift_agg_scope_period_same_labels`.
 pub fn run_period_same_labels<H: ScopeHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
-    let la = h.slist_len(a)?;
-    let lb = h.slist_len(b)?;
-    let n = la.min(lb);
-    for i in 0..n {
-        let ca = h.slist_nth(a, i)?;
-        let cb = h.slist_nth(b, i)?;
+    let items_a = h.slist_items(a)?;
+    let items_b = h.slist_items(b)?;
+    for (&ca, &cb) in items_a.iter().zip(&items_b) {
         let ia = h.sconst(ca)?;
         let ib = h.sconst(cb)?;
         if ia[0] != ib[0] || ia[1] != ib[1] {

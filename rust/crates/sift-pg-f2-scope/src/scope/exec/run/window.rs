@@ -125,23 +125,10 @@ pub unsafe fn scope_key_list(
                 kr_nulls: gnulls,
             }));
         }
-        let cap = named.len().min(got.len());
-        let mut out_keys = vec![0i64; cap];
-        let mut gidx = if ng > 0 {
-            vec![0usize; cap]
-        } else {
-            Vec::new()
-        };
-        let n = intersect_sorted_keys(
-            &named,
-            &got,
-            &mut out_keys,
-            if ng > 0 { Some(&mut gidx) } else { None },
-        );
-        out_keys.truncate(n);
+        let (out_keys, gidx) = intersect_sorted_keys(&named, &got, ng > 0);
         if ng > 0 {
-            gvals = gidx[..n].iter().map(|&i| gvals[i]).collect();
-            gnulls = gidx[..n].iter().map(|&i| gnulls[i]).collect();
+            gvals = gidx.iter().map(|&i| gvals[i]).collect();
+            gnulls = gidx.iter().map(|&i| gnulls[i]).collect();
         }
         Ok(Some(ScopeKeyListOut {
             keys: out_keys,

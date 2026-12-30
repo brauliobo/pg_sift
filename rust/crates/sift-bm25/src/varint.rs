@@ -13,16 +13,15 @@ const K3: u64 = 0x27D4_EB2F_1656_67C5;
 #[inline]
 pub(crate) fn get_varint_upto(src: &[u8], maxshift: u32) -> Option<(u64, usize)> {
     let mut x = 0u64;
-    let mut s = 0u32;
-    let mut i = 0usize;
-    while i < src.len() && s < maxshift {
-        let b = src[i];
-        x |= u64::from(b & 0x7F) << s;
-        i += 1;
-        if (b & 0x80) == 0 {
-            return Some((x, i));
+    for (i, &b) in src.iter().enumerate() {
+        let s = (i as u32) * 7;
+        if s >= maxshift {
+            break;
         }
-        s += 7;
+        x |= u64::from(b & 0x7F) << s;
+        if (b & 0x80) == 0 {
+            return Some((x, i + 1));
+        }
     }
     None
 }

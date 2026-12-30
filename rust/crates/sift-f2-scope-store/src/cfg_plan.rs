@@ -122,19 +122,23 @@ pub fn parse_measure_token(bytes: &[u8], start: usize) -> Option<ParsedMeasureTo
     if start >= bytes.len() {
         return None;
     }
-    let mut end = start;
-    while end < bytes.len() && bytes[end] != b',' && bytes[end] != b':' {
-        end += 1;
-    }
-    let mut beg = start;
-    while beg < end && bytes[beg].is_ascii_whitespace() {
-        beg += 1;
-    }
+    let mut end = start
+        + bytes[start..]
+            .iter()
+            .take_while(|&&b| b != b',' && b != b':')
+            .count();
+    let beg = start
+        + bytes[start..end]
+            .iter()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
     let mut pos = end;
     let has_bins = pos < bytes.len() && bytes[pos] == b':';
-    while beg < end && bytes[end - 1].is_ascii_whitespace() {
-        end -= 1;
-    }
+    end -= bytes[beg..end]
+        .iter()
+        .rev()
+        .take_while(|b| b.is_ascii_whitespace())
+        .count();
     if beg == end {
         return None;
     }
@@ -142,9 +146,10 @@ pub fn parse_measure_token(bytes: &[u8], start: usize) -> Option<ParsedMeasureTo
     if has_bins {
         pos += 1;
         let vals = parse_cuts(bytes, &mut pos).ok()?;
-        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-            pos += 1;
-        }
+        pos += bytes[pos..]
+            .iter()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
         cut = vals;
     }
     if pos < bytes.len() {
@@ -176,7 +181,7 @@ pub fn validate_measures_option(val: Option<&[u8]>, max_meas: usize) -> bool {
     }
     let mut pos = 0usize;
     let mut count = 0usize;
-    while pos < bytes.len() {
+    while pos != bytes.len() {
         let Some(tok) = parse_measure_token(bytes, pos) else {
             return false;
         };

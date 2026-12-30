@@ -504,10 +504,10 @@ pub fn keys_rows<H: LateralKeysHost>(
     rels: PgPtr,
     cols: PgPtr,
 ) -> Result<f64, H::Err> {
-    let fact = h.list_nth(rels, 0)?;
+    let rel_items = h.list_items(rels)?;
+    let fact = rel_items[0];
     let mut rows = h.fact_filtered_rows(root, fact)?;
-    for i in 1..h.list_len(rels)? {
-        let rel = h.list_nth(rels, i)?;
+    for &rel in &rel_items[1..] {
         let rs = h.rel_snap(rel)?;
         if rs.has_lateral || rs.rtekind == RTEK_FUNCTION {
             rows *= rs.rows.max(1.0);
@@ -747,9 +747,7 @@ pub fn keys_query<H: LateralKeysHost>(
         .root_rel_array_size(root)?
         .max(h.root_rtable_len(root)? + 1);
     let mut map = vec![0u32; sz.max(1)];
-    let n = h.list_len(rels)?;
-    for i in 0..n {
-        let rel = h.list_nth(rels, i)?;
+    for (i, rel) in h.list_items(rels)?.into_iter().enumerate() {
         let rs = h.rel_snap(rel)?;
         if (rs.relid as usize) < map.len() {
             map[rs.relid as usize] = (i + 1) as u32;

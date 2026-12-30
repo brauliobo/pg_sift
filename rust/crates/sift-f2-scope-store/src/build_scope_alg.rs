@@ -70,17 +70,11 @@ pub fn sum_part_runs_rows(
         (slots[i].part_gen, slots[i].phys_first)
     });
     let mut total = 0u64;
-    let mut i = 0usize;
-    while i < ord.len() {
-        let pgen = slots[ord[i]].part_gen;
-        let mut j = i + 1;
-        while j < ord.len() && slots[ord[j]].part_gen == pgen {
-            j += 1;
-        }
-        let (ngranules, whole_rows) = part_shape(slots[ord[i]].slot_idx);
+    for grp in ord.chunk_by(|&a, &b| slots[a].part_gen == slots[b].part_gen) {
+        let (ngranules, whole_rows) = part_shape(slots[grp[0]].slot_idx);
         let mut end = 0u32;
         let mut whole = true;
-        for &idx in &ord[i..j] {
+        for &idx in grp {
             let s = slots[idx];
             whole &= s.phys_first <= end;
             end = end.max(s.phys_first.saturating_add(s.ng));
@@ -89,7 +83,7 @@ pub fn sum_part_runs_rows(
             total += whole_rows;
         } else {
             let mut covered_end = 0u32;
-            for &idx in &ord[i..j] {
+            for &idx in grp {
                 let s = slots[idx];
                 let start = s.phys_first.max(covered_end);
                 let stop = s.phys_first.saturating_add(s.ng);
@@ -99,7 +93,6 @@ pub fn sum_part_runs_rows(
                 covered_end = covered_end.max(stop);
             }
         }
-        i = j;
     }
     total
 }

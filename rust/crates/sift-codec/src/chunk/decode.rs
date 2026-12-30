@@ -612,7 +612,7 @@ pub(super) fn cc_node_range(nd: &CcNode<'_>, s: u32, dst: &mut [i64]) -> Result<
             let chk = nd.chk_slice()?;
             let mut i = 0u32;
             let mut run = [0i64; 1024];
-            while i < len {
+            while i != len {
                 let b = (s + i) / 1024;
                 let lo = (s + i) % 1024;
                 let blk_len = 1024u32.min(nd.n - b * 1024);
@@ -632,7 +632,7 @@ pub(super) fn cc_node_range(nd: &CcNode<'_>, s: u32, dst: &mut [i64]) -> Result<
         CcTag::DeltaByte => {
             let mut i = 0u32;
             let mut run = [0i64; 1024];
-            while i < len {
+            while i != len {
                 let b = (s + i) / CC_DBYTE_BLOCK;
                 let lo = (s + i) % CC_DBYTE_BLOCK;
                 let blk_len = CC_DBYTE_BLOCK.min(nd.n - b * CC_DBYTE_BLOCK);
@@ -682,12 +682,11 @@ pub(super) fn cc_node_range(nd: &CcNode<'_>, s: u32, dst: &mut [i64]) -> Result<
         CcTag::Dict => {
             let dict = &nd.dict;
             let mut codes = [0i64; 64];
-            let mut off = 0usize;
-            let total = dst.len();
-            while off < total {
-                let w = 64.min(total - off);
+            for (chunk_idx, dst_chunk) in dst.chunks_mut(64).enumerate() {
+                let off = chunk_idx * 64;
+                let w = dst_chunk.len();
                 cc_node_range(nd.child_b()?, s + off as u32, &mut codes[..w])?;
-                for (d, &c) in dst[off..off + w].iter_mut().zip(codes[..w].iter()) {
+                for (d, &c) in dst_chunk.iter_mut().zip(codes[..w].iter()) {
                     let Ok(idx) = usize::try_from(c) else {
                         return Err(corrupt("dictionary code out of range"));
                     };
@@ -696,7 +695,6 @@ pub(super) fn cc_node_range(nd: &CcNode<'_>, s: u32, dst: &mut [i64]) -> Result<
                     };
                     *d = val;
                 }
-                off += w;
             }
             Ok(())
         }
@@ -713,10 +711,12 @@ pub(super) fn cc_node_range(nd: &CcNode<'_>, s: u32, dst: &mut [i64]) -> Result<
                 alp_keys_f4(dst, &u, nd.dmin, usize::from(nd.e));
             }
             let ekeys = nd.ekeys_slice()?;
-            let mut lo = nd.pos.partition_point(|&p| p < s);
-            while lo < nd.pos.len() && nd.pos[lo] < s + len {
-                dst[(nd.pos[lo] - s) as usize] = read_i64_le(ekeys, lo * 8)?;
-                lo += 1;
+            let lo = nd.pos.partition_point(|&p| p < s);
+            for (idx, &p) in nd.pos.iter().enumerate().skip(lo) {
+                if p >= s + len {
+                    break;
+                }
+                dst[(p - s) as usize] = read_i64_le(ekeys, idx * 8)?;
             }
             Ok(())
         }
@@ -756,19 +756,14 @@ fn gather_delta_blocks(
     let m = idx.len();
     let mut run = [0i64; 1024];
     let mut k = 0usize;
-    while k < m {
-        let b = idx[k] >> 10;
-        let mut e = k;
-        let mut upto = 0u32;
-        while e < m && (idx[e] >> 10) == b {
-            upto = upto.max((idx[e] & 1023) + 1);
-            e += 1;
-        }
+    for grp in idx[..m].chunk_by(|a, b| (a >> 10) == (b >> 10)) {
+        let b = grp[0] >> 10;
+        let upto = grp.iter().map(|&r| (r & 1023) + 1).max().unwrap_or(0);
         decode_blk(b, &mut run[..upto as usize])?;
-        for (d, &row) in dst[k..e].iter_mut().zip(idx[k..e].iter()) {
+        for (d, &row) in dst[k..k + grp.len()].iter_mut().zip(grp) {
             *d = run[(row & 1023) as usize];
         }
-        k = e;
+        k += grp.len();
     }
     Ok(())
 }

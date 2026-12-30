@@ -238,15 +238,14 @@ impl TierPolicySession {
         mut used_in_xact: impl FnMut(u64) -> bool,
     ) -> (Option<usize>, Vec<usize>) {
         let mut to_close = Vec::new();
-        let mut i = 0;
-        while i < self.entries.len() {
-            if self.entries[i].retired && !used_in_xact(self.entries[i].used) {
-                let removed = self.entries.remove(i);
-                to_close.push(removed.handle);
+        self.entries.retain(|e| {
+            if e.retired && !used_in_xact(e.used) {
+                to_close.push(e.handle);
+                false
             } else {
-                i += 1;
+                true
             }
-        }
+        });
         if let Some(pos) = self
             .entries
             .iter()

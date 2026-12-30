@@ -168,19 +168,15 @@ pub fn wbuf_fit_piece(
     let mut tb = 0usize;
     let mut pb = 0u32;
     let mut empty = false;
-    while n < terms.len() {
-        let ntb = tb + usize::from(terms[n].term_len);
-        let pl = if store_pos {
-            terms[n].inline_pos_len()
-        } else {
-            0
-        };
+    for (idx, term) in terms.iter().enumerate() {
+        let ntb = tb + usize::from(term.term_len);
+        let pl = if store_pos { term.inline_pos_len() } else { 0 };
         let npb = pb + u32::from(pl);
         let nempty = empty || (store_pos && pl == 0);
         let need = if store_pos {
-            wbuf_rec_size_pos(n + 1, ntb, nfields, npb as usize, nempty)
+            wbuf_rec_size_pos(idx + 1, ntb, nfields, npb as usize, nempty)
         } else {
-            wbuf_rec_size(n + 1, ntb, nfields)
+            wbuf_rec_size(idx + 1, ntb, nfields)
         };
         if need > room || (store_pos && npb > u32::from(WBUF_POS_LEN_MASK)) {
             break;
@@ -188,7 +184,7 @@ pub fn wbuf_fit_piece(
         tb = ntb;
         pb = npb;
         empty = nempty;
-        n += 1;
+        n = idx + 1;
     }
     WbufFit {
         count: n as i32,

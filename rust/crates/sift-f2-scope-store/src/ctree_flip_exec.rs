@@ -902,10 +902,10 @@ pub fn select_p1_dim_candidates(
                 {
                     continue;
                 }
-                let mut pos = 0usize;
-                while pos < top.len() && !flag_better(s, *f, &top[pos].0, top[pos].1) {
-                    pos += 1;
-                }
+                let pos = top
+                    .iter()
+                    .take_while(|t| !flag_better(s, *f, &t.0, t.1))
+                    .count();
                 if pos >= 3 {
                     continue;
                 }

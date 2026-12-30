@@ -86,10 +86,8 @@ impl RelSet {
     pub(crate) fn is_subset(&self, other: &Self) -> bool {
         let mut j = 0usize;
         for &x in &self.0 {
-            while j < other.0.len() && other.0[j] < x {
-                j += 1;
-            }
-            if j >= other.0.len() || other.0[j] != x {
+            j += other.0[j..].iter().take_while(|&&y| y < x).count();
+            if other.0.get(j) != Some(&x) {
                 return false;
             }
             j += 1;
@@ -98,12 +96,12 @@ impl RelSet {
     }
 
     pub fn overlaps(&self, other: &Self) -> bool {
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < self.0.len() && j < other.0.len() {
-            match self.0[i].cmp(&other.0[j]) {
+        let (mut ra, mut rb) = (self.0.as_slice(), other.0.as_slice());
+        while let (Some(&a), Some(&b)) = (ra.first(), rb.first()) {
+            match a.cmp(&b) {
                 core::cmp::Ordering::Equal => return true,
-                core::cmp::Ordering::Less => i += 1,
-                core::cmp::Ordering::Greater => j += 1,
+                core::cmp::Ordering::Less => ra = &ra[1..],
+                core::cmp::Ordering::Greater => rb = &rb[1..],
             }
         }
         false
@@ -122,16 +120,16 @@ impl RelSet {
 
     pub fn intersect(&self, other: &Self) -> Self {
         let mut out = sift_host::StackVec::new();
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < self.0.len() && j < other.0.len() {
-            match self.0[i].cmp(&other.0[j]) {
+        let (mut ra, mut rb) = (self.0.as_slice(), other.0.as_slice());
+        while let (Some(&a), Some(&b)) = (ra.first(), rb.first()) {
+            match a.cmp(&b) {
                 core::cmp::Ordering::Equal => {
-                    out.push(self.0[i]);
-                    i += 1;
-                    j += 1;
+                    out.push(a);
+                    ra = &ra[1..];
+                    rb = &rb[1..];
                 }
-                core::cmp::Ordering::Less => i += 1,
-                core::cmp::Ordering::Greater => j += 1,
+                core::cmp::Ordering::Less => ra = &ra[1..],
+                core::cmp::Ordering::Greater => rb = &rb[1..],
             }
         }
         Self(out)
@@ -141,9 +139,7 @@ impl RelSet {
         let mut out = sift_host::StackVec::with_capacity(self.0.len());
         let mut j = 0usize;
         for &x in &self.0 {
-            while j < other.0.len() && other.0[j] < x {
-                j += 1;
-            }
+            j += other.0[j..].iter().take_while(|&&y| y < x).count();
             if other.0.get(j) != Some(&x) {
                 out.push(x);
             }

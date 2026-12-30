@@ -93,7 +93,10 @@ fn emit_runs(nd: &CcNode<'_>, rb: &[u64], bits: &mut [u64]) {
             continue;
         }
         let mut pos = 0usize;
-        while pos < cnt {
+        loop {
+            if pos >= cnt {
+                break;
+            }
             let shifted = word >> pos;
             if open {
                 let ones = shifted.trailing_ones() as usize;
@@ -673,15 +676,13 @@ pub(super) fn nd_member(
         }
         CcTag::ForBit | CcTag::ForByte => {
             let mut keys = [0i64; 64];
-            let mut base = 0u32;
-            while base < nd.n {
+            for base in (0..nd.n).step_by(64) {
                 let w = (base / 64) as usize;
                 let cnt = 64u32.min(nd.n - base) as usize;
                 if let Some(l) = live
                     && l[w] == 0
                 {
                     bits[w] = 0;
-                    base += 64;
                     continue;
                 }
                 cc_node_range(nd, base, &mut keys[..cnt])?;
@@ -692,7 +693,6 @@ pub(super) fn nd_member(
                     }
                 }
                 bits[w] = out;
-                base += 64;
             }
             Ok(())
         }

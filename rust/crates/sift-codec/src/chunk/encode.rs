@@ -403,9 +403,7 @@ fn distinct_sorted(v: &[i64], st: &CcStats, limit: usize) -> Option<(Vec<i64>, V
         let mut s_tab = [0i64; 128];
         let mut s_used = [false; 128];
         let mut s_cnt = 0usize;
-        let mut i = 0usize;
-        while i < n {
-            let val = v[i];
+        for &val in v[..n].iter().step_by(step) {
             let mut k = ((fib64(val as u64) >> 32) as usize) & 127;
             while s_used[k] && s_tab[k] != val {
                 k = (k + 1) & 127;
@@ -415,7 +413,6 @@ fn distinct_sorted(v: &[i64], st: &CcStats, limit: usize) -> Option<(Vec<i64>, V
                 s_tab[k] = val;
                 s_cnt += 1;
             }
-            i += step;
         }
         if s_cnt >= 48 {
             cap = (limit * 2 + 2).next_power_of_two();

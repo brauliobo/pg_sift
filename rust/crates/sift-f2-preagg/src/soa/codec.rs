@@ -432,10 +432,9 @@ pub(crate) fn get_bitmap_counted(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) 
         return Some(np);
     }
     let n_vec = n & !63usize;
-    let mut done = 0usize;
     let mut np = 0usize;
     let mut words = [0u64; 64];
-    while done < n_vec {
+    for done in (0..n_vec).step_by(4096) {
         let chunk = (n_vec - done).min(4096);
         let nwords = chunk >> 6;
         for (w, slot) in words[..nwords].iter_mut().enumerate() {
@@ -443,9 +442,8 @@ pub(crate) fn get_bitmap_counted(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) 
         }
         bits_to_flags(&words[..nwords], chunk, &mut flags[done..done + chunk]);
         np += bits_count(&words[..nwords]) as usize;
-        done += chunk;
     }
-    for i in done..n {
+    for i in n_vec..n {
         let f = (src[i >> 3] >> (i & 7)) & 1;
         flags[i] = f;
         np += usize::from(f);

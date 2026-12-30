@@ -171,12 +171,11 @@ pub fn eval_affine_64(
             ovf |= o;
             i = 1;
         }
-        while i < facs.len() {
-            let (xv, o1) = factor_value_i64(&facs[i], r);
+        for fac in &facs[i..] {
+            let (xv, o1) = factor_value_i64(fac, r);
             let (prod, o2) = v.overflowing_mul(xv);
             v = prod;
             ovf |= o1 | o2;
-            i += 1;
         }
         out[r] = v;
     }
@@ -205,12 +204,11 @@ pub fn eval_affine_128(
             i = 1;
             factor_value_i128(&facs[0], r)
         };
-        while i < facs.len() {
-            let x = factor_value_i128(&facs[i], r);
+        for fac in &facs[i..] {
+            let x = factor_value_i128(fac, r);
             let (prod, o) = v.overflowing_mul(x);
             v = prod;
             ovf |= o;
-            i += 1;
         }
         put(r, v as u64, (v >> 64) as i64);
     }
@@ -238,13 +236,12 @@ pub fn eval_affine_256(
             i = 1;
             i128_to_mag(factor_value_i128(&facs[0], r))
         };
-        while i < facs.len() {
-            let x = factor_value_i128(&facs[i], r);
+        for fac in &facs[i..] {
+            let x = factor_value_i128(fac, r);
             neg ^= x < 0;
             if !mag192_mul(&mut m, x.unsigned_abs()) {
                 return false;
             }
-            i += 1;
         }
         put(r, encode_i256(neg, m));
     }
@@ -258,18 +255,17 @@ pub struct DeriveVecBits<'a> {
     pub nan: Option<&'a [u64]>,
 }
 
-/// Combines validity and NaN masks across `used` vectors into `out_valid` and `out_nan`.
-/// Returns `(all_valid, has_nan)`.
+/// Combines validity and NaN masks across `used` vectors.
+/// Returns `(valid, nan, all_valid, has_nan)`.
 pub fn combine_derive_validity(
     used: &[DeriveVecBits<'_>],
     n: usize,
-    dst_valid: &mut [u64; VEC_WORDS],
-    out_nan: &mut [u64; VEC_WORDS],
-) -> (bool, bool) {
+) -> ([u64; VEC_WORDS], [u64; VEC_WORDS], bool, bool) {
     let words = n.div_ceil(64).min(VEC_WORDS);
     let mut known = [0u64; VEC_WORDS];
     let mut nan_any = [0u64; VEC_WORDS];
-    *dst_valid = [0u64; VEC_WORDS];
+    let mut dst_valid = [0u64; VEC_WORDS];
+    let mut nan_mask = [0u64; VEC_WORDS];
     for w in dst_valid.iter_mut().take(words) {
         *w = !0u64;
     }
@@ -296,10 +292,10 @@ pub fn combine_derive_validity(
 
     let mut has_nan = false;
     for w in 0..words {
-        out_nan[w] = nan_any[w] & known[w];
-        has_nan |= out_nan[w] != 0;
+        nan_mask[w] = nan_any[w] & known[w];
+        has_nan |= nan_mask[w] != 0;
     }
-    (all_valid, has_nan)
+    (dst_valid, nan_mask, all_valid, has_nan)
 }
 
 #[derive(Debug)]

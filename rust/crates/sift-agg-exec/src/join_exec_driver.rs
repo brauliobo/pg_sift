@@ -133,8 +133,7 @@ pub fn next_active_row(all_active: bool, mask: &[u64], nrows: u16, start: u16) -
     }
     let mut r = start as usize;
     let lim = nrows as usize;
-    while r < lim {
-        let w = r >> 6;
+    for w in (r >> 6)..lim.div_ceil(64) {
         let bit = r & 63;
         let word = mask.get(w).copied().unwrap_or(0) >> bit;
         if word != 0 {

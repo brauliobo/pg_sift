@@ -577,19 +577,17 @@ fn flush_partials<H: VmSweepHost>(
         }
     }
     if !fc.deferred {
-        let mut i = 0usize;
-        while i < partials.len() {
+        for grp in partials.chunk_by(|a, b| {
+            u64::from(a.vblock) / SIFT_VM_BLOCKS_PER_PAGE
+                == u64::from(b.vblock) / SIFT_VM_BLOCKS_PER_PAGE
+        }) {
             let base =
-                (u64::from(partials[i].vblock) / SIFT_VM_BLOCKS_PER_PAGE) * SIFT_VM_BLOCKS_PER_PAGE;
+                (u64::from(grp[0].vblock) / SIFT_VM_BLOCKS_PER_PAGE) * SIFT_VM_BLOCKS_PER_PAGE;
             let mut vis = [0u64; SIFT_VM_WORDS_PER_PAGE];
             let mut ufr = [0u64; SIFT_VM_WORDS_PER_PAGE];
             let mut hz = 0u32;
             let mut any = false;
-            while i < partials.len()
-                && u64::from(partials[i].vblock) < base + SIFT_VM_BLOCKS_PER_PAGE
-            {
-                let p = partials[i];
-                i += 1;
+            for &p in grp {
                 if !p.publish {
                     continue;
                 }
@@ -620,13 +618,15 @@ fn advance_span_cursor(
     while *pos < spans.len() && spans[*pos].1 < base {
         *pos += 1;
     }
-    let mut i = *pos;
-    while i < spans.len() && spans[i].0 <= last {
-        vm_words_mark(words, base, spans[i].0, spans[i].1);
-        if spans[i].1 <= last {
-            *pos = i + 1;
+    let start = *pos;
+    for (offset, &(lo, hi)) in spans[start..].iter().enumerate() {
+        if lo > last {
+            break;
         }
-        i += 1;
+        vm_words_mark(words, base, lo, hi);
+        if hi <= last {
+            *pos = start + offset + 1;
+        }
     }
 }
 
@@ -794,7 +794,10 @@ pub fn vm_orphan_prep<H: VmSweepHost>(
             plan.limit,
             0,
         );
-        while b < plan.limit && !ovf {
+        loop {
+            if b >= plan.limit || ovf {
+                break;
+            }
             host.vacuum_delay_point()?;
             win.position(b);
             let _ = sweep_vm_page(
@@ -917,7 +920,10 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(
             plan.limit,
             0,
         );
-        while b < plan.limit && !fc.deferred {
+        loop {
+            if b >= plan.limit || fc.deferred {
+                break;
+            }
             host.vacuum_delay_point()?;
             win.position(b);
             tot += sweep_vm_page(

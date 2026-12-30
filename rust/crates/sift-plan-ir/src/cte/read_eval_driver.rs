@@ -397,7 +397,8 @@ fn jointree_quals_and_single_rtr<H: CteReadEvalHost>(
     (
         true,
         jt.quals.is_some(),
-        host.list_len(jt.a) == 1 && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF,
+        host.list_single(jt.a)
+            .is_some_and(|a0| host.node_kind(a0) == PG_NODE_RANGE_TBL_REF),
     )
 }
 
@@ -407,8 +408,9 @@ fn body_single_rel_info<H: CteReadEvalHost>(
 ) -> (u32, bool, bool, bool, bool) {
     let qi = host.query_info(body);
     let (has_jt, jt_quals, jt_single_rtr) = jointree_quals_and_single_rtr(host, qi.jointree);
-    let single_rel = host.list_len(qi.rtable) == 1
-        && host.rte_info(host.list_nth(qi.rtable, 0)).kind == PG_RTE_RELATION;
+    let single_rel = host
+        .list_single(qi.rtable)
+        .is_some_and(|r0| host.rte_info(r0).kind == PG_RTE_RELATION);
     (qi.flags, has_jt, jt_quals, jt_single_rtr, single_rel)
 }
 
@@ -607,16 +609,11 @@ pub fn run_note_exact_reader<H: CteReadEvalHost>(
         && (qi.flags & PG_Q_HAS_GROUP_CLAUSE) != 0
         && host.list_len(stack) >= 2;
     if in_union_init {
-        let mut lvl = 1usize;
-        while lvl < host.list_len(stack) {
-            let uq = host.list_nth(stack, lvl);
+        for &uq in &host.list_items(stack)[1..] {
             let u_setops = host.query_info(uq).setops;
             if u_setops.is_some() && run_cte_union_all(host, u_setops)? {
                 owner_q = uq;
-                lvl += 1;
-            } else if query_is_passthrough_wrapper(host, uq) {
-                lvl += 1;
-            } else {
+            } else if !query_is_passthrough_wrapper(host, uq) {
                 break;
             }
         }

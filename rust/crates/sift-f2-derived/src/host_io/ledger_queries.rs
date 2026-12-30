@@ -30,11 +30,12 @@ pub fn lower_bound_io<R: DerivedRecReader>(
             return Ok(hint_pos);
         }
         if hint_gen < target_gen {
-            let mut p = hint_pos;
-            while p < n && rec_key_fields(&reader.get_raw(p)?).0 < target_gen {
-                p += 1;
+            for p in hint_pos..n {
+                if rec_key_fields(&reader.get_raw(p)?).0 >= target_gen {
+                    return Ok(p);
+                }
             }
-            return Ok(p);
+            return Ok(n);
         }
         hi = hint_pos.min(n);
     }
@@ -108,17 +109,16 @@ pub fn retirement_diff_io<C: DerivedRecReader, P: DerivedRecReader, S: RetireDif
     sink: &mut S,
 ) -> Result<(), SiftError> {
     let mut i = 0usize;
-    let mut j = 0usize;
     let mut next_rec = [0u8; 384];
     let mut have_next = false;
 
-    while j < prev_n {
+    for j in 0..prev_n {
         let old = prev.get_raw(j)?;
         let (old_sg, old_dg, _, _) = rec_key_fields(&old);
         let old_flags = u32::from_le_bytes(old[28..32].try_into().unwrap_or([0; 4]));
-        while i < cur_n {
+        for cur_i in i..cur_n {
             if !have_next {
-                next_rec = cur.get_raw(i)?;
+                next_rec = cur.get_raw(cur_i)?;
                 have_next = true;
             }
             if rec_cmp(link_mode, &next_rec, &old) >= 0 {
@@ -128,7 +128,7 @@ pub fn retirement_diff_io<C: DerivedRecReader, P: DerivedRecReader, S: RetireDif
             if ndg != 0 {
                 sink.put_live_gen(ndg)?;
             }
-            i += 1;
+            i = cur_i + 1;
             have_next = false;
         }
         if i < cur_n {
@@ -144,7 +144,6 @@ pub fn retirement_diff_io<C: DerivedRecReader, P: DerivedRecReader, S: RetireDif
                 }
                 i += 1;
                 have_next = false;
-                j += 1;
                 continue;
             }
         }
@@ -153,20 +152,18 @@ pub fn retirement_diff_io<C: DerivedRecReader, P: DerivedRecReader, S: RetireDif
             part_raw.copy_from_slice(&old[32..344]);
             sink.put_retired_part(old_dg, &part_raw)?;
         }
-        j += 1;
     }
-    while i < cur_n {
+    for cur_i in i..cur_n {
         let r = if have_next {
             have_next = false;
             next_rec
         } else {
-            cur.get_raw(i)?
+            cur.get_raw(cur_i)?
         };
         let (_, ndg, _, _) = rec_key_fields(&r);
         if ndg != 0 {
             sink.put_live_gen(ndg)?;
         }
-        i += 1;
     }
     Ok(())
 }
@@ -282,9 +279,8 @@ pub fn records_unsettled_carry_ok<R: DerivedRecReader>(
 ) -> Result<bool, SiftError> {
     const BAD_FLAGS: u32 = (1 << 5) | (1 << 4) | (1 << 12); // SRC_PATCHED | GRANULE_PAYLOAD | BATCH_CD
     const UNSETTLED_DV: u32 = 1 << 6;
-    let mut pos = start_pos;
     let mut any = false;
-    while pos < n {
+    for pos in start_pos..n {
         let r = DerivedRecord::decode(&reader.get_raw(pos)?)?;
         if r.link.src_gen != src_gen {
             break;
@@ -302,7 +298,6 @@ pub fn records_unsettled_carry_ok<R: DerivedRecReader>(
         if !by_granule {
             break;
         }
-        pos += 1;
     }
     Ok(any)
 }

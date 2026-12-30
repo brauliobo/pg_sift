@@ -276,7 +276,7 @@ fn diff_member_pair<S: PairMapSource>(
     let ea = x.end;
     let mut pb = y.first;
     let eb = y.end;
-    while pa < ea || pb < eb {
+    while pa != ea || pb != eb {
         let ka = if pa < ea { a.raw_key_at(pa)? } else { 0 };
         let kb = if pb < eb { b.raw_key_at(pb)? } else { 0 };
         let key = if pb >= eb || (pa < ea && ka <= kb) {
@@ -301,7 +301,7 @@ pub fn diff_pair_maps<S: PairMapSource>(a: &S, b: &S) -> Result<Vec<MemberKeyPai
     let mut i = 0u32;
     let mut j = 0u32;
     let mut out = Vec::new();
-    while i < na || j < nb {
+    while i != na || j != nb {
         if j == nb {
             diff_member_pair(a, i, b, None, &mut out)?;
             i += 1;

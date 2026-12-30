@@ -359,10 +359,11 @@ fn twoway_mismatch(fold: bool, x: &[u8], h: &[u8], mut i: usize) -> usize {
             .count();
         return i;
     }
-    while i < m && x[i] == ascii_lower(h[i]) {
-        i += 1;
-    }
-    i
+    i + x[i..m]
+        .iter()
+        .zip(&h[i..m])
+        .take_while(|&(&xb, &hb)| xb == ascii_lower(hb))
+        .count()
 }
 
 #[inline]
@@ -390,9 +391,10 @@ pub fn parse_like_shape(pat: &[u8], escape: Option<u8>) -> (LikeShape, Vec<u8>) 
     let mut lead = false;
     let mut trail = false;
 
-    while i < end && pat[i] == b'%' {
+    let lead_n = pat[i..end].iter().take_while(|&&b| b == b'%').count();
+    if lead_n > 0 {
         lead = true;
-        i += 1;
+        i += lead_n;
     }
     while end > i && pat[end - 1] == b'%' {
         if let Some(esc) = escape {
@@ -412,14 +414,17 @@ pub fn parse_like_shape(pat: &[u8], escape: Option<u8>) -> (LikeShape, Vec<u8>) 
     let mut best: Vec<u8> = Vec::new();
     let mut cur: Vec<u8> = Vec::new();
 
-    while i < end {
-        if Some(pat[i]) == escape {
-            if i + 1 == end {
+    let mut rest = &pat[i..end];
+    while let Some((&b, tail)) = rest.split_first() {
+        if Some(b) == escape {
+            let Some((&esc_ch, after)) = tail.split_first() else {
                 return (LikeShape::Other, Vec::new());
-            }
-            i += 1;
-            cur.push(pat[i]);
-        } else if pat[i] == b'%' || pat[i] == b'_' {
+            };
+            cur.push(esc_ch);
+            rest = after;
+            continue;
+        }
+        if b == b'%' || b == b'_' {
             other = true;
             if cur.len() > best.len() {
                 best.clear();
@@ -427,9 +432,9 @@ pub fn parse_like_shape(pat: &[u8], escape: Option<u8>) -> (LikeShape, Vec<u8>) 
             }
             cur.clear();
         } else {
-            cur.push(pat[i]);
+            cur.push(b);
         }
-        i += 1;
+        rest = tail;
     }
     if cur.len() > best.len() {
         best.clear();

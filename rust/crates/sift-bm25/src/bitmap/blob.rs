@@ -173,9 +173,12 @@ fn grp_scan(tids: &[SiftTid], start: usize, ctype: ContainerType) -> GrpInfo {
     let mut npages = 0u32;
     let mut maxoff = 0u32;
     let mut last_pg = u32::MAX;
-    while j < tids.len() && tid_gid(tids[j]) == gid {
-        let pg = tid_blk(tids[j]) & ((SIFT_GROUP_PAGES as u32) - 1);
-        let o = tid_off(tids[j]);
+    for &tid in &tids[start..] {
+        if tid_gid(tid) != gid {
+            break;
+        }
+        let pg = tid_blk(tid) & ((SIFT_GROUP_PAGES as u32) - 1);
+        let o = tid_off(tid);
         if pg != last_pg {
             npages += 1;
             last_pg = pg;
@@ -234,7 +237,7 @@ fn grouped_size(tids: &[SiftTid], ctype: ContainerType, poff64: bool) -> (usize,
     let mut s = if poff64 { 24 } else { 20 };
     let mut ng = 0u32;
     let mut i = 0;
-    while i < tids.len() {
+    while i != tids.len() {
         let g = grp_scan(tids, i, ctype);
         s += (if poff64 { 16 } else { 12 }) + grp_bytes(&g);
         ng += 1;
@@ -396,7 +399,7 @@ pub fn encode_blob(
             let payload_start = tables;
             let mut gi = 0usize;
             let mut i = 0usize;
-            while i < tids.len() {
+            while i != tids.len() {
                 let g = grp_scan(tids, i, opts.ctype);
                 let ctype_byte = if g.packed {
                     packed_type(g.w)
@@ -435,22 +438,18 @@ pub fn encode_blob(
                 let mut ub_arr = Vec::with_capacity(ng as usize);
                 let mut blk_arr = Vec::with_capacity(8 * (ng as usize));
                 let mut idx = 0usize;
-                while idx < tids.len() {
-                    let g0 = tid_gid(tids[idx]);
+                for grp in tids.chunk_by(|&a, &b| tid_gid(a) == tid_gid(b)) {
                     let mut m = 0u32;
                     let mut bm = [0u32; 16];
-                    let mut j = idx;
-                    while j < tids.len() && tid_gid(tids[j]) == g0 {
-                        let u = u32::from(ub.map_or(255, |u| u[j]));
-                        let b =
-                            ((tid_blk(tids[j]) & ((SIFT_GROUP_PAGES as u32) - 1)) / 16) as usize;
+                    for (off, &tid) in grp.iter().enumerate() {
+                        let u = u32::from(ub.map_or(255, |u| u[idx + off]));
+                        let b = ((tid_blk(tid) & ((SIFT_GROUP_PAGES as u32) - 1)) / 16) as usize;
                         if u > m {
                             m = u;
                         }
                         if u > bm[b] {
                             bm[b] = u;
                         }
-                        j += 1;
                     }
                     ub_arr.push(m as u8);
                     for pair in bm.chunks_exact(2) {
@@ -462,7 +461,7 @@ pub fn encode_blob(
                             .map_or(0, |_| (15 * pair[1]).div_ceil(m));
                         blk_arr.push((q0 as u8) | ((q1 as u8) << 4));
                     }
-                    idx = j;
+                    idx += grp.len();
                 }
                 out.extend_from_slice(&ub_arr);
                 out.extend_from_slice(&blk_arr);

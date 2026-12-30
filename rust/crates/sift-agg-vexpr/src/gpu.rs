@@ -280,21 +280,12 @@ pub fn partition_covered_rows(mut grans: Vec<CpuGranule>) -> (Vec<u64>, Vec<CpuG
     });
     let mut skip = Vec::new();
     let mut partial = Vec::new();
-    let mut i = 0;
-    while i < grans.len() {
-        let g = grans[i].gen_id;
-        let mut j = i;
-        let mut has_retry = false;
-        while j < grans.len() && grans[j].gen_id == g {
-            has_retry |= grans[j].mask_ptr != 0;
-            j += 1;
-        }
-        if has_retry {
-            partial.extend_from_slice(&grans[i..j]);
+    for grp in grans.chunk_by(|a, b| a.gen_id == b.gen_id) {
+        if grp.iter().any(|x| x.mask_ptr != 0) {
+            partial.extend_from_slice(grp);
         } else {
-            skip.push(g);
+            skip.push(grp[0].gen_id);
         }
-        i = j;
     }
     (skip, partial)
 }

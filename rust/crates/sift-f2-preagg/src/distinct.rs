@@ -524,11 +524,9 @@ pub(crate) fn retract_int_distinct(
     let mut t = 0usize;
     let mut sat_touched = false;
     for (v, mut m) in pairs {
-        let mut k = 0u32;
-        while t < taken.len() && taken[t] == v {
-            k += 1;
-            t += 1;
-        }
+        let k = taken[t..].iter().take_while(|&&tv| tv == v).count();
+        t += k;
+        let k = k as u32;
         if m == SIFT_PDIST_MULT_SAT && k > 0 {
             sat_touched = true;
             if k > 2 {

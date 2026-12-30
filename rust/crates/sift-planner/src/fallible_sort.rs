@@ -156,24 +156,21 @@ pub fn merge_sorted_slices<T: Copy>(
     dst: &mut [T],
     mut cmp: impl FnMut(&T, &T) -> i32,
 ) {
-    let mut i = 0usize;
-    let mut j = 0usize;
+    let (mut l, mut r) = (left, right);
     let mut k = 0usize;
-    while i < left.len() && j < right.len() {
-        if cmp(&left[i], &right[j]) <= 0 {
-            dst[k] = left[i];
-            i += 1;
+    while let (Some(&lv), Some(&rv)) = (l.first(), r.first()) {
+        if cmp(&lv, &rv) <= 0 {
+            dst[k] = lv;
+            l = &l[1..];
         } else {
-            dst[k] = right[j];
-            j += 1;
+            dst[k] = rv;
+            r = &r[1..];
         }
         k += 1;
     }
-    if i < left.len() {
-        let rem = left.len() - i;
-        dst[k..k + rem].copy_from_slice(&left[i..]);
-    } else if j < right.len() {
-        let rem = right.len() - j;
-        dst[k..k + rem].copy_from_slice(&right[j..]);
+    if !l.is_empty() {
+        dst[k..k + l.len()].copy_from_slice(l);
+    } else if !r.is_empty() {
+        dst[k..k + r.len()].copy_from_slice(r);
     }
 }

@@ -168,7 +168,10 @@ pub fn tighten_term_bounds<H: LiveBoundsHost>(
 ) -> Result<(), SiftError> {
     let mut i = 0usize;
     let mut wpos = 0u32;
-    while i < dirty.len() {
+    loop {
+        if i >= dirty.len() {
+            break;
+        }
         let d = dirty[i];
         let pg = host.peek_gid(d.sb)?;
         if pg == u32::MAX {

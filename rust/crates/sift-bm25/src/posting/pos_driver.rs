@@ -46,12 +46,9 @@ pub fn keyspool_add_all<H: KeySpoolHost>(
     maxoff: &mut u32,
 ) -> Result<(), SiftError> {
     let mut buf = [0u8; SIFT_LIST_BLOCK * 10];
-    let mut i = 0usize;
-    while i < keys.len() {
-        let k = (keys.len() - i).min(SIFT_LIST_BLOCK);
-        let bytes = keyspool_encode_into(&keys[i..i + k], last, maxoff, &mut buf);
+    for chunk in keys.chunks(SIFT_LIST_BLOCK) {
+        let bytes = keyspool_encode_into(chunk, last, maxoff, &mut buf);
         host.spool_write(&buf[..bytes])?;
-        i += k;
     }
     Ok(())
 }
@@ -162,11 +159,9 @@ pub fn keyspool_encode_list<H: KeySpoolHost>(
     }
     let mut r = KeySpoolReader::open(host, n)?;
     let mut blk = [0u64; SIFT_LIST_BLOCK];
-    let mut i = 0u64;
-    let mut b = 0u32;
-    while i < u64::from(n) {
+    for (b, i) in (0..u64::from(n)).step_by(SIFT_LIST_BLOCK).enumerate() {
         let k = ((u64::from(n) - i) as usize).min(SIFT_LIST_BLOCK);
-        if has_out_restarts && b > 0 && (b as usize).is_multiple_of(SIFT_LIST_RESTART_BLOCKS) {
+        if has_out_restarts && b > 0 && b.is_multiple_of(SIFT_LIST_RESTART_BLOCKS) {
             let mut tf_raw = [0u8; 8];
             if has_tf_restarts {
                 host.tf_restarts_read(&mut tf_raw)?;
@@ -191,8 +186,6 @@ pub fn keyspool_encode_list<H: KeySpoolHost>(
         } else {
             len += enc.block_len(&blk[..k]) as u64;
         }
-        i += SIFT_LIST_BLOCK as u64;
-        b += 1;
     }
     Ok(len)
 }

@@ -55,28 +55,31 @@ pub(crate) fn bitmap_count_and_select_ranks(
             load_le_u64_partial(&src[full * 8..]) & ((1u64 << rem_bits) - 1)
         };
         let word_end = ((w_idx + 1) << 6).min(n);
+        let in_word = sel[si..sel_len]
+            .iter()
+            .take_while(|&&s| (s as usize) < word_end)
+            .count();
         if w == 0 {
-            while si < sel_len && (sel[si] as usize) < word_end {
-                si += 1;
-            }
+            si += in_word;
             continue;
         }
-        if si >= sel_len || (sel[si] as usize) >= word_end {
+        if in_word == 0 {
             np += if w == u64::MAX { 64 } else { w.count_ones() };
             continue;
         }
         if w == u64::MAX {
-            while si < sel_len && (sel[si] as usize) < word_end {
-                dst_si.push(si as u32);
-                dst_p.push(np + ((sel[si] as u32) & 63));
-                si += 1;
+            for (off, &s) in sel[si..si + in_word].iter().enumerate() {
+                dst_si.push((si + off) as u32);
+                dst_p.push(np + (u32::from(s) & 63));
             }
+            si += in_word;
             np += 64;
             continue;
         }
         let (mut prev, mut rank, mut rem) = (0usize, np, w);
-        while si < sel_len && (sel[si] as usize) < word_end {
-            let local = (sel[si] as usize) & 63;
+        for (off, &s) in sel[si..si + in_word].iter().enumerate() {
+            let cur_si = si + off;
+            let local = (s as usize) & 63;
             let delta = local - prev;
             if delta == 1 {
                 rank += (rem & 1) as u32;
@@ -95,11 +98,11 @@ pub(crate) fn bitmap_count_and_select_ranks(
             }
             prev = local;
             if (rem & 1) != 0 {
-                dst_si.push(si as u32);
+                dst_si.push(cur_si as u32);
                 dst_p.push(rank);
             }
-            si += 1;
         }
+        si += in_word;
         np = rank + if rem == 0 { 0 } else { rem.count_ones() };
     }
     Some(np as usize)

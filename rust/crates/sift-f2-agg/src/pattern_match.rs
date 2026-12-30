@@ -89,12 +89,14 @@ pub const fn iin_table_nslots(nvals: i32) -> u32 {
     if nvals <= IIN_HASH_MIN {
         return 0;
     }
-    let mut nslots = 32u32;
     let target = 2u32.saturating_mul(nvals as u32);
-    while nslots < target {
-        nslots = nslots.saturating_mul(2);
+    if target <= 32 {
+        32
+    } else if let Some(p) = target.checked_next_power_of_two() {
+        p
+    } else {
+        u32::MAX
     }
-    nslots
 }
 
 /// Probes an open-addressing 1-based slot table using FNV-1a.
@@ -203,7 +205,7 @@ pub fn iin_dict_eval(
     }
 
     let mut c = 0usize;
-    while c < n as usize {
+    while c != n as usize {
         let start_off = offs[c] as usize;
         let elen0 = (offs[c + 1] as usize) - start_off;
         if elen0 > fold_buf.len() {
@@ -215,10 +217,12 @@ pub fn iin_dict_eval(
             c += 1;
             continue;
         }
-        let mut end = c + 1;
-        while end < n as usize && ((offs[end + 1] as usize) - start_off) <= fold_buf.len() {
-            end += 1;
-        }
+        let end = c
+            + 1
+            + offs[c + 2..=n as usize]
+                .iter()
+                .take_while(|&&o| ((o as usize) - start_off) <= fold_buf.len())
+                .count();
         let span = (offs[end] as usize) - start_off;
         if span > 0 {
             let _ = fold_ascii(

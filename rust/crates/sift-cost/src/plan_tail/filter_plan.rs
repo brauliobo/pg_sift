@@ -147,10 +147,13 @@ fn case_const_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     };
     let ki = h.const_info(k)?;
     let ci = h.read_case(ce)?;
-    if ki.isnull || ci[0] != 0 || h.list_len(ci[1])? != 1 {
+    if ki.isnull || ci[0] != 0 {
         return Ok(c);
     }
-    let cw = h.read_casewhen(h.list_nth(ci[1], 0)?)?;
+    let Some(cw0) = h.list_single(ci[1])? else {
+        return Ok(c);
+    };
+    let cw = h.read_casewhen(cw0)?;
     if h.tag(cw[1])? != PT_TAG_CONST {
         return Ok(c);
     }

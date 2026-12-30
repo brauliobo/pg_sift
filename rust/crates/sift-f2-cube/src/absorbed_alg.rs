@@ -173,32 +173,30 @@ pub fn absorbed_span_rows<E: AbsorbedEntLike>(
 ) -> u64 {
     let end = u64::from(first) + u64::from(count);
     let mut total = 0u64;
-    let mut i = ent_lower_bound(entries, part_gen, first);
-    while i < entries.len() {
-        let e = &entries[i];
+    let start = ent_lower_bound(entries, part_gen, first);
+    for e in &entries[start..] {
         if e.part_gen() != part_gen || u64::from(e.granule()) >= end {
             break;
         }
         total += u64::from(e.count());
-        i += 1;
     }
     total
 }
 
 /// Merges two sorted `u16` row slices `old` and `added` into a newly allocated Vec.
-pub fn merge_sorted_u16_rows(old: &[u16], added: &[u16]) -> Vec<u16> {
+pub fn merge_sorted_u16_rows(mut old: &[u16], mut added: &[u16]) -> Vec<u16> {
     let mut merged = Vec::with_capacity(old.len() + added.len());
-    let mut x = 0usize;
-    let mut y = 0usize;
-    while x < old.len() || y < added.len() {
-        if y == added.len() || (x < old.len() && old[x] < added[y]) {
-            merged.push(old[x]);
-            x += 1;
+    while let (Some(&a), Some(&b)) = (old.first(), added.first()) {
+        if a < b {
+            merged.push(a);
+            old = &old[1..];
         } else {
-            merged.push(added[y]);
-            y += 1;
+            merged.push(b);
+            added = &added[1..];
         }
     }
+    merged.extend_from_slice(old);
+    merged.extend_from_slice(added);
     merged
 }
 
@@ -209,9 +207,10 @@ pub fn absorbed_granule_cell_range<C: AbsorbedCellLike>(
     granule: u32,
 ) -> (usize, usize) {
     let lo = part_cells.partition_point(|c| c.granule() < granule);
-    let mut end = lo;
-    while end < part_cells.len() && part_cells[end].granule() == granule {
-        end += 1;
-    }
+    let end = lo
+        + part_cells[lo..]
+            .iter()
+            .take_while(|c| c.granule() == granule)
+            .count();
     (lo, end)
 }

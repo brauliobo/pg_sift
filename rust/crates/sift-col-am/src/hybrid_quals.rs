@@ -156,11 +156,9 @@ fn op_pushable(
 ) -> Result<Option<(i32, i32, bool, u64)>, SiftError> {
     let op = host.commuted_op(op0)?;
     let (opno, args, opcoll) = host.op_info(op)?;
-    if host.list_len(args)? != 2 {
+    let Some((l, r)) = host.list_pair(args)? else {
         return Ok(None);
-    }
-    let l = host.list_nth(args, 0)?;
-    let r = host.list_nth(args, 1)?;
+    };
     let (fcol, farg0, fcoll) = folded_col_of(host, l)?;
     if fcol >= 0 && is_text(host.expr_type(host.peel(farg0)?)?) {
         if !host.runtime_value(r)?

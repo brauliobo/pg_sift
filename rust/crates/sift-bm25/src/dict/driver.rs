@@ -484,16 +484,10 @@ impl DictReaderState {
                 from += step;
                 step <<= 1;
             }
-            rhi = from + 1;
-            let mut upper = (from + step).min(self.nblocks);
-            while rhi < upper {
-                let mid = rhi + (upper - rhi) / 2;
-                if self.read_idx(host, mid)?.0 == p {
-                    rhi = mid + 1;
-                } else {
-                    upper = mid;
-                }
-            }
+            let upper = (from + step).min(self.nblocks);
+            rhi = sift_host::sort::try_partition_point_u64(from + 1, upper, |mid| {
+                Ok(self.read_idx(host, mid)?.0 == p)
+            })?;
         }
         let bhi = self.refine_block_upper(host, lo, rhi, term)?;
         if bhi > lo {
@@ -576,8 +570,7 @@ impl DictReaderState {
         let every = self.nblocks.div_ceil(max_samples.max(1) as u64).max(1);
         let mut buf = Vec::new();
         let mut term_buf = [0u8; SIFT_MAX_TERM_BYTES];
-        let mut b = 0u64;
-        while b < self.nblocks {
+        for b in (0..self.nblocks).step_by(every as usize) {
             let (_, boff, slot_base) = self.read_idx(host, b)?;
             let (mut cur, pos, blen) = self.load_block(host, boff, slot_base, &mut buf)?;
             let first = b * (SIFT_DICT_BLOCK as u64);
@@ -592,7 +585,6 @@ impl DictReaderState {
                 let cnt = (first + every * (SIFT_DICT_BLOCK as u64)).min(self.nterms) - first;
                 visit(&term_buf[..cur.term_len], post_off, cnt)?;
             }
-            b += every;
         }
         Ok(())
     }

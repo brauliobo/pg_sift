@@ -123,17 +123,15 @@ fn win_spill_codec_roundtrip_and_peer_changes() {
         .unwrap()
         .to_vec();
 
-    let mut out_tag = 0u64;
     let mut out_st = [0u8; 2];
     let mut c0 = [0u8; 8];
     let mut c1 = [0u8; 16];
     let mut copied_str = Vec::new();
-    {
+    let out_tag = {
         let mut cells: [&mut [u8]; 2] = [&mut c0, &mut c1];
         codec
             .decode_payload(
                 &encoded,
-                &mut out_tag,
                 &mut out_st,
                 &mut cells,
                 |_, _| Ok::<(u64, usize), ()>((0, 0)),
@@ -142,8 +140,8 @@ fn win_spill_codec_roundtrip_and_peer_changes() {
                     Ok(0x1234_5678u64)
                 },
             )
-            .unwrap();
-    }
+            .unwrap()
+    };
     assert_eq!(out_tag, 99);
     assert_eq!(out_st, [CELL_VALUE, CELL_VALUE]);
     assert_eq!(i64::from_ne_bytes(c0), 42);

@@ -426,7 +426,7 @@ impl PostwDriver {
             return self.pos_append(host, &pos[..total]);
         }
         let mut i = 0usize;
-        while i < n {
+        while i != n {
             let part = (rank as usize) % SIFT_POS_EVERY;
             let k = (n - i).min(SIFT_POS_EVERY - part);
             let len: usize = poslen[i..i + k].iter().map(|&x| x as usize).sum();

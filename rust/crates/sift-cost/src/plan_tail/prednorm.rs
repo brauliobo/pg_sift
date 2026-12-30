@@ -99,11 +99,9 @@ fn coalesce_column<H: PlanTailHost>(
     let ce = h.list_nth(oa, side)?;
     let other = h.list_nth(oa, 1 - side)?;
     let cea = h.read_args(ce)?[0];
-    if h.list_len(cea)? != 2 {
+    let Some((ce0, ce1)) = h.list_pair(cea)? else {
         return Ok(0);
-    }
-    let ce0 = h.list_nth(cea, 0)?;
-    let ce1 = h.list_nth(cea, 1)?;
+    };
     let (ct, col) = h.strip_relabel(ce0, 4)?;
     let ot = h.tag(other)?;
     if ct != PT_TAG_VAR || h.tag(ce1)? != PT_TAG_CONST || (ot != PT_TAG_CONST && ot != PT_TAG_PARAM)
@@ -181,12 +179,9 @@ pub(crate) fn run_implied_qual<H: PlanTailHost>(
         PT_TAG_ROWCMP => row_compare_lead(h, clause)?,
         PT_TAG_OP => {
             let oi = h.op_info(clause)?;
-            if h.list_len(oi.args)? != 2 {
-                0
-            } else {
+            if let Some((a0, a1)) = h.list_pair(oi.args)? {
                 let mut found = 0u64;
-                for side in 0..2 {
-                    let arg = h.list_nth(oi.args, side)?;
+                for (side, arg) in [(0, a0), (1, a1)] {
                     match h.tag(arg)? {
                         PT_TAG_COALESCE => {
                             found = coalesce_column(h, root, clause, side)?;
@@ -204,6 +199,8 @@ pub(crate) fn run_implied_qual<H: PlanTailHost>(
                 } else {
                     found
                 }
+            } else {
+                0
             }
         }
         PT_TAG_BOOL => not_distinct_equal(h, root, clause)?,
@@ -273,11 +270,12 @@ fn extract_or_eq<H: PlanTailHost>(h: &H, n: u64) -> Result<Option<OrEqTerm>, H::
     }
     let oi = h.op_info(n)?;
     let opretset = h.read_op_flags(n)?[0] != 0;
-    if oi.resulttype != PT_OID_BOOL || opretset || h.list_len(oi.args)? != 2 {
+    if oi.resulttype != PT_OID_BOOL || opretset {
         return Ok(None);
     }
-    let l = h.list_nth(oi.args, 0)?;
-    let r = h.list_nth(oi.args, 1)?;
+    let Some((l, r)) = h.list_pair(oi.args)? else {
+        return Ok(None);
+    };
     let lt = h.tag(l)?;
     let rt = h.tag(r)?;
     let (key, val, opno) = if rt == PT_TAG_CONST && lt != PT_TAG_CONST {
@@ -375,17 +373,20 @@ fn normalize_or_clause<H: PlanTailHost>(h: &H, root: u64) -> Result<u64, H::Erro
     let mut out = Vec::new();
     let mut collapsed = false;
     let mut i = 0usize;
-    while i < terms.len() {
+    loop {
+        if i >= terms.len() {
+            break;
+        }
         let mut j = i + 1;
         if let Some(ref ei) = eqs[i] {
-            while j < terms.len() {
-                if let Some(ref ej) = eqs[j]
-                    && same_or_eq_group(h, ei, ej)?
-                {
-                    j += 1;
-                    continue;
+            for opt_ej in &eqs[j..] {
+                let Some(ej) = opt_ej else {
+                    break;
+                };
+                if !same_or_eq_group(h, ei, ej)? {
+                    break;
                 }
-                break;
+                j += 1;
             }
         }
         if j - i >= 2
@@ -422,9 +423,7 @@ fn normalize_or_clause<H: PlanTailHost>(h: &H, root: u64) -> Result<u64, H::Erro
 }
 
 fn normalize_or_list<H: PlanTailHost>(h: &H, list: u64) -> Result<(), H::Error> {
-    let n = h.list_len(list)?;
-    for i in 0..n {
-        let cur = h.list_nth(list, i)?;
+    for (i, cur) in h.list_collect(list)?.into_iter().enumerate() {
         let nxt = normalize_or_node(h, cur)?;
         if nxt != cur {
             h.pg_list_set_nth(list, i as u64, nxt)?;

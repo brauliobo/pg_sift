@@ -32,7 +32,7 @@ fn merge_block<H: RunHost>(
     let first = runs.len() - m;
     let level = runs[first].level + 1;
     let (mut slot, mut i) = (first, first);
-    while i < runs.len() {
+    while i != runs.len() {
         let last = build_group_runs(runs, i, fanin, lim).max(i + 1);
         let next = if last - i > 1 { level } else { SEALED_LEVEL };
         runs[slot] = h.place(i, last - i, slot, next)?;

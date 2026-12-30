@@ -314,8 +314,7 @@ pub(crate) fn load_shift_pieces(
             hdrcopy.as_mut_ptr()
         ))
     }?;
-    let mut ext_pairs = [(0u32, 0u32); SIFT_MAX_EXTENTS];
-    let info = sift_maint::tomb::seghdr_read_info(hdrcopy, &mut ext_pairs);
+    let (info, ext_pairs) = sift_maint::tomb::seghdr_read_info(hdrcopy, SIFT_MAX_EXTENTS);
     let nextents = info.nextents;
     let live_first = info.live_first;
     let live_npages = info.live_npages;
@@ -329,9 +328,9 @@ pub(crate) fn load_shift_pieces(
             "",
         ));
     }
-    let ext_vec: Vec<CSiftExtent> = ext_pairs[..nextents as usize]
-        .iter()
-        .map(|&(start, nblocks)| CSiftExtent { start, nblocks })
+    let ext_vec: Vec<CSiftExtent> = ext_pairs
+        .into_iter()
+        .map(|(start, nblocks)| CSiftExtent { start, nblocks })
         .collect();
     let mut pieces = Vec::with_capacity(nextents as usize + 1);
     for (i, &e) in ext_vec.iter().enumerate() {

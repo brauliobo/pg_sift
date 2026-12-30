@@ -155,11 +155,11 @@ pub fn run_strip_zero_interval(host: &impl ExprPlanHost, mut e: u64) -> Result<u
                 let inner = host.list_nth(fargs, 0)?;
                 if host.node_tag(inner)? == TAG_OPEXPR {
                     let (fn_oid, oargs) = host.op_info(inner)?;
-                    if host.list_len(oargs)? == 2
-                        && fn_oid == F_DATE_PL_INTERVAL
-                        && host.is_zero_interval(host.list_nth(oargs, 1)?)?
+                    if fn_oid == F_DATE_PL_INTERVAL
+                        && let Some((a0, a1)) = host.list_pair(oargs)?
+                        && host.is_zero_interval(a1)?
                     {
-                        e = host.list_nth(oargs, 0)?;
+                        e = a0;
                         continue;
                     }
                 }
@@ -167,9 +167,7 @@ pub fn run_strip_zero_interval(host: &impl ExprPlanHost, mut e: u64) -> Result<u
         }
         if tag == TAG_OPEXPR {
             let (fn_oid, oargs) = host.op_info(e)?;
-            if host.list_len(oargs)? == 2 {
-                let arg = host.list_nth(oargs, 0)?;
-                let rhs = host.list_nth(oargs, 1)?;
+            if let Some((arg, rhs)) = host.list_pair(oargs)? {
                 if ((fn_oid == F_TIMESTAMP_PL_INTERVAL || fn_oid == F_TIMESTAMPTZ_PL_INTERVAL)
                     && host.is_zero_interval(rhs)?)
                     || (fn_oid == F_DATE_PLI && int_const_is(host, rhs, 0)?)

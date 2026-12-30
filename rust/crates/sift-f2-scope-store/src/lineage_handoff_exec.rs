@@ -381,13 +381,10 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         let cnt = emit_cnts
             .as_ref()
             .map_or(a.rcnt as usize, |c| c[idx] as usize);
-        coalesce_v3_part_runs(
-            &mut emit_runs,
-            a.local_off as usize,
-            cnt,
-            &mut out_aff_r,
-            &mut new_aff_live,
-        );
+        let (next_r, added_live) =
+            coalesce_v3_part_runs(&mut emit_runs, a.local_off as usize, cnt, out_aff_r);
+        out_aff_r = next_r;
+        new_aff_live += added_live;
         a.out_cnt = (out_aff_r as u32) - a.out_off;
     }
 

@@ -65,30 +65,33 @@ fn page_range(blk: u32, recs: &[PendDelRec], nrecs: u16) -> Result<PageRange, Pa
         held: u16::try_from(held).map_err(|_| PageFault::Count)?,
         ..EMPTY
     };
-    let (mut i, mut count) = (0, 0u64);
-    while i < held {
-        let rec = recs[i];
-        let paired = recs.get(i + 1).is_some_and(|r| r.tid & PD_TID_SUCC != 0);
+    let mut rest = &recs[..held];
+    let mut count = 0u64;
+    while let Some((&rec, tail)) = rest.split_first() {
+        let paired = tail.first().is_some_and(|r| r.tid & PD_TID_SUCC != 0);
         if rec.tid & PD_TID_UPDATED != 0 && !paired {
             return Err(PageFault::Pair);
         }
         let mut n = 1;
         if rec.tid & PD_TID_RUN != 0 {
-            i += 1;
             let room = u64::from(nrecs).saturating_sub(count) / 2;
-            n = recs.get(i).map_or(0, |r| u64::from(r.xmax));
+            let Some((next_rec, after)) = tail.split_first() else {
+                return Err(PageFault::Run);
+            };
+            n = u64::from(next_rec.xmax);
             if n == 0 || n > room {
                 return Err(PageFault::Run);
             }
             count += 2 * n;
+            rest = after;
         } else {
             count += 1;
+            rest = tail;
         }
         if rec.tid & PD_TID_SUCC == 0 {
             range.lo = range.lo.min(rec.raw_tid());
             range.hi = range.hi.max(rec.raw_tid() + n - 1);
         }
-        i += 1;
     }
     if count != u64::from(nrecs) {
         return Err(PageFault::Count);

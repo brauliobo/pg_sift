@@ -544,11 +544,9 @@ pub fn run_null_mut_aggref(host: &impl ExprNumHost, a: u64) -> Result<u64, SiftE
         let ce = host.te_expr(host.list_nth(args, 0)?)?;
         if host.node_tag(ce)? == TAG_COALESCE {
             let (cargs, ctype) = host.coalesce_info(ce)?;
-            if host.list_len(cargs)? == 2 {
-                let c1 = host.list_nth(cargs, 1)?;
+            if let Some((mut cv, c1)) = host.list_pair(cargs)? {
                 if const_is(host, c1, 0)? && !has_dec(host, c1)? {
                     let mut sum_fn = fnoid;
-                    let mut cv = host.list_nth(cargs, 0)?;
                     if host.expr_type(cv)? == ctype {
                         if sum_fn == F_SUM_INT4 && host.node_tag(cv)? == TAG_FUNCEXPR {
                             let (fid, fargs) = host.func_info(cv)?;

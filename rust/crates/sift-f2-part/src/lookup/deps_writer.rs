@@ -287,7 +287,10 @@ impl DepsWriterEngine {
         let mut prev_fk_in = 0i64;
         let mut prev_fk_out = 0i64;
 
-        while pos < refs_data.len() {
+        loop {
+            if pos >= refs_data.len() {
+                break;
+            }
             let (fk, k0, k1, o0, o1) = if src_pooled {
                 let delta = decode_svarint(refs_data, &mut pos)?;
                 let fk = (prev_fk_in as u64).wrapping_add(delta as u64) as i64;

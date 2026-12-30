@@ -241,13 +241,12 @@ fn cut_of(host: &mut impl LatestHost, q: u64, rti: u32) -> Result<bool, SiftErro
     if quals == 0 {
         return Ok(false);
     }
-    let nq = host.list_len(quals)?;
     let mut attno: i16 = 0;
     let mut n: i64 = 0;
-    let mut is_bound = vec![false; nq];
+    let qual_items = host.list_items(quals)?;
+    let mut is_bound = vec![false; qual_items.len()];
     let mut any_bound = false;
-    for (i, slot) in is_bound.iter_mut().enumerate() {
-        let qual = host.list_nth(quals, i)?;
+    for (&qual, slot) in qual_items.iter().zip(is_bound.iter_mut()) {
         if let Some((a, b)) = host.row_bound(qual, rti)?
             && b > 0
             && (attno == 0 || a == attno)
@@ -300,9 +299,9 @@ fn cut_of(host: &mut impl LatestHost, q: u64, rti: u32) -> Result<bool, SiftErro
     )?;
     let mut keep_quals = Vec::new();
     if cut_kind == SIFT_CUT_ROWS {
-        for (i, &b) in is_bound.iter().enumerate() {
+        for (&qual, &b) in qual_items.iter().zip(&is_bound) {
             if !b {
-                keep_quals.push(host.list_nth(quals, i)?);
+                keep_quals.push(qual);
             }
         }
     }

@@ -112,7 +112,7 @@ pub fn top_k_encodings(
     let mut used = [false; ENC_SLOTS];
     let n = counts.len().min(ENC_SLOTS);
     let mut shown = 0usize;
-    while shown < limit {
+    for slot in 0..limit {
         let mut best: Option<usize> = None;
         for e in 0..n {
             if !used[e] && counts[e] > 0 && best.is_none_or(|b| counts[e] > counts[b]) {
@@ -123,9 +123,9 @@ pub fn top_k_encodings(
             break;
         };
         used[b] = true;
-        dst_enc[shown] = b as u16;
-        dst_cnt[shown] = counts[b];
-        shown += 1;
+        dst_enc[slot] = b as u16;
+        dst_cnt[slot] = counts[b];
+        shown = slot + 1;
     }
     shown
 }

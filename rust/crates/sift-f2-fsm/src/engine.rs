@@ -448,16 +448,15 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
     /// Marks metadata slab blocks free or allocated in bounded WAL transactions.
     /// Rejects double-free / double-alloc with `Err(CorruptIndex)` BEFORE WAL commit.
     pub(crate) fn mark_slab_blocks(&self, blks: &[BlockNo], free: bool) -> Result<(), SiftError> {
-        let mut pos = 0usize;
-        while pos < blks.len() {
+        let mut rest = blks;
+        while !rest.is_empty() {
             let mut tx = XlogGuard::start(self.host, self.rel)?;
             let s1 = tx.register_delta(BlockNo::new(SIFT_FSM_BLKNO))?;
             let mut root = FsmRootPage::decode(tx.page(s1))?;
             let mut dir = self.load_slab_dir(&root)?;
             let mut touched_chain_blks: Vec<BlockNo> = Vec::new();
 
-            while pos < blks.len() {
-                let blk = blks[pos];
+            while let Some((&blk, tail)) = rest.split_first() {
                 let k = dir.find(&root, blk).ok_or_else(|| {
                     SiftError::corrupt_index(format!(
                         "Block {} is outside the metadata slabs.",
@@ -478,7 +477,7 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
                 if is_new_chain {
                     touched_chain_blks.push(owner);
                 }
-                pos += 1;
+                rest = tail;
             }
 
             for owner in touched_chain_blks {

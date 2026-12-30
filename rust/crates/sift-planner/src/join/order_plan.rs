@@ -124,15 +124,13 @@ pub fn topo_sort_main_dims(
             }
         }
     }
-    let mut n = 0usize;
-    while n < nmain {
+    for n in 0..nmain {
         let Some(pick) = (0..nmain).find(|&d| !used[d] && indeg[d] == 0) else {
             return false;
         };
         used[pick] = true;
         pos[pick] = n as i32;
         order[n] = pick as i32;
-        n += 1;
         for (b, deg) in indeg.iter_mut().enumerate().take(nmain) {
             if ((after[pick] >> b) & 1) != 0 {
                 *deg -= 1;

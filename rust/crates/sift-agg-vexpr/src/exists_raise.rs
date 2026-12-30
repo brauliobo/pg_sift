@@ -162,9 +162,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
         .max(h.root_rtable_len(root)? + 1);
     let mut map = vec![0u32; sz.max(1)];
     let mut included = 0u64;
-    let nrels = h.list_len(rels)?;
-    for i in 0..nrels {
-        let rel = h.list_nth(rels, i)?;
+    for (i, rel) in h.list_items(rels)?.into_iter().enumerate() {
         let rs = h.rel_snap(rel)?;
         map[rs.relid as usize] = (i + 1) as u32;
         if rs.rtekind != RTEK_FUNCTION {
@@ -173,9 +171,7 @@ fn keys_covers_outer_filters<H: ExistsRaiseHost>(
     }
 
     if outer_resid_len > 0 {
-        let rlen = h.list_len(ss.resid)?;
-        for i in 0..outer_resid_len.min(rlen) {
-            let ri = h.list_nth(ss.resid, i)?;
+        for ri in h.list_items(ss.resid)?.into_iter().take(outer_resid_len) {
             let (_, _, _, crelids) = h.ri_extra(root, ss.fact, ri, this_sp)?;
             let (_, _, pseudo) = h.rinfo_info(ri)?;
             if ss.same_srf && !pseudo && h.bms_is_member(ss.elem_relid, crelids)? {
@@ -380,8 +376,7 @@ pub fn keyed_dim_may_raise<H: ExistsRaiseHost>(
     let mut fn_rte = 0u64;
     let mut fn_rti = 0u32;
     let mut n_fn = 0usize;
-    for i in 0..h.list_len(rt)? {
-        let rte = h.list_nth(rt, i)?;
+    for (i, rte) in h.list_items(rt)?.into_iter().enumerate() {
         let info = h.rte_info(0, rte)?;
         if info.kind == RTEK_FUNCTION {
             fn_rte = rte;

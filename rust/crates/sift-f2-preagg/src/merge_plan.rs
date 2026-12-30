@@ -549,7 +549,7 @@ pub fn plan_carried_run_coalesce(
     let max_span = u32::from(u16::MAX);
     let mut groups = Vec::new();
     let mut i = 0usize;
-    while i < runs.len() {
+    while i != runs.len() {
         let r0 = runs[i];
         if !r0.eligible || r0.span == 0 || r0.span > max_span || r0.est_bytes >= max_run_bytes {
             i += 1;
@@ -560,8 +560,8 @@ pub fn plan_carried_run_coalesce(
         let mut total_span = r0.span;
         let mut est_bytes = r0.est_bytes;
         let mut end = i + 1;
-        while end < runs.len() && (end - start) < COALESCE_MAX_GROUP_RUNS {
-            let nxt = runs[end];
+        let end_lim = runs.len().min(start + COALESCE_MAX_GROUP_RUNS);
+        for &nxt in &runs[end..end_lim] {
             if !nxt.eligible
                 || nxt.span == 0
                 || nxt.est_bytes >= max_run_bytes

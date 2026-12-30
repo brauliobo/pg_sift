@@ -10,12 +10,12 @@ pub(crate) const SCOPE_DIM_GROUPS: u32 = 4096;
 /// `expected` entries.
 #[inline]
 pub const fn gen_map_capacity(expected: u32) -> u32 {
-    let mut cap = 16u32;
     let target = expected.saturating_mul(2);
-    while cap < target {
-        cap <<= 1;
+    if target <= 16 {
+        16
+    } else {
+        target.next_power_of_two()
     }
-    cap
 }
 
 #[inline]

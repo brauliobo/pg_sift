@@ -98,8 +98,8 @@ fn subq_has_lateral_jsonb_srf<H: CteReadEvalHost>(
         let r = host.rte_info(rptr);
         if r.kind == PG_RTE_FUNCTION
             && (r.flags & PG_RTE_LATERAL) != 0
-            && host.list_len(r.aux) == 1
-            && host.rtf_is_jsonb_srf(host.list_nth(r.aux, 0))?
+            && let Some(a0) = host.list_single(r.aux)
+            && host.rtf_is_jsonb_srf(a0)?
         {
             return Ok(true);
         }
@@ -189,21 +189,21 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
     }
 
     let f_rtable = fq.rtable;
-    let q_rtable = host.query_info(q).rtable;
-    let n_f_rtes = host.list_len(f_rtable);
-    let n_q_rtes = host.list_len(q_rtable);
-    let n_chk_rtes = host.list_len(chk_qi.rtable);
+    let f_rtes = host.list_items(f_rtable);
+    let q_rtes = host.list_items(host.query_info(q).rtable);
 
-    for idx in 0..n_chk_rtes {
+    for (idx, rte_ptr) in host.list_items(chk_qi.rtable).into_iter().enumerate() {
         let rti = (idx + 1) as u32;
-        let rte_ptr = host.list_nth(chk_qi.rtable, idx);
         let rte = host.rte_info(rte_ptr);
         if rte.kind == PG_RTE_FUNCTION {
             let fn_raises = host.rte_fn_raises(chk, rte_ptr)?;
             let fns = rte.aux;
-            let exact_srf = exact_where
-                && host.list_len(fns) == 1
-                && host.rtf_is_jsonb_srf(host.list_nth(fns, 0))?;
+            let exact_srf = if let Some(fn0) = exact_where.then(|| host.list_single(fns)).flatten()
+            {
+                host.rtf_is_jsonb_srf(fn0)?
+            } else {
+                false
+            };
             if exact_srf {
                 reach_rtis.insert(rti);
                 jsonb_rtis.insert(rti);
@@ -211,7 +211,7 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
             }
             let lat_bad = (rte.flags & PG_RTE_LATERAL) == 0
                 || (rte.flags & PG_RTE_SEC_QUALS) != 0
-                || (rti as usize) > n_f_rtes;
+                || (rti as usize) > f_rtes.len();
             if !fn_raises && lat_bad {
                 continue;
             }
@@ -220,7 +220,7 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
             } else {
                 host.lateral_fn_after_body_ok(
                     f,
-                    host.list_nth(f_rtable, idx),
+                    f_rtes[idx],
                     uncond_reach_rtis,
                     stack,
                     parents_tf,
@@ -249,10 +249,10 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
                 }
             }
         } else if host.bms_member(all_read_rtis, rti as i32)
-            && idx < n_q_rtes
-            && host.rte_info(host.list_nth(q_rtable, idx)).kind == PG_RTE_SUBQUERY
+            && let Some(&qr_ptr) = q_rtes.get(idx)
+            && host.rte_info(qr_ptr).kind == PG_RTE_SUBQUERY
         {
-            let qr = host.rte_info(host.list_nth(q_rtable, idx));
+            let qr = host.rte_info(qr_ptr);
             if subq_has_lateral_jsonb_srf(host, qr.subquery)? {
                 jsonb_rtis.insert(rti);
             }
@@ -311,19 +311,20 @@ pub fn run_quiet_own_raises_ok<H: CteReadEvalHost>(
             && {
                 let jt = host.join_info(chk_qi.jointree);
                 jt.quals.is_none()
-                    && host.list_len(jt.a) == 1
-                    && host.node_kind(host.list_nth(jt.a, 0)) == PG_NODE_RANGE_TBL_REF
-                    && reach_rtis.contains(&(host.join_info(host.list_nth(jt.a, 0)).rti as u32))
+                    && host.list_single(jt.a).is_some_and(|a0| {
+                        host.node_kind(a0) == PG_NODE_RANGE_TBL_REF
+                            && reach_rtis.contains(&(host.join_info(a0).rti as u32))
+                    })
             };
         let skip_plain_agg = single_rel_no_qual && !check_plain_agg;
+        let chk_tles = host.list_items(chk_qi.tlist);
+        let raw_tles = host.list_items(raw_tlist);
+        let fq_tles = host.list_items(fq.tlist);
         let mut entries = Vec::with_capacity(n_tl);
         for i in 0..n_tl {
-            let (_, te_expr) =
-                host.te_kept_and_expr(host.list_nth(chk_qi.tlist, i), true, PgPtr::default());
-            let (_, raw_expr) =
-                host.te_kept_and_expr(host.list_nth(raw_tlist, i), true, PgPtr::default());
-            let (_, orig_expr) =
-                host.te_kept_and_expr(host.list_nth(fq.tlist, i), true, PgPtr::default());
+            let (_, te_expr) = host.te_kept_and_expr(chk_tles[i], true, PgPtr::default());
+            let (_, raw_expr) = host.te_kept_and_expr(raw_tles[i], true, PgPtr::default());
+            let (_, orig_expr) = host.te_kept_and_expr(fq_tles[i], true, PgPtr::default());
             let p =
                 host.inspect_tlist_entry(chk, te_expr, raw_expr, orig_expr, skip_plain_agg, false)?;
             let (refs_reach, only_jsonb_ok) = eval_expr_refs_rtis(
@@ -383,12 +384,11 @@ pub fn run_postagg_mat_dep_ok<H: CteReadEvalHost>(
     }
     let (chk, raw_tlist, _, _) =
         host.prepare_chk_query(f, stack, owner, body, name, true, where_raises, false)?;
-    let chk_tl = host.query_info(chk).tlist;
-    let n_tl = host.list_len(chk_tl);
-    for i in 0..n_tl {
-        let (_, te_expr) = host.te_kept_and_expr(host.list_nth(chk_tl, i), true, PgPtr::default());
-        let (_, raw_expr) =
-            host.te_kept_and_expr(host.list_nth(raw_tlist, i), true, PgPtr::default());
+    let chk_tl = host.list_items(host.query_info(chk).tlist);
+    let raw_tl = host.list_items(raw_tlist);
+    for (&cte, &rte) in chk_tl.iter().zip(&raw_tl) {
+        let (_, te_expr) = host.te_kept_and_expr(cte, true, PgPtr::default());
+        let (_, raw_expr) = host.te_kept_and_expr(rte, true, PgPtr::default());
         let p = host.inspect_tlist_entry(
             chk,
             te_expr,

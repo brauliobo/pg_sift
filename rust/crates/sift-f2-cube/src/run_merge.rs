@@ -141,7 +141,10 @@ impl RunMergeHeap {
     fn sift_down(&mut self, mut idx: usize, val: u64) {
         let len = self.data.len();
         let half = len >> 1;
-        while idx < half {
+        loop {
+            if idx >= half {
+                break;
+            }
             let left = (idx << 1) + 1;
             let right = left + 1;
             let mut child = left;

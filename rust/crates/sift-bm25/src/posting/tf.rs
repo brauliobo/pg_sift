@@ -62,11 +62,10 @@ pub fn escapes_from(nib: &[u8], mut a: u32, mut n: u32) -> u32 {
         esc += (w & 0x1111_1111_1111_1111).count_ones();
         i += 16;
     }
-    while i < nu {
-        if nibble(slice, i) == 15 {
+    for idx in i..nu {
+        if nibble(slice, idx) == 15 {
             esc += 1;
         }
-        i += 1;
     }
     esc
 }
@@ -374,8 +373,8 @@ pub fn post_check_mem(
         }
 
         if !all_tf1 {
-            while r < hi {
-                if ((l1[(r >> 3) as usize] >> (r & 7)) & 1) != 0 {
+            for pos in r..hi {
+                if ((l1[(pos >> 3) as usize] >> (pos & 7)) & 1) != 0 {
                     if nib >= nnib {
                         return false;
                     }
@@ -385,7 +384,6 @@ pub fn post_check_mem(
                     }
                     nib += 1;
                 }
-                r += 1;
             }
         }
         r = hi;

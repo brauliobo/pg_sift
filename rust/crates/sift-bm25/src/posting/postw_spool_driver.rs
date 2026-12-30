@@ -85,13 +85,10 @@ impl PostwDriver {
         let mut l1 = [0u8; TF_PIECE / 8 + 1];
         let mut nib = [0u8; TF_PIECE / 2 + 1];
         let mut esc = [0u8; TF_PIECE];
-        let mut i = 0usize;
-        while i < tf.len() {
-            let k = (tf.len() - i).min(TF_PIECE);
-            let chunk = &tf[i..i + k];
+        for (chunk_idx, chunk) in tf.chunks(TF_PIECE).enumerate() {
+            let i = chunk_idx * TF_PIECE;
             if !sp.has_l1 {
                 if !tf_above_one(chunk) {
-                    i += k;
                     continue;
                 }
                 host.spool_open_slot(SpoolSlot::L1)?;
@@ -130,7 +127,6 @@ impl PostwDriver {
             sp.pend_l1 = l1[l1_n];
             sp.pend_nib = nib[nib_n];
             sp.tfnib += nib_pos - (sp.tfnib % 2);
-            i += k;
         }
         Ok(())
     }
@@ -146,7 +142,7 @@ impl PostwDriver {
             .ok_or_else(|| SiftError::invariant("spool_stage without spool"))?;
         let spilled = host.ks_spilled();
         let mut i = 0usize;
-        while i < upto {
+        while i != upto {
             if self.fmt11 && sp.win_in == 0 {
                 sp.win_row_prefix = sp.nrows;
                 sp.win_max_bound = 0;

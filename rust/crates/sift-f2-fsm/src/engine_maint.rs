@@ -38,7 +38,10 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         let drain_tail = max_pages == u32::MAX;
         let mut cached_root_lsn: Option<u64> = None;
 
-        while freed < u64::from(max_pages) {
+        loop {
+            if freed >= u64::from(max_pages) {
+                break;
+            }
             check_interrupts(self.host)?;
             let meta = self.read_meta()?;
             let root = self.read_root()?;

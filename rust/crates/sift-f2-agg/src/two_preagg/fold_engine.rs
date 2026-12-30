@@ -54,8 +54,8 @@ pub trait TwoFoldHost {
     fn copy_reduced_group(&mut self, g: u32, n: u32);
 
     // ---- Cell matching & expansion ----
-    /// Matches cell `c`: sets `first_out`, `cmatch_out`, and returns `true` if the cell survives.
-    fn match_cell(&mut self, c: u32, cmatch_out: &mut u32) -> bool;
+    /// Matches cell `c`: sets `first_out` and returns `Some(cmatch)` if the cell survives.
+    fn match_cell(&mut self, c: u32) -> Option<u32>;
     /// Attempts cached spine probe; returns `Some(count)` if cache hit, `None` if uncached.
     fn spine_probe_cached(&mut self, c: u32) -> Option<u32>;
     /// Begins uncached spine probe for current cell/period/lookup state.
@@ -203,10 +203,9 @@ pub fn run_fold_cells<H: TwoFoldHost>(host: &mut H, sel: &[u32], has_period: boo
         if host.has_err() {
             return;
         }
-        let mut cmatch = 1u32;
-        if !host.match_cell(c, &mut cmatch) {
+        let Some(cmatch) = host.match_cell(c) else {
             continue;
-        }
+        };
         n = expand_cell_matches(
             host,
             has_spine,
@@ -330,10 +329,9 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 if host.has_err() {
                     return;
                 }
-                let mut cmatch = 1u32;
-                if !host.match_cell(c, &mut cmatch) {
+                let Some(cmatch) = host.match_cell(c) else {
                     continue;
-                }
+                };
                 if !host.dist_prep_scalar_cell(c, mode, d, has_bins[j], bin_mask[j], zval) {
                     continue;
                 }
@@ -367,10 +365,9 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 if host.has_err() {
                     return;
                 }
-                let mut cmatch = 1u32;
-                if !host.match_cell(c, &mut cmatch) {
+                let Some(cmatch) = host.match_cell(c) else {
                     continue;
-                }
+                };
                 let nv = host.dist_prep_list_cell(c, d, b as i32, is_str, cap);
                 if host.has_err() || nv == 0 {
                     continue;

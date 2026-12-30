@@ -116,10 +116,9 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
         }
         EK_BOOL_NOT => {
             let args = h.bool_args(clause)?;
-            if h.list_len(args)? != 1 {
+            let Some(raw) = h.list_single(args)? else {
                 return Ok(false);
-            }
-            let raw = h.list_nth(args, 0)?;
+            };
             let arg = h.strip_relabel(raw)?;
             if arg == 0 || h.expr_kind(arg)? != EK_VAR {
                 return Ok(false);
@@ -145,14 +144,13 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
         }
         EK_ROWCMP => {
             let (largs, opnos) = h.rowcompare_parts(clause)?;
-            let nl = h.list_len(largs)?;
-            if nl == 0 || nl != h.list_len(opnos)? {
+            let args = h.list_items(largs)?;
+            let ops = h.list_oids(opnos)?;
+            if args.is_empty() || args.len() != ops.len() {
                 return Ok(false);
             }
-            for i in 0..nl {
-                let raw = h.list_nth(largs, i)?;
+            for (&raw, &opno) in args.iter().zip(&ops) {
                 let arg = h.strip_relabel(raw)?;
-                let opno = h.list_nth_oid(opnos, i)?;
                 if arg == 0 || h.expr_kind(arg)? != EK_VAR {
                     return Ok(false);
                 }
@@ -184,11 +182,9 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
         }
         EK_OP => {
             let oi = h.op_or_func_info(clause)?;
-            if oi.nargs != 2 {
+            let Some((raw_l, raw_r)) = h.list_pair(oi.args)? else {
                 return Ok(false);
-            }
-            let raw_l = h.list_nth(oi.args, 0)?;
-            let raw_r = h.list_nth(oi.args, 1)?;
+            };
             let l = h.strip_relabel(raw_l)?;
             let r = h.strip_relabel(raw_r)?;
             if l != 0 && h.expr_kind(l)? == EK_VAR {
@@ -222,12 +218,13 @@ pub fn is_index_opfamily_clause<H: ColScanHost>(
         }
         EK_SCALAR_ARRAY => {
             let (use_or, opno, args) = h.scalar_array_info(clause)?;
-            if !use_or || h.list_len(args)? != 2 {
+            if !use_or {
                 return Ok(false);
             }
-            let raw_l = h.list_nth(args, 0)?;
+            let Some((raw_l, r)) = h.list_pair(args)? else {
+                return Ok(false);
+            };
             let l = h.strip_relabel(raw_l)?;
-            let r = h.list_nth(args, 1)?;
             if l == 0 || h.expr_kind(l)? != EK_VAR {
                 return Ok(false);
             }

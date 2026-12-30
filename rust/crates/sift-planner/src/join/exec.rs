@@ -300,7 +300,10 @@ pub fn series_expand(
 ) -> u32 {
     let cap = row.len().min(val.len());
     let mut k = 0usize;
-    while k < cap && cur.row < n {
+    loop {
+        if k >= cap || cur.row >= n {
+            break;
+        }
         let r = cur.row;
         let is_active = ((active[(r >> 6) as usize] >> (r & 63)) & 1) != 0;
         if !cur.open {

@@ -74,7 +74,7 @@ pub(crate) fn rescan_first_not_before<F>(
 where
     F: Fn(usize) -> i64,
 {
-    while a < b {
+    while a != b {
         let m = a + ((b - a) >> 1);
         let k = key_at(m);
         let before = if desc { k > v } else { k < v };
@@ -358,13 +358,10 @@ pub fn store_attr_leaves(first_leaf: i32, leaf_attno: &[i16], att: i16) -> usize
     if first_leaf < 0 {
         return 0;
     }
-    let mut n = 0usize;
-    let mut c = first_leaf as usize;
-    while c < leaf_attno.len() && leaf_attno[c] == att {
-        n += 1;
-        c += 1;
-    }
-    n
+    leaf_attno[first_leaf as usize..]
+        .iter()
+        .take_while(|&&a| a == att)
+        .count()
 }
 
 /// Encodes a range bound comparison `(lower/upper(r) <op> v)` into `(lo_val, hi_val, lo_strict, hi_strict)`

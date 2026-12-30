@@ -28,24 +28,19 @@ pub fn filter_pack_candidates(
 
     let half_payload = page_payload / 2;
     let mut keep = 0usize;
-    let mut i = 0usize;
-    while i < n {
-        let from_i = from_blks[order[i]];
-        let mut live = SIFT_PACKED_PAGE_HDR_BYTES;
-        let mut j = i;
-        while j < n && from_blks[order[j]] == from_i {
-            live = live.saturating_add(maxalign(u32::from(lens[order[j]])));
-            j += 1;
-        }
+    for grp in order[..n].chunk_by(|&a, &b| from_blks[a] == from_blks[b]) {
+        let from_i = from_blks[grp[0]];
+        let live = grp.iter().fold(SIFT_PACKED_PAGE_HDR_BYTES, |acc, &idx| {
+            acc.saturating_add(maxalign(u32::from(lens[idx])))
+        });
         if from_i == INVALID_BLOCK_NUMBER || live < half_payload {
-            for &idx in &order[i..j] {
+            for &idx in grp {
                 if keep < keep_dst.len() {
                     keep_dst[keep] = idx as i32;
                     keep += 1;
                 }
             }
         }
-        i = j;
     }
     keep
 }
@@ -115,8 +110,8 @@ pub fn plan_next_pack_batch(
 ) -> (usize, usize) {
     let mut b = start_bin;
     let mut n = 0usize;
-    while b < bin_counts.len() {
-        let bn = bin_counts[b].max(0) as usize;
+    for &raw_bn in &bin_counts[start_bin..] {
+        let bn = raw_bn.max(0) as usize;
         if n + bn > SIFT_PACKED_MAX_SLOTS || bn < SIFT_PACKED_MIN_BATCH {
             break;
         }

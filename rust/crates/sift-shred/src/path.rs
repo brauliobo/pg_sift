@@ -148,9 +148,10 @@ impl<'a> Parser<'a> {
         let s = self.src;
         let mut p = self.pos;
 
-        while p < s.len() && matches!(s[p], b' ' | b'\t' | b'\n' | b'\r') {
-            p += 1;
-        }
+        p += s[p..]
+            .iter()
+            .take_while(|&&b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+            .count();
         self.loc = p + 1;
 
         if p >= s.len() {
@@ -200,9 +201,10 @@ impl<'a> Parser<'a> {
             }
             b'[' => {
                 p += 1;
-                while p < s.len() && matches!(s[p], b' ' | b'\t') {
-                    p += 1;
-                }
+                p += s[p..]
+                    .iter()
+                    .take_while(|&&b| matches!(b, b' ' | b'\t'))
+                    .count();
                 if s.get(p) != Some(&b']') {
                     return Err(Self::syntax_err(self.loc, "expected \"[]\""));
                 }
@@ -247,9 +249,7 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 let start = p;
-                while p < s.len() && is_bare_char(s[p]) {
-                    p += 1;
-                }
+                p += s[p..].iter().take_while(|&&b| is_bare_char(b)).count();
                 let text = core::str::from_utf8(&s[start..p])
                     .map_err(|_| {
                         SiftError::new(sift_host::SiftErrorKind::Encoding {

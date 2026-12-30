@@ -316,6 +316,29 @@ pub trait ScopeHostExt: ScopeHost {
         }
         Ok(out)
     }
+
+    fn slist_ints(&self, l: u64) -> Result<sift_host::StackVec<i32, 16>, Self::Error> {
+        let n = self.slist_len(l)?;
+        let mut out = sift_host::StackVec::with_capacity(n.max(0) as usize);
+        for i in 0..n {
+            out.push(self.slist_nth_int(l, i)?);
+        }
+        Ok(out)
+    }
+
+    fn slist_single(&self, l: u64) -> Result<Option<u64>, Self::Error> {
+        if self.slist_len(l)? != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.slist_nth(l, 0)?))
+    }
+
+    fn slist_pair(&self, l: u64) -> Result<Option<(u64, u64)>, Self::Error> {
+        if self.slist_len(l)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.slist_nth(l, 0)?, self.slist_nth(l, 1)?)))
+    }
 }
 
 impl<T: ScopeHost> ScopeHostExt for T {}
@@ -347,9 +370,8 @@ where
             let qs = h.sexpr_u64(SE_ANDS_IMPLICIT, fe[1], 0)?;
             *quals = h.slist_concat(*quals, qs)?;
         }
-        let nf = h.slist_len(fe[0])?;
-        for i in 0..nf {
-            if !flatten_join_tree(h, h.slist_nth(fe[0], i)?, rtis, quals, on_join)? {
+        for child in h.slist_items(fe[0])? {
+            if !flatten_join_tree(h, child, rtis, quals, on_join)? {
                 return Ok(false);
             }
         }

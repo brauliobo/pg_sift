@@ -489,8 +489,7 @@ fn check_build_object_args<H: JsonbExactHost>(
     if !nargs.is_multiple_of(2) {
         return Ok(false);
     }
-    for idx in 0..nargs {
-        let a = h.list_nth(args, idx)?;
+    for (idx, a) in h.list_items(args)?.into_iter().take(nargs).enumerate() {
         let et = h.expr_type(a)?;
         let t = h.base_type(et)?;
         if idx.is_multiple_of(2) {
@@ -835,15 +834,12 @@ pub fn check_cte_body_query<H: JsonbExactHost>(
     let mut saw_raising = false;
     let has_setops = h.query_has_setops(q)?;
     let rt = h.query_rtable(q)?;
-    let nrt = h.list_len(rt)?;
-
     if !has_setops {
         let quals = h.query_jointree_quals(q)?;
         if quals != 0 && h.query_qual_may_raise(q, quals)? {
             saw_raising = true;
             let mut found_rel = false;
-            for i in 0..nrt {
-                let rte = h.list_nth(rt, i)?;
+            for (i, rte) in h.list_items(rt)?.into_iter().enumerate() {
                 let rinfo = h.rte_info(0, rte)?;
                 if rinfo.kind == RTEK_RELATION
                     && h.rel_exact_bounded(rinfo.relid, (i + 1) as u32, q, quals, top)?

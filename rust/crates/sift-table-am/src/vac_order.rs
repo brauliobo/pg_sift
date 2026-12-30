@@ -34,7 +34,10 @@ fn seg_min(seg: &[usize], nh: usize, mut l: usize, mut r: usize) -> usize {
     let mut ans = usize::MAX;
     l += nh;
     r += nh;
-    while l < r {
+    loop {
+        if l >= r {
+            break;
+        }
         if (l & 1) != 0 {
             ans = ans.min(seg[l]);
             l += 1;
@@ -99,10 +102,14 @@ pub fn order_vac_chunks(parts: &[VacPartMeta]) -> VacOrderOutput {
 
     for &s_age in &strays {
         let sd = &parts[s_age];
-        while hcur < nh && parts[hosts[hcur]].key_lo <= sd.key_lo {
-            heap.push(Reverse((hosts[hcur], hcur)));
-            hcur += 1;
+        let add = hosts[hcur..nh]
+            .iter()
+            .take_while(|&&h| parts[h].key_lo <= sd.key_lo)
+            .count();
+        for idx in hcur..hcur + add {
+            heap.push(Reverse((hosts[idx], idx)));
         }
+        hcur += add;
         while let Some(&Reverse((_, hi_idx))) = heap.peek() {
             if parts[hosts[hi_idx]].key_hi < sd.key_lo {
                 heap.pop();

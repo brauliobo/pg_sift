@@ -343,18 +343,15 @@ pub fn run_parents_top_first<H: CteHoistHost>(
     host: &mut H,
     ancestors: PgPtr,
 ) -> Result<PgPtr, H::Error> {
-    let n = host.list_len(ancestors);
     let mut out = PgPtr::default();
-    for i in (0..n).rev() {
-        out = host.list_append(out, host.list_nth(ancestors, i))?;
+    for anc in host.list_items(ancestors).into_iter().rev() {
+        out = host.list_append(out, anc)?;
     }
     Ok(out)
 }
 
 fn find_cte_owner<H: CteHoistHost>(host: &H, ancestors: PgPtr, dep: PgPtr) -> Option<(PgPtr, i32)> {
-    let n = host.list_len(ancestors);
-    for d in 0..n {
-        let q = host.list_nth(ancestors, d);
+    for (d, q) in host.list_items(ancestors).into_iter().enumerate() {
         let ctes = host.query_info(q).ctes;
         for item in host.list_items(ctes) {
             if item == dep {
@@ -419,9 +416,9 @@ fn collect_unnullable_refs<H: CteHoistHost>(
     if qi.jointree.is_none() {
         return Ok(out);
     }
-    for i in 0..host.list_len(qi.rtable) {
+    for (i, rte_ptr) in host.list_items(qi.rtable).into_iter().enumerate() {
         let rti = (i + 1) as u32;
-        let rte = host.rte_info(host.list_nth(qi.rtable, i));
+        let rte = host.rte_info(rte_ptr);
         if rte.kind == PG_RTE_CTE
             && (rte.flags & PG_RTE_SELF_REF) == 0
             && host.rel_unnullable_in_from(qi.jointree, rti)?
@@ -697,20 +694,16 @@ pub fn run_resolve_uncond_reach_ctes<H: CteHoistHost>(
     if n_groups == 0 {
         return Ok(true);
     }
-    let ur: Vec<PgPtr> = (0..host.list_len(uncond_reach_ctes))
-        .map(|i| host.list_nth(uncond_reach_ctes, i))
-        .collect();
-    let n_edges = host.list_len(mat_edge_ctes);
-    let mut ec = Vec::with_capacity(n_edges);
-    let mut eo = Vec::with_capacity(n_edges + 1);
+    let ur: Vec<PgPtr> = host.list_items(uncond_reach_ctes).into_iter().collect();
+    let edge_ctes = host.list_items(mat_edge_ctes);
+    let edge_deps = host.list_items(mat_edge_deps);
+    let mut ec = Vec::with_capacity(edge_ctes.len());
+    let mut eo = Vec::with_capacity(edge_ctes.len() + 1);
     let mut ed = Vec::new();
-    for i in 0..n_edges {
-        ec.push(host.list_nth(mat_edge_ctes, i));
+    for (&cte, &dl) in edge_ctes.iter().zip(&edge_deps) {
+        ec.push(cte);
         eo.push(ed.len() as u32);
-        let dl = host.list_nth(mat_edge_deps, i);
-        for item in host.list_items(dl) {
-            ed.push(item);
-        }
+        ed.extend(host.list_items(dl));
     }
     eo.push(ed.len() as u32);
 

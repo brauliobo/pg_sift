@@ -325,7 +325,10 @@ fn gallop_ge<T: Ord>(
     let mut step = 1usize;
     let mut lo = start;
     let mut hi = start;
-    while hi < slice.len() && slice[hi] < target {
+    while let Some(v) = slice.get(hi) {
+        if *v >= target {
+            break;
+        }
         lo = hi + 1;
         hi = hi.saturating_add(step);
         step = step.saturating_mul(2);

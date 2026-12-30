@@ -368,17 +368,14 @@ pub(crate) fn parse_finite_number(s: &[u8], pos: &mut usize) -> Option<f64> {
     if i < s.len() && matches!(s[i], b'+' | b'-') {
         i += 1;
     }
-    let mut saw_digit = false;
-    while i < s.len() && s[i].is_ascii_digit() {
-        saw_digit = true;
-        i += 1;
-    }
+    let int_n = s[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+    i += int_n;
+    let mut saw_digit = int_n > 0;
     if i < s.len() && s[i] == b'.' {
         i += 1;
-        while i < s.len() && s[i].is_ascii_digit() {
-            saw_digit = true;
-            i += 1;
-        }
+        let frac_n = s[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+        i += frac_n;
+        saw_digit |= frac_n > 0;
     }
     if !saw_digit {
         return None;
@@ -389,13 +386,11 @@ pub(crate) fn parse_finite_number(s: &[u8], pos: &mut usize) -> Option<f64> {
         if i < s.len() && matches!(s[i], b'+' | b'-') {
             i += 1;
         }
-        let mut exp_digits = false;
-        while i < s.len() && s[i].is_ascii_digit() {
-            exp_digits = true;
-            i += 1;
-        }
-        if !exp_digits {
+        let exp_n = s[i..].iter().take_while(|b| b.is_ascii_digit()).count();
+        if exp_n == 0 {
             i = exp_start;
+        } else {
+            i += exp_n;
         }
     }
     let text = core::str::from_utf8(&s[start..i]).ok()?;

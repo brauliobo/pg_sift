@@ -189,7 +189,10 @@ pub fn vm_compute_orphan_gaps(
     let mut next = 0u64;
     let mut c = 0usize;
     let mut u = 0usize;
-    while next < limit && (c < clean.len() || u < unfit.len()) {
+    loop {
+        if next >= limit || (c >= clean.len() && u >= unfit.len()) {
+            break;
+        }
         let (lo, hi) = if c < clean.len() && (u == unfit.len() || clean[c].0 <= unfit[u].0) {
             let cur = clean[c];
             c += 1;

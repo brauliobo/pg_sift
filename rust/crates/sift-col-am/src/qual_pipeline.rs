@@ -108,8 +108,7 @@ pub fn run_bq_open(host: &impl QualPipeHost, quals: u64, ordered: bool) -> Resul
             pg = all;
         }
     } else {
-        for i in 0..nq {
-            let cl = host.list_nth(quals, i)?;
+        for (i, cl) in host.list_items(quals)?.into_iter().enumerate() {
             if host.bq_add_text(cl, i as i32)? {
                 continue;
             }
@@ -285,13 +284,12 @@ pub fn run_plan_optional(
     if vqual == 0 || prune_n <= 0 {
         return Ok(None);
     }
-    let nq = host.list_len(vqual)?;
+    let items = host.list_items(vqual)?;
     let mut extra = Vec::new();
-    let mut out = Vec::with_capacity(nq);
+    let mut out = Vec::with_capacity(items.len());
     let mut pn = 0i32;
     let mut changed = false;
-    for idx in 0..nq {
-        let cl = host.list_nth(vqual, idx)?;
+    for (idx, cl) in items.into_iter().enumerate() {
         let iq = if (idx as i32) < prune_n {
             if let Some((other, _)) = optional_or_other(host, cl, true)? {
                 promote_bq_to_indexqual(host, other, true)?
@@ -324,12 +322,11 @@ pub fn run_specialize_optional(
     if vqual == 0 || prune_n <= 0 {
         return Ok(None);
     }
-    let nq = host.list_len(vqual)?;
-    let mut out = Vec::with_capacity(nq);
+    let items = host.list_items(vqual)?;
+    let mut out = Vec::with_capacity(items.len());
     let mut pn = 0i32;
     let mut changed = false;
-    for idx in 0..nq {
-        let cl = host.list_nth(vqual, idx)?;
+    for (idx, cl) in items.into_iter().enumerate() {
         if (idx as i32) < prune_n
             && let Some((other, guard)) = optional_or_other(host, cl, false)?
         {

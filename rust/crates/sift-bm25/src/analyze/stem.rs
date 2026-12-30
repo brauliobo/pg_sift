@@ -47,18 +47,11 @@ fn replace(w: &mut Word<'_>, bra: usize, to: &[u8]) {
     w.len = bra + to.len();
 }
 
-fn gopast_v_nonv(w: &Word<'_>, mut c: usize) -> Option<usize> {
-    while c < w.len && !is_v(w.buf[c]) {
-        c += 1;
-    }
-    c += 1;
-    while c < w.len {
-        if !is_v(w.buf[c]) {
-            return Some(c + 1);
-        }
-        c += 1;
-    }
-    None
+fn gopast_v_nonv(w: &Word<'_>, c: usize) -> Option<usize> {
+    let s = &w.buf[..w.len];
+    let after_nonv = c + s.get(c..)?.iter().take_while(|&&b| !is_v(b)).count() + 1;
+    let rel = s.get(after_nonv..)?.iter().position(|&b| !is_v(b))?;
+    Some(after_nonv + rel + 1)
 }
 
 fn has_vowel(s: &[u8]) -> bool {

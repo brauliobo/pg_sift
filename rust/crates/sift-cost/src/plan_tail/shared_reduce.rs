@@ -150,20 +150,18 @@ fn extract_equijoin_key<H: PlanTailHost>(
         return Ok(None);
     }
     if h.tag(quals)? == PT_TAG_LIST {
-        if h.list_len(quals)? != 1 {
+        let Some(q0) = h.list_single(quals)? else {
             return Ok(None);
-        }
-        quals = h.list_nth(quals, 0)?;
+        };
+        quals = q0;
     }
     if h.tag(quals)? != PT_TAG_OP {
         return Ok(None);
     }
     let op = h.op_info(quals)?;
-    if h.list_len(op.args)? != 2 {
+    let Some((a0, a1)) = h.list_pair(op.args)? else {
         return Ok(None);
-    }
-    let a0 = h.list_nth(op.args, 0)?;
-    let a1 = h.list_nth(op.args, 1)?;
+    };
     if h.tag(a0)? != PT_TAG_VAR || h.tag(a1)? != PT_TAG_VAR {
         return Ok(None);
     }
@@ -427,10 +425,13 @@ fn classify_agg<H: PlanTailHost>(
         return Ok((SharedAggKind::None, 0));
     }
     if a2[1] != 0 {
-        if fnk[0] != PT_FN_COUNT || h.list_len(a1[2])? != 1 || h.list_len(a2[1])? != 1 {
+        if fnk[0] != PT_FN_COUNT || h.list_len(a2[1])? != 1 {
             return Ok((SharedAggKind::None, 0));
         }
-        let arg = h.tle_info(h.list_nth(a1[2], 0)?)?.expr;
+        let Some(a0) = h.list_single(a1[2])? else {
+            return Ok((SharedAggKind::None, 0));
+        };
+        let arg = h.tle_info(a0)?.expr;
         if h.tag(arg)? != PT_TAG_VAR {
             return Ok((SharedAggKind::None, 0));
         }
@@ -523,10 +524,12 @@ fn analyze_shared_reduce<H: PlanTailHost>(
         return Ok(None);
     }
     let jf = h.read_from(qi.jointree)?;
-    if jf[1] != 0 || h.list_len(jf[0])? != 1 {
+    if jf[1] != 0 {
         return Ok(None);
     }
-    let r0 = h.list_nth(jf[0], 0)?;
+    let Some(r0) = h.list_single(jf[0])? else {
+        return Ok(None);
+    };
     if h.tag(r0)? != PT_TAG_RTREF {
         return Ok(None);
     }

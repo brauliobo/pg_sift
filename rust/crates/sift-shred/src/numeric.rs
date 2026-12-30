@@ -171,8 +171,11 @@ impl<'a> PgNumeric<'a> {
             }
         }
         let mut first_nz = 0usize;
-        while first_nz < nd && self.digit(first_nz)? == 0 {
-            first_nz += 1;
+        for idx in 0..nd {
+            if self.digit(idx)? != 0 {
+                break;
+            }
+            first_nz = idx + 1;
         }
         if first_nz > w {
             return Some(0);

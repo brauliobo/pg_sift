@@ -12,7 +12,10 @@ pub fn wild_match(pat: &[u8], term: &[u8]) -> bool {
     let mut sp: Option<usize> = None;
     let mut st = 0usize;
 
-    while t < term.len() {
+    loop {
+        if t >= term.len() {
+            break;
+        }
         if p < pat.len() && pat[p] == b'*' {
             p += 1;
             sp = Some(p);
@@ -97,17 +100,20 @@ pub fn fuzzy_dead_prefix(head: &[u8], qw: &[u32], k: usize, term: &[u8], utf8: b
     let mut tw = Vec::new();
     let mut byte_ends = Vec::new();
     let mut off = l;
-    while off < term.len() {
+    loop {
+        let Some(&b) = term.get(off) else {
+            break;
+        };
         let (cp, clen) = if utf8 {
-            if term[off] < 0x80 {
-                (u32::from(term[off]), 1)
+            if b < 0x80 {
+                (u32::from(b), 1)
             } else if let Some((cp, n)) = crate::analyze::utf8_decode(&term[off..]) {
                 (cp, n)
             } else {
-                (u32::from(term[off]), 1)
+                (u32::from(b), 1)
             }
         } else {
-            (u32::from(term[off]), 1)
+            (u32::from(b), 1)
         };
         tw.push(cp);
         off += clen;

@@ -54,21 +54,24 @@ pub const fn hash_combine64(h: u64, v: u64) -> u64 {
 
 const CRC32C_POLY: u32 = 0x82F6_3B78;
 
+const fn crc32c_step(c: u32) -> u32 {
+    if (c & 1) != 0 {
+        (c >> 1) ^ CRC32C_POLY
+    } else {
+        c >> 1
+    }
+}
+
 const CRC32C_TABLE: [u32; 256] = {
     let mut table = [0u32; 256];
     let mut i = 0usize;
-    while i < 256 {
-        let mut crc = i as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            if (crc & 1) != 0 {
-                crc = (crc >> 1) ^ CRC32C_POLY;
-            } else {
-                crc >>= 1;
-            }
-            bit += 1;
+    loop {
+        if i == 256 {
+            break;
         }
-        table[i] = crc;
+        let c = i as u32;
+        let c = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
+        table[i] = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
         i += 1;
     }
     table
@@ -76,11 +79,10 @@ const CRC32C_TABLE: [u32; 256] = {
 
 /// Updates a raw (unfinalized, `0xFFFF_FFFF`-seeded) Castagnoli CRC-32C state over `data`.
 #[inline]
-pub const fn crc32c_update(mut state: u32, data: &[u8]) -> u32 {
-    let mut i = 0;
-    while i < data.len() {
-        state = (state >> 8) ^ CRC32C_TABLE[((state as u8) ^ data[i]) as usize];
-        i += 1;
+pub const fn crc32c_update(mut state: u32, mut data: &[u8]) -> u32 {
+    while let Some((&b, rest)) = data.split_first() {
+        state = (state >> 8) ^ CRC32C_TABLE[((state as u8) ^ b) as usize];
+        data = rest;
     }
     state
 }

@@ -252,8 +252,7 @@ pub(crate) fn check_granule_entries(
         return Some(c"the entries are not whole");
     }
     let mut prev = 0u32;
-    let mut at = 0usize;
-    while at < sec.len() {
+    for at in (0..sec.len()).step_by(size) {
         let g = read_u32(sec, at);
         let col = read_u16(sec, at + 4);
         if g >= p.ngranules || col >= p.ncols || g < prev {
@@ -262,7 +261,6 @@ pub(crate) fn check_granule_entries(
             );
         }
         prev = g;
-        at += size;
     }
     None
 }

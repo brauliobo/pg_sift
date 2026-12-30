@@ -69,13 +69,11 @@ pub fn check_fsst_integrity(
     if let Some(cp) = checkpoints
         && checkpoint_rows > 0
     {
-        let mut k = checkpoint_rows;
-        while k < nnonnull {
+        for k in (checkpoint_rows..nnonnull).step_by(checkpoint_rows) {
             let idx = k / checkpoint_rows;
             if idx < cp.len() && k < offs.len() && cp[idx] != offs[k] {
                 return Err((1, k as u64));
             }
-            k += checkpoint_rows;
         }
     }
     let raw: u64 = lens.iter().take(nnonnull).map(|&l| u64::from(l)).sum();

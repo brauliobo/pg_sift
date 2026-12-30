@@ -129,7 +129,10 @@ pub(crate) fn star_spill_passes(
     }
     let mut parts = 2u32;
     let cap = max_parts.clamp(2, STAR_MAX_PARTS);
-    while parts < cap && star_table_est(shape, rows / (parts as f64), str_bytes) > budget / 2.0 {
+    loop {
+        if parts >= cap || star_table_est(shape, rows / (parts as f64), str_bytes) <= budget / 2.0 {
+            break;
+        }
         parts = parts.saturating_mul(2);
     }
     parts

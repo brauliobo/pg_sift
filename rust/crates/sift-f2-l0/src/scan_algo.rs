@@ -276,9 +276,8 @@ pub fn first_reaching_partition<'a, F>(
 where
     F: Fn(usize) -> (&'a [u8; SIFT_BOUND_BYTES], &'a [u8; SIFT_BOUND_BYTES]),
 {
-    let mut a = 0usize;
-    let mut b = npartitions;
-    while a < b {
+    let (mut a, mut b) = (0usize, npartitions);
+    while a != b {
         let mid = a + ((b - a) >> 1);
         let (plo, phi) = get_bounds(mid);
         if bound_overlaps(plo, phi, lo, None) {
@@ -301,9 +300,8 @@ pub fn last_overlapping_partition<'a, F>(
 where
     F: Fn(usize) -> (&'a [u8; SIFT_BOUND_BYTES], &'a [u8; SIFT_BOUND_BYTES]),
 {
-    let mut a = from.min(npartitions);
-    let mut b = npartitions;
-    while a < b {
+    let (mut a, mut b) = (from.min(npartitions), npartitions);
+    while a != b {
         let mid = a + ((b - a) >> 1);
         let (plo, phi) = get_bounds(mid);
         if bound_overlaps(plo, phi, None, hi) {
@@ -599,11 +597,13 @@ pub fn expand_point_cand_spans(
 ) -> Vec<(u32, u32)> {
     let mut spans = Vec::new();
     let mut g = next_cand(lo);
-    while g < hi {
-        let mut end = g + 1;
-        while end < hi && next_cand(end) == end {
-            end += 1;
+    loop {
+        if g >= hi {
+            break;
         }
+        let end = ((g + 1)..hi)
+            .find(|&cand| next_cand(cand) != cand)
+            .unwrap_or(hi);
         spans.push((g, end));
         g = next_cand(end);
     }

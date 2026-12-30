@@ -46,30 +46,22 @@ pub fn isolate_ranges(
 ) -> IsolatedRanges {
     let per_key = (entries as f64) / f64::from(nksample.max(1));
     let min_count = ((heavy_rows as f64) / per_key.max(1e-9)).ceil().max(3.0) as u32;
-    let mut runs: Vec<KeyRun> = Vec::new();
-    let mut i = 0usize;
-    while i < ksample.len() {
-        let mut j = i;
-        let k = ksample[i];
-        j += ksample[j..].iter().take_while(|&&v| v == k).count();
-        runs.push(KeyRun {
-            key: k,
-            count: (j - i) as u32,
-        });
-        i = j;
-    }
+    let mut runs: Vec<KeyRun> = ksample
+        .chunk_by(|a, b| a == b)
+        .map(|grp| KeyRun {
+            key: grp[0],
+            count: grp.len() as u32,
+        })
+        .collect();
     sift_host::sort::sort_unstable_by(&mut runs[..], &mut |a, b| {
         b.count.cmp(&a.count).then_with(|| a.key.cmp(&b.key))
     });
     let max_s = max_single.max(0) as usize;
-    let mut nsingle = 0usize;
-    while nsingle < runs.len()
-        && nsingle < max_s
-        && runs[nsingle].count >= min_count
-        && runs[nsingle].key > i64::MIN
-    {
-        nsingle += 1;
-    }
+    let nsingle = runs
+        .iter()
+        .take(max_s)
+        .take_while(|r| r.count >= min_count && r.key > i64::MIN)
+        .count();
     let mut tail = 0u64;
     for r in &runs[nsingle..] {
         tail += u64::from(r.count);
@@ -91,11 +83,15 @@ pub fn isolate_ranges(
     let (mut h, mut taken, mut emitted) = (0usize, 0u64, 0usize);
     let nrun = runs.len();
     for idx in nsingle..=nrun {
-        while h < nsingle && (idx == nrun || runs[h].key < runs[idx].key) {
-            bound_add(runs[h].key - 1, false);
-            bound_add(runs[h].key, true);
-            h += 1;
+        let take = runs[h..nsingle]
+            .iter()
+            .take_while(|r| idx == nrun || r.key < runs[idx].key)
+            .count();
+        for r in &runs[h..h + take] {
+            bound_add(r.key - 1, false);
+            bound_add(r.key, true);
         }
+        h += take;
         if idx == nrun {
             break;
         }

@@ -339,10 +339,10 @@ fn routed_arms_valid<H: PlanTailHost>(h: &H, routed_root: u64) -> Result<bool, H
         }
         let info = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?;
         if t == PT_TAG_CUSTOM_SCAN {
-            if h.list_len(info[3])? != 1 {
+            let Some(child) = h.list_single(info[3])? else {
                 return Ok(false);
-            }
-            p = h.list_nth(info[3], 0)?;
+            };
+            p = child;
         } else if t == PT_TAG_SUBQUERY_SCAN {
             p = info[3];
         } else {
@@ -357,11 +357,9 @@ fn routed_arms_valid<H: PlanTailHost>(h: &H, routed_root: u64) -> Result<bool, H
         return Ok(false);
     }
     let arms = h.ext0(AK_EXT_PLAN_NODE_INFO, p, 0, 0, 0)?[3];
-    if h.list_len(arms)? != 2 {
+    let Some((a0, a1)) = h.list_pair(arms)? else {
         return Ok(false);
-    }
-    let a0 = h.list_nth(arms, 0)?;
-    let a1 = h.list_nth(arms, 1)?;
+    };
     Ok(find_agg_scan_node(h, a0)? == 0 && find_agg_scan_node(h, a1)? != 0)
 }
 

@@ -595,9 +595,7 @@ fn projected_rollup_star_spec_matches_arm1_spec_key() {
             2 => [1u8, 12u8, 1u8],
             _ => [1u8, 1u8, 12u8],
         };
-        let mut dim_map = [-1i32; 3];
-        let mut parent_dim = [-1i32; 2];
-        assert!(match_pair_rollup_dims(
+        let (dim_map, _parent_dim) = match_pair_rollup_dims(
             0,
             0,
             [0, 0],
@@ -610,9 +608,8 @@ fn projected_rollup_star_spec_matches_arm1_spec_key() {
             &rcd_kinds,
             0,
             sub_dim,
-            &mut dim_map,
-            &mut parent_dim,
-        ));
+        )
+        .expect("pair rollup dims");
         let mut star_bounds: [TestBound; 16] = core::array::from_fn(|_| TestBound::default());
         let mut star_mask = 0u16;
         for (d, &leaf) in cd_leaves.iter().enumerate() {

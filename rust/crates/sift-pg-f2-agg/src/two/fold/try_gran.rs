@@ -367,17 +367,17 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             );
         }
     }
-    fn match_cell(&mut self, c: u32, cmatch_out: &mut u32) -> bool {
+    fn match_cell(&mut self, c: u32) -> Option<u32> {
         self.rows = ptr::null();
         unsafe {
             let f = &*self.f;
             if !*f.pass.add(c as usize) {
-                return false;
+                return None;
             }
             let grp_p = pag_group(&*self.cd, f.gran.cells, c);
-            *cmatch_out = 1;
+            let mut cmatch = 1u32;
             if !f.month_count.is_null() {
-                *cmatch_out = *f.month_count.add(c as usize);
+                cmatch = *f.month_count.add(c as usize);
                 self.rows = f.month_rows.add((c as usize) * (f.month_stride as usize));
             } else if f.use_month_cells {
                 self.rows = self.ctx.match_rows;
@@ -386,19 +386,19 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     &f.bind,
                     grp_p,
                     self.ctx.match_rows,
-                    cmatch_out,
+                    &mut cmatch,
                 ) {
-                    return false;
+                    return None;
                 }
             } else if self.ctx.range_dim >= 0 && f.nmatch > 0 {
-                *cmatch_out = f.nmatch;
+                cmatch = f.nmatch;
                 self.rows = f.matches;
             }
             if !f.lookup.is_null() {
                 self.first = *f.lookup.add(c as usize);
             } else if !two_preagg_lookup_rows(self.ctx, &f.bind, &*self.o, &*grp_p, &mut self.first)
             {
-                return false;
+                return None;
             }
             lookup_init_mult_cached(self.memo.get_mut(), self.ctx, &self.first);
             if !self.fused_dist.is_empty() {
@@ -407,7 +407,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     fg.prep_cell(self.ctx, cdr, grp_p);
                 }
             }
-            true
+            Some(cmatch)
         }
     }
     fn spine_probe_cached(&mut self, c: u32) -> Option<u32> {

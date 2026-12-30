@@ -263,15 +263,15 @@ pub fn stage_del_run_extent(
     let hi_inf = key_hi.iter().all(|&b| b == 0);
     let mut to = from;
     let mut nupdates = 0usize;
-    while to < n {
-        let (k, is_upd) = entry_at(to);
+    for cur in from..n {
+        let (k, is_upd) = entry_at(cur);
         if k.as_slice() < key_lo.as_slice() || (!hi_inf && k.as_slice() >= key_hi.as_slice()) {
             break;
         }
         if is_upd {
             nupdates += 1;
         }
-        to += 1;
+        to = cur + 1;
     }
     (to, nupdates)
 }
@@ -279,14 +279,8 @@ pub fn stage_del_run_extent(
 /// Groups contiguous equal `subxid` runs in `subxids`, returning `(subxid, count)` pairs
 /// for `sift_derived_queue_change`.
 pub fn stage_subxid_runs(subxids: &[u32]) -> Vec<(u32, usize)> {
-    let mut runs = Vec::new();
-    let mut r = 0usize;
-    while r < subxids.len() {
-        let sub = subxids[r];
-        let mut end = r + 1;
-        end += subxids[end..].iter().take_while(|&&v| v == sub).count();
-        runs.push((sub, end - r));
-        r = end;
-    }
-    runs
+    subxids
+        .chunk_by(|a, b| a == b)
+        .map(|grp| (grp[0], grp.len()))
+        .collect()
 }

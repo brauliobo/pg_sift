@@ -420,14 +420,13 @@ fn bitset_hold(q: &SkipQuery<'_>, base: i64) -> u64 {
         }
         _ => {
             let mut hit = 0u64;
-            let mut lo = q.ivals.partition_point(|&v| v < base);
-            while lo < q.ivals.len() {
-                let d = (q.ivals[lo] as u64).wrapping_sub(base as u64);
+            let lo = q.ivals.partition_point(|&v| v < base);
+            for &v in &q.ivals[lo..] {
+                let d = (v as u64).wrapping_sub(base as u64);
                 if d >= SKIP_SPAN {
                     break;
                 }
                 hit |= 1u64 << d;
-                lo += 1;
             }
             if p.op == ColOp::In { hit } else { !hit }
         }

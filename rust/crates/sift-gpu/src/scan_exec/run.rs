@@ -303,7 +303,10 @@ impl GpuScanDriver {
         cbuf: &mut Option<&mut GpuCandBuffer>,
     ) -> Result<Result<Option<String>, ProgErrDesc>, E> {
         let mut g0 = g0_start;
-        while g0 < self.ghi {
+        loop {
+            if g0 >= self.ghi {
+                break;
+            }
             let gmax = job_end(
                 &self.plan.est_chunk,
                 g0,

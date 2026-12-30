@@ -181,9 +181,7 @@ pub fn hist_subtract_groups(
     let mut g = 0usize;
     for i in 0..x.count.len() {
         let at = if i < xk {
-            while g < nk && h.keys[g] < x.keys[i] {
-                g += 1;
-            }
+            g += h.keys[g..nk].iter().take_while(|&&k| k < x.keys[i]).count();
             if g >= nk || h.keys[g] != x.keys[i] {
                 return None;
             }

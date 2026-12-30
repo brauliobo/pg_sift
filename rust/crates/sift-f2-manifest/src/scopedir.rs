@@ -183,21 +183,19 @@ pub fn merge_scope_refs(
     }
 
     let mut merged = Vec::with_capacity(existing.len() + dedup.len());
-    let mut ci = 0usize;
+    let mut rest = existing;
     for upd in dedup {
-        while ci < existing.len() && existing[ci].scope_ord < upd.scope_ord {
-            merged.push(existing[ci]);
-            ci += 1;
-        }
-        if ci < existing.len() && existing[ci].scope_ord == upd.scope_ord {
-            ci += 1;
+        let take = rest.partition_point(|e| e.scope_ord < upd.scope_ord);
+        merged.extend_from_slice(&rest[..take]);
+        rest = &rest[take..];
+        if let Some((first, tail)) = rest.split_first()
+            && first.scope_ord == upd.scope_ord
+        {
+            rest = tail;
         }
         merged.push(upd);
     }
-    while ci < existing.len() {
-        merged.push(existing[ci]);
-        ci += 1;
-    }
+    merged.extend_from_slice(rest);
     Ok(Some(merged))
 }
 

@@ -198,12 +198,12 @@ pub fn splice_pcontrib_entries(
             untouched_spans += 1;
         }
         pi += pat[pi..].iter().take_while(|v| v.key_ord < ord).count();
-        while pi < pat.len() && pat[pi].key_ord == ord {
-            let mut e = pat[pi];
+        let take = pat[pi..].iter().take_while(|v| v.key_ord == ord).count();
+        for mut e in pat[pi..pi + take].iter().copied() {
             e.cube_off = e.cube_off.saturating_add(blob_delta);
             out.push(e);
-            pi += 1;
         }
+        pi += take;
         cur = hi;
     }
     if cur < old.len() {

@@ -82,8 +82,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
             pos += 1;
         }
         let mut prev = 0u64;
-        let mut i = 0u64;
-        while i < n {
+        for i in (0..n).step_by(SIFT_LIST_BLOCK) {
             let cnt = (n - i).min(SIFT_LIST_BLOCK as u64) as u32;
             let Some((d, u1_off)) = get_varint_n(&blob[pos..]) else {
                 return corrupt("LIST block header overruns the blob");
@@ -117,7 +116,6 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
             }
             pos += lows_len + highs_len;
             prev += d + u1;
-            i += u64::from(cnt);
         }
         if wtf && blob.len() - pos < (n as usize).div_ceil(2) {
             return corrupt("LIST tf stream overruns the blob");
@@ -301,8 +299,7 @@ pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     }
     let mut out = Vec::with_capacity(n as usize);
     let mut prev = 0u64;
-    let mut i = 0u32;
-    while i < n {
+    for i in (0..n).step_by(SIFT_LIST_BLOCK) {
         let cnt = (n - i).min(SIFT_LIST_BLOCK as u32);
         let (d, dlen) = get_varint_n(&blob[pos..])
             .ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
@@ -334,7 +331,6 @@ pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
         )?;
         pos += lows_len + highs_len;
         prev = x0 + u - 1;
-        i += cnt;
     }
     Ok(out)
 }

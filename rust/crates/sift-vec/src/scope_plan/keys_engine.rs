@@ -250,11 +250,11 @@ fn key_args<H: ScopeHost>(
     inner: bool,
     array: bool,
 ) -> Result<Option<u64>, H::Error> {
-    if h.slist_len(args)? != 2 {
+    let Some((l0, r0)) = h.slist_pair(args)? else {
         return Ok(None);
-    }
-    let (mut ltag, mut l) = h.strip_relabel(h.slist_nth(args, 0)?)?;
-    let (mut rtag, mut r) = h.strip_relabel(h.slist_nth(args, 1)?)?;
+    };
+    let (mut ltag, mut l) = h.strip_relabel(l0)?;
+    let (mut rtag, mut r) = h.strip_relabel(r0)?;
     if !array && ltag != ST_VAR && rtag == ST_VAR {
         core::mem::swap(&mut l, &mut r);
         core::mem::swap(&mut ltag, &mut rtag);
@@ -439,12 +439,9 @@ pub fn run_bin_filter<H: ScopeHost>(h: &H, p: u64, n: u64) -> Result<Option<(i32
     }
     if tag == ST_OPEXPR {
         let op = h.snode(n, SN_OPEXPR)?;
-        let args = op[0];
-        if h.slist_len(args)? != 2 {
+        let Some((mut l, mut r)) = h.slist_pair(op[0])? else {
             return Ok(None);
-        }
-        let mut l = h.slist_nth(args, 0)?;
-        let mut r = h.slist_nth(args, 1)?;
+        };
         let mut swapped = false;
         if h.stag(l)? == ST_CONST {
             core::mem::swap(&mut l, &mut r);

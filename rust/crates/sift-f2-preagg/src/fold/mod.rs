@@ -508,8 +508,7 @@ impl GranFoldAcc {
             };
             self.rfa.clear();
             let start_e = first - isize::from(row_dim);
-            let mut e = start_e;
-            while e < end {
+            for e in start_e..end {
                 let mut key = [0i64; SIFT_PREAGG_MAX_DIMS];
                 let mut nullmask = 0u16;
                 for d in 0..usize::from(self.cd.ndims) {
@@ -555,7 +554,6 @@ impl GranFoldAcc {
                         return false;
                     }
                 }
-                e += 1;
             }
             if per_fact && !self.rfa.is_empty() {
                 self.flush_row_facts();
@@ -754,9 +752,7 @@ impl GranFoldAcc {
         cells_dst: &mut Vec<u8>,
         dist_dst: &mut Vec<u8>,
         dist_base: u32,
-        probes_out: &mut u64,
-    ) -> Option<(u32, u8)> {
-        *probes_out = 0;
+    ) -> (Option<(u32, u8)>, u64) {
         if self.cd.ndims == 0
             && self.cd.nmeasures == 0
             && self.cd.ndistinct == 0
@@ -772,15 +768,15 @@ impl GranFoldAcc {
                 ..PreaggGroupHdr::default()
             };
             hdr.encode_into(WireLayout::Compact, cells_dst);
-            return Some((1, 0));
+            return (Some((1, 0)), 0);
         }
         self.reset();
         let ok = self.cube_begin(cols, nrows, dicts, selected)
             && self.fold_rows(host, cols, dicts, 0, nrows, selected)
             && self.cube_end();
-        *probes_out = self.take_probes();
+        let probes = self.take_probes();
         if !ok {
-            return None;
+            return (None, probes);
         }
         let shapes: Vec<ColShape> = cols
             .iter()
@@ -790,9 +786,12 @@ impl GranFoldAcc {
             })
             .collect();
         let dict_lens: Vec<Option<u32>> = dicts.iter().map(|d| d.map(|dt| dt.len())).collect();
-        Some(self.emit(
-            &shapes, &dict_lens, unfolded, slack, cells_dst, dist_dst, dist_base,
-        ))
+        (
+            Some(self.emit(
+                &shapes, &dict_lens, unfolded, slack, cells_dst, dist_dst, dist_base,
+            )),
+            probes,
+        )
     }
 }
 
@@ -811,11 +810,9 @@ pub fn fold_cube_granule<H: Host>(
     cells_dst: &mut Vec<u8>,
     dist_dst: &mut Vec<u8>,
     dist_base: u32,
-    probes_out: &mut u64,
-) -> Option<(u32, u8)> {
+) -> (Option<(u32, u8)>, u64) {
     let mut acc = GranFoldAcc::new(*cd, sketches.to_vec(), opts);
     acc.fold_granule(
         host, cols, nrows, dicts, selected, unfolded, slack, cells_dst, dist_dst, dist_base,
-        probes_out,
     )
 }

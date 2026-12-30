@@ -216,8 +216,7 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
             granule_count: 1,
         },
     ];
-    let (mut out_r, mut live_g) = (0usize, 0u64);
-    coalesce_v3_part_runs(&mut runs, 0, 3, &mut out_r, &mut live_g);
+    let (out_r, live_g) = coalesce_v3_part_runs(&mut runs, 0, 3, 0);
     assert_eq!(out_r, 2);
     assert_eq!(live_g, 5);
     assert_eq!(runs[0].granule_count, 5);

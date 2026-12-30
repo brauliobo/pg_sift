@@ -51,6 +51,29 @@ pub struct EmitMetaAssembled {
 }
 
 #[inline]
+fn copy_granule_items<const N: usize>(
+    src: &[[u8; N]],
+    cur: &mut usize,
+    src_g: u32,
+    dst_g: u32,
+    out: &mut Vec<[u8; N]>,
+) {
+    let mut i = *cur;
+    i += src[i..]
+        .iter()
+        .take_while(|x| raw_granule_id(x.as_slice()) < src_g)
+        .count();
+    let take = src[i..]
+        .iter()
+        .take_while(|x| raw_granule_id(x.as_slice()) == src_g)
+        .count();
+    for &(mut item) in &src[i..i + take] {
+        set_raw_granule_id(&mut item, dst_g);
+        out.push(item);
+    }
+    *cur = i + take;
+}
+
 fn raw_granule_id(bytes: &[u8]) -> u32 {
     u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
 }
@@ -96,29 +119,8 @@ pub fn assemble_emit_granule_meta(
             for c in 0..ncols {
                 zones[c * ng + g] = hin.zones[c * in_ng + sg];
             }
-            let mut e = exc_cur[sp];
-            while e < hin.excs.len() && raw_granule_id(&hin.excs[e]) < og.src_g {
-                e += 1;
-            }
-            while e < hin.excs.len() && raw_granule_id(&hin.excs[e]) == og.src_g {
-                let mut item = hin.excs[e];
-                set_raw_granule_id(&mut item, g_u32);
-                excs.push(item);
-                e += 1;
-            }
-            exc_cur[sp] = e;
-
-            let mut r = rz_cur[sp];
-            while r < hin.rzs.len() && raw_granule_id(&hin.rzs[r]) < og.src_g {
-                r += 1;
-            }
-            while r < hin.rzs.len() && raw_granule_id(&hin.rzs[r]) == og.src_g {
-                let mut item = hin.rzs[r];
-                set_raw_granule_id(&mut item, g_u32);
-                rzs.push(item);
-                r += 1;
-            }
-            rz_cur[sp] = r;
+            copy_granule_items(hin.excs, &mut exc_cur[sp], og.src_g, g_u32, &mut excs);
+            copy_granule_items(hin.rzs, &mut rz_cur[sp], og.src_g, g_u32, &mut rzs);
 
             if has_tstride {
                 tstride_off[g] = tstride_total;

@@ -170,15 +170,9 @@ pub fn plan_index_window(has_col_delta: &[bool], max_window: usize) -> (bool, us
         return (false, 1);
     }
     if has_col_delta[0] {
-        let mut n_cd = 1usize;
-        while n_cd < lim && has_col_delta[n_cd] {
-            n_cd += 1;
-        }
+        let n_cd = 1 + has_col_delta[1..lim].iter().take_while(|&&d| d).count();
         return (false, n_cd);
     }
-    let mut n = 1usize;
-    while n < lim && !has_col_delta[n] {
-        n += 1;
-    }
+    let n = 1 + has_col_delta[1..lim].iter().take_while(|&&d| !d).count();
     (n >= 2, n)
 }

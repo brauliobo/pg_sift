@@ -480,9 +480,8 @@ fn decode_row(
         for (col, &size) in out.col.iter().zip(&codec.esz).take(codec.ncols) {
             cells.push(crate::guard::opt_slice_mut(col.add(row * size), size));
         }
-        codec.decode_payload(
+        *out.tag.add(row) = codec.decode_payload(
             payload,
-            &mut *out.tag.add(row),
             &mut states[..codec.ncols],
             &mut cells,
             |_, rem| {

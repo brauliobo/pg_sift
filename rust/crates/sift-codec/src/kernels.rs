@@ -87,7 +87,10 @@ pub(crate) fn set_zeros(bits: &mut [u64], n: u32) {
 
 #[inline]
 fn for_each_bit_window(mut from: u32, to: u32, mut f: impl FnMut(usize, u64)) {
-    while from < to {
+    if from >= to {
+        return;
+    }
+    while from != to {
         let w = (from / 64) as usize;
         let lo = from % 64;
         let cnt = (to - from).min(64 - lo);
@@ -197,10 +200,9 @@ fn for_each_byte_row(
 ) {
     debug_assert!((1..=32).contains(&w));
     let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-    let mut row = 0u32;
     let mut byte_off = 0usize;
     let mut vals = [0u32; 32];
-    while row < rows {
+    for row in (0..rows).step_by(32) {
         let r_cnt = (rows - row).min(32);
         let stride = pack_stride(r_cnt, w);
         let blk_bytes = &src_bytes[byte_off..byte_off + stride * 4];
@@ -225,7 +227,6 @@ fn for_each_byte_row(
             on_row((row + r) as usize, &vals);
         }
         byte_off += stride * 4;
-        row += r_cnt;
     }
 }
 
@@ -448,7 +449,7 @@ pub(crate) fn forbit_range_i64(words: &[u8], w: u32, base: i64, start: u32, dst:
     let len = dst.len() as u32;
     let mut i = 0u32;
     let base_u = base as u64;
-    while i < len {
+    while i != len {
         let idx = start + i;
         let blk = (idx / 1024) as usize;
         let j = idx % 1024;

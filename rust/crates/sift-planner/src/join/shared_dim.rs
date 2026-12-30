@@ -48,8 +48,7 @@ pub fn normalize_node_str(raw: &str) -> String {
     let mut bracket_depth = 0usize;
     let mut in_quote = false;
 
-    while i < n {
-        let b = bytes[i];
+    while let Some(&b) = bytes.get(i) {
         if in_quote {
             out.push(b as char);
             if b == b'\\' && i + 1 < n {
@@ -95,9 +94,10 @@ pub fn normalize_node_str(raw: &str) -> String {
                 if j < n && bytes[j] == b'-' {
                     j += 1;
                 }
-                while j < n && bytes[j].is_ascii_digit() {
-                    j += 1;
-                }
+                j += bytes[j..n]
+                    .iter()
+                    .take_while(|b| b.is_ascii_digit())
+                    .count();
                 if out.ends_with(' ') && j < n && bytes[j] == b' ' {
                     j += 1;
                 }

@@ -150,14 +150,16 @@ pub fn pick_smallest_tier_segs(
         let mut picked = Vec::with_capacity(cap_k);
         let mut j = i;
         let mut any_dirty = false;
-        while j < n
-            && picked.len() < cap_k
-            && seg_rel_tier(imm[j], floor_bytes, floor_docs, fanin) == tier
-            && imm[j].bytes <= hard - sum
-        {
-            any_dirty |= imm[j].dirty;
-            picked.push(imm[j].orig_idx);
-            sum += imm[j].bytes;
+        for &seg in &imm[i..n] {
+            if picked.len() >= cap_k
+                || seg_rel_tier(seg, floor_bytes, floor_docs, fanin) != tier
+                || seg.bytes > hard - sum
+            {
+                break;
+            }
+            any_dirty |= seg.dirty;
+            picked.push(seg.orig_idx);
+            sum += seg.bytes;
             j += 1;
         }
         let has_higher = j < n && seg_rel_tier(imm[j], floor_bytes, floor_docs, fanin) != tier;
@@ -229,12 +231,15 @@ pub fn pick_merge_byte_cap(bytes: &[u64], max_fanin: usize, hard: u64, soft: u64
     let limit = bytes.len().min(max_fanin);
     let mut total = 0u64;
     let mut m = 0usize;
-    while m < limit && bytes[m] <= hard - total {
-        total += bytes[m];
-        if m >= 2 && total > soft {
+    for (idx, &b) in bytes[..limit].iter().enumerate() {
+        if b > hard - total {
             break;
         }
-        m += 1;
+        total += b;
+        if idx >= 2 && total > soft {
+            break;
+        }
+        m = idx + 1;
     }
     m
 }

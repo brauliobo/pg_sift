@@ -89,8 +89,12 @@ fn bare<H: PlanTailHost>(h: &H, e: u64) -> Result<u64, H::Error> {
 }
 
 fn key_pos<H: PlanTailHost>(h: &H, scan_tlist: u64, nkeys: usize, e: u64) -> Result<i32, H::Error> {
-    for i in 0..nkeys {
-        let te = h.list_nth(scan_tlist, i)?;
+    for (i, te) in h
+        .list_collect(scan_tlist)?
+        .into_iter()
+        .take(nkeys)
+        .enumerate()
+    {
         let ke = bare(h, h.tle_info(te)?.expr)?;
         if h.equal(ke, e)? {
             return Ok(i as i32);

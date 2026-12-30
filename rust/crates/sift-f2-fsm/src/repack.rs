@@ -151,17 +151,16 @@ pub fn merge_runs_and_coalesce(
         largest: 0,
     };
 
-    let (mut ia, mut ib) = (0usize, 0usize);
+    let (mut ra, mut rb): (&[(u32, u32)], &[(u32, u32)]) = (listed, &added);
     let mut run = (0u32, 0u32);
-    while ia < listed.len() || ib < added.len() {
-        let take_a = ia < listed.len() && (ib >= added.len() || listed[ia].0 < added[ib].0);
-        let next = if take_a {
-            let v = listed[ia];
-            ia += 1;
+    while !ra.is_empty() || !rb.is_empty() {
+        let next = if !ra.is_empty() && (rb.is_empty() || ra[0].0 < rb[0].0) {
+            let v = ra[0];
+            ra = &ra[1..];
             v
         } else {
-            let v = added[ib];
-            ib += 1;
+            let v = rb[0];
+            rb = &rb[1..];
             v
         };
         let end = u64::from(run.0) + u64::from(run.1);
@@ -228,9 +227,10 @@ pub fn split_runs(
         while nblocks > 0 {
             let k = class_floor(u64::from(nblocks));
             let n = class_blocks(k);
-            while old_idx < listed_sorted.len() && listed_sorted[old_idx].0 < start {
-                old_idx += 1;
-            }
+            old_idx += listed_sorted[old_idx..]
+                .iter()
+                .take_while(|e| e.0 < start)
+                .count();
             if old_idx < listed_sorted.len()
                 && listed_sorted[old_idx].0 == start
                 && listed_sorted[old_idx].1 == n

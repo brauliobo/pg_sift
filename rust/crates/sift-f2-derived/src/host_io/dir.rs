@@ -224,7 +224,10 @@ fn plan_v2_v3_layout<R: DerivedRecReader, P: DerivedRecReader>(
     for i in 0..n {
         let item = cur.get_raw(i)?;
         let mut equal: i32 = -1;
-        while next_old < old_ends.len() && rec_cmp(link_mode, &item, &fence) >= 0 {
+        loop {
+            if next_old >= old_ends.len() || rec_cmp(link_mode, &item, &fence) < 0 {
+                break;
+            }
             if rec_cmp(link_mode, &item, &fence) == 0 {
                 equal = next_old as i32;
             }

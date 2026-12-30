@@ -37,13 +37,11 @@ pub fn dv_gran_merge_union(
     dst_rows: &mut [u16],
     dst_xmax: &mut [(u32, u32)],
 ) -> usize {
-    let mut a = 0usize;
-    let mut i = 0usize;
-    let mut k = 0usize;
-    while a < g_rows.len() || i < t_rows.len() {
-        let take_g = i == t_rows.len() || (a < g_rows.len() && g_rows[a] <= t_rows[i]);
+    let (mut a, mut i, mut k) = (0usize, 0usize, 0usize);
+    while a != g_rows.len() || i != t_rows.len() {
+        let take_g = i == t_rows.len() || (a != g_rows.len() && g_rows[a] <= t_rows[i]);
         if take_g {
-            if i < t_rows.len() && g_rows[a] == t_rows[i] {
+            if i != t_rows.len() && g_rows[a] == t_rows[i] {
                 i += 1;
             }
             dst_rows[k] = g_rows[a];

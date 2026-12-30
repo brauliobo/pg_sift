@@ -558,29 +558,34 @@ pub struct SegHdrInfo {
     pub ext_off: u32,
 }
 
-/// Reads `SiftSegHeaderData` metadata and extents from an 8 KiB page buffer.
-pub fn seghdr_read_info(page: &[u8; 8192], extents_out: &mut [(u32, u32)]) -> SegHdrInfo {
+/// Reads `SiftSegHeaderData` metadata and up to `max_extents` extents from an 8 KiB page buffer.
+pub fn seghdr_read_info(page: &[u8; 8192], max_extents: usize) -> (SegHdrInfo, Vec<(u32, u32)>) {
     let base = SIFT_PAGE_DATA_OFF;
     let nextents = read_u32_ne(page, base + SEGHDR_NEXTENTS_OFF);
     let live_first = read_u32_ne(page, base + SEGHDR_LIVE_FIRST_OFF);
     let live_npages = read_u32_ne(page, base + SEGHDR_LIVE_NPAGES_OFF);
     let pd_lower = read_u16_ne(page, PAGE_PD_LOWER_OFF) as u32;
     let used = pd_lower.saturating_sub(SIFT_PAGE_DATA_OFF as u32);
-    let max_ext = extents_out.len();
-    if (nextents as usize) <= max_ext {
-        for (i, dst) in extents_out.iter_mut().take(nextents as usize).enumerate() {
-            let off = base + SEGHDR_EXTENTS_OFF + i * 8;
-            dst.0 = read_u32_ne(page, off);
-            dst.1 = read_u32_ne(page, off + 4);
-        }
-    }
-    SegHdrInfo {
-        nextents,
-        live_first,
-        live_npages,
-        used,
-        ext_off: SEGHDR_EXTENTS_OFF as u32,
-    }
+    let extents = if (nextents as usize) <= max_extents {
+        (0..nextents as usize)
+            .map(|i| {
+                let off = base + SEGHDR_EXTENTS_OFF + i * 8;
+                (read_u32_ne(page, off), read_u32_ne(page, off + 4))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    (
+        SegHdrInfo {
+            nextents,
+            live_first,
+            live_npages,
+            used,
+            ext_off: SEGHDR_EXTENTS_OFF as u32,
+        },
+        extents,
+    )
 }
 
 /// Rewrites `SiftSegHeaderData` extents (preserving optional mirror tail) in an 8 KiB page buffer.

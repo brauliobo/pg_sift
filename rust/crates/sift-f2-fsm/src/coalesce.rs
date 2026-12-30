@@ -93,9 +93,9 @@ impl MergeSplitPlan {
         let mut first = vec![BlockNo::INVALID; (SIFT_FSM_META_SLAB as usize) + 1];
         for run in &runs {
             let cap = run.nblocks.min(SIFT_FSM_META_SLAB);
-            while largest < cap {
-                largest += 1;
-                first[largest as usize] = run.start;
+            if cap > largest {
+                first[(largest as usize + 1)..=(cap as usize)].fill(run.start);
+                largest = cap;
             }
         }
 
@@ -162,10 +162,10 @@ impl MergeSplitPlan {
             while left > 0 {
                 let cls = class_floor(left);
                 let n = class_blocks(cls);
-                while old_idx < sorted_listed.len() && sorted_listed[old_idx].start.as_u32() < start
-                {
-                    old_idx += 1;
-                }
+                old_idx += sorted_listed[old_idx..]
+                    .iter()
+                    .take_while(|e| e.start.as_u32() < start)
+                    .count();
                 if old_idx < sorted_listed.len()
                     && sorted_listed[old_idx].start.as_u32() == start
                     && sorted_listed[old_idx].nblocks == n

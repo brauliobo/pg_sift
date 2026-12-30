@@ -234,7 +234,7 @@ pub(crate) fn wbuf_rec_size_of(rec: &[u8]) -> usize {
 pub fn wbuf_collect_page_docs(recs: &[u8], hs: usize) -> Result<Vec<(usize, [u16; 3])>, String> {
     let mut out = Vec::new();
     let mut pos = 0usize;
-    while pos < recs.len() {
+    while pos != recs.len() {
         let parsed = wbuf_parse_rec(recs, pos)?;
         if (parsed.flags & (SIFT_WBUF_CONT | SIFT_WBUF_DELETED)) == 0 {
             out.push((hs + pos, parsed.tid_words));
@@ -282,7 +282,7 @@ pub fn wbuf_verify_page(
     let mut live = 0u64;
     let valid_flags = SIFT_WBUF_DELETED | SIFT_WBUF_CONT | SIFT_WBUF_FIELDDL | SIFT_WBUF_POS;
 
-    while pos < recs.len() {
+    while pos != recs.len() {
         let parsed = wbuf_parse_rec(recs, pos)?;
         // PostgreSQL ItemPointerIsValid: ip_posid (tid_words[2]) != 0.
         if parsed.tid_words[2] == 0 || (parsed.flags & !valid_flags) != 0 {
@@ -379,21 +379,20 @@ pub fn wbuf_build_wide_bloom(
     wide: &mut [u64; SIFT_WBUF_WIDE_WORDS],
 ) {
     wide.fill(0);
-    let mut pos = 0usize;
-    while pos < recs.len() {
-        let rec = &recs[pos..];
-        let flags = u16_at(rec, 6);
-        let nterms = usize::from(u16_at(rec, 8));
+    let mut rest = recs;
+    while !rest.is_empty() {
+        let flags = u16_at(rest, 6);
+        let nterms = usize::from(u16_at(rest, 8));
         let nfields = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-            usize::from(u16_at(rec, 14))
+            usize::from(u16_at(rest, 14))
         } else {
             0
         };
         let hash_off = WBUF_DOC_HDR_SIZE + wbuf_fdl_bytes(nfields);
         for i in 0..nterms {
-            wbuf_bloom_add(wide, u32_at(rec, hash_off + i * 4));
+            wbuf_bloom_add(wide, u32_at(rest, hash_off + i * 4));
         }
-        pos += wbuf_rec_size_of(rec);
+        rest = &rest[wbuf_rec_size_of(rest)..];
     }
     for &h in extra_hashes {
         wbuf_bloom_add(wide, h);
@@ -407,15 +406,16 @@ pub fn wbuf_stage_take(recs: &[u8], room: usize) -> (usize, u32, u32) {
     let mut pos = 0usize;
     let mut ndocs = 0u32;
     let mut sum_dl = 0u32;
-    while pos < recs.len() {
-        let rec = &recs[pos..];
-        let sz = wbuf_rec_size_of(rec);
+    let mut rest = recs;
+    while !rest.is_empty() {
+        let sz = wbuf_rec_size_of(rest);
         if sz > room - pos {
             break;
         }
         ndocs += 1;
-        sum_dl += u32::from(u16_at(rec, 10));
+        sum_dl += u32::from(u16_at(rest, 10));
         pos += sz;
+        rest = &rest[sz..];
     }
     (pos, ndocs, sum_dl)
 }
@@ -424,22 +424,21 @@ pub fn wbuf_stage_take(recs: &[u8], room: usize) -> (usize, u32, u32) {
 /// (`src/bm25/wbuf.c:append_recs`), returning number of docs with field lengths.
 pub fn wbuf_accum_recs_fields(recs: &[u8], sum_fdl: &mut [u32; SIFT_MAX_FIELDS]) -> u32 {
     let mut nfdocs = 0u32;
-    let mut pos = 0usize;
-    while pos < recs.len() {
-        let rec = &recs[pos..];
-        let flags = u16_at(rec, 6);
+    let mut rest = recs;
+    while !rest.is_empty() {
+        let flags = u16_at(rest, 6);
         let nf = if (flags & SIFT_WBUF_FIELDDL) != 0 {
-            usize::from(u16_at(rec, 14))
+            usize::from(u16_at(rest, 14))
         } else {
             0
         };
         if nf > 0 {
             nfdocs += 1;
             for (f, slot) in sum_fdl.iter_mut().take(nf).enumerate() {
-                *slot += u32::from(u16_at(rec, WBUF_DOC_HDR_SIZE + f * 2));
+                *slot += u32::from(u16_at(rest, WBUF_DOC_HDR_SIZE + f * 2));
             }
         }
-        pos += wbuf_rec_size_of(rec);
+        rest = &rest[wbuf_rec_size_of(rest)..];
     }
     nfdocs
 }

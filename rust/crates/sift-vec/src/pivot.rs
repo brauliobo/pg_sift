@@ -9,12 +9,12 @@ pub fn pivot_transpose64(a: &mut [u64; 64]) {
     let mut m: u64 = 0x0000_0000_FFFF_FFFF;
     let mut j = 32usize;
     while j != 0 {
-        let mut k = 0usize;
-        while k < 64 {
-            let t = ((a[k] >> j) ^ a[k + j]) & m;
-            a[k] ^= t << j;
-            a[k + j] ^= t;
-            k = (k + j + 1) & !j;
+        for blk in (0..64).step_by(j * 2) {
+            for k in blk..blk + j {
+                let t = ((a[k] >> j) ^ a[k + j]) & m;
+                a[k] ^= t << j;
+                a[k + j] ^= t;
+            }
         }
         j >>= 1;
         m ^= m << j;

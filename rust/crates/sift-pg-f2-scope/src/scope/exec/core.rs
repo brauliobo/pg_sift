@@ -73,18 +73,11 @@ pub unsafe fn sift_rs_scope_intersect_keys(
         if named.is_empty() || got.is_empty() || out_keys.is_null() || nnamed == 0 || ngot == 0 {
             return 0;
         }
-        let (sn, sg) = (named, got);
-        let cap = (nnamed.min(ngot)) as usize;
-        let mut keys_tmp = vec![0i64; cap];
-        let mut idx_tmp = if out_got_idx.is_null() {
-            None
-        } else {
-            Some(vec![0usize; cap])
-        };
-        let n = intersect_sorted_keys(sn, sg, &mut keys_tmp, idx_tmp.as_deref_mut());
+        let (keys_tmp, idx_tmp) = intersect_sorted_keys(named, got, !out_got_idx.is_null());
+        let n = keys_tmp.len();
         sift_pg_base::guard::copy_opt(keys_tmp.as_ptr(), out_keys, n);
-        if let Some(ref iv) = idx_tmp {
-            for (k, &v) in iv.iter().enumerate().take(n) {
+        if !out_got_idx.is_null() {
+            for (k, &v) in idx_tmp.iter().enumerate() {
                 *out_got_idx.add(k) = v as u32;
             }
         }

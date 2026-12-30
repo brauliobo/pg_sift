@@ -235,15 +235,17 @@ fn sort_or_spill_edits<S: OwnerSpillHost>(
         }
 
         let mut width = run_cap;
-        while width < total {
+        loop {
+            if width >= total {
+                break;
+            }
             let mut out: [Option<S::Run>; 2] = [None, None];
             let pass_res: Result<(), SiftError> = (|| {
                 for r in runs.iter_mut().flatten() {
                     spill.rewind_run(r)?;
                 }
                 let mut k = 0usize;
-                let mut start = 0usize;
-                while start < total {
+                for start in (0..total).step_by(width * 2) {
                     let left = (total - start).min(width);
                     let right = (total - start - left).min(width);
                     if out[k].is_none() {
@@ -253,7 +255,6 @@ fn sort_or_spill_edits<S: OwnerSpillHost>(
                         merge_pair_runs(spill, &mut runs, dst, left, right, stats)?;
                     }
                     k ^= 1;
-                    start += width * 2;
                 }
                 Ok(())
             })();

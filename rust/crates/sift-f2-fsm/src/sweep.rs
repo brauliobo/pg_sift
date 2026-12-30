@@ -266,10 +266,9 @@ fn add_slab_split_orphans(
         return Ok(());
     }
     *total_blocks += end - start;
-    while start < end {
+    while start != end {
         let mut stop = end;
-        while *slab_idx < slabs.len() {
-            let slab = &slabs[*slab_idx];
+        while let Some(slab) = slabs.get(*slab_idx) {
             let hi = u64::from(slab.start) + u64::from(slab.nblocks);
             if start < hi {
                 let slab_start = u64::from(slab.start);

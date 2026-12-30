@@ -110,8 +110,8 @@ fn filter_projection_query<H: CteProjectionHost>(
             let mut mat_cte = None;
             if sqi.jointree.is_some() {
                 let fj = h.join_info(sqi.jointree);
-                if h.list_len(fj.a) == 1 {
-                    let first = h.join_info(h.list_nth(fj.a, 0));
+                if let Some(f0) = h.list_single(fj.a) {
+                    let first = h.join_info(f0);
                     if first.kind == PG_NODE_RANGE_TBL_REF
                         && first.rti > 0
                         && let Some(rte) = rte_at(h, *sub, first.rti as u32)

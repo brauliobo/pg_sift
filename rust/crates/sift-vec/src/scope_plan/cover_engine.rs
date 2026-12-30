@@ -500,13 +500,17 @@ pub fn run_topk_in_reach<H: ScopeHost>(h: &H, p: u64) -> Result<bool, H::Error> 
     let hi_exprs = info[3];
     let mut hi = i64::MAX;
     let mut have_hi = false;
-    for i in 0..nhi {
-        let e = h.slist_nth(hi_exprs, i)?;
+    for (idx, e) in h
+        .slist_items(hi_exprs)?
+        .into_iter()
+        .take(nhi.max(0) as usize)
+        .enumerate()
+    {
         if h.stag(e)? != ST_CONST {
             continue;
         }
         let ci = h.sconst(e)?;
-        let strat = h.ext_u64(CV_TOPK_REACH_CALL, p, 0, 1 + i)? as i32;
+        let strat = h.ext_u64(CV_TOPK_REACH_CALL, p, 0, 1 + idx as i32)? as i32;
         if let Some(b) = const_hi_micros(time_type, ci[1] as u32, ci[0] != 0, ci[2] as i64, strat) {
             if !have_hi || b < hi {
                 hi = b;

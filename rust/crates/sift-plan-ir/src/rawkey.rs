@@ -49,10 +49,11 @@ impl RawKeysCore {
             return;
         }
         let clamped = (n as usize).min(65_536);
-        let mut slots = self.tab.len();
-        while slots < 65_536 && clamped.saturating_mul(2) > slots {
-            slots <<= 1;
-        }
+        let slots = clamped
+            .saturating_mul(2)
+            .next_power_of_two()
+            .min(65_536)
+            .max(self.tab.len());
         if slots > self.tab.len() {
             self.tab = vec![0; slots];
         }

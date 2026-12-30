@@ -516,10 +516,9 @@ pub fn run_map_arg_chain<H: ScopeHost>(h: &H, mut e: u64) -> Result<(u64, u64), 
                 let fe = h.snode(e, SN_FUNCEXPR)?;
                 (fe[1] as u32, fe[0])
             };
-            if h.slist_len(args)? != 2 {
+            let Some((_, a1)) = h.slist_pair(args)? else {
                 return Ok((0, 0));
-            }
-            let a1 = h.slist_nth(args, 1)?;
+            };
             if fn_oid == F_JSONB_OBJECT_FIELD {
                 let ks = h.ext0(DE_MAP_TEXT_CONST, a1, 0, 0)?;
                 if ks[0] == 0 {

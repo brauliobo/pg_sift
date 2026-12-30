@@ -101,14 +101,8 @@ pub fn radix_test_verify(
         let mut bad: i64 = 0;
         let mut j: usize = 0;
         let distinct = mode == MODE_DISTINCT;
-        let mut lo = 0usize;
-        while lo < n {
-            let mut hi = lo;
-            hi += rows[hi..n]
-                .iter()
-                .take_while(|v| v.id == rows[lo].id)
-                .count();
-            if j < got.len() && got[j].id == rows[lo].id {
+        for grp in rows[..n].chunk_by(|a, b| a.id == b.id) {
+            if j < got.len() && got[j].id == grp[0].id {
                 let o = &got[j];
                 j += 1;
                 let mut sum: i64 = 0;
@@ -116,16 +110,16 @@ pub fn radix_test_verify(
                 let mut mx = i64::MIN;
                 let mut wide: i128 = 0;
                 let mut dist: u64 = 0;
-                for i in lo..hi {
-                    sum = sum.wrapping_add(rows[i].v);
-                    mn = mn.min(rows[i].v);
-                    mx = mx.max(rows[i].v);
-                    wide = wide.wrapping_add((rows[i].v as i128) << 40);
-                    if i == lo || rows[i].d != rows[i - 1].d {
+                for (i, row) in grp.iter().enumerate() {
+                    sum = sum.wrapping_add(row.v);
+                    mn = mn.min(row.v);
+                    mx = mx.max(row.v);
+                    wide = wide.wrapping_add((row.v as i128) << 40);
+                    if i == 0 || row.d != grp[i - 1].d {
                         dist += 1;
                     }
                 }
-                let cnt = (hi - lo) as i64;
+                let cnt = grp.len() as i64;
                 let ok = o.key_ok
                     && o.cnt == cnt
                     && o.sum == sum
@@ -141,7 +135,6 @@ pub fn radix_test_verify(
             } else {
                 bad += 1;
             }
-            lo = hi;
         }
         bad + (got.len() - j) as i64
     };

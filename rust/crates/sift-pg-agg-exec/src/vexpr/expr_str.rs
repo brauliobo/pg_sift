@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_vx_derive(
                         opt_slice_mut(ptr, n_raw)
                     },
                 );
-                prepare_strlen_valid(&bs_ref.mask, src_valid, n_raw, &mut o.valid, oi);
+                o.valid = prepare_strlen_valid(&bs_ref.mask, src_valid, n_raw, oi);
                 if !d_ref.utf8 && all_valid {
                     for r in 0..n_raw {
                         oi[r] = i64::from(sv[r].len);
@@ -205,15 +205,15 @@ pub unsafe extern "C" fn sift_vx_derive(
                     let ptr: *mut i64 = o.data.cast();
                     opt_slice_mut(ptr, n_raw)
                 };
-                let all_ok = eval_derive_extract(
+                let (all_ok, valid) = eval_derive_extract(
                     &bs_ref.mask,
                     src_valid,
                     n_raw,
                     d_ref.aux,
                     |r| src_ref.int_at(r),
                     oi,
-                    &mut o.valid,
                 );
+                o.valid = valid;
                 make_out_vec(o, bs_ref.n_raw, all_ok && bs_ref.all_active, SVEC_I64);
             }
             SVD_CASE_STR => {

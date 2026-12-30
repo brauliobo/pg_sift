@@ -65,8 +65,10 @@ pub fn encode_event(e: &DocOccurrence, out: &mut [u8]) -> usize {
 pub fn decode_event(src: &[u8], out: &mut DocOccurrence) -> bool {
     let mut p = 0usize;
     let mut len = 0usize;
-    while p < src.len() && src[p] != 0 {
-        let c = src[p];
+    while let Some(&c) = src.get(p) {
+        if c == 0 {
+            break;
+        }
         p += 1;
         if len >= SIFT_MAX_TERM_BYTES {
             return false;
@@ -97,15 +99,14 @@ pub fn decode_event(src: &[u8], out: &mut DocOccurrence) -> bool {
 }
 
 /// Tries to coalesce `(term, pos, positioned)` into `slot` (`put_occurrence` in `document.c`).
-/// Returns `true` if coalesced in place, or `false` if `slot` must first be flushed (when `slot.len > 0`)
-/// and then replaced (which this function performs after copying the evicted event to `evicted_out`).
+/// Returns `None` if coalesced in place (or if `slot` was empty), or `Some(evicted)` with the
+/// displaced occurrence that must be flushed before continuing.
 pub fn coalesce_occurrence(
     slot: &mut DocOccurrence,
     term: &[u8],
     pos: u32,
     positioned: bool,
-    evicted_out: &mut DocOccurrence,
-) -> bool {
+) -> Option<DocOccurrence> {
     let len = term.len();
     if slot.len as usize == len && &slot.term[..len] == term {
         let step = pos.wrapping_sub(
@@ -115,20 +116,17 @@ pub fn coalesce_occurrence(
         if !positioned || slot.count == 1 || step == slot.step {
             slot.step = step;
             slot.count += 1;
-            return false;
+            return None;
         }
     }
-    let had_evicted = slot.len > 0;
-    if had_evicted {
-        *evicted_out = *slot;
-    }
+    let evicted = (slot.len > 0).then_some(*slot);
     slot.len = len as i32;
     slot.pos = pos;
     slot.count = 1;
     slot.step = 0;
     slot.positioned = positioned;
     slot.term[..len].copy_from_slice(term);
-    had_evicted
+    evicted
 }
 
 /// Fills `buf` with repeated varint encodings of `step - 1`, returning `(varint_len, fill_count)`

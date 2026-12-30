@@ -312,22 +312,22 @@ pub fn fold_ascii_upper_in_place(buf: &mut [u8]) {
     }
 }
 
-/// Prepares `out_valid` for `SVD_STRLEN` and zeroes invalid active rows in `oi`.
+/// Prepares the validity mask for `SVD_STRLEN` and zeroes invalid active rows in `oi`.
 pub fn prepare_strlen_valid(
     bs_mask: &[u64; VEC_WORDS],
     src_valid: Option<&[u64]>,
     n_raw: usize,
-    out_valid: &mut [u64; VEC_WORDS],
     oi: &mut [i64],
-) {
+) -> [u64; VEC_WORDS] {
     let nw = n_raw.div_ceil(64).min(VEC_WORDS);
+    let mut valid = [0u64; VEC_WORDS];
     for w in 0..nw {
         let m = bs_mask[w];
         let v = match src_valid {
             None => m,
             Some(vs) => m & vs.get(w).copied().unwrap_or(0),
         };
-        out_valid[w] = v;
+        valid[w] = v;
         let mut inv = m & !v;
         while inv != 0 {
             let r = w * 64 + inv.trailing_zeros() as usize;
@@ -337,10 +337,11 @@ pub fn prepare_strlen_valid(
             inv &= inv - 1;
         }
     }
+    valid
 }
 
 /// Evaluates `SVD_EXTRACT` over active rows of `bs_mask` using value reader `int_at`.
-/// Returns `true` if every active row produced a valid non-null result.
+/// Returns `(all_ok, valid_mask)`.
 pub fn eval_derive_extract(
     bs_mask: &[u64; VEC_WORDS],
     src_valid: Option<&[u64]>,
@@ -348,10 +349,10 @@ pub fn eval_derive_extract(
     unit_us: i64,
     int_at: impl Fn(usize) -> i64,
     oi: &mut [i64],
-    out_valid: &mut [u64; VEC_WORDS],
-) -> bool {
+) -> (bool, [u64; VEC_WORDS]) {
     let nw = n_raw.div_ceil(64).min(VEC_WORDS);
     let mut all_ok = true;
+    let mut valid = [0u64; VEC_WORDS];
     for (w, &mask_word) in bs_mask.iter().enumerate().take(nw) {
         let mut bits = mask_word;
         while bits != 0 {
@@ -372,17 +373,17 @@ pub fn eval_derive_extract(
             match ok_val {
                 Some(x) => {
                     oi[r] = x;
-                    set_valid_bit(out_valid, r, true);
+                    set_valid_bit(&mut valid, r, true);
                 }
                 None => {
                     oi[r] = 0;
-                    set_valid_bit(out_valid, r, false);
+                    set_valid_bit(&mut valid, r, false);
                     all_ok = false;
                 }
             }
         }
     }
-    all_ok
+    (all_ok, valid)
 }
 
 /// Checks whether every valid active row in `bs_mask` lies in `[lo, hi]`.

@@ -164,18 +164,21 @@ impl F2VacDeadBatch {
         self.tids.sort_unstable();
         let n = self.tids.len();
         let mut runs = Vec::new();
-        let mut i = 0usize;
-        while i < n {
-            let blk = (self.tids[i] >> 16) as u32;
+        for blk_grp in self.tids[..n].chunk_by(|a, b| (a >> 16) == (b >> 16)) {
+            let blk = (blk_grp[0] >> 16) as u32;
             let mut offs = Vec::new();
-            while i < n && (self.tids[i] >> 16) as u32 == blk && offs.len() < max_per_block {
-                let off = (self.tids[i] & 0xFFFF) as u16;
+            for &tid in blk_grp {
+                let off = (tid & 0xFFFF) as u16;
                 if offs.last().copied() != Some(off) {
+                    if offs.len() == max_per_block {
+                        runs.push((blk, core::mem::take(&mut offs)));
+                    }
                     offs.push(off);
                 }
-                i += 1;
             }
-            runs.push((blk, offs));
+            if !offs.is_empty() {
+                runs.push((blk, offs));
+            }
         }
         self.total_dead += n as u64;
         self.batches += 1;
@@ -239,22 +242,25 @@ pub fn plan_compact_chunks(
     let ordered: Vec<VacPartInput> = ord.order.iter().map(|&idx| ch[idx]).collect();
     let mut groups = Vec::new();
     let mut i = 0usize;
-    while i < ordered.len() {
+    loop {
+        if i >= ordered.len() {
+            break;
+        }
         let mut mem = 0u64;
         let mut out = 0u64;
         let mut gens = Vec::new();
-        while i < ordered.len() {
+        for (idx, item) in ordered.iter().enumerate().skip(i) {
             if !gens.is_empty()
-                && !ord.attached[i]
-                && (out.saturating_add(ordered[i].nbytes) > out_budget
-                    || mem.saturating_add(ordered[i].part_mem) > mem_budget)
+                && !ord.attached[idx]
+                && (out.saturating_add(item.nbytes) > out_budget
+                    || mem.saturating_add(item.part_mem) > mem_budget)
             {
                 break;
             }
-            gens.push(ordered[i].part_gen);
-            mem = mem.saturating_add(ordered[i].part_mem);
-            out = out.saturating_add(ordered[i].nbytes);
-            i += 1;
+            gens.push(item.part_gen);
+            mem = mem.saturating_add(item.part_mem);
+            out = out.saturating_add(item.nbytes);
+            i = idx + 1;
         }
         groups.push(VacCompactGroupPlan {
             gens,
@@ -322,16 +328,16 @@ pub fn scan_next_selected(
     }
     let mut p = cur_r + step;
     if step > 0 {
-        while p < nrows {
-            let w_idx = (p / 64) as usize;
-            if w_idx >= SIFT_DV_MASK_WORDS {
-                return -1;
+        if p < nrows {
+            let first_w = (p / 64) as usize;
+            let last_w = ((nrows - 1) / 64) as usize;
+            for w_idx in first_w..=last_w.min(SIFT_DV_MASK_WORDS - 1) {
+                let w = sel[w_idx] >> (p % 64);
+                if w != 0 {
+                    return p + w.trailing_zeros() as i32;
+                }
+                p = ((w_idx + 1) * 64) as i32;
             }
-            let w = sel[w_idx] >> (p % 64);
-            if w != 0 {
-                return p + w.trailing_zeros() as i32;
-            }
-            p = (p / 64 + 1) * 64;
         }
         return -1;
     }
@@ -433,18 +439,9 @@ pub fn slice_blob_extents(
 /// (`sift_r3_dml_multi_insert_try` in `dml_pg_ext.c`).
 #[must_use]
 pub fn coalesce_tid_block_runs(tids: &[u64]) -> Vec<(u64, u64)> {
-    let mut runs = Vec::new();
-    let mut i = 0usize;
-    while i < tids.len() {
-        let blk = tids[i] >> 16;
-        let mut j = i + 1;
-        while j < tids.len() && (tids[j] >> 16) == blk {
-            j += 1;
-        }
-        runs.push((tids[i], tids[j - 1]));
-        i = j;
-    }
-    runs
+    tids.chunk_by(|a, b| (a >> 16) == (b >> 16))
+        .map(|grp| (grp[0], grp[grp.len() - 1]))
+        .collect()
 }
 
 /// Computes `SiftTblF2Prune` granule span / sparse sample density check (`aux_pg_ext.c`).

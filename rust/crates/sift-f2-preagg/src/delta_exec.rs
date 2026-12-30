@@ -712,20 +712,27 @@ pub fn dv_granule_newly_dead(
         return Some(Vec::new());
     }
     let mut diff = Vec::new();
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < cur.len() || j < prior.len() {
-        if j == prior.len() || (i < cur.len() && cur[i] < prior[j]) {
-            if diff.len() >= dead_max {
-                return None;
+    let (mut rc, mut rp) = (cur, prior);
+    while let Some((&cv, ctail)) = rc.split_first() {
+        if let Some((&pv, ptail)) = rp.split_first() {
+            match cv.cmp(&pv) {
+                core::cmp::Ordering::Greater => return None,
+                core::cmp::Ordering::Equal => {
+                    rc = ctail;
+                    rp = ptail;
+                    continue;
+                }
+                core::cmp::Ordering::Less => {}
             }
-            diff.push(cur[i]);
-            i += 1;
-        } else if i < cur.len() && cur[i] == prior[j] {
-            i += 1;
-            j += 1;
-        } else {
+        }
+        if diff.len() >= dead_max {
             return None;
         }
+        diff.push(cv);
+        rc = ctail;
+    }
+    if !rp.is_empty() {
+        return None;
     }
     if !diff.is_empty() && !delta_ok(diff.len()) {
         return None;

@@ -232,9 +232,8 @@ impl Append<'_> {
         run: &[Held],
     ) -> Result<(), <W as Pages>::Error> {
         let mut cur = start % SLOTS;
-        let mut done = 0;
-        while done < run.len() {
-            let rest = &run[done..];
+        let mut rest = run;
+        while !rest.is_empty() {
             let (mut take, victim) = self.probe(host, rest, &mut cur)?;
             if take == 0 {
                 let horizon = host.horizon()?;
@@ -261,7 +260,7 @@ impl Append<'_> {
                     &mut cur,
                 )?;
             }
-            done += take;
+            rest = &rest[take..];
             *self.flushed += take as i32;
         }
         Ok(())

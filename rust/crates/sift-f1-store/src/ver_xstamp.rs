@@ -93,10 +93,13 @@ pub fn cver_decode(raw: &[u8], dst: &mut [u32]) -> bool {
     let mut acc = 0u64;
     let mut nacc = 0u32;
     for i in 1..dst.len() {
-        while nacc < bits {
-            acc |= u64::from(raw[pos]) << nacc;
-            pos += 1;
-            nacc += 8;
+        if nacc < bits {
+            let need = (bits - nacc).div_ceil(8) as usize;
+            for &b in &raw[pos..pos + need] {
+                acc |= u64::from(b) << nacc;
+                nacc += 8;
+            }
+            pos += need;
         }
         let x = i64::from(dst[i - 1])
             .wrapping_add(mind)

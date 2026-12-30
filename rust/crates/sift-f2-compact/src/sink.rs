@@ -385,7 +385,7 @@ impl<R: Copy> Sink<R> {
             }
         }
         let mut r = 0;
-        while r < n {
+        while r != n {
             let epoch = if self.p.split {
                 h.epoch_of_row(one, r)?
             } else {
@@ -416,17 +416,20 @@ impl<R: Copy> Sink<R> {
             self.reordered = true;
         }
         let mut g = span.g_lo;
-        while g < span.g_hi && h.merge_next()? == Some(input) {
-            let nrows = h.begin_granule(input, g)?;
+        for cur_g in span.g_lo..span.g_hi {
+            if h.merge_next()? != Some(input) {
+                break;
+            }
+            let nrows = h.begin_granule(input, cur_g)?;
             let marks = if span.marks_settled {
-                let seed = h.settled_seed(input, g, nrows);
-                Some(settled.granule_mut(input, g, nrows, &seed))
+                let seed = h.settled_seed(input, cur_g, nrows);
+                Some(settled.granule_mut(input, cur_g, nrows, &seed))
             } else {
                 None
             };
-            let least_held = self.walk_granule(h, input, g, i32::from(nrows), marks)?;
-            h.end_granule(input, g, g + 1 == span.g_hi)?;
-            g += 1;
+            let least_held = self.walk_granule(h, input, cur_g, i32::from(nrows), marks)?;
+            h.end_granule(input, cur_g, cur_g + 1 == span.g_hi)?;
+            g = cur_g + 1;
             self.flush_due(h, least_held, true, 0, 0)?;
         }
         let done = g == span.g_hi;
@@ -463,7 +466,7 @@ impl<R: Copy> Sink<R> {
         let vrows = h.read_granule(input, g)?;
         let mut least_held = 0;
         let mut r0 = 0;
-        while r0 < vrows {
+        while r0 != vrows {
             if self.row_bytes == 0 {
                 self.row_bytes = h.probe_row_bytes(input)?;
             }

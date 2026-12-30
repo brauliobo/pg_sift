@@ -139,8 +139,9 @@ pub unsafe fn sift_rs_vn_derive(
             used[nused] = vec_bits(pv, words);
             nused += 1;
         }
-        let (all_valid, has_nan) =
-            combine_derive_validity(&used[..nused], n, &mut out.valid, &mut out.nan);
+        let (valid, nan, all_valid, has_nan) = combine_derive_validity(&used[..nused], n);
+        out.valid = valid;
+        out.nan = nan;
         let mut todo = [0u64; VEC_WORDS];
         for (w, tw) in todo.iter_mut().enumerate().take(words) {
             *tw = bsel.mask[w] & out.valid[w];

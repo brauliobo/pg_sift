@@ -130,17 +130,23 @@ fn expr_null_on_empty<H: PlanTailHost>(h: &H, n: u64) -> Result<bool, H::Error> 
         }
         PT_TAG_SAOP => {
             let s = h.read_dist_saop(n)?;
-            if s[3] == 0 || h.expr_op_props(s[0], 0, 0)?[0] == 0 || h.list_len(s[2])? != 2 {
+            if s[3] == 0 || h.expr_op_props(s[0], 0, 0)?[0] == 0 {
                 return Ok(false);
             }
-            expr_null_on_empty(h, h.list_nth(s[2], 0)?)
+            let Some((a0, _)) = h.list_pair(s[2])? else {
+                return Ok(false);
+            };
+            expr_null_on_empty(h, a0)
         }
         PT_TAG_BOOL => {
             let b = h.read_bool(n)?;
-            if b[0] != PT_BOOL_NOT || h.list_len(b[1])? != 1 {
+            if b[0] != PT_BOOL_NOT {
                 return Ok(false);
             }
-            expr_null_on_empty(h, h.list_nth(b[1], 0)?)
+            let Some(a0) = h.list_single(b[1])? else {
+                return Ok(false);
+            };
+            expr_null_on_empty(h, a0)
         }
         _ => Ok(false),
     }

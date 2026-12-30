@@ -130,16 +130,15 @@ impl EstimateCache {
     /// Drops every entry whose key begins with `prefix` (e.g., matching a `RelFileLocator`).
     pub fn drop_prefix(&mut self, prefix: &[u8]) -> usize {
         let mut dropped = 0usize;
-        let mut i = 0usize;
-        while i < self.entries.len() {
-            if self.entries[i].key.starts_with(prefix) {
-                let removed = self.entries.swap_remove(i);
-                self.total_bytes = self.total_bytes.saturating_sub(removed.tracked_bytes);
+        self.entries.retain(|e| {
+            if e.key.starts_with(prefix) {
+                self.total_bytes = self.total_bytes.saturating_sub(e.tracked_bytes);
                 dropped += 1;
+                false
             } else {
-                i += 1;
+                true
             }
-        }
+        });
         dropped
     }
 }

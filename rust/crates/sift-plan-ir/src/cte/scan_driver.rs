@@ -653,8 +653,8 @@ fn uncond_whole_reader<H: CteScanHost>(
         }
     } else if qi.jointree.is_some() && jt_quals.is_none() {
         let jinfo = h.join_info(qi.jointree);
-        if h.list_len(jinfo.a) == 1 {
-            let first = h.join_info(h.list_nth(jinfo.a, 0));
+        if let Some(a0) = h.list_single(jinfo.a) {
+            let first = h.join_info(a0);
             if first.kind == PG_NODE_RANGE_TBL_REF
                 && first.rti > 0
                 && let Some(rte) = rte_at(h, q, first.rti as u32)

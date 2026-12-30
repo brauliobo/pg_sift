@@ -77,8 +77,10 @@ impl Compiler<'_> {
     fn digits(&mut self, base: u64, min: usize, max: usize) -> Result<u32, RegexError> {
         let mut v: u64 = 0;
         let mut n = 0usize;
-        while n < max && self.pos < self.s.len() {
-            let ch = self.s[self.pos];
+        for _ in 0..max {
+            let Some(&ch) = self.s.get(self.pos) else {
+                break;
+            };
             let d = if (b'0' as u32..=b'9' as u32).contains(&ch) {
                 u64::from(ch - u32::from(b'0'))
             } else if (ch | 32).wrapping_sub(u32::from(b'a')) < 6 {

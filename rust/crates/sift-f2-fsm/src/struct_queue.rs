@@ -170,16 +170,14 @@ pub fn evaluate_struct_head_drain(
     }
 
     let cap = limit.min(SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as usize);
-    let mut reclaimable = 0usize;
-    if through > 0 {
-        while reclaimable < nentries && reclaimable < cap {
-            if head_page.entries[reclaimable].fence <= through {
-                reclaimable += 1;
-            } else {
-                break;
-            }
-        }
-    }
+    let reclaimable = if through > 0 {
+        head_page.entries[..nentries.min(cap)]
+            .iter()
+            .take_while(|e| e.fence <= through)
+            .count()
+    } else {
+        0
+    };
 
     let unlink_head = reclaimable < limit
         && reclaimable == nentries

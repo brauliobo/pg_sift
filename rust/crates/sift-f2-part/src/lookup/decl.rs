@@ -34,10 +34,7 @@ fn is_ascii_ws(b: u8) -> bool {
 
 fn skip_ws(s: &str) -> &str {
     let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() && is_ascii_ws(b[i]) {
-        i += 1;
-    }
+    let i = b.iter().take_while(|&&c| is_ascii_ws(c)).count();
     &s[i..]
 }
 
@@ -68,26 +65,25 @@ pub(crate) fn take_ident<'a>(s: &'a str, stops: &str) -> Result<(String, &'a str
     }
     if bytes[0] == b'"' {
         let mut out = String::new();
-        let mut i = 1;
-        while i < bytes.len() {
-            if bytes[i] == b'"' {
-                if i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+        let mut rest = &s[1..];
+        while let Some(ch) = rest.chars().next() {
+            if ch == '"' {
+                if let Some(after) = rest.strip_prefix("\"\"") {
                     out.push('"');
-                    i += 2;
+                    rest = after;
                     continue;
                 }
-                return Ok((out, &s[i + 1..]));
+                return Ok((out, &rest[1..]));
             }
-            let ch = s[i..].chars().next().unwrap_or('\0');
             out.push(ch);
-            i += ch.len_utf8();
+            rest = &rest[ch.len_utf8()..];
         }
         return Err(true);
     }
-    let mut end = 0;
-    while end < bytes.len() && !stops.as_bytes().contains(&bytes[end]) {
-        end += 1;
-    }
+    let end = bytes
+        .iter()
+        .take_while(|b| !stops.as_bytes().contains(b))
+        .count();
     let trimmed = s[..end].trim_end_matches(|c: char| is_ascii_ws(c as u8));
     Ok((trimmed.to_string(), &s[end..]))
 }
@@ -107,27 +103,26 @@ pub fn is_bypass_suffix(s: &str) -> bool {
         return false;
     }
     let end = if b[0] == b'"' {
-        let mut i = 1;
-        while i < b.len() {
-            if b[i] == b'"' {
-                if i + 1 < b.len() && b[i + 1] == b'"' {
-                    i += 2;
+        let mut rest = &b[1..];
+        let mut closed = false;
+        while let Some((&ch, tail)) = rest.split_first() {
+            if ch == b'"' {
+                if let Some(after) = tail.strip_prefix(b"\"") {
+                    rest = after;
                     continue;
                 }
+                rest = tail;
+                closed = true;
                 break;
             }
-            i += 1;
+            rest = tail;
         }
-        if i >= b.len() || b[i] != b'"' {
+        if !closed {
             return false;
         }
-        i + 1
+        b.len() - rest.len()
     } else {
-        let mut i = 0;
-        while i < b.len() && !is_ascii_ws(b[i]) {
-            i += 1;
-        }
-        i
+        b.iter().take_while(|&&c| !is_ascii_ws(c)).count()
     };
     if end == 0 {
         return false;

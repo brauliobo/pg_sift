@@ -79,9 +79,11 @@ pub fn decimal_to_w128(raw: &[u8], scale: i32) -> Result<i128, i32> {
     if inexact {
         return Err(SIFT_W128_INEXACT);
     }
-    while frac < scale && !over {
+    for _ in frac..scale {
+        if over {
+            break;
+        }
         over = mul10_add(&mut u, 0);
-        frac += 1;
     }
     if over || u > if neg { W128_MAXNEG } else { W128_MAXPOS } {
         return Err(if neg {
@@ -153,19 +155,15 @@ pub fn numimg_from_text(raw: &[u8]) -> Option<(Vec<u8>, i32)> {
     let neg = raw.first() == Some(&b'-');
     let mut pos = usize::from(neg);
     let ip_start = pos;
-    while pos < raw.len() && raw[pos].is_ascii_digit() {
-        pos += 1;
-    }
+    pos += raw[pos..].iter().take_while(|b| b.is_ascii_digit()).count();
     let ni = pos - ip_start;
     let fp_start;
     let mut nf = 0usize;
     if pos < raw.len() && raw[pos] == b'.' {
         pos += 1;
         fp_start = pos;
-        while pos < raw.len() && raw[pos].is_ascii_digit() {
-            pos += 1;
-            nf += 1;
-        }
+        nf = raw[pos..].iter().take_while(|b| b.is_ascii_digit()).count();
+        pos += nf;
         if nf == 0 {
             return None;
         }
@@ -181,10 +179,7 @@ pub fn numimg_from_text(raw: &[u8]) -> Option<(Vec<u8>, i32)> {
     let total = ni + nf;
     let dig = |i: usize| -> u8 { if i < ni { ip[i] } else { fp[i - ni] } };
 
-    let mut lead = 0usize;
-    while lead < total && dig(lead) == b'0' {
-        lead += 1;
-    }
+    let lead = (0..total).take_while(|&idx| dig(idx) == b'0').count();
     if lead == total {
         return Some((vec![SIFT_NIMG_ZERO], dscale));
     }

@@ -214,25 +214,27 @@ impl Nfa {
         let mut nfa = Self::new();
         nfa.accept = nfa.add(NfaKind::Accept, -1, -1)?;
         let mut tokens: Vec<(u8, u8)> = Vec::new();
-        let mut i = 0usize;
-        while i < pat.len() {
+        let mut rest = pat;
+        while let Some((&b, tail)) = rest.split_first() {
             if tokens.len() >= SIFT_MAX_TERM_BYTES + 4 {
                 return None;
             }
-            if pat[i] == b'*' {
+            if b == b'*' {
                 if tokens.last().is_none_or(|&(k, _)| k != 1) {
                     tokens.push((1, 0));
                 }
-                i += 1;
-            } else if pat[i] == b'?' {
+                rest = tail;
+            } else if b == b'?' {
                 tokens.push((2, 0));
-                i += 1;
+                rest = tail;
+            } else if b == b'\\'
+                && let Some((&next_b, after)) = tail.split_first()
+            {
+                tokens.push((0, next_b));
+                rest = after;
             } else {
-                if pat[i] == b'\\' && i + 1 < pat.len() {
-                    i += 1;
-                }
-                tokens.push((0, pat[i]));
-                i += 1;
+                tokens.push((0, b));
+                rest = tail;
             }
         }
         let mut cur = nfa.accept;
@@ -261,15 +263,15 @@ impl Nfa {
             return None;
         }
         let mut i = 0usize;
-        while i < pat.len() {
-            if pat[i] == b'\\' && i + 1 < pat.len() {
+        while let Some(&b) = pat.get(i) {
+            if b == b'\\' && i + 1 < pat.len() {
                 i += 2;
                 continue;
             }
-            if pat[i] == b'^' && i > 0 && !matches!(pat[i - 1], b'[' | b'(' | b'|') {
+            if b == b'^' && i > 0 && !matches!(pat[i - 1], b'[' | b'(' | b'|') {
                 return None;
             }
-            if pat[i] == b'$' && i + 1 < pat.len() && !matches!(pat[i + 1], b')' | b'|') {
+            if b == b'$' && i + 1 < pat.len() && !matches!(pat[i + 1], b')' | b'|') {
                 return None;
             }
             i += 1;

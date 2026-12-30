@@ -132,9 +132,7 @@ fn num_affine_parse_and_eval_widths() {
             nan: None,
         },
     ];
-    let mut ov = [0u64; VEC_WORDS];
-    let mut on = [0u64; VEC_WORDS];
-    let (all_v, has_nan) = combine_derive_validity(&used, 4, &mut ov, &mut on);
+    let (ov, on, all_v, has_nan) = combine_derive_validity(&used, 4);
     assert!(!all_v);
     assert!(has_nan);
     assert_eq!(ov[0], 0b1010);

@@ -135,8 +135,8 @@ impl PostStreamState {
         let sp_lo = self.list_span_lo / step;
         let mut sp_hi = self.list_span_idx - 1;
         let mut extended = false;
-        while sp_hi < self.nlist_restart {
-            let rec = self.read_list_restart(host, sp_hi)?;
+        for cur_hi in sp_hi..self.nlist_restart {
+            let rec = self.read_list_restart(host, cur_hi)?;
             let plen = ((self.codec_len - rec.codec_off) as usize).min(16);
             let mut probe = [0u8; 16];
             host.read_bytes(self.post_off + rec.codec_off, &mut probe[..plen])?;
@@ -146,7 +146,7 @@ impl PostStreamState {
             if (((rec.prev_key + d) >> self.list_ob) >> SIFT_GROUP_SHIFT) != u64::from(gid) {
                 break;
             }
-            sp_hi += 1;
+            sp_hi = cur_hi + 1;
             extended = true;
         }
         if !extended {

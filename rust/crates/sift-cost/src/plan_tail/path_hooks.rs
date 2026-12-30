@@ -254,7 +254,13 @@ pub(crate) fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool,
         return Ok(false);
     }
     let jf = h.read_from(qi.jointree)?;
-    if h.list_len(jf[0])? != 1 || h.tag(h.list_nth(jf[0], 0)?)? != PT_TAG_RTREF || jf[1] == 0 {
+    if jf[1] == 0 {
+        return Ok(false);
+    }
+    let Some(f0) = h.list_single(jf[0])? else {
+        return Ok(false);
+    };
+    if h.tag(f0)? != PT_TAG_RTREF {
         return Ok(false);
     }
     let rte = h.rt_fetch(1, qi.rtable)?;
@@ -293,10 +299,12 @@ pub(crate) fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool,
         return Ok(false);
     }
     let sp = h.expr_one_table_ties(sub, 1)?;
-    if sp[0] == 0 || h.list_len(sp[1])? != 1 {
+    if sp[0] == 0 {
         return Ok(false);
     }
-    let eq = h.list_nth(sp[1], 0)?;
+    let Some(eq) = h.list_single(sp[1])? else {
+        return Ok(false);
+    };
     let ke = h.expr_key_equality(eq)?;
     let (ckey, pkey) = (ke[1], ke[2]);
     let pv = h.var_info(pkey)?;
@@ -356,11 +364,11 @@ fn mutate_distinct_key<H: PlanTailHost>(
                 && ((flags >> 25) & 1) == 0
                 && ((flags >> 16) & 0xFF) == 0
                 && a2[2] == 0
-                && h.list_len(a1[2])? == 1
-                && h.list_len(a2[1])? == 1
+                && let Some(a1_0) = h.list_single(a1[2])?
+                && let Some(a2_0) = h.list_single(a2[1])?
             {
-                let te = h.tle_info(h.list_nth(a1[2], 0)?)?;
-                let dsgc = h.read_sgc(h.list_nth(a2[1], 0)?)?;
+                let te = h.tle_info(a1_0)?;
+                let dsgc = h.read_sgc(a2_0)?;
                 let mut gexpr = 0u64;
                 if te.ressortgroupref != 0
                     && dsgc[0] as u32 == te.ressortgroupref

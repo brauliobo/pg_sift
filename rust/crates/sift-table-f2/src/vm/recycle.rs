@@ -63,7 +63,7 @@ impl ShmVblkRelPool {
         let mut mlo = u64::from(lo);
         let mut mhi = mlo + u64::from(count);
         let mut i = 0usize;
-        while i < usize::from(self.nruns) {
+        while i != usize::from(self.nruns) {
             let rlo = u64::from(self.runs[i].lo);
             let rhi = rlo + u64::from(self.runs[i].count);
             if rlo <= mhi && rhi >= mlo {

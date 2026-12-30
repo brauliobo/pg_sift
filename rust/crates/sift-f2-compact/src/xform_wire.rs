@@ -378,18 +378,18 @@ pub fn merge_out_idx_entries(prev: &[OutIdxEntry], new: &[OutIdxEntry]) -> Vec<O
         out.extend_from_slice(new);
         return out;
     }
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < prev.len() && j < new.len() {
-        if cmp(&prev[i], &new[j]).is_le() {
-            out.push(prev[i]);
-            i += 1;
+    let (mut ra, mut rb) = (prev, new);
+    while let (Some(&a), Some(&b)) = (ra.first(), rb.first()) {
+        if cmp(&a, &b).is_le() {
+            out.push(a);
+            ra = &ra[1..];
         } else {
-            out.push(new[j]);
-            j += 1;
+            out.push(b);
+            rb = &rb[1..];
         }
     }
-    out.extend_from_slice(&prev[i..]);
-    out.extend_from_slice(&new[j..]);
+    out.extend_from_slice(ra);
+    out.extend_from_slice(rb);
     out
 }
 

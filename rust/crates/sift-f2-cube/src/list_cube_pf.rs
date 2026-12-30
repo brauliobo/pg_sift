@@ -443,23 +443,17 @@ impl PfBuilder {
         let mut kdir = Vec::new();
         let mut payload = Vec::new();
         let mut raw = Vec::new();
-        let mut i = 0usize;
-        while i < kept.len() {
-            let sk = kept[i].0.scope_key;
-            let mut j = i;
-            while j < kept.len() && kept[j].0.scope_key == sk {
-                j += 1;
-            }
+        for grp in kept.chunk_by(|a, b| a.0.scope_key == b.0.scope_key) {
+            let sk = grp[0].0.scope_key;
             raw.clear();
-            encode_pf_key_cells(&kept[i..j], &mut raw);
+            encode_pf_key_cells(grp, &mut raw);
             kdir.push(append_key_payload(
                 &raw,
                 sk,
-                (j - i) as u32,
+                grp.len() as u32,
                 host,
                 &mut payload,
             ));
-            i = j;
         }
         write_pf_trailer(&self.groups, &kdir, &payload, out);
         Ok(())

@@ -215,7 +215,7 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
         .map(OldFenceCache::new);
     let mut next_old = 0usize;
 
-    while start < n {
+    while start != n {
         let max_chunk = V4_LEAF_LZ4_CAP.min(n - start);
         let first_item = if let Some(cs) = cur.raw_slice() {
             cs[start]

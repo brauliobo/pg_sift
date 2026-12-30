@@ -223,6 +223,7 @@ pub fn cohort_worth_stored_decision(
 }
 
 /// Matches a rollup cube (`rcd`) against `cd` with `sub_dim` dropped (`two_preagg_cohort.c:find_pair_rollup_cube`).
+/// Returns `Some((dim_map, parent_dim))` on match.
 pub fn match_pair_rollup_dims(
     cd_flags: u8,
     cd_bin_meas: u8,
@@ -236,23 +237,21 @@ pub fn match_pair_rollup_dims(
     rcd_kinds: &[u8],
     kind_mask: u8,
     sub_dim: usize,
-    dim_map_out: &mut [i32],
-    parent_dim_out: &mut [i32],
-) -> bool {
+) -> Option<(Vec<i32>, Vec<i32>)> {
     if cd_leaves.is_empty()
         || rcd_leaves.len() != cd_leaves.len() - 1
         || (rcd_flags & kind_mask) != (cd_flags & kind_mask)
         || rcd_bin_meas != cd_bin_meas
         || rcd_bin_cut != cd_bin_cut
     {
-        return false;
+        return None;
     }
+    let mut dim_map = vec![-1i32; cd_leaves.len()];
+    let mut parent_dim = vec![-1i32; rcd_leaves.len()];
     let mut used = 0u32;
     for d in 0..cd_leaves.len() {
         if d == sub_dim {
-            if d < dim_map_out.len() {
-                dim_map_out[d] = -1;
-            }
+            dim_map[d] = -1;
             continue;
         }
         let hit = find_unused_dim(
@@ -263,18 +262,14 @@ pub fn match_pair_rollup_dims(
             cd_kinds[d],
         );
         if hit < 0 {
-            return false;
+            return None;
         }
         let hu = hit as usize;
-        if d < dim_map_out.len() {
-            dim_map_out[d] = hit;
-        }
-        if hu < parent_dim_out.len() {
-            parent_dim_out[hu] = d as i32;
-        }
+        dim_map[d] = hit;
+        parent_dim[hu] = d as i32;
         used |= 1u32 << (hit as u32);
     }
-    true
+    Some((dim_map, parent_dim))
 }
 
 const ROLLUP_HASH_MUL: u64 = 0xD6E8_FEB8_6659_FD93;

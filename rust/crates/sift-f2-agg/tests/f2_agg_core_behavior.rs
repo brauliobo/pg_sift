@@ -336,9 +336,8 @@ impl TwoFoldHost for MockFoldHost {
     fn spine_depends_expand(&self) -> bool {
         false
     }
-    fn match_cell(&mut self, _c: u32, cmatch_out: &mut u32) -> bool {
-        *cmatch_out = 1;
-        true
+    fn match_cell(&mut self, _c: u32) -> Option<u32> {
+        Some(1)
     }
     fn spine_probe_cached(&mut self, _c: u32) -> Option<u32> {
         None

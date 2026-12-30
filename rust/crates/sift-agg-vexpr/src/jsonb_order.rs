@@ -441,8 +441,7 @@ fn filter_leaves<H: JsonOrderHost>(
 ) -> Result<BTreeSet<i32>, H::Err> {
     let mut leaves = BTreeSet::new();
     let conj_ok = filter_arg_raise_ok(m) && m.raise_in_groups;
-    for i in 0..h.list_len(m.filter_list)? {
-        let quals = h.list_nth(m.filter_list, i)?;
+    for (i, quals) in h.list_items(m.filter_list)?.into_iter().enumerate() {
         let mut alw = ReadAcc::plain();
         always_conjuncts(h, p, m.ext_nrcol, quals, &mut alw)?;
         let mut all = ReadAcc::plain();
@@ -631,12 +630,16 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
             };
             always_reads(h, p, m.ext_nrcol, expr, &mut alw)?;
             guarded |= alw.guarded;
-            let ilen = h.list_len(ints)?;
-            let mut i = 1usize;
-            while i < ilen {
-                let in_idx = 1 + ((i - 1) / SIFT_AGG_PGX_INTS) as i32;
+            let iv = h.list_ints(ints)?;
+            for (k, chunk) in iv
+                .get(1..)
+                .unwrap_or(&[])
+                .chunks_exact(SIFT_AGG_PGX_INTS)
+                .enumerate()
+            {
+                let in_idx = 1 + k as i32;
                 let rd = input_leaf(h, p, ints, in_idx)?;
-                let typid = h.list_nth_int(ints, i + 1)? as u32;
+                let typid = chunk[1] as u32;
                 let every = alw.leaves.contains(&in_idx);
                 if rd >= 0 && !(pass == 0 && !every) {
                     if pass == 0 {
@@ -649,7 +652,6 @@ pub fn json_cast_order_ok<H: JsonOrderHost>(h: &mut H, p: PgPtr) -> Result<bool,
                     }
                     other.insert(rd);
                 }
-                i += SIFT_AGG_PGX_INTS;
             }
         }
     }

@@ -539,8 +539,7 @@ impl InvDriver {
         let na = self.nattrs();
         let mut dkeys = [0u64; DOC_BATCH];
         let mut ddl = [0u16; DOC_BATCH];
-        let mut i = 0usize;
-        while i < ndocs {
+        for i in (0..ndocs).step_by(DOC_BATCH) {
             let k = (ndocs - i).min(DOC_BATCH);
             for j in 0..k {
                 dkeys[j] = doc_key(self.docs[i + j]);
@@ -562,7 +561,6 @@ impl InvDriver {
                 None
             };
             host.segw_add_docs(&dkeys[..k], &ddl[..k], fdl_opt, attr_opt, null_opt)?;
-            i += k;
         }
         let blk_refs: Vec<&[u8]> = self.blocks[..self.used_blocks as usize]
             .iter()

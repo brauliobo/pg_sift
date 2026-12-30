@@ -15,17 +15,21 @@ pub fn excluded_cap(nrows: u32) -> usize {
 #[must_use]
 pub fn merge_excluded(a: &[u16], b: &[u16], nrows: u32, out: &mut [u16]) -> Option<usize> {
     let cap = excluded_cap(nrows).min(out.len());
-    let (mut i, mut j, mut n) = (0, 0, 0);
-    while i < a.len() || j < b.len() {
-        let take_a = j == b.len() || (i < a.len() && a[i] <= b[j]);
-        let v = if take_a { a[i] } else { b[j] };
+    let (mut ra, mut rb, mut n) = (a, b, 0usize);
+    while !ra.is_empty() || !rb.is_empty() {
+        let take_a = rb.is_empty() || (!ra.is_empty() && ra[0] <= rb[0]);
+        let v = if take_a { ra[0] } else { rb[0] };
         if n == cap {
             return None;
         }
         out[n] = v;
         n += 1;
-        i += usize::from(a.get(i) == Some(&v));
-        j += usize::from(b.get(j) == Some(&v));
+        if ra.first() == Some(&v) {
+            ra = &ra[1..];
+        }
+        if rb.first() == Some(&v) {
+            rb = &rb[1..];
+        }
     }
     Some(n)
 }

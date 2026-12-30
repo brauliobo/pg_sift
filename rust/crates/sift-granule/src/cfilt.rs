@@ -271,15 +271,13 @@ pub fn set_i64_keys(keys: &[i64], set: &[i64], live: Option<&[u64]>, out: &mut [
         out: &mut [u64],
         mut on_block: impl FnMut(usize, usize, usize, usize, &mut [u64]),
     ) {
-        let mut off = 0usize;
-        while off < nn {
+        for off in (0..nn).step_by(SIFT_VEC_LEN) {
             let cnt = SIFT_VEC_LEN.min(nn - off);
             let w0 = off >> 6;
             let bw = bit_words(cnt);
             if !live.is_some_and(|l| l[w0..w0 + bw].iter().all(|&w| w == 0)) {
                 on_block(off, cnt, w0, bw, &mut out[w0..w0 + bw]);
             }
-            off += SIFT_VEC_LEN;
         }
     }
     if nset <= 12 {
@@ -295,10 +293,7 @@ pub fn set_i64_keys(keys: &[i64], set: &[i64], live: Option<&[u64]>, out: &mut [
         return;
     }
     if nset <= 512 {
-        let mut cap = 32usize;
-        while cap < nset * 2 {
-            cap <<= 1;
-        }
+        let cap = (nset * 2).next_power_of_two().max(32);
         let mask = cap - 1;
         let mut ht_k = [0i64; 1024];
         let mut ht_u = [0u8; 1024];

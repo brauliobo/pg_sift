@@ -18,17 +18,17 @@ impl<'a> KllSpecCol<'a> {
     /// Checks whether this spec column matches `name`, unescaping `""` in quoted names
     /// (exact parity with `sift_kll_spec_col_is`).
     pub fn matches_name(&self, name: &str) -> bool {
-        let s = self.raw_name.as_bytes();
-        let target = name.as_bytes();
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < s.len() && j < target.len() {
-            if s[i] != target[j] {
+        let mut s = self.raw_name.as_bytes();
+        let mut target = name.as_bytes();
+        while let (Some(&sb), Some((&tb, ttail))) = (s.first(), target.split_first()) {
+            if sb != tb {
                 return false;
             }
-            i += if self.quoted && s[i] == b'"' { 2 } else { 1 };
-            j += 1;
+            let step = if self.quoted && sb == b'"' { 2 } else { 1 };
+            s = s.get(step..).unwrap_or(&[]);
+            target = ttail;
         }
-        i == s.len() && j == target.len()
+        s.is_empty() && target.is_empty()
     }
 
     /// Parses `sketches = 'hll(a, b); kll(c, d(k=100))'`, optionally enforcing the
@@ -153,10 +153,14 @@ impl<'a> Cursor<'a> {
 
     fn take_quoted(&mut self) -> Result<&'a str, SiftError> {
         let b = self.0.as_bytes();
-        let mut p = 0usize;
-        while p < b.len() && (b[p] != b'"' || b.get(p + 1) == Some(&b'"')) {
-            p += if b[p] == b'"' { 2 } else { 1 };
+        let mut rest = b;
+        while let Some(&ch) = rest.first() {
+            if ch == b'"' && rest.get(1) != Some(&b'"') {
+                break;
+            }
+            rest = rest.get(if ch == b'"' { 2 } else { 1 }..).unwrap_or(&[]);
         }
+        let p = b.len() - rest.len();
         if b.get(p) != Some(&b'"') || p == 0 {
             return Err(SiftError::syntax(
                 "a quoted column name is not closed or is empty",

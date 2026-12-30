@@ -93,7 +93,10 @@ pub fn admit(list: &List, window: &Window, left: &mut i32) -> Admission {
         *left -= 2 * pages + 1;
     }
     let mut take = 0;
-    while take < window.holders.min(avail) && move_reads(pages) <= *left {
+    for _ in 0..window.holders.min(avail) {
+        if move_reads(pages) > *left {
+            break;
+        }
         *left -= move_reads(pages);
         take += 1;
         if total.cast_unsigned() > list.page_parts {

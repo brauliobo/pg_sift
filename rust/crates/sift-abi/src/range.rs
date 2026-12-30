@@ -116,14 +116,12 @@ impl SiftBound {
     }
 
     pub fn has_tid(&self) -> bool {
-        let mut at = 0usize;
-        let len = self.len as usize;
-        while at < len {
-            let tag = self.bytes[at];
+        let mut rest = &self.bytes[..self.len as usize];
+        while let Some(&tag) = rest.first() {
             if tag == TAG_TID {
                 return true;
             }
-            at += 1 + elem_bytes(tag);
+            rest = rest.get(1 + elem_bytes(tag)..).unwrap_or(&[]);
         }
         false
     }
@@ -196,14 +194,14 @@ impl SiftBound {
         }
         let mut at = 0usize;
         let len = self.len as usize;
-        while at < len && self.bytes[at] != TAG_TID {
-            at += 1 + elem_bytes(self.bytes[at]);
+        while let Some(&tag) = self.bytes[..len].get(at) {
+            if tag == TAG_TID {
+                put_be(&mut self.bytes[at + 1..], tid, TID_BYTES);
+                return true;
+            }
+            at += 1 + elem_bytes(tag);
         }
-        if at >= len {
-            return false;
-        }
-        put_be(&mut self.bytes[at + 1..], tid, TID_BYTES);
-        true
+        false
     }
 
     pub fn pack(&self, out: &mut [u8]) {
@@ -254,41 +252,41 @@ impl SiftBound {
     }
 
     pub fn comp(&self, i: u32) -> (SiftComp, i64) {
-        let mut at = 0usize;
-        let len = self.len as usize;
+        let mut rest = &self.bytes[..self.len as usize];
         let mut c = 0u32;
-        while at < len && self.bytes[at] != TAG_TID {
-            let tag = self.bytes[at];
+        while let Some(&tag) = rest.first() {
+            if tag == TAG_TID {
+                break;
+            }
             if c == i {
                 if is_null(tag) {
                     return (SiftComp::Null, 0);
                 }
                 let mut u = 0u64;
-                for k in 0..VALUE_BYTES {
-                    u = (u << 8) | (self.bytes[at + 1 + k] as u64);
+                for &b in &rest[1..1 + VALUE_BYTES] {
+                    u = (u << 8) | u64::from(b);
                 }
                 return (SiftComp::Value, (u ^ (1u64 << 63)) as i64);
             }
-            at += 1 + elem_bytes(tag);
+            rest = rest.get(1 + elem_bytes(tag)..).unwrap_or(&[]);
             c += 1;
         }
         (SiftComp::None, 0)
     }
 
     pub fn tid(&self) -> Option<u64> {
-        let mut at = 0usize;
-        let len = self.len as usize;
-        while at < len && self.bytes[at] != TAG_TID {
-            at += 1 + elem_bytes(self.bytes[at]);
+        let mut rest = &self.bytes[..self.len as usize];
+        while let Some(&tag) = rest.first() {
+            if tag == TAG_TID {
+                let mut t = 0u64;
+                for &b in &rest[1..1 + TID_BYTES] {
+                    t = (t << 8) | u64::from(b);
+                }
+                return Some(t);
+            }
+            rest = rest.get(1 + elem_bytes(tag)..).unwrap_or(&[]);
         }
-        if at >= len {
-            return None;
-        }
-        let mut t = 0u64;
-        for k in 0..TID_BYTES {
-            t = (t << 8) | (self.bytes[at + 1 + k] as u64);
-        }
-        Some(t)
+        None
     }
 
     pub fn cmp_bytes(&self, other: &Self) -> i32 {
@@ -306,17 +304,19 @@ impl SiftBound {
     pub fn common_depth(&self, other: &Self) -> u32 {
         let la = self.len as usize;
         let lb = other.len as usize;
-        let mut at = 0usize;
+        let mut ra = &self.bytes[..la];
+        let mut rb = &other.bytes[..lb];
         let mut depth = 0u32;
-        while at < la && at < lb && self.bytes[at] != TAG_TID && other.bytes[at] != TAG_TID {
-            let n = 1 + elem_bytes(self.bytes[at]);
-            if self.bytes[at] != other.bytes[at]
-                || at + n > lb
-                || self.bytes[at..at + n] != other.bytes[at..at + n]
-            {
+        while let (Some(&ta), Some(&tb)) = (ra.first(), rb.first()) {
+            if ta == TAG_TID || tb == TAG_TID || ta != tb {
                 break;
             }
-            at += n;
+            let n = 1 + elem_bytes(ta);
+            if rb.len() < n || ra.len() < n || ra[..n] != rb[..n] {
+                break;
+            }
+            ra = &ra[n..];
+            rb = &rb[n..];
             depth += 1;
         }
         depth
@@ -328,9 +328,9 @@ impl SiftBound {
             let mut at = 0usize;
             let mut last = 0usize;
             let len = out.len as usize;
-            while at < len {
+            while let Some(&tag) = out.bytes[..len].get(at) {
                 last = at;
-                at += 1 + elem_bytes(out.bytes[at]);
+                at += 1 + elem_bytes(tag);
             }
             let tag = out.bytes[last];
             if tag == TAG_NULL_FIRST {

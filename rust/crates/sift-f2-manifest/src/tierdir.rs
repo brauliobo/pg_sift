@@ -606,23 +606,28 @@ pub fn merge_tier_leaf_ops(
     ops: &[(u64, bool, SiftTierPartRef)],
 ) -> (Vec<SiftTierPartRef>, bool) {
     let mut dst = Vec::with_capacity(refs.len() + ops.len());
-    let mut ci = 0usize;
-    let mut oi = 0usize;
-    while ci < refs.len() || oi < ops.len() {
-        if oi == ops.len() || (ci < refs.len() && refs[ci].part_gen < ops[oi].0) {
-            dst.push(refs[ci]);
-            ci += 1;
-        } else if ci < refs.len() && refs[ci].part_gen == ops[oi].0 {
-            if !ops[oi].1 {
-                dst.push(ops[oi].2);
+    let (mut rrest, mut orest) = (refs, ops);
+    while let (Some(&r), Some(&o)) = (rrest.first(), orest.first()) {
+        match r.part_gen.cmp(&o.0) {
+            core::cmp::Ordering::Less => {
+                dst.push(r);
+                rrest = &rrest[1..];
             }
-            ci += 1;
-            oi += 1;
-        } else {
-            dst.push(ops[oi].2);
-            oi += 1;
+            core::cmp::Ordering::Equal => {
+                if !o.1 {
+                    dst.push(o.2);
+                }
+                rrest = &rrest[1..];
+                orest = &orest[1..];
+            }
+            core::cmp::Ordering::Greater => {
+                dst.push(o.2);
+                orest = &orest[1..];
+            }
         }
     }
+    dst.extend_from_slice(rrest);
+    dst.extend(orest.iter().map(|o| o.2));
     let changed = dst.as_slice() != refs;
     (dst, changed)
 }

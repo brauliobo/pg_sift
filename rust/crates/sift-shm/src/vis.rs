@@ -47,19 +47,22 @@ impl VmPass {
     pub fn run_words(&mut self, words: &[u64]) {
         let mut idx = 0usize;
         let len = words.len();
-        while idx < len && self.k > 0 {
-            let m = words[idx] & VM_VISIBLE_BITS;
-            self.visible += m.count_ones();
-            self.acc &= m;
-            idx += 1;
-            self.k += 1;
-            if self.k == 8 {
-                if self.acc == VM_VISIBLE_BITS {
-                    self.clean += 1;
+        if self.k > 0 {
+            let need = (8 - self.k as usize).min(len);
+            for &word in &words[..need] {
+                let m = word & VM_VISIBLE_BITS;
+                self.visible += m.count_ones();
+                self.acc &= m;
+                self.k += 1;
+                if self.k == 8 {
+                    if self.acc == VM_VISIBLE_BITS {
+                        self.clean += 1;
+                    }
+                    self.acc = VM_VISIBLE_BITS;
+                    self.k = 0;
                 }
-                self.acc = VM_VISIBLE_BITS;
-                self.k = 0;
             }
+            idx = need;
         }
         while idx + 8 <= len {
             let mut acc = VM_VISIBLE_BITS;
@@ -75,12 +78,11 @@ impl VmPass {
             }
             idx += 8;
         }
-        while idx < len {
-            let m = words[idx] & VM_VISIBLE_BITS;
+        for &word in &words[idx..] {
+            let m = word & VM_VISIBLE_BITS;
             self.visible += m.count_ones();
             self.acc &= m;
             self.k += 1;
-            idx += 1;
         }
     }
 
@@ -124,7 +126,10 @@ impl VmPass {
 pub fn vm_slice_allvisible(map: &[u8], b0: u64, b1: u64) -> bool {
     let mut i = b0 / 4;
     let end = b1.div_ceil(4);
-    while i < end {
+    loop {
+        if i >= end {
+            break;
+        }
         let mut mask = VM_BYTE_VISIBLE;
         if i == b0 / 4 {
             mask &= VM_BYTE_VISIBLE << ((b0 % 4) * 2);
@@ -156,14 +161,13 @@ pub fn vm_slice_allvisible(map: &[u8], b0: u64, b1: u64) -> bool {
 #[inline]
 pub fn mask_past_heap(heap_nblocks: u32, first: u64, mask: &mut [u64]) {
     let keep = (heap_nblocks as u64).saturating_sub(first);
-    let mut w = (keep / 64) as usize;
-    while w < mask.len() {
-        mask[w] &= if (w as u64) > keep / 64 {
+    let first_w = (keep / 64) as usize;
+    for (w, slot) in mask.iter_mut().enumerate().skip(first_w) {
+        *slot &= if (w as u64) > keep / 64 {
             0
         } else {
             (1u64 << (keep % 64)) - 1
         };
-        w += 1;
     }
 }
 
@@ -191,8 +195,11 @@ pub fn vm_bytes_to_pagemask(vmbytes: &[u8], pagemask: &mut [u64]) {
 /// Marks bit range `[lo, hi)` (0-based bit indices) in `bits`.
 #[inline]
 pub fn set_bit_range(bits: &mut [u64], lo: u32, hi: u32) {
+    if lo >= hi {
+        return;
+    }
     let mut r = lo;
-    while r < hi {
+    while r != hi {
         let upto = hi.min((r | 63) + 1);
         let span = upto - r;
         let mask = if span == 64 {

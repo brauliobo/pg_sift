@@ -106,8 +106,8 @@ pub fn dict_set_equal_codes(
         let o0 = off[c as usize] as usize;
         let o1 = off[c as usize + 1] as usize;
         let entry = &bytes[o0..o1];
-        while j < sorted.len() {
-            match entry.cmp(sorted[j]) {
+        while let Some(&target) = sorted.get(j) {
+            match entry.cmp(target) {
                 Ordering::Greater => j += 1,
                 Ordering::Equal => {
                     dict_set_code_range(bits, c, c + 1);

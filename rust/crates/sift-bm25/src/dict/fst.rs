@@ -256,9 +256,12 @@ impl FstBuilder {
                     "FST terms must arrive in strictly ascending byte order",
                 ));
             }
-            while lcp < self.prev.len() && lcp < term.len() && self.prev[lcp] == term[lcp] {
-                lcp += 1;
-            }
+            lcp = self
+                .prev
+                .iter()
+                .zip(term)
+                .take_while(|&(&a, &b)| a == b)
+                .count();
             for i in (lcp + 1..=self.prev.len()).rev() {
                 let addr = self.compile_node(i, hash_fn);
                 if let Some(last) = self.frontier[i - 1].arcs.last_mut() {

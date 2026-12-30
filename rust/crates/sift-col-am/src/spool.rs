@@ -105,15 +105,17 @@ pub fn plan_local_write(
     let mut grow_cap = 0usize;
     let mut pool_delta = 0usize;
     if need > cap {
-        let mut c = cap.max(if has_pool {
+        let base = cap.max(if has_pool {
             SPOOL_POOL_FIRST_BYTES
         } else {
             SPOOL_FIRST_BYTES
         });
-        while c < need {
-            c = c.saturating_mul(2);
+        let c = if base >= need {
+            base
+        } else {
+            base.saturating_mul(need.div_ceil(base).next_power_of_two())
         }
-        c = c.min(limit);
+        .min(limit);
         grow_cap = c;
         if has_pool {
             pool_delta = c.saturating_sub(cap);

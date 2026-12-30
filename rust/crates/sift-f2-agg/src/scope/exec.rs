@@ -57,12 +57,20 @@ pub const BT_GREATER: i32 = 5;
 #[inline]
 pub const fn bin_band_rows(bin_n: &[u64; 5], nnull: u64, bm: u8) -> u64 {
     let mut rows = if (bm & 32) != 0 { nnull } else { 0 };
-    let mut k = 0usize;
-    while k < 5 {
-        if ((bm >> k) & 1) != 0 {
-            rows += bin_n[k];
-        }
-        k += 1;
+    if (bm & 1) != 0 {
+        rows += bin_n[0];
+    }
+    if (bm & 2) != 0 {
+        rows += bin_n[1];
+    }
+    if (bm & 4) != 0 {
+        rows += bin_n[2];
+    }
+    if (bm & 8) != 0 {
+        rows += bin_n[3];
+    }
+    if (bm & 16) != 0 {
+        rows += bin_n[4];
     }
     rows
 }
@@ -106,51 +114,57 @@ pub fn sort_dedup_i64(vals: &mut [i64]) -> usize {
 
 /// Returns `true` iff sorted `sub` is a subset of sorted `sup` (`subset_sorted` in `cover.c`).
 pub fn subset_sorted_i64(sub: &[i64], sup: &[i64]) -> bool {
-    let mut i = 0usize;
-    let mut j = 0usize;
-    while i < sub.len() && j < sup.len() {
-        match sub[i].cmp(&sup[j]) {
+    let (mut ra, mut rb) = (sub, sup);
+    while let (Some(&a), Some(&b)) = (ra.first(), rb.first()) {
+        match a.cmp(&b) {
             Ordering::Equal => {
-                i += 1;
-                j += 1;
+                ra = &ra[1..];
+                rb = &rb[1..];
             }
             Ordering::Greater => {
-                j += 1;
+                rb = &rb[1..];
             }
             Ordering::Less => return false,
         }
     }
-    i == sub.len()
+    ra.is_empty()
 }
 
-/// Intersects sorted unique `named` and `got` arrays, writing matching keys into `out_keys`
-/// and matching indices in `got` into `out_got_idx`. Returns match count.
+/// Intersects sorted unique `named` and `got` arrays, returning matching keys and
+/// (when `want_got_idx`) their matching indices in `got`.
 pub fn intersect_sorted_keys(
     named: &[i64],
     got: &[i64],
-    out_keys: &mut [i64],
-    out_got_idx: Option<&mut [usize]>,
-) -> usize {
-    let mut i = 0usize;
-    let mut j = 0usize;
-    let mut n = 0usize;
-    let mut idx_out = out_got_idx;
-    while i < named.len() && j < got.len() {
-        match named[i].cmp(&got[j]) {
+    want_got_idx: bool,
+) -> (Vec<i64>, Vec<usize>) {
+    let cap = named.len().min(got.len());
+    let mut keys = Vec::with_capacity(cap);
+    let mut got_idx = if want_got_idx {
+        Vec::with_capacity(cap)
+    } else {
+        Vec::new()
+    };
+    let mut ni = named.iter().copied().peekable();
+    let mut gi = got.iter().copied().enumerate().peekable();
+    while let (Some(&nv), Some(&(j, gv))) = (ni.peek(), gi.peek()) {
+        match nv.cmp(&gv) {
             Ordering::Equal => {
-                out_keys[n] = named[i];
-                if let Some(ref mut idx) = idx_out {
-                    idx[n] = j;
+                keys.push(nv);
+                if want_got_idx {
+                    got_idx.push(j);
                 }
-                i += 1;
-                j += 1;
-                n += 1;
+                ni.next();
+                gi.next();
             }
-            Ordering::Less => i += 1,
-            Ordering::Greater => j += 1,
+            Ordering::Less => {
+                ni.next();
+            }
+            Ordering::Greater => {
+                gi.next();
+            }
         }
     }
-    n
+    (keys, got_idx)
 }
 
 /// Computes `max_req` for Top-N reach check (`sift_f2_scope_meta_topk_in_reach`).

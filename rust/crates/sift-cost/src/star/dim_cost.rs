@@ -167,10 +167,7 @@ pub fn star_hash_bytes_calc(
     nrows: u32,
     arena_cap: u64,
 ) -> u64 {
-    let mut cap = 64u32;
-    while cap < nrows && cap <= u32::MAX / 2 {
-        cap *= 2;
-    }
+    let cap = nrows.min((u32::MAX / 2) + 1).next_power_of_two().max(64);
     star_hash_table_bytes(nkeys, npay, kcls, pcls, is_period, cap, nrows, arena_cap, 0)
 }
 

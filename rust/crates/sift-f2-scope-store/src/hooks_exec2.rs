@@ -71,7 +71,7 @@ pub fn diff_absorbed_cells(
 ) -> Vec<u64> {
     let mut moved = Vec::new();
     let (mut wi, mut ni) = (0usize, 0usize);
-    while wi < old_cells.len() || ni < new_cells.len() {
+    while wi != old_cells.len() || ni != new_cells.len() {
         let ord = if wi == old_cells.len() {
             core::cmp::Ordering::Greater
         } else if ni == new_cells.len() {

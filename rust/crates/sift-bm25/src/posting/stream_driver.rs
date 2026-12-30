@@ -657,27 +657,23 @@ impl PostStreamState {
             }
         }
         if lo < hi && self.has_windir {
-            let mut wlo = lo / (SIFT_POST_WINDOW as u32);
-            let mut whi = hi.div_ceil(SIFT_POST_WINDOW as u32);
-            while wlo < whi {
-                let wmid = wlo + (whi - wlo) / 2;
-                let ent = self.read_windir(host, wmid)?;
-                if get_u24(ent.last_gid) < gid {
-                    wlo = wmid + 1;
-                } else {
-                    whi = wmid;
-                }
-            }
+            let wlo = sift_host::sort::try_partition_point_u64(
+                u64::from(lo / (SIFT_POST_WINDOW as u32)),
+                u64::from(hi.div_ceil(SIFT_POST_WINDOW as u32)),
+                |wmid| Ok(get_u24(self.read_windir(host, wmid as u32)?.last_gid) < gid),
+            )? as u32;
             if wlo >= self.nwin {
                 return Ok(self.ng);
             }
             let slot = self.ensure_window(host, wlo * (SIFT_POST_WINDOW as u32))?;
             let w = &self.win[slot];
-            let mut j = lo.max(w.first) - w.first;
-            while j < w.n && w.bounds[j as usize].gid < gid {
-                j += 1;
-            }
-            return Ok(w.first + j);
+            let j0 = (lo.max(w.first) - w.first) as usize;
+            let j = j0
+                + w.bounds[j0..w.n as usize]
+                    .iter()
+                    .take_while(|b| b.gid < gid)
+                    .count();
+            return Ok(w.first + j as u32);
         }
         if lo < hi && gid > lo {
             if self.read_stream_key(host, lo)? >= gid {

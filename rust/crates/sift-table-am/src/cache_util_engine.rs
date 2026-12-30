@@ -174,13 +174,13 @@ pub fn vm_clear_ranges_page_batches(
 ) -> Vec<(u64, [u64; SIFT_VM_WORDS_PER_PAGE])> {
     let mut out = Vec::new();
     let mut next = 0u64;
-    let mut first = 0usize;
-    while first < ranges.len() {
-        let start = next.max(u64::from(ranges[first].0));
+    let mut rest = ranges;
+    while let Some(&(r0_lo, _)) = rest.first() {
+        let start = next.max(u64::from(r0_lo));
         let base = (start / SIFT_VM_BLOCKS_PER_PAGE) * SIFT_VM_BLOCKS_PER_PAGE;
         let end = base + SIFT_VM_BLOCKS_PER_PAGE;
         let mut words = [0u64; SIFT_VM_WORDS_PER_PAGE];
-        for &(lo, hi) in &ranges[first..] {
+        for &(lo, hi) in rest {
             if u64::from(lo) >= end {
                 break;
             }
@@ -188,9 +188,8 @@ pub fn vm_clear_ranges_page_batches(
         }
         out.push((base, words));
         next = end;
-        while first < ranges.len() && u64::from(ranges[first].1) < next {
-            first += 1;
-        }
+        let drop_n = rest.iter().take_while(|r| u64::from(r.1) < next).count();
+        rest = &rest[drop_n..];
     }
     out
 }

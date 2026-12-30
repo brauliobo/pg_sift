@@ -87,12 +87,9 @@ fn scope_core_and_ext_engines() {
     assert!(subset_sorted_i64(&[1, 5], &[1, 2, 5, 9]));
     assert!(!subset_sorted_i64(&[1, 6], &[1, 2, 5, 9]));
 
-    let mut out_k = [0i64; 4];
-    let mut out_i = [0usize; 4];
-    let n = intersect_sorted_keys(&[1, 4, 7], &[2, 4, 6, 7], &mut out_k, Some(&mut out_i));
-    assert_eq!(n, 2);
-    assert_eq!(&out_k[..n], &[4, 7]);
-    assert_eq!(&out_i[..n], &[1, 3]);
+    let (out_k, out_i) = intersect_sorted_keys(&[1, 4, 7], &[2, 4, 6, 7], true);
+    assert_eq!(out_k, [4, 7]);
+    assert_eq!(out_i, [1, 3]);
 
     assert_eq!(topk_reach_max_req(10), 2560);
     assert_eq!(topk_month_rows_above(10, 9, 100, 50, true, 0, 200), 50);

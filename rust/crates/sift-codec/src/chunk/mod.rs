@@ -517,16 +517,13 @@ impl<'a> CcChunk<'a> {
         if m == 0 {
             return Ok(());
         }
-        if m > 1 && idx[m - 1].wrapping_sub(idx[0]) == (m - 1) as u32 {
-            let mut k = 1usize;
-            while k < m && idx[k] == idx[0].wrapping_add(k as u32) {
-                k += 1;
-            }
-            if k == m {
-                self.check_row(idx[0])?;
-                self.check_row(idx[m - 1])?;
-                return decode::cc_node_range(&self.root, idx[0], &mut dst[..m]);
-            }
+        if m > 1
+            && idx[m - 1].wrapping_sub(idx[0]) == (m - 1) as u32
+            && (1..m).all(|k| idx[k] == idx[0].wrapping_add(k as u32))
+        {
+            self.check_row(idx[0])?;
+            self.check_row(idx[m - 1])?;
+            return decode::cc_node_range(&self.root, idx[0], &mut dst[..m]);
         }
         let factor = if decode::nd_has_delta(&self.root) {
             256u64
@@ -562,17 +559,14 @@ impl<'a> CcChunk<'a> {
             return decode::nd_gather(&self.root, idx, &mut dst[..m]);
         }
         let mut k = 0usize;
-        while k < m {
-            let mut e = k + 1;
-            while e < m && idx[e - 1] < u32::MAX && idx[e] == idx[e - 1] + 1 {
-                e += 1;
-            }
-            self.check_row(idx[k])?;
-            self.check_row(idx[e - 1])?;
-            if e - k > 1 {
-                decode::cc_node_range(&self.root, idx[k], &mut dst[k..e])?;
+        for grp in idx[..m].chunk_by(|&a, &b| a < u32::MAX && b == a + 1) {
+            let e = k + grp.len();
+            self.check_row(grp[0])?;
+            self.check_row(grp[grp.len() - 1])?;
+            if grp.len() > 1 {
+                decode::cc_node_range(&self.root, grp[0], &mut dst[k..e])?;
             } else {
-                dst[k] = decode::nd_get(&self.root, idx[k])?;
+                dst[k] = decode::nd_get(&self.root, grp[0])?;
             }
             k = e;
         }

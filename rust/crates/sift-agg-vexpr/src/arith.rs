@@ -15,13 +15,7 @@ pub(crate) const fn pow10_i64(exp: u32) -> Option<i64> {
     if exp > 18 {
         return None;
     }
-    let mut v = 1i64;
-    let mut i = 0;
-    while i < exp {
-        v *= 10;
-        i += 1;
-    }
-    Some(v)
+    Some(10i64.pow(exp as u32))
 }
 
 trait CheckedInt: Copy + PartialEq + Sized {

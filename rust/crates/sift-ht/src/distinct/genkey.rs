@@ -49,10 +49,9 @@ impl GenKeyTable {
             return;
         }
         let n = n.min(65_536);
-        let mut slots = self.slots;
-        while slots < 65_536 && u64::from(n) * 2 > u64::from(slots) {
-            slots <<= 1;
-        }
+        let slots = (n.saturating_mul(2).next_power_of_two())
+            .min(65_536)
+            .max(self.slots);
         if slots > self.slots {
             self.slots = slots;
             self.tab = vec![0u32; slots as usize];

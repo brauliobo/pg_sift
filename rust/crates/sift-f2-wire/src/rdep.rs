@@ -295,16 +295,13 @@ impl RdepBuilder {
         let mut pbuf: Vec<u8> = Vec::new();
         let mut slices: Vec<u32> = Vec::new();
 
-        let mut i = 0usize;
-        while i < self.recs.len() {
-            let first = &self.recs[i];
+        for grp in self.recs.chunk_by(|a, b| same_key(a, b)) {
+            let first = &grp[0];
             slices.clear();
-            while i < self.recs.len() && same_key(first, &self.recs[i]) {
-                let sid = self.recs[i].slice_id;
-                if slices.last().copied() != Some(sid) {
-                    slices.push(sid);
+            for rec in grp {
+                if slices.last().copied() != Some(rec.slice_id) {
+                    slices.push(rec.slice_id);
                 }
-                i += 1;
             }
             let key_off = if first.key.is_empty() {
                 0
@@ -683,7 +680,7 @@ fn for_each_run(slices: &[u32], mut f: impl FnMut(u64, u64)) {
     let mut i = 0usize;
     let mut prev_end = 0u32;
     let mut r = 0u64;
-    while i < slices.len() {
+    while i != slices.len() {
         let (start, end) = next_run(slices, &mut i);
         let gap = if r == 0 {
             u64::from(start)

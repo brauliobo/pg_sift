@@ -423,9 +423,10 @@ impl Analyzer {
             dst.clear();
             let mut cap = SIFT_MAX_TERM_BYTES;
 
-            while i < s.len() && s[i] < 0x80 && self.ascii[usize::from(s[i])] == 0 {
-                i += 1;
-            }
+            i += s[i..]
+                .iter()
+                .take_while(|&&b| b < 0x80 && self.ascii[usize::from(b)] == 0)
+                .count();
             if i >= s.len() {
                 *off = i;
                 return None;
@@ -433,8 +434,11 @@ impl Analyzer {
             let start = i;
 
             if s[i] < 0x80 {
-                while i < s.len() && s[i] < 0x80 {
-                    let f = self.ascii[usize::from(s[i])];
+                for &b in &s[i..] {
+                    if b >= 0x80 {
+                        break;
+                    }
+                    let f = self.ascii[usize::from(b)];
                     if f == 0 {
                         break;
                     }
@@ -470,7 +474,10 @@ impl Analyzer {
                             i += 4;
                         }
                     }
-                    while i < s.len() && s[i] >= 0x80 {
+                    while let Some(&b2) = s.get(i) {
+                        if b2 < 0x80 {
+                            break;
+                        }
                         let Some((cp2, clen2)) = utf8_decode(&s[i..]) else {
                             break;
                         };
@@ -586,11 +593,12 @@ impl Analyzer {
         let mut hash = FNV1A_64_INIT;
         let mut used = 0usize;
         if fold {
-            let mut i = 0;
+            let mut rest = raw;
             let mut tmp = Vec::with_capacity(16);
-            while i < raw.len() {
+            while !rest.is_empty() {
                 tmp.clear();
-                i += self.fold_char(&raw[i..], &mut tmp);
+                let step = self.fold_char(rest, &mut tmp);
+                rest = &rest[step..];
                 if used < SIFT_MAX_TERM_BYTES {
                     let take = tmp.len().min(SIFT_MAX_TERM_BYTES - used);
                     head.extend_from_slice(&tmp[..take]);
@@ -689,9 +697,10 @@ impl Analyzer {
     /// Folds literal text without tokenizing or stemming (`sift_analyze_fold`).
     pub fn analyze_fold(&self, text: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(text.len());
-        let mut i = 0;
-        while i < text.len() {
-            i += self.fold_char(&text[i..], &mut out);
+        let mut rest = text;
+        while !rest.is_empty() {
+            let step = self.fold_char(rest, &mut out);
+            rest = &rest[step..];
         }
         out
     }

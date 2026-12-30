@@ -49,8 +49,10 @@ pub fn tomb_radix_sort<T: TombRec>(slice: &mut [T]) {
     let mut aux = vec![T::default(); len];
     let mut src_is_slice = true;
     let span = hi - lo;
-    let mut shift = 0usize;
-    while shift < 64 && (span >> shift) != 0 {
+    for shift in (0..64).step_by(TOMB_RADIX_BITS) {
+        if (span >> shift) == 0 {
+            break;
+        }
         let mut count = [0usize; TOMB_RADIX_BUCKETS + 1];
         let (src, dst): (&[T], &mut [T]) = if src_is_slice {
             (slice, &mut aux)
@@ -63,7 +65,6 @@ pub fn tomb_radix_sort<T: TombRec>(slice: &mut [T]) {
         }
         let d0 = (((src[0].tomb_key() - lo) >> shift) & TOMB_RADIX_MASK) as usize;
         if count[d0 + 1] == len {
-            shift += TOMB_RADIX_BITS;
             continue;
         }
         for d in 0..TOMB_RADIX_BUCKETS {
@@ -75,7 +76,6 @@ pub fn tomb_radix_sort<T: TombRec>(slice: &mut [T]) {
             count[d] += 1;
         }
         src_is_slice = !src_is_slice;
-        shift += TOMB_RADIX_BITS;
     }
     if !src_is_slice {
         slice.copy_from_slice(&aux);

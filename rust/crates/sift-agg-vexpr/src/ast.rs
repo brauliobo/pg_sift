@@ -185,6 +185,14 @@ pub trait PgAstHost {
     }
 
     #[inline]
+    fn list_single(&mut self, l: PgPtr) -> Result<Option<PgPtr>, Self::Err> {
+        if self.list_len(l)? != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.list_nth(l, 0)?))
+    }
+
+    #[inline]
     fn list_pair(&mut self, l: PgPtr) -> Result<Option<(PgPtr, PgPtr)>, Self::Err> {
         if self.list_len(l)? != 2 {
             return Ok(None);
@@ -231,9 +239,7 @@ pub(crate) fn find_nonrec_cte_query<H: PgAstHost>(
     ctename: PgPtr,
 ) -> Result<PgPtr, H::Err> {
     let ctes = h.query_ctelist(qowner)?;
-    let n = h.list_len(ctes)?;
-    for i in 0..n {
-        let cte = h.list_nth(ctes, i)?;
+    for cte in h.list_items(ctes)? {
         let (name, recursive, q) = h.cte_info(cte)?;
         if !recursive && q != 0 && h.cstr_eq(name, ctename)? {
             return Ok(q);

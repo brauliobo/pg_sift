@@ -242,7 +242,7 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
             let (_, _, tb) = host.parts_summary(0, n);
             let mut tks: Vec<usize> = Vec::new();
             let mut at = 0usize;
-            while at < n {
+            while at != n {
                 let tk = if v2 {
                     host.cov_chunk_take(at, n - at, total + at as u32)?
                 } else {
@@ -328,7 +328,7 @@ pub fn run_disk_dir_add<H: DiskDirHost>(
                 total += fit as u32;
             }
             let mut at = fit;
-            while at < n {
+            while at != n {
                 let tk = if v2 {
                     host.cov_chunk_take(at, n - at, total)?
                 } else {

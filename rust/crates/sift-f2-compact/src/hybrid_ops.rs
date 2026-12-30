@@ -304,9 +304,7 @@ pub fn match_interleave_rew_lineage(
     let mut gi = 0usize;
     for it in items {
         if it.rewrite && it.epoch_id == epoch_id && it.live_rows > 0 {
-            while gi < ng && out_is_pass[gi] {
-                gi += 1;
-            }
+            gi += out_is_pass[gi..ng].iter().take_while(|&&p| p).count();
             if gi >= ng || out_nrows[gi] != it.live_rows {
                 return Vec::new();
             }
@@ -408,8 +406,7 @@ pub fn compute_time_strides(vals: &[i64], isnull: Option<&[u8]>) -> Vec<(i64, i6
     let cnt = vals.len();
     let n = cnt.div_ceil(SIFT_TSTRIDE_ROWS);
     let mut out = Vec::with_capacity(n);
-    let mut t0 = 0usize;
-    while t0 < cnt {
+    for t0 in (0..cnt).step_by(SIFT_TSTRIDE_ROWS) {
         let end = (t0 + SIFT_TSTRIDE_ROWS).min(cnt);
         let mut tmin = i64::MAX;
         let mut tmax = i64::MIN;
@@ -420,7 +417,6 @@ pub fn compute_time_strides(vals: &[i64], isnull: Option<&[u8]>) -> Vec<(i64, i6
             }
         }
         out.push((tmin, tmax));
-        t0 = end;
     }
     out
 }

@@ -241,8 +241,7 @@ impl<'a> Span<'a> {
     fn read_varint_slow(&mut self, mut x: u64) -> Option<u64> {
         let data = self.data;
         let mut pos = self.pos + 3;
-        let mut shift = 21u32;
-        while shift < 64 {
+        for shift in (21u32..64).step_by(7) {
             let b = *data.get(pos)?;
             pos += 1;
             x |= u64::from(b & 0x7F) << shift;
@@ -250,7 +249,6 @@ impl<'a> Span<'a> {
                 self.pos = pos;
                 return Some(x);
             }
-            shift += 7;
         }
         None
     }

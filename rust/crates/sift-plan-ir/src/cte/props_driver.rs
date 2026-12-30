@@ -273,10 +273,13 @@ fn series_single_fn_unpack<H: CtePropsHost>(
     let Some(fj) = series_query_jointree(h, q) else {
         return Ok(None);
     };
-    if fj.quals.is_some() || h.list_len(fj.a) != 1 {
+    if fj.quals.is_some() {
         return Ok(None);
     }
-    let first = h.join_info(h.list_nth(fj.a, 0));
+    let Some(f0) = h.list_single(fj.a) else {
+        return Ok(None);
+    };
+    let first = h.join_info(f0);
     if first.kind != PG_NODE_RANGE_TBL_REF || first.rti <= 0 {
         return Ok(None);
     }
@@ -285,10 +288,10 @@ fn series_single_fn_unpack<H: CtePropsHost>(
         return Ok(None);
     };
     let ri = h.rte_info(rte);
-    if ri.kind != PG_RTE_FUNCTION || h.list_len(ri.aux) != 1 || h.contain_volatile(ri.aux)? {
+    if ri.kind != PG_RTE_FUNCTION || h.contain_volatile(ri.aux)? {
         return Ok(None);
     }
-    Ok(Some((r2, h.list_nth(ri.aux, 0))))
+    Ok(h.list_single(ri.aux).map(|a0| (r2, a0)))
 }
 
 /// Public entry for `sift_cte_series_eval_fn`.
@@ -511,8 +514,10 @@ pub fn run_rel_unnullable_in_from<H: PgAstRead + ?Sized>(h: &H, n: PgPtr, rti: u
         return ji.rti == rti as i32;
     }
     if ji.kind == PG_NODE_FROM_EXPR {
-        return (0..h.list_len(ji.a))
-            .any(|i| run_rel_unnullable_in_from(h, h.list_nth(ji.a, i), rti));
+        return h
+            .list_items(ji.a)
+            .into_iter()
+            .any(|e| run_rel_unnullable_in_from(h, e, rti));
     }
     if ji.kind == PG_NODE_JOIN_EXPR {
         return match ji.jtype {
@@ -583,12 +588,12 @@ pub fn run_exists_same_srf<H: CtePropsHost>(
             return Ok(false);
         }
         let cj = h.join_info(cqi.jointree);
-        if h.list_len(cj.a) != 1
-            || !h.quals_ec_safe_seen(cj.quals, EC_ALLOW_EXPR_EQ | EC_LEVEL0_ONLY, &mut seen_lhs)?
-        {
+        let Some(mut n) = h.list_single(cj.a) else {
+            return Ok(false);
+        };
+        if !h.quals_ec_safe_seen(cj.quals, EC_ALLOW_EXPR_EQ | EC_LEVEL0_ONLY, &mut seen_lhs)? {
             return Ok(false);
         }
-        let mut n = h.list_nth(cj.a, 0);
         loop {
             let nj = h.join_info(n);
             if nj.kind != PG_NODE_JOIN_EXPR {

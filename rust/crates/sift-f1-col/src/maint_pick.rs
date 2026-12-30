@@ -72,21 +72,21 @@ impl SettledState {
 /// Returns true if two sorted inclusive superblock span slices share more than `allowed` blocks.
 #[must_use]
 pub fn share_superblock(a: &[(u32, u32)], b: &[(u32, u32)], allowed: u64) -> bool {
-    let (mut i, mut j) = (0usize, 0usize);
+    let (mut ra, mut rb) = (a, b);
     let mut shared = 0u64;
-    while i < a.len() && j < b.len() {
-        let lo = a[i].0.max(b[j].0);
-        let hi = a[i].1.min(b[j].1);
+    while let (Some(&(alo, ahi)), Some(&(blo, bhi))) = (ra.first(), rb.first()) {
+        let lo = alo.max(blo);
+        let hi = ahi.min(bhi);
         if lo <= hi {
             shared += u64::from(hi - lo) + 1;
             if shared > allowed {
                 return true;
             }
         }
-        if a[i].1 <= b[j].1 {
-            i += 1;
+        if ahi <= bhi {
+            ra = &ra[1..];
         } else {
-            j += 1;
+            rb = &rb[1..];
         }
     }
     false
@@ -101,7 +101,10 @@ pub fn spans_apart(mut iv: Vec<(u32, u32, usize)>, allowed: u64) -> bool {
     for k in 0..iv.len() {
         let (klo, khi, kseg) = iv[k];
         let mut q = 0usize;
-        while q < act.len() {
+        loop {
+            if q >= act.len() {
+                break;
+            }
             let (_, ahi, aseg) = iv[act[q]];
             if ahi < klo {
                 act.swap_remove(q);
@@ -121,18 +124,11 @@ pub fn spans_apart(mut iv: Vec<(u32, u32, usize)>, allowed: u64) -> bool {
     }
     if share.len() > 1 {
         sift_host::sort::sort_unstable_by_key(&mut share[..], |&(a, b, _)| (a, b));
-        let mut s = 0usize;
-        while s < share.len() {
-            let mut total = 0u64;
-            let mut e = s;
-            while e < share.len() && share[e].0 == share[s].0 && share[e].1 == share[s].1 {
-                total += share[e].2;
-                e += 1;
-            }
+        for grp in share.chunk_by(|a, b| a.0 == b.0 && a.1 == b.1) {
+            let total: u64 = grp.iter().map(|x| x.2).sum();
             if total > allowed {
                 return false;
             }
-            s = e;
         }
     }
     true

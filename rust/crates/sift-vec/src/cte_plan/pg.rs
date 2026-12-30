@@ -128,6 +128,20 @@ pub(crate) trait PgAstExt: PgAstHost {
         Ok(out)
     }
 
+    fn list_single(&self, l: u64) -> Result<Option<u64>, Self::Error> {
+        if self.list_len(l)? != 1 {
+            return Ok(None);
+        }
+        Ok(Some(self.list_nth(l, 0)?))
+    }
+
+    fn list_pair(&self, l: u64) -> Result<Option<(u64, u64)>, Self::Error> {
+        if self.list_len(l)? != 2 {
+            return Ok(None);
+        }
+        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+    }
+
     fn list_append(&self, l: u64, p: u64) -> Result<u64, Self::Error> {
         self.ast().append(l, p)
     }

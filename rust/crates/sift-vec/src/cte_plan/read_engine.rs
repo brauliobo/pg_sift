@@ -208,11 +208,11 @@ impl ReadEngine {
             )?;
         } else if fi[2] != 0 {
             let ff = h.ast().from_fields(fi[2])?;
-            if h.list_len(ff[0])? == 1 {
-                let f0 = h.list_nth(ff[0], 0)?;
-                if h.tag(f0)? == TAG_JOIN && h.ast().join_fields(f0)?[0] as u32 == JOIN_KIND_FULL {
-                    full_join = f0;
-                }
+            if let Some(f0) = h.list_single(ff[0])?
+                && h.tag(f0)? == TAG_JOIN
+                && h.ast().join_fields(f0)?[0] as u32 == JOIN_KIND_FULL
+            {
+                full_join = f0;
             }
             fj_leaves_bms = h.ext2(REXT_FJ_LEAVES, f, full_join)?;
             if ff[1] == 0 {
@@ -263,12 +263,11 @@ impl ReadEngine {
         let mut read_reach_rtis = BTreeSet::new();
         let mut all_read_rtis = BTreeSet::new();
 
-        for idx in 0..nrtable {
+        for (idx, rte) in h.list_items(qi[1])?.into_iter().take(nrtable).enumerate() {
             if self.sess.aborted {
                 break;
             }
             let rti = (idx + 1) as i32;
-            let rte = h.list_nth(qi[1], idx as i32)?;
             let ri = h.ast().rte_fields(rte)?;
             let rkind = ri[0] & 0xF;
             let rtf = rt_flags[rti as usize];
@@ -298,10 +297,10 @@ impl ReadEngine {
                 } else {
                     0
                 };
-                let from_single_self = h.list_len(f_fl)? == 1 && {
-                    let f0 = h.list_nth(f_fl, 0)?;
-                    h.tag(f0)? == TAG_REF && h.ast().range_ref(f0)? == rti
-                };
+                let from_single_self = matches!(
+                    h.list_single(f_fl)?,
+                    Some(f0) if h.tag(f0)? == TAG_REF && h.ast().range_ref(f0)? == rti
+                );
                 let whole_reader = (rtf & RT_WHOLE) != 0
                     && fi[2] != 0
                     && rconds == 0
@@ -457,12 +456,10 @@ impl ReadEngine {
             }
         }
 
-        let nctes = h.list_len(qi2[1])?;
-        for ci in (0..nctes).rev() {
+        for cte in h.list_items(qi2[1])?.into_iter().rev() {
             if self.sess.aborted {
                 break;
             }
-            let cte = h.list_nth(qi2[1], ci)?;
             let cinfo = h.ast().cte_fields(cte, 0)?;
             let refcnt = cinfo[2] as i32;
             let is_self = q == self.owner && h.ext1(REXT_CTE_IS_TARGET, cte)? != 0;
@@ -567,13 +564,13 @@ impl ReadEngine {
             }
 
             let sl_list = h.ext1(REXT_COLLECT_SUBLINKS, f)?;
-            let nsl = h.list_len(sl_list)?;
+            let sl_items = h.list_items(sl_list)?;
             let mut sw_unc = false;
             let mut sw_raises = READER_QUIET;
             let mut sw_reads = false;
-            for i in (0..nsl).step_by(2) {
-                let sub_q = h.list_nth(sl_list, i)?;
-                let keep = h.list_nth(sl_list, i + 1)? != 0;
+            for pair in sl_items.chunks_exact(2) {
+                let sub_q = pair[0];
+                let keep = pair[1] != 0;
                 let sout = ReaderOutputs {
                     guaranteed: ReaderCols {
                         cols: Vec::new(),

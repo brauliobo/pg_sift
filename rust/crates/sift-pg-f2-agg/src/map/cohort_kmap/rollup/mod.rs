@@ -67,7 +67,7 @@ fn find_pair_rollup_cube(
         for k in 0..(pp.hdr.ncubes as usize) {
             let rcd = &*(&pp.cube[k] as *const _ as *const CSiftPreaggCubeDesc);
             let rn = usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS);
-            if !match_pair_rollup_dims(
+            let Some((dm, pm)) = match_pair_rollup_dims(
                 cd.flags,
                 cd.bin_meas,
                 [cd.bin_cut[0].to_bits(), cd.bin_cut[1].to_bits()],
@@ -80,11 +80,11 @@ fn find_pair_rollup_cube(
                 &rcd.dim_kind[..rn],
                 kind_mask,
                 sub_dim,
-                &mut dim_map[..cn],
-                &mut parent_dim[..rn],
-            ) {
+            ) else {
                 continue;
-            }
+            };
+            dim_map[..cn].copy_from_slice(&dm);
+            parent_dim[..rn].copy_from_slice(&pm);
             if pb.nn_meas >= 0 {
                 let rm =
                     sift_agg_preagg_find_meas(rcd, c_int::from(cd.meas_leaf[pb.nn_meas as usize]));

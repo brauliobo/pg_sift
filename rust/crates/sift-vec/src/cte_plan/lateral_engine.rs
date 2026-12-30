@@ -154,8 +154,7 @@ fn raising_inline_ok<H: PgAstHost>(
     let qi = h.qinfo(q)?;
     let jt = h.ast().from_fields(qi[2])?;
     let jf = h.ast().join_fields(j)?;
-    if h.list_len(jt[0])? != 1
-        || h.list_nth(jt[0], 0)? != j
+    if h.list_single(jt[0])? != Some(j)
         || (qi[0] & (QF_HAS_AGGS | QF_GROUP)) == 0
         || (qi[0] & (QF_WINDOW | QF_TARGET_SRFS | QF_GSETS)) != 0
         || h.ast().has_sublink(jt[1])?
@@ -209,10 +208,9 @@ pub fn run_lateral_raising_ok<H: PgAstHost>(
     }
     let qi = h.qinfo(q)?;
     let fl = h.ast().from_fields(qi[2])?[0];
-    if h.list_len(fl)? != 1 {
+    let Some(j) = h.list_single(fl)? else {
         return Ok(false);
-    }
-    let j = h.list_nth(fl, 0)?;
+    };
     if h.tag(j)? != TAG_JOIN {
         return Ok(false);
     }
@@ -515,19 +513,17 @@ fn inline_mapping_at<H: PgAstHost>(h: &mut H, stack: &[u64], at: u64) -> Result<
         return Ok(false);
     }
     let fargs = h.ast().function_fields(fe)?[0];
-    if h.list_len(fargs)? != 1 {
+    let Some(arg0) = h.list_single(fargs)? else {
         return Ok(false);
-    }
-    let arg0 = h.list_nth(fargs, 0)?;
+    };
     let lv0 = h.ast().vars_lvl(arg0, 0)?;
     let lv1 = h.ast().vars_lvl(arg0, 1)?;
-    let ok_lv = lv0 == 0 && h.list_len(lv1)? == 1;
-    let doc = if ok_lv { h.list_nth(lv1, 0)? } else { 0 };
+    let doc_opt = if lv0 == 0 { h.list_single(lv1)? } else { None };
     h.list_free(lv0)?;
     h.list_free(lv1)?;
-    if !ok_lv {
+    let Some(doc) = doc_opt else {
         return Ok(false);
-    }
+    };
     let mc = h.ext(
         LATC_MAPPING_CHECK,
         q,
@@ -679,10 +675,12 @@ fn place_dimension_unnest<H: PgAstHost>(h: &mut H, q: u64, at: u64) -> Result<bo
     let Some(ri) = h.rt_fetch(q, urti)? else {
         return Ok(false);
     };
-    if (ri[0] & 0xF) != RK_FUNCTION || (ri[0] & RF_LATERAL) == 0 || h.list_len(ri[1])? != 1 {
+    if (ri[0] & 0xF) != RK_FUNCTION || (ri[0] & RF_LATERAL) == 0 {
         return Ok(false);
     }
-    let rtf = h.list_nth(ri[1], 0)?;
+    let Some(rtf) = h.list_single(ri[1])? else {
+        return Ok(false);
+    };
     let uf = h.ext0(LATC_UNNEST_FN, rtf, 0, 0)?;
     if uf[0] == 0 {
         return Ok(false);

@@ -459,8 +459,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
         });
         acc.reconfigure(cd_r, &sk_r, opts);
         let mut unfolded_mut = unfolded;
-        let mut probes = 0u64;
-        let res = acc.fold_granule(
+        let (res, probes) = acc.fold_granule(
             &CAbiHost,
             &cols_r,
             nr,
@@ -471,7 +470,6 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
             &mut cells_bytes,
             &mut dist_bytes,
             dist_base,
-            &mut probes,
         );
         drop(dict_views);
         FOLD_SCRATCH.with(|cell| {

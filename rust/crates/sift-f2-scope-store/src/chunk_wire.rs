@@ -178,17 +178,19 @@ pub fn partition_opt_pack_windows(reused: &[bool], max_slots: usize) -> Vec<OptP
     let cap = max_slots.max(1);
     let mut steps = Vec::new();
     let mut i = 0usize;
-    while i < reused.len() {
-        if reused[i] {
-            steps.push(OptPackStep::Reuse(i));
-            i += 1;
-            continue;
+    for grp in reused.chunk_by(|a, b| a == b) {
+        if grp[0] {
+            for idx in i..i + grp.len() {
+                steps.push(OptPackStep::Reuse(idx));
+            }
+            i += grp.len();
+        } else {
+            for chunk in grp.chunks(cap) {
+                let end = i + chunk.len();
+                steps.push(OptPackStep::Batch { start: i, end });
+                i = end;
+            }
         }
-        let start = i;
-        while i < reused.len() && !reused[i] && (i - start) < cap {
-            i += 1;
-        }
-        steps.push(OptPackStep::Batch { start, end: i });
     }
     steps
 }

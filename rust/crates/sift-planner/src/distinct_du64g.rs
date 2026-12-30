@@ -498,13 +498,12 @@ impl Du64GCore {
     }
 
     pub fn groups_next(&self, cursor: &mut u64) -> Option<(u32, u64)> {
-        let mut g = *cursor as usize;
-        while g < self.gcount.len() {
-            let c = self.gcount[g];
-            g += 1;
+        let start = *cursor as usize;
+        for (off, &c) in self.gcount.get(start..)?.iter().enumerate() {
             if c != 0 {
-                *cursor = g as u64;
-                return Some(((g - 1) as u32, c));
+                let g = start + off;
+                *cursor = (g + 1) as u64;
+                return Some((g as u32, c));
             }
         }
         *cursor = self.gcount.len() as u64;
@@ -525,27 +524,22 @@ impl Du64GCore {
 
     pub fn pairs_next(&self, cursor: &mut u64) -> Option<(u32, u64)> {
         if let Some(bks) = &self.bk {
-            let mut bi = (*cursor >> 32) as usize;
+            let bi0 = (*cursor >> 32) as usize;
             let mut ki = (*cursor & 0xFFFF_FFFF) as usize;
-            while bi < bks.len() {
-                if ki < bks[bi].p.len() {
-                    let e = bks[bi].p[ki];
-                    ki += 1;
-                    *cursor = ((bi as u64) << 32) | (ki as u64);
+            for (bi, bk) in bks.iter().enumerate().skip(bi0) {
+                if let Some(&e) = bk.p.get(ki) {
+                    *cursor = ((bi as u64) << 32) | ((ki + 1) as u64);
                     return Some((e.gid1 - 1, e.val));
                 }
-                bi += 1;
                 ki = 0;
             }
             *cursor = (bks.len() as u64) << 32;
             return None;
         }
-        let mut idx = *cursor as usize;
-        while idx < self.tab.len() {
-            let e = self.tab[idx];
-            idx += 1;
+        let start = *cursor as usize;
+        for (off, &e) in self.tab.get(start..)?.iter().enumerate() {
             if e.gid1 != 0 {
-                *cursor = idx as u64;
+                *cursor = (start + off + 1) as u64;
                 return Some((e.gid1 - 1, e.val));
             }
         }

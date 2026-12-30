@@ -262,7 +262,7 @@ pub fn coalesce_granule_runs(
     let mut runs = Vec::new();
     let ng = grans.len();
     let mut g = 0usize;
-    while g < ng {
+    while g != ng {
         if pass_only && !grans[g].is_pass && !grans[g].has_col_lineage {
             g += 1;
             continue;

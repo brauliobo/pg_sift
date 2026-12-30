@@ -199,7 +199,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
     let mut any_clean = false;
 
     let mut g = 0u32;
-    while g < ng {
+    while g != ng {
         let gm = gmap[g as usize];
         if (gm.flags & SIFT_CLNG_GRAN_EXACT) == 0 {
             let mut span = 1u32;
@@ -269,15 +269,15 @@ pub fn build_gran_runs<H: MergeRunHost>(
                 continue;
             }
             route_changed = st == SIFT_MLU_ROUTE_ONLY;
-            while span < max_sub {
-                let nxt = gmap[(g + span) as usize];
+            for s in 1..max_sub {
+                let nxt = gmap[(g + s) as usize];
                 if (nxt.flags & SIFT_CLNG_GRAN_EXACT) == 0
                     || nxt.src_idx != si
-                    || nxt.src_granule != sg + span
+                    || nxt.src_granule != sg + s
                 {
                     break;
                 }
-                let nst = host.check_lookup_slot(rec_slot, phys_off + span)?;
+                let nst = host.check_lookup_slot(rec_slot, phys_off + s)?;
                 if nst == SIFT_MLU_UNUSABLE {
                     return Ok(None);
                 }
@@ -285,18 +285,18 @@ pub fn build_gran_runs<H: MergeRunHost>(
                     break;
                 }
                 route_changed |= nst == SIFT_MLU_ROUTE_ONLY;
-                span += 1;
+                span = s + 1;
             }
         } else {
-            while span < max_sub {
-                let nxt = gmap[(g + span) as usize];
+            for s in 1..max_sub {
+                let nxt = gmap[(g + s) as usize];
                 if (nxt.flags & SIFT_CLNG_GRAN_EXACT) == 0
                     || nxt.src_idx != si
-                    || nxt.src_granule != sg + span
+                    || nxt.src_granule != sg + s
                 {
                     break;
                 }
-                span += 1;
+                span = s + 1;
             }
         }
 
@@ -363,21 +363,23 @@ pub fn build_gran_runs<H: MergeRunHost>(
                     dv_miss,
                 )?;
                 let mut sub = 1u32;
-                while sub < span
-                    && gran_clean(
+                for s in 1..span {
+                    if gran_clean(
                         host,
                         rec_slot,
                         &r,
                         si,
                         gmap,
-                        g + sub,
+                        g + s,
                         src_gran_base[si as usize],
-                        sg + sub,
+                        sg + s,
                         folded_flags,
                         dv_miss,
-                    )? == first_ok
-                {
-                    sub += 1;
+                    )? != first_ok
+                    {
+                        break;
+                    }
+                    sub = s + 1;
                 }
                 span = sub;
                 if !first_ok {

@@ -335,9 +335,9 @@ fn extract_query<H: GsetHost>(
     q_ptrs.push((q, expanded_ptr));
 
     let mut rtes = Vec::new();
-    for i in 0..host.list_len(qi.rtable) {
+    for (i, rte_ptr) in host.list_items(qi.rtable).into_iter().enumerate() {
         let rti = (i + 1) as u32;
-        let rte = host.rte_info(host.list_nth(qi.rtable, i));
+        let rte = host.rte_info(rte_ptr);
         let has_sec = (rte.flags & PG_RTE_SEC_QUALS) != 0;
         if rte.kind == PG_RTE_SUBQUERY && rte.subquery.is_some() {
             let sub_qid = extract_query(host, graph, q_ptrs, rte.subquery)?;

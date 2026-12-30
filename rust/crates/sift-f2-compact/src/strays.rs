@@ -329,9 +329,12 @@ pub(crate) fn l2_dead_bytes_due(part: &SiftPartDesc) -> bool {
 fn component_end(parts: &[SiftPartDesc], idxs: &[usize], start: usize) -> usize {
     let mut hi = &parts[idxs[start]].key_hi;
     let mut end = start + 1;
-    while end < idxs.len() && &parts[idxs[end]].key_lo <= hi {
-        if &parts[idxs[end]].key_hi > hi {
-            hi = &parts[idxs[end]].key_hi;
+    for &idx in &idxs[start + 1..] {
+        if &parts[idx].key_lo > hi {
+            break;
+        }
+        if &parts[idx].key_hi > hi {
+            hi = &parts[idx].key_hi;
         }
         end += 1;
     }
@@ -346,9 +349,10 @@ fn should_reorder_sorted(parts: &[SiftPartDesc], starts: &[usize]) -> bool {
     let mut expired = 0usize;
     let mut depth = 0u64;
     for (i, &si) in starts.iter().enumerate() {
-        while expired < i && parts[ends[expired]].key_hi < parts[si].key_lo {
-            expired += 1;
-        }
+        expired += ends[expired..i]
+            .iter()
+            .take_while(|&&e| parts[e].key_hi < parts[si].key_lo)
+            .count();
         depth += (i + 1 - expired) as u64;
     }
     depth >= (starts.len() as u64) * 4
@@ -440,7 +444,7 @@ pub(crate) fn plan_overlap(
         parts[a].key_lo.cmp(&parts[b].key_lo)
     });
     let mut i = 0usize;
-    while i < idxs.len() {
+    while i != idxs.len() {
         let end = component_end(parts, &idxs, i);
         if end - i >= 16 && should_reorder_sorted(parts, &idxs[i..end]) {
             for j in i..end - 1 {
@@ -457,8 +461,11 @@ pub(crate) fn plan_overlap(
                 let mut cnt = fit_budget(parts, &idxs[j..limit], budget, 1);
                 if cold && mode != CompactMode::Foreground && hooks.has_ranges() {
                     let mut k = 1usize;
-                    while k < cnt && hooks.ranges_overlap(idxs[j + k - 1], idxs[j + k], true)? {
-                        k += 1;
+                    for step in 1..cnt {
+                        if !hooks.ranges_overlap(idxs[j + step - 1], idxs[j + step], true)? {
+                            break;
+                        }
+                        k = step + 1;
                     }
                     if k < 16 || !should_reorder_sorted(parts, &idxs[j..j + k]) {
                         continue;
@@ -572,7 +579,7 @@ pub(crate) fn attach_l2_overlaps(
     let mut kept = Vec::new();
     let mut rewrite_kept = false;
     let mut i = 0usize;
-    while i < at.len() {
+    while i != at.len() {
         let end = component_end(parts, at, i);
         if component_defers_l2(
             parts,

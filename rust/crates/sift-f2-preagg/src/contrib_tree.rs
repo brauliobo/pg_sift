@@ -311,7 +311,7 @@ pub fn plan_contrib_level_buckets(
     let mut out = Vec::new();
     let mut ci = 0usize;
     let mut pi = 0usize;
-    while ci < ncur {
+    while ci != ncur {
         let mut pm: i32 = -1;
         let mut len = 0usize;
         pi += prev_hi[pi..]

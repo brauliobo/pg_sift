@@ -86,17 +86,23 @@ fn can_mark_in<H: PlanTailHost>(
         return Ok(None);
     }
     let op = h.op_info(op_node)?;
-    if h.list_len(op.args)? != 2 || h.tag(h.list_nth(op.args, 1)?)? != PT_TAG_PARAM {
+    let Some((_, op_rhs)) = h.list_pair(op.args)? else {
+        return Ok(None);
+    };
+    if h.tag(op_rhs)? != PT_TAG_PARAM {
         return Ok(None);
     }
     if h.expr_one_table_ties(sub, 0)?[0] == 0 {
         return Ok(None);
     }
     let sqi = h.query_info(sub)?;
-    if (sqi.flags & (PT_QF_HAS_GROUP | PT_QF_HAS_AGGS)) != 0 || h.list_len(sqi.target_list)? != 1 {
+    if (sqi.flags & (PT_QF_HAS_GROUP | PT_QF_HAS_AGGS)) != 0 {
         return Ok(None);
     }
-    let te = h.tle_info(h.list_nth(sqi.target_list, 0)?)?;
+    let Some(tle0) = h.list_single(sqi.target_list)? else {
+        return Ok(None);
+    };
+    let te = h.tle_info(tle0)?;
     if te.resjunk
         || h.vars_of_level(te.expr, 1)?
         || h.is_volatile(te.expr)?
@@ -215,9 +221,9 @@ fn mark_mutator<H: PlanTailHost>(h: &H, n: u64, mc: &mut MarkCtx) -> Result<u64,
                 let sqi = h.query_info(sub)?;
                 if (sqi.flags & PT_QF_HAS_GROUP) == 0
                     && (sqi.flags & PT_QF_HAS_AGGS) != 0
-                    && h.list_len(sqi.target_list)? == 1
+                    && let Some(tle0) = h.list_single(sqi.target_list)?
                 {
-                    let expr = h.tle_info(h.list_nth(sqi.target_list, 0)?)?.expr;
+                    let expr = h.tle_info(tle0)?.expr;
                     if h.tag(expr)? == PT_TAG_AGGREF
                         && is_count_agg(h, expr)?
                         && !h.may_raise(sqi.target_list)?

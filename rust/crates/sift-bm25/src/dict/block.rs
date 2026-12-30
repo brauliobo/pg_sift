@@ -353,16 +353,8 @@ pub fn dict_root_range(root: &[u64], p: u64) -> (usize, usize) {
             from += step;
             step *= 2;
         }
-        rhi = from + 1;
-        let mut bhi = (from + step).min(nr);
-        while rhi < bhi {
-            let mid = rhi + (bhi - rhi) / 2;
-            if root[mid] == p {
-                rhi = mid + 1;
-            } else {
-                bhi = mid;
-            }
-        }
+        let bhi = (from + step).min(nr);
+        rhi = from + 1 + root[from + 1..bhi].partition_point(|&v| v == p);
     }
     (rlo, rhi)
 }
@@ -388,17 +380,22 @@ pub fn dict_prefix_successor_into(s: &[u8], out: &mut [u8]) -> Option<usize> {
 #[must_use]
 pub fn dict_wildcard_prefix_into(pat: &[u8], out: &mut [u8]) -> usize {
     let mut n = 0usize;
-    let mut i = 0usize;
-    while i < pat.len() {
-        if pat[i] == b'*' || pat[i] == b'?' {
+    let mut rest = pat;
+    while let Some((&b, tail)) = rest.split_first() {
+        if b == b'*' || b == b'?' {
             break;
         }
-        if pat[i] == b'\\' && i + 1 < pat.len() {
-            i += 1;
+        if b == b'\\'
+            && let Some((&next_b, after)) = tail.split_first()
+        {
+            out[n] = next_b;
+            n += 1;
+            rest = after;
+        } else {
+            out[n] = b;
+            n += 1;
+            rest = tail;
         }
-        out[n] = pat[i];
-        n += 1;
-        i += 1;
     }
     n
 }

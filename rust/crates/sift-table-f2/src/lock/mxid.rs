@@ -229,7 +229,7 @@ pub fn hold_drop_ended(
 ) {
     let mut ask = ask;
     let mut i = 0usize;
-    while i < entry.nholders as usize {
+    while i != entry.nholders as usize {
         let xid = entry.holders[i].xid;
         let running = match ask.as_deref_mut() {
             Some(a) => a.ask_running(xid, &mut is_cur),
@@ -277,7 +277,7 @@ pub fn hold_conflict(
     let req = LockTupleMode::from_u8(mode as u8).unwrap_or(LockTupleMode::Exclusive);
     let mask = mode_conflicts_bitmask(req);
     let mut i = 0usize;
-    while i < entry.nholders as usize {
+    while i != entry.nholders as usize {
         let xid = entry.holders[i].xid;
         if is_cur(xid) || (mask & (1u8 << (entry.holder_mode(i) as u8))) == 0 {
             i += 1;

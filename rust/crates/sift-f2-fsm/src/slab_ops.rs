@@ -435,7 +435,10 @@ pub fn rehome_sparse_lists<H: SparseRehomeHost>(
             }
             blk = host.list_head(cur.cls)?;
             let mut skipped = 0u32;
-            while skipped < cur.skip && blk != INVALID_BLK && visited < scan_max {
+            for _ in 0..cur.skip {
+                if blk == INVALID_BLK || visited >= scan_max {
+                    break;
+                }
                 prev = blk;
                 blk = host.list_next(cur.cls, blk)?;
                 skipped += 1;

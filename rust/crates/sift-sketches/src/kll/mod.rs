@@ -67,17 +67,20 @@ pub(crate) const KLL_COLUMNS_PER_PART: usize = 256;
 const KLL_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 const CRC32C_POLY: u32 = 0x82F6_3B78;
 
+const fn crc32c_step(c: u32) -> u32 {
+    (c >> 1) ^ (CRC32C_POLY & 0u32.wrapping_sub(c & 1))
+}
+
 const CRC32C_TABLE: [u32; 256] = {
     let mut table = [0u32; 256];
     let mut i = 0usize;
-    while i < 256 {
-        let mut c = i as u32;
-        let mut b = 0;
-        while b < 8 {
-            c = (c >> 1) ^ (CRC32C_POLY & 0u32.wrapping_sub(c & 1));
-            b += 1;
+    loop {
+        if i == 256 {
+            break;
         }
-        table[i] = c;
+        let c = i as u32;
+        let c = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
+        table[i] = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
         i += 1;
     }
     table
@@ -128,20 +131,19 @@ pub(super) fn total_cap(k: u32, nlevels: usize) -> u32 {
     fill_caps(k, nlevels, &mut by_depth)
 }
 
-fn merge_sorted(a: &[f64], b: &[f64]) -> Vec<f64> {
+fn merge_sorted(mut a: &[f64], mut b: &[f64]) -> Vec<f64> {
     let mut out = Vec::with_capacity(a.len() + b.len());
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() && j < b.len() {
-        if a[i] <= b[j] {
-            out.push(a[i]);
-            i += 1;
+    while let (Some(&va), Some(&vb)) = (a.first(), b.first()) {
+        if va <= vb {
+            out.push(va);
+            a = &a[1..];
         } else {
-            out.push(b[j]);
-            j += 1;
+            out.push(vb);
+            b = &b[1..];
         }
     }
-    out.extend_from_slice(&a[i..]);
-    out.extend_from_slice(&b[j..]);
+    out.extend_from_slice(a);
+    out.extend_from_slice(b);
     out
 }
 

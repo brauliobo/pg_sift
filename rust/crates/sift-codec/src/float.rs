@@ -213,14 +213,15 @@ impl<'a> AlpChunk<'a> {
             }
         }
         let k1 = k0 + n;
-        let mut idx = self.patch_pos.partition_point(|&p| p < k0);
-        while idx < self.patch_pos.len() && self.patch_pos[idx] < k1 {
-            let pos = self.patch_pos[idx];
+        let lo = self.patch_pos.partition_point(|&p| p < k0);
+        for (idx, &pos) in self.patch_pos.iter().enumerate().skip(lo) {
+            if pos >= k1 {
+                break;
+            }
             let b = &self.patch_bits[idx * 8..idx * 8 + 8];
             out[(pos - k0) as usize] = f64::from_bits(u64::from_le_bytes([
                 b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
             ]));
-            idx += 1;
         }
         Ok(())
     }
@@ -279,10 +280,7 @@ pub fn est_alprd<const N: usize>(sample: &[f64; N], sn: u32, nn: u32, tz: u8) ->
         }
         for &v in &sample[..sn as usize] {
             let top = (v.to_bits() >> (64 - lb)) as u16;
-            let mut d = 0;
-            while d < nv && val[d] != top {
-                d += 1;
-            }
+            let d = val[..nv].iter().position(|&v| v == top).unwrap_or(nv);
             if d == nv {
                 val[nv] = top;
                 cnt[nv] = 0;
@@ -343,15 +341,11 @@ impl RdTop {
 
     fn from_sorted(pv: &[u16], pn: &[u32], shift: u32) -> Self {
         let mut t = Self::default();
-        let mut i = 0usize;
-        while i < pv.len() {
-            let key = pv[i] >> shift;
-            let mut cnt = 0u32;
-            while i < pv.len() && (pv[i] >> shift) == key {
-                cnt += pn[i];
-                i += 1;
-            }
-            t.add(key, cnt);
+        let mut off = 0usize;
+        for grp in pv.chunk_by(|a, b| (a >> shift) == (b >> shift)) {
+            let cnt: u32 = pn[off..off + grp.len()].iter().sum();
+            t.add(grp[0] >> shift, cnt);
+            off += grp.len();
         }
         t
     }
@@ -593,8 +587,8 @@ impl<'a> AlpRd<'a> {
             let k1 = k0 + n;
             let rmask = ((1u64 << self.rb) - 1) << self.tz;
             let lshift = u32::from(self.rb) + u32::from(self.tz);
-            let mut x = self.exc_seek(0, k0);
-            while x < self.n_exc {
+            let x0 = self.exc_seek(0, k0);
+            for x in x0..self.n_exc {
                 let pos = self.exc_pos(x);
                 if pos >= k1 {
                     break;
@@ -603,7 +597,6 @@ impl<'a> AlpRd<'a> {
                 let slot = &mut out[(pos - k0) as usize];
                 let u = (slot.to_bits() & rmask) | (l << lshift);
                 *slot = f64::from_bits(u);
-                x += 1;
             }
         }
         Ok(())

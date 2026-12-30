@@ -346,15 +346,7 @@ pub const fn guc_indep_jsonb_arg(base_ok: bool, t: u32) -> bool {
 
 /// Matches the strict date literal pre-check in `cast_text_to_date` (`periods_case.c`).
 pub fn text_is_safe_date_literal(raw: &[u8]) -> bool {
-    let mut start = 0usize;
-    let mut end = raw.len();
-    while start < end && raw[start].is_ascii_whitespace() {
-        start += 1;
-    }
-    while end > start && raw[end - 1].is_ascii_whitespace() {
-        end -= 1;
-    }
-    let s = &raw[start..end];
+    let s = raw.trim_ascii();
     if s.len() == 10
         && s[0].is_ascii_digit()
         && s[1].is_ascii_digit()

@@ -118,13 +118,10 @@ pub fn tf_encode_slice(
 ) {
     let mut i = 0usize;
     let n = tf.len();
-    while i < n {
+    while i != n {
         let v = tf[i];
         if v <= 1 {
-            let mut run = 1usize;
-            while i + run < n && tf[i + run] <= 1 {
-                run += 1;
-            }
+            let run = tf[i..n].iter().take_while(|&&x| x <= 1).count();
             i += run;
             *rank += run as u32;
             continue;

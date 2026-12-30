@@ -82,8 +82,8 @@ pub fn parse_grouping_sets(value: &str) -> Result<Vec<Vec<String>>, String> {
         return Err("empty grouping_sets option".to_owned());
     }
     let mut sets: Vec<Vec<String>> = Vec::new();
-    while pos < bytes.len() {
-        if bytes[pos] != b'(' {
+    while let Some(&b) = bytes.get(pos) {
+        if b != b'(' {
             return Err("expected '(' to start a grouping set".to_owned());
         }
         if sets.len() >= SIFT_PREAGG_MAX_CUBES {

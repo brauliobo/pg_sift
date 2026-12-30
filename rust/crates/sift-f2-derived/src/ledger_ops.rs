@@ -152,7 +152,7 @@ pub fn merge_settled_epochs(
     let mut i = 0usize;
     let mut j = 0usize;
     let mut has_dv = false;
-    while i < previous.len() || j < s_sorted.len() {
+    while i != previous.len() || j != s_sorted.len() {
         let ord = if i == previous.len() {
             Ordering::Greater
         } else if j == s_sorted.len() {
@@ -341,18 +341,18 @@ pub fn count_reusable_epoch_pages(
     let base_blk_idx = old_blocks.len() - old_count;
     let limit = count.min(old_count);
     let mut reuse = 0usize;
-    while reuse < limit {
-        let start = reuse * epoch_cap;
+    for r in 0..limit {
+        let start = r * epoch_cap;
         let n = epoch_cap.min(new_epochs.len() - start);
         let old_n = epoch_cap.min(old_epochs.len() - start);
-        let blk = old_blocks[base_blk_idx + reuse];
+        let blk = old_blocks[base_blk_idx + r];
         if n != old_n
             || (below != INVALID_BLOCK_NUMBER && blk >= below)
             || new_epochs[start..start + n] != old_epochs[start..start + n]
         {
             break;
         }
-        reuse += 1;
+        reuse = r + 1;
     }
     reuse
 }
@@ -439,7 +439,7 @@ pub fn plan_epoch_tree_layout<C: Lz4Codec + ?Sized>(
     for i in 0..nitems {
         let mut equal = -1i32;
         if have_old {
-            while next < old_leaf_end.len() {
+            while next != old_leaf_end.len() {
                 let cmp = cmp_epoch(&epochs[i], &fence);
                 if cmp == Ordering::Less {
                     break;

@@ -221,6 +221,11 @@ pub trait PgAstRead {
     }
 
     #[inline]
+    fn list_single(&self, list: PgPtr) -> Option<PgPtr> {
+        (self.list_len(list) == 1).then(|| self.list_nth(list, 0))
+    }
+
+    #[inline]
     fn list_pair(&self, list: PgPtr) -> Option<(PgPtr, PgPtr)> {
         (self.list_len(list) == 2).then(|| (self.list_nth(list, 0), self.list_nth(list, 1)))
     }
@@ -259,12 +264,7 @@ pub(crate) fn contains_equal<H: PgAstRead + ?Sized>(
 /// Copies all pointer elements of a PG `List` into a stack-backed `StackVec<PgPtr, 16>`.
 #[inline]
 pub fn list_ptrs<H: PgAstRead + ?Sized>(h: &H, list: PgPtr) -> sift_host::StackVec<PgPtr, 16> {
-    let n = h.list_len(list);
-    let mut out = sift_host::StackVec::with_capacity(n);
-    for i in 0..n {
-        out.push(h.list_nth(list, i));
-    }
-    out
+    h.list_items(list)
 }
 
 /// Fetches 1-based `rti` from `q->rtable` when in range.
@@ -283,9 +283,7 @@ pub(crate) fn find_cte_by_name<H: PgAstRead + ?Sized>(
     owner: PgPtr,
     name: &str,
 ) -> Option<(PgPtr, PgCteInfo)> {
-    let ctes = h.query_info(owner).ctes;
-    for i in 0..h.list_len(ctes) {
-        let cte = h.list_nth(ctes, i);
+    for cte in h.list_items(h.query_info(owner).ctes) {
         let info = h.cte_info(cte);
         if info.name == name {
             return Some((cte, info));

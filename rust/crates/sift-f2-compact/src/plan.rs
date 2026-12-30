@@ -129,11 +129,13 @@ pub(crate) fn fit_smallest_generic<P: CompactPartView>(
     sift_host::sort::sort_by_key(&mut at[..], |&i| parts[i].nbytes());
     let mut bytes = 0u64;
     let mut taken = 0usize;
-    while taken < at.len()
-        && (taken < minimum || bytes.saturating_add(parts[at[taken]].nbytes()) <= budget)
-    {
-        bytes = bytes.saturating_add(parts[at[taken]].nbytes());
-        taken += 1;
+    for (idx, &pi) in at.iter().enumerate() {
+        let next = bytes.saturating_add(parts[pi].nbytes());
+        if idx >= minimum && next > budget {
+            break;
+        }
+        bytes = next;
+        taken = idx + 1;
     }
     taken
 }
@@ -213,29 +215,25 @@ pub(crate) fn build_epoch_buckets(
     let max_ep = items.iter().filter(|it| it.pure).map(|it| it.ep).max();
     let mut buckets = Vec::new();
     let mut start = 0usize;
-    while start < items.len() {
+    while start != items.len() {
         let end = on_epoch_end(items, start);
         let mut l2 = end;
         while l2 > start && items[l2 - 1].level == SIFT_MAX_PART_LEVEL {
             l2 -= 1;
         }
         let mut first = start;
-        while first < end {
-            let mut last = first + 1;
-            last += items[last..end]
-                .iter()
-                .take_while(|v| v.level == items[first].level)
-                .count();
-            if items[first].level > 0 {
-                let closed = max_ep.is_some_and(|m| items[first].pure && items[first].ep < m);
+        for grp in items[start..end].chunk_by(|a, b| a.level == b.level) {
+            let last = first + grp.len();
+            if grp[0].level > 0 {
+                let closed = max_ep.is_some_and(|m| grp[0].pure && grp[0].ep < m);
                 buckets.push(EpochBucketSlice {
                     first,
                     last,
                     l2_start: l2,
                     l2_end: end,
-                    level: items[first].level,
-                    cold: items[first].cold,
-                    _pure: items[first].pure,
+                    level: grp[0].level,
+                    cold: grp[0].cold,
+                    _pure: grp[0].pure,
                     closed,
                 });
             }
@@ -313,11 +311,13 @@ pub(crate) fn fit_budget(
 ) -> usize {
     let mut bytes = 0u64;
     let mut taken = 0usize;
-    while taken < idxs.len()
-        && (taken < minimum || bytes.saturating_add(parts[idxs[taken]].nbytes) <= budget)
-    {
-        bytes = bytes.saturating_add(parts[idxs[taken]].nbytes);
-        taken += 1;
+    for (idx, &pi) in idxs.iter().enumerate() {
+        let next = bytes.saturating_add(parts[pi].nbytes);
+        if idx >= minimum && next > budget {
+            break;
+        }
+        bytes = next;
+        taken = idx + 1;
     }
     taken
 }
@@ -418,7 +418,7 @@ fn plan_join(
     });
     let mut skipped = false;
     let mut i = 0usize;
-    while i < idxs.len() {
+    while i != idxs.len() {
         let fit = select_join_run(parts, &idxs, i, target, budget);
         if fit > 1 {
             if hooks.group_joinable(&idxs[i..i + fit])? {
@@ -676,15 +676,13 @@ fn epoch_ordered(parts: &[SiftPartDesc], pe: &[PartEpoch]) -> Vec<EpochItem> {
 }
 
 fn epoch_end(items: &[EpochItem], start: usize) -> usize {
-    let mut end = start + 1;
-    while end < items.len()
-        && items[end].cold == items[start].cold
-        && items[end].pure == items[start].pure
-        && items[end].ep == items[start].ep
-    {
-        end += 1;
-    }
-    end
+    let first = &items[start];
+    start
+        + 1
+        + items[start + 1..]
+            .iter()
+            .take_while(|e| e.cold == first.cold && e.pure == first.pure && e.ep == first.ep)
+            .count()
 }
 
 fn plan_groups(
@@ -870,7 +868,7 @@ pub fn plan_compact_all_with_hooks(
     let items = epoch_ordered(parts, &pe);
     let mut out = Vec::new();
     let mut start = 0usize;
-    while start < items.len() {
+    while start != items.len() {
         hooks.on_phase(PlanPhase::EpochEnd);
         let end = epoch_end(&items, start);
         let pure = items[start].pure;

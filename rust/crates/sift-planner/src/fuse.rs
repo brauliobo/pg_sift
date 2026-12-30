@@ -57,15 +57,15 @@ pub fn union_key_spans(a: &[KeySpan], b: &[KeySpan]) -> Option<Vec<KeySpan>> {
         return Some(Vec::new());
     }
     let mut merged: Vec<KeySpan> = Vec::with_capacity(a.len() + b.len());
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() || j < b.len() {
-        let next = if j == b.len() || (i < a.len() && a[i].lo <= b[j].lo) {
-            let s = a[i];
-            i += 1;
+    let (mut ra, mut rb) = (a, b);
+    while !ra.is_empty() || !rb.is_empty() {
+        let next = if rb.is_empty() || (!ra.is_empty() && ra[0].lo <= rb[0].lo) {
+            let s = ra[0];
+            ra = &ra[1..];
             s
         } else {
-            let s = b[j];
-            j += 1;
+            let s = rb[0];
+            rb = &rb[1..];
             s
         };
         if let Some(last) = merged.last_mut()

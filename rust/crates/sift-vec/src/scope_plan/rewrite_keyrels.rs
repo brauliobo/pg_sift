@@ -246,8 +246,7 @@ pub fn run_scope_rewrite<H: ScopeRewrite>(
             if tag == ST_SCALAR_ARRAY_OP {
                 let sa = h.snode(c, SN_SCALAR_ARRAY_OP)?;
                 let use_or = sa[2] != 0;
-                if use_or && h.slist_len(sa[0])? == 2 {
-                    let a1 = h.slist_nth(sa[0], 1)?;
+                if use_or && let Some((_, a1)) = h.slist_pair(sa[0])? {
                     if h.stag(a1)? == ST_SUBLINK {
                         let slf = h.snode(a1, SN_SUBLINK)?;
                         if slf[0] == u64::from(ARRAY_SUBLINK)
@@ -270,9 +269,7 @@ pub fn run_scope_rewrite<H: ScopeRewrite>(
                 // ANY_SUBLINK == 2
                 if slf[0] == 2 && slf[2] != 0 && h.stag(slf[2])? == ST_OPEXPR {
                     let op = h.snode(slf[2], SN_OPEXPR)?;
-                    if h.slist_len(op[0])? == 2 {
-                        let v = h.slist_nth(op[0], 0)?;
-                        let p2 = h.slist_nth(op[0], 1)?;
+                    if let Some((v, p2)) = h.slist_pair(op[0])? {
                         if h.stag(v)? == ST_VAR && h.stag(p2)? == ST_PARAM {
                             let vf = h.svar(v)?;
                             if vf[2] == 0
@@ -371,8 +368,7 @@ pub(crate) fn run_key_rels_side<H: ScopeHost>(
             return Ok(None);
         }
         let mut vs = [0u64; 2];
-        for (idx, slot) in vs.iter_mut().enumerate() {
-            let em = h.slist_nth(members, idx as i32)?;
+        for (slot, em) in vs.iter_mut().zip(h.slist_items(members)?) {
             let pv = h.sexpr_u64(SE_PLAIN_VAR, h.sec(em, 2)?[0], 0)?;
             if pv == 0 || !h.sbms_empty(h.svar(pv)?[3])? {
                 return Ok(None);
@@ -625,15 +621,14 @@ pub fn run_scope_placed<H: ScopeHost>(h: &H, ps: u64) -> Result<i32, H::Error> {
     if plan_scans_scope(h, ps, rels, plan_tree)? {
         return Ok(0);
     }
-    let ns = h.slist_len(subplans)?;
-    for i in 0..ns {
-        let sub = h.slist_nth(subplans, i)?;
-        let id = i + 1;
+    let sub_items = h.slist_items(subplans)?;
+    for (i, &sub) in sub_items.iter().enumerate() {
+        let id = (i + 1) as i32;
         if !plan_scans_scope(h, ps, rels, sub)? {
             continue;
         }
         let mut st = find_sublink_type(h, plan_tree, id)?;
-        for item in h.slist_items(subplans)? {
+        for &item in &sub_items {
             if st >= 0 {
                 break;
             }

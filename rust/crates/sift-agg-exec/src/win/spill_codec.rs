@@ -199,23 +199,22 @@ impl WinSpillCodec {
         Ok(&self.scratch)
     }
 
-    /// Decodes one binary row payload into caller-owned column cell buffers, invoking
-    /// `restore_datum(col, slice) -> (datum_u64, bytes_consumed)` for pass-by-ref datums
+    /// Decodes one binary row payload into caller-owned column cell buffers, returning the row tag.
+    /// Invokes `restore_datum(col, slice) -> (datum_u64, bytes_consumed)` for pass-by-ref datums
     /// and `alloc_long_str(col, bytes) -> ptr_u64` for long `SiftStrView` strings (`len > 12`).
     pub fn decode_payload<E, FR, FS>(
         &self,
         payload: &[u8],
-        out_tag: &mut u64,
         dst_states: &mut [u8],
         dst_cells: &mut [&mut [u8]],
         mut restore_datum: FR,
         mut alloc_long_str: FS,
-    ) -> Result<(), E>
+    ) -> Result<u64, E>
     where
         FR: FnMut(usize, &[u8]) -> Result<(u64, usize), E>,
         FS: FnMut(usize, &[u8]) -> Result<u64, E>,
     {
-        *out_tag = u64::from_ne_bytes(payload[0..8].try_into().unwrap_or([0; 8]));
+        let tag = u64::from_ne_bytes(payload[0..8].try_into().unwrap_or([0; 8]));
         let mut pos = 8usize;
         for c in 0..self.ncols {
             let st = payload[pos];
@@ -244,7 +243,7 @@ impl WinSpillCodec {
                 }
             }
         }
-        Ok(())
+        Ok(tag)
     }
 
     /// Updates peer-change counters for one output row (`count_changes` in `spill.c`).

@@ -222,9 +222,9 @@ pub fn match_next_scope_maps(
     let mut k = 0usize;
     let nold = old_loaded.len().min(old_ords.len()).min(old_gens.len());
     for i in 0..new_ords.len().min(new_gens.len()).min(dst_old_idx.len()) {
-        while k < nold && (!old_loaded[k] || old_ords[k] < new_ords[i]) {
-            k += 1;
-        }
+        k += (k..nold)
+            .take_while(|&idx| !old_loaded[idx] || old_ords[idx] < new_ords[i])
+            .count();
         if k < nold && old_ords[k] == new_ords[i] && old_gens[k] == new_gens[i] {
             dst_old_idx[i] = k as i32;
             k += 1;

@@ -268,15 +268,11 @@ pub fn run_resolve_rte_values_rows<H: PgAstHost>(
         }
         return Ok(vlists);
     }
-    let rtable = h.qinfo(q)?[1];
-    let nr = h.list_len(rtable)?;
-    let mut rti = 0i32;
-    for i in 0..nr {
-        if h.list_nth(rtable, i)? == rte {
-            rti = i + 1;
-            break;
-        }
-    }
+    let rti = h
+        .list_items(h.qinfo(q)?[1])?
+        .iter()
+        .position(|&r| r == rte)
+        .map_or(0, |i| (i + 1) as i32);
     if rti < 1 {
         return Ok(0);
     }

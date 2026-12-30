@@ -175,59 +175,60 @@ pub fn test_dsm_fail_matches(spec: &str, table_name: &str, is_bgworker: bool) ->
     if spec.is_empty() {
         return false;
     }
-    let bytes = spec.as_bytes();
-    let mut pos = 0usize;
     let mut matched = false;
     let mut token = Vec::with_capacity(64);
-    while pos < bytes.len() {
-        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-            pos += 1;
-        }
-        if pos >= bytes.len() {
+    let mut rest = spec.as_bytes();
+    while !rest.is_empty() {
+        let ws = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        rest = &rest[ws..];
+        let Some((&b0, after0)) = rest.split_first() else {
             return false;
-        }
+        };
         token.clear();
-        if bytes[pos] == b'"' {
-            pos += 1;
+        if b0 == b'"' {
+            rest = after0;
             let mut closed = false;
-            while pos < bytes.len() {
-                if bytes[pos] == b'"' {
-                    if pos + 1 < bytes.len() && bytes[pos + 1] == b'"' {
+            while let Some((&b, tail)) = rest.split_first() {
+                if b == b'"' {
+                    if let Some(after_esc) = tail.strip_prefix(b"\"") {
                         token.push(b'"');
-                        pos += 2;
+                        rest = after_esc;
                     } else {
-                        pos += 1;
+                        rest = tail;
                         closed = true;
                         break;
                     }
                 } else {
-                    token.push(bytes[pos]);
-                    pos += 1;
+                    token.push(b);
+                    rest = tail;
                 }
             }
             if !closed {
                 return false;
             }
         } else {
-            while pos < bytes.len() && bytes[pos] != b',' && !bytes[pos].is_ascii_whitespace() {
-                if bytes[pos] == b'"' {
+            let take = rest
+                .iter()
+                .take_while(|&&b| b != b',' && !b.is_ascii_whitespace())
+                .count();
+            for &b in &rest[..take] {
+                if b == b'"' {
                     return false;
                 }
-                token.push(bytes[pos].to_ascii_lowercase());
-                pos += 1;
+                token.push(b.to_ascii_lowercase());
             }
+            rest = &rest[take..];
             if token.is_empty() {
                 return false;
             }
         }
-        while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
-            pos += 1;
-        }
-        if pos < bytes.len() {
-            if bytes[pos] != b',' {
+        let ws2 = rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        rest = &rest[ws2..];
+        if let Some((&sep, tail)) = rest.split_first() {
+            if sep != b',' {
                 return false;
             }
-            pos += 1;
+            rest = tail;
         }
         if let Ok(part) = core::str::from_utf8(&token) {
             if let Some(rest) = part.strip_prefix("bgworker:") {

@@ -113,10 +113,7 @@ pub fn def_top_key(
         return None;
     }
     let key = &path[nl + 1..];
-    let mut k = 0usize;
-    while k < key.len() && is_bare_char(key[k]) {
-        k += 1;
-    }
+    let k = key.iter().take_while(|&&b| is_bare_char(b)).count();
     if k > 0 && (k == key.len() || &key[k..] == b"[]") {
         Some((nl + 1, k))
     } else {

@@ -227,8 +227,7 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
     }
 
     let mut q = 0usize;
-    while q < queue.len() {
-        let c = queue[q];
+    while let Some(&c) = queue.get(q) {
         q += 1;
         for &idx in &order[start[c]..start[c + 1]] {
             items[idx].rewrite = true;

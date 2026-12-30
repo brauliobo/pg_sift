@@ -166,30 +166,26 @@ pub(crate) fn canon_pattern(pat: &[u8]) -> (Vec<u8>, usize, bool) {
     let mut out = Vec::with_capacity(pat.len());
     let mut nmeta = 0usize;
     let mut trailing = false;
-    let mut i = 0usize;
-    while i < pat.len() {
+    let mut rest = pat;
+    while let Some((&b, tail)) = rest.split_first() {
         trailing = false;
-        if pat[i] == b'\\' && i + 1 < pat.len() {
-            out.push(pat[i]);
-            out.push(pat[i + 1]);
-            i += 2;
+        if b == b'\\'
+            && let Some((&next_b, after)) = tail.split_first()
+        {
+            out.push(b);
+            out.push(next_b);
+            rest = after;
             continue;
         }
-        if pat[i] != b'*' && pat[i] != b'?' {
-            out.push(pat[i]);
-            i += 1;
+        if b != b'*' && b != b'?' {
+            out.push(b);
+            rest = tail;
             continue;
         }
-        let mut nq = 0usize;
-        let mut star = false;
-        while i < pat.len() && (pat[i] == b'*' || pat[i] == b'?') {
-            if pat[i] == b'?' {
-                nq += 1;
-            } else {
-                star = true;
-            }
-            i += 1;
-        }
+        let run = rest.iter().take_while(|&&c| c == b'*' || c == b'?').count();
+        let nq = rest[..run].iter().filter(|&&c| c == b'?').count();
+        let star = nq < run;
+        rest = &rest[run..];
         out.extend(std::iter::repeat_n(b'?', nq));
         if star {
             out.push(b'*');
@@ -819,14 +815,14 @@ fn append_escaped_bytes(
     escape_space: bool,
     utf8: bool,
 ) {
-    let mut i = 0usize;
-    while i < s.len() {
-        let l = if utf8 { char_len(&s[i..]) } else { 1 };
-        if l == 1 && s[i] != 0 && ((escape_space && is_space(s[i])) || specials.contains(&s[i])) {
+    let mut rest = s;
+    while let Some(&b) = rest.first() {
+        let l = if utf8 { char_len(rest) } else { 1 };
+        if l == 1 && b != 0 && ((escape_space && is_space(b)) || specials.contains(&b)) {
             out.push(b'\\');
         }
-        out.extend_from_slice(&s[i..i + l]);
-        i += l;
+        out.extend_from_slice(&rest[..l]);
+        rest = &rest[l..];
     }
 }
 
@@ -867,19 +863,21 @@ fn deparse_node_bytes<F: Fn(f32) -> String>(
             out.push(b'*');
         }
         QKind::Wildcard => {
-            let mut i = 0;
-            while i < n.text.len() {
-                if n.text[i] == b'\\' && i + 1 < n.text.len() {
+            let mut rest = n.text.as_slice();
+            while let Some((&b, tail)) = rest.split_first() {
+                if b == b'\\'
+                    && let Some((&next_b, after)) = tail.split_first()
+                {
                     out.push(b'\\');
-                    out.push(n.text[i + 1]);
-                    i += 2;
-                } else if matches!(n.text[i], b'*' | b'?') {
-                    out.push(n.text[i]);
-                    i += 1;
+                    out.push(next_b);
+                    rest = after;
+                } else if matches!(b, b'*' | b'?') {
+                    out.push(b);
+                    rest = tail;
                 } else {
-                    let l = if utf8 { char_len(&n.text[i..]) } else { 1 };
-                    append_escaped_bytes(out, &n.text[i..i + l], WORD_SPECIALS, true, utf8);
-                    i += l;
+                    let l = if utf8 { char_len(rest) } else { 1 };
+                    append_escaped_bytes(out, &rest[..l], WORD_SPECIALS, true, utf8);
+                    rest = &rest[l..];
                 }
             }
         }
@@ -890,20 +888,20 @@ fn deparse_node_bytes<F: Fn(f32) -> String>(
         }
         QKind::Regex => {
             out.push(b'/');
-            let mut i = 0usize;
-            while i < n.text.len() {
-                let l = if n.text[i] == b'\\' && i + 1 < n.text.len() {
-                    1 + if utf8 { char_len(&n.text[i + 1..]) } else { 1 }
+            let mut rest = n.text.as_slice();
+            while let Some(&b) = rest.first() {
+                let l = if b == b'\\' && rest.len() > 1 {
+                    1 + if utf8 { char_len(&rest[1..]) } else { 1 }
                 } else if utf8 {
-                    char_len(&n.text[i..])
+                    char_len(rest)
                 } else {
                     1
                 };
-                if n.text[i] == b'/' {
+                if b == b'/' {
                     out.push(b'\\');
                 }
-                out.extend_from_slice(&n.text[i..i + l]);
-                i += l;
+                out.extend_from_slice(&rest[..l]);
+                rest = &rest[l..];
             }
             out.push(b'/');
         }

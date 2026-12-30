@@ -137,8 +137,9 @@ impl ReadEngine {
             }
         } else if t == TAG_FROM {
             let ff = h.ast().from_fields(n)?;
-            if ff[1] == 0 && h.list_len(ff[0])? == 1 {
-                let c0 = h.list_nth(ff[0], 0)?;
+            if ff[1] == 0
+                && let Some(c0) = h.list_single(ff[0])?
+            {
                 self.walk_from_props(h, q, c0, flags, rt_flags)?;
             }
         } else if t == TAG_JOIN {
@@ -204,13 +205,10 @@ impl ReadEngine {
         } else {
             0
         };
-        let from_rti = if h.list_len(f_fl)? == 1 {
-            let f0 = h.list_nth(f_fl, 0)?;
-            if h.tag(f0)? == TAG_REF {
-                h.ast().range_ref(f0)?
-            } else {
-                0
-            }
+        let from_rti = if let Some(f0) = h.list_single(f_fl)?
+            && h.tag(f0)? == TAG_REF
+        {
+            h.ast().range_ref(f0)?
         } else {
             0
         };

@@ -44,15 +44,14 @@ fn split_date_op<H: PlanTailHost>(
     k_sub: u64,
     k_rev: u64,
 ) -> Result<Option<(u64, u64, bool)>, H::Error> {
-    let args = h.op_info(op)?.args;
-    if h.list_len(args)? != 2 {
+    let Some((a0, a1)) = h.list_pair(h.op_info(op)?.args)? else {
         return Ok(None);
-    }
+    };
     let k = op_date_kind(h, op)?;
     let (base, delta, neg) = if k == k_add || k == k_sub {
-        (h.list_nth(args, 0)?, h.list_nth(args, 1)?, k == k_sub)
+        (a0, a1, k == k_sub)
     } else if k == k_rev {
-        (h.list_nth(args, 1)?, h.list_nth(args, 0)?, false)
+        (a1, a0, false)
     } else {
         return Ok(None);
     };
@@ -93,10 +92,12 @@ pub fn union_date_shift_day<H: PlanTailHost>(
     } else if tag == PT_TAG_FUNC {
         let f = h.read_func(e)?;
         let fk = h.expr_date_op_kind(f[0])?;
-        if fk != PT_DATE_KIND_DATE_TS || h.list_len(f[3])? != 1 {
+        if fk != PT_DATE_KIND_DATE_TS {
             return Ok(None);
         }
-        let a0 = h.list_nth(f[3], 0)?;
+        let Some(a0) = h.list_single(f[3])? else {
+            return Ok(None);
+        };
         if h.tag(a0)? != PT_TAG_OP {
             return Ok(None);
         }
@@ -346,13 +347,10 @@ pub fn run_place_date_shift_key<H: PlanTailHost>(
     let mut shift_var = 0u64;
     let max_days: i64;
     if tag == PT_TAG_OP {
-        let args = h.op_info(e)?.args;
-        if h.list_len(args)? != 2 {
+        let Some((a0, a1)) = h.list_pair(h.op_info(e)?.args)? else {
             return Ok(false);
-        }
+        };
         let k = op_date_kind(h, e)?;
-        let a0 = h.list_nth(args, 0)?;
-        let a1 = h.list_nth(args, 1)?;
         let mut rhs = 0u64;
         if k == PT_DATE_KIND_PLI || k == PT_DATE_KIND_MII {
             base = a0;

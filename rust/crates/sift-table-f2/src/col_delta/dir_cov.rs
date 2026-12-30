@@ -233,10 +233,11 @@ pub fn cov_find_exact<T: CdCovItem>(
 /// Finds the contiguous range of items matching `part_gen` in sorted `cov`.
 pub fn cov_for_gen_range<T: CdCovItem>(cov: &[T], part_gen: u64) -> Range<usize> {
     let start = cov.partition_point(|c| c.part_gen() < part_gen);
-    let mut end = start;
-    while end < cov.len() && cov[end].part_gen() == part_gen {
-        end += 1;
-    }
+    let end = start
+        + cov[start..]
+            .iter()
+            .take_while(|c| c.part_gen() == part_gen)
+            .count();
     start..end
 }
 
@@ -249,14 +250,11 @@ pub fn cov_granule_dirty<T: CdCovItem>(cov: &[T], part_gen: u64, granule_id: u32
     let slice = &cov[range];
     let word_no = granule_id >> 6;
     let bit = 1u64 << (granule_id & 63);
-    let mut idx = slice.partition_point(|c| c.word_no() < word_no);
-    while idx < slice.len() && slice[idx].word_no() == word_no {
-        if (slice[idx].granules() & bit) != 0 {
-            return true;
-        }
-        idx += 1;
-    }
-    false
+    let idx = slice.partition_point(|c| c.word_no() < word_no);
+    slice[idx..]
+        .iter()
+        .take_while(|c| c.word_no() == word_no)
+        .any(|c| (c.granules() & bit) != 0)
 }
 
 /// Marks `wanted[ord] = 1` for every delta page covering `(part_gen, granule_lo..=granule_hi)`.

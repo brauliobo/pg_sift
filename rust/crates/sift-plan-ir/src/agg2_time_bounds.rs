@@ -104,24 +104,22 @@ pub fn parse_year_numeric_str(s: &str) -> Option<(i64, bool)> {
     if i >= bytes.len() || !bytes[i].is_ascii_digit() {
         return None;
     }
+    let mut rest = &bytes[i..];
+    let int_n = rest.iter().take_while(|b| b.is_ascii_digit()).count();
     let mut acc = 0i64;
-    while i < bytes.len() && bytes[i].is_ascii_digit() {
+    for &b in &rest[..int_n] {
         if acc < 100_000_000 {
-            acc = acc * 10 + i64::from(bytes[i] - b'0');
+            acc = acc * 10 + i64::from(b - b'0');
         }
-        i += 1;
     }
+    rest = &rest[int_n..];
     let mut frac = false;
-    if i < bytes.len() && bytes[i] == b'.' {
-        i += 1;
-        while i < bytes.len() && bytes[i].is_ascii_digit() {
-            if bytes[i] != b'0' {
-                frac = true;
-            }
-            i += 1;
-        }
+    if let Some(after_dot) = rest.strip_prefix(b".") {
+        let frac_n = after_dot.iter().take_while(|b| b.is_ascii_digit()).count();
+        frac = after_dot[..frac_n].iter().any(|&b| b != b'0');
+        rest = &after_dot[frac_n..];
     }
-    if i != bytes.len() {
+    if !rest.is_empty() {
         return None;
     }
     if neg {

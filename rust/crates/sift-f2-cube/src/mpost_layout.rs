@@ -146,19 +146,9 @@ impl MpostLayoutIndex {
     #[must_use]
     pub fn local_to_global(&self, part_id: u64, lg: u32) -> Option<u32> {
         let spans = self.spans(part_id);
-        let (mut l, mut r) = (0usize, spans.len());
-        while l < r {
-            let m = l + ((r - l) >> 1);
-            let sp = spans[m];
-            if lg < sp.local_base {
-                r = m;
-            } else if lg >= sp.local_base + sp.ngranules {
-                l = m + 1;
-            } else {
-                return Some(sp.global_base + (lg - sp.local_base));
-            }
-        }
-        None
+        let idx = spans.partition_point(|sp| sp.local_base + sp.ngranules <= lg);
+        let sp = spans.get(idx)?;
+        (lg >= sp.local_base).then_some(sp.global_base + (lg - sp.local_base))
     }
 }
 

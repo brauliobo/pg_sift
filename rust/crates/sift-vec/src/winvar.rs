@@ -64,12 +64,13 @@ pub fn winvar_f64_final(n: u64, sxx: f64, kind: u32) -> Option<f64> {
 #[inline]
 pub fn u256_add_u128(a: &mut [u64; 4], b: u128) -> bool {
     let mut carry = b;
-    let mut i = 0usize;
-    while i < 4 && carry != 0 {
-        let t = u128::from(a[i]) + u128::from(carry as u64);
-        a[i] = t as u64;
+    for slot in a.iter_mut() {
+        if carry == 0 {
+            break;
+        }
+        let t = u128::from(*slot) + u128::from(carry as u64);
+        *slot = t as u64;
         carry = (carry >> 64) + (t >> 64);
-        i += 1;
     }
     carry == 0
 }

@@ -139,16 +139,17 @@ pub fn vq_intersect_spans(
     let na = a_lo.len().min(a_hi.len());
     let mut tmp = Vec::with_capacity(max_spans);
     let (mut ia, mut ib) = (0usize, 0usize);
-    while ia < na && ib < b.len() {
-        let lo = a_lo[ia].max(b[ib].lo);
-        let hi = a_hi[ia].min(b[ib].hi);
+    while let (Some(&alo), Some(&sb)) = (a_lo[..na].get(ia), b.get(ib)) {
+        let ahi = a_hi[ia];
+        let lo = alo.max(sb.lo);
+        let hi = ahi.min(sb.hi);
         if lo <= hi {
             if tmp.len() >= max_spans {
                 return None;
             }
             tmp.push(VqSpan { lo, hi });
         }
-        if a_hi[ia] < b[ib].hi {
+        if ahi < sb.hi {
             ia += 1;
         } else {
             ib += 1;

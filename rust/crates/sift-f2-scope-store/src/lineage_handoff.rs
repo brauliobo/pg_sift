@@ -390,35 +390,36 @@ impl V3GenRunLike for V3GenRun {
     }
 }
 
-/// Coalesces adjacent contiguous runs in `runs[r0..r0 + rcnt]` into `runs[*out_r..]`,
-/// accumulating live granule counts into `*live_g`.
+/// Coalesces adjacent contiguous runs in `runs[r0..r0 + rcnt]` into `runs[dst..]`,
+/// returning `(next_dst, live_granules_added)`.
 pub fn coalesce_v3_part_runs<R: V3GenRunLike>(
     runs: &mut [R],
     r0: usize,
     rcnt: usize,
-    out_r: &mut usize,
-    live_g: &mut u64,
-) {
-    let dst0 = *out_r;
+    dst: usize,
+) -> (usize, u64) {
+    let mut write = dst;
+    let mut live_g = 0u64;
     for r in 0..rcnt {
         let cur = runs[r0 + r];
-        let mergeable = *out_r > dst0 && {
-            let prev = &runs[*out_r - 1];
+        let mergeable = write > dst && {
+            let prev = &runs[write - 1];
             prev.part_gen() == cur.part_gen()
                 && prev.local_base() + u64::from(prev.granule_count()) == cur.local_base()
                 && (cur.part_gen() == 0
                     || prev.physical_first() + prev.granule_count() == cur.physical_first())
         };
         if mergeable {
-            runs[*out_r - 1].add_granule_count(cur.granule_count());
+            runs[write - 1].add_granule_count(cur.granule_count());
         } else {
-            runs[*out_r] = cur;
-            *out_r += 1;
+            runs[write] = cur;
+            write += 1;
         }
         if cur.part_gen() != 0 {
-            *live_g += u64::from(cur.granule_count());
+            live_g += u64::from(cur.granule_count());
         }
     }
+    (write, live_g)
 }
 
 /// Updates V3 partition directory `(generation_runs_off, generation_runs_count)`
