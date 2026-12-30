@@ -644,10 +644,10 @@ static void flip7_unpin_tramp(void *a) {
 		u->unpin_cb(u->ent_id);
 }
 static Datum flip7_pow10(int scale) {
-	static Datum pow10[SIFT_COL_MAX_WIDE_SCALE + 1];
+	static Datum pow10[SIFT_COL_MAX_WIDE_SCALE + 2];
 	if (pow10[scale] == (Datum) 0) {
 		MemoryContext old = MemoryContextSwitchTo(TopMemoryContext);
-		char txt[SIFT_COL_MAX_WIDE_SCALE + 2] = "1";
+		char txt[SIFT_COL_MAX_WIDE_SCALE + 3] = "1";
 		memset(txt + 1, '0', scale);
 		txt[scale + 1] = '\0';
 		pow10[scale] = DirectFunctionCall3(numeric_in, CStringGetDatum(txt), ObjectIdGetDatum(InvalidOid), Int32GetDatum(-1));
@@ -655,6 +655,8 @@ static Datum flip7_pow10(int scale) {
 	}
 	return pow10[scale];
 }
+/* no key of any scale holds the number: NaN, an infinity, or 39 digits before the point and more, whose product with a power of ten may overflow numeric */
+static bool flip7_num_past_keys(Datum val) { return DatumGetInt32(DirectFunctionCall2(numeric_cmp, DirectFunctionCall1(numeric_abs, val), flip7_pow10(SIFT_COL_MAX_WIDE_SCALE + 1))) >= 0; }
 static Datum flip7_num_scaled(int scale, Datum val, SiftColRound round) {
 	Datum sc = DirectFunctionCall2(numeric_mul, val, flip7_pow10(scale));
 	return round == SIFT_COL_ROUND_DOWN ? DirectFunctionCall1(numeric_floor, sc) : round == SIFT_COL_ROUND_UP ? DirectFunctionCall1(numeric_ceil, sc) : DirectFunctionCall2(numeric_round, sc, Int32GetDatum(0));
@@ -816,9 +818,8 @@ SiftStatus sift_cm_types_numeric_datum_detoast(uint64 u0, void **out_p0, uint64 
 SiftStatus sift_cm_types_numeric_fits(uint64 value, int64 scale, bool *result_out, SiftErrBuf *eb) {
 	CF_TRY(
 		eb, Datum val = (Datum) value;
-		Numeric n = DatumGetNumeric(val);
 		*result_out =
-			(!numeric_is_nan(n) && !numeric_is_inf(n) &&
+			(!flip7_num_past_keys(val) &&
 			 DatumGetInt32(DirectFunctionCall2(
 				 numeric_cmp,
 				 DirectFunctionCall1(numeric_abs, DirectFunctionCall2(numeric_mul, val, flip7_pow10((int) scale))),
@@ -846,7 +847,7 @@ SiftStatus sift_cm_types_numeric_key_slow(uint64 value, int64 i1, int64 round, i
 SiftStatus sift_cm_types_numeric_wide_key(uint64 value, int64 i1, int64 round, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, Datum val = (Datum) value;
 		   (*result_out = DatumGetCString(
-				DirectFunctionCall1(numeric_out, flip7_num_scaled((int) i1, val, (SiftColRound) round)))));
+				DirectFunctionCall1(numeric_out, flip7_num_past_keys(val) ? val : flip7_num_scaled((int) i1, val, (SiftColRound) round)))));
 }
 SiftStatus sift_cm_types_values_to_datum(void *p0, void *p1, void *cx, int64 typlen, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(

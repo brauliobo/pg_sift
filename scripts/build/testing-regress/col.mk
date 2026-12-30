@@ -411,6 +411,7 @@ TESTING_REGRESS += col/unit_head
 TESTING_REGRESS += col/unit_of_block
 TESTING_REGRESS += col/vacuum/parallel_keys
 TESTING_REGRESS += col/vacuum/unanalyzed
+TESTING_REGRESS += col/values_without_key
 TESTING_REGRESS += col/vet_lazy_offsets
 TESTING_REGRESS += col/vis_count
 TESTING_REGRESS += col/volatile_notice
