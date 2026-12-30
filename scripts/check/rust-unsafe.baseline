@@ -9,12 +9,12 @@ sift-pg-bm25	2793	1966
 sift-pg-col	1390	947
 sift-pg-core	929	965
 sift-pg-f1	7113	4134
-sift-pg-f2-agg	3328	2545
+sift-pg-f2-agg	3238	2541
 sift-pg-f2-scope	1269	769
 sift-pg-f2-scope-maint	6931	5139
 sift-pg-f2-storage	7794	5593
 sift-pg-f2-storage-maint	697	297
-sift-pg-runtime	2777	1689
+sift-pg-runtime	2763	1688
 sift-pg-sys	23	13
 sift-pg-table	2883	1775
 sift-simd	67	44
