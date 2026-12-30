@@ -207,7 +207,7 @@ EXPORT sx_bool
 sift_topk_init(UDF_INIT *initid, UDF_ARGS *args, char *message)
 {
 	initid->maybe_null = 1;
-	initid->max_length = 16 * 1024 * 1024;
+	initid->max_length = MAX_LONG_TEXT;
 	initid->ptr = NULL;
 	return check_args(args, message, "sift_topk(index, query, k [, filter])", 3, "ssis");
 }

@@ -19,6 +19,8 @@
 
 extern char mysql_real_data_home[];
 
+#define MAX_STATS		512
+
 static pthread_once_t dirs_once = PTHREAD_ONCE_INIT;
 
 static void
@@ -151,7 +153,7 @@ EXPORT sx_bool
 sift_create_init(UDF_INIT *initid, UDF_ARGS *args, char *message)
 {
 	initid->maybe_null = 1;
-	initid->max_length = 64;
+	initid->max_length = 72;
 	return check_args(args, message, "sift_create(index, config)", 2, "ss");
 }
 
@@ -218,6 +220,7 @@ EXPORT sx_bool
 sift_drop_init(UDF_INIT *initid, UDF_ARGS *args, char *message)
 {
 	initid->maybe_null = 1;
+	initid->max_length = 72;
 	return check_args(args, message, "sift_drop(index)", 1, "s");
 }
 
@@ -261,7 +264,7 @@ stats_json(UDF_INIT *initid, SiftIdx *ix, unsigned long *length, char *error)
 {
 	SiftIdxStats st;
 	char		err[512],
-			   *out = result_buf(initid, 512, error);
+			   *out = result_buf(initid, MAX_STATS, error);
 	SxEvent    *ev;
 	size_t		pending = 0;
 
@@ -288,6 +291,7 @@ sift_stats_init(UDF_INIT *initid, UDF_ARGS *args, char *message)
 {
 	initid->maybe_null = 1;
 	initid->ptr = NULL;
+	initid->max_length = MAX_STATS;
 	return check_args(args, message, "sift_stats(index)", 1, "s");
 }
 
@@ -328,6 +332,7 @@ sift_merge_init(UDF_INIT *initid, UDF_ARGS *args, char *message)
 {
 	initid->maybe_null = 1;
 	initid->ptr = NULL;
+	initid->max_length = MAX_STATS;
 	return check_args(args, message, "sift_merge(index [, 'full'])", 1, "ss");
 }
 
@@ -357,6 +362,7 @@ sift_tokens_init(UDF_INIT *initid, UDF_ARGS *args, char *message)
 {
 	initid->maybe_null = 1;
 	initid->ptr = NULL;
+	initid->max_length = MAX_LONG_TEXT;
 	return check_args(args, message, "sift_tokens(index, text)", 2, "ss");
 }
 
@@ -398,6 +404,7 @@ sift_ping_init(UDF_INIT *initid, UDF_ARGS *args, char *message)
 {
 	initid->maybe_null = 1;
 	initid->ptr = NULL;
+	initid->max_length = MAX_LONG_TEXT;
 	return check_args(args, message, "sift_ping(k)", 1, "i");
 }
 

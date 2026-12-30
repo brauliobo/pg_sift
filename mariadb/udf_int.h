@@ -34,6 +34,9 @@ typedef char sx_bool;
 /* The most rows a top-k asks for: a result of that many hits is about 50 MB of JSON */
 #define SX_MAX_K		1000000
 
+/* The result length of a function without a bound of its own. The server cuts a stored result at the length it was told */
+#define MAX_LONG_TEXT	(16 * 1024 * 1024)
+
 /* A malloc'd pointer that is freed whichever way the function returns */
 static inline void
 free_ptr(void *p)
