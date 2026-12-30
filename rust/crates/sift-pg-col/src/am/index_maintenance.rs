@@ -59,7 +59,7 @@ pub unsafe fn sift_r3_lock_ordinary_col_index(parse: *mut sift_abi::PgNode) -> *
     let index_statement = unsafe { access::sift_cm_index_statement(parse.cast()) };
     index_statement.statement
 }
-pub unsafe fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), SiftError> {
+pub fn sift_r3_lock_build_ops_info_try() -> Result<(bool, bool, *const c_void), SiftError> {
     unsafe {
         let ops = host_out(ptr::null(), |out, eb| sift_rs_col_ops_for_build(out, eb))?;
         let flags = access::sift_cm_format_flags(ops.cast_mut());
@@ -72,13 +72,13 @@ pub unsafe fn sift_r3_lock_stmt_idxname(
     let index_statement = unsafe { access::sift_cm_index_statement((stmt as *mut u8).cast()) };
     index_statement.name.cast()
 }
-pub unsafe fn sift_r3_lock_is_plain_heap_am_try(oid: u32) -> Result<bool, SiftError> {
+pub fn sift_r3_lock_is_plain_heap_am_try(oid: u32) -> Result<bool, SiftError> {
     let am = host_out(0u64, |out, eb| unsafe {
         access::sift_cm_relation_am(u64::from(oid), out, eb)
     })?;
     Ok(am == 2) // HEAP_TABLE_AM_OID = 2
 }
-pub unsafe fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool {
+pub fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool {
     unsafe { access::sift_cm_lock_held(oid, mode) }
 }
 unsafe fn map_palloc_free<S: Copy, D>(
@@ -162,7 +162,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
         res
     }
 }
-unsafe fn parent_held_strong(relid: u32) -> Result<bool, SiftError> {
+fn parent_held_strong(relid: u32) -> Result<bool, SiftError> {
     unsafe {
         let (mut c_i2, mut c_p0) = (0i64, ptr::null_mut());
         host_result!(access::sift_cm_lock_conflicts(
@@ -224,7 +224,7 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
         run
     }
 }
-pub unsafe fn sift_r3_lock_get_conflicts_try(
+pub fn sift_r3_lock_get_conflicts_try(
     relid: u32,
     mode: c_int,
 ) -> Result<(*mut CVxidConflict, c_int), SiftError> {

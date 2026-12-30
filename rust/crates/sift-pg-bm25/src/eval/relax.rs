@@ -39,7 +39,7 @@ pub(super) struct Place {
     pub(super) positive: bool,
     pub(super) required: bool,
 }
-pub(super) unsafe fn state_segment(
+pub(super) fn state_segment(
     st: &mut CSiftIndexState,
     i: usize,
     err: &mut SiftErrBuf,
@@ -140,7 +140,7 @@ unsafe fn term_leaf(
         en_leaf(p, t, at, phrase, n.field, err)
     }
 }
-unsafe fn indexed_leaf(
+fn indexed_leaf(
     p: &mut CSiftPlan,
     n: &CSiftQNode,
     at: Place,
@@ -176,7 +176,7 @@ unsafe fn indexed_leaf(
         Ok(e)
     }
 }
-unsafe fn relax_phrase(
+fn relax_phrase(
     p: &mut CSiftPlan,
     n: &CSiftQNode,
     at: Place,

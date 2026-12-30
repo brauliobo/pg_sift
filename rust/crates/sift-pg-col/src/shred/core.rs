@@ -3,6 +3,7 @@ use crate::c::sift_host_free;
 use crate::shred::abi::SIFT_SHRED_FLOAT8;
 use crate::shred::exports::sift_shred_at_root;
 use crate::shred::kern::sift_shred_init;
+use crate::views::{ShredNodeView, ShredSpecView};
 use crate::{
     host::f2_store::find_member, host::types::CSiftShredNode, host::types::CSiftShredSpec,
 };
@@ -42,12 +43,15 @@ use sift_pg_core::{
 use sift_shred::ShredType;
 use sift_shred::dec::int_fits as shred_int_fits;
 pub unsafe fn peek_target(sh: &CSiftShred) -> *const CSiftShredNode {
+    // SAFETY: caller guarantees `sh.spec` and `sh.frames[..sh.nframes]` are valid.
     unsafe {
         if sh.nframes == 0 {
             if sh.root_done {
                 return ptr::null();
             }
-            return (*sh.spec).root;
+            return ShredSpecView::from_raw(sh.spec)
+                .and_then(|sv| sv.root)
+                .map_or(ptr::null(), ptr::from_ref);
         }
         let f = &*sh.frames.add((sh.nframes - 1) as usize);
         if (*f.node).kind == N_OBJ {
@@ -115,15 +119,19 @@ fn text_kind(sh: &CSiftShred, t: &CSiftShredNode) -> u8 {
     }
 }
 pub unsafe fn flag_leaves(sh: &mut CSiftShred, n: *const CSiftShredNode, reason: u32) {
+    // SAFETY: caller guarantees `sh` and `n` tree nodes are valid.
     unsafe {
-        match (*n).kind {
-            N_LEAF => (*sh.doc.col.add((*n).col as usize)).ovf |= reason,
+        let Some(nv) = ShredNodeView::from_raw(n) else {
+            return;
+        };
+        match nv.raw.kind {
+            N_LEAF => (*sh.doc.col.add(nv.raw.col as usize)).ovf |= reason,
             N_OBJ => {
-                for i in 0..((*n).nmembers.max(0) as usize) {
-                    flag_leaves(sh, (*(*n).members.add(i)).node, reason);
+                for m in nv.members {
+                    flag_leaves(sh, m.node, reason);
                 }
             }
-            _ => flag_leaves(sh, (*n).elem, reason),
+            _ => flag_leaves(sh, nv.raw.elem, reason),
         }
     }
 }
@@ -133,19 +141,23 @@ unsafe fn mark_overflow(
     reason: u32,
     tag: u8,
 ) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `sh` and `n` tree nodes are valid.
     unsafe {
-        match (*n).kind {
+        let Some(nv) = ShredNodeView::from_raw(n) else {
+            return Ok(());
+        };
+        match nv.raw.kind {
             N_LEAF => leaf_overflow(sh, n, reason, tag),
             N_OBJ => {
-                for i in 0..((*n).nmembers.max(0) as usize) {
-                    mark_overflow(sh, (*(*n).members.add(i)).node, reason, SIFT_COLTAG_NONE)?;
+                for m in nv.members {
+                    mark_overflow(sh, m.node, reason, SIFT_COLTAG_NONE)?;
                 }
                 Ok(())
             }
             _ => {
                 let ev = sh.ev;
-                list_overflow(sh, &*(n), ev, tag)?;
-                flag_leaves(sh, (*n).elem, reason);
+                list_overflow(sh, nv.raw, ev, tag)?;
+                flag_leaves(sh, nv.raw.elem, reason);
                 Ok(())
             }
         }

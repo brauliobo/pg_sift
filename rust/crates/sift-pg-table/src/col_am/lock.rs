@@ -83,7 +83,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     }
 }
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
-    unsafe { sift_r3_lock_build_ops_info_try() }
+    sift_r3_lock_build_ops_info_try()
 }
 fn lock_child(
     stmt: *mut sift_abi::handles::IndexStmt,

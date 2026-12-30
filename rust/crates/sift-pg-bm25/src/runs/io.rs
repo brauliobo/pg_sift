@@ -106,7 +106,7 @@ pub(super) unsafe fn io_read_exact_rs(
     }
     Ok(())
 }
-pub(super) unsafe fn io_flush_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub(super) fn io_flush_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     if io.len == 0 {
         return Ok(());
     }
@@ -159,7 +159,7 @@ pub(crate) unsafe fn io_put_rs(
     }
     Ok(())
 }
-pub(crate) unsafe fn io_varint_rs(
+pub(crate) fn io_varint_rs(
     io: &mut CRunIO,
     v: u64,
     err: &mut SiftErrBuf,
@@ -191,7 +191,7 @@ pub(crate) unsafe fn io_put_attrs_rs(
     }
     Ok(())
 }
-pub(super) unsafe fn io_seek_phys_rs(
+pub(super) fn io_seek_phys_rs(
     io: &mut CRunIO,
     phys_off: u64,
     err: &mut SiftErrBuf,
@@ -202,7 +202,7 @@ pub(super) unsafe fn io_seek_phys_rs(
     io.phys_off = phys_off;
     Ok(())
 }
-pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<u8, SiftStatus> {
+pub(super) fn io_refill_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<u8, SiftStatus> {
     unsafe {
         if io.lz4 && pg_lz4_supported() {
             let mut hdr = [0u32; 2];
@@ -260,7 +260,7 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Resu
     }
 }
 #[inline]
-pub(super) unsafe fn io_byte_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<u8, SiftStatus> {
+pub(super) fn io_byte_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<u8, SiftStatus> {
     unsafe {
         if io.pos == io.len {
             return io_refill_rs(io, err);
@@ -271,13 +271,10 @@ pub(super) unsafe fn io_byte_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result
     }
 }
 #[inline]
-pub(super) unsafe fn io_get_varint_rs(
-    io: &mut CRunIO,
-    err: &mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
+pub(super) fn io_get_varint_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<u64, SiftStatus> {
     let (mut x, mut s) = (0u64, 0u32);
     loop {
-        let c = unsafe { io_byte_rs(io, err)? };
+        let c = io_byte_rs(io, err)?;
         x |= u64::from(c & 0x7f) << s;
         if (c & 0x80) == 0 {
             return Ok(x);

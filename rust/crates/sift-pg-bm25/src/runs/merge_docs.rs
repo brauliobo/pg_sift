@@ -3,6 +3,7 @@ use super::reader::reader_next_doc_rs;
 use super::*;
 use crate::host::{check_interrupts, pg_alloc, pg_mcxt_current, pg_mem_sample, pg_repalloc};
 use crate::status::status_ok;
+use crate::views::BatchView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -10,25 +11,24 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use std::collections::BinaryHeap;
 /* ---- Batch & Merge (`runs/merge.c`) ---- */
-pub(super) unsafe fn batch_flush_rs(
-    bt: &mut CBatch,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(super) fn batch_flush_rs(bt: &mut CBatch, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+    // SAFETY: caller guarantees `bt.pw` and `bt.pos` (when `bt.haspos`) are valid.
     unsafe {
-        if bt.n > 0 {
+        let bv = BatchView::from_ref(bt);
+        if !bv.keys.is_empty() {
             let pos = if bt.haspos {
-                bt.pos.cast_const()
+                bv.pos.as_ptr()
             } else {
                 ptr::null()
             };
             status_ok(crate::postw_api::postw_add_status(
                 bt.pw.cast(),
-                bt.keys.as_ptr(),
-                bt.tf.as_ptr(),
-                bt.dl.as_ptr(),
-                bt.n,
+                bv.keys.as_ptr(),
+                bv.tf.as_ptr(),
+                bv.dl.as_ptr(),
+                bv.keys.len() as c_int,
                 pos,
-                bt.plen.as_ptr(),
+                bv.plen.as_ptr(),
                 err,
             ))?;
             if bt.poslen >= bt.pos_limit / 4 {
@@ -201,11 +201,7 @@ unsafe fn out_docs_rs(
     }
     Ok(())
 }
-unsafe fn report_merge_docs_rs(
-    mo: &CMergeOut,
-    done: u64,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+fn report_merge_docs_rs(mo: &CMergeOut, done: u64, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     if mo.home.is_null() {
         return Ok(());
     }

@@ -45,6 +45,7 @@ pub mod test;
 pub mod track;
 #[cfg(feature = "host-pg")]
 pub mod types;
+pub mod views;
 #[cfg(feature = "host-pg")]
 pub use ks_catalog as ks_host_b;
 #[cfg(feature = "host-pg")]

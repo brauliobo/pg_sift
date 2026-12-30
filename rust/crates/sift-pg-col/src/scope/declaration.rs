@@ -51,7 +51,7 @@ pub(super) unsafe fn raise(
         )
     }
 }
-pub(super) unsafe fn notice(
+pub(super) fn notice(
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
@@ -91,7 +91,7 @@ pub(super) unsafe fn read_spec(spec: *const sift_abi::handles::SiftAggSpec, hop:
     unsafe { ffi::sift_sc_spec_view(spec.cast(), hop as i32, &mut view) };
     view
 }
-pub(super) unsafe fn raise_err(
+pub(super) fn raise_err(
     tag: c_int,
     msg: &str,
     detail: Option<&str>,

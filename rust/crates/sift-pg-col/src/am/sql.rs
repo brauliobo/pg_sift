@@ -50,7 +50,7 @@ unsafe fn cstr_text(s: *const c_char) -> Result<usize, SiftError> {
     })
 }
 
-unsafe fn sql_table_major(relid: u32) -> Result<u16, SiftError> {
+fn sql_table_major(relid: u32) -> Result<u16, SiftError> {
     unsafe {
         let rel = host_out(ptr::null_mut(), |out, eb| {
             access::sift_cm_try_open(u64::from(relid), i64::from(ACCESS_SHARE_LOCK), out, eb)
@@ -71,7 +71,7 @@ unsafe fn sql_table_major(relid: u32) -> Result<u16, SiftError> {
     }
 }
 
-unsafe fn sql_derived_am(relid: u32) -> Result<bool, SiftError> {
+fn sql_derived_am(relid: u32) -> Result<bool, SiftError> {
     let (mut u1, mut derived) = (0u64, false);
     unsafe {
         host_result!(access::sift_cm_derived_am(
@@ -83,7 +83,7 @@ unsafe fn sql_derived_am(relid: u32) -> Result<bool, SiftError> {
     Ok(derived)
 }
 
-unsafe fn sql_resolve_major(indexoid: u32) -> Result<u16, SiftError> {
+fn sql_resolve_major(indexoid: u32) -> Result<u16, SiftError> {
     unsafe {
         let derived = sql_derived_am(indexoid)?;
         let mut idx_maj = 0u16;
@@ -105,7 +105,7 @@ unsafe fn sql_resolve_major(indexoid: u32) -> Result<u16, SiftError> {
     }
 }
 
-unsafe fn sql_require_acl(relid: u32, sql_fn: c_int) -> Result<(), SiftError> {
+fn sql_require_acl(relid: u32, sql_fn: c_int) -> Result<(), SiftError> {
     unsafe {
         host_result!(access::sift_cm_check_acl(
             u64::from(relid),

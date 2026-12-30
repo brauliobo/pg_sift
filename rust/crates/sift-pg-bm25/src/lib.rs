@@ -93,6 +93,7 @@ pub mod segment;
 pub mod status;
 pub mod tail;
 pub mod toast_decode;
+pub mod views;
 pub mod walk_api;
 pub mod walk_driver;
 pub mod walk_post;

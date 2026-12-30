@@ -17,21 +17,24 @@ use crate::segment::{
     sift_seg_attr_page_mask,
 };
 use crate::status::status_ok;
+use crate::views::{Bm25PlanView, FilterView};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB {
+    // SAFETY: caller guarantees `it` and its `plan` are valid.
     unsafe {
-        let f = (*(*it).plan).filter;
-        if f.is_null() {
-            ptr::null()
-        } else {
-            (*f).sb.add((*it).flt_pos as usize)
-        }
+        let Some(fv) = FilterView::from_raw((*(*it).plan).filter) else {
+            return ptr::null();
+        };
+        fv.sbs
+            .get((*it).flt_pos as usize)
+            .map_or(ptr::null(), ptr::from_ref)
     }
 }
 pub unsafe fn filter_page_mask(
@@ -40,26 +43,14 @@ pub unsafe fn filter_page_mask(
     page: c_int,
     mask: *mut u64,
 ) -> bool {
-    let p = page as usize;
-    let (wd, bit) = (p / 64, p & 63);
+    // SAFETY: caller guarantees `f` and `mask` (at least `SIFT_OFFMASK_WORDS` u64s) are valid.
     unsafe {
-        if ((fs_ref.pages[wd] >> bit) & 1) == 0 {
+        let Some(fv) = FilterView::from_raw(f) else {
             return false;
-        }
-        if ((fs_ref.lossy[wd] >> bit) & 1) != 0 {
-            return true;
-        }
-        let mut row = 0u32;
-        for w in 0..wd {
-            row += pc64(fs_ref.pages[w] & !fs_ref.lossy[w]);
-        }
-        row += pc64(fs_ref.pages[wd] & !fs_ref.lossy[wd] & ((1u64 << bit) - 1));
-        let frow = (*(*f).row.add((fs_ref.row + row) as usize)).as_ptr();
-        for k in 0..SIFT_OFFMASK_WORDS {
-            *mask.add(k) &= *frow.add(k);
-        }
+        };
+        let mask_ref = &mut *mask.cast::<[u64; SIFT_OFFMASK_WORDS]>();
+        fv.apply_page_mask(fs_ref, page as usize, mask_ref)
     }
-    true
 }
 pub unsafe extern "C" fn sift_iter_ranges(
     it: *mut CSiftMatchIter,
@@ -74,32 +65,33 @@ pub unsafe extern "C" fn sift_iter_ranges(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
+    // SAFETY: caller guarantees `it` and its `plan` and segment list are valid.
     unsafe {
-        let p = &*(*it).plan;
-        for &segment in sift_pg_base::guard::opt_slice(p.seg, p.nsegs as usize) {
+        let pv = Bm25PlanView::from_ref(&*(*it).plan);
+        for &segment in pv.segs {
             seg_sr_release(&raw mut (*segment).sr);
         }
     }
 }
-unsafe fn mask_or(
+fn mask_or(
     pages: &mut [u64; SIFT_PAGEMASK_WORDS],
-    om: *mut [u64; SIFT_OFFMASK_WORDS],
+    om: &mut [[u64; SIFT_OFFMASK_WORDS]],
     page: usize,
     mask: &[u64; SIFT_OFFMASK_WORDS],
 ) {
-    unsafe {
-        let bit = 1u64 << (page & 63);
-        let Some(word) = pages.get_mut(page / 64) else {
-            return;
-        };
-        let dst = om.add(page);
-        if *word & bit == 0 {
-            dst.write(*mask);
-            *word |= bit;
-        } else {
-            for (slot, &bits) in (&mut *dst).iter_mut().zip(mask) {
-                *slot |= bits;
-            }
+    let bit = 1u64 << (page & 63);
+    let Some(word) = pages.get_mut(page / 64) else {
+        return;
+    };
+    let Some(dst) = om.get_mut(page) else {
+        return;
+    };
+    if *word & bit == 0 {
+        *dst = *mask;
+        *word |= bit;
+    } else {
+        for (slot, &bits) in dst.iter_mut().zip(mask) {
+            *slot |= bits;
         }
     }
 }
@@ -246,20 +238,40 @@ unsafe fn iter_merge(
                 }
                 if mask.iter().any(|&v| v != 0) {
                     if sure {
-                        mask_or(&mut it.spages, it.som, page, &mask);
+                        mask_or(
+                            &mut it.spages,
+                            opt_slice_mut(it.som, SIFT_SB_PAGES),
+                            page,
+                            &mask,
+                        );
                     } else {
                         if p.nphr > 0 && *p.segheap.add(s) {
                             it.heap[wd] |= 1u64 << (page & 63);
                         }
-                        mask_or(&mut it.pages, it.om, page, &mask);
+                        mask_or(
+                            &mut it.pages,
+                            opt_slice_mut(it.om, SIFT_SB_PAGES),
+                            page,
+                            &mask,
+                        );
                         if decided {
-                            mask_or(&mut it.spages, it.som, page, &mask);
+                            mask_or(
+                                &mut it.spages,
+                                opt_slice_mut(it.som, SIFT_SB_PAGES),
+                                page,
+                                &mask,
+                            );
                         }
                         if !it.aom.is_null() {
                             for k in 0..SIFT_OFFMASK_WORDS {
                                 mask[k] &= !unknown[k];
                             }
-                            mask_or(&mut it.apages, it.aom, page, &mask);
+                            mask_or(
+                                &mut it.apages,
+                                opt_slice_mut(it.aom, SIFT_SB_PAGES),
+                                page,
+                                &mask,
+                            );
                         }
                     }
                 }

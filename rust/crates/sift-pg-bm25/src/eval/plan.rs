@@ -13,6 +13,7 @@ use crate::seg_abi::{CSiftAttrTest, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_POS,
 use crate::segment::sift_seg_close;
 use crate::status::status_ok;
 use crate::tail::{tail_conj_sb_span_rs, tail_defer_leaf_rs, tail_wide_key_rs, tail_widen_leaf_rs};
+use crate::views::{Bm25PlanView, EvalLeafView, EvalNodeView, leaf_term_bytes};
 use crate::wbind::{bind_scoring_rs, bind_wbuf_rs, import_wbuf_rs, score_wbuf_rs};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -20,24 +21,19 @@ use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
-    let mut n = 0i64;
+    // SAFETY: `l.nterms` and `l.terms` are valid for `p.nsegs` segments.
     unsafe {
-        for s in 0..(p.nsegs as usize) {
-            n += i64::from(*l.nterms.add(s));
-        }
+        let nsegs = p.nsegs.max(0) as usize;
+        let lv = EvalLeafView::from_ref(l, nsegs);
+        let n = lv.total_seg_terms() as i64;
         let max_exp = i64::from(eval_max_expansions());
         if p.nsegs == 1 || n <= max_exp {
             return n;
         }
         let mut all: Vec<&[u8]> = Vec::with_capacity(n as usize);
-        for s in 0..(p.nsegs as usize) {
-            let nt = *l.nterms.add(s) as usize;
-            let ts = *l.terms.add(s);
-            for t in sift_pg_base::guard::opt_slice(ts, nt) {
-                all.push(sift_pg_base::guard::opt_slice(
-                    t.term.cast::<u8>(),
-                    t.len as usize,
-                ));
+        for s in 0..nsegs {
+            for t in lv.seg_terms(s) {
+                all.push(leaf_term_bytes(t));
             }
         }
         all.sort_unstable();
@@ -45,31 +41,39 @@ fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
         all.len() as i64
     }
 }
-unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
+fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
     if p.root.is_null() || p.nsegs == 0 {
         return false;
     }
+    // SAFETY: caller guarantees `p`, its root, leaves, and segments are valid.
     unsafe {
-        let root = &*p.root;
-        if root.kind != EN_AND {
+        let pv = Bm25PlanView::from_ref(p);
+        let Some(root) = pv.root else {
+            return false;
+        };
+        let rv = EvalNodeView::from_ref(root);
+        if rv.kind() != EN_AND {
             return false;
         }
-        for c in 0..(root.nchild as usize) {
-            let ch = &*(*root.child.add(c));
+        for &ch_ptr in rv.children {
+            let ch = &*ch_ptr;
             if ch.kind != EN_LEAF {
                 continue;
             }
-            let sib = p.leaves.add(ch.leaf as usize);
-            if ptr::eq(sib, l_ptr) || (*(*sib).node).kind != SQ_TERM as i32 {
+            let Some(sib_v) = pv.leaf_view(ch.leaf as usize) else {
+                continue;
+            };
+            if ptr::eq(sib_v.raw, l_ptr) || sib_v.node.is_none_or(|n| n.kind != SQ_TERM as i32) {
                 continue;
             }
             let (mut df, mut multi_sb) = (0u64, false);
-            for s in 0..(p.nsegs as usize) {
-                if *(*sib).nterms.add(s) == 0 {
+            for (s, &seg_ptr) in pv.segs.iter().enumerate() {
+                let terms = sib_v.seg_terms(s);
+                if terms.is_empty() {
                     return true;
                 }
-                df += u64::from((*(*(*sib).terms.add(s))).info.df);
-                let h = &*(*(*p.seg.add(s))).hdr;
+                df += u64::from(terms[0].info.df);
+                let h = &*(*seg_ptr).hdr;
                 multi_sb |= h.sb_hi > h.sb_lo;
             }
             if multi_sb && df <= (p.seg_ndocs / 16).max(1) {
@@ -79,7 +83,7 @@ unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
         false
     }
 }
-unsafe fn resolve_leaf(
+fn resolve_leaf(
     p: &mut CSiftPlan,
     leaf_idx: usize,
     err: &mut SiftErrBuf,
@@ -228,7 +232,7 @@ unsafe fn resolve_leaf(
     }
     Ok(())
 }
-unsafe fn phrase_prepare(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+fn phrase_prepare(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     if p.nphr == 0 {
         return Ok(());
     }

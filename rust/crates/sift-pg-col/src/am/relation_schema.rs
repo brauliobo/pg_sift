@@ -405,7 +405,10 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                 let r = build_rel_with_rs(index, cx, layouts[i])?;
                 sc[i] = (*r).schema;
             }
-            if sift_rs_col_rekey_matches_any((*sc[0]).hash, (*sc[1]).hash, (*sc[2]).hash, hash) {
+            let h0 = crate::views::ColSchemaView::from_raw(sc[0]).map_or(0, |v| v.raw.hash);
+            let h1 = crate::views::ColSchemaView::from_raw(sc[1]).map_or(0, |v| v.raw.hash);
+            let h2 = crate::views::ColSchemaView::from_raw(sc[2]).map_or(0, |v| v.raw.hash);
+            if sift_rs_col_rekey_matches_any(h0, h1, h2, hash) {
                 return Ok(true);
             }
             let old = sift_cpg_mcxt_switch(cx);
@@ -439,7 +442,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
         Ok(rekeyed)
     }
 }
-pub unsafe fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, SiftError> {
+pub fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, SiftError> {
     unsafe {
         let (mut b0, mut am) = (false, 0u64);
         host_result!(access::sift_cm_derived_am(
@@ -477,15 +480,17 @@ pub unsafe fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result
         res
     }
 }
-pub unsafe fn sift_r3_rel_create_plan_memo_try() -> Result<*mut HostMemCtx, SiftError> {
-    host_out(ptr::null_mut(), |o, eb| unsafe {
-        access::sift_cm_memo_context(false, o, eb)
+pub fn sift_r3_rel_create_plan_memo_try() -> Result<*mut HostMemCtx, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| {
+        // SAFETY: `sift_cm_memo_context` allocates a fresh PG memory context.
+        unsafe { access::sift_cm_memo_context(false, o, eb) }
     })
     .map(|p| p.cast())
 }
-pub unsafe fn sift_r3_rel_create_cache_memo_try() -> Result<*mut HostMemCtx, SiftError> {
-    host_out(ptr::null_mut(), |o, eb| unsafe {
-        access::sift_cm_memo_context(true, o, eb)
+pub fn sift_r3_rel_create_cache_memo_try() -> Result<*mut HostMemCtx, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| {
+        // SAFETY: `sift_cm_memo_context` allocates a fresh PG memory context.
+        unsafe { access::sift_cm_memo_context(true, o, eb) }
     })
     .map(|p| p.cast())
 }

@@ -262,21 +262,19 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
     }
 }
 fn plan_memo_impl() -> Result<(*mut HostMemCtx, u64), sift_host::SiftError> {
-    unsafe {
-        let plan = am_leaf_plan.load(Ordering::Relaxed);
-        if plan == 0 {
-            return Ok((ptr::null_mut(), 0));
-        }
-        let existing = PLAN_STATE.with(|cell| cell.borrow().plan_memo);
-        if !existing.is_null() {
-            return Ok((existing, plan));
-        }
-        let cx = sift_r3_rel_create_plan_memo_try()?;
-        PLAN_STATE.with(|cell| {
-            cell.borrow_mut().plan_memo = cx;
-        });
-        Ok((cx, plan))
+    let plan = am_leaf_plan.load(Ordering::Relaxed);
+    if plan == 0 {
+        return Ok((ptr::null_mut(), 0));
     }
+    let existing = PLAN_STATE.with(|cell| cell.borrow().plan_memo);
+    if !existing.is_null() {
+        return Ok((existing, plan));
+    }
+    let cx = sift_r3_rel_create_plan_memo_try()?;
+    PLAN_STATE.with(|cell| {
+        cell.borrow_mut().plan_memo = cx;
+    });
+    Ok((cx, plan))
 }
 pub unsafe fn sift_rs_col_plan_memo(
     plan_out: *mut u64,

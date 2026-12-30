@@ -61,18 +61,16 @@ pub(super) unsafe fn resolve_precheck(
             crate::try_status!(unsafe { ffi::sift_sc_column(heap.cast(), 0, &mut column, eb) });
             if !arg_sticky && column.partition {
                 let hname = unsafe { cstr_lossy(sift_cpg_rel_name(heap.cast())) };
-                crate::try_status!(unsafe {
-                    notice(
-                        &format!(
-                            "scope: \"{hname}\" is a partition: a statement over the partitioned table reads no scope"
-                        ),
-                        Some(
-                            "A statement on this partition reads the scope units of its index; the scope index of each partition is declared on that partition.",
-                        ),
-                        None,
-                        eb,
-                    )
-                });
+                crate::try_status!(notice(
+                    &format!(
+                        "scope: \"{hname}\" is a partition: a statement over the partitioned table reads no scope"
+                    ),
+                    Some(
+                        "A statement on this partition reads the scope units of its index; the scope index of each partition is declared on that partition.",
+                    ),
+                    None,
+                    eb,
+                ));
             }
         }
         out_count = sp_n;
@@ -465,7 +463,7 @@ pub(super) unsafe fn check_dup_hop_err(
         )
     })
 }
-pub(super) unsafe fn check_max_cols_err(arg_limit: i64) -> Result<(), SiftError> {
+pub(super) fn check_max_cols_err(arg_limit: i64) -> Result<(), SiftError> {
     call_host(|eb| unsafe {
         raise(
             3,
@@ -476,7 +474,7 @@ pub(super) unsafe fn check_max_cols_err(arg_limit: i64) -> Result<(), SiftError>
         )
     })
 }
-pub(super) unsafe fn btree_unique(arg_btree: u64) -> Result<bool, SiftError> {
+pub(super) fn btree_unique(arg_btree: u64) -> Result<bool, SiftError> {
     let mut out_unique = false;
     call_host(|eb| {
         let mut idx = ptr::null_mut();

@@ -307,14 +307,16 @@ pub unsafe fn sl_gbuf_tid_pin_gran(
     go: &mut u32,
     to: &mut u64,
 ) {
-    let _g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
+    // SAFETY: caller guarantees `gb` points to an initialized `CSiftF2GranuleBuf`.
     unsafe {
-        let g = &*gb.cast::<CSiftF2GranuleBuf>();
+        let Some(view) = crate::views::TableScanView::from_raw(gb) else {
+            return;
+        };
         let mut tids = ptr::null();
         let mut eb = SiftErrBuf::default();
         let _ = crate::guard::run_ffi(&mut eb, || sift_r3_gbuf_tids(gb.cast(), &mut tids));
-        *po = g.pin.cast();
-        *go = g.granule_id;
+        *po = view.raw.pin.cast();
+        *go = view.granule_id;
         *to = if tids.is_null() {
             0
         } else {

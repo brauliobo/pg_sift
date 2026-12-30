@@ -459,11 +459,12 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
         twice: false,
     };
     let mut eb = SiftErrBuf::default();
-    for i in 0..nwant.max(0) as usize {
+    // SAFETY: caller guarantees `want` is valid for `nwant.max(0)` elements when non-null.
+    let want_slice = unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) };
+    for &w in want_slice {
         if m.twice {
             break;
         }
-        let w = unsafe { *want.add(i) };
         if w < d.tid_min || w > d.tid_max {
             continue;
         }

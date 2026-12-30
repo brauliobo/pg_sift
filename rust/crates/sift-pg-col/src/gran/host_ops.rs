@@ -23,7 +23,8 @@ pub unsafe fn sift_r3_gp_chunk_context(ptr: *const u8) -> *mut c_void {
     c_res
 }
 #[inline]
-pub unsafe fn sift_r3_gp_phase_visit(which: c_int) {
+pub fn sift_r3_gp_phase_visit(which: c_int) {
+    // SAFETY: `sift_cm_gp_phase_visit` takes a plain integer flag.
     unsafe { granules::sift_cm_gp_phase_visit(i64::from(which != 0)) };
 }
 #[inline]

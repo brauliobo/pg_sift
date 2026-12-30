@@ -476,10 +476,13 @@ pub unsafe fn sift_col_delta_patch_widened(
     s: *mut *const c_char,
     slen: *mut u32,
 ) {
-    let gb = unsafe { &*gb_p };
+    // SAFETY: caller guarantees `gb_p` is valid when non-null.
+    let Some(view) = (unsafe { crate::views::TableScanView::from_raw(gb_p) }) else {
+        return;
+    };
     let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
-    let arg = if !gb.patch.is_null() {
-        gb.patch_arg.cast()
+    let arg = if !view.raw.patch.is_null() {
+        view.raw.patch_arg.cast()
     } else {
         ptr::null()
     };

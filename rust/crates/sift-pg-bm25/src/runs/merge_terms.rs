@@ -4,6 +4,7 @@ use super::reader::{post_next_rs, post_read_rs, reader_next_term_rs, run_sample_
 use super::*;
 use crate::host::{check_interrupts, pg_pfree};
 use crate::status::status_ok;
+use crate::views::RunReaderView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -11,7 +12,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
-unsafe fn out_begin_term_rs(
+fn out_begin_term_rs(
     mo: &mut CMergeOut,
     bt: &mut CBatch,
     term: &[u8],
@@ -79,7 +80,7 @@ unsafe fn act_up(act: &mut [*mut CRunReader], mut i: usize) {
         act[i] = x;
     }
 }
-unsafe fn merge_posting_rs(
+fn merge_posting_rs(
     bt: &mut CBatch,
     r: &mut CRunReader,
     buf: &mut [u8],
@@ -188,10 +189,8 @@ struct TermHeapItem {
 }
 impl TermHeapItem {
     fn term_bytes(&self) -> &[u8] {
-        unsafe {
-            let r = &*self.rd;
-            &r.term[..(r.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]
-        }
+        // SAFETY: `self.rd` points to a live `CRunReader` for the duration of the merge.
+        unsafe { RunReaderView::from_ref(&*self.rd).term }
     }
     fn idx(&self) -> c_int {
         unsafe { (*self.rd).idx }

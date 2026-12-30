@@ -24,5 +24,6 @@ pub mod lock;
 #[cfg(feature = "host-pg")]
 pub mod row;
 pub mod types;
+pub mod views;
 pub use ffi_exports as compat;
 mod host_callbacks;

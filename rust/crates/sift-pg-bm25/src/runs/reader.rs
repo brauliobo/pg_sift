@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_r3_run_finish(
     }
     SiftStatus::Ok
 }
-pub(super) unsafe fn reader_next_term_rs(
+pub(super) fn reader_next_term_rs(
     rd: &mut CRunReader,
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
@@ -189,7 +189,7 @@ pub unsafe fn sift_rs_r3_runs_reader_next_term(
         }
     }
 }
-pub(super) unsafe fn reader_next_doc_rs(
+pub(super) fn reader_next_doc_rs(
     rd: &mut CRunReader,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -293,10 +293,7 @@ pub unsafe fn sift_rs_r3_runs_post_read(
         }
     }
 }
-pub(super) unsafe fn post_next_rs(
-    rd: &mut CRunReader,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+pub(super) fn post_next_rs(rd: &mut CRunReader, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         if !rd.sc.is_null() {
             let (mut rec, mut ok) = (ptr::null(), false);

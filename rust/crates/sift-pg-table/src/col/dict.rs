@@ -1,6 +1,7 @@
 use crate::col::api::SiftColDef;
 use crate::col::dict_order::cdict_sort;
 use crate::host_helpers::{cstr_bytes, host_alloc, host_free, host_limit, host_realloc, write_err};
+use crate::views::CDictView;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -24,21 +25,13 @@ pub struct SiftCSortedC {
 }
 #[inline]
 pub unsafe fn cdict_len(d: &SiftCDictC, code: u32) -> u32 {
-    let idx = code as usize;
-    unsafe { *d.off.add(idx + 1) - *d.off.add(idx) }
+    // SAFETY: caller guarantees `d`'s arrays are valid for `d.n`.
+    unsafe { CDictView::from_ref(d) }.entry_len(code)
 }
 #[inline]
-pub unsafe fn cdict_slice<'a>(d: &SiftCDictC, code: u32) -> &'a [u8] {
-    let idx = code as usize;
-    unsafe {
-        let start = *d.off.add(idx) as usize;
-        let end = *d.off.add(idx + 1) as usize;
-        if end == start || d.bytes.is_null() {
-            &[]
-        } else {
-            sift_pg_base::guard::opt_slice(d.bytes.add(start), end - start)
-        }
-    }
+pub unsafe fn cdict_slice<'a>(d: &'a SiftCDictC, code: u32) -> &'a [u8] {
+    // SAFETY: caller guarantees `d`'s arrays are valid for `d.n` and `d.nbytes`.
+    unsafe { CDictView::from_ref(d) }.entry_bytes(code)
 }
 #[inline]
 fn mix4_block(h: &mut [u64; 4], block: &[u8]) {

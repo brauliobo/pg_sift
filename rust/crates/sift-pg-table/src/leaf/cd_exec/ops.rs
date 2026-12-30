@@ -244,15 +244,21 @@ pub unsafe fn cds_view_tail(v: *const u8, e: *const u8, ver: &mut u64) -> *const
     }
 }
 pub unsafe fn cds_gb_pin_gran(gb_p: *const u8, pin: &mut *const u8, g: &mut u32) {
+    // SAFETY: caller guarantees `gb_p` points to an initialized `CSiftF2GranuleBuf`.
     unsafe {
-        let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
-        *pin = gb.pin.cast();
-        *g = gb.granule_id;
+        if let Some(view) = crate::views::TableScanView::from_raw(gb_p.cast()) {
+            *pin = view.raw.pin.cast();
+            *g = view.granule_id;
+        }
     }
 }
 unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
+    // SAFETY: caller guarantees `gb_p` points to a live `CSiftF2GranuleBuf` with valid column arrays.
     unsafe {
-        let gb = &mut *gb_p.cast::<CSiftF2GranuleBuf>();
+        let Some(view) = crate::views::TableScanView::from_raw(gb_p.cast()) else {
+            return;
+        };
+        let gb = view.raw;
         let store = &*gb.store;
         let map = (*gb.pin).col_map.cast::<crate::common::CSiftF2ColMap>();
         let leaf: c_int = if map.is_null() {
@@ -269,20 +275,18 @@ unsafe extern "C" fn patch_decoded_rs(gb_p: *mut c_void, phys: c_int) {
             return;
         }
         let lfu = leaf as usize;
-        if !map.is_null() {
-            if c_int::from(*(*map).phys_kind.add(lfu)) != *store.kinds.add(lfu) {
-                return;
-            }
+        if !map.is_null() && c_int::from(*(*map).phys_kind.add(lfu)) != *store.kinds.add(lfu) {
+            return;
         }
         let phu = phys as usize;
         let mut cells = CSiftColDeltaCells {
             kind: *store.kinds.add(lfu),
-            i: *gb.col_i.add(phu),
-            f: *gb.col_f.add(phu),
-            s: *gb.col_s.add(phu),
-            isnull: *gb.col_isnull.add(phu),
+            i: view.col_i.get(phu).copied().unwrap_or(ptr::null_mut()),
+            f: view.col_f.get(phu).copied().unwrap_or(ptr::null_mut()),
+            s: view.col_s.get(phu).copied().unwrap_or(ptr::null_mut()),
+            isnull: view.col_isnull.get(phu).copied().unwrap_or(ptr::null_mut()),
             tagp: gb.col_tag.add(phu),
-            nrows: u32::from(gb.nrows),
+            nrows: view.nrows as u32,
             cx: gb.cx,
         };
         sift_col_delta_apply_cells(

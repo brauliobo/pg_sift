@@ -8,12 +8,13 @@ use crate::status::status_ok;
 use crate::tail::{
     tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs,
 };
+use crate::views::{Bm25PlanView, EvalLeafView, WbufTfsView, leaf_term_bytes};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
     if ldf.len() == 1 {
         return ldf[0];
@@ -34,11 +35,7 @@ fn leaf_blended_df(ndocs: f64, ldf: &[f64]) -> f64 {
     let df = ndocs * (1.0 - none.exp());
     df.max(max_df).min(ndocs)
 }
-unsafe fn weigh_leaf(
-    p: &mut CSiftPlan,
-    leaf_idx: usize,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let l_ptr = p.leaves.add(leaf_idx);
         let l = &mut *l_ptr;
@@ -64,10 +61,9 @@ unsafe fn weigh_leaf(
                 }
             }
         } else {
-            let mut seg_n = 0usize;
-            for s in 0..(p.nsegs as usize) {
-                seg_n += *l.nterms.add(s) as usize;
-            }
+            let nsegs = p.nsegs.max(0) as usize;
+            let lv = EvalLeafView::from_ref(l, nsegs);
+            let seg_n = lv.total_seg_terms();
             let wb_n = eval_mtab_count(l.mtab.cast()).max(0) as usize;
             let total = (seg_n + wb_n).max(1);
             let mut raw_a = ptr::null_mut();
@@ -81,9 +77,8 @@ unsafe fn weigh_leaf(
             ))?;
             all_ptr = raw_a.cast();
             let mut idx = 0usize;
-            for s in 0..(p.nsegs as usize) {
-                let nt = *l.nterms.add(s) as usize;
-                let ts = *l.terms.add(s);
+            for (&nt_raw, &ts) in lv.nterms.iter().zip(lv.terms.iter()) {
+                let nt = nt_raw.max(0) as usize;
                 for j in 0..nt {
                     *all_ptr.add(idx) = ts.add(j);
                     idx += 1;
@@ -91,15 +86,12 @@ unsafe fn weigh_leaf(
             }
             idx += tail_wbuf_terms_rs(l, all_ptr.add(idx), err)? as usize;
             n_all = idx;
-            let all_slice = sift_pg_base::guard::opt_slice_mut(all_ptr, n_all);
-            let term_bytes = |t: *mut CLeafTerm| {
-                sift_pg_base::guard::opt_slice((*t).term.cast::<u8>(), (*t).len as usize)
-            };
+            let all_slice = opt_slice_mut(all_ptr, n_all);
             sift_host::sort::sort_by(&mut all_slice[..], &mut |&a, &b| {
-                term_bytes(a).cmp(term_bytes(b))
+                leaf_term_bytes(&*a).cmp(leaf_term_bytes(&*b))
             });
             let ldf: Vec<f64> = all_slice
-                .chunk_by(|&a, &b| term_bytes(a) == term_bytes(b))
+                .chunk_by(|&a, &b| leaf_term_bytes(&*a) == leaf_term_bytes(&*b))
                 .filter_map(|grp| {
                     let df: f64 = grp.iter().map(|&t| f64::from((*t).info.ldf)).sum();
                     (df > 0.0).then_some(df)
@@ -157,10 +149,7 @@ unsafe fn weigh_leaf(
     }
     Ok(())
 }
-pub(crate) unsafe fn bind_scoring_rs(
-    p: &mut CSiftPlan,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let (mut k1, mut b) = (0.0f32, 0.0f32);
         eval_index_k1_b((*p.st).index, &raw mut k1, &raw mut b);
@@ -180,19 +169,21 @@ pub(crate) unsafe fn bind_scoring_rs(
     Ok(())
 }
 pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
+    // SAFETY: `p.leaves` and `p.mhit` are valid for `p.nleaves` and `p.nmhit` entries.
     unsafe {
-        for i in 0..(p.nmhit as usize) {
-            let h = &mut *p.mhit.add(i);
-            let r = &*h.tfs;
-            let knorm = p.bm.c0 + p.bm.c1 * f32::from(r.dl);
+        let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
+        let hits = opt_slice_mut(p.mhit, p.nmhit.max(0) as usize);
+        for h in hits {
+            let tfs = WbufTfsView::from_ref(&*h.tfs);
+            let knorm = p.bm.c0 + p.bm.c1 * f32::from(tfs.dl);
             let mut score = 0.0f32;
-            for x in 0..(r.n as usize) {
-                let l = &*p.leaves.add(*r.leaf.add(x) as usize);
+            for (&leaf_idx, &tf_raw) in tfs.leaf.iter().zip(tfs.tf.iter()) {
+                let l = &leaves[leaf_idx as usize];
                 let w = if l.nuniq > 0 { (*(*l.uniq)).w } else { 0.0f32 };
-                let tf = f32::from(*r.tf.add(x));
-                let k = if l.field != 0 && !r.field_dl.is_null() && l.field <= r.nfields {
+                let tf = f32::from(tf_raw);
+                let k = if l.field != 0 && usize::from(l.field) <= tfs.field_dl.len() {
                     let f = usize::from(l.field - 1);
-                    p.bmf[f].c0 + p.bmf[f].c1 * f32::from(*r.field_dl.add(f))
+                    p.bmf[f].c0 + p.bmf[f].c1 * f32::from(tfs.field_dl[f])
                 } else {
                     knorm
                 };
@@ -207,14 +198,12 @@ pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDi
     unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
 }
 pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTerm {
+    // SAFETY: caller guarantees `leaf.uniq` entries and their term pointers are valid.
     unsafe {
-        let uniq = sift_pg_base::guard::opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize);
-        let key = sift_pg_base::guard::opt_slice(term.as_ptr().cast::<u8>(), term.len());
+        let uniq = opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize);
+        let key = opt_slice(term.as_ptr().cast::<u8>(), term.len());
         let idx = uniq
-            .binary_search_by(|&lt| {
-                let s = sift_pg_base::guard::opt_slice((*lt).term.cast::<u8>(), (*lt).len as usize);
-                s.cmp(key)
-            })
+            .binary_search_by(|&lt| leaf_term_bytes(&*lt).cmp(key))
             .unwrap_or(0);
         uniq.get(idx).copied().unwrap_or(ptr::null_mut())
     }
@@ -226,8 +215,10 @@ pub unsafe fn sift_rs_r3_plan_export(
     out: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
+    // SAFETY: caller guarantees `p`, `len_out`, and plan arrays are valid.
     unsafe {
         let plan = &*p;
+        let pv = Bm25PlanView::from_ref(plan);
         let dir = (*plan.st).dir;
         let dir_len = eval_dir_bytes(dir);
         let h = CSharedBind {
@@ -244,9 +235,9 @@ pub unsafe fn sift_rs_r3_plan_export(
             nleaves: plan.nleaves,
         };
         let mut total =
-            size_of::<CSharedBind>() + dir_len + (plan.nmhit as usize) * size_of::<CSharedHit>();
-        for i in 0..(plan.nleaves as usize) {
-            let n = eval_mtab_count((*plan.leaves.add(i)).mtab.cast()).max(0) as usize;
+            size_of::<CSharedBind>() + dir_len + pv.mhit.len() * size_of::<CSharedHit>();
+        for leaf in pv.leaves {
+            let n = eval_mtab_count(leaf.mtab.cast()).max(0) as usize;
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
         let mut raw = ptr::null_mut();
@@ -263,7 +254,7 @@ pub unsafe fn sift_rs_r3_plan_export(
         at = at.add(size_of::<CSharedBind>());
         ptr::copy_nonoverlapping(dir.cast::<u8>(), at, dir_len);
         at = at.add(dir_len);
-        for mh in opt_slice(plan.mhit, plan.nmhit as usize) {
+        for mh in pv.mhit {
             let sh = CSharedHit {
                 key: mh.key,
                 score: mh.score,
@@ -272,8 +263,8 @@ pub unsafe fn sift_rs_r3_plan_export(
             ptr::copy_nonoverlapping((&raw const sh).cast(), at, size_of::<CSharedHit>());
             at = at.add(size_of::<CSharedHit>());
         }
-        for i in 0..(plan.nleaves as usize) {
-            let mtab = (*plan.leaves.add(i)).mtab;
+        for leaf in pv.leaves {
+            let mtab = leaf.mtab;
             let n = eval_mtab_count(mtab.cast()).max(0);
             ptr::copy_nonoverlapping((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());

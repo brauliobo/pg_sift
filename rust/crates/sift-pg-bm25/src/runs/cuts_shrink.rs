@@ -63,39 +63,37 @@ struct RunSamplesAdapter<'a> {
 }
 impl RunSamplesAdapter<'_> {
     fn read_one(&mut self, ri: usize) -> Result<Option<SampleHead>, SiftError> {
-        unsafe {
-            if self.left[ri] == 0 {
-                return Ok(None);
-            }
-            self.left[ri] -= 1;
-            let io = &mut self.ios[ri];
-            io.nsmp += 1;
-            let tlen = call_res(|eb| io_get_varint_rs(io, eb))? as usize;
-            if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
-                return Err(SiftError::invariant(
-                    "sift: invalid build run sample length",
-                ));
-            }
-            let (term, physical, logical) = call_res(|eb| {
-                let mut term = Vec::with_capacity(tlen);
-                for _ in 0..tlen {
-                    term.push(io_byte_rs(io, eb)?);
-                }
-                let physical = io_get_varint_rs(io, eb)?;
-                let logical = io_get_varint_rs(io, eb)?;
-                Ok((term, physical, logical))
-            })?;
-            Ok(Some(SampleHead {
-                term,
-                physical,
-                logical,
-            }))
+        if self.left[ri] == 0 {
+            return Ok(None);
         }
+        self.left[ri] -= 1;
+        let io = &mut self.ios[ri];
+        io.nsmp += 1;
+        let tlen = call_res(|eb| io_get_varint_rs(io, eb))? as usize;
+        if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
+            return Err(SiftError::invariant(
+                "sift: invalid build run sample length",
+            ));
+        }
+        let (term, physical, logical) = call_res(|eb| {
+            let mut term = Vec::with_capacity(tlen);
+            for _ in 0..tlen {
+                term.push(io_byte_rs(io, eb)?);
+            }
+            let physical = io_get_varint_rs(io, eb)?;
+            let logical = io_get_varint_rs(io, eb)?;
+            Ok((term, physical, logical))
+        })?;
+        Ok(Some(SampleHead {
+            term,
+            physical,
+            logical,
+        }))
     }
 }
 impl SampleStreamHost for RunSamplesAdapter<'_> {
     fn init_run(&mut self, run_idx: usize) -> Result<(u64, u64, Option<SampleHead>), SiftError> {
-        let (left, end) = call_res(|eb| unsafe {
+        let (left, end) = call_res(|eb| {
             let io = &mut self.ios[run_idx];
             Ok((io_get_varint_rs(io, eb)?, io_get_varint_rs(io, eb)?))
         })?;

@@ -8,6 +8,7 @@ use crate::eval_abi::{
 use crate::host::{check_interrupts, pg_alloc, pg_pfree, set_err};
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
 use crate::status::status_ok;
+use crate::views::{Bm25PlanView, EvalNodeView, QNodeView};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -24,44 +25,45 @@ fn bind_stats(p: &mut CSiftPlan, wbuf_ndocs: u64, wbuf_sum_dl: u64) {
         0.0
     };
 }
+fn eval_bool_children(
+    node: EvalNodeView<'_>,
+    is_and: bool,
+    mut pred: impl FnMut(*const CEvalNode) -> bool,
+) -> bool {
+    for &ch in node.children {
+        if is_and {
+            if !pred(ch) {
+                return false;
+            }
+        } else if pred(ch) {
+            return true;
+        }
+    }
+    is_and
+}
 unsafe fn node_may_match(
     p: &CSiftPlan,
     node: &CEvalNode,
     bloom: *const u64,
     nwords: c_int,
 ) -> bool {
+    // SAFETY: caller guarantees plan/node/bloom pointers are valid.
     unsafe {
-        match node.kind {
+        let pv = Bm25PlanView::from_ref(p);
+        let nv = EvalNodeView::from_ref(node);
+        match nv.kind() {
             EN_LEAF => {
-                let l = &*p.leaves.add(node.leaf as usize);
+                let l = &pv.leaves[nv.leaf()];
                 !l.m.is_null() || l.gram || eval_wbuf_bloom_has(bloom, nwords, l.hash)
             }
             EN_NOT | EN_ALL => true,
-            EN_AND => eval_bool_children(node, true, |ch| {
+            EN_AND => eval_bool_children(nv, true, |ch| {
                 (*ch).kind == EN_NOT || node_may_match(p, &*ch, bloom, nwords)
             }),
-            EN_OR => eval_bool_children(node, false, |ch| node_may_match(p, &*ch, bloom, nwords)),
+            EN_OR => eval_bool_children(nv, false, |ch| node_may_match(p, &*ch, bloom, nwords)),
             _ => false,
         }
     }
-}
-unsafe fn eval_bool_children(
-    node: &CEvalNode,
-    is_and: bool,
-    mut pred: impl FnMut(*const CEvalNode) -> bool,
-) -> bool {
-    unsafe {
-        for &ch in sift_pg_base::guard::opt_slice(node.child, node.nchild as usize) {
-            if is_and {
-                if !pred(ch) {
-                    return false;
-                }
-            } else if pred(ch) {
-                return true;
-            }
-        }
-    }
-    is_and
 }
 unsafe fn ensure_mtab_ent(
     lf: &mut CEvalLeaf,
@@ -125,92 +127,89 @@ fn leaf_has_term(l: &CEvalLeaf, hash: u32, t: &[u8]) -> bool {
     }
 }
 fn wbuf_tab_build(p: &CSiftPlan) -> WbufTab {
-    let nl = p.nleaves.max(0) as usize;
+    // SAFETY: `p.leaves` and each leaf's `node` are initialized for `p.nleaves` entries.
+    let pv = unsafe { Bm25PlanView::from_ref(p) };
+    let nl = pv.leaves.len();
     let (mut nexact, mut wild, mut gram) = (0usize, Vec::new(), Vec::new());
-    unsafe {
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, nl)
-            .iter()
-            .enumerate()
-        {
-            if !l.m.is_null() {
-                wild.push(i);
-            } else if l.gram {
-                gram.push(i);
-            } else {
-                nexact += 1;
+    for (i, l) in pv.leaves.iter().enumerate() {
+        if !l.m.is_null() {
+            wild.push(i);
+        } else if l.gram {
+            gram.push(i);
+        } else {
+            nexact += 1;
+        }
+    }
+    let mut size = 8u32;
+    while (size as usize) < 2 * nexact {
+        size *= 2;
+    }
+    let mask = size - 1;
+    let mut head = vec![0i32; size as usize];
+    let mut next = vec![-1i32; nl];
+    for (i, (next_slot, l)) in next.iter_mut().zip(pv.leaves.iter()).enumerate() {
+        if !l.m.is_null() || l.gram {
+            continue;
+        }
+        // SAFETY: exact leaf has a valid `node` and `text` slice.
+        let qv = unsafe { QNodeView::from_ref(&*l.node) };
+        let t = qv.text;
+        let mut s = l.hash & mask;
+        while head[s as usize] != 0 {
+            let hi = (head[s as usize] - 1) as usize;
+            if leaf_has_term(&pv.leaves[hi], l.hash, t) {
+                break;
             }
+            s = (s + 1) & mask;
         }
-        let mut size = 8u32;
-        while (size as usize) < 2 * nexact {
-            size *= 2;
-        }
-        let mask = size - 1;
-        let mut head = vec![0i32; size as usize];
-        let mut next = vec![-1i32; nl];
-        for (i, next_slot) in next.iter_mut().enumerate().take(nl) {
-            let l = &*p.leaves.add(i);
-            if !l.m.is_null() || l.gram {
-                continue;
-            }
-            let n = &*l.node;
-            let t = sift_pg_base::guard::opt_slice(n.text.cast::<u8>(), n.textlen as usize);
-            let mut s = l.hash & mask;
-            while head[s as usize] != 0 {
-                let hi = (head[s as usize] - 1) as usize;
-                if leaf_has_term(&*p.leaves.add(hi), l.hash, t) {
-                    break;
-                }
-                s = (s + 1) & mask;
-            }
-            *next_slot = if head[s as usize] != 0 {
-                head[s as usize] - 1
-            } else {
-                -1
-            };
-            head[s as usize] = (i + 1) as i32;
-        }
-        WbufTab {
-            head,
-            next,
-            mask,
-            wild,
-            gram,
-            nexact,
-        }
+        *next_slot = if head[s as usize] != 0 {
+            head[s as usize] - 1
+        } else {
+            -1
+        };
+        head[s as usize] = (i + 1) as i32;
+    }
+    WbufTab {
+        head,
+        next,
+        mask,
+        wild,
+        gram,
+        nexact,
     }
 }
 fn wbuf_tab_find(p: &CSiftPlan, tab: &WbufTab, hash: u32, t: &[u8]) -> i32 {
+    // SAFETY: `p.leaves` is valid for `p.nleaves`.
+    let leaves = unsafe { Bm25PlanView::from_ref(p) }.leaves;
     let mut s = hash & tab.mask;
     while tab.head[s as usize] != 0 {
         let li = tab.head[s as usize] - 1;
-        if unsafe { leaf_has_term(&*p.leaves.add(li as usize), hash, t) } {
+        if leaf_has_term(&leaves[li as usize], hash, t) {
             return li;
         }
         s = (s + 1) & tab.mask;
     }
     -1
 }
-unsafe fn doc_matches(
-    p: &CSiftPlan,
-    node: &CEvalNode,
-    hit: &[bool],
-    ph_ok: Option<&[bool]>,
-) -> bool {
+fn doc_matches(p: &CSiftPlan, node: &CEvalNode, hit: &[bool], ph_ok: Option<&[bool]>) -> bool {
+    // SAFETY: caller guarantees `p` and `node` tree pointers are valid.
     unsafe {
-        if node.phrase >= 0 {
+        let pv = Bm25PlanView::from_ref(p);
+        let nv = EvalNodeView::from_ref(node);
+        if nv.phrase() >= 0 {
             if let Some(ok) = ph_ok {
-                return ok[node.phrase as usize];
+                return ok[nv.phrase() as usize];
             }
-            if (*p.phr.add(node.phrase as usize)).exclude {
+            if pv.phr[nv.phrase() as usize].exclude {
                 return false;
             }
         }
-        match node.kind {
+        match nv.kind() {
             EN_ALL => true,
-            EN_LEAF => hit[node.leaf as usize],
-            EN_NOT => !doc_matches(p, &**node.child, hit, ph_ok),
-            EN_AND => eval_bool_children(node, true, |ch| doc_matches(p, &*ch, hit, ph_ok)),
-            EN_OR => eval_bool_children(node, false, |ch| doc_matches(p, &*ch, hit, ph_ok)),
+            EN_LEAF => hit[nv.leaf()],
+            EN_NOT => !doc_matches(p, &*nv.children[0], hit, ph_ok),
+            EN_AND => eval_bool_children(nv, true, |ch| doc_matches(p, &*ch, hit, ph_ok)),
+            EN_OR => eval_bool_children(nv, false, |ch| doc_matches(p, &*ch, hit, ph_ok)),
             _ => false,
         }
     }
@@ -306,10 +305,7 @@ unsafe fn wbuf_phrase_holds(
         false
     }
 }
-pub(crate) unsafe fn bind_wbuf_rs(
-    p: &mut CSiftPlan,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let nl = p.nleaves.max(0) as usize;
         let tab = wbuf_tab_build(p);
@@ -607,7 +603,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
     }
     Ok(())
 }
-pub(crate) unsafe fn import_wbuf_rs(
+pub(crate) fn import_wbuf_rs(
     p: &mut CSiftPlan,
     h: &CSharedBind,
     err: &mut SiftErrBuf,

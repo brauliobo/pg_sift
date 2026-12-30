@@ -260,13 +260,15 @@ pub unsafe fn sc_next_try(
         };
         let mut gm = ptr::null();
         if reloc {
-            let g = unsafe { &*gb };
+            // SAFETY: `gb` is a live relocated `CSiftF2GranuleBuf`.
+            let g_view = unsafe { crate::views::TableScanView::from_ref(&*gb) };
+            // SAFETY: `s.delta`, `loc.entry`, and `g_view.raw.pin` are valid for this scan.
             unsafe {
                 sift_rs_col_delta_scan_granule(
                     s.delta.cast(),
                     ptr::from_ref(&loc.entry).cast(),
-                    g.pin.cast(),
-                    g.granule_id,
+                    g_view.raw.pin.cast(),
+                    g_view.granule_id,
                     &mut gm,
                 )
             }?;

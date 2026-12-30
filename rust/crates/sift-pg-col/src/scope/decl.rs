@@ -486,7 +486,7 @@ pub unsafe fn sift_rs_scope_leaves(
     let nsp = specs_count(index)?;
     let lim = max.min(SIFT_COL_MAX_COLS as c_int);
     if nsp > 0 && n_in + nsp > lim {
-        unsafe { super::host_a3::check_max_cols_err(i64::from(lim)) }?;
+        super::host_a3::check_max_cols_err(i64::from(lim))?;
     }
     let first = n_in;
     let mut n = n_in;
@@ -555,7 +555,7 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     unsafe { sift_cpg_table_close(rel.cast(), NO_LOCK) };
     let bt = bt?;
     let uniq = if bt != 0 {
-        unsafe { super::host_a3::btree_unique(u64::from(bt)) }?
+        super::host_a3::btree_unique(u64::from(bt))?
     } else {
         false
     };

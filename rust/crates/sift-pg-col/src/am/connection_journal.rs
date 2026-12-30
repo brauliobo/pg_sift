@@ -373,7 +373,7 @@ pub unsafe fn sift_r3_conn_table_close_nolock_try(rel: *mut HostRel) {
     unsafe { sift_cpg_table_close(rel, NO_LOCK) };
 }
 
-pub unsafe fn sift_r3_conn_major_of_try(indexoid: u32) -> Result<u16, SiftError> {
+pub fn sift_r3_conn_major_of_try(indexoid: u32) -> Result<u16, SiftError> {
     unsafe {
         let idx = host_out(ptr::null_mut(), |o, eb| {
             sift_cpg_index_open(indexoid, ACCESS_SHARE_LOCK, o, eb)
