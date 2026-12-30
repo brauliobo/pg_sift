@@ -144,11 +144,11 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
         let ix_oid = rel_info(sr.index, false)?.oid;
         let base_oid = rel_info(sr.binding.rel, false)?.oid;
         let mut plan_base = ix_oid;
-        if call_eb(|eb| pp_derived_plan_base_oid(sr.heap.cast(), &mut plan_base, eb)).is_err()
-            || plan_base != base_oid
-        {
+        let plan_base_res =
+            call_eb(|eb| pp_derived_plan_base_oid(sr.heap.cast(), &mut plan_base, eb));
+        if plan_base_res.is_err() || plan_base != base_oid {
             sr.rejected = true;
-            return Ok(false);
+            return plan_base_res.map(|_| false);
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.open_cx);
         let mut full = CSiftDerivedBase::default();
@@ -184,7 +184,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             sr.cursor = ptr::null_mut();
             sr.guarded = false;
             sr.rejected = true;
-            return Ok(false);
+            return gres.map(|_| false);
         }
         Ok(sr.ledger_ready)
     }

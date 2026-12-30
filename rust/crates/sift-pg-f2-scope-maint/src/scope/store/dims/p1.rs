@@ -434,23 +434,24 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
                 }
             }
         }
-        let mut rcands: Vec<(i32, u32, u8, u8)> = Vec::new();
-        let max_prod = if explicit {
-            SIFT_F2S_EXPLICIT_ROLLUP_MAX_PROD
-        } else {
-            SIFT_F2S_ROLLUP_MAX_PROD
-        };
+        let mut rcands: Vec<(i32, u32, u8, u8, bool)> = Vec::new();
         for a in 0..cands.len() {
             for b in (a + 1)..cands.len() {
                 let prod = u64::from(cands[a].card) * u64::from(cands[b].card);
-                if (explicit || (cands[a].desc.wide_dict == 0 && cands[b].desc.wide_dict == 0))
-                    && prod <= max_prod
-                {
+                let has_wide = cands[a].desc.wide_dict != 0 || cands[b].desc.wide_dict != 0;
+                let explicit_wide = explicit && has_wide;
+                let max_prod = if explicit_wide {
+                    SIFT_F2S_EXPLICIT_ROLLUP_MAX_PROD
+                } else {
+                    SIFT_F2S_ROLLUP_MAX_PROD
+                };
+                if (!has_wide || explicit) && prod <= max_prod {
                     rcands.push((
                         rollup_pair_score(cands[a].desc.kind, cands[b].desc.kind),
                         prod.min(u64::from(u32::MAX)) as u32,
                         a as u8,
                         b as u8,
+                        explicit_wide,
                     ));
                 }
             }
@@ -462,11 +463,11 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
                 .then_with(|| x.3.cmp(&y.3))
         });
         let mut rollups: Vec<[u8; 2]> = Vec::new();
-        for &(_, prod, a, b) in &rcands {
+        for &(_, prod, a, b, explicit_wide) in &rcands {
             if rollups.len() >= SIFT_F2S_AUTO_ROLLUPS_CAP {
                 break;
             }
-            if explicit || total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
+            if explicit_wide || total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
                 rollups.push([a, b]);
                 total_cells = total_cells.saturating_add(prod);
             }
