@@ -11,6 +11,8 @@ mod two_level_lookup;
 #[cfg(feature = "host-pg")]
 mod two_level_mat_cte;
 #[cfg(feature = "host-pg")]
+mod two_level_mat_cte_arm;
+#[cfg(feature = "host-pg")]
 mod two_level_outer;
 #[cfg(feature = "host-pg")]
 mod two_level_periods;

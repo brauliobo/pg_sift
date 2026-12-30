@@ -33,6 +33,7 @@ pub use crate::f2::consts::{
 pub use crate::f2::consts::{SIFT_L2_HAS_NULL_TIME, SIFT_L2_NULL_TIME_KNOWN};
 pub use crate::f2::consts::{
     SIFT_L2_SINGLE_L1, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_L2_ONLY, SIFT_SMETA_LIST_CUBE,
+    SIFT_SMETA_MEMBER_LIST_CUBE,
 };
 pub use crate::f2::consts::{SIFT_MEAS_ASIDE, SIFT_TOPK_COMPACT_GRANS};
 pub use crate::f2::consts::{SIFT_MPOST_MAGIC, SIFT_MPOST_VER};

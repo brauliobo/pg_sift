@@ -56,8 +56,11 @@ unsafe fn build_end_emit(
                 p.list_meas = sp.list_meas;
                 p.absorbed = sp.absorbed;
                 p.list_cube = *v.list_cube;
+                p.member_list_cube = *v.member_list_cube;
                 p.hdr.njournals = if (sp.flags & SIFT_SMETA_TWO_HOP) != 0 { 3 } else { 1 };
-                p.hdr.flags = sp.flags | if (&*v.list_cube).len > 0 { SIFT_SMETA_LIST_CUBE } else { 0 };
+                p.hdr.flags = sp.flags
+                    | if (&*v.list_cube).len > 0 { SIFT_SMETA_LIST_CUBE } else { 0 }
+                    | if (*v.member_list_cube).len > 0 { SIFT_SMETA_MEMBER_LIST_CUBE } else { 0 };
                 p.hdr.member_leaf = sp.member_leaf;
                 p.hdr.time_leaf = sp.time_leaf;
                 p.hdr.topk = u16::from(sp.topk);

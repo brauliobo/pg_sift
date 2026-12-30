@@ -191,6 +191,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             (SEC_SCOPE_OPT_DIR, &mut mr.opt_dir),
             (SEC_SCOPE_ABSORBED, &mut mr.absorbed),
             (SEC_SCOPE_LIST_CUBE, &mut mr.list_cube),
+            (SEC_SCOPE_MEMBER_LIST_CUBE, &mut mr.member_list_cube),
         ] {
             let _ = section_find(objr, tr.dir_off, dir, tag, dst);
         }

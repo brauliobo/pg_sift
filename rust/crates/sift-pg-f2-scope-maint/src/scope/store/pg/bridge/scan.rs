@@ -188,10 +188,12 @@ pub(crate) unsafe fn sift_pg_build_set_list_cube(
     b: *mut crate::cube::abi::RustScopeBuild,
     data: *const c_char,
     len: u64,
+    mdata: *const c_char,
+    mlen: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::cube::api_build::sift_scope_build_set_list_cube(b, data, len);
+            crate::f2::cube::api_build::sift_scope_build_set_list_cube(b, data, len, mdata, mlen);
         })
     }
 }

@@ -170,6 +170,7 @@ define_section_registry!(
     (SecScopeOptDir, 0x0424, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE),
     (SecScopeListCube, 0x0425, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE),
     (SecScopeDeltaJournal, 0x0426, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE),
+    (SecScopeMemberListCube, 0x0429, SIFT_SEC_FLAGS_BASE, 0, 0, SIFT_SEC_CODEC_NONE),
 );
 
 #[inline]

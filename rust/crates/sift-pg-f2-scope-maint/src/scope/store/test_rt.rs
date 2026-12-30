@@ -13,7 +13,7 @@ use super::storage_api::{sift_scope_storage_open, sift_scope_storage_publish, si
 use super::structs::{CScopeHandle, CScopeParts};
 use crate::f2::consts::{
     SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHS, SIFT_L2_PART_LOCAL, SIFT_L2_SINGLE_L1, SIFT_SMETA_L0_OFF64,
-    SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_OFF64,
+    SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE, SIFT_SMETA_MEMBER_LIST_CUBE, SIFT_SMETA_OFF64,
 };
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeGranRefC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeMonthCellC,
@@ -202,8 +202,12 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
         let m = &*m_ptr;
         let mut d: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
         pg_global::result(|| sift_pg_stringinfo_init((&raw mut d).cast()));
-        let flags =
-            m.hdr.flags & !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64 | SIFT_SMETA_LIST_CUBE);
+        let flags = m.hdr.flags
+            & !(SIFT_SMETA_OFF64
+                | SIFT_SMETA_L0_OFF64
+                | SIFT_SMETA_L1_OFF64
+                | SIFT_SMETA_LIST_CUBE
+                | SIFT_SMETA_MEMBER_LIST_CUBE);
         let head = format!("{} {:x} {} {} {}|", m.hdr.nkeys, flags, m.hdr.total_granules, m.hdr.nparts, m.ntopk_rings);
         si_append(&mut d, head.as_bytes());
         for k in 0..m.hdr.nkeys {

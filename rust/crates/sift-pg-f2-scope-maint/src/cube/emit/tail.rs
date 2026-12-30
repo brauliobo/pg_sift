@@ -213,6 +213,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         if emr.list_cube.len > 0 {
             emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_LIST_CUBE, &emr.list_cube)?;
         }
+        if emr.member_list_cube.len > 0 {
+            emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_MEMBER_LIST_CUBE, &emr.member_list_cube)?;
+        }
         if !l1_dayindex.is_empty() && l1_dayindex.len() == (nnodes as usize) {
             let encoded = sift_f2_cube::l1_dayindex::encode_l1_dayindex(l1_dayindex, 0);
             emit_sec_with(&mut *out, dir, nsec, crate::f2::consts::SEC_SCOPE_L1_DAYINDEX, |out, _| {

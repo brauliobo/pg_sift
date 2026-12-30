@@ -151,7 +151,7 @@ const _: () = {
     assert!(size_of::<SiftCubeKeyPlanC>() == 280);
     assert!(offset_of!(SiftCubeKeyPlanC, kept_cube) == 216);
     assert!(offset_of!(SiftCubeKeyPlanC, patched_pcontrib) == 272);
-    assert!(size_of::<SiftScopeMetaC>() == 22712);
+    assert!(size_of::<SiftScopeMetaC>() == 22752);
     assert!(offset_of!(SiftScopeMetaC, len) == 18952);
     assert!(offset_of!(SiftScopeMetaC, l0) == 19048);
     assert!(offset_of!(SiftScopeMetaC, root_v3) == 19888);
@@ -258,7 +258,7 @@ const _: () = {
     assert!(size_of::<SiftParShardFooterC>() == 296);
     assert!(offset_of!(SiftParShardFooterC, l1_off) == 40);
     assert!(offset_of!(SiftParShardFooterC, excl_db_len) == 288);
-    assert!(size_of::<SiftEmitC>() == 792);
+    assert!(size_of::<SiftEmitC>() == 832);
     assert!(offset_of!(SiftEmitC, l0) == 232);
     assert!(offset_of!(SiftEmitC, l0_entries_sec) == 280);
     assert!(offset_of!(SiftEmitC, dict) == 328);
@@ -266,7 +266,7 @@ const _: () = {
     assert!(offset_of!(SiftEmitC, pairs) == 560);
     assert!(offset_of!(SiftEmitC, entity_month) == 648);
     assert!(offset_of!(SiftEmitC, part_owners) == 688);
-    assert!(offset_of!(SiftEmitC, source) == 784);
+    assert!(offset_of!(SiftEmitC, source) == 824);
     assert!(size_of::<SiftScopeMergeSrcC>() == 32);
     assert!(size_of::<SiftScopeMergeJobC>() == 88);
     assert!(offset_of!(SiftScopeMergeJobC, src) == 40);

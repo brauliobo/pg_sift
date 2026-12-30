@@ -750,100 +750,103 @@ pub(super) fn try_two_level_list_cube(tc: &TryAuxCtx) -> Result<bool, SiftError>
     if try_two_level_list_cube_direct(tc)? {
         return Ok(true);
     }
-    super::two_level_union::try_two_level_union_list_cube(tc)
+    if super::two_level_union::try_two_level_union_list_cube(tc)? {
+        return Ok(true);
+    }
+    super::two_level_mat_cte::try_two_level_member_list_cube(tc)
 }
 
 fn try_two_level_list_cube_direct(tc: &TryAuxCtx) -> Result<bool, SiftError> {
-    let rels = ptr_addr(unsafe { (*tc.semi).rels });
-    if bms_count(rels)? != 1 {
-        return Ok(false);
-    }
-    if !query_plain_agg_shape(tc.root)? {
-        return Ok(false);
-    }
-    let sub_rti = unsafe { sift_pg_base::pg::ast::bms_iter(rels as *const _) }.next().unwrap_or(-1);
-    let sub_rel = rel_at(tc.root.cast(), sub_rti)?;
-    if sub_rel.is_null() {
-        return Ok(false);
-    }
-    let sub_rte = rte_fetch(tc.root.cast(), sub_rti as u32)?;
-    if (scope_pg::range_entry(sub_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
-        return Ok(false);
-    }
-    if list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
-        return Ok(false);
-    }
-    let subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(sub_rel)?[3]);
-    if subroot.is_null() || !query_plain_agg_shape(subroot)? {
-        return Ok(false);
-    }
-    let sub_parse = scope_pg::planner_query(subroot.cast())?.0;
-    if nodes::volatile(sub_parse)? != 0 {
-        return Ok(false);
-    }
-    let raw_inner_base = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
-    let inner_base = strip_oj_relids(subroot, raw_inner_base)?;
-    let (inner_folded, inner_folded_att) = resolve_inner_folded(tc, subroot, inner_base)?;
-    let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
-    let nrels = bms_count(inner_rels)?;
-    if !(3..=6).contains(&nrels) {
-        return Ok(false);
-    }
-    let jlen = scope_pg::join_summary(subroot.cast())?[0] as i32;
-    let max_jlen = 1 + i32::from(inner_folded != 0) + i32::from(nrels >= 4) + i32::from(nrels >= 5);
-    if jlen > max_jlen {
-        return Ok(false);
-    }
-    let mut lc_rel: *mut sift_abi::PgNode = ptr::null_mut();
-    for r in unsafe { sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) } {
-        let rel = rel_at(subroot.cast(), r)?;
-        if fn_rel_path(subroot, rel.cast(), ptr::null(), nrels >= 5, true, None, None, None, None)? {
-            if !lc_rel.is_null() {
+    unsafe {
+        let rels = ptr_addr((*tc.semi).rels);
+        if bms_count(rels)? != 1 {
+            return Ok(false);
+        }
+        if !query_plain_agg_shape(tc.root)? {
+            return Ok(false);
+        }
+        let sub_rti = sift_pg_base::pg::ast::bms_iter(rels as *const _).next().unwrap_or(-1);
+        let sub_rel = rel_at(tc.root.cast(), sub_rti)?;
+        if sub_rel.is_null() {
+            return Ok(false);
+        }
+        let sub_rte = rte_fetch(tc.root.cast(), sub_rti as u32)?;
+        if (scope_pg::range_entry(sub_rte)?.0 & 0xF) != RTE_KIND_SUBQUERY {
+            return Ok(false);
+        }
+        if list_len(scope_pg::relation_base(sub_rel)?.1)? != 0 {
+            return Ok(false);
+        }
+        let subroot: *mut sift_abi::HostPlannerInfo = addr_ptr(scope_pg::relation_size(sub_rel)?[3]);
+        if subroot.is_null() || !query_plain_agg_shape(subroot)? {
+            return Ok(false);
+        }
+        let sub_parse = scope_pg::planner_query(subroot.cast())?.0;
+        if nodes::volatile(sub_parse)? != 0 {
+            return Ok(false);
+        }
+        let raw_inner_base = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
+        let inner_base = strip_oj_relids(subroot, raw_inner_base)?;
+        let (inner_folded, inner_folded_att) = resolve_inner_folded(tc, subroot, inner_base)?;
+        let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
+        let nrels = bms_count(inner_rels)?;
+        if !(3..=6).contains(&nrels) {
+            return Ok(false);
+        }
+        let jlen = scope_pg::join_summary(subroot.cast())?[0] as i32;
+        let max_jlen = 1 + i32::from(inner_folded != 0) + i32::from(nrels >= 4) + i32::from(nrels >= 5);
+        if jlen > max_jlen {
+            return Ok(false);
+        }
+        let mut lc_rel: *mut sift_abi::PgNode = ptr::null_mut();
+        for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
+            let rel = rel_at(subroot.cast(), r)?;
+            if fn_rel_path(subroot, rel.cast(), ptr::null(), nrels >= 5, true, None, None, None, None)? {
+                if !lc_rel.is_null() {
+                    return Ok(false);
+                }
+                lc_rel = rel;
+            }
+        }
+        if lc_rel.is_null() {
+            return Ok(false);
+        }
+        let lc_relid = scope_pg::relation_base(lc_rel)?.0 as i32;
+        let mut rem = bms_del(bms_copy(inner_rels)?, lc_relid)?;
+        let mut lookup: Option<LookupRels> = None;
+        if nrels >= 5 {
+            let Some(lk) = detect_lookup_rels(subroot, lc_rel, rem)? else {
+                return Ok(false);
+            };
+            if nodes::rel_has_placeholder(subroot.cast(), lc_relid as u64)? != 0 {
                 return Ok(false);
             }
-            lc_rel = rel;
-        }
-    }
-    if lc_rel.is_null() {
-        return Ok(false);
-    }
-    let lc_relid = scope_pg::relation_base(lc_rel)?.0 as i32;
-    let mut rem = bms_del(bms_copy(inner_rels)?, lc_relid)?;
-    let mut lookup: Option<LookupRels> = None;
-    if nrels >= 5 {
-        let Some(lk) = detect_lookup_rels(subroot, lc_rel, rem)? else {
-            return Ok(false);
-        };
-        if nodes::rel_has_placeholder(subroot.cast(), lc_relid as u64)? != 0 {
+            rem = bms_del(rem, lk.lmap_rti)?;
+            rem = bms_del(rem, lk.entity_rti)?;
+            lookup = Some(lk);
+        } else if !fn_rel_isolated(subroot, lc_rel.cast(), inner_rels)? {
             return Ok(false);
         }
-        rem = bms_del(rem, lk.lmap_rti)?;
-        rem = bms_del(rem, lk.entity_rti)?;
-        lookup = Some(lk);
-    } else if !fn_rel_isolated(subroot, lc_rel.cast(), inner_rels)? {
-        return Ok(false);
-    }
-    let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
-    let mut union_rows: Option<Vec<Vec<u64>>> = None;
-    if bms_count(rem)? == 3 {
-        let Some((pr, ur)) = super::two_level_periods::find_period_rel(subroot, rem)? else {
+        let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
+        let mut union_rows: Option<Vec<Vec<u64>>> = None;
+        if bms_count(rem)? == 3 {
+            let Some((pr, ur)) = super::two_level_periods::find_period_rel(subroot, rem)? else {
+                return Ok(false);
+            };
+            period_rel = pr;
+            union_rows = ur;
+            let pr_id = scope_pg::relation_base(period_rel)?.0 as i32;
+            rem = bms_del(rem, pr_id)?;
+        }
+        if bms_count(rem)? != 2 {
             return Ok(false);
-        };
-        period_rel = pr;
-        union_rows = ur;
-        let pr_id = scope_pg::relation_base(period_rel)?.0 as i32;
-        rem = bms_del(rem, pr_id)?;
-    }
-    if bms_count(rem)? != 2 {
-        return Ok(false);
-    }
-    let mut it = unsafe { sift_pg_base::pg::ast::bms_iter(rem as *const _) };
-    let a = it.next().unwrap_or(-1);
-    let b = it.next().unwrap_or(-1);
-    for swap in 0..2 {
-        let (f_rti, p_rti) = if swap != 0 { (b, a) } else { (a, b) };
-        if unsafe {
-            try_two_level_pair(
+        }
+        let mut it = sift_pg_base::pg::ast::bms_iter(rem as *const _);
+        let a = it.next().unwrap_or(-1);
+        let b = it.next().unwrap_or(-1);
+        for swap in 0..2 {
+            let (f_rti, p_rti) = if swap != 0 { (b, a) } else { (a, b) };
+            if try_two_level_pair(
                 tc,
                 subroot,
                 sub_rti as u64,
@@ -855,10 +858,10 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx) -> Result<bool, SiftError> {
                 p_rti,
                 inner_folded,
                 inner_folded_att,
-            )?
-        } {
-            return Ok(true);
+            )? {
+                return Ok(true);
+            }
         }
+        Ok(false)
     }
-    Ok(false)
 }

@@ -82,6 +82,7 @@ pub struct SiftBuildViewC {
     pub capnodes: *mut u32,
     pub parts_ptr: *mut *mut SiftScopePartMapEntryC,
     pub list_cube: *mut SiftScopeSectionC,
+    pub member_list_cube: *mut SiftScopeSectionC,
     pub part_ids_ptr: *mut *mut u64,
     pub part_phys_first_ptr: *mut *mut u32,
     pub first_part_id: *mut u64,

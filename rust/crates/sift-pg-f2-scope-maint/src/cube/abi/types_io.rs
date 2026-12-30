@@ -330,6 +330,7 @@ pub struct SiftEmitC {
     pub part_phys_first: *const u32,
     pub part_contrib: SiftScopeSectionC,
     pub list_cube: SiftScopeSectionC,
+    pub member_list_cube: SiftScopeSectionC,
     pub source: *const c_void,
 }
 sift_pg_base::from_zeros!(SiftEmitC);

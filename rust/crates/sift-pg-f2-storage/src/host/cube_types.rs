@@ -37,7 +37,7 @@ pub struct SiftScopePartMapEntryC {
     pub ngranules: u32,
 }
 sift_pg_base::from_zeros!(SiftScopePartMapEntryC);
-/// C-ABI mirror of `SiftScopeMeta` (22712 bytes).
+/// C-ABI mirror of `SiftScopeMeta` (22752 bytes).
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct SiftScopeMetaC {
@@ -112,6 +112,7 @@ pub struct SiftScopeMetaC {
     pub chunk_trim: *const c_void,
     pub hot_pin: *mut c_void,
     pub hot_unpin: *const c_void,
+    pub member_list_cube: SiftScopeSectionC,
 }
 sift_pg_base::from_zeros!(SiftScopeMetaC);
 /// C-ABI mirror of `SiftScopeReadMask`.

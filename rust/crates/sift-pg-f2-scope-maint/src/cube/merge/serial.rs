@@ -551,8 +551,30 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         let lc_d = unsafe { palloc(256, false) }.cast::<c_char>();
         let mut lc_buf = StringInfoDataC { data: lc_d, len: 0, maxlen: 256, cursor: 0 };
         let mut has_lc = false;
+        let mut mlc_merged: Vec<u8> = Vec::new();
         if !lc_src.is_empty() {
-            status = unsafe { sift_f2a_slc_merge(lc_src.as_ptr(), jr.nsrc, &mut lc_buf, &mut has_lc) };
+            status = unsafe {
+                sift_f2a_slc_merge(lc_src.as_ptr(), jr.nsrc, &mut lc_buf, &mut has_lc).and_then(|()| {
+                    let mut mlc_vecs: Vec<Vec<u8>> = Vec::with_capacity(lc_src.len());
+                    for &m_ptr in &lc_src {
+                        let sec = &(*m_ptr).member_list_cube;
+                        if sec.len > 0 {
+                            let mut buf = vec![0u8; sec.len as usize];
+                            sift_f2a_bytes_read(sec, 0, sec.len, buf.as_mut_ptr().cast())?;
+                            mlc_vecs.push(buf);
+                        }
+                    }
+                    if !mlc_vecs.is_empty() {
+                        let slices: Vec<&[u8]> = mlc_vecs.iter().map(Vec::as_slice).collect();
+                        if let Some(buf) =
+                            sift_f2_cube::list_cube::merge_list_cubes(&slices, Some(&crate::c::CAbiHost))?
+                        {
+                            mlc_merged = buf;
+                        }
+                    }
+                    Ok(())
+                })
+            };
         }
         if status.is_ok() {
             if has_lc {
@@ -566,6 +588,18 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                 em.hdr.flags |= SIFT_SMETA_LIST_CUBE;
             } else {
                 em.hdr.flags &= !SIFT_SMETA_LIST_CUBE;
+            }
+            if !mlc_merged.is_empty() {
+                em.member_list_cube = SiftScopeSectionC {
+                    p: mlc_merged.as_ptr().cast(),
+                    len: mlc_merged.len() as u64,
+                    off: 0,
+                    read: ptr::null(),
+                    arg: ptr::null_mut(),
+                };
+                em.hdr.flags |= SIFT_SMETA_MEMBER_LIST_CUBE;
+            } else {
+                em.hdr.flags &= !SIFT_SMETA_MEMBER_LIST_CUBE;
             }
             unsafe { merge_sample_peak(jr, root_cx) };
             status = unsafe { sift_rs_f2a_emit_stream_finish(st_ptr, em) };

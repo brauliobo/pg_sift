@@ -31,7 +31,7 @@ use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_key};
 
-const SCOPE_COL_LC_STR: i32 = 7;
+pub(super) const SCOPE_COL_LC_STR: i32 = 7;
 
 unsafe fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
     match restype {
@@ -162,6 +162,9 @@ pub unsafe fn list_cube_run(
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
+        if sp.has_member_rel {
+            return super::list_cube_member::list_cube_member_run(st_ptr, sc, w, keys);
+        }
         if !st.merge.is_null() {
             st.inexact = true;
             st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();

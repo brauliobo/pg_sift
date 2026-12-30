@@ -482,6 +482,7 @@ struct SiftScopeMeta
 	void	  (*chunk_trim) (void *arg);
 	void	   *hot_pin;		/* pinned entry in cross-query hot LRU cache */
 	void	  (*hot_unpin) (void *pin);
+	SiftScopeSection member_list_cube;	/* Format 2.5 per-member unnest/enum cube (0x0429); len is zero when absent */
 };
 #include "core/sift.h"
 typedef struct SiftScopeWrite

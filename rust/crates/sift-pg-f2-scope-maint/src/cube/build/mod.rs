@@ -230,11 +230,19 @@ pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
     b: *mut crate::cube::abi::RustScopeBuild,
     data: *const c_char,
     len: u64,
+    mdata: *const c_char,
+    mlen: u64,
 ) {
-    if !b.is_null() && !data.is_null() && len > 0 {
+    if !b.is_null() {
         unsafe {
             let v = bld_view(&mut *b);
-            *v.list_cube = SiftScopeSectionC { p: data, len, off: 0, read: ptr::null(), arg: ptr::null_mut() };
+            if !data.is_null() && len > 0 {
+                *v.list_cube = SiftScopeSectionC { p: data, len, off: 0, read: ptr::null(), arg: ptr::null_mut() };
+            }
+            if !mdata.is_null() && mlen > 0 {
+                *v.member_list_cube =
+                    SiftScopeSectionC { p: mdata, len: mlen, off: 0, read: ptr::null(), arg: ptr::null_mut() };
+            }
         }
     }
 }

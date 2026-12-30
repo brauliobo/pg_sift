@@ -6,6 +6,7 @@ pub mod exec;
 pub mod execution;
 pub mod gsets;
 pub mod list_cube_dim;
+pub mod list_cube_member;
 pub mod list_cube_overlay;
 pub mod lookup;
 mod member_partial;
@@ -164,7 +165,7 @@ unsafe fn open_nth_source(
                 return Ok(false);
             }
             os.sc = sc;
-            if (spec.has_member_cover || spec.has_member_rel || spec.has_cover_probe)
+            if (spec.has_member_cover || (spec.has_member_rel && !spec.list_cube) || spec.has_cover_probe)
                 && !verify_member_cover(
                     st_ptr,
                     spec,
@@ -432,19 +433,18 @@ unsafe fn finish_run(
     period_cx: *mut HostMemCtx,
     mcxt: sift_pg_base::pg::PgMcxtGuard,
 ) {
-    let st = unsafe { state_tail(st_ptr) };
-    st.from_summary = from_summary;
-    if !fallback.is_null() && st.fallback.is_null() {
-        st.fallback = fallback;
-    }
-    if !st.from_summary && st.fallback.is_null() {
-        // SAFETY: `st.spec` is a valid `CScopeSpec` pointer when non-null.
-        let spec_v = unsafe { SpecView::from_ptr(st.spec) };
-        let has_dist = spec_v.is_some_and(|v| v.has_agg_kind(true));
-        let has_minmax = spec_v.is_some_and(|v| v.has_agg_kind(false));
-        st.fallback = unsafe { fallback_reason(st_ptr, has_dist, has_minmax) };
-    }
     unsafe {
+        let st = state_tail(st_ptr);
+        st.from_summary = from_summary;
+        if !fallback.is_null() && st.fallback.is_null() {
+            st.fallback = fallback;
+        }
+        if !st.from_summary && st.fallback.is_null() {
+            let spec_v = SpecView::from_ptr(st.spec);
+            let has_dist = spec_v.is_some_and(|v| v.has_agg_kind(true));
+            let has_minmax = spec_v.is_some_and(|v| v.has_agg_kind(false));
+            st.fallback = fallback_reason(st_ptr, has_dist, has_minmax);
+        }
         let _ = crate::host::sift_mem_used((&raw mut st.mt).cast());
         drop(mcxt);
         if !period_cx.is_null() && period_cx != st.rcx {

@@ -65,6 +65,7 @@ pub const SEC_SCOPE_DIMS_META: u16 = 0x0410;
 pub const SEC_SCOPE_BASE_BINS: u16 = 0x0411;
 pub const SEC_SCOPE_LIST_MEAS: u16 = 0x0412;
 pub const SEC_SCOPE_LIST_CUBE: u16 = 0x0425;
+pub const SEC_SCOPE_MEMBER_LIST_CUBE: u16 = 0x0429;
 pub const SIFT_EM_DM_WIDE_LEN: u8 = 255;
 pub const SIFT_EM_DM_WIRE_BYTES: usize = 2 + 4 + 2 + 3 * 2 * 8 + (SIFT_SCOPE_MEAS_CAP as usize) * 4;
 pub const SIFT_PART_CONTRIB_MAGIC: u32 = 0x5350_4331;

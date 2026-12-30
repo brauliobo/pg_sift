@@ -52,7 +52,7 @@ const SCOPE_COL_KIND_COUNT: c_int = 8;
 pub(crate) const KIND_DIM: c_int = 0;
 const KIND_KEY_REL_GROUP: c_int = 1;
 const KIND_MAP_KEY: c_int = 3;
-const KIND_LOOKUP: c_int = 5;
+pub(crate) const KIND_LOOKUP: c_int = 5;
 const KIND_BIN_BAND: c_int = 6;
 pub(crate) const KIND_LC_STR: c_int = 7;
 use crate::plan::consts::OID_INT8;

@@ -30,10 +30,10 @@ pub unsafe fn sift_f2_scope_list_cube_clean(sc: *const sift_abi::HostScope) -> b
     unsafe { sift_f2b_hook_list_cube_clean(sc.cast()) }
 }
 pub unsafe fn sift_f2_scope_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
-    if sc.is_null() {
-        return None;
-    }
-    unsafe { sift_f2b_hook_list_cube_read_raw(sc.cast()) }
+    sift_f2b_hook_list_cube_read_raw(sc.cast(), false)
+}
+pub fn sift_f2_scope_member_list_cube_read_raw(sc: *const sift_abi::HostScope) -> Option<Vec<u8>> {
+    sift_f2b_hook_list_cube_read_raw(sc.cast(), true)
 }
 pub unsafe fn sift_f2_scope_list_cube_overlay(
     sc: *const sift_abi::HostScope,
