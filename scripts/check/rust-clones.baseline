@@ -1,7 +1,6 @@
 # rust clones baseline v1
 rust/crates/sift-f2-derived/src/host_io/v4_write.rs	22
 rust/crates/sift-pg-agg-plan/src/ile/util.rs	13
-rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	20
 rust/crates/sift-pg-f2-agg/src/leaf/ops/map_context.rs	10
 rust/crates/sift-pg-f2-agg/src/leaf/ops/map_expressions.rs	22
 rust/crates/sift-pg-f2-scope-maint/src/cube/build/mod.rs	14
