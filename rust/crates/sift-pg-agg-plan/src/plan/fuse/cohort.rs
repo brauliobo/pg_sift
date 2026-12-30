@@ -185,7 +185,7 @@ fn finish_arms(arms: &[CSiftAggScanArm], owners: &[*mut sift_abi::PgNode]) -> Re
         if !arm.star.is_null() {
             ca::finish_scan(true, owner, ptr::null_mut())?;
         }
-        unsafe { sift_agg_group_finish(arm.group.cast()) };
+        unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_group_finish(arm.group.cast())) }?;
     }
     Ok(())
 }

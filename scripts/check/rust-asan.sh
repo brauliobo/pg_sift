@@ -21,10 +21,11 @@ case ${1:?expected build, regress or --selftest} in
 		;;
 	regress)
 		shift
-		(( $# )) || set -- agg/cost/groups_spill_route agg/date_ts_bounds agg/jsonb_map_keyread agg/scope/wide_numeric_weights \
+		(( $# )) || set -- agg/cost/groups_spill_route agg/date_ts_bounds agg/fuse/multi_branch agg/jsonb_map_keyread agg/scope/wide_numeric_weights \
 			agg/scope_topk agg/window/frames_and_partkeys bm25/dict_block_limit col/f2/check_blockmap col/f2/cic_prebuilt_patch_reclaim \
 			col/f2/tail_rehome col/scope/patch/basic col/scope/verify_order col/wbuf/order_cache compat/f1/store_ops_ext \
-			core/cache_stats core/limits_registry core/surface_null_args table/f2/col_delta_dir_dropsnap table/f2/cursor_release_order
+			core/cache_stats core/limits_registry core/surface_null_args table/f2/col_delta_dir_dropsnap table/f2/cursor_release_order \
+			table/f2/wide_blob_route_abort
 		status=0
 		scripts/pgtest.sh start
 		scripts/pgtest.sh regress "$@" || status=1
