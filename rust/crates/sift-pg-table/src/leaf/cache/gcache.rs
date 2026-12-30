@@ -17,15 +17,24 @@ pub unsafe fn cc_cd_create_try(
         let e = &*entry.cast::<CSiftPartitionEntry>();
         let t = &*tv.cast::<CSiftPartTailView>();
         let a: CSiftColDeltaAnchor = core::ptr::read(ptr::from_ref(&t.col_delta).cast());
-        let raw = Box::into_raw(Box::new(ColDeltaLogRs {
+        let (raw, _) = match sift_pg_base::pg::mcxt::pg_own_box(
             cx,
-            watch: FromZeros::new_zeroed(),
-            n: 0,
-            room: 0,
-            ix: PgRowIndex::empty(),
-            headers: ptr::null_mut(),
-            err: None,
-        }));
+            ColDeltaLogRs {
+                cx,
+                watch: FromZeros::new_zeroed(),
+                n: 0,
+                room: 0,
+                ix: PgRowIndex::empty(),
+                headers: ptr::null_mut(),
+                err: None,
+            },
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                pg_mcxt_delete(cx);
+                return Err(e);
+            }
+        };
         let mut dr = CSiftColDeltaDiskReader {
             rel,
             part_id: e.part_id as u32,
@@ -54,17 +63,14 @@ pub unsafe fn cc_cd_create_try(
         });
         sift_r3_mcxt_switch(old);
         if let Some(err_cb) = (*raw).err.take() {
-            drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
             return Err(err_cb);
         }
         if let Err(err_run) = run_res {
-            drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
             return Err(err_run);
         }
         if !ok {
-            drop(Box::from_raw(raw));
             pg_mcxt_delete(cx);
             let msg = std::ffi::CString::new(format!(
                 "the column delta chain of partition {} cannot be read.",
@@ -75,14 +81,6 @@ pub unsafe fn cc_cd_create_try(
         }
         sift_rs_col_delta_watch_set(&mut (*raw).watch, c_int::from(a.npages), &r);
         sift_col_delta_watch_release(&mut r);
-        let raw = match crate::leaf::register_mcxt_drop_box(cx, drop_cd_log_cb, Box::from_raw(raw))
-        {
-            Ok(p) => p,
-            Err(e) => {
-                pg_mcxt_delete(cx);
-                return Err(e);
-            }
-        };
         *cx_out = cx;
         *log_out = raw.cast();
         Ok(())

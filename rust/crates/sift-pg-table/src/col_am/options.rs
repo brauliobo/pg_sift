@@ -1,5 +1,5 @@
 use crate::am::col_opts::CSiftKeyOrderItem;
-use crate::col_am::relopts::COL_RELOPTS;
+use crate::col_am::relopts::{COL_RELOPTS, relopt_to_c};
 use crate::common::{TABLE_ERR_INVALID_PARAM, cstr_str, pg_strdup_in, raise_pg_err};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_rs_col_init_relopts(kind: u32, err: *mut SiftErrBu
     unsafe {
         let _f = || {
             for spec in COL_RELOPTS {
-                let desc = spec.to_c();
+                let desc = relopt_to_c(*spec);
                 sift_r3_opt_register_one_try(kind, &desc)?;
             }
             Ok(())

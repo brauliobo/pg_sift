@@ -11,7 +11,7 @@ test = false
 
 [features]
 default = []
-host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-col/host-pg", "sift-pg-sys/host-pg", "sift-pg-table/host-pg", "dep:sift-f2-derived", "dep:sift-f2-scope-store"]
+host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg", "sift-pg-col/host-pg", "sift-pg-sys/host-pg", "sift-pg-table/host-pg", "dep:sift-f2-derived", "dep:sift-f2-scope-store", "dep:sift-planner"]
 host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed", "sift-pg-col/host-embed", "sift-pg-sys/host-embed", "sift-pg-table/host-embed"]
 testing = ["sift-pg-base/testing", "sift-pg-core/testing", "sift-pg-col/testing", "sift-pg-sys/testing", "sift-pg-table/testing"]
 sb-shift-3 = ["sift-pg-base/sb-shift-3", "sift-pg-core/sb-shift-3", "sift-pg-col/sb-shift-3", "sift-pg-sys/sb-shift-3", "sift-pg-table/sb-shift-3"]
@@ -32,7 +32,7 @@ sift-pg-table.workspace = true
 sift-sketches.workspace = true
 sift-codec.workspace = true
 sift-shred.workspace = true
-sift-planner.workspace = true
+sift-planner = { workspace = true, optional = true }
 sift-table-f2.workspace = true
 sift-shm.workspace = true
 sift-f2-agg.workspace = true

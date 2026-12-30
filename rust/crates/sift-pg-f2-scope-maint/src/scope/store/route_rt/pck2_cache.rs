@@ -6,7 +6,9 @@ use super::super::route_members::{
     finish_route_members_keys, wire_get_var, wire_skip_var,
 };
 use super::super::{CSiftScopeSection, MAX_ALLOC_SIZE, host_pfree, read_section_into};
-use super::pck2_keyset::{KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN};
+use super::pck2_keyset::{
+    KeyMemberSet, PCK2_KEY_INDEX_MAX_MEMBERS, PCK2_KEY_INDEX_MAX_SPAN, probe_key_member_set,
+};
 use crate::f2::consts::{SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON};
 use crate::f2::cube::wire::wire_unzig;
 use crate::pg::check_interrupts;
@@ -554,7 +556,7 @@ impl Pck2Cache {
         }
         if let Some(pos) = self.find_key_index(k0) {
             if !matches!(self.key_indexes[pos].set, KeyMemberSet::TooLarge) {
-                return self.key_indexes[pos].set.probe_slice(members, keep);
+                return probe_key_member_set(&self.key_indexes[pos].set, members, keep);
             }
         } else if self.key_index_budget > 0 && self.hdr.nmembers <= PCK2_KEY_INDEX_MAX_SCAN_MEMBERS
         {
@@ -564,7 +566,7 @@ impl Pck2Cache {
                 let set = self.build_key_index(s, k0)?;
                 let usable = !matches!(set, KeyMemberSet::TooLarge);
                 if usable {
-                    set.probe_slice(members, keep)?;
+                    probe_key_member_set(&set, members, keep)?;
                 }
                 let _ = self.insert_key_index(k0, set);
                 if usable {
@@ -611,7 +613,7 @@ impl Pck2Cache {
                 if first.key == k0 && !matches!(first.set, KeyMemberSet::TooLarge) {
                     self.key_index_clock = self.key_index_clock.wrapping_add(1);
                     first.last_used = self.key_index_clock;
-                    return first.set.probe_slice(members, keep);
+                    return probe_key_member_set(&first.set, members, keep);
                 }
             }
             return self.probe_single_key(s, k0, members, keep);

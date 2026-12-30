@@ -7,14 +7,13 @@ use crate::index_access::host::system::{
     bm25a_am_iter_end, bm25a_am_iter_next_try, bm25a_am_scan_alloc_try, bm25a_am_scan_copy_keys,
     bm25a_am_scan_get_key, bm25a_am_scan_meta, bm25a_am_scan_opaque, bm25a_am_scan_set_tid,
     bm25a_am_tbm_add_page_try, bm25a_am_tbm_add_tuples_try, bm25a_index_info, bm25a_mcxt_current,
-    bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_now_us, bm25a_rs_own_try, bm25a_rs_owned_drop,
-    bm25a_table_close, bm25a_vis_nblocks_try,
+    bm25a_mcxt_delete, bm25a_mcxt_reset, bm25a_now_us, bm25a_rs_owned_drop, bm25a_table_close,
+    bm25a_vis_nblocks_try,
 };
 use crate::index_access::{pg_call, pg_ereport, unpack_tid, with_errctx, with_mcxt};
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const SIFT_STRATEGY_MATCH: u16 = 1;
 struct AmScanState {
     cxt: *mut sift_abi::HostMemCtx,
@@ -22,11 +21,6 @@ struct AmScanState {
     twins: Vec<u64>,
     next: usize,
     probed: bool,
-}
-unsafe extern "C" fn drop_am_scan_state(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<AmScanState>()) });
-    }
 }
 fn am_beginscan_impl(
     index: *mut sift_abi::HostRel,
@@ -36,24 +30,22 @@ fn am_beginscan_impl(
     unsafe {
         let parent_cx = bm25a_mcxt_current();
         let cxt = super::create_child_mcxt(parent_cx, c"sift scan", true)?;
-        let raw = Box::into_raw(Box::new(AmScanState {
-            cxt,
-            own_slot: core::ptr::null_mut(),
-            twins: Vec::new(),
-            next: 0,
-            probed: false,
-        }));
-        let mut slot = core::ptr::null_mut();
-        if let Err(e) = host_result!(bm25a_rs_own_try(
+        let (raw, slot) = match sift_pg_base::pg::mcxt::pg_own_box(
             parent_cx,
-            raw.cast(),
-            drop_am_scan_state,
-            &mut slot
-        )) {
-            drop(Box::from_raw(raw));
-            bm25a_mcxt_delete(cxt);
-            return Err(e);
-        }
+            AmScanState {
+                cxt,
+                own_slot: core::ptr::null_mut(),
+                twins: Vec::new(),
+                next: 0,
+                probed: false,
+            },
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                bm25a_mcxt_delete(cxt);
+                return Err(e);
+            }
+        };
         (*raw).own_slot = slot.cast();
         let mut scan = core::ptr::null_mut();
         if let Err(e) = bm25a_am_scan_alloc_try(index, nkeys, norderbys, raw.cast(), &mut scan) {

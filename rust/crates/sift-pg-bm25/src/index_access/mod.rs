@@ -25,7 +25,7 @@ pub(crate) mod unique;
 use crate::guard::call_host;
 use crate::pg::externs::sift_pg_raise_status;
 use crate::pg::frame::{sift_ffi_frame_pop, sift_ffi_frame_push};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[inline]
@@ -139,31 +139,6 @@ pub(crate) fn with_errctx<T>(
     let res = f();
     unsafe { crate::bm25::sift_errctx_pop(ctx.as_mut_ptr()) };
     res
-}
-pub(crate) unsafe fn register_box_drop<T>(
-    mcxt: *mut HostMemCtx,
-    val: Box<T>,
-) -> Result<*mut T, SiftError> {
-    unsafe {
-        unsafe extern "C" fn drop_boxed<T>(p: *mut c_void) {
-            if !p.is_null() {
-                drop(unsafe { Box::from_raw(p.cast::<T>()) });
-            }
-        }
-        let raw = Box::into_raw(val);
-        let mut slot = core::ptr::null_mut();
-        let res = sift_pg_base::host_result!(crate::index_access::host::system::bm25a_rs_own_try(
-            mcxt,
-            raw.cast(),
-            drop_boxed::<T>,
-            &mut slot
-        ));
-        if let Err(e) = res {
-            drop(Box::from_raw(raw));
-            return Err(e);
-        }
-        Ok(raw)
-    }
 }
 pub(crate) fn pg_ereport(
     code: c_int,

@@ -169,16 +169,6 @@ struct ColDeltaLogRs {
     headers: *mut CSiftColDeltaEntryHdr,
     err: Option<SiftError>,
 }
-unsafe extern "C" fn drop_pd_log_cb(arg: *mut c_void) {
-    if !arg.is_null() {
-        unsafe { drop(Box::from_raw(arg.cast::<PendDelLogRs>())) };
-    }
-}
-unsafe extern "C" fn drop_cd_log_cb(arg: *mut c_void) {
-    if !arg.is_null() {
-        unsafe { drop(Box::from_raw(arg.cast::<ColDeltaLogRs>())) };
-    }
-}
 /* ---- Direct C-ABI exports called by table_row_bridge.c (outside our slice) ---- */
 fn report_chain_corruption(
     rel: *mut HostRel,
@@ -684,7 +674,7 @@ pub unsafe fn cc_pd_load_try(
                 stable = is_stable;
             }
             let is_probe = log.probe.is_some();
-            let raw = crate::leaf::register_mcxt_drop_box(cx, drop_pd_log_cb, log)?;
+            let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(cx, *log)?;
             Ok((raw, stamp, is_probe, stable))
         })();
         match res {

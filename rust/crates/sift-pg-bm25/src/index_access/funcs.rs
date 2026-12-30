@@ -18,9 +18,7 @@ use crate::index_access::host::system::{
     bm25a_support_set_sel, bm25a_text_slice, bm25a_validate_fields_try,
 };
 use crate::index_access::index_support::call_quiet_check_rs;
-use crate::index_access::{
-    check_stack_depth, pg_call, pg_ereport, register_box_drop, status_from_err, with_mcxt,
-};
+use crate::index_access::{check_stack_depth, pg_call, pg_ereport, status_from_err, with_mcxt};
 use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -94,9 +92,9 @@ fn get_match_cache<'a>(
     unsafe {
         let raw = if args.fn_extra.is_null() {
             let mcxt = super::create_child_mcxt(args.fn_mcxt, c"sift match", false)?;
-            let p = register_box_drop(
+            let (p, _) = sift_pg_base::pg::mcxt::pg_own_box(
                 args.fn_mcxt,
-                Box::new(MatchCache {
+                MatchCache {
                     mcxt,
                     index: 0,
                     qtext: Vec::new(),
@@ -104,7 +102,7 @@ fn get_match_cache<'a>(
                     query: ptr::null_mut(),
                     hl: None,
                     outfn: ptr::null_mut(),
-                }),
+                },
             )?;
             bm25a_fcinfo_set_extra(fcinfo, p.cast());
             p

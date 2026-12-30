@@ -111,13 +111,6 @@ unsafe extern "C" {
         evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
         bytes: unsafe extern "C" fn(*mut c_void) -> usize,
     );
-    pub(crate) fn bm25a_rs_own_try(
-        cx: *mut HostMemCtx,
-        ptr: *mut c_void,
-        drop_fn: unsafe extern "C" fn(*mut c_void),
-        out_slot: *mut *mut sift_abi::HostSlot,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     static work_mem: c_int;
     fn GetDatabaseEncoding() -> c_int;
     fn tbm_add_page(tbm: *mut sift_abi::handles::TIDBitmap, pageno: u32);

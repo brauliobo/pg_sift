@@ -14,6 +14,7 @@ pub mod highlight;
 pub mod inv_buf;
 pub mod inv_driver;
 pub mod jsonb_walk;
+pub mod lru_cache;
 pub mod merge_policy;
 pub mod mig_heavy;
 pub mod planner_cost;

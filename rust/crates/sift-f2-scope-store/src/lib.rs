@@ -52,6 +52,7 @@ pub mod list_meas;
 pub mod named_parts;
 pub mod over_exec;
 pub mod part_epochs;
+pub mod pck2_keyset;
 pub mod plan_synopsis;
 pub mod refresh_exec;
 pub mod route_reader;

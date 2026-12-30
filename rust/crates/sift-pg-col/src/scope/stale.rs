@@ -1,6 +1,5 @@
 use crate::host::f2::sift_rs_f2b_journal_floor_changed;
 use crate::host::types::MAINT_HALF;
-use crate::{pg_prim::register_box_drop, pg_prim::sift_cpg_mcxt_disarm_drop};
 use crate::{
     scope::journal::ACCESS_SHARE_LOCK, scope::journal::SIFT_CONN_OK,
     scope::journal::SIFT_SCOPE_JOURNALS, scope::journal::ScopeJournals,
@@ -26,13 +25,8 @@ pub struct ScopeStaleState {
     snap: *mut HostSnap,
     priced: i8,
     floored: i8,
-    drop_slot: *mut c_void,
+    drop_slot: *mut sift_abi::handles::SiftRsOwned,
     entries: Vec<StaleScopeEntry>,
-}
-unsafe extern "C" fn drop_stale_state(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<ScopeStaleState>()) });
-    }
 }
 pub unsafe fn sift_rs_scope_stale_begin(
     index: *mut HostRel,
@@ -77,16 +71,20 @@ pub unsafe fn sift_rs_scope_stale_begin(
             members,
         });
     }
-    let raw = Box::into_raw(Box::new(ScopeStaleState {
-        index,
-        heap: heap.cast(),
-        snap,
-        priced: 0,
-        floored: 0,
-        drop_slot: ptr::null_mut(),
-        entries,
-    }));
-    let slot = unsafe { register_box_drop(mcxt, raw, drop_stale_state)? };
+    let (raw, slot) = unsafe {
+        sift_pg_base::pg::mcxt::pg_own_box(
+            mcxt,
+            ScopeStaleState {
+                index,
+                heap: heap.cast(),
+                snap,
+                priced: 0,
+                floored: 0,
+                drop_slot: ptr::null_mut(),
+                entries,
+            },
+        )?
+    };
     unsafe {
         (*raw).drop_slot = slot;
         *out_st = raw.cast();
@@ -199,12 +197,20 @@ pub unsafe fn sift_rs_scope_stale_end(st_p: *mut ScopeStaleState) -> Result<(), 
     if st_p.is_null() {
         return Ok(());
     }
-    let mut st = unsafe { Box::from_raw(st_p.cast::<ScopeStaleState>()) };
+    let (heap, snap, drop_slot, mut entries) = unsafe {
+        let st = &mut *st_p;
+        (
+            st.heap,
+            st.snap,
+            st.drop_slot,
+            core::mem::take(&mut st.entries),
+        )
+    };
     unsafe {
-        sift_cpg_mcxt_disarm_drop(st.drop_slot.cast());
-        super::host_b2::stale_close(st.heap, st.snap);
+        sift_pg_base::pg::externs::sift_rs_owned_drop(drop_slot);
+        super::host_b2::stale_close(heap, snap);
     }
-    for e in &mut st.entries {
+    for e in &mut entries {
         e.j.close()?;
     }
     Ok(())

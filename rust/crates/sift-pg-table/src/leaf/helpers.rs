@@ -4,7 +4,7 @@ use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
 use crate::leaf::{CSiftF2PgIo, cd_op, d_op, sift_f2_pg_rel_info, vm_op};
-use crate::types::{CSiftF2Loc, CSiftPartitionEntry, sift_host_mcxt_register_cb};
+use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
@@ -69,22 +69,6 @@ pub(crate) fn rel_flags(rel: *mut HostRel) -> u8 {
 }
 pub fn rel_is_index(rel: *mut HostRel) -> bool {
     (rel_flags(rel) & (1 << 4)) != 0
-}
-pub fn register_mcxt_drop_box<T>(
-    cx: *mut sift_abi::HostMemCtx,
-    cb: unsafe extern "C" fn(*mut c_void),
-    val: Box<T>,
-) -> Result<*mut T, SiftError> {
-    unsafe {
-        let raw = Box::into_raw(val);
-        let mut ceb = SiftErrBuf::default();
-        let st = sift_host_mcxt_register_cb(cx, cb, raw.cast(), &mut ceb);
-        if st != SiftStatus::Ok {
-            drop(Box::from_raw(raw));
-            return Err(crate::guard::err_from_buf(st, &ceb));
-        }
-        Ok(raw)
-    }
 }
 pub fn copy_bytes_in_cx(
     cx: *mut sift_abi::HostMemCtx,

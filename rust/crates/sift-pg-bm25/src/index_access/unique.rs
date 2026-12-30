@@ -19,7 +19,7 @@ use crate::index_access::host::system::{
     bm25a_unique_tsort_perform_try, bm25a_unique_tsort_put_try, bm25a_work_mem_kb,
 };
 use crate::index_access::{
-    check_interrupts, guarded_call, pack_tid, pg_call, register_box_drop, unpack_tid, with_mcxt,
+    check_interrupts, guarded_call, pack_tid, pg_call, unpack_tid, with_mcxt,
 };
 use crate::planner_maintenance::exports::{sift_wbuf_close, sift_wbuf_next, sift_wbuf_open};
 use crate::seg_abi::CSiftSegment;
@@ -696,7 +696,7 @@ pub unsafe fn sift_bm25_unique_probe(
             let segcx = super::create_child_mcxt(cx, c"sift unique segments", true)?;
             let p = Prober::open(heap, index, segcx)?;
             let clean_cx = super::create_child_mcxt(cx, c"sift unique probe cleanup", false)?;
-            let ptr = unsafe { register_box_drop(clean_cx, Box::new(p)) }?;
+            let (ptr, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(clean_cx, p) }?;
             Ok(ptr.cast())
         })
     })

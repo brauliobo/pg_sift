@@ -4,10 +4,7 @@ use crate::consts::{
     SIFT_SEG_WBUF_OPEN, SIFT_WBUF_FORMAT_FIELDS, SIFT_WBUF_FORMAT_POS, SIFT_WBUF_FORMAT_WIDE,
     SIFT_WBUFPAGE_DELETED, SIFT_WBUFPAGE_SPANS, SIFT_WBUFPAGE_WIDE,
 };
-use crate::dispatch::{
-    pg_alloc, pg_check_interrupts, pg_mcxt_current, pg_pfree, rs_drop_handle_now,
-    rs_register_drop_handle,
-};
+use crate::dispatch::{pg_alloc, pg_check_interrupts, pg_mcxt_current, pg_pfree};
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::planner_maintenance::write_buffer;
@@ -110,7 +107,7 @@ pub(crate) struct WbufPageState {
 pub struct RsPgWbufReader {
     pub(crate) st: WbufPageState,
     pub(crate) drv: WbufReaderDriver,
-    pub(crate) drop_handle: *mut c_void,
+    pub(crate) drop_handle: *mut sift_abi::handles::SiftRsOwned,
 }
 impl core::fmt::Debug for RsPgWbufReader {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -119,11 +116,6 @@ impl core::fmt::Debug for RsPgWbufReader {
 }
 sift_pg_base::pg_backend_local! {
     static TEST_WBUF_WALKS: Cell<u64> = const { Cell::new(0) };
-}
-unsafe extern "C" fn drop_pg_wbuf_reader(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsPgWbufReader>()) });
-    }
 }
 pub(crate) fn page_ruled_out_cb(
     reader: *mut RsPgWbufReader,
@@ -229,24 +221,32 @@ pub(crate) fn wbuf_open_ex(
     unsafe {
         let mut page_raw = ptr::null_mut();
         host_status!(pg_alloc, mcxt, BLCKSZ, false, false, &mut page_raw)?;
-        let r_box = Box::new(RsPgWbufReader {
-            st: WbufPageState {
-                index,
-                entry: *entry,
-                hs: hdr_size(u16::from(entry.format)),
-                force: false,
-                filter,
-                filter_arg,
-                lane_it: ptr::null_mut(),
-                page: page_raw.cast(),
-                page_data: ptr::null(),
-                used: 0,
-                noted: Vec::new(),
+        let (r_ptr, drop_handle) = match sift_pg_base::pg::mcxt::pg_own_box(
+            mcxt,
+            RsPgWbufReader {
+                st: WbufPageState {
+                    index,
+                    entry: *entry,
+                    hs: hdr_size(u16::from(entry.format)),
+                    force: false,
+                    filter,
+                    filter_arg,
+                    lane_it: ptr::null_mut(),
+                    page: page_raw.cast(),
+                    page_data: ptr::null(),
+                    used: 0,
+                    noted: Vec::new(),
+                },
+                drv: WbufReaderDriver::with_need_pos(entry.seg_gen, need_pos),
+                drop_handle: ptr::null_mut(),
             },
-            drv: WbufReaderDriver::with_need_pos(entry.seg_gen, need_pos),
-            drop_handle: ptr::null_mut(),
-        });
-        let r_ptr = Box::into_raw(r_box);
+        ) {
+            Ok(v) => v,
+            Err(e) => {
+                pg_pfree(page_raw);
+                return Err(e);
+            }
+        };
         let init = host::lane_iter(
             mcxt,
             index,
@@ -256,13 +256,13 @@ pub(crate) fn wbuf_open_ex(
         let init = match init {
             Ok(v) => v,
             Err(e) => {
-                drop(Box::from_raw(r_ptr));
+                sift_pg_base::pg::externs::sift_rs_owned_drop(drop_handle);
                 pg_pfree(page_raw);
                 return Err(e);
             }
         };
         (*r_ptr).st.lane_it = init;
-        (*r_ptr).drop_handle = rs_register_drop_handle(mcxt, r_ptr.cast(), drop_pg_wbuf_reader);
+        (*r_ptr).drop_handle = drop_handle;
         Ok(r_ptr)
     }
 }
@@ -272,7 +272,7 @@ pub(crate) unsafe fn wbuf_close(r: *mut RsPgWbufReader) {
     }
     unsafe {
         let (page, lane_it, handle) = ((*r).st.page, (*r).st.lane_it, (*r).drop_handle);
-        rs_drop_handle_now(handle);
+        sift_pg_base::pg::externs::sift_rs_owned_drop(handle);
         pg_pfree(page);
         pg_pfree(lane_it);
     }
