@@ -27,7 +27,7 @@ pub fn card_route_share_pg(relid: u32, is_table: bool, member_col: i32, row_shar
     let zov = f64::from_bits(vr[3]);
     let (est, wc) = card_route_share(has_cs, total_granules, total_live_rows, zov, row_share);
     if wc != RouteWhyCode::None {
-        ROUTE_WHY.with(|c| c.set(route_why_ptr(wc as u8) as usize));
+        ROUTE_WHY.with(|c| c.set(wc as u8));
     }
     Ok(est)
 }
@@ -103,7 +103,7 @@ pub fn route_share_summary(
     ROUTE_USED_JOIN_SHARE.with(|c| c.set(false));
     let fl = if ops.is_null() { 0 } else { exec::host_operation(exec::HostOperation::Store, ops.cast(), 100, [])?[0] };
     if (fl & (1 | 2 | 8)) != (1 | 2 | 8) || relid == 0 {
-        ROUTE_WHY.with(|c| c.set(route_why_ptr(1) as usize));
+        ROUTE_WHY.with(|c| c.set(1));
         return Ok(1.0);
     }
     let (ek_t, ek) = strip_relabel((keys.cast_mut()) as usize as u64)?;
@@ -142,7 +142,7 @@ pub fn route_share_summary(
                 if !kptr.is_null() && kptr != stack.as_mut_ptr() {
                     pg_free(kptr.cast())?;
                 }
-                ROUTE_WHY.with(|c| c.set(route_why_ptr(cw) as usize));
+                ROUTE_WHY.with(|c| c.set(cw));
                 ROUTE_USED_JOIN_SHARE.with(|c| c.set(cj));
                 return Ok(cs);
             }
@@ -179,7 +179,7 @@ pub fn route_share_summary(
                 share = card_route_share_pg(relid, is_table, member_col, join_share)?;
             } else {
                 used_join = true;
-                ROUTE_WHY.with(|c| c.set(route_why_ptr(if ord != 0 { 6 } else { 2 }) as usize));
+                ROUTE_WHY.with(|c| c.set(if ord != 0 { 6 } else { 2 }));
             }
         } else if n > 0 && join_share > 0.0 {
             used_join = true;
@@ -187,13 +187,13 @@ pub fn route_share_summary(
         } else {
             used_join = true;
             ROUTE_WHY.with(|c| {
-                c.set(route_why_ptr(if n == 0 {
+                c.set(if n == 0 {
                     5
                 } else if ord != 0 {
                     6
                 } else {
                     2
-                }) as usize)
+                })
             });
         }
         if share >= 1.0 && key_share <= ROUTE_SHARE_MAX && n > 0 && summary_oid != 0 && active_snap {
@@ -214,7 +214,7 @@ pub fn route_share_summary(
             }
         }
         if use_cache {
-            let wc = route_why_code(ROUTE_WHY.with(Cell::get) as *const c_char);
+            let wc = ROUTE_WHY.with(Cell::get);
             route_share_cache_put_rs(
                 cache_epoch,
                 max_entries,
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const sift_abi::PgN
                     r_mut.member_col,
                     join_share,
                 )?;
-                let wc = route_why_code(ROUTE_WHY.with(Cell::get) as *const c_char);
+                let wc = ROUTE_WHY.with(Cell::get);
                 let mut cur = r_mut.next;
                 while !cur.is_null() && ns <= SIFT_AGG_SCOPE_ROUTES_MAX {
                     let nr = &*cur;
@@ -434,7 +434,7 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
                                 member_col: i32::from(fatt),
                                 _pad1: 0,
                                 share,
-                                why: ROUTE_WHY.with(Cell::get) as *const c_char,
+                                why: route_why_ptr(ROUTE_WHY.with(Cell::get)),
                                 router: ptr::null(),
                                 active_summary_oid: 0,
                                 active_ord: 0,

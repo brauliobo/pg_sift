@@ -23,32 +23,25 @@ use crate::plan::scope::route_cache::{
     scope_route_clear_star_list, scope_route_placed_msg, scope_route_unread_msg,
 };
 use core::cell::Cell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_scope_plan::route_plan::{ROUTE_SHARE_MAX, RouteWhyCode, card_route_share, rank_and_combine_routes};
 use sift_scope_plan::scan_routing::sort_dedup_i64;
 use sift_vec::scope_plan::rewrite_keyrels::{run_scope_placed, run_stmt_has};
 use sift_vec::scope_plan::route_engine::{
-    combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_str, route_why_to_code,
-    routing_key_ok, run_route_attach,
+    combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_text, routing_key_ok,
+    run_route_attach,
 };
 use sift_vec::scope_plan::route_share::run_route_same;
 const SIFT_AGG_SCOPE_ROUTES_MAX: usize = 8;
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 sift_pg_base::pg_backend_local! {
-    static ROUTE_WHY: Cell<usize> = const { Cell::new(0) };
+    static ROUTE_WHY: Cell<u8> = const { Cell::new(0) };
     static ROUTE_USED_JOIN_SHARE: Cell<bool> = const { Cell::new(false) };
 }
 fn route_why_ptr(code: u8) -> *const c_char {
-    route_why_str(code).map_or(ptr::null(), |s| s.as_ptr().cast::<c_char>())
-}
-fn route_why_code(ptr: *const c_char) -> u8 {
-    if ptr.is_null() {
-        return 0;
-    }
-    let s = unsafe { crate::guard::cstr_or_empty(ptr) };
-    route_why_to_code(Some(s))
+    route_why_text(code).map_or(ptr::null(), CStr::as_ptr)
 }
 /* ---- Route keys & runtime (`agg_plan_scope_host.c`) ---- */
 pub fn route_keys_eval(typid: u32, value: u64, stack: &mut [i64]) -> Result<(i32, *mut i64), SiftError> {

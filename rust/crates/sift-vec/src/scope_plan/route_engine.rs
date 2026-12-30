@@ -4,6 +4,7 @@
 //! and route attachment/pricing orchestration.
 
 use crate::scope_plan::ScopeHost;
+use core::ffi::CStr;
 
 use crate::scope_plan::{
     SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1, SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SE_PLAIN_VAR,
@@ -14,28 +15,15 @@ use crate::scope_plan::{
 pub const ROUTE_CANDS_MAX: usize = 8;
 
 /// Route-why reason strings indexed by code `1..=6`.
-pub const fn route_why_str(code: u8) -> Option<&'static str> {
+pub const fn route_why_text(code: u8) -> Option<&'static CStr> {
     match code {
-        1 => Some("no_router"),
-        2 => Some("no_card_stats"),
-        3 => Some("est_share >= 1"),
-        4 => Some("est_share > 0.60"),
-        5 => Some("no_keys"),
-        6 => Some("ord != 0"),
+        1 => Some(c"no_router"),
+        2 => Some(c"no_card_stats"),
+        3 => Some(c"est_share >= 1"),
+        4 => Some(c"est_share > 0.60"),
+        5 => Some(c"no_keys"),
+        6 => Some(c"ord != 0"),
         _ => None,
-    }
-}
-
-/// Inverse mapping of [`route_why_str`].
-pub fn route_why_to_code(why: Option<&str>) -> u8 {
-    match why {
-        Some("no_router") => 1,
-        Some("no_card_stats") => 2,
-        Some("est_share >= 1") => 3,
-        Some("est_share > 0.60") => 4,
-        Some("no_keys") => 5,
-        Some("ord != 0") => 6,
-        _ => 0,
     }
 }
 

@@ -41,7 +41,7 @@ CREATE FUNCTION route_kept(q text) RETURNS float8 LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (SIFT, COSTS OFF) ' || q LOOP
-		IF l ~ 'scope_route rejected' THEN RETURN 1; END IF;
+		IF l ~ 'scope_route rejected: (no_card_stats|est_share >= 1|est_share > 0\.60)\)*$' THEN RETURN 1; END IF;
 		IF l ~ 'kept_share=' THEN RETURN substring(l from 'kept_share=([0-9.]+)')::float8; END IF;
 	END LOOP;
 	RETURN NULL;
