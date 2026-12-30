@@ -341,7 +341,7 @@ unsafe fn fallback_corr_run(
                 run.out_gran,
                 run.out_gran + run.span,
                 build,
-                ptr::null(),
+                None,
             );
             return;
         }
@@ -423,7 +423,7 @@ unsafe fn fallback_corr_run(
                     sub.out_gran,
                     sub.out_gran + len,
                     build,
-                    ptr::null(),
+                    None,
                 );
             }
             k += len;
@@ -674,7 +674,7 @@ unsafe fn relink_granules(
                         r.out_gran,
                         r.out_gran + r.span,
                         build,
-                        ptr::null(),
+                        None,
                     );
                 }
                 let build_ref = &mut *build;

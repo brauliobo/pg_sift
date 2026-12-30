@@ -322,10 +322,6 @@ pub(crate) fn sift_host_derived_alloc_build() -> *mut SiftDerivedBuildPrefix {
     unsafe { host_alloc_bytes(1920, true).cast() }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_build_guard_ptr(build: *mut c_void) -> *mut sift_abi::HostBuildGuard {
-    unsafe { derived_build_guard_ptr(build.cast()) }
-}
-#[inline]
 pub(crate) unsafe fn sift_host_derived_build_guard_cx(build: *const c_void) -> *mut sift_abi::HostMemCtx {
     unsafe { derived_build_guard_cx(build.cast()) }
 }

@@ -67,9 +67,9 @@ unsafe extern "C" {
     static mut sift_merge_width: u64;
 }
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
-use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
 use crate::f2::preagg::common::{
-    MemoryContextDelete, MemoryContextReset, bms_add_member, bms_is_member, sift_f2c_phase_visit, sift_manifest_new_gen,
+    MemoryContextDelete, MemoryContextReset, bms_add_member, bms_is_member, sift_f2c_phase_visit,
+    sift_manifest_new_gen, sift_uncommitted_guard_track_part,
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;

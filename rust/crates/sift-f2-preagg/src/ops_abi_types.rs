@@ -14,9 +14,10 @@ pub struct SiftCompactLineageGranC {
 
 const _: () = assert!(size_of::<SiftCompactLineageGranC>() == 16);
 
+/// One summarized granule range of a source part, as participants of a parallel build share it.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct SiftPreaggRangeC {
+pub struct PreaggRange {
     pub first: u32,
     pub ngranules: u32,
     pub granule_rows: u32,
@@ -28,14 +29,4 @@ pub struct SiftPreaggRangeC {
     pub buffer_offset: u64,
 }
 
-const _: () = assert!(size_of::<SiftPreaggRangeC>() == 48);
-
-#[derive(Copy, Clone, Debug, Default)]
-#[repr(C)]
-pub struct SiftWriteRangesPlanC {
-    pub whole_ngranules: u32,
-    pub whole_flags: u32,
-    pub complete: bool,
-    pub part_partials: bool,
-    pub should_merge: bool,
-}
+const _: () = assert!(size_of::<PreaggRange>() == 48);

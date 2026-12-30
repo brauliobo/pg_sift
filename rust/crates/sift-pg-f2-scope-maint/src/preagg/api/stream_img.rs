@@ -317,10 +317,9 @@ pub(crate) unsafe fn sift_preagg_stream_add(
         ok
     }
 }
-unsafe extern "C" fn stream_read_run(arg: *const c_void, at: c_int) -> CPreaggMergePart {
+unsafe fn stream_read_run(s: &CPreaggStream, at: usize) -> CPreaggMergePart {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PSTREAM_READ_RUN);
     unsafe {
-        let s = &*arg.cast::<CPreaggStream>();
         let mut hdr = StreamRunHdr { len: 0, rows: 0 };
         if at == 0 {
             sift_spool_rewind(s.runs.cast());
@@ -360,8 +359,7 @@ pub(crate) unsafe fn sift_preagg_stream_finish(
             nderived: 0,
         };
         let merged = sift_preagg_merge_inputs(
-            stream_read_run,
-            s.cast(),
+            &mut |at| stream_read_run(&*s, at),
             sr.nruns,
             1,
             sr.flags,

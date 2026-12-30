@@ -4,12 +4,11 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_char;
 use core::mem::size_of;
 use sift_f2_preagg::merge_plan::{
-    RangeMeta, compose_dict_remap, filter_selected_rows, kway_merge_dict_order, plan_write_ranges,
-    validate_col_lineage_granules,
+    compose_dict_remap, filter_selected_rows, kway_merge_dict_order, validate_col_lineage_granules,
 };
 pub use sift_pg_f2_storage::host::SiftPartDictC;
 const _: () = assert!(size_of::<SiftPartDictC>() == 40);
-pub use sift_f2_preagg::ops_abi_types::{SiftCompactLineageGranC, SiftPreaggRangeC, SiftWriteRangesPlanC};
+pub use sift_f2_preagg::ops_abi_types::SiftCompactLineageGranC;
 #[inline]
 fn part_dict_entries(d: &SiftPartDictC) -> Vec<&[u8]> {
     let n = d.n as usize;
@@ -73,26 +72,6 @@ pub(crate) fn sift_rs_preagg_compose_dict_remap(
             *ok_p = false;
         }
     }
-    Ok(())
-}
-pub(crate) fn sift_rs_preagg_plan_write_ranges(
-    granularity: u8,
-    link_mode: u8,
-    part_ngranules: u32,
-    ranges: &[SiftPreaggRangeC],
-
-    out_plan: &mut SiftWriteRangesPlanC,
-) -> Result<(), sift_host::SiftError> {
-    let (r_sl, op) = (ranges, &mut *out_plan);
-    let metas: Vec<RangeMeta> = r_sl.iter().map(|r| RangeMeta { flags: r.flags, len: r.len }).collect();
-    let p = plan_write_ranges(granularity, link_mode, part_ngranules, &metas);
-    *op = SiftWriteRangesPlanC {
-        whole_ngranules: p.whole_ngranules,
-        whole_flags: p.whole_flags,
-        complete: p.complete,
-        part_partials: p.part_partials,
-        should_merge: p.should_merge,
-    };
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_preagg_filter_selected_rows(

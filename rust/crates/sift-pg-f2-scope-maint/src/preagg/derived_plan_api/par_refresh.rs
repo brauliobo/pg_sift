@@ -4,13 +4,13 @@ use super::super::derived_ledger_api::{
     derived_finish_source, derived_retain_superseded, sift_derived_append_carried, sift_derived_record,
 };
 use super::{
-    CDerivedDirtyPlan, CPlanSpecMeta, CRefreshTelemetry, MemoryContextDelete, SIFT_AM_PREAGG, SIFT_DDEFER_BUDGET,
-    SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DPART_DEFERRED_PENDING, SIFT_DPART_LINEAGE,
-    SIFT_DPART_REBUILD, SIFT_DPART_UNSETTLED_CARRY, SIFT_DSCAN_ABORT, SIFT_DSCAN_KEEP, SIFT_DSCAN_SPLIT_ADD,
-    SIFT_DSCAN_SPLIT_DIRTY, SIFT_DSCAN_WHOLE, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, derived_part_needs_repack,
-    sift_bsort_next_raw, sift_derived_dirty_plan_build, sift_derived_guard_in_parallel, sift_derived_ops,
-    sift_derived_parallel_build, sift_derived_refresh_max_workers, sift_host_derived_base_rel,
-    sift_host_derived_launch_dirty_ranges, sift_host_derived_ops_kind, sift_host_derived_ops_merge_or_build,
+    BuildEnv, CDerivedDirtyPlan, CPlanSpecMeta, CRefreshTelemetry, MemoryContextDelete, SIFT_AM_PREAGG,
+    SIFT_DDEFER_BUDGET, SIFT_DDEFER_LOCK_WAITER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DPART_DEFERRED_PENDING,
+    SIFT_DPART_LINEAGE, SIFT_DPART_REBUILD, SIFT_DPART_UNSETTLED_CARRY, SIFT_DSCAN_ABORT, SIFT_DSCAN_KEEP,
+    SIFT_DSCAN_SPLIT_ADD, SIFT_DSCAN_SPLIT_DIRTY, SIFT_DSCAN_WHOLE, SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART,
+    derived_part_needs_repack, sift_bsort_next_raw, sift_derived_dirty_plan_build, sift_derived_guard_in_parallel,
+    sift_derived_ops, sift_derived_parallel_build, sift_derived_refresh_dirty_ranges, sift_derived_refresh_max_workers,
+    sift_host_derived_base_rel, sift_host_derived_ops_kind, sift_host_derived_ops_merge_or_build,
     sift_host_derived_preagg_spec_meta, sift_host_derived_repalloc_sources, sift_maint_stage,
     sift_maint_step_lock_waiter, sift_spool_close,
 };
@@ -27,18 +27,17 @@ use crate::preagg::derived::abi::{
 };
 use crate::preagg::derived::budget::sift_derived_progress_carried;
 use crate::preagg::derived::dirty::{sift_derived_range_has_dirty, sift_derived_split_bisect};
-use crate::preagg::derived::par::{
-    sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part, sift_derived_par_splits_ranges,
-};
+use crate::preagg::derived::par::{sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part};
 use crate::preagg::derived::sched_tail::sift_derived_clamp_telemetry;
 use crate::shared::{CDerivedListBuildView, CPreaggSplitOut};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
+use core::{ptr, slice};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 use sift_f2_derived::parallel::{
     PartDisp, SiftDerivedRefreshScan, parallel_resume_allowed, single_part_preagg_by_range_ok,
 };
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 pub(crate) unsafe fn derived_plan_from_sorted(
@@ -252,26 +251,23 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 ok = false;
             }
         }
+        let env = BuildEnv { heap, index, base: base.cast(), spec, build };
         let mut ran = false;
-        if ok && sift_derived_par_splits_ranges(&scan, split.ndirty, dplan.candidate_granules) {
+        if ok && scan.splits_ranges(split.ndirty, dplan.candidate_granules) {
             if by_granule {
                 sift_derived_split_bisect((&raw mut split).cast(), dplan.parts, max_workers + 1);
             }
             let nworkers = max_workers.min(split.ndirty - 1);
             if nworkers >= 1 {
                 sift_maint_stage(phase, 0, scan.total_dirty as u64);
-                ran = sift_host_derived_launch_dirty_ranges(
-                    heap,
-                    index,
-                    base,
-                    preagg,
+                ran = sift_derived_refresh_dirty_ranges(
+                    BuildEnv { spec: preagg, ..env },
                     &*previous,
-                    parts,
-                    n,
-                    &raw const split,
+                    opt_slice(parts, nu),
+                    opt_slice(split.dirty.cast(), split.ndirty.max(0) as usize),
+                    opt_slice(split.priors.cast(), split.npriors.max(0) as usize),
                     scan.has_patched,
                     nworkers,
-                    build.cast(),
                 );
             } else if split.ndirty == 1 {
                 let single_part = &sift_pg_base::guard::opt_slice(parts, nu)[(*split.dirty).part_idx as usize];
@@ -287,22 +283,12 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     single_part.part.ngranules,
                 ) {
                     sift_maint_stage(phase, 0, scan.total_dirty as u64);
-                    ran =
-                        sift_derived_parallel_build(heap, index, base, ptr::null(), single_part, 1, spec, build.cast());
+                    ran = sift_derived_parallel_build(env, ptr::null(), slice::from_ref(single_part));
                 }
             }
         } else if ok && !can_range_split && scan.ndirty_parts >= 2 {
             sift_maint_stage(phase, 0, scan.total_dirty as u64);
-            ran = sift_derived_parallel_build(
-                heap,
-                index,
-                base,
-                ptr::null(),
-                dirty_parts,
-                scan.ndirty_parts,
-                spec,
-                build.cast(),
-            );
+            ran = sift_derived_parallel_build(env, ptr::null(), opt_slice(dirty_parts, scan.ndirty_parts as usize));
         }
         if ran {
             let l = &(*build).ledger;

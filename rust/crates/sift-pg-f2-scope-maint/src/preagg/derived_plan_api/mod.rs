@@ -1,43 +1,15 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-pub(crate) use crate::f2::preagg::derived_maint_api::refresh::{sift_derived_ops, sift_derived_parallel_build};
-pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
+pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_bsort_next_raw;
+pub(crate) use crate::f2::preagg::derived_maint_api::refresh::sift_derived_ops;
+pub(crate) use crate::f2::preagg::pdl::derived_par::{
+    BuildEnv, sift_derived_parallel_build, sift_derived_refresh_dirty_ranges, sift_derived_refresh_max_workers,
+};
 pub(crate) use crate::f2::preagg::pdl::derived_run::{
     sift_derived_guard_in_parallel, sift_host_derived_index_has_lookup,
 };
+pub(crate) use crate::host::{sift_maint_step_active, sift_maint_step_lock_waiter};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::lookup::impact::SiftLookupPlanCtxInitArgs;
-#[inline]
-pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const u8,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    previous: &SiftDerivedLedger,
-    parts: *const SiftDerivedSourcePart,
-    n: c_int,
-    split: *const SiftPreaggSplitOut,
-    has_patched: bool,
-    nworkers: c_int,
-    build: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::derived_par::sift_host_derived_launch_dirty_ranges(
-            heap,
-            index,
-            base.cast(),
-            spec,
-            previous,
-            parts,
-            n,
-            split.cast(),
-            has_patched,
-            nworkers,
-            build.cast(),
-        )
-    }
-}
-pub(crate) use crate::f2::preagg::derived_ledger_api::dir::sift_bsort_next_raw;
-pub(crate) use crate::host::{sift_maint_step_active, sift_maint_step_lock_waiter};
 #[inline]
 pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as _, done, total)
@@ -52,7 +24,6 @@ pub(super) use crate::f2::preagg::derived_run::{
 };
 pub mod dv_bits;
 pub mod dv_diff;
-pub mod par_exec;
 pub mod par_refresh;
 pub mod sched_exec;
 use super::api::cd_stamp::sift_preagg_cd_source_current;
@@ -76,7 +47,6 @@ use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use crate::preagg::derived::io_read::sift_rs_derived_unsettled_carry_ok;
 use crate::preagg::derived::ledger::to_wire_epoch;
 use crate::preagg::lookup::route::SiftPlanBudget;
-use crate::shared::CPreaggSplitOut as SiftPreaggSplitOut;
 use crate::shared::{CDerivedListBuildView, CLookupPlanCtx};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;

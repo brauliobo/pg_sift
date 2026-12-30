@@ -1,46 +1,14 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
-pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
+pub(crate) use crate::f2::preagg::pdl::derived_par::{
+    BuildEnv, sift_derived_parallel_build, sift_derived_refresh_max_workers, sift_derived_schedule,
+};
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
     unsafe { (crate::f2::preagg::pdl::derived_am::sift_derived_ops(index)).cast() }
-}
-#[inline]
-pub(crate) unsafe fn sift_derived_schedule(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const u8,
-    info: *const sift_abi::PgIndexInfo,
-    build: *mut c_void,
-) -> bool {
-    unsafe { crate::f2::preagg::pdl::derived_par::sift_derived_schedule(heap, index, base.cast(), info, build.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn sift_derived_parallel_build(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    base: *const u8,
-    info: *const sift_abi::PgIndexInfo,
-    parts: *const SiftDerivedSourcePart,
-    n: c_int,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    build: *mut c_void,
-) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::derived_par::sift_derived_parallel_build(
-            heap,
-            index,
-            base.cast(),
-            info,
-            parts,
-            n,
-            spec,
-            build.cast(),
-        )
-    }
 }
 pub(crate) use crate::host::{
     sift_fsm_reclaim_maintenance, sift_maint_step_active, sift_maint_step_cap_yield, sift_maint_step_lock_waiter,
@@ -262,7 +230,8 @@ pub(super) unsafe fn build_parts_cb(
             if info.is_null() {
                 sift_maint_stage(phase, 0, n as u64);
             }
-            sift_derived_parallel_build(heap, index, base.cast(), info.cast(), parts, parallel_n, spec, build.cast())
+            let env = BuildEnv { heap, index, base: base.cast(), spec, build: build.cast() };
+            sift_derived_parallel_build(env, info.cast(), opt_slice(parts, parallel_n as usize))
         } {
             busy = sift_maint_step_lock_waiter();
             if busy {

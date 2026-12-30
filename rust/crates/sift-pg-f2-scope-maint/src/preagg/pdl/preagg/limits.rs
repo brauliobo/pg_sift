@@ -22,9 +22,9 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
                 }
                 Ok(ok)
             }
-            Err(_) => {
-                sift_pdl_pg_uncommitted_guard_rethrow(sg, 0)?;
-                Ok(false)
+            Err(error) => {
+                sift_pdl_pg_uncommitted_guard_finish(sg, 0)?;
+                Err(error)
             }
         }
     })

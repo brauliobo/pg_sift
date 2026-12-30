@@ -4,6 +4,7 @@
 
 pub use crate::cd_stamp::SIFT_GSTATE_HAS_DV;
 pub use crate::freshness::SIFT_DERIVED_BATCH_CD;
+use crate::ops_abi_types::PreaggRange;
 use core::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
@@ -364,13 +365,6 @@ pub const fn compute_write_cube_plan(
     WriteCubePlan { batch_dv, out_ngranules, extra_flags, base_dict_ref, need_dict_sec, need_dv_sec }
 }
 
-/// Summary of one range passed to `sift_preagg_write_ranges`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RangeMeta {
-    pub flags: u32,
-    pub len: u64,
-}
-
 /// Plan computed for `sift_preagg_write_ranges` (`build_write_ranges.c`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct WriteRangesPlan {
@@ -382,7 +376,12 @@ pub struct WriteRangesPlan {
 }
 
 /// Computes the aggregate merge/write decision for `sift_preagg_write_ranges`.
-pub fn plan_write_ranges(granularity: u8, link_mode: u8, part_ngranules: u32, ranges: &[RangeMeta]) -> WriteRangesPlan {
+pub fn plan_write_ranges(
+    granularity: u8,
+    link_mode: u8,
+    part_ngranules: u32,
+    ranges: &[PreaggRange],
+) -> WriteRangesPlan {
     let by_granule = granularity == SIFT_PREAGG_GRANULE;
     let gran_links = link_mode == SIFT_DERIVED_GRANULE_LINKS;
     let mut whole_flags = 0u32;

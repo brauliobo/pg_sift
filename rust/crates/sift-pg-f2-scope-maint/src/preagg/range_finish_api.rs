@@ -1,4 +1,5 @@
 use super::api::CPreaggMergePart;
+use super::api::abi::{CDerivedBase, CPreaggDvState};
 use super::api::build_idx::sift_preagg_write_payload;
 use super::api::cd_stamp::sift_preagg_rollup_partials;
 use super::api::contrib_tree::{
@@ -9,11 +10,11 @@ use super::api::delta_merge::{
 };
 use super::api::engine_v2::sift_preagg_part_open;
 use super::api::merge_idx::sift_preagg_global_merge;
+use super::derived_ledger_api::CDerivedOutput;
 use super::derived_ledger_api::{
     sift_derived_append, sift_derived_append_carried, sift_derived_get, sift_derived_lower, sift_derived_record,
 };
 use super::f2c_phase_visit;
-use super::ops::{SiftPreaggRangeC, SiftWriteRangesPlanC, sift_rs_preagg_plan_write_ranges};
 use super::overlay::{
     sift_preagg_global_incremental, sift_preagg_global_merge_inputs, sift_preagg_global_partial_carries,
     sift_preagg_global_step, sift_preagg_global_tally_add,
@@ -33,8 +34,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_preagg::global_finish::SiftGlobalTally;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_f2_preagg::merge_plan::plan_write_ranges;
+use sift_f2_preagg::ops_abi_types::PreaggRange;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
 use crate::f2::consts::{
@@ -50,38 +51,6 @@ const SIFT_GLOBAL_REUSE: c_int = 1;
 const SIFT_GLOBAL_SUBTRACT_MEMBERS: c_int = 2;
 const SIFT_GLOBAL_SUBTRACT_ROWS: c_int = 3;
 const FIRST_LOW_INVALID_HEAP_ATTR: c_int = -7;
-type RangeReadFn = unsafe extern "C" fn(*const c_void, c_int) -> *const c_void;
-#[repr(C)]
-struct RangeInputs {
-    index: *mut sift_abi::HostRel,
-    ranges: *const SiftPreaggRangeC,
-    read: RangeReadFn,
-    arg: *const c_void,
-    ncols: c_int,
-}
-/// C-ABI mirror of `SiftDerivedBase` (`src/col/f2/derived/derived.h`, 32 bytes).
-#[repr(C)]
-pub(crate) struct SiftDerivedBaseC {
-    rel: *mut sift_abi::HostRel,
-    store: *mut c_void,
-    leaf: *mut i16,
-    required: *mut sift_abi::PgBitmapset,
-}
-/// C-ABI mirror of `SiftDerivedOutput` (`src/col/f2/preagg/ffi.h`, prefix).
-#[repr(C)]
-struct SiftDerivedOutputPrefix {
-    records: *mut c_void,
-    sort: *mut c_void,
-    pending: *mut c_void,
-}
-/// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/journal.h`).
-#[repr(C)]
-struct SiftPreaggDvStateC {
-    base_rel: *mut sift_abi::HostRel,
-    ndeltas: c_int,
-    cap: c_int,
-    deltas: *mut c_void,
-}
 #[derive(Default)]
 struct PreaggSpecInfo {
     granularity: c_int,
@@ -117,36 +86,30 @@ unsafe extern "C" {
     fn bms_add_range(a: *mut sift_abi::PgBitmapset, lower: c_int, upper: c_int) -> *mut sift_abi::PgBitmapset;
 }
 use crate::f2::preagg::common::bms_add_member;
-#[inline]
-unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut sift_abi::HostBuildGuard,
-    part: *const SiftPartDesc,
-    part_id: u32,
-) {
-    unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), part_id) }
-}
-use crate::f2::preagg::common::sift_manifest_new_gen;
+use crate::f2::preagg::common::{sift_manifest_new_gen, sift_uncommitted_guard_track_part};
 use sift_pg_core::sys::runtime::spool::{sift_spool_len, sift_spool_rewind, sift_spool_seek, sift_spool_spilled};
-unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMergePart {
+/// Opens the section `data` of `range` as a merge input.
+unsafe fn open_range(
+    index: *mut sift_abi::HostRel,
+    ncols: c_int,
+    range: &PreaggRange,
+    data: *const u8,
+) -> CPreaggMergePart {
     unsafe {
-        let inputs = &*arg.cast::<RangeInputs>();
-        let range = &*inputs.ranges.add(at as usize);
-        let part = host_alloc_array::<CSiftPart>(1, true);
         let secdir = host_alloc_array::<CSecDirEntry>(1, true);
-        let part_ref = &mut *part;
-        part_ref.hdr.ncols = inputs.ncols as u16;
-        part_ref.hdr.ngranules = range.ngranules;
-        part_ref.hdr.nsec = 1;
-        let secdir_ref = &mut *secdir;
-        secdir_ref.tag = SEC_PREAGG;
-        secdir_ref.flags = SIFT_SEC_FLAG_INLINE;
-        secdir_ref.len = range.len;
-        part_ref.secdir = secdir;
-        part_ref.inline_payload = (inputs.read)(inputs.arg, at).cast_mut().cast::<c_char>();
-        part_ref.inline_len = range.len as u32;
+        (*secdir).tag = SEC_PREAGG;
+        (*secdir).flags = SIFT_SEC_FLAG_INLINE;
+        (*secdir).len = range.len;
+        let part = host_alloc_array::<CSiftPart>(1, true);
+        (*part).hdr.ncols = ncols as u16;
+        (*part).hdr.ngranules = range.ngranules;
+        (*part).hdr.nsec = 1;
+        (*part).secdir = secdir;
+        (*part).inline_payload = data.cast_mut().cast::<c_char>();
+        (*part).inline_len = range.len as u32;
         CPreaggMergePart {
-            rel: inputs.index,
-            part: sift_preagg_part_open(inputs.index, part),
+            rel: index,
+            part: sift_preagg_part_open(index, part),
             cube: 0,
             first_gran: 0,
             ngrans: 0,
@@ -156,37 +119,40 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMerg
         }
     }
 }
-pub(crate) unsafe fn sift_preagg_merge_ranges(
+unsafe fn merge_ranges(
     index: *mut sift_abi::HostRel,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    ranges: *const SiftPreaggRangeC,
-    n: c_int,
-    read: RangeReadFn,
-    arg: *const c_void,
+    info: &PreaggSpecInfo,
+    ranges: &[PreaggRange],
+    read: &mut dyn FnMut(usize) -> *const u8,
     len: &mut u64,
-) -> *mut c_void {
+) -> *const u8 {
+    let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
+        || ranges.first().is_some_and(|r| r.flags & SIFT_DERIVED_PART_PARTIALS != 0);
+    let (granules, granularity) = if by_granule {
+        let granules = ranges.iter().map(|r| u64::from(r.ngranules)).sum();
+        (granules, SIFT_PREAGG_GRANULE as i32)
+    } else {
+        (1, info.granularity)
+    };
     unsafe {
-        let info = read_spec_info(spec.cast());
-        let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32
-            || (n > 0 && ((*ranges).flags & SIFT_DERIVED_PART_PARTIALS) != 0);
-        let inputs = RangeInputs { index, ranges, read, arg, ncols: info.ncols };
-        let mut ng = if by_granule { 0u64 } else { 1u64 };
-        let mut flags = 0u32;
-        for r in opt_slice(ranges, n.max(0) as usize) {
-            flags |= r.format_flags;
-            if by_granule {
-                ng += u64::from(r.ngranules);
-            }
-        }
-        let out_gran = if by_granule { SIFT_PREAGG_GRANULE as i32 } else { info.granularity };
-        sift_preagg_merge_inputs(read_range_cb, (&raw const inputs).cast(), n, ng, flags, out_gran, ptr::null(), len)
+        sift_preagg_merge_inputs(
+            &mut |at| open_range(index, info.ncols, &ranges[at], read(at)),
+            ranges.len() as c_int,
+            granules,
+            ranges.iter().fold(0, |flags, r| flags | r.format_flags),
+            granularity,
+            ptr::null(),
+            len,
+        )
+        .cast_const()
+        .cast()
     }
 }
 unsafe fn write_one_range(
     index: *mut sift_abi::HostRel,
     part: &SiftPartDesc,
     info: &PreaggSpecInfo,
-    range: SiftPreaggRangeC,
+    range: PreaggRange,
     data: *const u8,
     partials: CSecInput,
     build: *mut SiftDerivedBuildPrefix,
@@ -228,48 +194,38 @@ unsafe fn write_one_range(
         sift_derived_append(build.cast(), &record);
     }
 }
+/// Writes the summary of `source` from its staged `ranges`, whose bytes `read` returns.
 pub(crate) unsafe fn sift_preagg_write_ranges(
     index: *mut sift_abi::HostRel,
-    source: *const SiftDerivedSourcePart,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    ranges: *const SiftPreaggRangeC,
-    n: c_int,
-    read: RangeReadFn,
-    arg: *const c_void,
+    source: &SiftDerivedSourcePart,
+    spec: *const CPreaggIndexSpec,
+    ranges: &[PreaggRange],
+    read: &mut dyn FnMut(usize) -> *const u8,
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        let (info, part, link_mode, first_gran_rows) =
-            (read_spec_info(spec.cast()), &(*source).part, (*build).ledger.header.link_mode, (*ranges).granule_rows);
-        let by_granule = info.granularity == SIFT_PREAGG_GRANULE as i32;
-        let mut wp = SiftWriteRangesPlanC::default();
-        pg_global::result(|| {
-            sift_rs_preagg_plan_write_ranges(
-                info.granularity as u8,
-                link_mode,
-                part.ngranules,
-                opt_slice(ranges, n.max(0) as usize),
-                &mut wp,
-            )
-        });
-        let mut whole = SiftPreaggRangeC {
-            granule_rows: first_gran_rows,
+        let info = read_spec_info(spec);
+        let part = &source.part;
+        let link_mode = (*build).ledger.header.link_mode;
+        let plan = plan_write_ranges(info.granularity as u8, link_mode, part.ngranules, ranges);
+        let mut whole = PreaggRange {
+            granule_rows: ranges[0].granule_rows,
             rows: part.nrows,
-            ngranules: wp.whole_ngranules,
-            flags: wp.whole_flags,
-            ..SiftPreaggRangeC::default()
+            ngranules: plan.whole_ngranules,
+            flags: plan.whole_flags,
+            ..PreaggRange::default()
         };
-        let mut partials: CSecInput = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut data: *const c_void = ptr::null();
-        if wp.should_merge {
-            data = sift_preagg_merge_ranges(index, spec, ranges, n, read, arg, &mut whole.len);
-            if wp.part_partials && !data.is_null() {
+        let mut partials = CSecInput::default();
+        let mut data: *const u8 = ptr::null();
+        if plan.should_merge {
+            data = merge_ranges(index, &info, ranges, read, &mut whole.len);
+            if plan.part_partials && !data.is_null() {
                 partials.tag = SEC_PREAGG_ROLLUP;
-                partials.data = data.cast();
+                partials.data = data;
                 partials.len = whole.len;
                 data = sift_preagg_rollup_partials(
                     index,
-                    spec.cast(),
+                    spec,
                     ptr::null(),
                     part.ngranules,
                     part.nrows,
@@ -277,36 +233,33 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                     part.level,
                     partials,
                     &mut whole.len,
-                );
+                )
+                .cast_const()
+                .cast();
                 if data.is_null() {
-                    partials = sift_pg_base::zero::FromZeros::new_zeroed();
+                    partials = CSecInput::default();
                     whole.flags &= !SIFT_DERIVED_PART_PARTIALS;
                 }
             }
         }
-        if !data.is_null() || !by_granule {
-            write_one_range(index, part, &info, whole, data.cast(), partials, build);
-        } else {
-            let ranges_s = sift_pg_base::guard::opt_slice(ranges, (n.max(0)) as usize);
-            for i in 0..n.max(0) {
-                let r = ranges_s[i as usize];
-                if r.len != 0 {
-                    let empty: CSecInput = sift_pg_base::zero::FromZeros::new_zeroed();
-                    write_one_range(index, part, &info, r, read(arg, i).cast(), empty, build);
-                }
-            }
+        if !data.is_null() || info.granularity != SIFT_PREAGG_GRANULE as i32 {
+            write_one_range(index, part, &info, whole, data, partials, build);
+            return;
+        }
+        for (at, range) in ranges.iter().enumerate().filter(|(_, r)| r.len != 0) {
+            write_one_range(index, part, &info, *range, read(at), CSecInput::default(), build);
         }
     }
 }
 pub(crate) unsafe fn sift_preagg_spec_mark_inputs(
     spec: *mut sift_abi::handles::SiftAggSpec,
-    base: *const SiftDerivedBaseC,
+    base: *const CDerivedBase,
 ) {
     f2c_phase_visit(F2C_PV_MARK_INPUTS);
     unsafe {
         let info = read_spec_info(spec.cast());
         let plan = &*info.plan;
-        let b = &*base.cast::<SiftDerivedBaseC>();
+        let b = &*base;
         let store = &*b.store.cast::<super::api::abi::CF2Store>();
         let mut leaves = *info.input_leaves_ptr;
         for k in 0..plan.ncubes.max(0) as usize {
@@ -360,7 +313,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         if info.granularity != SIFT_PREAGG_GLOBAL || (*current).n == 0 {
             return;
         }
-        let st = (*build).am_state.cast::<SiftPreaggDvStateC>();
+        let st = (*build).am_state.cast::<CPreaggDvState>();
         let ndeltas = if st.is_null() { 0 } else { (*st).ndeltas };
         let mut item = SiftDerivedRecord::default();
         if (*build).partial_step {
@@ -371,7 +324,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
                 build_ref.repacked_global_delta,
                 ndeltas,
             );
-            let out_p = (*current).output.cast::<SiftDerivedOutputPrefix>();
+            let out_p = (*current).output.cast::<CDerivedOutput>();
             let sp = if out_p.is_null() { ptr::null_mut() } else { (*out_p).records };
             let mut appended = false;
             if previous.is_null() || (*previous).n == 0 {
@@ -530,7 +483,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         if record.link.derived_gen != 0 {
             sift_derived_append(build.cast(), &record);
         }
-        let out_p = (*current).output.cast::<SiftDerivedOutputPrefix>();
+        let out_p = (*current).output.cast::<CDerivedOutput>();
         if !out_p.is_null() {
             sift_spool_rewind((*out_p).records.cast());
         }

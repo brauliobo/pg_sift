@@ -35,9 +35,8 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_alloc_build, sift_host_derived_bind_cleanup, sift_host_derived_bind_open,
     sift_host_derived_build_guard_abort_quiet, sift_host_derived_build_guard_catch_finish,
-    sift_host_derived_build_guard_disarm, sift_host_derived_build_guard_init, sift_host_derived_build_guard_ptr,
-    sift_host_derived_identity, sift_host_derived_ops_call_build, sift_host_derived_ops_has_build,
-    sift_host_derived_ops_refresh_needed,
+    sift_host_derived_build_guard_disarm, sift_host_derived_build_guard_init, sift_host_derived_identity,
+    sift_host_derived_ops_call_build, sift_host_derived_ops_has_build, sift_host_derived_ops_refresh_needed,
 };
 pub(crate) use crate::f2::preagg::pdl::derived_am::{sift_derived_async_build, sift_derived_refresh_mode};
 pub(crate) use crate::f2::preagg::pdl::derived_bind::sift_derived_base_quarantined;
@@ -51,6 +50,7 @@ pub(crate) use crate::f2::scope::store::bridge_rt::{
 };
 use crate::host::sift_horizon_read_unguard;
 pub(crate) use crate::host::{sift_fsm_meta_pool_drain, sift_vacuum_snapshot_blocked};
+use crate::preagg::api::abi::derived_build_guard_ptr;
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedResumeCursor};
 use crate::preagg::derived::budget::sift_derived_step_cap;
 use crate::preagg::derived::demand::sift_derived_same_base;
@@ -130,7 +130,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
             !c.info.is_null(),
             build.ledger.header.link_mode,
             c.previous,
-        ) && sift_derived_schedule(c.heap, c.index, c.base, c.info, c.build.cast())
+        ) && sift_derived_schedule(c.heap, c.index, c.base.cast(), c.info, c.build.cast())
         {
             if !c.step.is_null() {
                 *c.step = if build.ledger.header.derived_state == SIFT_DERIVED_BUILDING {
@@ -226,7 +226,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
                 validated.diag_flags &= !SIFT_DERIVED_DIAG_HAS_DIRTY;
                 validated.diag_dirty_granules = 0;
                 validated.output = (&raw mut output).cast();
-                let guard = sift_host_derived_build_guard_ptr(c.build.cast());
+                let guard = derived_build_guard_ptr(c.build);
                 sift_derived_ledger_write(c.index, &validated, c.previous, guard);
                 c.changed = true;
             } else {
@@ -401,7 +401,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
             if records_same && prev.keyed && !prev.input.is_null() {
                 build.ledger.input = prev.input;
             }
-            let guard = sift_host_derived_build_guard_ptr(c.build.cast());
+            let guard = derived_build_guard_ptr(c.build);
             sift_derived_ledger_write(c.index, &build.ledger, c.previous, guard);
             if has_superseded {
                 sift_host_derived_scope_post_publish(c.index, &superseded, c.build);

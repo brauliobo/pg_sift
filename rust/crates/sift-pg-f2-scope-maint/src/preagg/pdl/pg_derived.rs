@@ -112,7 +112,6 @@ pg_try_fn!(sift_pdl_pg_memory_context_register_reset_callback(p0: *mut sift_abi:
 pg_try_fn!(sift_pdl_pg_list_append_unique_oid(p0: *mut PgList, u0: u64) -> *mut PgList => pge::list_append_unique_oid(p0.cast(), u0 as u32).cast());
 pg_try_fn!(sift_pdl_pg_uncommitted_guard_init(p0: *mut c_void, p1: *mut HostRel) -> () => crate::host::sift_uncommitted_guard_init(p0.cast(), p1));
 pg_try_fn!(sift_pdl_pg_uncommitted_guard_disarm(p0: *mut c_void) -> () => crate::host::sift_uncommitted_guard_disarm(p0.cast()));
-leaf!(sift_pdl_pg_uncommitted_guard_rethrow(p0: *mut c_void, u0: u64) -> ());
 pg_try_fn!(sift_pdl_pg_uncommitted_guard_finish(p0: *mut c_void, u0: u64) -> () => crate::host::sift_uncommitted_guard_finish(p0.cast(), u0 != 0));
 #[cfg(feature = "testing")]
 leaf!(sift_pdl_pg_palloc_object(p0: *mut c_void, p1: *mut c_void) -> ());

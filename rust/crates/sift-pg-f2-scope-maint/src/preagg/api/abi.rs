@@ -57,27 +57,6 @@ pub struct CPreaggPartInput {
 }
 sift_pg_base::from_zeros!(CPreaggPartInput);
 const _: () = assert!(size_of::<CPreaggPartInput>() == 56);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPreaggRange {
-    pub first: u32,
-    pub ngranules: u32,
-    pub granule_rows: u32,
-    pub flags: u32,
-    pub format_flags: u32,
-    pub _pad0: u32,
-    pub rows: u64,
-    pub len: u64,
-    pub buffer_offset: u64,
-}
-const _: () = assert!(size_of::<CPreaggRange>() == 48);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPreaggRangeSink {
-    pub stage: Option<unsafe extern "C" fn(*mut c_void, *const c_void, CPreaggRange) -> bool>,
-    pub arg: *mut c_void,
-}
-const _: () = assert!(size_of::<CPreaggRangeSink>() == 16);
 /// C-ABI mirror of `SiftPreaggDvState` (`src/col/f2/journal.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -571,5 +550,3 @@ pub(crate) unsafe fn apply_lookup_cert(
         }
     }
 }
-
-sift_pg_base::from_zeros!(CPreaggRange);

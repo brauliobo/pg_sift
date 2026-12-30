@@ -16,10 +16,9 @@ use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::abi::{
-    CDerivedBase, CDv, CPart, CPreaggIndexSpec, CPreaggPartInput, CPreaggRange, CPreaggRangeSink, DerivedRepackSet,
-    apply_lookup_cert, part_repack_payloads, preagg_batch_target, record_payload_base_granule, record_payload_range,
-    record_payload_slot, record_range_contains, record_range_end, record_range_slot, record_same_payload,
-    repack_contains,
+    CDerivedBase, CDv, CPart, CPreaggIndexSpec, CPreaggPartInput, DerivedRepackSet, apply_lookup_cert,
+    part_repack_payloads, preagg_batch_target, record_payload_base_granule, record_payload_range, record_payload_slot,
+    record_range_contains, record_range_end, record_range_slot, record_same_payload, repack_contains,
 };
 use super::build_idx::{emit_carried_slice, range_clean_in_plan, write_cube};
 use super::build_read::{

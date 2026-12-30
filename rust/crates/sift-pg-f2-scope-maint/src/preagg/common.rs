@@ -107,14 +107,16 @@ unsafe extern "C" {
         a2: *mut core::ffi::c_int,
     ) -> *mut core::ffi::c_void;
 }
+/// Makes `guard` release the blocks of `part` when its build does not commit.
 pub unsafe fn sift_uncommitted_guard_track_part(
-    a0: *mut sift_abi::HostBuildGuard,
-    a1: *const core::ffi::c_void,
-    a2: u32,
+    guard: *mut sift_abi::HostBuildGuard,
+    part: &crate::shared::SiftPartDesc,
+    part_id: u32,
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
-            crate::host::sift_rs_uncommitted_guard_track_part(a0.cast(), a1.cast(), a2, eb)
+            let part = (&raw const *part).cast();
+            crate::host::sift_rs_uncommitted_guard_track_part(guard.cast(), part, part_id, eb)
         });
     }
 }

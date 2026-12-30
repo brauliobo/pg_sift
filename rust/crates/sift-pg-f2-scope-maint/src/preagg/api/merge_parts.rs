@@ -17,7 +17,7 @@ use super::delta_merge::{
     sift_part_write, sift_preagg_contrib_patch_parts, sift_preagg_dist_read_try, sift_preagg_pfree_cb, sift_stat_add,
 };
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
-use super::{CPreaggMergePart, CPreaggMergeRead, CPreaggSectionOpener};
+use super::{CPreaggMergePart, CPreaggSectionOpener};
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::host::{host_alloc_bytes, sift_part_section};
@@ -149,8 +149,7 @@ unsafe extern "C" fn merge_guard_cb(arg: *mut c_void) {
     }
 }
 pub(crate) unsafe fn sift_preagg_merge_inputs(
-    read: CPreaggMergeRead,
-    arg: *const c_void,
+    read: &mut dyn FnMut(usize) -> CPreaggMergePart,
     n: c_int,
     ng: u64,
     flags: u32,
@@ -195,7 +194,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
                 }
                 for p in 0..n {
                     let _input_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(input_cx.cast());
-                    let inp = read(arg, p);
+                    let inp = read(p as usize);
                     let Some(src) = inp.part.as_ref() else {
                         break 'done;
                     };
@@ -337,9 +336,6 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         result
     }
 }
-unsafe extern "C" fn read_part_cb(arg: *const c_void, at: c_int) -> CPreaggMergePart {
-    unsafe { *arg.cast::<CPreaggMergePart>().add(at as usize) }
-}
 pub unsafe extern "C" fn sift_preagg_merge_parts(
     parts: *const CPreaggMergePart,
     n: c_int,
@@ -365,7 +361,7 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
                 ng += u64::from(if mp.ngrans > 0 { mp.ngrans } else { src.hdr.ngranules });
             }
         }
-        sift_preagg_merge_inputs(read_part_cb, parts.cast(), n, ng, flags, granularity, dicts, len)
+        sift_preagg_merge_inputs(&mut |at| parts_s[at], n, ng, flags, granularity, dicts, len)
     }
 }
 pub(crate) unsafe fn sift_preagg_global_subtract_ledger(

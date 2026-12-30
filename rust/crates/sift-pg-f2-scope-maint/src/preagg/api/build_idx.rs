@@ -1,4 +1,5 @@
 pub(crate) use crate::f2::preagg::common::sift_part_write;
+use crate::f2::preagg::pdl::derived_par::RangeStage;
 use crate::f2::preagg::pdl::preagg::{sift_host_preagg_serialize_dv, sift_host_preagg_serialize_packed_dv};
 use crate::host::sift_granule_state_ensure_compat;
 use sift_abi::handles::SiftDerivedBase;
@@ -36,8 +37,7 @@ use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::abi::{
-    CDerivedBase, CPreaggIndexSpec, CPreaggPartInput, CPreaggRangeSink, derived_build_guard_armed,
-    derived_build_guard_ptr,
+    CDerivedBase, CPreaggIndexSpec, CPreaggPartInput, derived_build_guard_armed, derived_build_guard_ptr,
 };
 use super::build_cd::{sift_preagg_try_fold_cd_delta, sift_preagg_try_fold_dv_delta};
 use super::build_cube::sift_preagg_build_cube_exec;
@@ -47,7 +47,7 @@ use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
 use crate::f2::preagg::common::{
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
     SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
-    SIFT_LDEP_HDR_HAS_RDEP, SIFT_PREAGG_GRANULE, sift_manifest_new_gen,
+    SIFT_LDEP_HDR_HAS_RDEP, SIFT_PREAGG_GRANULE, sift_manifest_new_gen, sift_uncommitted_guard_track_part,
 };
 use crate::f2::preagg::lookup::orch::sift_lookup_deps_note_written;
 use crate::host::sift_deps_writer_has_rdep;
@@ -61,14 +61,6 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_preagg::merge_plan::{ComputeWriteCubePlanArgs, compute_carried_slice_flags, compute_write_cube_plan};
-#[inline]
-pub unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut sift_abi::HostBuildGuard,
-    part: *const SiftPartDesc,
-    pid: u32,
-) {
-    unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), pid) }
-}
 pub unsafe fn sift_preagg_write_payload(
     index: *mut sift_abi::HostRel,
     part_in: &mut CPartIn,
@@ -418,7 +410,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
             first,
             part.ngranules,
             build,
-            ptr::null(),
+            None,
         );
     }
 }
@@ -439,7 +431,7 @@ pub(crate) unsafe fn sift_preagg_build_range(
     first: u32,
     end: u32,
     build: *mut SiftDerivedBuildPrefix,
-    sink: *const CPreaggRangeSink,
+    stage: Option<&RangeStage<'_>>,
 ) {
     unsafe {
         let source = &*source;
@@ -447,6 +439,6 @@ pub(crate) unsafe fn sift_preagg_build_range(
         let has_dv = part.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
         let record = init_source_record(part, has_dv, unsettled);
-        sift_preagg_build_cube_exec(heap, index, base, part, source.part_id, spec, record, first, end, build, sink);
+        sift_preagg_build_cube_exec(heap, index, base, part, source.part_id, spec, record, first, end, build, stage);
     }
 }

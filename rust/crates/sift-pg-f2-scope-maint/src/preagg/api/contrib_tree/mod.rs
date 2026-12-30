@@ -89,16 +89,9 @@ unsafe extern "C" {
     static mut sift_merge_width: u64;
     fn sift_uncommitted_guard_rethrow(guard: *mut SiftUncommittedGuard, armed: bool) -> !;
 }
-use crate::f2::preagg::common::{MemoryContextDelete, sift_manifest_new_gen};
-#[inline]
-pub unsafe fn sift_uncommitted_guard_track_part(
-    guard: *mut sift_abi::HostBuildGuard,
-    part: *const crate::shared::SiftPartDesc,
-    pid: u32,
-) {
-    unsafe { crate::f2::preagg::common::sift_uncommitted_guard_track_part(guard, part.cast(), pid) }
-}
 use crate::f2::preagg::common::bms_is_member;
+use crate::f2::preagg::common::sift_uncommitted_guard_track_part;
+use crate::f2::preagg::common::{MemoryContextDelete, sift_manifest_new_gen};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::{sift_spool_budget, sift_spool_close, sift_spool_rewind, sift_spool_write};
 #[inline]

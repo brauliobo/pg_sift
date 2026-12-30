@@ -16,7 +16,7 @@ use crate::f2::preagg::derived_ledger_api::retain::{derived_epoch_add, derived_e
 use crate::f2::preagg::derived_ledger_api::{CDerivedOutput, record_granule_span, sift_derived_append};
 use crate::f2::preagg::derived_run::sift_host_derived_progress_part_done;
 use crate::f2::preagg::pdl::derived_par::{
-    sift_bsort_begin_raw_ord, sift_host_sched_barrier_finish, sift_host_sched_barrier_lead, sift_host_sched_build_gate,
+    sift_host_sched_barrier_finish, sift_host_sched_barrier_lead, sift_host_sched_build_gate,
     sift_host_sched_claim_spool_create, sift_host_sched_claim_spool_delete, sift_host_sched_claim_spool_open,
     sift_host_sched_phase_visit,
 };
@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
                     claim.first,
                     claim.end,
                     b,
-                    ptr::null(),
+                    None,
                 );
             }
             let build = &*b;
@@ -474,7 +474,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: *co
         let head = window_head(w);
         opt_slice_mut(head, n).fill(-1);
         if use_sort {
-            output.sort = sift_bsort_begin_raw_ord(
+            output.sort = sift_bsort_begin_raw(
                 sift_f2c_current_mem_ctx().cast(),
                 SIFT_MEM_MIN_SORT_BYTES,
                 -1,

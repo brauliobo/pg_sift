@@ -61,8 +61,9 @@ unsafe extern "C" {
     static sift_test_fail_relink_rewrite: c_int;
 }
 use crate::f2::preagg::api::build_cd::sift_part_granule_dir;
-use crate::f2::preagg::api::build_idx::sift_uncommitted_guard_track_part;
-use crate::f2::preagg::common::{MemoryContextReset, bms_is_member, sift_f2c_phase_visit, sift_manifest_new_gen};
+use crate::f2::preagg::common::{
+    MemoryContextReset, bms_is_member, sift_f2c_phase_visit, sift_manifest_new_gen, sift_uncommitted_guard_track_part,
+};
 use sift_f2_preagg::merge_runs_exec::{DerivedRecMeta, MergeRunHost};
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_try_call;
