@@ -21,7 +21,7 @@ pub use cursor::{
 pub use doccache::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
 pub use stream::{sift_rs_r3_seg_readers, sift_rs_r3_seg_stream};
 pub(super) const DOCSET_MAX_RESERVE: usize = 16 << 20;
-pub(super) const STREAM_POSTINGS: u32 = (SIFT_SB_PAGES * 291) as u32;
+pub(super) const STREAM_POSTINGS: u32 = crate::consts::SIFT_GRP_MAXTIDS as u32;
 pub(super) const STREAM_POS_KEEP: usize = 128 * 1024;
 pub(super) const STREAM_SLICE_PAGES: usize = 32;
 pub(super) const STREAM_SLICES: usize = SIFT_SB_PAGES / STREAM_SLICE_PAGES;
