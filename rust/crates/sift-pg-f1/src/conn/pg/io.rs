@@ -453,7 +453,7 @@ pub(crate) unsafe fn conn_relation_oid_impl(
     } else {
         false
     };
-    let mut rrv = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: if !schema.is_null() { schema.cast_mut().cast() } else { home }, p1: name.cast_mut(), i32s_2: lock, b0: missing_ok || try_anc);
+    let mut rrv = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 0, p0: if !schema.is_null() { schema.cast::<core::ffi::c_void>().cast_mut() } else { home }, p1: name.cast_mut(), i32s_2: lock, b0: missing_ok || try_anc);
     let rv_res = unsafe { rrv.try_call() };
     let mut relid = match rv_res {
         Ok(()) => rrv.u32s_0,

@@ -418,13 +418,12 @@ pub(crate) unsafe fn sift_rs_srcsel_ords(
     a: *const SiftSrcSelC,
     rows: *const u32,
     n: c_int,
-    out: &mut *mut u32,
-) -> Result<(), SiftError> {
+) -> Result<*mut u32, SiftError> {
     unsafe {
         let a_ref = &*a;
         let count = n.max(0) as usize;
         let alloc_n = count.max(1) + SIFT_COL_IDXPAD;
-        let ords = pg_alloc(ptr::null_mut(), alloc_n * size_of::<u32>(), 8, false)?.cast::<u32>();
+        let ords = sift_pg_base::pg::mem::alloc_typed::<u32>(alloc_n, false)?;
         let (rows, slots) = (
             opt_slice(rows, count),
             opt_slice_mut(ords.cast::<MaybeUninit<u32>>(), count + SIFT_COL_IDXPAD),
@@ -432,14 +431,13 @@ pub(crate) unsafe fn sift_rs_srcsel_ords(
         let (values, pad) = slots.split_at_mut(count);
         for (slot, &row) in values.iter_mut().zip(rows) {
             slot.write(if a_ref.compact {
-                *a_ref.idx.add(row as usize)
+                a_ref.idx.add(row as usize).read()
             } else {
                 row
             });
         }
         pad.fill(MaybeUninit::new(0));
-        *out = ords;
-        Ok(())
+        Ok(ords)
     }
 }
 pub(crate) unsafe fn srcsel_read_lane_impl(

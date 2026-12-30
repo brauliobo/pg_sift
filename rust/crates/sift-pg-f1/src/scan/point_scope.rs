@@ -23,7 +23,7 @@ use sift_abi::col::{
     SIFT_COLT_UUID,
 };
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_pg_base::guard::opt_slice;
 pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let len = n as usize;
@@ -233,38 +233,24 @@ pub(crate) unsafe fn sift_rs_col_point_next(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_point_sel(
-    unit: *const SiftColUnitC,
-    sel: *mut SiftColSelC,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn select_point_rows(
+    cu: &ColUnitC,
+    sel: &mut SiftColSelC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _f = || {
-            let cu = &*((*unit).priv_ptr as *const ColUnitC);
-            if cu.prow.is_null() {
-                *out = -1;
-                return Ok(());
+        let arena = (*cu.src.cast::<SiftColSourceC>()).arena;
+        let nw = sel.nwords as usize;
+        let keep = sift_pg_base::pg::mem::alloc_typed_in::<u64>(arena, nw, true)?;
+        let sbdir = (*cu.seg.cast::<SiftColSegmentC>()).sbdir;
+        let base = (&*sbdir.add(cu.u as usize)).rank_base;
+        for &row in opt_slice(cu.prow, cu.nprow as usize) {
+            let r = u64::from(row).wrapping_sub(base) as u32;
+            if r < sel.n && bit_test(sel.bits, r) {
+                bit_set(keep, r);
             }
-            let (sel_ref, arena) = (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena);
-            let nw = sel_ref.nwords as usize;
-            let keep = pg_alloc(arena, nw * size_of::<u64>(), 8, true)? as *mut u64;
-            let base = {
-                let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
-                (*sbdir.add(cu.u as usize)).rank_base
-            };
-            for k in 0..(cu.nprow as usize) {
-                let r = (u64::from(*cu.prow.add(k)).wrapping_sub(base)) as u32;
-                if r < sel_ref.n && bit_test(sel_ref.bits, r) {
-                    bit_set(keep, r);
-                }
-            }
-            sift_pg_base::guard::copy_opt(keep, sel_ref.bits, nw);
-            sift_col_sel_count(sel);
-            *out = cu.ppred;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        }
+        crate::guard::copy_opt(keep, sel.bits, nw);
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_col_point_narrow(
@@ -276,21 +262,12 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
         if cu.prow.is_null() && cu.ptid.is_null() {
             return Ok(());
         }
-        let (sel_ref, arena) = (&mut *sel, (*(cu.src as *const SiftColSourceC)).arena);
-        let nw = sel_ref.nwords as usize;
-        let keep = pg_alloc(arena, nw * size_of::<u64>(), 8, true)? as *mut u64;
         if !cu.prow.is_null() {
-            let base = {
-                let sbdir = (*(cu.seg as *const SiftColSegmentC)).sbdir;
-                (*sbdir.add(cu.u as usize)).rank_base
-            };
-            for k in 0..(cu.nprow as usize) {
-                let r = (u64::from(*cu.prow.add(k)).wrapping_sub(base)) as u32;
-                if r < sel_ref.n && bit_test(sel_ref.bits, r) {
-                    bit_set(keep, r);
-                }
-            }
+            select_point_rows(cu, sel)?;
         } else {
+            let arena = (*cu.src.cast::<SiftColSourceC>()).arena;
+            let nw = sel.nwords as usize;
+            let keep = sift_pg_base::pg::mem::alloc_typed_in::<u64>(arena, nw, true)?;
             let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
             let n = sift_cunit_find_rows(
                 &cu.v,
@@ -300,12 +277,12 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
                 &mut rows,
             );
             for &row in rows.iter().take(n as usize) {
-                if row < sel_ref.n && bit_test(sel_ref.bits, row) {
+                if row < sel.n && bit_test(sel.bits, row) {
                     bit_set(keep, row);
                 }
             }
+            crate::guard::copy_opt(keep, sel.bits, nw);
         }
-        sift_pg_base::guard::copy_opt(keep, sel_ref.bits, nw);
         let cnt = sift_col_sel_count(sel);
         let sp = cu.src as *mut SiftColSourceC;
         (*sp).cnt.point_units += 1;

@@ -8,7 +8,6 @@ use crate::abi::pg_req::F1A_TAG_CONST as TAG_CONST;
 use crate::abi::pg_req::F1A_TAG_INDEX_PATH as TAG_INDEX_PATH;
 use crate::abi::pg_req::F1A_TAG_LIST as TAG_LIST;
 use crate::abi::pg_req::F1A_TAG_OPER_EXPR as TAG_OPER_EXPR;
-use crate::abi::pg_req::F1A_TAG_RELABEL as TAG_RELABEL;
 use crate::abi::pg_req::F1A_TAG_SAO_EXPR as TAG_SAO_EXPR;
 use crate::abi::pg_req::F1A_TAG_VAR as TAG_VAR;
 use crate::abi::pg_req::{RootCatalog, RootFormat, RootOptions};
@@ -166,10 +165,7 @@ unsafe fn add_pair_paths(
                 if !column_not_null(rrte.0, k0)? || !ordered_pair_mode(ii_r.7, rel_r.9)? {
                     return Ok(());
                 }
-                let rcl = pg::copy_index(
-                    ii.cast(),
-                    c"sift_ordered_pair_scan".as_ptr().cast(),
-                )?;
+                let rcl = pg::copy_index(ii.cast(), c"sift_ordered_pair_scan".as_ptr().cast())?;
                 oi = rcl.cast();
             }
             let rcp = pg::index_path(
@@ -408,14 +404,7 @@ unsafe fn point_lookup_qual(
     {
         core::mem::swap(&mut l, &mut r);
     }
-    loop {
-        let li = unsafe { node_inspect(l.cast()) };
-        if li.0 == TAG_RELABEL {
-            l = li.3.cast();
-        } else {
-            break;
-        }
-    }
+    l = unsafe { sift_pg_base::pg::ast::strip_relabel(l.cast()).cast() };
     let li = unsafe { node_inspect(l.cast()) };
     let ri = unsafe { node_inspect(r.cast()) };
     if li.0 != TAG_VAR || ri.0 != TAG_CONST {

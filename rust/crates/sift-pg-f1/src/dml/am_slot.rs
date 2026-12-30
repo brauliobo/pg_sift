@@ -563,7 +563,10 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
                 ));
             }
             layout_check_rs(rel)?;
-            let a = crate::table::f2::pg::create_storage(nl.cast_mut().cast(), (pers as u8) as i8)?;
+            let a = crate::table::f2::pg::create_storage(
+                nl.cast::<sift_abi::ffi::CRelFileLocator>().cast_mut(),
+                (pers as u8) as i8,
+            )?;
             *fx = a.xmin;
             *mm = a.oldest;
             Ok(())
@@ -581,7 +584,11 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: *mut sift_abi::HostRel) {
 pub unsafe extern "C" fn sift_rs_f1_tbl_copy_data(rel: *mut sift_abi::HostRel, nl: *const c_void) {
     unsafe {
         tbl_pg_void(rel, || {
-            crate::table::f2::pg::copy_storage(rel, nl.cast_mut().cast()).map(|_| ())
+            crate::table::f2::pg::copy_storage(
+                rel,
+                nl.cast::<sift_abi::ffi::CRelFileLocator>().cast_mut(),
+            )
+            .map(|_| ())
         })
     };
 }
@@ -632,7 +639,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                     })();
                     let _ = crate::table::f2::pg::close_table(rel, 1);
                     if !out_ptr.is_null() {
-                        *out_ptr = r?.cast_mut().cast();
+                        *out_ptr = r?.cast::<core::ffi::c_void>().cast_mut();
                     }
                 }
                 1 => {

@@ -6,12 +6,12 @@ use crate::core::{
 use crate::table::col::api::SiftColDef;
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mem::checked_array_bytes;
 pub(crate) const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
 pub(crate) const SIFT_CKEYED_BATCH: u32 = 64;
 #[inline]
@@ -68,15 +68,10 @@ pub(crate) fn page_offsets_plain(
 }
 #[inline]
 fn alloc_typed<T>(n: usize, zero: bool) -> *mut T {
-    unsafe {
-        host_alloc(
-            ptr::null_mut(),
-            n * size_of::<T>(),
-            core::mem::align_of::<T>(),
-            zero,
-        )
-    }
-    .cast::<T>()
+    let Ok(bytes) = checked_array_bytes::<T>(n) else {
+        return ptr::null_mut();
+    };
+    unsafe { host_alloc(ptr::null_mut(), bytes, core::mem::align_of::<T>(), zero) }.cast::<T>()
 }
 pub(crate) fn sparse_valid(bm: &[u8], mo: u32, cnt: u32) -> bool {
     let nb = mo.div_ceil(8) as usize;

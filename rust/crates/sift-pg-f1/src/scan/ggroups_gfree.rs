@@ -685,7 +685,7 @@ pub unsafe fn sift_rs_col_gorder_groups_next(
             if (*s).ok && (*s).head == best {
                 (*s).at += step;
                 if let Err(e) = seg_head(&mut *c, s, j) {
-                    return crate::scan::err_to_status(e, err);
+                    return crate::guard::write_error(err, &e);
                 }
             }
         }

@@ -16,9 +16,9 @@ use crate::scan::{
     cseg_gorder_info_try, cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_super_at,
     cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_pagemask_try,
     cseg_unit_pagemasks_try, cseg_unit_sb, cunit_keyed_load_try, dir_read_segs_try,
-    hf_deleted_pg_try, hf_on_pg_try, hf_open_pg_try, hf_stamped_pg, jitter, sb_pages, seg_xstamp,
-    result_status, status_out, tomb_deleted_in_try, vis_blocks_av_try, vis_has_heap, vis_range_av_try,
-    vis_sb_mask_try,
+    hf_deleted_pg_try, hf_on_pg_try, hf_open_pg_try, hf_stamped_pg, jitter, result_to_status,
+    sb_pages, seg_xstamp, status_out, tomb_deleted_in_try, vis_blocks_av_try, vis_has_heap,
+    vis_range_av_try, vis_sb_mask_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC};

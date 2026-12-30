@@ -683,7 +683,7 @@ pub unsafe fn sift_rs_ordm_pend_str(
                 *out = s;
                 SiftStatus::Ok
             }
-            Err(e) => crate::scan::err_to_status(e, err),
+            Err(e) => crate::guard::write_error(err, &e),
         }
     }
 }

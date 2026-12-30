@@ -239,7 +239,7 @@ pub fn allocset_create(
 #[inline]
 pub unsafe fn palloc_typed<T>(count: usize) -> Result<*mut T, SiftError> {
     // SAFETY: forwarded from caller.
-    unsafe { alloc_in_typed(ptr::null_mut(), count) }
+    sift_pg_base::pg::mem::alloc_typed(count, false)
 }
 
 /// Allocates `count` zeroed items of type `T` in `CurrentMemoryContext` via `pg_alloc_aligned`.
@@ -250,7 +250,7 @@ pub unsafe fn palloc_typed<T>(count: usize) -> Result<*mut T, SiftError> {
 #[inline]
 pub unsafe fn palloc0_typed<T>(count: usize) -> Result<*mut T, SiftError> {
     // SAFETY: forwarded from caller.
-    unsafe { alloc_zero_in_typed(ptr::null_mut(), count) }
+    sift_pg_base::pg::mem::alloc_typed(count, true)
 }
 
 /// Allocates `count` items of type `T` in `cx` via `pg_alloc_aligned`.
@@ -261,7 +261,7 @@ pub unsafe fn palloc0_typed<T>(count: usize) -> Result<*mut T, SiftError> {
 #[inline]
 pub unsafe fn alloc_in_typed<T>(cx: *mut HostMemCtx, count: usize) -> Result<*mut T, SiftError> {
     // SAFETY: `cx` is null or valid `MemoryContext`.
-    unsafe { pg_alloc_aligned(cx, count * core::mem::size_of::<T>(), 8, false) }.map(|p| p.cast())
+    sift_pg_base::pg::mem::alloc_typed_in(cx, count, false)
 }
 
 /// Allocates `count` zeroed items of type `T` in `cx` via `pg_alloc_aligned`.
@@ -275,7 +275,7 @@ pub unsafe fn alloc_zero_in_typed<T>(
     count: usize,
 ) -> Result<*mut T, SiftError> {
     // SAFETY: `cx` is null or valid `MemoryContext`.
-    unsafe { pg_alloc_aligned(cx, count * core::mem::size_of::<T>(), 8, true) }.map(|p| p.cast())
+    sift_pg_base::pg::mem::alloc_typed_in(cx, count, true)
 }
 
 pub use sift_abi::align::align8;

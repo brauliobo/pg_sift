@@ -251,7 +251,11 @@ pub(crate) unsafe fn ring_slot_rows(rg: *mut CLoadRing, idx: usize) -> *mut u8 {
 }
 #[inline]
 pub(crate) unsafe fn ring_cv_ptr(rg: *mut CLoadRing) -> *mut sift_abi::handles::ConditionVariable {
-    unsafe { rg.cast::<u8>().add(core::mem::offset_of!(CLoadRing, cv)).cast() }
+    unsafe {
+        rg.cast::<u8>()
+            .add(core::mem::offset_of!(CLoadRing, cv))
+            .cast()
+    }
 }
 pub(crate) fn ring_room_rs(st: *mut sift_abi::HostTableState, pending: c_int) -> bool {
     unsafe {
@@ -323,7 +327,7 @@ pub(crate) fn load_write_group_rs(
                     t_self: CItemPointerData::new(0, 0),
                     _pad: 0,
                     t_table_oid: 0,
-                    t_data: tup_hdr.cast_mut().cast(),
+                    t_data: tup_hdr.cast::<core::ffi::c_void>().cast_mut(),
                 };
                 let tid = CItemPointerData::new(
                     (vblock + u64::from(n / SIFT_TBL_MAX_OFF)) as u32,
@@ -498,7 +502,12 @@ pub(crate) fn ring_publish_inline_rs(
                 n: rl.segs.len() as c_int,
             };
             let ch = CDirChange::new(load_pub_cb, (&raw mut pb).cast(), pb.n);
-            let upd = crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast());
+            let upd = crate::table::f2::pg::dir_update(
+                rel,
+                (&raw const ch)
+                    .cast::<sift_abi::handles::SiftDirChange>()
+                    .cast_mut(),
+            );
             let _ = crate::table::f2::pg::unlock_page(
                 rel,
                 SIFT_ACTIVE_LOCK_BLKNO as u32,
@@ -536,7 +545,7 @@ pub(crate) fn ring_start_rs(
         let ldr = crate::table::f2::pg::parallel_enter(false)?;
         let setup_ok = crate::table::f2::pg::parallel_setup(
             ldr,
-            c"sift_tbl_load_ring_worker".as_ptr().cast_mut().cast(),
+            c"sift_tbl_load_ring_worker".as_ptr().cast_mut(),
             head + (ns as usize) * cap,
             size_of::<u64>(),
             nw,
@@ -636,7 +645,7 @@ pub(crate) fn par_run_groups_rs(
             let ldr = crate::table::f2::pg::parallel_enter(false)?;
             let setup_ok = crate::table::f2::pg::parallel_setup(
                 ldr,
-                c"sift_tbl_load_worker".as_ptr().cast_mut().cast(),
+                c"sift_tbl_load_worker".as_ptr().cast_mut(),
                 size_of::<CLoadShared>() + rowsz,
                 ng as usize * size_of::<CSiftSegEntry>(),
                 nw,
@@ -653,7 +662,7 @@ pub(crate) fn par_run_groups_rs(
                 sh.next.store(0, Ordering::Release);
                 if crate::table::f2::pg::parallel_launch(
                     ldr,
-                    c"sift_table".as_ptr().cast_mut().cast(),
+                    c"sift_table".as_ptr().cast_mut(),
                     rel,
                     nw,
                 )? {

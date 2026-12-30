@@ -1,5 +1,5 @@
 use crate::abi::engine::{CAtomicSiftCpu, CSiftCpu};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicPtr, AtomicU32, Ordering};
 const SIFT_MAX_REBINDS: usize = 32;
@@ -9,7 +9,7 @@ pub static sift_cpu: CAtomicSiftCpu = CAtomicSiftCpu {
     detected: AtomicI32::new(0),
     active: AtomicI32::new(0),
 };
-static REBINDS: [AtomicPtr<c_void>; SIFT_MAX_REBINDS] =
+static REBINDS: [AtomicPtr<()>; SIFT_MAX_REBINDS] =
     [const { AtomicPtr::new(ptr::null_mut()) }; SIFT_MAX_REBINDS];
 static NREBINDS: AtomicI32 = AtomicI32::new(0);
 #[inline]
@@ -36,7 +36,7 @@ pub fn run_rebinds() {
 pub unsafe extern "C" fn sift_cpu_register(fn_cb: unsafe extern "C" fn(*const CSiftCpu)) {
     let idx = NREBINDS.load(Ordering::Acquire).max(0) as usize;
     if idx < SIFT_MAX_REBINDS {
-        REBINDS[idx].store((fn_cb as *const ()).cast_mut().cast(), Ordering::Release);
+        REBINDS[idx].store((fn_cb as *const ()).cast_mut(), Ordering::Release);
         NREBINDS.store((idx + 1) as c_int, Ordering::Release);
     }
     unsafe { fn_cb(cpu_ptr()) };

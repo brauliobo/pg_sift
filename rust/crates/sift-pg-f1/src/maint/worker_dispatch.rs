@@ -52,10 +52,11 @@ pub(super) unsafe fn open_inspect(
     relid: u32,
     usage: *const core::ffi::c_char,
 ) -> Result<*mut HostRel, SiftError> {
-    let index = unsafe {
-        pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), usage.cast(), eb))?
-    };
-    Ok(index as usize as *mut HostRel)
+    let index =
+        unsafe { pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), usage.cast(), eb))? };
+    Ok(core::ptr::with_exposed_provenance_mut::<HostRel>(
+        index as usize,
+    ))
 }
 pub(super) unsafe fn close_inspection(index: *mut HostRel) {
     unsafe { sift_cpg_index_close(index, ACCESS_SHARE_LOCK) };
@@ -562,10 +563,7 @@ pub(crate) unsafe fn sql_status_aux(
 pub(crate) unsafe fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError> {
     unsafe {
         pg::run(|eb| {
-            pg::raw::prevent_command_if_read_only(
-                c"sift.col_maintain()".as_ptr().cast(),
-                eb,
-            )
+            pg::raw::prevent_command_if_read_only(c"sift.col_maintain()".as_ptr().cast(), eb)
         })?;
         let idx = pg::run(|eb| pg::raw::mops_open_maintain(u64::from(relid), eb))?;
         let res = pg::run(|eb| pg::raw::mops_rewrite(idx, eb));
@@ -576,10 +574,7 @@ pub(crate) unsafe fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::Sif
 pub(crate) unsafe fn sql_repair_lock(relid: u32) -> Result<*mut HostRel, sift_host::SiftError> {
     unsafe {
         pg::run(|eb| {
-            pg::raw::prevent_command_if_read_only(
-                c"sift.col_repair()".as_ptr().cast(),
-                eb,
-            )
+            pg::raw::prevent_command_if_read_only(c"sift.col_repair()".as_ptr().cast(), eb)
         })?;
         let idx = pg::run(|eb| pg::raw::mops_open_maintain(u64::from(relid), eb))?;
         if let Err(e) =
@@ -681,7 +676,13 @@ pub(crate) unsafe fn sql_leaves_names(
             .enumerate()
         {
             let lc = pg::run(|eb| {
-                pg::raw::col_leaf_path(index.cast(), ptr::from_ref(col).cast_mut().cast(), eb)
+                pg::raw::col_leaf_path(
+                    index.cast(),
+                    ptr::from_ref(col)
+                        .cast::<sift_abi::ffi::CSiftColDef>()
+                        .cast_mut(),
+                    eb,
+                )
             })?;
             paths[k] = lc.0.cast();
             types[k] = lc.1.cast();

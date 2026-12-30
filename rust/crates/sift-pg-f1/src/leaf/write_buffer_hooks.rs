@@ -396,8 +396,9 @@ pub(crate) unsafe fn ref_fetch_try(
         let rr = &mut *r;
         let index = rr.cur.index;
         let mut env = B3RefFetchEnvC { raw: [0; 12] };
-        let schema = pg::run(|err| pg::raw::fetch_begin(index.cast(), (&raw mut env).cast(), err))?
-            as usize as *const SiftColSchema;
+        let schema = core::ptr::with_exposed_provenance::<SiftColSchema>(pg::run(|err| {
+            pg::raw::fetch_begin(index.cast(), (&raw mut env).cast(), err)
+        })? as usize);
         let res = (|| -> Result<(), SiftError> {
             for i in 0..(n.max(0) as usize) {
                 let x = &mut **ord.add(i);

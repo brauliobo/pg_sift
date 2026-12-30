@@ -49,7 +49,7 @@ pub(crate) struct UnitTids {
     pub(crate) n: u32,
     pub(crate) tid: Vec<CItemPointerData>,
     pub(crate) ord: Vec<u32>,
-    pub(crate) ix: *mut c_void,
+    pub(crate) ix: *mut crate::scan::read::SiftColUnitIndexC,
     pub(crate) live: Vec<u64>,
     pub(crate) xmin: Vec<u32>,
     pub(crate) cmin: Vec<u32>,
@@ -282,8 +282,10 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
                     )?;
                     let n = sel.count;
                     let ix = if g.point {
-                        crate::dml::stor_direct::col_unit_index((&raw const unit).cast())? as usize
-                            as *mut u8
+                        core::ptr::with_exposed_provenance_mut::<crate::scan::read::SiftColUnitIndexC>(
+                            crate::dml::stor_direct::col_unit_index((&raw const unit).cast())?
+                                as usize,
+                        )
                     } else {
                         ptr::null_mut()
                     };
@@ -334,7 +336,7 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
                         n,
                         tid,
                         ord,
-                        ix: ix.cast(),
+                        ix,
                         live,
                         xmin,
                         cmin,
@@ -401,7 +403,7 @@ pub(crate) fn find_tid_rs(
             let u = &g.cu[k];
             if !u.ix.is_null() {
                 let pos = crate::dml::stor_direct::col_unit_index_find(
-                    u.ix.cast(),
+                    u.ix,
                     u64::from(sb),
                     tid_key(tid),
                 )? as u32;
@@ -473,7 +475,10 @@ pub(crate) fn gscan_begin_rs(
             unsafe { wr_at::<c_int>(d, dir_off::NSEGS, out_n as c_int) };
             d.cast()
         } else {
-            crate::table::f2::pg::dir_copy(dir.cast_mut().cast())?.cast()
+            crate::table::f2::pg::dir_copy(
+                dir.cast::<sift_abi::handles::SiftDirSnapshot>().cast_mut(),
+            )?
+            .cast()
         };
         let own_n: usize = unsafe { rd_at::<c_int>(own, dir_off::NSEGS).max(0) as usize };
         let own_segs: *const CSiftSegEntry = unsafe { ptr_at(own.cast(), dir_off::SEGS).cast() };
@@ -532,15 +537,17 @@ pub(crate) fn gscan_begin_rs(
         let mut sources = Vec::with_capacity(schemas.len());
         for &sc in &schemas {
             let nc = unsafe { rd_at::<c_int>(sc, col_off::SCHEMA_NCOLS).max(0) as usize };
-            let src = crate::dml::stor_direct::col_open_table(
-                rel,
-                sc.cast(),
-                own.cast(),
-                layouts.as_mut_ptr().cast(),
-                (&raw const vis).cast(),
-                cxt.cast(),
-                u64::from(sbs),
-            )? as usize as *mut crate::abi::src::SiftColSourceC;
+            let src = core::ptr::with_exposed_provenance_mut::<crate::abi::src::SiftColSourceC>(
+                crate::dml::stor_direct::col_open_table(
+                    rel,
+                    sc.cast(),
+                    own.cast(),
+                    layouts.as_mut_ptr().cast(),
+                    (&raw const vis).cast(),
+                    cxt.cast(),
+                    u64::from(sbs),
+                )? as usize,
+            );
             let mut atts = vec![0; nc];
             let mut hp = vec![false; nc];
             let cols_p: *const u8 = unsafe { rd_at(sc, col_off::SCHEMA_COLS) };

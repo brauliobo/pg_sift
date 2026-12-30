@@ -169,7 +169,7 @@ unsafe fn leaf_pred_of(
                 unsafe { palloc_cur(size_of::<*const c_void>(), false)? }.cast::<*const c_void>();
             let rt = unsafe { pg::scan_datum_get_text_pp(ki.6) }?;
             let rc = unsafe { pg::f4_datum(0, false, 0.0, true, rt.0, rt.1, false, 0) }?;
-            unsafe { *sp = (rc as usize as *const u8).cast() };
+            unsafe { *sp = (core::ptr::with_exposed_provenance::<u8>(rc as usize)).cast() };
             p.str_arr = sp;
             p.n = 1;
             return Ok(true);
@@ -209,7 +209,7 @@ unsafe fn leaf_pred_of(
                 if !is_null {
                     let rt = unsafe { pg::scan_datum_get_text_pp(ev) }?;
                     let rc = unsafe { pg::f4_datum(0, false, 0.0, true, rt.0, rt.1, false, 0) }?;
-                    sp_sl[m] = (rc as usize as *const u8).cast();
+                    sp_sl[m] = (core::ptr::with_exposed_provenance::<u8>(rc as usize)).cast();
                     m += 1;
                 }
             }

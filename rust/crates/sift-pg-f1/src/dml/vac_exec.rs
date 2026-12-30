@@ -84,8 +84,8 @@ unsafe extern "C" fn relocate_page_cb(page: *mut c_void, map: *const c_void) {
                 let nr: u16 = rd_at(page, SIFT_PAGE_DATA_OFFSET + 4);
                 for i in 1..=u32::from(nr) {
                     let rec = sift_tbl_page_rec(page.cast(), pgen, i)
-                        .cast_mut()
-                        .cast::<CSiftTblRec>();
+                        .cast::<CSiftTblRec>()
+                        .cast_mut();
                     if !rec.is_null() && ((*rec).flags & SIFT_TBL_REC_OVF) != 0 {
                         (*rec).aux = sift_store_relocated_block((*rec).aux, map.cast());
                     }
@@ -283,8 +283,8 @@ fn relation_vacuum_rs(
                             let pgen: u64 = unsafe { rd_at(page, BLCKSZ - 8) };
                             for off in 1..=u32::from(nr) {
                                 let rec = unsafe { sift_tbl_page_rec(page.cast(), pgen, off) }
-                                    .cast_mut()
-                                    .cast::<CSiftTblRec>();
+                                    .cast::<CSiftTblRec>()
+                                    .cast_mut();
                                 if !rec.is_null()
                                     && unsafe {
                                         sift_rs_f1_vac_eval_wbuf_rec(
@@ -324,8 +324,13 @@ fn relation_vacuum_rs(
             )?;
             let mut scan = CSiftTblAbortScan::default();
             let mut tmp_runs = CSiftTblKeyRuns {
-                mcxt: tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 1) as usize
-                    as *mut sift_abi::HostMemCtx,
+                mcxt: core::ptr::with_exposed_provenance_mut::<sift_abi::HostMemCtx>(tbl_q(
+                    Q_F1_VAC_FIELDS,
+                    ptr::null(),
+                    ptr::null(),
+                    1,
+                )
+                    as usize),
                 n: 0,
                 cap: 0,
                 run: ptr::null_mut(),
@@ -883,8 +888,8 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
         let relid = crate::table::f2::pg::worker_connect(errcb.cast(), main_arg)?;
         let cd = CString::new(format!("{}", sift_maintenance_cost_delay)).unwrap_or_default();
         crate::table::f2::pg::set_config(
-            c"vacuum_cost_delay".as_ptr().cast_mut().cast(),
-            cd.as_ptr().cast_mut().cast(),
+            c"vacuum_cost_delay".as_ptr().cast_mut(),
+            cd.as_ptr().cast_mut(),
         )?;
         crate::table::f2::pg::vacuum_costs()?;
         if !settle_only {
@@ -930,10 +935,7 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
             let nb = crate::table::f2::pg::blocks(rel)? as u64;
             let _ = crate::table::f2::pg::log_maintenance(
                 rel,
-                c"table maintenance worker finished"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast(),
+                c"table maintenance worker finished".as_ptr().cast_mut(),
                 start_ts,
                 (nb * (BLCKSZ as u64)) as i64,
                 -1,

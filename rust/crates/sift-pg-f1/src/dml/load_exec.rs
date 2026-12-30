@@ -178,7 +178,12 @@ fn load_publish_all_rs(
             n: take,
         };
         let ch = CDirChange::new(load_pub_cb, (&raw mut pb).cast(), take);
-        let upd = crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast());
+        let upd = crate::table::f2::pg::dir_update(
+            rel,
+            (&raw const ch)
+                .cast::<sift_abi::handles::SiftDirChange>()
+                .cast_mut(),
+        );
         let _ =
             crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
         upd?;
@@ -351,7 +356,12 @@ fn load_reserve_run_rs(
         return Err(crate::dml::core::tid_exhausted(rel));
     }
     let ch = CDirChange::new(reserve_vb_cb, (&raw mut end).cast(), 0);
-    let upd = crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast());
+    let upd = crate::table::f2::pg::dir_update(
+        rel,
+        (&raw const ch)
+            .cast::<sift_abi::handles::SiftDirChange>()
+            .cast_mut(),
+    );
     let _ = active_unlock(rel);
     upd?;
     ld.open = true;
@@ -395,8 +405,8 @@ fn load_put_row_rs(
     if used_flat {
         datasize = crate::table::f2::pg::data_size(
             ld.desc.cast(),
-            vals_p.cast_mut().cast(),
-            isnull.cast_mut().cast(),
+            vals_p.cast::<u64>().cast_mut(),
+            isnull.cast_mut(),
         )?;
     }
     let len = size_of::<CLoadRec>() + hoff + datasize;
@@ -425,8 +435,8 @@ fn load_put_row_rs(
         sift_pg_base::zero::zero_slice(th, len - size_of::<CLoadRec>());
         crate::table::f2::pg::fill_tuple(
             ld.desc.cast(),
-            vals_p.cast_mut().cast(),
-            isnull.cast_mut().cast(),
+            vals_p.cast::<u64>().cast_mut(),
+            isnull.cast_mut(),
             th.cast(),
             hoff as u8,
             len - size_of::<CLoadRec>() - hoff,
@@ -626,7 +636,12 @@ pub(crate) fn load_wanted_rs(
         sift_xact_callback(Some(sift_rs_f1_load_xact_event), ptr::null_mut());
         sift_subxact_callback(Some(sift_rs_f1_load_subxact_event), ptr::null_mut());
     }
-    let top_cx = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 7) as usize as *mut u8;
+    let top_cx = core::ptr::with_exposed_provenance_mut::<u8>(tbl_q(
+        Q_F1_LOAD_FIELDS,
+        ptr::null(),
+        ptr::null(),
+        7,
+    ) as usize);
     let cxt = crate::table::f2::pg::alloc_context(top_cx.cast(), true)?;
     let subid = crate::table::f2::leaf_fast::subtransaction()? as u32;
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());

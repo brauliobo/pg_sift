@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
 /* ---- Key Order ---- */
 fn split_key_order_names(spec: *const c_char) -> Result<(*mut c_void, usize), SiftError> {
     let sp_s = unsafe { cstr_str(spec) };
-    let parsed = crate::table::f2::pg::split_names(spec.cast_mut().cast())?;
+    let parsed = crate::table::f2::pg::split_names(spec.cast_mut())?;
     let names = parsed.names;
     if !parsed.ok || names.is_null() {
         return Err(raise_pg_err(
@@ -228,7 +228,7 @@ pub fn key_order_check_rs(
     for i in 0..n {
         let nm_p = tbl_q(Q_UTIL_LIST_NTH_PTR, names.cast(), ptr::null(), i as i64) as *const c_char;
         let nm = unsafe { cstr_str(nm_p) };
-        let att = crate::table::f2::pg::attnum(nm_p.cast_mut().cast(), relid)?;
+        let att = crate::table::f2::pg::attnum(nm_p.cast(), relid)?;
         if att <= 0 {
             return Err(raise_pg_err(
                 TABLE_ERR_UNDEFINED_COLUMN,
@@ -259,7 +259,7 @@ pub fn key_order_check_rs(
                 None,
             ));
         }
-        let q = crate::table::f2::pg::quote_name(nm_p.cast_mut().cast())? as *const c_char;
+        let q = crate::table::f2::pg::quote_name(nm_p.cast_mut())? as *const c_char;
         if !out.is_empty() {
             out.push_str(", ");
         }
@@ -440,9 +440,7 @@ pub(crate) fn key_order_vacuum_rs(
 #[inline]
 fn text_datum(s: &str) -> Result<usize, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
-    Ok(crate::table::f2::pg::text_datum(
-        cs.as_ptr().cast_mut().cast(),
-    )?)
+    Ok(crate::table::f2::pg::text_datum(cs.as_ptr().cast())?)
 }
 pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallInfo, relid: u32) {
     unsafe {
@@ -624,7 +622,7 @@ pub unsafe extern "C" fn sift_table_space_rs(
                 let out = crate::table::f2::tuple::integer_row(
                     6,
                     fcinfo.cast(),
-                    vals.as_ptr().cast_mut().cast(),
+                    vals.as_ptr().cast::<u8>().cast_mut(),
                 )?;
                 Ok(out as usize)
             })();
@@ -640,7 +638,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
             let mut r = CSiftTblMaintain::default();
-            crate::table::f2::pg::check_write(c"sift.table_maintain()".as_ptr().cast_mut().cast())?;
+            crate::table::f2::pg::check_write(c"sift.table_maintain()".as_ptr().cast_mut())?;
             if crate::table::f2::pg::try_lock_relation(relid, SHARE_UPDATE_EXCLUSIVE_LOCK)? {
                 let rel = crate::table::f2::pg::try_open_table(relid, NO_LOCK)?;
                 if rel.is_null() {
@@ -653,12 +651,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(
                     {
                         let rk = u64::from(crate::table::f2::pg::rel_kind(relid)?);
                         let rname = tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0);
-                        crate::table::f2::pg::acl_error(
-                            rname.cast_mut().cast(),
-                            relid,
-                            rk as i8,
-                            1,
-                        )?;
+                        crate::table::f2::pg::acl_error(rname.cast(), relid, rk as i8, 1)?;
                     }
                     maintain_rs(rel, false, true, &mut r)
                 })();
@@ -678,8 +671,8 @@ pub unsafe extern "C" fn sift_table_maintain_rs(
             let nl = [false; 6];
             let out = crate::table::f2::pg::result_row(
                 fcinfo,
-                v.as_ptr().cast_mut().cast(),
-                nl.as_ptr().cast_mut().cast(),
+                v.as_ptr().cast::<u64>().cast_mut(),
+                nl.as_ptr().cast_mut(),
             )?;
             Ok(out)
         })

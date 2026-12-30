@@ -30,8 +30,7 @@ use crate::table::common::{
     raise_pg_err, tbl_pg_void,
 };
 use crate::table::f2::leaf::{
-    Q_REL_NAME, Q_REL_OID, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, list_free,
-    sift_tbl_is_table, tbl_q, tbl_q_cstr,
+    Q_REL_NAME, Q_REL_OID, list_free, sift_tbl_is_table, tbl_q, tbl_q_cstr,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -170,7 +169,7 @@ pub(crate) fn layout_build_rs(
         crate::table::f2::pg::shred_create(
             cxt.cast(),
             desc.cast(),
-            p.as_ptr().cast_mut().cast(),
+            p.as_ptr().cast_mut(),
             natts as i32,
         )?
     } else {
@@ -404,15 +403,17 @@ pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
                 let wt = crate::table::f2::pg::write_begin(sw.rel, 1)?;
                 crate::table::f2::pg::write_expect(wt.cast(), sw.expect)?;
                 let gen_id = unsafe { sift_store_new_gen(sw.rel) };
-                let w = crate::dml::stor_direct::colw_begin(
-                    i64::from(sw.format),
-                    wt.cast(),
-                    schema.cast(),
-                    sw.policy,
-                    sw.cxt,
-                    gen_id,
-                    sw.budget as u64,
-                )? as usize as *mut u8;
+                let w = core::ptr::with_exposed_provenance_mut::<crate::seg_write::ColSegWriter>(
+                    crate::dml::stor_direct::colw_begin(
+                        i64::from(sw.format),
+                        wt.cast(),
+                        schema.cast(),
+                        sw.policy,
+                        sw.cxt,
+                        gen_id,
+                        sw.budget as u64,
+                    )? as usize,
+                );
                 let mut sp = vec![0u8; 3512];
                 pagg_spec_rs(sw.rel, schema.cast(), sp.as_mut_ptr().cast())?;
                 crate::dml::stor_direct::colw_set_preagg(w.cast(), sp.as_mut_ptr().cast())?;
@@ -479,8 +480,11 @@ pub(crate) fn schema_of_rs(
     seg_idx: usize,
 ) -> Result<*mut c_void, SiftError> {
     let segs: *const crate::store::types::CSiftSegEntry = unsafe {
-        crate::dml::c_prims::ptr_at(dir.cast_mut().cast(), crate::dml::c_prims::dir_off::SEGS)
-            .cast()
+        crate::dml::c_prims::ptr_at(
+            dir.cast::<u8>().cast_mut(),
+            crate::dml::c_prims::dir_off::SEGS,
+        )
+        .cast()
     };
     Ok(gscan_schema_of_rs(rel, st, unsafe { segs.add(seg_idx) })?.cast_mut())
 }
@@ -515,7 +519,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
             let r = crate::table::f2::pg::open_table(relid, 8)?;
             let res = (|| -> Result<(), SiftError> {
                 crate::table::f2::pg::require_table(r)?;
-                let attno = crate::table::f2::pg::attnum(col_p.cast_mut().cast(), relid)?;
+                let attno = crate::table::f2::pg::attnum(col_p.cast(), relid)?;
                 let desc = crate::table::f2::leaf_fast::relation_desc(r.cast());
                 let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
                 let typid = if attno > 0 {
@@ -543,7 +547,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                         let ad = crate::table::f2::pg::shred_create(
                             cx.cast(),
                             desc.cast(),
-                            spec_p.cast_mut().cast(),
+                            spec_p.cast_mut(),
                             natts as i32,
                         )?;
                         for i in 1..=natts {
@@ -558,7 +562,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                                 ));
                             }
                         }
-                        crate::table::f2::pg::paths_check(r, spec_p.cast_mut().cast(), attno)?;
+                        crate::table::f2::pg::paths_check(r, spec_p.cast_mut(), attno)?;
                         Ok(())
                     })();
                     let _ = mcxt_delete(cx);
@@ -580,11 +584,8 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
             let altered = ev.at_end != 0;
             let mut rv = ptr::null_mut();
             if altered && kind == 1 {
-                let cmds = ev.commands;
-                let n = tbl_q(Q_UTIL_LIST_LEN, cmds, ptr::null(), 0) as i64;
-                for i in 0..n {
-                    let cmd = tbl_q(Q_UTIL_LIST_NTH_PTR, cmds, ptr::null(), i) as usize as *mut u8;
-                    let ck = crate::table::f2::leaf_fast::ddl_command(cmd.cast())?;
+                for cmd in sift_pg_base::pg::ast::list_iter_ptr(ev.commands.cast()) {
+                    let ck = crate::table::f2::leaf_fast::ddl_command(cmd)?;
                     match ck.kind {
                         1 => rv = ev.relation,
                         2 => {
@@ -631,11 +632,7 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
                 let rid = crate::table::f2::pg::range_oid(rv.cast())?;
                 if rid != INVALID_OID {
                     let inh = crate::table::f2::pg::inheritors(rid, 0)?;
-                    let n = tbl_q(Q_UTIL_LIST_LEN, inh.cast(), ptr::null(), 0) as i64;
-                    let mut ids = Vec::with_capacity(n as usize);
-                    for i in 0..n {
-                        ids.push(tbl_q(Q_UTIL_LIST_NTH_OID, inh.cast(), ptr::null(), i) as u32);
-                    }
+                    let ids: Vec<_> = sift_pg_base::pg::ast::list_iter_oid(inh.cast()).collect();
                     list_free(inh);
                     for oid in ids {
                         let r = crate::table::f2::pg::open_relation(oid, 0)?;

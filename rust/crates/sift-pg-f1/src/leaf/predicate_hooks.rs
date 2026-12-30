@@ -6,16 +6,16 @@ use crate::abi::ws::{
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::leaf::pg;
-use sift_abi::handles::{
-    F1ParScan, SiftAggFuseCohort, SiftAggGroup, SiftAggScanArm, SiftAggScanStats, SiftAggSpec,
-    SiftF1ReaderOps, SiftStoreQuals,
-};
 use core::ffi::{c_char, c_int, c_void};
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
     SIFT_COL_CMP_LT,
 };
 use sift_abi::ffi::CItemPointerData;
+use sift_abi::handles::{
+    F1ParScan, SiftAggFuseCohort, SiftAggGroup, SiftAggScanArm, SiftAggScanStats, SiftAggSpec,
+    SiftF1ReaderOps, SiftStoreQuals,
+};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 #[repr(C)]
@@ -193,7 +193,9 @@ pub(crate) unsafe fn rd_open_try(
     cx: *mut HostMemCtx,
     view: *const c_void,
 ) -> Result<*mut c_void, SiftError> {
-    pg::run(|err| unsafe { pg::raw::reader_open(rd, heap, index.cast(), snap, cx.cast(), view, err) })
+    pg::run(|err| unsafe {
+        pg::raw::reader_open(rd, heap, index.cast(), snap, cx.cast(), view, err)
+    })
 }
 #[inline]
 pub(crate) unsafe fn rd_view_size(rd: *const SiftF1ReaderOps, src: *mut u8) -> usize {
@@ -358,7 +360,7 @@ pub(crate) unsafe fn zone_fold_run_try(
     chunk_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     let mut args: [*mut c_void; 11] = [
-        spec.cast_mut().cast(),
+        spec.cast::<core::ffi::c_void>().cast_mut(),
         g.cast(),
         host.cast(),
         quals_list.cast(),
@@ -366,7 +368,7 @@ pub(crate) unsafe fn zone_fold_run_try(
         stats.cast(),
         star,
         snap.cast(),
-        keys.cast_mut().cast(),
+        keys.cast::<core::ffi::c_void>().cast_mut(),
         next_chunk.cast_mut(),
         chunk_arg,
     ];

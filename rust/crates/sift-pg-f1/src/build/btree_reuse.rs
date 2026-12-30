@@ -256,7 +256,9 @@ unsafe fn rs_ob_fill_end(fl: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
 }
 unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     unsafe {
-        let s = crate::store::eng::sift_xstamp_make(xw.cast_mut().cast());
+        let s = crate::store::eng::sift_xstamp_make(
+            xw.cast::<crate::store::eng::CSiftXWait>().cast_mut(),
+        );
         crate::maint::merge::exec::seg_set_xstamp(&mut *e, s);
     }
 }

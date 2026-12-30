@@ -1,4 +1,5 @@
 use crate::abi::ws::{SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC};
+use crate::common::key_to_tid;
 use crate::common::{alloc_in_typed, alloc_zero_in_typed, palloc_typed, pg_alloc_aligned, pg_free};
 use crate::consts::{
     SIFT_COL_DICT_MAX_ENTRY, SIFT_COL_IDXPAD, SIFT_COL_PAD, SIFT_COLL_CODE, SIFT_COLL_F64,
@@ -15,9 +16,8 @@ use crate::scan::{
     ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_set, bit_test, bits_to_flags, bits_to_idx,
     cchunk_decode_lane_try, cchunk_decode_try, ccodes_below_try, cdict_match_try,
     cseg_dict_get_try, cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try,
-    cseg_dict_view_lazy_try, cunit_keys_try, cunit_row_keys_try, filter_inline_text_pg_try,
-    host_fail, palloc_try, pfree_try, read_fail_hook_try, result_status, set_ones, status_out,
-    unit_group_pg_try,
+    cseg_dict_view_lazy_try, cunit_keys_try, filter_inline_text_pg_try, host_fail,
+    read_fail_hook_try, result_to_status, set_ones, status_out, unit_group_pg_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
@@ -27,20 +27,11 @@ use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR,
 };
-use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 static EMPTY_CSTR: [u8; 1] = [0];
-#[inline]
-fn key_to_tid(k: u64, tid: &mut CItemPointerData) {
-    let blk = (k >> 16) as u32;
-    let off = (k & 0xFFFF) as u16;
-    tid.bi_hi = (blk >> 16) as u16;
-    tid.bi_lo = (blk & 0xFFFF) as u16;
-    tid.ip_posid = off;
-}
 unsafe fn gather_bits(
     cx: *mut HostMemCtx,
     src: *const u64,

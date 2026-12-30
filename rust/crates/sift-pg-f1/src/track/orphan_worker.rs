@@ -114,9 +114,7 @@ pub(crate) fn sift_r3_drop_worker_leave() -> Result<(), SiftError> {
 }
 pub(crate) unsafe fn sift_r3_drop_convert_impl() -> Result<c_int, SiftError> {
     unsafe {
-        pg::run(|eb| {
-            pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast(), eb)
-        })?;
+        pg::run(|eb| pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast(), eb))?;
         if pg::run(|eb| pg::raw::superuser(eb))? == 0 {
             ereport_b2(
                 PG_ERROR,
@@ -237,7 +235,7 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInf
             let relid = sift_cpg_arg_oid(fcinfo, 0);
             let oc =
                 pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), eb))?;
-            let index = oc as usize as *mut u8;
+            let index = core::ptr::with_exposed_provenance_mut::<u8>(oc as usize);
             #[cfg(feature = "testing")]
             if let Err(e) = pg::run(|eb| pg::raw::open_gate(eb)) {
                 sift_cpg_index_close(index.cast(), 0);

@@ -21,15 +21,32 @@ pub unsafe fn sift_cseg_close(seg: *mut SiftColSegment) {
 }
 #[inline]
 pub unsafe fn sift_cseg_live_rows(seg: *const c_void) -> u64 {
-    unsafe { crate::leaf::segment_exports::sift_cseg_live_rows(seg.cast_mut().cast()) }
+    unsafe {
+        crate::leaf::segment_exports::sift_cseg_live_rows(
+            seg.cast::<sift_pg_col::host::types::SiftColSegmentC>()
+                .cast_mut(),
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_cseg_preagg_bytes(seg: *const c_void) -> u64 {
-    unsafe { crate::leaf::segment_exports::sift_cseg_preagg_bytes(seg.cast_mut().cast()) }
+    unsafe {
+        crate::leaf::segment_exports::sift_cseg_preagg_bytes(
+            seg.cast::<sift_pg_col::host::types::SiftColSegmentC>()
+                .cast_mut(),
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_cseg_ver_range(seg: *const c_void, lo: *mut u32, hi: *mut u32) {
-    unsafe { crate::leaf::segment_exports::sift_cseg_ver_range(seg.cast_mut().cast(), lo, hi) };
+    unsafe {
+        crate::leaf::segment_exports::sift_cseg_ver_range(
+            seg.cast::<sift_pg_col::host::types::SiftColSegmentC>()
+                .cast_mut(),
+            lo,
+            hi,
+        )
+    };
 }
 #[inline]
 pub(crate) unsafe fn sift_horizon_removable(rel: *mut sift_abi::HostRel, xid: u64) -> bool {

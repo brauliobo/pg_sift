@@ -284,7 +284,7 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                 let leaf_request = |action| pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: action, p0: s.rd.cast_mut(), p1: s.src, p2: unit, i32s_3: t_leaf);
                 let text_request = |action| ParallelPlanner {
                     i32s_4: op,
-                    p3: q.bytes.cast_mut().cast(),
+                    p3: q.bytes.cast::<core::ffi::c_void>().cast_mut(),
                     u32s_0: q.len,
                     ..leaf_request(action)
                 };

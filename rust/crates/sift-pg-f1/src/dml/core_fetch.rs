@@ -62,7 +62,13 @@ pub(crate) fn write_overflow_rs(
             let mut g = gen_id;
             let res = if need_fmt {
                 let ch = CDirChange::new(set_wide_fmt_cb, (&raw mut g).cast(), 0);
-                crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast()).map(|_| ())
+                crate::table::f2::pg::dir_update(
+                    rel,
+                    (&raw const ch)
+                        .cast::<sift_abi::handles::SiftDirChange>()
+                        .cast_mut(),
+                )
+                .map(|_| ())
             } else {
                 Ok(())
             };
@@ -98,8 +104,9 @@ pub(crate) fn write_overflow_rs(
             let res = (|| -> Result<(), SiftError> {
                 let mut xs = [0u8; 80];
                 crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
-                let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)? as usize
-                    as *mut u8;
+                let p = core::ptr::with_exposed_provenance_mut::<u8>(
+                    crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)? as usize,
+                );
                 sift_pg_base::guard::copy_opt(
                     mtup.cast::<u8>().add(off as usize),
                     p.cast::<u8>()

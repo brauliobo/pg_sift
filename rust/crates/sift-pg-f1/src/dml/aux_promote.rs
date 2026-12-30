@@ -315,7 +315,9 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                         }
                         let ext_a = crate::table::f2::pg::lane_extents(
                             c.rel,
-                            (e as *const CSiftSegEntry).cast_mut().cast(),
+                            (e as *const CSiftSegEntry)
+                                .cast::<sift_abi::handles::SiftSegEntry>()
+                                .cast_mut(),
                         )?;
                         let (ext, next) = (ext_a.extents, ext_a.count);
                         let fresh: bool = rd_at(c.st, rel_off::FRESH);
@@ -364,7 +366,8 @@ pub(crate) fn maint_op_impl(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftEr
             2 => {
                 let pctx = io.p2.cast::<PromoteHostCtxRs>();
                 io.p2 = ptr::null_mut();
-                let metas_ptr = io.u64_0 as usize as *mut CF1DirSegMeta;
+                let metas_ptr =
+                    core::ptr::with_exposed_provenance_mut::<CF1DirSegMeta>(io.u64_0 as usize);
                 io.u64_0 = 0;
                 if let Some(pctx_r) = pctx.as_ref() {
                     let dir = pctx_r.dir;
@@ -618,7 +621,10 @@ pub(crate) fn bulk_copy_rs(
                         let tid = CItemPointerData::new(vb, off);
                         wr_at(row.as_mut_ptr(), col_off::ROW_TID, tid);
                         if switched {
-                            crate::dml::stor_direct::cbatch_reset(b.sw.batch.cast(), u64::from(sb))?;
+                            crate::dml::stor_direct::cbatch_reset(
+                                b.sw.batch.cast(),
+                                u64::from(sb),
+                            )?;
                         }
                         crate::table::f2::pg::batch_add(
                             b.sw.batch.cast(),

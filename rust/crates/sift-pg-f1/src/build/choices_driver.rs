@@ -347,7 +347,9 @@ fn derive_all(
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
             choices_par::run_col_caps(
                 index,
-                (caps_add_cb as *const ()).cast_mut().cast(),
+                (caps_add_cb as *const ())
+                    .cast::<core::ffi::c_void>()
+                    .cast_mut(),
                 ptr::from_mut(&mut d).cast(),
             )?;
         }

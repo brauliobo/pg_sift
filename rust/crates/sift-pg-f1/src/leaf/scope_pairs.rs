@@ -341,7 +341,8 @@ pub(crate) unsafe fn scope_columns_try(
                 pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), eb)
             })?;
             let schema = crate::abi::views::F1SchemaView::from_ref(&*rc.2);
-            let scope_cols = rc.0 as usize as *const [bool; SIFT_COL_MAX_COLS];
+            let scope_cols =
+                core::ptr::with_exposed_provenance::<[bool; SIFT_COL_MAX_COLS]>(rc.0 as usize);
             let mut k = 0;
             if scope >= 0 {
                 let row = &*scope_cols.add(scope as usize);

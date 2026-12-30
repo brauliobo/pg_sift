@@ -437,10 +437,9 @@ pub(crate) unsafe fn prepare_rows(
         };
         kr.state = k.cast();
     }
-    Ok((
-        sh.cast(),
-        unsafe { keep.as_ref().map_or(ptr::null_mut(), |kr| kr.state) },
-    ))
+    Ok((sh.cast(), unsafe {
+        keep.as_ref().map_or(ptr::null_mut(), |kr| kr.state)
+    }))
 }
 pub(crate) unsafe fn release_rows(
     rows: *mut c_void,
@@ -509,7 +508,7 @@ pub(crate) unsafe fn finish_order(
         fold: core::cell::Cell::default(),
     };
     let mut a = SiftSrcFoldArgsC {
-        spec: spec_p.cast_mut().cast(),
+        spec: spec_p.cast(),
         group: if !star.is_null() {
             totals
         } else {

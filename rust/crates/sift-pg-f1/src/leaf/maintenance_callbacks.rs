@@ -82,7 +82,6 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                                 core::ptr::null_mut(),
                                 c"Merge the segments first (sift.col_merge) so that the segment is written in fewer extents."
                                     .as_ptr()
-                                    .cast_mut()
                                     .cast(),
                                 eb,
                             )

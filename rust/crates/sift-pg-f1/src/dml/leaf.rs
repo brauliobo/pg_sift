@@ -22,7 +22,9 @@ pub(crate) use crate::consts::{
     SIFT_COL_FORMAT_KINDS, SIFT_SEG_VERS, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF,
 };
 pub(crate) use crate::consts::{SIFT_SRC_CAL, SIFT_SRC_MAX_RDIMS, SIFT_SRC_PAD};
-pub use sift_f1_store::dml_leaf_abi_types::{CSiftTblAbortScan, CSiftTblKeyState, CSiftTblMaintain, CSiftTblRec};
+pub use sift_f1_store::dml_leaf_abi_types::{
+    CSiftTblAbortScan, CSiftTblKeyState, CSiftTblMaintain, CSiftTblRec,
+};
 /// C-ABI `SiftTblSeg` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -48,8 +50,8 @@ impl Default for CSiftTblSeg {
         }
     }
 }
-pub use crate::dml::scan::reader::CSiftTblScanSeg;
 pub use crate::abi::sift_types::CSiftTblScanState;
+pub use crate::dml::scan::reader::CSiftTblScanSeg;
 /// C-ABI `SiftTblKeyRuns` (`src/table/f1/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -232,7 +234,8 @@ pub(crate) fn t1_snap_set_dirty(
     let _ = crate::table::f2::leaf::tbl_q(
         Q_F1_SNAP_OP,
         snap.cast(),
-        ((u64::from(xmin) | (u64::from(xmax) << 32)) as usize as *const u8).cast(),
+        (core::ptr::without_provenance::<u8>((u64::from(xmin) | (u64::from(xmax) << 32)) as usize))
+            .cast(),
         (i64::from(spec_token) << 4) | 1,
     );
 }

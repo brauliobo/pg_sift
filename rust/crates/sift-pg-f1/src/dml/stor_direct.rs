@@ -91,7 +91,7 @@ stor_fns! {
     pub col_next(src: *mut crate::abi::src::SiftColSourceC, unit: *mut crate::abi::ws::SiftColUnitC) -> u64 => host_out(false, |output, err| sift_rs_col_next(src.cast(), unit, output, err)).map(u64::from);
     pub col_sel_all(unit: *const crate::abi::ws::SiftColUnitC, sel: *mut crate::abi::ws::SiftColSelC) -> () => call_host(|eb| sift_rs_col_sel_all(unit, sel, eb));
     pub col_tids(unit: *const crate::abi::ws::SiftColUnitC, sel: *const crate::abi::ws::SiftColSelC, tids: *mut sift_abi::ffi::CItemPointerData) -> () => call_host(|eb| sift_rs_col_tids(unit, sel, tids, eb));
-    pub col_unit_index(unit: *const crate::abi::ws::SiftColUnitC) -> u64 => host_out(ptr::null_mut(), |output, err| sift_rs_col_unit_index(unit, output, err)).map(|out| out as usize as u64);
+    pub col_unit_index(unit: *const crate::abi::ws::SiftColUnitC) -> u64 => sift_rs_col_unit_index(unit).map(|out| out as usize as u64);
     pub col_unit_index_find(ix: *const crate::scan::read::SiftColUnitIndexC, sb: u64, key: u64) -> u64 => Ok(u64::from(sift_rs_col_unit_index_find(ix, sb as u32, key)));
     pub col_leaf_windowed(col: i64, unit: *const crate::abi::ws::SiftColUnitC) -> u64 => host_out(false, |output, err| sift_rs_col_leaf_windowed(unit, col as c_int, output, err)).map(u64::from);
     pub col_read(col: i64, unit: *const crate::abi::ws::SiftColUnitC, sel: *const crate::abi::ws::SiftColSelC, vec: *mut crate::abi::ws::SiftColVecC) -> () => sift_pg_base::host_result!(sift_rs_col_read(unit, col as c_int, sel, vec));
@@ -101,7 +101,7 @@ stor_fns! {
     pub begin_filtered_zones(npreds: i64, nzones: i64, src: *mut crate::abi::src::SiftColSourceC, preds: *const crate::core::ctest::SiftColPredC, zones: *const crate::core::src_zone::SiftColPruneC, sb_lo: u64, sb_hi: u64) -> () =>
         call_host(|eb| sift_rs_col_begin_zones(SiftRsColBeginZonesArgs { src: src.cast(), preds, npreds: npreds as c_int, zones, nzones: nzones as c_int, sb_lo: sb_lo as u32, sb_hi: sb_hi as u32, err: eb }));
     pub col_add_batches(nbatches: i64, src: *mut crate::abi::src::SiftColSourceC, batches: *const *mut crate::core::SiftColBatchC) -> () => sift_pg_base::host_result!(sift_rs_col_add_batches(src, batches, nbatches as c_int));
-    pub col_row_tids(n: i64, unit: *const crate::abi::ws::SiftColUnitC, ords: *const u32, tids: *mut sift_abi::ffi::CItemPointerData) -> () => sift_pg_base::host_result!(sift_rs_col_row_tids(unit, ords, n as u32, tids));
+    pub col_row_tids(n: i64, unit: *const crate::abi::ws::SiftColUnitC, ords: *const u32, tids: *mut sift_abi::ffi::CItemPointerData) -> () => sift_rs_col_row_tids(unit, ords, n as u32, tids);
     pub srcsel_leaf_buf(cxt: *mut sift_abi::HostMemCtx, b: *mut crate::abi::ws::SiftSrcLeafBufC, n: u64) -> () => sift_rs_srcsel_leaf_buf(cxt, b, n as usize);
     pub srcsel_live(a: *mut crate::abi::ws::SiftSrcSelC, cu: *mut crate::abi::ws::SiftColUnitC, bits: *mut u64) -> () => sift_rs_srcsel_live(a, cu, bits);
     pub srcsel_vet(a: *mut crate::abi::ws::SiftSrcSelC, src: *mut crate::abi::src::SiftColSourceC, cu: *mut crate::abi::ws::SiftColUnitC, bits: *mut u64) -> () => sift_rs_srcsel_vet(a, src, cu, bits);
@@ -139,7 +139,7 @@ stor_fns! {
     pub init_selection(selection: *mut crate::abi::ws::SiftSrcSelC, context: *mut sift_abi::HostMemCtx, relid: u64) -> () => { sift_srcsel_init(selection, context, relid as u32); Ok(()) };
     pub srcsel_read_lane(col: i64, a: *mut crate::abi::ws::SiftSrcSelC, cu: *mut crate::abi::ws::SiftColUnitC, l: *const crate::core::store_card::SiftSrcLeafC, buf: *mut u8, dict: *mut crate::abi::ws::SiftSrcDictC, vec: *mut crate::abi::ws::SiftSrcVecC) -> () => sift_rs_srcsel_read_lane(a, cu, col as c_int, l, buf.cast(), dict, vec);
     pub srcsel_fill(a: *mut crate::abi::ws::SiftSrcSelC, l: *const crate::core::store_card::SiftSrcLeafC, v: *const crate::abi::ws::SiftColVecC, buf: *mut u8, dict: *mut crate::abi::ws::SiftSrcDictC, vec: *mut crate::abi::ws::SiftSrcVecC) -> () => sift_rs_srcsel_fill(a, l, v, buf.cast(), dict, vec);
-    pub srcsel_ords(n: i64, a: *mut crate::abi::ws::SiftSrcSelC, rows: *const u32) -> u64 => sift_pg_base::guard::result_out(ptr::null_mut(), |out| sift_rs_srcsel_ords(a, rows, n as c_int, out)).map(|out| out as usize as u64);
+    pub srcsel_ords(n: i64, a: *mut crate::abi::ws::SiftSrcSelC, rows: *const u32) -> u64 => sift_rs_srcsel_ords(a, rows, n as c_int).map(|out| out as usize as u64);
     pub col_lane_n(col: i64, unit: *const crate::abi::ws::SiftColUnitC) -> u64 => host_out(0u32, |output, err| sift_rs_col_lane_n(unit, col as c_int, output, err)).map(u64::from);
     pub srcsel_vet_needed(cu: *const crate::abi::ws::SiftColUnitC) -> u64 => sift_pg_base::guard::result_out(false, |out| sift_rs_srcsel_vet_needed(cu, out)).map(u64::from);
     pub cbatch_reset(b: *mut crate::core::SiftColBatchC, sb: u64) -> () => { sift_cbatch_reset(b, sb as u32); Ok(()) };
@@ -183,7 +183,7 @@ pub fn cube(
     // SAFETY: `seg` is a valid segment handle.
     let out = unsafe { cseg_cube_impl(seg, u as u32, &mut len)? };
     Ok(Cube {
-        data: out.cast_mut().cast(),
+        data: out.cast::<u8>().cast_mut(),
         length: u64::from(len),
     })
 }

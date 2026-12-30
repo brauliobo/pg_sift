@@ -112,9 +112,9 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                 let mut o = ptr::null_mut();
                 crate::leaf::segment_callbacks::seg_result(a.cast(), || {
                     crate::seg::dict_exports::sift_rs_dict_load(
-                        a.cast_mut().cast(),
+                        a.cast::<SiftColSegmentC>().cast_mut(),
                         i0 as c_int,
-                        b.cast_mut().cast(),
+                        b.cast::<HostMemCtx>().cast_mut(),
                         &mut o,
                     )
                 });
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                             a.cast(),
                             u0 as u32,
                             c.cast(),
-                            b.cast_mut().cast(),
+                            b.cast::<c_char>().cast_mut(),
                             &mut o,
                         )
                     }
@@ -182,8 +182,8 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                     if id == 6 {
                         let mut b_out = false;
                         crate::seg::probe::sift_rs_probe_ok(
-                            a.cast_mut().cast(),
-                            b.cast_mut().cast(),
+                            a.cast::<SiftColSegmentC>().cast_mut(),
+                            b.cast::<crate::seg::GOrdLeafC>().cast_mut(),
                             i0 as c_int,
                             &mut b_out,
                         )?;
@@ -191,8 +191,8 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                     } else {
                         let mut p_out = ptr::null_mut();
                         crate::seg::probe::sift_rs_probe_open(
-                            a.cast_mut().cast(),
-                            b.cast_mut().cast(),
+                            a.cast::<SiftColSegmentC>().cast_mut(),
+                            b.cast::<crate::seg::GOrdLeafC>().cast_mut(),
                             i0 as c_int,
                             &mut p_out,
                         )?;
@@ -224,7 +224,9 @@ pub(crate) unsafe fn sift_r3_mcxt_create(
             return sift_host_pg_mcxt_create_small(parent, name, out, err);
         }
         let call = pg::raw::mem_allocset_create(parent.cast(), name.cast(), err);
-        cpg_out(call, out, |c| c as usize as *mut HostMemCtx)
+        cpg_out(call, out, |c| {
+            core::ptr::with_exposed_provenance_mut::<HostMemCtx>(c as usize)
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_si_init(
@@ -405,8 +407,7 @@ pub(crate) unsafe fn sift_r3_ord_first_unit(
     seg: *mut SiftColSegmentC,
     lo: *const crate::order::BoundKeyC,
 ) -> Result<u32, sift_host::SiftError> {
-    let c =
-        unsafe { pg::colk_first_unit(ctx.cast(), seg.cast(), lo.cast()) }?;
+    let c = unsafe { pg::colk_first_unit(ctx.cast(), seg.cast(), lo.cast()) }?;
     Ok(c as u32)
 }
 pub(crate) unsafe fn sift_r3_ord_unit_head(
@@ -426,12 +427,7 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (st, c) = pg::raw::colk_slice_bounds(
-            ctx.cast(),
-            seg.cast(),
-            i64::from(nseg),
-            err,
-        );
+        let (st, c) = pg::raw::colk_slice_bounds(ctx.cast(), seg.cast(), i64::from(nseg), err);
         if st == SiftStatus::Ok {
             *out = c.0 as *mut crate::order::BoundKeyC;
             *n_out = c.1;

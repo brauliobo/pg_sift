@@ -73,7 +73,9 @@ pub(crate) unsafe fn b3_spin(lock_ptr: *mut c_void, acquire: bool) {
 }
 unsafe fn rollup_shared_ptr() -> Result<*mut RollupSharedC, SiftError> {
     unsafe {
-        let p = pg::rollup_shared_ptr() as usize as *mut RollupSharedC;
+        let p = core::ptr::with_exposed_provenance_mut::<RollupSharedC>(
+            pg::rollup_shared_ptr() as usize
+        );
         if !p.is_null() {
             return Ok(p);
         }
@@ -111,15 +113,16 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
     unsafe {
         match id {
             4 => {
-                let sh_ptr = pg::rollup_shared_ptr() as usize as *mut RollupSharedC;
+                let sh_ptr = core::ptr::with_exposed_provenance_mut::<RollupSharedC>(
+                    pg::rollup_shared_ptr() as usize,
+                );
                 if sh_ptr.is_null() {
                     return;
                 }
                 let (db, lim) = (b as u32, ROLLUP_WORKERS as i32);
                 b3_spin(sh_ptr.cast(), true);
                 let sh = &mut *sh_ptr;
-                sh.skipped +=
-                    sift_rs_col_rollup_drop_busy(sh.req.as_mut_ptr(), &mut sh.nreq, db);
+                sh.skipped += sift_rs_col_rollup_drop_busy(sh.req.as_mut_ptr(), &mut sh.nreq, db);
                 sift_rs_col_rollup_release_worker(
                     sh.worker_db.as_mut_ptr(),
                     sh.last_launch.as_mut_ptr(),
@@ -156,7 +159,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
                 p0.cast_const().cast(),
                 p1.cast(),
                 p2.cast(),
-                b as usize as *mut bool,
+                core::ptr::with_exposed_provenance_mut::<bool>(b as usize),
             )),
             5 => {
                 let done = pg_global::result_out(false, |out| {
@@ -248,9 +251,7 @@ pub(crate) unsafe fn remember_done_req(
 }
 pub(crate) unsafe fn run_request(r: &RollupReqC) -> Result<(bool, bool, u64), SiftError> {
     let rc = unsafe {
-        pg::run(|eb| {
-            pg::raw::rollup_transaction(u64::from(r.index), ptr::from_ref(r).cast(), eb)
-        })?
+        pg::run(|eb| pg::raw::rollup_transaction(u64::from(r.index), ptr::from_ref(r).cast(), eb))?
     };
     Ok((rc.1, rc.2, rc.3))
 }
@@ -278,7 +279,7 @@ pub(crate) unsafe fn begin_refresh(
             start = sift_cpg_now_ts();
             let q = pg::index_state(index);
             let sc = pg::run(|eb| pg::raw::memory_context_strdup(rcx.cast(), q.3, eb))?;
-            *name_slot = sc as usize as *const c_char;
+            *name_slot = core::ptr::with_exposed_provenance::<c_char>(sc as usize);
         }
         Ok((index, ok, start))
     }
@@ -411,10 +412,7 @@ pub(crate) unsafe fn open_index_for_rollup(
                 pg::raw::report(
                     21,
                     i64::from(ERRCODE_INVALID_PARAMETER_VALUE),
-                    c"max_segments must not be negative"
-                        .as_ptr()
-                        .cast_mut()
-                        .cast(),
+                    c"max_segments must not be negative".as_ptr().cast_mut(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     eb,
@@ -522,8 +520,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
                 }
                 for r in copy.iter().take(n) {
                     let s = if r.busy { c"refreshing" } else { c"queued" };
-                    let tc =
-                        pg::run(|err| pg::raw::cstring_to_text(s.as_ptr().cast(), err))?;
+                    let tc = pg::run(|err| pg::raw::cstring_to_text(s.as_ptr().cast(), err))?;
                     let v: [usize; 5] = [
                         r.index as usize,
                         r.seg_gen as usize,

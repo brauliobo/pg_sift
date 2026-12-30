@@ -277,7 +277,7 @@ pub(crate) unsafe fn tomb_hides_pg_try(
             let mut hides = false;
             for e in sift_pg_base::guard::opt_slice(ents, n.max(0) as usize) {
                 if e.kind != SIFT_TOMB_LOCK {
-                    let rv = pg::tomb_verdict(snap, ptr::from_ref(e).cast_mut().cast())?;
+                    let rv = pg::tomb_verdict(snap, ptr::from_ref(e).cast())?;
                     if rv == SIFT_TOMB_DELETES {
                         let _ = pg::count_hidden();
                         hides = true;
@@ -299,7 +299,7 @@ pub(crate) unsafe fn tbm_add_tuples_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_res(
-        unsafe { pg::tbm_add_tuples(tbm.cast(), tids.cast_mut().cast(), ntids, recheck) },
+        unsafe { pg::tbm_add_tuples(tbm.cast(), tids.cast(), ntids, recheck) },
         err,
     )
 }
@@ -368,16 +368,7 @@ fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, Si
             sift_pg_base::guard::copy_opt(s.cast::<u8>(), u, UUID_LEN);
             return Ok(u as usize);
         }
-        let r = pg::f4_datum(
-            0,
-            false,
-            0.0,
-            true,
-            s.cast_mut().cast(),
-            len as u32,
-            false,
-            0,
-        )?;
+        let r = pg::f4_datum(0, false, 0.0, true, s.cast(), len as u32, false, 0)?;
         Ok(r as usize)
     }
 }

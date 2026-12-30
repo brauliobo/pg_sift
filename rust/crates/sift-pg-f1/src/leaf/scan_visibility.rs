@@ -598,7 +598,9 @@ pub(crate) unsafe fn bms_add_member_try(
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::bitmap_insert(cx.cast(), (*bms).cast(), i64::from(m), err);
-        cpg_out(call, bms, |c| c as usize as *mut sift_abi::PgBitmapset)
+        cpg_out(call, bms, |c| {
+            core::ptr::with_exposed_provenance_mut::<sift_abi::PgBitmapset>(c as usize)
+        })
     }
 }
 pub(crate) unsafe fn read_fail_hook_try(col: c_int, err: *mut SiftErrBuf) -> SiftStatus {

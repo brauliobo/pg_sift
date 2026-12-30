@@ -141,7 +141,10 @@ pub(crate) unsafe fn sift_r3_dead_entry_alloc(
 ) -> Result<(*mut HostMemCtx, *mut u64), sift_host::SiftError> {
     // SAFETY: caller passes valid parent memory context.
     let (cx, buf) = unsafe { pg::dead_entry_create(parent.cast(), u64::from(n)) }?;
-    Ok((cx as usize as *mut HostMemCtx, buf.cast()))
+    Ok((
+        core::ptr::with_exposed_provenance_mut::<HostMemCtx>(cx as usize),
+        buf.cast(),
+    ))
 }
 pub(crate) unsafe fn sift_r3_live_ndead(
     seg: *mut SiftColSegmentC,

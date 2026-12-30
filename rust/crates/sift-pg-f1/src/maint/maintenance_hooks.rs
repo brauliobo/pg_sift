@@ -226,8 +226,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
                 core::ptr::null_mut(),
                 c"Merge the segments first (sift.col_merge())."
                     .as_ptr()
-                    .cast_mut()
-                    .cast(),
+                    .cast_mut(),
                 eb,
             )
         });

@@ -375,7 +375,7 @@ pub(crate) unsafe fn inspect_foreign_key(
                 say,
                 fkatt,
                 conname,
-                spec_or_why: why.cast_mut().cast(),
+                spec_or_why: why.cast::<core::ffi::c_void>().cast_mut(),
                 text: ptr::null(),
             })
         }

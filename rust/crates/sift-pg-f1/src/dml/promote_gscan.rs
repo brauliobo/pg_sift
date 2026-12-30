@@ -1,11 +1,11 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
+pub use sift_f1_store::dml_promote_gscan_wire_types::{CF1DirSegMeta, CF1RecMeta};
 use sift_host::SiftError;
 use sift_table_f1::promote_gscan_engine::{
     F1AuxHost, F1DirSegMeta, F1GScanNav, F1GScanNavHost, SealedPageRecs, plan_bulk_copy_segments,
     plan_verify_segments, run_promote_sealed,
 };
-pub use sift_f1_store::dml_promote_gscan_wire_types::{CF1DirSegMeta, CF1RecMeta};
 #[derive(Copy, Clone, Debug)]
 pub struct CF1AuxIo {
     pub i0: c_int,
@@ -139,7 +139,7 @@ impl F1AuxHost for PgAuxHost {
                 u3: cmin,
                 b0: frozen,
                 b1: new_sb.is_some(),
-                p0: (new_sb.unwrap_or(0) as usize as *mut u8).cast(),
+                p0: (core::ptr::without_provenance_mut::<u8>(new_sb.unwrap_or(0) as usize)).cast(),
                 ..Default::default()
             },
         )

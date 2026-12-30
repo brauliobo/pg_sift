@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_hist(
 ) -> Result<bool, SiftError> {
     let r = ParallelPlanner {
         i32s_3: dim,
-        p3: need.cast_mut().cast(),
+        p3: need.cast::<core::ffi::c_void>().cast_mut(),
         p4: h.cast(),
         ..unit_req(2, rd, src, u)
     };
@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_unit_rollup(
 ) -> Result<bool, SiftError> {
     let r = ParallelPlanner {
         i32s_3: list,
-        p3: need.cast_mut().cast(),
+        p3: need.cast::<core::ffi::c_void>().cast_mut(),
         p4: ru.cast(),
         ..unit_req(3, rd, src, u)
     };
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_cpg_f1rd_seg_count(
     let r = ParallelPlanner {
         i32s_3: leaf,
         i32s_4: op,
-        p3: vp.cast_mut().cast(),
+        p3: vp.cast::<core::ffi::c_void>().cast_mut(),
         u32s_0: vl,
         ..unit_req(10, rd, src, u)
     };

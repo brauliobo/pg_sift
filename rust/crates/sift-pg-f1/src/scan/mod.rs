@@ -47,7 +47,7 @@ pub unsafe fn set_ones(bits: *mut u64, n: u32) {
         }
         let rem = n % 64;
         if rem != 0 {
-            *bits.add(full) = (1u64 << rem) - 1;
+            bits.add(full).write((1u64 << rem) - 1);
         }
     }
 }
@@ -347,39 +347,7 @@ pub struct SiftColDvUnitC {
 pub const fn sb_pages() -> u32 {
     SIFT_SB_PAGES as u32
 }
-#[inline]
-pub(crate) unsafe fn err_to_status(e: sift_host::SiftError, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        if let Some(eb) = err.as_mut() {
-            e.write_to_buf(eb);
-        }
-    }
-    e.status()
-}
-#[inline]
-pub(crate) unsafe fn result_status(
-    res: Result<(), sift_host::SiftError>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { err_to_status(e, err) },
-    }
-}
-#[inline]
-pub(crate) unsafe fn status_out<T>(
-    res: Result<T, sift_host::SiftError>,
-    out: *mut T,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    match res {
-        Ok(v) => {
-            unsafe { *out = v };
-            SiftStatus::Ok
-        }
-        Err(e) => unsafe { err_to_status(e, err) },
-    }
-}
+pub(crate) use sift_pg_base::guard::{result_to_status, status_out};
 #[cold]
 #[inline(never)]
 pub(crate) fn host_fail(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> sift_host::SiftError {
@@ -387,36 +355,6 @@ pub(crate) fn host_fail(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> sift_h
         Err(e) => e,
         Ok(()) => sift_host::SiftError::invariant("host error callback returned Ok"),
     }
-}
-#[inline]
-pub(crate) unsafe fn alloc_in_try(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        match crate::common::pg_alloc_aligned(cx, bytes, 8, false) {
-            Ok(p) => {
-                *out = p.cast();
-                SiftStatus::Ok
-            }
-            Err(e) => err_to_status(e, err),
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn palloc_try(
-    bytes: usize,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { alloc_in_try(core::ptr::null_mut(), bytes, out, err) }
-}
-#[inline]
-pub(crate) unsafe fn pfree_try(p: *mut c_void, _err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::common::pg_free(p) };
-    SiftStatus::Ok
 }
 mod hooks;
 pub use hooks::*;

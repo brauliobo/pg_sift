@@ -160,7 +160,7 @@ pub(crate) fn drop_dead_groups_rs(
                 mi.gens.cast(),
                 ptr::null_mut(),
                 mi.release.cast(),
-                desc.as_ptr().cast_mut().cast(),
+                desc.as_ptr().cast_mut(),
                 mi.nrelease,
                 now as i64,
                 0,
@@ -318,7 +318,12 @@ pub(crate) fn freeze_groups_rs(
                 n,
             };
             let ch = CDirChange::new(freeze_swap_cb, (&raw mut fa).cast(), 0);
-            crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast())?;
+            crate::table::f2::pg::dir_update(
+                rel,
+                (&raw const ch)
+                    .cast::<sift_abi::handles::SiftDirChange>()
+                    .cast_mut(),
+            )?;
             refresh_rs(rel, st)?;
         }
         Ok(n)
@@ -464,8 +469,9 @@ pub(crate) fn group_live_rows_rs(
                     u32::from(e.format),
                     e.reserved,
                 ) {
-                    let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)? as usize
-                        as *mut u8;
+                    let cx = core::ptr::with_exposed_provenance_mut::<u8>(
+                        crate::table::f2::pg::alloc_context(ptr::null_mut(), true)? as usize,
+                    );
                     let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                     let step = (|| -> Result<(), SiftError> {
                         let seg = crate::dml::stor_direct::cseg_open(
@@ -657,7 +663,9 @@ pub(crate) fn merge_rs(
             let fmt = tbl_col_format_rs(any_v);
             crate::table::f2::pg::merge_segments(
                 rel,
-                l_schema.cast_mut().cast(),
+                l_schema
+                    .cast::<sift_abi::handles::SiftColSchema>()
+                    .cast_mut(),
                 policy.cast(),
                 spec.as_mut_ptr().cast(),
                 sel.as_mut_ptr().cast(),

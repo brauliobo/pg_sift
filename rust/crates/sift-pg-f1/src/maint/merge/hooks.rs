@@ -230,12 +230,8 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
     let mut eb = SiftErrBuf::default();
     unsafe {
         ({
-            let (status, value) = pg::raw::cschema_same_leaves(
-                a.cast(),
-                b.cast(),
-                idx.cast(),
-                &mut eb,
-            );
+            let (status, value) =
+                pg::raw::cschema_same_leaves(a.cast(), b.cast(), idx.cast(), &mut eb);
             c = value;
             status
         }) == SiftStatus::Ok
@@ -251,8 +247,7 @@ pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
     let mut eb = SiftErrBuf::default();
     if unsafe {
         ({
-            let (status, value) =
-                pg::raw::cwbuf_decoded(idx.cast(), meta.cast(), seg_gen, &mut eb);
+            let (status, value) = pg::raw::cwbuf_decoded(idx.cast(), meta.cast(), seg_gen, &mut eb);
             c = value;
             status
         }) == SiftStatus::Ok
@@ -301,7 +296,7 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(
         for i in 0..(o.ncut.max(0) as usize).min(SIFT_COL_CUT_MAX) {
             o.cut[i] = *rc.5.cast::<c_int>().add(i);
         }
-        let scope_cols = rc.0 as usize as *const bool;
+        let scope_cols = core::ptr::with_exposed_provenance::<bool>(rc.0 as usize);
         for s in 0..(o.nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
             o.scope_leaf[s] = *rc.6.cast::<c_int>().add(s);
             o.scope_cols[s] = scope_cols.add(s * 128);

@@ -145,12 +145,12 @@ pub unsafe fn sift_rs_col_gorder_info(
             let slot = gorder_slot(src, j, col);
             if c.gends {
                 let (mut head, mut vtotal) = (0u32, 0u32);
-                return result_status(
-                    cseg_gorder_ends_try(c.seg, slot, entries, values, &mut head, &mut vtotal, out),
+                return result_to_status(
                     err,
+                    cseg_gorder_ends_try(c.seg, slot, entries, values, &mut head, &mut vtotal, out),
                 );
             }
-            return result_status(cseg_gorder_info_try(c.seg, slot, entries, values, out), err);
+            return result_to_status(err, cseg_gorder_info_try(c.seg, slot, entries, values, out));
         }
         let g = gorder_mem(src, j, v);
         *entries = (*g).n;
@@ -182,9 +182,9 @@ pub unsafe fn sift_rs_col_gorder_range(
                 return SiftStatus::Ok;
             }
             let gval = (*src).gpin_vals[v as usize];
-            return result_status(
-                cseg_gorder_range_try(c.seg, gorder_slot(src, j, col), gval, vs, ve, ns, ne),
+            return result_to_status(
                 err,
+                cseg_gorder_range_try(c.seg, gorder_slot(src, j, col), gval, vs, ve, ns, ne),
             );
         }
         let g = gorder_mem(src, j, v);
@@ -266,9 +266,9 @@ pub unsafe fn sift_rs_col_gorder_seek(
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
-                return result_status(
-                    cseg_gorder_seek_try(seg, slot, vs, ve, key, after, keep, out),
+                return result_to_status(
                     err,
+                    cseg_gorder_seek_try(seg, slot, vs, ve, key, after, keep, out),
                 );
             }
             Err(g) => g,
@@ -309,9 +309,9 @@ pub unsafe fn sift_rs_col_gorder_before(
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
-                return result_status(
-                    cseg_gorder_before_try(seg, slot, vs, ve, v, desc, clo, chi, memo, out),
+                return result_to_status(
                     err,
+                    cseg_gorder_before_try(seg, slot, vs, ve, v, desc, clo, chi, memo, out),
                 );
             }
             Err(g) => g,
@@ -319,7 +319,7 @@ pub unsafe fn sift_rs_col_gorder_before(
         let lo = if !(*g).raw.is_null() {
             match gmem_rank(g, v, desc) {
                 Ok(r) => r.min(ve).max(vs),
-                Err(e) => return crate::scan::err_to_status(e, err),
+                Err(e) => return crate::guard::write_error(err, &e),
             }
         } else {
             let keys =
@@ -348,9 +348,9 @@ pub unsafe fn sift_rs_col_gorder_head(
         ptr::write(b.add(GORDBUF_OFF_STORED) as *mut bool, stored);
         if stored {
             let seg = (*(*src).seg.add(j as usize)).seg;
-            return result_status(
-                cseg_gorder_fill_try(seg, gorder_slot(src, j, col), p, w, buf.cast()),
+            return result_to_status(
                 err,
+                cseg_gorder_fill_try(seg, gorder_slot(src, j, col), p, w, buf.cast()),
             );
         }
         let g = gorder_mem(src, j, v);
@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_col_gorder_head(
         let rows = ((*g).n - at).min(SIFT_CGORD_ROWS);
         let cm = rows.min(w.max(p - at + 1));
         if let Err(e) = gmem_sort_range(g, at, (at + cm).min((*g).nvals)) {
-            return crate::scan::err_to_status(e, err);
+            return crate::guard::write_error(err, &e);
         }
         ptr::write_unaligned(b.add(GORDBUF_OFF_AT).cast::<u32>(), at);
         ptr::write_unaligned(b.add(GORDBUF_OFF_ROWS).cast::<u32>(), rows);
@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_col_gorder_clean(
         if (*c).gclean == 0 {
             match gorder_clean_impl(src, c) {
                 Ok(v) => (*c).gclean = if v { 1 } else { 2 },
-                Err(e) => return crate::scan::err_to_status(e, err),
+                Err(e) => return crate::guard::write_error(err, &e),
             }
         }
         *out = (*c).gclean == 1;
@@ -742,6 +742,6 @@ pub unsafe fn sift_rs_col_gorder_values(
         pg_free(uv);
         pg_free(us);
         pg_free(keys);
-        result_status(body, err)
+        result_to_status(err, body)
     }
 }

@@ -88,7 +88,10 @@ pub(crate) unsafe fn sift_r3_scope_fill_init_hook(head: *mut SiftScopeFillHeadC)
 }
 pub(crate) unsafe fn sift_r3_scope_snap_begin() -> Result<(*mut HostSnap, bool), SiftError> {
     let c = pg::run(|err| unsafe { pg::raw::latest_snapshot(err) })?;
-    Ok((c.0 as usize as *mut HostSnap, c.1))
+    Ok((
+        core::ptr::with_exposed_provenance_mut::<HostSnap>(c.0 as usize),
+        c.1,
+    ))
 }
 pub(crate) unsafe fn sift_r3_scope_snap_end(snap: *mut HostSnap) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::unregister_snapshot(snap, err) })
@@ -364,7 +367,10 @@ pub(crate) unsafe fn sift_r3_scope_sample_open(
     heap: *mut HostRel,
 ) -> Result<(*mut HostSnap, *mut HostSlot), SiftError> {
     let c = pg::run(|err| unsafe { pg::raw::snapshot_slot_create(heap, err) })?;
-    Ok((c.0 as usize as *mut HostSnap, c.1.cast()))
+    Ok((
+        core::ptr::with_exposed_provenance_mut::<HostSnap>(c.0 as usize),
+        c.1.cast(),
+    ))
 }
 pub(crate) unsafe fn sift_r3_scope_sample_close(
     snap: *mut HostSnap,

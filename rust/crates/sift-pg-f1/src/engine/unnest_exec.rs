@@ -261,7 +261,8 @@ pub(super) unsafe fn unnest_open_impl(
         let run = &mut *u;
         let (host, parent_cx, joins_none) = source::open_core(
             run,
-            spec.cast_mut().cast(),
+            spec.cast::<crate::execution_kernels::agg_abi::CSiftAggSpec>()
+                .cast_mut(),
             g,
             heap,
             index,
@@ -291,7 +292,7 @@ fn unnest_batch_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut bi, input) = (UnBatchInfoC::default(), &*b);
-        let elements = eb.cast_mut().cast::<*const SiftF1ElemBatchC>();
+        let elements = eb.cast::<*const SiftF1ElemBatchC>().cast_mut();
         batch::prepare_batch(&mut *u, input, elements, &mut bi)?;
         sift_rs_eng_unnest_prep_mask(
             bi.n,

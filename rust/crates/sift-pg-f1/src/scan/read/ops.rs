@@ -13,7 +13,7 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let arena = (*(*cu).src).arena;
-        result_status(read_idx_impl(cu, col, idx, m, arena, false, vec), err)
+        result_to_status(err, read_idx_impl(cu, col, idx, m, arena, false, vec))
     }
 }
 pub unsafe extern "C" fn sift_rs_col_read(
@@ -26,7 +26,7 @@ pub unsafe extern "C" fn sift_rs_col_read(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let arena = (*(*cu).src).arena;
-        result_status(read_sel_impl(cu, col, sel, arena, false, vec), err)
+        result_to_status(err, read_sel_impl(cu, col, sel, arena, false, vec))
     }
 }
 pub unsafe fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
@@ -122,7 +122,8 @@ pub unsafe fn sift_rs_col_read_text(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        result_status(
+        result_to_status(
+            err,
             (|| -> Result<(), SiftError> {
                 let m = if !sel.is_null() {
                     (*sel).count
@@ -181,7 +182,6 @@ pub unsafe fn sift_rs_col_read_text(
                 };
                 Ok(())
             })(),
-            err,
         )
     }
 }
@@ -221,7 +221,8 @@ pub unsafe fn sift_rs_col_read_rows(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        result_status(
+        result_to_status(
+            err,
             (|| -> Result<(), SiftError> {
                 let cu = (*unit).priv_ptr as *mut ColUnitC;
                 let idx = palloc_typed::<u32>((m as usize).max(1))?;
@@ -238,7 +239,6 @@ pub unsafe fn sift_rs_col_read_rows(
                 pg_free(idx);
                 res
             })(),
-            err,
         )
     }
 }
@@ -270,7 +270,8 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        result_status(
+        result_to_status(
+            err,
             (|| -> Result<(), SiftError> {
                 let schema: *const SiftColSchema = (*(*cu).src).schema;
                 let def = &*(*schema).cols.add(col as usize);
@@ -346,7 +347,6 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                 }
                 Ok(())
             })(),
-            err,
         )
     }
 }
@@ -390,23 +390,24 @@ pub unsafe fn sift_rs_col_row_tids(
     ords: *const u32,
     n: u32,
     tids: *mut CItemPointerData,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let (cu, mut kp) = ((*unit).priv_ptr as *mut ColUnitC, ptr::null_mut());
-        let st = palloc_try((n as usize).max(1) * size_of::<u64>(), &mut kp, err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
-        let keys = kp as *mut u64;
-        let st2 = cunit_row_keys_try(&(*cu).v, (*cu).sb, ords, n, keys, err);
-        if st2 == SiftStatus::Ok {
-            for k in 0..n as usize {
-                key_to_tid(*keys.add(k), &mut *tids.add(k));
+        let cu = (*unit).priv_ptr.cast::<ColUnitC>();
+        let keys = sift_pg_base::pg::mem::alloc_typed::<u64>(n as usize, false)?;
+        let result = host_result!(crate::core::unit_read::sift_rs_cunit_row_keys(
+            &raw const (*cu).v,
+            (*cu).sb,
+            ords,
+            n,
+            keys
+        ));
+        if result.is_ok() {
+            for (i, &key) in crate::guard::opt_slice(keys, n as usize).iter().enumerate() {
+                tids.add(i).write(key_to_tid(key));
             }
         }
-        let _ = pfree_try(kp, err);
-        st2
+        pg_free(keys);
+        result
     }
 }
 pub unsafe extern "C" fn sift_rs_col_tids(
@@ -417,43 +418,39 @@ pub unsafe extern "C" fn sift_rs_col_tids(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        let nw = (*sel).n.div_ceil(64);
-        if (*cu).keys.is_null() && (*sel).count <= (*sel).n / 4 {
-            let mut op = ptr::null_mut();
-            let st = palloc_try(
-                ((*sel).count as usize).max(1) * size_of::<u32>(),
-                &mut op,
-                &mut *err,
-            );
-            if st != SiftStatus::Ok {
-                return st;
+        let (bits, n, count) = ((*sel).bits, (*sel).n, (*sel).count);
+        let rows = || {
+            crate::guard::opt_slice(bits, n.div_ceil(64) as usize)
+                .iter()
+                .enumerate()
+                .flat_map(|(w, &word)| {
+                    core::iter::successors((word != 0).then_some(word), |&x| {
+                        let next = x & (x - 1);
+                        (next != 0).then_some(next)
+                    })
+                    .map(move |x| w as u32 * 64 + x.trailing_zeros())
+                })
+        };
+        if (*cu).keys.is_null() && count <= n / 4 {
+            let ords = match palloc_typed::<u32>(count as usize) {
+                Ok(ords) => ords,
+                Err(e) => return crate::guard::write_error(err, &e),
+            };
+            let mut k = 0;
+            for row in rows() {
+                ords.add(k).write(row);
+                k += 1;
             }
-            let (ords, mut k) = (op as *mut u32, 0u32);
-            for w in 0..nw {
-                let mut x = *(*sel).bits.add(w as usize);
-                while x != 0 {
-                    *ords.add(k as usize) = w * 64 + x.trailing_zeros();
-                    k += 1;
-                    x &= x - 1;
-                }
-            }
-            let st2 = sift_rs_col_row_tids(unit, ords, k, tids, &mut *err);
-            let _ = pfree_try(op, &mut *err);
-            return st2;
+            let result = sift_rs_col_row_tids(unit, ords, k as u32, tids);
+            pg_free(ords);
+            return result_to_status(err, result);
         }
         let keys = match unit_keys_impl(cu) {
             Ok(v) => v,
-            Err(e) => return crate::scan::err_to_status(e, err),
+            Err(e) => return crate::guard::write_error(err, &e),
         };
-        let mut k = 0usize;
-        for w in 0..nw {
-            let mut x = *(*sel).bits.add(w as usize);
-            while x != 0 {
-                let r = (w * 64 + x.trailing_zeros()) as usize;
-                key_to_tid(*keys.add(r), &mut *tids.add(k));
-                k += 1;
-                x &= x - 1;
-            }
+        for (i, row) in rows().enumerate() {
+            tids.add(i).write(key_to_tid(keys.add(row as usize).read()));
         }
         SiftStatus::Ok
     }
@@ -464,48 +461,30 @@ pub unsafe extern "C" fn sift_rs_col_tids(
 pub struct SiftColUnitIndexC {
     pub v: SiftCUnitViewC,
 }
-pub unsafe fn sift_rs_col_unit_index(
+pub(crate) unsafe fn sift_rs_col_unit_index(
     unit: *const SiftColUnitC,
-    out: *mut *mut SiftColUnitIndexC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut SiftColUnitIndexC, SiftError> {
     unsafe {
-        let v = &(*((*unit).priv_ptr as *const ColUnitC)).v;
+        let mut v = (*(*unit).priv_ptr.cast::<ColUnitC>()).v;
         if v.keyed {
-            *out = ptr::null_mut();
-            return SiftStatus::Ok;
+            return Ok(ptr::null_mut());
         }
-        let mut sparse = 0usize;
-        for p in 0..v.npages {
-            sparse += crate::core::unit_read::sift_cunit_page_sparse_len(v, p) as usize;
-        }
-        status_out(
-            (|| -> Result<*mut SiftColUnitIndexC, SiftError> {
-                let ix = palloc_typed::<SiftColUnitIndexC>(1)?;
-                let rs_bytes = (v.npages as usize + 1) * size_of::<u32>();
-                let rs_p = palloc_typed::<u32>(v.npages as usize + 1)?;
-                let mo_p = palloc_typed::<u16>((v.npages as usize).max(1))?;
-                let sp_p = pg_alloc_aligned(ptr::null_mut(), sparse.max(1), 8, false)?;
-                (*ix).v = *v;
-                sift_pg_base::guard::copy_opt(v.rowstart as *const u8, rs_p.cast(), rs_bytes);
-                if v.npages > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        v.maxoff as *const u8,
-                        mo_p.cast(),
-                        v.npages as usize * size_of::<u16>(),
-                    );
-                }
-                if sparse > 0 {
-                    sift_pg_base::guard::copy_opt(v.sparse, sp_p, sparse);
-                }
-                (*ix).v.rowstart = rs_p;
-                (*ix).v.maxoff = mo_p;
-                (*ix).v.sparse = sp_p;
-                Ok(ix)
-            })(),
-            out,
-            err,
-        )
+        let sparse = (0..v.npages)
+            .map(|p| crate::core::unit_read::sift_cunit_page_sparse_len(&v, p) as usize)
+            .sum::<usize>();
+        let pages = v.npages as usize;
+        let ix = palloc_typed::<SiftColUnitIndexC>(1)?;
+        let rowstart = palloc_typed::<u32>(pages + 1)?;
+        let maxoff = palloc_typed::<u16>(pages.max(1))?;
+        let bytes = palloc_typed::<u8>(sparse.max(1))?;
+        crate::guard::copy_opt(v.rowstart, rowstart, pages + 1);
+        crate::guard::copy_opt(v.maxoff, maxoff, pages);
+        crate::guard::copy_opt(v.sparse, bytes, sparse);
+        v.rowstart = rowstart;
+        v.maxoff = maxoff;
+        v.sparse = bytes;
+        ix.write(SiftColUnitIndexC { v });
+        Ok(ix)
     }
 }
 /// The row of `key` in the indexed unit, `u32::MAX` when it holds none.

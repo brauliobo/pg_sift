@@ -4,22 +4,21 @@ use crate::consts::SIFT_COL_FORMAT_KINDS;
 use crate::core::SiftCChunkC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
-use crate::scan::point_scope::sift_rs_col_point_sel;
+use crate::scan::point_scope::select_point_rows;
 use crate::scan::source::{seg_test_impl, sel_alloc_impl};
 #[cfg(feature = "testing")]
 use crate::scan::unit::col_nwords;
 use crate::scan::unit::{unit_chunk_impl, unit_chunk_raw_impl, unit_dict_impl, unit_inline_impl};
 use crate::scan::{
-    COL_TEST_IS_NULL, COL_TEST_RANGE, CSEG_OFF_ENTRY, ColUnitC, SiftColGroupPredC, alloc_in_try,
-    bit_clear, bit_test, bits_count, filter_run_window_try, filter_tids_pg_try, host_fail,
-    pred_is_bound, set_ones, status_out, tidbridge_probe_sb, unit_group_pg_try, vet_pg_try,
+    COL_TEST_IS_NULL, COL_TEST_RANGE, CSEG_OFF_ENTRY, ColUnitC, SiftColGroupPredC, bit_clear,
+    bit_test, bits_count, filter_run_window_try, filter_tids_pg_try, host_fail, pred_is_bound,
+    set_ones, status_out, tidbridge_probe_sb, unit_group_pg_try, vet_pg_try,
 };
 use crate::store_run::widescan::{sift_colw_is_wide_pred, sift_rs_colw_filter};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::SiftSegEntryC;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL, SIFT_COLS_STR, SIFT_COLTAG_BOOLEAN,
@@ -285,33 +284,38 @@ pub unsafe fn sift_rs_col_filter_points(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut skip = -1;
-        let st = sift_rs_col_point_sel(unit, sel, &mut skip, &mut *err);
-        if st != SiftStatus::Ok {
-            return st;
-        }
+        let cu = &*(*unit).priv_ptr.cast::<ColUnitC>();
+        let skip = if cu.prow.is_null() {
+            -1
+        } else {
+            if let Err(e) = select_point_rows(cu, &mut *sel) {
+                return crate::guard::write_error(err, &e);
+            }
+            crate::scan::source::sift_col_sel_count(sel);
+            cu.ppred
+        };
         *used = skip >= 0;
         if skip < 0 {
-            return sift_rs_col_filter(unit, preds, npreds, sel, out, &mut *err);
+            return status_out(filter_impl(unit, preds, npreds, sel), out, err);
         }
-        let mut rp = ptr::null_mut();
-        let st = alloc_in_try(
-            (*(*unit).src.cast::<crate::abi::src::SiftColSourceC>()).arena,
-            npreds.max(1) as usize * size_of::<SiftColPredC>(),
-            &mut rp,
-            &mut *err,
-        );
-        if st != SiftStatus::Ok {
-            return st;
+        let arena = (*(*unit).src.cast::<crate::abi::src::SiftColSourceC>()).arena;
+        let count = npreds.max(0) as usize;
+        let rest = match sift_pg_base::pg::mem::alloc_typed_in::<SiftColPredC>(arena, count, false)
+        {
+            Ok(rest) => rest,
+            Err(e) => return crate::guard::write_error(err, &e),
+        };
+        let before = count.min(skip as usize);
+        let after = count.saturating_sub(before + 1);
+        crate::guard::copy_opt(preds, rest, before);
+        if after > 0 {
+            crate::guard::copy_opt(preds.add(before + 1), rest.add(before), after);
         }
-        let (rest, mut n) = (rp as *mut SiftColPredC, 0);
-        for i in 0..npreds {
-            if i != skip {
-                *rest.add(n as usize) = *preds.add(i as usize);
-                n += 1;
-            }
-        }
-        sift_rs_col_filter(unit, rest, n, sel, out, &mut *err)
+        status_out(
+            filter_impl(unit, rest, (before + after) as c_int, sel),
+            out,
+            err,
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_col_filter_lane(

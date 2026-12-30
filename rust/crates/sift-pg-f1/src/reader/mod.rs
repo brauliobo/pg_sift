@@ -329,19 +329,13 @@ pub(crate) unsafe fn sift_rs_f1_idx_tids(
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let cnt = n.max(0) as usize;
         if r.sel.compact {
-            let mut ords = vec![0u32; cnt.max(1)];
-            for (i, slot) in ords.iter_mut().take(cnt).enumerate() {
-                let row = *rows.add(i) as usize;
-                *slot = *r.sel.idx.add(row);
-            }
-            sift_pg_base::host_result!(sift_rs_col_row_tids(
-                &r.unit,
-                ords.as_ptr(),
-                cnt as u32,
-                tids
-            ))?;
+            let ords: Vec<_> = crate::guard::opt_slice(rows, cnt)
+                .iter()
+                .map(|&row| r.sel.idx.add(row as usize).read())
+                .collect();
+            sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids)?;
         } else {
-            host_result!(sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids))?;
+            sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids)?;
         }
         Ok(())
     }
@@ -361,7 +355,10 @@ fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, Sif
             srcwide_build_impl(w, &*def, v.as_ptr(), v[0].n)?;
             r.wseq += 1;
             *r.dict.add(idx) = SiftSrcDictC {
-                id: ((0x7000_0000_0000_0000u64 + r.wseq) as usize as *const u8).cast(),
+                id: (core::ptr::without_provenance::<u8>(
+                    (0x7000_0000_0000_0000u64 + r.wseq) as usize,
+                ))
+                .cast(),
                 n: w.nd,
                 off: w.off,
                 bytes: w.bytes,

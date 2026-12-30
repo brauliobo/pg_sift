@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_segments_pin(
     flags: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { result_status(segments_pin_impl(src, flags), err) }
+    unsafe { result_to_status(err, segments_pin_impl(src, flags)) }
 }
 pub unsafe fn sift_rs_col_hf_open(src: *mut u8, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { hf_open_pg_try(src.cast(), err) }
@@ -287,7 +287,8 @@ pub unsafe fn sift_rs_col_unit_seg_count(
             *out = false;
             return SiftStatus::Ok;
         }
-        result_status(
+        result_to_status(
+            err,
             (|| -> Result<(), SiftError> {
                 if !seg_exact_impl((*cu).src, (*cu).seg)? {
                     *out = false;
@@ -295,7 +296,6 @@ pub unsafe fn sift_rs_col_unit_seg_count(
                 }
                 cseg_dict_count_try((*cu).seg, col, op, c, rows, out)
             })(),
-            err,
         )
     }
 }

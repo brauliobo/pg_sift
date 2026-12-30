@@ -134,7 +134,13 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
             });
             let sv = crate::abi::F1SchemaView::from_ref(schema);
             let leaves_sl = opt_slice_mut(leaves, nleaves);
-            for (i, (def, lf)) in sv.cols().iter().take(nleaves).zip(leaves_sl.iter_mut()).enumerate() {
+            for (i, (def, lf)) in sv
+                .cols()
+                .iter()
+                .take(nleaves)
+                .zip(leaves_sl.iter_mut())
+                .enumerate()
+            {
                 if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
                     crate::dml::stor_direct::src_def_leaf(
                         i as i64,
@@ -397,16 +403,17 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     {
                         continue;
                     }
-                    let src = crate::dml::stor_direct::col_open_table(
+                    let src = core::ptr::with_exposed_provenance_mut::<
+                        crate::abi::src::SiftColSourceC,
+                    >(crate::dml::stor_direct::col_open_table(
                         heap,
-                        sc.cast_mut().cast(),
+                        sc.cast(),
                         dir,
                         layouts.as_mut_ptr().cast(),
                         (&raw mut vis).cast(),
                         mcxt,
                         u64::from(sbs),
-                    )? as usize
-                        as *mut crate::abi::src::SiftColSourceC;
+                    )? as usize);
                     let sc_nc = rd_at::<c_int>(sc, col_off::SCHEMA_NCOLS).max(0) as usize;
                     let sc_cols: *const u8 = rd_at(sc, col_off::SCHEMA_COLS);
                     let mut col = vec![-1i32; nl];
@@ -623,7 +630,7 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
             t.cxt.cast(),
             p.col.as_mut_ptr().cast(),
             t.absent.as_mut_ptr().cast(),
-            t.prune.cast_mut().cast(),
+            t.prune.cast::<sift_abi::handles::SiftSrcPrune>().cast_mut(),
             preds.as_mut_ptr().cast(),
             t.nprune,
         )? as i64;
@@ -741,7 +748,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_dict_match(
             Ok(crate::dml::stor_direct::col_unit_dict_match(
                 i64::from(col),
                 (&raw mut p.unit).cast(),
-                c.cast_mut().cast(),
+                c.cast(),
                 lut.cast(),
                 u64::from(op as u32),
             )? != 0)
@@ -771,7 +778,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
             let ok = crate::dml::stor_direct::col_unit_filter_inline_text(
                 i64::from(col),
                 (&raw mut p.unit).cast(),
-                c.cast_mut().cast(),
+                c.cast(),
                 bits.cast(),
                 u64::from(op as u32),
                 u64::from(negate),
@@ -843,11 +850,13 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_tids(
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let p = &mut *rd_at::<*mut TblPartRs>(unit, src_off::UNIT_PRIV);
-            let ords = crate::dml::stor_direct::srcsel_ords(
-                i64::from(n),
-                t.sel.as_mut_ptr().cast(),
-                rows.cast_mut().cast(),
-            )? as usize as *mut u8;
+            let ords = core::ptr::with_exposed_provenance_mut::<u32>(
+                crate::dml::stor_direct::srcsel_ords(
+                    i64::from(n),
+                    t.sel.as_mut_ptr().cast(),
+                    rows.cast(),
+                )? as usize,
+            );
             let res = crate::dml::stor_direct::col_row_tids(
                 i64::from(n),
                 (&raw mut p.unit).cast(),

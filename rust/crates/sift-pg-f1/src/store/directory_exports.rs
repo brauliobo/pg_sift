@@ -127,7 +127,7 @@ pub unsafe extern "C" fn sift_freelist_walk(
                 let fl_ptr: *mut u8 = if exts.is_empty() {
                     empty_fl.as_mut_ptr().cast()
                 } else {
-                    exts.as_ptr().byte_sub(8).cast_mut().cast()
+                    exts.as_ptr().byte_sub(8).cast::<u8>().cast_mut()
                 };
                 Ok(pg_leaf!(StoreCallback; n0: 12, n1: blk, p0: visit.cast_mut(), p1: fl_ptr, p2: arg)
                     .try_run()?

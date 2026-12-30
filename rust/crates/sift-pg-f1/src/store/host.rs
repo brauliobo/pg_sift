@@ -17,20 +17,26 @@ pub const PG_SHARE_UPDATE_EXCLUSIVE_LOCK: i64 =
 pub const STORE_EXCLUSIVE_LOCK: i64 = crate::abi::consts::EXCLUSIVE_LOCK as i64;
 pub const PG_ACCESS_EXCLUSIVE_LOCK: i64 = crate::abi::consts::ACCESS_EXCLUSIVE_LOCK as i64;
 pub(crate) const PG_BUF_UNLOCK: u32 = 0;
-pub use sift_f1_store::store_host_wire_types::{PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_FEATURE_NOT_SUPPORTED, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_TOMB_LOCK_BLKNO, SIFT_WBUFPAGE_SEALED, StoreRelationInfo, make_sqlstate};
+pub use sift_f1_store::store_host_wire_types::{
+    PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG,
+    PG_ELEVEL_WARNING, PG_ERRCODE_FEATURE_NOT_SUPPORTED,
+    PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+    SIFT_PT_DIRECTORY, SIFT_PT_FREELIST, SIFT_PT_LIVE, SIFT_TOMB_LOCK_BLKNO, SIFT_WBUFPAGE_SEALED,
+    StoreRelationInfo, make_sqlstate,
+};
 pub const STORE_NOTICE_LEVEL: i64 = crate::abi::consts::PG_NOTICE as i64;
 #[cfg(feature = "testing")]
 pub(crate) const PG_ERRCODE_OPERATOR_INTERVENTION: u32 = make_sqlstate(*b"57000");
 pub const SIFT_METAPAGE_BLKNO: u32 = 0;
 pub const SIFT_DIRECTORY_BLKNO: u32 = 1;
-pub(crate) use crate::dml::load_ring::{SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO};
 pub use crate::abi::consts::FIRST_DATA_BLKNO;
 pub(crate) use crate::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
 pub(crate) use crate::consts::MAX_GENERIC_XLOG_PAGES;
+pub(crate) use crate::dml::load_ring::{SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO};
 pub const META_PAGE_TYPE: u32 = sift_f1_store::wire::SiftPageType::Meta as u32;
 pub use crate::abi::consts::SIFT_PT_SEGHEADER;
-pub use crate::abi::consts_shared::SIFT_PT_DATA;
 pub(crate) use crate::abi::consts::SIFT_PT_WBUFDATA;
+pub use crate::abi::consts_shared::SIFT_PT_DATA;
 pub(crate) use crate::bm25::consts::SIFT_PT_WBUFHEADER;
 pub const SIFT_WBUFPAGE_PJDIR: u16 = 0x0040;
 pub(crate) use crate::bm25::consts::{SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF};
@@ -333,7 +339,9 @@ pub fn raise_damage_index(
     unsafe { a.call(err) }
 }
 fn optional_cstr(value: Option<&CStr>) -> *mut c_void {
-    value.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast())
+    value.map_or(ptr::null_mut(), |s| {
+        s.as_ptr().cast::<core::ffi::c_void>().cast_mut()
+    })
 }
 pub fn raise_ereport(
     elevel: i64,

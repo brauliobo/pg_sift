@@ -17,7 +17,7 @@ use crate::scan::read::{sift_rs_col_row_tids, sift_rs_col_tids};
 use crate::scan::source::{
     sift_col_counters, sift_col_sel_count, sift_rs_col_close, sift_rs_col_next, sift_rs_col_sel_all,
 };
-use crate::scan::{bit_clear, bit_test, host_fail, result_status, status_out};
+use crate::scan::{bit_clear, bit_test, host_fail, result_to_status, status_out};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -76,7 +76,7 @@ unsafe fn col_tomb_keep(
                     continue;
                 }
                 let mut tid = <CItemPointerData as FromZeros>::new_zeroed();
-                host_result!(sift_rs_col_row_tids(unit, &i, 1, &mut tid))?;
+                sift_rs_col_row_tids(unit, &i, 1, &mut tid)?;
                 let mut hides = false;
                 host_result!(tomb_hides_pg_try(so, snap, &tid, &mut hides))?;
                 if hides {
@@ -371,9 +371,9 @@ pub unsafe fn sift_rs_col_amrescan(
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
-        result_status(
-            col_scan_end_impl(so, true).map(|()| amrescan_copy_keys(scan, keys.cast())),
+        result_to_status(
             err,
+            col_scan_end_impl(so, true).map(|()| amrescan_copy_keys(scan, keys.cast())),
         )
     }
 }
@@ -383,7 +383,8 @@ pub unsafe fn sift_rs_col_amendscan(
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
-        result_status(
+        result_to_status(
+            err,
             (|| -> Result<(), SiftError> {
                 ordered_end_impl(so)?;
                 let dirty = (*so).dirty_rows
@@ -398,7 +399,6 @@ pub unsafe fn sift_rs_col_amendscan(
                 }
                 amendscan_finish_pg_try(scan, so, dirty)
             })(),
-            err,
         )
     }
 }

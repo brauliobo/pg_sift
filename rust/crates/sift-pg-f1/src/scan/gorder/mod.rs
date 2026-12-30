@@ -19,8 +19,8 @@ use crate::scan::{
     cseg_gorder_fill_try, cseg_gorder_group, cseg_gorder_group_at_try, cseg_gorder_grouped_by,
     cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_range_try,
     cseg_gorder_seek_try, cseg_gorder_slot, cseg_gorder_str_try, cseg_gorder_strrank_try,
-    cseg_keyed, cseg_unit_dead_try, cseg_unit_sb, cseg_unit_view_try, jitter, sb_pages,
-    result_status, sift_cpg_rel_nblocks, status_out, vis_has_heap, vis_sb_mask_try,
+    cseg_keyed, cseg_unit_dead_try, cseg_unit_sb, cseg_unit_view_try, jitter, result_to_status,
+    sb_pages, sift_cpg_rel_nblocks, status_out, vis_has_heap, vis_sb_mask_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SiftSegEntryC;

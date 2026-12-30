@@ -243,7 +243,7 @@ pub(crate) unsafe fn prepare_batch(
         bs_mask: u.bs.mask.as_mut_ptr(),
         poison: u.poison.as_mut_ptr(),
         held: u.held.as_mut_ptr(),
-        raises: b.pad_40 as usize as *const *const u64,
+        raises: core::ptr::with_exposed_provenance::<*const u64>(b.pad_40 as usize),
         bqcol: u.bqcol.as_ptr(),
         pidx: u.pidx,
         eidx: u.eidx,
@@ -663,7 +663,7 @@ pub(crate) unsafe fn project_arm(
         m.vcol[k] = bcol_sl[m.col[k] as usize];
     }
     view.col = m.vcol.as_mut_ptr().cast();
-    let braises = b.pad_40 as usize as *const *const u64;
+    let braises = core::ptr::with_exposed_provenance::<*const u64>(b.pad_40 as usize);
     if !braises.is_null() {
         let braises_sl = unsafe { opt_slice(braises, bcol_len) };
         for k in 0..nc {

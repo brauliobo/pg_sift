@@ -181,7 +181,7 @@ unsafe fn cb_put_row(cv_p: *mut c_void, rh: *const RowHashC, err: *mut SiftErrBu
                 p1: cv.rows.cast(),
                 p2: cv.put.cast(),
                 p3: cv.img,
-                p4: rh.cast_mut().cast(),
+                p4: rh.cast::<core::ffi::c_void>().cast_mut(),
                 i64s_0: h.key as i64,
                 i64s_1: h.skey,
                 i32s_2: h.sleaf,
@@ -224,7 +224,7 @@ unsafe fn cb_check_shape_wide(
                 let mut lane = [<SiftColValueC as FromZeros>::new_zeroed(); SIFT_COL_MAX_LANES];
                 let mut r = RootVerify {
                     i32s_0: 4,
-                    p0: def.cast_mut().cast(),
+                    p0: def.cast::<core::ffi::c_void>().cast_mut(),
                     p1: lane.as_mut_ptr().cast(),
                     p2: v.v as *mut c_void,
                     u64s_0: u64::from(v.len),

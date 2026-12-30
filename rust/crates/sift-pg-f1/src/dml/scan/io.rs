@@ -231,11 +231,7 @@ pub(crate) fn scan_io_impl(
         }
         9 => {
             let (rel, st) = unsafe { scan_relation(ctx) };
-            let snap: *mut sift_abi::HostSnap = if io.b1 {
-                (&raw const SnapshotSelfData).cast_mut().cast()
-            } else {
-                unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) }
-            };
+            let snap = unsafe { scan_snapshot(ctx, io.b1, &raw const SnapshotSelfData) };
             io.b0 = unsafe { sift_tbl_visible(rel, st, snap, (&raw const io.rv)) };
         }
         10 => {
@@ -390,11 +386,7 @@ pub(crate) fn scan_io_impl(
         }
         26 => {
             let (rel, st) = unsafe { scan_relation(ctx) };
-            let snap: *mut sift_abi::HostSnap = if io.b1 {
-                (&raw const SnapshotAnyData).cast_mut().cast()
-            } else {
-                unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) }
-            };
+            let snap = unsafe { scan_snapshot(ctx, io.b1, &raw const SnapshotAnyData) };
             io.b0 = fetch_visible_rs(
                 rel,
                 st,
@@ -699,5 +691,16 @@ unsafe fn scan_relation(
             rd_at(ctx, scan_off::BASE_RS_RD),
             rd_at(ctx, scan_off::scan(scan_off::SCAN_ST)),
         )
+    }
+}
+unsafe fn scan_snapshot(
+    ctx: *mut c_void,
+    use_override: bool,
+    snapshot: *const c_void,
+) -> *mut sift_abi::HostSnap {
+    if use_override {
+        snapshot.cast::<sift_abi::HostSnap>().cast_mut()
+    } else {
+        unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) }
     }
 }

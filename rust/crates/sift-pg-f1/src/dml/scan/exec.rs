@@ -554,12 +554,12 @@ pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(
             sift_tomb_sync(rel, tomb_ptr.cast());
             let f = pg_alloc_in(ptr::null_mut(), size_of::<F1FetchRs>(), true)?.cast::<F1FetchRs>();
             sift_pg_base::zero::zero_slice(f.cast::<u8>(), size_of::<F1FetchRs>());
-            let cur_cx = tbl_q(
+            let cur_cx = core::ptr::with_exposed_provenance_mut::<u8>(tbl_q(
                 crate::dml::leaf::Q_F1_VAC_FIELDS,
                 ptr::null(),
                 ptr::null(),
                 1,
-            ) as usize as *mut u8;
+            ) as usize);
             let fr = &mut *f;
             fr.rel = rel;
             fr.parent = cur_cx.cast();

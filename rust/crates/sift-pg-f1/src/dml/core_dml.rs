@@ -364,7 +364,9 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
         }
         27 => {
             let tid = unsafe { *io.p2.cast::<CItemPointerData>() };
-            let rv = unsafe { &mut *(io.u64_0 as usize as *mut CSiftTblRowVer) };
+            let rv = unsafe {
+                &mut *(core::ptr::with_exposed_provenance_mut::<CSiftTblRowVer>(io.u64_0 as usize))
+            };
             if io.b0 {
                 let xid = crate::table::f2::pg::current_xid()? as u64;
                 let tomb_log = unsafe { ptr_at(io.p1.cast(), rel_off::TOMB) };

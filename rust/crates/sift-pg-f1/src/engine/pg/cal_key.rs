@@ -292,7 +292,7 @@ fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftErr
         bs.n_active = 1;
         bs.all_active = true;
         let mut valid = u64::from(!isnull);
-        let in_v = calendar_input(ptr::from_ref(&v).cast_mut().cast(), &mut valid, 1);
+        let in_v = calendar_input(ptr::from_ref(&v).cast::<u8>().cast_mut(), &mut valid, 1);
         let inp: [*const SiftVecC; 1] = [&in_v];
         let _re =
         pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 6, p0: t.x, p1: inp.as_ptr().cast_mut(), p2: ptr::from_ref(&bs).cast_mut(), b0: false).try_run()?

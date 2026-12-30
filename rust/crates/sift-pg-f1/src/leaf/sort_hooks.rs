@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     b: *mut SiftColBatchC,
 ) -> Result<bool, SiftError> {
     let c = pg::run(|err| unsafe { pg::raw::sort_next(pg_ts.cast(), err) })?;
-    let q = c as usize as *const u8;
+    let q = core::ptr::with_exposed_provenance::<u8>(c as usize);
     if q.is_null() {
         return Ok(false);
     }

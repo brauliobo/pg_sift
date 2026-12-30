@@ -5,7 +5,7 @@ use crate::core::chunk_dec::{
     sift_rs_cchunk_decode_sel, sift_rs_cchunk_decode_u32,
 };
 use crate::core::misc_state::SiftKeyRangeC;
-use crate::core::unit_read::{sift_rs_cunit_keys, sift_rs_cunit_row_keys};
+use crate::core::unit_read::sift_rs_cunit_keys;
 use crate::core::{SiftCChunkC, SiftCUnitViewC, SiftColBatchC};
 use crate::dml::tomb_dv::CSiftDvRec;
 use crate::host::sift_rs_vis_begin;
@@ -146,16 +146,6 @@ pub(crate) unsafe fn cunit_keys_try(
 ) -> SiftStatus {
     unsafe { sift_rs_cunit_keys(v, sb, keys, err) }
 }
-pub(crate) unsafe fn cunit_row_keys_try(
-    v: &SiftCUnitViewC,
-    sb: u32,
-    ords: *const u32,
-    n: u32,
-    keys: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_cunit_row_keys(v, sb, ords, n, keys, err) }
-}
 pub(crate) unsafe fn cgord_str_order_try(
     a: *const c_char,
     alen: u32,
@@ -194,7 +184,9 @@ pub(crate) unsafe fn cache_create_in_try(
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::cache_create_context_in(parent.cast(), name.cast(), err);
-        cpg_out(call, out, |c| c as usize as *mut HostMemCtx)
+        cpg_out(call, out, |c| {
+            core::ptr::with_exposed_provenance_mut::<HostMemCtx>(c as usize)
+        })
     }
 }
 pub(crate) unsafe fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
@@ -425,7 +417,9 @@ unsafe fn col_source_alloc_rs(
             err,
         )
     })?;
-    Ok(c as usize as *mut SiftColSourceC)
+    Ok(core::ptr::with_exposed_provenance_mut::<SiftColSourceC>(
+        c as usize,
+    ))
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_table_pg_try(
@@ -534,7 +528,7 @@ pub(crate) unsafe fn open_pg_try(
                         eb,
                     )
                 })?;
-                let src_ptr = c as usize as *mut SiftColSourceC;
+                let src_ptr = core::ptr::with_exposed_provenance_mut::<SiftColSourceC>(c as usize);
                 let src = &mut *src_ptr;
                 let tq = pg::isolation_flags();
                 let is_ser = tq.0 != 0;
@@ -612,9 +606,8 @@ pub(crate) unsafe fn open_pg_try(
                     for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
                         let seg = &*cur.seg;
                         if cseg_keyed((&raw const seg.entry).cast()) && seg.nsb > 0 {
-                            let last_id = opt_slice(seg.sbdir, seg.nsb as usize)
-                                [(seg.nsb - 1) as usize]
-                                .id;
+                            let last_id =
+                                opt_slice(seg.sbdir, seg.nsb as usize)[(seg.nsb - 1) as usize].id;
                             src.heap_sbs = src.heap_sbs.max(last_id + 1);
                         }
                     }
@@ -658,13 +651,6 @@ pub(crate) unsafe fn paranoid_report(
 ) {
     let mut eb = SiftErrBuf::default();
     let _ = unsafe {
-        pg::raw::paranoid_read(
-            src,
-            cu.cast(),
-            u64::from(blk),
-            u64::from(off),
-            &mut eb,
-        )
-        .0
+        pg::raw::paranoid_read(src, cu.cast(), u64::from(blk), u64::from(off), &mut eb).0
     };
 }

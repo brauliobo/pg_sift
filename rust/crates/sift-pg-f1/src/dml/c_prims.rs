@@ -100,7 +100,7 @@ pub fn emit_pg_msg(
         .as_ref()
         .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
     let _ = crate::table::f2::pg::report_message(
-        m.as_ptr().cast_mut().cast(),
+        m.as_ptr().cast_mut(),
         dp.cast(),
         hp.cast(),
         elevel as i32,
@@ -111,7 +111,7 @@ pub fn emit_pg_msg(
 pub(crate) use sift_pg_table::types::{rd_at, wr_at};
 #[inline]
 pub unsafe fn ptr_at(base: *const u8, off: usize) -> *mut c_void {
-    unsafe { base.byte_add(off).cast_mut().cast() }
+    unsafe { base.byte_add(off).cast::<core::ffi::c_void>().cast_mut() }
 }
 pub mod rel_off {
     pub use sift_pg_table::types::CXT;

@@ -103,7 +103,10 @@ fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), 
         return Ok((b.cast_const(), attlen as u32));
     }
     if attlen > 0 {
-        return Ok((d as usize as *const u8, attlen as u32));
+        return Ok((
+            core::ptr::with_exposed_provenance::<u8>(d as usize),
+            attlen as u32,
+        ));
     }
     let det = crate::table::f2::pg::packed_value(d as usize)?;
     Ok((det.data as *const u8, (det.length as u32)))
@@ -282,8 +285,8 @@ pub(crate) fn row_in_rs(
         if !lr.shred.is_null() {
             crate::table::f2::pg::shred_row(
                 lr.shred.cast(),
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
+                values.cast::<u64>().cast_mut(),
+                isnull.cast_mut(),
                 row.cast(),
                 lr.first.cast(),
             )?;

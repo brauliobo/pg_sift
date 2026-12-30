@@ -485,7 +485,7 @@ pub(super) fn tomb_claim_rs(
         core_op(16, &mut defrag_io)?;
         loop {
             let mut lio = CF1CoreOp {
-                p2: tid.cast_mut().cast(),
+                p2: tid.cast::<core::ffi::c_void>().cast_mut(),
                 p3: core::ptr::from_mut(rv).cast(),
                 b0: locking,
                 ..CF1CoreOp::relation(rel, st)
@@ -495,7 +495,7 @@ pub(super) fn tomb_claim_rs(
                 if locking {
                     let mut tio = CF1CoreOp {
                         p0: tmfd,
-                        p1: tid.cast_mut().cast(),
+                        p1: tid.cast::<core::ffi::c_void>().cast_mut(),
                         u32_0: 0,
                         u32_1: 0,
                         ..Default::default()
@@ -518,7 +518,7 @@ pub(super) fn tomb_claim_rs(
             sift_tbl_del_state(st, rv.key, del);
             let mut tio = CF1CoreOp {
                 p0: tmfd,
-                p1: tid.cast_mut().cast(),
+                p1: tid.cast::<core::ffi::c_void>().cast_mut(),
                 u32_0: del.xid,
                 u32_1: del.cid,
                 ..Default::default()
@@ -544,7 +544,7 @@ pub(super) fn tomb_claim_rs(
             }
             let mut uio = CF1CoreOp {
                 p0: rel.cast(),
-                p1: tid.cast_mut().cast(),
+                p1: tid.cast::<core::ffi::c_void>().cast_mut(),
                 p2: core::ptr::from_mut(rv).cast(),
                 ..Default::default()
             };
@@ -583,7 +583,7 @@ pub(super) fn tomb_claim_rs(
             }
             let mut wio = CF1CoreOp {
                 p0: rel.cast(),
-                p1: tid.cast_mut().cast(),
+                p1: tid.cast::<core::ffi::c_void>().cast_mut(),
                 p2: tmfd,
                 u32_0: wx,
                 b0: locking,
@@ -625,7 +625,7 @@ fn prepare_modify_claim(
         if !unsafe { sift_tbl_visible(rel, st.cast(), cc, &rv) } {
             let mut uio = CF1CoreOp {
                 p0: rel.cast(),
-                p1: tid.cast_mut().cast(),
+                p1: tid.cast::<core::ffi::c_void>().cast_mut(),
                 p2: (&raw mut rv).cast(),
                 ..Default::default()
             };
@@ -655,7 +655,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
             let mut dio = CF1CoreOp {
                 p0: rel.cast(),
                 p1: st.cast(),
-                p2: tid.cast_mut().cast(),
+                p2: tid.cast::<core::ffi::c_void>().cast_mut(),
                 p3: (&raw mut rv).cast(),
                 u32_0: cid,
                 i0: if cp {
@@ -671,7 +671,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_delete_rs(
             core_op(22, &mut dio)?;
             let mut uio = CF1CoreOp {
                 p0: rel.cast(),
-                p1: tid.cast_mut().cast(),
+                p1: tid.cast::<core::ffi::c_void>().cast_mut(),
                 p2: (&raw mut rv).cast(),
                 ..Default::default()
             };
@@ -719,7 +719,7 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_update_rs(
             }
             let mut uio = CF1CoreOp {
                 p0: rel.cast(),
-                p1: (&raw const old).cast_mut().cast(),
+                p1: (&raw const old).cast::<core::ffi::c_void>().cast_mut(),
                 p2: (&raw mut rv).cast(),
                 ..Default::default()
             };

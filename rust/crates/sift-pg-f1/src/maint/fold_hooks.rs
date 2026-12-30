@@ -87,8 +87,10 @@ pub(crate) unsafe fn sift_r3_marks_next(
         let mut n = 0usize;
         for slot in out.iter_mut() {
             let t: *const SiftTombC = if m.ordered {
-                let p = pg::run(|eb| pg::raw::tomb_walk_next((&raw mut m.walk).cast(), eb))?
-                    as usize as *const SiftTombC;
+                let p = core::ptr::with_exposed_provenance::<SiftTombC>(pg::run(|eb| {
+                    pg::raw::tomb_walk_next((&raw mut m.walk).cast(), eb)
+                })?
+                    as usize);
                 if p.is_null() {
                     break;
                 }
@@ -174,7 +176,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
             return Ok(None);
         }
         let log = match pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb)) {
-            Ok(lc) => lc as usize as *mut sift_abi::HostF1Log,
+            Ok(lc) => core::ptr::with_exposed_provenance_mut::<sift_abi::HostF1Log>(lc as usize),
             Err(e) => {
                 let _ = host_result!(sift_cpg_maint_unlock(index));
                 return Err(e);
@@ -377,7 +379,9 @@ pub(crate) unsafe fn sift_r3_fold_clear(st_p: *mut c_void, n: u32) -> Result<(),
                     pg::run(|eb| {
                         pg::raw::maint_bulkdelete_tomb(
                             f.index.cast(),
-                            ptr::from_ref(e).cast_mut().cast(),
+                            ptr::from_ref(e)
+                                .cast::<sift_abi::handles::SiftSegEntry>()
+                                .cast_mut(),
                             core::ptr::from_mut(f).cast(),
                             f.stats.as_mut_ptr().cast(),
                             eb,
@@ -412,7 +416,9 @@ pub(crate) unsafe fn sift_r3_fold_end(st_p: *mut c_void, dropped: bool) -> Resul
                         let _ = pg::run(|eb| {
                             pg::raw::maint_bulkdelete_tomb(
                                 index.cast(),
-                                ptr::from_ref(e).cast_mut().cast(),
+                                ptr::from_ref(e)
+                                    .cast::<sift_abi::handles::SiftSegEntry>()
+                                    .cast_mut(),
                                 ptr::null_mut(),
                                 f.stats.as_mut_ptr().cast(),
                                 eb,

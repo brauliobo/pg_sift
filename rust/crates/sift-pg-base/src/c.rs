@@ -277,7 +277,7 @@ impl Host for CAbiHost {
                     "xlog_stage_page called with null XlogHandle",
                 ));
             }
-            let tx = &mut *(xlog.0 as usize as *mut CAbiXlogTx);
+            let tx = &mut *(core::ptr::with_exposed_provenance_mut::<CAbiXlogTx>(xlog.0 as usize));
             if tx.len >= MAX_GENERIC_XLOG_PAGES {
                 return Err(SiftError::limit(
                     "generic WAL record exceeds 4-page limit",
@@ -320,8 +320,9 @@ impl Host for CAbiHost {
     }
     fn xlog_finish(&self, xlog: XlogHandle) -> Result<u64, SiftError> {
         unsafe {
-            let Some(mut tx) = crate::guard::take_raw_box(xlog.0 as usize as *mut CAbiXlogTx)
-            else {
+            let Some(mut tx) = crate::guard::take_raw_box(
+                core::ptr::with_exposed_provenance_mut::<CAbiXlogTx>(xlog.0 as usize),
+            ) else {
                 return Err(SiftError::invariant(
                     "xlog_finish called with null XlogHandle",
                 ));
@@ -338,8 +339,9 @@ impl Host for CAbiHost {
     }
     fn xlog_abort(&self, xlog: XlogHandle) {
         unsafe {
-            let Some(mut tx) = crate::guard::take_raw_box(xlog.0 as usize as *mut CAbiXlogTx)
-            else {
+            let Some(mut tx) = crate::guard::take_raw_box(
+                core::ptr::with_exposed_provenance_mut::<CAbiXlogTx>(xlog.0 as usize),
+            ) else {
                 return;
             };
             sift_host_xlog_abort(tx.xlog);

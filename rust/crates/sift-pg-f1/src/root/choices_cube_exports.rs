@@ -9,8 +9,7 @@ unsafe fn write_cstr(s: &str, dst: *mut c_char, cap: usize) -> usize {
     let need = bytes.len() + 1;
     if !dst.is_null() && cap >= need {
         let out = unsafe { opt_slice_mut(dst.cast::<u8>(), need) };
-        out[..bytes.len()].copy_from_slice(bytes);
-        out[bytes.len()] = 0;
+        sift_pg_base::cstr::write_cstr_buf(out, bytes);
     }
     need
 }

@@ -203,8 +203,10 @@ pub(crate) fn ensure_init_rs(rel: *mut sift_abi::HostRel) -> Result<(), SiftErro
                 let none = [0u8; 256];
                 crate::table::f2::pg::init_meta(
                     wt,
-                    none.as_ptr().cast_mut().cast(),
-                    c"".as_ptr().cast_mut().cast(),
+                    none.as_ptr()
+                        .cast::<sift_abi::handles::SiftOptions>()
+                        .cast_mut(),
+                    c"".as_ptr().cast_mut(),
                     0,
                 )?;
                 crate::table::f2::pg::write_finish(wt)?;
@@ -234,7 +236,12 @@ pub(crate) fn ensure_init_rs(rel: *mut sift_abi::HostRel) -> Result<(), SiftErro
                     SIFT_SEG_WBUF_OPEN as i32,
                 )?;
                 let ch = CDirChange::new(tbl_init_dir_cb, (&raw mut tb).cast(), 1);
-                crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast())?;
+                crate::table::f2::pg::dir_update(
+                    rel,
+                    (&raw const ch)
+                        .cast::<sift_abi::handles::SiftDirChange>()
+                        .cast_mut(),
+                )?;
             }
             Ok(())
         })();
@@ -567,7 +574,12 @@ fn create_wbuf_rs(
                     next_vblock: vbase + u64::from(vcap),
                 };
                 let ch = CDirChange::new(swap_wbuf_cb, (&raw mut arg).cast(), 1);
-                crate::table::f2::pg::dir_update(rel, (&raw const ch).cast_mut().cast())?;
+                crate::table::f2::pg::dir_update(
+                    rel,
+                    (&raw const ch)
+                        .cast::<sift_abi::handles::SiftDirChange>()
+                        .cast_mut(),
+                )?;
                 Ok((db_blk, vbase as u32, gen_id))
             })();
             let _ = crate::table::f2::pg::unlock_page(

@@ -148,7 +148,7 @@ unsafe extern "C" fn dispatch_ask_cb(
                 entry_pg_quarantine_worker(
                     1,
                     index_oid,
-                    subject.cast_mut().cast(),
+                    subject.cast::<sift_abi::PgNode>().cast_mut(),
                     ptr::null_mut(),
                     0,
                 )
@@ -267,7 +267,7 @@ pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
             let mk_text = |s: *const c_char| -> Result<u64, SiftError> {
                 let mut tr = EntryResultSet {
                     i32s_0: 2,
-                    p0: s.cast_mut().cast(),
+                    p0: s.cast::<core::ffi::c_void>().cast_mut(),
                     ..Default::default()
                 };
                 host_result!(tr.call())?;

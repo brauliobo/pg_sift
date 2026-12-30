@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_f1s_dir_read_try(
     unsafe {
         let s = crate::store::ops::try_dir_read(rel, true, ptr::null())?;
         let mut ba = pg_leaf!(InspectRuntime; n0: 13);
-        ba.p0 = (*s).meta.as_ptr().cast_mut().cast();
+        ba.p0 = (*s).meta.as_ptr().cast::<core::ffi::c_void>().cast_mut();
         ba.read();
         let sr = &*s;
         Ok(F1sDirRead {

@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_col_source_meta(
 }
 pub unsafe fn sift_col_counters(src: *const sift_abi::HostColSource) -> *const SiftColCountersC {
     unsafe {
-        let cnt = &raw mut (*src.cast_mut().cast::<crate::abi::src::SiftColSourceC>()).cnt;
+        let cnt = &raw mut (*src.cast::<crate::abi::src::SiftColSourceC>().cast_mut()).cnt;
         (*cnt).simd = cpu_active();
         cnt
     }
@@ -197,7 +197,8 @@ pub unsafe fn sift_rs_col_add_batches(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        result_status(
+        result_to_status(
+            err,
             (|| -> Result<(), SiftError> {
                 (*src).wtok = ptr::null_mut();
                 (*src).nwtok = -1;
@@ -207,7 +208,6 @@ pub unsafe fn sift_rs_col_add_batches(
                 }
                 Ok(())
             })(),
-            err,
         )
     }
 }
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_col_begin_zones(
             Ok(())
         })();
         drop(_old_mcxt);
-        result_status(body, err)
+        result_to_status(err, body)
     }
 }
 pub unsafe extern "C" fn sift_rs_col_next(
@@ -466,7 +466,7 @@ pub unsafe fn sift_rs_col_sel_alloc(
     sel: *mut SiftColSelC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { result_status(sel_alloc_impl(src, n, sel), err) }
+    unsafe { result_to_status(err, sel_alloc_impl(src, n, sel)) }
 }
 pub unsafe extern "C" fn sift_rs_col_sel_all(
     unit: *const SiftColUnitC,
@@ -475,7 +475,8 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        result_status(
+        result_to_status(
+            err,
             (|| -> Result<(), SiftError> {
                 sel_alloc_impl((*unit).src.cast(), (*cu).v.nrows, sel)?;
                 if unit_clean_impl(cu)? {
@@ -488,7 +489,6 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
                 (*sel).count = bits_count((*sel).bits, (*sel).nwords);
                 Ok(())
             })(),
-            err,
         )
     }
 }

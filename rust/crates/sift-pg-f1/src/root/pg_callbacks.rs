@@ -270,21 +270,14 @@ pub(crate) fn xid_is_current(xid: u32) -> bool {
     r.b0
 }
 pub unsafe fn list_len(lst: *const PgList) -> i32 {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 11, p0: lst.cast_mut());
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.i32s_2
+    unsafe { sift_pg_base::pg::ast::list_len(lst.cast()) as i32 }
 }
 #[inline]
 pub(crate) unsafe fn list_at(lst: *const PgList, idx: i32) -> *mut sift_abi::PgNode {
     if idx < 0 {
         return ptr::null_mut();
     }
-    unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(lst.cast()).nth(idx as usize)
-    }
-    .unwrap_or(ptr::null_mut())
+    unsafe { sift_pg_base::pg::ast::list_nth(lst.cast(), idx as usize) }.unwrap_or(ptr::null_mut())
 }
 #[inline]
 pub(crate) unsafe fn list_pair(
