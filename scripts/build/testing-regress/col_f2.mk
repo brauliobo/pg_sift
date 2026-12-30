@@ -383,6 +383,7 @@ TESTING_REGRESS += col/f2/scope_staged_new_keys
 TESTING_REGRESS += col/f2/scope_steady_write_reclaim
 TESTING_REGRESS += col/f2/scope_subchunk_cache
 TESTING_REGRESS += col/f2/scope_summary_2hop_and_subplan_dim
+TESTING_REGRESS += col/f2/scope_summary_dim_partial_and_overflow
 TESTING_REGRESS += col/f2/scope_summary_em_daymask_exec
 TESTING_REGRESS += col/f2/scope_summary_grouping_sets_bands
 TESTING_REGRESS += col/f2/scope_summary_member_filter_subset

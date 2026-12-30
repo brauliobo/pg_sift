@@ -8,15 +8,16 @@ use crate::f2::scope::exec::lookup_prep::{
     pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
 };
 use crate::f2::scope::exec::map_each::{
-    EntMonthInfo, dset0_within_cap, mm_or, run_em_presence_dist, sift_f2_scope_ent_dim_view,
+    EM_DIST_MAX_MEMBERS, EntMonthInfo, mm_or, resolve_dist_member_ids, run_em_presence_dist,
+    sift_f2_scope_ent_dim_view,
 };
-use crate::f2::scope::exec::run::execution::{pg_scope_dset_ids, pg_scope_ent_month_info};
+use crate::f2::scope::exec::run::execution::pg_scope_ent_month_info;
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeGroupMC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostScope;
 use sift_abi::pg::BOOLOID;
+use sift_abi::{HostScope, PgCustomScanState};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
 use sift_f2_agg::scope::merge_lookup::{
     LOOKUP_FILTER_COLL_TAG, SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT,
@@ -405,6 +406,7 @@ impl LookupAccum {
         cube: *const SiftScopeCubeAccC,
         bucket: i32,
         grain: u32,
+        arg: *mut PgCustomScanState,
         inexact: &mut bool,
     ) -> Result<bool, sift_host::SiftError> {
         unsafe {
@@ -414,19 +416,17 @@ impl LookupAccum {
             if !info.has_dim_usage && info.map_each {
                 let mut em = EntMonthInfo::default();
                 pg_scope_ent_month_info(sc, &mut em);
-                if !em.has_live_changes
-                    && em.has_entity
-                    && em.has_em
-                    && !em.need_summary_excl
-                    && dset0_within_cap(&*cube)
-                {
+                if !em.has_live_changes && em.has_entity && em.has_em && !em.need_summary_excl {
                     let mrange = map_dim_dist_months(info.by_month, w_cur.as_ref(), grain, bucket);
                     let drange = if mrange.is_none() && em.has_em_days {
                         map_dim_dist_days(info.by_month, w_cur.as_ref(), grain, bucket)
                     } else {
                         None
                     };
-                    if mrange.is_some() || drange.is_some() {
+                    if (mrange.is_some() || drange.is_some())
+                        && let Some(mids) =
+                            resolve_dist_member_ids(sp, sc, cube, arg, EM_DIST_MAX_MEMBERS)?
+                    {
                         let rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
                         let rnulls = vec![false; info.ngroup_dims.max(0) as usize];
                         let mut lvals = vec![0usize; info.nlookup_groups.max(0) as usize];
@@ -490,9 +490,6 @@ impl LookupAccum {
                         if nbkts == 0 {
                             return Ok(true);
                         }
-                        let (mut ids_ptr, mut nent) = (ptr::null(), 0u32);
-                        pg_scope_dset_ids(cube, 0, &mut nent, &mut ids_ptr)?;
-                        let ids = crate::guard::opt_slice(ids_ptr, nent as usize);
                         let mut grp_dist = [0u64; SIFT_SCOPE_LAYOUT_MEAS];
                         let mut grp_ord = [0usize; SIFT_SCOPE_LAYOUT_MEAS];
                         for (k, slot) in grp_ord.iter_mut().enumerate().take(nbkts) {
@@ -500,7 +497,7 @@ impl LookupAccum {
                         }
                         let ok = run_em_presence_dist(
                             sc,
-                            ids,
+                            mids.as_slice(),
                             mrange,
                             drange,
                             info.excl_col == 0,
@@ -527,7 +524,7 @@ impl LookupAccum {
                 }
             }
             let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
-                sp, sc, w_cur, grain, bucket, cube,
+                sp, sc, w_cur, grain, bucket, cube, arg,
             )?
             else {
                 *inexact = true;

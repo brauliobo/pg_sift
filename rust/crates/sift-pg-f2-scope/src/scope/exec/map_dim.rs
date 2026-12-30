@@ -8,12 +8,13 @@ use crate::f2::scope::exec::dimension_filter::{
 };
 use crate::f2::scope::exec::dimensions::sift_f2_scope_ext_bin_cnt;
 use crate::f2::scope::exec::map_each::{
-    EntMonthInfo, dset0_within_cap, fetch_edge_cubes, open_ent_dist_reader,
-    scope_has_members_cubes, sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup,
-    sift_f2_scope_ent_dim_view, sift_f2_scope_map_dim_acc, sift_rs_scope_can_ent_month_dist,
+    DistMemberIds, EM_DIST_MAX_MEMBERS, EntMonthInfo, fetch_edge_cubes, open_ent_dist_reader,
+    resolve_dist_member_ids, resolve_ent_month_dist_ids, scope_has_members_cubes,
+    sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup, sift_f2_scope_ent_dim_view,
+    sift_f2_scope_map_dim_acc,
 };
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-use crate::scope::exec::run::abi::SIFT_SCOPE_MEMBERS_BATCH;
+use crate::scope::exec::run::abi::{SIFT_SCOPE_MEMBERS_BATCH, ScopeViewBorrowed};
 use crate::scope::exec::run::member_read::read_ent_cube_with_reader;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC,
@@ -21,8 +22,7 @@ use crate::shared::{
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
-use sift_abi::HostScope;
+use sift_abi::{HostScope, PgCustomScanState};
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC, dist_window_split};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SCOPE_FCLAUSE_DIST_NOTNULL, fmix64, mix_hash_component,
@@ -96,8 +96,7 @@ pub(super) struct EntMonthDistPrep {
     pub(super) mo_lo: i32,
     pub(super) mo_hi: i32,
     pub(super) span: ScopeSpanC,
-    pub(super) ids_ptr: *const i64,
-    pub(super) nent: u32,
+    pub(super) ids: DistMemberIds,
     pub(super) dp: DistWindowPartsC,
     pub(super) has_live_changes: bool,
 }
@@ -108,11 +107,12 @@ pub(super) fn query_ent_month_dist(
     grain: u32,
     bucket: i32,
     cube: *const SiftScopeCubeAccC,
+    arg: *mut PgCustomScanState,
 ) -> Result<Option<EntMonthDistPrep>, sift_host::SiftError> {
     let mut em = EntMonthInfo::default();
     unsafe { pg_scope_ent_month_info(sc, &mut em) };
-    if let Some((mo_lo, mo_hi, ids_ptr, nent)) =
-        unsafe { sift_rs_scope_can_ent_month_dist(sp, sc, w, grain, bucket, cube) }?
+    if let Some((mo_lo, mo_hi, ids)) =
+        unsafe { resolve_ent_month_dist_ids(sp, sc, w, grain, bucket, cube, arg) }?
     {
         let span = if mo_lo == SIFT_SCOPE_NO_MONTH {
             ScopeSpanC::ALL
@@ -135,38 +135,35 @@ pub(super) fn query_ent_month_dist(
             mo_lo,
             mo_hi,
             span,
-            ids_ptr,
-            nent,
+            ids,
             dp,
             has_live_changes: em.has_live_changes,
         }));
     }
     let mut info = ScopeSpecInfo::default();
     unsafe { read_spec_info(sp.cast(), sc, &mut info) };
-    let c = unsafe { &*cube };
-    if !em.has_entity
-        || !em.has_em
+    let Some(dp) = dist_window_split(info.by_month, unsafe { w.as_ref() }, grain, bucket) else {
+        return Ok(None);
+    };
+    if dp.nedges == 0
+        || !em.has_entity
+        || (dp.has_whole && !em.has_em)
         || em.need_summary_excl
         || em.has_live_changes
-        || !dset0_within_cap(c)
         || !unsafe { scope_has_members_cubes(sc) }
     {
         return Ok(None);
     }
-    let Some(dp) = dist_window_split(info.by_month, unsafe { w.as_ref() }, grain, bucket) else {
+    let Some(ids) =
+        (unsafe { resolve_dist_member_ids(sp, sc, cube, arg, EM_DIST_MAX_MEMBERS) })?
+    else {
         return Ok(None);
     };
-    if dp.nedges == 0 {
-        return Ok(None);
-    }
-    let (mut ids_ptr, mut nent) = (ptr::null(), 0u32);
-    unsafe { pg_scope_dset_ids(cube, 0, &mut nent, &mut ids_ptr)? };
     Ok(Some(EntMonthDistPrep {
         mo_lo: dp.whole_lo,
         mo_hi: dp.whole_hi,
         span: ScopeSpanC::ALL,
-        ids_ptr,
-        nent,
+        ids,
         dp,
         has_live_changes: false,
     }))
@@ -193,7 +190,8 @@ pub(super) fn for_each_ent_month_cube(
     mut body: impl FnMut(usize, &SiftScopeCubeAccC, &mut bool) -> Result<(), sift_host::SiftError>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let ids = crate::guard::opt_slice(prep.ids_ptr, prep.nent as usize);
+        let ids = prep.ids.as_slice();
+        let meta_ptr = ScopeViewBorrowed::from_scope(sc).meta_ptr();
         let mut reader = open_ent_dist_reader(sc)?;
         let sp_ref = &*sp.cast::<crate::shared::CScopeSpec>();
         let c_ref = &*cube;
@@ -302,6 +300,14 @@ pub(super) fn for_each_ent_month_cube(
                                 accs[i] = edge_cubes[i];
                                 edge_cubes[i] = SiftScopeCubeAccC::default();
                                 have[i] = true;
+                                if !meta_ptr.is_null()
+                                    && let Err(err) = crate::f2::cube::abi::sift_f2a_scope_meta_fit(
+                                        meta_ptr,
+                                        &mut accs[i],
+                                    )
+                                {
+                                    ret_err = Some(err);
+                                }
                             }
                         } else {
                             crate::f2::scope::exec::run::pg::scube_free(&mut edge_cubes[i]);
@@ -502,11 +508,12 @@ fn count_dim_distinct(
     slot_grp: &[i32],
     buckets: &mut Vec<MapDimBucket>,
     ht: &mut [u32],
+    arg: *mut PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let w_cur = pg_scope_ext_w_cur(ext);
-        let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube)? else {
+        let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, arg)? else {
             *inexact = true;
             return Ok(false);
         };
@@ -797,6 +804,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 &slot_grp,
                 &mut buckets,
                 &mut ht,
+                arg,
                 &mut inex,
             )?
         {

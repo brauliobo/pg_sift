@@ -513,7 +513,7 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     }
     if acc.has_dist
         && !acc.buckets.is_empty()
-        && !acc.count_distinct(sp, &info, sc, dx, ext, cube, bucket, grain, &mut inex)?
+        && !acc.count_distinct(sp, &info, sc, dx, ext, cube, bucket, grain, arg, &mut inex)?
     {
         *inexact = inex;
         return Ok(());
