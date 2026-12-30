@@ -29,6 +29,8 @@ pub mod rel;
 #[cfg(feature = "host-pg")]
 pub mod scratch;
 #[cfg(feature = "host-pg")]
+pub mod scope;
+#[cfg(feature = "host-pg")]
 pub mod server;
 #[cfg(feature = "host-pg")]
 pub mod try_call;
@@ -58,7 +60,7 @@ pub use owned::PgOwned;
 #[cfg(feature = "host-pg")]
 pub use rel::{PgRel, PgRelInfo, PgRelKind, rel_info};
 #[cfg(feature = "host-pg")]
-pub use scratch::{alloc_slice_in, alloc_val_in};
+pub use scratch::{PgBox, PgSlice, alloc_slice_in, alloc_val_in};
 #[cfg(feature = "host-pg")]
 pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
 #[cfg(feature = "host-pg")]

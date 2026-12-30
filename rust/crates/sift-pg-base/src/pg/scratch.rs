@@ -1,60 +1,97 @@
-//! Safe typed PostgreSQL arena / scratch allocator backed by `MCXT_ALLOC_NO_OOM`.
-//!
-//! Allocations never trigger PostgreSQL `ereport(ERROR)` longjmp; failures are
-//! returned as `Err(SiftError)`.
-
-use sift_abi::HostMemCtx;
+use core::{
+    marker::PhantomData,
+    ops::{Deref, DerefMut},
+    ptr::{self, NonNull},
+};
 use sift_host::SiftError;
 
+use super::{PgMemCtx, checked_array_bytes, palloc_aligned_in_checked, pg_try_call};
 use crate::zero::FromZeros;
 
-use super::gateway::palloc_aligned_in_checked;
+#[derive(Debug)]
+pub struct PgBox<'ctx, T: ?Sized> {
+    ptr: NonNull<T>,
+    context: PhantomData<&'ctx PgMemCtx>,
+    owned: PhantomData<T>,
+}
 
-/// Allocates a zero-initialized mutable slice of `len` elements of `T` inside
-/// PostgreSQL `MemoryContext` `cx` (or `CurrentMemoryContext` when `cx` is null).
-///
-/// Returns `Ok(&mut [])` without allocating when `len == 0`. Checks for byte-size
-/// overflow before calling PostgreSQL and never triggers `ereport(ERROR)` longjmp.
-#[inline]
-pub fn alloc_slice_in<'a, T: FromZeros>(
-    cx: *mut HostMemCtx,
-    len: usize,
-) -> Result<&'a mut [T], SiftError> {
-    if len == 0 {
-        return Ok(&mut []);
+pub type PgSlice<'ctx, T> = PgBox<'ctx, [T]>;
+
+impl<T: ?Sized> Deref for PgBox<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        // SAFETY: the initialized allocation lives until this owner drops.
+        unsafe { self.ptr.as_ref() }
     }
-    let bytes = super::mem::checked_array_bytes::<T>(len)?;
-    let ptr = palloc_aligned_in_checked(cx, bytes, core::mem::align_of::<T>(), true)?;
-    // SAFETY: `palloc_aligned_in_checked` returned a non-null, zero-initialized
-    // allocation of at least `bytes` bytes aligned to `align_of::<T>()`, and
-    // `T: FromZeros` guarantees all-zero bytes are a valid `T`.
-    Ok(unsafe {
-        {
-            let ptr: *mut T = ptr.cast();
-            crate::guard::opt_slice_mut(ptr, len)
+}
+
+impl<T: ?Sized> DerefMut for PgBox<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: this is the sole owner and is exclusively borrowed.
+        unsafe { self.ptr.as_mut() }
+    }
+}
+
+impl<T: ?Sized> Drop for PgBox<'_, T> {
+    fn drop(&mut self) {
+        // SAFETY: the context outlives this uniquely owned host allocation.
+        unsafe {
+            ptr::drop_in_place(self.ptr.as_ptr());
+            crate::c::sift_host_free(self.ptr.cast::<u8>().as_ptr());
         }
+    }
+}
+
+impl PgMemCtx {
+    fn allocate<T>(&self, len: usize, zero: bool) -> Result<NonNull<T>, SiftError> {
+        let bytes = checked_array_bytes::<T>(len)?;
+        let cx = self.as_ptr();
+        // SAFETY: the live context is borrowed and only scalar arguments cross PG_TRY.
+        let raw = unsafe {
+            pg_try_call(|| palloc_aligned_in_checked(cx, bytes, align_of::<T>(), zero))
+        }??;
+        NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))
+    }
+
+    pub fn boxed<T>(&self, value: T) -> Result<PgBox<'_, T>, SiftError> {
+        let ptr = self.allocate::<T>(1, false)?;
+        // SAFETY: one aligned slot is uniquely owned and not yet initialized.
+        unsafe { ptr.write(value) };
+        Ok(PgBox {
+            ptr,
+            context: PhantomData,
+            owned: PhantomData,
+        })
+    }
+
+    pub fn copy_slice<T: Copy>(&self, values: &[T]) -> Result<PgSlice<'_, T>, SiftError> {
+        let ptr = self.allocate::<T>(values.len(), false)?;
+        // SAFETY: the fresh allocation cannot overlap the initialized source.
+        unsafe {
+            ptr.as_ptr()
+                .copy_from_nonoverlapping(values.as_ptr(), values.len())
+        };
+        Ok(PgBox {
+            ptr: NonNull::slice_from_raw_parts(ptr, values.len()),
+            context: PhantomData,
+            owned: PhantomData,
+        })
+    }
+}
+
+pub fn alloc_slice_in<T: FromZeros>(
+    cx: &PgMemCtx,
+    len: usize,
+) -> Result<PgSlice<'_, T>, SiftError> {
+    let ptr = cx.allocate::<T>(len, true)?;
+    Ok(PgBox {
+        ptr: NonNull::slice_from_raw_parts(ptr, len),
+        context: PhantomData,
+        owned: PhantomData,
     })
 }
 
-/// Allocates a single zero-initialized `T` inside PostgreSQL `MemoryContext` `cx`
-/// (or `CurrentMemoryContext` when `cx` is null).
-///
-/// Never triggers `ereport(ERROR)` longjmp; returns `Err(SiftError)` on OOM.
-#[inline]
-pub fn alloc_val_in<'a, T: FromZeros>(cx: *mut HostMemCtx) -> Result<&'a mut T, SiftError> {
-    let ptr = palloc_aligned_in_checked(
-        cx,
-        core::mem::size_of::<T>(),
-        core::mem::align_of::<T>(),
-        true,
-    )?;
-    // SAFETY: `palloc_aligned_in_checked` returned a non-null, zero-initialized
-    // allocation aligned to `align_of::<T>()`, and `T: FromZeros` guarantees
-    // all-zero bytes are a valid `T`.
-    unsafe { ptr.cast::<T>().as_mut() }.ok_or_else(|| {
-        SiftError::oom(
-            "out of memory",
-            "Raise work_mem or reduce concurrent query memory.",
-        )
-    })
+pub fn alloc_val_in<T: FromZeros>(cx: &PgMemCtx) -> Result<PgBox<'_, T>, SiftError> {
+    cx.boxed(T::new_zeroed())
 }
