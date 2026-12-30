@@ -18,9 +18,9 @@ use sift_f2_agg::two_scope::{
 };
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, XTestEngine, XTestExecPlan, XTestPart,
-    active_elem_range, coalesce_active_spans, coalesce_active_spans_based, complement_chunk_bits, count_active_bits,
-    drop_failed_mask, find_map_dict_code, mask_and_any, merge_heap_mask, or_jnull_chunk, split_heap_mask,
-    two_stream_date_bounds, two_stream_trunc_unit_supported, unnest_any_parents, unnest_any_parents_pair_based,
+    active_elem_range, coalesce_active_spans_based, complement_chunk_bits, count_active_bits, drop_failed_mask,
+    find_map_dict_code, mask_and_any, merge_heap_mask, or_jnull_chunk, split_heap_mask, two_stream_date_bounds,
+    two_stream_trunc_unit_supported, unnest_any_parents_based, unnest_any_parents_pair_based,
 };
 use sift_f2_agg::unnest::two_stream_exec::{
     BOOLOID, DATEOID, DictResolveTodoArgs, INT4OID, INT8OID, build_rollup_dag, dict_resolve_todo, dict_scatter_keep,
@@ -253,11 +253,11 @@ fn unnest_xtest_bitmasks_and_two_stream() {
     let _ = SCMP_NE;
 
     let mut spans = Vec::new();
-    coalesce_active_spans(&[0, 2, 2, 70], 3, 70, &[0b101], None, &mut spans);
+    coalesce_active_spans_based(&[0, 2, 2, 70], 0, 3, 70, &[0b101], None, &mut spans);
     assert_eq!(spans, vec![(0, 70)]);
     let mut yes = [0u64; VEC_WORDS];
     let mut known = [0u64; VEC_WORDS];
-    unnest_any_parents(&[0, 2, 4], 2, &[0b1000], &[0b11], None, &mut yes, &mut known);
+    unnest_any_parents_based(&[0, 2, 4], 0, 2, &[0b1000], &[0b11], None, &mut yes, &mut known);
     assert_eq!((yes[0], known[0]), (0b10, 0b11));
 
     // Two-stream spine, rollup DAG, dict scatter & gather

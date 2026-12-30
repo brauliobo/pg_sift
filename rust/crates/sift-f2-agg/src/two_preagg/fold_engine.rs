@@ -388,16 +388,3 @@ pub fn scale_two_accs(descs: &[TwoAggDesc], accs: &mut [TwoAcc], exact_float: bo
     }
     true
 }
-
-/// Applies the `COUNT(DISTINCT id)` rewrite post-processing to a computed `TwoAcc`.
-#[inline]
-pub fn finalize_two_cell_acc(desc: &TwoAggDesc, zero_dist_id: bool, acc: &mut TwoAcc) {
-    if desc.outer_kind == SAGG_COUNT_DISTINCT && desc.rewrite_dist_id {
-        if zero_dist_id {
-            acc.n = 0;
-            acc.v0 = 0;
-        } else {
-            acc.v0 = acc.n as u64;
-        }
-    }
-}

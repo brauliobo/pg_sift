@@ -3,8 +3,8 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{FLOAT8OID, INT8OID, TEXTOID};
 use sift_f2_agg::map_preagg::contract_emit::{
-    SAGG_SRC_ELEM, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell, elem_cube_per_cell_masked, elem_work_est,
-    elem_work_est_masked, map_key_eq_dict_bound, single_key_map_bridge_eligible, single_key_map_indexqual_to_where,
+    SAGG_SRC_ELEM, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, elem_cube_per_cell_masked, elem_work_est_masked,
+    map_key_eq_dict_bound, single_key_map_bridge_eligible, single_key_map_indexqual_to_where,
     single_key_map_resolve_val_type, single_key_map_vread_for_typid,
 };
 use sift_f2_agg::preagg::source_rank::{
@@ -57,7 +57,6 @@ fn elem_cube_per_cell_masked_8dim_day_attrs_drops_to_5_0625() {
         SIFT_PDIM_DICT32,
         SIFT_PDIM_DICT32,
     ];
-    assert!((elem_cube_per_cell(8, &dim_kind_7dict, false) - 7.125).abs() < 1e-12);
     assert!((elem_cube_per_cell_masked(8, &dim_kind_7dict, 0x00FF, false) - 7.125).abs() < 1e-12);
     let mask_4dim: u16 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
     assert!((elem_cube_per_cell_masked(8, &dim_kind, mask_4dim, true) - 5.0625).abs() < 1e-12);
@@ -77,7 +76,8 @@ fn elem_work_est_masked_accepts_8dim_attrs_cube_when_unmasked_rejects() {
         SIFT_PDIM_DICT32,
     ];
     let mask_4dim: u16 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
-    let (unmasked_work, unmasked_over) = elem_work_est(8, &dim_kind, 10_000, 0.5, 5.0, 12_000.0, Some(6_000.0), true);
+    let (unmasked_work, unmasked_over) =
+        elem_work_est_masked(8, &dim_kind, 10_000, 0.5, 5.0, 12_000.0, Some(6_000.0), true, 0xFF);
     let (masked_work, masked_over) =
         elem_work_est_masked(8, &dim_kind, 10_000, 0.5, 5.0, 12_000.0, Some(6_000.0), true, mask_4dim);
     assert!(unmasked_over, "unmasked 8-dim work {unmasked_work} should exceed raw budget");

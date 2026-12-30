@@ -541,20 +541,6 @@ pub fn elem_cube_per_cell_masked(ndims: usize, dim_kind: &[u8], dim_mask: u16, h
     per_cell * SIFT_PREAGG_CELL_DECODE_SCALE
 }
 
-/// Matches `sift_preagg_elem_cube_per_cell` in `preagg_lattice.h`.
-pub fn elem_cube_per_cell(ndims: usize, dim_kind: &[u8], has_dist: bool) -> f64 {
-    let mut per_cell = 0.75 + 0.10 * (ndims.max(1) as f64);
-    if has_dist {
-        per_cell += 0.10;
-    }
-    for &dk in &dim_kind[..ndims.min(dim_kind.len())] {
-        if dk == SIFT_PDIM_DICT32 || dk == SIFT_PDIM_IMAGE32 {
-            per_cell += 0.05;
-        }
-    }
-    per_cell * SIFT_PREAGG_CELL_DECODE_SCALE
-}
-
 /// Matches `sift_preagg_elem_raw_budget` in `preagg_lattice.h`.
 pub fn elem_raw_budget(base_rows: u64, match_frac: f64, row_elems: f64) -> f64 {
     let rows = base_rows as f64;
@@ -604,21 +590,6 @@ pub fn elem_work_est_masked(
     elem_work_est_with_per_cell(per_cell, base_rows, match_frac, row_elems, kept_cells, matched_cells)
 }
 
-/// Matches `sift_preagg_elem_work_est` / `sift_preagg_elem_filtered_work_est`.
-pub fn elem_work_est(
-    ndims: usize,
-    dim_kind: &[u8],
-    base_rows: u64,
-    match_frac: f64,
-    row_elems: f64,
-    kept_cells: f64,
-    matched_cells: Option<f64>,
-    has_dist: bool,
-) -> (f64, bool) {
-    let per_cell = elem_cube_per_cell(ndims, dim_kind, has_dist);
-    elem_work_est_with_per_cell(per_cell, base_rows, match_frac, row_elems, kept_cells, matched_cells)
-}
-
 /// Matches `sift_preagg_elem_cube_beats_raw` in `preagg_lattice.h`, costing only
 /// dimensions selected in `dim_mask`.
 pub fn elem_cube_beats_raw_masked(
@@ -636,22 +607,6 @@ pub fn elem_cube_beats_raw_masked(
     }
     f64::from(ncells) * elem_cube_per_cell_masked(ndims, dim_kind, dim_mask, has_dist)
         < elems * SIFT_PREAGG_RAW_ELEM_WORK
-}
-
-/// Matches `sift_preagg_elem_cube_beats_raw` in `preagg_lattice.h`.
-pub fn elem_cube_beats_raw(
-    ndims: usize,
-    dim_kind: &[u8],
-    ncells: u32,
-    total_elems: u64,
-    base_rows: u64,
-    has_dist: bool,
-) -> bool {
-    let elems = (if total_elems > 0 { total_elems } else { base_rows }) as f64;
-    if ncells < 64 || elems <= 0.0 {
-        return true;
-    }
-    f64::from(ncells) * elem_cube_per_cell(ndims, dim_kind, has_dist) < elems * SIFT_PREAGG_RAW_ELEM_WORK
 }
 
 /// Resolves the unified element value type OID for a `SingleKeyMapSpec` execution bridge.

@@ -8,7 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, sort_ios_type_ok, vet_cache_idx};
+use sift_f2_agg::proj::{SIFT_PROJ_VET_CACHE_SZ, limit_rows, vet_cache_idx};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 
@@ -39,11 +39,6 @@ const _: () = {
     assert!(size_of::<CSiftProjVetEnt>() == 24);
     assert!(size_of::<CSiftProjVetCache>() == 16);
 };
-
-#[allow(dead_code)]
-pub(crate) fn sift_agg_sort_ios_type(typid: u32) -> bool {
-    sort_ios_type_ok(typid)
-}
 
 pub(crate) unsafe fn sift_r3_rs_sort_ios_fill(
     slot: *mut sift_abi::HostSlot,

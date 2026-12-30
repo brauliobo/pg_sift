@@ -23,14 +23,6 @@ pub fn fill_valid(valid: &mut [u64], k0: usize, isnull: &[bool]) {
     }
 }
 
-/// Writes `cast(j)` to `dst[j]` for each row with a value, the default for a NULL.
-/// `cast` is not called for a NULL, so its source need not hold anything there.
-pub fn fill_values<D: Default>(dst: &mut [D], isnull: &[bool], cast: impl Fn(usize) -> D) {
-    for (j, (out, &null)) in dst.iter_mut().zip(isnull).enumerate() {
-        *out = if null { D::default() } else { cast(j) };
-    }
-}
-
 /// A numeric read as a scaled integer met a number outside its typmod.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct UnscaledNumber;

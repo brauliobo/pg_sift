@@ -11,8 +11,8 @@ pub mod plan_live;
 pub mod source_rank;
 
 pub use meas_acc::{
-    FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed, strview_pack_inline,
-    try_float_meas_acc, try_int_meas_acc, uuid_be_words,
+    FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed, try_float_meas_acc,
+    try_int_meas_acc, uuid_be_words,
 };
 
 /// Pre-aggregate granularity `SIFT_PREAGG_PART` (`0`).

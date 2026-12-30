@@ -333,20 +333,6 @@ pub fn unnest_any_parents_based(
     }
 }
 
-/// Evaluates `sift_unnest_any` over 64-aligned relative `offsets[0..=n_parents]` and element
-/// bitmap `keep`, writing `yes` and `known` parent bitmasks.
-pub fn unnest_any_parents(
-    offsets: &[u32],
-    n_parents: usize,
-    keep: &[u64],
-    pmask: &[u64],
-    doc_valid: Option<&[u64]>,
-    yes: &mut [u64; VEC_WORDS],
-    known: &mut [u64; VEC_WORDS],
-) {
-    unnest_any_parents_based(offsets, 0, n_parents, keep, pmask, doc_valid, yes, known);
-}
-
 /// Fused `sift_unnest_any` for a complementary test pair `(keep_a, keep_b)` in a single pass
 /// over active parents.
 #[allow(clippy::too_many_arguments)]
@@ -469,18 +455,6 @@ pub fn coalesce_active_spans_based(
     if let Some(last) = cur {
         dst_spans.push(last);
     }
-}
-
-/// Coalesces 64-aligned element spans `[lo, hi)` needed by active parents in `pmask & doc_valid`.
-pub fn coalesce_active_spans(
-    offsets: &[u32],
-    n_parents: usize,
-    hi_total: u32,
-    pmask: &[u64],
-    doc_valid: Option<&[u64]>,
-    dst_spans: &mut Vec<(u32, u32)>,
-) {
-    coalesce_active_spans_based(offsets, 0, n_parents, hi_total, pmask, doc_valid, dst_spans);
 }
 
 /// Returns the complementary comparison operator for non-NULL values, if any.

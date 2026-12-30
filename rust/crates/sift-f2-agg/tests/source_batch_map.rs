@@ -4,23 +4,16 @@ use core::cmp::Ordering;
 
 use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code};
 use sift_f2_agg::scan::source_batch::{
-    BoundTest, IntZone, SortCell, UnscaledNumber, bound_tests, cmp_sort_cells, cover_valid, fill_valid, fill_values,
+    BoundTest, IntZone, SortCell, UnscaledNumber, bound_tests, cmp_sort_cells, cover_valid, fill_valid,
     mark_numeric_nans, zone_excludes,
 };
 
 #[test]
-fn a_batch_column_keeps_values_and_blanks_nulls_across_words() {
+fn a_batch_column_marks_rows_with_a_value_across_words() {
     let isnull = [false, true, false];
     let mut valid = [0u64; 2];
     fill_valid(&mut valid, 63, &isnull);
     assert_eq!(valid, [1 << 63, 1 << 1]);
-
-    let mut out = [7i32; 3];
-    fill_values(&mut out, &isnull, |j| {
-        assert_ne!(j, 1, "a NULL row has no value to read");
-        j as i32 + 10
-    });
-    assert_eq!(out, [10, 0, 12]);
 }
 
 #[test]

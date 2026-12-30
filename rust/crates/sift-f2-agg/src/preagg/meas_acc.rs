@@ -148,19 +148,3 @@ pub fn uuid_be_words(bytes: &[u8]) -> [u64; 2] {
     let lo = u64::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]]);
     [hi, lo]
 }
-
-/// Packs up to 12 inline bytes of a string view into `(prefix, inline_tail)` where `is_inline`
-/// is `bytes.len() <= 12`.
-#[inline]
-pub fn strview_pack_inline(bytes: &[u8]) -> ([u8; 4], [u8; 8], bool) {
-    let mut prefix = [0u8; 4];
-    let pfx_len = bytes.len().min(4);
-    prefix[..pfx_len].copy_from_slice(&bytes[..pfx_len]);
-    let mut tail = [0u8; 8];
-    let is_inline = bytes.len() <= 12;
-    if is_inline && bytes.len() > 4 {
-        let tlen = bytes.len() - 4;
-        tail[..tlen].copy_from_slice(&bytes[4..bytes.len()]);
-    }
-    (prefix, tail, is_inline)
-}

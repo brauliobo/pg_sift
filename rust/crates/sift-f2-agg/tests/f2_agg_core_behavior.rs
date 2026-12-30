@@ -6,8 +6,8 @@ use sift_f2_agg::map_preagg::contract_emit::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_ROWS, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SRC_ELEM, SIFT_PCUBE_ELEM_ENUM,
     SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_PER_FACT, SIFT_PDIM_DICT32, SIFT_PDIM_INT64,
     SIFT_PMEAS_F4, SPK_F64, SPK_INT, SPO_EQ, SPO_GE, SPO_GT, SPO_IS_NULL, SPO_LE, SPO_LT, SPO_NE, SPO_NOT_NULL,
-    agg_class_for_oid, bin_pred_mask, budget_dominated_eval, compute_bin_direct_masks, elem_cube_beats_raw,
-    elem_cube_per_cell, elem_raw_budget, elem_work_est, enum_cube_ready, plan_cube_matches_map_core,
+    agg_class_for_oid, bin_pred_mask, budget_dominated_eval, compute_bin_direct_masks, elem_cube_beats_raw_masked,
+    elem_cube_per_cell_masked, elem_raw_budget, elem_work_est_masked, enum_cube_ready, plan_cube_matches_map_core,
     preopen_mem_zone_eval, select_best_plan_cube, validate_bin_aggs,
 };
 use sift_f2_agg::map_preagg::fold_cover::{
@@ -38,7 +38,7 @@ use sift_f2_agg::two_preagg::comp_exec::{
     two_plan_mult_invariant,
 };
 use sift_f2_agg::two_preagg::fold_engine::{
-    TwoAcc, TwoAggDesc, TwoFoldHost, finalize_two_cell_acc, run_emit_reduced, run_fold_cells, scale_two_accs,
+    TwoAcc, TwoAggDesc, TwoFoldHost, run_emit_reduced, run_fold_cells, scale_two_accs,
 };
 use sift_f2_agg::two_preagg::shared_coord::{
     GranuleStepInput, SharedGranKey, SharedPartKey, SharedPartVal, SharedSelKey, SharedStepAction, TwoSharedCacheState,
@@ -310,9 +310,6 @@ fn two_fold_engine_and_acc_scaling() {
     let mut accs = [TwoAcc { n: 4, v0: 10, v1: 0 }];
     assert!(scale_two_accs(&[desc], &mut accs, false, 3));
     assert_eq!(accs[0].v0, 30);
-    let dist_desc = TwoAggDesc { outer_kind: SAGG_COUNT_DISTINCT, ..desc };
-    finalize_two_cell_acc(&dist_desc, true, &mut accs[0]);
-    assert_eq!((accs[0].n, accs[0].v0), (0, 0));
 }
 
 #[test]
@@ -390,10 +387,12 @@ fn map_contract_emit_and_fold_cover() {
     let mz = preopen_mem_zone_eval(10, 20, 0, 10, 20, 5, None, None);
     assert!(mz.key_frac > 0.0);
     assert_eq!(select_best_plan_cube(&[true, true], &[0, 0], &[1, 0], &[50.0, 20.0]), Ok(1));
-    assert!(elem_cube_per_cell(2, &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64], false) > 0.0);
+    assert!(elem_cube_per_cell_masked(2, &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64], 0b11, false) > 0.0);
     assert!(elem_raw_budget(1000, 0.5, 2.0) > 0.0);
-    assert!(elem_work_est(2, &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64], 1000, 0.5, 2.0, 10.0, None, false).0 > 0.0);
-    assert!(elem_cube_beats_raw(2, &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64], 10, 5000, 1000, false));
+    assert!(
+        elem_work_est_masked(2, &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64], 1000, 0.5, 2.0, 10.0, None, false, 0b11).0 > 0.0
+    );
+    assert!(elem_cube_beats_raw_masked(2, &[SIFT_PDIM_DICT32, SIFT_PDIM_INT64], 0b11, 10, 5000, 1000, false));
 
     // Exact SplitMix64 match with C `sift_star_mix64`
     assert_eq!(star_mix64(0), 0xe220_a839_7b1d_cdaf);
