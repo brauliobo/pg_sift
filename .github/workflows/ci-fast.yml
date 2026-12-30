@@ -34,6 +34,16 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - uses: ./.github/actions/apt-limits
+
+      # rust-abi reads the C layouts through the server headers
+      - name: PostgreSQL 18 headers
+        timeout-minutes: 5
+        run: |
+          scripts/build/pgdg-repo.sh
+          scripts/build/apt-install.sh postgresql-server-dev-18
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+
       - name: Lints
         run: >-
           scripts/lint.sh rust-format rust-hygiene rust-dedup rust-ffi-safety rust-abi plan-areas-files focus errors messages locks guards pg-catch raw-alloc mem-growth leak-hooks complexity
@@ -179,6 +189,7 @@ jobs:
             ${{ runner.temp }}/*/regress/**/*.report
             ${{ runner.temp }}/*/par/**/regression.diffs
             ${{ runner.temp }}/*/par/*.log
+            ${{ runner.temp }}/*/par/*/postgres.log
             ${{ runner.temp }}/bin/build-*.log
           if-no-files-found: ignore
           retention-days: 7
