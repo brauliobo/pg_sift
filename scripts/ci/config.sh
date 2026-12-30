@@ -13,15 +13,13 @@ FORMAT_NAME=$([[ $FORMAT == 1 ]] && echo f1 || echo f2)
 source "$REPO/scripts/lib/fragments.sh"
 declare -A FORMAT1_SKIP=()
 FORMAT1_SKIP_PREFIXES=()
-if [[ $FORMAT == 1 ]]; then
-	while read -ra names; do
-		[[ ${names[0]:-#} != '#'* ]] || continue
-		for name in ${names[@]+"${names[@]}"}; do
-			if [[ $name == *'*' ]]; then FORMAT1_SKIP_PREFIXES+=("${name%\*}")
-			else FORMAT1_SKIP[$name]=1; fi
-		done
-	done < <(frag_cat "$REPO/scripts/ci/format1-skip.txt")
-fi
+while read -ra names; do
+	[[ ${names[0]:-#} != '#'* ]] || continue
+	for name in ${names[@]+"${names[@]}"}; do
+		if [[ $name == *'*' ]]; then FORMAT1_SKIP_PREFIXES+=("${name%\*}")
+		else FORMAT1_SKIP[$name]=1; fi
+	done
+done < <(frag_cat "$REPO/scripts/ci/format1-skip.txt")
 format1_skips() {
 	local prefix
 	[[ -v FORMAT1_SKIP[$1] ]] && return 0

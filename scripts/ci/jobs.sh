@@ -8,7 +8,31 @@
 # J_AFTER jobs run outside the pool on the last shard, or on the specified K/N shard when the run has N shards.
 declare -A J_SUITE J_CLUSTER J_CMD J_AFTER
 J_ID=() SUITES=()
-skipped() { [[ -n ${SIFT_CI_SKIP:-} && $1 =~ $SIFT_CI_SKIP ]] || { [[ $FORMAT == 1 ]] && format1_skips "$1"; }; }
+# test_formats DIR: "TEST FORMAT" for each regression test under DIR that creates one format whatever the cluster does: the ones of an f2 directory (scripts/pgtest.sh sets the format for them), and
+# the ones that set sift.test_create_format1 to one value for the session before they create anything. A test that resets it, or connects again, follows the cluster
+test_formats() {
+	find "$1" -name '*.sql' -print0 | xargs -0 awk -v dir="$1/" '
+		function done_() { if (name != "" && (in_f2 || (value != "" && !open))) print name, in_f2 ? 2 : value == "on" ? 1 : 2 }
+		FNR == 1 { done_(); name = substr(FILENAME, length(dir) + 1); sub(/\.sql$/, "", name); in_f2 = ("/" name) ~ /\/f2\//; value = ""; open = 0 }
+		in_f2 || open { next }
+		/^[ \t]*\\(c|connect|i|ir)([ \t]|$)/ || /^[ \t]*(RESET|DISCARD) / && /ALL|sift\.test_create_format1/ { open = 1; next }
+		/sift\.test_create_format1/ {
+			v = tolower($0) ~ /^set sift\.test_create_format1 *(=| to ) *(on|true) *;/ ? "on" : tolower($0) ~ /^set sift\.test_create_format1 *(=| to ) *(off|false) *;/ ? "off" : "?"
+			if (v == "?" || (value != "" && v != value)) open = 1; else value = v
+			next
+		}
+		value == "" && /(CREATE|create)[ \t].*(INDEX|TABLE|index|table|MATERIALIZED|materialized)/ { open = 1 }
+		END { done_() }'
+}
+# SIFT_CI_OTHER_FORMAT=1: the shards of the other format are in the same run. A test that creates one format then runs in the shards of that format only (in those of Format 2.0 when the ones of
+# Format 1.0 skip it)
+declare -A OTHER_FORMAT=()
+if [[ -n ${SIFT_CI_OTHER_FORMAT:-} ]]; then
+	while read -r name format; do
+		[[ $format == "$FORMAT" ]] || { [[ $format == 1 ]] && format1_skips "installcheck-$name"; } || OTHER_FORMAT[installcheck-$name]=1
+	done < <(test_formats "$REPO/test/sql")
+fi
+skipped() { [[ -n ${SIFT_CI_SKIP:-} && $1 =~ $SIFT_CI_SKIP || -v OTHER_FORMAT[$1] ]] || { [[ $FORMAT == 1 ]] && format1_skips "$1"; }; }
 # harness_checks: the checks shard 1 runs beside the lanes, less those SIFT_CI_SKIP names (SIFT_CI_NO_HARNESS: the workflow's `lint` job runs them)
 harness_checks() { (( SHARD > 1 )) || [[ -n ${SIFT_CI_NO_HARNESS:-} ]] || for h in lint span-test; do skipped "$h" || echo "$h"; done; }
 # kept ID: whether the filters of the run keep the job (SIFT_CI_JOBS, SIFT_CI_AFFECTED, skipped); a family of batches asks it for the name of the family

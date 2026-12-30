@@ -37,7 +37,10 @@ build_matrix() {
 		end)
 		| def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
 		.tests |= (map(keep | select($arm != "false" or (.arm | not))) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))
-		| .cassert |= map(keep)'
+		| .cassert |= map(keep)
+		# a test with a format of its own runs in the shards of that format, when the run has shards of both formats on the same tests
+		| def x86: .pg == 18 and .tier == "quick" and (.arm | not); def both: map(select(x86) | .format) | unique | length == 2;
+		.tests |= (both as $b | map(. + {both: ($b and x86)})) | .cassert |= (both as $b | map(. + {both: $b}))'
 }
 
 if [[ ${1:-} == --json ]]; then
@@ -50,6 +53,11 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $got == '[[17,false,1],[18,false,1],[18,true,1]]' ]] || { echo "matrix selftest: only formats=1 mismatch: $got" >&2; exit 1; }
 	got=$(ONLY='^coverage$' VERSIONS='18' FORMATS='2 1' ARM=true build_matrix | jq -c '[.tests[] | [.pg, (.arm // false), .format]] | sort')
 	[[ $got == '[[18,false,1],[18,false,2],[18,true,1],[18,true,2]]' ]] || { echo "matrix selftest: only formats='2 1' mismatch: $got" >&2; exit 1; }
+	flags() { build_matrix | jq -c '[(.tests, .cassert)[] | [.pg, (.arm // false), .format, .both]] | unique'; }
+	got=$(EVENT=push PG=true F1=true NSHARDS=3 COMPATPUSH=. flags)
+	[[ $got == '[[17,false,2,false],[18,false,1,true],[18,false,2,true],[18,true,2,false],[19,false,2,false]]' ]] || { echo "matrix selftest: a push with both formats: $got" >&2; exit 1; }
+	got=$(EVENT=push PG=true F1=false NSHARDS=3 COMPATPUSH='^$' flags)$(EVENT=pull_request FASTPG=true F1=true CASSERT=true flags)
+	[[ $got != *true]* ]] || { echo "matrix selftest: a run without a full set of shards of each format leaves tests to the other one: $got" >&2; exit 1; }
 	echo "matrix selftest: ok"
 	exit 0
 fi

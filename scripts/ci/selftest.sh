@@ -645,6 +645,12 @@ if [[ $MODE == --selftest ]]; then
 		# runs on the same staged library everything else (the regression tests, the plan gates, the differential tests, the isolation, crash and standby tests, the fuzzers and the soaks), none of the
 		# jobs the first covers, has no empty shard and reads no history of the tags. The compatibility entries and the shards of the first are balanced and read the history only where a job builds an older release
 		has_job() { grep -qE "^$1(-[0-9]+)? " <<<"$2"; }
+		# with the shards of both formats in a run (SIFT_CI_OTHER_FORMAT) a test of one format runs once, and none is left to the shards that skip it
+		plan_tests() { env SIFT_CI_OTHER_FORMAT="$1" SIFT_FORMAT="$2" SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan quick | sed -nE 's/^installcheck.* (regress|run) //p' | tr -s ' ' '\n' | grep . | sort -u; }
+		for fmt in 1 2; do plan_tests '' $fmt >"$ST/tests.$fmt" & plan_tests 1 $fmt >"$ST/tests.once.$fmt" & done; wait
+		lost=$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$ST"/tests.[12]) <(LC_ALL=C sort -u "$ST"/tests.once.[12]) | paste -sd' ' -)
+		[[ -z $lost ]] || { echo "FAIL: formats: the shards of neither format run $lost"; bad=1; }
+		(( $(cat "$ST"/tests.once.[12] | wc -l) < $(cat "$ST"/tests.[12] | wc -l) )) || { echo "FAIL: formats: no test runs once"; bad=1; }
 		for m in quick; do
 			plan_of $m 18; f2=$PLAN_OUT
 			f1=$(env SIFT_FORMAT=1 SIFT_CI_PG_MAJOR=18 FLAVOUR=18 "$0" --plan $m) || { echo "FAIL: formats: SIFT_FORMAT=1 --plan $m"; bad=1; continue; }
