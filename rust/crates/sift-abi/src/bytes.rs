@@ -74,9 +74,11 @@ pub use self::u64_at as read_u64_le;
 /// Reads up to 8 bytes from the start of `bytes` as a zero-padded little-endian `u64`.
 #[inline]
 pub fn word_at_le(bytes: &[u8]) -> u64 {
+    if let Some(word) = bytes.first_chunk() {
+        return u64::from_le_bytes(*word);
+    }
     let mut buf = [0u8; 8];
-    let n = bytes.len().min(8);
-    buf[..n].copy_from_slice(&bytes[..n]);
+    buf[..bytes.len()].copy_from_slice(bytes);
     u64::from_le_bytes(buf)
 }
 

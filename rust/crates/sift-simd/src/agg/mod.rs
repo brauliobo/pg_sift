@@ -2,6 +2,7 @@
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use crate::blocks::map_chunks;
+use crate::words::pack_word;
 
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod neon;
@@ -472,22 +473,38 @@ pub fn sum_f64_scalar(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
     f64_tail_sum([0.0; 8], v, mask, 0, init)
 }
 
+fn minmax_ord<T: Copy + Ord>(v: &[T], mask: Option<&[u64]>) -> Option<(T, T)> {
+    let rows = v.iter().enumerate().filter(|&(i, _)| row_selected(mask, i)).map(|(_, &x)| (x, x));
+    rows.reduce(|(lo, hi), (x, _)| (lo.min(x), hi.max(x)))
+}
+
 pub fn minmax_i64_scalar(v: &[i64], mask: Option<&[u64]>) -> Option<(i64, i64)> {
-    let mut any = false;
-    let mut lo = 0i64;
-    let mut hi = 0i64;
-    for (i, &x) in v.iter().enumerate() {
-        if row_selected(mask, i) {
-            if !any || x < lo {
-                lo = x;
-            }
-            if !any || x > hi {
-                hi = x;
-            }
-            any = true;
-        }
+    minmax_ord(v, mask)
+}
+
+pub fn minmax_i32(v: &[i32], mask: Option<&[u64]>) -> Option<(i32, i32)> {
+    minmax_ord(v, mask)
+}
+
+pub fn sum_i32(v: &[i32], mask: Option<&[u64]>) -> i64 {
+    v.iter().enumerate().filter(|&(i, _)| row_selected(mask, i)).map(|(_, &x)| i64::from(x)).sum()
+}
+
+#[inline(always)]
+fn cmp_pairs<T: Copy>(out: &mut [u64], a: &[T], b: &[T], holds: impl Fn(T, T) -> bool) {
+    for ((slot, a), b) in out.iter_mut().zip(a.chunks(64)).zip(b.chunks(64)) {
+        *slot = pack_word(a.iter().zip(b).map(|(&x, &y)| holds(x, y)));
     }
-    if any { Some((lo, hi)) } else { None }
+}
+
+/// Bit `i` of `out` tells whether `a[i] op b[i]`.
+pub fn cmp_pairs_i64(out: &mut [u64], a: &[i64], b: &[i64], op: CmpOp) {
+    cmp_pairs(out, a, b, |x, y| op_holds(op, x.cmp(&y) as i32));
+}
+
+/// [`cmp_pairs_i64`] in the order of PostgreSQL's `float8`.
+pub fn cmp_pairs_f64(out: &mut [u64], a: &[f64], b: &[f64], op: CmpOp) {
+    cmp_pairs(out, a, b, |x, y| op_holds(op, f8_cmp(x, y)));
 }
 
 pub fn minmax_f64_scalar(v: &[f64], mask: Option<&[u64]>) -> Option<(f64, f64)> {

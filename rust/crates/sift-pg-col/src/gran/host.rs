@@ -185,7 +185,6 @@ sift_pg_base::pg_status! {
 }
 sift_pg_base::pg_extern! {
     pub fn sift_f2d_gran_part_desc_crc(rec: *const u8, hdrlen: usize) -> u32;
-    pub fn sift_r3_mask_to_sel16(out: *mut u16, words: *const u64, n: u16) -> u16;
     pub fn sift_f2d_gran_double_shortest(v: f64, out: *mut c_char) -> c_int;
     pub fn sift_f2d_gran_prefix_get_head_try(b: *const c_char, end: *const c_char, px: *mut CPromoPrefix, consumed: *mut usize, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_f2d_gran_part_dicts_of(part: *const SiftPart) -> *const CPartDicts;

@@ -1,7 +1,7 @@
 use super::{CGrpArgs, exact_float, nan_rule, raise_fold_err};
 use crate::guard::opt_slice;
 use crate::hooks::{
-    aggk, group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
+    group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
 };
 use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
 use crate::plan::bridge::support::initialized_slot;
@@ -9,6 +9,7 @@ use crate::plan::group::node::host_gen_plain;
 use core::ptr;
 use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW};
+use sift_abi::ffi::CSiftI128;
 use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
 use sift_agg_vexpr::group::{
     SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
@@ -19,6 +20,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggCall;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_simd::agg::{minmax_f64, minmax_i32, minmax_i64, sum_i32, sum_i64};
+use sift_simd::bits::mask_and;
 use sift_vec::VEC_WORDS;
 pub unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
     if v.all_valid {
@@ -96,13 +99,8 @@ fn for_each_set_row(
 unsafe fn wide_batch_inner(acc: &mut Acc, v: &CSiftVec, mk: *const u64, n_raw: u16) -> Result<(), SiftError> {
     unsafe {
         if v.r#type == SVEC_NUM64 {
-            let sum = (aggk().sum_i64_to_i128)(
-                v.data.cast::<i64>(),
-                mk,
-                n_raw,
-                sift_pg_core::sys::simd::agg_kern::SiftI128 { lo: 0, hi: 0 },
-            );
-            return acc.add_wide_int((i128::from(sum.hi) << 64) | i128::from(sum.lo)).or_else(raise_fold_err);
+            let mask = opt_slice(mk, usize::from(n_raw).div_ceil(64));
+            return acc.add_wide_int(sum_i64(v.values(usize::from(n_raw)), Some(mask))).or_else(raise_fold_err);
         }
         let nw = (n_raw as usize).div_ceil(64);
         let mks = opt_slice(mk, nw);
@@ -287,13 +285,16 @@ pub unsafe fn plain_batch_inner(
             }
             let mut m = [0u64; VEC_WORDS];
             if !v.all_valid {
-                cnt = (aggk().mask_and)(m.as_mut_ptr(), mk, v.valid, n_raw);
+                m[..nw].copy_from_slice(opt_slice(mk, nw));
+                cnt = mask_and(&mut m, opt_slice(v.valid, nw), usize::from(n_raw)) as u16;
                 mk = m.as_ptr();
             }
             if cnt == 0 {
                 continue;
             }
             let acc_c = &mut *acc_ptr;
+            let mask = Some(opt_slice(mk, nw));
+            let rows = usize::from(n_raw);
             match a.kind {
                 SAGG_COUNT => acc_c.n += i64::from(cnt),
                 SAGG_SUM | SAGG_AVG => {
@@ -308,43 +309,28 @@ pub unsafe fn plain_batch_inner(
                     } else if is_sum_wide(a.kind, a.arg.derive, a.arg.typid) {
                         wide_batch_inner(acc_c, v, mk, n_raw)?;
                     } else if v.r#type == SVEC_I32 {
-                        let s = (aggk().sum_i32)(v.data.cast::<i32>(), mk, n_raw);
-                        acc_c.add_int(i128::from(s));
+                        acc_c.add_int(i128::from(sum_i32(v.values(rows), mask)));
                     } else {
-                        let s = (aggk().sum_i64_to_i128)(
-                            v.data.cast::<i64>(),
-                            mk,
-                            n_raw,
-                            sift_pg_core::sys::simd::agg_kern::SiftI128 { lo: acc_c.v0, hi: acc_c.v1 },
-                        );
-                        acc_c.v0 = s.lo;
-                        acc_c.v1 = s.hi;
+                        let sum = sum_i64(v.values(rows), mask);
+                        let total = i128::from(CSiftI128 { lo: acc_c.v0, hi: acc_c.v1 }).wrapping_add(sum);
+                        CSiftI128 { lo: acc_c.v0, hi: acc_c.v1 } = total.into();
                     }
                     acc_c.n += i64::from(cnt);
                 }
                 SAGG_MIN | SAGG_MAX => {
                     let is_min = a.kind == SAGG_MIN;
                     if v.r#type == SVEC_F64 {
-                        let (mut flo, mut fhi) = (0.0f64, 0.0f64);
-                        let got = (aggk().minmax_f64)(&mut flo, &mut fhi, v.data.cast::<f64>(), mk, n_raw);
-                        let cand = if is_min { flo } else { fhi };
-                        if got {
-                            acc_c.offer_f64(is_min, cand);
+                        if let Some((lo, hi)) = minmax_f64(v.values(rows), mask) {
+                            acc_c.offer_f64(is_min, if is_min { lo } else { hi });
                         }
                     } else {
-                        let (mut lo, mut hi) = (0i64, 0i64);
-                        let got = if v.r#type == SVEC_I32 {
-                            let (mut lo32, mut hi32) = (0i32, 0i32);
-                            let g = (aggk().minmax_i32)(&mut lo32, &mut hi32, v.data.cast(), mk, n_raw);
-                            lo = i64::from(lo32);
-                            hi = i64::from(hi32);
-                            g
+                        let found = if v.r#type == SVEC_I32 {
+                            minmax_i32(v.values(rows), mask).map(|(lo, hi)| (i64::from(lo), i64::from(hi)))
                         } else {
-                            (aggk().minmax_i64)(&mut lo, &mut hi, v.data.cast(), mk, n_raw)
+                            minmax_i64(v.values(rows), mask)
                         };
-                        let cand = if is_min { lo } else { hi };
-                        if got {
-                            acc_c.offer_int(is_min, cand);
+                        if let Some((lo, hi)) = found {
+                            acc_c.offer_int(is_min, if is_min { lo } else { hi });
                         }
                     }
                     acc_c.n += i64::from(cnt);

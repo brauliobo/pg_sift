@@ -20,7 +20,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::ast::PgAstHost;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_core::sys::simd::agg_kern::SiftAggKernels;
 #[inline]
 pub const fn pg_sqlstate(a: u8, b: u8, c: u8, d: u8, e: u8) -> u32 {
     (((a - b'0') & 0x3F) as u32)
@@ -168,10 +167,6 @@ pub use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 #[inline]
 pub unsafe fn sift_dir_free(snap: *mut sift_abi::handles::SiftDirSnapshot) {
     unsafe { crate::host::sift_dir_free(snap) };
-}
-#[inline]
-pub unsafe fn aggk() -> &'static SiftAggKernels {
-    unsafe { &*crate::vexpr::agg_kern::sift_aggk.load(core::sync::atomic::Ordering::Acquire) }
 }
 pub use crate::abi::vec::make_strview;
 pub use crate::views::{DictView, PipeView, SelView, VecView, VecViewMut};

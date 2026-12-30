@@ -24,8 +24,8 @@ pub struct SiftHugeBytes {
     pub len: usize,
     pub cap: usize,
 }
+pub use sift_abi::agg::SiftStrView;
 pub use sift_pg_col::host::types::SiftVec;
-pub use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]
 pub struct RowSlot {

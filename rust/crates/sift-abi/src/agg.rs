@@ -87,3 +87,12 @@ pub const SIFT_CELL_F8: u32 = 3;
 pub const SIFT_VEC_LEN: usize = 2048;
 pub const SIFT_VEC_WORDS: usize = SIFT_VEC_LEN / 64;
 pub const SIFT_STR_NULL: u32 = u32::MAX;
+
+/// C-ABI mirror of `SiftStrView` in `agg/vec.h`: `u` holds the rest of a string of up to 12 bytes, else its address.
+#[repr(C, align(16))]
+#[derive(Copy, Clone, Debug, Default)]
+pub struct SiftStrView {
+    pub len: u32,
+    pub prefix: [u8; 4],
+    pub u: u64,
+}

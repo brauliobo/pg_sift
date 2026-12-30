@@ -24,10 +24,10 @@ use crate::shred::{
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_abi::agg::SiftStrView;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{bitmap_rank_set, fsst_live_decode_cap, invert_bits};
 use sift_host::SiftError;
-use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[inline]
 pub(crate) fn cfs_invert_impl(bits: *mut u64, n: u32) {
     let nw = (n as usize).div_ceil(64);

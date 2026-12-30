@@ -17,7 +17,6 @@ use sift_pg_core::sys::hll::{
     SiftHll, sift_hll_add, sift_hll_check, sift_hll_encode_buf, sift_hll_estimate, sift_hll_hash_bytes,
     sift_hll_hash_i32, sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob, sift_hll_simd_init,
 };
-use sift_pg_runtime::simd::agg_kern::{SiftI128, sift_aggkern_avx2, sift_aggkern_avx512, sift_aggkern_avx512_conflict};
 use sift_pg_runtime::simd::cfilt_kern::sift_cf_range_w8_avx2;
 use sift_rs::sift_rs_init;
 
@@ -206,10 +205,5 @@ fn simd_ffi_kernel_tables_parity() {
         let mut out_w = [0u64; 1];
         sift_cf_range_w8_avx2(bytes.as_ptr(), 64, 3, 4, out_w.as_mut_ptr());
         assert_eq!(out_w[0], u64::MAX);
-
-        let xs = [1i64, 2, 3, 4, 5, 6, 7, 8];
-        let sum = (sift_aggkern_avx2.sum_i64_to_i128)(xs.as_ptr(), ptr::null(), 8, SiftI128::default());
-        assert_eq!(sum, SiftI128 { lo: 36, hi: 0 });
-        assert_ne!(sift_aggkern_avx512.count_gid as usize, sift_aggkern_avx512_conflict.count_gid as usize);
     }
 }

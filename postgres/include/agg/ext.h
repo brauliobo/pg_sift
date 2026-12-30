@@ -583,7 +583,7 @@ extern void sift_clause_eval(const SiftClause *c, SiftVec *const *vecs, uint32 n
 #define sift_clause_union_rows ((void (*)(const SiftClause *clauses, SiftVec *const *vecs, uint32 n_raw, const uint64 *active, uint64 gates, uint64 all_true, uint64 *out)) sift_vtbl_agg_exec_host_pg[101])
 #define SIFT_PIVOT_MAX_FILTERS	64
 typedef struct SiftFilterMasks SiftFilterMasks;
-#define sift_fmasks_bits ((const uint64 *(*)(const SiftFilterMasks *m, int f)) sift_vtbl_agg_exec_host[6])
+#define sift_fmasks_bits ((const uint64 *(*)(const SiftFilterMasks *m, int f)) sift_vtbl_agg_exec_host[3])
 extern bool sift_agg_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon);
 #define sift_agg_numeric_typmod_scale ((int (*)(int32 typmod)) sift_vtbl_agg_plan_host_pg[160])
 extern bool sift_agg_clause_bind(MemoryContext cx, const List *quals, const SiftAggSpec *spec, SiftClause *out);
@@ -729,8 +729,8 @@ typedef struct SiftGpuCostIn
 	int			njobs;			/* the jobs the scan runs as, each with its own submission (the pieces the dictionaries of the parts cut it in); 0: one */
 	int			parallel_workers;	/* the planner's workers; the leader is one more */
 } SiftGpuCostIn;
-#define sift_gpu_cost_cpu_ms ((double (*)(const SiftGpuCostIn *in)) sift_vtbl_agg_exec_host[15])
-#define sift_gpu_cost_gpu_ms ((double (*)(const SiftGpuCostIn *in)) sift_vtbl_agg_exec_host[16])
+#define sift_gpu_cost_cpu_ms ((double (*)(const SiftGpuCostIn *in)) sift_vtbl_agg_exec_host[12])
+#define sift_gpu_cost_gpu_ms ((double (*)(const SiftGpuCostIn *in)) sift_vtbl_agg_exec_host[13])
 #define SIFT_GPU_DICT_CMPS	4
 typedef struct SiftGpuDictCmp
 {

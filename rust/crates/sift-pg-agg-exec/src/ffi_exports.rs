@@ -58,7 +58,7 @@ pub mod execution_kernels {
     pub use crate::abi::spec as agg_abi;
     pub use crate::abi::{handles, host_shims};
     pub use crate::common::{
-        aggk, make_strview, sift_cache_delete_context, sift_dir_free, sift_host_mcxt_register_cb, sift_r3_mcxt_delete,
+        make_strview, sift_cache_delete_context, sift_dir_free, sift_host_mcxt_register_cb, sift_r3_mcxt_delete,
         sift_r3_mcxt_reset, sift_r3_mcxt_switch,
     };
     pub use crate::first::exec as first_exec;

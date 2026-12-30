@@ -40,7 +40,7 @@ pub unsafe fn source_of(
     scratch.cast()
 }
 #[inline(always)]
-fn cmp_to_simd_op(cmp: i32) -> sift_simd::agg::CmpOp {
+pub(crate) fn cmp_to_simd_op(cmp: i32) -> sift_simd::agg::CmpOp {
     use sift_simd::agg::CmpOp;
     match cmp {
         SCMP_EQ => CmpOp::Eq,

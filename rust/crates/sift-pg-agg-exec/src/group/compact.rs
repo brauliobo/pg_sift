@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_group_compact_batch(
     let c = unsafe { &mut *c_ptr };
     let n = unsafe {
         let bs = &*bs;
-        (crate::common::aggk().mask_to_sel16)(g.sel.as_mut_ptr(), bs.mask.as_ptr(), bs.n_raw)
+        sift_simd::bits::mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw)
     };
     if (c.sum32 || c.cnt_hi) && c.rows + u64::from(n) >= CMP_ROWS_MAX {
         return Ok((0, 2));

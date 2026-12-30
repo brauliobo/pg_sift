@@ -1,4 +1,3 @@
-9	block	minmax_i64_scalar
 1	const	F8_NAN_BITS
 1	const	FIB64
 1	const	HASH_S0
@@ -24,6 +23,7 @@
 3	fn	bytes_to_bits_avx2
 7	fn	cmp_i64
 3	fn	cmp_i64_scalar
+2	fn	cmp_pairs_f64
 8	fn	count_nonzero_u8
 5	fn	f8_cmp
 4	fn	f8_to_key

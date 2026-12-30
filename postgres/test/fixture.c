@@ -134,7 +134,6 @@ sift_check_group(SiftAggSpec *spec, SiftAggGroup **result, SiftErrBuf *err)
 	); }
 
 SiftStatus sift_check_eval(const SiftVexprProg *prog, const SiftVexprIn *input, const uint64 *mask, int count, SiftVexprOut *out, SiftVexprCtx **result, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		sift_aggkern_init();
 		*result = sift_vexpr_ctx_new(CurrentMemoryContext);
 		sift_vexpr_eval(*result, prog, input, mask, count, out);
 	); }

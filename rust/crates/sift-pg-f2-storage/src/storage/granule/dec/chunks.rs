@@ -85,7 +85,7 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: &mut [u16]) -> u16 {
             if (chunk & 63) != 0 {
                 words[nw - 1] &= (1u64 << (chunk & 63)) - 1;
             }
-            let cnt = sift_r3_mask_to_sel16(tmp.as_mut_ptr(), words.as_ptr(), chunk);
+            let cnt = sift_simd::bits::mask_to_sel16(&mut tmp, &words, chunk);
             if cnt > cap.saturating_sub(n) {
                 return cap + 1;
             }

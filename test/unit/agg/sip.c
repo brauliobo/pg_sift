@@ -295,7 +295,6 @@ main(void)
 	static const int dims[] = {0, 1, 10, 64, 65, 1000, 4000};
 
 	sift_cpu_init();
-	sift_aggkern_init();
 	for (uint64 seed = 1; seed <= 8; seed++)
 	{
 		sift_rng_seed(&rng, seed);

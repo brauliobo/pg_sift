@@ -1,6 +1,6 @@
 pub use sift_pg_agg_exec::compat::execution_kernels::explain_stats::sift_agg_explain_scan_stats;
 pub use sift_pg_agg_exec::compat::execution_kernels::gpu_query_api::sift_agg_gpu_end;
-pub use sift_pg_agg_exec::compat::execution_kernels::{aggk, make_strview};
+pub use sift_pg_agg_exec::compat::execution_kernels::make_strview;
 pub unsafe extern "C" fn sift_agg_par_admit(
     a0: *mut sift_pg_agg_abi::pwt_abi_par::CSiftAggParShape,
     a1: usize,

@@ -798,17 +798,17 @@ typedef struct SiftSipStats
 	uint64		rows_in;
 	uint64		rows_out;
 } SiftSipStats;
-#define sift_sip_budget_for_kb ((uint64 (*)(uint64 work_mem_kb)) sift_vtbl_agg_exec_host[18])
+#define sift_sip_budget_for_kb ((uint64 (*)(uint64 work_mem_kb)) sift_vtbl_agg_exec_host[15])
 static inline uint64
 sift_sip_budget_bytes(void)
 {
 	return sift_sip_budget_for_kb((uint64) work_mem);
 }
-#define sift_sip_create ((SiftSipFilter *(*)(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes)) sift_vtbl_agg_exec_host[19])
-#define sift_sip_free ((void (*)(SiftSipFilter *sip)) sift_vtbl_agg_exec_host[22])
-#define sift_sip_insert_i64 ((void (*)(SiftSipFilter *sip, int64 key)) sift_vtbl_agg_exec_host[23])
-#define sift_sip_finalize ((void (*)(SiftSipFilter *sip)) sift_vtbl_agg_exec_host[20])
-#define sift_sip_merge_atomic ((void (*)(SiftSipFilter *dst, const SiftSipFilter *src)) sift_vtbl_agg_exec_host[24])
+#define sift_sip_create ((SiftSipFilter *(*)(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes)) sift_vtbl_agg_exec_host[16])
+#define sift_sip_free ((void (*)(SiftSipFilter *sip)) sift_vtbl_agg_exec_host[19])
+#define sift_sip_insert_i64 ((void (*)(SiftSipFilter *sip, int64 key)) sift_vtbl_agg_exec_host[20])
+#define sift_sip_finalize ((void (*)(SiftSipFilter *sip)) sift_vtbl_agg_exec_host[17])
+#define sift_sip_merge_atomic ((void (*)(SiftSipFilter *dst, const SiftSipFilter *src)) sift_vtbl_agg_exec_host[21])
 static inline uint32
 sift_sip_flags(const SiftSipFilter *sip)
 {
@@ -820,8 +820,8 @@ sift_sip_is_empty(const SiftSipFilter *sip)
 	const uint32 f = sift_sip_flags(sip);
 	return (f & SIFT_SIP_FLAG_READY) && (f & SIFT_SIP_FLAG_EMPTY);
 }
-#define sift_sip_probe_granule ((bool (*)(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSipStats *st)) sift_vtbl_agg_exec_host[25])
-#define sift_sip_probe_vec ((uint16 (*)(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mask, SiftSipStats *st)) sift_vtbl_agg_exec_host[26])
+#define sift_sip_probe_granule ((bool (*)(const SiftSipFilter *sip, int64 zmin, int64 zmax, SiftSipStats *st)) sift_vtbl_agg_exec_host[22])
+#define sift_sip_probe_vec ((uint16 (*)(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mask, SiftSipStats *st)) sift_vtbl_agg_exec_host[23])
 typedef struct SiftSipProbeState
 {
 	SiftSipStats stats;
@@ -836,9 +836,9 @@ typedef struct SiftSipProbeState
 	bool		reprobing;
 	SiftAdaptOp *op;			/* the conjunct of the scan's pipeline that stands for the probe, told when it is stopped; NULL if none */
 } SiftSipProbeState;
-#define sift_sip_probe_vec_adapt ((uint16 (*)(const SiftSipFilter *sip, SiftSipProbeState *ps, const SiftVec *keys, uint64 *io_mask)) sift_vtbl_agg_exec_host[27])
-#define sift_sip_adapt_granule_end ((void (*)(SiftSipProbeState *ps)) sift_vtbl_agg_exec_host[17])
-#define sift_sip_fpr ((double (*)(const SiftSipFilter *sip)) sift_vtbl_agg_exec_host[21])
+#define sift_sip_probe_vec_adapt ((uint16 (*)(const SiftSipFilter *sip, SiftSipProbeState *ps, const SiftVec *keys, uint64 *io_mask)) sift_vtbl_agg_exec_host[24])
+#define sift_sip_adapt_granule_end ((void (*)(SiftSipProbeState *ps)) sift_vtbl_agg_exec_host[14])
+#define sift_sip_fpr ((double (*)(const SiftSipFilter *sip)) sift_vtbl_agg_exec_host[18])
 extern bool sift_refuse_notice;
 extern bool sift_refuse_count;
 #endif /* SIFT_AGG_PLANNING_H */

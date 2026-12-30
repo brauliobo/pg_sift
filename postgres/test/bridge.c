@@ -685,7 +685,6 @@ SIFT_TEST_SQL(sift_test_ht_ext, 2) SIFT_TEST_SQL(sift_test_dist_set, 3) SIFT_TES
 	SIFT_TEST_SQL(sift_test_stream_exec, 7) SIFT_TEST_SQL(sift_test_apipe, 8) SIFT_TEST_SQL( sift_test_apipe_filter, 9) SIFT_TEST_SQL(sift_test_sip_adapt, 10) SIFT_TEST_SQL(sift_test_sip, 11)
 		SIFT_TEST_SQL(sift_test_sip_filter, 12) SIFT_TEST_SQL(sift_test_du_stats, 13)
 			SIFT_TEST_SQL(sift_test_du_bucket, 14) SIFT_TEST_SQL(sift_test_sorts, 15) SIFT_TEST_SQL(sift_test_dist_cells, 16)
-				SIFT_TEST_SQL(sift_test_aggkern_equiv, 17) SIFT_TEST_SQL(sift_test_aggkern_level, 18)
 					SIFT_TEST_SQL(sift_test_agg_explain, 19) SIFT_TEST_SQL(sift_test_window, 20)
 						SIFT_TEST_SQL(sift_test_window_stats, 21) SIFT_TEST_SQL(sift_test_window_tail_tie, 22)
 							SIFT_TEST_SQL(sift_test_vexpr, 23) SIFT_TEST_SQL(sift_test_vexpr_compiles, 24)

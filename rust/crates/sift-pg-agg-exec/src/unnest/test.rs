@@ -1,8 +1,9 @@
 use crate::abi::spec::{CSiftAggExt, CSiftAggXCmp, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS};
-use crate::common::aggk;
+use crate::guard::opt_slice;
 use crate::host::sift_unnest_any;
 use crate::scan::gather::{sift_gather_width, sift_vec_gather};
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::vexpr::ops::cmp_to_simd_op;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SVEC_F64;
@@ -13,6 +14,7 @@ use sift_agg_exec::unnest::test::{
     bitset_or_range, build_matched_mask, dim_pay_vec_type_code, find_first_pass_or_late_err, init_chunk_mask,
     rebase_offsets,
 };
+use sift_simd::agg::{cmp_pairs_f64, cmp_pairs_i64};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 /// C-ABI mirror of `SiftAggStreamIn` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -102,7 +104,7 @@ unsafe fn eval_cmp_rows(
 ) {
     unsafe {
         let ev = &*e;
-        let kern = aggk();
+        let op = cmp_to_simd_op(cmp.op);
         for at in (lo - (lo % 64)..hi).step_by(VEC_LEN) {
             let cnt = (VEC_LEN as u32).min(hi - at);
             let a = ev.data.cast::<u8>().add((at as usize) * 8);
@@ -110,10 +112,11 @@ unsafe fn eval_cmp_rows(
             let idx_ptr = if idx.is_null() { buf.zero.as_ptr() } else { idx.add(at as usize) };
             sift_vec_gather(&mut g, buf.gvalid.as_mut_ptr(), buf.gdata.as_mut_ptr().cast(), outer, idx_ptr, cnt);
             let mut bits = [0u64; VEC_WORDS];
+            let rows = cnt as usize;
             if ev.r#type == SVEC_F64 {
-                (kern.cmp2_f64)(bits.as_mut_ptr(), a.cast::<f64>(), g.data.cast::<f64>(), cnt as u16, cmp.op as u32);
+                cmp_pairs_f64(&mut bits, opt_slice(a.cast(), rows), g.values(rows), op);
             } else {
-                (kern.cmp2_i64)(bits.as_mut_ptr(), a.cast::<i64>(), g.data.cast::<i64>(), cnt as u16, cmp.op as u32);
+                cmp_pairs_i64(&mut bits, opt_slice(a.cast(), rows), g.values(rows), op);
             }
             let words = (cnt as usize).div_ceil(64);
             let base_w = (at / 64) as usize;

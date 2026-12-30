@@ -7,7 +7,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::test::leaves::{check_group, check_workers};
 use crate::test::pg::{
     TestResult, fc_arg, fc_bool, fc_f64, fc_i32, fc_i64, fc_oid, fc_string, form_tuple, init_srf, pg_check_interrupts,
-    pg_palloc_aligned, pg_raise, read_i32_arr, read_i64_arr, read_text_arr, srf_put, str_to_text_datum,
+    pg_palloc_aligned, pg_raise, read_i32_arr, read_i64_arr, read_text_arr, srf_put,
 };
 use crate::vexpr::host::sift_ht_init_str;
 use core::ffi::{c_int, c_void};
@@ -28,7 +28,6 @@ use sift_pg_core::sys::crt::misc::{
     CAdaptivePipeline, sift_apipe_add, sift_apipe_granule_done, sift_apipe_init, sift_apipe_order, sift_apipe_record,
     sift_apipe_start,
 };
-use sift_simd::agg::ht_match16;
 use std::collections::{BTreeMap, HashSet};
 #[inline]
 unsafe fn sift_ht_upsert_str(ht: *mut CSiftSaltedHT, v: *const CSiftStrView, found: *mut bool) -> *mut c_void {
@@ -320,7 +319,7 @@ pub fn run_salted_ht(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
                     expected |= 1u32 << j;
                 }
             }
-            if ht_match16(&c, needle) != expected {
+            if sift_simd::agg::ht_match16(&c, needle) != expected {
                 bad += 1;
             }
         }
@@ -692,32 +691,4 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
         }
         Ok((0, true))
     }
-}
-pub fn run_aggkern_equiv(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
-    let seed = fc_i64(fcinfo, 0)?;
-    let cases = fc_i32(fcinfo, 1)?;
-    let mut rng = AggSuiteRng::new(seed as u64);
-    let mut bad = 0i64;
-    for _ in 0..cases.max(0) as usize {
-        pg_check_interrupts()?;
-        let mut c = [0u8; HT_GROUP_WIDTH];
-        for b in &mut c {
-            *b = (rng.next() & 0xFF) as u8;
-        }
-        let needle = c[0];
-        let mut want = 0u32;
-        for (j, &b) in c.iter().enumerate() {
-            if b == needle {
-                want |= 1u32 << j;
-            }
-        }
-        if ht_match16(&c, needle) != want {
-            bad += 1;
-        }
-    }
-    Ok((bad as u64, false))
-}
-pub fn run_aggkern_level(_fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
-    let name = "scalar";
-    Ok((str_to_text_datum(name)?, false))
 }

@@ -452,3 +452,59 @@ fn agg_hash_core_and_wide_batch_match_scalar() {
         assert_eq!(got_hashes, want_hashes, "wide_batch_hash_hw mismatch");
     }
 }
+
+#[test]
+fn pair_comparisons_follow_the_order_of_the_type() {
+    let floats = [f64::NEG_INFINITY, -1.0, -0.0, 0.0, 2.5, f64::INFINITY, f64::NAN, -f64::NAN];
+    let ints = [i64::MIN, -7, -1, 0, 0, 3, 7, i64::MAX];
+    for n in [0usize, 1, 63, 64, 65, 200] {
+        let (left, right): (Vec<usize>, Vec<usize>) = (0..n).map(|i| (i % 8, (i / 8 + i) % 8)).unzip();
+        let (fa, fb): (Vec<f64>, Vec<f64>) = left.iter().zip(&right).map(|(&a, &b)| (floats[a], floats[b])).unzip();
+        let (ia, ib): (Vec<i64>, Vec<i64>) = left.iter().zip(&right).map(|(&a, &b)| (ints[a], ints[b])).unzip();
+        for &op in ALL_OPS {
+            let holds = |order: core::cmp::Ordering| match op {
+                CmpOp::Eq => order.is_eq(),
+                CmpOp::Ne => order.is_ne(),
+                CmpOp::Lt => order.is_lt(),
+                CmpOp::Le => order.is_le(),
+                CmpOp::Gt => order.is_gt(),
+                CmpOp::Ge => order.is_ge(),
+            };
+            let mut out = vec![0u64; n.div_ceil(64)];
+            agg::cmp_pairs_f64(&mut out, &fa, &fb, op);
+            for i in 0..n {
+                assert_eq!((out[i / 64] >> (i % 64)) & 1 != 0, holds(sift_abi::float::f8_order(fa[i], fb[i])), "{i}");
+            }
+            agg::cmp_pairs_i64(&mut out, &ia, &ib, op);
+            for i in 0..n {
+                assert_eq!((out[i / 64] >> (i % 64)) & 1 != 0, holds(ia[i].cmp(&ib[i])), "{i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn extrema_of_equal_floats_keep_the_later_value() {
+    for (first, later) in [(-0.0, 0.0), (0.0, -0.0), (f64::NAN, -f64::NAN), (-f64::NAN, f64::NAN)] {
+        let mut values = [5.0; 16];
+        (values[3], values[11]) = (first, later);
+        let kept = agg::minmax_f64(&values, Some(&[0xFFFF])).map(|(lo, hi)| if later == 0.0 { lo } else { hi });
+        assert_eq!(kept.map(f64::to_bits), Some(later.to_bits()));
+    }
+}
+
+#[test]
+fn mask_and_counts_and_clears_past_the_last_row() {
+    let mut rng = 11u64;
+    for rows in [0usize, 1, 63, 64, 65, 1000, 1024, 8192] {
+        let words = rows.div_ceil(64);
+        let left: Vec<u64> = (0..words + 1).map(|_| rng_u64(&mut rng)).collect();
+        let right: Vec<u64> = (0..words + 1).map(|_| rng_u64(&mut rng)).collect();
+        let mut both = left.clone();
+        let count = sift_simd::bits::mask_and(&mut both, &right, rows);
+        let bit = |words: &[u64], i: usize| (words[i / 64] >> (i % 64)) & 1 != 0;
+        assert!((0..words * 64).all(|i| bit(&both, i) == (i < rows && bit(&left, i) && bit(&right, i))));
+        assert_eq!(count, (0..rows).filter(|&i| bit(&both, i)).count() as u64);
+        assert_eq!(both[words], left[words]);
+    }
+}

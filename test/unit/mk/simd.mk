@@ -15,10 +15,8 @@ FX_bm25/kernels/score = $(SIMD_FX)
 
 AGG_KERNELS =
 
-TESTS += agg/kernels agg/sip
-LIB_agg/kernels = $(SIMD_CPU) $(AGG_KERNELS)
-LIB_agg/sip = $(LIB_agg/kernels)
-FX_agg/kernels = $(SIMD_FX)
+TESTS += agg/sip
+LIB_agg/sip = $(SIMD_CPU) $(AGG_KERNELS)
 FX_agg/sip = $(SIMD_FX) $(B)/agg/sip_host.o
 
 TESTS += agg/adaptive
@@ -29,10 +27,6 @@ TESTS += agg/vexpr/compile
 AUTOSTUB += agg/vexpr/compile
 LIB_agg/vexpr/compile =
 FX_agg/vexpr/compile = $(SIMD_FX)
-
-TESTS += agg/kern_edges
-LIB_agg/kern_edges = $(LIB_agg/kernels)
-FX_agg/kern_edges = $(SIMD_FX)
 
 TESTS += core/simd_dispatch
 AUTOSTUB += core/simd_dispatch

@@ -5,6 +5,7 @@ use crate::f2::storage::abi::granule::{
 use crate::shred::SiftLikeNeedle;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::SiftErrBuf;
+use sift_abi::agg::SiftStrView;
 pub use sift_abi::agg::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_DATUM, SVEC_DICT32,
     SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW, SVEC_UUID,
@@ -25,7 +26,6 @@ pub use sift_pg_col::host::types::{
     CGranVecCursor, CR3ColDef, CR3DictEnc, CR3DictPredCache, CSiftVec, CStrMemo, CStrMemoEnt, CStrOwn,
     CVariantExcEntry, CVariantExcStream, SIFT_STR_MEMO_MAX,
 };
-use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[inline]
 pub(crate) fn col_in_key_leaf(col: &CColIn) -> bool {
     col._pad1 != 0
@@ -236,7 +236,7 @@ pub use sift_pg_col::gran::host::{
     sift_r3_arena_scoped, sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_cfilt_shm_ensure,
     sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c, sift_r3_f2_icontains_utf8_try,
     sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try, sift_r3_fsst_put_table_try,
-    sift_r3_granule_part_dict_try, sift_r3_mask_to_sel16, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
+    sift_r3_granule_part_dict_try, sift_r3_memo_owns, sift_r3_part_buf_append, sift_r3_sb_char,
 };
 unsafe extern "C" {
     #[link_name = "sift_cfstr_memo_active"]

@@ -652,7 +652,6 @@ main(void)
 	sift_init();
 	sift_cf_simd_init();
 	sift_like_simd_init();
-	sift_aggk_hash_init();
 	sift_hll_simd_init();
 	sift_ht_simd_init();
 	sift_radix_simd_init();

@@ -1,7 +1,7 @@
 use super::fold::{plain_batch_inner, vec_valid_at};
 use super::{CGrpArgs, SIFT_PACK_MAX_KEYS};
 use crate::hooks::{
-    SiftRsGroupRowsSplitArgs, aggk, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group,
+    SiftRsGroupRowsSplitArgs, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group,
     sift_rs_group_dist_group_rows, sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
 };
 use crate::hooks::{
@@ -31,6 +31,7 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::host_result;
 use sift_simd::agg::hash1;
+use sift_simd::bits::mask_to_sel16;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 fn set_ht_bytes(set: &CAggSet) -> u64 {
@@ -200,17 +201,17 @@ unsafe fn batch_rows_inner(
         let k0_ptr = sift_pg_base::guard::opt_slice(keyvec, (&*g.spec).keys.len())[set.kidx[0] as usize];
         let k0 = &*k0_ptr;
         if !set_locked(set) {
-            return (aggk().mask_to_sel16)(g.sel.as_mut_ptr(), bs.mask.as_ptr(), bs.n_raw);
+            return mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
         }
         if !set.lock.built {
             sift_lock_set_build(&mut set.lock, (&raw const set.ht), set.packed, &set.pack, k0.r#type == SVEC_I64);
         }
         if !set.lock.usable || k0.r#type != SVEC_I64 {
-            return (aggk().mask_to_sel16)(g.sel.as_mut_ptr(), bs.mask.as_ptr(), bs.n_raw);
+            return mask_to_sel16(&mut g.sel, &bs.mask, bs.n_raw);
         }
         let mut hit = [0u64; VEC_WORDS];
         sift_lock_set_rows(&set.lock, k0_ptr, bs.mask.as_ptr(), bs.n_raw, hit.as_mut_ptr());
-        (aggk().mask_to_sel16)(g.sel.as_mut_ptr(), hit.as_ptr(), bs.n_raw)
+        mask_to_sel16(&mut g.sel, &hit, bs.n_raw)
     }
 }
 unsafe fn grouped_batch_inner(

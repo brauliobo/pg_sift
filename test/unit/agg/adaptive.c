@@ -157,7 +157,6 @@ check_sip_adapt(int granules, int head, int head_match, int tail_match)
 	bool		prunes;
 
 	sift_rng_seed(&rng, UINT64CONST(0xD1B54A32D192ED03));
-	sift_aggkern_init();
 	for (int64 k = 0; k < members; k++)
 		sift_sip_insert_i64(sip, k);
 	sift_sip_finalize(sip);

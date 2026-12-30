@@ -143,10 +143,6 @@ CREATE FUNCTION sift._test_window_tail_tie(vals int8[], granule int4) RETURNS in
 	AS 'MODULE_PATHNAME', 'sift_test_window_tail_tie' LANGUAGE C STRICT;
 
 -- 2048-row operators (src/agg/kern6/test.c): every SIMD level against scalar, through sift.simd.
-CREATE FUNCTION sift._test_aggkern_equiv(seed int8, cases int4) RETURNS int8
-	AS 'MODULE_PATHNAME', 'sift_test_aggkern_equiv' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_aggkern_level() RETURNS text
-	AS 'MODULE_PATHNAME', 'sift_test_aggkern_level' LANGUAGE C STRICT;
 -- Salted hash table, array element masks and the cost of a SiftAgg path (src/agg/core_test.c): the number of failed cases.
 CREATE FUNCTION sift._test_salted_ht(seed int8, cases int4) RETURNS int8
 	AS 'MODULE_PATHNAME', 'sift_test_salted_ht' LANGUAGE C STRICT;

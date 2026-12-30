@@ -427,3 +427,16 @@ pub fn bitscatter_valid(row_bits: &mut [u64], dense_bits: &[u64], valid_bits: &[
         x86 use_avx2_bmi2_fast => bitscatter_valid_avx2
     )
 }
+
+/// Keeps the bits of `dst` that `src` has too among the first `rows`, clears the rest of that range, and counts them.
+pub fn mask_and(dst: &mut [u64], src: &[u64], rows: usize) -> u64 {
+    let words = rows.div_ceil(64);
+    let dst = &mut dst[..words];
+    for (d, s) in dst.iter_mut().zip(&src[..words]) {
+        *d &= s;
+    }
+    if let Some(last) = dst.last_mut() {
+        *last &= tail_mask(rows);
+    }
+    bits_count(dst)
+}

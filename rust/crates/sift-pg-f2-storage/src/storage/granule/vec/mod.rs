@@ -26,9 +26,9 @@ use crate::f2::storage::granule::dec::{
 use core::ffi::{c_char, c_int};
 use core::ptr;
 pub use layout::*;
+use sift_abi::agg::SiftStrView;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[inline]
 fn load_word(bits: *const u8, nbytes: u32, at: u32) -> u64 {
     let mut w = 0u64;

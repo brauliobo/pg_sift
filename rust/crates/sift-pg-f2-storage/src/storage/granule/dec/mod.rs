@@ -19,8 +19,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_VEC_WORDS, cc_cap32, chunk_exc_len, chunk_raw, chunk_set_exc_len, chunk_set_keyp, chunk_set_raw, chunk_zeroed,
     exc_block_len, exc_kind, exc_mask_bytes, granule_dict_zeroed, part_dict_zstd, sift_cc_close, sift_cc_rs_handle,
     sift_colz_decompress, sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave,
-    sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try, sift_r3_mask_to_sel16,
-    view_hdr_chunks,
+    sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try, view_hdr_chunks,
 };
 use crate::f2::storage::codec::core::{
     sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_drop, sift_rs_cc_open,
@@ -52,9 +51,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub(crate) use decode::*;
 pub use exports::*;
+use sift_abi::agg::SiftStrView;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[inline]
 pub(crate) fn chunk_framed(c: &CChunk) -> bool {
     let rf = unsafe { &*c.ref_ };

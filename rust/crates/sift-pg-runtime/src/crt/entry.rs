@@ -30,7 +30,6 @@ use sift_abi::{SIFT_RS_ABI_VERSION, SiftErrBuf, SiftRsCpu, SiftStatus};
 pub(crate) use sift_pg_agg_abi::sys::crt_entry::ERRCODE_OUT_OF_MEM;
 use sift_pg_agg_abi::sys::crt_entry::{EntryBuildInfo, EntryHash, EntryReport};
 use sift_pg_agg_exec::expr_str::sift_vx_str_init;
-use sift_pg_agg_exec::kern::sift_aggk_hash_init;
 use sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse_init;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::codec::cfilt::simd::sift_cf_simd_init;
@@ -333,7 +332,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_cf_simd_init();
         sift_like_simd_init();
         sift_vx_str_init();
-        sift_aggk_hash_init();
         sift_ht_simd_init();
         sift_hll_simd_init();
         sift_radix_simd_init();

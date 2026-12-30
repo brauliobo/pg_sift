@@ -279,8 +279,6 @@ void sift_pg_f2_stor_fast1_sift(StorageMetadata *r) {
 					 : r->mode == 5 ? sift_col_is_index((Relation) r->relation)
 					 : r->mode == 6 ? bms_next_member(ST_C(Bitmapset, r->relation), r->result_code)
 									   : bms_is_member(r->result_code, ST_C(Bitmapset, r->relation));
-	else if (k == 7)
-		r->oid = sift_aggk->mask_and_gran(ST_M(uint64, r->relation), ST_C(uint64, r->name), ST_C(uint64, r->descriptor), (uint16) r->oid);
 	else if (k == 8) {
 		TupleDesc	td = RelationGetDescr((Relation) r->relation);
 		Form_pg_attribute a = r->mode >= 0 && r->mode < td->natts ? TupleDescAttr(td, r->mode) : NULL;

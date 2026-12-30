@@ -1,6 +1,6 @@
 use crate::abi::vec::SVEC_F64;
 use crate::c::{sift_host_buffile_close, sift_host_free, sift_host_limit_get};
-use crate::common::{aggk, pg_alloc_bytes};
+use crate::common::pg_alloc_bytes;
 use crate::group::abi::SIFT_SEL_SLACK;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -23,6 +23,7 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::check_interrupts;
+use sift_simd::bits::mask_to_sel16;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
     let cn = w.cn as usize;
@@ -306,10 +307,33 @@ unsafe fn row_step(w: &mut CSiftWindowExec, i: usize, pstart: bool, ostart: bool
         Ok(true)
     }
 }
+fn run_starts(values: &[i64], valid: &[u64], out: &mut [u64]) {
+    let mut before = 0u64;
+    for (w, ((slot, chunk), &valid)) in out.iter_mut().zip(values.chunks(64)).zip(valid).enumerate() {
+        let from = w * 64;
+        let changed = chunk
+            .iter()
+            .enumerate()
+            .fold(0u64, |word, (i, &x)| word | (u64::from(x != values[(from + i).saturating_sub(1)]) << i));
+        let valid = valid & (u64::MAX >> (64 - chunk.len()));
+        let previous = valid << 1 | before;
+        let rows = u64::MAX >> (64 - chunk.len());
+        *slot = ((valid ^ previous) | (valid & changed)) & rows | u64::from(w == 0);
+        before = valid >> 63;
+    }
+}
 fn prepare_batch(w: &mut CSiftWindowExec) {
     let (nk, no, nf) = (w.spec.n_part as usize, w.spec.n_ord as usize, w.spec.n_funcs as usize);
     unsafe {
-        w.cn = if !w.batch.mask.is_null() { (aggk().mask_to_sel16)(w.sel, w.batch.mask, w.batch.n) } else { w.batch.n };
+        w.cn = if !w.batch.mask.is_null() {
+            mask_to_sel16(
+                opt_slice_mut(w.sel, VEC_LEN),
+                opt_slice(w.batch.mask, usize::from(w.batch.n).div_ceil(64)),
+                w.batch.n,
+            )
+        } else {
+            w.batch.n
+        };
         w.st.rows_in += u64::from(w.cn);
         if w.cn == 0 {
             return;
@@ -330,9 +354,9 @@ fn prepare_batch(w: &mut CSiftWindowExec) {
         w.pchg = [0u64; VEC_WORDS];
         w.ochg = [0u64; VEC_WORDS];
         let nw = usize::from(w.cn).div_ceil(64);
-        let ne_fn = aggk().stream_run_ne_i64;
         for k in 0..(nk + no) {
-            ne_fn(w.tmp.as_mut_ptr(), col_ptr(w, k), colv_ptr(w, k), w.cn);
+            let valid = opt_slice(colv_ptr(w, k).cast_const(), nw);
+            run_starts(opt_slice(col_ptr(w, k).cast_const(), usize::from(w.cn)), valid, &mut w.tmp);
             let dst = if k < nk { &mut w.pchg } else { &mut w.ochg };
             for (d, &t) in dst.iter_mut().zip(w.tmp.iter()).take(nw) {
                 *d |= t;

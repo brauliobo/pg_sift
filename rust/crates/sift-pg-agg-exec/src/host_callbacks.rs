@@ -1,11 +1,8 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<30> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_exec_host: sift_pg_base::FnTable<27> = sift_pg_base::FnTable([
     crate::f2::proj_pred::sift_agg_proj_seek_prepare as *const (),
     crate::vexpr::agg_kern::sift_aggk_hash_bytes as *const (),
-    crate::vexpr::agg_kern::sift_aggk_hash_init as *const (),
     crate::vexpr::agg_kern::sift_aggk_hash_lenpfx as *const (),
-    crate::vexpr::agg_kern::sift_aggkern_for as *const (),
-    crate::vexpr::agg_kern::sift_aggkern_init as *const (),
     crate::filter::pivot::sift_fmasks_bits as *const (),
     crate::hash::fused::sift_fused_add_batch as *const (),
     crate::hash::fused::sift_fused_create_ex as *const (),

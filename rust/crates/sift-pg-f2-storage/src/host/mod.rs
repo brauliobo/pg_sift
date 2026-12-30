@@ -132,8 +132,8 @@ pub use sift_pg_col::{
         sift_r3_arena_leave, sift_r3_arena_scoped, sift_r3_cc_decode_strs_dict_try, sift_r3_cc_open_rows_try,
         sift_r3_cfilt_shm_ensure, sift_r3_cfilt_stat_add, sift_r3_ctest_make_try, sift_r3_ctype_is_c,
         sift_r3_f2_icontains_utf8_try, sift_r3_f2_iin_dict_try, sift_r3_f2_str_pred_try, sift_r3_f2_str_verdict_try,
-        sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try, sift_r3_mask_to_sel16, sift_r3_memo_owns,
-        sift_r3_part_buf_append, sift_r3_sb_char,
+        sift_r3_fsst_put_table_try, sift_r3_granule_part_dict_try, sift_r3_memo_owns, sift_r3_part_buf_append,
+        sift_r3_sb_char,
     },
     gran::host_ops::{
         sift_r3_gp_cache_stats_dict, sift_r3_gp_chunk_context, sift_r3_gp_count_gdir_load, sift_r3_gp_fsst_read_table,

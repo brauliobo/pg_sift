@@ -6,4 +6,4 @@ pub(crate) mod maint;
 pub(crate) mod root;
 pub(crate) mod runtime;
 pub(crate) mod shm;
-pub use sift_pg_core::sys::simd::agg_kern::agg_hash_bytes;
+pub use sift_ht::hash::hash_bytes as agg_hash_bytes;

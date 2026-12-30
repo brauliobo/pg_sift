@@ -18,7 +18,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_group::pack::{inline_pack_get, inline_pack_key, inline_pack_plan};
 use sift_host::SiftError;
 use sift_ht::hash::{hash_bytes, hash1};
-use sift_pg_core::sys::simd::agg_kern::agg_hash_bytes;
 const WIDE_DICT_KEYS: usize = 4;
 const WIDE_DICT_CAP: usize = 1024;
 const WIDE_DICT_PROBE: usize = 4;
@@ -396,7 +395,7 @@ pub(crate) unsafe fn wide_batch_build(
                 let start = off_s[k] as usize;
                 let len = len_s[k] as usize;
                 let bytes = crate::guard::opt_slice(buf.add(start), len);
-                hash_s[k] = hash1(agg_hash_bytes(bytes) ^ nulls_s[k]);
+                hash_s[k] = hash1(hash_bytes(bytes) ^ nulls_s[k]);
             }
         }
         Ok(())

@@ -89,7 +89,6 @@
 5	fn	default
 3	fn	fmt
 3	fn	from_le_bytes
-6	fn	ld_upto8
 12	fn	list_tf_seek
 4	fn	load_tail
 8	fn	make_byte_bm

@@ -13,6 +13,7 @@ use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP};
 use sift_abi::pg::VARHDRSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_MOM_OVERFLOW: i64 = 1;
 const SIFT_TSLOT_INLINE_MAX: usize = 8;
 use crate::abi::{agg::CSiftTextArena, handles::resize_text};
@@ -76,7 +77,8 @@ pub unsafe fn group_sum_f64_batch(a: &mut Acc, v: *const f64, mask: *const u64, 
                 }
             }
         }
-        let sum = if bin >= 0 { (crate::common::aggk().sum_f64_fast)(v, mask, n, 0.0) } else { 0.0 };
+        let sum =
+            if bin >= 0 { sift_simd::agg::sum_f64(opt_slice(v, n_u), Some(opt_slice(mask, words)), 0.0) } else { 0.0 };
         if !sum.is_finite() {
             return false;
         }

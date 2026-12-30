@@ -497,8 +497,8 @@ typedef struct SiftFusedIter
 	size_t		idx;
 	bool		drain;
 } SiftFusedIter;
-#define sift_fused_create_ex ((SiftFusedDistinct *(*)(MemoryContext cx, uint64 budget_bytes, uint64 radix_cap)) sift_vtbl_agg_exec_host[8])
-#define sift_fused_set_stats ((void (*)(SiftFusedDistinct *f, void *stats)) sift_vtbl_agg_exec_host[14])
+#define sift_fused_create_ex ((SiftFusedDistinct *(*)(MemoryContext cx, uint64 budget_bytes, uint64 radix_cap)) sift_vtbl_agg_exec_host[5])
+#define sift_fused_set_stats ((void (*)(SiftFusedDistinct *f, void *stats)) sift_vtbl_agg_exec_host[11])
 #define FUSED_RADIX_CAP (UINT64CONST(1) << 16)
 static inline SiftFusedDistinct *
 sift_fused_create(MemoryContext cx, uint64 budget_bytes)
@@ -512,8 +512,8 @@ sift_fused_create(MemoryContext cx, uint64 budget_bytes)
 extern void sift_fused_set_budget(SiftFusedDistinct *f, uint64 budget_bytes);
 extern uint32 sift_fused_add_batch(SiftFusedDistinct *f, const uint32 *gids, const uint64 *vals, const uint64 *masks, uint32 n);
 extern void sift_fused_iter_init(SiftFusedDistinct *f, SiftFusedIter *it, bool drain);
-#define sift_fused_iter_init_ex ((void (*)(SiftFusedDistinct *f, SiftFusedIter *it, bool drain, uint64 final_scratch_limit)) sift_vtbl_agg_exec_host[11])
-#define sift_fused_iter_next ((bool (*)(SiftFusedDistinct *f, SiftFusedIter *it, uint32 *gid, uint64 *val, uint64 *mask)) sift_vtbl_agg_exec_host[12])
+#define sift_fused_iter_init_ex ((void (*)(SiftFusedDistinct *f, SiftFusedIter *it, bool drain, uint64 final_scratch_limit)) sift_vtbl_agg_exec_host[8])
+#define sift_fused_iter_next ((bool (*)(SiftFusedDistinct *f, SiftFusedIter *it, uint32 *gid, uint64 *val, uint64 *mask)) sift_vtbl_agg_exec_host[9])
 extern void sift_fused_free(SiftFusedDistinct *f);
 static inline void
 sift_fused_each(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)

@@ -4,7 +4,7 @@
  * (postgres/ffi.h).
  *
  * Compiled in three modes via rules.mk's sift_rs_harness:
- *   - default:           malloc/free only (tools/kernels, tools/codec, tools/aggkern)
+ *   - default:           malloc/free only (tools/kernels, tools/codec)
  *   - SIFT_RS_SHIM_PG:   MemoryContextAlloc/pfree (test/scaling, test/fuzz, tools/colcodec)
  *   - SIFT_RS_SHIM_HOST_PG: full PG unit harness (test/unit, paired with rs_shim_pg.c)
  */

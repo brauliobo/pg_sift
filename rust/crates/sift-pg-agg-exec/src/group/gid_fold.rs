@@ -14,8 +14,11 @@ use sift_abi::acc::Acc;
 use sift_host::SiftError;
 
 use core::ptr;
+use sift_abi::float::f8_order;
 use sift_abi::pg::NUMERICOID;
 use sift_agg_vexpr::gid::{SMALL_N, map_slots, try_fast_f64_sum};
+use sift_pg_base::guard::opt_slice;
+use sift_simd::bits::{mask_and, mask_to_sel16};
 use sift_vec::{SEL_SLACK, VEC_LEN, VEC_WORDS};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -41,6 +44,31 @@ pub(super) unsafe fn selected_float(v: &CSiftVec, row: usize) -> Result<f64, Sif
     }
 }
 
+#[inline(always)]
+pub(crate) unsafe fn fold_groups<T: Copy>(
+    acc: *mut T,
+    gid: *const u32,
+    sel: *const u16,
+    n: u16,
+    fold: impl Fn(T, usize) -> T,
+) {
+    for &row in unsafe { opt_slice(sel, usize::from(n)) } {
+        let row = usize::from(row);
+        unsafe {
+            let slot = acc.add(*gid.add(row) as usize);
+            *slot = fold(*slot, row);
+        }
+    }
+}
+pub(crate) unsafe fn sum_groups<V: Copy + Into<i64>>(
+    acc: *mut i64,
+    gid: *const u32,
+    values: *const V,
+    sel: *const u16,
+    n: u16,
+) {
+    unsafe { fold_groups(acc, gid, sel, n, |sum, row| sum.wrapping_add((*values.add(row)).into())) };
+}
 pub(super) unsafe fn gid_compute_minmax(
     v: &CSiftVec,
     fmn: &mut [f64],
@@ -56,26 +84,29 @@ pub(super) unsafe fn gid_compute_minmax(
             Some(SvecPtr::F64(data)) => {
                 fmn.fill(f64::INFINITY);
                 fmx.fill(f64::NEG_INFINITY);
-                (crate::common::aggk().minmax_gid_f64)(
-                    fmn.as_mut_ptr(),
-                    fmx.as_mut_ptr(),
-                    gid_by_row,
-                    data.cast(),
-                    sel_use,
-                    nv,
-                );
+                for &row in opt_slice(sel_use, usize::from(nv)) {
+                    let group = *gid_by_row.add(usize::from(row)) as usize;
+                    let x = f64::from_bits(*data.add(usize::from(row)));
+                    let (lo, hi) = (&mut *fmn.as_mut_ptr().add(group), &mut *fmx.as_mut_ptr().add(group));
+                    let first = *lo > *hi;
+                    if first || f8_order(x, *lo).is_le() {
+                        *lo = x;
+                    }
+                    if first || f8_order(x, *hi).is_ge() {
+                        *hi = x;
+                    }
+                }
             }
             Some(SvecPtr::I64(data) | SvecPtr::Num64(data)) => {
                 imn.fill(i64::MAX);
                 imx.fill(i64::MIN);
-                (crate::common::aggk().minmax_gid_i64)(
-                    imn.as_mut_ptr(),
-                    imx.as_mut_ptr(),
-                    gid_by_row,
-                    data,
-                    sel_use,
-                    nv,
-                );
+                for &row in opt_slice(sel_use, usize::from(nv)) {
+                    let group = *gid_by_row.add(usize::from(row)) as usize;
+                    let x = *data.add(usize::from(row));
+                    let (lo, hi) = (&mut *imn.as_mut_ptr().add(group), &mut *imx.as_mut_ptr().add(group));
+                    *lo = (*lo).min(x);
+                    *hi = (*hi).max(x);
+                }
             }
             _ => return Err(SiftError::invariant("invalid group minmax vector")),
         }
@@ -87,14 +118,14 @@ pub unsafe fn gid_compact_sel(sel: *const u16, n: u16, m0: *const u64, m1: *cons
     unsafe {
         let rows = sift_pg_base::guard::opt_slice(sel, usize::from(n));
         if rows.first() == Some(&0) && rows.last() == Some(&(n - 1)) {
-            let to_sel = crate::common::aggk().mask_to_sel16;
-            if !m0.is_null() && !m1.is_null() {
-                let mut comb = [0u64; VEC_WORDS];
-                (crate::common::aggk().mask_and)(comb.as_mut_ptr(), m0, m1, n);
-                return to_sel(out.as_mut_ptr(), comb.as_ptr(), n);
+            let words = usize::from(n).div_ceil(64);
+            let (m0, m1) = if m0.is_null() { (m1, m0) } else { (m0, m1) };
+            let mut both = [0u64; VEC_WORDS];
+            both[..words].copy_from_slice(opt_slice(m0, words));
+            if !m1.is_null() {
+                mask_and(&mut both, opt_slice(m1, words), usize::from(n));
             }
-            let m = if !m0.is_null() { m0 } else { m1 };
-            return to_sel(out.as_mut_ptr(), m, n);
+            return mask_to_sel16(out, &both, n);
         }
         let mut nv = 0usize;
         for &r in rows {
@@ -120,13 +151,15 @@ pub(super) unsafe fn gid_sum_i128(
         match SvecPtr::from_vec(v) {
             Some(SvecPtr::I32(data)) => {
                 let mut sum64 = [0i64; VEC_LEN];
-                (crate::common::aggk().sum_gid_i32)(sum64.as_mut_ptr(), gid_by_row, data, sel, nv);
+                sum_groups(sum64.as_mut_ptr(), gid_by_row, data, sel, nv);
                 for (dst, &x) in sum.iter_mut().zip(&sum64) {
                     *dst = CSiftI128 { lo: x as u64, hi: x >> 63 };
                 }
             }
             Some(SvecPtr::I64(data) | SvecPtr::Num64(data)) => {
-                (crate::common::aggk().sum_gid_i64_to_i128)(sum.as_mut_ptr().cast(), gid_by_row, data, sel, nv);
+                fold_groups(sum.as_mut_ptr(), gid_by_row, sel, nv, |total, row| {
+                    i128::from(total).wrapping_add(i128::from(*data.add(row))).into()
+                });
             }
             _ => return Err(SiftError::invariant("invalid group sum vector")),
         }
@@ -333,7 +366,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                     }
                     if !cached_cnt_ok {
                         cnt_buf[..ng].fill(0);
-                        (crate::common::aggk().count_gid)(cnt_buf.as_mut_ptr(), gid_by_row, sel_v.as_ptr(), nv_cur);
+                        fold_groups(cnt_buf.as_mut_ptr(), gid_by_row, sel_v.as_ptr(), nv_cur, |count, _| count + 1);
                         cached_cnt_ok = true;
                     }
                     (sel_v.as_ptr(), &cnt_buf[..ng], nv_cur)

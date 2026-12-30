@@ -376,16 +376,6 @@ pub unsafe fn sift_f2d_prune_exclude_part_try(
     }
     Ok(())
 }
-pub unsafe fn sift_f2d_mask_and_gran(dst: *mut u64, a: *const u64, b: *const u64, nrows: u16) -> u32 {
-    let mut r = StorageMetadata {
-        name: crate::host::input_ptr(a),
-        descriptor: crate::host::input_ptr(b),
-        oid: u32::from(nrows),
-        ..StorageMetadata::new(7, 0, dst)
-    };
-    unsafe { r.inspect() };
-    r.oid
-}
 pub unsafe fn sift_f2d_stage_check_unique_try(
     st_p: *mut crate::f2::storage::build::core::stage_abi::CF2Stage,
     bs_p: *mut sift_abi::HostF2Build,

@@ -1,5 +1,7 @@
 use super::*;
 use crate::f2::storage::abi::granule_gp::{CCfiltPred, FILTER_RANGE};
+use sift_pg_base::guard::opt_slice_mut;
+use sift_simd::bits::mask_and;
 unsafe fn prune_rows_zone(
     pr: &CSiftF2PullPrune,
     z: &CSiftColPrune,
@@ -95,7 +97,7 @@ unsafe fn prune_rows_zone(
                                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                             return Ok(false);
                         }
-                        return Ok(sift_f2d_mask_and_gran(rows, rows, zmask.as_ptr(), nrows as u16) > 0);
+                        return Ok(mask_and(opt_slice_mut(rows, nw), &zmask, nrows as usize) > 0);
                     }
                 }
             }
@@ -125,9 +127,7 @@ unsafe fn prune_rows_zone(
                     kmask[..nw].fill(0);
                     break;
                 }
-                if res == SIFT_CFILT_BITS
-                    && sift_f2d_mask_and_gran(kmask.as_mut_ptr(), kmask.as_ptr(), tmp.as_ptr(), nrows as u16) == 0
-                {
+                if res == SIFT_CFILT_BITS && mask_and(&mut kmask, &tmp, nrows as usize) == 0 {
                     break;
                 }
             }
@@ -135,7 +135,7 @@ unsafe fn prune_rows_zone(
                 zmask[w] |= kmask[w];
             }
         }
-        Ok(sift_f2d_mask_and_gran(rows, rows, zmask.as_ptr(), nrows as u16) > 0)
+        Ok(mask_and(opt_slice_mut(rows, nw), &zmask, nrows as usize) > 0)
     }
 }
 pub unsafe fn sift_rs_f2_pull_prune_rows(
@@ -213,7 +213,9 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
                 alive = false;
                 break;
             }
-            if res == SIFT_CFILT_BITS && sift_f2d_mask_and_gran(rows, rows, mask.as_ptr(), nrows as u16) == 0 {
+            if res == SIFT_CFILT_BITS
+                && mask_and(opt_slice_mut(rows, (nrows as usize).div_ceil(64)), &mask, nrows as usize) == 0
+            {
                 alive = false;
                 break;
             }

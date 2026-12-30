@@ -9,9 +9,8 @@ use crate::test::store::{
     run_agg_card, run_agg_check, run_agg_filter, run_agg_guards, run_agg_query_rls, run_store_ops, run_store_rows,
 };
 use crate::test::suites::{
-    run_agg_cost, run_aggkern_equiv, run_aggkern_level, run_apipe, run_apipe_filter, run_dist_cells, run_dist_set,
-    run_du_bucket, run_du_stats, run_ht_ext, run_ht_grow, run_ht_text_groups, run_salted_ht, run_sip, run_sip_adapt,
-    run_sip_filter, run_sorts, run_stream_exec,
+    run_agg_cost, run_apipe, run_apipe_filter, run_dist_cells, run_dist_set, run_du_bucket, run_du_stats, run_ht_ext,
+    run_ht_grow, run_ht_text_groups, run_salted_ht, run_sip, run_sip_adapt, run_sip_filter, run_sorts, run_stream_exec,
 };
 use crate::test::suites_topn::{run_agg_explain, run_f64_order, run_topn, run_topn_stats, run_window_tail_tie};
 use crate::test::vexpr::{run_vexpr, run_vexpr_compiles};
@@ -243,8 +242,6 @@ pub unsafe extern "C" fn sift_rs_test_sql_dispatch(
         14 => run_du_bucket(fcinfo),
         15 => run_sorts(fcinfo),
         16 => run_dist_cells(fcinfo),
-        17 => run_aggkern_equiv(fcinfo),
-        18 => run_aggkern_level(fcinfo),
         19 => run_agg_explain(fcinfo),
         20 => run_window(fcinfo),
         21 => run_window_stats(fcinfo),

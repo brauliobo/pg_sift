@@ -1,14 +1,12 @@
 use crate::abi::vec::{CSiftBatchSel, SVEC_F64, SVEC_I32, SVEC_I64};
-use crate::common::aggk;
 use crate::consts::{FLOAT4OID, INT2OID};
 use crate::leaf::sift_r3_rows_text_worst_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::topn::rows::{
-    CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, bound_value, one_key, rows_worst, sift_r3_rows_datum_f4_wide,
-};
+use crate::topn::rows::{CSiftAggRows, bound_value, one_key, rows_worst, sift_r3_rows_datum_f4_wide};
 use crate::views::{DictView, SelView, VecView};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
+use sift_simd::agg::{CmpOp, cmp_f64, cmp_i32, cmp_i64};
 use sift_vec::VEC_WORDS;
 fn dict_search(d: DictView<'_>, p: &[u8], len: u32, strict: bool) -> u32 {
     let needle = &p[..len as usize];
@@ -61,7 +59,7 @@ pub unsafe fn simd_filter_key0(
                 return false;
             }
             if lo <= hi {
-                let codes = k0.values::<u32>(usize::from(bs.n_raw));
+                let codes = k0.values(usize::from(bs.n_raw));
                 sift_simd::codec::range_u32(codes, lo, hi - lo, &mut keep);
             }
             for w in 0..words {
@@ -107,21 +105,21 @@ pub unsafe fn simd_filter_key0(
             return true;
         }
         let op = if r.desc {
-            if strict { SCMP_GT } else { SCMP_GE }
+            if strict { CmpOp::Gt } else { CmpOp::Ge }
         } else if strict {
-            SCMP_LT
+            CmpOp::Lt
         } else {
-            SCMP_LE
+            CmpOp::Le
         };
-        let ak = aggk();
+        let rows = usize::from(bs.n_raw);
         if k0.r#type == SVEC_I32 {
             let c = if typid == INT2OID { i32::from(worst as i16) } else { worst as i32 };
-            (ak.cmp_i32)(keep.as_mut_ptr(), k0.data.cast(), bs.n_raw, op as u32, c);
+            cmp_i32(&mut keep, k0.values(rows), op, c);
         } else if k0.r#type == SVEC_I64 {
-            (ak.cmp_i64)(keep.as_mut_ptr(), k0.data.cast(), bs.n_raw, op as u32, bound_value(typid, worst));
+            cmp_i64(&mut keep, k0.values(rows), op, bound_value(typid, worst));
         } else {
             let c = if typid == FLOAT4OID { sift_r3_rows_datum_f4_wide(worst) } else { f64::from_bits(worst) };
-            (ak.cmp_f64)(keep.as_mut_ptr(), k0.data.cast(), bs.n_raw, op as u32, c);
+            cmp_f64(&mut keep, k0.values(rows), op, c);
         }
         for w in 0..words {
             let valid_w = k0_valid.map_or(u64::MAX, |vs| vs[w]);

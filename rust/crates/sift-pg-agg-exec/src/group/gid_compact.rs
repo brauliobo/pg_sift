@@ -4,8 +4,9 @@ use crate::abi::svec_typed::SvecPtr;
 use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I64};
 use crate::consts::{INT8OID, SAGG_AVG, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use crate::group::cmp::CSiftCompact;
-use crate::group::gid_fold::selected_float;
-use crate::group::gid_fold::{CCompactFoldFallback, gid_compact_sel, gid_compute_minmax, gid_sum_i128};
+use crate::group::gid_fold::{
+    CCompactFoldFallback, fold_groups, gid_compact_sel, gid_compute_minmax, gid_sum_i128, selected_float, sum_groups,
+};
 use crate::host::nan_rule;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ptr;
@@ -65,12 +66,9 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                     cached_nv = gid_compact_sel(gsel, n, v.valid, ptr::null(), &mut sel_v_buf);
                     if cached_nv > 0 {
                         cnt_buf[..ng].fill(0);
-                        (crate::common::aggk().count_gid)(
-                            cnt_buf.as_mut_ptr(),
-                            gid_by_row,
-                            sel_v_buf.as_ptr(),
-                            cached_nv,
-                        );
+                        fold_groups(cnt_buf.as_mut_ptr(), gid_by_row, sel_v_buf.as_ptr(), cached_nv, |count, _| {
+                            count + 1
+                        });
                     }
                     cached_valid = v.valid.cast_const();
                 }
@@ -133,11 +131,9 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
                 } else {
                     let mut sum64 = [0i64; VEC_LEN];
                     match SvecPtr::from_vec(v) {
-                        Some(SvecPtr::I32(data)) => {
-                            (crate::common::aggk().sum_gid_i32)(sum64.as_mut_ptr(), gid_by_row, data, sel_use, nv)
-                        }
+                        Some(SvecPtr::I32(data)) => sum_groups(sum64.as_mut_ptr(), gid_by_row, data, sel_use, nv),
                         Some(SvecPtr::I64(data) | SvecPtr::Num64(data)) => {
-                            (crate::common::aggk().sum_gid_i64)(sum64.as_mut_ptr(), gid_by_row, data, sel_use, nv)
+                            sum_groups(sum64.as_mut_ptr(), gid_by_row, data, sel_use, nv)
                         }
                         _ => return Err(SiftError::invariant("invalid compact sum vector")),
                     }

@@ -12,6 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group::{
     SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, agg_nan_op_index, classify_acc_op, is_ext_call, is_gen_kind,
 };
+use sift_pg_base::guard::opt_slice_mut;
 use sift_vec::VEC_LEN;
 
 use crate::abi::inline::agg_exact_float;
@@ -24,7 +25,6 @@ use crate::host::nan_rule;
 use crate::shared::exec_abi_vec::CSiftVec;
 use sift_abi::float::NanRule;
 
-use crate::common::aggk;
 use crate::group::abi::{CAggSet, CSiftAggGroup, call_fusable, group_dist_tiers};
 
 const SIFT_CELL_AGG_FILTER: u8 = 0;
@@ -47,8 +47,8 @@ use crate::leaf::{
 
 #[inline]
 unsafe fn mask_to_sel16(sel: *mut u16, mask: *const u64, n_raw: u16) -> u16 {
-    // SAFETY: `sift_aggk` is initialized at load time with valid kernel pointers.
-    unsafe { (aggk().mask_to_sel16)(sel, mask, n_raw) }
+    let rows = usize::from(n_raw);
+    unsafe { sift_simd::bits::mask_to_sel16(opt_slice_mut(sel, rows), opt_slice(mask, rows.div_ceil(64)), n_raw) }
 }
 
 /// Returns whether the group table accepts pre-aggregated cells (`!g->frozen`).

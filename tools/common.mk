@@ -1,4 +1,4 @@
-# The part of the Makefiles of tools/kernels and tools/aggkern (standalone harnesses, no backend linked) that they share, on test/common/rules.mk.
+# The part of the Makefile of tools/kernels (a standalone harness, no backend linked) that they share, on test/common/rules.mk.
 # The includer sets, before including it: OUT (default), N (default), LIB (the src/ sources linked), HDR (extra header dependencies)
 # and, after it, the bench target and what else it builds. test and bench run under flock /tmp/sift-perf.lock.
 include ../../test/common/rules.mk

@@ -38,8 +38,8 @@ use crate::f2::storage::build::pruning_hooks::{
     sift_f2d_skip_open_try, sift_f2d_skip_probe_kind_try,
 };
 use crate::f2::storage::root::stor::{
-    sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mask_and_gran, sift_f2d_mf_read_col_delta_flags_try,
-    sift_f2d_part_cfilt_try, sift_f2d_prune_exclude_part_try,
+    sift_f2d_col_rel_schema, sift_f2d_f2_rel, sift_f2d_mf_read_col_delta_flags_try, sift_f2d_part_cfilt_try,
+    sift_f2d_prune_exclude_part_try,
 };
 fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> bool {
     if exc.is_null() || n <= 0 {

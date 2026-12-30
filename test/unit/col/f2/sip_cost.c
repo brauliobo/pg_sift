@@ -160,7 +160,6 @@ int
 main(void)
 {
 	sift_cpu_init();
-	sift_aggkern_init();
 	test_sip_bloom_small_span_prunes();
 	test_sip_hash_only_no_false_prune();
 	test_multikey_spill_cost_nonzero();

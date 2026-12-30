@@ -329,7 +329,6 @@ uint64 sift_cm_gran_xid_to_fxid(bool b0, uint64 u0) {
 			   ? FullTransactionIdFromAllowableAt(ReadNextFullTransactionId(), (uint32) u0).value
 			   : FullTransactionIdFromEpochAndXid(0, FrozenTransactionId).value;
 }
-uint16 sift_r3_mask_to_sel16(uint16 *out, const uint64 *words, uint16 n) { return sift_aggk->mask_to_sel16(out, words, n); }
 bool sift_r3_memo_owns(void *m, void *p) { return !((const SiftStrMemo *) m)->cx || GetMemoryChunkContext(p) == ((const SiftStrMemo *) m)->cx; }
 typedef struct CmRangeAttribute {
 	bool is_index;
