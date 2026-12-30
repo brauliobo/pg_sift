@@ -72,7 +72,7 @@ unsafe fn append_vec_to_posbytes(
     unsafe {
         let Some(need) = (*out).len.checked_add(vlen) else {
             sift_rs_vec_u8_free(vec, vlen, vcap);
-            return Err(SiftError::oom("posbytes overflow"));
+            return Err(SiftError::oom("posbytes overflow", "reduce document position count"));
         };
         let res = posbytes_grow(&mut *out, need);
         if res.is_ok() {

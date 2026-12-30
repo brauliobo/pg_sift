@@ -627,12 +627,12 @@ SiftStatus sift_table_pg_enqueue_change(LogicalDecodingContext *logicaldecodingc
 		uint32 datalen = XLogRecGetDataLen(r);
 		const char *raw = XLogRecGetData(r);
 		SiftTblChange hdr;
-		if (datalen < sizeof(SiftTblChange))
-			elog(ERROR, "sift_table WAL change record too short: %u bytes", datalen);
+		SIFT_INVARIANT(datalen >= sizeof(SiftTblChange),
+			       "sift_table WAL change record too short: %u bytes", datalen);
 		memcpy(&hdr, raw, sizeof(hdr));
-		if ((uint64) hdr.newlen + (uint64) hdr.oldlen > (uint64) (datalen - sizeof(SiftTblChange)))
-			elog(ERROR, "sift_table WAL change payload exceeds record length: %u + %u > %zu",
-				 hdr.newlen, hdr.oldlen, (size_t) (datalen - sizeof(SiftTblChange)));
+		SIFT_INVARIANT((uint64) hdr.newlen + (uint64) hdr.oldlen <= (uint64) (datalen - sizeof(SiftTblChange)),
+			       "sift_table WAL change payload exceeds record length: %u + %u > %zu",
+			       hdr.newlen, hdr.oldlen, (size_t) (datalen - sizeof(SiftTblChange)));
 		const char *rows = raw + sizeof(SiftTblChange);
 		ReorderBufferProcessXid(ctx->reorder, xid, buf->origptr);
 		if (SnapBuildCurrentState(ctx->snapshot_builder) >= SNAPBUILD_FULL_SNAPSHOT &&

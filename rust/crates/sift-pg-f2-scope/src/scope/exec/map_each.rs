@@ -582,17 +582,17 @@ impl EmCubeReader {
                 )?;
             }
             let mut any = false;
-            while at < self.hdr.nentries {
+            for cur in at..self.hdr.nentries {
                 crate::f2::cube::abi::sift_f2a_bytes_read(
                     em_sec,
-                    self.hdr.entries_off + u64::from(at) * esz,
+                    self.hdr.entries_off + u64::from(cur) * esz,
                     esz,
                     ptr::from_mut(&mut e).cast(),
                 )?;
                 if e.entity_id != eid {
                     break;
                 }
-                at += 1;
+                at = cur + 1;
                 if (e.is_excl != 0 && !incl_excl)
                     || (mo_lo != sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH
                         && (e.month_id < mo_lo || e.month_id > mo_hi))

@@ -1,6 +1,7 @@
 use super::two_level::{
     InnerCol, KIND_PERIOD, RTE_KIND_SUBQUERY, SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL, ST_CONST,
-    ST_OPEXPR, ST_VAR, addr_ptr, ptr_addr, query_plain_agg_shape, query_plain_select_shape,
+    ST_OPEXPR, ST_RTREF, ST_SETOP, ST_VAR, addr_ptr, ptr_addr, query_plain_agg_shape,
+    query_plain_select_shape,
     resolve_sub_var, strip_oj_relids, two_level_summary_covered,
 };
 use super::two_level_arm::{DirectArmResult, compile_direct_arm};
@@ -25,8 +26,6 @@ use core::ffi::c_void;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_LEFT;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
-
-use super::two_level::{ST_RTREF, ST_SETOP};
 
 struct OuterAd {
     ad_rti: i32,

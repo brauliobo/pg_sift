@@ -62,6 +62,7 @@ RATCHET_CEILINGS = {
     "try_status_macro": 0,
     "pg_op_dispatch": 0,
     "status_of_calls": 0,
+    "while_idx_loop": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -518,6 +519,7 @@ def scan_rust_safety(root):
         "try_status_macro": [],
         "pg_op_dispatch": [],
         "status_of_calls": [],
+        "while_idx_loop": [],
     }
     imported_c_syms = defaultdict(set)
 

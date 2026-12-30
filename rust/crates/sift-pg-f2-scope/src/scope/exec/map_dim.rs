@@ -366,15 +366,17 @@ pub(super) fn for_each_ent_month_cube(
                 }
             }
         } else {
-            let mut from = 0usize;
-            while from < ids.len() && !*inexact && ret_err.is_none() {
+            for (chunk_idx, batch) in ids.chunks(SIFT_SCOPE_MEMBERS_BATCH).enumerate() {
+                if *inexact || ret_err.is_some() {
+                    break;
+                }
                 if let Err(e) = check_interrupts_rs() {
                     ret_err = Some(e);
                     break;
                 }
                 crate::f2::scope::exec::run::pg::pg_mcxt_reset(scratch_cx);
-                let nb = SIFT_SCOPE_MEMBERS_BATCH.min(ids.len() - from);
-                let batch = &ids[from..from + nb];
+                let from = chunk_idx * SIFT_SCOPE_MEMBERS_BATCH;
+                let nb = batch.len();
                 let mut accs = vec![SiftScopeCubeAccC::default(); nb];
                 let mut have = [false; SIFT_SCOPE_MEMBERS_BATCH];
                 let mut edge_cubes = vec![SiftScopeCubeAccC::default(); nb];
@@ -451,7 +453,6 @@ pub(super) fn for_each_ent_month_cube(
                         crate::f2::scope::exec::run::pg::scube_free(&mut accs[i]);
                     }
                 }
-                from += nb;
             }
         }
         drop(_mcxt);

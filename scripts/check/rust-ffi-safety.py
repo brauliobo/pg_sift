@@ -123,6 +123,7 @@ def print_audit(gates, audit, elapsed):
         ("try_status_macro", "(ai) deleted try_status! macro"),
         ("pg_op_dispatch", "(aj) integer-opcode pg_op/plan_op/cd_op/lock_op dispatch"),
         ("status_of_calls", "(ak) deleted status_of(...) ceremony"),
+        ("while_idx_loop", "(al) C-style while i < n index loops"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -428,7 +429,22 @@ def run_selftest():
         for k in ("vec_from_raw_parts", "string_from_raw_parts", "unwrap_expect_panic", "list_items_self_recursion", "pg_own_box_drop_mismatch", "pg_hook_uninit_vardata_rel"):
             assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
 
-    print("rust-ffi-safety: selftest passed (gates a-ah)")
+        # (ai)-(al) positive (caught) cases
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub fn bad_ai_al(n: usize) -> i32 {\n"
+            "    try_status!(0);\n"
+            "    pg_op(1);\n"
+            "    let _ = status_of(0);\n"
+            "    let mut i = 0; while i < n { i += 1; }\n"
+            "    0\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("try_status_macro", "pg_op_dispatch", "status_of_calls", "while_idx_loop"):
+            assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
+
+    print("rust-ffi-safety: selftest passed (gates a-al)")
     return 0
 
 
@@ -495,6 +511,7 @@ def main():
             ("unwrap_expect_panic", "ac_panic"), ("list_items_self_recursion", "ad_list_rec"),
             ("pg_own_box_drop_mismatch", "ae_own_drop"), ("pg_hook_uninit_vardata_rel", "af_hook_rel"),
             ("try_status_macro", "ai_try_st"), ("pg_op_dispatch", "aj_pg_op"), ("status_of_calls", "ak_st_of"),
+            ("while_idx_loop", "al_while_idx"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

@@ -450,10 +450,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
                 || sift_em_hll_estimate(ar.hll.as_ptr()) > f64::from(ar.max_entries) * 0.85
             {
                 let mut collapsed = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_em_collapse_parts(a, &mut collapsed)
-                ));
+                sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
             }
         }
         while ar.nruns + u32::from(ar.n != 0) > ar.fan_in {

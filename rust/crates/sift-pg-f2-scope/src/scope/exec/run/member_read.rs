@@ -913,11 +913,10 @@ where
             }
             for &(edge_mo, edge_span) in &month_edges[..nme] {
                 if *inexact || !check_month_utc_safe(sp, edge_mo, fallback, inexact)? { break; }
-                let mut from = 0usize;
-                while from < members.len() && !*inexact {
+                for batch in members.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
+                    if *inexact { break; }
                     check_interrupts_rs()?;
-                    let nb = SIFT_SCOPE_MEMBERS_BATCH.min(members.len() - from);
-                    let batch = &members[from..from + nb];
+                    let nb = batch.len();
                     fetch_edge_cubes(sc, batch, edge_span, &mut edge_cubes[..nb], &mut edge_has[..nb])?;
                     let mut err_opt: Option<SiftError> = None;
                     for (i, &eid) in batch.iter().enumerate() {
@@ -932,16 +931,16 @@ where
                         scube_free(&mut edge_cubes[i]);
                     }
                     if let Some(err) = err_opt { return Err(err); }
-                    from += nb;
                 }
             }
             return Ok(());
         }
-        let mut from = 0usize;
-        while from < members.len() && !*inexact {
+        for batch in members.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
+            if *inexact {
+                break;
+            }
             check_interrupts_rs()?;
-            let nb = SIFT_SCOPE_MEMBERS_BATCH.min(members.len() - from);
-            let batch = &members[from..from + nb];
+            let nb = batch.len();
             let mut accs: Vec<OwnedCube> = (0..nb).map(|_| OwnedCube::default()).collect();
             let mut have = [false; SIFT_SCOPE_MEMBERS_BATCH];
             if dp.has_whole {
@@ -988,7 +987,6 @@ where
                     }
                 }
             }
-            from += nb;
         }
         Ok(())
     }

@@ -263,8 +263,7 @@ unsafe fn em_unique_entries(sec: &SiftScopeSectionC) -> Result<u32, sift_host::S
     let mut buf = [crate::f2::cube::abi::SiftScopeEntityMonthEntryC::default(); 64];
     let mut uniq = 0u32;
     let mut prev: Option<(i64, i32, u8)> = None;
-    let mut pos = 0u32;
-    while pos < hdr.nentries {
+    for pos in (0..hdr.nentries).step_by(buf.len()) {
         let take = (hdr.nentries - pos).min(buf.len() as u32);
         unsafe {
             crate::f2::cube::abi::sift_f2a_bytes_read(
@@ -281,7 +280,6 @@ unsafe fn em_unique_entries(sec: &SiftScopeSectionC) -> Result<u32, sift_host::S
                 prev = Some(k);
             }
         }
-        pos += take;
     }
     Ok(uniq)
 }

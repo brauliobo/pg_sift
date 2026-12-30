@@ -11,10 +11,9 @@ use sift_pg_base::c::CAbiHost;
 use crate::col::gorder::meta::sift_test_col_gorder_seek;
 
 pub use sift_abi::align::pad8;
-pub use sift_col_am::gorder_chunks::{
-    OrdEnt, SIFT_CGORD_POS_MAX_GAP_DEFAULT as SIFT_CGORD_POS_MAX_GAP, cpoint_tid_code,
-};
+pub use sift_col_am::gorder_chunks::{OrdEnt, cpoint_tid_code};
 
+pub const SIFT_CGORD_POS_MAX_GAP: i64 = 1024;
 const SIFT_CGORD_SEEK_MAX_PCT: i64 = 115;
 const SIFT_CGORD_POS_MAX_PCT: i64 = 75;
 

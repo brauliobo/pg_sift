@@ -1,5 +1,6 @@
 use super::two_level::{
-    RTE_KIND_SUBQUERY, ST_CONST, ST_OPEXPR, addr_ptr, ptr_addr, query_plain_select_shape,
+    AP_RTE_CTE, RTE_KIND_SUBQUERY, ST_CONST, ST_OPEXPR, ST_RTREF, ST_SETOP, addr_ptr, ptr_addr,
+    query_plain_select_shape,
 };
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::CScopePlan;
@@ -15,8 +16,6 @@ use crate::plan::scope::pg_leaf::{
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
-
-use super::two_level::{AP_RTE_CTE, ST_RTREF, ST_SETOP};
 
 fn append_list_copy(base: u64, extra: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;

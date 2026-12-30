@@ -1,5 +1,6 @@
 use super::two_level::{
-    InnerCol, SLC_FLT_VAL_NOT_NULL, ST_AGGREF, ST_VAR, addr_ptr, cand_has_unsupported_features,
+    AP_RTE_RELATION, InnerCol, SLC_FLT_VAL_NOT_NULL, ST_AGGREF, ST_VAR, addr_ptr,
+    cand_has_unsupported_features,
     classify_inner_aggref, compile_lc_pred_on, init_base_scope_plan, open_scope_candidate,
     ptr_addr, resolve_inner_folded, strip_oj_relids, union_period_col,
 };
@@ -29,8 +30,6 @@ use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
 use core::ptr;
 use sift_host::SiftError;
-
-use super::two_level::AP_RTE_RELATION;
 
 pub(super) struct DirectArmResult {
     pub(super) cand: CScopePlan,
@@ -284,8 +283,7 @@ pub(super) unsafe fn compile_direct_arm(
                     let mut grp_ok = true;
                     for gi in 0..ng {
                         let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), gi)?, tlist)?;
-                        if arm_uses_lookup {
-                            let (_, lmap_rti, _) = lmap.unwrap();
+                        if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
                             if let Some(sidx) = match_lookup_case_str(
                                 &cand,
                                 ptr_addr(expr),
@@ -350,8 +348,7 @@ pub(super) unsafe fn compile_direct_arm(
                         let Some(&e) = arm_exprs.get((arm_att - 1) as usize) else {
                             continue;
                         };
-                        if arm_uses_lookup {
-                            let (_, lmap_rti, _) = lmap.unwrap();
+                        if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
                             if let Some(sidx) =
                                 match_lookup_case_str(&cand, e, fid, lmap_rti as u64)?
                             {

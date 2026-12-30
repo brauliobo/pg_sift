@@ -1,6 +1,6 @@
 use super::lc_var_col_idx;
 use super::two_level::{
-    RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr,
+    AP_RTE_RELATION, RTE_KIND_SUBQUERY, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_VAR, addr_ptr,
 };
 use crate::plan::abi::scope::{
     CScopeLookupKey, CScopeLookupRel, CScopePlan, SCOPE_LOOKUP_MAX_KEYS_C,
@@ -16,7 +16,6 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{JOIN_LEFT, JOIN_SEMI};
 
-use super::two_level::AP_RTE_RELATION;
 const ST_FUNCEXPR: u64 = 4;
 const ST_CASEEXPR: u64 = 10;
 

@@ -21,7 +21,7 @@ use sift_f2_agg::scope::exec::{
     FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE,
     LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC,
     LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, SLC_FLT_EQ, SLC_FLT_NE,
-    SLC_FLT_VAL_NOT_NULL,
+    SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL,
 };
 use sift_f2_agg::scope::exec_ext::window_to_span;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_KEY, SCOPE_COL_MONTH, scope_col_decode};
