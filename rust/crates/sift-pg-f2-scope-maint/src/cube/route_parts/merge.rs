@@ -1,80 +1,26 @@
 use super::*;
 unsafe fn route_merge_parts(
     out: &mut crate::cube::abi::SiftScopeWriteC,
-    secs: *const SiftScopeSectionC,
-    nsecs: u32,
+    secs: &[SiftScopeSectionC],
     raw: bool,
-    retired_gens: *const u64,
-    nretired: u32,
+    retired_gens: &[u64],
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if nsecs == 0 {
-            return write_empty_route_parts(out, max_part_gen);
+        let mut ret_sorted = retired_gens.to_vec();
+        ret_sorted.sort_unstable();
+        let mut curs = Vec::with_capacity(secs.len());
+        for (i, sec) in secs.iter().enumerate() {
+            let ret = if i == 0 { ret_sorted.as_slice() } else { &[] };
+            curs.push(RoutePartCur::open(sec, raw, ret, max_part_gen)?);
         }
-        let mut ret_sorted: Vec<u64> = if nretired == 0 || retired_gens.is_null() {
-            Vec::new()
-        } else {
-            let mut v = sift_pg_base::guard::opt_slice(retired_gens, nretired as usize).to_vec();
-            v.sort_unstable();
-            v
-        };
-        let mut curs: Vec<RoutePartCur> = (0..nsecs).map(|_| RoutePartCur::empty()).collect();
-        let mut heap: Vec<usize> = Vec::with_capacity(nsecs as usize);
-        for i in 0..(nsecs as usize) {
-            let sec = secs.add(i);
-            if raw {
-                curs[i].raw = sec;
-                curs[i].rewind()?;
-            } else {
-                let ret = if i == 0 { ret_sorted.as_slice() } else { &[] };
-                curs[i].init_section(sec, ret, max_part_gen)?;
-            }
-            if curs[i].valid {
-                heap.push(i);
-                let idx = heap.len() - 1;
-                rheap_sift_up(&mut heap, idx, &curs);
-            }
-        }
-        ret_sorted.clear();
-        let mut key_set = U64Set::new();
-        let mut pgen_set = U64Set::new();
-        let mut nent = 0u64;
-        let mut words = 0u64;
-        let mut nentries = 0u64;
-        let mut have_ent = false;
-        let mut cur_ent = 0i64;
-        let mut last_home = 0i64;
-        let mut cur_dhomes = 0u64;
-        let mut rec = SiftEntRoutePartRecC::default();
-        while kway_next(&mut curs, &mut heap, &mut rec)? {
+        let mut merge = RouteMerge::new(curs)?;
+        let mut stats = RouteStats::default();
+        while let Some(rec) = merge.read()? {
             sift_pg_base::pg::error::check_interrupts()?;
-            nentries += 1;
-            pgen_set.add(rec.part_gen);
-            if !have_ent || rec.entity_id != cur_ent {
-                if have_ent {
-                    nent += 1;
-                    if cur_dhomes > 1 {
-                        words += 1 + cur_dhomes;
-                    }
-                }
-                have_ent = true;
-                cur_ent = rec.entity_id;
-                last_home = rec.home;
-                cur_dhomes = 1;
-                key_set.add(rec.home as u64);
-            } else if rec.home != last_home {
-                last_home = rec.home;
-                cur_dhomes += 1;
-                key_set.add(rec.home as u64);
-            }
+            stats.add(rec);
         }
-        if have_ent {
-            nent += 1;
-            if cur_dhomes > 1 {
-                words += 1 + cur_dhomes;
-            }
-        }
+        let (nent, words, nentries) = (stats.entities, stats.words, stats.entries);
         if nentries == 0 {
             return write_empty_route_parts(out, max_part_gen);
         }
@@ -86,7 +32,7 @@ unsafe fn route_merge_parts(
             ));
         }
         if nent > u64::from(u32::MAX)
-            || key_set.vals.len() >= SIFT_ENT_ROUTE_MULTI as usize
+            || stats.key_count() >= SIFT_ENT_ROUTE_MULTI as usize
             || words >= u64::from(SIFT_ENT_ROUTE_MULTI)
         {
             return Err(crate::err_of_hint(
@@ -95,10 +41,7 @@ unsafe fn route_merge_parts(
                 "Use fewer entities or keys, or disable primary-key clustering.",
             ));
         }
-        let mut keys: Vec<i64> = key_set.vals.into_iter().map(|v| v as i64).collect();
-        keys.sort_unstable();
-        let mut pgens = pgen_set.vals;
-        pgens.sort_unstable();
+        let (keys, pgens) = stats.dictionaries();
         let hd = SiftEntRouteHeaderC {
             magic: SIFT_ENT_ROUTE_MAGIC,
             version: SIFT_ENT_ROUTE_VER,
@@ -160,41 +103,32 @@ unsafe fn route_merge_parts(
             }
             pools_inited = idx + 1;
         }
-        heap.clear();
-        for i in 0..curs.len() {
-            if let Err(e) = curs[i].rewind() {
-                close_pools(
-                    pools_inited,
-                    &mut ids_p,
-                    &mut refs_p,
-                    &mut over_p,
-                    &mut tr_p,
-                );
-                return Err(e);
-            }
-            if curs[i].valid {
-                heap.push(i);
-                let hi = heap.len() - 1;
-                rheap_sift_up(&mut heap, hi, &curs);
-            }
+        if let Err(e) = merge.rewind() {
+            close_pools(
+                pools_inited,
+                &mut ids_p,
+                &mut refs_p,
+                &mut over_p,
+                &mut tr_p,
+            );
+            return Err(e);
         }
         let mut ehomes = vec![0u32; keys.len().max(1)];
         let mut en = 0u32;
         let mut overflow = 0u32;
         let mut e_idx = 0u32;
-        have_ent = false;
+        let mut have_ent = false;
+        let mut cur_ent = 0i64;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         loop {
-            let more = match kway_next(&mut curs, &mut heap, &mut rec) {
-                Ok(v) => v,
+            let rec = match merge.read() {
+                Ok(Some(rec)) => rec,
+                Ok(None) => break,
                 Err(e) => {
                     status = Err(e);
                     break;
                 }
             };
-            if !more {
-                break;
-            }
             if let Err(e) = sift_pg_base::pg::error::check_interrupts() {
                 status = Err(e);
                 break;
@@ -360,17 +294,11 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _empty = crate::f2::cube::empty_section();
-        let s0 = *old_sec;
-        let s1 = *new_sec;
-        let secs = [s0, s1];
         route_merge_parts(
             &mut *out,
-            secs.as_ptr(),
-            2,
+            &[*old_sec, *new_sec],
             false,
-            retired_gens,
-            nretired,
+            sift_pg_base::guard::opt_slice(retired_gens, nretired as usize),
             max_part_gen,
         )
     }
@@ -381,7 +309,15 @@ pub unsafe fn sift_rs_f2a_ent_route_union(
     nsecs: u32,
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { route_merge_parts(&mut *out, secs, nsecs, false, ptr::null(), 0, max_part_gen) }
+    unsafe {
+        route_merge_parts(
+            &mut *out,
+            sift_pg_base::guard::opt_slice(secs, nsecs as usize),
+            false,
+            &[],
+            max_part_gen,
+        )
+    }
 }
 pub unsafe fn sift_rs_f2a_ent_route_write_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -397,6 +333,12 @@ pub unsafe fn sift_rs_f2a_ent_route_write_parts(
                 "Split the scope or reduce the number of parts per summary.",
             ));
         }
-        route_merge_parts(&mut *out, parts, 1, true, ptr::null(), 0, max_part_gen)
+        route_merge_parts(
+            &mut *out,
+            core::slice::from_ref(&*parts),
+            true,
+            &[],
+            max_part_gen,
+        )
     }
 }
