@@ -28,7 +28,7 @@ if [[ ${1:-} == --missing ]]; then
 	source "$REPO/scripts/ci/focus.sh"
 	mapfile -t missing < <(focus_unmeasured)
 	(( ${#missing[@]} )) || { echo "focus-gen: every test has a table"; exit 0; }
-	set -- "${missing[@]}"
+	set -- ${missing[@]+"${missing[@]}"}
 fi
 TESTS=("$@")
 ALL=0
