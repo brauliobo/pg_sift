@@ -316,7 +316,7 @@ SELECT * FROM pg_temp.check_10f('P4_overlay_p2_additive', 't_facts_10f_sift', $q
 	ORDER BY 1, 2 NULLS FIRST
 $q$, 'overlay');
 
-SELECT * FROM pg_temp.check_10f('P4_overlay_p2_dist_ent_fallback', 't_facts_10f_sift', $q$
+SELECT * FROM pg_temp.check_10f('P4_overlay_p2_dist_ent_overlay', 't_facts_10f_sift', $q$
 	SELECT split_part(m.k, '_', 1) AS cat, nullif(split_part(m.k, '_', 2), '') AS sub,
 	       round(avg((m.v #>> '{}')::float8)::numeric, 6), count(DISTINCT f.entity_id)
 	FROM t_facts_10f f
@@ -326,7 +326,7 @@ SELECT * FROM pg_temp.check_10f('P4_overlay_p2_dist_ent_fallback', 't_facts_10f_
 	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
 	GROUP BY 1, 2
 	ORDER BY 1, 2 NULLS FIRST
-$q$, 'fallback');
+$q$, 'overlay');
 
 -- 300-row 1-key insert triggers L0 flush -> part with single const key -> overlay serves flushed part cleanly
 INSERT INTO t_facts_10f
