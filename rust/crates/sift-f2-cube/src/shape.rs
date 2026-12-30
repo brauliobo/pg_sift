@@ -406,13 +406,34 @@ pub fn ext_merge2_raw(
         *dmax2_p = smax2_p;
         return;
     }
-    let dst_single = meas_cmp_raw(is_float, *dmin, *dmax) == Ordering::Equal;
-    let src_single = meas_cmp_raw(is_float, smin, smax) == Ordering::Equal;
+    if is_float {
+        *dmin2_p = 0;
+        *dmax2_p = 0;
+        match f8_cmp(f64::from_bits(smin as u64), f64::from_bits(*dmin as u64)) {
+            Ordering::Less => {
+                *dmin = smin;
+                *dmin_c = smin_c;
+            }
+            Ordering::Equal => *dmin_c = ext_cnt32_add(u64::from(*dmin_c), u64::from(smin_c)),
+            Ordering::Greater => {}
+        }
+        match f8_cmp(f64::from_bits(smax as u64), f64::from_bits(*dmax as u64)) {
+            Ordering::Greater => {
+                *dmax = smax;
+                *dmax_c = smax_c;
+            }
+            Ordering::Equal => *dmax_c = ext_cnt32_add(u64::from(*dmax_c), u64::from(smax_c)),
+            Ordering::Less => {}
+        }
+        return;
+    }
+    let dst_single = *dmin == *dmax;
+    let src_single = smin == smax;
     ext_merge_side2_raw(
-        is_float, -1, dst_single, src_single, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p,
+        false, -1, dst_single, src_single, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p,
     );
     ext_merge_side2_raw(
-        is_float, 1, dst_single, src_single, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p,
+        false, 1, dst_single, src_single, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p,
     );
 }
 

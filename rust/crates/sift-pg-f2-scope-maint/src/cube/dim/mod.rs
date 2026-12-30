@@ -224,6 +224,16 @@ pub unsafe fn sift_sdim_group_for(
         rec
     }
 }
+#[inline]
+unsafe fn cmp_rec_keys(x: *const c_char, y: *const c_char, nk: u32) -> Ordering {
+    unsafe {
+        if nk == 1 {
+            ptr::read_unaligned(x.cast::<i64>()).cmp(&ptr::read_unaligned(y.cast::<i64>()))
+        } else {
+            record_key(x, nk).cmp(record_key(y, nk))
+        }
+    }
+}
 pub unsafe fn sift_sdim_merge(
     a: *const SiftScopeCubeAccC,
     dd: *mut SiftScopeDimC,
@@ -240,14 +250,58 @@ pub unsafe fn sift_sdim_merge(
         if sdr.ngroups == 0 {
             return;
         }
-        if sdr.ngroups == 1 && ddr.ngroups == 1 {
-            if record_key(ddr.groups, nk).cmp(record_key(sdr.groups, nk)) == Ordering::Equal {
-                fn_cb(a, ddr.groups, sdr.groups, nk);
-                return;
+        if ddr.ngroups == 0 {
+            let bytes = (sdr.ngroups as usize) * gs;
+            if ddr.cap < sdr.ngroups {
+                pfree(ddr.groups);
+                ddr.groups = palloc(bytes, false).cast::<c_char>();
+                ddr.cap = sdr.ngroups;
             }
+            sift_pg_base::guard::copy_opt(
+                sdr.groups.cast::<u8>(),
+                ddr.groups.cast::<u8>(),
+                bytes,
+            );
+            ddr.ngroups = sdr.ngroups;
+            return;
         }
-        let total = (ddr.ngroups + sdr.ngroups) as usize;
-        let out = palloc(total * gs, false).cast::<c_char>();
+        // Count union size in one sorted key pass: enables zero-alloc in-place merge
+        // when sdr's keys are a subset of ddr's, and exact allocation otherwise.
+        let (mut i, mut j, mut union_n) = (0u32, 0u32, 0u32);
+        while i < ddr.ngroups && j < sdr.ngroups {
+            match cmp_rec_keys(dim_rec(s, ddr, i), dim_rec(s, sdr, j), nk) {
+                Ordering::Less => i += 1,
+                Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                }
+                Ordering::Greater => j += 1,
+            }
+            union_n += 1;
+        }
+        union_n += (ddr.ngroups - i) + (sdr.ngroups - j);
+        if union_n > limit {
+            sift_sdim_overflow(dd);
+            return;
+        }
+        if union_n == ddr.ngroups {
+            let (mut di, mut si) = (0u32, 0u32);
+            while si < sdr.ngroups {
+                let x = dim_rec(s, ddr, di);
+                let y = dim_rec(s, sdr, si);
+                match cmp_rec_keys(x, y, nk) {
+                    Ordering::Less => di += 1,
+                    Ordering::Equal => {
+                        fn_cb(a, x, y, nk);
+                        di += 1;
+                        si += 1;
+                    }
+                    Ordering::Greater => unreachable!(),
+                }
+            }
+            return;
+        }
+        let out = palloc((union_n as usize) * gs, false).cast::<c_char>();
         let (mut i, mut j, mut n) = (0u32, 0u32, 0u32);
         while i < ddr.ngroups || j < sdr.ngroups {
             let x = if i < ddr.ngroups {
@@ -265,13 +319,8 @@ pub unsafe fn sift_sdim_merge(
             } else if y.is_null() {
                 Ordering::Less
             } else {
-                record_key(x, nk).cmp(record_key(y, nk))
+                cmp_rec_keys(x, y, nk)
             };
-            if n >= limit {
-                pfree(out);
-                sift_sdim_overflow(dd);
-                return;
-            }
             let dst = out.add((n as usize) * gs);
             let pick = if c != Ordering::Greater { x } else { y };
             sift_pg_base::guard::copy_opt(pick.cast::<u8>(), dst.cast::<u8>(), gs);
@@ -288,7 +337,7 @@ pub unsafe fn sift_sdim_merge(
         }
         pfree(ddr.groups);
         ddr.groups = out;
-        ddr.cap = ddr.ngroups + sdr.ngroups;
+        ddr.cap = union_n;
         ddr.ngroups = n;
     }
 }

@@ -176,7 +176,7 @@ unsafe fn get_payload(
     a: *mut SiftScopeCubeAccC,
     m: *const crate::cube::abi::SiftScopeMetaC,
     want_dsets: u8,
-    want_dim_bins: bool,
+    need: SiftScopeNeedMaskC,
 ) -> bool {
     unsafe {
         let mut c = WireCurC::from_raw(p, len as usize);
@@ -215,7 +215,8 @@ unsafe fn get_payload(
         for d in 0..usize::from(s.ndims) {
             ar.dim[d].nk = 1;
         }
-        if ext_groups && !m.is_null() {
+        let mut rollups_known = s.nrollups == 0;
+        if s.nrollups > 0 && !m.is_null() {
             let mut nrollups_meta = 0u8;
             let mut rdefs = [SiftScopeRollupDefC::default(); SIFT_SCOPE_ROLLUPS_CAP];
             sift_f2a_meta_rollups_info(m, &mut nrollups_meta, rdefs.as_mut_ptr());
@@ -224,6 +225,7 @@ unsafe fn get_payload(
                     ar.shape.rollup[r] = *def;
                     ar.rollup[r].nk = def.nd;
                 }
+                rollups_known = true;
             }
         }
         let nulls = get_null_leaves(&mut c, h, &mut ar.shape);
@@ -243,40 +245,87 @@ unsafe fn get_payload(
         if wire_dim_bins && !mm_any(ar.shape.bin_meas) {
             c.bad = true;
         }
-        ar.shape.dim_bins = wire_dim_bins && want_dim_bins && mm_any(ar.shape.bin_meas);
+        ar.shape.dim_bins = wire_dim_bins && need.dim_bins && mm_any(ar.shape.bin_meas);
+        let mut skipped_tail = false;
         if !ext_groups {
             let ndall = u32::from(s.ndims) + u32::from(s.nrollups);
+            let want_g = crate::f2::cube::extrema::need_group_mask(
+                need,
+                u32::from(s.ndims),
+                u32::from(s.nrollups),
+            );
+            let want_meas = mm_or(need.meas_mask, need.map_mask);
+            let all_g = if ndall >= 16 {
+                u16::MAX
+            } else {
+                (1u16 << ndall) - 1
+            };
+            if (want_g & all_g) != all_g
+                || (want_g != 0 && mm_any(mm_andnot(mm_low_bits(u32::from(s.nmeas)), want_meas)))
+                || (wire_dim_bins && !need.dim_bins)
+            {
+                ar.partial = true;
+            }
+            let can_break = !inline_dsets && rollups_known;
             for i in 0..ndall {
                 if c.bad {
                     break;
                 }
+                if can_break && (want_g >> i) == 0 {
+                    skipped_tail = true;
+                    break;
+                }
+                let want_i = ((want_g >> i) & 1) != 0;
                 if float_bits && (h.flags & SIFT_SCUBE_COLUMNS) != 0 {
-                    sift_opt_get_dim_sparse(
-                        &mut c,
-                        a,
-                        i,
-                        wire_dim_bins,
-                        true,
-                        ext_wire_mode(h.flags),
-                    );
+                    if want_i {
+                        sift_opt_get_dim_sparse(
+                            &mut c,
+                            a,
+                            i,
+                            wire_dim_bins,
+                            true,
+                            ext_wire_mode(h.flags),
+                            want_meas,
+                        );
+                    } else {
+                        sift_opt_skip_dim_sparse(
+                            &mut c,
+                            a,
+                            i,
+                            wire_dim_bins,
+                            true,
+                            ext_wire_mode(h.flags),
+                        );
+                    }
                 } else {
                     get_dim(&mut c, a, i, h.flags, wire_dim_bins);
                 }
             }
         }
         if !c.bad && (h.flags & SIFT_SCUBE_HAS_DSETS) != 0 {
-            ar.shape.ndsets = c.get_u8();
-            if ar.shape.ndsets == 0 || usize::from(ar.shape.ndsets) > SIFT_SCOPE_DSETS_CAP {
-                c.bad = true;
-            } else if inline_dsets {
-                if want_dsets != 0 {
-                    get_dsets(&mut c, a, float_bits);
+            if skipped_tail {
+                if len == 0 || c.p >= c.end {
+                    c.bad = true;
                 } else {
-                    ar.partial = true;
+                    ar.shape.ndsets = *p.add(len as usize - 1) as u8;
+                    if ar.shape.ndsets == 0 || usize::from(ar.shape.ndsets) > SIFT_SCOPE_DSETS_CAP {
+                        c.bad = true;
+                    }
+                }
+            } else {
+                ar.shape.ndsets = c.get_u8();
+                if ar.shape.ndsets == 0 || usize::from(ar.shape.ndsets) > SIFT_SCOPE_DSETS_CAP {
+                    c.bad = true;
+                } else if inline_dsets {
+                    if want_dsets != 0 {
+                        get_dsets(&mut c, a, float_bits);
+                    } else {
+                        ar.partial = true;
+                    }
                 }
             }
         }
-        if c.bad || ((!inline_dsets || want_dsets != 0) && c.p != c.end) {
+        if c.bad || (!skipped_tail && (!inline_dsets || want_dsets != 0) && c.p != c.end) {
             sift_scube_free(a);
             return false;
         }
@@ -389,6 +438,7 @@ unsafe fn read_ext_kind(
     wmask: u16,
     dim_bins: bool,
     ext_mode: u8,
+    want_meas: SiftMeasMaskC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if (pmask & wmask) == 0 {
@@ -406,13 +456,19 @@ unsafe fn read_ext_kind(
         let ok = if is_dset {
             sift_opt_get_dset_frame(fbuf, flen, a, pmask as u8, wmask as u8)
         } else {
-            sift_opt_get_group_frame(fbuf, flen, a, pmask, wmask, dim_bins, ext_mode)
+            sift_opt_get_group_frame(fbuf, flen, a, pmask, wmask, dim_bins, ext_mode, want_meas)
         };
         pfree(fbuf);
         if !ok {
             return Ok(false);
         }
-        if (pmask & !wmask) != 0 {
+        if (pmask & !wmask) != 0
+            || (!is_dset
+                && (mm_any(mm_andnot(
+                    mm_low_bits(u32::from((*a).shape.nmeas)),
+                    want_meas,
+                )) || (!dim_bins && mm_any((*a).shape.bin_meas))))
+        {
             (*a).partial = true;
         }
         Ok(true)
@@ -433,6 +489,7 @@ unsafe fn load_ext_streams(
         let want_d = need_dset_mask(need);
         let (ndims, nrollups) = (u32::from((*a).shape.ndims), u32::from((*a).shape.nrollups));
         let want_g = crate::f2::cube::extrema::need_group_mask(need, ndims, nrollups);
+        let want_meas = mm_or(need.meas_mask, need.map_mask);
         if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
             if !read_ext_kind(
                 m,
@@ -444,6 +501,7 @@ unsafe fn load_ext_streams(
                 u16::from(want_d),
                 false,
                 0,
+                want_meas,
             )? {
                 return Ok(false);
             }
@@ -459,6 +517,7 @@ unsafe fn load_ext_streams(
                 want_g,
                 need.dim_bins,
                 ext_wire_mode(h.flags),
+                want_meas,
             )? {
                 return Ok(false);
             }
@@ -491,7 +550,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
             .map_err(|e| crate::status_of(err, Err(e)))?;
         let mut ok = if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             if h.comp_len == h.raw_len {
-                get_payload(p, h.raw_len, &h, a, m, want_d, need.dim_bins)
+                get_payload(p, h.raw_len, &h, a, m, want_d, need)
             } else {
                 false
             }
@@ -515,7 +574,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
                     a,
                     m,
                     want_d,
-                    need.dim_bins,
+                    need,
                 )
             } else {
                 false

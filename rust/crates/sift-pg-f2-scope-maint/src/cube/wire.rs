@@ -132,6 +132,47 @@ impl WireCurC {
         }
     }
     #[inline]
+    pub fn skip_bytes(&mut self, n: usize) {
+        if n == 0 {
+            return;
+        }
+        if self.avail() < n {
+            self.bad = true;
+            self.p = self.end;
+            return;
+        }
+        self.p = unsafe { self.p.add(n) };
+    }
+    #[inline]
+    fn skip_var_n(&mut self, count: u64, max_bytes: u32) {
+        let (mut p, end) = (self.p, self.end);
+        for _ in 0..count {
+            let mut n = 0u32;
+            loop {
+                if p >= end || n >= max_bytes {
+                    self.p = p;
+                    self.bad = true;
+                    return;
+                }
+                let b = unsafe { *p as u8 };
+                p = unsafe { p.add(1) };
+                if (b & 0x80) == 0 {
+                    break;
+                }
+                n += 1;
+            }
+        }
+        self.p = p;
+    }
+    #[inline]
+    pub fn skip_vars(&mut self, count: u64) {
+        self.skip_var_n(count, 10);
+    }
+    #[inline]
+    pub fn skip_vars128(&mut self, count: u64) {
+        self.skip_var_n(count, 19);
+    }
+    #[inline]
     pub fn get_mm(&mut self, nmeas: u32) -> SiftMeasMaskC {
         SiftMeasMaskC {
             w: [self.get_var(), if nmeas > 64 { self.get_var() } else { 0 }],
@@ -658,7 +699,7 @@ pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScop
             let rec = dim_rec(&a.shape, d, g);
             let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
             let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
-            if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+            if nn == 0 || ext.min == ext.max || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
             if ext.min_cnt >= 2 {
@@ -674,7 +715,7 @@ pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScop
             let rec = dim_rec(&a.shape, d, g);
             let nn = (*rec_m_mut(rec, nk).add(m as usize)).nn;
             let ext = *rec_ext_mut(&a.shape, rec, nk).add(m as usize);
-            if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+            if nn == 0 || ext.min == ext.max || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
             if ext.min_cnt >= 2 {
@@ -686,27 +727,47 @@ pub fn put_dim_ext_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: &SiftScop
         }
     }
 }
-pub fn get_dim_ext_counts(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScopeDimC, m: u32) {
+pub fn get_dim_ext_counts_nnc(
+    c: &mut WireCurC,
+    a: &SiftScopeCubeAccC,
+    d: &SiftScopeDimC,
+    m: u32,
+    nnc: u32,
+) {
     unsafe {
-        let nnc = dim_ext_nonconst(a, d, m, true);
         if nnc == 0 {
             return;
         }
         let nk = u32::from(d.nk);
         let nbytes = (nnc as usize * 2).div_ceil(8);
-        let mut bits = vec![0u8; nbytes];
-        c.get_bytes(&mut bits);
+        let mut stack_bits = [0u8; 256];
+        let mut heap_bits = Vec::new();
+        let bits: &mut [u8] = if nbytes <= stack_bits.len() {
+            &mut stack_bits[..nbytes]
+        } else {
+            heap_bits.resize(nbytes, 0);
+            &mut heap_bits[..nbytes]
+        };
+        c.get_bytes(bits);
+        let gs = crate::f2::cube::extrema::rec_size(&a.shape, nk);
+        let mi = m as usize;
+        let m_off = (nk as usize + 1) * size_of::<i64>()
+            + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
+        let e_off = (nk as usize + 1) * size_of::<i64>()
+            + usize::from(a.shape.nmeas) * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>()
+            + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>();
+        let mut rec = d.groups;
         let mut k = 0usize;
-        for g in 0..d.ngroups {
+        for _ in 0..d.ngroups {
             if c.bad {
                 break;
             }
-            let rec = dim_rec(&a.shape, d, g);
-            let (nn, ext) = (
-                (*rec_m_mut(rec, nk).add(m as usize)).nn,
-                &mut *rec_ext_mut(&a.shape, rec, nk).add(m as usize),
-            );
-            if nn == 0 || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
+            let nn = (*rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn;
+            let ext = &mut *rec
+                .add(e_off)
+                .cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
+            rec = rec.add(gs);
+            if nn == 0 || ext.min == ext.max || meas_cmp_shape(&a.shape, m, ext.min, ext.max) == 0 {
                 continue;
             }
             let lo = if ((bits[(k * 2) >> 3] >> ((k * 2) & 7)) & 1) != 0 {
@@ -727,6 +788,54 @@ pub fn get_dim_ext_counts(c: &mut WireCurC, a: &SiftScopeCubeAccC, d: &SiftScope
             ext.min_cnt = lo as u32;
             ext.max_cnt = hi as u32;
             k += 1;
+        }
+    }
+}
+pub fn skip_dim_ext_counts(c: &mut WireCurC, nnc: u32) {
+    if nnc == 0 {
+        return;
+    }
+    let nbits = (nnc as usize) * 2;
+    let nbytes = nbits.div_ceil(8);
+    if c.avail() < nbytes {
+        c.bad = true;
+        c.p = c.end;
+        return;
+    }
+    let sl = unsafe { sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), nbytes) };
+    let mut nvars = 0u64;
+    let full = nbits >> 3;
+    for &b in &sl[..full] {
+        nvars += u64::from(b.count_ones());
+    }
+    if (nbits & 7) != 0 {
+        let mask = (1u8 << (nbits & 7)) - 1;
+        nvars += u64::from((sl[full] & mask).count_ones());
+    }
+    c.p = unsafe { c.p.add(nbytes) };
+    c.skip_vars(nvars);
+}
+pub fn skip_dim_ext_top2(c: &mut WireCurC, ngroups: u32) {
+    let n = c.get_var();
+    if c.bad || n > u64::from(ngroups) {
+        c.bad = true;
+        return;
+    }
+    for _ in 0..n {
+        if c.bad {
+            break;
+        }
+        let _dg = c.get_var();
+        let sb = c.get_u8();
+        if c.bad || (sb & !3) != 0 || sb == 0 {
+            c.bad = true;
+            return;
+        }
+        if (sb & 1) != 0 {
+            c.skip_vars(2);
+        }
+        if (sb & 2) != 0 {
+            c.skip_vars(2);
         }
     }
 }

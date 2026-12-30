@@ -3,12 +3,10 @@ use super::*;
 use sift_pg_base::zero::FromZeros;
 pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float_bits: bool) {
     if float_bits {
-        let mut b1 = [0u8; 8];
-        let mut b2 = [0u8; 8];
-        cr.get_bytes(&mut b1);
-        cr.get_bytes(&mut b2);
-        *mn = i64::from_ne_bytes(b1);
-        *mx = i64::from_ne_bytes(b2);
+        let mut b = [0u8; 16];
+        cr.get_bytes(&mut b);
+        *mn = i64::from_ne_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+        *mx = i64::from_ne_bytes([b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]]);
     } else {
         let v1 = wire_unzig(cr.get_var());
         let v2 = wire_unzig(cr.get_var());
@@ -16,13 +14,12 @@ pub fn sift_opt_get_extrema(cr: &mut WireCurC, mn: &mut i64, mx: &mut i64, float
         *mx = v2;
     }
 }
-pub unsafe fn sift_opt_get_dim_head(
-    c: &mut WireCurC,
-    a: *mut SiftScopeCubeAccC,
+unsafe fn parse_dim_meta(
+    cr: &mut WireCurC,
+    ar: &mut SiftScopeCubeAccC,
     i: u32,
-) -> *mut SiftScopeDimC {
+) -> Option<(*mut SiftScopeDimC, u64)> {
     unsafe {
-        let (cr, ar) = (c, &mut *a);
         let ndims = u32::from(ar.shape.ndims);
         let d_ptr: *mut SiftScopeDimC = if i < ndims {
             &mut ar.dim[i as usize]
@@ -36,7 +33,7 @@ pub unsafe fn sift_opt_get_dim_head(
                 cr.bad = true;
             }
             if cr.bad {
-                return ptr::null_mut();
+                return None;
             }
             cr.get_bytes(&mut def.dim[..usize::from(def.nd)]);
             for &dj in &def.dim[..usize::from(def.nd)] {
@@ -46,45 +43,210 @@ pub unsafe fn sift_opt_get_dim_head(
             }
             (*d_ptr).nk = def.nd;
         }
-        let nk = u32::from((*d_ptr).nk);
         let ng = cr.get_var();
         let ovf = cr.get_u8() != 0;
         (*d_ptr).overflow = ovf;
         if cr.bad || ng > u64::from(sift_dim_limit(&*d_ptr)) {
             cr.bad = true;
-            return ptr::null_mut();
+            return None;
         }
+        Some((d_ptr, ng))
+    }
+}
+pub unsafe fn sift_opt_get_dim_head(
+    c: &mut WireCurC,
+    a: *mut SiftScopeCubeAccC,
+    i: u32,
+) -> *mut SiftScopeDimC {
+    unsafe {
+        let (cr, ar) = (c, &mut *a);
+        let Some((d_ptr, ng)) = parse_dim_meta(cr, ar, i) else {
+            return ptr::null_mut();
+        };
+        let nk = u32::from((*d_ptr).nk);
         if ng > 0 {
             sift_dim_size(a, &mut *d_ptr, ng as u32);
         }
         let (sh, dref) = (&(*a).shape, &*d_ptr);
-        let mut previous: &[i64] = &[];
-        for g in 0..(ng as u32) {
-            let keys = {
-                let k = dim_rec(sh, dref, g).cast::<i64>();
-                sift_pg_base::guard::opt_slice_mut(k, nk as usize)
-            };
-            if g == 0 {
-                for key in keys.iter_mut() {
-                    *key = wire_unzig(cr.get_var());
-                }
-            } else {
-                for (key, &prev) in keys.iter_mut().zip(previous) {
-                    let delta = cr.get_var();
-                    *key = prev.wrapping_add(if nk == 1 {
-                        delta as i64
-                    } else {
-                        wire_unzig(delta)
-                    });
-                }
+        if nk == 1 {
+            let gs = rec_size(sh, 1);
+            let mut rec = dref.groups;
+            let mut prev = 0i64;
+            for g in 0..(ng as u32) {
+                let key = if g == 0 {
+                    wire_unzig(cr.get_var())
+                } else {
+                    prev.wrapping_add(cr.get_var() as i64)
+                };
+                ptr::write_unaligned(rec.cast::<i64>(), key);
+                prev = key;
+                rec = rec.add(gs);
             }
-            previous = keys;
+        } else {
+            let mut previous: &[i64] = &[];
+            for g in 0..(ng as u32) {
+                let keys = {
+                    let k = dim_rec(sh, dref, g).cast::<i64>();
+                    sift_pg_base::guard::opt_slice_mut(k, nk as usize)
+                };
+                if g == 0 {
+                    for key in keys.iter_mut() {
+                        *key = wire_unzig(cr.get_var());
+                    }
+                } else {
+                    for (key, &prev) in keys.iter_mut().zip(previous) {
+                        *key = prev.wrapping_add(wire_unzig(cr.get_var()));
+                    }
+                }
+                previous = keys;
+            }
         }
         for g in 0..(ng as u32) {
             let cnt = cr.get_var();
             *rec_cnt_mut(dim_rec(sh, dref, g), nk) = cnt;
         }
         d_ptr
+    }
+}
+#[inline]
+fn count_nn_bits(bits: &[u8], ngroups: u32) -> u64 {
+    let n = ngroups as usize;
+    let full = n >> 3;
+    let mut cnt = 0u64;
+    for &b in &bits[..full] {
+        cnt += u64::from(b.count_ones());
+    }
+    if (n & 7) != 0 {
+        let mask = (1u8 << (n & 7)) - 1;
+        cnt += u64::from((bits[full] & mask).count_ones());
+    }
+    cnt
+}
+fn skip_dim_meas_after_mode(
+    cr: &mut WireCurC,
+    ar: &SiftScopeCubeAccC,
+    ngroups: u32,
+    m: u32,
+    nn_cnt: u64,
+    wire_dim_bins: bool,
+    float_bits: bool,
+    ext_mode: u8,
+) {
+    let is_flt = mm_test(ar.shape.float_meas, m);
+    cr.skip_vars(nn_cnt);
+    if cr.bad {
+        return;
+    }
+    if is_flt {
+        cr.skip_bytes((nn_cnt as usize).saturating_mul(8));
+    } else {
+        cr.skip_vars128(nn_cnt);
+    }
+    if cr.bad {
+        return;
+    }
+    if ar.shape.minmax {
+        let want_counts = (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0;
+        let flt_wire = float_bits && is_flt;
+        if want_counts {
+            let mut nnc = 0u32;
+            for _ in 0..nn_cnt {
+                if cr.bad {
+                    return;
+                }
+                let (mut mn, mut mx) = (0i64, 0i64);
+                sift_opt_get_extrema(cr, &mut mn, &mut mx, flt_wire);
+                if meas_cmp_shape(&ar.shape, m, mn, mx) != 0 {
+                    nnc += 1;
+                }
+            }
+            if !cr.bad {
+                skip_dim_ext_counts(cr, nnc);
+            }
+        } else if flt_wire {
+            cr.skip_bytes((nn_cnt as usize).saturating_mul(16));
+        } else {
+            cr.skip_vars(nn_cnt.saturating_mul(2));
+        }
+        if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 && !cr.bad {
+            skip_dim_ext_top2(cr, ngroups);
+        }
+    }
+    if !cr.bad && wire_dim_bins && mm_test(ar.shape.bin_meas, m) {
+        cr.skip_vars(nn_cnt.saturating_mul(5));
+    }
+}
+#[inline]
+fn next_sparse_mode(cr: &mut WireCurC) -> Option<u8> {
+    let mode = cr.get_u8();
+    if cr.bad || mode > 2 {
+        cr.bad = true;
+        return None;
+    }
+    Some(mode)
+}
+pub unsafe fn sift_opt_skip_dim_sparse(
+    c: *mut WireCurC,
+    a: *mut SiftScopeCubeAccC,
+    i: u32,
+    wire_dim_bins: bool,
+    float_bits: bool,
+    ext_mode: u8,
+) {
+    unsafe {
+        let (cr, ar) = (&mut *c, &mut *a);
+        let Some((d_ptr, ng)) = parse_dim_meta(cr, ar, i) else {
+            return;
+        };
+        let nk = u32::from((*d_ptr).nk);
+        cr.skip_vars(ng.saturating_mul(u64::from(nk) + 1));
+        if cr.bad {
+            return;
+        }
+        let ng32 = ng as u32;
+        let mask_bytes = (ng as usize).div_ceil(8);
+        for m in 0..u32::from(ar.shape.nmeas) {
+            if cr.bad {
+                break;
+            }
+            let Some(mode) = next_sparse_mode(cr) else {
+                return;
+            };
+            if mode == 0 {
+                continue;
+            }
+            let nn_cnt = if mode == 1 {
+                ng
+            } else {
+                if cr.avail() < mask_bytes {
+                    cr.bad = true;
+                    return;
+                }
+                let bits = sift_pg_base::guard::opt_slice(cr.p.cast::<u8>(), mask_bytes);
+                let cnt = count_nn_bits(bits, ng32);
+                cr.p = cr.p.add(mask_bytes);
+                cnt
+            };
+            skip_dim_meas_after_mode(
+                cr,
+                ar,
+                ng32,
+                m,
+                nn_cnt,
+                wire_dim_bins,
+                float_bits,
+                ext_mode,
+            );
+        }
+    }
+}
+#[inline]
+unsafe fn rec_group_nn(rec: *mut c_char, m_off: usize) -> u64 {
+    unsafe {
+        (*rec
+            .add(m_off)
+            .cast::<crate::f2::cube::abi::SiftScopeGroupMC>())
+        .nn
     }
 }
 pub unsafe fn sift_opt_get_dim_meas_tail(
@@ -100,14 +262,23 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
         let (cr, ar, dr) = (&mut *c, &*a, &*d);
         let (nk, mi) = (u32::from(dr.nk), m as usize);
         let is_flt = mm_test(ar.shape.float_meas, m);
-        for g in 0..dr.ngroups {
+        let gs = rec_size(&ar.shape, nk);
+        let base_off = (nk as usize + 1) * size_of::<i64>();
+        let m_off = base_off + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
+        let mut nn_cnt = 0u64;
+        let mut rec = dr.groups;
+        for _ in 0..dr.ngroups {
             if cr.bad {
                 break;
             }
-            let gm = &mut *rec_m_mut(dim_rec(&ar.shape, dr, g), nk).add(mi);
+            let gm = &mut *rec
+                .add(m_off)
+                .cast::<crate::f2::cube::abi::SiftScopeGroupMC>();
+            rec = rec.add(gs);
             if gm.nn == 0 {
                 continue;
             }
+            nn_cnt += 1;
             if is_flt {
                 let mut b = [0u8; 8];
                 cr.get_bytes(&mut b);
@@ -117,45 +288,83 @@ pub unsafe fn sift_opt_get_dim_meas_tail(
             }
         }
         if ar.shape.minmax {
-            for g in 0..dr.ngroups {
+            let e_off = base_off
+                + usize::from(ar.shape.nmeas) * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>()
+                + mi * size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>();
+            let want_counts = (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0;
+            let flt_wire = float_bits && is_flt;
+            let mut nnc = 0u32;
+            let mut rec = dr.groups;
+            for _ in 0..dr.ngroups {
                 if cr.bad {
                     break;
                 }
-                let rec = dim_rec(&ar.shape, dr, g);
-                if (*rec_m_mut(rec, nk).add(mi)).nn == 0 {
+                let nn = rec_group_nn(rec, m_off);
+                let ext = &mut *rec
+                    .add(e_off)
+                    .cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();
+                rec = rec.add(gs);
+                if nn == 0 {
                     continue;
                 }
-                let ext = &mut *rec_ext_mut(&ar.shape, rec, nk).add(mi);
-                sift_opt_get_extrema(&mut *cr, &mut ext.min, &mut ext.max, float_bits && is_flt);
+                sift_opt_get_extrema(cr, &mut ext.min, &mut ext.max, flt_wire);
+                if want_counts {
+                    if ext.min == ext.max || meas_cmp_shape(&ar.shape, m, ext.min, ext.max) == 0 {
+                        let v = if nn <= u64::from(u32::MAX) {
+                            nn as u32
+                        } else {
+                            0
+                        };
+                        ext.min_cnt = v;
+                        ext.max_cnt = v;
+                    } else {
+                        nnc += 1;
+                    }
+                }
             }
-            if (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0 && !cr.bad {
-                get_dim_ext_counts(cr, ar, dr, m);
+            if want_counts && !cr.bad {
+                get_dim_ext_counts_nnc(cr, ar, dr, m, nnc);
             }
             if (ext_mode & SIFT_EXT_WIRE_TOP2) != 0 && !cr.bad {
                 get_dim_ext_top2(cr, ar, dr, m);
             }
         }
         if wire_dim_bins && mm_test(ar.shape.bin_meas, m) {
-            let ord = shape_bin_ord(&ar.shape, m) as usize;
-            for b in 0..5 {
-                if cr.bad {
-                    break;
-                }
-                for g in 0..dr.ngroups {
+            if !ar.shape.dim_bins {
+                cr.skip_vars(nn_cnt.saturating_mul(5));
+            } else {
+                let ord = shape_bin_ord(&ar.shape, m) as usize;
+                let ext_sz = if ar.shape.minmax {
+                    size_of::<crate::f2::cube::abi::SiftScopeGroupExtC>()
+                } else {
+                    0
+                };
+                let b_off = base_off
+                    + usize::from(ar.shape.nmeas)
+                        * (size_of::<crate::f2::cube::abi::SiftScopeGroupMC>() + ext_sz)
+                    + ord * size_of::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
+                for b in 0..5 {
                     if cr.bad {
                         break;
                     }
-                    let rec = dim_rec(&ar.shape, dr, g);
-                    let nn = (*rec_m_mut(rec, nk).add(mi)).nn;
-                    if nn == 0 {
-                        continue;
-                    }
-                    let v = cr.get_var();
-                    if v > nn {
-                        cr.bad = true;
-                    }
-                    if ar.shape.dim_bins {
-                        (*rec_bins_mut(&ar.shape, rec, nk).add(ord)).bin_n[b] = v;
+                    let mut rec = dr.groups;
+                    for _ in 0..dr.ngroups {
+                        if cr.bad {
+                            break;
+                        }
+                        let nn = rec_group_nn(rec, m_off);
+                        let bp = rec
+                            .add(b_off)
+                            .cast::<crate::f2::cube::abi::SiftScopeGroupBinsC>();
+                        rec = rec.add(gs);
+                        if nn == 0 {
+                            continue;
+                        }
+                        let v = cr.get_var();
+                        if v > nn {
+                            cr.bad = true;
+                        }
+                        (*bp).bin_n[b] = v;
                     }
                 }
             }
@@ -169,6 +378,7 @@ pub unsafe fn sift_opt_get_dim_sparse(
     wire_dim_bins: bool,
     float_bits: bool,
     ext_mode: u8,
+    want_meas: SiftMeasMaskC,
 ) {
     unsafe {
         let d = sift_opt_get_dim_head(&mut *c, a, i);
@@ -177,38 +387,70 @@ pub unsafe fn sift_opt_get_dim_sparse(
         }
         let (cr, ar, dr) = (&mut *c, &*a, &*d);
         let nk = u32::from(dr.nk);
+        let gs = rec_size(&ar.shape, nk);
+        let m_base = (nk as usize + 1) * size_of::<i64>();
         let mask_bytes = (dr.ngroups as usize).div_ceil(8);
-        let mut nn_bits = vec![0u8; mask_bytes];
+        let mut stack_bits = [0u8; 256];
+        let mut heap_bits = Vec::new();
+        let nn_bits: &mut [u8] = if mask_bytes <= stack_bits.len() {
+            &mut stack_bits[..mask_bytes]
+        } else {
+            heap_bits.resize(mask_bytes, 0);
+            &mut heap_bits[..mask_bytes]
+        };
         for m in 0..u32::from(ar.shape.nmeas) {
             if cr.bad {
                 break;
             }
-            let mode = cr.get_u8();
-            if cr.bad || mode > 2 {
-                cr.bad = true;
+            let Some(mode) = next_sparse_mode(cr) else {
                 return;
-            }
+            };
             if mode == 0 {
                 continue;
             }
             if mode == 2 {
-                cr.get_bytes(&mut nn_bits);
+                cr.get_bytes(nn_bits);
+                if cr.bad {
+                    return;
+                }
             }
+            if !mm_test(want_meas, m) {
+                let nn_cnt = if mode == 1 {
+                    u64::from(dr.ngroups)
+                } else {
+                    count_nn_bits(nn_bits, dr.ngroups)
+                };
+                skip_dim_meas_after_mode(
+                    cr,
+                    ar,
+                    dr.ngroups,
+                    m,
+                    nn_cnt,
+                    wire_dim_bins,
+                    float_bits,
+                    ext_mode,
+                );
+                continue;
+            }
+            let m_off = m_base + (m as usize) * size_of::<crate::f2::cube::abi::SiftScopeGroupMC>();
+            let mut rec = dr.groups;
             for g in 0..dr.ngroups {
                 if cr.bad {
                     break;
                 }
                 let has = mode == 1 || ((nn_bits[(g >> 3) as usize] >> (g & 7)) & 1) != 0;
-                if !has {
-                    continue;
+                if has {
+                    let cnt = *rec_cnt_mut(rec, nk);
+                    let nn = cr.get_var().wrapping_add(1);
+                    if nn == 0 || nn > cnt {
+                        cr.bad = true;
+                    }
+                    (*rec
+                        .add(m_off)
+                        .cast::<crate::f2::cube::abi::SiftScopeGroupMC>())
+                    .nn = nn;
                 }
-                let rec = dim_rec(&ar.shape, dr, g);
-                let cnt = *rec_cnt_mut(rec, nk);
-                let nn = cr.get_var().wrapping_add(1);
-                if nn == 0 || nn > cnt {
-                    cr.bad = true;
-                }
-                (*rec_m_mut(rec, nk).add(m as usize)).nn = nn;
+                rec = rec.add(gs);
             }
             sift_opt_get_dim_meas_tail(cr, a, d, m, wire_dim_bins, float_bits, ext_mode);
         }
@@ -236,6 +478,7 @@ pub unsafe fn sift_opt_get_group_frame(
     want_mask: u16,
     want_dim_bins: bool,
     ext_mode: u8,
+    want_meas: SiftMeasMaskC,
 ) -> bool {
     unsafe {
         let ar = &mut *a;
@@ -258,7 +501,7 @@ pub unsafe fn sift_opt_get_group_frame(
         }
         let has_wbm = mm_any(wire_bin_meas);
         frames::for_each_masked_subframe(&mut c, mask, want_mask, n, &sub_len, |i, sub| {
-            sift_opt_get_dim_sparse(sub, a, i, has_wbm, true, ext_mode);
+            sift_opt_get_dim_sparse(sub, a, i, has_wbm, true, ext_mode, want_meas);
             true
         })
     }

@@ -380,10 +380,21 @@ pub(crate) unsafe fn scube_group_merge_inner(
             rec_agg_ptrs(&a.shape, srec.cast_mut(), nk),
         );
         *rec_cnt_mut(drec, nk) += *rec_cnt_mut(srec.cast_mut(), nk);
+        let has_ext = !de.is_null();
+        let has_bins = !db.is_null();
+        let mut bin_ord = 0usize;
         for m in 0..u32::from(a.shape.nmeas) {
+            let is_bin = has_bins && mm_test(a.shape.bin_meas, m);
             let mi = m as usize;
-            let (dg, sg) = (&mut *dm.add(mi), &*sm.add(mi));
-            if !de.is_null() && sg.nn > 0 {
+            let sg = &*sm.add(mi);
+            if sg.nn == 0 {
+                if is_bin {
+                    bin_ord += 1;
+                }
+                continue;
+            }
+            let dg = &mut *dm.add(mi);
+            if has_ext {
                 let (dex, sex) = (&mut *de.add(mi), &*se.add(mi));
                 crate::f2::cube::extrema::ext_merge_group(&a.shape, m, dg.nn > 0, dex, sex);
             }
@@ -394,12 +405,12 @@ pub(crate) unsafe fn scube_group_merge_inner(
                 let s = i128_from_a8(dg.val.sum).wrapping_add(i128_from_a8(sg.val.sum));
                 dg.val.sum = i128_to_a8(s);
             }
-            if !db.is_null() && mm_test(a.shape.bin_meas, m) {
-                let bi = shape_bin_ord(&a.shape, m) as usize;
-                let (dbin, sbin) = (&mut *db.add(bi), &*sb.add(bi));
+            if is_bin {
+                let (dbin, sbin) = (&mut *db.add(bin_ord), &*sb.add(bin_ord));
                 for b in 0..5 {
                     dbin.bin_n[b] += sbin.bin_n[b];
                 }
+                bin_ord += 1;
             }
         }
     }

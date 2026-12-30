@@ -20,7 +20,7 @@ use crate::f2::cube::opt_stream::{
     put_group_frame_vec, put_one_dset_vec, sift_opt_dset_present_mask, sift_opt_get_dim_head,
     sift_opt_get_dim_meas_tail, sift_opt_get_dim_sparse, sift_opt_get_dset_frame,
     sift_opt_get_extrema, sift_opt_get_group_frame, sift_opt_get_one_dset,
-    sift_opt_group_present_mask,
+    sift_opt_group_present_mask, sift_opt_skip_dim_sparse,
 };
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_EXT_WIRE_TOP2_FULL,

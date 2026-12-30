@@ -19,14 +19,15 @@ use crate::f2::cube::cubewire::{
 };
 use crate::f2::cube::dim::sift_sdim_sort;
 use crate::f2::cube::extrema::{
-    dim_rec, i128_from_a8, i128_to_a8, mm_andnot, mm_any, mm_test, rec_bins_mut, rec_cnt_mut,
-    rec_ext_mut, rec_key, rec_m_mut, shape_bin_ord,
+    dim_rec, i128_from_a8, i128_to_a8, meas_cmp_shape, mm_andnot, mm_any, mm_test, rec_bins_mut,
+    rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord,
 };
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_SCUBE_EXTERNAL_DSETS,
-    SIFT_SCUBE_EXTERNAL_GROUPS, WireCurC, ext_top2_min_rows, get_dim_ext_counts, get_dim_ext_top2,
-    put_dim_ext_counts, put_dim_ext_top2, put_mm, put_pod, put_u8, put_var, put_var128, si_append,
-    wire_unzig, wire_unzig128, wire_zig, wire_zig128,
+    SIFT_SCUBE_EXTERNAL_GROUPS, WireCurC, ext_top2_min_rows, get_dim_ext_counts_nnc,
+    get_dim_ext_top2, put_dim_ext_counts, put_dim_ext_top2, put_mm, put_pod, put_u8, put_var,
+    put_var128, si_append, skip_dim_ext_counts, skip_dim_ext_top2, wire_unzig, wire_unzig128,
+    wire_zig, wire_zig128,
 };
 use crate::f2::cube::{palloc, pfree, set_err};
 use core::ffi::{c_char, c_void};
@@ -45,8 +46,8 @@ pub use frames::{
 pub(crate) use rebind::{opt_rebind_cube_vec, put_group_frame_vec};
 pub use rebind::{
     sift_opt_get_dim_head, sift_opt_get_dim_meas_tail, sift_opt_get_dim_sparse,
-    sift_opt_get_extrema, sift_opt_get_group_frame, sift_rs_f2a_opt_rebind_cube,
-    sift_rs_f2a_opt_rebind_months,
+    sift_opt_get_extrema, sift_opt_get_group_frame, sift_opt_skip_dim_sparse,
+    sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months,
 };
 #[cfg(feature = "testing")]
 #[repr(transparent)]
