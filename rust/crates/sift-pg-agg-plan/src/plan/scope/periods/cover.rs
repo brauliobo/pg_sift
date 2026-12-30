@@ -219,26 +219,39 @@ pub fn cover_ext(
                     let p3 = scope_pg::relation_shape(p.pairs.cast())?;
                     let rte = rte_fetch(p.root.cast(), p0.0 as u32)?;
                     let r0 = scope_pg::range_entry(rte)?.0;
-                    if p0.1 == 0 && p3.3 != 0 && (r0 & 0xF) == 3 && (r0 & 64) == 0 {
+                    if p0.1 == 0
+                        && p3.3 != 0
+                        && (r0 & 0xF) == 3
+                        && (r0 & 64) == 0
+                        && nodes::rel_security_ok(p.root.cast(), p.pairs.cast())? != 0
+                    {
                         out[0] = 1;
-                        out[1] = (p.pairs_raw) as usize as u64;
+                        out[1] = p2u(p.pairs_raw);
                     }
                 }
             }
             113 => {
                 let p = &mut *u2p::<CScopePlan>(a);
-                let dv1 = scope_pg::variable(b, 1)?;
+                let is_filtered = !in_i32.is_empty() && in_i32[0] != 0;
                 let pr_id = scope_pg::relation_base(p.pairs.cast())?.0;
-                let p_ch = scope_pg::relation_shape(p.pairs.cast())?.3;
-                let pt = cat::empty_target()?;
-                let mv = cat::make_var(pr_id, dv1[0], dv1[1], dv1[2], c as i16 as u64)?;
-                let _ = cat::add_column(pt, mv)?;
-                let _ = cat::cost_target(p.root.cast(), pt)?;
-                p.member_cover_path =
-                    cat::project_path(p.root.cast(), p.pairs.cast(), p_ch, pt)?.cast();
+                let parse = scope_pg::planner_query(p.root.cast())?.0;
+                let q0 = scope_pg::query_shape(parse)?;
+                let tv = nodes::varnos(p.root.cast(), q0[3])?;
+                let out_uses_pairs = bms_is_member(pr_id as i32, tv)?;
+                bms_free(tv)?;
                 p.pairs_member_att = c as i16;
-                p.spec.has_member_rel = true;
                 p.once = true;
+                if !is_filtered && !out_uses_pairs {
+                    let dv1 = scope_pg::variable(b, 1)?;
+                    let p_ch = scope_pg::relation_shape(p.pairs.cast())?.3;
+                    let pt = cat::empty_target()?;
+                    let mv = cat::make_var(pr_id, dv1[0], dv1[1], dv1[2], c as i16 as u64)?;
+                    let _ = cat::add_column(pt, mv)?;
+                    let _ = cat::cost_target(p.root.cast(), pt)?;
+                    p.member_cover_path =
+                        cat::project_path(p.root.cast(), p.pairs.cast(), p_ch, pt)?.cast();
+                    p.spec.has_member_rel = true;
+                }
             }
             114 => {
                 let has_rls = c != 0

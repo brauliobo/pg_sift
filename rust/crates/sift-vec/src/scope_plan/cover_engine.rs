@@ -8,7 +8,7 @@ use crate::scope_plan::ScopeHost;
 use crate::scope_plan::periods_math::const_hi_micros;
 use crate::scope_plan::{
     BT_EQUAL, SE_ACT_STRAT, SE_CONTAIN_SUBPLANS, SE_CONTAIN_VAR, SE_CONTAIN_VARS_LVL1,
-    SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP,
+    SE_CONTAIN_VOLATILE, SE_ELEM_ARRAY_TYPE, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP,
     SN_SUBLINK, SN_TLE, ST_CONST, ST_NULLTEST, ST_OPEXPR, ST_PARAM, ST_SCALAR_ARRAY_OP, ST_SUBLINK,
     ST_VAR, ScopeHostExt, is_int_type,
 };
@@ -340,18 +340,9 @@ pub fn run_match_mat_cte<H: ScopeHost>(
     let nq = h.slist_len(quals)?;
     for i in 0..nq {
         let q = h.slist_nth(quals, i)?;
-        let qtag = h.stag(q)?;
-        if qtag == ST_SUBLINK {
-            continue;
+        if h.stag(q)? != ST_SUBLINK && h.sexpr_bool(SE_CONTAIN_SUBPLANS, q, 0)? {
+            return Ok(None);
         }
-        if qtag == ST_NULLTEST {
-            let nt = h.snode(q, SN_NULLTEST)?;
-            // IS_NOT_NULL == 1, !argisrow
-            if nt[1] == 1 && nt[2] == 0 {
-                continue;
-            }
-        }
-        return Ok(None);
     }
     let leg0_info = h.ext0(CV_PLAIN_REL_RTE, legs, 0, -1)?;
     let leg0_rel = leg0_info[0] as u32;
@@ -373,34 +364,36 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         if cv[0] as i32 != dim_rti || cv[2] != 0 || cand_att <= 0 {
             continue;
         }
-        let mut nt_ok = true;
+        if h.ext_u64(
+            CV_TABLE_COL_UNIQUE,
+            u64::from(dim_oid),
+            0,
+            i32::from(cand_att),
+        )? == 0
+        {
+            continue;
+        }
+        let mut inner_filtered = false;
         for j in 0..nq {
-            let nq_node = h.slist_nth(quals, j)?;
-            if h.stag(nq_node)? == ST_NULLTEST
+            if j == i {
+                continue;
+            }
+            let jq = h.slist_nth(quals, j)?;
+            let is_pk_nn = h.stag(jq)? == ST_NULLTEST
                 && h.ext(
                     CV_IS_NOT_NULL,
-                    nq_node,
+                    jq,
                     0,
                     dim_rti,
                     &[],
                     &[i32::from(cand_att)],
                     &mut [],
                 )?[0]
-                    == 0
-            {
-                nt_ok = false;
+                    != 0;
+            if !is_pk_nn {
+                inner_filtered = true;
                 break;
             }
-        }
-        if !nt_ok
-            || h.ext_u64(
-                CV_TABLE_COL_UNIQUE,
-                u64::from(dim_oid),
-                0,
-                i32::from(cand_att),
-            )? == 0
-        {
-            continue;
         }
         let mut cand_d_att = 0i16;
         for ti in 0..nt {
@@ -442,7 +435,16 @@ pub fn run_match_mat_cte<H: ScopeHost>(
         } else {
             return Ok(None);
         };
-        let _ = h.ext0(CV_MAT_CTE_FINISH, p, lhs, i32::from(cand_d_att))?;
+        let is_filtered = info[2] != 0 || inner_filtered;
+        let _ = h.ext(
+            CV_MAT_CTE_FINISH,
+            p,
+            lhs,
+            i32::from(cand_d_att),
+            &[],
+            &[i32::from(is_filtered)],
+            &mut [],
+        )?;
         return Ok(Some(cand_matched));
     }
     Ok(None)

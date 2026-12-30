@@ -393,6 +393,7 @@ pub(crate) unsafe fn pg_scope_read_member_cb(
     grain: u32,
     w: &ScopeMonthWindowC,
     key: i64,
+    filter_members: Option<&[i64]>,
     cb_fn: unsafe extern "C" fn(*mut c_void, *const SiftScopeCubeAccC, i64, i32),
     cb_arg: *mut c_void,
     keys_read: &mut u64,
@@ -407,7 +408,18 @@ pub(crate) unsafe fn pg_scope_read_member_cb(
             Ok(())
         };
         let res = read_member(
-            sc, &*sp, grain, w, key, None, None, &mut kr, &mut inex, fallback, &mut cb,
+            sc,
+            &*sp,
+            grain,
+            w,
+            key,
+            filter_members,
+            None,
+            None,
+            &mut kr,
+            &mut inex,
+            fallback,
+            &mut cb,
         );
         *keys_read = kr;
         *inexact |= inex;

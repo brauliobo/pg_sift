@@ -209,7 +209,7 @@ SELECT pg_temp.check_case('mat_cte_lvl2_nested', $q$
     SELECT c1, cnt, avg_v FROM outer_c ORDER BY c1
 $q$, true);
 
--- 1e. Filtered MATERIALIZED CTE at ctelevelsup = 1 (D != M(K) -> runtime fallback, exact parity)
+-- 1e. Filtered MATERIALIZED CTE at ctelevelsup = 1 (strict subset -> entity_month summary hit, exact parity)
 SELECT pg_temp.check_case('mat_cte_lvl1_filtered_fb', $q$
     WITH ents_f AS MATERIALIZED (
         SELECT id FROM ents
@@ -223,7 +223,7 @@ SELECT pg_temp.check_case('mat_cte_lvl1_filtered_fb', $q$
         GROUP BY c1
     )
     SELECT c1, cnt, avg_v FROM agg ORDER BY c1
-$q$, false);
+$q$, true);
 
 -- 2a. Dual-scope MATERIALIZED CTE (scope_b subset scope_a -> hits scope_b summary)
 SELECT pg_temp.check_case('mat_cte_dual_subset', $q$
@@ -254,7 +254,7 @@ SELECT pg_temp.check_case('mat_cte_dual_subset_lvl1', $q$
     SELECT c1, cnt, avg_v FROM agg ORDER BY c1
 $q$, true);
 
--- 2c. Dual-scope MATERIALIZED CTE partial overlap (scope_c not subset scope_a -> fallback, exact parity)
+-- 2c. Dual-scope MATERIALIZED CTE partial overlap (strict subset -> entity_month summary hit, exact parity)
 SELECT pg_temp.check_case('mat_cte_dual_partial_fb', $q$
     WITH ents_f AS MATERIALIZED (
         SELECT id FROM ents
@@ -265,7 +265,7 @@ SELECT pg_temp.check_case('mat_cte_dual_partial_fb', $q$
     FROM facts JOIN ents_f ON ents_f.id = facts.ent_id
     WHERE facts.deleted_at IS NULL AND facts.dt >= DATE '2025-01-01' AND facts.dt < DATE '2025-04-01'
     GROUP BY c1 ORDER BY c1
-$q$, false);
+$q$, true);
 
 -- 3a. Covering 2-path UNION semi-join (RTE_SUBQUERY) + scope_b (subset -> summary hit)
 SELECT pg_temp.check_case('cover_semi_union_subset', $q$

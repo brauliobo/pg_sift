@@ -306,7 +306,11 @@ impl ScopeCandidateHost for DirectCandHost {
         let _ = crate::plan::host::scope::summary::scope_close(self.cand.cast());
     }
     fn reset_spec(&mut self, ord: i32) {
-        unsafe { reset_plan_spec(self.cand, ord) };
+        unsafe {
+            (*self.cand).nlookup_rels = (*self.base).nlookup_rels;
+            (*self.cand).lookup_rels = (*self.base).lookup_rels;
+            reset_plan_spec(self.cand, ord);
+        }
     }
     fn has_exec(&self) -> bool {
         unsafe {
@@ -364,7 +368,11 @@ impl ScopeCandidateHost for DirectCandHost {
         unsafe { !(*self.cand).summary.is_null() }
     }
     fn has_member_cover_or_rel(&self) -> bool {
-        unsafe { (*self.cand).spec.has_member_rel || (*self.cand).spec.has_cover_probe }
+        unsafe {
+            (*self.cand).spec.has_member_rel
+                || (*self.cand).spec.has_cover_probe
+                || (*self.cand).pairs_member_att != 0
+        }
     }
     fn scope_matches(&mut self, ord: i32) -> bool {
         unsafe { sift_agg_scope_matches(self.cand, ord) }

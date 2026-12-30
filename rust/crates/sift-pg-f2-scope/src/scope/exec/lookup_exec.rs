@@ -601,6 +601,38 @@ unsafe extern "C" fn member_lookup_trampoline(
         *ctx.inexact = inex;
     }
 }
+fn collect_inner_member_filter(
+    specs: &[crate::f2::scope::exec::lookup_prep::LookupJoinSpec],
+    ls: &LookupState,
+) -> Option<Vec<i64>> {
+    use sift_f2_agg::scope::exec::sort_dedup_i64;
+    use sift_f2_agg::scope::merge_lookup::SCOPE_LKEY_MEMBER;
+    let mut filter: Option<Vec<i64>> = None;
+    for (k, spec) in specs.iter().enumerate() {
+        if spec.left || spec.nkeys != 1 || spec.key_kind[0] != SCOPE_LKEY_MEMBER {
+            continue;
+        }
+        let Some(tbl) = ls.tables.get(k) else {
+            continue;
+        };
+        let mut ids = Vec::with_capacity(tbl.nrows);
+        for i in 0..tbl.cap {
+            if tbl.used[i] != 0 {
+                ids.push(tbl.ikeys[i]);
+            }
+        }
+        let u = sort_dedup_i64(&mut ids);
+        ids.truncate(u);
+        filter = Some(match filter {
+            None => ids,
+            Some(mut prev) => {
+                prev.retain(|x| ids.binary_search(x).is_ok());
+                prev
+            }
+        });
+    }
+    filter
+}
 pub unsafe fn sift_rs_scope_lookup_read_member(
     sc: *mut HostScope,
     sp: *const sift_abi::handles::SiftAggSpec,
@@ -628,6 +660,12 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
             *ok_out = false;
             return SiftStatus::Ok;
         };
+        let ls_ptr = pg_scope_ext_lookup_ptr(ext);
+        let filter_members = if !ls_ptr.is_null() {
+            collect_inner_member_filter(&acc.lookup_specs, &*ls_ptr.cast::<LookupState>())
+        } else {
+            None
+        };
         if nkeys > 0 {
             let mut ctx = MemberLookupCbCtx {
                 sp: sp.cast(),
@@ -651,6 +689,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
                     grain,
                     w,
                     key,
+                    filter_members.as_deref(),
                     member_lookup_trampoline,
                     (&raw mut ctx).cast(),
                     keys_read,

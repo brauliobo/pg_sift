@@ -392,6 +392,13 @@ pub fn plan_agg_prep(
 pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
+        if ScopePlanView::new(pl)
+            .lookup_rels()
+            .iter()
+            .any(|lr| lr.rel == pl.pairs)
+        {
+            return Ok(true);
+        }
         let r6 = scope_pg::planner_query(pl.root.cast())?;
         let tlist = scope_pg::query_shape(r6.0)?[3];
         let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;

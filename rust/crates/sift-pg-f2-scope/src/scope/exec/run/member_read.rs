@@ -226,6 +226,7 @@ pub unsafe fn read_member<F>(
     grain: u32,
     w: &ScopeMonthWindowC,
     key: i64,
+    filter_members: Option<&[i64]>,
     mut rollup_out: Option<&mut SiftScopeCubeAccC>,
     mut has_rollup: Option<&mut bool>,
     keys_read: &mut u64,
@@ -353,6 +354,10 @@ where
         }
         let u = sort_dedup_i64(&mut members);
         members.truncate(u);
+        if let Some(allowed) = filter_members {
+            members.retain(|x| allowed.binary_search(x).is_ok());
+            added_members.retain(|x| allowed.binary_search(x).is_ok());
+        }
         if members.is_empty() {
             return Ok(true);
         }

@@ -1,4 +1,8 @@
-use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix};
+use crate::guard::opt_slice_mut;
+use crate::plan::abi::scope::{
+    CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeLeg,
+    CSiftScopeOpsPrefix, SCOPE_LOOKUP_MAX_KEYS_C,
+};
 use crate::plan::scope::matching::pairs::{
     joined_by_member, match_covers, match_folded_semi_target, match_is_semi_or_written,
     match_left_paths, match_pairs_joined_flags, match_pairs_ok_eval, match_pairs_table_oid,
@@ -8,8 +12,11 @@ use crate::plan::scope::matching::{
     match_union_build_one_path, match_union_eval_arms, match_union_inspect,
 };
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
+use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{expr_eq, list_len, rel_at};
+use crate::plan::scope::pg_leaf::{
+    bms_is_member, expr_eq, list_len, pg_alloc_typed, rel_at, strip_relabel,
+};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
@@ -78,7 +85,7 @@ impl ScopeMatchHost for DirectMatchHost {
             };
             (
                 !pl.pairs_query.is_null(),
-                pl.spec.has_member_rel,
+                pl.spec.has_member_rel || pl.pairs_member_att != 0,
                 self.legs[0].rel == pairs_tbl,
                 pl.outer,
                 raw_len,
@@ -158,7 +165,18 @@ impl ScopeMatchHost for DirectMatchHost {
         let Ok(fk) = fact_attno(self.p, mc) else {
             return false;
         };
-        joined_by_member(self.p, fk).unwrap_or(false) && attach_cover_semi(self.p).unwrap_or(false)
+        if !joined_by_member(self.p, fk).unwrap_or(false)
+            || !attach_cover_semi(self.p).unwrap_or(false)
+        {
+            return false;
+        }
+        unsafe {
+            let pl = &mut *self.p;
+            if pl.pairs_member_att != 0 && !pl.spec.has_member_rel {
+                return attach_mat_cte_member_lookup(pl, fk).unwrap_or(false);
+            }
+        }
+        true
     }
     fn set_join_mismatch_why(&mut self) {
         let mc = unsafe { (*self.p).layout.member_col };
@@ -166,6 +184,89 @@ impl ScopeMatchHost for DirectMatchHost {
             let _ = match_set_join_why(self.p, fk);
         }
     }
+}
+fn attach_mat_cte_member_lookup(
+    pl: &mut CScopePlan,
+    fk: i16,
+) -> Result<bool, sift_host::SiftError> {
+    if !pl.layout.has_entity_month
+        || !pl.layout.has_dsets
+        || !pl.leaf.is_null()
+        || pl.pairs.is_null()
+        || pl.pairs_raw.is_null()
+    {
+        return Ok(false);
+    }
+    let pr_id = scope_pg::relation_base(pl.pairs.cast())?.0;
+    let ecs = scope_pg::planner_join_info(pl.root.cast())?.0;
+    let mut typid = 0u32;
+    for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
+        let e0 = scope_pg::equivalence(ec, 0)?;
+        if !bms_is_member(pr_id as i32, e0[2])? {
+            continue;
+        }
+        let mems = scope_pg::equivalence(ec, 1)?[1];
+        for item in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+            let em = scope_pg::equivalence(item, 3)?;
+            if (em[1] & 3) != 0 {
+                continue;
+            }
+            let (vt, v) = strip_relabel(em[0])?;
+            if vt == 1 {
+                let v0 = scope_pg::variable(v, 0)?;
+                if v0[0] == pr_id && v0[1] as i16 == pl.pairs_member_att && v0[2] == 0 {
+                    typid = scope_pg::variable(v, 1)?[0] as u32;
+                    break;
+                }
+            }
+        }
+        if typid != 0 {
+            break;
+        }
+    }
+    if !is_int_type(typid) {
+        return Ok(false);
+    }
+    let old_n = pl.nlookup_rels.max(0) as usize;
+    let new_n = old_n + 1;
+    let new_rels = pg_alloc_typed::<CScopeLookupRel>(new_n, true)?;
+    let new_lookups = pg_alloc_typed::<CScopeLookupJoin>(new_n, true)?;
+    unsafe {
+        if old_n > 0 && !pl.lookup_rels.is_null() {
+            let src = crate::guard::opt_slice(pl.lookup_rels, old_n);
+            opt_slice_mut(new_rels, new_n)[..old_n].copy_from_slice(src);
+        }
+        let mut keys = [CScopeLookupKey {
+            kind: 0,
+            dim: 0,
+            r#type: 0,
+            coll: 0,
+            pk_att: 0,
+            fk_att: 0,
+            opno: 0,
+            ec: ptr::null(),
+        }; SCOPE_LOOKUP_MAX_KEYS_C];
+        keys[0] = CScopeLookupKey {
+            kind: 0,
+            dim: -1,
+            r#type: typid,
+            coll: 0,
+            pk_att: pl.pairs_member_att,
+            fk_att: fk,
+            opno: 0,
+            ec: ptr::null(),
+        };
+        opt_slice_mut(new_rels, new_n)[old_n] = CScopeLookupRel {
+            rel: pl.pairs,
+            left: false,
+            nkeys: 1,
+            keys,
+        };
+    }
+    pl.lookup_rels = new_rels;
+    pl.nlookup_rels = new_n as i32;
+    pl.spec.lookups = new_lookups;
+    Ok(true)
 }
 pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
     let legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();

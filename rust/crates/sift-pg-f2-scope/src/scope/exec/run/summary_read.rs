@@ -655,6 +655,7 @@ pub unsafe fn read_summary(
                     st.time_grain,
                     w,
                     keys[0],
+                    None,
                     if sp.member_rollup {
                         Some(&mut rollup)
                     } else {
