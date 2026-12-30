@@ -1,7 +1,7 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootPage};
 use crate::abi::src::{SiftAggInputC, SiftVecC};
 use crate::abi::ws::SiftF1ElemSpecC;
-use crate::abi::ws::{SiftAggBatchC, SiftF1ElemBatchC, SiftF1ScanC};
+use crate::abi::ws::{SIFT_VEC_ALIGN, SIFT_VEC_PAD, SiftAggBatchC, SiftF1ElemBatchC, SiftF1ScanC};
 use crate::engine::NO_GATHER;
 use crate::engine::PathBound;
 use crate::engine::pg::unnest::{
@@ -32,6 +32,7 @@ use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_exec::host::{sift_unnest_done, sift_unnest_expand};
 use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::palloc_aligned_in_checked;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 #[inline]
@@ -104,14 +105,10 @@ unsafe fn un_heap_elems(u: &mut UnRun, s: usize, ev: *mut SiftVecC, err: *mut *m
         let nulls: *const bool = rd.5.cast();
         let et0 = st.etype[0];
         let el_type = (&*st.el).r#type;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.bcx);
-        let alloc_res = (|| -> Result<(*mut u8, *mut u64), SiftError> {
-            let data = palloc_cur(nel.max(1) * sift_gather_width(et0) + 64, true)?;
-            let valid = (palloc_cur((nel / 64 + 2) * size_of::<u64>(), true)?).cast::<u64>();
-            Ok((data, valid))
-        })();
-        drop(_old_mcxt);
-        let (data, valid) = alloc_res?;
+        let data =
+            palloc_aligned_in_checked(u.bcx, nel.max(1) * sift_gather_width(et0) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, true)?;
+        let valid =
+            palloc_aligned_in_checked(u.bcx, (nel / 64 + 2) * size_of::<u64>(), SIFT_VEC_ALIGN, true)?.cast::<u64>();
         {
             let v0 = &mut *ev;
             v0.r#type = et0 as i32;
