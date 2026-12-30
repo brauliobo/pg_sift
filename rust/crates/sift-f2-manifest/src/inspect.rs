@@ -4,6 +4,9 @@
 use sift_f2_fsm::wire::{
     SIFT_FSM_NCLASSES, SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS, class_blocks,
 };
+use sift_f2_wire::abi_consts::storage::{
+    SIFT_META_FLAG_QUARANTINE_INFO, SIFT_META_FLAG_QUARANTINED,
+};
 use sift_f2_wire::caps::SIFT_COMPAT_PACK_OWNERS;
 use sift_f2_wire::page::BLCKSZ;
 
@@ -284,11 +287,8 @@ pub fn extract_quarantine_info(
     maint_errcode: u32,
     maint_errmsg: &[u8],
 ) -> Option<(i32, Vec<u8>)> {
-    const FLAG_QUARANTINED: u32 = 1 << 0;
-    const FLAG_QUARANTINE_INFO: u32 = 1 << 1;
-    if (state_flags & (FLAG_QUARANTINED | FLAG_QUARANTINE_INFO))
-        != (FLAG_QUARANTINED | FLAG_QUARANTINE_INFO)
-    {
+    const STAMPED: u32 = SIFT_META_FLAG_QUARANTINED | SIFT_META_FLAG_QUARANTINE_INFO;
+    if (state_flags & STAMPED) != STAMPED {
         return None;
     }
     let len = maint_errmsg
@@ -341,14 +341,12 @@ pub fn stamp_quarantine_meta_page(page: &mut [u8; BLCKSZ], sqlerrcode: i32, reas
     const STATE_FLAGS_OFF: usize = offset_of!(SiftColMetaPageData, state_flags);
     const MAINT_ERRCODE_OFF: usize = offset_of!(SiftColMetaPageData, maint_errcode);
     const MAINT_ERRMSG_OFF: usize = offset_of!(SiftColMetaPageData, maint_errmsg);
-    const FLAG_QUARANTINED: u32 = 1 << 0;
-    const FLAG_QUARANTINE_INFO: u32 = 1 << 1;
 
     let payload = &mut page[SIFT_PAGE_DATA_OFFSET..];
     let struct_size = usize::from(crate::le::u16_at(payload, 10));
-    let mut flags = crate::le::u32_at(payload, STATE_FLAGS_OFF) | FLAG_QUARANTINED;
+    let mut flags = crate::le::u32_at(payload, STATE_FLAGS_OFF) | SIFT_META_FLAG_QUARANTINED;
     if sqlerrcode != 0 || !reason.is_empty() {
-        flags |= FLAG_QUARANTINE_INFO;
+        flags |= SIFT_META_FLAG_QUARANTINE_INFO;
         crate::le::put_u32_at(payload, MAINT_ERRCODE_OFF, sqlerrcode as u32);
         let msg_end = (MAINT_ERRMSG_OFF + SIFT_COL_MAINT_ERR_LEN).min(struct_size);
         payload[MAINT_ERRMSG_OFF..msg_end].fill(0);

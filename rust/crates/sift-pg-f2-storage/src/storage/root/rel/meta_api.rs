@@ -31,11 +31,11 @@ use sift_f2_wire::page::SIFT_FSM_BLKNO;
 use sift_host::SiftError;
 const SIFT_AM_TABLE: i32 = 3;
 use crate::f2::consts::SIFT_AM_SCOPE;
-use crate::f2::storage::abi::consts::{
-    SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_L0_COUNT, SIFT_META_FLAG_QUARANTINED,
-};
-const SIFT_META_FLAG_QUARANTINE_INFO: u32 = 1 << 6;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_TRACK_PROBED;
+use crate::f2::storage::abi::consts::{
+    SIFT_META_FLAG_DELETES_HEARD, SIFT_META_FLAG_L0_COUNT, SIFT_META_FLAG_QUARANTINE_INFO,
+    SIFT_META_FLAG_QUARANTINED,
+};
 const SIFT_SHM_SLOT_PRIVATE: u32 = 1 << 3;
 use crate::f2::storage::root::api::check_pg_st as check_pg;
 #[inline]

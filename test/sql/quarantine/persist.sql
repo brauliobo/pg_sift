@@ -18,10 +18,12 @@ INSERT INTO t SELECT i, i % 7, i % 3 FROM generate_series(1, 20000) i;
 CREATE INDEX t_idx ON t USING sift_col (id, v, g);
 ANALYZE t;
 
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE sift._test_f2_state_flags('t_idx') END AS flags \gset
 SELECT sift._test_poke('t_idx', 3, 8176, 9, 2);
 SELECT sift_helpers.statement_outcome($$ SELECT count(*) FROM t WHERE v = 3 $$, ': ') AS detecting_statement;
 SELECT index, persisted IS NOT NULL AS listed FROM sift.quarantine;
 SELECT persisted_in(20) AS flagged_by_worker;
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 65 ELSE sift._test_f2_state_flags('t_idx') # :flags END AS flags_set_by_quarantine;
 SELECT sift_helpers.statement_outcome($$ INSERT INTO t VALUES (20001, 1, 1) $$, ': ') AS insert_after_flag;
 
 REINDEX INDEX t_idx;

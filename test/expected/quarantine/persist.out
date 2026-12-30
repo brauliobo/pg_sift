@@ -18,6 +18,7 @@ CREATE TABLE t (id int, v int, g int);
 INSERT INTO t SELECT i, i % 7, i % 3 FROM generate_series(1, 20000) i;
 CREATE INDEX t_idx ON t USING sift_col (id, v, g);
 ANALYZE t;
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE sift._test_f2_state_flags('t_idx') END AS flags \gset
 SELECT sift._test_poke('t_idx', 3, 8176, 9, 2);
  _test_poke 
 ------------
@@ -40,6 +41,12 @@ SELECT persisted_in(20) AS flagged_by_worker;
  flagged_by_worker 
 -------------------
  t
+(1 row)
+
+SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 65 ELSE sift._test_f2_state_flags('t_idx') # :flags END AS flags_set_by_quarantine;
+ flags_set_by_quarantine 
+-------------------------
+                      65
 (1 row)
 
 SELECT sift_helpers.statement_outcome($$ INSERT INTO t VALUES (20001, 1, 1) $$, ': ') AS insert_after_flag;
