@@ -82,7 +82,7 @@ unsafe extern "C" fn found_unit_cb(u: u32, rows: *const u32, at: *const u64, nro
             if dv_slots >= nrows {
                 return;
             }
-            sift_r3_dv_encode_into(
+            if let Err(e) = sift_r3_dv_encode_into(
                 &mut f.slots,
                 &mut f.nslots,
                 &mut f.capslots,
@@ -93,7 +93,10 @@ unsafe extern "C" fn found_unit_cb(u: u32, rows: *const u32, at: *const u64, nro
                 f.cid,
                 rows,
                 nrows,
-            );
+            ) {
+                f.err = Some(e);
+                return;
+            }
             let at_slice = crate::guard::opt_slice(at, nrows as usize);
             let mut k = 0usize;
             for &key in at_slice {

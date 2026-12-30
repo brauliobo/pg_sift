@@ -396,15 +396,13 @@ pub(super) unsafe fn read_directory(index: *mut HostRel, col_dir: bool) -> Resul
     let mut sc_ptr = ptr::null_mut();
     let mut ncols = 0u64;
     if q.8 {
-        if let Ok(rc) = unsafe { pg::run(|eb| pg::raw::private_relation(index.cast(), false, ptr::null_mut(), eb)) } {
-            sc_ptr = rc.2;
-            if let Some(sc_r) = unsafe { sc_ptr.as_ref() } {
-                ncols = sc_r.ncols as u64;
-            }
+        sc_ptr = unsafe { pg::run(|eb| pg::raw::private_relation(index.cast(), false, ptr::null_mut(), eb)) }?.2;
+        if let Some(sc_r) = unsafe { sc_ptr.as_ref() } {
+            ncols = sc_r.ncols as u64;
         }
     }
-    let nblocks = host_out(0u32, |out, eb| unsafe { sift_cpg_rel_nblocks(index, out, eb) }).unwrap_or(0);
-    let tc = unsafe { pg::run(|eb| pg::raw::tomb_find_seg(snap.cast(), index.cast(), eb)) }.unwrap_or(0);
+    let nblocks = host_out(0u32, |out, eb| unsafe { sift_cpg_rel_nblocks(index, out, eb) })?;
+    let tc = unsafe { pg::run(|eb| pg::raw::tomb_find_seg(snap.cast(), index.cast(), eb)) }?;
     let mq = unsafe { pg::maint_requested_at(snap.cast()) };
     let (hw, sb_blk, last_sh) = (mq.1 as u32, mq.2 as u32, mq.3);
     let sbc = unsafe { pg::shrink_block_name(i64::from(sb_blk)) };

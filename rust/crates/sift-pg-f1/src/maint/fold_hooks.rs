@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
         if pg::recovery_in_progress() != 0 {
             return Ok(None);
         }
-        if !host_out(false, |o, eb| sift_cpg_maint_lock(index, false, o, eb)).unwrap_or(false) {
+        if !host_out(false, |o, eb| sift_cpg_maint_lock(index, false, o, eb))? {
             return Ok(None);
         }
         let log = match pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb)) {
@@ -343,33 +343,30 @@ pub(crate) unsafe fn sift_r3_fold_end(st_p: *mut c_void, dropped: bool) -> Resul
         if !dropped && pg::dvecs(f.log, (&raw mut ch).cast()).0 > 0 {
             let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
                 (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-            if host_result!(sift_cpg_dir_read(index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,)).is_ok() {
-                for e in opt_slice(segs, nsegs.max(0) as usize) {
-                    if e.kind == B2_SEG_TOMB {
-                        let _ = pg::run(|eb| {
-                            pg::raw::maint_bulkdelete_tomb(
-                                index.cast(),
-                                ptr::from_ref(e).cast::<sift_abi::handles::SiftSegEntry>().cast_mut(),
-                                ptr::null_mut(),
-                                f.stats.as_mut_ptr().cast(),
-                                eb,
-                            )
-                        });
-                    }
-                }
-                sift_cpg_dir_free(snap);
-            }
+            host_result!(sift_cpg_dir_read(index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,))?;
+            let res =
+                opt_slice(segs, nsegs.max(0) as usize).iter().filter(|e| e.kind == B2_SEG_TOMB).try_for_each(|e| {
+                    pg::run(|eb| {
+                        pg::raw::maint_bulkdelete_tomb(
+                            index.cast(),
+                            ptr::from_ref(e).cast::<sift_abi::handles::SiftSegEntry>().cast_mut(),
+                            ptr::null_mut(),
+                            f.stats.as_mut_ptr().cast(),
+                            eb,
+                        )
+                    })
+                });
+            sift_cpg_dir_free(snap);
+            res?;
         }
         let total = f.removed + (f64::from_bits(f.stats[2]) as u64);
         if total > 0 {
-            let _ = pg::run(|eb| {
-                pg::raw::directory_change(index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
-            });
+            pg::run(|eb| pg::raw::directory_change(index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb))?;
         }
         if !f.spill.is_null() {
-            let _ = host_result!(sift_cpg_buffile_close(f.spill.cast()));
+            host_result!(sift_cpg_buffile_close(f.spill.cast()))?;
         }
-        let _ = host_result!(sift_host_pg_mcxt_delete(f.cxt));
+        host_result!(sift_host_pg_mcxt_delete(f.cxt))?;
         host_result!(sift_cpg_maint_unlock(index))?;
         Ok(total)
     }

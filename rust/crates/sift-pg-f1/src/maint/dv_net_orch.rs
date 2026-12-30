@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
     part: u32,
     row_lo: u32,
     span: u32,
-    or_bits_cb: unsafe fn(rec: *const c_void, mask: *mut u64),
+    or_bits_cb: unsafe fn(rec: *const c_void, mask: *mut u64) -> Result<(), SiftError>,
     rec: *const c_void,
     seg_out: *mut *mut SiftColSegmentC,
     live_out: &mut bool,
@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_dv_settle_rec_live(
         }
         let nw = ((nrows as usize) + 63) / 64;
         st.mask[..nw].fill(0);
-        or_bits_cb(rec, st.mask.as_mut_ptr());
+        or_bits_cb(rec, st.mask.as_mut_ptr())?;
         cseg_live_impl(seg, part, st.live.as_mut_ptr())?;
         let any = st.mask[..nw].iter().zip(st.live[..nw].iter()).any(|(&m, &l)| (m & l) != 0);
         *live_out = any;
@@ -144,7 +144,7 @@ impl DvSettleRs {
         part: u32,
         row_lo: u32,
         span: u32,
-        rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
+        rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError>,
         rec: *const c_void,
     ) -> Result<*mut SiftColSegmentC, SiftError> {
         let seg = self.open_seg(seg_gen)?;
@@ -155,7 +155,7 @@ impl DvSettleRs {
         if part >= nsb || row_lo + span > unsafe { (*(*seg).sbdir.add(part as usize)).nrows } {
             return Ok(ptr::null_mut());
         }
-        unsafe { rows_cb(rec, self.rows.as_mut_ptr()) };
+        unsafe { rows_cb(rec, self.rows.as_mut_ptr()) }?;
         Ok(seg)
     }
 }
@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_dv_settle_rec_keys(
     span: u32,
     count: u32,
     only_live: bool,
-    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
+    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError>,
     rec: *const c_void,
     keys_out: *mut u64,
     nkeys_out: *mut u32,
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
     row_lo: u32,
     span: u32,
     count: u32,
-    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
+    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError>,
     rec: *const c_void,
     cleared_out: &mut u64,
 ) -> Result<(), SiftError> {

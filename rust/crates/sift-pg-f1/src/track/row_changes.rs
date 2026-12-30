@@ -78,13 +78,12 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32) -> Result<(), SiftError
                             && w1 == chan.witness[1];
                         let mut plan = HearPlanC::default();
                         host_result!(sift_rs_col_hear_plan(heap.cast(), idx, trigs, (&raw mut plan).cast(),))?;
-                        let why = sift_r3_trk_track_deaf(heap.cast()).unwrap_or(ptr::null());
+                        let why = sift_r3_trk_track_deaf(heap.cast())?;
                         let heard = why.is_null()
                             && !plan.bad
                             && host_out(false, |o, eb| {
                                 sift_rs_col_hear_apply(heap.cast(), idx, (&raw const plan).cast(), o, eb)
-                            })
-                            .unwrap_or(false);
+                            })?;
                         if vouched {
                             let mut nch = SiftTombChanC::default();
                             if heard {
@@ -333,9 +332,9 @@ pub(crate) unsafe fn sift_r3_dv_encode_into(
     cid: u32,
     rows: *const u32,
     nrows: u32,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let _ = sift_dv_encode(SiftDvEncodeArgs {
+        sift_dv_encode(SiftDvEncodeArgs {
             out: slots_ptr.cast(),
             nout: nslots,
             cap: capslots,
@@ -346,7 +345,8 @@ pub(crate) unsafe fn sift_r3_dv_encode_into(
             cid,
             rows: opt_slice(rows, nrows as usize),
             n: nrows,
-        });
+        })
+        .map(|_| ())
     }
 }
 pub(crate) unsafe fn sift_r3_dv_addr_idx_make(

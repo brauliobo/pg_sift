@@ -375,12 +375,12 @@ pub(crate) unsafe fn sift_cpg_mnt_seg_bound_cb(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_cpg_mnt_dv_or_bits_cb(rec: *const c_void, mask: *mut u64) {
-    unsafe { sift_dv_or_bits(rec.cast(), mask) };
+pub(crate) unsafe fn sift_cpg_mnt_dv_or_bits_cb(rec: *const c_void, mask: *mut u64) -> Result<(), SiftError> {
+    unsafe { sift_dv_or_bits(rec.cast(), mask) }
 }
 #[inline]
-pub(crate) unsafe fn sift_cpg_mnt_dv_rows_cb(rec: *const c_void, rows: *mut u32) {
-    unsafe { sift_dv_rows(rec.cast(), rows) };
+pub(crate) unsafe fn sift_cpg_mnt_dv_rows_cb(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError> {
+    unsafe { sift_dv_rows(rec.cast(), rows) }
 }
 pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
     idx: *mut HostRel,

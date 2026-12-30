@@ -8,6 +8,7 @@ use sift_f1_store::tomb::{
     SIFT_DV_BITMAP, SIFT_DV_DATA_MAX, SIFT_DV_SLOT_BYTES, SiftDvDesc as RsDvDesc, SiftDvRec as RsDvRec,
     SiftTomb as RsTomb, dv_count_slots, dv_decode, dv_encode, dv_rekey_slots, dv_slots_of,
 };
+use sift_host::SiftError;
 const _: () = assert!(size_of::<CSiftTomb>() == 32);
 const _: () = assert!(offset_of!(CSiftTomb, key) == 0);
 const _: () = assert!(offset_of!(CSiftTomb, xid) == 8);
@@ -65,18 +66,16 @@ pub struct SiftDvEncodeArgs<'a0, 'a1, 'a2> {
 }
 pub unsafe fn sift_dv_encode(
     SiftDvEncodeArgs { out, nout, cap, cxt, generation, part, xid, cid, rows, n }: SiftDvEncodeArgs<'_, '_, '_>,
-) -> u32 {
+) -> Result<u32, SiftError> {
     unsafe {
         if n == 0 || rows.is_empty() || out.is_null() {
-            return 0;
+            return Ok(0);
         }
         let row_slice = rows;
-        let Ok(encoded) = dv_encode(generation, part, xid, cid, row_slice) else {
-            return 0;
-        };
+        let encoded = dv_encode(generation, part, xid, cid, row_slice)?;
         let added = encoded.len();
         if added == 0 {
-            return 0;
+            return Ok(0);
         }
         let (cur_n, cur_cap) = ((*nout) as usize, (*cap) as usize);
         let (need, mut buf) = (cur_n + added, *out);
@@ -85,7 +84,7 @@ pub unsafe fn sift_dv_encode(
             let new_bytes = new_cap * size_of::<CSiftTomb>();
             let new_ptr = host_alloc_in(cxt, new_bytes, false).cast::<CSiftTomb>();
             if new_ptr.is_null() {
-                return 0;
+                return Err(SiftError::oom("sift: no memory for deletion records", ""));
             }
             if !buf.is_null() && cur_n > 0 {
                 sift_pg_base::guard::copy_opt(buf, new_ptr, cur_n);
@@ -101,7 +100,7 @@ pub unsafe fn sift_dv_encode(
             ptr::write(buf.add(cur_n + i), from_rs_tomb(tomb));
         }
         *nout = need as u32;
-        added as u32
+        Ok(added as u32)
     }
 }
 pub unsafe extern "C" fn sift_dv_slots_of(e: *const CSiftTomb, avail: u32) -> u32 {
@@ -189,27 +188,26 @@ pub unsafe extern "C" fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mu
         }
     }
 }
-pub unsafe fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) {
+pub unsafe fn sift_dv_or_bits(r: *const CSiftDvRec, bits: *mut u64) -> Result<(), SiftError> {
     unsafe {
         if r.is_null() || bits.is_null() {
-            return;
+            return Ok(());
         }
         let rec = to_rs_dv_rec(&*r);
         let max_row = rec.desc.row_lo.saturating_add(rec.desc.span).saturating_add(1) as usize;
         let nwords = max_row.div_ceil(64).max(1);
         let dst = crate::guard::opt_slice_mut(bits, nwords);
-        let _ = rec.or_bits(dst);
+        rec.or_bits(dst)
     }
 }
-pub unsafe fn sift_dv_rows(r: *const CSiftDvRec, rows: *mut u32) {
+pub unsafe fn sift_dv_rows(r: *const CSiftDvRec, rows: *mut u32) -> Result<(), SiftError> {
     unsafe {
         if r.is_null() || rows.is_null() {
-            return;
+            return Ok(());
         }
         let rec = to_rs_dv_rec(&*r);
-        if let Ok(expanded) = rec.rows() {
-            let dst = crate::guard::opt_slice_mut(rows, expanded.len());
-            dst.copy_from_slice(&expanded);
-        }
+        let expanded = rec.rows()?;
+        crate::guard::opt_slice_mut(rows, expanded.len()).copy_from_slice(&expanded);
+        Ok(())
     }
 }

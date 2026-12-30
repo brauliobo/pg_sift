@@ -74,6 +74,24 @@ pub unsafe extern "C" fn sift_host_free(ptr_arg: *mut c_void) {
 }
 
 #[test]
+fn damaged_deletion_record_is_an_error() {
+    for (bitmap, count, span) in [(true, 1, 1 << 20), (false, 1 << 20, 1)] {
+        let rec = CSiftDvRec {
+            generation: 1,
+            xid: 1001,
+            cid: 0,
+            desc: CSiftDvDesc { part: 0, row_lo: 0, count, span },
+            bitmap,
+            data: [0u8; _],
+        };
+        let mut rows = [7u32];
+        // SAFETY: the record is refused before `rows` is written.
+        assert!(unsafe { sift_dv_rows(&rec, rows.as_mut_ptr()) }.is_err());
+        assert_eq!(rows, [7]);
+    }
+}
+
+#[test]
 fn f1_tomb_dvec_roundtrip_and_bounds() {
     let rows = [3u32, 7, 15, 64, 200, 1024];
     // SAFETY: `rows` is a valid slice.
@@ -97,7 +115,8 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
             rows: &rows,
             n: rows.len() as u32,
         })
-    };
+    }
+    .unwrap();
     assert_eq!(added, expected_slots);
     assert_eq!(nout, expected_slots);
     assert!(!out.is_null());
@@ -123,12 +142,12 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
 
     let mut expanded = vec![0u32; rows.len()];
     // SAFETY: `expanded` has capacity `rec.desc.count`.
-    unsafe { sift_dv_rows(&rec, expanded.as_mut_ptr()) };
+    unsafe { sift_dv_rows(&rec, expanded.as_mut_ptr()) }.unwrap();
     assert_eq!(expanded, rows);
 
     let mut bits = vec![0u64; 32];
     // SAFETY: `bits` covers up to row 2047.
-    unsafe { sift_dv_or_bits(&rec, bits.as_mut_ptr()) };
+    unsafe { sift_dv_or_bits(&rec, bits.as_mut_ptr()) }.unwrap();
     for &r in &rows {
         assert_ne!(bits[(r / 64) as usize] & (1u64 << (r % 64)), 0);
     }
