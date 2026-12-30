@@ -1,6 +1,5 @@
 use crate::common::sift_host_pg_mcxt_delete;
 use crate::consts::SEC_ZONES;
-use crate::preagg::core::abi::CSiftPlanSnapshot;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
 use crate::preagg::scope::CSiftKeyDict;

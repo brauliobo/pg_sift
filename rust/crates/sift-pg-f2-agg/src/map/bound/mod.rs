@@ -587,7 +587,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                     }
                     if sp.is_null() && (need_live || whole) && !gran.pruned_all {
                         mr.members_read += sum_gran_elements(&*cd, &gran);
-                        mr.member_rows_read += or.nrows();
+                        mr.member_rows_read += crate::views::OfferView::from_ref(&*o).nrows();
                     }
                     if need_live && !gran.pruned_all && gran.ncells > 0 {
                         let subtracted = sift_pg_map_live_subtract(

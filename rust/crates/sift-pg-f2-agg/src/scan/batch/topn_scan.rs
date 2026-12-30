@@ -323,7 +323,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             if c_int::from(tk.kind) == TOPN_L0_SLAB {
                 let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
                     mcxt_switch(old);
-                    return Ok(());
+                    return sift_abi::SiftStatus::Ok;
                 };
                 let slot = tk.part_slot as usize;
                 let l0_head = plan

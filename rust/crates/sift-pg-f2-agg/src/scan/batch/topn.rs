@@ -466,7 +466,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
         pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
             let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
-                return Ok(());
+                return SiftStatus::Ok;
             };
             let skips = ptr::addr_of_mut!((*(*s).ev).skips);
             let cap = sift_pg_topn_phase_and_cap(0);
@@ -486,7 +486,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 } else {
                     let _ = leaf::preaggregate::part_tail_read(
                         (*(*s).c).index.cast(),
-                        ptr::from_ref(part_e).cast(),
+                        ptr::from_ref(part_e).cast_mut().cast(),
                         ptr::addr_of_mut!(tv_local).cast(),
                         eb,
                     );

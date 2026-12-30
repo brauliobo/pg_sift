@@ -25,13 +25,13 @@ use crate::shared::{CScopeKeyGroup, CScopeSpec, SCOPE_LAYOUT_MEAS, SiftScopeShap
 
 /// Borrowed safe view over a PostgreSQL `CScopeSpec` plan struct.
 #[derive(Copy, Clone, Debug)]
-pub struct ScopeSpecView<'a> {
+pub struct ExecScopeSpecView<'a> {
     raw: &'a CScopeSpec,
 }
 
-pub type SpecView<'a> = ScopeSpecView<'a>;
+pub type SpecView<'a> = ExecScopeSpecView<'a>;
 
-impl<'a> ScopeSpecView<'a> {
+impl<'a> ExecScopeSpecView<'a> {
     #[inline]
     pub const fn new(raw: &'a CScopeSpec) -> Self {
         Self { raw }
@@ -329,7 +329,7 @@ impl<'a> ScopeSpecView<'a> {
     }
 }
 
-impl Deref for ScopeSpecView<'_> {
+impl Deref for ExecScopeSpecView<'_> {
     type Target = CScopeSpec;
 
     #[inline]

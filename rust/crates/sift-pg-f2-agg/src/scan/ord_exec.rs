@@ -2,7 +2,7 @@ use super::layout::{OrderedCursor, OrderedScan, ScanState};
 use crate::common::{err_failed, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset};
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
-    CF2Batch, CSiftPlanPartList, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
+    CF2Batch, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
     sift_f2as_pg_frontier_scan_span, sift_f2as_pg_ord_part_open, sift_f2as_pg_ord_qsort_rows,
     sift_f2as_pg_ord_scan_slab, sift_f2as_pg_ord_sink_fn, sift_f2as_pg_ord_slab_seek,
     sift_f2as_pg_ord_sort_slot_put, sift_f2as_pg_pending_head, sift_f2as_pg_phase,
@@ -20,7 +20,6 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
-use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::consts::{
     SIFT_F2_MAX_RANGES, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LT,
 };
@@ -404,7 +403,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         (*ordered).last = -1i32;
         let s = (*ordered).s;
         let state = s.cast::<ScanState>();
-        let Some(plan) = crate::views::PlanView::from_raw((*ordered).plan) else {
+        let Some(plan) = crate::views::PlanView::from_raw((*ordered).plan.cast()) else {
             return;
         };
         let iu = idx as usize;

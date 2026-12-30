@@ -272,7 +272,7 @@ pub fn offer_reads_partials(
                 u64::from(d.dv_gen)
             }
         && u64::from(rec.link.src_ndead) == d.ndead;
-    record_unit(stored, record, d) == 1
+    record_unit(stored, record, core::ptr::from_ref(d).cast()) == 1
         && (st.ledger.header.link_mode == TWO_DERIVED_GRANULE_LINKS
             || !dv_cur
             || (rec.link.flags & TWO_DERIVED_BATCH_CD) != 0)

@@ -13,7 +13,6 @@ use super::host::{
     sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed, store_open_inner,
 };
 use crate::common::host_free_ptr;
-use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::proj::host_store::sift_r3_rs_agg_host_base;
 use core::ffi::{c_int, c_void};
@@ -133,7 +132,7 @@ pub(crate) fn preagg_offer_reads_partials(
     let Some(desc) = offer.desc() else {
         return false;
     };
-    preagg_record_unit(stored, record, desc) == SIFT_PREAGG_UNIT_WHOLE_PART as u32
+    preagg_record_unit(stored, record, ptr::from_ref(desc)) == SIFT_PREAGG_UNIT_WHOLE_PART as u32
         && (stored.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
             || !preagg_dv_current(record, desc)
             || (record.link.flags & SIFT_DERIVED_BATCH_CD) != 0)

@@ -39,9 +39,7 @@ use sift_pg_agg_exec::f2_proj_pred::{sift_proj_preds_decidable, sift_proj_preds_
 use sift_pg_f2_storage::manifest::core_ext_vis::sift_vis_f2_begin;
 use sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_desc;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
-use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftPart, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
-};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftPart, CSiftPartDesc};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::derived::core::sift_proj_vis_class;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_ndead;

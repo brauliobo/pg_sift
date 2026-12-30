@@ -30,7 +30,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_ldim_key
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 pub(super) use sift_pg_agg_plan::plan::consts::{SSC_STR, SSP_EXACT};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc};
+use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 #[repr(C)]
 pub struct TwoGranSetBox {
     cb: CMemoryContextCallback,

@@ -16,7 +16,6 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
 use sift_pg_agg_exec::CSiftStrView;
-use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};

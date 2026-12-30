@@ -10,7 +10,7 @@ use crate::preagg::core::abi::{
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::live::CLiveGranMap;
 use crate::preagg::time::CSiftPreaggQual;
-use crate::scan::fill::abi::{F2ScanBatch, SIFT_BATCH_HAS_COL_DELTA};
+use crate::scan::fill::{F2ScanBatch, SIFT_BATCH_HAS_COL_DELTA};
 use crate::source::pred::CColView;
 use core::ffi::c_int;
 use core::ptr;
@@ -20,10 +20,10 @@ use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_base::abi::sift_types::SiftPlanPartList;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_col::host::types::CSiftPart;
-use sift_pg_f2_storage::host::scan_types::{CF2Batch, CSiftPartDescHead};
+use sift_pg_f2_storage::host::{CF2Batch, CSiftPartDescHead};
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry;
+use sift_pg_f2_storage::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
 
@@ -139,7 +139,7 @@ impl<'a> F2PlanView<'a> {
     /// # Safety
     /// The `parts` pointer inside `partlists[seg]` must be valid for `nparts` elements for `'a`.
     #[inline]
-    pub unsafe fn part_descs(&self, seg: usize) -> &'a [SiftPartDesc] {
+    pub unsafe fn part_descs(&self, seg: usize) -> &'a [CSiftPartDesc] {
         let Some(pl) = self.partlists.get(seg) else {
             return &[];
         };
@@ -452,7 +452,7 @@ pub struct ScanBatchView<'a> {
     live: &'a [u64],
     maybe: &'a [u64],
     scores: &'a [f32],
-    part: Option<&'a SiftPartDesc>,
+    part: Option<&'a CSiftPartDesc>,
     n: usize,
     batch_flags: u32,
 }
@@ -486,7 +486,7 @@ impl<'a> ScanBatchView<'a> {
                 live: opt_slice(batch.live, words),
                 maybe: opt_slice(batch.maybe, words),
                 scores: opt_slice(batch.scores, n),
-                part: batch.part.cast::<SiftPartDesc>().as_ref(),
+                part: batch.part.cast::<CSiftPartDesc>().as_ref(),
                 n,
                 batch_flags: batch.batch_flags,
             }
@@ -565,7 +565,7 @@ impl<'a> ScanBatchView<'a> {
     }
 
     #[inline]
-    pub const fn part(&self) -> Option<&'a SiftPartDesc> {
+    pub const fn part(&self) -> Option<&'a CSiftPartDesc> {
         self.part
     }
 

@@ -9,9 +9,7 @@ use super::{
 };
 use crate::abi_readers::part_hdr_dims;
 use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_realloc_ptr};
-use crate::preagg::core::abi::{
-    CSiftAggPreagg, CSiftDerivedPredicate, CSiftF2StoreView, CSiftPreaggStored,
-};
+use crate::preagg::core::abi::{CSiftDerivedPredicate, CSiftF2StoreView, CSiftPreaggStored};
 use crate::preagg::core::host::{
     has_err, pg_alloc_cur, pg_bms_next, pg_env, pg_mcxt_mem, pg_rel_info, sift_pg_pp_call_c,
     sift_pg_pp_note_stat, sift_pg_pp_pred_ctx_op, sift_preagg_delta_ok,

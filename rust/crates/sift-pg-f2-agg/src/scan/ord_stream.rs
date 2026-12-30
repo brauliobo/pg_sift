@@ -47,7 +47,7 @@ unsafe fn ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> *cons
 unsafe fn ord_plan_nparts(os: *const c_void, part_idx: c_int) -> c_int {
     let ordered = os.cast::<OrderedScan>();
     unsafe {
-        let Some(plan) = crate::views::PlanView::from_raw((*ordered).plan) else {
+        let Some(plan) = crate::views::PlanView::from_raw((*ordered).plan.cast()) else {
             return 0;
         };
         plan.partlist(part_idx as usize).map_or(0, |pl| pl.nparts)

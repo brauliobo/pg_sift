@@ -172,6 +172,7 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
                 return true;
             }
             return_on_error!(err, false);
+            let or = offer.raw();
             if !or.dead.is_null() || has_src_dead {
                 let mut dead = [0u64; SIFT_DV_MASK_WORDS];
                 let mut prior = [0u64; SIFT_DV_MASK_WORDS];

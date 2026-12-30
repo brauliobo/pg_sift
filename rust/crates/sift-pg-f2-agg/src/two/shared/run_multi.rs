@@ -41,7 +41,6 @@ use sift_f2_agg::two_preagg::shared_coord::{
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
     arg: *mut c_void,

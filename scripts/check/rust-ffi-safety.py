@@ -28,8 +28,8 @@ FFI_CRATES = ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-pl
 # Permanent anti-regression ratchet ceilings (never raise; only lower as sites are fixed).
 RATCHET_CEILINGS = {
     "from_raw_parts_unguarded": 0,
-    "c_hooks_direct_err": 16,
-    "c_hooks_pg_throw": 3,
+    "c_hooks_direct_err": 3,
+    "c_hooks_pg_throw": 2,
     "unguarded_exports_panic_ops": 0,
     "unguarded_exports_indexing": 0,
     "mem_zeroed": 0,
