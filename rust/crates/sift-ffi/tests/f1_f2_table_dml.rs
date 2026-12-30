@@ -12,10 +12,11 @@ use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_f1_store::dirchain::ChainRef;
 use sift_f1_store::tomb::SiftTombKind;
 use sift_f1_store::wire::SiftPageType;
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
-use sift_pg_f1::dml::store_ks::{CSiftChainRef, CSiftDirPart, sift_rs_f1_dirchain_parts};
+use sift_pg_f1::dml::store_ks::{CSiftDirPart, sift_rs_f1_dirchain_parts};
 use sift_pg_f1::dml::table::{CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver};
 use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
@@ -166,8 +167,8 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
 #[test]
 fn f1_store_dirchain_parts() {
     let leaves = [
-        CSiftChainRef { blk: 10, n: 4, at: 0, generation: 1, lineage: 0, lo: [0u8; 40] },
-        CSiftChainRef { blk: 11, n: 3, at: 0, generation: 2, lineage: 77, lo: [5u8; 40] },
+        ChainRef { blk: 10, n: 4, at: 0, generation: 1, lineage: 0, lo: [0u8; 40] },
+        ChainRef { blk: 11, n: 3, at: 0, generation: 2, lineage: 77, lo: [5u8; 40] },
     ];
     let mut parts_ptr: *mut CSiftDirPart = ptr::null_mut();
     // SAFETY: `leaves` has 2 entries and `parts_ptr` is writable.

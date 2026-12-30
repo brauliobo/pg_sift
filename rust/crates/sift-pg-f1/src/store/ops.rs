@@ -28,7 +28,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::space::CFreeStats;
     pub(crate) use crate::store::store::{sift_rs_f1_check_dir_payload, sift_rs_f1_check_meta_payload};
     pub(crate) use crate::store::types::{
-        CSiftChainRef, CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
+        CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftFreeExtent, CSiftSegEntry, ChainRef,
     };
     pub(crate) use crate::store::upd::sift_rs_f1_check_dir_result;
     #[cfg(feature = "testing")]
@@ -79,7 +79,7 @@ pub(crate) use crate::consts::{SIFT_META_OFF_ANALYZER_HASH, SIFT_META_OFF_FLAGS}
 pub(crate) const SIFT_META_OFF_NEXT_GEN: usize = 24;
 pub(crate) const SIFT_META_OFF_FL_HEAD: usize = 48;
 pub(crate) const SIFT_META_OFF_HWM: usize = 52;
-pub(crate) const SIFT_DIR_CHAINED: u16 = 0x0001;
+pub(crate) use sift_f1_store::dirchain::SIFT_DIR_CHAINED;
 pub(crate) const SIFT_DIR_CHAINED_USED: u32 = 12;
 pub(crate) const SIFT_FREELIST_CAP: usize = 509;
 pub(crate) use crate::store::freelist_ops::MAX_LOCKED_ALLOCATION_BLOCKS;

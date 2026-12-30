@@ -8,7 +8,7 @@ use crate::store::shims::{
     sift_f1c_err_no_free_below_try, sift_f1c_init_page_image, sift_f1c_set_page_used, sift_f1c_write_new_pages_try,
 };
 use crate::store::store::rel_name;
-use crate::store::types::{CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftDirPart, CSiftExtent, CSiftSegEntry};
+use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftSegEntry, ChainRef, DirInner};
 use core::mem::size_of;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -34,7 +34,7 @@ struct ChainOut {
     version: u64,
     below: u32,
     fallback: bool,
-    refs: Vec<CSiftChainRef>,
+    refs: Vec<ChainRef>,
     pending_blks: [u32; MAX_GENERIC_XLOG_PAGES],
     pending_imgs: Box<[[u8; SIFT_BLCKSZ]; MAX_GENERIC_XLOG_PAGES]>,
     npending: usize,
@@ -112,7 +112,7 @@ impl ChainOut {
             sift_f1c_set_page_used(img.as_mut_ptr(), 8 + byte_len as u32);
         }
         for item in &g[a..b] {
-            self.refs.push(CSiftChainRef {
+            self.refs.push(ChainRef {
                 blk,
                 n: item.n as u16,
                 at: (item.first - first) as u16,
@@ -149,7 +149,7 @@ impl ChainOut {
         }
         Ok(())
     }
-    fn put_refs(&mut self, refs: &[CSiftChainRef], from: usize, to: usize, level: u32) -> Result<u32, SiftError> {
+    fn put_refs(&mut self, refs: &[ChainRef], from: usize, to: usize, level: u32) -> Result<u32, SiftError> {
         let (blk, slot) = self.alloc_page(SiftPageType::DirRoot)?;
         let nrefs = (to - from) as u32;
         let nsegs: u32 = refs[from..to].iter().map(|r| u32::from(r.n)).sum();
@@ -159,7 +159,7 @@ impl ChainOut {
         img[SIFT_PAGE_DATA_OFFSET + 8..SIFT_PAGE_DATA_OFFSET + 12].copy_from_slice(&level.to_le_bytes());
         img[SIFT_PAGE_DATA_OFFSET + 12..SIFT_PAGE_DATA_OFFSET + 16].copy_from_slice(&0u32.to_le_bytes());
         let dst_off = SIFT_PAGE_DATA_OFFSET + 16;
-        let byte_len = (nrefs as usize) * size_of::<CSiftChainRef>();
+        let byte_len = (nrefs as usize) * size_of::<ChainRef>();
         unsafe {
             sift_pg_base::guard::copy_opt(
                 refs.as_ptr().add(from).cast::<u8>(),
@@ -170,24 +170,17 @@ impl ChainOut {
         }
         Ok(blk)
     }
-    fn put_interiors(&mut self, inner: &mut Vec<CSiftChainRef>, from: usize, to: usize) -> Result<(), SiftError> {
+    fn put_interiors(&mut self, inner: &mut Vec<ChainRef>, from: usize, to: usize) -> Result<(), SiftError> {
         let n = to - from;
         let rcap = root_cap() as usize;
         let pages = n.div_ceil(rcap);
         for i in 0..pages {
             let lo = from + (n * i) / pages;
             let hi = from + (n * (i + 1)) / pages;
-            let refs_copy: Vec<CSiftChainRef> = self.refs[lo..hi].to_vec();
+            let refs_copy: Vec<ChainRef> = self.refs[lo..hi].to_vec();
             let blk = self.put_refs(&refs_copy, 0, refs_copy.len(), 1)?;
             let sum_n: u16 = refs_copy.iter().map(|r| r.n).sum();
-            inner.push(CSiftChainRef {
-                blk,
-                n: sum_n,
-                at: 0,
-                generation: self.version,
-                lineage: 0,
-                lo: refs_copy[0].lo,
-            });
+            inner.push(ChainRef { blk, n: sum_n, at: 0, generation: self.version, lineage: 0, lo: refs_copy[0].lo });
         }
         Ok(())
     }
@@ -209,7 +202,7 @@ fn find_gen(by_gen: &[GenPos], generation: u64) -> Option<usize> {
     by_gen.binary_search_by_key(&generation, |gp| gp.generation).ok().map(|idx| by_gen[idx].pos)
 }
 fn dir_groups(
-    old_leaves: &[CSiftChainRef],
+    old_leaves: &[ChainRef],
     oldsegs: &[CSiftSegEntry],
     segs: &[CSiftSegEntry],
     by_gen: &[GenPos],
@@ -245,7 +238,7 @@ fn group_of(
     by_gen: &[GenPos],
     segs: &[CSiftSegEntry],
     oldsegs_slice: &[CSiftSegEntry],
-    r: &CSiftChainRef,
+    r: &ChainRef,
 ) -> Option<usize> {
     let hit = find_gen(by_gen, oldsegs_slice[0].generation)?;
     let at = g.binary_search_by_key(&(hit as u32), |p| p.first).ok()?;
@@ -275,7 +268,7 @@ fn open_entries(g: &[CSiftDirPart], keep_ref: &[i32], mut at: isize, dir: isize)
     n
 }
 fn plan_keep(
-    old_leaves: &[CSiftChainRef],
+    old_leaves: &[ChainRef],
     oldsegs: &[CSiftSegEntry],
     segs: &[CSiftSegEntry],
     by_gen: &[GenPos],
@@ -336,8 +329,8 @@ fn plan_keep(
     }
 }
 fn chain_pages_needed(
-    old_leaves: &[CSiftChainRef],
-    old_inner: &[CSiftDirInner],
+    old_leaves: &[ChainRef],
+    old_inner: &[DirInner],
     g: &[CSiftDirPart],
     keep_ref: &[i32],
     below: u32,
@@ -400,8 +393,8 @@ fn chain_pages_needed(
 fn put_top(
     o: &mut ChainOut,
     n: usize,
-    old_leaves: &[CSiftChainRef],
-    old_inner: &[CSiftDirInner],
+    old_leaves: &[ChainRef],
+    old_inner: &[DirInner],
     rewrite_below: u32,
     kept_inner: &mut [bool],
 ) -> Result<u32, SiftError> {
@@ -446,7 +439,7 @@ fn put_top(
             "Run sift.merge() on the index.",
         ));
     }
-    let mut inner: Vec<CSiftChainRef> = Vec::with_capacity(npages);
+    let mut inner: Vec<ChainRef> = Vec::with_capacity(npages);
     pos = 0;
     for (j, oi) in old_inner.iter().enumerate() {
         if at[j] >= 0 {

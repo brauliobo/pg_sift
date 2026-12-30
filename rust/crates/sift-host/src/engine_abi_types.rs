@@ -76,7 +76,7 @@ pub struct SiftLive2HeaderDataC {
 
 /// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h` (24 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftLive2BoundsHdrC {
     pub magic: u32,
     pub cap: u32,

@@ -6,9 +6,7 @@ use crate::core::unit_read::sift_rs_cunit_row_keys;
 use crate::host::{
     sift_rs_r3_sr_get, sift_rs_r3_sr_init, sift_rs_r3_sr_read_ranges, sift_sr_point, sift_sr_release, sift_sr_unlock,
 };
-use crate::lane::live::{
-    CSiftLiveBridge, live_byte_kept_rs, live_byte_rs, live_clear_rs, live_start, seg_read_header_used_rs,
-};
+use crate::lane::live::{CSiftLiveBridge, live_byte_kept_rs, live_byte_rs, live_clear_rs, seg_read_header_used_rs};
 use crate::lane::live_repair::{sift_rs_f1_live_audit, sift_rs_f1_live_repair};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::*;
@@ -21,6 +19,7 @@ use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f1_store::live_audit::live_start;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
 pub(crate) unsafe fn sift_r3_sr_point(seg: *mut SiftColSegmentC) {
@@ -423,7 +422,7 @@ pub(crate) unsafe fn sift_r3_mark_dirty_clear(
             l,
             SIFT_LIVE_HDR_BYTES + u64::from(sbidx / 8),
             1u8 << (sbidx % 8),
-            live_start(l.nsb) * 8,
+            live_start(l.nsb) as u64 * 8,
             bits,
             None,
         )

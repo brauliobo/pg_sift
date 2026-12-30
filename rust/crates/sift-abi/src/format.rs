@@ -10,6 +10,8 @@ pub const SIFT_F2_FMT_2_4: u16 = 4;
 pub const SIFT_F2_FMT_2_5: u16 = 5;
 
 pub const SIFT_PAGE_PAYLOAD: usize = 8152;
+/// Maximum named fields in a fielded text index.
+pub const SIFT_MAX_FIELDS: usize = 14;
 pub const SIFT_GRANULE_ROWS: usize = 8192;
 pub const SIFT_DV_MASK_WORDS: usize = SIFT_GRANULE_ROWS / 64;
 pub const SIFT_OFFMASK_WORDS: usize = 8;

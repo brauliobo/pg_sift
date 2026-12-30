@@ -320,13 +320,6 @@ pub const fn tid_to_key(tid: &crate::abi::CItemPointerData) -> u64 {
 
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn eb_msg(eb: &SiftErrBuf) -> &str {
-    let n = (eb.msg_len as usize).min(eb.msg.len());
-    core::str::from_utf8(&eb.msg[..n]).unwrap_or("")
-}
-
-#[cfg(feature = "host-pg")]
-#[inline]
 pub const fn zero_si() -> crate::table::col::gorder::StringInfoDataC {
     crate::table::col::gorder::StringInfoDataC { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0 }
 }

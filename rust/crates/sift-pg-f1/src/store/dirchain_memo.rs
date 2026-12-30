@@ -1,9 +1,10 @@
 use crate::host::sift_cache_tick;
 use crate::store::shims::{sift_f1c_dirchain_cache_register, sift_f1c_rel_locator};
-use crate::store::types::{CSiftChainRef, CSiftDirInner, CSiftSegEntry};
+use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::mem::size_of;
 use sift_abi::ffi::CRelFileLocator;
+use sift_f1_store::dirchain::{ChainRef, DirInner};
 use std::collections::{HashMap, VecDeque};
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
@@ -17,8 +18,8 @@ pub(crate) struct DirMemoEntry {
     pub used: u64,
     pub segs: Vec<CSiftSegEntry>,
     pub nall: u32,
-    pub inner: Vec<CSiftDirInner>,
-    pub leaf: Vec<CSiftChainRef>,
+    pub inner: Vec<DirInner>,
+    pub leaf: Vec<ChainRef>,
     pub blocks: Vec<u32>,
 }
 #[derive(Default)]
@@ -37,8 +38,8 @@ pub fn rel_locator(index: *mut sift_abi::HostRel) -> CRelFileLocator {
 }
 fn memo_bytes(segs_len: usize, leaf_len: usize, inner_len: usize, blocks_len: usize) -> usize {
     segs_len * size_of::<CSiftSegEntry>()
-        + leaf_len * size_of::<CSiftChainRef>()
-        + inner_len * size_of::<CSiftDirInner>()
+        + leaf_len * size_of::<ChainRef>()
+        + inner_len * size_of::<DirInner>()
         + blocks_len * size_of::<u32>()
 }
 pub extern "C" fn sift_rs_f1_dirchain_memo_oldest() -> u64 {
@@ -76,8 +77,8 @@ pub(crate) fn memo_keep(
     version: u64,
     segs: Vec<CSiftSegEntry>,
     nall: u32,
-    inner: Vec<CSiftDirInner>,
-    leaf: Vec<CSiftChainRef>,
+    inner: Vec<DirInner>,
+    leaf: Vec<ChainRef>,
     blocks: Vec<u32>,
 ) -> bool {
     let loc = rel_locator(index);
@@ -137,6 +138,6 @@ pub(crate) fn memo_find_clone(
     index: *mut sift_abi::HostRel,
     root: u32,
     version: u64,
-) -> Option<(Vec<CSiftSegEntry>, u32, Vec<CSiftDirInner>, Vec<CSiftChainRef>, Vec<u32>)> {
+) -> Option<(Vec<CSiftSegEntry>, u32, Vec<DirInner>, Vec<ChainRef>, Vec<u32>)> {
     memo_lookup(index, root, version, |e| (e.segs.clone(), e.nall, e.inner.clone(), e.leaf.clone(), e.blocks.clone()))
 }

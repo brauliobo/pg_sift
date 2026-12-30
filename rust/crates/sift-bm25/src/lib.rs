@@ -78,8 +78,7 @@ pub const SIFT_PREFIX_SEP: u8 = 0x1E;
 pub const SIFT_FIELD_SEP: u8 = 0x1D;
 /// Base control byte for field-scoped terms (`0x10`, field `k` uses `0x10 + k - 1`).
 pub const SIFT_FIELD_BASE: u8 = 0x10;
-/// Maximum named fields in a fielded BM25 index.
-pub const SIFT_MAX_FIELDS: usize = 14;
+pub use sift_abi::format::SIFT_MAX_FIELDS;
 
 /// Default BM25 `k1` parameter.
 pub const SIFT_DEFAULT_K1: f32 = 1.2;

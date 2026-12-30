@@ -1,23 +1,7 @@
 use crate::dml::common::host_alloc_in;
 use core::mem::{offset_of, size_of};
 use sift_f1_store::dir_substrate::wire::SIFT_BOUND_BYTES;
-/// C-ABI `SiftChainRef` matching `src/core/f1/page.h` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct CSiftChainRef {
-    pub blk: u32,
-    pub n: u16,
-    pub at: u16,
-    pub generation: u64,
-    pub lineage: u64,
-    pub lo: [u8; SIFT_BOUND_BYTES],
-}
-const _: () = assert!(size_of::<CSiftChainRef>() == 64);
-const _: () = assert!(offset_of!(CSiftChainRef, blk) == 0);
-const _: () = assert!(offset_of!(CSiftChainRef, n) == 4);
-const _: () = assert!(offset_of!(CSiftChainRef, generation) == 8);
-const _: () = assert!(offset_of!(CSiftChainRef, lineage) == 16);
-const _: () = assert!(offset_of!(CSiftChainRef, lo) == 24);
+use sift_f1_store::dirchain::ChainRef;
 /// C-ABI `SiftDirPart` matching `src/core/f1/dirchain/dirchain.h` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -42,7 +26,7 @@ pub struct CSiftFreeExtent {
 }
 const _: () = assert!(size_of::<CSiftFreeExtent>() == 16);
 pub unsafe fn sift_rs_f1_dirchain_parts(
-    leaves: *const CSiftChainRef,
+    leaves: *const ChainRef,
     nleaves: u32,
     out_parts: *mut *mut CSiftDirPart,
 ) -> i32 {

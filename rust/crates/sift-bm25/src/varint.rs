@@ -89,16 +89,7 @@ pub fn term_hash(term: &[u8]) -> u32 {
     (term_hash64(term) >> 32) as u32
 }
 
-/// 32-bit FNV-1a checksum matching `sift_live2_bounds_checksum` in `src/core/f1/live/live.c`.
-#[inline]
-pub fn fnv1a_32(data: &[u8]) -> u32 {
-    let mut h: u32 = 2_166_136_261;
-    for &b in data {
-        h ^= u32::from(b);
-        h = h.wrapping_mul(16_777_619);
-    }
-    h
-}
+pub use sift_abi::bytes::fnv1a_32;
 
 /// 64-bit FNV-1a hash used for long-term hashing and FST state registry.
 #[inline]

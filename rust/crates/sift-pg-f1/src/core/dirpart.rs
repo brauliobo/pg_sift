@@ -1,4 +1,4 @@
-use crate::dml::store_ks::{CSiftChainRef, CSiftDirPart};
+use crate::dml::store_ks::CSiftDirPart;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::col::live::SiftSegEntryC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
@@ -7,6 +7,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_f1_store::dirchain::ChainRef;
 /// C-ABI mirror of `SiftPartOf` in `src/core/f1/lane.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -32,7 +33,7 @@ pub struct SiftDirChainC {
     pub ninner: u32,
     pub inner: *mut core::ffi::c_void,
     pub nleaves: u32,
-    pub leaf: *mut CSiftChainRef,
+    pub leaf: *mut ChainRef,
     pub blocks: *mut u32,
     pub nblocks: c_int,
     pub maxblocks: c_int,

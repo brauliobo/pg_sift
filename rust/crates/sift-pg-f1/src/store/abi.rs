@@ -158,7 +158,7 @@ pub(crate) unsafe extern "C" fn f1c_bound_of(
 }
 pub(crate) unsafe fn f1c_ref_span_rs(
     index: *mut sift_abi::HostRel,
-    refs: &[CSiftChainRef],
+    refs: &[ChainRef],
     n: u32,
     keys: *const c_void,
 ) -> Result<(u32, u32), SiftError> {

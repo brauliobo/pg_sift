@@ -343,10 +343,11 @@ pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> 
         result
     }
 }
-pub(crate) unsafe fn sift_f1c_buf_copy_page(buf: i32, dst: *mut u8) {
+pub(crate) fn sift_f1c_buf_copy_page(buf: i32, dst: &mut [u8; crate::consts::SIFT_BLCKSZ]) {
     let info = buf_page_info(buf);
-    if !info.page.is_null() && !dst.is_null() {
-        unsafe { sift_pg_base::guard::copy_opt(info.page, dst, crate::consts::SIFT_BLCKSZ) };
+    if !info.page.is_null() {
+        // SAFETY: a page of a pinned buffer spans SIFT_BLCKSZ bytes and never overlaps `dst`.
+        unsafe { sift_pg_base::guard::copy_opt(info.page, dst.as_mut_ptr(), dst.len()) };
     }
 }
 pub(crate) unsafe fn sift_f1c_buf_page_info(buf: i32, blk_out: *mut u32, page_out: *mut u8, layout_ok_out: *mut bool) {

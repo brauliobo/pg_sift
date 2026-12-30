@@ -16,6 +16,11 @@ pub const fn range_within(off: u64, len: u64, total: u64) -> bool {
     off <= total && len <= total - off
 }
 
+/// 32-bit FNV-1a checksum.
+pub fn fnv1a_32(data: &[u8]) -> u32 {
+    data.iter().fold(2_166_136_261, |h, &b| (h ^ u32::from(b)).wrapping_mul(16_777_619))
+}
+
 macro_rules! le_access {
     ($($ty:ty: $get:ident, $try_get:ident, $put:ident, $push:ident;)*) => {
         $(

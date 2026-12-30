@@ -1,3 +1,4 @@
+use crate::abi::consts::BUFFER_LOCK_SHARE;
 use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
@@ -6,7 +7,7 @@ use crate::store::shims::{
     sift_f1c_unlock_release_buf,
 };
 use crate::store::store::rel_name;
-use crate::store::types::{CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftSegEntry};
+use crate::store::types::{CSiftDirChain, CSiftSegEntry};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -14,15 +15,11 @@ use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::HostRel;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
-use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f1_store::dir_substrate::wire::{
-    SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SiftPageType,
-};
+use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_f1_store::dir_substrate::wire::{SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SiftPageType};
+use sift_f1_store::dirchain::{Chain, ChainPages, ChainRef, DirInner, KeySpan, read_chain};
+use sift_f1_store::live_audit::page_used;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-const SIFT_CHAIN_LEVELS_MAX: u32 = 2;
-use crate::abi::consts::BUFFER_LOCK_SHARE;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_dir_flat_max: AtomicI32 = AtomicI32::new(0);
@@ -87,9 +84,6 @@ fn page_layout_ok(page: &[u8; SIFT_BLCKSZ]) -> bool {
         && pd_lower <= pd_upper
         && pd_upper <= pd_special
 }
-fn page_used(page: &[u8; SIFT_BLCKSZ]) -> u32 {
-    u32::from(u16_at(page, 12)).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
-}
 fn check_chain_page(
     index: *mut HostRel,
     blk: u32,
@@ -98,10 +92,7 @@ fn check_chain_page(
     generation: u64,
 ) -> Result<(), SiftError> {
     if !page_layout_ok(page) {
-        return Err(corrupt_index_err(
-            format!("sift index \"{}\" is corrupted", rel_name(index)),
-            format!("Block {blk} of the directory chain has an invalid page layout."),
-        ));
+        return Err(chain_corrupt(index, format!("Block {blk} of the directory chain has an invalid page layout.")));
     }
     let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
     let f_type = u16_at(sp, 0);
@@ -116,298 +107,40 @@ fn check_chain_page(
             msg: "sift directory recycled during scan, retry".to_owned(),
         }));
     }
-    Err(corrupt_index_err(
-        format!("sift index \"{}\" is corrupted", rel_name(index)),
+    Err(chain_corrupt(
+        index,
         format!(
             "Block {blk} of the directory chain: expected page type {} version {generation}, found type {f_type} version {f_gen}.",
             ptype as u16
         ),
     ))
 }
-fn read_chain_page(
-    index: *mut HostRel,
-    blk: u32,
-    ptype: SiftPageType,
-    generation: u64,
-    page: &mut [u8; SIFT_BLCKSZ],
-) -> Result<(), SiftError> {
-    unsafe {
-        let buf = sift_f1c_read_locked_try(index, blk, BUFFER_LOCK_SHARE)?;
-        sift_f1c_buf_copy_page(buf, page.as_mut_ptr());
-        sift_f1c_unlock_release_buf(buf);
-        check_chain_page(index, blk, page, ptype, generation)
-    }
-}
-#[inline]
-fn root_used(nrefs: u32) -> u32 {
-    16 + nrefs * (size_of::<CSiftChainRef>() as u32)
-}
-#[inline]
-fn leaf_used(n: u32) -> u32 {
-    8 + n * (size_of::<CSiftSegEntry>() as u32)
-}
-#[allow(clippy::too_many_arguments)]
-fn check_refs(
-    index: *mut HostRel,
-    nrefs: u32,
-    nsegs: u32,
-    rlevel: u32,
-    used: u32,
-    level: u32,
-    blk: u32,
-    empty_ok: bool,
-) -> Result<(), SiftError> {
-    if rlevel != level
-        || (nrefs == 0 && !empty_ok)
-        || nrefs > root_cap()
-        || nsegs > SIFT_DIR_WIDE_MAX as u32
-        || used != root_used(nrefs)
-    {
-        return Err(corrupt_index_err(
-            format!("sift index \"{}\" is corrupted", rel_name(index)),
-            format!(
-                "Directory page {blk} is of level {rlevel} and holds {nrefs} references and {nsegs} entries in {used} bytes, this build reads level {level}."
-            ),
-        ));
-    }
-    Ok(())
-}
-#[inline]
-fn bound_is_zero(lo: &[u8; SIFT_BOUND_BYTES]) -> bool {
-    lo.iter().all(|&b| b == 0)
-}
-fn read_refs_from_page(page: &[u8; SIFT_BLCKSZ], nrefs: u32) -> Vec<CSiftChainRef> {
-    let mut out = Vec::with_capacity(nrefs as usize);
-    let base = SIFT_PAGE_DATA_OFFSET + 16;
-    for i in 0..nrefs as usize {
-        let off = base + i * size_of::<CSiftChainRef>();
-        let r = unsafe { ptr::read_unaligned(page.as_ptr().add(off).cast::<CSiftChainRef>()) };
-        out.push(r);
-    }
-    out
-}
-fn read_segs_from_leaf(page: &[u8; SIFT_BLCKSZ], at: u16, n: u16, dst: &mut Vec<CSiftSegEntry>) {
-    let base = SIFT_PAGE_DATA_OFFSET + 8 + (at as usize) * size_of::<CSiftSegEntry>();
-    for i in 0..n as usize {
-        let off = base + i * size_of::<CSiftSegEntry>();
-        let s = unsafe { ptr::read_unaligned(page.as_ptr().add(off).cast::<CSiftSegEntry>()) };
-        dst.push(s);
-    }
-}
-struct ReadChainResult {
-    segs: Vec<CSiftSegEntry>,
-    nall: u32,
-    inner: Vec<CSiftDirInner>,
-    leaf: Vec<CSiftChainRef>,
-    blocks: Vec<u32>,
-}
-fn chain_read_rs(
-    index: *mut HostRel,
-    root: u32,
-    version: u64,
-    keys: *const c_void,
-) -> Result<ReadChainResult, SiftError> {
-    unsafe {
+struct DirChainPages(*mut HostRel);
+impl ChainPages for DirChainPages {
+    fn page(
+        &mut self,
+        blk: u32,
+        ptype: SiftPageType,
+        generation: u64,
+        dst: &mut [u8; SIFT_PAGE_PAYLOAD],
+    ) -> Result<usize, SiftError> {
         let mut page = [0u8; SIFT_BLCKSZ];
-        read_chain_page(index, root, SiftPageType::DirRoot, version, &mut page)?;
-        let data = &page[SIFT_PAGE_DATA_OFFSET..];
-        let ntop = u32_at(data, 0);
-        let nsegs = u32_at(data, 4);
-        let level = u32_at(data, 8);
-        if !(1..=SIFT_CHAIN_LEVELS_MAX).contains(&level) {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
-                format!(
-                    "Directory root {root} is of level {level}, this build reads up to level {SIFT_CHAIN_LEVELS_MAX}."
-                ),
-            ));
-        }
-        check_refs(index, ntop, nsegs, level, page_used(&page), level, root, level == 1)?;
-        let top = read_refs_from_page(&page, ntop);
-        let mut blocks = vec![root];
-        let mut inner_list = Vec::with_capacity(if level > 1 { ntop as usize } else { 0 });
-        let z = if level > 1 { top.iter().take_while(|r| bound_is_zero(&r.lo)).count() as u32 } else { 0 };
-        let (mut pages_from, mut pages_to) = (0u32, ntop);
-        if !keys.is_null() && level > 1 && ntop > z {
-            let (pf, pt) = sift_f1c_ref_span_try(
-                index,
-                opt_slice(top.as_ptr().add(z as usize), (ntop - z) as usize),
-                ntop - z,
-                keys,
-            )?;
-            pages_from = pf + z;
-            pages_to = pt + z;
-        }
-        let refs_cap = if level == 1 { ntop } else { nsegs.min(ntop.saturating_mul(root_cap())).max(1) };
-        let mut refs = if level == 1 { top.clone() } else { Vec::with_capacity(refs_cap as usize) };
-        if level > 1 {
-            let sum: u64 = top.iter().map(|r| u64::from(r.n)).sum();
-            if sum != u64::from(nsegs) {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!("Directory root {root} says {nsegs} entries, its interior pages hold {sum}."),
-                ));
-            }
-            for (t, inner) in top.iter().enumerate() {
-                let t32 = t as u32;
-                if t32 >= z && (t32 < pages_from || t32 >= pages_to) {
-                    continue;
-                }
-                if inner.lineage != 0 {
-                    return Err(corrupt_index_err(
-                        format!("sift index \"{}\" is corrupted", rel_name(index)),
-                        format!("Directory interior reference {t32} of root {root} has the lineage {}.", inner.lineage),
-                    ));
-                }
-                read_chain_page(index, inner.blk, SiftPageType::DirRoot, inner.generation, &mut page)?;
-                let idata = &page[SIFT_PAGE_DATA_OFFSET..];
-                let ir_nrefs = u32_at(idata, 0);
-                let ir_nsegs = u32_at(idata, 4);
-                let ir_level = u32_at(idata, 8);
-                check_refs(index, ir_nrefs, ir_nsegs, ir_level, page_used(&page), 1, inner.blk, false)?;
-                let ir_refs = read_refs_from_page(&page, ir_nrefs);
-                if ir_nsegs != u32::from(inner.n) || ir_refs[0].lo != inner.lo {
-                    return Err(corrupt_index_err(
-                        format!("sift index \"{}\" is corrupted", rel_name(index)),
-                        format!(
-                            "Directory interior page {} holds {ir_nsegs} entries from another bound, its root says {}.",
-                            inner.blk, inner.n
-                        ),
-                    ));
-                }
-                for (i, r) in ir_refs.iter().enumerate() {
-                    if r.n == 0 {
-                        return Err(corrupt_index_err(
-                            format!("sift index \"{}\" is corrupted", rel_name(index)),
-                            format!("Directory interior page {} has an empty reference {i}.", inner.blk),
-                        ));
-                    }
-                }
-                let below: u64 = ir_refs.iter().map(|r| u64::from(r.n)).sum();
-                if below != u64::from(inner.n) {
-                    return Err(corrupt_index_err(
-                        format!("sift index \"{}\" is corrupted", rel_name(index)),
-                        format!(
-                            "Directory interior page {} says {} entries, its leaves hold {below}.",
-                            inner.blk, inner.n
-                        ),
-                    ));
-                }
-                if (refs.len() as u32) + ir_nrefs > refs_cap {
-                    return Err(corrupt_index_err(
-                        format!("sift index \"{}\" is corrupted", rel_name(index)),
-                        format!(
-                            "Directory interior page {} adds {ir_nrefs} references past the {refs_cap} its root allows.",
-                            inner.blk
-                        ),
-                    ));
-                }
-                let leaf0 = refs.len() as u32;
-                refs.extend_from_slice(&ir_refs);
-                inner_list.push(CSiftDirInner { r: *inner, leaf0, _pad: 0 });
-                blocks.push(inner.blk);
-            }
-        }
-        let nrefs = refs.len() as u32;
-        let k0 = refs.iter().take_while(|r| r.lineage == 0).count() as u32;
-        let (from, to) = if !keys.is_null() && nrefs > k0 {
-            sift_f1c_ref_span_try(
-                index,
-                opt_slice(refs.as_ptr().add(k0 as usize), (nrefs - k0) as usize),
-                nrefs - k0,
-                keys,
-            )?
-        } else {
-            (0u32, nrefs - k0)
-        };
-        let mut segs = Vec::with_capacity(nsegs as usize);
-        let mut leaves = Vec::with_capacity(refs.len());
-        let (mut in_partitions, mut cur_leaf_blk) = (false, INVALID_BLOCK_NUMBER);
-        let (mut cur_leaf_n, mut leaf_end) = (0u32, 0u32);
-        let mut leaf_page = [0u8; SIFT_BLCKSZ];
-        for (i, r) in refs.iter().enumerate() {
-            let i32_idx = i as u32;
-            if i32_idx >= k0 && (i32_idx - k0 < from || i32_idx - k0 >= to) {
-                continue;
-            }
-            if r.n == 0 || usize::from(r.n) > SIFT_CHAIN_LEAF_CAP || (segs.len() as u32) + u32::from(r.n) > nsegs {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!(
-                        "Directory reference {} of root {root} holds {} of the {nsegs} entries.",
-                        leaves.len(),
-                        r.n
-                    ),
-                ));
-            }
-            let order_bad = if r.lineage == 0 {
-                in_partitions || !bound_is_zero(&r.lo)
-            } else {
-                !leaves.is_empty() && in_partitions && leaves.last().is_some_and(|p: &CSiftChainRef| p.lo > r.lo)
-            };
-            if order_bad {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!(
-                        "Directory reference {} of root {root} breaks the order of its partitions (lineage {}).",
-                        leaves.len(),
-                        r.lineage
-                    ),
-                ));
-            }
-            in_partitions |= r.lineage != 0;
-            if cur_leaf_blk != r.blk {
-                read_chain_page(index, r.blk, SiftPageType::DirLeaf, r.generation, &mut leaf_page)?;
-                cur_leaf_blk = r.blk;
-                cur_leaf_n = u32_at(&leaf_page[SIFT_PAGE_DATA_OFFSET..], 0);
-                let used = page_used(&leaf_page);
-                if used != leaf_used(cur_leaf_n) {
-                    return Err(corrupt_index_err(
-                        format!("sift index \"{}\" is corrupted", rel_name(index)),
-                        format!("Directory leaf {} holds {cur_leaf_n} entries in {used} bytes.", r.blk),
-                    ));
-                }
-                blocks.push(r.blk);
-                leaf_end = if keys.is_null() { 0 } else { u32::from(r.at) };
-            }
-            let bad_at = if keys.is_null() { u32::from(r.at) != leaf_end } else { u32::from(r.at) < leaf_end };
-            if bad_at || u32::from(r.at) + u32::from(r.n) > cur_leaf_n {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!(
-                        "Directory leaf {} of root {root} holds {cur_leaf_n} entries, a reference takes {} from {}.",
-                        r.blk, r.n, r.at
-                    ),
-                ));
-            }
-            read_segs_from_leaf(&leaf_page, r.at, r.n, &mut segs);
-            leaf_end = u32::from(r.at) + u32::from(r.n);
-            leaves.push(*r);
-            if keys.is_null() && (i + 1 == refs.len() || refs[i + 1].blk != r.blk) && leaf_end != cur_leaf_n {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!("Directory leaf {} holds {cur_leaf_n} entries, its references take {leaf_end}.", r.blk),
-                ));
-            }
-        }
-        let mut ids: Vec<u64> = leaves.iter().filter(|r| r.lineage != 0).map(|r| r.lineage).collect();
-        ids.sort_unstable();
-        for w in ids.windows(2) {
-            if w[0] == w[1] {
-                return Err(corrupt_index_err(
-                    format!("sift index \"{}\" is corrupted", rel_name(index)),
-                    format!("Directory root {root} lists the partition {} twice.", w[0]),
-                ));
-            }
-        }
-        if keys.is_null() && segs.len() as u32 != nsegs {
-            return Err(corrupt_index_err(
-                format!("sift index \"{}\" is corrupted", rel_name(index)),
-                format!("Directory root {root} says {nsegs} entries, its leaves hold {}.", segs.len()),
-            ));
-        }
-        Ok(ReadChainResult { segs, nall: nsegs, inner: inner_list, leaf: leaves, blocks })
+        let buf = sift_f1c_read_locked_try(self.0, blk, BUFFER_LOCK_SHARE)?;
+        sift_f1c_buf_copy_page(buf, &mut page);
+        sift_f1c_unlock_release_buf(buf);
+        check_chain_page(self.0, blk, &page, ptype, generation)?;
+        dst.copy_from_slice(&page[SIFT_PAGE_DATA_OFFSET..][..SIFT_PAGE_PAYLOAD]);
+        Ok(page_used(&page) as usize)
     }
+    fn corrupt(&self, detail: String) -> SiftError {
+        chain_corrupt(self.0, detail)
+    }
+}
+fn chain_corrupt(index: *mut HostRel, detail: String) -> SiftError {
+    corrupt_index_err(format!("sift index \"{}\" is corrupted", rel_name(index)), detail)
+}
+fn chain_read_rs(index: *mut HostRel, root: u32, version: u64, keys: Option<KeySpan<'_>>) -> Result<Chain, SiftError> {
+    read_chain(&mut DirChainPages(index), root, version, root_cap(), keys)
 }
 #[allow(clippy::too_many_arguments)]
 fn fill_c_chain_outputs(
@@ -415,8 +148,8 @@ fn fill_c_chain_outputs(
     room: i32,
     segs_slice: &[CSiftSegEntry],
     nall: u32,
-    inner_slice: &[CSiftDirInner],
-    leaf_slice: &[CSiftChainRef],
+    inner_slice: &[DirInner],
+    leaf_slice: &[ChainRef],
     blocks_slice: &[u32],
     segs_out: *mut *mut CSiftSegEntry,
     chain_out: &mut CSiftDirChain,
@@ -470,8 +203,8 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
             *out = CSiftDirEntries { segs, nsegs, _pad0: 0, blocks, nblocks, kept: true, _pad1: [0; 3] };
             return Ok(());
         }
-        let r = chain_read_rs(index, root, version, ptr::null())?;
-        let kept = memo_keep(index, root, version, r.segs.clone(), r.nall, r.inner, r.leaf, r.blocks.clone());
+        let r = chain_read_rs(index, root, version, None)?;
+        let kept = memo_keep(index, root, version, r.segs.clone(), r.nall, r.inner, r.leaves, r.blocks.clone());
         if kept && let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
             *out = CSiftDirEntries { segs, nsegs, _pad0: 0, blocks, nblocks, kept: true, _pad1: [0; 3] };
             return Ok(());
@@ -509,10 +242,18 @@ pub(crate) fn sift_rs_f1_dirchain_load(
     let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
         s
     } else {
-        let r = chain_read_rs(index, root, version, ptr::null())?;
-        let _ =
-            memo_keep(index, root, version, r.segs.clone(), r.nall, r.inner.clone(), r.leaf.clone(), r.blocks.clone());
-        (r.segs, r.nall, r.inner, r.leaf, r.blocks)
+        let r = chain_read_rs(index, root, version, None)?;
+        let _ = memo_keep(
+            index,
+            root,
+            version,
+            r.segs.clone(),
+            r.nall,
+            r.inner.clone(),
+            r.leaves.clone(),
+            r.blocks.clone(),
+        );
+        (r.segs, r.nall, r.inner, r.leaves, r.blocks)
     };
     let n = fill_c_chain_outputs(root, 0, &segs, nall, &inner, &leaf, &blocks, segs_out, &mut *(chain_out))?;
     *n_out = n;
@@ -533,6 +274,11 @@ pub unsafe fn sift_rs_f1_dirchain_read(
     SiftRsF1DirchainReadArgs { index, root, version, room, keys, segs_out, chain_out, n_out }: SiftRsF1DirchainReadArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let span = |refs: &[ChainRef]| {
+            let (from, to) = sift_f1c_ref_span_try(index, refs, refs.len() as u32, keys)?;
+            Ok(from as usize..to as usize)
+        };
+        let keys: Option<KeySpan<'_>> = if keys.is_null() { None } else { Some(&span) };
         let r = chain_read_rs(index, root, version, keys)?;
         let n = fill_c_chain_outputs(
             root,
@@ -540,7 +286,7 @@ pub unsafe fn sift_rs_f1_dirchain_read(
             &r.segs,
             r.nall,
             &r.inner,
-            &r.leaf,
+            &r.leaves,
             &r.blocks,
             segs_out,
             &mut *(chain_out),
