@@ -1,8 +1,20 @@
-# Disallow fused multiply-add so scalar and SIMD float scores stay bit-identical
-# with C's -ffp-contract=off.
+# Disallow fused multiply-add (for -ffp-contract=off float determinism) and
+# banned low-level UB primitives (enforced alongside scripts/check/rust-ffi-safety.py).
 disallowed-methods = [
     { path = "f32::mul_add", reason = "Use separate multiply and add to match -ffp-contract=off float determinism" },
     { path = "f64::mul_add", reason = "Use separate multiply and add to match -ffp-contract=off float determinism" },
+    { path = "core::mem::zeroed", reason = "Use sift_pg_base::zero::FromZeros::new_zeroed() or Default::default()" },
+    { path = "std::mem::zeroed", reason = "Use sift_pg_base::zero::FromZeros::new_zeroed() or Default::default()" },
+    { path = "core::mem::transmute", reason = "Never use transmute; use typed conversions or ptr::read_unaligned" },
+    { path = "std::mem::transmute", reason = "Never use transmute; use typed conversions or ptr::read_unaligned" },
+    { path = "core::mem::transmute_copy", reason = "Never use transmute_copy; use typed conversions or ptr::read_unaligned" },
+    { path = "std::mem::transmute_copy", reason = "Never use transmute_copy; use typed conversions or ptr::read_unaligned" },
+    { path = "core::ptr::write_bytes", reason = "Use FromZeros::new_zeroed(), zero_slice, fill_bytes, or opt_slice_mut(...).fill(...)" },
+    { path = "std::ptr::write_bytes", reason = "Use FromZeros::new_zeroed(), zero_slice, fill_bytes, or opt_slice_mut(...).fill(...)" },
+    { path = "alloc::vec::Vec::set_len", reason = "Use Vec::resize or Vec::push instead of unsafe Vec::set_len" },
+    { path = "std::vec::Vec::set_len", reason = "Use Vec::resize or Vec::push instead of unsafe Vec::set_len" },
+    { path = "core::slice::<impl [T]>::get_unchecked", reason = "Use safe slice indexing or .get(); hoist length bounds before loops" },
+    { path = "core::slice::<impl [T]>::get_unchecked_mut", reason = "Use safe slice indexing or .get_mut(); hoist length bounds before loops" },
 ]
 
 # Concise / DRY complexity thresholds (active for clippy::too_many_arguments and

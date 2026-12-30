@@ -2,33 +2,15 @@
 """Static FFI-boundary memory-safety verifier and UB audit for Rust/C interop.
 
 Hard ratchet gates (default mode exits 1 on any violation):
-  (a) Zero `transmute` / `transmute_copy` in `rust/crates/*/src/**`.
-  (b) Zero raw byte-offset `read_at`/`write_at` pointer helpers in `rust/crates/*/src/**`.
-  (b2) No rd_off, wr_off, ptr_off or ptr_off_mut helpers anywhere in rust/crates.
-  (c) Zero `&'static mut` returned by `fn` in the FFI crates (`sift-ffi`, `sift-pg-sys`, `sift-pg-base`, `sift-pg-core`, `sift-pg-bm25`, `sift-pg-col`, `sift-pg-table`).
-  (d) Zero Rust-owned `static mut` declarations (allows `extern "C" { static mut ...; }`).
-  (e1) Ratcheted ceiling on unguarded `slice::from_raw_parts(_mut)`.
-  (e2) Ratcheted ceiling on imported C hooks in `postgres/` + `include/` lacking `SIFT_HOST_TRY`/`PG_TRY`
-       (and fails if `postgres/` exists but 0 C defs were checked).
-  (e3) Zero unguarded `#[unsafe(no_mangle)] extern "C" fn` exports with explicit panic/unwrap/expect/assert,
-       and ratcheted ceiling on unguarded exports with unchecked slice indexing.
-  (e) Zero indexed `bag[]` slot accesses (`.p[0]`, `.u[0]`, `.i[0]`, `.b[0]`, `.w[0]`, `.s[0]`) in `rust/crates/*/src/**`.
-  (f) `*mut c_void` / `*const c_void` ratchet baseline (`scripts/check/rust-cvoid.baseline`): per-crate count may never grow.
-  (g) Zero untyped PG FFI integer literals (`pg_off::`, raw int `SearchSysCache*`/`LockBuffer`/`sift_mem_budget*`/`construct_array_builtin`).
-  (h) Ratcheted ceiling on `core::mem::zeroed` / `std::mem::zeroed` / `mem::zeroed` in `rust/crates/*/src/**` (excluding comments/tests).
-  (i) Ratcheted ceiling on hardcoded numeric `.byte_add(<digits>` / `.byte_offset(<digits>` in `rust/crates/*/src/**` (excluding comments/tests and `sift-pg-sys`).
-  (j) Ratcheted ceiling on `.set_len(` in `rust/crates/*/src/**` (excluding comments/tests).
-  (k) Ratcheted ceiling on unaligned integer/float pointer cast dereferences `*(...cast::<u16|u32|u64|i16|i32|i64|f32|f64|usize|isize>())` and `*(... as *const/mut T)` in `rust/crates/*/src/**`.
-  (l) Ratcheted ceiling on functions allocating `Vec`/`String`/`Box` and calling a diverging PG raise function in the same body without confining the allocation to a helper/closure.
+  (a)-(g) Zero transmute, raw read_at/write_at/offset helpers, &'static mut returns,
+          Rust static mut, indexed bag[] slots, *c_void growth, and untyped PG FFI ints.
+  (e1)-(e3) Zero unguarded from_raw_parts, ratcheted C hooks lacking SIFT_HOST_TRY/PG_TRY,
+          zero unguarded #[unsafe(no_mangle)] extern "C" panics or slice indexing.
+  (h)-(q) Zero mem::zeroed, literal .byte_add/.byte_offset, Vec::set_len, unaligned int/float
+          cast derefs, Drop across PG diverge, get_unchecked, MaybeUninit::assume_init*,
+          ptr::write_bytes, aligned ptr::read/write on .cast::<T>(), and raw slice::from_raw_parts.
 
-Audit report (`--audit`, exits 0 after printing full counts + top files):
-  Prints full (a)-(d), (e1)-(e3), and (h)-(l) breakdown with per-crate and top-file counts.
-
-Usage:
-  python3 -I scripts/check/rust-ffi-safety.py            enforce hard gates (a)-(d)
-  python3 -I scripts/check/rust-ffi-safety.py --audit    print gates (a)-(d) + full (e) audit
-  python3 -I scripts/check/rust-ffi-safety.py --json     emit machine-readable JSON report
-  python3 -I scripts/check/rust-ffi-safety.py --selftest verify planted UB patterns are caught
+Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline]
 """
 
 import argparse, bisect, json, os, re, sys, tempfile, time
@@ -47,15 +29,24 @@ FFI_CRATES = ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-pl
 RATCHET_CEILINGS = {
     "from_raw_parts_unguarded": 0,
     "c_hooks_direct_err": 16,
-    "c_hooks_pg_throw": 5,
+    "c_hooks_pg_throw": 3,
     "unguarded_exports_panic_ops": 0,
     "unguarded_exports_indexing": 0,
-    "mem_zeroed": 556,
-    "literal_byte_add": 275,
-    "vec_set_len": 3,
-    "unaligned_int_cast_deref": 554,
-    "drop_across_diverge": 18,
+    "mem_zeroed": 0,
+    "literal_byte_add": 0,
+    "vec_set_len": 0,
+    "unaligned_int_cast_deref": 0,
+    "drop_across_diverge": 0,
+    "get_unchecked": 0,
+    "assume_init": 0,
+    "ptr_write_bytes": 0,
+    "aligned_ptr_rw_cast": 0,
+    "raw_from_raw_parts": 0,
 }
+GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
+ASSUME_INIT_RE = re.compile(r"\bassume_init(?:_ref|_mut)?\s*\(")
+PTR_WRITE_BYTES_RE = re.compile(r"\bptr::write_bytes\s*\(")
+ALIGNED_PTR_RW_CAST_RE = re.compile(r"\bptr::(?:read|write)\s*\([^)\n]*\.cast::")
 UNTYPED_PG_FFI_INT_RE = re.compile(
     r"\bpg_off::\w+"
     r"|\bSearchSysCache\d*\s*\(\s*\d+"
@@ -79,7 +70,7 @@ EXTERN_BLOCK_RE = re.compile(r'\b(?:unsafe\s+)?extern\s+"[^"]+"\s*\{')
 NO_MANGLE_FN_RE = re.compile(
     r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)+)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s+fn\s+([A-Za-z_]\w*)\s*\('
 )
-FROM_RAW_RE = re.compile(r"\b(?:(?:core|std)::)?(?:slice::)?from_raw_parts(_mut)?\s*\(")
+FROM_RAW_RE = re.compile(r"(?<!Vec::)(?<!String::)\b(?:(?:core|std)::)?(?:slice::)?from_raw_parts(_mut)?\s*\(")
 OPT_SLICE_RE = re.compile(r"\bopt_slice(_mut)?\s*\(")
 NULL_LEN_GUARD_RE = re.compile(
     r"is_null\s*\(\)|==\s*0\b|!=\s*0\b|>\s*0\b|>=\s*[1-9]|\.\.=|contains\s*\(|"
@@ -440,6 +431,11 @@ def scan_rust_safety(root):
         "vec_set_len": [],
         "unaligned_int_cast_deref": [],
         "drop_across_diverge": [],
+        "get_unchecked": [],
+        "assume_init": [],
+        "ptr_write_bytes": [],
+        "aligned_ptr_rw_cast": [],
+        "raw_from_raw_parts": [],
     }
     imported_c_syms = defaultdict(set)
 
@@ -550,6 +546,18 @@ def scan_rust_safety(root):
         # (l) Drop allocations across diverging PG raise calls
         audit["drop_across_diverge"].extend(find_drop_across_diverge(prod, rel, crate, line_of))
 
+        # (m)-(p) Zero get_unchecked, MaybeUninit::assume_init*, ptr::write_bytes, aligned ptr::read/write on cast
+        for key, pat in (
+            ("get_unchecked", GET_UNCHECKED_RE),
+            ("assume_init", ASSUME_INIT_RE),
+            ("ptr_write_bytes", PTR_WRITE_BYTES_RE),
+        ):
+            for m in pat.finditer(prod):
+                audit[key].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0)})
+        if not (rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-base/src/pg/frame.rs")):
+            for m in ALIGNED_PTR_RW_CAST_RE.finditer(prod):
+                audit["aligned_ptr_rw_cast"].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0)})
+
         if crate not in FFI_CRATES:
             continue
 
@@ -566,13 +574,17 @@ def scan_rust_safety(root):
                     "detail": f"fn {m.group(1)} -> {ret_ty}",
                 })
 
-        # (e1) opt_slice vs raw slice::from_raw_parts(_mut)
-        is_guard_rs = rel.endswith("sift-pg-base/src/guard.rs")
-        if not is_guard_rs:
+        # (e1)/(q) opt_slice vs raw slice::from_raw_parts(_mut)
+        is_raw_slice_prim = rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-sys/src/lib.rs")
+        if not is_raw_slice_prim:
             audit["opt_slice_calls"] += len(OPT_SLICE_RE.findall(clean))
-            for m in FROM_RAW_RE.finditer(clean):
+            for m in FROM_RAW_RE.finditer(prod):
                 audit["from_raw_parts_total"] += 1
                 ln = line_of(m.start())
+                audit["raw_from_raw_parts"].append({
+                    "file": rel, "crate": crate, "line": ln,
+                    "detail": "from_raw_parts_mut" if m.group(1) else "from_raw_parts",
+                })
                 ctx = "\n".join(lines[max(0, ln - 13):ln])
                 if NULL_LEN_GUARD_RE.search(ctx):
                     audit["from_raw_parts_guarded"] += 1
@@ -724,13 +736,18 @@ def print_audit(gates, audit, elapsed):
     for fl, cnt in Counter(x["file"] for x in i_exp).most_common(12):
         print(f"    {cnt:4d}  {fl}")
 
-    print("\n=== rust-ffi-safety: Memory-Safety Hardening Gates (h-l) ===")
+    print("\n=== rust-ffi-safety: Memory-Safety Hardening Gates (h-q) ===")
     ms_labels = [
         ("mem_zeroed", "(h) mem::zeroed"),
         ("literal_byte_add", "(i) literal .byte_add/.byte_offset"),
         ("vec_set_len", "(j) Vec::set_len"),
         ("unaligned_int_cast_deref", "(k) unaligned int/float cast deref"),
         ("drop_across_diverge", "(l) Drop allocation across PG diverge"),
+        ("get_unchecked", "(m) slice::get_unchecked"),
+        ("assume_init", "(n) MaybeUninit::assume_init"),
+        ("ptr_write_bytes", "(o) ptr::write_bytes"),
+        ("aligned_ptr_rw_cast", "(p) aligned ptr::read/write on cast"),
+        ("raw_from_raw_parts", "(q) raw slice::from_raw_parts in FFI crates"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -901,8 +918,16 @@ def run_selftest():
         assert len(audit["unaligned_int_cast_deref"]) == 5, f"expected 5 unaligned_int_cast_deref, got {audit['unaligned_int_cast_deref']}"
         got_l = [x["fn"] for x in audit["drop_across_diverge"]]
         assert got_l == ["bad_l_vec", "bad_l_string", "bad_l_box", "bad_l_collect", "bad_l_tovec"], f"unexpected drop_across_diverge: {audit['drop_across_diverge']}"
-
-    print("rust-ffi-safety: selftest passed (offset helpers, transmute, read_at, &'static mut, static mut, bag_slot, c_void_ratchet, from_raw_parts, C PG_TRY, unguarded exports, mem_zeroed, literal_byte_add, vec_set_len, unaligned_int_cast_deref, drop_across_diverge)")
+        (root / "rust/crates/sift-ffi/src/lib.rs").write_text(
+            "pub unsafe fn bad_mq(s: &[u8], p: *mut u8, mu: core::mem::MaybeUninit<u32>) {\n"
+            "    let _ = (s.get_unchecked(0), mu.assume_init(), core::ptr::read(p.cast::<u32>()));\n"
+            "    core::ptr::write_bytes(p, 0, 1); let _ = core::slice::from_raw_parts(p, 1);\n}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        for k in ("get_unchecked", "assume_init", "ptr_write_bytes", "aligned_ptr_rw_cast", "raw_from_raw_parts"):
+            assert len(audit[k]) == 1, f"expected 1 {k}, got {audit[k]}"
+    print("rust-ffi-safety: selftest passed (gates a-q)")
     return 0
 
 
@@ -955,22 +980,21 @@ def main():
             print(f"{it['file']}:{it['line']}: [{key}] {it['detail']}")
     for err in ratchet_errs:
         print(f"rust-ffi-safety: [ratchet] {err}")
-    print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) "
-          f"(transmute={len(gates['transmute'])}, raw_read_write_at={len(gates['raw_read_write_at'])}, "
-          f"offset_helper={len(gates['offset_helper'])}, static_mut_ret={len(gates['static_mut_ret'])}, "
-          f"rust_static_mut={len(gates['rust_static_mut'])}, bag_slot={len(gates['bag_slot'])}, "
-          f"c_void_ratchet={len(gates['c_void_ratchet'])}, c_void_total={audit['c_void_total']}, "
-          f"e1_raw_parts={len(audit['from_raw_parts_unguarded'])}/{RATCHET_CEILINGS['from_raw_parts_unguarded']}, "
-          f"e2_direct={len(audit['c_hooks_direct_err'])}/{RATCHET_CEILINGS['c_hooks_direct_err']}, "
-          f"e2_throw={len(audit['c_hooks_pg_throw'])}/{RATCHET_CEILINGS['c_hooks_pg_throw']}, "
-          f"e2_checked={audit['c_hooks_checked']}, "
-          f"e3_panic={len(audit['unguarded_exports_panic_ops'])}/{RATCHET_CEILINGS['unguarded_exports_panic_ops']}, "
-          f"e3_index={len(audit['unguarded_exports_indexing'])}/{RATCHET_CEILINGS['unguarded_exports_indexing']}, "
-          f"h_zeroed={len(audit['mem_zeroed'])}/{RATCHET_CEILINGS['mem_zeroed']}, "
-          f"i_byte_add={len(audit['literal_byte_add'])}/{RATCHET_CEILINGS['literal_byte_add']}, "
-          f"j_set_len={len(audit['vec_set_len'])}/{RATCHET_CEILINGS['vec_set_len']}, "
-          f"k_unaligned_cast={len(audit['unaligned_int_cast_deref'])}/{RATCHET_CEILINGS['unaligned_int_cast_deref']}, "
-          f"l_drop_diverge={len(audit['drop_across_diverge'])}/{RATCHET_CEILINGS['drop_across_diverge']}, {elapsed:.2f}s)")
+    summary = ", ".join(
+        [f"{k}={len(gates[k])}" for k in ("transmute", "raw_read_write_at", "offset_helper", "static_mut_ret", "rust_static_mut", "bag_slot", "c_void_ratchet")]
+        + [f"c_void_total={audit['c_void_total']}", f"e2_checked={audit['c_hooks_checked']}"]
+        + [f"{lbl}={len(audit[k])}/{RATCHET_CEILINGS[k]}" for k, lbl in (
+            ("from_raw_parts_unguarded", "e1_raw_parts"), ("c_hooks_direct_err", "e2_direct"),
+            ("c_hooks_pg_throw", "e2_throw"), ("unguarded_exports_panic_ops", "e3_panic"),
+            ("unguarded_exports_indexing", "e3_index"), ("mem_zeroed", "h_zeroed"),
+            ("literal_byte_add", "i_byte_add"), ("vec_set_len", "j_set_len"),
+            ("unaligned_int_cast_deref", "k_unaligned"), ("drop_across_diverge", "l_drop"),
+            ("get_unchecked", "m_get_unchk"), ("assume_init", "n_assume"),
+            ("ptr_write_bytes", "o_wr_bytes"), ("aligned_ptr_rw_cast", "p_align_rw"),
+            ("raw_from_raw_parts", "q_raw_slice"),
+        )]
+    )
+    print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")
     return 1 if (total or ratchet_errs) else 0
 
 
