@@ -77,7 +77,6 @@ pub const SIFT_AGG_BQ_RELID_INT: i32 = crate::abi::consts::SIFT_AGG_BQ_RELID as 
 pub const SIFT_AGG_BQ_RELID_WORD: u64 = crate::abi::consts::SIFT_AGG_BQ_RELID as u64;
 pub const SIFT_AGG_ELEM_PRESENT: i32 = crate::abi::consts::SIFT_AGG_ELEM_VATT - 1;
 pub const SIFT_AGG_MAX_KEYS_INT: i32 = sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS as i32;
-pub const SIFT_AGG_PGX_RELID_WORD: u64 = sift_pg_agg_exec::shared::plan::consts::SIFT_AGG_PGX_RELID as u64;
 pub const SIFT_AGG_SCALE_DATUM_ATTNO: i16 = crate::abi::consts::SIFT_AGG_SCALE_DATUM as i16;
 pub const SIFT_AGG_XFLAG_VATT_ATTNO: i16 = sift_pg_agg_exec::consts::SIFT_AGG_XFLAG_VATT as i16;
 pub const SIFT_AMEM_DIST_ID: u32 = sift_pg_agg_exec::consts::SIFT_AMEM_DIST as u32;

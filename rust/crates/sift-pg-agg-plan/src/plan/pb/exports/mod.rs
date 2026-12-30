@@ -248,9 +248,6 @@ pub unsafe fn sift_agg_plan_query_ok(
 ) -> Result<bool, sift_host::SiftError> {
     crate::plan::pb::core::plan_query_ok_rs(r.cast(), o.cast())
 }
-pub unsafe fn sift_agg_plan_fact_ok(r: *mut sift_abi::PgNode, l: *mut sift_abi::HostRelOptInfo) -> bool {
-    planner_entry(|| crate::plan::pb::core::plan_fact_ok_rs(r.cast(), l))
-}
 pub unsafe fn sift_agg_arm_priced_spill(
     ar: *mut sift_abi::PgNode,
     rw: f64,

@@ -264,19 +264,6 @@ pub fn input_init_info(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Re
     unsafe { pg_try_call(|| sift_agg_input_init_info(a.cast(), b.cast())) }?;
     Ok(0)
 }
-fn gjoin_feed(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    klen: u64,
-    key_null: u64,
-    pay: *mut sift_abi::PgNode,
-    plen: u32,
-    is_probe: bool,
-) -> Result<u64, SiftError> {
-    let f = if is_probe { sift_rs_gjoin_probe } else { sift_rs_gjoin_build };
-    unsafe { f((*a.cast::<CSiftGraceJoin>()).rs, b.cast(), klen as u32, key_null != 0, pay.cast(), plen)? };
-    Ok(0)
-}
 pub fn set_join_filter(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let cb = join_cb(2)?;
     unsafe { sift_gjoin_set_filter(a.cast(), cb, b) };
@@ -350,27 +337,6 @@ pub fn source(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode, c: u64, inp: &
         },
     };
     Ok(out)
-}
-pub fn dkey_null(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::void_ptr(sift_dkey_null as *mut sift_abi::PgNode, a)?;
-    Ok(0)
-}
-pub fn distinct_row_key(
-    a: *mut sift_abi::PgNode,
-    b: u64,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-    value2: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::void_ptr_int_ptr_ptr_ptr(
-        sift_distinct_row_key as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-    )?;
-    Ok(0)
 }
 pub fn run_parallel_build(
     a: *mut sift_abi::PgNode,
@@ -623,26 +589,6 @@ pub fn scope_route_build(
         value4,
         value5,
     )?)
-}
-pub fn gjoin_build(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    gjoin_feed(a, b, value0, value1, value2, (value3 as usize as u64) as u32, false)
-}
-pub fn gjoin_probe(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    gjoin_feed(a, b, value0, value1, value2, (value3 as usize as u64) as u32, true)
 }
 pub fn join_dim_quals_raise(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::pb::join_star::join_dim_quals_raise_rs(a.cast(), b.cast())?))

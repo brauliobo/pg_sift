@@ -436,9 +436,6 @@ pub fn index_close(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) use pg::relation_indexes;
-pub fn index_oid_at(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::client::list_oid(a0.cast(), i1))
-}
 pub fn estate_es_query_cxt(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_ESTATE_ES_QUERY_CXT))
 }

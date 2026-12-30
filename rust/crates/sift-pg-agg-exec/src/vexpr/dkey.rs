@@ -44,9 +44,6 @@ pub unsafe fn sift_dkey_null_res(k: *mut CSiftBytes) -> Result<(), SiftError> {
     // SAFETY: caller passes a valid initialized `CSiftBytes`.
     unsafe { key::append(&mut *k, &[0]) }
 }
-pub unsafe extern "C" fn sift_dkey_null(k: *mut CSiftBytes) {
-    pg_run_void(|| unsafe { sift_dkey_null_res(k) });
-}
 pub unsafe fn sift_dkey_i64(k: *mut CSiftBytes, v: i64) {
     unsafe { pg_run_void(|| key::integer(&mut *k, v)) };
 }
@@ -140,15 +137,6 @@ pub unsafe fn sift_distinct_row_key_res(
         }
         Ok(())
     }
-}
-pub unsafe extern "C" fn sift_distinct_row_key(
-    k: *mut CSiftBytes,
-    ncols: c_int,
-    typids: *const u32,
-    values: *const u64,
-    nulls: *const bool,
-) {
-    pg_run_void(|| unsafe { sift_distinct_row_key_res(k, ncols, typids, values, nulls) });
 }
 use sift_pg_base::abi::consts::SPK_INT;
 pub unsafe extern "C" fn sift_in_set_add_numeric(set: *mut CSiftInSet, num: u64, scale: c_int) {

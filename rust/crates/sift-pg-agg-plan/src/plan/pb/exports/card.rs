@@ -243,9 +243,6 @@ pub unsafe fn sift_agg_var_clustered(r: *mut sift_abi::HostPlannerInfo, v: *mut 
 pub unsafe fn sift_agg_key_skew(r: *mut sift_abi::PgNode, l: *mut sift_abi::HostRelOptInfo, at: i16) -> f64 {
     planner_entry(|| crate::plan::pb::price::key_skew_or_excess(r.cast(), l, at, None))
 }
-pub unsafe fn sift_agg_sets_groups(p: *mut sift_abi::PgNode, g: *mut sift_abi::PgNode, rw: f64, uc: bool) -> f64 {
-    planner_entry(|| crate::plan::pb::price::sets_groups_rs(p, g.cast(), rw, uc))
-}
 pub unsafe fn sift_agg_reported_groups(
     p: *mut sift_abi::PgNode,
     g: *mut sift_abi::PgNode,
@@ -345,19 +342,6 @@ pub unsafe fn sift_agg_series_seed(
     lf: bool,
 ) -> Result<bool, sift_host::SiftError> {
     Ok((crate::plan::pb::join_star::export_series_seed(p, l, fn_, lf))? != 0)
-}
-pub unsafe fn sift_agg_join_rel_raises(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    rl: *mut sift_abi::PgBitmapset,
-) -> bool {
-    planner_entry(|| crate::plan::pb::join_star::join_rel_raises_rs(r.cast(), l, rl))
-}
-pub unsafe fn sift_agg_join_eclasses_raise(r: *mut sift_abi::PgNode, rl: *mut sift_abi::PgBitmapset) -> bool {
-    (planner_entry(|| crate::plan::pb::join_star::join_eclasses_raise_rs(r.cast(), rl).map(u64::from))) != 0
-}
-pub unsafe fn sift_agg_join_dim_quals_raise(r: *mut sift_abi::PgNode, rl: *mut sift_abi::PgBitmapset) -> bool {
-    (planner_entry(|| crate::plan::pb::join_star::join_dim_quals_raise_rs(r.cast(), rl).map(u64::from))) != 0
 }
 pub unsafe fn sift_agg_join_path_always_read_first(
     r: *mut sift_abi::PgNode,

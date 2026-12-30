@@ -1,4 +1,3 @@
-use crate::guard;
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_CTE_MAT, FD_CTE_NAME, FD_CTE_QUERY, FD_CTE_REC, FD_CTE_REFCOUNT, FD_Q_HAS_GROUP_RTE, FD_SET_COMBINE_ALL,
@@ -12,7 +11,7 @@ use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
 use crate::plan::host::{client, pg};
 use core::ffi::{CStr, c_char, c_void};
-use sift_abi::{PgList, SiftErrBuf, SiftStatus};
+use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::{PgAstRead, PgCteInfo, PgJoinInfo, PgPtr, PgQueryInfo, PgRteInfo, PgVarInfo};
 #[derive(Copy, Clone, Debug, Default)]
@@ -280,22 +279,6 @@ pub fn bms_members(bms: PgPtr) -> Vec<u32> {
         x = set.next(x);
     }
     members
-}
-pub unsafe fn guard_bool<F>(out_b: &mut bool, err: &mut SiftErrBuf, f: F) -> SiftStatus
-where
-    F: FnOnce(&mut PgCteHost) -> Result<bool, SiftError>,
-{
-    unsafe {
-        {
-            let _f = || {
-                let slot = req_mut(out_b, "out_b")?;
-                let mut host = PgCteHost;
-                *slot = f(&mut host)?;
-                Ok(())
-            };
-            guard::run_ffi(err, _f)
-        }
-    }
 }
 #[derive(Debug)]
 pub struct PgCteHost;

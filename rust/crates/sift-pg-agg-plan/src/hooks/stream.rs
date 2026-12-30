@@ -17,7 +17,6 @@ pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells::{
     sift_rec_merge, sift_rec_merge_state, sift_text_bytes_equal, sift_tlht_upsert_batch,
 };
 pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_ext::{agg_osa_takes, sift_agg_osa_eligible};
-pub use sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::{sift_distinct_row_key, sift_dkey_null};
 pub unsafe extern "C" fn sift_vexpr_ctx_new(a0: *mut sift_abi::HostMemCtx) -> *mut SiftVexprCtx {
     unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::shells_vexpr::sift_vexpr_ctx_new(a0).cast() }
 }

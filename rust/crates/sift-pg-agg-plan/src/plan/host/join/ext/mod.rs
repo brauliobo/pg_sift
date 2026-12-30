@@ -21,7 +21,7 @@ use sift_host::SiftError;
 use super::{join_cb, u2p};
 use crate::plan::host::fields::*;
 
-pub use crate::hooks::{sift_agg_has_numeric_paths, sift_distinct_row_key, sift_dkey_null, sift_mem_alloc};
+pub use crate::hooks::{sift_agg_has_numeric_paths, sift_mem_alloc};
 #[cfg(feature = "testing")]
 pub use crate::hooks::{sift_mem_assert_within, sift_store_ops_for_oid, sift_store_ops_require, sift_text_bytes_equal};
 pub use crate::ile::bounds_exists::agg_interval_day_bounds;
@@ -85,8 +85,7 @@ pub use crate::plan::node::misc::{sift_agg_exec_begin, sift_agg_exec_reset};
 pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::pb::exports::card::{
     sift_agg_agg_cost, sift_agg_aggs_row_cost, sift_agg_base_lead_att, sift_agg_cte_root, sift_agg_dim_cost,
-    sift_agg_join_dim_always_read, sift_agg_join_dim_quals_raise, sift_agg_join_eclasses_raise,
-    sift_agg_join_key_share, sift_agg_join_path_always_read_first, sift_agg_join_rel_raises, sift_agg_key_skew,
+    sift_agg_join_dim_always_read, sift_agg_join_key_share, sift_agg_join_path_always_read_first, sift_agg_key_skew,
     sift_agg_lead_heap_att, sift_agg_quals_sel, sift_agg_read_cost, sift_agg_reads_other_score, sift_agg_series_quals,
     sift_agg_series_rte, sift_agg_series_seed,
 };
