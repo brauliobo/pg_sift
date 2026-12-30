@@ -10,6 +10,7 @@ use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::varint::get_varint_upto;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -76,21 +77,6 @@ pub(crate) fn cpoint_pk_tid(par: &SiftCPackParC, code: u64) -> u64 {
     let pmul = u64::from(par.pmul);
     ((par.pbase + code / pmul) << 16) | (code % pmul)
 }
-#[inline]
-fn get_varint64_n(buf: &[u8]) -> Option<(u64, &[u8])> {
-    let (mut v, mut sh) = (0u64, 0u32);
-    for (i, &b) in buf.iter().enumerate() {
-        if sh > 63 {
-            return None;
-        }
-        v |= u64::from(b & 0x7F) << sh;
-        if (b & 0x80) == 0 {
-            return Some((v, &buf[i + 1..]));
-        }
-        sh += 7;
-    }
-    None
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_point_list_read_vec(
     seg: *mut SiftColSegmentC,
@@ -145,7 +131,7 @@ pub(crate) unsafe fn seg_point_list_read_vec(
         let mut cur = &buf[..(hdr[1] as usize)];
         let mut prev = 0u64;
         for i in 0..hdr[0] {
-            let Some((d, rest)) = get_varint64_n(cur) else {
+            let Some((d, used)) = get_varint_upto(cur, u64::BITS) else {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {col} has a list at word {off} that does not hold {} ascending codes.",
                     hdr[0]
@@ -159,7 +145,7 @@ pub(crate) unsafe fn seg_point_list_read_vec(
             }
             prev += d;
             code.push(prev);
-            cur = rest;
+            cur = &cur[used..];
         }
         if !cur.is_empty() {
             return Err(seg_corrupt(format!(

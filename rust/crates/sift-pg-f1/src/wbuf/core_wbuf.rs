@@ -304,7 +304,7 @@ pub(crate) unsafe fn wbuf_refresh_impl(
         Ok(())
     }
 }
-unsafe fn skip_value(def: &SiftColDef, p: *const u8) -> *const u8 {
+unsafe fn skip_value(def: &SiftColDef, p: *const u8, end: *const u8) -> *const u8 {
     unsafe {
         let flag = *p;
         let cur = p.add(1);
@@ -312,13 +312,13 @@ unsafe fn skip_value(def: &SiftColDef, p: *const u8) -> *const u8 {
             return cur;
         }
         if def.kind == SIFT_COLK_GROUP || def.store == SIFT_COLS_INT {
-            return get_varint64_n(cur, cur.add(10)).map_or(cur, |(next, _)| next);
+            return get_varint64_n(cur, end).map_or(cur, |(next, _)| next);
         }
         match def.store {
             SIFT_COLS_F4 => cur.add(size_of::<f32>()),
             SIFT_COLS_F8 => cur.add(size_of::<f64>()),
             SIFT_COLS_STR => {
-                let (next, slen) = get_varint64_n(cur, cur.add(10)).unwrap_or((cur, 0));
+                let (next, slen) = get_varint64_n(cur, end).unwrap_or((cur, 0));
                 next.add(slen as usize)
             }
             _ => cur,
@@ -330,7 +330,7 @@ pub unsafe fn wbuf_payload_key(
     leaf: c_int,
     flags: u16,
     payload: *const c_char,
-    _len: usize,
+    len: usize,
     k: &mut WbufKeyC,
 ) {
     unsafe {
@@ -339,11 +339,12 @@ pub unsafe fn wbuf_payload_key(
             k.unknown = true;
             return;
         }
+        let end = payload.cast::<u8>().add(len);
         let mut p = (payload as *const u8).add(if (flags & SIFT_COLR_XMIN) != 0 { size_of::<u32>() } else { 0 });
         let cols = (*schema).cols;
         for def in sift_pg_base::guard::opt_slice(cols, leaf.max(0) as usize) {
             if def.parent < 0 {
-                p = skip_value(def, p);
+                p = skip_value(def, p, end);
             }
         }
         let flag = *p;
@@ -351,7 +352,7 @@ pub unsafe fn wbuf_payload_key(
             k.unknown = (flag & COLV_OVERFLOW) != 0;
             return;
         }
-        if let Some((_, x)) = get_varint64_n(p.add(1), p.add(11)) {
+        if let Some((_, x)) = get_varint64_n(p.add(1), end) {
             k.has = true;
             k.v = unzigzag(x);
         }

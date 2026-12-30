@@ -70,22 +70,6 @@ fn put_varint<B: RowBuf>(out: &mut B, v: u64) -> Result<(), SiftError> {
     out.push_slice(&enc[..n])
 }
 
-#[inline]
-fn get_varint(buf: &[u8], pos: &mut usize) -> u64 {
-    let mut acc = 0u64;
-    for shift in (0u32..64).step_by(7) {
-        let Some(&byte) = buf.get(*pos) else {
-            break;
-        };
-        *pos += 1;
-        acc |= u64::from(byte & 0x7f) << shift;
-        if byte < 0x80 {
-            break;
-        }
-    }
-    acc
-}
-
 #[derive(Debug)]
 struct MemBlock<B> {
     raw: usize,
@@ -234,14 +218,15 @@ impl<B: RowBuf> RowFileDriver<B> {
         if self.at >= self.blk.len() && !self.load_next_block(host)? {
             return Ok(None);
         }
-        let (xmin, cmin) = if self.versions {
-            let x = get_varint(self.blk.as_slice(), &mut self.at) as u32;
-            let c = get_varint(self.blk.as_slice(), &mut self.at) as u32;
-            (x, c)
-        } else {
-            (0, 0)
-        };
+        let (xmin, cmin) = if self.versions { (self.version()?, self.version()?) } else { (0, 0) };
         Ok(Some((xmin, cmin, self.at)))
+    }
+
+    fn version(&mut self) -> Result<u32, SiftError> {
+        let (x, n) = sift_abi::varint::get_varint_upto(&self.blk.as_slice()[self.at..], u32::BITS)
+            .ok_or_else(|| SiftError::invariant("sift_col build: a row of a build file has no valid version"))?;
+        self.at += n;
+        Ok(x as u32)
     }
 
     pub fn advance(&mut self, consumed: usize) {

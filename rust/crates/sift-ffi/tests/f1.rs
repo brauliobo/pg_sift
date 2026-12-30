@@ -1,8 +1,10 @@
 use core::ptr;
+use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 
 use sift_abi::SiftErrBuf;
+use sift_pg_col::host::types::SiftColSchema;
 use sift_pg_f1::core::ctest_run::sift_rs_ccodes_below;
 use sift_pg_f1::core::mirror::{
     MirrorHeaderC, MirrorRangeC, seg_mirror_sum, sift_rs_mirror_find, sift_rs_mirror_validate,
@@ -23,8 +25,10 @@ use sift_pg_f1::core::wide::{
     sift_col_numimg_valid, sift_col_w128_to_decimal,
 };
 use sift_pg_f1::core::xstamp::{SiftXStampC, SiftXWaitC, sift_xstamp_pack, sift_xstamp_union, sift_xwait_note};
+use sift_pg_f1::pagg::rollup_read::sift_cpagg_leaves;
 use sift_pg_f1::pagg::super_leaf::sift_cpagg_super_leaf;
 use sift_pg_f1::pagg::types::{SiftCAggC, SiftCSuperLeafC, sift_cpagg_cal_cell, sift_cpagg_cal_key_ok};
+use sift_pg_f1::wbuf::get_varint64_n;
 
 #[test]
 fn wide_decimal_w128_and_numimg_roundtrip() {
@@ -250,4 +254,61 @@ fn mirror_and_misc_state_work() {
     assert!(unsafe { sift_rs_f1_key_range_build(cut.as_ptr(), 1, Some(stub_leaf_keys), ptr::null(), &mut kr) });
     assert_eq!(kr.keys.lo.ncomp, 1);
     assert!(!kr.shared);
+}
+
+fn overlong(continued: usize, last: u8) -> Vec<u8> {
+    [vec![0x80; continued], vec![last]].concat()
+}
+
+#[test]
+fn write_buffer_numbers_above_64_bits_are_refused() {
+    let read = |b: &[u8]| {
+        let range = b.as_ptr_range();
+        unsafe { get_varint64_n(range.start, range.end) }.map(|(next, x)| (range.end as usize - next as usize, x))
+    };
+    let largest = [vec![0xFF; 9], vec![1]].concat();
+    for (bytes, expected) in [
+        (vec![0xAC, 0x02, 0x55], Some((1, 300))),
+        (largest, Some((0, u64::MAX))),
+        (overlong(9, 2), None),
+        (overlong(10, 0), None),
+        (vec![0x80], None),
+        (vec![], None),
+    ] {
+        assert_eq!(read(&bytes), expected, "{bytes:x?}");
+    }
+}
+
+#[test]
+fn stored_cubes_with_numbers_that_do_not_fit_are_refused() {
+    let mut col = SiftColDef::default();
+    let schema = SiftColSchema {
+        ncols: 1,
+        ngroups: 0,
+        contain: false,
+        wide: false,
+        kinds: false,
+        connected: false,
+        coded: false,
+        scoped: false,
+        cols: &raw mut col,
+        child_off: ptr::null_mut(),
+        children: ptr::null_mut(),
+        hash: 0,
+    };
+    let accepts = |leaf: &[u8], key: &[u8], sum: &[u8]| {
+        let body = [&[1, 1, 0, 0], key, &[1, 1], sum].concat();
+        let cube = [&[1], leaf, &[body.len() as u8], &body].concat();
+        let mut raised = false;
+        unsafe { sift_cpagg_leaves(&raw const schema, &cube, &[], &raw mut raised) }
+    };
+    for (leaf, key, sum, expected) in [
+        (vec![0], vec![4], vec![6], true),
+        (vec![0], overlong(9, 1), overlong(18, 3), true),
+        (overlong(9, 2), vec![4], vec![6], false),
+        (vec![0], overlong(9, 2), vec![6], false),
+        (vec![0], vec![4], overlong(18, 4), false),
+    ] {
+        assert_eq!(accepts(&leaf, &key, &sum), expected, "{leaf:x?} {key:x?} {sum:x?}");
+    }
 }

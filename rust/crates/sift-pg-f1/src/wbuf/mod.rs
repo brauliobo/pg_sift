@@ -3,7 +3,9 @@ use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_XID;
+use sift_abi::varint::get_varint_upto;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::guard::opt_slice;
 pub mod arena;
 pub mod batches;
 pub mod core_wbuf;
@@ -97,28 +99,11 @@ pub const fn xid_advance(x: u32) -> u32 {
     let next = x.wrapping_add(1);
     if next < 3 { 3 } else { next }
 }
-#[inline]
-pub const fn unzigzag(v: u64) -> i64 {
-    ((v >> 1) ^ 0u64.wrapping_sub(v & 1)) as i64
-}
+pub use sift_abi::varint::unzigzag;
 #[inline]
 pub unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
-    unsafe {
-        let (mut x, mut shift) = (0u64, 0u32);
-        let len = if end > p { end.offset_from(p) as usize } else { 0 };
-        for i in 0..len {
-            let b = *p.add(i);
-            x |= u64::from(b & 0x7F) << shift;
-            if (b & 0x80) == 0 {
-                return Some((p.add(i + 1), x));
-            }
-            shift += 7;
-            if shift >= 64 {
-                return None;
-            }
-        }
-        None
-    }
+    let left = unsafe { opt_slice(p, (end as usize).saturating_sub(p as usize)) };
+    get_varint_upto(left, u64::BITS).map(|(x, n)| (left[n..].as_ptr(), x))
 }
 pub use sift_pg_col::host::types::{SiftCWbufHintC, SiftWbufSetStatsC};
 #[repr(C)]

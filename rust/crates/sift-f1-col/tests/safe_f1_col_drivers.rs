@@ -94,45 +94,46 @@ fn spool_driver_plan_and_chunk_lifecycle() {
     assert_eq!(nchunks, 3);
 }
 
+struct MockRf {
+    file: Vec<u8>,
+    pos: usize,
+}
+impl RowFileHost for MockRf {
+    type Buf = Vec<u8>;
+    fn alg(&self) -> i32 {
+        0
+    }
+    fn compress(&mut self, _: i32, _: &[u8], _: &mut Vec<u8>) -> Result<usize, SiftError> {
+        Ok(0)
+    }
+    fn decompress(&mut self, _: i32, _: &[u8], _: &mut [u8]) -> Result<bool, SiftError> {
+        Ok(false)
+    }
+    fn file_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
+        self.file.extend_from_slice(data);
+        Ok(())
+    }
+    fn file_rewind(&mut self) -> Result<(), SiftError> {
+        self.pos = 0;
+        Ok(())
+    }
+    fn file_read_hdr(&mut self, hdr: &mut [u8; 8]) -> Result<bool, SiftError> {
+        if self.pos >= self.file.len() {
+            return Ok(false);
+        }
+        hdr.copy_from_slice(&self.file[self.pos..self.pos + 8]);
+        self.pos += 8;
+        Ok(true)
+    }
+    fn file_read_exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
+        dst.copy_from_slice(&self.file[self.pos..self.pos + dst.len()]);
+        self.pos += dst.len();
+        Ok(())
+    }
+}
+
 #[test]
 fn rowfile_driver_mem_and_file_roundtrip() {
-    struct MockRf {
-        file: Vec<u8>,
-        pos: usize,
-    }
-    impl RowFileHost for MockRf {
-        type Buf = Vec<u8>;
-        fn alg(&self) -> i32 {
-            0
-        }
-        fn compress(&mut self, _: i32, _: &[u8], _: &mut Vec<u8>) -> Result<usize, SiftError> {
-            Ok(0)
-        }
-        fn decompress(&mut self, _: i32, _: &[u8], _: &mut [u8]) -> Result<bool, SiftError> {
-            Ok(false)
-        }
-        fn file_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-            self.file.extend_from_slice(data);
-            Ok(())
-        }
-        fn file_rewind(&mut self) -> Result<(), SiftError> {
-            self.pos = 0;
-            Ok(())
-        }
-        fn file_read_hdr(&mut self, hdr: &mut [u8; 8]) -> Result<bool, SiftError> {
-            if self.pos >= self.file.len() {
-                return Ok(false);
-            }
-            hdr.copy_from_slice(&self.file[self.pos..self.pos + 8]);
-            self.pos += 8;
-            Ok(true)
-        }
-        fn file_read_exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
-            dst.copy_from_slice(&self.file[self.pos..self.pos + dst.len()]);
-            self.pos += dst.len();
-            Ok(())
-        }
-    }
     for use_mem in [true, false] {
         let mut h = MockRf { file: Vec::new(), pos: 0 };
         let mut rf = RowFileDriver::new(16, use_mem, !use_mem, true, Vec::new());
@@ -148,5 +149,17 @@ fn rowfile_driver_mem_and_file_roundtrip() {
             got.push((x, c, b));
         }
         assert_eq!(got, vec![(100, 0, 0), (101, 1, 1), (102, 2, 2), (103, 3, 3), (104, 4, 4)]);
+    }
+}
+
+#[test]
+fn rowfile_with_a_damaged_row_version_is_refused() {
+    for version in [&[0x80u8, 0x80][..], &[0x80, 0x80, 0x80, 0x80, 0x10]] {
+        let mut h = MockRf { file: Vec::new(), pos: 0 };
+        let mut rf = RowFileDriver::new(16, true, false, false, Vec::new());
+        rf.put_row(&mut h, version, 0, 0).unwrap();
+        rf.seal(&mut h).unwrap();
+        rf.versions = true;
+        assert!(rf.next_row_prep(&mut h).is_err(), "{version:x?}");
     }
 }

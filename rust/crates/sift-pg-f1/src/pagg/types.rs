@@ -13,7 +13,7 @@ use core::mem::size_of;
 use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
-use sift_abi::varint::put_varint;
+use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, zigzag};
 use sift_f1_store::pagg_records::{DSETS_SPAN, PAGG_DATE_DAYS, PAGG_EPOCH_DAYS, PAGG_TS_DAYS, PAGG_USECS_DAY};
 pub(crate) use sift_f1_store::pagg_records::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAL_YEAR, SIFT_CDSETS_LEAVES,
@@ -104,8 +104,7 @@ pub struct SiftCPaggCensusC {
 }
 #[inline]
 pub(crate) fn put_zz(out: &mut Vec<u8>, v: i64) {
-    let u = ((v as u64) << 1) ^ ((v >> 63) as u64);
-    put_varint(out, u);
+    put_varint(out, zigzag(v));
 }
 #[inline]
 pub(crate) fn put_zz128(out: &mut Vec<u8>, v: i128) {
@@ -144,17 +143,26 @@ impl<'a> Rd<'a> {
         }
     }
     #[inline]
-    fn get_varint(&mut self, max_sh: u32) -> u128 {
+    pub(crate) fn get_u(&mut self) -> u64 {
+        let Some((u, n)) = get_varint_upto(self.data.get(self.pos..).unwrap_or_default(), u64::BITS) else {
+            self.bad = true;
+            return 0;
+        };
+        self.pos += n;
+        u
+    }
+    #[inline]
+    pub(crate) fn get_zz(&mut self) -> i64 {
+        unzigzag(self.get_u())
+    }
+    #[inline]
+    fn get_u128(&mut self) -> u128 {
         let mut u = 0u128;
-        for sh in (0..max_sh).step_by(7) {
-            if self.pos >= self.data.len() {
-                self.bad = true;
-                return 0;
-            }
-            let b = self.data[self.pos];
-            self.pos += 1;
-            u |= u128::from(b & 0x7F) << sh;
-            if (b & 0x80) == 0 {
+        for shift in (0..u128::BITS).step_by(7) {
+            let Some(b) = self.get_byte() else { return 0 };
+            u |= u128::from(b & 0x7F) << shift;
+            if b & 0x80 == 0 {
+                self.bad |= shift == 126 && b > 3;
                 return u;
             }
         }
@@ -162,17 +170,8 @@ impl<'a> Rd<'a> {
         0
     }
     #[inline]
-    pub(crate) fn get_u(&mut self) -> u64 {
-        self.get_varint(70) as u64
-    }
-    #[inline]
-    pub(crate) fn get_zz(&mut self) -> i64 {
-        let u = self.get_u();
-        ((u >> 1) as i64) ^ -((u & 1) as i64)
-    }
-    #[inline]
     pub(crate) fn get_zz128(&mut self) -> i128 {
-        let u = self.get_varint(133);
+        let u = self.get_u128();
         ((u >> 1) as i128) ^ -((u & 1) as i128)
     }
     pub(crate) unsafe fn read_nn_array(

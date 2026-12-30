@@ -24,6 +24,7 @@ use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
+use sift_abi::varint::get_varint_upto;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -42,20 +43,6 @@ fn corrupt_cube(seg: *mut SiftColSegmentC, u: u32) -> SiftError {
         (s, sr.entry.seg_gen)
     };
     SiftError::corrupt_index(format!("sift index \"{name}\" segment {seg_gen}: the cube of unit {u} does not decode"))
-}
-fn decode_varint_upto(buf: &[u8], max_bits: u32) -> Option<(u64, usize)> {
-    let (mut v, mut sh) = (0u64, 0u32);
-    for (i, &b) in buf.iter().enumerate() {
-        if sh >= max_bits {
-            return None;
-        }
-        v |= u64::from(b & 0x7f) << sh;
-        if (b & 0x80) == 0 {
-            return Some((v, i + 1));
-        }
-        sh += 7;
-    }
-    None
 }
 unsafe fn unit_preagg_ok(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
     unsafe {
@@ -79,7 +66,7 @@ unsafe fn x_cube(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int, *co
             return Ok(None);
         }
         let slice = opt_slice(b, n as usize);
-        let Some((v, used)) = decode_varint_upto(slice, 35) else {
+        let Some((v, used)) = get_varint_upto(slice, u32::BITS) else {
             return Err(corrupt_cube(seg, u));
         };
         if v >= (*sr.schema).ncols as u64 {
