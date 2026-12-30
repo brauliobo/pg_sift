@@ -7,7 +7,7 @@
 #   scripts/ci/build.sh --check NAME         the result of a check the testing build ran (isa-baseline, tools-build), from the staged root SIFT_ROOT: the plan's jobs of that name
 #   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the SQLite and tools host), scalar (embed without vector code) or tsan (testing under ThreadSanitizer, needs rust-src)
 #                                            The host-pg flavors are built for the PostgreSQL 18 declarations, FLAVOR-pgN for those of major N
-#   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...] and rust_arm=[...]
+#   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...], rust_other=[...] and rust_arm=[...]
 #   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
 #
 # The flavors are built one after the other, each with SIFT_MAKE_JOBS workers (default four), in one copy of the tree at OUT/src (SIFT_SRC_DIR: a path that does not change from one run
@@ -57,6 +57,8 @@ rust_flavor() { # FLAVOR[-pgN]
 				"RUSTC_SANCOV=-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=3 -Cllvm-args=-sanitizer-coverage-trace-pc -Cllvm-args=-sanitizer-coverage-trace-compares"
 			)
 			;;
+		# LTO within a crate changes no check of the flavor
+		hardened) vars="$(flavor_env hardened) CARGO_PROFILE_SIFT_HARDEN_LTO=off" ;;
 		tsan) vars="SIFT_TESTING=1 SIFT_RUST_HOST_FEATURE=host-pg SIFT_RUST_TSAN=1" ;;
 		*) vars=$(flavor_env "${1%-pg[0-9]*}") || return ;;
 	esac
@@ -76,27 +78,27 @@ rust_flavor() { # FLAVOR[-pgN]
 	EOF
 }
 
-# rust_matrix: BUILDS, BUILDS17, BUILDS19 and ARM_BUILDS are the build legs of the run (x86 with PostgreSQL 18, 17 and 19, arm64); CASSERT, SANITIZERS, HARDENED, SQLITE and REPLICATION the jobs beside them
+# rust_matrix: rust, the archives the jobs of PostgreSQL 18 on x86 link, rust_other, those only other jobs wait for, and rust_arm. BUILDS, BUILDS17, BUILDS19 and ARM_BUILDS are the build legs of the run (x86 with PostgreSQL 18, 17 and 19, arm64); CASSERT, SANITIZERS, HARDENED, SQLITE and REPLICATION the jobs beside them
 rust_matrix() {
-	local x86=() arm=() major legs all=${BUILDS:-}${BUILDS17:-}${BUILDS19:-}
+	local x86=() other=() arm=() major legs all=${BUILDS:-}${BUILDS17:-}${BUILDS19:-}
 	[[ ${BUILDS//'[]'/} == '' && ${BUILDS19:-} != *'"prev-pg"'* && ${CASSERT:-[]} == '[]' && ${SANITIZERS:-} != true ]] || x86+=(testing)
-	[[ ${SANITIZERS:-} != true ]] || x86+=(tsan)
+	[[ ${SANITIZERS:-} != true ]] || other+=(tsan)
 	[[ ${BUILDS//'[]'/} == '' ]] || x86+=(scaling)
 	[[ ${BUILDS:-} != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=(release)
 	[[ ${BUILDS:-} != *'"sb8"'* ]] || x86+=(sb8)
-	[[ ${HARDENED:-} != true ]] || x86+=(hardened)
+	[[ ${HARDENED:-} != true ]] || other+=(hardened)
 	[[ ${all//'[]'/} == '' && ${SQLITE:-} != true && ${MARIADB:-} != true ]] || x86+=(embed)
-	[[ ${SQLITE:-} != true ]] || x86+=(scalar)
+	[[ ${SQLITE:-} != true ]] || other+=(scalar)
 	for major in 17 19; do
 		legs=BUILDS$major legs=${!legs:-}
-		[[ ${legs//'[]'/} == '' ]] || x86+=("testing-pg$major")
-		[[ $legs != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=("release-pg$major")
-		[[ $legs != *'"sb8"'* ]] || x86+=("sb8-pg$major")
+		[[ ${legs//'[]'/} == '' ]] || other+=("testing-pg$major")
+		[[ $legs != *'"release"'* && ${REPLICATION:-} != true ]] || other+=("release-pg$major")
+		[[ $legs != *'"sb8"'* ]] || other+=("sb8-pg$major")
 	done
-	[[ ${BUILDS17:-[]} != '[]' || ${BUILDS:-} != *'"prev-pg"'* ]] || x86+=(testing-pg17)
+	[[ ${BUILDS17:-[]} != '[]' || ${BUILDS:-} != *'"prev-pg"'* ]] || other+=(testing-pg17)
 	[[ ${ARM_BUILDS:-[]} == '[]' ]] || arm+=(testing)
 	[[ ${ARM_BUILDS:-} != *'"release"'* ]] || arm+=(release)
-	printf 'rust=%s\nrust_arm=%s\n' "$(json ${x86[@]+"${x86[@]}"})" "$(json ${arm[@]+"${arm[@]}"})"
+	printf 'rust=%s\nrust_other=%s\nrust_arm=%s\n' "$(json ${x86[@]+"${x86[@]}"})" "$(json ${other[@]+"${other[@]}"})" "$(json ${arm[@]+"${arm[@]}"})"
 }
 
 json() { # WORD...: a JSON array of the words
@@ -181,12 +183,12 @@ if [[ ${1:-} == --selftest ]]; then
 	flavor_env nonsense 2>/dev/null && { echo "selftest: an unknown flavor was accepted"; exit 1; }
 	{ echo "cc -c a.c"; echo "test/fuzz/fz.c:102:5: error: call to undeclared function 'sift_count'"; seq 1 200 | sed 's/^/noise /'; } >"$d/log"
 	[[ $(build_failure selftest "$d/log" | grep -c "call to undeclared function") == 1 ]] || { echo "selftest: the failure report lacks the compiler error that precedes 200 lines of noise"; exit 1; }
-	[[ $(BUILDS='[][]' CASSERT='[]' SANITIZERS=false HARDENED=false SQLITE=false REPLICATION=false ARM_BUILDS='[]' rust_matrix) == $'rust=[]\nrust_arm=[]' ]] ||
+	[[ $(BUILDS='[][]' CASSERT='[]' SANITIZERS=false HARDENED=false SQLITE=false REPLICATION=false ARM_BUILDS='[]' rust_matrix) == $'rust=[]\nrust_other=[]\nrust_arm=[]' ]] ||
 		{ echo "selftest: a run that links no Rust library builds one"; exit 1; }
 	[[ $(BUILDS='[{"name":"testing"},{"name":"release"},{"name":"sb8"}]' HARDENED=true SQLITE=true ARM_BUILDS='[{"name":"testing"}]' rust_matrix) == \
-		$'rust=["testing","scaling","release","sb8","hardened","embed","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
+		$'rust=["testing","scaling","release","sb8","embed"]\nrust_other=["hardened","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
 	[[ $(BUILDS='[{"name":"testing"},{"name":"prev-pg","pg":17}]' BUILDS17='[]' BUILDS19='[{"name":"testing"},{"name":"sb8"}]' REPLICATION=true rust_matrix) == \
-		$'rust=["testing","scaling","release","embed","release-pg17","testing-pg19","release-pg19","sb8-pg19","testing-pg17"]\nrust_arm=[]' ]] ||
+		$'rust=["testing","scaling","release","embed"]\nrust_other=["release-pg17","testing-pg19","release-pg19","sb8-pg19","testing-pg17"]\nrust_arm=[]' ]] ||
 		{ echo "selftest: the Rust flavors of the other majors are wrong"; exit 1; }
 	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
 	if command -v ccache >/dev/null; then

@@ -80,9 +80,10 @@ jobs:
         with:
           artifacts: ${{ matrix.rust }}
 
-      # vm.mmap_rnd_bits: the runner's address randomization is too wide for TSan's shadow memory
+      # vm.mmap_rnd_bits: the runner's address randomization is too wide for TSan's shadow memory. Without CCACHE_DIR the harness keeps its cache in memory, and none is saved
       - name: Unit tests under ${{ matrix.label }}
         run: |
+          export CCACHE_DIR="$HOME/.cache/ccache"
           [[ "${{ matrix.kind }}" != tsan ]] || sudo sysctl -w vm.mmap_rnd_bits=28
           make -C test/unit -j"$(nproc)" OUT="$RUNNER_TEMP/unit" ${{ matrix.target }}
           ccache -c >/dev/null || true

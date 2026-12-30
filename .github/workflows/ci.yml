@@ -117,6 +117,7 @@ jobs:
       sanitizers: ${{ steps.scope.outputs.sanitizers }}
       f1: ${{ steps.scope.outputs.f1 }}
       rust: ${{ steps.rust.outputs.rust }}
+      rust_other: ${{ steps.rust.outputs.rust_other }}
       rust_arm: ${{ steps.rust.outputs.rust_arm }}
     steps:
       # a pull request is checked out as the merge of its head into the base: its first parent is the base the diff is taken from, so two commits are all it needs. A push compares with the
@@ -277,6 +278,16 @@ jobs:
       arm: false
       flavors: ${{ needs.changes.outputs.rust }}
 
+  # the archives that no job of PostgreSQL 18 on x86 waits for
+  rust-other:
+    name: Rust
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.rust_other != '[]' }}
+    uses: ./.github/workflows/ci-rust.yml
+    with:
+      arm: false
+      flavors: ${{ needs.changes.outputs.rust_other }}
+
   rust-arm:
     name: Rust arm64
     needs: changes
@@ -342,7 +353,7 @@ jobs:
   # Secondary PostgreSQL majors and architectures start as soon as their own Rust archive is ready (no waiting on pg18-build); pg18-upgrade and pg19 test shards still wait on pg17-build/pg18-build when needed.
   pg17-build:
     name: Build pg17-x86_64
-    needs: [changes, rust]
+    needs: [changes, rust, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg17_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -378,7 +389,7 @@ jobs:
 
   pg19-build:
     name: Build pg19-x86_64
-    needs: [changes, rust]
+    needs: [changes, rust, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg19_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -589,7 +600,7 @@ jobs:
   # It has a job of its own so that no test shard waits for its build, and starts after `pg18-build`
   hardened:
     name: Hardened build (PostgreSQL 18)
-    needs: [changes, rust]
+    needs: [changes, rust, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.hardened == 'true' && github.event_name != 'pull_request' && inputs.only == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -659,7 +670,7 @@ jobs:
   # the sanitizer jobs (ci-san.yml): the unit tests under ASan+UBSan and ThreadSanitizer, and on a push or a dispatch the ASan+UBSan leak set, fuzz harnesses and differential fuzzers
   sanitizers:
     name: Sanitizers
-    needs: [changes, rust]
+    needs: [changes, rust, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
     uses: ./.github/workflows/ci-san.yml
     with:
@@ -670,7 +681,7 @@ jobs:
   # one container per node (primary, standby, subscriber): separate filesystems and installs of the extension
   replication:
     name: Replication in containers (PostgreSQL ${{ matrix.pg }})
-    needs: [changes, rust]
+    needs: [changes, rust, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.replication == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -710,7 +721,7 @@ jobs:
   # the SQLite extension (sqlite/): independent of PostgreSQL, built against the system SQLite development package
   sqlite:
     name: SQLite extension
-    needs: [changes, rust]
+    needs: [changes, rust, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sqlite == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -834,7 +845,7 @@ jobs:
           cache="$HOME/.cache/ccache"
           mkdir -p "$cache" "$HOME/.cache/sift-rust"
           docker run --rm -v "$PWD:/src:ro" -v "$cache:/ccache" -e CCACHE_DIR=/ccache \
-            -v "$HOME/.cache/sift-rust:/sift-rust" -e SIFT_RUST_CACHE_DIR=/sift-rust -e CARGO_INCREMENTAL=0 \
+            -v "$HOME/.cache/sift-rust:/sift-rust" -e SIFT_RUST_CACHE_DIR=/sift-rust -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_SIFT_BENCH_LTO=off \
             -e CCACHE_COMPRESS=1 -e CCACHE_COMPRESSLEVEL=6 -e CCACHE_COMPILERCHECK=content -e CCACHE_MAXSIZE=500M \
             -e "CACHE_OWNER=$(id -u):$(id -g)" \
             postgres:18-alpine sh /src/scripts/build/musl.sh
@@ -863,7 +874,7 @@ jobs:
   # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries
   # that the compat shards restore. A pull request's token cannot delete caches
   caches:
-    needs: [lint, rust, rust-arm, pg18-build, pg-includes, pg17-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
+    needs: [lint, rust, rust-other, rust-arm, pg18-build, pg-includes, pg17-build, pg19-build, pg-arm-build, cassert-build, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
     if: ${{ always() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -878,7 +889,7 @@ jobs:
   # the one name for a branch ruleset to require: the shard names of the jobs above change with the diff and the event, this one does not.
   # A job that did not run (skipped) passes; a failed or cancelled one fails the gate, and so do the sanitizer jobs when the diff asks for them and they did not pass
   gate:
-    needs: [changes, lint, rust, rust-arm, pg18-build, pg18, pg-includes, static-analysis, pg17-build, pg17, pg18-upgrade, pg19-build, pg19, pg19-upgrade, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
+    needs: [changes, lint, rust, rust-other, rust-arm, pg18-build, pg18, pg-includes, static-analysis, pg17-build, pg17, pg18-upgrade, pg19-build, pg19, pg19-upgrade, pg-arm-build, pg-arm, cassert-build, cassert, hardened, sanitizers, replication, sqlite, mariadb, musl, macos]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
