@@ -22,24 +22,32 @@ INSERT INTO l2_docs VALUES (2, 't1 t2 t3 t4 t5 t6 t7 t8 t9', 'k2');
 RESET sift.test_limits;
 TRUNCATE l2_docs;
 
--- 1b. Large doc analyze O(N log N) scaling: 4N / N <= 5.0
-CREATE FUNCTION l2_analyze_ms(nterms int) RETURNS double precision LANGUAGE plpgsql AS $$
+-- 1b. Large doc analyze O(N log N) scaling: 4N / N <= 5x counted buffers, no temp spill
+CREATE FUNCTION l2_analyze_work(nterms int, OUT tok_n bigint, OUT blks bigint, OUT temp_blks bigint)
+RETURNS record LANGUAGE plpgsql AS $$
 DECLARE
 	doc text;
-	t0 timestamptz;
-	n int;
+	j jsonb;
 BEGIN
 	SELECT string_agg('w' || (nterms - g), ' ') INTO doc FROM generate_series(1, nterms) g;
-	t0 := clock_timestamp();
-	SELECT count(*) INTO n FROM sift.tokenize(doc, 'l2_docs_body');
-	PERFORM 1 WHERE n = nterms;
+	SELECT count(*) INTO tok_n FROM sift.tokenize(doc, 'l2_docs_body');
 	DELETE FROM l2_docs WHERE id = 999999;
-	INSERT INTO l2_docs VALUES (999999, doc, 'k');
-	RETURN EXTRACT(EPOCH FROM (clock_timestamp() - t0)) * 1000.0;
+	EXECUTE format(
+		'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) '
+		'INSERT INTO l2_docs VALUES (999999, %L, ''k'')',
+		doc) INTO j;
+	blks := coalesce((j->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
+		  + coalesce((j->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
+	temp_blks := coalesce((j->0->'Plan'->>'Temp Read Blocks')::bigint, 0)
+			   + coalesce((j->0->'Plan'->>'Temp Written Blocks')::bigint, 0);
 END $$;
 
-SELECT (t4 / GREATEST(t1, 1.0)) <= 5.0 AS bm25_large_doc_linear
-FROM (SELECT l2_analyze_ms(1000) AS t1, l2_analyze_ms(4000) AS t4) s;
+SELECT a1.tok_n = 1000
+	AND a4.tok_n = 4000
+	AND a1.temp_blks = 0
+	AND a4.temp_blks = 0
+	AND a4.blks <= GREATEST(a1.blks, 1) * 5 AS bm25_large_doc_linear
+FROM l2_analyze_work(1000) a1, l2_analyze_work(4000) a4;
 SELECT count(*) FROM l2_docs WHERE body @@> 'w100';
 TRUNCATE l2_docs;
 
@@ -48,34 +56,39 @@ INSERT INTO l2_docs SELECT g, 'common', 'tag_' || g FROM generate_series(1, 1500
 SELECT sift.promote('l2_docs_body') >= 0 AS p1, sift.promote('l2_docs_tag') >= 0 AS p2;
 VACUUM ANALYZE l2_docs;
 
-CREATE FUNCTION l2_facets_ms(nlim int) RETURNS double precision LANGUAGE plpgsql AS $$
+CREATE FUNCTION l2_facets_work(nlim int, OUT blks bigint, OUT terms bigint, OUT dict_blocks bigint, OUT dict_chunks bigint, OUT emitted bigint)
+RETURNS record LANGUAGE plpgsql AS $$
 DECLARE
-	t0 timestamptz;
-	best double precision := 1e9;
-	cur double precision;
-	c bigint;
-	k int;
+	j jsonb;
 BEGIN
 	SET LOCAL work_mem = '64kB';
-	SELECT count(*) INTO c FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', nlim);
-	FOR k IN 1..5 LOOP
-		t0 := clock_timestamp();
-		SELECT count(*) INTO c FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', nlim);
-		cur := EXTRACT(EPOCH FROM (clock_timestamp() - t0)) * 1000.0;
-		IF cur < best THEN
-			best := cur;
-		END IF;
-	END LOOP;
-	RETURN best;
+	PERFORM sift._test_read_stats(true);
+	EXECUTE format(
+		'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON) '
+		'SELECT count(*) FROM sift.facets(''l2_docs_body'', ''l2_docs_tag'', ''common'', %s)',
+		coalesce(nlim::text, 'NULL')) INTO j;
+	blks := coalesce((j->0->'Plan'->>'Shared Hit Blocks')::bigint, 0)
+		  + coalesce((j->0->'Plan'->>'Shared Read Blocks')::bigint, 0);
+	SELECT coalesce(max(value) FILTER (WHERE key = 'facet_terms'), 0),
+		   coalesce(max(value) FILTER (WHERE key = 'dict_scan_blocks'), 0),
+		   coalesce(max(value) FILTER (WHERE key = 'facet_dict_chunks'), 0),
+		   coalesce(max(value) FILTER (WHERE key = 'facet_emitted'), 0)
+	INTO terms, dict_blocks, dict_chunks, emitted
+	FROM sift._test_read_stats();
 END $$;
 
-CREATE TEMP TABLE f_n AS SELECT l2_facets_ms(NULL) AS t1;
+CREATE TEMP TABLE f_n AS SELECT * FROM l2_facets_work(NULL);
 INSERT INTO l2_docs SELECT 1500 + g, 'common', 'tag_' || (1500 + g) FROM generate_series(1, 4500) g;
 SELECT sift.promote('l2_docs_body') >= 0 AS p3, sift.promote('l2_docs_tag') >= 0 AS p4;
 VACUUM ANALYZE l2_docs;
 
-SELECT (t4 / GREATEST(t1, 2.0)) <= 5.5 AS facets_chunk_dict_bounded
-FROM f_n, (SELECT l2_facets_ms(NULL) AS t4) f4;
+SELECT f1.emitted = 1500
+	AND f4.emitted = 6000
+	AND f4.blks <= GREATEST(f1.blks, 1) * 5
+	AND f4.terms <= GREATEST(f1.terms, 1) * 5
+	AND f4.dict_blocks <= GREATEST(f1.dict_blocks, 1) * 5
+	AND f4.dict_chunks <= 1 AS facets_chunk_dict_bounded
+FROM f_n f1, l2_facets_work(NULL) f4;
 
 SET work_mem = '64kB';
 SELECT count(*) = 6000 AS facets_exact_count,
@@ -84,6 +97,6 @@ FROM sift.facets('l2_docs_body', 'l2_docs_tag', 'common', NULL);
 RESET work_mem;
 
 DROP TABLE f_n;
-DROP FUNCTION l2_facets_ms(int), l2_analyze_ms(int);
+DROP FUNCTION l2_facets_work(int), l2_analyze_work(int);
 DROP TABLE l2_docs;
 DROP EXTENSION pg_sift_test, pg_sift;
