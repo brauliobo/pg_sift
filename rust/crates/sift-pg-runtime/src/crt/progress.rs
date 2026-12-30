@@ -224,11 +224,7 @@ pub(crate) struct ProgressLocal {
 }
 impl ProgressLocal {
     fn new() -> Self {
-        let frames_vec: Vec<Frame> = (0..PROGRESS_DEPTH).map(|_| Frame::default()).collect();
-        let frames: Box<[Frame; PROGRESS_DEPTH]> = frames_vec
-            .into_boxed_slice()
-            .try_into()
-            .unwrap_or_else(|_| unreachable!());
+        let frames: Box<[Frame; PROGRESS_DEPTH]> = sift_pg_base::guard::boxed_array(Frame::default);
         Self {
             shared: core::ptr::null_mut(),
             frames,

@@ -446,19 +446,24 @@ pub fn list_len(l: *const sift_abi::PgList) -> i32 {
 }
 #[inline]
 pub fn list_nth_ptr(l: *const sift_abi::PgList, i: i32) -> *mut u8 {
-    unsafe { pg::pg_list_nth_ptr(l.cast(), i as usize).expect("valid list index") }
+    usize::try_from(i)
+        .ok()
+        .and_then(|idx| unsafe { pg::pg_list_nth_ptr(l.cast(), idx) })
+        .unwrap_or(core::ptr::null_mut())
 }
 #[inline]
 pub fn list_nth_i32(l: *const sift_abi::PgList, i: i32) -> i32 {
-    unsafe { pg::pg_cell_int(list_cell(l, i)) }
+    usize::try_from(i)
+        .ok()
+        .and_then(|idx| unsafe { pg::pg_list_nth_cell(l.cast(), idx) })
+        .map_or(0, |c| unsafe { pg::pg_cell_int(c) })
 }
 #[inline]
 pub(crate) fn list_nth_oid(l: *const sift_abi::PgList, i: i32) -> u32 {
-    unsafe { pg::pg_cell_oid(list_cell(l, i)) }
-}
-#[inline]
-fn list_cell(l: *const sift_abi::PgList, i: i32) -> *mut pg::ListCell {
-    unsafe { pg::pg_list_nth_cell(l.cast(), i as usize).expect("valid list index") }
+    usize::try_from(i)
+        .ok()
+        .and_then(|idx| unsafe { pg::pg_list_nth_cell(l.cast(), idx) })
+        .map_or(0, |c| unsafe { pg::pg_cell_oid(c) })
 }
 #[inline]
 pub fn node_tag(n: *const sift_abi::PgNode) -> u64 {

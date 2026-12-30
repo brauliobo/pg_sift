@@ -243,19 +243,24 @@ pub unsafe fn pg_list_len(list: *const PgList) -> c_int {
 }
 #[inline]
 pub unsafe fn pg_list_nth(list: *const PgList, index: c_int) -> *mut c_void {
-    unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), index as usize).expect("valid list index") }
-}
-#[inline]
-unsafe fn list_cell(list: *const sift_abi::PgList, index: c_int) -> *mut sift_pg_sys::ListCell {
-    unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), index as usize).expect("valid list index") }
+    usize::try_from(index)
+        .ok()
+        .and_then(|idx| unsafe { sift_pg_sys::pg_list_nth_ptr(list.cast(), idx) })
+        .unwrap_or(core::ptr::null_mut())
 }
 #[inline]
 pub unsafe fn pg_list_nth_int(list: *const PgList, index: c_int) -> c_int {
-    unsafe { sift_pg_sys::pg_cell_int(list_cell(list.cast(), index)) }
+    usize::try_from(index)
+        .ok()
+        .and_then(|idx| unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), idx) })
+        .map_or(0, |c| unsafe { sift_pg_sys::pg_cell_int(c) })
 }
 #[inline]
 pub unsafe fn pg_list_nth_oid(list: *const PgList, index: c_int) -> u32 {
-    unsafe { sift_pg_sys::pg_cell_oid(list_cell(list.cast(), index)) }
+    usize::try_from(index)
+        .ok()
+        .and_then(|idx| unsafe { sift_pg_sys::pg_list_nth_cell(list.cast(), idx) })
+        .map_or(0, |c| unsafe { sift_pg_sys::pg_cell_oid(c) })
 }
 pub unsafe fn pg_placeholder_datum(
     typid: u32,

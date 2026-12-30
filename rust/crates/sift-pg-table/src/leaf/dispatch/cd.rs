@@ -113,15 +113,12 @@ pub unsafe fn cd_build_col_remap(
 ) -> *mut u8 {
     unsafe {
         let host = &*(*store).host;
-        host.build_col_remap
-            .expect("table host supplies column remapping")(
-            store.cast(),
-            rel.cast(),
-            part.cast(),
-            mcxt.cast(),
-        )
-        .cast_mut()
-        .cast()
+        let Some(build_col_remap) = host.build_col_remap else {
+            return core::ptr::null_mut();
+        };
+        build_col_remap(store.cast(), rel.cast(), part.cast(), mcxt.cast())
+            .cast_mut()
+            .cast()
     }
 }
 

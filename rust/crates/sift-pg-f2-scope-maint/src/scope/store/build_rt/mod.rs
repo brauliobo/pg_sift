@@ -227,8 +227,9 @@ pub(super) fn detect_dual_excl_leaf(
     unsafe {
         let mut cands = Vec::<CDualExclCand>::with_capacity(store.ncols.max(1) as usize);
         let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
-        let direct_fn = shapes.direct.unwrap();
-        let shape_fn = shapes.shape.unwrap();
+        let (Some(direct_fn), Some(shape_fn)) = (shapes.direct, shapes.shape) else {
+            return -1;
+        };
         for (idx, d) in schema
             .cols()
             .iter()
@@ -276,8 +277,9 @@ pub(super) fn pick_rings(
         let mut cand = Vec::<SiftScopeRingCandC>::with_capacity(store.ncols.max(1) as usize);
         let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
         let cols = schema.cols();
-        let direct_fn = shapes.direct.unwrap();
-        let shape_fn = shapes.shape.unwrap();
+        let (Some(direct_fn), Some(shape_fn)) = (shapes.direct, shapes.shape) else {
+            return;
+        };
         for (idx, d) in cols.iter().take(store.ncols.max(0) as usize).enumerate() {
             let i = idx as i32;
             let kind = sift_f2s_ring_kind(core::ptr::from_ref(d).cast());

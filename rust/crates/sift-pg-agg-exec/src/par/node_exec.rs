@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                             c_try(|| sift_agg_par_begin_unit(h, rd, ops, sck, k as u32))?;
                         }
                         sift_agg_rows_source(rows.cast(), k as u32);
-                        let morsel_fn = (*ops).morsel.unwrap_or_else(|| unreachable!());
+                        let morsel_fn = sift_pg_base::guard::require_cb((*ops).morsel, "morsel")?;
                         let sck = sc[k];
                         c_try(|| morsel_fn(sck, ptr::null_mut(), rf, u.first, u.n))?;
                     }
@@ -321,9 +321,10 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 sift_agg_rows_set_shared_bound(rows.cast(), ptr::null_mut());
                 for (k, &sck) in sc.iter().enumerate() {
                     if !sck.is_null() {
-                        let end_fn = (*sift_agg_src_par((*pn).sources.add(k)))
-                            .end
-                            .unwrap_or_else(|| unreachable!());
+                        let end_fn = sift_pg_base::guard::require_cb(
+                            (*sift_agg_src_par((*pn).sources.add(k))).end,
+                            "end",
+                        )?;
                         c_try(|| end_fn(sck))?;
                     }
                 }

@@ -112,10 +112,9 @@ pub(super) fn ks_comment_cstr(col: *const c_char, tbl: *const c_char) -> std::ff
     unsafe {
         let cs = sift_pg_base::cstr::cstr_lossy(col);
         let ts = sift_pg_base::cstr::cstr_lossy(tbl);
-        std::ffi::CString::new(std::format!(
-        "Scope key store of column \"{cs}\" of table \"{ts}\", managed by sift: the distinct keys that the scope indexes that join by it name by a code. It holds keys only, no row ids or row data. Do not modify, truncate, rewrite or drop it: it goes with the last index that uses it, or with the table."
-    ))
-    .unwrap()
+        sift_pg_base::cstr::cstring_lossy(std::format!(
+            "Scope key store of column \"{cs}\" of table \"{ts}\", managed by sift: the distinct keys that the scope indexes that join by it name by a code. It holds keys only, no row ids or row data. Do not modify, truncate, rewrite or drop it: it goes with the last index that uses it, or with the table."
+        ))
     }
 }
 pub unsafe fn sift_ks_drop_unused_for_heap_try(

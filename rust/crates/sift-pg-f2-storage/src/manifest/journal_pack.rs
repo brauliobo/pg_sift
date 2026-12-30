@@ -58,7 +58,7 @@ pub(crate) fn sift_rs_journal_read_header(
     let mut page = [0u8; sift_abi::SIFT_RS_BLCKSZ];
     CAbiHost.read_page(rel_h, blk.as_u32(), &mut page)?;
     let pr = PageReader::open(&page)?;
-    pr.expect(SiftPageType::KeyJrnl, KJ_GEN, 0)?;
+    pr.check_header(SiftPageType::KeyJrnl, KJ_GEN, 0)?;
     pr.verify_sum()?;
     if pr.payload().len() != SIFT_KJ_HEADER_SIZE {
         return Err(SiftError::corrupt_index(format!(

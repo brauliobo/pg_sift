@@ -15,7 +15,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use std::ffi::CString;
 use std::format;
 pub(super) unsafe fn check_readable_notice(
     arg_spec: *mut c_void,
@@ -47,10 +46,9 @@ pub(super) unsafe fn check_readable_notice(
         if column.row_security {
             let kn = cstr_lossy(sv.key_name);
             let rname = cstr_lossy(sift_cpg_rel_name(arg_rel.cast()));
-            let msg = CString::new(format!(
+            let msg = sift_pg_base::cstr::cstring_lossy(format!(
                 "scope \"{kn}\": \"{rname}\" has row-level security enabled"
-            ))
-            .unwrap();
+            ));
             let det = c"A statement of a role the policies apply to reads its join to the relation as written.";
             return host_result!(crate::pg_prim::sift_cpg_ereport_msg(
                 18,

@@ -6,10 +6,16 @@ use sift_pg_base::{
 #[test]
 fn opt_ref_and_opt_mut_handle_null_and_non_null() {
     let mut val = 42u64;
-    // SAFETY: null pointer and live stack pointer are both valid inputs.
+    let mut buf = [0u64; 2];
+    // SAFETY: 1-byte offset inside `buf` is misaligned for `u64`.
+    let mis_const = unsafe { buf.as_ptr().cast::<u8>().add(1).cast::<u64>() };
+    let mis_mut = unsafe { buf.as_mut_ptr().cast::<u8>().add(1).cast::<u64>() };
+    // SAFETY: null, misaligned, and live stack pointers are all valid inputs.
     unsafe {
         assert!(opt_ref::<u64>(core::ptr::null()).is_none());
         assert!(opt_mut::<u64>(core::ptr::null_mut()).is_none());
+        assert!(opt_ref(mis_const).is_none());
+        assert!(opt_mut(mis_mut).is_none());
         assert_eq!(opt_ref(&raw const val), Some(&42));
         if let Some(r) = opt_mut(&raw mut val) {
             *r = 99;

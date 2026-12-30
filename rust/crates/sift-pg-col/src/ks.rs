@@ -422,10 +422,9 @@ pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
             let nm = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel));
-            let msg = std::ffi::CString::new(std::format!(
+            let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
                 "\"{nm}\" is a scope key store, managed by sift"
-            ))
-            .unwrap();
+            ));
             let hint = c"Create or drop the scope indexes of its table instead.";
             sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
         });

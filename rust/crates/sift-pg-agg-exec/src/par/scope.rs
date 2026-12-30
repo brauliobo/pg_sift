@@ -148,7 +148,7 @@ unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let r = a.cast::<CSiftAggParRun>();
-            let load_fn = (*(*r).eng).local_load.unwrap_or_else(|| unreachable!());
+            let load_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_load, "local_load")?;
             let loc = (*r).local;
             if c_try(|| load_fn(loc))?
                 >= sift_agg_par_local_cap((*(*r).eng).env.cast(), (*r).export_cap)
@@ -162,7 +162,7 @@ unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
 unsafe fn scope_fold(r: *mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> {
     unsafe {
         (*r).pid = pid;
-        let scan_new = (*(*r).eng).scan_new.unwrap_or_else(|| unreachable!());
+        let scan_new = sift_pg_base::guard::require_cb((*(*r).eng).scan_new, "scan_new")?;
         let env = (*(*r).eng).env;
         (*r).local = c_try(|| scan_new(env))?;
         let c = (*r).coord;

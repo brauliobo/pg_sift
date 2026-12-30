@@ -368,7 +368,9 @@ SiftStatus sift_pg_f1_cbatch_add_from(void *dst, void *src, uint64 value, SiftEr
 SiftStatus sift_pg_f1_col_rel(void *ptr, void *cut_out, uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		const SiftColRel *r = sift_col_rel(ptr); /* check-memory: allow no lock or catalog read before last use */
-		*out_result = (memcpy(cut_out, r->f1->cut, (Size) r->f1->ncut * sizeof(int)), (uint64) r->f1->ncut);
+		if (r->f1->ncut > 0 && cut_out != NULL)
+			memcpy(cut_out, r->f1->cut, (Size) r->f1->ncut * sizeof(int));
+		*out_result = (uint64) r->f1->ncut;
 	}
 	SIFT_HOST_CATCH();
 	return status;

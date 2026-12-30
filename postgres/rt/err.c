@@ -558,8 +558,13 @@ SiftStatus sift_host_zstd_compress(const uint8_t *src, size_t src_len, int32_t l
 SiftStatus sift_host_zstd_decompress(const uint8_t *src, size_t src_len, uint8_t *dst, size_t dst_len, SiftErrBuf *err) { return host_decompress(SIFT_CC_ALG_ZSTD, src, src_len, dst, dst_len, err); }
 SiftStatus sift_host_stringinfo_append(void *si, const uint8_t *data, size_t len, SiftErrBuf *err) {
 	SiftStatus	st;
-	if (si == NULL || len == 0)
+	if (si == NULL || len == 0 || data == NULL)
 		return SIFT_STATUS_OK;
+	if (len > (size_t) INT_MAX) {
+		errbuf_set(err, SIFT_STATUS_ERR_LIMIT,
+				   "stringinfo append exceeds INT_MAX bytes", NULL, NULL);
+		return SIFT_STATUS_ERR_LIMIT;
+	}
 	SIFT_HOST_TRY(err, st) {
 		appendBinaryStringInfo((StringInfo) si, (const char *) data, (int) len);
 	}

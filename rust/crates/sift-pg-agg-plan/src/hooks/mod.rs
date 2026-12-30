@@ -7,9 +7,7 @@ pub fn register(host: &'static AggPlanHost) {
 fn host() -> &'static AggPlanHost {
     match HOST.get() {
         Some(host) => host,
-        None => unreachable!(
-            "`AggPlanHost` is registered by `_PG_init` before any planner entry point runs"
-        ),
+        None => sift_pg_base::host_unregistered("AggPlanHost"),
     }
 }
 #[doc(hidden)]

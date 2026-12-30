@@ -586,27 +586,30 @@ pub(crate) fn ptr_list_vec(l: *const sift_abi::PgList) -> Vec<u64> {
 pub fn fd_get(p: *const PgNode, id: u16) -> u64 {
     unsafe { pg::pg_ap_field(id).read(p.cast()) }
 }
-fn list_cell(l: *const sift_abi::PgList, idx: i64) -> *mut sift_pg_sys::ListCell {
-    unsafe { pg::pg_list_nth_cell(l.cast(), idx as usize).expect("valid list index") }
+fn list_cell(l: *const sift_abi::PgList, idx: i64) -> Option<*mut sift_pg_sys::ListCell> {
+    usize::try_from(idx)
+        .ok()
+        .and_then(|i| unsafe { pg::pg_list_nth_cell(l.cast(), i) })
 }
 pub(crate) fn list_int(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    unsafe { pg::pg_cell_int(list_cell(l, idx)) as u64 }
+    list_cell(l, idx).map_or(0, |c| unsafe { pg::pg_cell_int(c) as u64 })
 }
 pub(crate) fn list_oid(l: *const sift_abi::PgList, idx: i64) -> u64 {
-    unsafe { pg::pg_cell_oid(list_cell(l, idx)) as u64 }
+    list_cell(l, idx).map_or(0, |c| unsafe { pg::pg_cell_oid(c) as u64 })
 }
 pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> *mut PgNode {
-    unsafe { list_cell(l, idx).byte_add(pg::pg_layout().cell_ptr).cast() }
+    list_cell(l, idx).map_or(core::ptr::null_mut(), |c| unsafe {
+        c.byte_add(pg::pg_layout().cell_ptr).cast()
+    })
 }
 pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
     unsafe { pg::pg_list_len(l.cast()) as u64 }
 }
 pub(crate) fn list_node(l: *const sift_abi::PgList, idx: i64) -> *mut PgNode {
-    unsafe {
-        pg::pg_list_nth_ptr::<PgNode>(l.cast(), idx as usize)
-            .expect("valid list index")
-            .cast()
-    }
+    usize::try_from(idx)
+        .ok()
+        .and_then(|i| unsafe { pg::pg_list_nth_ptr::<PgNode>(l.cast(), i) })
+        .map_or(core::ptr::null_mut(), |p| p.cast())
 }
 pub(crate) fn slot_has_row(slot: *const sift_abi::HostSlot) -> bool {
     !slot.is_null()

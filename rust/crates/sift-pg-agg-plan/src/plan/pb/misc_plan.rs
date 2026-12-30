@@ -275,7 +275,7 @@ pub(super) fn place_date_shift_key_rs(
                 0,
                 0,
             ]),
-            _ => unreachable!(),
+            _ => Err(SiftError::invariant("invalid PtRestHost op")),
         }
     });
     let host = PtRestHost::new(&_ext);

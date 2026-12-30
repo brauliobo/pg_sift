@@ -107,7 +107,7 @@ fn part_bytes(sp: &ScanPart) -> usize {
     core::mem::size_of::<ScanPart>() + 32 + sp.map_bytes
 }
 pub unsafe extern "C" fn sift_rs_col_delta_scan_release(arg: *mut c_void) {
-    unsafe {
+    sift_pg_base::ffi_catch_or!((), unsafe {
         let Some(ds) = sift_pg_base::guard::take_raw_box(arg.cast::<SiftColDeltaScanRs>()) else {
             return;
         };
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_scan_release(arg: *mut c_void) {
                 sift_col_delta_part_map_unref(sp.map.cast());
             }
         }
-    }
+    });
 }
 pub unsafe fn sift_rs_col_delta_scan_begin(
     rel: *mut HostRel,

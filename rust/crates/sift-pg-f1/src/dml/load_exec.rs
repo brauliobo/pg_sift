@@ -193,7 +193,10 @@ fn load_ring_hand_over_rs(
     st: *mut sift_abi::HostTableState,
     last: bool,
 ) -> Result<Option<(Vec<CSiftSegEntry>, bool)>, SiftError> {
-    let rl = ld.rl.as_mut().unwrap();
+    let rl = ld
+        .rl
+        .as_mut()
+        .ok_or_else(|| SiftError::invariant("ring loader not initialized"))?;
     let rg = rl.rg;
     let nslots = unsafe { (*rg).nslots as u64 };
     let sl = unsafe { ring_slot(rg, (rl.head % nslots) as usize) };
@@ -255,7 +258,10 @@ fn load_ring_stop_rs(
         }
     }
     ld.open = false;
-    let mut rl = ld.rl.take().unwrap();
+    let mut rl = ld
+        .rl
+        .take()
+        .ok_or_else(|| SiftError::invariant("ring loader not initialized"))?;
     let segs = ring_stop_drain_rs(&mut rl, rel)?;
     ld.rows.clear();
     ld.ring_buf = ptr::null_mut();
@@ -731,7 +737,10 @@ pub(crate) fn load_row_rs(
             + (ld.run.units as u64) * u64::from(SIFT_TBL_VBLOCKS_SB)
             + ld.n / u64::from(SIFT_TBL_MAX_OFF);
         let tid = CItemPointerData::new(vb as u32, (ld.n % u64::from(SIFT_TBL_MAX_OFF) + 1) as u16);
-        let sw = ld.sw.as_mut().unwrap();
+        let sw = ld
+            .sw
+            .as_mut()
+            .ok_or_else(|| SiftError::invariant("segment writer not initialized"))?;
         sw.rel = rel;
         if ld.n == 0 {
             unsafe { sift_cbatch_reset(sw.batch.cast(), (vb / u64::from(SIFT_SB_PAGES)) as u32) };

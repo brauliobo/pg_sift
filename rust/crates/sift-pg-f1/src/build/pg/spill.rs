@@ -396,7 +396,10 @@ pub(crate) unsafe fn colb_spill_batch(
     b: &mut ColBuild,
     batch: *const SiftColBatchC,
 ) -> Result<(), SiftError> {
-    let s = b.spill.as_ref().expect("colb_spill_batch without spill");
+    let s = b
+        .spill
+        .as_ref()
+        .ok_or_else(|| SiftError::invariant("colb_spill_batch without spill"))?;
     let mut mt = SiftMemTrackerC::default();
     unsafe { pg_mem_init_sub(&mut mt, c"col_build_spool", s.cx, sift_rs_colb_budget(1))? };
     unsafe { sift_rs_colb_spill_batch(&s.g, s.cx, s.plan.cast(), s.chunk, s.file, s.rows, batch) }?;
@@ -406,7 +409,10 @@ pub(crate) unsafe fn colb_spill_batch(
     Ok(())
 }
 pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
-    let s = b.spill.take().expect("colb_spill_finish without spill");
+    let s = b
+        .spill
+        .take()
+        .ok_or_else(|| SiftError::invariant("colb_spill_finish without spill"))?;
     let ncols = unsafe { (*b.r.schema).ncols } as usize;
     let rcx = unsafe { mcxt_create(b.cxt, c"sift_col build range row", false)? };
     b.spill_final = true;

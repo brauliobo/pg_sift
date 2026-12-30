@@ -127,9 +127,9 @@ pub unsafe extern "C" fn sift_col_sketch_columns(
             if !err_str.is_null() {
                 let sk = sift_pg_base::cstr::cstr_lossy(sketches);
                 let em = core::ffi::CStr::from_ptr(err_str).to_string_lossy();
-                let msg =
-                    std::ffi::CString::new(std::format!("invalid sketches option \"{sk}\": {em}"))
-                        .unwrap();
+                let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
+                    "invalid sketches option \"{sk}\": {em}"
+                ));
                 return sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), ptr::null(), eb);
             }
             let mut flags = [false; 2 * SIFT_KLL_COLUMNS_PER_PART];

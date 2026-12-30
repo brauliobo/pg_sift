@@ -593,7 +593,8 @@ SIFT_PG_LEAF(sift_root_pg_owner, (int32 arg_i320, void *arg_p0, void **arg_p1, i
 		(*arg_p1) = tuplesort_begin_heap(desc, 3, att, ops, coll, nf, (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 3) / 1024), NULL, (*arg_b0) ? TUPLESORT_RANDOMACCESS : TUPLESORT_NONE);
 	} else if (k == 5) {
 		TupleTableSlot *put = (*arg_p2);
-		memcpy(VARDATA((bytea *) (*arg_p3)), (*arg_p4), (Size) arg_u640);
+		if (arg_u640 > 0 && (*arg_p4) != NULL)
+			memcpy(VARDATA((bytea *) (*arg_p3)), (*arg_p4), (Size) arg_u640);
 		ExecClearTuple(put);
 		put->tts_values[0] = Int64GetDatum((*arg_i640));
 		put->tts_values[1] = Int32GetDatum(arg_i322);
@@ -605,7 +606,7 @@ SIFT_PG_LEAF(sift_root_pg_owner, (int32 arg_i320, void *arg_p0, void **arg_p1, i
 	} else {
 		bool		isn = false;
 		(*arg_b0) = tuplesort_gettupleslot((*arg_p1), true, false, (*arg_p2), NULL);
-		if ((*arg_b0))
+		if ((*arg_b0) && arg_u640 > 0 && (*arg_p3) != NULL)
 			memcpy((*arg_p3), VARDATA_ANY(DatumGetByteaPP(slot_getattr((*arg_p2), 4, &isn))), (Size) arg_u640);
 	}
 	CurrentResourceOwner = saved;

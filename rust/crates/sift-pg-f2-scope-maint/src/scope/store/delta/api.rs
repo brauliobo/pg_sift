@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_f2s_sink_one(o: *mut c_void, s: *const c_void) -> CSif
     }
     match sink {
         Some(v) => v,
-        None => unreachable!(),
+        None => sift_pg_base::guard::diverge_abort("sift_f2s_sink_one"),
     }
 }
 pub(crate) unsafe fn sift_f2s_sink_add(k: *mut CSiftF2sSink, r: *const c_void, i: u32, t: i64) {

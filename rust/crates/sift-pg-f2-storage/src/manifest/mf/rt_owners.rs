@@ -69,7 +69,7 @@ fn read_checked_owner_page(
     let mut buf = [0u8; BLCKSZ];
     CAbiHost.read_page(sift_host::RelHandle::from_raw(rel), blk, &mut buf)?;
     let reader = sift_f2_wire::page::PageReader::open(&buf)?;
-    reader.expect(pt, generation, 0)?;
+    reader.check_header(pt, generation, 0)?;
     reader.verify_sum()?;
     let payload = reader.payload();
     let got = if payload.len() >= 4 {

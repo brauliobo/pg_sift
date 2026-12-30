@@ -360,7 +360,7 @@ pub(crate) unsafe fn t1_rel_id_tomb_gen(
 #[inline]
 pub(crate) fn t1_invariant_fail(msg: *const c_char) -> ! {
     let _ = crate::table::f2::leaf::tbl_q(Q_F1_INVARIANT_FAIL, msg.cast(), core::ptr::null(), 0);
-    unreachable!()
+    sift_pg_base::guard::diverge_abort("t1_invariant_fail")
 }
 #[inline]
 pub(crate) fn t1_xact_wait_try(

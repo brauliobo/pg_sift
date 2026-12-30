@@ -493,7 +493,8 @@ PG_LEAF(SiftStatus sift_pdl_pg_text_to_cstring(uint64 u0, const char **out, Sift
 PG_LEAF(SiftStatus sift_pdl_pg_palloc(void *p0, uint64 u0, uint64 *out_u1, SiftErrBuf *error), {
 	bytea *b = palloc(VARHDRSZ + (Size) u0);
 	SET_VARSIZE(b, VARHDRSZ + (Size) u0);
-	memcpy(VARDATA(b), p0, (Size) u0);
+	if (u0 > 0 && p0 != NULL)
+		memcpy(VARDATA(b), p0, (Size) u0);
 	(*out_u1) = PointerGetDatum(b);
 })
 PG_LEAF(SiftStatus sift_pdl_pg_compact_candidates(int64 i1, void *p0, int64 *out_i2, void **out_p1,

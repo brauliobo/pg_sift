@@ -77,7 +77,7 @@ unsafe fn topn_tournament(
         let t =
             c_try(|| sift_tourn_create(cxt.cast(), (&raw const ts).cast(), bgt, ptr::null_mut()))?;
         if spec.rows != 0 {
-            let seed_fn = (*src).seed.unwrap_or_else(|| unreachable!());
+            let seed_fn = sift_pg_base::guard::require_cb((*src).seed, "seed")?;
             let s = (*src).src;
             let ops = &raw const (*src).ops;
             c_try(|| {
@@ -146,7 +146,7 @@ pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
                 ExecDropSingleTupleTableSlot(st.row.cast());
             })?;
             let ss = st.sort_src;
-            let close_fn = (*ss).close.unwrap_or_else(|| unreachable!());
+            let close_fn = sift_pg_base::guard::require_cb((*ss).close, "close")?;
             c_try(|| close_fn(ss))?;
         } else if !st.row.is_null() {
             let r = st.row;
@@ -275,7 +275,7 @@ unsafe fn row_keys(st: &mut TopNState, tag: u64, input: *mut u8) -> Result<bool,
         fast_tuple(opaque(row), opaque(rsf.as_mut_ptr()));
         let rvals: *mut u64 = u64_p(rsf[0]);
         let rnulls: *mut bool = u64_p(rsf[1]);
-        let fetch_fn = (*st.sort_src).fetch.unwrap_or_else(|| unreachable!());
+        let fetch_fn = sift_pg_base::guard::require_cb((*st.sort_src).fetch, "fetch")?;
         let (ss, ra, nr) = (st.sort_src, st.row_att.as_ptr(), st.row_att.len() as i32);
         if !c_try(|| fetch_fn(ss, tag, ra, nr, rvals, rnulls))? {
             return Ok(false);
@@ -395,7 +395,7 @@ unsafe fn topn_sort_rows(
             }
         }
         let mut b: CSiftAggBatch = sift_pg_base::zero::FromZeros::new_zeroed();
-        let next_fn = (*st.sort_src).next.unwrap_or_else(|| unreachable!());
+        let next_fn = sift_pg_base::guard::require_cb((*st.sort_src).next, "next")?;
         let ss = st.sort_src;
         let mut isf = [0u64; 4];
         fast_tuple(opaque(st.sort_in), opaque(isf.as_mut_ptr()));
@@ -478,7 +478,7 @@ pub unsafe fn topn_sorted_next(st: &mut TopNState, slot: *mut u8) -> Result<*mut
         if st.npayload > 0 {
             let (tag, _) = pwt_slot_getattr(st.sorted.cast(), (nkeys + 1) as i32)?;
             let ss = st.sort_src;
-            let fetch_fn = (*ss).fetch.unwrap_or_else(|| unreachable!());
+            let fetch_fn = sift_pg_base::guard::require_cb((*ss).fetch, "fetch")?;
             let fetched = c_try(|| {
                 fetch_fn(
                     ss,
@@ -549,7 +549,7 @@ unsafe fn topn_device(
         });
         let _ = c_try(|| table_close(heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()));
         if taken? {
-            let dev_fn = st.src.device.unwrap_or_else(|| unreachable!());
+            let dev_fn = sift_pg_base::guard::require_cb(st.src.device, "device")?;
             let s = st.src.src;
             c_try(|| dev_fn(s.cast(), &raw const dev))?;
         }

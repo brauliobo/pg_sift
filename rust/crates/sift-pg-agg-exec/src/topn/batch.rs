@@ -204,7 +204,7 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
             }
             let mut b: CSiftAggBatch = FromZeros::new_zeroed();
             let src = (*s).src;
-            let next_fn = (*src).next.unwrap_or_else(|| unreachable!());
+            let next_fn = sift_pg_base::guard::require_cb((*src).next, "next")?;
             while c_try(|| next_fn(src, &raw mut b))? {
                 check_interrupts()?;
                 let mut kvecs = [ptr::null::<CSiftVec>(); SIFT_TOURN_MAX_KEYS];
@@ -235,7 +235,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
         let res = (|| -> Result<(), SiftError> {
             let mut schema = CSiftStoreSchema::default();
-            let schema_fn = (*(*s).ops).schema.unwrap_or_else(|| unreachable!());
+            let schema_fn = sift_pg_base::guard::require_cb((*(*s).ops).schema, "schema")?;
             let _ = c_try(|| schema_fn(spec.indexoid, true, &raw mut schema))?;
             let mut indexqual: *mut c_void = ptr::null_mut();
             let mut vqual: *mut c_void = ptr::null_mut();
@@ -281,8 +281,8 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             let params: *mut u8 = u64_p(ef[1]);
             c_try(|| sift_agg_bind_params(&raw mut agg_spec, params.cast()))?;
             let zone = &*(*(*s).ops).zone;
-            let comp_fn = zone.compile_quals.unwrap_or_else(|| unreachable!());
-            let bind_fn = zone.bind_quals.unwrap_or_else(|| unreachable!());
+            let comp_fn = sift_pg_base::guard::require_cb(zone.compile_quals, "compile_quals")?;
+            let bind_fn = sift_pg_base::guard::require_cb(zone.bind_quals, "bind_quals")?;
             let rel = (*s).rel;
             let sq = c_try(|| comp_fn(rel.cast(), indexqual, ptr::null_mut(), scx.cast()))?;
             let est = (*s).estate;
@@ -293,9 +293,8 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             })?;
             let rows = c_try(|| sift_agg_rows_new(scx.cast(), &raw const agg_spec))?;
             let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
-            let scan_fn = (*(*(*s).ops).order)
-                .scan_rows
-                .unwrap_or_else(|| unreachable!());
+            let scan_fn =
+                sift_pg_base::guard::require_cb((*(*(*s).ops).order).scan_rows, "scan_rows")?;
             c_try(|| {
                 scan_fn(
                     &raw const agg_spec,
@@ -366,7 +365,7 @@ unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
             let s = vsrc.cast::<TblTopSrc>();
             if !(*s).src.is_null() {
                 let src = (*s).src;
-                let close_fn = (*src).close.unwrap_or_else(|| unreachable!());
+                let close_fn = sift_pg_base::guard::require_cb((*src).close, "close")?;
                 c_try(|| close_fn(src))?;
             }
             if !(*s).rel.is_null() {

@@ -311,7 +311,7 @@ pub unsafe fn par_src_begin(
     rows: *mut c_void,
 ) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     unsafe {
-        let begin_fn = (*ops).begin.unwrap_or_else(|| unreachable!());
+        let begin_fn = sift_pg_base::guard::require_cb((*ops).begin, "begin")?;
         c_try(|| {
             begin_fn(
                 (*src).spec,
@@ -387,7 +387,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
         for k in 0..ns {
             let src = (*pn).sources.add(k);
             let ops = sift_agg_src_par(src);
-            let plan_fn = (*ops).plan.unwrap_or_else(|| unreachable!());
+            let plan_fn = sift_pg_base::guard::require_cb((*ops).plan, "plan")?;
             sc[k] = par_src_begin(
                 ops,
                 src,
@@ -449,9 +449,10 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
             }
             let rf = each[k].refs;
             c_try(|| pfree(rf.cast()))?;
-            let end_fn = (*sift_agg_src_par((*pn).sources.add(k)))
-                .end
-                .unwrap_or_else(|| unreachable!());
+            let end_fn = sift_pg_base::guard::require_cb(
+                (*sift_agg_src_par((*pn).sources.add(k))).end,
+                "end",
+            )?;
             let sck = sc[k];
             c_try(|| end_fn(sck))?;
         }

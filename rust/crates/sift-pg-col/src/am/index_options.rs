@@ -184,9 +184,9 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 if !pe.is_null() {
                     let s = sift_pg_base::cstr::cstr_lossy(v);
                     let em = core::ffi::CStr::from_ptr(pe).to_string_lossy();
-                    let msg =
-                        std::ffi::CString::new(format!("invalid sketches option \"{s}\": {em}"))
-                            .unwrap();
+                    let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                        "invalid sketches option \"{s}\": {em}"
+                    ));
                     host_result!(sift_r3_raise_err_try(
                         1,
                         msg.as_ptr(),

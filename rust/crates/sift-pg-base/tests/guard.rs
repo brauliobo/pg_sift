@@ -198,3 +198,140 @@ fn call_host_panic_releases_pooled_and_overflow_err_bufs() {
     });
     assert_eq!(final_addr, base_addr);
 }
+
+#[repr(align(8))]
+#[derive(Debug, PartialEq, Eq)]
+struct AlignedZst;
+
+#[test]
+fn opt_slice_guards_null_zero_misaligned_overflow_and_zst() {
+    let mut backing = [0u64; 4];
+    let byte_ptr = backing.as_mut_ptr().cast::<u8>();
+    // SAFETY: offset by 1 byte inside `backing` produces an intentionally misaligned `*const u64`.
+    let misaligned_const = unsafe { byte_ptr.add(1).cast::<u64>() };
+    let misaligned_mut = unsafe { byte_ptr.add(1).cast::<u64>() };
+    let zst_aligned = core::ptr::NonNull::<AlignedZst>::dangling().as_ptr();
+    // SAFETY: offset by 1 byte inside `backing` is misaligned for 8-byte aligned ZST.
+    let zst_misaligned = unsafe { byte_ptr.add(1).cast::<AlignedZst>() };
+
+    // SAFETY: invalid pointers/lengths are rejected before `slice::from_raw_parts(_mut)`.
+    unsafe {
+        assert!(sift_pg_base::guard::opt_slice::<u64>(core::ptr::null(), 4).is_empty());
+        assert!(sift_pg_base::guard::opt_slice(backing.as_ptr(), 0).is_empty());
+        assert!(sift_pg_base::guard::opt_slice(misaligned_const, 2).is_empty());
+        assert!(sift_pg_base::guard::opt_slice(backing.as_ptr(), usize::MAX / 2).is_empty());
+        assert!(sift_pg_base::guard::opt_slice(zst_misaligned, 4).is_empty());
+        assert_eq!(sift_pg_base::guard::opt_slice(zst_aligned, 3).len(), 3);
+        assert_eq!(sift_pg_base::guard::opt_slice(backing.as_ptr(), 4).len(), 4);
+
+        assert!(sift_pg_base::guard::opt_slice_mut::<u64>(core::ptr::null_mut(), 4).is_empty());
+        assert!(sift_pg_base::guard::opt_slice_mut(backing.as_mut_ptr(), 0).is_empty());
+        assert!(sift_pg_base::guard::opt_slice_mut(misaligned_mut, 2).is_empty());
+        assert!(
+            sift_pg_base::guard::opt_slice_mut(backing.as_mut_ptr(), usize::MAX / 2).is_empty()
+        );
+        let s = sift_pg_base::guard::opt_slice_mut(backing.as_mut_ptr(), 2);
+        s[0] = 11;
+        s[1] = 22;
+    }
+    assert_eq!(backing[..2], [11, 22]);
+}
+
+#[test]
+fn copy_opt_guards_null_zero_self_misaligned_and_overflow() {
+    let mut buf = [1u32, 2, 3, 4];
+    let mut dst = [0u32; 4];
+    let raw = buf.as_mut_ptr().cast::<u8>();
+    // SAFETY: 1-byte offset inside `buf` is misaligned for `u32`.
+    let mis = unsafe { raw.add(1).cast::<u32>() };
+
+    // SAFETY: guarded edge cases return early; valid copy covers disjoint 4-element slices.
+    unsafe {
+        sift_pg_base::guard::copy_opt::<u32>(core::ptr::null(), dst.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(buf.as_ptr(), core::ptr::null_mut(), 4);
+        sift_pg_base::guard::copy_opt(buf.as_ptr(), dst.as_mut_ptr(), 0);
+        sift_pg_base::guard::copy_opt(buf.as_ptr(), buf.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(mis, dst.as_mut_ptr(), 2);
+        sift_pg_base::guard::copy_opt(buf.as_ptr(), dst.as_mut_ptr(), usize::MAX / 2);
+        assert_eq!(dst, [0, 0, 0, 0]);
+        sift_pg_base::guard::copy_opt(buf.as_ptr(), dst.as_mut_ptr(), 4);
+    }
+    assert_eq!(dst, [1, 2, 3, 4]);
+}
+
+#[test]
+fn take_raw_box_and_reclaim_vec_guard_edge_cases() {
+    let mut slot = Box::into_raw(Box::new(123u64));
+    // SAFETY: `slot` came from `Box::into_raw`; second reclaim sees null.
+    unsafe {
+        assert_eq!(
+            sift_pg_base::guard::take_raw_box::<u64>(core::ptr::null_mut()),
+            None
+        );
+        let reclaimed = sift_pg_base::guard::take_raw_box_opt(&mut slot);
+        assert_eq!(reclaimed.as_deref(), Some(&123u64));
+        assert!(slot.is_null());
+        assert_eq!(sift_pg_base::guard::take_raw_box_opt(&mut slot), None);
+    }
+
+    let mut backing = [0u64; 2];
+    // SAFETY: 1-byte offset inside `backing` is misaligned for `u64`.
+    let mis = unsafe { backing.as_mut_ptr().cast::<u8>().add(1).cast::<u64>() };
+    // SAFETY: invalid metadata returns empty `Vec` without calling `Vec::from_raw_parts`.
+    unsafe {
+        assert!(sift_pg_base::guard::reclaim_vec::<u64>(core::ptr::null_mut(), 1, 1).is_empty());
+        assert!(sift_pg_base::guard::reclaim_vec(backing.as_mut_ptr(), 0, 0).is_empty());
+        assert!(sift_pg_base::guard::reclaim_vec(backing.as_mut_ptr(), 5, 2).is_empty());
+        assert!(sift_pg_base::guard::reclaim_vec(mis, 1, 2).is_empty());
+        assert!(
+            sift_pg_base::guard::reclaim_vec(backing.as_mut_ptr(), 1, usize::MAX / 2).is_empty()
+        );
+    }
+
+    let mut ptr = core::ptr::null_mut();
+    let mut len = 99usize;
+    let mut cap = 99usize;
+    // SAFETY: null `out_ptr` drops the `Vec` cleanly and zeroes `len`/`cap`.
+    unsafe {
+        sift_pg_base::guard::export_vec_parts(
+            vec![1u8, 2, 3],
+            core::ptr::null_mut(),
+            &mut len,
+            &mut cap,
+        );
+        assert_eq!((len, cap), (0, 0));
+        sift_pg_base::guard::export_vec_parts(vec![4u8, 5, 6], &mut ptr, &mut len, &mut cap);
+        let roundtrip = sift_pg_base::guard::reclaim_vec(ptr, len, cap);
+        assert_eq!(roundtrip, vec![4u8, 5, 6]);
+    }
+}
+
+#[test]
+fn zero_slice_cstring_lossy_and_warn_slots_edge_cases() {
+    let mut raw = core::mem::MaybeUninit::<[u64; 4]>::uninit();
+    // SAFETY: `raw` is writable for 4 `u64`s; overflow and null calls are no-ops.
+    unsafe {
+        sift_pg_base::zero::zero_slice::<u64>(core::ptr::null_mut(), 4);
+        sift_pg_base::zero::zero_slice(raw.as_mut_ptr().cast::<u64>(), usize::MAX);
+        sift_pg_base::zero::zero_slice(raw.as_mut_ptr().cast::<u64>(), 4);
+        assert_eq!(raw.assume_init(), [0u64; 4]);
+    }
+
+    assert_eq!(sift_pg_base::cstr::cstring_lossy("ok").as_bytes(), b"ok");
+    assert_eq!(
+        sift_pg_base::cstr::cstring_lossy(b"a\0b\0c").as_bytes(),
+        b"a b c"
+    );
+
+    assert!(sift_pg_base::guard::warn_due_in_slots(&mut [], 1, 100, 10));
+    let mut slots = [(0u32, 0i64); 2];
+    assert!(sift_pg_base::guard::warn_due_in_slots(
+        &mut slots, 7, 100, 50
+    ));
+    assert!(!sift_pg_base::guard::warn_due_in_slots(
+        &mut slots, 7, 120, 50
+    ));
+    assert!(sift_pg_base::guard::warn_due_in_slots(
+        &mut slots, 7, 160, 50
+    ));
+}

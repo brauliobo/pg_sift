@@ -7,9 +7,7 @@ pub fn register(host: &'static AggExecHost) {
 fn host() -> &'static AggExecHost {
     match HOST.get() {
         Some(host) => host,
-        None => unreachable!(
-            "`AggExecHost` is registered by `_PG_init` before any executor entry point runs"
-        ),
+        None => sift_pg_base::host_unregistered("AggExecHost"),
     }
 }
 #[doc(hidden)]

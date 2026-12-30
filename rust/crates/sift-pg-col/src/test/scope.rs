@@ -374,9 +374,9 @@ fn run_tomb_ops(
             let e = unsafe { sift_cpg_tomb_find_seg(snap.cast()) };
             if e.is_null() {
                 let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel)) };
-                let msg =
-                    std::ffi::CString::new(format!("relation \"{rname}\" has no tombstone log"))
-                        .unwrap();
+                let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                    "relation \"{rname}\" has no tombstone log"
+                ));
                 unsafe {
                     host_result!(crate::am::relation_access::sift_r3_raise_err_try(
                         7,

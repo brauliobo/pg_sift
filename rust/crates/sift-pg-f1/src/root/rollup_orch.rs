@@ -239,8 +239,8 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         s.push_str(lbl);
                     }
                     s.push('\0');
+                    roll_lbls[r] = s.as_ptr().cast();
                     roll_strs.push(s);
-                    roll_lbls[r] = roll_strs.last().unwrap().as_ptr().cast();
                 } else {
                     roll_lbls[r] = c"".as_ptr();
                 }

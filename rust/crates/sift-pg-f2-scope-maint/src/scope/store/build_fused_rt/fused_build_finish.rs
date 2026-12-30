@@ -229,7 +229,7 @@ fn parts_covered_inner(
                 (*fz.local.add((s * stride + who) as usize)).cast::<sift_abi::HostBufFile>()
             } else {
                 let ord = (*fuse_scope_ptr(fz.h, s)).ord;
-                let cname = std::ffi::CString::new(format!("fscope.{ord}.{who}")).unwrap();
+                let cname = sift_pg_base::cstr::cstring_lossy(format!("fscope.{ord}.{who}"));
                 let mut fh = ptr::null_mut();
                 sift_pg_w6b_buffile_open_fs(fz.fs.cast(), cname.as_ptr(), &mut fh)?;
                 fh
@@ -608,7 +608,7 @@ unsafe fn fuse_finish_inner(
                 dsa_parts,
                 pn * size_of::<SiftScopePartMapEntryC>(),
             ) {
-                let pfx = std::ffi::CString::new(format!("fmshard.{}", fs.ord)).unwrap();
+                let pfx = sift_pg_base::cstr::cstring_lossy(format!("fmshard.{}", fs.ord));
                 sift_scope_par_merge_finish(
                     &mut job,
                     &mut fs.merge_plan,

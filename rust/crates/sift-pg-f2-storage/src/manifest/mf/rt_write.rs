@@ -136,7 +136,10 @@ pub(crate) fn retire_one(
     structural: bool,
 ) -> Result<(), SiftError> {
     let use_struct = structural && sift_f2_pg_struct_epoch_attach();
-    let r = ch.retire.as_deref_mut().expect("retire initialized");
+    let r = ch
+        .retire
+        .as_deref_mut()
+        .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
     let b = if use_struct {
         &mut r.structural
     } else {
@@ -192,7 +195,10 @@ fn prepare_retire(
     ch.release = rel_exts;
     if !ch.batch.is_null() {
         let mut left = unsafe { sift_manifest_batch_rewind(ch.batch.cast()) };
-        let r = ch.retire.as_deref_mut().expect("retire initialized");
+        let r = ch
+            .retire
+            .as_deref_mut()
+            .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
         let cap = release_capacity(&r.payload);
         while left > 0 {
             if r.payload.used == cap {
@@ -219,7 +225,10 @@ fn prepare_retire(
             left -= n as u64;
         }
     }
-    let r = ch.retire.as_deref_mut().expect("retire initialized");
+    let r = ch
+        .retire
+        .as_deref_mut()
+        .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
     if r.structural.count > 0 {
         prepare_struct_release_inner(rel, r.structural.count)?;
     }
@@ -355,7 +364,10 @@ pub(crate) fn mf_publish_inner(
             }
         }
         let (p_used, s_used) = {
-            let r = ch.retire.as_ref().expect("retire initialized");
+            let r = ch
+                .retire
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
             (r.payload.used, r.structural.used)
         };
         let buf0 = lock_release_room(rel, p_used, s_used)?;
@@ -431,7 +443,10 @@ pub(crate) fn mf_publish_inner(
         m.oldest_active_xid = older_active(m.oldest_active_xid, ch.new_min_xid);
         let sz = m.common.struct_size as usize;
         meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
-        let r = ch.retire.as_deref_mut().expect("retire initialized");
+        let r = ch
+            .retire
+            .as_deref_mut()
+            .ok_or_else(|| SiftError::invariant("retire not initialized"))?;
         if r.payload.count > 0 || r.structural.count > 0 {
             let (p_b, w_b) = sift_mf_pg_usage();
             attach_batches_inner(rel, &mut x.raw, r, sx)?;

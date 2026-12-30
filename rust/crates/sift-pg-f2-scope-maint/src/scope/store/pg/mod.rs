@@ -175,7 +175,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
                 &raw mut a_u1,
                 err,
             ),
-            _ => unreachable!(),
+            _ => SiftStatus::ErrInvalidParam,
         })?;
         let rel = a_p3;
         let att = if second_att { a_i2 } else { a_i1 } as i16;

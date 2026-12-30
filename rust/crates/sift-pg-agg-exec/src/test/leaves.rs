@@ -268,7 +268,7 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs) -> TestResult<()> {
                 err,
             ),
             (14, 15) => sift_check_guards(&mut a.n1, err),
-            _ => unreachable!(),
+            _ => sift_abi::SiftStatus::ErrInvalidParam,
         }
     })
 }

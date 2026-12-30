@@ -433,7 +433,7 @@ unsafe extern "C" fn open_scan_bq_col(
                     "the aggregate scan of relation {oid} reads more columns than a batch holds"
                 )))
             });
-            unreachable!();
+            return core::ptr::null();
         }
         &raw const os.vec[sl as usize]
     }

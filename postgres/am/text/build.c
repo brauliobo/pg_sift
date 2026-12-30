@@ -103,7 +103,8 @@ static void publish_dir_cb(SiftMetaPageData *m, SiftDirectoryData *d, Page ex, v
 	const SiftSegEntry *segs = ((Bm25PgPublishDirectory *) arg)->segments;
 	m->next_gen = ns + 1;
 	d->nsegs = ns;
-	memcpy(d->segs, segs, ns * sizeof(SiftSegEntry));
+	if (ns > 0 && segs != NULL)
+		memcpy(d->segs, segs, (Size) ns * sizeof(SiftSegEntry));
 	for (int i = 0; i < ns; i++) {
 		m->ndocs += segs[i].ndocs;
 		m->sum_dl += segs[i].sum_dl;
@@ -252,8 +253,11 @@ BM25_REQUEST_BEGIN(bm25_pg_lexize, Bm25PgLexize)
 		*(Bm25aLexRes *) a->result = (Bm25aLexRes) {0, 0};
 		if (r != NULL) {
 			int l = r->lexeme ? (int) strlen(r->lexeme) : -1;
-			if (l >= 0)
-				memcpy(a->lexemes, r->lexeme, Min(l, (int) a->count));
+			if (l >= 0) {
+				int			cp = Min(l, (int) a->count);
+				if (cp > 0 && a->lexemes != NULL)
+					memcpy(a->lexemes, r->lexeme, (Size) cp);
+			}
 			*(Bm25aLexRes *) a->result = l < 0 ? (Bm25aLexRes) {1, 0} : (Bm25aLexRes) {(r->flags & TSL_FILTER) ? 2 : 3, l};
 			for (TSLexeme *x = r; x->lexeme; x++)
 				pfree(x->lexeme);
@@ -527,7 +531,8 @@ bm25_pg_toast_slice(Relation rel, Oid valueid, int attrsize, int sliceoffset, in
 {
 	SIFT_LEAF_TRY(
 		table_relation_fetch_toast_slice(rel, valueid, attrsize, sliceoffset, slicelength, buf);
-		memcpy(out, VARDATA((struct varlena *) buf), (Size) slicelength);
+		if (slicelength > 0 && out != NULL)
+			memcpy(out, VARDATA((struct varlena *) buf), (Size) slicelength);
 	);
 }
 BM25_REQUEST_BEGIN(bm25_pg_output_kind, Bm25PgOutputKind)

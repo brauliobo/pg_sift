@@ -87,7 +87,9 @@ unsafe fn shape_of(
         for kind in kinds {
             sift_pg_base::guard::copy_opt(base, sh, 1);
             (*sh).kind = kind.cast();
-            let shape_fn = (*kind).shape.unwrap_or_else(|| unreachable!());
+            let Some(shape_fn) = (*kind).shape else {
+                continue;
+            };
             if shape_fn(sp, first, sh) && par_quals_of(sp, first, sh, quals) {
                 return true;
             }
@@ -105,7 +107,9 @@ unsafe fn fit_threads(
 ) -> c_int {
     unsafe {
         let kind = &*(*sh).kind.cast::<CParKind>();
-        let sizes_fn = kind.sizes.unwrap_or_else(|| unreachable!());
+        let Some(sizes_fn) = kind.sizes else {
+            return 0;
+        };
         let mut n = mt;
         while n >= 2 {
             sizes_fn(sh, ge, rows, n, sz);
@@ -428,7 +432,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     })?;
                     (*p).pending = palloc(size_of::<u32>() * (items as usize))?.cast();
                     (*p).job_of = palloc(size_of::<u32>() * (items as usize))?.cast();
-                    let create_fn = kind.create.unwrap_or_else(|| unreachable!());
+                    let create_fn = sift_pg_base::guard::require_cb(kind.create, "create")?;
                     let mut err: CSiftErr = sift_pg_base::zero::FromZeros::new_zeroed();
                     (*p).op = c_try(|| {
                         create_fn(p, ar.cast(), sift_pin_win_rows((*p).win), &raw mut err)

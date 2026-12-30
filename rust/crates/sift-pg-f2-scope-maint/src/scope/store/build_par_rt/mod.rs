@@ -302,7 +302,7 @@ pub(super) unsafe fn handoff_open(
     r: *mut CHandoffReader,
 ) {
     let pfx = if mode == MODE_MAPS { "maps" } else { "scope" };
-    let cname = std::ffi::CString::new(format!("{pfx}.{who}")).unwrap();
+    let cname = sift_pg_base::cstr::cstring_lossy(format!("{pfx}.{who}"));
     unsafe {
         sift_handoff_reader_open(
             r.cast(),
@@ -498,7 +498,7 @@ pub(super) unsafe fn participate(
     } else {
         "scope"
     };
-    let cname = std::ffi::CString::new(format!("{pfx}.{who}")).unwrap();
+    let cname = sift_pg_base::cstr::cstring_lossy(format!("{pfx}.{who}"));
     unsafe {
         sift_handoff_writer_init(
             out.cast(),

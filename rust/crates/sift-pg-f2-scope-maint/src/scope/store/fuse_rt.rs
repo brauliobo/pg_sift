@@ -30,7 +30,6 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
-use std::ffi::CString;
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
 struct CScopeMergeJob {
@@ -143,7 +142,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
             }
             let i = out.nsrc as usize;
             if !fs.is_null() {
-                let nm = CString::new(format!("fscope.{scope_ord}.{w}")).unwrap();
+                let nm = sift_pg_base::cstr::cstring_lossy(format!("fscope.{scope_ord}.{w}"));
                 sift_pg_fuse_open_file(fs, nm.as_ptr(), out.files.add(i))?;
             } else {
                 *out.files.add(i) = *local.add((s as usize) * st_p + w);
@@ -319,7 +318,7 @@ unsafe fn fuse_run_scopes(
                 await_ranges: ptr::null(),
                 range_arg: ptr::null_mut(),
             };
-            let pfx = CString::new(format!("fmshard.{}", fs.ord)).unwrap();
+            let pfx = sift_pg_base::cstr::cstring_lossy(format!("fmshard.{}", fs.ord));
             status = unsafe {
                 sift_pg_fuse_par_merge_worker(
                     &job,

@@ -182,7 +182,7 @@ pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
             hint: String::new(),
         });
         crate::pg_try_fn(ptr::null_mut(), || Err(err));
-        unreachable!()
+        sift_pg_base::guard::diverge_abort("pg_try_fn")
     }
 }
 pub(crate) unsafe fn return_reset_stats_row<T>(

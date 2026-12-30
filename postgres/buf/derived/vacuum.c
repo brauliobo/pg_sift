@@ -502,7 +502,8 @@ PG_LEAF(
 	} PG_END_TRY();)
 PG_LEAF(SiftStatus sift_f2s_pg_dsa_allocate(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error),
 		dsa_pointer dp = dsa_allocate((dsa_area *) p0, (Size) u1);
-		memcpy(dsa_get_address((dsa_area *) p0, dp), p1, (Size) u1);
+		if (u1 > 0 && p1 != NULL)
+			memcpy(dsa_get_address((dsa_area *) p0, dp), p1, (Size) u1);
 		(*out_u2) = dp;)
 PG_LEAF(SiftStatus sift_f2s_pg_par_barrier_await(int64 i0, int64 i1, void *p0, void *p1, uint64 *out_u1,
 												 SiftErrBuf *error),

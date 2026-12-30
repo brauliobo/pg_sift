@@ -788,8 +788,10 @@ BM25_REQUEST_BEGIN(bm25_pg_facet_sort, Bm25PgFacetSort)
 			TupleTableSlot *put = a->descriptor;
 			char raw[VARHDRSZ + 8 + SIFT_MAX_TERM_BYTES] pg_attribute_aligned(MAXIMUM_ALIGNOF);
 			if (sub == 1) {
-				SET_VARSIZE(raw, VARHDRSZ + (Size) a->column);
-				memcpy(VARDATA(raw), a->ops, (Size) a->column);
+				Size		clen = Min((Size) a->column, (Size) (8 + SIFT_MAX_TERM_BYTES));
+				SET_VARSIZE(raw, VARHDRSZ + clen);
+				if (clen > 0 && a->ops != NULL)
+					memcpy(VARDATA(raw), a->ops, clen);
 				ExecClearTuple(put);
 				put->tts_values[0] = PointerGetDatum(raw);
 				put->tts_isnull[0] = false;
@@ -821,7 +823,9 @@ BM25_REQUEST_BEGIN(bm25_pg_facet_sort, Bm25PgFacetSort)
 			Datum v = slot_getattr(a->descriptor, 1, &isn);
 			struct varlena *vl = DatumGetByteaPP(v);
 			int ln = VARSIZE_ANY_EXHDR(vl);
-			memcpy(a->ops, VARDATA_ANY(vl), Min(ln, (int) a->column));
+			int cp = Min(ln, (int) a->column);
+			if (cp > 0 && a->ops != NULL)
+				memcpy(a->ops, VARDATA_ANY(vl), (Size) cp);
 			a->count = ln;
 			if (a->valid)
 				a->kind = DatumGetInt64(slot_getattr(a->descriptor, 2, &isn));

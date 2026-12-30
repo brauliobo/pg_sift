@@ -61,11 +61,13 @@ impl<T> PgOwned<T> {
     /// registration that owns `ptr` and no other `PgOwned` may manage `slot`.
     #[inline]
     pub unsafe fn from_raw(ptr: *mut T, slot: *mut SiftRsOwned) -> Option<Self> {
-        (!ptr.is_null() && !slot.is_null()).then_some(Self {
-            ptr,
-            slot,
-            _marker: PhantomData,
-        })
+        (!ptr.is_null() && ptr.is_aligned() && !slot.is_null() && slot.is_aligned()).then_some(
+            Self {
+                ptr,
+                slot,
+                _marker: PhantomData,
+            },
+        )
     }
 
     /// Returns the raw pointer to the owned `T`.
@@ -112,7 +114,10 @@ impl<T> PgOwned<T> {
     /// mutably aliased for the duration of `'a`.
     #[inline]
     pub unsafe fn try_from_ptr<'a>(p: *mut T) -> Option<&'a T> {
-        // SAFETY: caller upholds validity, alignment, and aliasing for `'a`.
+        if p.is_null() || !p.is_aligned() {
+            return None;
+        }
+        // SAFETY: `p` is non-null and aligned; caller upholds validity and aliasing for `'a`.
         unsafe { p.as_ref() }
     }
 
@@ -123,7 +128,10 @@ impl<T> PgOwned<T> {
     /// exclusively accessible for the duration of `'a`.
     #[inline]
     pub unsafe fn try_from_ptr_mut<'a>(p: *mut T) -> Option<&'a mut T> {
-        // SAFETY: caller upholds validity, alignment, and exclusivity for `'a`.
+        if p.is_null() || !p.is_aligned() {
+            return None;
+        }
+        // SAFETY: `p` is non-null and aligned; caller upholds validity and exclusivity for `'a`.
         unsafe { p.as_mut() }
     }
 }

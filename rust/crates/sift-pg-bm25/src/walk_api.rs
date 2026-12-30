@@ -113,7 +113,7 @@ pub(super) unsafe fn walk_corrupt_fmt(seg: *mut CSiftSegment, args: core::fmt::A
             out.b.as_ptr().cast(),
         ));
     }
-    unreachable!()
+    sift_pg_base::guard::diverge_abort("walk_corrupt_fmt")
 }
 pub(super) unsafe fn walk_corrupt(seg: *mut CSiftSegment, msg: &str) -> ! {
     unsafe { walk_corrupt_fmt(seg, format_args!("{msg}")) }

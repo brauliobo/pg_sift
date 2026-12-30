@@ -67,6 +67,6 @@ pub fn register(host: &'static ColHost) {
 pub fn get() -> &'static ColHost {
     match HOST.get() {
         Some(host) => host,
-        None => panic!("columnar host table is not registered: sift_rs_init has not run"),
+        None => sift_pg_base::host_unregistered("ColHost"),
     }
 }

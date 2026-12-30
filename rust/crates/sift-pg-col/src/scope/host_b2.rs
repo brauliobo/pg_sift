@@ -27,7 +27,6 @@ use sift_abi::SiftStatus;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
-use std::ffi::CString;
 use std::format;
 pub(super) unsafe fn specs_info(
     arg_index: *mut c_void,
@@ -307,11 +306,10 @@ pub(super) fn memo_hit() {
     crate::settings::SIFT_CATALOG_MEMO_HITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
 pub(super) unsafe fn step_err(arg_steps: i64) -> Result<(), SiftError> {
-    let msg = CString::new(format!(
+    let msg = sift_pg_base::cstr::cstring_lossy(format!(
         "injected error before open {} of the journals",
         arg_steps
-    ))
-    .unwrap();
+    ));
     let hint = c"Raised by sift._test_scope_journals_open, which asks for it.";
     call_host(|eb| unsafe {
         sift_r3_raise_err_try(11, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
@@ -360,11 +358,12 @@ pub(super) unsafe fn journal_make_lock_check(
             };
             let kn = unsafe { cstr_lossy(sv.key_name) };
             let rname = unsafe { cstr_lossy(sift_cpg_rel_name(rel.cast())) };
-            let msg = CString::new(format!(
-                    "scope \"{kn}\": \"{rname}\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table"
-                ))
-                .unwrap();
-            let hint = CString::new(format!("The owner of the table makes it: {js}.")).unwrap();
+            let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                "scope \"{kn}\": \"{rname}\" has no sift_col index that journals its changes, and this role cannot make one: it does not own the table"
+            ));
+            let hint = sift_pg_base::cstr::cstring_lossy(format!(
+                "The owner of the table makes it: {js}."
+            ));
             return unsafe {
                 sift_r3_raise_err_try(17, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
             };
@@ -407,7 +406,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
             Ok(v) => v,
             Err(s) => return s,
         };
-        let js_plain_c = CString::new(js_plain).unwrap();
+        let js_plain_c = sift_pg_base::cstr::cstring_lossy(js_plain);
         let mut journal_name = ptr::null_mut();
         crate::try_status!(unsafe {
             ffi::sift_sc_journal_name(rel.cast(), m, k, &mut journal_name, eb)
@@ -446,9 +445,9 @@ pub(super) unsafe fn journal_make_build_and_finish(
             )
         };
         let (mc, dc, hc) = (
-            CString::new(msg).unwrap(),
-            CString::new(det).unwrap(),
-            CString::new(hint).unwrap(),
+            sift_pg_base::cstr::cstring_lossy(msg),
+            sift_pg_base::cstr::cstring_lossy(det),
+            sift_pg_base::cstr::cstring_lossy(hint),
         );
         crate::try_status!(unsafe {
             sift_cpg_ereport_msg(NOTICE_ELEVEL, mc.as_ptr(), dc.as_ptr(), hc.as_ptr(), eb)
@@ -654,14 +653,12 @@ pub(super) unsafe fn journal_alter_check(
             cstr_lossy(un),
             cstr_lossy(qun),
         );
-        let msg = CString::new(format!(
+        let msg = sift_pg_base::cstr::cstring_lossy(format!(
             "index \"{iname}\" is the journal of a scope of index \"{uns}\""
-        ))
-        .unwrap();
-        let hint = CString::new(format!(
-                "The journal keeps track_changes = 'ctid': a read of the scope index learns from it which pairs changed. DROP INDEX {quns} first to give the scope up."
-            ))
-            .unwrap();
+        ));
+        let hint = sift_pg_base::cstr::cstring_lossy(format!(
+            "The journal keeps track_changes = 'ctid': a read of the scope index learns from it which pairs changed. DROP INDEX {quns} first to give the scope up."
+        ));
         sift_r3_raise_err_try(2, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb)
     })
 }

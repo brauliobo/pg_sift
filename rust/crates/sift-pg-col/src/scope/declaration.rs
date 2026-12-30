@@ -15,7 +15,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use std::ffi::CString;
 use std::format;
 pub const NOTICE_ELEVEL: c_int = 18;
 #[repr(C)]
@@ -38,9 +37,9 @@ pub(super) unsafe fn raise(
     hint: Option<&str>,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let m = CString::new(msg).unwrap();
-    let d = detail.map(|s| CString::new(s).unwrap());
-    let h = hint.map(|s| CString::new(s).unwrap());
+    let m = sift_pg_base::cstr::cstring_lossy(msg);
+    let d = detail.map(|s| sift_pg_base::cstr::cstring_lossy(s));
+    let h = hint.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     unsafe {
         sift_r3_raise_err_try(
             tag,
@@ -57,9 +56,9 @@ pub(super) fn notice(
     hint: Option<&str>,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let m = CString::new(msg).unwrap();
-    let d = detail.map(|s| CString::new(s).unwrap());
-    let h = hint.map(|s| CString::new(s).unwrap());
+    let m = sift_pg_base::cstr::cstring_lossy(msg);
+    let d = detail.map(|s| sift_pg_base::cstr::cstring_lossy(s));
+    let h = hint.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     unsafe {
         sift_cpg_ereport_msg(
             NOTICE_ELEVEL,

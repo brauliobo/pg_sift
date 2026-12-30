@@ -310,8 +310,13 @@ pub(super) fn sc_seek(s: &mut ScanStateRs, g: i64) -> Result<bool, SiftError> {
         sc_restart(s);
     }
     while g >= s.span_hi {
-        let mut cursor = s.cursor.take().unwrap();
-        let mut window = s.window.take().unwrap();
+        let Some(mut cursor) = s.cursor.take() else {
+            return Ok(false);
+        };
+        let Some(mut window) = s.window.take() else {
+            s.cursor = Some(cursor);
+            return Ok(false);
+        };
         let mut work = s.work;
         let ok = sc_list_units(s, &mut cursor, &mut window, &mut work, s.span_hi);
         s.work = work;
@@ -338,7 +343,10 @@ pub(super) fn sc_complete(s: &mut ScanStateRs) -> Result<(), SiftError> {
 }
 pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftError> {
     unsafe {
-        let w = s.window.as_ref().unwrap();
+        let w = s
+            .window
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
         let n = (w.n as usize).saturating_sub(1);
         let lo = w.prefix[1..1 + n].partition_point(|&p| p <= g_idx);
         let u = w.units[lo];
@@ -566,7 +574,10 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
             }
             par.work.claims += 1;
             let u = par.window.units[par.next as usize];
-            let w = s.window.as_mut().unwrap();
+            let w = s
+                .window
+                .as_mut()
+                .ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
             w.parts[0] = par.window.parts[u.part_idx as usize];
             w.units[0] = CScanUnit {
                 part_idx: 0,

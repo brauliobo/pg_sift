@@ -5,7 +5,6 @@ use crate::scope::store::Phase;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use std::ffi::CString;
 
 use sift_abi::HostRel;
 use sift_abi::col::{
@@ -479,7 +478,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
             return Ok(());
         }
         let bad_num = |what: &CStr, n: i32| {
-            let s = CString::new(n.to_string()).unwrap();
+            let s = sift_pg_base::cstr::cstring_lossy(n.to_string());
             sift_pg_bad_opt_err(what.as_ptr(), s.as_ptr())
         };
         if mem < 0 || !member_ok(st_ptr, &*(*st.schema).cols.add(mem as usize)) {
@@ -541,7 +540,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                     return sift_pg_bad_opt_err(c"measures".as_ptr(), opt.measures);
                 }
                 let nm_bytes = sift_pg_base::guard::opt_slice(at.add(ns).cast::<u8>(), nl);
-                let nm_cs = CString::new(nm_bytes).unwrap();
+                let nm_cs = sift_pg_base::cstr::cstring_lossy(nm_bytes);
                 at = at.add(nx);
                 let mut lf = -1i32;
                 let mut el = false;
@@ -754,7 +753,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
             || d.store == SIFT_COLS_VAR
     };
     if bad {
-        let s = CString::new(att.to_string()).unwrap();
+        let s = sift_pg_base::cstr::cstring_lossy(att.to_string());
         return unsafe { sift_pg_bad_opt_err(c"WHERE column".as_ptr(), s.as_ptr()) };
     }
     *out = l;

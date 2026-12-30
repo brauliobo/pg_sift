@@ -155,7 +155,8 @@ pub(crate) unsafe fn tomb_prep_rs(
             let blk = buf_page_info(tail_buf.buf).blk;
             drop(tail_buf);
             let msg = format!("Tombstone page {blk} lists {used} entries, {SIFT_TOMB_CAP} fit.");
-            return tomb_corrupt_rs(rel, &msg).map(|()| unreachable!());
+            tomb_corrupt_rs(rel, &msg)?;
+            return Err(SiftError::corrupt_index(msg));
         }
         let mut count = sift_rs_f1_tomb_fit_whole(
             ents,

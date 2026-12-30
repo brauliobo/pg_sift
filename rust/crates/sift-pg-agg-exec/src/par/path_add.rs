@@ -340,7 +340,9 @@ unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
                     + (n as usize) * size_of::<CSiftAggScanSrc>()
                     + ((n as usize) + 1) * 8
                     + sift_agg_par_stream_size();
-                let pw = c_try(|| ((*par).plan_window.unwrap_or_else(|| unreachable!()))())?;
+                let plan_window =
+                    sift_pg_base::guard::require_cb((*par).plan_window, "plan_window")?;
+                let pw = c_try(|| plan_window())?;
                 if !sift_mem_fits(bgt, base, pw) {
                     return Ok(false);
                 }

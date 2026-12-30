@@ -421,6 +421,17 @@ impl<'a> PageReader<'a> {
     }
 
     /// Validates page type, generation, partition ID, and zero flags (`sift_page_expect`).
+    #[inline]
+    pub fn check_header(
+        &self,
+        expected_type: SiftPageType,
+        expected_gen: u64,
+        expected_part_id: u32,
+    ) -> Result<(), SiftError> {
+        self.expect(expected_type, expected_gen, expected_part_id)
+    }
+
+    /// Validates page type, generation, partition ID, and zero flags (`sift_page_expect`).
     pub fn expect(
         &self,
         expected_type: SiftPageType,

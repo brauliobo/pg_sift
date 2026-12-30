@@ -189,7 +189,8 @@ static int ks_hdr_extents(Relation rel, const SiftSegEntry *e, SiftExtent *out)
 		sift_store_check_page(rel, buf, SIFT_PT_SEGHEADER, e->gen);
 		SiftSegHeaderData *hdr = (SiftSegHeaderData *) SiftPageGetData(BufferGetPage(buf));
 		n = Min(hdr->nextents, SIFT_MAX_EXTENTS);
-		memcpy(out, hdr->extents, n * sizeof(SiftExtent));
+		if (n > 0 && out != NULL)
+			memcpy(out, hdr->extents, (Size) n * sizeof(SiftExtent));
 	}
 	PG_CATCH();
 	{

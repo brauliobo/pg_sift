@@ -188,7 +188,10 @@ impl TwoJexprMemoGuard {
 
     #[inline]
     pub(crate) fn get_mut(&mut self) -> &mut CtxJexprMemo {
-        self.memo.as_mut().expect("memo guard active")
+        match self.memo.as_mut() {
+            Some(m) => m,
+            None => sift_pg_base::guard::diverge_abort("TwoJexprMemoGuard::get_mut"),
+        }
     }
 
     #[inline]

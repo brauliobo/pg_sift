@@ -24,7 +24,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
 use sift_pg_core::abi::SiftColDef;
-use std::ffi::CString;
 use std::format;
 pub(super) unsafe fn resolve_precheck(
     arg_heap: *mut c_void,
@@ -200,7 +199,7 @@ pub(super) unsafe fn record_limits(arg_index: *mut sift_abi::HostRel) -> Result<
             }
         }
         if missing {
-            let cs = CString::new(txt).unwrap();
+            let cs = sift_pg_base::cstr::cstring_lossy(txt);
             return unsafe { ffi::sift_sc_set_option(idx, cs.as_ptr(), eb) };
         }
         SiftStatus::Ok

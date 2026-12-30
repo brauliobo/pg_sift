@@ -491,7 +491,7 @@ unsafe fn next_batch(w: *mut CSiftAggParWinRun) -> Result<bool, SiftError> {
         }
         check_interrupts()?;
         let src = (*w).src;
-        let next_fn = (*src).next.unwrap_or_else(|| unreachable!());
+        let next_fn = sift_pg_base::guard::require_cb((*src).next, "next")?;
         if !c_try(|| next_fn(src, &raw mut (*w).cur))? {
             (*w).src_done = true;
             return Ok(false);

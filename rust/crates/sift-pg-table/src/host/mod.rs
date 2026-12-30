@@ -93,6 +93,6 @@ pub fn register_host(table: &'static TableHost) {
 fn host() -> &'static TableHost {
     match HOST.get() {
         Some(table) => table,
-        None => unreachable!("TableHost is registered at load, before any table entry point runs"),
+        None => sift_pg_base::host_unregistered("TableHost"),
     }
 }

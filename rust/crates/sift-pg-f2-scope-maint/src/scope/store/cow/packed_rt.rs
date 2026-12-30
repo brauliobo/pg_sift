@@ -663,8 +663,9 @@ pub(crate) unsafe fn write_root_object(
             + u64::from(nextents) * (size_of::<CScopeChunkExtent>() as u64)
             + u64::from(tree.hot_hdr_off)
             + u64::from(tree.hot_hdr_len);
-        let rfn = (*pk).read.unwrap();
-        let wfn = (*pk).write_at.unwrap();
+        let (Some(rfn), Some(wfn)) = ((*pk).read, (*pk).write_at) else {
+            return sift_abi::SiftStatus::ErrInvariant;
+        };
         let pk_arg = (*pk).arg;
         rfn(
             pk_arg,

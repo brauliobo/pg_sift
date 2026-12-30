@@ -381,7 +381,7 @@ unsafe fn dyn_serialize_common(
                 let mut eb = SiftErrBuf::default();
                 let st = crate::guard::run_ffi(&mut eb, || Err(e));
                 check_pg_st(st, &eb);
-                unreachable!()
+                sift_pg_base::guard::diverge_abort("check_pg_st")
             }
         };
         if len > 0 {

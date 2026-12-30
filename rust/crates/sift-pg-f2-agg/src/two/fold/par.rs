@@ -664,7 +664,9 @@ fn project_native(
                 continue;
             }
             if kind == TWO_KEY_DIM {
-                let kp = key.unwrap();
+                let Some(kp) = key else {
+                    return false;
+                };
                 let mut ok = 0u64;
                 let mut tmp: CSiftVec = sift_pg_base::zero::FromZeros::new_zeroed();
                 tmp.data = dst.cast();

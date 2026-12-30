@@ -57,7 +57,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             let naggs = (*(*e).spec).naggs as usize;
             let accs = naggs * size_of::<CAggAcc>();
             let base = size_of::<CSiftAggRecHdr>() + accs;
-            let put_fn = (*sink).put.unwrap_or_else(|| unreachable!());
+            let put_fn = sift_pg_base::guard::require_cb((*sink).put, "put")?;
             let sarg = (*sink).arg;
             if (*l).scanning && (*g).ndist > 0 {
                 let (sp, sa) = ((*e).dist_put, (*e).relief_arg);
@@ -161,7 +161,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                         };
                         let acc = sift_ht_ext(&raw const (*set).ht, slot).cast::<CAggAcc>();
                         if fixed {
-                            let room_fn = (*sink).room.unwrap_or_else(|| unreachable!());
+                            let room_fn = sift_pg_base::guard::require_cb((*sink).room, "room")?;
                             let rm = c_try(|| room_fn(sarg, (*slot).hash64, base as u32))?;
                             if !rm.is_null() {
                                 h.len = base as u32;
@@ -786,9 +786,10 @@ pub unsafe extern "C" fn sift_agg_par_engine_end(eng: *mut CSiftAggParEngine) {
             for k in 0..((*e).nsources as usize) {
                 let sc = *(*e).scan.add(k);
                 if !sc.is_null() {
-                    let end_fn = (*sift_agg_src_par((*e).sources.add(k)))
-                        .end
-                        .unwrap_or_else(|| unreachable!());
+                    let end_fn = sift_pg_base::guard::require_cb(
+                        (*sift_agg_src_par((*e).sources.add(k))).end,
+                        "end",
+                    )?;
                     c_try(|| end_fn(sc))?;
                     if test_phase_gate() != 0 {
                         elog_str(

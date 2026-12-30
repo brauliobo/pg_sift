@@ -243,10 +243,10 @@ impl StreamFoldState {
                         self.rejected = true;
                         return;
                     };
-                    let [src, dst] = self
-                        .arms
-                        .get_disjoint_mut([par, a])
-                        .unwrap_or_else(|_| unreachable!());
+                    let Ok([src, dst]) = self.arms.get_disjoint_mut([par, a]) else {
+                        self.rejected = true;
+                        return;
+                    };
                     for j in 0..naggs {
                         let avg = ((self.info.averages >> j) & 1) != 0;
                         if !crate::scope::unnest::two_plan::spine::two_stream_combine_acc(

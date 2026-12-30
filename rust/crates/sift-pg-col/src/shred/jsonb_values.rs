@@ -435,10 +435,9 @@ pub unsafe fn col_shred_create_for_try(
     };
     if a.is_null() {
         let bk = unsafe { core::ffi::CStr::from_ptr(bad_key.as_ptr()) }.to_string_lossy();
-        let msg = std::ffi::CString::new(std::format!(
+        let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
             "the paths option names \"{bk}\", which is not a jsonb column of the index"
-        ))
-        .unwrap();
+        ));
         let hint = c"A path starts with the name of an indexed jsonb column.";
         return unsafe { sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) };
     }

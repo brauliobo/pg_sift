@@ -81,13 +81,8 @@ sift_pg_base::from_zeros!(CContainerSlot);
 impl CacheState {
     fn new() -> Self {
         use sift_pg_base::zero::FromZeros;
-        let inline_vec: Vec<CContainerSlot> = (0..CACHE_MAX_CONTAINERS)
-            .map(|_| CContainerSlot::new_zeroed())
-            .collect();
-        let inline_containers: Box<[CContainerSlot; CACHE_MAX_CONTAINERS]> = inline_vec
-            .into_boxed_slice()
-            .try_into()
-            .unwrap_or_else(|_| unreachable!());
+        let inline_containers: Box<[CContainerSlot; CACHE_MAX_CONTAINERS]> =
+            sift_pg_base::guard::boxed_array(CContainerSlot::new_zeroed);
         Self {
             cache_root: core::ptr::null_mut(),
             retired_root: core::ptr::null_mut(),

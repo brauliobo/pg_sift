@@ -92,7 +92,7 @@ fn window_put(
         {
             true
         } else {
-            let fetch_fn = (*st.src).fetch.unwrap_or_else(|| unreachable!());
+            let fetch_fn = sift_pg_base::guard::require_cb((*st.src).fetch, "fetch")?;
             let src = st.src;
             c_try(|| {
                 fetch_fn(

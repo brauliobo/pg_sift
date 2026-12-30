@@ -297,8 +297,10 @@ pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(
     let out_ref = &mut out;
     unsafe {
         pg_rs_call(rel, |eb| {
-            let func = f_cell.take().expect("pg_call_res invoked once");
             run_ffi(eb, || {
+                let func = f_cell
+                    .take()
+                    .ok_or_else(|| SiftError::invariant("pg_call_res invoked more than once"))?;
                 *out_ref = func()?;
                 Ok(())
             })

@@ -31,7 +31,7 @@ pub fn register_host(table: &'static F1Host) {
 fn host() -> &'static F1Host {
     match HOST.get() {
         Some(table) => table,
-        None => unreachable!("F1Host is registered at load, before any Format 1 entry point runs"),
+        None => sift_pg_base::host_unregistered("F1Host"),
     }
 }
 macro_rules! host_type {

@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
         let res = (|| -> Result<(), sift_host::SiftError> {
             let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
             let pr = sift_f2_wire::page::PageReader::open(page)?;
-            pr.expect(
+            pr.check_header(
                 sift_f2_wire::page::SiftPageType::Delvec,
                 dv_gen,
                 sift_f2_wire::page::SIFT_PART_ID_ANY,

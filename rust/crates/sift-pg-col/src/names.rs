@@ -41,7 +41,6 @@ use sift_pg_core::sys::crt::col_names_orch::{
 use sift_pg_core::sys::root::col::suggest::{
     sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_free, sift_rs_suggest_new,
 };
-use std::ffi::CString;
 use std::format;
 use std::vec::Vec;
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
@@ -200,7 +199,8 @@ pub unsafe fn sift_flip7_names_pairs_text(
     chg: *const SiftNameChange,
 ) -> *mut c_char {
     unsafe {
-        let wrapped = CString::new(format!("_scope: member -> {}", cstr_lossy(text))).unwrap();
+        let wrapped =
+            sift_pg_base::cstr::cstring_lossy(format!("_scope: member -> {}", cstr_lossy(text)));
         let mut parsed = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         if sift_rs_scope_parse(wrapped.as_ptr(), &mut parsed, &mut eb) != SiftStatus::Ok
@@ -421,8 +421,9 @@ unsafe fn require_names_args(
 ) -> Result<(), sift_host::SiftError> {
     for &(i, name) in args {
         if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
-            let msg =
-                CString::new(format!("{function}: the argument {name} must not be NULL")).unwrap();
+            let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                "{function}: the argument {name} must not be NULL"
+            ));
             unsafe {
                 sift_pg_base::host_result!(sift_r3_raise_err_try(
                     20,
@@ -550,7 +551,8 @@ pub unsafe fn names_sql_dispatch(
                     let rk = sift_cpg_rel_kind(rel) as u8;
                     if rk != b'r' && rk != b'm' {
                         let rn = cstr_lossy(sift_cpg_rel_name(rel));
-                        let msg = CString::new(format!("\"{rn}\" is not a table")).unwrap();
+                        let msg =
+                            sift_pg_base::cstr::cstring_lossy(format!("\"{rn}\" is not a table"));
                         host_result!(sift_r3_raise_err_try(
                             8,
                             msg.as_ptr(),
@@ -569,7 +571,9 @@ pub unsafe fn names_sql_dispatch(
                     let attno = ac_i0 as i16;
                     let cs = cstr_lossy(col);
                     if attno == 0 {
-                        let msg = CString::new(format!("column \"{cs}\" does not exist")).unwrap();
+                        let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                            "column \"{cs}\" does not exist"
+                        ));
                         host_result!(sift_r3_raise_err_try(
                             5,
                             msg.as_ptr(),
@@ -578,7 +582,9 @@ pub unsafe fn names_sql_dispatch(
                         ))?;
                     }
                     if ac_u0 as u32 != JSONBOID {
-                        let msg = CString::new(format!("column \"{cs}\" is not jsonb")).unwrap();
+                        let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                            "column \"{cs}\" is not jsonb"
+                        ));
                         host_result!(sift_r3_raise_err_try(
                             14,
                             msg.as_ptr(),
@@ -587,10 +593,9 @@ pub unsafe fn names_sql_dispatch(
                         ))?;
                     }
                     if ac_b0 {
-                        let msg = CString::new(format!(
+                        let msg = sift_pg_base::cstr::cstring_lossy(format!(
                             "column \"{cs}\" is a virtual generated column: no row stores its documents"
-                        ))
-                        .unwrap();
+                        ));
                         let hint = c"Ask for the paths of the column it is computed from.";
                         host_result!(sift_r3_raise_err_try(
                             2,
@@ -658,15 +663,13 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
             cstr_lossy(p2.cast()),
             cstr_lossy(qname),
         );
-        let msg = CString::new(format!(
+        let msg = sift_pg_base::cstr::cstring_lossy(format!(
             "sift_col index \"{iname}\": its segments cannot follow the rename of column \"{from}\" to \"{to}\""
-        ))
-        .unwrap();
+        ));
         let det = c"They do not hold the leaves the index names now, so it stays stale: reads refuse it until it is built again.";
-        let hint = CString::new(format!(
+        let hint = sift_pg_base::cstr::cstring_lossy(format!(
             "CREATE INDEX CONCURRENTLY a new index like this one, then DROP INDEX {qn}: no scan is lost."
-        ))
-        .unwrap();
+        ));
         let _ = sift_col_rekey;
         sift_pg_base::host_result!(sift_cpg_ereport_msg(
             NOTICE_ELEVEL,

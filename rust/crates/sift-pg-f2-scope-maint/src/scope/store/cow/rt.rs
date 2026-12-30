@@ -67,12 +67,16 @@ unsafe fn cow_payload_sec(
         };
         if sec.is_null() {
             sift_pg_seg_corrupt(rel, span.part_gen, c"Invalid scope chunk payload.".as_ptr())?;
-            unreachable!();
+            return Err(sift_host::SiftError::corrupt_index(
+                "Invalid scope chunk payload.",
+            ));
         }
         let sec_len = (*sec).len;
         if sec_len != len || !range_within(u64::from(span.part_off), span.len, len) {
             sift_pg_seg_corrupt(rel, span.part_gen, c"Invalid scope chunk payload.".as_ptr())?;
-            unreachable!();
+            return Err(sift_host::SiftError::corrupt_index(
+                "Invalid scope chunk payload.",
+            ));
         }
         Ok(sec)
     }

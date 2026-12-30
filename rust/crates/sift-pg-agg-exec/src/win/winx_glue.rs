@@ -510,7 +510,7 @@ unsafe extern "C" fn winx_feed_next_cb(p: *mut c_void, out_b: *mut CSiftWinxBatc
             let fd = p.cast::<CSiftAggWinxRun>();
             let s = &(*(*fd).w).spec;
             let src = (*fd).src;
-            let next_fn = (*src).next.unwrap_or_else(|| unreachable!());
+            let next_fn = sift_pg_base::guard::require_cb((*src).next, "next")?;
             if !c_try(|| next_fn(src, &raw mut (*fd).b))? {
                 return Ok(false);
             }

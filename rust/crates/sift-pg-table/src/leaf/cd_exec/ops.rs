@@ -557,7 +557,9 @@ pub unsafe fn cd_chain_out_alloc(
 pub unsafe fn cd_chain_out_append_page(o_p: *mut u8, p: *mut CSiftColDeltaBatch) {
     unsafe {
         let o = &mut *o_p.cast::<ChainOutRs>();
-        let w = o.w.as_ref().unwrap();
+        let Some(w) = o.w.as_ref() else {
+            return;
+        };
         sift_col_delta_chain_append(
             ptr::from_ref(w).cast(),
             o.anchor.cast(),

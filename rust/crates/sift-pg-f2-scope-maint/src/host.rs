@@ -315,9 +315,7 @@ pub fn register_host(table: &'static F2ScopeHost) {
 fn host() -> &'static F2ScopeHost {
     match HOST.get() {
         Some(table) => table,
-        None => {
-            unreachable!("F2ScopeHost is registered at load, before any F2 scope entry point runs")
-        }
+        None => sift_pg_base::host_unregistered("F2ScopeHost"),
     }
 }
 pub use sift_pg_agg_exec::abi::handles::sift_agg_gsink_emit;

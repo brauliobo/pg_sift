@@ -147,7 +147,11 @@ SiftStatus sift_cpg_tomb_set_chan(Relation rel, SiftTombLog *log, const SiftTomb
 #define sift_rs_b3_arena_status_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[52])
 SiftStatus sift_pg_f1_sort_datum_put(uint64 len, void *rec, void *ts, SiftErrBuf *err) {
 	CF_TRY(err, bytea	   *d = palloc(VARHDRSZ + (Size) len);
-	SET_VARSIZE(d, VARHDRSZ + (Size) len), memcpy(VARDATA(d), rec, (Size) len), tuplesort_putdatum(ts, PointerGetDatum(d), false), pfree(d));
+	SET_VARSIZE(d, VARHDRSZ + (Size) len);
+	if (len > 0 && rec != NULL)
+		memcpy(VARDATA(d), rec, (Size) len);
+	tuplesort_putdatum(ts, PointerGetDatum(d), false);
+	pfree(d));
 }
 SiftStatus sift_pg_f1_tuplesort_getdatum(void *ts, uint64 *out_result, void **out_ptr, uint64 *out_value, SiftErrBuf *err) {
 	CF_TRY(err, Datum		d;

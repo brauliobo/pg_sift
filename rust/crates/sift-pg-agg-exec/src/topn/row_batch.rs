@@ -112,7 +112,7 @@ pub unsafe fn sift_topn_win_batch_next(
                 let vals: *mut u64 = u64_p(tsf[0]);
                 let nulls: *mut bool = u64_p(tsf[1]);
                 let td: *mut u8 = u64_p(tsf[2]);
-                let fetch_fn = (*src).fetch.unwrap_or_else(|| unreachable!());
+                let fetch_fn = sift_pg_base::guard::require_cb((*src).fetch, "fetch")?;
                 if n == 1 {
                     let fetched = c_try(|| {
                         fetch_fn(

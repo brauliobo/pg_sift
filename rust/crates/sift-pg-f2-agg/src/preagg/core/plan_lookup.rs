@@ -177,12 +177,14 @@ unsafe fn lookup_level_ensure(
             sift_pg_pp_note_stat(2);
             return;
         }
-        let mut tmp = with_caches(|pc| {
-            let s = pc.slots[slot_idx].as_mut().unwrap();
+        let Some(mut tmp) = with_caches(|pc| {
+            let s = pc.slots[slot_idx].as_mut()?;
             s.state
                 .level_reset(level as usize, parse as usize, rtable_len);
-            core::mem::replace(&mut s.state, LookupPlanState::new())
-        });
+            Some(core::mem::replace(&mut s.state, LookupPlanState::new()))
+        }) else {
+            return;
+        };
         if !parse.is_null() {
             sift_pg_pp_note_stat(3);
             sift_pg_pp_collect_query_rels(
@@ -233,11 +235,12 @@ pub(super) unsafe fn lookup_rels_match(
         lookup_level_ensure(slot_idx, top, top_parse, top_rtlen, true, &mut *err);
         return_on_error!(err, false);
         let (mut f0, mut f1) = with_caches(|pc| {
-            let s = pc.slots[slot_idx].as_ref().unwrap();
-            (
-                s.state.level_has_relid(top as usize, relid0),
-                s.state.level_has_relid(top as usize, relid1),
-            )
+            pc.slots[slot_idx].as_ref().map_or((false, false), |s| {
+                (
+                    s.state.level_has_relid(top as usize, relid0),
+                    s.state.level_has_relid(top as usize, relid1),
+                )
+            })
         });
         if f0 && f1 {
             return true;
@@ -258,11 +261,12 @@ pub(super) unsafe fn lookup_rels_match(
             lookup_level_ensure(slot_idx, level, q, rtlen, false, &mut *err);
             return_on_error!(err, false);
             let (h0, h1) = with_caches(|pc| {
-                let s = pc.slots[slot_idx].as_ref().unwrap();
-                (
-                    s.state.level_has_relid(level as usize, relid0),
-                    s.state.level_has_relid(level as usize, relid1),
-                )
+                pc.slots[slot_idx].as_ref().map_or((false, false), |s| {
+                    (
+                        s.state.level_has_relid(level as usize, relid0),
+                        s.state.level_has_relid(level as usize, relid1),
+                    )
+                })
             });
             f0 |= h0;
             f1 |= h1;
@@ -655,10 +659,12 @@ pub(super) unsafe fn plan_cand_get(
                     pc.memo_epoch = plan_epoch;
                 }
                 pc.memo_cands.get(&key).cloned()
-            } else {
-                pc.slots[slot_opt.unwrap()]
+            } else if let Some(slot_idx) = slot_opt {
+                pc.slots[slot_idx]
                     .as_ref()
                     .and_then(|s| s.cands.get(&key).cloned())
+            } else {
+                None
             }
         });
         let mut entry = if let Some(e) = existing {

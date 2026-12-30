@@ -65,7 +65,7 @@ impl S1Io {
             3 => self.target = value,
             4 => self.data = value,
             5 => self.callback = value,
-            _ => unreachable!("invalid S1Io word slot"),
+            _ => {}
         }
         self
     }

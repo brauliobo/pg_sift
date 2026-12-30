@@ -400,9 +400,21 @@ fn decode<const N: usize>(
     let mut pointers = out.ptrs.iter_mut();
     for (field, value) in fields.into_iter().zip(fd_batch(n, ids)) {
         match field {
-            Int(_) => *ints.next().unwrap() = value as i32,
-            Oid(_) => *oids.next().unwrap() = value as u32,
-            Ptr(_) => *pointers.next().unwrap() = u2p(value).cast(),
+            Int(_) => {
+                if let Some(slot) = ints.next() {
+                    *slot = value as i32;
+                }
+            }
+            Oid(_) => {
+                if let Some(slot) = oids.next() {
+                    *slot = value as u32;
+                }
+            }
+            Ptr(_) => {
+                if let Some(slot) = pointers.next() {
+                    *slot = u2p(value).cast();
+                }
+            }
         }
     }
 }

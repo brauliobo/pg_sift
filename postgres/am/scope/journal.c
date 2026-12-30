@@ -317,7 +317,8 @@ void sift_scope_journal_fill(Oid heapid, const List *journals, Snapshot snap)
 		                      .blocks = blocks,
 		                      .workers = workers,
 		                      .nattrs = nattrs};
-		memcpy(plan->attrs, attrs, (Size) nattrs * sizeof(AttrNumber));
+		if (nattrs > 0 && attrs != NULL)
+			memcpy(plan->attrs, attrs, (Size) nattrs * sizeof(AttrNumber));
 		JournalFill fill = {heap, indexes, n, InvalidBlockNumber};
 		pgstat_progress_update_param(PROGRESS_CREATEIDX_PHASE,
 		                             PROGRESS_CREATEIDX_PHASE_VALIDATE_TABLESCAN);

@@ -34,14 +34,12 @@ use sift_pg_core::abi::SiftColDef;
 unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftError> {
     unsafe {
         let nm = sift_pg_base::cstr::cstr_lossy(att_name);
-        let msg = std::ffi::CString::new(format!(
+        let msg = sift_pg_base::cstr::cstring_lossy(format!(
             "the jsonb column \"{nm}\" of a sift_col index needs paths"
-        ))
-        .unwrap();
-        let hint = std::ffi::CString::new(format!(
+        ));
+        let hint = sift_pg_base::cstr::cstring_lossy(format!(
             "Declare them with the paths option: WITH (paths = '{nm}.* float4'), or REINDEX to read them from the documents."
-        ))
-        .unwrap();
+        ));
         host_result!(sift_r3_raise_err_try(
             1,
             msg.as_ptr(),
@@ -144,14 +142,12 @@ pub(super) unsafe fn build_rel_with_inner(
                 }
                 sift_col_am::am_orch::RelAttLeafOutcome::TooManyCols { total } => {
                     let nm = sift_pg_base::cstr::cstr_lossy(att_name);
-                    let msg = std::ffi::CString::new(format!(
+                    let msg = sift_pg_base::cstr::cstring_lossy(format!(
                         "a sift_col index holds at most {max_leaves} columns"
-                    ))
-                    .unwrap();
-                    let det = std::ffi::CString::new(format!(
+                    ));
+                    let det = sift_pg_base::cstr::cstring_lossy(format!(
                         "Column \"{nm}\" brings the index to {total} columns and paths."
-                    ))
-                    .unwrap();
+                    ));
                     let hint = c"Leave out the columns the queries do not read, or create several indexes: the planner picks among them.";
                     return host_result!(sift_r3_raise_err_try(
                         3,
@@ -231,9 +227,9 @@ pub(super) unsafe fn build_rel_with_inner(
         for a in 1..=natts {
             if *r.ret.add(a as usize) && *info.keys.add((a - 1) as usize) == 0 {
                 let nm = sift_pg_base::cstr::cstr_lossy(sift_r3_rel_desc_attname(desc, a));
-                let why =
-                    std::ffi::CString::new(format!("\"{nm}\" is an expression, not a column"))
-                        .unwrap();
+                let why = sift_pg_base::cstr::cstring_lossy(format!(
+                    "\"{nm}\" is an expression, not a column"
+                ));
                 host_result!(sift_rs_col_option_error(
                     c"return_columns".as_ptr(),
                     ret_opt,
@@ -284,8 +280,9 @@ pub(super) unsafe fn build_rel_with_inner(
                 (0..n).find(|&i| sift_pg_base::cstr::cstr_bytes(*names.add(i as usize)) == rk_b)
             else {
                 let rks = sift_pg_base::cstr::cstr_lossy(rk);
-                let why = std::ffi::CString::new(format!("\"{rks}\" is not a column of the index"))
-                    .unwrap();
+                let why = sift_pg_base::cstr::cstring_lossy(format!(
+                    "\"{rks}\" is not a column of the index"
+                ));
                 return host_result!(sift_rs_col_option_error(
                     c"track_changes".as_ptr(),
                     rk,

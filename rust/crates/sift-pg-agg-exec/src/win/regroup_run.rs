@@ -399,7 +399,7 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
 unsafe fn drain_regroup(g: *mut Regroup) -> Result<(), SiftError> {
     unsafe {
         let mut b: CSiftAggBatch = FromZeros::new_zeroed();
-        let next_fn = (*(*g).inp).next.unwrap_or_else(|| unreachable!());
+        let next_fn = sift_pg_base::guard::require_cb((*(*g).inp).next, "next")?;
         let inp = (*g).inp;
         while c_try(|| next_fn(inp, &raw mut b))? {
             check_interrupts()?;
@@ -528,7 +528,7 @@ unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
         pwt_pg_entry(|| {
             let g = s.cast::<Regroup>();
             let inp = (*g).inp;
-            let close_fn = (*inp).close.unwrap_or_else(|| unreachable!());
+            let close_fn = sift_pg_base::guard::require_cb((*inp).close, "close")?;
             c_try(|| close_fn(inp))?;
             if !(*g).sp.is_null() {
                 let sp = (*g).sp;

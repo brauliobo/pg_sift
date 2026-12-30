@@ -128,7 +128,7 @@ fn rewrite_dv_inner(
         if old_ptr.is_null() {
             sift_f1tw_unlock(rel, false);
             sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr())?;
-            unreachable!();
+            return Err(SiftError::corrupt_index("There is no tombstone segment."));
         }
         let old = unsafe { *old_ptr };
         let old_gen = old.generation;
@@ -233,7 +233,7 @@ fn rewrite_dv_inner(
         if old2_ptr.is_null() {
             sift_f1tw_unlock(rel, true);
             sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr())?;
-            unreachable!();
+            return Err(SiftError::corrupt_index("There is no tombstone segment."));
         }
         let old2 = unsafe { *old2_ptr };
         if old2.generation != old_gen {

@@ -42,9 +42,10 @@ pub fn install_panic_hook() {
                 out.push_str("rust panic");
             }
             LAST_PANIC.with(|cell| {
-                let mut buf = cell.borrow_mut();
-                buf.clear();
-                buf.push_str(&out);
+                if let Ok(mut buf) = cell.try_borrow_mut() {
+                    buf.clear();
+                    buf.push_str(&out);
+                }
             });
         }));
     });
@@ -180,19 +181,27 @@ pub unsafe fn take_raw_box<T: ?Sized>(p: *mut T) -> Option<Box<T>> {
 #[inline]
 pub unsafe fn take_raw_box_opt<T>(slot: &mut *mut T) -> Option<Box<T>> {
     let p = core::mem::replace(slot, core::ptr::null_mut());
+    if p.is_null() || !p.is_aligned() {
+        return None;
+    }
     // SAFETY: caller guarantees `p` came from `Box::into_raw::<T>` and is uniquely owned.
     unsafe { take_raw_box(p) }
 }
 
 /// Drops a `Box<T>` previously leaked via `Box::into_raw` (no-op if null).
 ///
+/// Catches any panic in `T::drop` so destructors invoked from `extern "C"`
+/// callbacks never unwind across the FFI boundary.
+///
 /// # Safety
 /// When `p` is non-null, it must have been produced by `Box::into_raw` for `T`
 /// and must not be dropped or dereferenced again after this call.
 #[inline]
 pub unsafe fn drop_raw_box<T: ?Sized>(p: *mut T) {
-    // SAFETY: caller upholds `take_raw_box` ownership contract.
-    drop(unsafe { take_raw_box(p) });
+    if !p.is_null() {
+        // SAFETY: caller upholds `take_raw_box` ownership contract.
+        crate::ffi_catch_or!((), drop(unsafe { take_raw_box(p) }));
+    }
 }
 
 /// Atomically clears `*slot` to null and drops the `Box<T>` it pointed to (no-op if null),
@@ -203,8 +212,24 @@ pub unsafe fn drop_raw_box<T: ?Sized>(p: *mut T) {
 /// and must not have another owning alias.
 #[inline]
 pub unsafe fn drop_raw_box_opt<T>(slot: &mut *mut T) {
-    // SAFETY: caller upholds `take_raw_box_opt` ownership contract.
-    drop(unsafe { take_raw_box_opt(slot) });
+    let p = core::mem::replace(slot, core::ptr::null_mut());
+    if !p.is_null() && p.is_aligned() {
+        // SAFETY: caller upholds `drop_raw_box` ownership contract.
+        unsafe { drop_raw_box(p) };
+    }
+}
+
+/// Allocates a heap-resident fixed-size array `Box<[T; N]>` directly on the heap
+/// without staging `[T; N]` on the stack.
+pub fn boxed_array<T, const N: usize>(mut init: impl FnMut() -> T) -> Box<[T; N]> {
+    let mut v = Vec::with_capacity(N);
+    for _ in 0..N {
+        v.push(init());
+    }
+    match v.into_boxed_slice().try_into() {
+        Ok(b) => b,
+        Err(_) => diverge_abort("boxed_array"),
+    }
 }
 
 /// Writes `val` into `out` if non-null.
@@ -213,7 +238,7 @@ pub unsafe fn drop_raw_box_opt<T>(slot: &mut *mut T) {
 /// `out` must be null or a valid, aligned, writable pointer to `T`.
 #[inline]
 pub unsafe fn write_opt<T>(out: *mut T, val: T) {
-    if !out.is_null() {
+    if !out.is_null() && out.is_aligned() {
         // SAFETY: caller upholds `out` contract.
         unsafe { *out = val };
     }
@@ -242,11 +267,10 @@ pub(crate) unsafe fn report_panic(
     _payload: Box<dyn Any + Send>,
 ) -> SiftStatus {
     LAST_PANIC.with(|cell| {
-        let msg = cell.borrow();
-        let text = if msg.is_empty() {
-            "unexpected rust panic"
-        } else {
-            msg.as_str()
+        let borrow = cell.try_borrow().ok();
+        let text = match borrow.as_deref() {
+            Some(msg) if !msg.is_empty() => msg.as_str(),
+            _ => "unexpected rust panic",
         };
         // SAFETY: caller upholds `err_out` contract.
         if let Some(eb) = unsafe { err_out.as_mut() } {
@@ -560,6 +584,31 @@ pub unsafe fn run_host_try(
     unsafe { run_ffi(err_out, || call_host(f)) }
 }
 
+/// Extracts a required C callback pointer, returning an invariant error if null.
+#[inline]
+pub fn require_cb<F>(cb: Option<F>, name: &'static str) -> Result<F, SiftError> {
+    cb.ok_or_else(|| missing_cb_err(name))
+}
+
+#[cold]
+#[inline(never)]
+fn missing_cb_err(name: &'static str) -> SiftError {
+    SiftError::invariant(format!("missing required C callback: {name}"))
+}
+
+/// Terminates the process if a diverging PostgreSQL error call unexpectedly
+/// returns, preventing a Rust panic from unwinding across an `extern "C"` boundary.
+#[cold]
+#[inline(never)]
+pub fn diverge_abort(context: &'static str) -> ! {
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stderr(),
+        "sift fatal: diverging call `{context}` returned unexpectedly"
+    );
+    std::process::abort()
+}
+
 /// Converts a nullable `(ptr, len)` pair into an immutable slice (`&[]` if null, zero-length,
 /// misaligned, or exceeding `isize::MAX` bytes).
 ///
@@ -667,10 +716,19 @@ pub unsafe fn opt_cstr_bytes<'a>(ptr: *const c_char) -> &'a [u8] {
 /// both must be properly aligned, and the regions must not overlap.
 #[inline]
 pub unsafe fn copy_opt<T>(src: *const T, dst: *mut T, len: usize) {
-    if len > 0 && !src.is_null() && !dst.is_null() {
-        // SAFETY: caller upholds `copy_nonoverlapping` contract for non-empty non-null spans.
-        unsafe { core::ptr::copy_nonoverlapping(src, dst, len) };
+    if len == 0
+        || src.is_null()
+        || dst.is_null()
+        || core::ptr::eq(src, dst)
+        || !src.is_aligned()
+        || !dst.is_aligned()
+        || len.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
+    {
+        return;
     }
+    // SAFETY: `src` and `dst` are non-null, distinct, properly aligned, byte size <= `isize::MAX`,
+    // and caller upholds `copy_nonoverlapping` non-overlap and validity contracts.
+    unsafe { core::ptr::copy_nonoverlapping(src, dst, len) };
 }
 
 /// Reads a nullable NUL-terminated C string pointer into `&str`, returning `""`
@@ -695,33 +753,47 @@ pub unsafe fn export_vec_parts(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) {
+    if out_ptr.is_null() || !out_ptr.is_aligned() {
+        // SAFETY: `write_opt` checks null and alignment before writing.
+        unsafe {
+            write_opt(out_len, 0);
+            write_opt(out_cap, 0);
+        }
+        return;
+    }
     let ptr = buf.as_mut_ptr();
     let len = buf.len();
     let cap = buf.capacity();
     core::mem::forget(buf);
-    // SAFETY: caller provides valid writable out pointers.
+    // SAFETY: `out_ptr` is non-null and aligned; `write_opt` checks `out_len`/`out_cap`.
     unsafe {
         *out_ptr = ptr;
-        *out_len = len;
-        *out_cap = cap;
+        write_opt(out_len, len);
+        write_opt(out_cap, cap);
     }
 }
 
 /// Reclaims a `Vec<T>` previously exported via `(ptr, len, cap)` (e.g. [`export_vec_parts`]).
 ///
-/// Returns an empty `Vec` if `ptr` is null, `cap == 0`, or `len > cap`, preventing
-/// `Vec::from_raw_parts` UB on null pointers, zero-capacity dangling pointers, or corrupt metadata.
+/// Returns an empty `Vec` if `ptr` is null or misaligned, `cap == 0`, `len > cap`,
+/// or `cap * size_of::<T>() > isize::MAX`, preventing `Vec::from_raw_parts` UB on
+/// null/misaligned pointers, zero-capacity dangling pointers, or corrupt metadata.
 ///
 /// # Safety
-/// When `!ptr.is_null() && cap > 0 && len <= cap`, `(ptr, len, cap)` must have been
-/// produced by a `Vec<T>` using the global allocator and not yet reclaimed.
+/// When `!ptr.is_null() && ptr.is_aligned() && cap > 0 && len <= cap`, `(ptr, len, cap)`
+/// must have been produced by a `Vec<T>` using the global allocator and not yet reclaimed.
 #[inline]
 pub unsafe fn reclaim_vec<T>(ptr: *mut T, len: usize, cap: usize) -> Vec<T> {
-    if ptr.is_null() || cap == 0 || len > cap {
+    if ptr.is_null()
+        || !ptr.is_aligned()
+        || cap == 0
+        || len > cap
+        || cap.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
+    {
         return Vec::new();
     }
-    // SAFETY: `ptr` is non-null, `cap > 0`, `len <= cap`, and caller upholds
-    // `Vec::from_raw_parts` ownership and allocation invariants.
+    // SAFETY: `ptr` is non-null and aligned, `cap > 0`, `len <= cap`, byte capacity <= `isize::MAX`,
+    // and caller upholds `Vec::from_raw_parts` ownership and allocation invariants.
     unsafe { Vec::from_raw_parts(ptr, len, cap) }
 }
 
@@ -740,6 +812,9 @@ pub fn warn_due_in_slots(
     now_us: i64,
     interval_us: i64,
 ) -> bool {
+    if slots.is_empty() {
+        return true;
+    }
     let mut at = 0usize;
     for i in 0..slots.len() {
         if slots[i].0 == relid {

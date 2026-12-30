@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const sift_ab
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts as sift_host_preagg_check_interrupts;
 pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
     pg_call(|| sift_pdl_pg_fail_corrupt(msg.cast_mut().cast()));
-    unreachable!()
+    sift_pg_base::guard::diverge_abort("sift_host_preagg_fail_corrupt")
 }
 #[cfg(feature = "testing")]
 pub(crate) fn sift_host_preagg_set_cancel_pending() {

@@ -16,12 +16,12 @@ use core::sync::atomic::Ordering;
 use sift_host::SiftError;
 unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let reset_fn = (*r.eng).local_reset.unwrap_or_else(|| unreachable!());
+        let reset_fn = sift_pg_base::guard::require_cb((*r.eng).local_reset, "local_reset")?;
         if c_try(|| reset_fn(l))? {
             return Ok(l);
         }
-        let free_fn = (*r.eng).local_free.unwrap_or_else(|| unreachable!());
-        let new_fn = (*r.eng).local_new.unwrap_or_else(|| unreachable!());
+        let free_fn = sift_pg_base::guard::require_cb((*r.eng).local_free, "local_free")?;
+        let new_fn = sift_pg_base::guard::require_cb((*r.eng).local_new, "local_new")?;
         let env = (*r.eng).env;
         c_try(|| free_fn(l))?;
         c_try(|| new_fn(env, false))
@@ -33,9 +33,9 @@ unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
         if h.overflow_risk.load(Ordering::Acquire) == 0 || h.aborted.load(Ordering::Acquire) != 0 {
             return Ok(());
         }
-        let new_fn = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
-        let fin_fn = (*(*r).eng).local_finish.unwrap_or_else(|| unreachable!());
-        let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
+        let new_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_new, "local_new")?;
+        let fin_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_finish, "local_finish")?;
+        let free_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_free, "local_free")?;
         let env = (*(*r).eng).env;
         let mut l = c_try(|| new_fn(env, false))?;
         let n_parts = (*(*r).coord).n_parts;
@@ -74,7 +74,8 @@ unsafe fn emit_parts_inner(
             let mut part = 0u32;
             if !claim_part_inner(r, &raw mut part)? {
                 if !(*r).plocal.is_null() {
-                    let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
+                    let free_fn =
+                        sift_pg_base::guard::require_cb((*(*r).eng).local_free, "local_free")?;
                     let pl = (*r).plocal;
                     c_try(|| free_fn(pl))?;
                 }
@@ -83,12 +84,13 @@ unsafe fn emit_parts_inner(
                 return Ok(false);
             }
             if (*r).plocal.is_null() {
-                let new_fn = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
+                let new_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_new, "local_new")?;
                 let env = (*(*r).eng).env;
                 (*r).plocal = c_try(|| new_fn(env, false))?;
             }
-            let presize_fn = (*(*r).eng).local_presize.unwrap_or_else(|| unreachable!());
-            let fin_fn = (*(*r).eng).local_finish.unwrap_or_else(|| unreachable!());
+            let presize_fn =
+                sift_pg_base::guard::require_cb((*(*r).eng).local_presize, "local_presize")?;
+            let fin_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_finish, "local_finish")?;
             let est = (*(*r).coord).parts[part as usize]
                 .est_rows
                 .load(Ordering::Relaxed);
@@ -124,8 +126,8 @@ unsafe fn settle_exports(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
 }
 unsafe fn grouped_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let scan_new = (*(*r).eng).scan_new.unwrap_or_else(|| unreachable!());
-        let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
+        let scan_new = sift_pg_base::guard::require_cb((*(*r).eng).scan_new, "scan_new")?;
+        let free_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_free, "local_free")?;
         let env = (*(*r).eng).env;
         (*r).local = c_try(|| scan_new(env))?;
         let c = (*r).coord;
@@ -181,15 +183,13 @@ unsafe fn radix_next_inner(
 }
 unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let scan_new = (*(*r).eng).scan_new.unwrap_or_else(|| unreachable!());
-        let local_new = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
-        let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
-        let dist_cnt = (*(*r).eng)
-            .local_dist_count
-            .unwrap_or_else(|| unreachable!());
-        let take_sums = (*(*r).eng)
-            .local_take_sums
-            .unwrap_or_else(|| unreachable!());
+        let scan_new = sift_pg_base::guard::require_cb((*(*r).eng).scan_new, "scan_new")?;
+        let local_new = sift_pg_base::guard::require_cb((*(*r).eng).local_new, "local_new")?;
+        let free_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_free, "local_free")?;
+        let dist_cnt =
+            sift_pg_base::guard::require_cb((*(*r).eng).local_dist_count, "local_dist_count")?;
+        let take_sums =
+            sift_pg_base::guard::require_cb((*(*r).eng).local_take_sums, "local_take_sums")?;
         let env = (*(*r).eng).env;
         (*r).local = c_try(|| scan_new(env))?;
         (*r).plocal = c_try(|| local_new(env, false))?;
@@ -231,7 +231,7 @@ unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
             room: None,
             arg: r.cast(),
         };
-        let export_fn = (*(*r).eng).local_export.unwrap_or_else(|| unreachable!());
+        let export_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_export, "local_export")?;
         let pl = (*r).plocal;
         c_try(|| export_fn(pl, &raw const sink))?;
         c_try(|| free_fn(pl))?;
@@ -258,10 +258,16 @@ unsafe fn dist_next_inner(
                 {
                     (*r).stage = SAGG_S_DONE;
                 } else {
-                    let local_new = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
-                    let local_merge = (*(*r).eng).local_merge.unwrap_or_else(|| unreachable!());
-                    let set_dist = (*(*r).eng).local_set_dist.unwrap_or_else(|| unreachable!());
-                    let fin_fn = (*(*r).eng).local_finish.unwrap_or_else(|| unreachable!());
+                    let local_new =
+                        sift_pg_base::guard::require_cb((*(*r).eng).local_new, "local_new")?;
+                    let local_merge =
+                        sift_pg_base::guard::require_cb((*(*r).eng).local_merge, "local_merge")?;
+                    let set_dist = sift_pg_base::guard::require_cb(
+                        (*(*r).eng).local_set_dist,
+                        "local_set_dist",
+                    )?;
+                    let fin_fn =
+                        sift_pg_base::guard::require_cb((*(*r).eng).local_finish, "local_finish")?;
                     let env = (*(*r).eng).env;
                     (*r).local = c_try(|| local_new(env, true))?;
                     let loc = (*r).local;
@@ -316,10 +322,10 @@ unsafe fn dist_next_inner(
 }
 unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let local_new = (*(*r).eng).local_new.unwrap_or_else(|| unreachable!());
-        let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
-        let bound_fn = (*(*r).eng).local_bound.unwrap_or_else(|| unreachable!());
-        let fin_fn = (*(*r).eng).local_finish.unwrap_or_else(|| unreachable!());
+        let local_new = sift_pg_base::guard::require_cb((*(*r).eng).local_new, "local_new")?;
+        let free_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_free, "local_free")?;
+        let bound_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_bound, "local_bound")?;
+        let fin_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_finish, "local_finish")?;
         let env = (*(*r).eng).env;
         let mut keeper = false;
         (*r).local = c_try(|| local_new(env, true))?;

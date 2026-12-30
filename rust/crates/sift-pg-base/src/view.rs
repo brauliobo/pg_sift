@@ -28,7 +28,10 @@ fn null_arg_err(what: &'static str) -> SiftError {
 /// When non-null, `p` must be properly aligned, initialized, and readable for `'a`.
 #[inline]
 pub unsafe fn opt_ref<'a, T>(p: *const T) -> Option<&'a T> {
-    // SAFETY: caller upholds alignment, initialization, and aliasing for `'a`.
+    if p.is_null() || !p.is_aligned() {
+        return None;
+    }
+    // SAFETY: `p` is non-null and aligned; caller upholds initialization and aliasing for `'a`.
     unsafe { p.as_ref() }
 }
 
@@ -39,7 +42,10 @@ pub unsafe fn opt_ref<'a, T>(p: *const T) -> Option<&'a T> {
 /// accessible for `'a`.
 #[inline]
 pub unsafe fn opt_mut<'a, T>(p: *mut T) -> Option<&'a mut T> {
-    // SAFETY: caller upholds alignment, initialization, and exclusivity for `'a`.
+    if p.is_null() || !p.is_aligned() {
+        return None;
+    }
+    // SAFETY: `p` is non-null and aligned; caller upholds initialization and exclusivity for `'a`.
     unsafe { p.as_mut() }
 }
 

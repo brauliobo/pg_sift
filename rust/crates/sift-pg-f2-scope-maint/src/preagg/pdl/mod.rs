@@ -80,7 +80,7 @@ pub(crate) fn ereport_pg(
     detail: Option<&str>,
     hint: Option<&str>,
 ) -> Result<(), SiftError> {
-    let cm = CString::new(msg).unwrap_or_else(|_| CString::new("sift error").unwrap());
+    let cm = sift_pg_base::cstr::cstring_lossy(msg);
     let opt_ptr = |opt: Option<&str>| -> (Option<CString>, *mut c_void) {
         let cs = opt.and_then(|s| CString::new(s).ok());
         let p = cs

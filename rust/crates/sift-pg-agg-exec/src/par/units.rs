@@ -357,8 +357,8 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             for k in 0..((*pn).nsources as usize) {
                 let src = (*pn).sources.add(k);
                 let ops = sift_agg_src_par(src);
-                let stream_fn = (*ops).plan_stream.unwrap_or_else(|| unreachable!());
-                let end_fn = (*ops).end.unwrap_or_else(|| unreachable!());
+                let stream_fn = sift_pg_base::guard::require_cb((*ops).plan_stream, "plan_stream")?;
+                let end_fn = sift_pg_base::guard::require_cb((*ops).end, "end")?;
                 let sc = par_src_begin(
                     ops,
                     src,
@@ -571,7 +571,7 @@ pub unsafe fn sift_agg_par_begin_unit(
                 let s1 = *st.add((ch as usize) + 1);
                 let n = (s1 - s0) as u32;
                 let d = st.add(((*h).n_children as usize) + 1 + (s0 as usize));
-                let mb = (*ops).morsel_begin.unwrap_or_else(|| unreachable!());
+                let mb = sift_pg_base::guard::require_cb((*ops).morsel_begin, "morsel_begin")?;
                 return c_try(|| mb(sc, d, n));
             }
             let st = (*h).staged_starts();
@@ -581,7 +581,8 @@ pub unsafe fn sift_agg_par_begin_unit(
                 start: *st.add(ch as usize),
                 end: *st.add((ch as usize) + 1),
             };
-            let mbs = (*ops).morsel_begin_stream.unwrap_or_else(|| unreachable!());
+            let mbs =
+                sift_pg_base::guard::require_cb((*ops).morsel_begin_stream, "morsel_begin_stream")?;
             let cb = if (*m).start == (*m).end {
                 None
             } else {

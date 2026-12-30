@@ -21,7 +21,7 @@ pub fn register_host(table: &'static Bm25Host) {
 fn host() -> &'static Bm25Host {
     match HOST.get() {
         Some(table) => table,
-        None => unreachable!("Bm25Host is registered at load, before any BM25 entry point runs"),
+        None => sift_pg_base::host_unregistered("Bm25Host"),
     }
 }
 sift_pg_base::host_table! {

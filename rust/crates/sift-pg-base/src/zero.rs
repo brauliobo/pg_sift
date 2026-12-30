@@ -28,15 +28,21 @@ pub unsafe fn zero_slice<T>(dst: *mut T, count: usize) {
     unsafe { fill_bytes(dst, 0, count) };
 }
 
-/// Fills `count` elements of `T` starting at `dst` with `byte` (no-op if null or zero).
+/// Fills `count` elements of `T` starting at `dst` with `byte` (no-op if null, zero, or overflow).
 ///
 /// # Safety
 /// When `!dst.is_null() && count > 0`, `dst` must be writable for `count * size_of::<T>()` bytes.
 #[inline]
 pub unsafe fn fill_bytes<T>(dst: *mut T, byte: u8, count: usize) {
-    let bytes = count * core::mem::size_of::<T>();
-    // SAFETY: caller guarantees `dst` is writable for `bytes` bytes.
-    unsafe { crate::guard::opt_slice_mut(dst.cast::<u8>(), bytes).fill(byte) };
+    let Some(bytes) = count.checked_mul(core::mem::size_of::<T>()) else {
+        return;
+    };
+    // SAFETY: caller guarantees `dst` is writable for `bytes` bytes; using
+    // `MaybeUninit<u8>` avoids creating an `&mut [u8]` over uninitialized storage.
+    unsafe {
+        crate::guard::opt_slice_mut(dst.cast::<MaybeUninit<u8>>(), bytes)
+            .fill(MaybeUninit::new(byte));
+    }
 }
 
 /// Declares C-ABI records whose all-zero byte pattern is a valid value.

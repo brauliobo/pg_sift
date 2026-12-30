@@ -294,7 +294,7 @@ pub fn register_host(table: &'static F2StorageHost) {
 fn host() -> &'static F2StorageHost {
     match HOST.get() {
         Some(table) => table,
-        None => unreachable!("F2StorageHost must be registered before storage runs"),
+        None => sift_pg_base::host_unregistered("F2StorageHost"),
     }
 }
 #[cfg(feature = "host-pg")]

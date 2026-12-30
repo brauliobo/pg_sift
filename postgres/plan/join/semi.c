@@ -837,7 +837,8 @@ ap_e_s1_exec(ApStarExec *a)
 			dp = dsa ? dsa_allocate_extended(dsa, (Size) a->count, DSA_ALLOC_NO_OOM) : InvalidDsaPointer;
 			if (DsaPointerIsValid(dp))
 			{
-				memcpy(dsa_get_address(dsa, dp), p1, (Size) a->count);
+				if (a->count > 0 && p1 != NULL)
+					memcpy(dsa_get_address(dsa, dp), p1, (Size) a->count);
 				a->state = dsa_get_address(dsa, dp);
 			}
 			a->action = (uint64) dp;

@@ -500,6 +500,7 @@ pub fn check_stack_and_int() -> Result<(), SiftError> {
 }
 pub fn list_nth(list: PgPtr, idx: usize) -> PgPtr {
     from_ptr(
-        unsafe { sift_pg_sys::pg_list_nth_ptr(list.raw.cast(), idx) }.expect("valid list index"),
+        unsafe { sift_pg_sys::pg_list_nth_ptr(list.raw.cast(), idx) }
+            .unwrap_or(core::ptr::null_mut()),
     )
 }

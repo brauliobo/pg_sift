@@ -530,7 +530,7 @@ void sift_esc_init(void) {
 	}
 }
 MultiXactId sift_mx_lowered(const SiftMxMembers *s, TransactionId xid, int keep_mode) {
-	MultiXactMember *m = palloc(sizeof(MultiXactMember) * (s->n + 1));
+	MultiXactMember *m = palloc(mul_size((Size) s->n + 1, sizeof(MultiXactMember)));
 	MultiXactId out = s->mx;
 	int n = 0;
 	if (sift_rs_mx_lower_filter(s, xid, keep_mode, m, &n)) {

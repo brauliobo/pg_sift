@@ -724,7 +724,7 @@ du_op_uniq(uint32 op, UniqueIndex *r) {
 	else if (op == 11) {
 		if (k == 0) {
 			int			n = r->mode;
-			FmgrInfo   *fm = palloc0((Size) (3 * n) * sizeof(FmgrInfo));
+			FmgrInfo   *fm = palloc0(mul_size(mul_size((Size) n, 3), sizeof(FmgrInfo)));
 			TupleDesc	desc = RelationGetDescr(rel);
 			for (int i = 0; i < n; i++) {
 				Form_pg_attribute att = TupleDescAttr(desc, i);

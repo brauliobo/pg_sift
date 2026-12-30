@@ -90,7 +90,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     )
                 };
                 if par_attached {
-                    let (agg_hdr, par_run, mcx) = par_info.unwrap();
+                    let (agg_hdr, par_run, mcx) = par_info
+                        .ok_or_else(|| SiftError::invariant("parallel hybrid state missing"))?;
                     check_interrupts()?;
                     let _ = pg::clear_tuple(slot)?;
                     let io_out = exec::scan_range_quals(
@@ -319,7 +320,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 match r.mode {
                     0 => {
                         let (spec, heap, text_index, mcx, mut dir_buf, mut dir_len) = {
-                            let par = (*ptr).agg_par.as_ref().unwrap();
+                            let par = (*ptr)
+                                .agg_par
+                                .as_ref()
+                                .ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
                             (
                                 (*ptr).spec as usize as *mut sift_abi::PgNode,
                                 (*ptr).heap as usize as *mut sift_abi::PgNode,
@@ -432,7 +436,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         store_index,
                         cxt,
                     ) = {
-                        let par = (*ptr).agg_par.as_ref().unwrap();
+                        let par = (*ptr)
+                            .agg_par
+                            .as_ref()
+                            .ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
                         (
                             (*par.hdr).n_units,
                             (*par.hdr).blk_step,

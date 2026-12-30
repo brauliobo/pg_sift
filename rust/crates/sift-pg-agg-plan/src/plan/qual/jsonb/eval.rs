@@ -57,17 +57,26 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(Some((col_input_attno(&col), col.typid)))
     }
     fn member_vatt(&mut self, n: JqNodeId) -> Result<Option<(i32, u32)>, SiftError> {
-        let vs = self.vs.as_ref().expect("vs");
+        let vs = self
+            .vs
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let mv = jsonb::jsonb_u2p(vs.member_fn, vs.member_arg, n.0 as usize as *mut PgNode)?;
         let va = mv.0 as i64 as i32;
         Ok((va != 0).then_some((va, mv.1 as u32)))
     }
     fn has_unguarded_member(&mut self, id: i32) -> Result<bool, SiftError> {
-        let vs = self.vs.as_ref().expect("vs");
+        let vs = self
+            .vs
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         Ok(ast::member(vs.unguarded_members, i64::from(id))? != 0)
     }
     fn mark_unguarded_member(&mut self, id: i32) -> Result<(), SiftError> {
-        let vs = self.vs.as_mut().expect("vs");
+        let vs = self
+            .vs
+            .as_mut()
+            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         vs.unguarded_members =
             (ast::bms_add_member(vs.unguarded_members as usize as *mut PgNode, i64::from(id))?)
                 as usize as u64;
@@ -119,7 +128,10 @@ impl JqVarsHost for S1JqHost<'_> {
         use_member: bool,
         empty: bool,
     ) -> Result<(JqNodeId, bool, bool), SiftError> {
-        let vs = self.vs.as_ref().expect("vs");
+        let vs = self
+            .vs
+            .as_ref()
+            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let ri = jsonb::features(self.rel)?;
         let relid = ri.0 & 0xffff_ffff;
         let pres = if empty {
@@ -226,12 +238,17 @@ impl JqVarsHost for S1JqHost<'_> {
             return Ok(JqNodeId(native_ast::explicit(tests.cast_const())?));
         }
         Ok(JqNodeId(map_contains(
-            self.vs.as_ref().expect("vs"),
+            self.vs
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?,
             n.0 as usize as *mut PgNode,
         )?))
     }
     fn mutate_case(&mut self, n: JqNodeId, fl: JqVarsFlags) -> Result<JqNodeId, SiftError> {
-        let vs: &mut VarsState = self.vs.as_deref_mut().expect("vs");
+        let vs: &mut VarsState = self
+            .vs
+            .as_deref_mut()
+            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let (old_t, old_g) = (vs.truth, vs.guarded);
         let carg0 = native_ast::case_arg(n.0 as *const _);
         let cargs = native_ast::case_arms(n.0 as *const _) as usize as *mut PgList;
@@ -283,7 +300,10 @@ impl JqVarsHost for S1JqHost<'_> {
         Ok(JqNodeId((node) as usize as u64))
     }
     fn mutate_coalesce(&mut self, n: JqNodeId, fl: JqVarsFlags) -> Result<JqNodeId, SiftError> {
-        let vs: &mut VarsState = self.vs.as_deref_mut().expect("vs");
+        let vs: &mut VarsState = self
+            .vs
+            .as_deref_mut()
+            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let (old_t, old_g) = (vs.truth, vs.guarded);
         let args = native_ast::coalesce_args(n.0 as *const _) as usize as *mut PgList;
         let cty = native_ast::coalesce_type(n.0 as *const _);
@@ -310,7 +330,10 @@ impl JqVarsHost for S1JqHost<'_> {
         child_truth: bool,
         guarded: bool,
     ) -> Result<JqNodeId, SiftError> {
-        let vs: &mut VarsState = self.vs.as_deref_mut().expect("vs");
+        let vs: &mut VarsState = self
+            .vs
+            .as_deref_mut()
+            .ok_or_else(|| SiftError::invariant("missing jsonb vars state"))?;
         let (wt, wg) = (vs.truth, vs.guarded);
         vs.truth = child_truth;
         vs.guarded = guarded;

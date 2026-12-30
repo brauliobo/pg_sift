@@ -365,7 +365,10 @@ fn agg_par_init_or_reinit(
             (*ptr).shared_dir = 0;
         }
         let (mut dir_buf, mut dir_len, n_units, blk_step, nblocks) = {
-            let par = (*ptr).agg_par.as_ref().unwrap();
+            let par = (*ptr)
+                .agg_par
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("hybrid agg_par missing"))?;
             (
                 par.dir_buf,
                 par.dir_len,

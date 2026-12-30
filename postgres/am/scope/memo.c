@@ -169,7 +169,8 @@ SIFT_PG_LEAF(sift_store_pg_wal, (uint32 arg_n0, void **arg_p1, void *arg_p0, voi
 		SiftPageEdit ed;
 		sift_page_edit_begin(&ed, (Buffer) (*arg_i0), SIFT_PAGE_DATA_OFFSET);
 		sift_page_edit_extra(&ed, (Size) arg_u0, (Size) arg_u1);
-		memcpy((char *) ed.page + arg_u0, (*arg_p1), (Size) arg_u1);
+		if (arg_u1 > 0 && (*arg_p1) != NULL)
+			memcpy((char *) ed.page + arg_u0, (*arg_p1), (Size) arg_u1);
 		sift_page_edit_end((Relation) arg_p0, &ed, 1);
 	} else if (arg_n0 == 10) {
 		SiftPageEdit ed[2];

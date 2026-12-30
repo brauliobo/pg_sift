@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
     }
 }
 pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, req: *mut c_void) {
-    unsafe {
+    sift_pg_base::ffi_catch_or!((), unsafe {
         if req.is_null() {
             return;
         }
@@ -258,17 +258,17 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, r
         };
         let b = &*be.cast::<CS3Be>();
         sift_curl_multi_cancel(b.curl, r.xfer.cast());
-    }
+    });
 }
 pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
-    unsafe {
+    sift_pg_base::ffi_catch_or!((), unsafe {
         let Some(mut b) = sift_pg_base::guard::take_raw_box(be.cast::<CS3Be>()) else {
             return;
         };
         sift_curl_close(b.curl.cast());
         b.secret.as_bytes_mut().fill(0);
         b.token.as_bytes_mut().fill(0);
-    }
+    });
 }
 pub(crate) unsafe fn sift_tier_s3_open(
     open: &CTierOpen,

@@ -456,7 +456,7 @@ pub unsafe fn sift_rs_f2_marks_join(
                     SEC_TIME_DAYMASK => {
                         sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
                     }
-                    _ => unreachable!(),
+                    _ => ptr::null_mut(),
                 };
                 if !joined.is_null() {
                     sift_f2d_part_add_section(secs, nsec, tag, 0, joined.cast(), len, false);

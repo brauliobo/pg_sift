@@ -359,7 +359,10 @@ pub fn range_join_prune_rs(
     };
     let ndims = ext.map_or(0, |e| e.ndims.max(0) as usize);
     for d in 0..ndims {
-        let xd = &ext.unwrap().dim[d];
+        let Some(ext_ref) = ext else {
+            break;
+        };
+        let xd = &ext_ref.dim[d];
         if matches!(xd.mode, 6 | 7 | 10 | 11) {
             break; // sift_star_preserves_dim
         }

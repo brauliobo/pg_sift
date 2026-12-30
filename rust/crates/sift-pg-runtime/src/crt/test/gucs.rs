@@ -289,21 +289,23 @@ pub fn sift_handler_test_gucs() {
     for &(id, n) in hbools_a {
         reg_bool(id, n, c"Testing GUC.", false);
     }
+    let for_each_guc = |spec: &str, f: fn(u32, &str)| {
+        for item in spec.split(',') {
+            if let Some((id_s, suf)) = item.split_once(':')
+                && let Ok(id) = id_s.parse()
+            {
+                f(id, suf);
+            }
+        }
+    };
     let hbools_b = "25:stay_gate,26:shrink_gate,27:merge_gate,28:worker_gate,29:release_gate,30:export_gate,31:drop_gate,32:build_gate,33:par_gate,34:rebuild_gate,35:intern_gate,36:ahead_cold,37:space_error,38:scope_fail_cold_contrib,39:absorb_live_row,40:scope_force_dense";
-    for item in hbools_b.split(',') {
-        let (id_s, suf) = item.split_once(':').unwrap();
-        reg_bool(
-            id_s.parse().unwrap(),
-            &format!("sift.test_{suf}"),
-            c"Testing GUC.",
-            false,
-        );
-    }
+    for_each_guc(hbools_b, |id, suf| {
+        reg_bool(id, &format!("sift.test_{suf}"), c"Testing GUC.", false);
+    });
     let hints_unbounded = "56:run_docs,58:par_workers,59:range_pieces,60:build_worker_postings,61:range_bytes,63:load_publish,64:load_unit_bytes,65:load_segment_kb,66:vacuum_batch_bytes,68:segment_postings,69:vis_pause,70:clog_horizon,72:tail_wait_gate,73:bulkdelete_gate,75:blob_max,76:dict_max,78:page_text,79:fail_merge,82:worker_lease_ms,84:phase_gate,85:dead_windows,87:esc_buckets,89:preagg_cancel_runs,90:fail_relink_rewrite";
-    for item in hints_unbounded.split(',') {
-        let (id_s, suf) = item.split_once(':').unwrap();
+    for_each_guc(hints_unbounded, |id, suf| {
         reg_int(
-            id_s.parse().unwrap(),
+            id,
             &format!("sift.test_{suf}"),
             c"Testing GUC.",
             0,
@@ -312,7 +314,7 @@ pub fn sift_handler_test_gucs() {
             0,
             0,
         );
-    }
+    });
     let hints_bounded: &[(u32, &str, i32, i32, i32, u32)] = &[
         (52, "sift.test_segfmt", 0, 0, SIFT_SEGFMT_FMT11_INT, 0),
         (

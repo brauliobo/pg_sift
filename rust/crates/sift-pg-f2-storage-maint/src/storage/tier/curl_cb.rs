@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_curl_c_rethrow(held: *mut c_void) -> ! {
     unsafe {
         let _ = sift_curl_c_ctl(3, held.cast());
     }
-    unreachable!()
+    sift_pg_base::guard::diverge_abort("sift_curl_c_rethrow")
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_curl_write_cb(

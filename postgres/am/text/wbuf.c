@@ -93,7 +93,8 @@ static Datum pg_b_sql(int32 id, FunctionCallInfo fcinfo) {
 bytea *bm25_make_bytea(const void *p, Size n) {
 	bytea *b = palloc(VARHDRSZ + n);
 	SET_VARSIZE(b, VARHDRSZ + n);
-	memcpy(VARDATA(b), p, n);
+	if (n > 0 && p != NULL)
+		memcpy(VARDATA(b), p, n);
 	return b;
 }
 static void wbuf_dsm_init_cb(SIFT_DSM_INIT_ARGS) { bm25_wbuf_dsm_init_cb((void *) TYPEALIGN(PG_CACHE_LINE_SIZE, ptr), PG_CACHE_LINE_SIZE); }
@@ -466,8 +467,10 @@ BM25_TRY(bm25_pg_init_shared, (SiftParLeader *leader, Relation index, SiftWriteT
 	ConditionVariableInit(&sh->ranges.cv);
 	SharedFileSetInit(&sh->fileset, ldr->pcxt->seg);
 	SpinLockInit(&sh->mutex);
-	memcpy(sh->ranges.seg, entries, (Size) nsegs * sizeof(SiftSegEntry));
-	memcpy(sh->ranges.cut, cuts, (Size) ncuts * sizeof(SiftTermCut));
+	if (nsegs > 0 && entries != NULL)
+		memcpy(sh->ranges.seg, entries, (Size) nsegs * sizeof(SiftSegEntry));
+	if (ncuts > 0 && cuts != NULL)
+		memcpy(sh->ranges.cut, cuts, (Size) ncuts * sizeof(SiftTermCut));
 	*result = sh;
 } BM25_END
 BM25_TRY(bm25_pg_claim_segment, (Relation index, uint64 generation, bool wait, bool *result, SiftErrBuf *err)) {

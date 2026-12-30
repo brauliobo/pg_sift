@@ -233,7 +233,10 @@ pub unsafe fn vac_io_try(
                     )
                 },
                 7 => {
-                    let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
+                    let bp: *mut CSiftCompactBatch = &mut **vs
+                        .b
+                        .as_mut()
+                        .ok_or_else(|| SiftError::invariant("vacuum batch not initialized"))?;
                     unsafe { sift_spool_rewind(vs.grp.cast()) };
                     if io.b > 0 && unsafe { sift_f2_vac_can_rewrite(io.a, io.i0) } {
                         let w = unsafe { sift_f2_vac_stage_chunk(bp, vs.grp, io.i0) }?;
@@ -267,7 +270,10 @@ pub unsafe fn vac_io_try(
                         18,
                         &mut sift_pg_base::req!(CSiftF2PgIo; a: 10, u0: io.a, u1: io.a.saturating_sub(io.b)),
                     )?;
-                    let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
+                    let bp: *mut CSiftCompactBatch = &mut **vs
+                        .b
+                        .as_mut()
+                        .ok_or_else(|| SiftError::invariant("vacuum batch not initialized"))?;
                     if unsafe { sift_compact_batch_publish(bp) }? {
                         io.a = io.b;
                         io.b0 = unsafe { (*bp).plan_rewrites };
@@ -278,7 +284,10 @@ pub unsafe fn vac_io_try(
                     unsafe {
                         sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
                     }
-                    let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
+                    let bp: *mut CSiftCompactBatch = &mut **vs
+                        .b
+                        .as_mut()
+                        .ok_or_else(|| SiftError::invariant("vacuum batch not initialized"))?;
                     unsafe {
                         sift_compact_batch_end(bp);
                         sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;

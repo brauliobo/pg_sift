@@ -558,7 +558,11 @@ SIFT_PG_LEAF(sift_entry_pg_quarantine_worker, (int32 arg_i320, uint32 *arg_u320,
 		ErrorData  *ed = CopyErrorData();
 		const char *tx = ed->detail ? ed->detail : ed->message;
 		(*arg_i321) = ed->sqlerrcode;
-		memcpy((*arg_p0), tx, pg_mbcliplen(tx, strlen(tx), (int) arg_u640 - 1));
+		if (tx != NULL && (*arg_p0) != NULL && arg_u640 > 1) {
+			int			clen = pg_mbcliplen(tx, strlen(tx), (int) arg_u640 - 1);
+			if (clen > 0)
+				memcpy((*arg_p0), tx, (Size) clen);
+		}
 		FreeErrorData(ed);
 	} else if (arg_i320 == 5)
 		(*arg_p1) = sift_may_inspect_rel((*arg_u320)) ? sift_try_open_listed((*arg_u320), AccessShareLock, &(*arg_b0)) : NULL;

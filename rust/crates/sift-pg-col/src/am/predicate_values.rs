@@ -86,10 +86,9 @@ pub unsafe fn sift_r3_pred_key_value_try(
                 v.len = 16;
             }
             _ => {
-                let msg = std::ffi::CString::new(std::format!(
+                let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
                     "sift_col: no scan on a key of type {argtype}"
-                ))
-                .unwrap();
+                ));
                 return sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null(), err);
             }
         }

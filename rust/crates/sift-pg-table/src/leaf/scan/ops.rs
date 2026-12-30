@@ -233,9 +233,11 @@ pub unsafe fn sc_next_try(
         let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let mut reloc = false;
         if stype == SNAPSHOT_DIRTY {
-            let ent = s.window.as_ref().unwrap().parts
-                [s.window.as_ref().unwrap().units[s.unit].part_idx as usize]
-                .entry;
+            let w = s
+                .window
+                .as_ref()
+                .ok_or_else(|| SiftError::invariant("scan window not initialized"))?;
+            let ent = w.parts[w.units[s.unit].part_idx as usize].entry;
             let mut st_p: *mut c_void = s.store.cast();
             let (use_reloc, vis_ok) = unsafe {
                 sift_rs_tbl_f2_vis_scan_dirty_row(

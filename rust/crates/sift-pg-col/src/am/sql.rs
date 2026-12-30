@@ -195,8 +195,9 @@ unsafe fn sql_dispatch_stored(
                     if sql_fn == COL_SQL_CHOICES && b1 {
                         let rname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel.cast()));
                         let aname = sift_pg_base::cstr::cstr_lossy(p1.cast());
-                        let msg = std::ffi::CString::new(format!("\"{rname}\" is a {aname} index"))
-                            .unwrap();
+                        let msg = sift_pg_base::cstr::cstring_lossy(format!(
+                            "\"{rname}\" is a {aname} index"
+                        ));
                         return host_result!(sift_r3_raise_err_try(
                             8,
                             msg.as_ptr(),
@@ -427,10 +428,9 @@ unsafe fn sql_proj_index_sql(fcinfo: *mut HostCallInfo) -> Result<usize, SiftErr
     unsafe {
         for (i, nm) in [(0, "index"), (1, "source"), (2, "leaves"), (5, "conc")] {
             if sift_cpg_arg_isnull(fcinfo, i) {
-                let msg = std::ffi::CString::new(format!(
+                let msg = sift_pg_base::cstr::cstring_lossy(format!(
                     "sift._projection_index_sql: the argument {nm} must not be NULL"
-                ))
-                .unwrap();
+                ));
                 host_result!(sift_r3_raise_err_try(
                     20,
                     msg.as_ptr(),

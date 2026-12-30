@@ -202,7 +202,8 @@ pub unsafe fn sift_f2a_probe_lower_bound(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*probe.cast::<SiftScopePairProbeC>();
-        let v = sift_pg_base::pg::pg_try_call(|| (pr.lower_bound.unwrap())(pr.arg, member))?;
+        let lb = sift_pg_base::guard::require_cb(pr.lower_bound, "lower_bound")?;
+        let v = sift_pg_base::pg::pg_try_call(|| lb(pr.arg, member))?;
         *out = v;
         Ok(())
     }

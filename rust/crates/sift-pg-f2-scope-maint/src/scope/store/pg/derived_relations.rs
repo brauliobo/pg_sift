@@ -267,7 +267,7 @@ unsafe fn scope_rel_or_hop_index(
                     &raw mut a_u1,
                     err,
                 ),
-                _ => unreachable!(),
+                _ => SiftStatus::ErrInvalidParam,
             }
         };
 

@@ -284,11 +284,11 @@ pub(crate) unsafe fn sift_host_derived_meta_xlog_begin(
 /* ---- 2. Ops leaves (formerly f2_derived_pg_ops.c) ---- */
 pub(crate) fn sift_host_derived_too_many_parts() -> ! {
     pg_call(|| ereport_err(PDL_ERR_PROGRAM_LIMIT, "too many derived parts", None, None));
-    unreachable!()
+    sift_pg_base::guard::diverge_abort("sift_host_derived_too_many_parts")
 }
 pub unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *const c_char) -> ! {
     pg_call(|| sift_pdl_pg_corrupt(index.cast(), msg.cast_mut().cast()));
-    unreachable!()
+    sift_pg_base::guard::diverge_abort("sift_host_derived_corrupt")
 }
 pub unsafe fn sift_host_derived_corrupt_fmt(
     index: *mut sift_abi::HostRel,
@@ -319,7 +319,7 @@ pub unsafe fn sift_host_derived_seg_corrupt(
     msg: *const c_char,
 ) -> ! {
     pg_call(|| sift_pdl_pg_seg_corrupt(index.cast(), msg.cast_mut().cast(), gen_v));
-    unreachable!()
+    sift_pg_base::guard::diverge_abort("sift_host_derived_seg_corrupt")
 }
 pub(crate) fn sift_host_derived_check_interrupts() {
     pg_call(|| sift_pdl_pg_check_for_interrupts());

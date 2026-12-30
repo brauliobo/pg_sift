@@ -76,20 +76,21 @@ fn deep_mutator(
             } else if rk == 6 && ((r0[0] >> 19) & 1) == 0 && (r0[2] as usize) < new_levels.len() {
                 let cut = new_levels.len() - r0[2] as usize;
                 new_levels.truncate(cut);
-                let top_q = *new_levels.last().unwrap();
-                let cname = nodes::rte_source(rte.cast())[1] as usize as *mut PgNode;
-                for cte in list_to_vec(read::query_cte_list(top_q))? {
-                    let ct = nodes::cte(cte);
-                    let mat = ct[2] & 0xFF;
-                    let rec = ((ct[2] >> 8) & 1) != 0;
-                    let rc = ct[3] as i64 as i32;
-                    if cstr_eq(ct[0] as usize as *mut PgNode, cname)
-                        && !rec
-                        && (mat == 2 || (rc == 1 && mat != 1))
-                        && pullable_sub(ct[1] as usize as *mut PgNode)?
-                    {
-                        body = (ct[1] as usize as *mut PgNode).cast();
-                        break;
+                if let Some(&top_q) = new_levels.last() {
+                    let cname = nodes::rte_source(rte.cast())[1] as usize as *mut PgNode;
+                    for cte in list_to_vec(read::query_cte_list(top_q))? {
+                        let ct = nodes::cte(cte);
+                        let mat = ct[2] & 0xFF;
+                        let rec = ((ct[2] >> 8) & 1) != 0;
+                        let rc = ct[3] as i64 as i32;
+                        if cstr_eq(ct[0] as usize as *mut PgNode, cname)
+                            && !rec
+                            && (mat == 2 || (rc == 1 && mat != 1))
+                            && pullable_sub(ct[1] as usize as *mut PgNode)?
+                        {
+                            body = (ct[1] as usize as *mut PgNode).cast();
+                            break;
+                        }
                     }
                 }
             }

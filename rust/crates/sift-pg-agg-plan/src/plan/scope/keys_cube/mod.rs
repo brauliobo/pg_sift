@@ -497,12 +497,14 @@ pub(super) fn lc_ext(
                         None,
                     )?
                 } else {
-                    let rels = (*tc.unwrap().semi).rels;
+                    let tc_ref =
+                        tc.ok_or_else(|| SiftError::invariant("missing scope target context"))?;
+                    let rels = (*tc_ref.semi).rels;
                     fn_rel_isolated(a.cast(), u2p(b), (rels) as usize as u64)?
                 });
             }
             101 => {
-                let tc = tc.unwrap();
+                let tc = tc.ok_or_else(|| SiftError::invariant("missing scope target context"))?;
                 let mut p = init_aux_scope_plan(tc, in_i32[0], in_i32[1], outer_join(tc.root)?)?;
                 p.lc_rel = a.cast();
                 let lc_lat = scope_pg::relation_base(a)?.2;
@@ -572,14 +574,16 @@ pub(super) fn lc_ext(
                 let p = a.cast::<CScopePlan>();
                 if c == 0 {
                     if let Some(m) = lc_prepare_schema(p)? {
-                        matched_cell.unwrap().set(m);
+                        if let Some(cell) = matched_cell {
+                            cell.set(m);
+                        }
                         out[0] = 1;
                         out[1] = scope_pg::relation_base((*p).lc_rel.cast())?.1;
                     }
                 } else {
                     let pl = &mut *p;
                     pl.spec.list_cube = true;
-                    pl.spec.lc_group_idx = matched_cell.unwrap().get() as u8;
+                    pl.spec.lc_group_idx = matched_cell.map_or(0, |c| c.get() as u8);
                 }
             }
             105 => {

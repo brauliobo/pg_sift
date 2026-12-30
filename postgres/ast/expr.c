@@ -775,8 +775,9 @@ sift_ile_map(const void *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 	SIFT_LEAF_TRY(
 		bytea *map = palloc(VARHDRSZ + (Size)arg1);
 		SET_VARSIZE(map, VARHDRSZ + (Size)arg1);
-		out[0] = (memcpy(VARDATA(map), arg0, (Size)arg1),
-				  U(makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(map), false, false)));
+		if (arg1 > 0 && arg0 != NULL)
+			memcpy(VARDATA(map), arg0, (Size)arg1);
+		out[0] = U(makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(map), false, false));
 	); }
 
 SiftStatus sift_ile_compare(const FuncExpr *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(

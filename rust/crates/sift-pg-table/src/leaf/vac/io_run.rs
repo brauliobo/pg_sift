@@ -215,7 +215,10 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 io.a = res?;
             }
             25 => {
-                let wb = vr.win_buf.as_mut().unwrap();
+                let wb = vr
+                    .win_buf
+                    .as_mut()
+                    .ok_or_else(|| SiftError::invariant("vacuum window buffer not initialized"))?;
                 let idxs = io.cp.cast::<i32>();
                 let defs = io.p.cast::<bool>();
                 wb.n = io.i0;

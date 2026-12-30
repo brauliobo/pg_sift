@@ -100,7 +100,7 @@ fn index_walk_rows(p: &TopNPlan, k: f64, allow_quals: bool) -> Result<f64, SiftE
             collid: p.spec.collation[0],
             nulls_first: p.spec.order[0].nulls_first,
         };
-        let wf = (*order).walk_rows.unwrap_or_else(|| unreachable!());
+        let wf = sift_pg_base::guard::require_cb((*order).walk_rows, "walk_rows")?;
         c_try(|| wf(&raw const walk, sel))
     }
 }

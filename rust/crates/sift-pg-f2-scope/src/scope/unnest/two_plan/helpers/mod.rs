@@ -475,13 +475,10 @@ pub(crate) unsafe fn two_outer_emit_table(
         let p = &*p_raw;
         let s = &*(*p.plan).outer;
         let nkeys = s.nkeys.max(0) as usize;
-        if scratch
-            .as_ref()
-            .is_none_or(|sc| sc.storage.len() < nkeys * VEC_LEN)
-        {
-            *scratch = Some(Box::new(OuterKvecScratch::new(nkeys)));
-        }
-        let sc = scratch.as_mut().unwrap_or_else(|| unreachable!());
+        let sc = match scratch {
+            Some(sc) if sc.storage.len() >= nkeys * VEC_LEN => sc,
+            slot => slot.insert(Box::new(OuterKvecScratch::new(nkeys))),
+        };
         sc.merge_into(
             p,
             fold,

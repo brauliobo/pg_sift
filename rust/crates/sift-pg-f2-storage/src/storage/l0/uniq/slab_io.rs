@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
         let bg = BufGuard::read_share(index, tail)?;
         let page = bg.page();
         let pr = PageReader::open(page)?;
-        pr.expect(SiftPageType::L0Slab, 0, part_id as u32)?;
+        pr.check_header(SiftPageType::L0Slab, 0, part_id as u32)?;
         let pay = pr.payload();
         let hdr = L0SlabPageHeader::decode(pay)?;
         if hdr.magic != SIFT_L0_SLAB_MAGIC || !l0_slab_sum_ok(page, want_dir) {
@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
     let bg = BufGuard::read_share(index, blk)?;
     let page = bg.page();
     let pr = PageReader::open(page)?;
-    pr.expect(SiftPageType::L0Slab, 0, part_id as u32)?;
+    pr.check_header(SiftPageType::L0Slab, 0, part_id as u32)?;
     let hdr = L0SlabPageHeader::decode(pr.payload())?;
     let prows = usize::from(hdr.page_rows);
     if hdr.magic != SIFT_L0_SLAB_MAGIC

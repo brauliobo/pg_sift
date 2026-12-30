@@ -243,7 +243,7 @@ unsafe fn granule_point_call(
                         u64::from(n),
                         err,
                     ),
-                    _ => unreachable!(),
+                    _ => SiftStatus::ErrInvalidParam,
                 })
                 .map(|()| ())
             }

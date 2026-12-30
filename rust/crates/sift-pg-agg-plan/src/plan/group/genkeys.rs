@@ -171,7 +171,9 @@ fn key_native_code(
         g.raw_scale[k][vt] = scale;
         let bytes = crate::guard::opt_slice(raw_p, raw_len as usize);
         let slot_code = {
-            let rk = g.raw[k][vt].as_mut().unwrap();
+            let rk = g.raw[k][vt]
+                .as_mut()
+                .ok_or_else(|| SiftError::invariant("raw key interner missing"))?;
             let entry = rk.code_mut(bytes, hash_bytes).map_err(|_| {
                 SiftError::limit(
                     "an aggregate key column has more distinct raw values than one interner holds",
@@ -184,7 +186,9 @@ fn key_native_code(
         let code = if was_miss {
             let d = native_datum_res(v, r, g.typid[k], scale)?;
             let c = genkey_intern_res(g.agen[k].cast(), d)?;
-            let rk = g.raw[k][vt].as_mut().unwrap();
+            let rk = g.raw[k][vt]
+                .as_mut()
+                .ok_or_else(|| SiftError::invariant("raw key interner missing"))?;
             if let Ok(entry) = rk.code_mut(bytes, hash_bytes) {
                 *entry = c;
             }
@@ -278,7 +282,9 @@ pub fn genkeys_new_res(
                     out: [ptr::null(); SIFT_AGG_MAX_KEYS],
                 }));
             }
-            let gk = g.as_mut().unwrap();
+            let gk = g
+                .as_mut()
+                .ok_or_else(|| SiftError::invariant("genkeys state missing"))?;
             gk.typid[i] = b;
             gk.scale[i] = i32::from(col.scale);
             gk.agen[i] = genkey_new_res(cx, b, col.collid)?;

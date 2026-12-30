@@ -152,10 +152,10 @@ pub unsafe fn local_next_inner(
 ) -> Result<bool, SiftError> {
     unsafe {
         if (*r).topk.is_null() {
-            let f = (*(*r).eng).local_next.unwrap_or_else(|| unreachable!());
+            let f = sift_pg_base::guard::require_cb((*(*r).eng).local_next, "local_next")?;
             c_try(|| f(local, v, nl))
         } else {
-            let f = (*(*r).eng).local_offer.unwrap_or_else(|| unreachable!());
+            let f = sift_pg_base::guard::require_cb((*(*r).eng).local_offer, "local_offer")?;
             let tk = (*r).topk;
             c_try(|| f(local, tk))?;
             Ok(false)
@@ -260,7 +260,7 @@ unsafe extern "C" fn put_record_cb(arg: *mut c_void, rec: *const u8, len: u32) {
             if u32::from((*(*r).hdr).strategy) == SAGG_P_RADIX_UNGROUPED_DIST
                 && (h.flags & AGGREC_PLAIN) != 0
             {
-                let f = (*(*r).eng).local_merge.unwrap_or_else(|| unreachable!());
+                let f = sift_pg_base::guard::require_cb((*(*r).eng).local_merge, "local_merge")?;
                 let pl = (*r).plocal;
                 return c_try(|| f(pl, rec));
             }
@@ -292,14 +292,14 @@ pub unsafe fn par_scan_inner(
     unsafe {
         let mq = (*(*r).hdr).morsels();
         let mut m = CSiftMorsel::default();
-        let hook = (*(*r).eng).scan_hook.unwrap_or_else(|| unreachable!());
+        let hook = sift_pg_base::guard::require_cb((*(*r).eng).scan_hook, "scan_hook")?;
         let env = (*(*r).eng).env;
         c_try(|| hook(env, Some(relief), Some(put_record_cb), r.cast()))?;
         #[cfg(feature = "testing")]
         if test_phase_gate() != 0 {
             c_try(|| crate::abi::pg_leaves::sift_agg_test_checkpoint(r, false))?;
         }
-        let scan_morsel = (*(*r).eng).scan_morsel.unwrap_or_else(|| unreachable!());
+        let scan_morsel = sift_pg_base::guard::require_cb((*(*r).eng).scan_morsel, "scan_morsel")?;
         while sift_morsel_claim(mq.cast(), (*r).pid as u32, (&raw mut m).cast()) {
             check_interrupts()?;
             if (*(*r).hdr).aborted.load(Ordering::Acquire) != 0 {
@@ -363,7 +363,7 @@ pub unsafe fn par_export_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
             arg: r.cast(),
         };
         let before = (*r).ring_recs;
-        let export_fn = (*(*r).eng).local_export.unwrap_or_else(|| unreachable!());
+        let export_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_export, "local_export")?;
         let loc = (*r).local;
         c_try(|| export_fn(loc, &raw const sink))?;
         if test_phase_gate() != 0 {
@@ -434,7 +434,8 @@ unsafe extern "C" fn merge_blk_cb(arg: *mut c_void, blk: *const u8, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
             let m = &*arg.cast::<MergeArg>();
-            let f = (*m.eng).local_merge_block.unwrap_or_else(|| unreachable!());
+            let f =
+                sift_pg_base::guard::require_cb((*m.eng).local_merge_block, "local_merge_block")?;
             c_try(|| f(m.into, blk, len))?;
             check_interrupts()
         });
@@ -561,7 +562,7 @@ pub unsafe extern "C" fn sift_agg_par_run_end(r: *mut CSiftAggParRun) {
                 (*(*r).hdr).aborted.store(1, Ordering::Release);
             }
             par_leave_inner(r)?;
-            let free_fn = (*(*r).eng).local_free.unwrap_or_else(|| unreachable!());
+            let free_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_free, "local_free")?;
             for loc in [(*r).local, (*r).plocal] {
                 if !loc.is_null() {
                     c_try(|| free_fn(loc))?;
@@ -595,7 +596,7 @@ pub unsafe extern "C" fn radix_relief_cb(arg: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let r = arg.cast::<CSiftAggParRun>();
-            let load_fn = (*(*r).eng).local_load.unwrap_or_else(|| unreachable!());
+            let load_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_load, "local_load")?;
             let loc = (*r).local;
             let load = c_try(|| load_fn(loc))?;
             if load >= sift_agg_par_local_cap((*(*r).eng).env.cast(), (*r).export_cap) {
@@ -609,8 +610,8 @@ pub unsafe extern "C" fn ts_relief_cb(arg: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let r = arg.cast::<CSiftAggParRun>();
-            let load_fn = (*(*r).eng).local_load.unwrap_or_else(|| unreachable!());
-            let grp_fn = (*(*r).eng).local_groups.unwrap_or_else(|| unreachable!());
+            let load_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_load, "local_load")?;
+            let grp_fn = sift_pg_base::guard::require_cb((*(*r).eng).local_groups, "local_groups")?;
             let loc = (*r).local;
             let load = c_try(|| load_fn(loc))?;
             let grps = c_try(|| grp_fn(loc))?;

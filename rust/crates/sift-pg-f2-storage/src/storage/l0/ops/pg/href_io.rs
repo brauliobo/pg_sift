@@ -56,13 +56,13 @@ fn bl_buf_blkno(buf: c_int) -> u32 {
 pub(super) fn bl_unlock_rel_buf(buf: c_int) {
     crate::f2::storage::build::du::unlock_release_buf(buf);
 }
-fn fresh_idx(h: &CHrefIo, blk: u32) -> usize {
+fn fresh_idx(h: &CHrefIo, blk: u32) -> Option<usize> {
     for i in 0..h.nfresh as usize {
         if h.fresh[i].blk == blk {
-            return i;
+            return Some(i);
         }
     }
-    panic!("a page of the references was formatted that its writer did not take");
+    None
 }
 unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
     sift_pg_base::ffi_catch_or!(0, unsafe {
@@ -217,7 +217,14 @@ unsafe extern "C" fn rs_href_page(
             crate::f2::storage::common::pg_rs_call(h.rel, |eb| xr.flush(eb));
             let pg = xr.page.cast::<c_char>();
             if full {
-                let idx = fresh_idx(h, blk);
+                let Some(idx) = fresh_idx(h, blk) else {
+                    pg_result(h.rel, || {
+                        Err(sift_host::SiftError::invariant(
+                            "a page of the references was formatted that its writer did not take",
+                        ))
+                    });
+                    return ptr::null_mut();
+                };
 
                 sift_r3_pf_page_init_part(pg, ptype, h.fresh[idx].gen_id, h.part_id);
             }
@@ -240,7 +247,14 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
             for i in 0..xn {
                 if h.x.full[i] {
                     let blk = bl_buf_blkno(h.x.buf[i]);
-                    let at = fresh_idx(h, blk);
+                    let Some(at) = fresh_idx(h, blk) else {
+                        pg_result(h.rel, || {
+                            Err(sift_host::SiftError::invariant(
+                                "a page of the references was formatted that its writer did not take",
+                            ))
+                        });
+                        return;
+                    };
                     h.nfresh -= 1;
                     h.fresh[at] = h.fresh[h.nfresh as usize];
                 }

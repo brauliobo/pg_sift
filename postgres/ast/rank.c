@@ -526,8 +526,10 @@ SiftStatus sift_pg_first_tstore_get(void *ptr0, void *ptr1, void **ptr2, uint64 
 	); }
 SiftStatus sift_pg_gtopk_sort_put(int64 num0, void *ptr0, void *ptr1, void *ptr2, void *ptr3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ExecClearTuple(ptr1);
-		memcpy(((TupleTableSlot *)ptr1)->tts_values, ptr2, (size_t)num0 * sizeof(Datum));
-		memcpy(((TupleTableSlot *)ptr1)->tts_isnull, ptr3, (size_t)num0 * sizeof(bool));
+		if (num0 > 0) {
+			memcpy(((TupleTableSlot *)ptr1)->tts_values, ptr2, (size_t)num0 * sizeof(Datum));
+			memcpy(((TupleTableSlot *)ptr1)->tts_isnull, ptr3, (size_t)num0 * sizeof(bool));
+		}
 		ExecStoreVirtualTuple(ptr1);
 		tuplesort_puttupleslot(ptr0, ptr1);
 	); }
@@ -539,8 +541,10 @@ SiftStatus sift_pg_gtopk_sort_get(void *ptr0, void *ptr1, void **ptr2, void **pt
 	); }
 SiftStatus sift_pg_topk_having(int64 num0, void *ptr0, void *ptr1, void *ptr2, void *ptr3, void *ptr4, uint64 *value0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ExecClearTuple(ptr2);
-		memcpy(((TupleTableSlot *)ptr2)->tts_values, ptr3, (size_t)num0 * sizeof(Datum));
-		memcpy(((TupleTableSlot *)ptr2)->tts_isnull, ptr4, (size_t)num0 * sizeof(bool));
+		if (num0 > 0) {
+			memcpy(((TupleTableSlot *)ptr2)->tts_values, ptr3, (size_t)num0 * sizeof(Datum));
+			memcpy(((TupleTableSlot *)ptr2)->tts_isnull, ptr4, (size_t)num0 * sizeof(bool));
+		}
 		ExecStoreVirtualTuple(ptr2);
 		((ExprContext *)ptr1)->ecxt_scantuple = ptr2;
 		(*value0) = ExecQual(ptr0, ptr1);
@@ -548,16 +552,21 @@ SiftStatus sift_pg_topk_having(int64 num0, void *ptr0, void *ptr1, void *ptr2, v
 	); }
 SiftStatus sift_pg_rows_bsort_put(int64 num0, void *ptr0, void *ptr1, void *ptr2, void *ptr3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ExecClearTuple(ptr1);
-		memcpy(((TupleTableSlot *)ptr1)->tts_values, ptr2, (size_t)num0 * sizeof(Datum));
-		memcpy(((TupleTableSlot *)ptr1)->tts_isnull, ptr3, (size_t)num0 * sizeof(bool));
+		if (num0 > 0) {
+			memcpy(((TupleTableSlot *)ptr1)->tts_values, ptr2, (size_t)num0 * sizeof(Datum));
+			memcpy(((TupleTableSlot *)ptr1)->tts_isnull, ptr3, (size_t)num0 * sizeof(bool));
+		}
 		sift_bsort_put_slot(ptr0, ExecStoreVirtualTuple(ptr1));
 	); }
 SiftStatus sift_pg_rows_bsort_get(int64 num0, void *ptr0, void *ptr1, void *ptr2, void *ptr3, uint64 *value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		((*value1) = sift_bsort_get_slot(ptr0, true, ptr1))
-			? (slot_getallattrs(ptr1),
-			   memcpy(ptr2, ((TupleTableSlot *)ptr1)->tts_values, (size_t)num0 * sizeof(Datum)),
-			   memcpy(ptr3, ((TupleTableSlot *)ptr1)->tts_isnull, (size_t)num0 * sizeof(bool)), 0)
-			: 0;
+		(*value1) = sift_bsort_get_slot(ptr0, true, ptr1);
+		if (*value1) {
+			slot_getallattrs(ptr1);
+			if (num0 > 0) {
+				memcpy(ptr2, ((TupleTableSlot *)ptr1)->tts_values, (size_t)num0 * sizeof(Datum));
+				memcpy(ptr3, ((TupleTableSlot *)ptr1)->tts_isnull, (size_t)num0 * sizeof(bool));
+			}
+		}
 	); }
 SiftStatus sift_pg_rows_datum_text(void *ptr0, void *ptr1, uint64 value1, uint64 *value2, SiftErrBuf *err) { SIFT_LEAF_TRY((*value2) = (uint64)r3_text_datum_raw(ptr0, (uint32)value1, ptr1)); }
 SiftStatus sift_pg_rows_datum_key(int64 num0, void *ptr0, void *ptr1, void *ptr2, uint64 value1, uint64 value2, uint64 *value3, uint64 *value4, SiftErrBuf *err) { SIFT_LEAF_TRY(

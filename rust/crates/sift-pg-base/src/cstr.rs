@@ -42,3 +42,19 @@ pub unsafe fn cstr_lossy<'a>(ptr: *const c_char) -> Cow<'a, str> {
     // SAFETY: caller guarantees `ptr` is a valid NUL-terminated C string for `'a`.
     unsafe { CStr::from_ptr(ptr) }.to_string_lossy()
 }
+
+/// Converts `bytes` into an owned [`std::ffi::CString`], replacing any interior
+/// NUL byte with ASCII space so untrusted or dynamic strings never panic at the
+/// FFI boundary.
+pub fn cstring_lossy(bytes: impl AsRef<[u8]>) -> std::ffi::CString {
+    let b = bytes.as_ref();
+    if let Ok(cs) = std::ffi::CString::new(b) {
+        return cs;
+    }
+    let mut sanitized = Vec::with_capacity(b.len());
+    for &c in b {
+        sanitized.push(if c == 0 { b' ' } else { c });
+    }
+    // SAFETY: every NUL byte was replaced above, so `sanitized` contains no interior NULs.
+    unsafe { std::ffi::CString::from_vec_unchecked(sanitized) }
+}

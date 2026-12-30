@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_tier_pf_open(
     }
 }
 pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
-    unsafe {
+    sift_pg_base::ffi_catch_or!((), unsafe {
         let Some(mut state) = sift_pg_base::guard::take_raw_box(pf) else {
             return;
         };
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
                 s.req = ptr::null_mut();
             }
         }
-    }
+    });
 }
 pub unsafe extern "C" fn sift_tier_pf_enqueue(
     pf: *mut RustTierPrefetch,

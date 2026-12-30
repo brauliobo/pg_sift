@@ -243,7 +243,7 @@ unsafe extern "C" fn dist_flush_put_cb(arg: *mut c_void, rec: *const u8, len: u3
             let l = arg.cast::<CParLocal>();
             let e = (*l).env;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*e).cx);
-            let put = (*e).dist_put.unwrap_or_else(|| unreachable!());
+            let put = sift_pg_base::guard::require_cb((*e).dist_put, "dist_put")?;
             let rarg = (*e).relief_arg;
             let res = c_try(|| put(rarg, rec, len));
             drop(_old_mcxt);
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn park_dist_cb(
             }
             let e = (*l).env;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*e).cx);
-            let put = (*e).dist_put.unwrap_or_else(|| unreachable!());
+            let put = sift_pg_base::guard::require_cb((*e).dist_put, "dist_put")?;
             let rarg = (*e).relief_arg;
             let res = c_try(|| put(rarg, rec, sz as u32));
             drop(_old_mcxt);
@@ -360,7 +360,7 @@ unsafe fn batch_to_local_inner(
                 batch_growth(&*(g), 1) as usize,
             )
         {
-            let relief = (*e).relief.unwrap_or_else(|| unreachable!());
+            let relief = sift_pg_base::guard::require_cb((*e).relief, "relief")?;
             let rarg = (*e).relief_arg;
             c_try(|| relief(rarg))?;
             (*l).growth = 0;
@@ -427,7 +427,7 @@ unsafe fn open_scan(
     unsafe {
         let src = (*e).sources.add(ch as usize);
         let ops = sift_agg_src_par(src);
-        let begin_fn = (*ops).begin.unwrap_or_else(|| unreachable!());
+        let begin_fn = sift_pg_base::guard::require_cb((*ops).begin, "begin")?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*e).scan_cx);
         let res = (|| -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
             let sc = c_try(|| {
@@ -624,9 +624,10 @@ pub unsafe extern "C" fn par_sunmatched(loc: *mut c_void) {
                 open_scan(e, 0)?
             };
             scan_into_inner(l)?;
-            let unm = (*sift_agg_src_par((*e).sources))
-                .unmatched
-                .unwrap_or_else(|| unreachable!());
+            let unm = sift_pg_base::guard::require_cb(
+                (*sift_agg_src_par((*e).sources)).unmatched,
+                "unmatched",
+            )?;
             c_try(|| unm(sc))
         });
     }
@@ -653,9 +654,10 @@ pub unsafe extern "C" fn par_smorsel(
                 } else {
                     open_scan(e, k)?
                 };
-                let morsel_fn = (*sift_agg_src_par((*e).sources.add(k as usize)))
-                    .morsel
-                    .unwrap_or_else(|| unreachable!());
+                let morsel_fn = sift_pg_base::guard::require_cb(
+                    (*sift_agg_src_par((*e).sources.add(k as usize))).morsel,
+                    "morsel",
+                )?;
                 let g = (*l).g;
                 c_try(|| morsel_fn(sc, g, rf, u.first, u.n))?;
             }

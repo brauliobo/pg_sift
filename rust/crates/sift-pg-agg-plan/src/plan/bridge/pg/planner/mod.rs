@@ -163,12 +163,12 @@ pg_request!(DirectFunctionCall1, sift_pg_plan_direct_function_call1, in arg0: *m
 pg_request!(DistinctNumericWire, sift_pg_plan_distinct_numeric_wire, out arg1: *mut sift_abi::PgNode, in value0: u64, out value1: u64);
 pg_request!(ExpressionTreeMutator, sift_pg_plan_expression_tree_mutator, in arg0: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(ExpressionTreeWalker231, sift_pg_plan_expression_tree_walker_23_1, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out value0: u64);
-request!(FitPush { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, number1: i64, value0: u64 } |a, err| match a.variant { 4 => sift_pg_plan_agg_star_fit_raw_push(a.arg0, a.arg1, a.arg2, a.arg3, a.number1, &raw mut a.value0, err), 5 => sift_pg_plan_agg_star_fit_push(a.arg0, a.arg1, a.arg2, a.number1, &raw mut a.value0, err), _ => unreachable!() });
+request!(FitPush { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, number1: i64, value0: u64 } |a, err| match a.variant { 4 => sift_pg_plan_agg_star_fit_raw_push(a.arg0, a.arg1, a.arg2, a.arg3, a.number1, &raw mut a.value0, err), 5 => sift_pg_plan_agg_star_fit_push(a.arg0, a.arg1, a.arg2, a.number1, &raw mut a.value0, err), _ => SiftStatus::ErrInvalidParam });
 pg_request!(GetElementType253, sift_pg_plan_get_element_type_25_3, in arg0: *mut sift_abi::PgNode, out arg1: *mut sift_abi::PgNode, out arg2: *mut sift_abi::PgNode, out number1: i64, out number2: i64, out value0: u64, out value1: u64);
 pg_request!(GetNegator, sift_pg_plan_get_negator, out value0: u64);
 pg_request!(GetTleByResno, sift_pg_plan_get_tle_by_resno, in arg0: *mut sift_abi::PgNode, in number1: i64, out value0: u64);
 pg_request!(HybridBEmit, sift_pg_plan_hybrid_b_emit, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode);
-request!(HybridChunk { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, value0: u64 } |a, err| match a.variant { 0 => sift_pg_plan_hybrid_b_chunk(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), 1 => sift_pg_plan_hybrid_b_chunk_pages(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), _ => unreachable!() });
+request!(HybridChunk { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, value0: u64 } |a, err| match a.variant { 0 => sift_pg_plan_hybrid_b_chunk(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), 1 => sift_pg_plan_hybrid_b_chunk_pages(a.arg0, a.arg1, a.arg2, &raw mut a.value0, err), _ => SiftStatus::ErrInvalidParam });
 pg_request!(IntKey, sift_pg_plan_int_key, out number1: i64, in value0: u64, in value1: u64);
 pg_request!(IntKey97, sift_pg_plan_int_key_9_7, in arg0: *mut sift_abi::PgNode, out number1: i64, out number2: i64, in value0: u64, in value1: u64, out value2: u64);
 pg_request!(JsonBuildObjectSwap, sift_pg_plan_json_build_object_swap, in arg0: *mut sift_abi::PgNode);
@@ -202,5 +202,5 @@ pg_request!(SpillPut, sift_pg_plan_spill_put, in arg0: *mut sift_abi::PgNode, in
 pg_request!(StripDisableCost, sift_pg_plan_strip_disable_cost, in arg0: *mut sift_abi::PgNode, out value0: u64);
 pg_request!(TextDatumGetCstring, sift_pg_plan_text_datum_get_cstring, out value0: u64);
 pg_request!(TextDatumGetCstring70, sift_pg_plan_text_datum_get_cstring_7_0, out arg0: *mut sift_abi::PgNode, in value0: u64);
-request!(TreeWalk { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, value0: u64 } |a, err| match a.variant { 0 => sift_pg_plan_expression_tree_walker(a.arg0, a.arg1, &raw mut a.value0, err), 2 => sift_pg_plan_query_tree_walker(a.arg0, a.arg1, &raw mut a.value0, err), _ => unreachable!() });
+request!(TreeWalk { variant: i64, arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, value0: u64 } |a, err| match a.variant { 0 => sift_pg_plan_expression_tree_walker(a.arg0, a.arg1, &raw mut a.value0, err), 2 => sift_pg_plan_query_tree_walker(a.arg0, a.arg1, &raw mut a.value0, err), _ => SiftStatus::ErrInvalidParam });
 pg_request!(XtimeBound, sift_pg_plan_xtime_bound, out number1: i64, out number2: i64, out number3: i64, in value0: u64, in value1: u64, in value2: u64);

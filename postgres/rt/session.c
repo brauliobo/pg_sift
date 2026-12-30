@@ -488,7 +488,8 @@ CRT_END SiftStatus sift_crt_pg_read_page(Relation index, void *dst, BlockNumber 
 		Page page = BufferGetPage(buf);
 		sift_store_check_page(index, buf, (SiftPageType) type, gen);
 		*used = SiftPageGetUsed(page);
-		memcpy(dst, SiftPageGetData(page), Min(*used, SIFT_PAGE_PAYLOAD));
+		if (*used > 0 && dst != NULL)
+			memcpy(dst, SiftPageGetData(page), Min(*used, SIFT_PAGE_PAYLOAD));
 		UnlockReleaseBuffer(buf);
 	CRT_FINISH
 }
@@ -712,7 +713,8 @@ BackgroundWorker bw = {.bgw_flags =
 BackgroundWorkerHandle *h;
 snprintf(bw.bgw_name, BGW_MAXLEN, "sift %s %s", p0, p1);
 snprintf(bw.bgw_type, BGW_MAXLEN, "sift %s", p0);
-memcpy(bw.bgw_extra, p2, (size_t) u1);
+if (u1 > 0 && p2 != NULL)
+	memcpy(bw.bgw_extra, p2, Min((size_t) u1, (size_t) BGW_EXTRALEN));
 sift_bgw_stamp_build(&bw);
 *out_ret = RegisterDynamicBackgroundWorker(&bw, &h);
 CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_check_maintain(uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))

@@ -382,7 +382,10 @@ pub unsafe fn sc_validate_window_try(
                 next: 0,
             });
         }
-        let vp = s.validate_parts.as_mut().unwrap();
+        let vp = s
+            .validate_parts
+            .as_mut()
+            .ok_or_else(|| sift_host::SiftError::invariant("validate_parts not initialized"))?;
         let mut keep = vp.end;
         let mut i = vp.end;
         while i > vp.begin {
@@ -459,7 +462,9 @@ pub unsafe extern "C" fn sift_tbl_f2_scan_set_prune(
 }
 pub unsafe fn sift_tbl_f2_scan_location(sc: *mut sift_abi::HostScan) -> CSiftF2Loc {
     let s = unsafe { scan_rs_mut(sc) };
-    let w = s.window.as_ref().unwrap();
+    let Some(w) = s.window.as_ref() else {
+        return sift_pg_base::zero::FromZeros::new_zeroed();
+    };
     let entry = w.parts[w.units[s.unit].part_idx as usize].entry;
     CSiftF2Loc {
         entry,

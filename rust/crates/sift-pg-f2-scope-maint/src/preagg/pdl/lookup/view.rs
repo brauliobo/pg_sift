@@ -407,7 +407,7 @@ pub unsafe fn sift_host_lookup_seg_corrupt(
             fmt
         };
         pg_call(|| sift_pdl_pg_seg_corrupt(rel.cast(), msg.cast_mut().cast(), gen_v));
-        unreachable!()
+        sift_pg_base::guard::diverge_abort("sift_pdl_pg_seg_corrupt")
     }
 }
 pub(crate) unsafe fn sift_host_lookup_unavailable_status(
@@ -435,7 +435,7 @@ pub(crate) unsafe fn sift_host_lookup_unavailable_status(
                 ),
             )
         });
-        unreachable!()
+        sift_pg_base::guard::diverge_abort("sift_host_lookup_unavailable_status")
     }
 }
 pub unsafe fn sift_host_lookup_unavailable_cache(source: *const CListLookupSource) -> ! {

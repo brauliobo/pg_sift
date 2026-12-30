@@ -144,7 +144,7 @@ fn interval_us(iv: *const sift_abi::handles::Interval) -> Result<i64, SiftError>
                 "interval out of range",
                 None,
             )?;
-            unreachable!()
+            Err(SiftError::range("interval out of range"))
         }
     }
 }

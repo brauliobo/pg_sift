@@ -80,8 +80,9 @@ typedef struct RootRenameHash {
 SiftStatus f2r_rename_hash(const SiftColSchema *sc, AttrNumber attno, const char *source, const char *target, RootRenameHash *out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		SiftColDef *defs = memcpy(palloc(sc->ncols * sizeof(SiftColDef)), sc->cols,
-								  sc->ncols * sizeof(SiftColDef));
+		SiftColDef *defs = palloc(mul_size((Size) Max(sc->ncols, 1), sizeof(SiftColDef)));
+		if (sc->ncols > 0 && sc->cols != NULL)
+			memcpy(defs, sc->cols, (Size) sc->ncols * sizeof(SiftColDef));
 		size_t		tolen = strlen(target);
 		for (int i = 0; i < sc->ncols; i++)
 			if (defs[i].attno == (int) attno && strncmp(defs[i].path, target, tolen) == 0)

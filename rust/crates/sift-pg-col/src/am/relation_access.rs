@@ -249,10 +249,9 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
         {
             let iname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(idx));
             let hname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(heap));
-            let msg = std::ffi::CString::new(std::format!(
+            let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
                 "\"{iname}\" is not a sift_col index of \"{hname}\""
-            ))
-            .unwrap();
+            ));
             host_result!(sift_r3_raise_err_try(
                 8,
                 msg.as_ptr(),

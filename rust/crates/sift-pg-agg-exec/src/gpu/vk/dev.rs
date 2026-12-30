@@ -349,17 +349,19 @@ fn release_dev(vk: &mut SiftVk) {
     }
 }
 pub unsafe extern "C" fn sift_vk_close(vk: *mut SiftVk) {
-    let Some(mut b) = (unsafe { sift_pg_base::guard::take_raw_box(vk) }) else {
-        return;
-    };
-    let old = sigs_block();
-    if b.inflight {
-        settle_all(&mut b);
-    }
-    release_dev(&mut b);
-    sigs_restore(&old);
-    let acc = b.accounted;
-    account(&mut b, -acc);
+    sift_pg_base::ffi_catch_or!((), {
+        let Some(mut b) = (unsafe { sift_pg_base::guard::take_raw_box(vk) }) else {
+            return;
+        };
+        let old = sigs_block();
+        if b.inflight {
+            settle_all(&mut b);
+        }
+        release_dev(&mut b);
+        sigs_restore(&old);
+        let acc = b.accounted;
+        account(&mut b, -acc);
+    });
 }
 pub unsafe extern "C" fn sift_vk_open(
     device: *const c_char,

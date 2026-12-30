@@ -69,8 +69,6 @@ pub fn register_host(table: &'static F2AggHost) {
 pub(crate) fn host() -> &'static F2AggHost {
     match HOST.get() {
         Some(table) => table,
-        None => {
-            unreachable!("F2AggHost is registered at load, before any aggregate entry point runs")
-        }
+        None => sift_pg_base::host_unregistered("F2AggHost"),
     }
 }

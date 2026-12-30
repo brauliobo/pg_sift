@@ -1,3 +1,18 @@
+//! Macros and startup-invariant helper for crate-local host callback tables.
+
+/// Aborts the process if a crate's host table is accessed before `sift_rs_init`
+/// has registered it, avoiding an unwind across an `extern "C"` boundary.
+#[cold]
+#[inline(never)]
+pub fn host_unregistered(name: &'static str) -> ! {
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stderr(),
+        "sift fatal: {name} host table is not registered (sift_rs_init has not run)"
+    );
+    std::process::abort()
+}
+
 #[macro_export]
 macro_rules! raw_enum {
     ($name:ident { $($variant:ident = $raw:literal),+ $(,)? }) => {
