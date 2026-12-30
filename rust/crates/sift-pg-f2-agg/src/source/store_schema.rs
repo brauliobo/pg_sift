@@ -38,6 +38,9 @@ pub unsafe extern "C" fn sift_f2_store_attr_leaves(s: *const c_void, att: c_int)
     unsafe { attr_leaves(&*s.cast::<CSiftF2Store>(), att) }
 }
 unsafe fn attr_leaves(store: &CSiftF2Store, att: c_int) -> c_int {
+    if att < 1 || att > store.natts || store.att_first.is_null() {
+        return 0;
+    }
     unsafe {
         let first = *store.att_first.add(att as usize);
         let leaves = sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize);

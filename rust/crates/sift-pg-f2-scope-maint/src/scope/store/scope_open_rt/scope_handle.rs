@@ -69,6 +69,9 @@ pub unsafe extern "C" fn sift_f2_scope_ring_of(sc: *const CScopeHandle, col: i32
 pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32) -> bool {
     unsafe {
         let store = &*open_store(rel);
+        if col < 1 || col > store.natts || store.att_first.is_null() {
+            return false;
+        }
         let leaf = *store.att_first.add(col as usize);
         leaf >= 0
             && sift_pg_w4_store_attr_leaves(store, col) == 1
@@ -78,6 +81,9 @@ pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32
 pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut HostRel, ord: i32, col: i32) -> bool {
     unsafe {
         let store = &*open_store(rel);
+        if col < 1 || col > store.natts || store.att_first.is_null() {
+            return false;
+        }
         let leaf = *store.att_first.add(col as usize);
         if leaf < 0 || { sift_pg_w4_store_attr_leaves(store, col) } != 1 {
             return false;

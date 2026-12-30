@@ -358,10 +358,9 @@ pub fn store_attr_leaves(first_leaf: i32, leaf_attno: &[i16], att: i16) -> usize
     if first_leaf < 0 {
         return 0;
     }
-    leaf_attno[first_leaf as usize..]
-        .iter()
-        .take_while(|&&a| a == att)
-        .count()
+    leaf_attno
+        .get(first_leaf as usize..)
+        .map_or(0, |tail| tail.iter().take_while(|&&a| a == att).count())
 }
 
 /// Encodes a range bound comparison `(lower/upper(r) <op> v)` into `(lo_val, hi_val, lo_strict, hi_strict)`

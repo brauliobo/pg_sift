@@ -593,6 +593,9 @@ fn topk_order(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
     } else {
         -1
     };
+    if col < 1 {
+        return Ok(false);
+    }
     let has_ring = if !pl.summary.is_null() {
         bms_is_member(col, (pl.layout.ring_cols) as usize as u64)?
     } else {
@@ -605,7 +608,7 @@ fn topk_order(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
             != 0
     };
     let sgi = nodes::sortgroupclause_sortop_fields(sgc)?;
-    if col < 1 || !has_ring || nodes::operator_strategy(sgi.0, u64::from(opfamily(p, col)?))? != 5 {
+    if !has_ring || nodes::operator_strategy(sgi.0, u64::from(opfamily(p, col)?))? != 5 {
         return Ok(false);
     }
     pl.spec.ring_col = col;
