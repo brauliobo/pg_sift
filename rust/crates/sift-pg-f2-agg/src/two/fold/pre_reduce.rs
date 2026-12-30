@@ -1,5 +1,5 @@
 use super::par::{two_preagg_cell_accs_with_descs, two_preagg_scale_accs};
-use super::pre_reduce_acc::{accumulate_cell_direct, combine_agg_acc};
+use super::pre_reduce_acc::accumulate_cell_direct;
 use super::try_gran::RsTwoFoldHost;
 use crate::common::err_failed;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
@@ -14,8 +14,9 @@ use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
 use crate::two::shared::cache::two_preagg_month_matches;
 use core::ptr;
 use sift_abi::SiftStatus;
-use sift_abi::acc::Acc;
+use sift_abi::acc::{Acc, FoldErr};
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
+use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{fold_error, sift_agg_acc_combine};
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
 
 const MIN_PRE_REDUCE_CELLS: usize = 32;
@@ -485,19 +486,18 @@ impl LocalAggTable {
         active_aggs: &[u8],
         agg_op: &[u8],
         agg_nan: &[u8],
-    ) {
+    ) -> Result<(), FoldErr> {
         let (bu, is_new) = self.find_or_insert(key, cell, period, first, fused_valid);
         if is_new {
             self.accs.extend_from_slice(src_acc);
-            return;
+            return Ok(());
         }
         let dst = &mut self.accs[bu * self.naggs..(bu + 1) * self.naggs];
-        unsafe {
-            for &aj in active_aggs {
-                let j = aj as usize;
-                combine_agg_acc(agg_op[j], agg_nan[j], &mut dst[j], &src_acc[j]);
-            }
+        for &aj in active_aggs {
+            let j = aj as usize;
+            sift_agg_acc_combine(agg_op[j].into(), agg_nan[j].into(), &mut dst[j], &src_acc[j])?;
         }
+        Ok(())
     }
 }
 
@@ -510,7 +510,10 @@ pub(super) fn try_pre_reduce_fold_cells(host: &mut RsTwoFoldHost<'_>, sel: &[u32
     tbl.reset(plan.key_words, host.naggs, est);
     let res = unsafe { run_pre_reduce_with_table(host, &plan, sel, has_period, &mut tbl) };
     host.memo.get_mut().pre_reduce_tbl = tbl;
-    res
+    res.unwrap_or_else(|e| {
+        unsafe { sift_pg_base::guard::write_error(host.err, &fold_error(e)) };
+        true
+    })
 }
 
 unsafe fn run_pre_reduce_with_table(
@@ -519,7 +522,7 @@ unsafe fn run_pre_reduce_with_table(
     sel: &[u32],
     has_period: bool,
     tbl: &mut LocalAggTable,
-) -> bool {
+) -> Result<bool, FoldErr> {
     unsafe {
         let f = &*host.f;
         let cd = &*host.cd;
@@ -629,7 +632,7 @@ unsafe fn run_pre_reduce_with_table(
                 let (bu, is_new) = tbl.find_or_insert(&key_buf[..plan.key_words], c, pr, &first, fused_valid);
                 let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
                 let dst = tbl.bucket_accs_mut(bu, is_new);
-                if !accumulate_cell_direct(
+                accumulate_cell_direct(
                     host.ctx,
                     &host.ctx.pb,
                     &host.ctx.comp_ix,
@@ -645,10 +648,7 @@ unsafe fn run_pre_reduce_with_table(
                     &plan.agg_nan[..naggs],
                     is_new,
                     dst,
-                ) {
-                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(host.err);
-                    return true;
-                }
+                )?;
             } else {
                 let acc_slice: &[Acc] = if f.acc.is_null() {
                     let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
@@ -666,15 +666,13 @@ unsafe fn run_pre_reduce_with_table(
                         &host.agg_descs[..naggs],
                         acc_buf.as_mut_ptr(),
                     ) {
-                        let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(host.err);
-                        return true;
+                        return Err(FoldErr::FloatOverflow);
                     }
                     &acc_buf[..naggs]
                 } else if *f.acc_ok.add(c as usize) {
                     sift_pg_base::guard::opt_slice(f.acc.add((c as usize) * naggs), naggs)
                 } else {
-                    let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(host.err);
-                    return true;
+                    return Err(FoldErr::FloatOverflow);
                 };
 
                 if plan.per_cell_period {
@@ -691,7 +689,7 @@ unsafe fn run_pre_reduce_with_table(
                             active_aggs,
                             &plan.agg_op[..naggs],
                             &plan.agg_nan[..naggs],
-                        );
+                        )?;
                     }
                 } else {
                     tbl.upsert(
@@ -704,20 +702,20 @@ unsafe fn run_pre_reduce_with_table(
                         active_aggs,
                         &plan.agg_op[..naggs],
                         &plan.agg_nan[..naggs],
-                    );
+                    )?;
                 }
             }
 
             processed += 1;
             let bail_thresh = if plan.nsets > 1 { 240 } else { 224 };
             if processed == 256 && !has_expand && tbl.nbuckets() > bail_thresh {
-                return false;
+                return Ok(false);
             }
         }
 
         let nb = tbl.nbuckets();
         if nb == 0 {
-            return true;
+            return Ok(true);
         }
 
         let mut n = 0u32;
@@ -801,7 +799,7 @@ unsafe fn run_pre_reduce_with_table(
         if has_period {
             host.clear_period_row();
         }
-        true
+        Ok(true)
     }
 }
 

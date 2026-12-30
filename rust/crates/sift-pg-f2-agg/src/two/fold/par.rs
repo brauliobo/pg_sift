@@ -12,13 +12,13 @@ use crate::two::core::abi::{
     pag_fact_meas, pag_group, pag_measure, two_preagg_cell_fcnt, vstr_make,
 };
 use crate::two::core::comp::{two_preagg_comp_count, two_preagg_lookup_rows};
-use crate::two::core::pg::{sift_f2pg_two_acc_combine, sift_f2pg_two_exact_float};
+use crate::two::core::pg::sift_f2pg_two_exact_float;
 use crate::two::core::spine::sift_two_put_payload;
 use crate::two::shared::cache::{TwoSharedComp, TwoSharedDim, TwoSharedDist, TwoSharedSel, two_preagg_month_matches};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::acc::Acc;
+use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::agg::SAGG_AVG;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -38,6 +38,7 @@ use sift_f2_agg::two_preagg::worker_pool::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
+use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine;
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{sift_agg_month_unit_stride, sift_agg_shift_date};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -75,7 +76,7 @@ pub(crate) struct TwoFoldGran {
     pub null_sub_zero_mask: *mut u64,
     pub null_sub_overrides: *const NullSubBinOverride,
     pub null_sub_noverrides: u32,
-    pub reduced: bool,
+    pub reduced: Result<bool, FoldErr>,
     pub dist_off: u64,
     pub dist_bytes: *const u8,
     pub acc: *mut Acc,
@@ -647,7 +648,7 @@ fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoF
             let cu = c as usize;
             cu < nc && pass_s[cu] && aok_s[cu] && (nk == 0 || kok_s[cu])
         });
-        let ok = w.reduce_gran(
+        f.reduced = w.reduce_gran(
             nk,
             na,
             ns,
@@ -668,17 +669,14 @@ fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoF
                 Some(ReducedCell { valid, keys, accs: &accs_s[cu * na..(cu + 1) * na] })
             },
             |j, dst, src| {
-                sift_f2pg_two_acc_combine(
-                    batch.agg_op[j],
-                    batch.agg_nan[j],
-                    dst.as_mut_ptr().cast::<Acc>(),
-                    src.as_ptr().cast::<Acc>(),
-                );
+                sift_agg_acc_combine(
+                    u32::from(batch.agg_op[j]),
+                    u32::from(batch.agg_nan[j]),
+                    &mut *dst.as_mut_ptr().cast::<Acc>(),
+                    &*src.as_ptr().cast::<Acc>(),
+                )
             },
         );
-        if ok {
-            f.reduced = true;
-        }
     }
 }
 fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {

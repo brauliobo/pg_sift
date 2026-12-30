@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::time::Instant;
 
 use sift_f2_agg::key_buf::{KeyBuf, KeyPart};
@@ -19,13 +20,14 @@ fn make_raw_acc(sum: i64, cnt: i64) -> RawAggAcc {
     r
 }
 
-fn combine_raw_acc(_idx: usize, dst: &mut RawAggAcc, src: &RawAggAcc) {
+fn combine_raw_acc(_idx: usize, dst: &mut RawAggAcc, src: &RawAggAcc) -> Result<(), Infallible> {
     let d0 = i64::from_le_bytes(dst[..8].try_into().unwrap());
     let d1 = i64::from_le_bytes(dst[8..16].try_into().unwrap());
     let s0 = i64::from_le_bytes(src[..8].try_into().unwrap());
     let s1 = i64::from_le_bytes(src[8..16].try_into().unwrap());
     dst[..8].copy_from_slice(&(d0 + s0).to_le_bytes());
     dst[8..16].copy_from_slice(&(d1 + s1).to_le_bytes());
+    Ok(())
 }
 
 #[test]
@@ -89,7 +91,7 @@ fn two_par_worker_state_equivalence_and_bench() {
             },
             combine_raw_acc,
         );
-        assert!(ok);
+        assert_eq!(ok, Ok(true));
     };
 
     // 1. Equivalence verification pass against BTreeMap reference across repeated resets.
@@ -135,7 +137,7 @@ fn two_par_worker_state_equivalence_and_bench() {
                 .entry(key_vec)
                 .and_modify(|(_, _, accs)| {
                     for j in 0..NAGGS {
-                        combine_raw_acc(j, &mut accs[j], &cd.accs[j]);
+                        combine_raw_acc(j, &mut accs[j], &cd.accs[j]).unwrap();
                     }
                 })
                 .or_insert((cd.valid, cd.keys, cd.accs));
@@ -171,7 +173,7 @@ fn two_par_worker_state_equivalence_and_bench() {
         |_, _| unreachable!("should reject before iterating"),
         combine_raw_acc,
     );
-    assert!(!overflow_ok);
+    assert_eq!(overflow_ok, Ok(false));
     assert_eq!(worker.ngroups, 0);
 
     // Fill up to TWO_PAR_REDUCE_MAX_GROUPS exactly, then reject 1 more.
@@ -188,9 +190,36 @@ fn two_par_worker_state_equivalence_and_bench() {
         },
         combine_raw_acc,
     );
-    assert!(exact_ok);
+    assert_eq!(exact_ok, Ok(true));
     assert_eq!(worker.ngroups, TWO_PAR_REDUCE_MAX_GROUPS);
     let one_more_ok = worker.reduce_gran(1, 1, 1, true, |_, _| unreachable!(), combine_raw_acc);
-    assert!(!one_more_ok);
+    assert_eq!(one_more_ok, Ok(false));
     assert_eq!(worker.ngroups, TWO_PAR_REDUCE_MAX_GROUPS);
+}
+
+#[test]
+fn a_failed_combine_reaches_the_caller() {
+    #[derive(Debug, PartialEq)]
+    struct Overflow(usize);
+    let (keys, accs) = ([make_raw_key(1)], [make_raw_acc(1, 1), make_raw_acc(i64::MAX, 1)]);
+    let mut worker = TwoParWorkerState::new();
+    let mut reduce = |nsel| {
+        worker.reduce_gran(
+            1,
+            2,
+            nsel,
+            true,
+            |_, kb| {
+                kb.push(KeyPart::Word(1));
+                Some(ReducedCell { valid: 1, keys: &keys, accs: &accs })
+            },
+            |j, dst, src| {
+                let [a, b] = [&*dst, src].map(|acc| i64::from_le_bytes(acc[..8].try_into().unwrap()));
+                dst[..8].copy_from_slice(&a.checked_add(b).ok_or(Overflow(j))?.to_le_bytes());
+                Ok(())
+            },
+        )
+    };
+    assert_eq!(reduce(1), Ok(true));
+    assert_eq!(reduce(1), Err(Overflow(1)));
 }

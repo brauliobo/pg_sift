@@ -338,9 +338,10 @@ fn two_preagg_cohort_kmap_worker_and_scan_merge() {
         },
         |_j, dst, src| {
             dst[0] = dst[0].wrapping_add(src[0]);
+            Ok::<(), ()>(())
         },
     );
-    assert!(reduced && wp.ngroups == 1 && wp.reduced_cells == 2 && wp.raw_accs[0][0] == 4);
+    assert!(reduced == Ok(true) && wp.ngroups == 1 && wp.reduced_cells == 2 && wp.raw_accs[0][0] == 4);
     assert_eq!(compute_native_keys_mask(false, false, -1, 0, 1, &[0, -1], &[], &[]), 0b11);
 
     // kmap + enum + dim

@@ -27,6 +27,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gran_bytes};
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 use sift_host::SiftError;
+use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::fold_error;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
@@ -252,6 +253,9 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
             (crate::host().sift_par_pool_start)(nw, batch_worker, batch_stop, raw);
             batch_worker(0, raw);
             sift_f2pg_two_par_pool_wait()?;
+            for &f in &batch.gran[..batch.n as usize] {
+                (*f).reduced.map_err(fold_error)?;
+            }
             let ctx = &mut *batch.ctx;
             for w in batch.workers.iter().take(nwu) {
                 let ng = w.ngroups as u32;
@@ -270,7 +274,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
                 batch.gran[i] = ptr::null_mut();
                 let (reduced, has_dist) = {
                     let fr = &*f;
-                    (fr.reduced, fr.bind.has_dist)
+                    (fr.reduced == Ok(true), fr.bind.has_dist)
                 };
                 if !reduced {
                     merge_gran(batch, ctx, f)?;
@@ -412,7 +416,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             null_sub_zero_mask: ctx.null_sub_zero_mask,
             null_sub_overrides: ctx.null_sub_overrides,
             null_sub_noverrides: ctx.null_sub_noverrides,
-            reduced: false,
+            reduced: Ok(false),
             dist_off: 0,
             dist_bytes: ptr::null(),
             acc: ptr::null_mut(),

@@ -100,18 +100,19 @@ impl TwoParWorkerState {
     /// Reduces one granule's selected cells into this worker's table.
     /// `cell(si, key)` writes the group key of the `si`-th selected cell into the empty `key` and returns its rows;
     /// `combine_acc(agg_idx, dst_acc, src_acc)` merges one accumulator in-place.
-    /// Returns `true` if the granule was fully reduced into this worker.
-    pub fn reduce_gran<'a>(
+    /// Returns `true` if the granule was fully reduced into this worker. After an error this worker's groups
+    /// hold part of the granule and must not be used.
+    pub fn reduce_gran<'a, E>(
         &mut self,
         nkeys: usize,
         naggs: usize,
         nsel: usize,
         all_ok: bool,
         mut cell: impl FnMut(usize, &mut KeyBuf) -> Option<ReducedCell<'a>>,
-        mut combine_acc: impl FnMut(usize, &mut RawAggAcc, &RawAggAcc),
-    ) -> bool {
+        mut combine_acc: impl FnMut(usize, &mut RawAggAcc, &RawAggAcc) -> Result<(), E>,
+    ) -> Result<bool, E> {
         if nsel == 0 || !all_ok || self.ngroups + nsel > TWO_PAR_REDUCE_MAX_GROUPS {
-            return false;
+            return Ok(false);
         }
         for si in 0..nsel {
             self.key.clear();
@@ -144,7 +145,7 @@ impl TwoParWorkerState {
                     if &self.key_arena[start..start + len as usize] == kb {
                         let base = g * naggs;
                         for (j, src_acc) in c.accs.iter().enumerate().take(naggs) {
-                            combine_acc(j, &mut self.raw_accs[base + j], src_acc);
+                            combine_acc(j, &mut self.raw_accs[base + j], src_acc)?;
                         }
                         break;
                     }
@@ -153,7 +154,7 @@ impl TwoParWorkerState {
             }
             self.reduced_cells += 1;
         }
-        true
+        Ok(true)
     }
 }
 

@@ -3,7 +3,7 @@ use crate::abi::par::{
     SIFT_DIST_CACHE_ENTRY_BYTES, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE, SiftAggRecPutFn,
 };
 use crate::abi::pg_leaves::{
-    c_try, elog_str, ereport_err, group_dist_live_bytes, group_ext_merge, group_ext_merge_text, mcxt_alloc,
+    c_try, elog_str, ereport_err, fold_error, group_dist_live_bytes, group_ext_merge, group_ext_merge_text, mcxt_alloc,
     mcxt_alloc0, my_proc_pid, palloc0, pg_realloc, phase_visit, pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op,
     sift_alloc_grow, sift_dist_cache_seen, sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes,
     sift_mem_fits, sift_tslot_bytes, test_phase_gate,
@@ -204,7 +204,7 @@ pub unsafe fn combine_accs(
                 group_ext_merge(g, a, dj, sj)?;
             } else {
                 let nan = sift_agg_nan_op(a);
-                c_try(|| sift_agg_acc_combine(ops[j], nan, dj, sj))?;
+                sift_agg_acc_combine(ops[j], nan, dj, sj).map_err(fold_error)?;
             }
         }
     }

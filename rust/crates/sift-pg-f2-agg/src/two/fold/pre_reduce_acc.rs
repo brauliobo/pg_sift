@@ -5,10 +5,9 @@ use crate::two::core::abi::{
     CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, pag_fact_meas, pag_measure, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_comp_count;
-use crate::two::core::pg::sift_f2pg_two_acc_combine;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::acc::Acc;
+use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::agg::SAGG_AVG;
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIM_COUNT, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_CNT_STAR, STWO_AGG_ELEM_MINMAX,
@@ -17,7 +16,8 @@ use sift_f2_agg::two_preagg::comp_exec::{
 use sift_f2_agg::two_preagg::fold_engine::{
     SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM, SIFT_AGG_FSUM_COUNT_MASK, TwoAggDesc,
 };
-use sift_pg_base::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_MASK};
+use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_agg_acc_combine;
+use sift_pg_base::abi::consts::FSUM_COUNT_MASK;
 
 const FSUM_NAN_BIT: u64 = 1u64 << 56;
 
@@ -26,68 +26,6 @@ fn add_fsum_count(d: &mut Acc, cnt: u64) {
     let dn = d.n as u64;
     let new_cnt = (dn & FSUM_COUNT_MASK) + (cnt & FSUM_COUNT_MASK);
     d.n = ((dn & !FSUM_COUNT_MASK) | new_cnt) as i64;
-}
-
-pub(super) unsafe fn combine_agg_acc(op: u8, nan: u8, dst: &mut Acc, src: &Acc) {
-    unsafe {
-        match op {
-            1 => {
-                dst.n += src.n;
-                dst.aux += src.aux;
-            }
-            2 => {
-                dst.v0 = dst.v0.wrapping_add(src.v0);
-                dst.aux |= src.aux;
-            }
-            3 => {
-                let lhs = (((dst.v1 as u64 as u128) << 64) | u128::from(dst.v0)) as i128;
-                let rhs = (((src.v1 as u64 as u128) << 64) | u128::from(src.v0)) as i128;
-                let sum = lhs.wrapping_add(rhs) as u128;
-                dst.v0 = sum as u64;
-                dst.v1 = (sum >> 64) as u64 as i64;
-                dst.n += src.n;
-                dst.aux += src.aux;
-            }
-            5 => {
-                let dn = dst.n as u64;
-                let sn = src.n as u64;
-                if ((dn | sn) & FSUM_NAN_BIT) != 0 {
-                    sift_f2pg_two_acc_combine(5, nan, dst, src);
-                } else {
-                    let stop = (((sn >> 48) & 0xff) as i32) - 1;
-                    let mut dtop = (((dn >> 48) & 0xff) as i32) - 1;
-                    if stop >= 0 {
-                        if stop == dtop {
-                            dst.v0 = ((dst.v0 as i64) + (src.v0 as i64)) as u64;
-                            dst.v1 += src.v1;
-                            dst.aux += src.aux;
-                        } else if stop > dtop {
-                            dst.fsum_raise(stop);
-                            dtop = stop;
-                            dst.v0 = ((dst.v0 as i64) + (src.v0 as i64)) as u64;
-                            dst.v1 += src.v1;
-                            dst.aux += src.aux;
-                        } else {
-                            let delta = dtop - stop;
-                            let sc = [src.v0 as i64, src.v1, src.aux];
-                            if delta == 1 {
-                                dst.v1 += sc[0];
-                                dst.aux += sc[1];
-                            } else if delta == 2 {
-                                dst.aux += sc[0];
-                            }
-                        }
-                    }
-                    let cnt = (dn & FSUM_COUNT_MASK) + (sn & FSUM_COUNT_MASK);
-                    let flags = (dn | sn) & FSUM_FLAG_MASK;
-                    dst.n = (cnt | (((dtop + 1) as u64) << 48) | flags) as i64;
-                }
-            }
-            _ => {
-                sift_f2pg_two_acc_combine(op, nan, dst, src);
-            }
-        }
-    }
 }
 
 #[inline(always)]
@@ -99,7 +37,14 @@ fn add_u64_to_i128(dst: &mut Acc, v: u64, n_add: i64) {
 }
 
 #[inline(always)]
-unsafe fn add_count_or_dist(d: &mut Acc, val: u64, is_dist_id: bool, op: u8, nan: u8, is_new: bool) {
+unsafe fn add_count_or_dist(
+    d: &mut Acc,
+    val: u64,
+    is_dist_id: bool,
+    op: u8,
+    nan: u8,
+    is_new: bool,
+) -> Result<(), FoldErr> {
     if is_dist_id && op == 2 {
         d.v0 = d.v0.wrapping_add(val);
     } else if op == 1 {
@@ -109,9 +54,10 @@ unsafe fn add_count_or_dist(d: &mut Acc, val: u64, is_dist_id: bool, op: u8, nan
         if is_new {
             *d = tmp;
         } else {
-            unsafe { combine_agg_acc(op, nan, d, &tmp) };
+            sift_agg_acc_combine(op.into(), nan.into(), d, &tmp)?;
         }
     }
+    Ok(())
 }
 
 #[inline(always)]
@@ -125,7 +71,7 @@ unsafe fn add_sum_or_count(
     op: u8,
     nan: u8,
     is_new: bool,
-) {
+) -> Result<(), FoldErr> {
     if is_sum && op == 3 {
         add_u64_to_i128(d, sum_val, fcnt as i64);
     } else if is_dist_id && op == 2 {
@@ -142,9 +88,10 @@ unsafe fn add_sum_or_count(
         if is_new {
             *d = tmp;
         } else {
-            unsafe { combine_agg_acc(op, nan, d, &tmp) };
+            sift_agg_acc_combine(op.into(), nan.into(), d, &tmp)?;
         }
     }
+    Ok(())
 }
 
 /// Accumulates a raw preagg cell directly into a `LocalAggTable` bucket's
@@ -167,7 +114,7 @@ pub(super) unsafe fn accumulate_cell_direct(
     agg_nan: &[u8],
     is_new: bool,
     dst: &mut [Acc],
-) -> bool {
+) -> Result<(), FoldErr> {
     unsafe {
         let cdr = &*cd;
         let grpr = &*grp;
@@ -188,17 +135,17 @@ pub(super) unsafe fn accumulate_cell_direct(
             let d = &mut dst[j];
             match desc.src {
                 STWO_AGG_FACT_COUNT => {
-                    add_count_or_dist(d, fcnt, is_dist_id, op, nan, is_new);
+                    add_count_or_dist(d, fcnt, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_DIM_COUNT => {
                     let dim = pb.cdim.get(desc.ecol as usize).copied().unwrap_or(-1);
                     if dim < 0 || ((grpr.dim_null_mask >> (dim as u32)) & 1) == 0 {
-                        add_count_or_dist(d, fcnt, is_dist_id, op, nan, is_new);
+                        add_count_or_dist(d, fcnt, is_dist_id, op, nan, is_new)?;
                     }
                 }
                 STWO_AGG_FACT_NONNULL => {
                     let nn = (*meas_ptr(desc.meas)).count_nonnull;
-                    add_count_or_dist(d, nn, is_dist_id, op, nan, is_new);
+                    add_count_or_dist(d, nn, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_ELEM_CNT_STAR => {
                     let cnt = if desc.fclause > 0 {
@@ -208,11 +155,11 @@ pub(super) unsafe fn accumulate_cell_direct(
                     } else {
                         grpr.row_count
                     };
-                    add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new);
+                    add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_ELEM_CNT_COL => {
                     let cnt = (*pag_measure(grp, desc.meas)).count_nonnull;
-                    add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new);
+                    add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_BIN_COUNT => {
                     let sum = cell_bin_count_sum(
@@ -226,7 +173,7 @@ pub(super) unsafe fn accumulate_cell_direct(
                         null_sub_overrides,
                         &mut bins_cached,
                     );
-                    add_sum_or_count(d, sum, fcnt, desc.outer_kind == SAGG_SUM, is_dist_id, op, nan, is_new);
+                    add_sum_or_count(d, sum, fcnt, desc.outer_kind == SAGG_SUM, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
                     let pm =
@@ -265,7 +212,7 @@ pub(super) unsafe fn accumulate_cell_direct(
                     }
                     let mut tmp = Acc::default();
                     if !two_try_meas_acc(ctx, j, desc, pm, exact_float, &mut tmp) {
-                        return false;
+                        return Err(FoldErr::FloatOverflow);
                     }
                     if desc.src == STWO_AGG_ELEM_SUM_AVG {
                         let fnn = (*meas_ptr(desc.meas)).count_nonnull;
@@ -282,12 +229,12 @@ pub(super) unsafe fn accumulate_cell_direct(
                     if is_new {
                         *d = tmp;
                     } else {
-                        combine_agg_acc(op, nan, d, &tmp);
+                        sift_agg_acc_combine(op.into(), nan.into(), d, &tmp)?;
                     }
                 }
                 _ => {}
             }
         }
-        true
+        Ok(())
     }
 }

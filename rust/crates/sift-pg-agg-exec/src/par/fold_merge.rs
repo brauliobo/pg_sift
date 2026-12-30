@@ -4,11 +4,11 @@ use crate::abi::par::{
     SAGG_P_RADIX_UNGROUPED_DIST, SIFT_BUDGET_HASH_MEM,
 };
 use crate::abi::pg_leaves::{
-    c_try, elog_str, group_acc_op, group_compact_flush, group_dist_add, group_dist_count, group_dist_dict_drain,
-    group_dist_flush_set, group_dist_valued, group_keys_put, group_keys_take, group_reset_state, group_sets_settle,
-    group_sets_unfold, group_spill_if_over, group_table_only, mcxt_alloc, mcxt_alloc0, my_proc_pid, pwt_pg_entry,
-    sift_agg_acc_combine, sift_agg_nan_op, sift_agg_topk_run_offer_groups, sift_hbytes_free, sift_hbytes_init,
-    sift_hbytes_reset, sift_ht_bytes, sift_ht_ext, sift_ht_wide_key, test_phase_gate,
+    c_try, elog_str, fold_error, group_acc_op, group_compact_flush, group_dist_add, group_dist_count,
+    group_dist_dict_drain, group_dist_flush_set, group_dist_valued, group_keys_put, group_keys_take, group_reset_state,
+    group_sets_settle, group_sets_unfold, group_spill_if_over, group_table_only, mcxt_alloc, mcxt_alloc0, my_proc_pid,
+    pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op, sift_agg_topk_run_offer_groups, sift_hbytes_free,
+    sift_hbytes_init, sift_hbytes_reset, sift_ht_bytes, sift_ht_ext, sift_ht_wide_key, test_phase_gate,
 };
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, SIFT_HT_MIN_SLOTS};
@@ -536,7 +536,7 @@ unsafe extern "C" fn par_ltake_sums(into: *mut c_void, from: *const c_void) {
                 if group_dist_valued(f.g, k as u32) {
                     let da = dagg as usize;
                     let nan = sift_agg_nan_op(&aggs[da]);
-                    c_try(|| sift_agg_acc_combine(ops[da], nan, &mut dsts[da], &srcs[da]))?;
+                    sift_agg_acc_combine(ops[da], nan, &mut dsts[da], &srcs[da]).map_err(fold_error)?;
                 }
             }
             Ok(())

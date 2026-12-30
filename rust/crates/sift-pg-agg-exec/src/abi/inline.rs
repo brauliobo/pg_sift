@@ -351,14 +351,21 @@ pub fn sift_agg_nan_op(c: &CSiftAggCall) -> u32 {
     agg_nan_op_index(c.kind, c.arg.typid) as u32
 }
 #[inline]
-pub unsafe fn sift_agg_acc_combine(op: u32, nan: u32, d: &mut Acc, src: &Acc) {
-    unsafe {
-        if let Err(e) = d.merge(acc_op_from_u32(op), nan_rule(nan as usize), src) {
-            match e {
-                FoldErr::FloatOverflow => float_overflow_error(),
-                FoldErr::WideOverflow => sift_agg_wide_overflow(),
-            }
-        }
+pub fn sift_agg_acc_combine(op: u32, nan: u32, d: &mut Acc, src: &Acc) -> Result<(), FoldErr> {
+    d.merge(acc_op_from_u32(op), nan_rule(nan as usize), src)
+}
+/// Turns a failed fold into the error PostgreSQL reports for it. Only the backend thread may call this.
+#[cold]
+pub fn fold_error(e: FoldErr) -> sift_host::SiftError {
+    let raised = unsafe {
+        c_try(|| match e {
+            FoldErr::FloatOverflow => float_overflow_error(),
+            FoldErr::WideOverflow => sift_agg_wide_overflow(),
+        })
+    };
+    match raised {
+        Err(e) => e,
+        Ok(never) => never,
     }
 }
 #[inline]
