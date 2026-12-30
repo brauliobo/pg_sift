@@ -226,7 +226,7 @@ Measured on Simple English Wikipedia (218,058 articles), top 10 by BM25, warm ca
 ## Tests
 
 ```sh
-sqlite/test.sh                 # build, smoke test, 59 unit tests, FTS5 differential, the same with scalar kernels forced and with a vector-free build; about 40 s
+sqlite/test.sh                 # build, smoke test, unit tests, contract tests (transactions, killed writers, damaged files, stored bytes), FTS5 differential, the same with scalar kernels forced and with a vector-free build; about 40 s
 SIFT_SANITIZE=1 sqlite/test.sh # also ASan/UBSan runs and the thread stress test under TSan and ASan; a few minutes
 SIFT_ARTICLES=articles.db SIFT_PG_EXPECTED=expected.tsv sqlite/test.sh   # also the 218k-article differential and the comparison with pg_sift
 ```
