@@ -158,7 +158,7 @@ pub(crate) unsafe fn f1_unit_head_impl(
         } else {
             e.as_ptr()
         };
-        ptr::copy_nonoverlapping(src, out, want as usize);
+        sift_pg_base::guard::copy_opt(src, out, want as usize);
         Ok(true)
     }
 }

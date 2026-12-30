@@ -97,10 +97,10 @@ pub(crate) unsafe fn sift_drop_plan(
         let (plan_r, tally_r, parts_s) = (
             &*plan,
             &mut *tally,
-            sift_pg_base::guard::opt_slice(parts, np as usize),
+            sift_pg_base::guard::opt_slice(parts, np.max(0) as usize),
         );
         let drop_gens = if plan_r.ndrop > 0 && !plan_r.drop_gens.is_null() {
-            sift_pg_base::guard::opt_slice(plan_r.drop_gens, plan_r.ndrop as usize)
+            sift_pg_base::guard::opt_slice(plan_r.drop_gens, plan_r.ndrop.max(0) as usize)
         } else {
             &[]
         };
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_compact_merge_read(
         }
         let (b, keys) = (
             &mut *mr.bound.add(i as usize),
-            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n as usize),
+            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize),
         );
         for k in keys {
             if *k > *b {
@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_compact_merge_under(
         }
         let (b, keys) = (
             &*mr.bound.add(next as usize),
-            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n as usize),
+            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n.max(0) as usize),
         );
         keys.iter().any(|k| *k > *b)
     }

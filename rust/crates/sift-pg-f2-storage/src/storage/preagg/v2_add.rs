@@ -134,7 +134,7 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
         for k in 0..nc {
             let nf = pg_alloc_in(b.cx, new_n * size_of::<u32>(), false)?.cast::<u32>();
             if !b.first[k].is_null() {
-                ptr::copy_nonoverlapping(b.first[k], nf, old_n);
+                sift_pg_base::guard::copy_opt(b.first[k], nf, old_n);
                 sift_host_free(b.first[k]);
             }
             for g in old_n..new_n {
@@ -143,7 +143,7 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
             b.first[k] = nf;
             if !b.staged_at[k].is_null() {
                 let ns = pg_alloc_in(b.cx, new_n * size_of::<u64>(), true)?.cast::<u64>();
-                ptr::copy_nonoverlapping(b.staged_at[k], ns, old_n);
+                sift_pg_base::guard::copy_opt(b.staged_at[k], ns, old_n);
                 sift_host_free(b.staged_at[k]);
                 b.staged_at[k] = ns;
             }

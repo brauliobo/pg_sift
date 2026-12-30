@@ -422,13 +422,13 @@ pub(crate) unsafe fn permute_fixed_records(
     unsafe {
         let mut tmp = vec![0u8; n * rec_size];
         for (dst_i, &src_i) in order.iter().enumerate() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 buf.add(src_i * rec_size),
                 tmp.as_mut_ptr().add(dst_i * rec_size),
                 rec_size,
             );
         }
-        ptr::copy_nonoverlapping(tmp.as_ptr(), buf, n * rec_size);
+        sift_pg_base::guard::copy_opt(tmp.as_ptr(), buf, n * rec_size);
     }
 }
 #[inline]

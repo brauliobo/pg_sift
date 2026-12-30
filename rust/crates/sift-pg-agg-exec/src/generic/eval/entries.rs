@@ -347,7 +347,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
             let old = crate::host::s1_switch(tmp_mem);
             let mut args = [0u64; FUNC_MAX_ARGS];
             let mut nulls = [false; FUNC_MAX_ARGS];
-            for (k, a) in guard::opt_slice(ga.arg, ga.nargs as usize)
+            for (k, a) in guard::opt_slice(ga.arg, ga.nargs.max(0) as usize)
                 .iter()
                 .enumerate()
             {

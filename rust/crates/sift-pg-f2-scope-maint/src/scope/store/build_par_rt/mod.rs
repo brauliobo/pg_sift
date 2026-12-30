@@ -552,7 +552,7 @@ pub(super) unsafe fn participate(
         unsafe { sift_f2s_cursor_source((&raw mut scan).cast()) };
         let mut spec = unsafe { (*sh).spec };
         let mut maps_local: CScopeMapMeasures = FromZeros::new_zeroed();
-        unsafe { ptr::copy_nonoverlapping(&(*sh).maps, &mut maps_local, 1) };
+        unsafe { sift_pg_base::guard::copy_opt(&(*sh).maps, &mut maps_local, 1) };
         let lists_local = unsafe { (*sh).lists };
         let mut sink = ParOutput { writer: out, mem };
         let mut wout = SiftScopeWriteC::default();
@@ -648,7 +648,7 @@ pub(super) unsafe fn participate(
     }
     let finished = unsafe { sift_handoff_finish(out.cast()) };
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const finished).cast::<u8>(),
             out_len.add(who as usize).cast::<u8>(),
             size_of::<CHandoffLen>(),

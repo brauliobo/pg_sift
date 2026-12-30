@@ -105,7 +105,7 @@ unsafe fn bits_get(p: *const u8, bit: u64, w: u32) -> u64 {
             return bits_get(p, bit, 32) | (bits_get(p, bit + 32, w - 32) << 32);
         }
         let mut v = 0u64;
-        ptr::copy_nonoverlapping(p.add((bit >> 3) as usize), (&raw mut v).cast::<u8>(), 8);
+        sift_pg_base::guard::copy_opt(p.add((bit >> 3) as usize), (&raw mut v).cast::<u8>(), 8);
         (u64::from_le(v) >> (bit & 7)) & ((1u64 << w) - 1)
     }
 }
@@ -203,7 +203,7 @@ pub unsafe fn sift_cgord_str_get(
                 return false;
             }
             if own > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     bytes.as_ptr().add(pos),
                     out.cast::<u8>().add(shared),
                     own,

@@ -368,7 +368,7 @@ unsafe fn schema_build_c(mcxt: *mut HostMemCtx, defs: &[SiftColDef]) -> *mut Sif
             let c_ch = host_alloc(mcxt, children.len() * core::mem::size_of::<i16>(), 2, false)
                 .cast::<i16>();
             if !c_off.is_null() && !c_ch.is_null() {
-                ptr::copy_nonoverlapping(child_off.as_ptr(), c_off, n + 1);
+                sift_pg_base::guard::copy_opt(child_off.as_ptr(), c_off, n + 1);
                 sift_pg_base::guard::write_slice(c_ch, children.as_ref());
                 sr.child_off = c_off;
                 sr.children = c_ch;
@@ -402,7 +402,7 @@ unsafe fn schema_count_flag(s: *const SiftColSchema, flag: u16) -> c_int {
         if sr.ncols <= 0 || sr.cols.is_null() {
             return 0;
         }
-        let cols = opt_slice(sr.cols, sr.ncols as usize);
+        let cols = opt_slice(sr.cols, sr.ncols.max(0) as usize);
         cols.iter().filter(|d| (d.flags & flag) != 0).count() as i32
     }
 }
@@ -426,7 +426,7 @@ pub unsafe fn cschema_serialize_vec(s: *const SiftColSchema) -> Vec<u8> {
         buf.extend_from_slice(&(sr.ncols as u32).to_le_bytes());
         buf.extend_from_slice(&sr.hash.to_le_bytes());
         if sr.ncols > 0 {
-            let cols = opt_slice(sr.cols, sr.ncols as usize);
+            let cols = opt_slice(sr.cols, sr.ncols.max(0) as usize);
             for d in cols {
                 push_disk_def(&mut buf, d, true);
             }

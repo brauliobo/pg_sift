@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_dir_clear_order(
     nsegs: c_int,
     order: *mut c_int,
 ) -> c_int {
-    unsafe { dir_clear_order_rs(opt_slice(segs, nsegs as usize), nsegs, order) }
+    unsafe { dir_clear_order_rs(opt_slice(segs, nsegs.max(0) as usize), nsegs, order) }
 }
 pub unsafe fn dir_clear_order_rs(segs: &[SiftSegEntryC], nsegs: c_int, order: *mut c_int) -> c_int {
     unsafe {

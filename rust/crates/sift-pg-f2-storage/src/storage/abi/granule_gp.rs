@@ -387,7 +387,7 @@ pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
         let mut prefix = [0u8; 4];
         let u = if len > 12 {
             if !p.is_null() {
-                core::ptr::copy_nonoverlapping(p.cast::<u8>(), prefix.as_mut_ptr(), 4);
+                sift_pg_base::guard::copy_opt(p.cast::<u8>(), prefix.as_mut_ptr(), 4);
             }
             (p as usize) as u64
         } else if len > 0 && !p.is_null() {
@@ -396,13 +396,13 @@ pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
             let dst = inline_bytes.as_mut_ptr();
             let n = len as usize;
             if n >= 8 {
-                core::ptr::copy_nonoverlapping(src, dst, 8);
-                core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+                sift_pg_base::guard::copy_opt(src, dst, 8);
+                sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
             } else if n >= 4 {
-                core::ptr::copy_nonoverlapping(src, dst, 4);
-                core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+                sift_pg_base::guard::copy_opt(src, dst, 4);
+                sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
             } else if n >= 2 {
-                core::ptr::copy_nonoverlapping(src, dst, 2);
+                sift_pg_base::guard::copy_opt(src, dst, 2);
                 *dst.add(n - 1) = *src.add(n - 1);
             } else {
                 *dst = *src;

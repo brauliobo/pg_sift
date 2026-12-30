@@ -211,7 +211,7 @@ pub(super) unsafe extern "C" fn publish_all_cb(
             .write_unaligned(p.n as u64 + 1);
         let dir_head = dir.cast::<crate::maint::core::CDirectoryHead>();
         if p.n > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p.entries,
                 ptr::addr_of_mut!((*dir_head).segs).cast::<CSiftSegEntry>(),
                 p.n as usize,

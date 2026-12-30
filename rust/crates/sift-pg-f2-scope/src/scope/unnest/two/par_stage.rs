@@ -413,7 +413,7 @@ impl StreamParState {
                 b.keyvec[k].r#type = kv.r#type;
                 b.keyvec[k].all_valid = kv.all_valid;
                 b.keyvec[k].len = nraw;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     kv.data.cast::<u8>(),
                     b.key_data[k].as_mut_ptr().cast::<u8>(),
                     usize::from(nraw) * w,

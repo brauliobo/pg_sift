@@ -101,7 +101,7 @@ pub unsafe fn sift_f2d_gran_range_zone_types(
             return ptr::null_mut();
         }
         let mut any = false;
-        for (col, &id) in (sift_pg_base::guard::opt_slice(col_ids, ncol_ids as usize))
+        for (col, &id) in (sift_pg_base::guard::opt_slice(col_ids, ncol_ids.max(0) as usize))
             .iter()
             .enumerate()
         {

@@ -76,7 +76,7 @@ pub unsafe fn sift_f2d_part_buf_append_try(
         unsafe { crate::f2::storage::build::stream::sift_r3_saux_part_buf_reserve(buf, len, err) };
     sift_pg_base::try_status!(st);
     unsafe {
-        ptr::copy_nonoverlapping(src, (*buf).data.add((*buf).len as usize), len as usize);
+        sift_pg_base::guard::copy_opt(src, (*buf).data.add((*buf).len as usize), len as usize);
         (*buf).len += len;
     }
     SiftStatus::Ok

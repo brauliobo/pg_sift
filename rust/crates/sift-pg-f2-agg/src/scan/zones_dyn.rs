@@ -438,7 +438,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                             }
                             {
                                 if sl > 0 {
-                                    ptr::copy_nonoverlapping(
+                                    sift_pg_base::guard::copy_opt(
                                         dr.bytes.cast::<u8>(),
                                         cp,
                                         sl as usize,

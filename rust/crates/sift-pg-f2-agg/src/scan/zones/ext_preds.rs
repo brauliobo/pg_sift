@@ -306,7 +306,7 @@ unsafe fn extract_iin_pred(
                 .cast::<SiftColValue>();
             let copy =
                 host_alloc_in(ptr::null_mut(), (slen as usize).max(1), 1, false).cast::<c_char>();
-            ptr::copy_nonoverlapping(sptr, copy, slen as usize);
+            sift_pg_base::guard::copy_opt(sptr, copy, slen as usize);
             (*v).v = SiftColValUnion { s: copy };
             (*v).len = slen;
             *pred = SiftColPred {
@@ -337,7 +337,7 @@ unsafe fn extract_iin_pred(
                 if !up {
                     let copy = host_alloc_in(ptr::null_mut(), (slen as usize).max(1), 1, false)
                         .cast::<c_char>();
-                    ptr::copy_nonoverlapping(sptr, copy, slen as usize);
+                    sift_pg_base::guard::copy_opt(sptr, copy, slen as usize);
                     (*dst).v = SiftColValUnion { s: copy };
                     (*dst).len = slen;
                     Some(true)

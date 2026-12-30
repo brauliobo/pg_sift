@@ -299,7 +299,7 @@ fn find_or_add_group(
 
         sift_pg_base::guard::opt_slice_mut(grp.cast::<u8>(), csize).fill(0);
         (*grp).dim_null_mask = nullmask;
-        ptr::copy_nonoverlapping(key.as_ptr(), (*grp).keys.as_mut_ptr(), nd);
+        sift_pg_base::guard::copy_opt(key.as_ptr(), (*grp).keys.as_mut_ptr(), nd);
 
         (grp, idx, true)
     }

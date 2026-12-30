@@ -197,8 +197,8 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
         }
         let (e, old_s, neu_s) = (
             &mut *e_ptr,
-            crate::guard::opt_slice(old, nold as usize),
-            crate::guard::opt_slice(neu, nneu as usize),
+            crate::guard::opt_slice(old, nold.max(0) as usize),
+            crate::guard::opt_slice(neu, nneu.max(0) as usize),
         );
         let mut home: Option<SiftPartOfC> = None;
         for &g in old_s {

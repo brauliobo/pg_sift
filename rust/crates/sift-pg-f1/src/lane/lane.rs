@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     unsafe {
         let mut v: Vec<u32> = Vec::with_capacity((nb.max(0) as usize) + 1);
         if nb > 0 && !blks.is_null() {
-            v.extend_from_slice(crate::guard::opt_slice(blks, nb as usize));
+            v.extend_from_slice(crate::guard::opt_slice(blks, nb.max(0) as usize));
         }
         v.push(header);
         pg_free(blks);

@@ -78,7 +78,8 @@ pub fn route_keys_eval(
     if n <= 0 || keys.is_null() {
         return Ok((0, keys));
     }
-    let dedup = sort_dedup_i64(unsafe { crate::guard::opt_slice_mut(keys, n as usize) }) as i32;
+    let dedup =
+        sort_dedup_i64(unsafe { crate::guard::opt_slice_mut(keys, n.max(0) as usize) }) as i32;
     Ok((dedup, keys))
 }
 pub unsafe extern "C" fn sift_agg_route_keys(

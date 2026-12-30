@@ -449,7 +449,7 @@ pub unsafe fn sift_derived_cache_probe(
             let sk_base = ptrs[7].cast::<u8>();
             let sk_stride = sift_pdl_scan_key_size();
             let kv = &*key;
-            for (i, &dk) in (sift_pg_base::guard::opt_slice(dyn_arr, bf.nprobe as usize))
+            for (i, &dk) in (sift_pg_base::guard::opt_slice(dyn_arr, bf.nprobe.max(0) as usize))
                 .iter()
                 .enumerate()
             {

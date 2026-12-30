@@ -274,7 +274,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
                 }
             }
 
-            ptr::copy_nonoverlapping(out, sr.bits, nw);
+            sift_pg_base::guard::copy_opt(out, sr.bits, nw);
             *out_b = sift_col_sel_count(sel) > 0;
 
             Ok(())

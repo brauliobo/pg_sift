@@ -56,7 +56,7 @@ pub(super) unsafe fn cx_resize_array<T>(
     }
     let next = unsafe { cx_alloc_huge(cx, new_bytes, align_of::<T>())? }.cast::<T>();
     if old_len > 0 {
-        unsafe { ptr::copy_nonoverlapping(old, next, old_len) };
+        unsafe { sift_pg_base::guard::copy_opt(old, next, old_len) };
     }
     unsafe { sift_host_free(old) };
     Ok(next)

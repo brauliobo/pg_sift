@@ -246,7 +246,7 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                         .held_max
                         .max(u64::from((*fr.dir.add(st.gran_idx as usize)).data_len));
                 }
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     fr.rec.cast::<u8>().add(st.in_rec_off),
                     out_b.add(st.out_off),
                     st.copy_len,
@@ -346,27 +346,27 @@ pub(crate) unsafe fn part_key_bounds(
         }
         let mut first: CSiftGranuleKeyRange = FromZeros::new_zeroed();
         granule_range(hx, grans, &mut first);
-        ptr::copy_nonoverlapping(first.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(first.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
         let mut kr = first;
         let mut g = 1u32;
         while g < ng && kr.phi == first.plo {
             granule_range(hx, grans.add(g as usize), &mut kr);
             let lo_sl = sift_pg_base::guard::opt_slice(lo, SIFT_BOUND_BYTES);
             if kr.lo.as_slice() < lo_sl {
-                ptr::copy_nonoverlapping(kr.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
+                sift_pg_base::guard::copy_opt(kr.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
             }
             g += 1;
         }
         let mut last: CSiftGranuleKeyRange = FromZeros::new_zeroed();
         granule_range(hx, grans.add((ng - 1) as usize), &mut last);
-        ptr::copy_nonoverlapping(last.hi.as_ptr(), hi, SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(last.hi.as_ptr(), hi, SIFT_BOUND_BYTES);
         kr = last;
         let mut g2 = ng - 1;
         while g2 > 0 && kr.plo == last.phi {
             granule_range(hx, grans.add((g2 - 1) as usize), &mut kr);
             let hi_sl = sift_pg_base::guard::opt_slice(hi, SIFT_BOUND_BYTES);
             if kr.hi.as_slice() > hi_sl {
-                ptr::copy_nonoverlapping(kr.hi.as_ptr(), hi, SIFT_BOUND_BYTES);
+                sift_pg_base::guard::copy_opt(kr.hi.as_ptr(), hi, SIFT_BOUND_BYTES);
             }
             g2 -= 1;
         }
@@ -404,17 +404,17 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         let kb = usize::from(h.km_spec_key_bytes);
         if (*rb).n > 0 {
             sift_hybrid_row_key_bytes(hx, rb, 0, lo, ptr::null_mut());
-            ptr::copy_nonoverlapping(lo, hi, kb);
+            sift_pg_base::guard::copy_opt(lo, hi, kb);
             let mut tmp = [0u8; SIFT_KEY_BYTES_MAX];
             for r in 1..(*rb).n {
                 sift_hybrid_row_key_bytes(hx, rb, r, tmp.as_mut_ptr(), ptr::null_mut());
                 let lo_sl = sift_pg_base::guard::opt_slice(lo, kb);
                 let hi_sl = sift_pg_base::guard::opt_slice(hi, kb);
                 if &tmp[..kb] < lo_sl {
-                    ptr::copy_nonoverlapping(tmp.as_ptr(), lo, kb);
+                    sift_pg_base::guard::copy_opt(tmp.as_ptr(), lo, kb);
                 }
                 if &tmp[..kb] > hi_sl {
-                    ptr::copy_nonoverlapping(tmp.as_ptr(), hi, kb);
+                    sift_pg_base::guard::copy_opt(tmp.as_ptr(), hi, kb);
                 }
             }
         } else {

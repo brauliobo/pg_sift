@@ -172,7 +172,11 @@ unsafe fn test_copy(
             let mut sp = ptr::null_mut();
             check_status(alloc_in_try(mcxt, src_v.len as usize + 1, &mut sp, err))?;
             if src_v.len > 0 {
-                ptr::copy_nonoverlapping(src_v.v as *const u8, sp as *mut u8, src_v.len as usize);
+                sift_pg_base::guard::copy_opt(
+                    src_v.v as *const u8,
+                    sp as *mut u8,
+                    src_v.len as usize,
+                );
             }
             dst_v.v = sp as usize;
         }
@@ -489,7 +493,7 @@ unsafe fn cursor_heap_top(
                     *nchead += 1;
                 }
             }
-            let slice = crate::guard::opt_slice_mut(chead, *nchead as usize);
+            let slice = crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize);
             for i in (0..slice.len() / 2).rev() {
                 heap_sift_down(slice, i);
             }
@@ -503,7 +507,10 @@ unsafe fn cursor_heap_top(
                 *chead = *chead.add(*nchead as usize);
             }
             if *nchead > 0 {
-                heap_sift_down(crate::guard::opt_slice_mut(chead, *nchead as usize), 0);
+                heap_sift_down(
+                    crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize),
+                    0,
+                );
             }
         }
         *hstale = false;

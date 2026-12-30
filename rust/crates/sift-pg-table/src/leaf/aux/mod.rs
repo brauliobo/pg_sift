@@ -521,7 +521,11 @@ pub unsafe fn def_build_col_remap_try(
                     return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 if cell.slen > 0 {
-                    ptr::copy_nonoverlapping(cell.s.cast::<u8>(), cp.cast(), cell.slen as usize);
+                    sift_pg_base::guard::copy_opt(
+                        cell.s.cast::<u8>(),
+                        cp.cast(),
+                        cell.slen as usize,
+                    );
                 }
                 *e = CSiftDefaultVal {
                     attnum: e.attnum,

@@ -350,7 +350,7 @@ fn build_dead_lookup(
         ext.njexpr = njexpr;
         let out = &mut ext.dead_lookup;
         out.jexpr_dead_pay = mcxt_alloc(ptr::null_mut(), njexpr.max(1) as usize, false)?.cast();
-        sift_pg_base::guard::opt_slice_mut(out.jexpr_dead_pay, njexpr as usize).fill(-1);
+        sift_pg_base::guard::opt_slice_mut(out.jexpr_dead_pay, njexpr.max(0) as usize).fill(-1);
         out.resid_dead_pay.fill(-1);
         if d < 0 || mapped_rcol < 0 {
             return Ok(());

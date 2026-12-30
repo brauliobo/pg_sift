@@ -189,7 +189,7 @@ pub(crate) fn read_stream_impl(
         )));
     }
     let mut h = CDvHeaderData::default();
-    unsafe { ptr::copy_nonoverlapping(page0.as_ptr(), (&raw mut h).cast(), hsz) };
+    unsafe { sift_pg_base::guard::copy_opt(page0.as_ptr(), (&raw mut h).cast(), hsz) };
     if d_ngran != 0 && h.ngranules != d_ngran {
         return Err(corrupt_err(format!(
             "The deletion vector at block {dv_blk} covers {} granules, its part has {d_ngran}.",
@@ -217,7 +217,7 @@ pub(crate) fn read_stream_impl(
             nextents as usize
         ];
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 page0.as_ptr().add(hsz),
                 exts.as_mut_ptr().cast::<u8>(),
                 (nextents as usize) * esz,
@@ -263,13 +263,13 @@ pub(crate) fn read_stream_impl(
                 }
                 let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
                 unsafe {
-                    ptr::copy_nonoverlapping(page_buf.as_ptr(), bytes.add(from as usize), take)
+                    sift_pg_base::guard::copy_opt(page_buf.as_ptr(), bytes.add(from as usize), take)
                 };
                 from += SIFT_PAGE_PAYLOAD as u64;
             }
         }
         let mut sh = CDvHeaderData::default();
-        unsafe { ptr::copy_nonoverlapping(bytes, (&raw mut sh).cast(), hsz) };
+        unsafe { sift_pg_base::guard::copy_opt(bytes, (&raw mut sh).cast(), hsz) };
         if sh.ngranules != ngranules {
             unsafe { scope_free(bytes) };
             return Err(corrupt_err(format!(
@@ -307,7 +307,7 @@ pub(crate) fn read_stream_impl(
             page_buf.as_ptr()
         };
         let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
-        unsafe { ptr::copy_nonoverlapping(src, bytes.add(from as usize), take) };
+        unsafe { sift_pg_base::guard::copy_opt(src, bytes.add(from as usize), take) };
         from += SIFT_PAGE_PAYLOAD as u64;
         p += 1;
     }
@@ -490,7 +490,7 @@ pub(crate) fn dv_extents_impl(
             let esz = core::mem::size_of::<CExtent>();
             if (used as usize) >= hsz {
                 let mut h = CDvHeaderData::default();
-                ptr::copy_nonoverlapping(page.as_ptr(), (&raw mut h).cast(), hsz);
+                sift_pg_base::guard::copy_opt(page.as_ptr(), (&raw mut h).cast(), hsz);
                 if h.nextents > 1
                     && (h.nextents as usize) <= SIFT_DV_MAX_EXTENTS
                     && (used as u64) >= (hsz as u64) + (h.nextents as u64) * (esz as u64)
@@ -501,7 +501,7 @@ pub(crate) fn dv_extents_impl(
                         start: dv_blk,
                         nblocks: 1,
                     };
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         page.as_ptr().add(hsz),
                         exts.add(1).cast::<u8>(),
                         next * esz,
@@ -572,7 +572,11 @@ pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: *const c_char, row: u16) -> b
                 while lo <= hi {
                     let mid = (lo + hi) / 2;
                     let mut r = 0u16;
-                    ptr::copy_nonoverlapping(p.add((mid as usize) * 2), (&raw mut r).cast(), 2);
+                    sift_pg_base::guard::copy_opt(
+                        p.add((mid as usize) * 2),
+                        (&raw mut r).cast(),
+                        2,
+                    );
                     if r == row {
                         return true;
                     }

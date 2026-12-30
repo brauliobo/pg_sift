@@ -215,7 +215,10 @@ pub unsafe fn sift_rs_par_cdview_append(
         si_pad(shared, 0, 8);
         let off = sift_host_stringinfo_len(shared.cast()).max(0) as u32;
         let _ = si_append(shared.cast(), &hdr_bytes);
-        let ent_bytes = opt_slice(entries.cast::<u8>(), (nentries as usize) * DIR_ENTRY_SIZE);
+        let ent_bytes = opt_slice(
+            entries.cast::<u8>(),
+            (nentries.max(0) as usize) * DIR_ENTRY_SIZE,
+        );
         let _ = si_append(shared.cast(), ent_bytes);
         if ncov > 0 && !cov.is_null() {
             let cov_bytes = opt_slice(

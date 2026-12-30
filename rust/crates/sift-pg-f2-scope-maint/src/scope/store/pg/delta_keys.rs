@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let st = crate::host::sift_l0_slab_stamp(rel, part_id, head);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const st).cast::<u8>(),
                 out.cast::<u8>(),
                 core::mem::size_of::<CChainStamp>(),

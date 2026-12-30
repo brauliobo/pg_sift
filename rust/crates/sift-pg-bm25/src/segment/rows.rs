@@ -195,7 +195,7 @@ pub(crate) unsafe fn seg_page_rs(
         }
         if !present.is_null() {
             let idx = usize::from((*dm.ix).maskidx[page]);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 dm.om.add(idx * SIFT_OFFMASK_WORDS),
                 present,
                 SIFT_OFFMASK_WORDS,
@@ -313,7 +313,7 @@ unsafe fn field_rows_rs(
                 let rlen = ix.rowlen[p] as usize;
                 let dst = dm.fxdl[f].add(ix.xoff[p] as usize);
                 if fref.dlcode == 0 {
-                    ptr::copy_nonoverlapping(row.cast::<u16>(), dst, rlen);
+                    sift_pg_base::guard::copy_opt(row.cast::<u16>(), dst, rlen);
                 } else {
                     expand_dl_scalar(dst, row, rlen, c_int::from(fref.dlcode));
                 }
@@ -371,7 +371,7 @@ pub(crate) unsafe fn seg_field_sums_rs(
     unsafe {
         let dm = docmap_rs(seg, err)?;
         let ft = &*(*dm).ft;
-        ptr::copy_nonoverlapping(ft.sum_dl.as_ptr(), sum_dl, ft.nfields as usize);
+        sift_pg_base::guard::copy_opt(ft.sum_dl.as_ptr(), sum_dl, ft.nfields as usize);
         Ok(())
     }
 }

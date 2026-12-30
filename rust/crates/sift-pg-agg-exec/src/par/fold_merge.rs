@@ -165,12 +165,12 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                             let rm = c_try(|| room_fn(sarg, (*slot).hash64, base as u32))?;
                             if !rm.is_null() {
                                 h.len = base as u32;
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     (&raw const h).cast::<u8>(),
                                     rm,
                                     size_of::<CSiftAggRecHdr>(),
                                 );
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     acc.cast::<u8>(),
                                     rm.add(size_of::<CSiftAggRecHdr>()),
                                     accs,
@@ -239,22 +239,22 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                                 .fill(0);
                             }
                             if klen != 0 {
-                                ptr::copy_nonoverlapping(kb, rec.add(base), klen);
+                                sift_pg_base::guard::copy_opt(kb, rec.add(base), klen);
                             }
                             if (*l).tail.len != 0 {
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     (*l).tail.buf,
                                     rec.add(base + klen),
                                     (*l).tail.len,
                                 );
                             }
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 (&raw const h).cast::<u8>(),
                                 rec,
                                 size_of::<CSiftAggRecHdr>(),
                             );
                             let src_acc = if (*e).has_tail { out_vec.as_ptr() } else { acc };
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 src_acc.cast::<u8>(),
                                 rec.add(size_of::<CSiftAggRecHdr>()),
                                 accs,

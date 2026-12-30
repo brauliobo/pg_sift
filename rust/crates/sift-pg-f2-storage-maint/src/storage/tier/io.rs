@@ -553,7 +553,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
             return SIFT_TIER_OK;
         }
         let dir = file_be_dir(be);
-        let items = sift_pg_base::guard::opt_slice(gets, n as usize);
+        let items = sift_pg_base::guard::opt_slice(gets, n.max(0) as usize);
         let mut cur_key = String::new();
         let mut cur_file: Option<File> = None;
         for g in items {

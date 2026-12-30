@@ -214,7 +214,10 @@ unsafe fn sb_dirty_blocks_status(
             has_row.as_ptr(),
             (*(*dm).ix).maskidx.as_ptr(),
             opt_slice((*dm).om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS),
-            opt_slice((*rows).off, ((*dm).np as usize) * ((*rows).w as usize)),
+            opt_slice(
+                (*rows).off,
+                ((*dm).np.max(0) as usize) * ((*rows).w as usize),
+            ),
             (*rows).w as usize,
         );
         SiftStatus::Ok

@@ -159,7 +159,7 @@ fn join_tid_hash(
     unsafe {
         let mut b = <CTidHashBuild as FromZeros>::new_zeroed();
         sift_pg_base::host_result!(sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len))?;
-        for (i, &p) in sift_pg_base::guard::opt_slice(src, n as usize)
+        for (i, &p) in sift_pg_base::guard::opt_slice(src, n.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                         )?;
                         f.held_max = f.held_max.max(gd_data_len(&gd) as u64);
                     }
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         f.rec.add(in_rec as usize).cast::<u8>(),
                         out.cast::<u8>(),
                         real as usize,

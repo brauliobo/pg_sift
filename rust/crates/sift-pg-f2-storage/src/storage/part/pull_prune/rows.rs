@@ -38,7 +38,7 @@ unsafe fn prune_rows_zone(
         let z_kids = z.kids;
         let lg_nchunks = lg.nchunks;
         let mut compiled_kids: Vec<Vec<CCfiltPred>> = Vec::with_capacity(z_nkids as usize);
-        for kid in sift_pg_base::guard::opt_slice(z_kids, z_nkids as usize) {
+        for kid in sift_pg_base::guard::opt_slice(z_kids, z_nkids.max(0) as usize) {
             if kid.nkids > 0
                 || kid.npreds == 0
                 || !kid.sip.is_null()
@@ -49,7 +49,7 @@ unsafe fn prune_rows_zone(
             }
             let mut fused: Vec<CCfiltPred> = Vec::with_capacity(kid.npreds as usize);
             let mut sat = true;
-            for p in sift_pg_base::guard::opt_slice(kid.preds, kid.npreds as usize) {
+            for p in sift_pg_base::guard::opt_slice(kid.preds, kid.npreds.max(0) as usize) {
                 if p.col < 0
                     || p.col >= sc_ncols
                     || ((p.col + 1) as u32) >= lg_nchunks
@@ -129,7 +129,7 @@ unsafe fn prune_rows_zone(
         let mut kmask = [0u64; SIFT_CFILT_WORDS + 2];
         let mut tmp = [0u64; SIFT_CFILT_WORDS + 2];
         for kid_preds in &compiled_kids {
-            ptr::copy_nonoverlapping(rows, kmask.as_mut_ptr(), nw);
+            sift_pg_base::guard::copy_opt(rows, kmask.as_mut_ptr(), nw);
             for cp in kid_preds {
                 let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                     sift_f2d_granule_filter_live_try(

@@ -342,7 +342,7 @@ pub unsafe fn sift_rs_r3_sw_write(
             }
             let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
             let dst = sw.page.cast::<u8>().add(24 + sw.used);
-            core::ptr::copy_nonoverlapping(p, dst, n);
+            sift_pg_base::guard::copy_opt(p, dst, n);
             p = p.add(n);
             sw.used += n;
             sw.pos += n as u64;

@@ -6,7 +6,6 @@ use crate::scope::store::{
     SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF, SIFT_PAGE_PAYLOAD,
     SIFT_SEC_FOOTER_OFF64,
 };
-use core::ptr;
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS};
 use sift_host::SiftError;
 const YEAR_CELL_SIZE: u32 = 24;
@@ -92,7 +91,7 @@ pub(crate) fn raw_read(
         }
         let sec = &*obj;
         if !sec.p.is_null() {
-            ptr::copy_nonoverlapping(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len());
+            sift_pg_base::guard::copy_opt(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len());
             return Ok(());
         }
         crate::scope::store::section_read_bytes(obj, off, dst)

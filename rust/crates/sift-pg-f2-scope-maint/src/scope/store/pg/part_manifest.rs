@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_pg_part_move_tail<M>(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let mv = crate::host::sift_part_move_tail(rel, part, cut, to.cast(), nto);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const mv).cast::<u8>(),
                 mv_out.cast::<u8>(),
                 core::mem::size_of::<M>(),
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_pg_w6b_settled_manifest(
         crate::scope::store::pg::pg_try_copy(|| {
             let sp = &raw const (*(store)).spec;
             let r = crate::host::sift_f2_settled_manifest(rel, sp.cast());
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const r).cast::<u8>(),
                 out.cast::<u8>(),
                 core::mem::size_of::<CManifestRead>(),

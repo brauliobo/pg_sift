@@ -6,7 +6,6 @@ use crate::common::{corrupt_data_err, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
 use crate::table::col::api::SiftColDef;
 use core::ffi::{c_char, c_int};
-use core::ptr;
 use sift_abi::align::align8;
 use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_NUMERIC};
 use sift_f1_col::wide_num::{
@@ -97,7 +96,7 @@ unsafe fn add_entry(
         }
         let dst = (w.bytes as *mut u8).add(w.blen);
         if len > 0 {
-            ptr::copy_nonoverlapping(bytes, dst, len);
+            sift_pg_base::guard::copy_opt(bytes, dst, len);
         }
         let pad = (0usize.wrapping_sub(len)) & 7;
         if pad > 0 {

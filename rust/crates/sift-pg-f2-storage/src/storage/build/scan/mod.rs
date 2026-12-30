@@ -314,7 +314,7 @@ pub(crate) unsafe fn scan_part_preds_impl(
         let np = info.npreds as usize;
         ppr.sq = pg_alloc_cur(np * size_of::<usize>(), true)?.cast();
         ppr.cf = pg_alloc_cur(np * size_of::<CSiftCfiltPred>(), false)?.cast();
-        ptr::copy_nonoverlapping(info.cf, ppr.cf, np);
+        sift_pg_base::guard::copy_opt(info.cf, ppr.cf, np);
         if !part_cfilt_impl(
             rel,
             part,

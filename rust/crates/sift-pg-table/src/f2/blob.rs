@@ -1,7 +1,6 @@
 pub use crate::cd::dir_cov_pg::CSiftExtent;
 use crate::common::{SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, cstr_str, sift_crc32c};
 use core::ffi::c_char;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_TBL_BLOB_MAX: u32 = 0x3FFF_FFFF;
@@ -54,7 +53,7 @@ fn decode_checked_ref(
         }
         let bytes = sift_pg_base::guard::opt_slice(ref_bytes.cast::<u8>(), ref_len as usize);
         let mut hdr = CSiftTblBlobRefHdr::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             bytes.as_ptr(),
             (&raw mut hdr).cast::<u8>(),
             core::mem::size_of::<CSiftTblBlobRefHdr>(),
@@ -76,7 +75,7 @@ fn decode_checked_ref(
         let mut off = core::mem::size_of::<CSiftTblBlobRefHdr>();
         for _ in 0..hdr.nextents {
             let mut ext = crate::cd::dir_cov_pg::CSiftExtent::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bytes.as_ptr().add(off),
                 (&raw mut ext).cast::<u8>(),
                 core::mem::size_of::<CSiftExtent>(),

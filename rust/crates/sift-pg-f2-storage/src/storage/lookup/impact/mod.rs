@@ -217,7 +217,7 @@ unsafe fn make_stamp_part(
         h.lookup_stamp_lineage = ls.lineage;
         h.lookup_stamp_xmin = ls.xmin;
         h.lookup_stamp_reserved = ls.reserved;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const h).cast::<u8>(),
             (&raw mut dlp.hdr).cast::<u8>(),
             size_of::<CDerivedListHdr>(),

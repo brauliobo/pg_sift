@@ -265,7 +265,7 @@ pub(crate) fn read_range_inner(
         ..CSiftManifestRead::default()
     };
     if !inl.is_null() {
-        let slice = unsafe { sift_pg_base::guard::opt_slice(inl, ninl as usize) };
+        let slice = unsafe { sift_pg_base::guard::opt_slice(inl, ninl.max(0) as usize) };
         let lo_p = lo.map_or(ptr::null(), |b| b.as_ptr());
         let hi_p = hi.map_or(ptr::null(), |b| b.as_ptr());
         let mut kept = Vec::with_capacity(slice.len());
@@ -684,7 +684,7 @@ pub(crate) fn walk_entries_inner(
         )?;
         return Ok(found);
     }
-    let slice = unsafe { sift_pg_base::guard::opt_slice(walk.inl, walk.ninl as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(walk.inl, walk.ninl.max(0) as usize) };
     for ent in slice {
         if on_entry(ent)? {
             return Ok(true);

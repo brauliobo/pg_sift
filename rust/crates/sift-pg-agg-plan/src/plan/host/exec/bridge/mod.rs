@@ -341,7 +341,9 @@ pub fn check_json_cast(
     let ty = type_id as u32;
     if json_cast != 0 {
         let jb = pg::alloc(length)?;
-        unsafe { ptr::copy_nonoverlapping(payload.cast::<u8>(), jb.cast::<u8>(), length as usize) };
+        unsafe {
+            sift_pg_base::guard::copy_opt(payload.cast::<u8>(), jb.cast::<u8>(), length as usize)
+        };
         let f = match ty {
             21 => jsonb_int2 as *mut sift_abi::PgNode,
             23 => jsonb_int4 as *mut sift_abi::PgNode,
@@ -399,7 +401,7 @@ pub fn make_clause(
 ) -> Result<u64, SiftError> {
     let ssz = struct_size(SZ_SIFTAGGSPEC) as usize;
     let sp = pg::alloc(ssz as u64)?;
-    unsafe { ptr::copy_nonoverlapping(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
+    unsafe { sift_pg_base::guard::copy_opt(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
     let gt = pg::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
     let result = crate::plan::host::invoke::bool_ptr_ptr_ptr_ptr_ptr(
         sift_agg_clause_make as *mut sift_abi::PgNode,
@@ -517,7 +519,7 @@ pub fn set_arm_gate(
         let ps = pg::context_alloc(context, ssz as u64)?;
         let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
         let old_sp = field_pointer(ar, FD_SIFTAGGSCANARM_SPEC);
-        unsafe { ptr::copy_nonoverlapping(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
+        unsafe { sift_pg_base::guard::copy_opt(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
         crate::plan::host::invoke::bool_ptr_ptr_ptr_ptr_ptr(
             sift_agg_clause_make as *mut sift_abi::PgNode,
             context,

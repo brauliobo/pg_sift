@@ -428,7 +428,7 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
                 };
             }
             let new_sp = pg_alloc_typed::<CSiftAggSpec>(1, false)?;
-            ptr::copy_nonoverlapping(src.scan_spec, new_sp, 1);
+            sift_pg_base::guard::copy_opt(src.scan_spec, new_sp, 1);
             let _ = exec::set_aggspec_scope_weights(
                 new_sp.cast(),
                 (&raw const weights).cast_mut().cast(),

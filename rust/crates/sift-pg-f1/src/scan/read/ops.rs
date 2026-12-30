@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
             let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
             if def.kind == SIFT_COLK_GROUP {
                 let g = ensure_group(cu, col, err)?;
-                ptr::copy_nonoverlapping((*g).counts, dst as *mut u32, n as usize);
+                sift_pg_base::guard::copy_opt((*g).counts, dst as *mut u32, n as usize);
                 nulls = (*g).nulls;
                 (*info).ovf = !(*g).ovf.is_null();
             } else if !unit_chunk_impl(cu, col, &mut c, err)? {
@@ -524,16 +524,16 @@ pub unsafe fn sift_rs_col_unit_index(
             check_status(palloc_try(sparse.max(1), &mut sp_p, err))?;
             let ix = ix_p as *mut SiftColUnitIndexC;
             (*ix).v = *v;
-            ptr::copy_nonoverlapping(v.rowstart as *const u8, rs_p as *mut u8, rs_bytes);
+            sift_pg_base::guard::copy_opt(v.rowstart as *const u8, rs_p as *mut u8, rs_bytes);
             if v.npages > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     v.maxoff as *const u8,
                     mo_p as *mut u8,
                     v.npages as usize * size_of::<u16>(),
                 );
             }
             if sparse > 0 {
-                ptr::copy_nonoverlapping(v.sparse, sp_p as *mut u8, sparse);
+                sift_pg_base::guard::copy_opt(v.sparse, sp_p as *mut u8, sparse);
             }
             (*ix).v.rowstart = rs_p as *const u32;
             (*ix).v.maxoff = mo_p as *const u16;

@@ -526,7 +526,7 @@ pub unsafe fn dml_bulk_add_try(
     let pk = dml_stage_ver(b.rel, b.store, sl, xm, cm, &mut key)?;
     let blk = (pk >> 16) as u32;
     unsafe {
-        ptr::copy_nonoverlapping(key.as_ptr(), k_p, SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(key.as_ptr(), k_p, SIFT_BOUND_BYTES);
         *tid_p.cast::<CItemPointerData>() = CItemPointerData {
             bi_hi: (blk >> 16) as u16,
             bi_lo: blk as u16,

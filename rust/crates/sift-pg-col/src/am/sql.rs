@@ -478,7 +478,11 @@ unsafe fn sql_proj_index_sql(fcinfo: *mut HostCallInfo) -> Result<usize, SiftErr
                         eb,
                     )
                 })?;
-                ptr::copy_nonoverlapping(ptr_s.cast::<u8>(), buf.cast::<u8>(), len_s as usize);
+                sift_pg_base::guard::copy_opt(
+                    ptr_s.cast::<u8>(),
+                    buf.cast::<u8>(),
+                    len_s.max(0) as usize,
+                );
                 *buf.cast::<u8>().add(len_s as usize) = 0;
                 *leaves.add(i) = buf.cast();
             }

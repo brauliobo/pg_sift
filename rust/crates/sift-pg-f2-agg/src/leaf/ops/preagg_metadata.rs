@@ -469,7 +469,7 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
                                 return false;
                             }
                             {
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     vr.v.s.cast::<u8>(),
                                     cp.cast::<u8>(),
                                     vr.len as usize,

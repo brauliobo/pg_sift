@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                         point_rows,
                         n as i32,
                     );
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const cv).cast::<u8>(),
                         views.add(idx).cast::<u8>(),
                         size_of::<CColView>(),

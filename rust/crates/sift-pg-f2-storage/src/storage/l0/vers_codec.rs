@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         };
         ptr::write_unaligned(buf.as_mut_ptr().cast::<SiftVersV2Hdr>(), hdr);
         let pal_bytes = (palette_n as usize) * core::mem::size_of::<SiftRowVer>();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             palette.as_ptr().cast::<u8>(),
             buf.as_mut_ptr().add(core::mem::size_of::<SiftVersV2Hdr>()),
             pal_bytes,

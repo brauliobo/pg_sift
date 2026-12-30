@@ -379,7 +379,11 @@ pub unsafe fn sift_col_delta_fold_apply(
                 let mem = sift_host_alloc(rb.cx.cast(), ptr::null_mut(), sz, 1, false, &mut eb);
                 if !mem.is_null() {
                     let mem_u8 = mem.cast::<u8>();
-                    ptr::copy_nonoverlapping(p.val_bits as *const u8, mem_u8, usize::from(p.vlen));
+                    sift_pg_base::guard::copy_opt(
+                        p.val_bits as *const u8,
+                        mem_u8,
+                        usize::from(p.vlen),
+                    );
                     *mem_u8.add(usize::from(p.vlen)) = 0;
                     copy = mem.cast();
                 }

@@ -36,13 +36,13 @@ fn f8_take_sample(vals: *const f64, nn: u32, samp: &mut [f64], win: usize) -> u3
     unsafe {
         let cap = SIFT_F8_SAMPLE_WINS * win;
         if (nn as usize) <= cap {
-            ptr::copy_nonoverlapping(vals, samp.as_mut_ptr(), nn as usize);
+            sift_pg_base::guard::copy_opt(vals, samp.as_mut_ptr(), nn as usize);
             return nn;
         }
         for w in 0..SIFT_F8_SAMPLE_WINS {
             let off = (((nn as u64 - win as u64) * (w as u64)) / (SIFT_F8_SAMPLE_WINS as u64 - 1))
                 as usize;
-            ptr::copy_nonoverlapping(vals.add(off), samp.as_mut_ptr().add(w * win), win);
+            sift_pg_base::guard::copy_opt(vals.add(off), samp.as_mut_ptr().add(w * win), win);
         }
         cap as u32
     }
@@ -261,7 +261,7 @@ fn put_f8_pick(
             F8Pick::AlpRd => {
                 if !put_alp_rd(
                     s,
-                    opt_slice(vals, nn as usize),
+                    opt_slice(vals, nn.max(0) as usize),
                     nn,
                     plan.tz as i32,
                     plan.raw_cap,

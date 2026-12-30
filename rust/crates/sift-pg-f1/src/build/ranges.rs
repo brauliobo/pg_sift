@@ -3,7 +3,6 @@ use crate::build::{ColRangesC, sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
 use crate::common::alloc_huge_in;
 use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::HostMemCtx;
 pub use sift_f1_col::key_ranges::range_of_key;
 pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_int {
@@ -11,7 +10,7 @@ pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_i
         if gr.n <= 1 || gr.bound.is_null() {
             return 0;
         }
-        let bounds = crate::guard::opt_slice(gr.bound, (gr.n - 1) as usize);
+        let bounds = crate::guard::opt_slice(gr.bound, (gr.n - 1).max(0) as usize);
         range_of_key(bounds, key) as i32
     }
 }
@@ -97,7 +96,7 @@ pub unsafe fn sift_rs_colb_publish(
         if nsegs <= 0 || segs.is_null() {
             return Ok(());
         }
-        let slice = crate::guard::opt_slice_mut(segs, nsegs as usize);
+        let slice = crate::guard::opt_slice_mut(segs, nsegs.max(0) as usize);
         sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
             a.sb_lo
                 .cmp(&b.sb_lo)
@@ -125,7 +124,7 @@ pub(crate) unsafe fn sift_rs_bld_count_text(n: u64, buf: *mut c_char, cap: usize
     let copy_n = out.len().min(cap.saturating_sub(1));
     if !buf.is_null() && cap > 0 {
         unsafe {
-            ptr::copy_nonoverlapping(out.as_ptr(), buf.cast::<u8>(), copy_n);
+            sift_pg_base::guard::copy_opt(out.as_ptr(), buf.cast::<u8>(), copy_n);
             *buf.add(copy_n) = 0;
         }
     }

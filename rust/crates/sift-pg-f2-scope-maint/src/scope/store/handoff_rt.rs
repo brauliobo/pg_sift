@@ -656,7 +656,7 @@ unsafe fn rewrite_topk_section(
             if rb.len > 0 {
                 copy.extend_from_slice(sift_pg_base::guard::opt_slice(
                     rb.data.cast::<u8>(),
-                    rb.len as usize,
+                    rb.len.max(0) as usize,
                 ));
                 recs[k].topk = copy.as_mut_ptr().cast();
             }

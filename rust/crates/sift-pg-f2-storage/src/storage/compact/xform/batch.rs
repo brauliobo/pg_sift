@@ -96,7 +96,7 @@ fn parse_event_into_view(
         })?;
         {
             let mut hdr = CSiftTransformEvent::default();
-            ptr::copy_nonoverlapping(raw, ptr::addr_of_mut!(hdr).cast::<u8>(), 80);
+            sift_pg_base::guard::copy_opt(raw, ptr::addr_of_mut!(hdr).cast::<u8>(), 80);
             *out = CSiftTransformEventView {
                 hdr,
                 srcs: opt_off_ptr(raw, lay.srcs_off, lay.nsrc),

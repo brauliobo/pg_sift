@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_rs_part_prepare_sections(
-            opt_slice_mut(secs.cast(), nsec as usize),
+            opt_slice_mut(secs.cast(), nsec.max(0) as usize),
             nsec,
             hdr_ver,
             fmt21_flags,

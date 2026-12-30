@@ -125,7 +125,7 @@ pub unsafe fn sift_dv_encode(
                 return 0;
             }
             if !buf.is_null() && cur_n > 0 {
-                ptr::copy_nonoverlapping(buf, new_ptr, cur_n);
+                sift_pg_base::guard::copy_opt(buf, new_ptr, cur_n);
                 sift_host_free(buf);
             } else if !buf.is_null() {
                 sift_host_free(buf);

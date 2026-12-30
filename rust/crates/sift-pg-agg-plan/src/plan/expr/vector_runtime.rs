@@ -589,7 +589,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
                 let b = *regs.add(op_r.b as usize);
                 let docs_ptr =
                     if a.data == (*d).data && size_of::<CSiftStrView>() > size_of::<usize>() {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             a.data.cast::<u8>(),
                             scratch,
                             (n as usize) * size_of::<usize>(),

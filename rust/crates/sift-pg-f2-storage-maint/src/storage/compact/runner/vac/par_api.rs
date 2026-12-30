@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
             sift_vm_dirty_scan_words(
                 ds.cast(),
                 base,
-                opt_slice(words.as_ptr(), (nwords as i32) as usize),
+                opt_slice(words.as_ptr(), (nwords as i32).max(0) as usize),
                 nwords as i32,
             );
             m += 1;
@@ -267,7 +267,7 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
             let queue = sh_raw.cast::<CMaintQueue>();
             let slice_kb = ((budget.saturating_sub(reserved)) / (n as usize) / 1024) as i32;
             sift_f2v_par_queue_init(queue.cast(), is_index, relid, slice_kb);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 window.cast::<u8>(),
                 parts_raw.cast::<u8>(),
                 size_of::<CSiftMaintWindow>(),
@@ -288,7 +288,7 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
                 pg_try_void(move || {
                     sift_maint_par_drain(rel, sh_raw.cast(), parts_raw.cast());
                     sift_par_wait(leader);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         parts_raw.cast::<u8>(),
                         window.cast::<u8>(),
                         size_of::<CSiftMaintWindow>(),
@@ -319,7 +319,7 @@ pub unsafe fn sift_maint_index_window(
         if !try_par {
             return false;
         }
-        ptr::copy_nonoverlapping(entries, (*window).entries.as_mut_ptr(), width);
+        sift_pg_base::guard::copy_opt(entries, (*window).entries.as_mut_ptr(), width);
         sift_pg_base::guard::opt_slice_mut((*window).written.as_mut_ptr(), width)
             .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_maint_window(rel, window)

@@ -227,7 +227,7 @@ pub unsafe fn sift_scube_drop_dim_bins(a: *mut SiftScopeCubeAccC) {
             if old_rsz != new_rsz && d.ngroups > 0 && !d.groups.is_null() {
                 let ng = palloc((d.ngroups as usize) * new_rsz, false).cast::<c_char>();
                 for g in 0..(d.ngroups as usize) {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         d.groups.add(g * old_rsz).cast::<u8>(),
                         ng.add(g * new_rsz).cast::<u8>(),
                         new_rsz,
@@ -252,13 +252,13 @@ unsafe fn widen_record(
         let head = (nk as usize + 1) * size_of::<i64>();
         let to_sz = rec_size(to, nk);
         sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>(), to_sz).fill(0);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             src.cast::<u8>(),
             dst.cast::<u8>(),
             head + usize::from(from.nmeas) * size_of::<SiftScopeGroupMC>(),
         );
         if from.minmax {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 rec_ext_mut(from, src.cast_mut(), nk).cast::<u8>(),
                 rec_ext_mut(to, dst, nk).cast::<u8>(),
                 usize::from(from.nmeas) * size_of::<SiftScopeGroupExtC>(),
@@ -266,7 +266,7 @@ unsafe fn widen_record(
         }
         let fbins = shape_nbins(from) as usize;
         if fbins > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 rec_bins_mut(from, src.cast_mut(), nk).cast::<u8>(),
                 rec_bins_mut(to, dst, nk).cast::<u8>(),
                 fbins * size_of::<SiftScopeGroupBinsC>(),

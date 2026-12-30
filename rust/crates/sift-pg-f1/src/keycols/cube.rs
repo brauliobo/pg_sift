@@ -64,7 +64,7 @@ unsafe fn cube_cands(
             return None;
         }
         let mut out = Vec::new();
-        for (c, d) in (sift_pg_base::guard::opt_slice(sr.cols, sr.ncols as usize))
+        for (c, d) in (sift_pg_base::guard::opt_slice(sr.cols, sr.ncols.max(0) as usize))
             .iter()
             .enumerate()
         {

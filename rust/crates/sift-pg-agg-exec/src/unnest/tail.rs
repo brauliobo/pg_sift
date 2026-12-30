@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_agg_rdim_shift_interval(
                 month: 0,
             };
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 d.arena.add(bits as usize).cast::<u8>(),
                 out.cast::<u8>(),
                 core::mem::size_of::<CPgInterval>(),

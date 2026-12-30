@@ -54,7 +54,7 @@ pub(super) fn term_mask(g: &SiftGrp, b: usize, out: &mut BlockMask) -> bool {
     unsafe {
         while pm != 0 {
             let pg = pm.trailing_zeros() as usize;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 g.off.add((idx as usize) * (g.w as usize)),
                 out[pg].as_mut_ptr().cast(),
                 g.w as usize,
@@ -136,7 +136,7 @@ pub(super) fn kids_mask(rs: &RankSeg, b: usize, live: u32, wk: &mut RankWork) {
                 let pg = pm.trailing_zeros() as usize;
                 if ((live >> pg) & 1) != 0 {
                     let mut tmp = [0u64; SIFT_OFFMASK_WORDS];
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         g.off.add((idx as usize) * (g.w as usize)),
                         tmp.as_mut_ptr().cast(),
                         g.w as usize,
@@ -298,7 +298,7 @@ pub(crate) unsafe fn block_terms_rs(
 pub(crate) fn block_live_rs(p: &CSiftPlan, rs: &RankSeg, b: usize, theta: f32) -> u32 {
     let mut pub_arr = [0.0f32; SIFT_BLK_PAGES];
     unsafe {
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize)
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize)
             .iter()
             .enumerate()
         {

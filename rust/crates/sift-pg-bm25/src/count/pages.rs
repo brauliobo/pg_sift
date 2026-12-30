@@ -301,7 +301,7 @@ unsafe fn count_group_rs(
                     let page = wd * 64 + bit;
                     if ((bulk[wd] >> bit) & 1) == 0 && ((want[wd] >> bit) & 1) != 0 {
                         let mut mask = [0u64; SIFT_OFFMASK_WORDS];
-                        ptr::copy_nonoverlapping(off, mask.as_mut_ptr().cast(), g.w as usize);
+                        sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                         let keep = fs.is_null()
                             || filter_page_mask(
                                 (*cc.plan).filter,

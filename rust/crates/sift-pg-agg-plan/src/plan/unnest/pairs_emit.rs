@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         )?
         .cast::<*mut PgNode>();
         if !read.is_null() {
-            ptr::copy_nonoverlapping(read, all.cast(), di.ncols as usize);
+            sift_pg_base::guard::copy_opt(read, all.cast(), di.ncols.max(0) as usize);
         }
         *all.add(di.ncols as usize) = if at == SIFT_UN_FN_JOIN {
             err.cast()
@@ -387,17 +387,17 @@ unsafe fn emit_late_pair_inner(
                 off[j as usize] |= !slot_holds(
                     &x.elem,
                     &di,
-                    opt_slice(on.as_ptr(), di.nderive as usize),
+                    opt_slice(on.as_ptr(), di.nderive.max(0) as usize),
                     pipe.rslot[(vn.i32s[1] - 1) as usize],
                     di.nderive,
                 );
             }
         }
         if !outer.raise.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 outer.raise_arg.cast::<*mut PgNode>(),
                 read.as_mut_ptr(),
-                di.ncols as usize,
+                di.ncols.max(0) as usize,
             );
             g = *outer;
             g.derive_on = on.as_ptr();
@@ -505,8 +505,8 @@ unsafe fn pair_buf_flush_cb(
     unsafe {
         crate::guard::run_ffi(err, || {
             let c = &*arg.cast::<PairBufCtx>();
-            ptr::copy_nonoverlapping(pidx, (*c.em).pidx, m as usize);
-            ptr::copy_nonoverlapping(eidx, (*c.em).eidx, m as usize);
+            sift_pg_base::guard::copy_opt(pidx, (*c.em).pidx, m as usize);
+            sift_pg_base::guard::copy_opt(eidx, (*c.em).eidx, m as usize);
             emit_pairs_inner(c.em, c.fact, ev, m)?;
             if !(*c.buf).str_cx.is_null() {
                 let mut eb = SiftErrBuf::default();

@@ -269,7 +269,7 @@ unsafe extern "C" fn sweep_route(
                 (*w).sub.n_active = (*w).counts_buf[i];
                 (*w).sub.all_active = false;
                 (*w).sub.has_sel = false;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*w).masks_buf.add(i * VEC_WORDS),
                     (*w).sub.mask.as_mut_ptr(),
                     VEC_WORDS,

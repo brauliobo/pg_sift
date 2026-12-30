@@ -284,7 +284,7 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
         let mut cref = CSiftChunkRef::default();
         let st = sift_pg_base::guard::run_ffi(err, || {
             sift_rs_chunk_put_tids(
-                opt_slice(tids, n as usize),
+                opt_slice(tids, n.max(0) as usize),
                 n,
                 o.tier,
                 o.alg,

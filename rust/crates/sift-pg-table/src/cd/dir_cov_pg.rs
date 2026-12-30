@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
             sift_pg_raise_status(ptr::null_mut(), SiftStatus::ErrInvariant, &eb);
         }
         upgrade_dir_mask(page);
-        let slice = sift_pg_base::guard::opt_slice(ents, n as usize);
+        let slice = sift_pg_base::guard::opt_slice(ents, n.max(0) as usize);
         for e in slice {
             h.chain_mask |= cd_chain_mask(e.attnum_bloom);
         }
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
                     + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>(),
             )
             .cast::<CSiftColDeltaDirEntry>();
-        ptr::copy_nonoverlapping(ents, dst, slice.len());
+        sift_pg_base::guard::copy_opt(ents, dst, slice.len());
         h.nentries += slice.len() as u32;
         h.total_delta_pages += slice.len() as u32;
         widen_xids(h, min_xid, max_xid);
@@ -544,7 +544,7 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
             pr.by_granule,
             pr.granule_lo,
             pr.granule_hi,
-            opt_slice_mut(wanted.as_mut_ptr(), n as usize),
+            opt_slice_mut(wanted.as_mut_ptr(), n.max(0) as usize),
             n,
         );
         let mut keep = 0;

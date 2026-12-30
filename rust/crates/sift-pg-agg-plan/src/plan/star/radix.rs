@@ -113,7 +113,7 @@ unsafe fn decode_cells(
             }
             if cls[i] == SSC_STR {
                 let mut lb = [0u8; 4];
-                ptr::copy_nonoverlapping(p, lb.as_mut_ptr(), 4);
+                sift_pg_base::guard::copy_opt(p, lb.as_mut_ptr(), 4);
                 p = p.add(4);
                 let l = u32::from_ne_bytes(lb);
                 len[i] = l;
@@ -121,7 +121,7 @@ unsafe fn decode_cells(
                 p = p.add(l as usize);
             } else {
                 let mut vb = [0u8; 8];
-                ptr::copy_nonoverlapping(p, vb.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(p, vb.as_mut_ptr(), 8);
                 p = p.add(8);
                 ival[i] = i64::from_ne_bytes(vb);
             }
@@ -146,8 +146,8 @@ unsafe fn decode_row(mut p: *const u8, sh: &CSiftStarShape, row: &mut CSiftStarR
             row.hi_null = *p.add(1) != 0;
             let mut lob = [0u8; 8];
             let mut hib = [0u8; 8];
-            ptr::copy_nonoverlapping(p.add(2), lob.as_mut_ptr(), 8);
-            ptr::copy_nonoverlapping(p.add(10), hib.as_mut_ptr(), 8);
+            sift_pg_base::guard::copy_opt(p.add(2), lob.as_mut_ptr(), 8);
+            sift_pg_base::guard::copy_opt(p.add(10), hib.as_mut_ptr(), 8);
             row.lo = i64::from_ne_bytes(lob);
             row.hi = i64::from_ne_bytes(hib);
             p = p.add(18);
@@ -324,7 +324,7 @@ fn save_pending_row(rx: &mut CSiftStarRadix, sh: &CSiftStarShape, row: &CSiftSta
             if sh.kcls[k] == SSC_STR && !row.key_null[k] && row.key_len[k] > 0 {
                 let l = row.key_len[k] as usize;
                 let dst = host_alloc_in(rx.cx, l, false).cast::<u8>();
-                ptr::copy_nonoverlapping(row.key_p[k].cast::<u8>(), dst, l);
+                sift_pg_base::guard::copy_opt(row.key_p[k].cast::<u8>(), dst, l);
                 rx.pend_row.key_p[k] = dst.cast();
             }
         }
@@ -332,7 +332,7 @@ fn save_pending_row(rx: &mut CSiftStarRadix, sh: &CSiftStarShape, row: &CSiftSta
             if sh.pcls[c] == SSC_STR && !row.pay_null[c] && row.pay_len[c] > 0 {
                 let l = row.pay_len[c] as usize;
                 let dst = host_alloc_in(rx.cx, l, false).cast::<u8>();
-                ptr::copy_nonoverlapping(row.pay_p[c].cast::<u8>(), dst, l);
+                sift_pg_base::guard::copy_opt(row.pay_p[c].cast::<u8>(), dst, l);
                 rx.pend_row.pay_p[c] = dst.cast();
             }
         }

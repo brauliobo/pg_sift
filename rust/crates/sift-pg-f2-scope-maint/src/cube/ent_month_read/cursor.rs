@@ -200,7 +200,7 @@ pub unsafe fn sift_em_presence_done(
     ngrps: i32,
 ) -> bool {
     if ngrps > 0 && !grp_masks.is_null() {
-        for &gm in unsafe { sift_pg_base::guard::opt_slice(grp_masks, ngrps as usize) } {
+        for &gm in unsafe { sift_pg_base::guard::opt_slice(grp_masks, ngrps.max(0) as usize) } {
             if !mm_any(mm_and(present, gm)) {
                 return false;
             }

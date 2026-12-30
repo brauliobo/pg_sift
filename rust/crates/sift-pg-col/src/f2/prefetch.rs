@@ -215,7 +215,7 @@ unsafe fn prefetch_cols_impl(
         if nwant == 0 && !want_tids {
             return Ok(0);
         }
-        let span_slice = sift_pg_base::guard::opt_slice(spans, nspans as usize);
+        let span_slice = sift_pg_base::guard::opt_slice(spans, nspans.max(0) as usize);
         let mut glist = [0u32; SIFT_PF_COLS_MAX_GRANULES];
         let mut ng = 0usize;
         'outer: for &[lo, hi] in span_slice {

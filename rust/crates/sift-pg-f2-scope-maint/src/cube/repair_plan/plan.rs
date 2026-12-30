@@ -225,7 +225,7 @@ unsafe fn psub_find_or_load(
             }
             if (cube_len as usize) >= size_of::<SiftScopePartContribBlobHdrC>() {
                 let mut bhdr = SiftScopePartContribBlobHdrC::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     bytes.cast::<u8>(),
                     ptr::from_mut(&mut bhdr).cast::<u8>(),
                     size_of::<SiftScopePartContribBlobHdrC>(),

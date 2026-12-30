@@ -480,7 +480,7 @@ pub unsafe fn sift_sday_widen(t: *mut SiftScopeDayTableC, to: &SiftScopeShapeC) 
                 let entry = &*tr.e.add(i);
                 let leaf = meas.add((entry.slot as usize) * new_nmeas);
                 if from > 0 && !tr.meas.is_null() {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         tr.meas.add((entry.slot as usize) * (from as usize)),
                         leaf,
                         from as usize,

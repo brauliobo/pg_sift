@@ -120,13 +120,13 @@ unsafe extern "C" fn cf_hpack_set_scalar(
 unsafe fn vblock_lane(a: *const u8, l: usize, sh: u32, cross: bool, mask: u32) -> u32 {
     unsafe {
         let mut b0 = [0u8; 4];
-        core::ptr::copy_nonoverlapping(a.add(4 * l), b0.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(a.add(4 * l), b0.as_mut_ptr(), 4);
         let x = u32::from_le_bytes(b0);
         if !cross {
             return (x >> sh) & mask;
         }
         let mut b1 = [0u8; 4];
-        core::ptr::copy_nonoverlapping(a.add(128 + 4 * l), b1.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(a.add(128 + 4 * l), b1.as_mut_ptr(), 4);
         let y = u32::from_le_bytes(b1);
         ((x >> sh) | (y << (32 - sh))) & mask
     }

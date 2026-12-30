@@ -126,7 +126,7 @@ pub(crate) fn reader_hot_hdr_read(
             return Ok(());
         }
         if !r.hot_hdr_raw.is_null() {
-            ptr::copy_nonoverlapping(r.hot_hdr_raw.add(local as usize), dst, len as usize);
+            sift_pg_base::guard::copy_opt(r.hot_hdr_raw.add(local as usize), dst, len as usize);
             return Ok(());
         }
         let key = compute_sub_key(
@@ -141,7 +141,7 @@ pub(crate) fn reader_hot_hdr_read(
             let buf = cx_alloc(r.cx, raw_len as usize)?;
             if hot_copy(&key, 0, raw_len, raw_len, buf)? {
                 r.hot_hdr_raw = buf;
-                ptr::copy_nonoverlapping(buf.add(local as usize), dst, len as usize);
+                sift_pg_base::guard::copy_opt(buf.add(local as usize), dst, len as usize);
                 return Ok(());
             }
             host_pfree(buf);
@@ -176,12 +176,12 @@ pub(crate) fn reader_hot_hdr_read(
         if r.hdr.hot_hdr_crc != crc32c(&raw[..raw_len as usize]) {
             return seg_corrupt(r, c"Scope hot header checksum mismatch.");
         }
-        ptr::copy_nonoverlapping(raw.as_ptr().add(local as usize), dst, len as usize);
+        sift_pg_base::guard::copy_opt(raw.as_ptr().add(local as usize), dst, len as usize);
         let cached = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw[..raw_len as usize])?;
         if !cached {
             let buf = cx_alloc(r.cx, (raw_len as usize).max(1))?;
             if raw_len > 0 {
-                ptr::copy_nonoverlapping(raw.as_ptr(), buf, raw_len as usize);
+                sift_pg_base::guard::copy_opt(raw.as_ptr(), buf, raw_len as usize);
             }
             r.hot_hdr_raw = buf;
         }
@@ -230,7 +230,7 @@ fn reader_sub_entry(
             if u64::from(nsub) != want_nsub {
                 seg_corrupt(r, c"Invalid scope sub-chunk count.")?;
             }
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 buf.as_ptr().add(4),
                 entries.as_mut_ptr().cast::<u8>(),
                 (cnt as usize) * size_of::<CScopeSubChunk>(),
@@ -309,7 +309,11 @@ fn lru_try_read(
             r.lru_clock += 1;
             r.lru[s].used = r.lru_clock;
             unsafe {
-                ptr::copy_nonoverlapping(r.lru[s].bytes.add(in_sub as usize), dst, take as usize)
+                sift_pg_base::guard::copy_opt(
+                    r.lru[s].bytes.add(in_sub as usize),
+                    dst,
+                    take as usize,
+                )
             };
             return (true, victim);
         }
@@ -471,7 +475,11 @@ pub(crate) fn reader_sub_read(
                         c"Invalid scope sub-chunk L1 delta layout.",
                         c"Scope sub-chunk checksum mismatch.",
                     )?;
-                    ptr::copy_nonoverlapping(raw.as_ptr().add(in_sub as usize), dst, take as usize);
+                    sift_pg_base::guard::copy_opt(
+                        raw.as_ptr().add(in_sub as usize),
+                        dst,
+                        take as usize,
+                    );
                     let stored = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw)?;
                     if !stored {
                         lru_keep(r, victim_idx, stream_id, sub_idx, &raw)?;
@@ -564,7 +572,11 @@ pub(crate) fn reader_compact_read(
                         c"Invalid compact scope L1 delta layout.",
                         c"Compact scope checksum mismatch.",
                     )?;
-                    ptr::copy_nonoverlapping(raw.as_ptr().add(local as usize), dst, len as usize);
+                    sift_pg_base::guard::copy_opt(
+                        raw.as_ptr().add(local as usize),
+                        dst,
+                        len as usize,
+                    );
                     let mut si = 0u32;
                     while u64::from(si) * chunk_b < total_raw {
                         let soff = u64::from(si) * chunk_b;
@@ -656,7 +668,7 @@ pub(crate) fn read_em_ranges(
                     }
                     r.em_cached = i as u32;
                 }
-                ptr::copy_nonoverlapping(r.em_entries.add(local as usize), dst, take as usize);
+                sift_pg_base::guard::copy_opt(r.em_entries.add(local as usize), dst, take as usize);
             } else {
                 let em_off = r.em_off;
                 reader_sub_read(

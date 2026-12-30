@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_r3_uniq_read_href_page_try(
         write_opt(prows_out, prows as u32);
         write_opt(prev_out, hdr.link_blk);
         if prows > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 page.as_ptr().add(24 + SIFT_L0_SLAB_HDR_SIZE),
                 refs_out.cast::<u8>(),
                 prows * core::mem::size_of::<CL0HeapRef>(),

@@ -234,7 +234,7 @@ fn assemble_mstats(
         }
         for (c, mc) in cols.iter().enumerate() {
             if (mc.flags & SIFT_MCOL_HAS_NDV) != 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     col_ndvs[c].reg.as_ptr(),
                     out.add(mc.ndv_off as usize),
                     SIFT_MSTATS_NDV_REGS,
@@ -248,7 +248,7 @@ fn assemble_mstats(
                 }
             }
             if (mc.flags & SIFT_MCOL_HAS_HIST) != 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     col_hists[c].as_ptr().cast::<u8>(),
                     out.add(mc.hist_off as usize),
                     (usize::from(mc.n_hist) + 1) * 8,
@@ -256,7 +256,7 @@ fn assemble_mstats(
             }
         }
         for (j, mj) in joints.iter().enumerate() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 joint_ndvs[j].reg.as_ptr(),
                 out.add(mj.ndv_off as usize),
                 SIFT_MSTATS_NDV_REGS,

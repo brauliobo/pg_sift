@@ -436,7 +436,7 @@ pub unsafe fn sift_rs_col_delta_point(
                             true,
                             target.granule_id,
                             target.granule_id,
-                            opt_slice_mut(wanted.as_mut_ptr(), nent as usize),
+                            opt_slice_mut(wanted.as_mut_ptr(), nent.max(0) as usize),
                             nent,
                         );
                     }

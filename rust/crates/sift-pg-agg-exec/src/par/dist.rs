@@ -77,7 +77,7 @@ pub struct CSiftAggParDistOut {
 unsafe fn pref_hash(set: *const CAggSet, p: *const u8, pl: u32) -> u64 {
     unsafe {
         let mut nl = 0u64;
-        ptr::copy_nonoverlapping(p, (&raw mut nl).cast(), 8);
+        sift_pg_base::guard::copy_opt(p, (&raw mut nl).cast(), 8);
         group_group_hash(set, p.add(8).cast(), pl - 8, nl)
     }
 }
@@ -133,8 +133,8 @@ unsafe extern "C" fn row_sink(
                 return Ok(());
             }
             let (mut pl, mut val) = (0u32, 0i64);
-            ptr::copy_nonoverlapping(b, (&raw mut pl).cast(), 4);
-            ptr::copy_nonoverlapping(b.add((len - 8) as usize), (&raw mut val).cast(), 8);
+            sift_pg_base::guard::copy_opt(b, (&raw mut pl).cast(), 4);
+            sift_pg_base::guard::copy_opt(b.add((len - 8) as usize), (&raw mut val).cast(), 8);
             let sz = maxalign((sift_rs_dist_value_head(AGGREC_DIST_INT, pl) + pl) as usize);
             check_record_size(sz)?;
             let room = c_try(|| sift_bytes_room(&raw mut o.recs, sz as u32))?;
@@ -206,7 +206,7 @@ unsafe extern "C" fn plain_sink(
         pwt_pg_entry(|| {
             let o = arg.cast::<CSiftAggParDistOut>();
             let mut v = 0u64;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bytes.cast::<u8>().add((len - 8) as usize),
                 (&raw mut v).cast(),
                 8,
@@ -375,7 +375,7 @@ unsafe extern "C" fn mv_val_cb(arg: *mut c_void, v: u64) {
 unsafe fn grp_gid(set: *mut CAggSet, h: u64, p: *const u8, pl: u32) -> Result<u32, SiftError> {
     unsafe {
         let mut nl = 0u64;
-        ptr::copy_nonoverlapping(p, (&raw mut nl).cast(), 8);
+        sift_pg_base::guard::copy_opt(p, (&raw mut nl).cast(), 8);
         let mut found = false;
         let slot = if (*set).wide {
             c_try(|| {
@@ -391,13 +391,13 @@ unsafe fn grp_gid(set: *mut CAggSet, h: u64, p: *const u8, pl: u32) -> Result<u3
         } else {
             let mut ik = CSiftInlineKey16::default();
             if (*set).packed {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     p.add(8),
                     (&raw mut ik).cast(),
                     size_of::<CSiftInlineKey16>(),
                 );
             } else {
-                ptr::copy_nonoverlapping(p.add(8), (&raw mut ik.u64s[0]).cast(), 8);
+                sift_pg_base::guard::copy_opt(p.add(8), (&raw mut ik.u64s[0]).cast(), 8);
                 ik.u64s[1] = nl;
             }
             c_try(|| {

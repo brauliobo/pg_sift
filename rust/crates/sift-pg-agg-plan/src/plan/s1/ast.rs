@@ -307,7 +307,7 @@ pub fn packed_bytes(a0: u64, a1: *mut sift_abi::PgNode) -> Result<(u64, u64), Si
         let dst = pg::context_alloc(a1, u64::from(len.max(1)))?;
         if len > 0 {
             unsafe {
-                ptr::copy_nonoverlapping(ap.data.cast::<u8>(), dst.cast::<u8>(), len as usize)
+                sift_pg_base::guard::copy_opt(ap.data.cast::<u8>(), dst.cast::<u8>(), len as usize)
             };
         }
         out[1] = u64::from(len);

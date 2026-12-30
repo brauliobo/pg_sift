@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_lower_cb(
         let segs = if nsegs <= 0 {
             &[][..]
         } else {
-            crate::guard::opt_slice(segs_ptr, nsegs as usize)
+            crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
         };
         let entities = has_entities(segs);
         let mr = &*mine;
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
             let segs = if nsegs <= 0 {
                 &[][..]
             } else {
-                crate::guard::opt_slice(segs_ptr, nsegs as usize)
+                crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
             };
             let entities = has_entities(segs);
             let (mr, mut change) = (&*mine, false);
@@ -139,12 +139,12 @@ pub unsafe fn sift_scope_floor_raise(
         let segs = if nsegs <= 0 {
             &[][..]
         } else {
-            crate::guard::opt_slice(segs_ptr, nsegs as usize)
+            crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
         };
         let ent_sl = if nents <= 0 {
             &[][..]
         } else {
-            crate::guard::opt_slice(ents, nents as usize)
+            crate::guard::opt_slice(ents, nents.max(0) as usize)
         };
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
             let segs = if nsegs <= 0 {
                 &[][..]
             } else {
-                crate::guard::opt_slice(segs_ptr, nsegs as usize)
+                crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize)
             };
             if !has_entities(segs) {
                 let f: *mut SiftScopeFillHeadC =

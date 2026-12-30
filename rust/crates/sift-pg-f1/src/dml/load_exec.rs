@@ -375,7 +375,7 @@ fn load_put_row_rs(
         let is_ext = crate::table::f2::leaf_fast::external_attr(a as i64, ld.desc, d)? != 0;
         if is_ext {
             if !used_flat {
-                unsafe { ptr::copy_nonoverlapping(values, ld.flat.as_mut_ptr(), ld.natts) };
+                unsafe { sift_pg_base::guard::copy_opt(values, ld.flat.as_mut_ptr(), ld.natts) };
                 used_flat = true;
             }
             ld.flat[a] = crate::table::f2::pg::detoast(d as usize)? as u64;

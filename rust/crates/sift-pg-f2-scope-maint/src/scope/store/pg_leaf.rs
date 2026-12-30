@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
         }
         let s = &*obj;
         if !s.p.is_null() {
-            ptr::copy_nonoverlapping(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
+            sift_pg_base::guard::copy_opt(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
             return Ok(());
         }
         sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst.cast())
@@ -282,7 +282,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
         }
         if w.read.is_null() {
             let si = &*w.arg.cast::<StringInfoDataC>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 data.cast::<u8>(),
                 si.data.cast::<u8>().add(off as usize),
                 len as usize,

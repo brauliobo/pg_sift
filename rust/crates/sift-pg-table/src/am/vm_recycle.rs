@@ -137,7 +137,7 @@ unsafe extern "C" fn push_batch_mutate_cb(val: *mut c_void, _created: bool, arg:
         sift_rs_vm_recycle_pool_push_batch(
             val.cast(),
             a.pop_gen_start,
-            opt_slice(a.gaps, a.ngaps as usize),
+            opt_slice(a.gaps, a.ngaps.max(0) as usize),
             a.ngaps,
         );
     }

@@ -39,7 +39,7 @@ impl DerivedRecSink for CRecSink {
                     );
                 })?;
             } else if !self.records_ptr.is_null() {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     raw.as_ptr(),
                     self.records_ptr.add(self.pos).cast::<u8>(),
                     384,
@@ -52,7 +52,7 @@ impl DerivedRecSink for CRecSink {
 }
 fn apply_decoded_root(led: &mut SiftDerivedLedger, root: &DecodedDirRoot) {
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             root.link_header_bytes.as_ptr(),
             ptr::from_mut(&mut led.header).cast::<u8>(),
             48,
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
         if let Some(ref raw0) = res.first_record
             && !first_out.is_null()
         {
-            ptr::copy_nonoverlapping(raw0.as_ptr(), first_out.cast::<u8>(), 384);
+            sift_pg_base::guard::copy_opt(raw0.as_ptr(), first_out.cast::<u8>(), 384);
         }
         if !header_only {
             led.blocks = alloc_copy_slice(&res.blocks, true);
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
         } else {
             if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
                 for (i, r) in res.leaf_records.iter().enumerate() {
-                    ptr::copy_nonoverlapping(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
+                    sift_pg_base::guard::copy_opt(r.as_ptr(), leaf_out.add(i).cast::<u8>(), 384);
                 }
             }
             res.leaf_records.len() as i32

@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
         let incl = op == i32::from(SIFT_KEY_PRED_LE) || op == i32::from(SIFT_KEY_PRED_GE);
         let upper =
             (op == i32::from(SIFT_KEY_PRED_LT) || op == i32::from(SIFT_KEY_PRED_LE)) != desc;
-        for (k, v) in sift_pg_base::guard::opt_slice(vals, n as usize)
+        for (k, v) in sift_pg_base::guard::opt_slice(vals, n.max(0) as usize)
             .iter()
             .enumerate()
         {

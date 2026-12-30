@@ -105,7 +105,7 @@ fn find_default(d: &CSchemaDefaults, attnum: i16) -> Option<&CDefaultVal> {
     if d.n <= 0 || d.e.is_null() {
         return None;
     }
-    let arr = unsafe { sift_pg_base::guard::opt_slice(d.e, d.n as usize) };
+    let arr = unsafe { sift_pg_base::guard::opt_slice(d.e, d.n.max(0) as usize) };
     arr.binary_search_by_key(&attnum, |e| e.attnum)
         .ok()
         .map(|i| &arr[i])
@@ -114,7 +114,7 @@ fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
     if d.ndropped <= 0 || d.dropped.is_null() {
         return false;
     }
-    let arr = unsafe { sift_pg_base::guard::opt_slice(d.dropped, d.ndropped as usize) };
+    let arr = unsafe { sift_pg_base::guard::opt_slice(d.dropped, d.ndropped.max(0) as usize) };
     arr.binary_search(&attnum).is_ok()
 }
 pub fn sift_defaults_new() -> *mut CSchemaDefaults {
@@ -184,7 +184,7 @@ pub unsafe fn sift_defaults_add(d: *mut CSchemaDefaults, v: *const CDefaultVal) 
         if vr.kind == SIFT_DEFAULT_STR && !vr.isnull {
             let copy = pg_alloc(ptr::null_mut(), (vr.slen as usize).max(1), false);
             if vr.slen > 0 && !vr.s.is_null() {
-                ptr::copy_nonoverlapping(vr.s, copy, vr.slen as usize);
+                sift_pg_base::guard::copy_opt(vr.s, copy, vr.slen as usize);
             }
             entry.s = copy.cast_const();
         }
@@ -272,26 +272,26 @@ pub unsafe fn sift_defaults_encode(
             ptr::write(ent_ptr.add(i), ent);
             if !v.isnull {
                 if v.kind == SIFT_DEFAULT_INT {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const v.i).cast::<u8>(),
                         vals_ptr.add(off as usize),
                         8,
                     );
                 } else if v.kind == SIFT_DEFAULT_F8 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const v.f).cast::<u8>(),
                         vals_ptr.add(off as usize),
                         8,
                     );
                 } else if v.slen > 0 && !v.s.is_null() {
-                    ptr::copy_nonoverlapping(v.s, vals_ptr.add(off as usize), v.slen as usize);
+                    sift_pg_base::guard::copy_opt(v.s, vals_ptr.add(off as usize), v.slen as usize);
                 }
             }
             off += align8(u64::from(vlen));
         }
         if nd > 0 {
             let drop_off = (hdr_sz + (n as u64) * ent_sz) as usize;
-            ptr::copy_nonoverlapping(dr.dropped.cast::<u8>(), buf.add(drop_off), nd * 2);
+            sift_pg_base::guard::copy_opt(dr.dropped.cast::<u8>(), buf.add(drop_off), nd * 2);
         }
         let stamp = crc32c(sift_pg_base::guard::opt_slice(
             buf.add(hdr_sz as usize),
@@ -519,7 +519,7 @@ pub unsafe fn sift_defaults_check(
 ) -> c_int {
     unsafe {
         let (pr, cr) = (&*part, &*catalog);
-        for pe in sift_pg_base::guard::opt_slice(pr.e, pr.n as usize) {
+        for pe in sift_pg_base::guard::opt_slice(pr.e, pr.n.max(0) as usize) {
             if let Some(ce) = find_default(cr, pe.attnum)
                 && !val_equal(ce, pe)
             {
@@ -527,7 +527,7 @@ pub unsafe fn sift_defaults_check(
                 return SIFT_DEFAULTS_MISMATCH;
             }
         }
-        for &att in sift_pg_base::guard::opt_slice(pr.dropped, pr.ndropped as usize) {
+        for &att in sift_pg_base::guard::opt_slice(pr.dropped, pr.ndropped.max(0) as usize) {
             if !is_dropped(cr, att) {
                 *bad_attnum = att;
                 return SIFT_DEFAULTS_MISMATCH;

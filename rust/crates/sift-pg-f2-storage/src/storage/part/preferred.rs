@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_part_prefer_extents(
             return Err(oom_err());
         }
         if count > 0 && !ext.is_null() {
-            ptr::copy_nonoverlapping(ext, copy, count);
+            sift_pg_base::guard::copy_opt(ext, copy, count);
         }
         let mut loc = CRelFileLocator::default();
         sift_f2d_rel_locator(rel, &mut loc);
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_part_release_preferred(
         unsafe {
             sift_pg_base::host_result!(sift_f2d_fsm_release_try(
                 rel,
-                opt_slice(ptr_ext, n as usize),
+                opt_slice(ptr_ext, n.max(0) as usize),
                 n
             ))
         }?;

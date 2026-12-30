@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_gtopk_new(
         t.ties = ties;
         t.desc = desc.cast();
         t.nitems = nitems;
-        ptr::copy_nonoverlapping(items, t.items.as_mut_ptr(), nitems as usize);
+        sift_pg_base::guard::copy_opt(items, t.items.as_mut_ptr(), nitems.max(0) as usize);
         let (na, ss) = sift_r3_gtopk_init_pg(cx, desc, nitems, items)?;
         (t.natts, t.ssup) = (na, ss.cast());
         let init_cap = (k.min(1024) as usize) * size_of::<TopRow>();

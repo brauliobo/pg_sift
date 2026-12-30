@@ -559,7 +559,7 @@ unsafe fn alloc_copy_in(
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         if len > 0 && !src.is_null() {
-            ptr::copy_nonoverlapping(src, dst.cast(), len);
+            sift_pg_base::guard::copy_opt(src, dst.cast(), len);
         }
         Ok(dst.cast())
     }

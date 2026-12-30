@@ -220,7 +220,7 @@ fn with_prefix_entry<R>(
     let (rel_v, key_bytes) = unsafe {
         (
             *p.rel,
-            sift_pg_base::guard::opt_slice(p.key.cast::<u8>(), p.keylen as usize),
+            sift_pg_base::guard::opt_slice(p.key.cast::<u8>(), p.keylen.max(0) as usize),
         )
     };
     let mut cache = lock_unpoison(&PREFIX_CACHE);
@@ -309,7 +309,7 @@ pub unsafe fn sift_rs_prefix_cache_put(
         }
         let (rel_v, key_bytes, info_v) = (
             *rel,
-            sift_pg_base::guard::opt_slice(key.cast::<u8>(), keylen as usize),
+            sift_pg_base::guard::opt_slice(key.cast::<u8>(), keylen.max(0) as usize),
             *info,
         );
         let blob_len = if blob.is_null() {

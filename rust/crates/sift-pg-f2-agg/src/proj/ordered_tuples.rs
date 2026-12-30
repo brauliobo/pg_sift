@@ -313,7 +313,7 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
             }
             if let Some(it) = form_tuple(scan, true, layout.iscan_itupdesc, vp, np, err) {
                 publish_tuple(scan.cast(), &raw mut (*ordered).itup, layout.iscan_itup, it);
-                ptr::copy_nonoverlapping(scan.cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
+                sift_pg_base::guard::copy_opt(scan.cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
             }
         } else {
             let prev = (*state).htup;
@@ -491,7 +491,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
                             let mut ks = [0u8; 1816];
                             let mut kr = sift_pg_base::req!(expr::F2AsKeySet; count: 1, relation: (index).cast(), spec: (f_rel).cast(), predicates: (pred.as_mut_ptr()).cast(), keys: (ks.as_mut_ptr()).cast());
                             if sift_f2as_key_set(&mut kr, eb) == SiftStatus::Ok && kr.valid {
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     ks.as_ptr().add(1688),
                                     (&raw mut out).cast::<u8>(),
                                     104,

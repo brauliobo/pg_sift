@@ -123,10 +123,10 @@ pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
         let vals = host_alloc_bytes(bytes, false).cast::<i64>();
         if a.n > 0 && !a.vals.is_null() {
             let n = usize::from(a.n);
-            ptr::copy_nonoverlapping(a.vals, vals, n);
+            sift_pg_base::guard::copy_opt(a.vals, vals, n);
             let old_mult = dist_mult_ptr(a);
             let new_mult = vals.add(usize::from(cap)).cast::<u32>();
-            ptr::copy_nonoverlapping(old_mult, new_mult, n);
+            sift_pg_base::guard::copy_opt(old_mult, new_mult, n);
             host_free_ptr(a.vals);
         }
         a.vals = vals;

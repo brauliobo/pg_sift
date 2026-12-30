@@ -351,7 +351,7 @@ unsafe fn post_attach(
                     &mut eb,
                 );
                 check_r3(pst, &eb);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*info).inline_pos,
                     praw.cast::<u8>(),
                     (*info).pos_len as usize,
@@ -686,7 +686,7 @@ pub(crate) unsafe fn sift_post_clone(
             )
         });
         let c = raw.cast::<CSiftPostingCursor>();
-        ptr::copy_nonoverlapping(src, c, 1);
+        sift_pg_base::guard::copy_opt(src, c, 1);
         (*c).mcxt = mcxt;
         (*c).bounds = ptr::null_mut();
         (*c).pos_cache = ptr::null_mut();

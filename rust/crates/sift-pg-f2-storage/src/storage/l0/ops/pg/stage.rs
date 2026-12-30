@@ -133,7 +133,7 @@ unsafe fn clone_opt_slice<T: Copy>(src: *const T, n: usize) -> Result<*const T, 
         return Ok(ptr::null());
     }
     let p = scope_alloc(n * size_of::<T>(), false)?.cast::<T>();
-    unsafe { ptr::copy_nonoverlapping(src, p, n) };
+    unsafe { sift_pg_base::guard::copy_opt(src, p, n) };
     Ok(p)
 }
 pub unsafe fn sift_r3_stg_alloc_new_try(
@@ -343,7 +343,7 @@ pub unsafe fn sift_r3_sf_release_rb_wide(
             }
         }
         if ok && ev.n > 0 {
-            let exts = sift_pg_base::guard::opt_slice(ev.ext, ev.n as usize);
+            let exts = sift_pg_base::guard::opt_slice(ev.ext, ev.n.max(0) as usize);
             if release_inner(rel, exts, 0).is_err() {
                 ok = false;
             }

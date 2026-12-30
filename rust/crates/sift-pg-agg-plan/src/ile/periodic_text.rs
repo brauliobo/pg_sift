@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                         } else {
                             cuts.as_ptr()
                         },
-                        (cuts.len() as i32) as usize,
+                        (cuts.len() as i32).max(0) as usize,
                     ),
                     ncut: cuts.len() as i32,
                     out,

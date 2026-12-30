@@ -477,7 +477,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                 if copy.is_null() {
                     return SLUG_MEM_LIMIT.as_ptr().cast();
                 }
-                ptr::copy_nonoverlapping(gr.cells, copy, (gr.ncells as usize) * csize);
+                sift_pg_base::guard::copy_opt(gr.cells, copy, (gr.ncells as usize) * csize);
                 let mut dist = CLivePartBuf {
                     data: ptr::null_mut(),
                     len: 0,
@@ -515,7 +515,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             if work.cells.is_null() {
                 return SLUG_MEM_LIMIT.as_ptr().cast();
             }
-            ptr::copy_nonoverlapping(gr.cells, work.cells, (gr.ncells as usize) * csize);
+            sift_pg_base::guard::copy_opt(gr.cells, work.cells, (gr.ncells as usize) * csize);
             work.dist = CLivePartBuf {
                 data: ptr::null_mut(),
                 len: 0,

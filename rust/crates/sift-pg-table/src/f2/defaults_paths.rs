@@ -314,7 +314,12 @@ pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
                 pth_leaf_meta(&*store, n + i, &mut is_path, &mut meta);
                 defs.push(meta);
             }
-            sift_rs_tbl_f2_paths_distinct(rel, opt_slice(defs.as_ptr(), k as usize), k, attname)?;
+            sift_rs_tbl_f2_paths_distinct(
+                rel,
+                opt_slice(defs.as_ptr(), k.max(0) as usize),
+                k,
+                attname,
+            )?;
         }
         *out_next = n + k;
         Ok(())

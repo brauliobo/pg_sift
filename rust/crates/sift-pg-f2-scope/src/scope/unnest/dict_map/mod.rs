@@ -156,7 +156,11 @@ pub(super) unsafe fn copy_cell(
             da.cast::<usize>().add(di).write_unaligned(dst_d);
         } else {
             let w = sift_gather_width(t);
-            ptr::copy_nonoverlapping(sa.cast::<u8>().add(si * w), da.cast::<u8>().add(di * w), w);
+            sift_pg_base::guard::copy_opt(
+                sa.cast::<u8>().add(si * w),
+                da.cast::<u8>().add(di * w),
+                w,
+            );
         }
         SiftStatus::Ok
     })
@@ -709,7 +713,7 @@ pub(crate) unsafe fn probe_1key_todo(
                     let code = (*todo.add(off as usize + i)) as usize;
                     active[i >> 6] |= 1u64 << (i & 63);
                     if ((*dd.kexpr_valid.add(code >> 6) >> (code & 63)) & 1) != 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             dd.kexpr_data.cast::<u8>().add(code * dd.dim_kwidth),
                             dst.add(i * dd.dim_kwidth),
                             dd.dim_kwidth,

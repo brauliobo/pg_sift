@@ -184,7 +184,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
             stor_mcxt_delete(icx);
             let dead = sift_compact_bits_of(rel, found, ng, grows, hc);
             {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const dead).cast::<u8>(),
                     (&raw mut dst.dead).cast::<u8>(),
                     40,

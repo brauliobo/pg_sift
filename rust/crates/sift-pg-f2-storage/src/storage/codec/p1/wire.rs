@@ -88,7 +88,7 @@ fn shared_codecs_serialize_impl(
             if sc.has_preagg_plan {
                 sb_append(&mut buf, &sc.preagg_plan)?;
             }
-            for (c, &d) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize)
+            for (c, &d) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -240,7 +240,7 @@ fn shared_codecs_deserialize_impl(
                         }
                         let sp = if sl > 0 {
                             let dst = scope_alloc(sl as usize, false)?.cast::<u8>();
-                            ptr::copy_nonoverlapping(p, dst, sl as usize);
+                            sift_pg_base::guard::copy_opt(p, dst, sl as usize);
                             dst.cast::<c_char>().cast_const()
                         } else {
                             c"".as_ptr()
@@ -443,7 +443,7 @@ pub(super) fn build_dictsec(
             (nd * core::mem::size_of::<CDictsEntry>()) as u64
         ))?;
         let mut k = 0usize;
-        for (c, &dp) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols as usize)
+        for (c, &dp) in sift_pg_base::guard::opt_slice(sc.dicts, sc.ncols.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -479,7 +479,7 @@ pub(super) fn build_dictsec(
                 host_result!(sift_f2d_gran_part_buf_pad8(&mut sc.dictsec))?;
             }
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ent.as_ptr().cast::<u8>(),
             sc.dictsec.data.add(8),
             nd * core::mem::size_of::<CDictsEntry>(),

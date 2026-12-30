@@ -355,7 +355,7 @@ fn pack_dict_block(
         let (b0, b1) = (*d.off.add(lo) as usize, *d.off.add(lo + cnt) as usize);
         let slen = b1 - b0;
         if slen > 0 {
-            ptr::copy_nonoverlapping(d.bytes.add(b0), raw.as_mut_ptr().add(rawlen), slen);
+            sift_pg_base::guard::copy_opt(d.bytes.add(b0), raw.as_mut_ptr().add(rawlen), slen);
             rawlen += slen;
         }
         let mut clen = 0usize;

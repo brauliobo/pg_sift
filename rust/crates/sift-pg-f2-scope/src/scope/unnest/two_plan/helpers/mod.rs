@@ -763,7 +763,7 @@ pub(crate) unsafe fn two_par_eval_filters(
                     dst,
                 );
             } else {
-                ptr::copy_nonoverlapping(bs.mask.as_ptr(), dst, VEC_WORDS);
+                sift_pg_base::guard::copy_opt(bs.mask.as_ptr(), dst, VEC_WORDS);
             }
         }
         let id_k = plan.base().id as usize;

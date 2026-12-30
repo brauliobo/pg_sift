@@ -63,7 +63,7 @@ unsafe fn rewrite_count_rows_spec(
         let naggs = src.naggs.max(1) as usize;
         let aggs = pg_alloc_in::<CSiftAggCall>(cx, naggs, 0, false)?;
         *copy = *src;
-        ptr::copy_nonoverlapping(src.agg, aggs, naggs);
+        sift_pg_base::guard::copy_opt(src.agg, aggs, naggs);
         sift_rs_exec_rewrite_count_rows(
             opt_slice_mut(aggs, (*copy).naggs.max(0) as usize),
             (*copy).naggs,

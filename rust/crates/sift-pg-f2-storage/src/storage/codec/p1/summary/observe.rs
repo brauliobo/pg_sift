@@ -241,7 +241,7 @@ pub(super) fn p1_summary_serialize_impl(
         sb_append(&mut buf, &P1_SUM_MAGIC.to_ne_bytes())?;
         sb_append(&mut buf, &(sum.ncols as u32).to_ne_bytes())?;
         sb_append(&mut buf, &sum.total_rows.to_ne_bytes())?;
-        for cs in unsafe { sift_pg_base::guard::opt_slice(sum.cols, sum.ncols as usize) } {
+        for cs in unsafe { sift_pg_base::guard::opt_slice(sum.cols, sum.ncols.max(0) as usize) } {
             let flags = [
                 cs.kind,
                 u8::from(cs.dict_overflow),
@@ -331,7 +331,7 @@ pub(crate) fn rd_bytes(
     }
     if n > 0 {
         unsafe {
-            ptr::copy_nonoverlapping(*p, dst, n);
+            sift_pg_base::guard::copy_opt(*p, dst, n);
             *p = (*p).add(n);
         }
     }

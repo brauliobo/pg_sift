@@ -593,14 +593,14 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
         }
         pg::conn_fill_end(b.fill.cast())?;
         for s in 0..b.scopes.len() {
-            let rows = segs_sum(opt_slice(b.segs, b.nsegs as usize), false);
+            let rows = segs_sum(opt_slice(b.segs, b.nsegs.max(0) as usize), false);
             let entries = segs_sum(
-                opt_slice(b.scopes[s].segs, b.scopes[s].nsegs as usize),
+                opt_slice(b.scopes[s].segs, b.scopes[s].nsegs.max(0) as usize),
                 false,
             );
-            let before = segs_sum(opt_slice(b.segs, b.nsegs as usize), true);
+            let before = segs_sum(opt_slice(b.segs, b.nsegs.max(0) as usize), true);
             let added = segs_sum(
-                opt_slice(b.scopes[s].segs, b.scopes[s].nsegs as usize),
+                opt_slice(b.scopes[s].segs, b.scopes[s].nsegs.max(0) as usize),
                 true,
             );
             sift_rs_scope_report(b.index, b.r.cr, s as i32, rows, entries, before, added)?;
@@ -609,7 +609,7 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
             let sn = b.scopes[s].nsegs;
             let ssegs = b.scopes[s].segs;
             colb_segs_room(b, sn)?;
-            ptr::copy_nonoverlapping(ssegs, b.segs.add(b.nsegs as usize), sn as usize);
+            sift_pg_base::guard::copy_opt(ssegs, b.segs.add(b.nsegs as usize), sn.max(0) as usize);
             for i in 0..sn as usize {
                 let e = &mut *b.segs.add(b.nsegs as usize + i);
                 e.flags |= SIFT_SEG_SCOPE;

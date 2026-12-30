@@ -624,7 +624,7 @@ pub(super) unsafe fn build_parts_cb(
             if run.more {
                 (*build).ledger.certified_lookup = (*previous).certified_lookup;
             } else {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*lv).stamps_raw.as_ptr().add(16),
                     (*build).ledger.certified_lookup.as_mut_ptr().cast::<u8>(),
                     32,

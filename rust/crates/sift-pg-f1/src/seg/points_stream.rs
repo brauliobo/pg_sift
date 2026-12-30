@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
         let seg_rows = last.rank_base + u64::from(last.nrows);
         if nkeys >= SIFT_CPOINT_CHUNK_MIN as i32 && seg_rows <= SIFT_CPOINT_CHUNK_ROWS {
             let kbuf: *mut i64 = host_alloc(mcxt, (nkeys as usize) * 8, 8, false).cast();
-            ptr::copy_nonoverlapping(keys, kbuf, nkeys as usize);
+            sift_pg_base::guard::copy_opt(keys, kbuf, nkeys.max(0) as usize);
             sr.keys = kbuf;
             sr.nkeys = nkeys;
             sr.kchunk = SIFT_CPOINT_CHUNK_FIRST;
@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
         if s.nkeys > 0 {
             while n < max && (s.pbuf < s.nbuf || stream_chunk(s)?) {
                 let take = (max - n).min(s.nbuf - s.pbuf);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     s.buf.add(s.pbuf as usize),
                     out_buf.add(n as usize),
                     take as usize,

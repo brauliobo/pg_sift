@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
     ensure_entry(owner, cx)?;
     let key = owner as usize;
     let mut desc_copy = [0u8; 312];
-    unsafe { ptr::copy_nonoverlapping(desc, desc_copy.as_mut_ptr(), 312) };
+    unsafe { sift_pg_base::guard::copy_opt(desc, desc_copy.as_mut_ptr(), 312) };
     SKIP_LIST.with(|cell| {
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key)
             && e.unnamed_set.add(part_gen)

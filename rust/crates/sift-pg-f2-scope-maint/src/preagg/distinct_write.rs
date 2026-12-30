@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
                 let new_bytes = d.n.div_ceil(8) as u16;
                 let new_bm = host_alloc_bytes(usize::from(new_bytes), true);
                 if !acc.bm.is_null() && acc.bm_bytes > 0 {
-                    ptr::copy_nonoverlapping(acc.bm, new_bm, usize::from(acc.bm_bytes));
+                    sift_pg_base::guard::copy_opt(acc.bm, new_bm, usize::from(acc.bm_bytes));
                     host_free_ptr(acc.bm);
                 }
                 acc.bm = new_bm;

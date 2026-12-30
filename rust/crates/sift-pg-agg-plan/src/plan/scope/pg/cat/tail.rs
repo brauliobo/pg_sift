@@ -545,7 +545,7 @@ pub fn array_sort_keys(
                 if n == cap {
                     cap = nitems.max(n + 1);
                     let new_ks = pg::alloc((cap * 8) as u64)?.cast::<i64>();
-                    ptr::copy_nonoverlapping(value0.cast::<i64>(), new_ks, n);
+                    sift_pg_base::guard::copy_opt(value0.cast::<i64>(), new_ks, n);
                     ks = new_ks;
                 }
                 let d = *elems.add(idx);

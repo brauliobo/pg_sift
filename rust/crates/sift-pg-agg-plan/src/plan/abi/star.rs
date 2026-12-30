@@ -401,7 +401,7 @@ pub unsafe fn sift_star_dim_flat_write(d: &CSiftStarDim, dst: *mut c_char) {
                 return;
             }
             {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*field).cast::<u8>(),
                     dst.cast::<u8>().add(at as usize),
                     len as usize,

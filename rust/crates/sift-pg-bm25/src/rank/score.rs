@@ -83,7 +83,7 @@ fn attr_codes(at: &CSiftAttrTest, ab: &CSiftAttrBlock, wk: &mut RankWork) -> Opt
                     wk.attab[0] = 0;
                     wk.attab[ab.unk as usize] = 1;
                     unsafe {
-                        for &sv in opt_slice(at.set, at.nset as usize) {
+                        for &sv in opt_slice(at.set, at.nset.max(0) as usize) {
                             if sv >= ab.base {
                                 let code = attr_code(ab, sv);
                                 if code <= top {
@@ -133,7 +133,7 @@ unsafe fn tighten_dirty_block(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let seg = *p.seg.add(rs.s);
-        let leaves = opt_slice(p.leaves, p.nleaves as usize);
+        let leaves = opt_slice(p.leaves, p.nleaves.max(0) as usize);
         for (l, &first) in leaves.iter().zip(&rs.first) {
             if !l.scoring {
                 continue;

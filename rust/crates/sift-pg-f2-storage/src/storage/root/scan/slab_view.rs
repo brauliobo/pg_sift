@@ -271,7 +271,7 @@ unsafe fn slab_view_impl(
                     false,
                     &mut plp,
                 )?;
-                ptr::copy_nonoverlapping(sr.partlists, plp.cast::<CPlanPartList>(), npart);
+                sift_pg_base::guard::copy_opt(sr.partlists, plp.cast::<CPlanPartList>(), npart);
                 (*view).fingerprinted = false;
                 (*view).partlists = plp.cast();
                 (*view).slabs_in_memory = true;
@@ -287,7 +287,7 @@ unsafe fn slab_view_impl(
             )?;
             let parts = pp.cast::<CSiftPartDesc>();
             if old_n > 0 {
-                ptr::copy_nonoverlapping(list.parts, parts, old_n);
+                sift_pg_base::guard::copy_opt(list.parts, parts, old_n);
             }
             *parts.add(old_n) = d;
             list.parts = parts;

@@ -124,7 +124,7 @@ pub unsafe fn cm_pstrdup(
             err,
         );
         st.into_result()?;
-        ptr::copy_nonoverlapping(s.cast::<u8>(), dst.cast::<u8>(), len + 1);
+        sift_pg_base::guard::copy_opt(s.cast::<u8>(), dst.cast::<u8>(), len + 1);
         Ok(dst.cast())
     }
 }

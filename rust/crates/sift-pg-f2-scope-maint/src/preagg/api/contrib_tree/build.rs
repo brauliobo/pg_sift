@@ -107,7 +107,10 @@ unsafe fn contrib_tree_try_body(
             }
         }
         let mut cur = host_alloc_array::<ContribNodeRef>(nleaves as usize, true);
-        for (i, &lv) in opt_slice(leaves, nleaves as usize).iter().enumerate() {
+        for (i, &lv) in opt_slice(leaves, nleaves.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             (*cur.add(i)).rec = lv;
             (*cur.add(i)).src_gen_lo = lv.link.src_gen;
             (*cur.add(i)).src_gen_hi = lv.link.src_gen;

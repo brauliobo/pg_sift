@@ -47,7 +47,7 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
                         len: len as u32,
                     };
                     if len != ARENA_GONE && len > 0 {
-                        ptr::copy_nonoverlapping(vals, r.add(1) as *mut u8, len);
+                        sift_pg_base::guard::copy_opt(vals, r.add(1) as *mut u8, len);
                     }
                     *at = (off + 1) as u32;
                     aref.slot[si].bytes = off + need;

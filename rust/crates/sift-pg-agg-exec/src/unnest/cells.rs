@@ -55,7 +55,7 @@ pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64
         }
         let (sp, mut mask) = (&*spec, init_mask);
         if !sp.agg.is_null() && sp.naggs > 0 {
-            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
+            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
             for a in aggs {
                 let c = &a.arg;
                 if c.src == SAGG_SRC_ELEM && c.slot >= 0 && (c.slot as usize) < SIFT_AGG_XELEM_COLS
@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64
             }
         }
         if !sp.key.is_null() && sp.nkeys > 0 {
-            let keys = crate::guard::opt_slice(sp.key, sp.nkeys as usize);
+            let keys = crate::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize);
             for k in keys {
                 if k.derive == 0 && k.src == SAGG_SRC_ELEM && k.slot >= 0 && (k.slot as usize) < 64
                 {

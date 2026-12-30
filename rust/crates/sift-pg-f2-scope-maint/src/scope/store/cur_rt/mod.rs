@@ -670,7 +670,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
         let (mut codes, mut ncodes) = (ptr::null_mut::<i64>(), 0u32);
         if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
             let mut words = vec![0i64; ch.n as usize];
-            ptr::copy_nonoverlapping(ch.keys, words.as_mut_ptr(), ch.n as usize);
+            sift_pg_base::guard::copy_opt(ch.keys, words.as_mut_ptr(), ch.n as usize);
             let nwords =
                 sift_f2s_sorted_members(opt_slice_mut(words.as_mut_ptr(), ch.n as usize), ch.n);
             let cap = sift_pg_w5b_maint_mem_cap();

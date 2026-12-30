@@ -574,7 +574,7 @@ pub unsafe fn late_probe_check_inner(
     unsafe {
         let lp = &*lp_ptr.cast::<SiftAggLateProbe>();
         set_member_slot(lp, econtext, k)?;
-        for li in sift_pg_base::guard::opt_slice(lp.item, lp.nitems as usize) {
+        for li in sift_pg_base::guard::opt_slice(lp.item, lp.nitems.max(0) as usize) {
             if !exec_qual(li.filter.cast(), econtext)? {
                 continue;
             }

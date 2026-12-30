@@ -266,7 +266,7 @@ pub(crate) fn write_test_segment_rs(
         ptr::write_unaligned(h.add(104).cast::<u64>(), u64::from(align));
         ptr::write_unaligned(h.add(128).cast::<u32>(), n as u32);
         if n > 0 {
-            ptr::copy_nonoverlapping(ext, h.add(132).cast::<CSiftExtent>(), n);
+            sift_pg_base::guard::copy_opt(ext, h.add(132).cast::<CSiftExtent>(), n);
         }
     }
     page_set_used(

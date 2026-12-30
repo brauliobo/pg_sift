@@ -530,7 +530,7 @@ unsafe fn resident_remote(
 
         (*s).nkeys = m;
         (*s).tables = tables;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             keys.cast::<u8>(),
             stage.cast::<u8>(),
             (m as usize) * size_of::<SiftVkKey>(),
@@ -540,7 +540,7 @@ unsafe fn resident_remote(
         if ok {
             if (*s).status == SIFT_VK_OK {
                 let off = sift_rs_gpu_resident_out_off(m, size_of::<SiftVkKey>());
-                ptr::copy_nonoverlapping(stage.cast::<u8>().add(off), out, m as usize);
+                sift_pg_base::guard::copy_opt(stage.cast::<u8>().add(off), out, m as usize);
             }
             sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
         }

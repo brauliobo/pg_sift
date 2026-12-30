@@ -218,7 +218,7 @@ unsafe fn patch_range(
             if done < len {
                 let cp = tk.min(len - done);
                 unsafe {
-                    ptr::copy_nonoverlapping(data.add(done as usize), dst, cp as usize);
+                    sift_pg_base::guard::copy_opt(data.add(done as usize), dst, cp as usize);
                     if cp < tk {
                         sift_pg_base::guard::opt_slice_mut(
                             dst.add(cp as usize),
@@ -349,8 +349,12 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
             if inl {
                 let sb = unsafe { hp_data.add(s_ent.off as usize) };
                 unsafe {
-                    ptr::copy_nonoverlapping(cth.cast::<u8>(), sb, size_of::<CScopeChunkTreeHdr>());
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
+                        cth.cast::<u8>(),
+                        sb,
+                        size_of::<CScopeChunkTreeHdr>(),
+                    );
+                    sift_pg_base::guard::copy_opt(
                         nd.cast::<u8>(),
                         sb.add(r.hdr.hot_hdr_off as usize),
                         nl as usize,

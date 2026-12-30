@@ -238,7 +238,7 @@ unsafe fn pred_match(
                 let st_v = host_try_copy(err, || {
                     for k in 0..lanes {
                         let cv = crate::host::sift_f2_rowbuf_view(rb.cast(), lf + k);
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (&raw const cv).cast::<u8>(),
                             (&raw mut sb[k as usize]).cast::<u8>(),
                             size_of::<CColView>(),
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_pg_pred_slab(
             crate::call_host_ptr(|err| {
                 host_try_copy(err, || {
                     let v = crate::host::sift_f2_rowbuf_view(rb.cast(), nl_lf);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const v).cast::<u8>(),
                         (&raw mut cv).cast::<u8>(),
                         size_of::<CColView>(),
@@ -611,7 +611,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                             at,
                             rn as i32,
                         );
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (&raw const cv).cast::<u8>(),
                             dst.cast::<u8>(),
                             size_of::<CColView>(),

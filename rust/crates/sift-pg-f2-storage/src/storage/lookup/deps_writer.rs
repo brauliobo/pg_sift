@@ -106,7 +106,7 @@ unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
         if tmp.is_null() {
             return;
         }
-        ptr::copy_nonoverlapping(bytes.as_ptr(), tmp, len);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), tmp, len);
         drop(bytes);
         sift_spool_write(spool.cast(), tmp.cast(), len);
         host_free_ptr(tmp);
@@ -471,7 +471,7 @@ pub unsafe fn sift_deps_writer_copy_slot(
                 return true;
             }
             let mut old_gd = SiftDerivedGranDeps::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 base,
                 (&raw mut old_gd).cast::<u8>(),
                 size_of::<SiftDerivedGranDeps>(),

@@ -257,7 +257,7 @@ impl WidePageEmitter {
             let (fresh, pg) = sift_r3_pf_bulk_page_try(self.bw, self.run, blk)?;
             sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, self.part_gen, self.part_id);
             let pdata = sift_r3_pf_page_data(pg).cast::<u8>();
-            ptr::copy_nonoverlapping(self.buf.as_ptr(), pdata, self.used);
+            sift_pg_base::guard::copy_opt(self.buf.as_ptr(), pdata, self.used);
             if self.used < SIFT_PAGE_PAYLOAD {
                 sift_pg_base::guard::opt_slice_mut(
                     pdata.add(self.used),
@@ -319,7 +319,7 @@ impl WidePageEmitter {
     }
 }
 fn find_sec_in(secs: *const CSecInput, nsec: c_int, tag: u16) -> Option<(usize, CSecInput)> {
-    for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec as usize) }
+    for (i, &s) in unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) }
         .iter()
         .enumerate()
     {

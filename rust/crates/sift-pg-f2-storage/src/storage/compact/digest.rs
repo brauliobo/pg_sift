@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_col_digest_cols(
         )
         .cast::<CTransformColDigest>();
         if !out.is_null() {
-            ptr::copy_nonoverlapping(tmp.as_ptr(), out, nc);
+            sift_pg_base::guard::copy_opt(tmp.as_ptr(), out, nc);
             *out_ptr = out;
         }
         Ok(())
@@ -339,7 +339,7 @@ pub unsafe fn sift_hybrid_match_col_lineage(
                 .cast::<CTransformColDigest>()
                 .cast_const();
             let (mut diff_bloom, mut same_cols) = (0u64, 0usize);
-            for (c, &sdc) in sift_pg_base::guard::opt_slice(sd, nc as usize)
+            for (c, &sdc) in sift_pg_base::guard::opt_slice(sd, nc.max(0) as usize)
                 .iter()
                 .enumerate()
             {

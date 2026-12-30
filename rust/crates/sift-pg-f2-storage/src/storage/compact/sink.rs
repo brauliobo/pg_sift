@@ -450,7 +450,7 @@ impl CompactJobState {
                 );
                 let mut r: CSiftRows = FromZeros::new_zeroed();
                 let r_tmp = sift_rowbuf_rows(rb.cast(), cols.cast(), mspec_ptr.cast());
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const r_tmp).cast::<u8>(),
                     (&raw mut r).cast::<u8>(),
                     size_of::<CSiftRows>(),

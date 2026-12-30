@@ -161,7 +161,7 @@ unsafe extern "C" fn rsend_bytes(arg: *mut c_void, data: *const c_void, mut len:
         let mut p = data.cast::<u8>();
         while len > 0 {
             let n = len.min(RANGE_MESSAGE_BYTES - s.used);
-            ptr::copy_nonoverlapping(p, s.buf.as_mut_ptr().add(s.used), n);
+            sift_pg_base::guard::copy_opt(p, s.buf.as_mut_ptr().add(s.used), n);
             s.used += n;
             p = p.add(n);
             len -= n;
@@ -198,7 +198,7 @@ unsafe extern "C" fn rrecv_bytes(arg: *mut c_void, data: *mut c_void, mut len: u
                 (r.at, r.left) = queue_call(|| receive_range(r.mq));
             }
             let n = len.min(r.left);
-            ptr::copy_nonoverlapping(r.at, d, n);
+            sift_pg_base::guard::copy_opt(r.at, d, n);
             r.at = r.at.add(n);
             r.left -= n;
             d = d.add(n);
@@ -651,7 +651,7 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
     unsafe {
         guarded_call(|| {
             let rs = runs.cast::<*mut CSiftRun>();
-            let spl = sift_runs_splittable(opt_slice(rs, nruns as usize));
+            let spl = sift_runs_splittable(opt_slice(rs, nruns.max(0) as usize));
             let rmem = sift_runs_reader_mem(nruns);
             *splittable_out = spl;
             *reader_mem_out = rmem;

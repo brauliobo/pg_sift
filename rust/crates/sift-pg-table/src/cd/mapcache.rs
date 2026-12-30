@@ -311,7 +311,8 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
                 }
             }
             if !info.subxip.is_null() && info.subxcnt > 0 {
-                let subxips = sift_pg_base::guard::opt_slice(info.subxip, info.subxcnt as usize);
+                let subxips =
+                    sift_pg_base::guard::opt_slice(info.subxip, info.subxcnt.max(0) as usize);
                 if subxips.iter().any(|x| w.recent.contains(x)) {
                     return false;
                 }

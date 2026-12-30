@@ -253,7 +253,7 @@ pub unsafe extern "C" fn wbuf_put_piece(
         (*h).len = len as u32;
         let dst = h.add(1) as *mut u8;
         if len > 0 {
-            ptr::copy_nonoverlapping(payload as *const u8, dst, len);
+            sift_pg_base::guard::copy_opt(payload as *const u8, dst, len);
         }
         let pad = size - size_of::<SiftColRecHeadC>() - len;
         if pad > 0 {
@@ -395,7 +395,7 @@ pub unsafe fn wbuf_payload_key(
             0
         });
         let cols = (*schema).cols;
-        for def in sift_pg_base::guard::opt_slice(cols, leaf as usize) {
+        for def in sift_pg_base::guard::opt_slice(cols, leaf.max(0) as usize) {
             if def.parent < 0 {
                 p = skip_value(def, p);
             }

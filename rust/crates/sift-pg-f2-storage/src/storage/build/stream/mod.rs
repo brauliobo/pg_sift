@@ -399,7 +399,7 @@ pub unsafe fn sift_r3_saux_skip_write_section(
                     return SiftStatus::Ok;
                 }
                 sift_pg_base::try_status!(sift_r3_saux_part_buf_reserve(out, n, &mut *err));
-                core::ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     src,
                     (*out).data.add((*out).len as usize),
                     n as usize,

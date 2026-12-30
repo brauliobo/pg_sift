@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
             let n = bytes.len().min(255);
             err.status = SiftStatus::ErrUnsupported as u32;
             err.msg_len = n as u32;
-            ptr::copy_nonoverlapping(bytes.as_ptr(), err.msg.as_mut_ptr(), n);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), err.msg.as_mut_ptr(), n);
             err.msg[n] = 0;
             return SiftStatus::ErrUnsupported;
         }
@@ -291,7 +291,7 @@ pub(crate) unsafe fn sift_r3_sr_get_copy(
             let mut src = ptr::null();
             sift_pg_base::host_result!(sift_rs_r3_sr_get(sr, off, n, p.cast(), &mut src))?;
             if src != p.cast() {
-                ptr::copy_nonoverlapping(src.cast::<u8>(), p, n);
+                sift_pg_base::guard::copy_opt(src.cast::<u8>(), p, n);
             }
             p = p.add(n);
             off += n as u64;

@@ -187,7 +187,7 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
         if nb > 0 {
             let _ = crate::f2::storage::abi::base::sift_f2d_fsm_release_try(
                 rel,
-                opt_slice(blocks, nb as usize),
+                opt_slice(blocks, nb.max(0) as usize),
                 nb,
                 &mut eb,
             );

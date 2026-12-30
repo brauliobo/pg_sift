@@ -158,7 +158,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 let mut raw = [0u8; 16];
                 raw[..8].copy_from_slice(&u.hi.to_be_bytes());
                 raw[8..].copy_from_slice(&u.lo.to_be_bytes());
-                ptr::copy_nonoverlapping(raw.as_ptr(), out, 16);
+                sift_pg_base::guard::copy_opt(raw.as_ptr(), out, 16);
                 Ok(out as usize)
             }
             SVEC_INTERVAL => {
@@ -299,7 +299,8 @@ pub unsafe extern "C" fn sift_agg_numeric_from_words(
 ) -> usize {
     rs_out(|| {
         // SAFETY: caller guarantees `words` covers `nwords` elements.
-        let slice = unsafe { sift_pg_base::guard::opt_slice(words, nwords.clamp(0, 4) as usize) };
+        let slice =
+            unsafe { sift_pg_base::guard::opt_slice(words, nwords.clamp(0, 4).max(0) as usize) };
         let (digits, n, weight) = numeric_words_to_pg_digits(slice, scale);
         numeric_wire(
             &digits[..n],

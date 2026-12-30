@@ -324,7 +324,7 @@ unsafe fn widen_pull_array<T: Copy, K>(
             return false;
         }
         if old_n > 0 {
-            ptr::copy_nonoverlapping(*old_ptr, dst, old_n);
+            sift_pg_base::guard::copy_opt(*old_ptr, dst, old_n);
             let entries = sift_pg_base::guard::opt_slice(dst, old_n);
             keys.extend(entries.iter().map(key_of));
         }
@@ -495,7 +495,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                     let bytes = CStr::from_ptr(info.where_ptr).to_bytes_with_nul();
                     let dst = host_alloc_in(cache_cx, bytes.len(), 1, false).cast::<c_char>();
                     if !dst.is_null() {
-                        ptr::copy_nonoverlapping(info.where_ptr, dst, bytes.len());
+                        sift_pg_base::guard::copy_opt(info.where_ptr, dst, bytes.len());
                     }
                     dst
                 } else {

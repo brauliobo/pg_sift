@@ -142,7 +142,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
             if done {
                 sift_pg_base::try_status!(sift_f2d_fsm_release_try(
                     rel,
-                    opt_slice(given, ngiven as usize),
+                    opt_slice(given, ngiven.max(0) as usize),
                     ngiven,
                     &mut *err
                 ));
@@ -462,7 +462,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         sift_pg_base::try_status!(st);
         let mut stripped = 0u64;
         let dv = sift_dv_concat_shifted(
-            opt_slice(dvin.as_ptr(), n as usize),
+            opt_slice(dvin.as_ptr(), n.max(0) as usize),
             n,
             out_desc.part_gen,
             dv_gen,

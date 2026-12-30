@@ -318,7 +318,7 @@ pub unsafe fn arena_copy(
             ps.chunks = ch;
         }
         let dst = ch.cast::<u8>().add(size_of::<PsChunk>() + (*ch).used);
-        ptr::copy_nonoverlapping(p, dst, len_u);
+        sift_pg_base::guard::copy_opt(p, dst, len_u);
         (*ch).used += len_u;
         Ok(dst)
     }

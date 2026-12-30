@@ -1,5 +1,4 @@
 use crate::manifest::{CSiftExtent, in_slice, page_mut, page_ref};
-use core::ptr;
 use sift_f2_fsm::ops::{
     append_mvcc_release_in_buf, apply_promoted_to_root, build_slab_dir_index, check_root_page_buf,
     compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, init_chain_page_buf,
@@ -154,8 +153,8 @@ pub unsafe fn sift_rs_fsm_index_slabs(
             on_s[dst_i] = orig_on[src_i];
         }
         let w = (words as usize).min(free_b.len());
-        ptr::copy_nonoverlapping(free_b.as_ptr(), has_free_bits, w);
-        ptr::copy_nonoverlapping(part_b.as_ptr(), has_partial_bits, w);
+        sift_pg_base::guard::copy_opt(free_b.as_ptr(), has_free_bits, w);
+        sift_pg_base::guard::copy_opt(part_b.as_ptr(), has_partial_bits, w);
         *out_lowest_free = low_f;
         *out_lowest_partial = low_p;
     }

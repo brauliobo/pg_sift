@@ -239,13 +239,13 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
             let l = &*l_p;
             let nw = nwords(s.unit.nrow);
             let mut given = vec![0u64; nw + 8];
-            ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
+            sift_pg_base::guard::copy_opt(bits, given.as_mut_ptr(), nw);
             let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: types, p3: bits).try_run()?;
             if rft.b1 {
                 out = rft.b0;
                 return Ok(());
             }
-            ptr::copy_nonoverlapping(given.as_ptr(), bits, nw);
+            sift_pg_base::guard::copy_opt(given.as_ptr(), bits, nw);
             let mut tags = vec![0u8; (s.unit.nrow.max(1)) as usize + 64];
             heap_types(s, l, bits, tags.as_mut_ptr())?;
             out = sift_rs_eng_filter_json_types(
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) 
             let jl = &*s.jleaf[i as usize];
             let mut bits = vec![0u64; nw + 8];
             for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
-                ptr::copy_nonoverlapping(s.bits, bits.as_mut_ptr(), nw);
+                sift_pg_base::guard::copy_opt(s.bits, bits.as_mut_ptr(), nw);
                 let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: jl.id, u32s_0: mask, p3: bits.as_mut_ptr()).try_run()?;
                 if !rft.b0 && rft.b1 {
                     continue;

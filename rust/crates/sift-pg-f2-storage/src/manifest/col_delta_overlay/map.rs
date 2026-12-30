@@ -650,7 +650,7 @@ pub unsafe fn sift_rs_col_delta_build_gran_map_at_cut(
             let end = data.add(used);
             while p < end {
                 let mut h = SiftColDeltaEntryHdr::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     p,
                     (&raw mut h).cast::<u8>(),
                     size_of::<SiftColDeltaEntryHdr>(),

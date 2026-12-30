@@ -164,18 +164,18 @@ pub unsafe extern "C" fn sift_wt_write_seghdr(
 
         page_init_seghdr(page.0.as_mut_ptr(), gen_id);
         let hdr = page.0.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
-        ptr::copy_nonoverlapping(h.cast::<u8>(), hdr, SIFT_SEGHDR_EXTENTS_OFF);
+        sift_pg_base::guard::copy_opt(h.cast::<u8>(), hdr, SIFT_SEGHDR_EXTENTS_OFF);
         ptr::write_unaligned(hdr.add(SIFT_SEGHDR_NEXTENTS_OFF).cast::<u32>(), n);
         let ext_bytes = (n as usize) * SIFT_EXTENT_SIZE;
         if ext_bytes > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ext.cast::<u8>(),
                 hdr.add(SIFT_SEGHDR_EXTENTS_OFF),
                 ext_bytes,
             );
         }
         if extralen > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 extra.cast::<u8>(),
                 hdr.add(SIFT_SEGHDR_EXTENTS_OFF + ext_bytes),
                 extralen as usize,

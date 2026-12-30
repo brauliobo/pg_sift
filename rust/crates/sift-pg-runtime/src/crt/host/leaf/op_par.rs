@@ -499,7 +499,7 @@ pub(crate) fn init_limits() {
         let eff = pg::sift_crt_pg_effective() as usize as *mut i64;
         let count = pg::sift_crt_pg_limit_count() as usize;
         if !defs.is_null() && !eff.is_null() {
-            ptr::copy_nonoverlapping(defs, eff, count);
+            sift_pg_base::guard::copy_opt(defs, eff, count);
         }
         DefineCustomStringVariable(
             c"sift.test_limits".as_ptr(),

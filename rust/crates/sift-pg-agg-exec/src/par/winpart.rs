@@ -7,7 +7,6 @@ use crate::win::stream_abi::{
     SWIN_ROW_NUMBER, SWIN_SUM, sift_win_avg_integer,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 const RUN_LEN: usize = 8;
@@ -207,7 +206,7 @@ impl Part<'_> {
                 width *= 2;
             }
             if from != v {
-                ptr::copy_nonoverlapping(from, v, n);
+                sift_pg_base::guard::copy_opt(from, v, n);
             }
         }
     }

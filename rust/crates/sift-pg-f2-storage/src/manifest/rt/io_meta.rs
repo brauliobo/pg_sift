@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_ios_exec_slices(
             for s_idx in first..end {
                 let sl = unsafe { &*slices.add(s_idx) };
                 unsafe {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         page_data.add(sl.page_off as usize),
                         dst_base.add(sl.dst_off as usize),
                         sl.len as usize,
@@ -393,7 +393,7 @@ pub unsafe extern "C" fn sift_blk_covered(
         return true;
     }
     pg_call_res(rel, || {
-        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n as usize), n) };
+        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n.max(0) as usize), n) };
         Ok(last < rel_nblocks(rel)?)
     })
 }
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_blk_cover(rel: *mut sift_abi::HostRel, blks: *cons
         return;
     }
     pg_call_res(rel, || {
-        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n as usize), n) };
+        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n.max(0) as usize), n) };
         if last >= rel_nblocks(rel)? {
             unsafe { sift_f2r_pg_extend_zeroed_release_try(rel, last + 1) }?;
         }
@@ -656,7 +656,7 @@ pub(crate) unsafe fn newlog_write_inner(
                 let _ = b.into_raw();
             }
             r?;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 imgs.add(i * sift_abi::SIFT_RS_BLCKSZ),
                 p,
                 sift_abi::SIFT_RS_BLCKSZ,

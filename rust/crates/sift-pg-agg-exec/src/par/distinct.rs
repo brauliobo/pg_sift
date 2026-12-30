@@ -242,7 +242,7 @@ pub unsafe fn dist_mm_offer(
                 *s.add(2) = cap;
             }
             if len > 0 {
-                ptr::copy_nonoverlapping(p, (*s as usize) as *mut u8, len as usize);
+                sift_pg_base::guard::copy_opt(p, (*s as usize) as *mut u8, len as usize);
             }
         } else {
             *s = p as usize as u64;
@@ -381,7 +381,7 @@ unsafe fn put_value(w: &mut DistWorker, route: u64, hash: u64, rec: *const u8, l
         if dst.is_null() {
             return false;
         }
-        ptr::copy_nonoverlapping(rec, dst, len);
+        sift_pg_base::guard::copy_opt(rec, dst, len);
         true
     }
 }
@@ -623,7 +623,7 @@ unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSift
                         break;
                     }
                     *rec = u64::from(id);
-                    ptr::copy_nonoverlapping(keytab_pay(&w.keys, e), rec.add(1), words - 1);
+                    sift_pg_base::guard::copy_opt(keytab_pay(&w.keys, e), rec.add(1), words - 1);
                 }
                 all_ok
             }

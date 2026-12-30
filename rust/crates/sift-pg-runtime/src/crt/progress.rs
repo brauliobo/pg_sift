@@ -438,7 +438,7 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
                     r.participants = [CProgressSample::default(); PROGRESS_PARTICIPANTS];
                 }
                 let header_bytes = core::mem::offset_of!(CProgressRow, participants);
-                core::ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const f.row).cast::<u8>(),
                     (r as *mut CProgressRow).cast::<u8>(),
                     header_bytes,

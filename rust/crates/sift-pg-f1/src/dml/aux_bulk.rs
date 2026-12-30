@@ -265,7 +265,7 @@ pub fn key_order_check_rs(
     let cs = CString::new(out).unwrap_or_default();
     let buf = pg_alloc_in(ptr::null_mut(), cs.as_bytes_with_nul().len(), false)?.cast::<u8>();
     unsafe {
-        ptr::copy_nonoverlapping(cs.as_ptr().cast::<u8>(), buf, cs.as_bytes_with_nul().len());
+        sift_pg_base::guard::copy_opt(cs.as_ptr().cast::<u8>(), buf, cs.as_bytes_with_nul().len());
     }
     Ok(buf.cast())
 }
@@ -724,7 +724,7 @@ pub(crate) fn path_stats_rs(
         })
     });
     if let Some(buf) = cached {
-        unsafe { ptr::copy_nonoverlapping(buf.as_ptr(), ls.cast::<u8>(), total_bytes) };
+        unsafe { sift_pg_base::guard::copy_opt(buf.as_ptr(), ls.cast::<u8>(), total_bytes) };
     } else {
         let mut buf = vec![0u8; total_bytes];
         for i in 0..nc {
@@ -787,7 +787,7 @@ pub(crate) fn path_stats_rs(
             let _ = mcxt_delete(tmp);
             step?;
         }
-        unsafe { ptr::copy_nonoverlapping(buf.as_ptr(), ls.cast::<u8>(), total_bytes) };
+        unsafe { sift_pg_base::guard::copy_opt(buf.as_ptr(), ls.cast::<u8>(), total_bytes) };
         PLS_CACHE.with(|m| {
             m.borrow_mut().insert(st as usize, (key, buf));
         });

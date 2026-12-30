@@ -149,14 +149,14 @@ unsafe fn hook_unpack_group_hdr(
             {
                 let b = sift_pg_base::guard::opt_slice(raw, 144);
                 *null_mask_out = u16::from_ne_bytes([b[8], b[9]]);
-                ptr::copy_nonoverlapping(raw.add(16), keys_out.cast::<u8>(), 16 * 8);
+                sift_pg_base::guard::copy_opt(raw.add(16), keys_out.cast::<u8>(), 16 * 8);
             }
         } else {
             {
                 let b = sift_pg_base::guard::opt_slice(raw, 48);
                 *null_mask_out = u16::from(b[8]);
                 sift_pg_base::guard::opt_slice_mut(keys_out, 16).fill(0);
-                ptr::copy_nonoverlapping(raw.add(16), keys_out.cast::<u8>(), 4 * 8);
+                sift_pg_base::guard::copy_opt(raw.add(16), keys_out.cast::<u8>(), 4 * 8);
             }
         }
     }

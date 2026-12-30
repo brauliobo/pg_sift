@@ -233,7 +233,9 @@ fn small_side(
             mt.root_cx.cast(),
             bytes as u64,
         )?;
-        unsafe { ptr::copy_nonoverlapping(vals.as_ptr(), dst.cast::<i64>(), n as usize) };
+        unsafe {
+            sift_pg_base::guard::copy_opt(vals.as_ptr(), dst.cast::<i64>(), n.max(0) as usize)
+        };
         dst
     } else {
         ptr::null_mut::<sift_abi::PgNode>().cast()

@@ -480,7 +480,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                         seg.cast(),
                     )?;
                 }
-                ptr::copy_nonoverlapping(parts, ldr_parts, n as usize);
+                sift_pg_base::guard::copy_opt(parts, ldr_parts, n.max(0) as usize);
                 sift_rs_derived_par_zero_ranges(sh, ldr_parts);
                 entered = false;
                 live = par_launch_workers(ldr, index, nworkers)?;

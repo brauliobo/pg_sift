@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
                 0
             };
             let bytes = host_palloc(hdr + raw.max(cap), false)?.cast::<u8>();
-            ptr::copy_nonoverlapping(dir.cast::<u8>(), bytes, hdr);
+            sift_pg_base::guard::copy_opt(dir.cast::<u8>(), bytes, hdr);
             let mut clen = 0usize;
             let mut eb = SiftErrBuf::default();
             let compressed = if cap > 0 && raw > 0 {
@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
                 clen
             } else {
                 if raw > 0 {
-                    ptr::copy_nonoverlapping(dir.add(1).cast::<u8>(), bytes.add(hdr), raw);
+                    sift_pg_base::guard::copy_opt(dir.add(1).cast::<u8>(), bytes.add(hdr), raw);
                 }
                 raw
             };
@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                 let unpacked = host_palloc(full_sz as usize, false)?.cast::<u8>();
                 let mut eb = SiftErrBuf::uninit_header();
                 let dst_st = {
-                    ptr::copy_nonoverlapping(raw_ptr, unpacked, hdr_sz);
+                    sift_pg_base::guard::copy_opt(raw_ptr, unpacked, hdr_sz);
                     sift_host_zstd_decompress(
                         raw_ptr.add(hdr_sz),
                         (sec_len as usize) - hdr_sz,

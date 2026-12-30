@@ -520,7 +520,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
                 .cast::<u32>();
                 return_on_error!(err, false);
                 if nmatch > 0 {
-                    ptr::copy_nonoverlapping(ctx.match_rows, f.matches, nmatch as usize);
+                    sift_pg_base::guard::copy_opt(ctx.match_rows, f.matches, nmatch as usize);
                 }
             }
         }
@@ -607,9 +607,9 @@ pub(crate) unsafe fn two_preagg_batch_add(
             )
             .cast::<u32>();
             return_on_error!(err, false);
-            ptr::copy_nonoverlapping(pass, f.pass, gran.ncells as usize);
+            sift_pg_base::guard::copy_opt(pass, f.pass, gran.ncells as usize);
             if nsel > 0 {
-                ptr::copy_nonoverlapping(sel, f.sel, nsel as usize);
+                sift_pg_base::guard::copy_opt(sel, f.sel, nsel as usize);
             }
             f.shared_sel = ptr::null_mut();
         } else if !f.shared_sel.is_null() {
@@ -621,7 +621,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             let cell_bytes = (f.gran.ncells as usize) * (*cd).cell_size();
             let copy = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, err);
             return_on_error!(err, false);
-            ptr::copy_nonoverlapping(f.gran.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);
+            sift_pg_base::guard::copy_opt(f.gran.cells.cast::<u8>(), copy.cast::<u8>(), cell_bytes);
             f.gran.cells = copy;
             f.gran.borrowed = false;
             sift_f2pg_two_rstat_inc(9, 1);
@@ -638,7 +638,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             let copy = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), cell_bytes, 0, false, err);
             return_on_error!(err, false);
             *cgran = *f.comp.gran;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*f.comp.gran).cells.cast::<u8>(),
                 copy.cast::<u8>(),
                 cell_bytes,

@@ -239,7 +239,7 @@ fn export_groups_to_pg(
             let gens_ptr =
                 pg_alloc_cur(g.gens.len().max(1) * size_of::<u64>(), false)?.cast::<u64>();
             if !g.gens.is_empty() {
-                ptr::copy_nonoverlapping(g.gens.as_ptr(), gens_ptr, g.gens.len());
+                sift_pg_base::guard::copy_opt(g.gens.as_ptr(), gens_ptr, g.gens.len());
             }
             let cg = CCompactGroup {
                 gens: gens_ptr,

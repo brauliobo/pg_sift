@@ -656,7 +656,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 })?;
                 if nsp > 0 && !sp_ptr.is_null() {
                     pv.parts[pi].spans =
-                        sift_pg_base::guard::opt_slice(sp_ptr, nsp as usize).to_vec();
+                        sift_pg_base::guard::opt_slice(sp_ptr, nsp.max(0) as usize).to_vec();
                 }
             }
             for gl in 0..ng {
@@ -697,7 +697,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                             false,
                         )?
                         .cast::<u64>();
-                        ptr::copy_nonoverlapping(mask_buf.as_ptr(), dst, SIFT_DV_MASK_WORDS);
+                        sift_pg_base::guard::copy_opt(mask_buf.as_ptr(), dst, SIFT_DV_MASK_WORDS);
                         dead_ptr = dst.cast();
                     }
                 }

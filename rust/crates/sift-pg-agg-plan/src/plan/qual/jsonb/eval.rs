@@ -371,7 +371,7 @@ pub fn json_payload_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let old = crate::plan::host::pg::switch(cx);
         let mut jb = crate::plan::host::pg::context_alloc(cx, len.max(1))?;
         let mut jlen = len;
-        ptr::copy_nonoverlapping(payload.cast::<u8>(), jb.cast::<u8>(), len as usize);
+        sift_pg_base::guard::copy_opt(payload.cast::<u8>(), jb.cast::<u8>(), len as usize);
         let nk = pg_fields::length(keys.cast_const()) as i64;
         for i in 0..nk {
             let step = jsonb::string_value(jb, pg_fields::nth(keys.cast_const(), i))?;

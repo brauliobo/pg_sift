@@ -50,10 +50,10 @@ pub unsafe fn sift_r3_f2_stage_begin(
                 st.key_spec.nsort = nkeys;
                 st.key_spec.sort_cols = st.key_order.as_ptr();
                 st.key_spec.sort_without_tid = true;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     spec.sort_flags.as_ptr(),
                     st.key_spec.sort_flags.as_mut_ptr(),
-                    nkeys as usize,
+                    nkeys.max(0) as usize,
                 );
                 let key_cols = (*f.cast::<sift_pg_table::types::CSiftF2Rel>())
                     .key_cols
@@ -154,7 +154,7 @@ pub unsafe fn sift_r3_stage_spill_bucket_name(
     let name = format_bucket_name(bucket_id, worker_id);
     let n = name.iter().position(|&b| b == 0).unwrap_or(31).min(len - 1);
     unsafe {
-        ptr::copy_nonoverlapping(name.as_ptr(), buf.cast::<u8>(), n);
+        sift_pg_base::guard::copy_opt(name.as_ptr(), buf.cast::<u8>(), n);
         *buf.add(n) = 0;
     }
 }
@@ -325,7 +325,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
                     return Err(e);
                 }
             };
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p1_blob.cast::<u8>(),
                 sift_r3_bs_dsa_get_address(st.dsa, dp).cast::<u8>(),
                 p1_len,

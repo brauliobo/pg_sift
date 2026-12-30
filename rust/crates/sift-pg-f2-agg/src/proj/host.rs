@@ -395,11 +395,11 @@ pub unsafe fn sift_r3_pg_host_base_build(
             }
             {
                 *b_ref.seg_start.add(nseg_u) = b_ref.n;
-                ptr::copy_nonoverlapping(vm.as_ptr(), b_ref.dirty_pad.as_mut_ptr(), 4);
+                sift_pg_base::guard::copy_opt(vm.as_ptr(), b_ref.dirty_pad.as_mut_ptr(), 4);
             }
         }
 
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             bp.cast::<u8>(),
             out.cast::<u8>(),
             size_of::<CSiftAggBaseParts>(),

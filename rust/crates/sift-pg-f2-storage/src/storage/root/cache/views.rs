@@ -59,7 +59,7 @@ pub unsafe extern "C" fn sift_plan_card_put(
         let ns = nsampled.clamp(0, sr.card_sampled.len() as c_int) as usize;
         sr.card_nsampled = ns as c_int;
         if ns > 0 && !sampled.is_null() {
-            ptr::copy_nonoverlapping(sampled, sr.card_sampled.as_mut_ptr(), ns);
+            sift_pg_base::guard::copy_opt(sampled, sr.card_sampled.as_mut_ptr(), ns);
         }
         sift_plan_snapshot_account(s);
     }

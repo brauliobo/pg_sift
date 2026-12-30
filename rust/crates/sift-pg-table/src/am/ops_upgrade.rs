@@ -84,7 +84,7 @@ pub unsafe fn sift_rs_tbl_f2_key_leaf(
             return -1;
         }
         let want = if len > 0 && !key.is_null() {
-            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize)
         } else {
             &[]
         };
@@ -98,7 +98,7 @@ pub unsafe fn sift_rs_tbl_f2_key_leaf(
             }
             if has_top && klen == len {
                 let cur = if klen > 0 && !kptr.is_null() {
-                    sift_pg_base::guard::opt_slice(kptr.cast::<u8>(), klen as usize)
+                    sift_pg_base::guard::opt_slice(kptr.cast::<u8>(), klen.max(0) as usize)
                 } else {
                     &[]
                 };

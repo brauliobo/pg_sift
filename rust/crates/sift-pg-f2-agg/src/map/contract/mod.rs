@@ -853,7 +853,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             if new_aggs.is_null() {
                 return ptr::null();
             }
-            ptr::copy_nonoverlapping(sr.agg, new_aggs, naggs);
+            sift_pg_base::guard::copy_opt(sr.agg, new_aggs, naggs);
             for j in 0..naggs {
                 let a = &mut *new_aggs.add(j);
                 if col_is_single_key_val(&a.arg, val_jleaf, sk.jmember) {
@@ -873,7 +873,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             if new_keys.is_null() {
                 return ptr::null();
             }
-            ptr::copy_nonoverlapping(sr.key, new_keys, nkeys);
+            sift_pg_base::guard::copy_opt(sr.key, new_keys, nkeys);
             for i in 0..nkeys {
                 let k = &mut *new_keys.add(i);
                 if col_is_single_key_val(k, val_jleaf, sk.jmember) {

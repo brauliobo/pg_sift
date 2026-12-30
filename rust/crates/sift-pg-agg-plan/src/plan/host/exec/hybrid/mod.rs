@@ -324,7 +324,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool,
                 let cv = unsafe { &mut *a.input.cast::<ApColValue>() };
                 let dst = pg::context_alloc(a.context.cast(), u64::from(cv.len.max(1)))?;
                 unsafe {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         cv.v as usize as *const u8,
                         dst.cast::<u8>(),
                         cv.len as usize,

@@ -319,7 +319,7 @@ fn read_sec_pod<T: Copy>(
     let mut buf = vec![0u8; size_of::<T>()];
     if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*p).inline_payload
                     .cast::<u8>()
                     .add(sec.off as usize + rel_off),

@@ -152,7 +152,7 @@ unsafe fn grow_run_buffer(
         let buf = bsort_alloc_in_cx(s, bytes, false, err)?;
         if !old.is_null() {
             if used > 0 {
-                ptr::copy_nonoverlapping(old, buf, used);
+                sift_pg_base::guard::copy_opt(old, buf, used);
             }
             sift_apc_bsort_pfree(old.cast());
         }
@@ -235,7 +235,7 @@ pub unsafe fn bsort_append_row(
         }
         run_room(s, aligned, err)?;
         if len > 0 {
-            ptr::copy_nonoverlapping(data, s.arena.add(s.arena_used as usize), len as usize);
+            sift_pg_base::guard::copy_opt(data, s.arena.add(s.arena_used as usize), len as usize);
         }
         *s.entries.add(s.nrows as usize) = BsEntry {
             k0,

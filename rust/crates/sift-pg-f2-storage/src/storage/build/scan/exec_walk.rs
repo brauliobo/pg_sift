@@ -59,7 +59,7 @@ unsafe fn sink_leaves_patched(
         }
         let cols = (*schema).cols;
         let mut want_bloom = 0u64;
-        for &lf in crate::guard::opt_slice(info.sink_leaves, info.nsink_leaves as usize) {
+        for &lf in crate::guard::opt_slice(info.sink_leaves, info.nsink_leaves.max(0) as usize) {
             let mut root = lf;
             while root >= 0 && (*cols.add(root as usize)).parent >= 0 {
                 root = i32::from((*cols.add(root as usize)).parent);
@@ -217,13 +217,13 @@ unsafe fn scan_pinned(
                     };
                     pg_op(26, &mut fop)?;
                 } else {
-                    for &sp in sift_pg_base::guard::opt_slice(spans.items, nspans as usize) {
+                    for &sp in sift_pg_base::guard::opt_slice(spans.items, nspans.max(0) as usize) {
                         scan_span_impl(rel, s, schema, pin, &cx.pp, sp[0], sp[1], px, snap)?;
                     }
                 }
             } else {
                 let mut total = 0u64;
-                for &sp in sift_pg_base::guard::opt_slice(spans.items, nspans as usize) {
+                for &sp in sift_pg_base::guard::opt_slice(spans.items, nspans.max(0) as usize) {
                     total += u64::from(sp[1] - sp[0]);
                 }
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_DICT, total);

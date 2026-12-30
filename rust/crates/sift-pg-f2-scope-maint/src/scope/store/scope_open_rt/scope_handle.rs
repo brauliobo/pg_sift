@@ -212,7 +212,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                             if schema_matches_store(store_ptr, &meta) {
                                 if sift_f2s_maps_possible(store_ptr.cast(), (&raw const sc).cast())
                                 {
-                                    ptr::copy_nonoverlapping(
+                                    sift_pg_base::guard::copy_opt(
                                         (&raw const meta.map_meas).cast::<u8>(),
                                         (&raw mut cached_maps).cast::<u8>(),
                                         size_of::<CScopeMapMeasures>(),
@@ -239,7 +239,7 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                     (&raw mut dims_layout).cast(),
                                 );
                                 has_base_bins = meta.has_base_bins;
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     meta.base_bins.as_ptr().cast::<u8>(),
                                     (&raw mut base_bins).cast::<u8>(),
                                     size_of::<SiftScopeBaseBinsC>(),

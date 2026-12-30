@@ -99,7 +99,7 @@ pub unsafe fn sift_scope_l1_exact_delta(
             }
             if !moved {
                 if !ptr::eq(to, from) {
-                    ptr::copy_nonoverlapping(from, to, len as usize);
+                    sift_pg_base::guard::copy_opt(from, to, len as usize);
                 }
                 moved = true;
             }
@@ -130,7 +130,11 @@ pub unsafe fn sift_scope_l1_exact_delta(
                 let mut acc = 0u64;
                 for (j, &delta) in tmp.iter().enumerate() {
                     acc = acc.wrapping_add(delta);
-                    ptr::copy_nonoverlapping(acc.to_le_bytes().as_ptr(), to.add(at + j * 8), 8);
+                    sift_pg_base::guard::copy_opt(
+                        acc.to_le_bytes().as_ptr(),
+                        to.add(at + j * 8),
+                        8,
+                    );
                 }
             }
         }

@@ -9,7 +9,7 @@ unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
 fn len_close(out: &mut StringInfoDataC, at: u32) {
     unsafe {
         let len = (out.len as u32) - at - 4;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&len).cast::<u8>(),
             out.data.cast::<u8>().add(at as usize),
             4,
@@ -107,13 +107,13 @@ unsafe fn sday_undump(
         }
         let base = p.cast::<u8>();
         let mut dshape = SiftScopeShapeC::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             base,
             ptr::from_mut(&mut dshape).cast::<u8>(),
             size_of::<SiftScopeShapeC>(),
         );
         let mut nb = [0u8; 4];
-        ptr::copy_nonoverlapping(base.add(size_of::<SiftScopeShapeC>()), nb.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(base.add(size_of::<SiftScopeShapeC>()), nb.as_mut_ptr(), 4);
         let n = u32::from_ne_bytes(nb);
         let nmeas = usize::from(dshape.nmeas);
         if u32::from(dshape.nmeas) > crate::f2::cube::abi::SIFT_SCOPE_MEAS_CAP {
@@ -143,7 +143,11 @@ unsafe fn sday_undump(
         }
         let mut entries = vec![SiftScopeDayEntryC::default(); nu];
         if e_bytes > 0 {
-            ptr::copy_nonoverlapping(base.add(hdr_sz), entries.as_mut_ptr().cast::<u8>(), e_bytes);
+            sift_pg_base::guard::copy_opt(
+                base.add(hdr_sz),
+                entries.as_mut_ptr().cast::<u8>(),
+                e_bytes,
+            );
         }
         if entries.iter().any(|e| e.slot >= n) {
             *ok_out = false;
@@ -151,7 +155,7 @@ unsafe fn sday_undump(
         }
         let mut leaves = if nleaves > 0 {
             let mut v = vec![SiftScopeLeafAggC::default(); nleaves];
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 base.add(hdr_sz + e_bytes),
                 v.as_mut_ptr().cast::<u8>(),
                 m_bytes,
@@ -288,7 +292,7 @@ pub(super) unsafe fn rd_bytes(
             ));
         }
         if n > 0 {
-            ptr::copy_nonoverlapping(r.p, dst, n);
+            sift_pg_base::guard::copy_opt(r.p, dst, n);
             r.p = r.p.add(n);
         }
         Ok(())

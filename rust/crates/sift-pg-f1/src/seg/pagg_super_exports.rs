@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_cseg_sb_spans(
             let dst: *mut SiftCSbSpanC =
                 host_alloc(s.mcxt, n.max(1) * size_of::<SiftCSbSpanC>(), 4, false).cast();
             if n > 0 {
-                ptr::copy_nonoverlapping(merged.as_ptr(), dst, n);
+                sift_pg_base::guard::copy_opt(merged.as_ptr(), dst, n);
             }
             pv.spans = dst.cast();
             pv.nspans = n as u32;

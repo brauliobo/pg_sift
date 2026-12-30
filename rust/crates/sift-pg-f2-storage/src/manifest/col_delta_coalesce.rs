@@ -197,7 +197,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                     continue;
                 }
                 {
-                    ptr::copy_nonoverlapping(rec_buf.as_ptr(), copy, n as usize);
+                    sift_pg_base::guard::copy_opt(rec_buf.as_ptr(), copy, n as usize);
                     let was = ptr::read_unaligned(rec_i.cast::<SiftColDeltaEntryHdr>());
                     let gone = ptr::read_unaligned(rec_j.cast::<SiftColDeltaEntryHdr>());
                     sift_col_delta_stage_book(

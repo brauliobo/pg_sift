@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             return Ok(());
         }
         let mut hdr = CSiftLineageLogHdr::default();
-        ptr::copy_nonoverlapping(raw, &raw mut hdr as *mut u8, hdr_sz as usize);
+        sift_pg_base::guard::copy_opt(raw, &raw mut hdr as *mut u8, hdr_sz as usize);
         if hdr.magic != SIFT_LINEAGE_MAGIC
             || hdr.version != SIFT_LINEAGE_VERSION
             || hdr.nevents > SIFT_LINEAGE_MAX_EVENTS
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                 break;
             }
             let mut eh = CSiftLineageEventHdr::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 raw.add(off as usize),
                 &raw mut eh as *mut u8,
                 ev_hdr_sz as usize,

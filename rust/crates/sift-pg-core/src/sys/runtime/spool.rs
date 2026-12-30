@@ -133,7 +133,7 @@ unsafe fn shared_write(sp: &mut CSiftSpool, data: *const u8, len: usize) -> usiz
                 *arena_block_next_ptr(sp.arena, next) = 0;
             }
             let dst = arena_block_data_ptr(sp.arena, sp.block).add(step.block_off);
-            ptr::copy_nonoverlapping(data.add(written), dst, step.chunk_len);
+            sift_pg_base::guard::copy_opt(data.add(written), dst, step.chunk_len);
             sp.sref.mem += step.chunk_len as u64;
             written += step.chunk_len;
         }
@@ -189,7 +189,7 @@ pub unsafe fn spool_read_try(
         let mut read = 0usize;
         if plan.buf_len > 0 {
             if !dst.is_null() {
-                ptr::copy_nonoverlapping(sp.buf.add(plan.buf_off), dst, plan.buf_len);
+                sift_pg_base::guard::copy_opt(sp.buf.add(plan.buf_off), dst, plan.buf_len);
             }
             sp.pos += plan.buf_len as u64;
             read += plan.buf_len;
@@ -200,7 +200,7 @@ pub unsafe fn spool_read_try(
             let n = arena_len.min(SPOOL_BLOCK_DATA - off);
             if !dst.is_null() {
                 let src = arena_block_data_ptr(sp.arena, sp.block).add(off);
-                ptr::copy_nonoverlapping(src, dst.add(read), n);
+                sift_pg_base::guard::copy_opt(src, dst.add(read), n);
             }
             sp.pos += n as u64;
             read += n;
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_spool_write(sp: *mut SiftSpool, data: *const u8, l
                     sp.cap = plan.grow_cap;
                 }
                 if mem > 0 {
-                    ptr::copy_nonoverlapping(src, sp.buf.add(sp.sref.mem as usize), mem);
+                    sift_pg_base::guard::copy_opt(src, sp.buf.add(sp.sref.mem as usize), mem);
                     sp.sref.mem += mem as u64;
                 }
             }

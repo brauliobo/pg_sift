@@ -242,5 +242,5 @@ pub(crate) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, s
 #[inline]
 pub unsafe fn write_fn_table(dst: *mut *mut c_void, src: &[*const c_void]) {
     // SAFETY: caller guarantees `dst` has capacity for `src.len()` pointers.
-    unsafe { ptr::copy_nonoverlapping(src.as_ptr().cast::<*mut c_void>(), dst, src.len()) };
+    unsafe { sift_pg_base::guard::copy_opt(src.as_ptr().cast::<*mut c_void>(), dst, src.len()) };
 }

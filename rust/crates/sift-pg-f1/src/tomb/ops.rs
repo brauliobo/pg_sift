@@ -523,7 +523,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
         r.next = next;
         let cnt = (final_nent - from) as usize;
         if cnt > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 tomb_ents_ptr(p).add(from as usize),
                 r.entries.as_mut_ptr(),
                 cnt,
@@ -597,7 +597,7 @@ pub(crate) unsafe fn f1lt_jdir_read_page_rs(
                 0
             };
             if ncopy > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     pjdir_ents_ptr(p, v2).add(from_pos as usize),
                     ents_out,
                     ncopy as usize,

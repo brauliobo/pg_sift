@@ -98,7 +98,7 @@ fn verify_batch(
                     let a = off.max(req.off);
                     let z = (off + reads[i].len).min(req.off + u64::from(req.len));
                     if a < z {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             bufs[i].as_ptr().add((a - off) as usize),
                             dst.add(req.dst_off as usize + (a - req.off) as usize),
                             (z - a) as usize,
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
         if nreqs <= 0 {
             return Ok(());
         }
-        let (v, rem, all_reqs) = (&*via, &mut *r, opt_slice(reqs, nreqs as usize));
+        let (v, rem, all_reqs) = (&*via, &mut *r, opt_slice(reqs, nreqs.max(0) as usize));
         let dst_u8 = dst.cast::<u8>();
         if all_reqs.len() == 1 {
             let q = all_reqs[0];

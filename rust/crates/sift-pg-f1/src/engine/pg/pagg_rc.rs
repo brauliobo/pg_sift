@@ -332,7 +332,7 @@ unsafe fn rc_str_side(
         }
         let dst = palloc_cur(n as usize + 1, false)?;
         {
-            ptr::copy_nonoverlapping(src_bytes, dst, n as usize);
+            sift_pg_base::guard::copy_opt(src_bytes, dst, n as usize);
             *dst.add(n as usize) = 0;
         }
         *p = dst.cast();

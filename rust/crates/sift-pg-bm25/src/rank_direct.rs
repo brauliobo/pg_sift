@@ -85,7 +85,7 @@ pub(crate) unsafe fn rank_post_clone(
 pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut SiftCur, k: c_int) {
     unsafe {
         let c = orc;
-        ptr::copy_nonoverlapping(kids, (*c).u.op.kid, k as usize);
+        sift_pg_base::guard::copy_opt(kids, (*c).u.op.kid, k.max(0) as usize);
         (*c).u.op.k = k;
     }
 }

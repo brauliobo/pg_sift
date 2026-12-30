@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         let mut clean_refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let nrefs = ndr.nrefs as usize;
         if !ref_overrides.is_null() {
-            ptr::copy_nonoverlapping(ref_overrides, old_refs.as_mut_ptr(), nrefs);
+            sift_pg_base::guard::copy_opt(ref_overrides, old_refs.as_mut_ptr(), nrefs);
         } else {
             let mut nr_got = 0u32;
             sift_rs_f2a_scope_node_refs(old, nd, old_refs.as_mut_ptr(), &mut nr_got)?;

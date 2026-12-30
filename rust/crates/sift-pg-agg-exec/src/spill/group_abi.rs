@@ -137,7 +137,7 @@ pub unsafe fn set_at_mut(g: *mut CSiftAggGroup, s: i32) -> *mut CAggSet {
 }
 #[inline]
 pub(super) unsafe fn calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
-    unsafe { opt_slice(spec.agg, spec.naggs as usize) }
+    unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
 }
 #[inline]
 pub unsafe fn key_typid(spec: *const CSiftAggSpec, k: i32) -> u32 {

@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut 
     unsafe {
         let base = view.cast::<u8>();
         let mut stamps = [0u8; VIEW_STAMPS_SIZE];
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             base.add(VIEW_OFF_STAMPS),
             stamps.as_mut_ptr(),
             VIEW_STAMPS_SIZE,
@@ -186,17 +186,21 @@ pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut 
             where_bytes,
         };
         let dst = buf.cast::<u8>();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const meta).cast::<u8>(),
             dst,
             size_of::<ViewPackMeta>(),
         );
         let tail = dst.add(size_of::<ViewPackMeta>());
         if probe_bytes > 0 && !probe_ptr.is_null() {
-            ptr::copy_nonoverlapping(probe_ptr, tail, probe_bytes);
+            sift_pg_base::guard::copy_opt(probe_ptr, tail, probe_bytes);
         }
         if where_bytes > 0 && !where_ptr.is_null() {
-            ptr::copy_nonoverlapping(where_ptr.cast::<u8>(), tail.add(probe_bytes), where_bytes);
+            sift_pg_base::guard::copy_opt(
+                where_ptr.cast::<u8>(),
+                tail.add(probe_bytes),
+                where_bytes,
+            );
         }
     }
 }
@@ -367,7 +371,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
     }
     unsafe {
         let mut meta: ViewPackMeta = sift_pg_base::zero::FromZeros::new_zeroed();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             buf.cast::<u8>(),
             (&raw mut meta).cast::<u8>(),
             size_of::<ViewPackMeta>(),
@@ -377,7 +381,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         let view = host_alloc_array::<CDerivedListBuildView>(1, true);
         (*view).snapshot = snapshot.cast();
         (*view).stamps_raw = meta.stamps;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const meta.header).cast::<u8>(),
             (&raw mut (*view).header).cast::<u8>(),
             size_of::<SiftDerivedListHdr>(),
@@ -389,7 +393,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         if meta.where_bytes > 0 {
             let src_w = tail.add(meta.probe_bytes);
             let wbuf = host_alloc_bytes(meta.where_bytes, false);
-            ptr::copy_nonoverlapping(src_w, wbuf, meta.where_bytes);
+            sift_pg_base::guard::copy_opt(src_w, wbuf, meta.where_bytes);
             (*view).where_str = wbuf.cast();
         }
         (*view).cx = cx.cast();

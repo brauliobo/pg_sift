@@ -227,7 +227,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
         }
         if let Some(src) = cached_ptr {
             if nd > 0 {
-                ptr::copy_nonoverlapping(src, (*dead).add(cur_ndead as usize), nd as usize);
+                sift_pg_base::guard::copy_opt(src, (*dead).add(cur_ndead as usize), nd as usize);
             }
             dead_stat(0);
         } else if let Some(v) = v_opt {

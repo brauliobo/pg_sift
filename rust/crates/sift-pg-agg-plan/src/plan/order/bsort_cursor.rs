@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_bsort_get_slot(
             sr.out_buf = buf;
             sr.out_cap = cap;
             if len > 0 {
-                ptr::copy_nonoverlapping(row, buf, len as usize);
+                sift_pg_base::guard::copy_opt(row, buf, len as usize);
             }
             row = buf as *const u8;
         }

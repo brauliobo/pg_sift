@@ -139,7 +139,7 @@ pub(crate) unsafe fn prog_phase_inputs(
     unsafe {
         st_try!(pg::sift_crt_pg_phase_inputs(a_p0.cast(), err));
         if !a_p1.is_null() {
-            ptr::copy_nonoverlapping(a_p0.cast::<u8>(), a_p1.cast::<u8>(), 656);
+            sift_pg_base::guard::copy_opt(a_p0.cast::<u8>(), a_p1.cast::<u8>(), 656);
         }
         SiftStatus::Ok
     }

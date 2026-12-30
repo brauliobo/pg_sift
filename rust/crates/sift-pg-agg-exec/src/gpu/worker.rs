@@ -34,7 +34,7 @@ unsafe fn write_cstr_buf(dst: *mut c_char, cap: usize, msg: &[u8]) {
     }
     let n = msg.len().min(cap - 1);
     unsafe {
-        ptr::copy_nonoverlapping(msg.as_ptr().cast::<c_char>(), dst, n);
+        sift_pg_base::guard::copy_opt(msg.as_ptr().cast::<c_char>(), dst, n);
         *dst.add(n) = 0;
     }
 }
@@ -305,7 +305,7 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
     unsafe {
         let (total, stage_cap) = ((*s).job.wire_bytes, SIFT_GPU_STAGE_BYTES as u64);
         let first = stage_page_len(0, total, 0, stage_cap) as usize;
-        ptr::copy_nonoverlapping(stage, dst_buf, first);
+        sift_pg_base::guard::copy_opt(stage, dst_buf, first);
         let mut off = first as u64;
         while off < total {
             let mut handed = false;
@@ -318,7 +318,7 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
                 return SiftStatus::Ok;
             }
             let n = stage_page_len(off, total, 0, stage_cap) as usize;
-            ptr::copy_nonoverlapping(stage, dst_buf.add(off as usize), n);
+            sift_pg_base::guard::copy_opt(stage, dst_buf.add(off as usize), n);
             off += n as u64;
         }
         *ok_out = true;
@@ -357,7 +357,7 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
                 let mut off = 0u64;
                 while off < total {
                     let n = stage_page_len(off, total, used, stage_cap);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         src.add(off as usize),
                         stage.add(used as usize),
                         n as usize,

@@ -49,7 +49,7 @@ pub unsafe fn host_grow_copy(
         if !old_ptr.is_null() {
             let copy_len = old_bytes.min(new_bytes);
             if copy_len > 0 {
-                ptr::copy_nonoverlapping(old_ptr, dst, copy_len);
+                sift_pg_base::guard::copy_opt(old_ptr, dst, copy_len);
             }
             host_free_ptr(old_ptr);
         }

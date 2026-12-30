@@ -4,7 +4,6 @@ use crate::runtime::qset::{
     sift_rs_qset_mirror_has, sift_rs_qset_mirror_replace,
 };
 use core::ffi::c_void;
-use core::ptr;
 use core::sync::atomic::Ordering;
 pub use sift_pg_agg_abi::sys::shm_quar_qset::CQSetView;
 use sift_pg_base::guard::opt_slice;
@@ -50,7 +49,7 @@ unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
         if *v.rel_dp != INVALID_DSA_POINTER {
             if cur_n > 0 {
                 let old_rel = sift_shm_host_dsa_addr(a.cast(), *v.rel_dp).cast::<RelFileLocator>();
-                ptr::copy_nonoverlapping(old_rel, new_rel, cur_n as usize);
+                sift_pg_base::guard::copy_opt(old_rel, new_rel, cur_n as usize);
             }
             sift_shm_host_dsa_free(a.cast(), *v.rel_dp);
             if *v.at_dp != INVALID_DSA_POINTER {
@@ -60,7 +59,7 @@ unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
             sift_shm_host_spin_lock(v.spin_lock.cast());
             sift_shm_host_spin_unlock(v.spin_lock.cast());
             if cur_n > 0 {
-                ptr::copy_nonoverlapping(v.inline_rel, new_rel, cur_n as usize);
+                sift_pg_base::guard::copy_opt(v.inline_rel, new_rel, cur_n as usize);
             }
         }
         sift_rs_qset_hash_rebuild(opt_slice(new_rel, cur_n as usize), cur_n, new_at, new_hcap);
@@ -158,7 +157,7 @@ fn qset_refresh(v: &CQSetView) {
                 generation = (*v.generation).load(Ordering::Relaxed);
                 n = *v.n;
                 if n > 0 {
-                    ptr::copy_nonoverlapping(v.inline_rel, tmp.as_mut_ptr(), n as usize);
+                    sift_pg_base::guard::copy_opt(v.inline_rel, tmp.as_mut_ptr(), n as usize);
                 }
                 was_inline = true;
             }

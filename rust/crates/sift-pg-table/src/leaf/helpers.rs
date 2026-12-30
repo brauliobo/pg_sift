@@ -81,7 +81,7 @@ pub fn copy_bytes_in_cx(
         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
     if len > 0 {
-        unsafe { ptr::copy_nonoverlapping(src, dst.cast(), len) };
+        unsafe { sift_pg_base::guard::copy_opt(src, dst.cast(), len) };
     }
     Ok(dst)
 }

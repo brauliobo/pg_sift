@@ -299,7 +299,7 @@ pub(crate) unsafe fn walk_shape_init(
         return Ok(None);
     }
     let im = unsafe { rel_meta_info(index)? };
-    for k in unsafe { sift_pg_base::guard::opt_slice(sh.key, sh.nkeys as usize) } {
+    for k in unsafe { sift_pg_base::guard::opt_slice(sh.key, sh.nkeys.max(0) as usize) } {
         if k.attno > im.natts
             || k.jleaf != 0
             || k.jmember != 0

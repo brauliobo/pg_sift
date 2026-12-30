@@ -415,7 +415,9 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
             if cp.is_null() {
                 return false;
             }
-            unsafe { ptr::copy_nonoverlapping(pay.cast::<u8>(), cp.cast::<u8>(), plen as usize) };
+            unsafe {
+                sift_pg_base::guard::copy_opt(pay.cast::<u8>(), cp.cast::<u8>(), plen as usize)
+            };
             let mut mc = sift_pg_base::req!(leaf::primitives::MakeConst; oid1: JSONBOID, index0: -1, index1: -1, value0: cp as usize as u64);
             if unsafe { mc.call(err) } != SiftStatus::Ok {
                 return false;

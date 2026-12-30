@@ -412,7 +412,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                 TWO_KEY_CONST => {
                     if ((ctx.sp.const_valid >> (i as u32)) & 1) != 0 {
                         let w = vec_cell_size((*v).r#type);
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (&raw const ctx.sp.const_key[i]).cast::<u8>(),
                             (*v).data.cast::<u8>().add((n as usize) * w),
                             w,
@@ -798,7 +798,7 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
                     if copy.is_null() || err_failed(err) {
                         return false;
                     }
-                    ptr::copy_nonoverlapping(vp, copy, vl as usize);
+                    sift_pg_base::guard::copy_opt(vp, copy, vl as usize);
                     em.vals[s] = vstr_make(copy, vl);
                 }
             }

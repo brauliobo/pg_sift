@@ -581,9 +581,9 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             let np = host_alloc(sp.cx, nwin * nk * size_of::<bool>(), 1, false).cast::<bool>();
             let tp = host_alloc(sp.cx, nwin * size_of::<u64>(), 8, false).cast::<u64>();
             {
-                ptr::copy_nonoverlapping(win_val.as_ptr(), vp, nwin * nk);
-                ptr::copy_nonoverlapping(win_nul.as_ptr(), np, nwin * nk);
-                ptr::copy_nonoverlapping(win_tid.as_ptr(), tp, nwin);
+                sift_pg_base::guard::copy_opt(win_val.as_ptr(), vp, nwin * nk);
+                sift_pg_base::guard::copy_opt(win_nul.as_ptr(), np, nwin * nk);
+                sift_pg_base::guard::copy_opt(win_tid.as_ptr(), tp, nwin);
             }
             (vp, np, tp)
         } else {

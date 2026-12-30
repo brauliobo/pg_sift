@@ -223,7 +223,7 @@ fn src_hit(o: &mut StrOp, src: &StrSrc, k: u32) -> Result<bool, SiftError> {
             .views
             .add((k as usize) * core::mem::size_of::<SiftStrView>());
         let mut raw = [0u8; 16];
-        ptr::copy_nonoverlapping(at.cast::<u8>(), raw.as_mut_ptr(), 16);
+        sift_pg_base::guard::copy_opt(at.cast::<u8>(), raw.as_mut_ptr(), 16);
         let vlen = u32::from_ne_bytes([raw[0], raw[1], raw[2], raw[3]]);
         let voff = u64::from_ne_bytes([
             raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
@@ -329,7 +329,7 @@ fn fsst_live(
         let cap = {
             let live_s = raw_slice(live, words);
             if words > 0 {
-                ptr::copy_nonoverlapping(live, kept, words);
+                sift_pg_base::guard::copy_opt(live, kept, words);
             }
             let clen_s = raw_slice(f.clen, nn as usize);
             fsst_live_decode_cap(live_s, clen_s, f.raw_bytes as u64, SIFT_FSST_SLACK)

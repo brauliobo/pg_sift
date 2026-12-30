@@ -159,7 +159,7 @@ pub(super) unsafe fn fill_slot_elem_vec(
     };
     if nelems > 0 {
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 src.cast::<u8>().add(first * w),
                 sl.base.edata[c].cast::<u8>(),
                 nelems * w,
@@ -229,7 +229,7 @@ pub(super) unsafe fn own_strings(
                 *left = alloc_sz;
             }
             let bytes = sv.as_bytes();
-            ptr::copy_nonoverlapping(bytes.as_ptr(), *at, len);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), *at, len);
             *sv = make_str_view(*at, sv.len);
             *at = (*at).add(len);
             *left -= len;

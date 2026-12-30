@@ -149,11 +149,11 @@ unsafe fn sb_append_try(
                     fill_arena_full((*sc).err, &*(*sc).arena, cap);
                     sift_util_scope_longjmp(sc);
                 }
-                ptr::copy_nonoverlapping(s.data.cast::<u8>(), grown, cur_len + 1);
+                sift_pg_base::guard::copy_opt(s.data.cast::<u8>(), grown, cur_len + 1);
                 s.data = grown.cast::<c_char>();
                 s.maxlen = cap as i32;
             }
-            ptr::copy_nonoverlapping(src, s.data.cast::<u8>().add(cur_len), len);
+            sift_pg_base::guard::copy_opt(src, s.data.cast::<u8>().add(cur_len), len);
             s.len = (cur_len + len) as i32;
             *s.data.add(cur_len + len) = 0;
         }

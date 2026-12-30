@@ -21,12 +21,12 @@ unsafe fn head_read(mut p: *const u8, h: &mut RowHead) -> *const u8 {
         if h.tag == 0 {
             return p;
         }
-        ptr::copy_nonoverlapping(p, (&raw mut h.scale).cast::<u8>(), 2);
+        sift_pg_base::guard::copy_opt(p, (&raw mut h.scale).cast::<u8>(), 2);
         p = p.add(2);
         if (h.tag as i32) - 1 == (SVEC_DATUM as i32) {
-            ptr::copy_nonoverlapping(p, (&raw mut h.typid).cast::<u8>(), 4);
+            sift_pg_base::guard::copy_opt(p, (&raw mut h.typid).cast::<u8>(), 4);
             p = p.add(4);
-            ptr::copy_nonoverlapping(p, (&raw mut h.typlen).cast::<u8>(), 2);
+            sift_pg_base::guard::copy_opt(p, (&raw mut h.typlen).cast::<u8>(), 2);
             p = p.add(2);
             h.typbyval = *p != 0;
             p = p.add(1);
@@ -41,7 +41,7 @@ unsafe fn row_input(mut p: *const u8, inp: &mut RowInput) -> *const u8 {
         if (inp.head.flags & ROW_VALID) != 0 {
             let t = (inp.head.tag as i32) - 1;
             if t == (SVEC_STRVIEW as i32) || t == (SVEC_DATUM as i32) {
-                ptr::copy_nonoverlapping(p, (&raw mut inp.len).cast::<u8>(), 4);
+                sift_pg_base::guard::copy_opt(p, (&raw mut inp.len).cast::<u8>(), 4);
                 p = p.add(4);
             } else {
                 inp.len = vec_cell_size(t) as u32;
@@ -92,27 +92,31 @@ unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput) -> Result<(), sift_
                 sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(s).cast::<u8>(), 16).fill(0);
                 s.len = len;
                 if len <= 12 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         p,
                         core::ptr::from_mut(s).cast::<u8>().add(4),
                         len as usize,
                     );
                 } else {
-                    ptr::copy_nonoverlapping(p, s.prefix.as_mut_ptr(), 4);
+                    sift_pg_base::guard::copy_opt(p, s.prefix.as_mut_ptr(), 4);
                     s.u = sl.bytes.len as u64;
                     (sift_r3_sp_hbytes_put((&raw mut sl.bytes).cast(), p.cast(), len as usize))?;
                 }
             } else if t == (SVEC_DATUM as i32) {
                 let dst = sl.data.cast::<usize>().add(r as usize);
                 if sl.typbyval {
-                    ptr::copy_nonoverlapping(p, dst.cast::<u8>(), core::mem::size_of::<usize>());
+                    sift_pg_base::guard::copy_opt(
+                        p,
+                        dst.cast::<u8>(),
+                        core::mem::size_of::<usize>(),
+                    );
                 } else {
                     (sift_r3_rw_hbytes_align((&raw mut sl.bytes).cast()))?;
                     *dst = sl.bytes.len;
                     (sift_r3_sp_hbytes_put((&raw mut sl.bytes).cast(), p.cast(), len as usize))?;
                 }
             } else {
-                ptr::copy_nonoverlapping(p, sl.data.add((r as usize) * width), width);
+                sift_pg_base::guard::copy_opt(p, sl.data.add((r as usize) * width), width);
             }
         } else {
             sl.all_valid = false;
@@ -199,7 +203,7 @@ unsafe fn batch_add(
     unsafe {
         let mut p = row.add(ROW_FIXED);
         let mut set = 0u16;
-        ptr::copy_nonoverlapping(row.add(4), (&raw mut set).cast::<u8>(), 2);
+        sift_pg_base::guard::copy_opt(row.add(4), (&raw mut set).cast::<u8>(), 2);
         let mut same = (set as i32) == (*rs).set;
         for i in 0..(*rs).nslots {
             let inp = &mut *(*rs).input.add(i as usize);
@@ -291,7 +295,7 @@ unsafe fn row_sort_begin(
         let mut ord = 0u64;
         rewind_and_walk_recs(rs, f, |buf, len| {
             let mut hash = 0u64;
-            ptr::copy_nonoverlapping(buf.add(ROW_HASH), (&raw mut hash).cast::<u8>(), 8);
+            sift_pg_base::guard::copy_opt(buf.add(ROW_HASH), (&raw mut hash).cast::<u8>(), 8);
             let header = [hash.to_be(), ord.to_be()];
             ord += 1;
             let rec = &raw mut (*rs).rec;
@@ -325,10 +329,10 @@ unsafe fn row_sort_replay(
             return Ok(());
         }
         let mut hash = 0u64;
-        ptr::copy_nonoverlapping(row, (&raw mut hash).cast::<u8>(), 8);
+        sift_pg_base::guard::copy_opt(row, (&raw mut hash).cast::<u8>(), 8);
         loop {
             let mut len = 0u32;
-            ptr::copy_nonoverlapping(row.add(SORT_HEAD), (&raw mut len).cast::<u8>(), 4);
+            sift_pg_base::guard::copy_opt(row.add(SORT_HEAD), (&raw mut len).cast::<u8>(), 4);
             batch_add(g, rs, row.add(SORT_HEAD), len)?;
             sift_pg_base::pg::check_interrupts()?;
             sift_r3_rw_sort_get_bytea((*rs).sort.cast(), &mut row)?;
@@ -336,7 +340,7 @@ unsafe fn row_sort_replay(
                 break;
             }
             let mut nh = 0u64;
-            ptr::copy_nonoverlapping(row, (&raw mut nh).cast::<u8>(), 8);
+            sift_pg_base::guard::copy_opt(row, (&raw mut nh).cast::<u8>(), 8);
             if nh != hash {
                 break;
             }

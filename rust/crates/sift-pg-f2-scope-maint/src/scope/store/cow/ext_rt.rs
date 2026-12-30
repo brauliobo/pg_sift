@@ -275,25 +275,29 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
             im.as_mut_ptr().cast(),
         )?;
         let mut h = RootHdr::default();
-        ptr::copy_nonoverlapping(im.as_ptr(), (&raw mut h).cast::<u8>(), size_of::<RootHdr>());
+        sift_pg_base::guard::copy_opt(im.as_ptr(), (&raw mut h).cast::<u8>(), size_of::<RootHdr>());
         h.crc = sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, old.extents, h.nextents);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const h).cast::<u8>(),
             im.as_mut_ptr(),
             size_of::<RootHdr>(),
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             old.extents.cast::<u8>(),
             im.as_mut_ptr().add(size_of::<RootHdr>()),
             (h.nextents as usize) * size_of::<CScopeChunkExtent>(),
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             tr.cast::<u8>(),
             im.as_mut_ptr().add(old.root_prefix as usize),
             size_of::<CScopeChunkTreeHdr>(),
         );
         if tr_r.hot_hdr_len > 0 {
-            ptr::copy_nonoverlapping(hot, im.as_mut_ptr().add(pfx_len), tr_r.hot_hdr_len as usize);
+            sift_pg_base::guard::copy_opt(
+                hot,
+                im.as_mut_ptr().add(pfx_len),
+                tr_r.hot_hdr_len as usize,
+            );
         }
         let sec = CSecInput {
             tag: SEC_SCOPE_ROOT,
@@ -376,7 +380,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
         let mut status = sift_pg_manifest_read_scopes(rel, &mut refs, &mut nrefs);
         if status.is_ok() {
             let rto_sl = if nrto > 0 {
-                sift_pg_base::guard::opt_slice(rto, nrto as usize)
+                sift_pg_base::guard::opt_slice(rto, nrto.max(0) as usize)
             } else {
                 &[]
             };
@@ -476,12 +480,15 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 }
                 let mut rl = Vec::with_capacity((npblks.max(0) + mv.nfreed.max(0)) as usize);
                 if npblks > 0 {
-                    rl.extend_from_slice(sift_pg_base::guard::opt_slice(pblks, npblks as usize));
+                    rl.extend_from_slice(sift_pg_base::guard::opt_slice(
+                        pblks,
+                        npblks.max(0) as usize,
+                    ));
                 }
                 if mv.nfreed > 0 {
                     rl.extend_from_slice(sift_pg_base::guard::opt_slice(
                         mv.freed,
-                        mv.nfreed as usize,
+                        mv.nfreed.max(0) as usize,
                     ));
                 }
                 status = sift_pg_manifest_commit_scopes(
@@ -603,7 +610,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         }
         let mut all = Vec::with_capacity(nb.max(0) as usize);
         if nb > 0 {
-            all.extend_from_slice(sift_pg_base::guard::opt_slice(blks, nb as usize));
+            all.extend_from_slice(sift_pg_base::guard::opt_slice(blks, nb.max(0) as usize));
         }
         let parent_cx = sift_host_current_mcxt();
         let mut cx = ptr::null_mut();
@@ -631,7 +638,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
                     break;
                 }
                 if dnb > 0 {
-                    all.extend_from_slice(sift_pg_base::guard::opt_slice(dt, dnb as usize));
+                    all.extend_from_slice(sift_pg_base::guard::opt_slice(dt, dnb.max(0) as usize));
                 }
                 status = sift_host_pg_mcxt_reset(cx, err);
                 if status != SiftStatus::Ok {

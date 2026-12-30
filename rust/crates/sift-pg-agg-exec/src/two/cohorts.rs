@@ -687,7 +687,7 @@ unsafe fn run_one_cohort(
                 let _ = sift_rs_two_remap_cov_masks(
                     c.entries,
                     c.nentries,
-                    opt_slice(stream_pos.as_ptr(), (ncohort as c_int) as usize),
+                    opt_slice(stream_pos.as_ptr(), (ncohort as c_int).max(0) as usize),
                     ncohort as c_int,
                     nstream,
                     &mut c.all_arms_mask,

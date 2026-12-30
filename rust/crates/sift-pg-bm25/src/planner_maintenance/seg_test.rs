@@ -48,7 +48,7 @@ unsafe extern "C" fn test_emit_post_cb(
         }
         let mut tbuf = [0u8; 256];
         let tl = (len.max(0) as usize).min(255);
-        ptr::copy_nonoverlapping(term.cast::<u8>(), tbuf.as_mut_ptr(), tl);
+        sift_pg_base::guard::copy_opt(term.cast::<u8>(), tbuf.as_mut_ptr(), tl);
         tbuf[tl] = 0;
         let (ks, ts, ds) = (
             opt_slice(keys, n.max(0) as usize),

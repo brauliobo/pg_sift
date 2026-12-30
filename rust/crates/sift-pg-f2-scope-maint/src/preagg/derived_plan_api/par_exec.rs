@@ -116,7 +116,7 @@ unsafe fn share_records(
         let n = (*build).ledger.n as u32;
         let at = sh.nrecords.fetch_add(n, Ordering::SeqCst);
         if n > 0 && at <= sh.record_cap && n <= sh.record_cap - at {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*build).ledger.records,
                 records.add(at as usize),
                 n as usize,
@@ -190,7 +190,7 @@ unsafe extern "C" fn stage_range_cb(
             ));
             range.buffer_offset = reserve_range(&mut *(sh), range.len as usize);
             if range.buffer_offset != u64::MAX {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     data.cast::<u8>(),
                     range_buffer(&*(sh), stage.ranges).add(range.buffer_offset as usize),
                     range.len as usize,
@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_derived_par_zero_ranges(
         if (*sh).nranges > 0 {
             sift_pg_base::guard::opt_slice_mut(
                 range_headers(&*(sh), parts),
-                (*sh).nranges as usize,
+                (*sh).nranges.max(0) as usize,
             )
             .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
         }

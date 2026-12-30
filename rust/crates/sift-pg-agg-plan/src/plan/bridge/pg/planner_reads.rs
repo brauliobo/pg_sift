@@ -1,5 +1,4 @@
 use crate::plan::join::pg::u64_p;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::{externs, mcxt};
 use sift_pg_sys as sys;
@@ -179,7 +178,7 @@ pub(crate) fn target_entry_fields(p0: *const sift_abi::PgNode, p1: *const sift_a
                 u64_p(name)
             },
         ];
-        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
+        sift_pg_base::guard::copy_opt(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
     }
     1
 }
@@ -194,7 +193,7 @@ pub(crate) fn sort_group_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi
             u64::from(sys::pg_sgc_nulls_first(sgc)),
             u64::from(sys::pg_sgc_hashable(sgc)),
         ];
-        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
+        sift_pg_base::guard::copy_opt(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
     }
     1
 }
@@ -207,7 +206,7 @@ pub(crate) fn restrict_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::
             bms_to_u64(sys::pg_rinfo_required_relids(ri)),
             u64::from(sys::pg_rinfo_is_pushed_down(ri)),
         ];
-        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 3);
+        sift_pg_base::guard::copy_opt(out.as_ptr(), p1.cast_mut().cast::<u64>(), 3);
     }
     1
 }

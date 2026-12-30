@@ -210,7 +210,7 @@ pub unsafe fn sift_hbytes_put(b: *mut CSiftHugeBytes, p: *const c_void, n: usize
     unsafe {
         if n > 0 {
             let dst = sift_hbytes_room(b, n);
-            ptr::copy_nonoverlapping(p.cast::<u8>(), dst, n);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, n);
         }
         (*b).len += n;
     }
@@ -263,7 +263,7 @@ pub unsafe fn sift_bytes_put(b: *mut CSiftBytes, p: *const c_void, n: u32) {
     unsafe {
         if n > 0 {
             let dst = sift_bytes_room(b, n);
-            ptr::copy_nonoverlapping(p.cast::<u8>(), dst, n as usize);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, n as usize);
         }
         (*b).len += n;
     }

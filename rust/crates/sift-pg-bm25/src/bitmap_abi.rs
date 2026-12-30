@@ -248,7 +248,7 @@ pub(crate) unsafe fn ld_upto8(p: *const u8, end: *const u8) -> u64 {
         }
         let mut buf = [0u8; 8];
         if rem > 0 {
-            ptr::copy_nonoverlapping(p, buf.as_mut_ptr(), rem);
+            sift_pg_base::guard::copy_opt(p, buf.as_mut_ptr(), rem);
         }
         u64::from_le_bytes(buf)
     }

@@ -277,7 +277,11 @@ pub unsafe fn sift_shm_dhash_lookup_copy(
         let n = find_locked(area, &cv, &sh, key, hash);
         let found = !n.is_null();
         if found && !out_val.is_null() && cv.val_size > 0 {
-            ptr::copy_nonoverlapping(node_val(&cv, n), out_val.cast::<u8>(), cv.val_size as usize);
+            sift_pg_base::guard::copy_opt(
+                node_val(&cv, n),
+                out_val.cast::<u8>(),
+                cv.val_size as usize,
+            );
         }
         sift_shm_host_lwlock_rel(sh.lock.cast());
         found
@@ -355,7 +359,11 @@ unsafe fn mutate_impl(
             (*node).self_dp = dp;
             (*node).hash = hash;
             (*node).refcount.store(1, Ordering::Relaxed);
-            ptr::copy_nonoverlapping(key.cast::<u8>(), node_key(&cv, node), cv.key_size as usize);
+            sift_pg_base::guard::copy_opt(
+                key.cast::<u8>(),
+                node_key(&cv, node),
+                cv.key_size as usize,
+            );
             let buckets = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast::<u64>();
             let b = bucket_idx(hash, *sh.nbuckets);
             (*node).next_dp = *buckets.add(b);
@@ -441,7 +449,7 @@ pub(crate) unsafe fn sift_shm_dhash_take(
                 let n = cache.resolve(area, victim).cast::<DHashNode>();
                 if (*n).hash == hash && key_equal(node_key(&cv, n), key, ks) {
                     if !out_val.is_null() && cv.val_size > 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             node_val(&cv, n),
                             out_val.cast::<u8>(),
                             cv.val_size as usize,
@@ -510,7 +518,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
         (*n).self_dp = dp;
         (*n).hash = hash;
         (*n).refcount.store(2, Ordering::Relaxed);
-        ptr::copy_nonoverlapping(key.cast::<u8>(), node_key(&cv, n), cv.key_size as usize);
+        sift_pg_base::guard::copy_opt(key.cast::<u8>(), node_key(&cv, n), cv.key_size as usize);
         let val = node_val(&cv, n).cast();
         if let Some(inf) = init_fn {
             inf(val, init_arg);

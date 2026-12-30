@@ -60,7 +60,7 @@ fn read_slice_batch(
                 0
             };
             if have > 0 {
-                ptr::copy_nonoverlapping(rec.add(r.off as usize), buf, have as usize);
+                sift_pg_base::guard::copy_opt(rec.add(r.off as usize), buf, have as usize);
             }
             let mut total_read = 0u64;
             if have < r.len {
@@ -148,9 +148,9 @@ fn read_slice_batch(
                 *slices.add(r.chunk) = stage.add(dst_off[i] as usize).cast::<c_char>();
             } else {
                 let buf = alloc_in(cx.cast(), r.len as usize, false)?;
-                ptr::copy_nonoverlapping(rec.add(r.off as usize), buf, have[i] as usize);
+                sift_pg_base::guard::copy_opt(rec.add(r.off as usize), buf, have[i] as usize);
                 if have[i] < r.len {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         stage.add(dst_off[i] as usize),
                         buf.add(have[i] as usize),
                         (r.len - have[i]) as usize,
@@ -186,7 +186,7 @@ pub(crate) fn gbuf_ensure_chunks_impl(
         let chunks_arr = hdr.add(1).cast::<CChunkRef>();
         let (total_chunks, prefix_len, rec) = (*gb.nchunks(), *gb.prefix_len(), *gb.rec());
         let mut reqs: Vec<SliceReq> = Vec::with_capacity(nchunks as usize);
-        for &c in sift_pg_base::guard::opt_slice(chunks, nchunks as usize) {
+        for &c in sift_pg_base::guard::opt_slice(chunks, nchunks.max(0) as usize) {
             if c < 0 || (c as u32) >= total_chunks || !(*slices.add(c as usize)).is_null() {
                 continue;
             }

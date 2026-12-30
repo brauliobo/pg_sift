@@ -742,7 +742,11 @@ pub unsafe fn sift_rs_col_gorder_open(
             let gpin_n = nv.max(1);
             (*src).gpin_n = gpin_n;
             if nv > 0 {
-                ptr::copy_nonoverlapping(vals.as_ptr(), (*src).gpin_vals.as_mut_ptr(), nv as usize);
+                sift_pg_base::guard::copy_opt(
+                    vals.as_ptr(),
+                    (*src).gpin_vals.as_mut_ptr(),
+                    nv.max(0) as usize,
+                );
             }
             *grouped = gleaf;
             for i in 0..nseg as usize {

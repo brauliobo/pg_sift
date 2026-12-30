@@ -358,7 +358,7 @@ fn decoded_view(
             let tags = *gb.col_tag.add(pu);
             let nulls = if !tags.is_null() {
                 let cp = pg_alloc(gcx, n.max(1))?.cast::<bool>();
-                ptr::copy_nonoverlapping(*gb.col_isnull.add(pu), cp, n);
+                sift_pg_base::guard::copy_opt(*gb.col_isnull.add(pu), cp, n);
                 cp
             } else {
                 *gb.col_isnull.add(pu)
@@ -598,7 +598,7 @@ pub(crate) unsafe extern "C" fn store_deferred_load_leaves(
             let ncols = (*s.store).ncols.max(0) as usize;
             let mut want = vec![false; ncols.max(1)];
             let mut any = false;
-            let ls = crate::guard::opt_slice(leaves, nleaves as usize);
+            let ls = crate::guard::opt_slice(leaves, nleaves.max(0) as usize);
             for &leaf in ls {
                 if leaf >= 0
                     && (leaf as usize) < ncols

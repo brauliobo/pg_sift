@@ -588,7 +588,7 @@ unsafe extern "C" fn mf_copy_page_cb(
     arg: *mut c_void,
 ) {
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             arg.cast::<u8>().add((p as usize) * SIFT_RS_BLCKSZ),
             img.cast(),
             SIFT_RS_BLCKSZ,
@@ -743,7 +743,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
             Ok(p) => p.cast::<CSiftPlanSnapshot>(),
             Err(e) => return write_err_buf(err, &e),
         };
-        ptr::copy_nonoverlapping(src, dst, 1);
+        sift_pg_base::guard::copy_opt(src, dst, 1);
         (*dst).tails = tails;
         *out_copy = dst;
         SiftStatus::Ok

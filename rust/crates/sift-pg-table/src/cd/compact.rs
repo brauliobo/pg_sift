@@ -179,12 +179,12 @@ pub unsafe fn sift_col_delta_pass_begin(
 ) -> *mut SiftColDeltaPassRs {
     unsafe {
         let g = if !gens.is_null() && ngens > 0 {
-            sift_pg_base::guard::opt_slice(gens, ngens as usize).to_vec()
+            sift_pg_base::guard::opt_slice(gens, ngens.max(0) as usize).to_vec()
         } else {
             Vec::new()
         };
         let l = if !live.is_null() && nlive > 0 {
-            sift_pg_base::guard::opt_slice(live, nlive as usize).to_vec()
+            sift_pg_base::guard::opt_slice(live, nlive.max(0) as usize).to_vec()
         } else {
             Vec::new()
         };
@@ -503,7 +503,7 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
                 let rec = recs.add(*offs.add(k as usize) as usize);
                 let mut h = ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>());
                 let rlen = usize::from(h.rec_bytes);
-                ptr::copy_nonoverlapping(rec, buf.as_mut_ptr(), rlen);
+                sift_pg_base::guard::copy_opt(rec, buf.as_mut_ptr(), rlen);
                 if (f & FATE_FREEZE) != 0 {
                     h.xmin = FROZEN_TRANSACTION_ID;
                     h.cid = FIRST_COMMAND_ID;

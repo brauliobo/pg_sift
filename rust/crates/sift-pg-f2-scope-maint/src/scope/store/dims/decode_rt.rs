@@ -166,7 +166,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                             }
                             if slen > 0 {
-                                ptr::copy_nonoverlapping(s_p, cp, slen as usize);
+                                sift_pg_base::guard::copy_opt(s_p, cp, slen as usize);
                             }
                             *cp.add(slen as usize) = 0;
                             cp

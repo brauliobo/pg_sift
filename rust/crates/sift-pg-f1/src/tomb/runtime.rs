@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *con
         if n <= 0 || segs.is_null() {
             return ptr::null();
         }
-        let sl = opt_slice(segs, n as usize);
+        let sl = opt_slice(segs, n.max(0) as usize);
         for (i, s) in sl.iter().enumerate() {
             if sift_tomb_is_seg(s) {
                 return segs.add(i);

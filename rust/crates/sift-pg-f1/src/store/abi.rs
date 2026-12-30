@@ -62,7 +62,7 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
                 ptr::write_unaligned(fl.cast::<u32>(), nxt);
                 ptr::write_unaligned(fl.add(4).cast::<u32>(), cnt as u32);
                 if cnt > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         ext.add(first),
                         fl.add(8).cast::<CSiftFreeExtent>(),
                         cnt,
@@ -157,9 +157,9 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
     let nb = nbytes as usize;
     let mut image = [0u8; SIFT_PAGE_PAYLOAD];
     unsafe {
-        ptr::copy_nonoverlapping(page.add(SIFT_PAGE_DATA_OFFSET), image.as_mut_ptr(), nb);
+        sift_pg_base::guard::copy_opt(page.add(SIFT_PAGE_DATA_OFFSET), image.as_mut_ptr(), nb);
         if head_len > 0 && !head_slice.is_null() {
-            ptr::copy_nonoverlapping(head_slice, image.as_mut_ptr(), head_len);
+            sift_pg_base::guard::copy_opt(head_slice, image.as_mut_ptr(), head_len);
         }
     }
     let info = buf_page_info(buf);
@@ -193,7 +193,7 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
     }
     if st.is_ok() {
         page_init_img(wp, SIFT_PT_LIVE as u16, generation);
-        unsafe { ptr::copy_nonoverlapping(image.as_ptr(), wp.add(SIFT_PAGE_DATA_OFFSET), nb) };
+        unsafe { sift_pg_base::guard::copy_opt(image.as_ptr(), wp.add(SIFT_PAGE_DATA_OFFSET), nb) };
         page_set_used(wp, nbytes);
         st = xlog_finish(&mut xs, err);
     }
@@ -406,10 +406,10 @@ pub(crate) fn dir_read_segs_rs(
         s.version = ver;
         s.nsegs = nsegs;
         if nsegs > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 d.add(8).cast::<CSiftSegEntry>(),
                 s.segs_mut_ptr(),
-                nsegs as usize,
+                nsegs.max(0) as usize,
             );
         }
         UnlockReleaseBuffer(b);

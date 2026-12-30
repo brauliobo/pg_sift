@@ -182,14 +182,18 @@ pub fn build_scan_keys(
         let drt = pg::alloc((((nrt as usize + a4 as usize).max(1)) * rt_sz) as u64)?;
         unsafe {
             if nstd > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     sk.cast::<u8>(),
                     dst.cast::<u8>(),
-                    (nstd as usize) * sk_sz,
+                    (nstd.max(0) as usize) * sk_sz,
                 );
             }
             if nrt > 0 {
-                ptr::copy_nonoverlapping(rt.cast::<u8>(), drt.cast::<u8>(), (nrt as usize) * rt_sz);
+                sift_pg_base::guard::copy_opt(
+                    rt.cast::<u8>(),
+                    drt.cast::<u8>(),
+                    (nrt.max(0) as usize) * rt_sz,
+                );
             }
         }
         out[1..4].copy_from_slice(&[

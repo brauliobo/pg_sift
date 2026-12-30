@@ -147,7 +147,7 @@ pub unsafe fn group_slot_keys(
                 }
                 if sift_r3_sp_agg_class(key_typid(spec, k)) == (SAGG_C_TEXT as i32) {
                     let mut n = 0u32;
-                    ptr::copy_nonoverlapping(p, (&raw mut n).cast::<u8>(), 4);
+                    sift_pg_base::guard::copy_opt(p, (&raw mut n).cast::<u8>(), 4);
                     *str_in.add(k as usize) = SiftAggStrIn {
                         p: p.add(4).cast::<c_char>(),
                         len: n,
@@ -155,7 +155,7 @@ pub unsafe fn group_slot_keys(
                     p = p.add(4 + n as usize);
                 } else {
                     let mut v = 0i64;
-                    ptr::copy_nonoverlapping(p, (&raw mut v).cast::<u8>(), 8);
+                    sift_pg_base::guard::copy_opt(p, (&raw mut v).cast::<u8>(), 8);
                     *key.add(k as usize) = v;
                     p = p.add(8);
                 }
@@ -608,7 +608,7 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
                 let plain: *mut u8 = (*set).plain.cast();
                 sift_pg_base::guard::opt_slice_mut(
                     plain.cast::<u8>(),
-                    (naggs.max(1) as usize) * SIZEOF_AGG_ACC,
+                    (naggs.max(1).max(0) as usize) * SIZEOF_AGG_ACC,
                 )
                 .fill(0);
             } else {

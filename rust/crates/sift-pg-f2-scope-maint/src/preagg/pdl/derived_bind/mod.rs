@@ -40,7 +40,7 @@ pub(crate) fn derived_kind_rs(am: u32) -> c_int {
 pub(super) fn map_leaves(heap: *const sift_abi::HostRel, base: &mut CDerivedBase) -> bool {
     unsafe {
         let natts = rel_natts(heap);
-        sift_pg_base::guard::opt_slice_mut(base.leaf, (natts + 1) as usize).fill(-1);
+        sift_pg_base::guard::opt_slice_mut(base.leaf, (natts + 1).max(0) as usize).fill(-1);
         let store = base.store.cast();
         let snatts = sift_pdl_store_natts(store);
         let att_first = sift_pdl_store_first(store);

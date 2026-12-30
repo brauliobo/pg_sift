@@ -66,7 +66,7 @@ unsafe fn rp_store(part: *const sift_pg_col::host::types::CSiftPart, block: u32,
         }
         (*slot).part = part;
         (*slot).block = block;
-        ptr::copy_nonoverlapping(data, (*slot).data.as_mut_ptr(), SIFT_PAGE_PAYLOAD);
+        sift_pg_base::guard::copy_opt(data, (*slot).data.as_mut_ptr(), SIFT_PAGE_PAYLOAD);
     }
 }
 unsafe fn read_page_cached_into(
@@ -107,7 +107,7 @@ pub unsafe fn sift_r3_part_read_page_cached_try(
     unsafe {
         let mut scratch = [0u8; SIFT_PAGE_PAYLOAD];
         let data = read_page_cached_into(rel, part, blk, &mut scratch)?;
-        ptr::copy_nonoverlapping(data.add(in_page as usize), out.cast::<u8>(), n as usize);
+        sift_pg_base::guard::copy_opt(data.add(in_page as usize), out.cast::<u8>(), n as usize);
         Ok(())
     }
 }
@@ -126,7 +126,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
         if !hit.is_null() {
             let ip = off % pay;
             let n = len.min(pay - ip);
-            ptr::copy_nonoverlapping(hit.add(ip as usize), out.cast::<u8>(), n as usize);
+            sift_pg_base::guard::copy_opt(hit.add(ip as usize), out.cast::<u8>(), n as usize);
             out = out.add(n as usize);
             off += n;
             len -= n;
@@ -137,7 +137,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
                 let mut scratch = [0u8; SIFT_PAGE_PAYLOAD];
                 let blk1 = sift_part_page_block(part, off / pay);
                 let data = read_page_cached_into(rel, part, blk1, &mut scratch)?;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     data.add((off % pay) as usize),
                     out.cast::<u8>(),
                     len as usize,
@@ -166,7 +166,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
                 }
                 let ip = off % pay;
                 let n = len.min(pay - ip);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     page_buf.as_ptr().add(ip as usize),
                     out.cast::<u8>(),
                     n as usize,
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_part_read_single_req_try(
         let data = read_page_cached_into(rel, part, rq.blkno, &mut scratch)?;
         for s in rq.slice_first..rq.slice_first + rq.slice_count {
             let sl = &*slices.add(s as usize);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 data.add(usize::from(sl.page_off)),
                 dst_base.cast::<u8>().add(sl.dst_off as usize),
                 usize::from(sl.len),

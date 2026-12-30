@@ -108,8 +108,8 @@ unsafe fn fill_native_key(
                 let sp = (*head.s.add(r)).cast::<u8>();
                 let mut hi_b = [0u8; 8];
                 let mut lo_b = [0u8; 8];
-                ptr::copy_nonoverlapping(sp, hi_b.as_mut_ptr(), 8);
-                ptr::copy_nonoverlapping(sp.add(8), lo_b.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(sp, hi_b.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(sp.add(8), lo_b.as_mut_ptr(), 8);
                 *v.data.cast::<[u64; 2]>().add(i) =
                     [u64::from_be_bytes(hi_b), u64::from_be_bytes(lo_b)];
             }

@@ -150,7 +150,7 @@ fn build_part_dir_vec(
             put_pod(&mut out, s);
         }
         root.crc32c = sift_v3_part_dir_crc(out.as_ptr().cast::<c_char>(), out.len() as u64);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&root).cast::<u8>(),
             out.as_mut_ptr(),
             size_of::<ScopeRootV3C>(),

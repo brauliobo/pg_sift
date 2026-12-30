@@ -291,7 +291,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
             if sift_cpg_palloc(mcxt.cast(), sh.doc.ntext as usize, false, &mut dst, &mut eb)
                 == SiftStatus::Ok
             {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     sh.doc.text.cast::<u8>(),
                     dst.cast::<u8>(),
                     sh.doc.ntext as usize,

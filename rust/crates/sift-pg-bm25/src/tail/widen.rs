@@ -40,7 +40,7 @@ pub(crate) fn tail_wide_key_rs(n: &CSiftQNode, key: &mut [u8; SIFT_PREFIX_KEY_MA
     if len + tlen > SIFT_PREFIX_KEY_MAX {
         return 0;
     }
-    unsafe { ptr::copy_nonoverlapping(n.text.cast::<u8>(), key.as_mut_ptr().add(len), tlen) };
+    unsafe { sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), key.as_mut_ptr().add(len), tlen) };
     (len + tlen) as i32
 }
 pub(super) unsafe fn tail_wide_names_rs(
@@ -62,7 +62,7 @@ pub(super) unsafe fn tail_wide_names_rs(
         ))?;
         let kslice = sift_pg_base::guard::opt_slice_mut(raw_k.cast::<u8>(), tlen + 4);
         let len = wide_key_prefix(n, kslice);
-        ptr::copy_nonoverlapping(n.text.cast::<u8>(), raw_k.cast::<u8>().add(len), tlen);
+        sift_pg_base::guard::copy_opt(n.text.cast::<u8>(), raw_k.cast::<u8>().add(len), tlen);
         l.wide_keylen = (len + tlen) as i32;
         if n.kind == SQ_PREFIX as i32 {
             l.wide = raw_k.cast();
@@ -316,7 +316,7 @@ pub(super) unsafe fn seg_ub_sums(
     unsafe {
         for (s, slot) in sum.iter_mut().enumerate() {
             check_interrupts(err)?;
-            for lf in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize) {
+            for lf in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize) {
                 if lf.scoring {
                     *slot += f64::from(leaf_ub_max(p, lf, s, err)?);
                 }

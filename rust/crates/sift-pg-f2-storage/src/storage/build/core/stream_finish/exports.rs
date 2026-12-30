@@ -560,7 +560,10 @@ pub unsafe fn sift_r3_part_stream_finish(
             let mut compressed = ptr::null_mut();
             {
                 crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections(
-                    sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), nsec as usize),
+                    sift_pg_base::guard::opt_slice_mut(
+                        secs.as_mut_ptr().cast(),
+                        nsec.max(0) as usize,
+                    ),
                     nsec,
                     hdr_ver,
                     &mut pin.fmt21_flags,
@@ -704,10 +707,10 @@ pub unsafe fn sift_r3_part_stream_finish(
             } else {
                 0
             });
-        ptr::copy_nonoverlapping((*w.kmin()).as_ptr(), d_bytes.add(80), SIFT_BOUND_BYTES);
-        ptr::copy_nonoverlapping((*w.kmax()).as_ptr(), d_bytes.add(120), SIFT_BOUND_BYTES);
-        ptr::copy_nonoverlapping((*w.tmin()).as_ptr().cast::<u8>(), d_bytes.add(160), 16);
-        ptr::copy_nonoverlapping((*w.tmax()).as_ptr().cast::<u8>(), d_bytes.add(176), 16);
+        sift_pg_base::guard::copy_opt((*w.kmin()).as_ptr(), d_bytes.add(80), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt((*w.kmax()).as_ptr(), d_bytes.add(120), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt((*w.tmin()).as_ptr().cast::<u8>(), d_bytes.add(160), 16);
+        sift_pg_base::guard::copy_opt((*w.tmax()).as_ptr().cast::<u8>(), d_bytes.add(176), 16);
         let nbytes = d_bytes.add(72).cast::<u64>().read_unaligned();
         crate::f2::storage::build::core::build::exports::sift_r3_f2_build_note_tiny(
             (*w.bs()).cast(),

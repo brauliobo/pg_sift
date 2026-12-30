@@ -352,7 +352,7 @@ pub fn copy_members(cx: *mut PgNode, members: *const i64, n: u32) -> Result<*mut
     let bytes = n.max(1) as usize * 8;
     let dst = exec::context_alloc(cx, bytes as u64)?.cast::<i64>();
     if n > 0 && !members.is_null() {
-        unsafe { ptr::copy_nonoverlapping(members, dst, n as usize) };
+        unsafe { sift_pg_base::guard::copy_opt(members, dst, n as usize) };
     }
     Ok(dst)
 }
@@ -477,7 +477,7 @@ pub(crate) fn probe_covers_sorted(
     if live.is_null() {
         return Ok(false);
     }
-    let live_sl = unsafe { crate::guard::opt_slice(live, nlive as usize) };
+    let live_sl = unsafe { crate::guard::opt_slice(live, nlive.max(0) as usize) };
     let ci = cat::tail::catalog_state()?;
     let serializable = ((ci.3 >> 34) & 1) != 0;
     let is_mvcc = cat::tail::snapshot_is_mvcc(snap.cast())? != 0;
@@ -714,12 +714,12 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                             let sc_sl = exec::slot_cells(scan_slot)?;
                             let dst_vals = u2p::<u64>(sc_sl.2);
                             if st.outer_natts > 0 {
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     u2p::<u64>(sl.2),
                                     dst_vals,
                                     st.outer_natts,
                                 );
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     u2p::<bool>(sl.3),
                                     u2p::<bool>(sc_sl.3),
                                     st.outer_natts,

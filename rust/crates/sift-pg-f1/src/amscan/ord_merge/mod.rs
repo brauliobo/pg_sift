@@ -226,7 +226,7 @@ pub(super) unsafe fn copy_gorder_str(
     unsafe {
         let (len, s) = sift_rs_col_gorder_str((*g).src, (*c).src, (*g).leaf, k, err)?;
         if len > 0 {
-            ptr::copy_nonoverlapping(s as *const u8, dst, len as usize);
+            sift_pg_base::guard::copy_opt(s as *const u8, dst, len as usize);
         }
         Ok(len)
     }
@@ -480,7 +480,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
         if !b.is_null() && collid == 0 && (*b).nin > 1 {
             (*g).nin = (*b).nin;
             let inp = crate::common::alloc_in_typed::<i64>(cxt, (*b).nin as usize, &mut *err)?;
-            ptr::copy_nonoverlapping((*b).in_arr, inp, (*b).nin as usize);
+            sift_pg_base::guard::copy_opt((*b).in_arr, inp, (*b).nin as usize);
             (*g).in_arr = inp;
         }
         (*g).cur =

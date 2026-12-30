@@ -92,7 +92,7 @@ fn write_c_str(out_buf: *mut c_char, cap: usize, s: &str) {
     let b = s.as_bytes();
     let n = b.len().min(cap.saturating_sub(1));
     unsafe {
-        ptr::copy_nonoverlapping(b.as_ptr(), out_buf.cast(), n);
+        sift_pg_base::guard::copy_opt(b.as_ptr(), out_buf.cast(), n);
         *out_buf.add(n) = 0;
     }
 }
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn sift_rs_test_scan_work_fmt(buf: *mut c_char, cap: usize
     let bytes = s.as_bytes();
     let n = bytes.len().min(cap.saturating_sub(1));
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast(), n);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), buf.cast(), n);
         *buf.add(n) = 0;
     }
 }

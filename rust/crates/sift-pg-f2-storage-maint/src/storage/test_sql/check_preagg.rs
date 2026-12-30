@@ -614,7 +614,7 @@ pub(super) fn preagg_wire_op(
                         rel, pid, pd.level, &hdr, pd.min_xid, pd.max_xid, secdir, &sec_bufs,
                     )?;
                     {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (&raw const npd).cast::<u8>(),
                             (&raw mut rec.part).cast::<u8>(),
                             size_of::<CSiftPartDesc>(),

@@ -349,9 +349,9 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         let head_src = w.buf.data.cast::<u8>().add(start + 4 * size_of::<u32>());
         if b.keyed {
             sift_pg_base::zero::zero_slice(pm_dst, SIFT_PAGEMASK_WORDS);
-            ptr::copy_nonoverlapping(head_src, pm_dst.cast::<u8>(), 2 * size_of::<u32>());
+            sift_pg_base::guard::copy_opt(head_src, pm_dst.cast::<u8>(), 2 * size_of::<u32>());
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 head_src,
                 pm_dst.cast::<u8>(),
                 SIFT_PAGEMASK_WORDS * size_of::<u64>(),

@@ -518,7 +518,7 @@ pub unsafe fn sift_rs_r3_rank_dead_tid(
                 return SiftStatus::Ok;
             }
         }
-        for &seg in sift_pg_base::guard::opt_slice(p.seg, p.nsegs as usize) {
+        for &seg in sift_pg_base::guard::opt_slice(p.seg, p.nsegs.max(0) as usize) {
             let rank = match seg_live_rank_rs(&mut *seg, key, err) {
                 Ok(v) => v,
                 Err(st) => return st,

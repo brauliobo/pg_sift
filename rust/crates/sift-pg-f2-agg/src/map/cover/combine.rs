@@ -536,7 +536,7 @@ unsafe fn try_combine_range_month_day_rs(
             ok = pb_ok;
         }
         if rewrote {
-            ptr::copy_nonoverlapping(orig_preds, preds, npred as usize);
+            sift_pg_base::guard::copy_opt(orig_preds, preds, npred as usize);
         }
         if err_failed(err) || !ok {
             (*(*mr.u).pipe).dim[mr.range_dim as usize] = orig_rdim;

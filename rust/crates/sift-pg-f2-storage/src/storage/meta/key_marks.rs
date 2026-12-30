@@ -206,8 +206,8 @@ pub unsafe fn sift_key_marks_add_sub(
             &mut cut,
         );
         if br.sub_time_col > 0 {
-            ptr::copy_nonoverlapping(time_min.to_le_bytes().as_ptr(), dst.add(kb * 2), 8);
-            ptr::copy_nonoverlapping(time_max.to_le_bytes().as_ptr(), dst.add(kb * 2 + 8), 8);
+            sift_pg_base::guard::copy_opt(time_min.to_le_bytes().as_ptr(), dst.add(kb * 2), 8);
+            sift_pg_base::guard::copy_opt(time_max.to_le_bytes().as_ptr(), dst.add(kb * 2 + 8), 8);
         }
         br.exact &= !cut;
         br.nsub += 1;
@@ -340,9 +340,9 @@ pub unsafe extern "C" fn sift_key_marks_finish(
             if !dst.is_null() {
                 let mut hbuf = [0u8; SiftKeyMarksHdr::WIRE_SIZE];
                 let _ = hdr.encode(&mut hbuf);
-                ptr::copy_nonoverlapping(hbuf.as_ptr(), dst, SiftKeyMarksHdr::WIRE_SIZE);
+                sift_pg_base::guard::copy_opt(hbuf.as_ptr(), dst, SiftKeyMarksHdr::WIRE_SIZE);
                 if body > 0 && !br.bytes.is_null() {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         br.bytes,
                         dst.add(SiftKeyMarksHdr::WIRE_SIZE),
                         body as usize,
@@ -357,20 +357,24 @@ pub unsafe extern "C" fn sift_key_marks_finish(
                     let mut shbuf = [0u8; SiftKeySubMarksHdr::WIRE_SIZE];
                     let _ = sh.encode(&mut shbuf);
                     let mut at = SiftKeyMarksHdr::WIRE_SIZE + body as usize;
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         shbuf.as_ptr(),
                         dst.add(at),
                         SiftKeySubMarksHdr::WIRE_SIZE,
                     );
                     at += SiftKeySubMarksHdr::WIRE_SIZE;
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         br.sub_off.cast::<u8>(),
                         dst.add(at),
                         ((br.n as usize) + 1) * 4,
                     );
                     at += sub_off_len as usize;
                     if sub_body_len > 0 && !br.sub_bytes.is_null() {
-                        ptr::copy_nonoverlapping(br.sub_bytes, dst.add(at), sub_body_len as usize);
+                        sift_pg_base::guard::copy_opt(
+                            br.sub_bytes,
+                            dst.add(at),
+                            sub_body_len as usize,
+                        );
                     }
                 }
                 sift_pg_base::guard::write_opt(len, total);

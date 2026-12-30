@@ -78,7 +78,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
         };
         *rb.cmin.add(dst) = if cur.all_frozen { 0 } else { *cur.cmin.add(r) };
         *rb.subxid.add(dst) = 0;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             cur.keys.add(r).cast::<u8>(),
             rb.keys.add(dst).cast::<u8>(),
             SIFT_BOUND_BYTES,
@@ -125,7 +125,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
                         *rb.xplen.add(c) = scope_alloc(xpay_cap * 4, true)?.cast();
                     }
                     let dst_xp = scope_alloc(xlen as usize, false)?.cast::<c_char>();
-                    ptr::copy_nonoverlapping(*cv.xpay.add(src_idx), dst_xp, xlen as usize);
+                    sift_pg_base::guard::copy_opt(*cv.xpay.add(src_idx), dst_xp, xlen as usize);
                     *(*rb.xpay.add(c)).add(dst_idx) = dst_xp;
                     *(*rb.xplen.add(c)).add(dst_idx) = xlen;
                 } else if !(*rb.xpay.add(c)).is_null() {
@@ -320,7 +320,11 @@ pub unsafe fn sift_r3_part_stream_begin(
         *w.want_point() = (*spec).ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;
         *w.pt_mem_cap() = (*w.budget() / 4).clamp(128 << 10, 64 << 20);
         if !(*spec).kll.is_null() && est_rows >= SIFT_AUX_KLL_MIN_ROWS as u64 {
-            ptr::copy_nonoverlapping((*spec).kll.cast::<u8>(), w.kll_cols(), SIFT_KLL_COLS_SIZE);
+            sift_pg_base::guard::copy_opt(
+                (*spec).kll.cast::<u8>(),
+                w.kll_cols(),
+                SIFT_KLL_COLS_SIZE,
+            );
             let kn = *w.kll_cols().cast::<c_int>();
             let kk = w.kll_cols().add(516).cast::<u16>();
             let cap_k = if est_rows < SIFT_AUX_KLL_FULL_ROWS as u64 {

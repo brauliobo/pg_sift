@@ -419,7 +419,11 @@ fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
                     )?
                     .cast::<u8>();
                     if len > 0 {
-                        ptr::copy_nonoverlapping(txt.0 as usize as *const u8, cp, len as usize);
+                        sift_pg_base::guard::copy_opt(
+                            txt.0 as usize as *const u8,
+                            cp,
+                            len as usize,
+                        );
                     }
                     {
                         let c = &mut (&mut (*ptr).point_cols)[ci];

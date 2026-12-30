@@ -144,7 +144,7 @@ pub(crate) fn build_scopes_inner(
             free_opt(old_blks);
         }
         let upd_slice = if e.nupdate_scopes > 0 && !e.update_scopes.is_null() {
-            sift_pg_base::guard::opt_slice(e.update_scopes, e.nupdate_scopes as usize)
+            sift_pg_base::guard::opt_slice(e.update_scopes, e.nupdate_scopes.max(0) as usize)
         } else {
             &[]
         };
@@ -343,7 +343,7 @@ pub(crate) fn apply_edit_inner(
                     (ent.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
                 };
             let add_s = if e.nadd > 0 && !e.add_parts.is_null() {
-                sift_pg_base::guard::opt_slice(e.add_parts, e.nadd as usize)
+                sift_pg_base::guard::opt_slice(e.add_parts, e.nadd.max(0) as usize)
             } else {
                 &[]
             };
@@ -670,7 +670,7 @@ pub unsafe extern "C" fn sift_manifest_merge(
                     ch.account(&drop_e, &SiftPartitionEntry::default());
                     sift_mf_fold_entry(
                         &mut ch.ents[ki],
-                        opt_slice(parts.as_ptr(), (parts.len() as i32) as usize),
+                        opt_slice(parts.as_ptr(), (parts.len() as i32).max(0) as usize),
                         parts.len() as i32,
                     );
                     ch.ents[ki].manifest_gen = new_gen_inner(rel.cast(), 1)?;

@@ -485,7 +485,7 @@ pub unsafe fn sift_rs_colk_write(
             return Ok(());
         }
         let mut refs = Vec::with_capacity(total);
-        for &b in sift_pg_base::guard::opt_slice(in_batches, nin as usize) {
+        for &b in sift_pg_base::guard::opt_slice(in_batches, nin.max(0) as usize) {
             let nr = (*b).nrows;
             for r in 0..nr {
                 refs.push(RowRefC { b, r, chunk: 0 });

@@ -525,7 +525,7 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
         let ranges_ptr = remote_ranges(state.remote);
         let (ranges, raw_s) = (
             sift_pg_base::guard::opt_slice(ranges_ptr, nranges as usize),
-            sift_pg_base::guard::opt_slice(raw, nraw as usize),
+            sift_pg_base::guard::opt_slice(raw, nraw.max(0) as usize),
         );
         let mut desired: Vec<RawRange> = Vec::new();
         for item in raw_s {
@@ -618,7 +618,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
                 let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
                 let src_off = (at - b.stream_off) as usize;
                 let dst_off = (at - off) as usize;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     b.data.as_ptr().add(src_off),
                     dst.cast::<u8>().add(dst_off),
                     take as usize,

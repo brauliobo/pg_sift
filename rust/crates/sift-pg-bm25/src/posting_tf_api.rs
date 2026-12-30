@@ -413,7 +413,7 @@ unsafe fn post_tf_fast(
 ) -> bool {
     unsafe {
         if ((*c).info.flags & SIFT_TERM_INLINE) != 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*c).info.inline_tf.as_ptr().add((g.base + off) as usize),
                 tf,
                 cnt as usize,

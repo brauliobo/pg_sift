@@ -124,7 +124,7 @@ pub(super) fn preagg_spec(
                 );
                 if found < 0 && (cur_n as usize) < SIFT_PREAGG_COND_MAX_STREAMS {
                     let mut desc = [0u8; 344];
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const cp).cast::<u8>(),
                         desc.as_mut_ptr(),
                         size_of::<SiftPreaggCondPredC>(),

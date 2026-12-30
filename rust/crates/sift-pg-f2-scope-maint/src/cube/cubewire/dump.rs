@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             ar.leaf = palloc(bytes, false).cast::<SiftScopeLeafAggC>();
             if let Some(sl) = raw_take(&mut c, bytes) {
                 if bytes > 0 {
-                    ptr::copy_nonoverlapping(sl.as_ptr(), ar.leaf.cast::<u8>(), bytes);
+                    sift_pg_base::guard::copy_opt(sl.as_ptr(), ar.leaf.cast::<u8>(), bytes);
                 }
             } else {
                 ok = false;
@@ -364,7 +364,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             };
             if ng > 0 {
                 sift_dim_size(a, &mut *d_ptr, ng);
-                ptr::copy_nonoverlapping(gsl.as_ptr(), (*d_ptr).groups.cast::<u8>(), gbytes);
+                sift_pg_base::guard::copy_opt(gsl.as_ptr(), (*d_ptr).groups.cast::<u8>(), gbytes);
             }
         }
         for s in 0..u32::from(shape.ndsets) {

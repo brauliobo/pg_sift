@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(
     unsafe {
         pwt_pg_entry(|| {
             let totals = mcxt_alloc0(cx, size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
-            ptr::copy_nonoverlapping(spec, totals, 1);
+            sift_pg_base::guard::copy_opt(spec, totals, 1);
             (*totals).nkeys = 0;
             (*totals).rows = false;
             (*totals).topk = 0;

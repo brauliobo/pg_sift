@@ -214,7 +214,7 @@ pub unsafe fn sift_ks_rel_info(
         if name_cap > 0 {
             let nm = sift_cpg_rel_name(rel);
             let len = sift_pg_base::cstr::cstr_bytes(nm).len().min(name_cap - 1);
-            ptr::copy_nonoverlapping(nm.cast::<u8>(), name_buf, len);
+            sift_pg_base::guard::copy_opt(nm.cast::<u8>(), name_buf, len);
             *name_buf.add(len) = 0;
         }
     }

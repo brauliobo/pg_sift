@@ -201,7 +201,7 @@ pub(crate) unsafe fn connection_keys(
     let fk_s = unsafe { sift_pg_base::guard::cstr_or_empty(s.fk) };
     let flag_s = format!("{fk_s}#found");
     let mut found_col = -1;
-    for (i, d) in unsafe { opt_slice(rd.p1.cast::<SiftColDef>(), rd.i32s_3 as usize) }
+    for (i, d) in unsafe { opt_slice(rd.p1.cast::<SiftColDef>(), rd.i32s_3.max(0) as usize) }
         .iter()
         .enumerate()
     {

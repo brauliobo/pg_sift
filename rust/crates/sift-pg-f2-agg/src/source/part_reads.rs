@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
         let ngran = (*part_state).ngranules;
         let z =
             (host_alloc_in(pcx, (ngran as usize) * size_of::<CZone>(), 8, false)).cast::<CZone>();
-        ptr::copy_nonoverlapping(pz, z, ngran as usize);
+        sift_pg_base::guard::copy_opt(pz, z, ngran as usize);
         let bit = cd_att_bit((leaf + 1) as i16);
         for g in 0..ngran {
             let gm = sift_f2as_pg_cdi_changes(cd, g);

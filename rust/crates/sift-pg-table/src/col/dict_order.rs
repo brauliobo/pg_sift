@@ -68,7 +68,7 @@ pub unsafe fn cdict_sort(d: *mut SiftCDictC) {
         });
         let sorted = host_alloc(dr.mcxt, n * 4, 4, false).cast::<u32>();
         if !sorted.is_null() && n > 0 {
-            ptr::copy_nonoverlapping(codes.as_ptr(), sorted, n);
+            sift_pg_base::guard::copy_opt(codes.as_ptr(), sorted, n);
         }
         dr.sorted = sorted;
         if let Some(cb) = dr.built {

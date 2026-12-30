@@ -4,7 +4,6 @@ use crate::col::gorder::read::{
 };
 use crate::col::gorder::seek::{SIFT_CGORD_SEEK, SIFT_CGORD_SUB};
 use crate::col::gquant::sift_gq_decode;
-use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::align::align8_u64;
 use sift_codec::CcChunk;
@@ -29,7 +28,7 @@ pub unsafe fn sift_cgord_decode_keys(
         let take = w.min(m) as usize;
         let mut tmp = vec![0i64; m as usize];
         if chunk.decode_head(take as u32, &mut tmp).is_ok() {
-            ptr::copy_nonoverlapping(tmp.as_ptr(), key, take);
+            sift_pg_base::guard::copy_opt(tmp.as_ptr(), key, take);
         }
     }
 }

@@ -40,7 +40,7 @@ fn push_dirty_range(split: &mut SiftPreaggSplitOut, item: SiftPreaggDirtyRange) 
             let dst = {
                 let p = host_alloc_array::<SiftPreaggDirtyRange>(next as usize, false);
                 if !split.dirty.is_null() && split.ndirty > 0 {
-                    ptr::copy_nonoverlapping(split.dirty, p, split.ndirty as usize);
+                    sift_pg_base::guard::copy_opt(split.dirty, p, split.ndirty.max(0) as usize);
                     host_free_ptr(split.dirty);
                 }
                 p

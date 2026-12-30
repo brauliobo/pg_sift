@@ -221,7 +221,7 @@ pub(crate) fn seg_extents(
         };
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let v = if n > 0 && !ext_p.is_null() {
-            crate::guard::opt_slice(ext_p, n as usize).to_vec()
+            crate::guard::opt_slice(ext_p, n.max(0) as usize).to_vec()
         } else {
             Vec::new()
         };

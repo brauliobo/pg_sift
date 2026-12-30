@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             })?;
             let mut p = c_try(|| shm_toc_lookup(toc, 7, false))?.cast::<c_char>();
             let mut n = 0i32;
-            ptr::copy_nonoverlapping(p.cast::<u8>(), (&raw mut n).cast(), 4);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), (&raw mut n).cast(), 4);
             p = p.add(4);
             invariant_check(
                 n == src.nrt,
@@ -449,7 +449,7 @@ pub unsafe fn sift_agg_par_run(
                         let ch = c_try(|| shm_toc_allocate(toc.cast(), rs))?;
                         let us = c_try(|| shm_toc_allocate(toc.cast(), ub))?;
                         (*si).member_col = mcol;
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             ss.cast::<u8>(),
                             si.cast::<u8>().add(offset_of!(ScopeInHdr, spec)),
                             sl,
@@ -457,7 +457,7 @@ pub unsafe fn sift_agg_par_run(
                         c_try(|| shm_toc_insert(toc.cast(), 2, si.cast()))?;
                         let mut o = rt;
                         let nrt = (*(*pn).sources).nrt;
-                        ptr::copy_nonoverlapping((&raw const nrt).cast::<u8>(), o.cast(), 4);
+                        sift_pg_base::guard::copy_opt((&raw const nrt).cast::<u8>(), o.cast(), 4);
                         o = o.add(4);
                         for i in 0..nrt {
                             let r = pg_op(10, &[p_u64((*(*pn).sources).rtkeys), i as u64, 0])?;
@@ -475,7 +475,7 @@ pub unsafe fn sift_agg_par_run(
                         if !members.is_null() {
                             let msz = fast_size(opaque(members)) as usize;
                             let mp = c_try(|| shm_toc_allocate(toc.cast(), msz))?;
-                            ptr::copy_nonoverlapping(members.cast::<u8>(), mp.cast(), msz);
+                            sift_pg_base::guard::copy_opt(members.cast::<u8>(), mp.cast(), msz);
                             c_try(|| shm_toc_insert(toc.cast(), 3, mp))?;
                         }
                         if !wt.is_null() {
@@ -490,7 +490,7 @@ pub unsafe fn sift_agg_par_run(
                             let sh_entries = sh
                                 .byte_add(offset_of!(ScopeWtsHdr, entries))
                                 .cast::<CSiftScopeMemberWeight>();
-                            ptr::copy_nonoverlapping((*wt).entries, sh_entries, n);
+                            sift_pg_base::guard::copy_opt((*wt).entries, sh_entries, n);
                             let by = sh_entries.add(n).cast::<u8>();
                             let mut off = 0usize;
                             if !(*wt).byval {
@@ -499,7 +499,7 @@ pub unsafe fn sift_agg_par_run(
                                     if e.count != 0 {
                                         let tl = i32::from((*wt).typlen);
                                         let sz = c_try(|| datumGetSize(e.member, false, tl))?;
-                                        ptr::copy_nonoverlapping(
+                                        sift_pg_base::guard::copy_opt(
                                             e.member as usize as *const u8,
                                             by.add(off),
                                             sz,

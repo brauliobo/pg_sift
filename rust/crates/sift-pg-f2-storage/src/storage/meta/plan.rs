@@ -171,7 +171,7 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
             let inline_len = usize::from(ptr::read_unaligned(m.add(238).cast::<u16>()));
             let slot = cache.slot_mut(loc);
             slot.has_meta = true;
-            ptr::copy_nonoverlapping(m, slot.meta.as_mut_ptr(), META_SIZE);
+            sift_pg_base::guard::copy_opt(m, slot.meta.as_mut_ptr(), META_SIZE);
             slot.has_peek = true;
             slot.peek = CMetaPeek {
                 status: SIFT_FMT_KNOWN,
@@ -191,7 +191,7 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
                 let avail = struct_size - base_end;
                 if avail <= SIFT_PAGE_PAYLOAD {
                     slot.tail.resize(avail, 0);
-                    ptr::copy_nonoverlapping(m.add(base_end), slot.tail.as_mut_ptr(), avail);
+                    sift_pg_base::guard::copy_opt(m.add(base_end), slot.tail.as_mut_ptr(), avail);
                     slot.tail_len = avail;
                     slot.has_tail = true;
                 }
@@ -209,7 +209,11 @@ pub unsafe fn sift_col_meta_plan_put_page(locator: *const CRelFileLocator, page:
                     if ni > 0 && !ents_ptr.is_null() {
                         let bytes = ni * PART_ENTRY_SIZE;
                         slot.inline_ents.resize(bytes, 0);
-                        ptr::copy_nonoverlapping(ents_ptr, slot.inline_ents.as_mut_ptr(), bytes);
+                        sift_pg_base::guard::copy_opt(
+                            ents_ptr,
+                            slot.inline_ents.as_mut_ptr(),
+                            bytes,
+                        );
                     }
                     slot.n_inline = ni;
                     slot.has_inline = true;
@@ -253,7 +257,7 @@ pub unsafe fn sift_col_meta_plan_get_meta(locator: *const CRelFileLocator, out: 
             if !slot.has_meta {
                 return false;
             }
-            ptr::copy_nonoverlapping(slot.meta.as_ptr(), out, META_SIZE);
+            sift_pg_base::guard::copy_opt(slot.meta.as_ptr(), out, META_SIZE);
             true
         })
     }
@@ -277,13 +281,13 @@ pub unsafe fn sift_col_meta_plan_get_inline(
                 if slot.n_inline > 0 {
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
                     let buf = pg_alloc(ptr::null_mut(), bytes, false);
-                    ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
+                    sift_pg_base::guard::copy_opt(slot.inline_ents.as_ptr(), buf, bytes);
                     *inline_entries = buf.cast();
                 } else {
                     *inline_entries = ptr::null_mut();
                 }
             }
-            ptr::copy_nonoverlapping(slot.meta.as_ptr(), meta_out, META_SIZE);
+            sift_pg_base::guard::copy_opt(slot.meta.as_ptr(), meta_out, META_SIZE);
             true
         })
     }
@@ -452,7 +456,7 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                     return false;
                 }
                 if !tail_buf.is_null() && slot.tail_len > 0 {
-                    ptr::copy_nonoverlapping(slot.tail.as_ptr(), tail_buf, slot.tail_len);
+                    sift_pg_base::guard::copy_opt(slot.tail.as_ptr(), tail_buf, slot.tail_len);
                     sift_pg_base::guard::write_opt(tail_len_out, slot.tail_len);
                 } else {
                     sift_pg_base::guard::write_opt(tail_len_out, 0);
@@ -461,10 +465,10 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                 if !inline_entries.is_null() && slot.n_inline > 0 {
                     let bytes = slot.n_inline * PART_ENTRY_SIZE;
                     let buf = pg_alloc(ptr::null_mut(), bytes, false);
-                    ptr::copy_nonoverlapping(slot.inline_ents.as_ptr(), buf, bytes);
+                    sift_pg_base::guard::copy_opt(slot.inline_ents.as_ptr(), buf, bytes);
                     *inline_entries = buf.cast();
                 }
-                ptr::copy_nonoverlapping(slot.meta.as_ptr(), meta_out, META_SIZE);
+                sift_pg_base::guard::copy_opt(slot.meta.as_ptr(), meta_out, META_SIZE);
                 true
             });
             if hit {
@@ -506,7 +510,7 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
                 ));
                 ptr::write_unaligned(wire.add(crc_off).cast::<u32>(), crc);
             }
-            ptr::copy_nonoverlapping(wire, m.add(base_end), syn_bytes);
+            sift_pg_base::guard::copy_opt(wire, m.add(base_end), syn_bytes);
             if prev_size > base_end + syn_bytes {
                 sift_pg_base::guard::opt_slice_mut(
                     m.add(base_end + syn_bytes),
@@ -548,7 +552,7 @@ pub unsafe fn sift_col_meta_tail_check_hdr(
         if (compat & flag) == 0 {
             return false;
         }
-        ptr::copy_nonoverlapping(tail, hdr_out, hdr_len);
+        sift_pg_base::guard::copy_opt(tail, hdr_out, hdr_len);
         true
     }
 }

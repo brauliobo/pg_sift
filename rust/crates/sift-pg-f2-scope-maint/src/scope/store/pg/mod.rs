@@ -208,7 +208,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
 #[inline]
 pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut u8) {
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             core::ptr::from_ref(val).cast::<u8>(),
             dst.cast::<u8>(),
             core::mem::size_of::<T>(),

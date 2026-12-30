@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_mx_held_mode(s: *const CSiftMxMembers, is_cur: IsCurXidFn)
             if m.n <= 0 {
                 return -1;
             }
-            members_to_vec(opt_slice(m.members, m.n as usize))
+            members_to_vec(opt_slice(m.members, m.n.max(0) as usize))
         };
         mxid::mx_held_mode(&members, |x| is_cur(x))
     }
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_hold_add(
             return false;
         };
         let seen_members = if out.seen.n > 0 {
-            members_to_vec(opt_slice(out.seen.members, out.seen.n as usize))
+            members_to_vec(opt_slice(out.seen.members, out.seen.n.max(0) as usize))
         } else {
             Vec::new()
         };

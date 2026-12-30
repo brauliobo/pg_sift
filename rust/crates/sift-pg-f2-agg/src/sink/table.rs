@@ -211,7 +211,7 @@ unsafe fn table_granule(
         let p_poison =
             host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
         if !p_live.is_null() && !live.is_null() && bn > 0 {
-            ptr::copy_nonoverlapping(live, p_live, (bn as usize).div_ceil(64));
+            sift_pg_base::guard::copy_opt(live, p_live, (bn as usize).div_ceil(64));
         }
         {
             *pull_field_mut::<u32>(p, OFF_N) = bn;
@@ -459,7 +459,7 @@ pub(crate) unsafe fn pull_table_begin_impl(p: *mut c_void, err: *mut SiftErrBuf)
         )
         .cast::<c_int>();
         if nleaves > 0 {
-            ptr::copy_nonoverlapping(leaves.as_ptr(), lbuf, nleaves);
+            sift_pg_base::guard::copy_opt(leaves.as_ptr(), lbuf, nleaves);
         }
         let ncols = (*store).ncols.max(1) as usize;
         let nan = host_alloc_in(ptr::null_mut(), ncols, 1, true).cast::<bool>();

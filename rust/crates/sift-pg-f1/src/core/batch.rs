@@ -408,7 +408,7 @@ pub(crate) fn vals_put_var_inner(
             v.vb = regrow_in(mcxt, v.vb.cast(), v.vcap).cast::<c_char>();
         }
         if len > 0 && !s.is_null() {
-            ptr::copy_nonoverlapping(s, v.vb.cast::<u8>().add(start as usize), len as usize);
+            sift_pg_base::guard::copy_opt(s, v.vb.cast::<u8>().add(start as usize), len as usize);
         }
         *v.voff.add(v.n as usize) = start + len;
         Ok(())

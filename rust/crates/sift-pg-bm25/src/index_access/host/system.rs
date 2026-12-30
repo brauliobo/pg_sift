@@ -450,10 +450,10 @@ pub(crate) unsafe fn bm25a_am_scan_copy_keys(
         let n = sift_pg_base::sys::pg_iscan_nkeys(scan.cast());
         if !keys.is_null() && n > 0 {
             let dst = sift_pg_base::sys::pg_iscan_key_data(scan.cast()).cast::<u8>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 keys.cast::<u8>(),
                 dst,
-                (n as usize) * sift_pg_base::sys::pg_layout().size_scankeydata,
+                (n.max(0) as usize) * sift_pg_base::sys::pg_layout().size_scankeydata,
             );
         }
     }

@@ -497,7 +497,7 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead 
                     let bytes = n * size_of::<CSiftPartitionEntry>();
                     let copy = pg_alloc_cur(bytes.max(1), false)?.cast::<CSiftPartitionEntry>();
                     if n > 0 {
-                        ptr::copy_nonoverlapping((*s).partitions, copy, n);
+                        sift_pg_base::guard::copy_opt((*s).partitions, copy, n);
                     }
                     *out = CSiftManifestRead {
                         entries: copy,

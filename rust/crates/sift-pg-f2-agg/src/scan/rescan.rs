@@ -268,7 +268,7 @@ unsafe fn col_keep(cx: *mut HostMemCtx, c: &mut RcCol, iv: &[i64], nl: &[bool]) 
             if p.is_null() {
                 return false;
             }
-            ptr::copy_nonoverlapping(nl.as_ptr(), p, n);
+            sift_pg_base::guard::copy_opt(nl.as_ptr(), p, n);
             c.nulls = p;
         } else {
             c.nulls = ptr::null();

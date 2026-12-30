@@ -258,7 +258,7 @@ pub unsafe fn sift_col_delta_payload_bytes(cols: *const CSiftColDeltaCol, ncols:
     if ncols <= 0 || cols.is_null() {
         return 0;
     }
-    let s = unsafe { sift_pg_base::guard::opt_slice(cols, ncols as usize) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize) };
     payload_bytes_slice(s)
 }
 pub unsafe extern "C" fn sift_col_delta_encode(
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn sift_col_delta_encode(
         let col_slice = if ncols <= 0 || cols.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(cols, ncols as usize)
+            sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize)
         };
         let rec_bytes = rec_fits(cap, flags, col_slice);
         if rec_bytes == 0 {
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_col_delta_encode(
             xmin,
             cid,
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const h).cast::<u8>(),
             buf.as_mut_ptr(),
             size_of::<SiftColDeltaEntryHdr>(),
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_col_delta_encode(
                 flags: cflags,
                 pad: tag,
             };
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const ch).cast::<u8>(),
                 buf.as_mut_ptr().add(pos),
                 size_of::<CSiftColDeltaColHdr>(),
@@ -343,7 +343,7 @@ pub unsafe extern "C" fn sift_col_delta_encode(
                     let slen = c.cell.slen as usize;
                     put_varint(slen as u64, buf, &mut pos);
                     if slen > 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             c.cell.s.cast::<u8>(),
                             buf.as_mut_ptr().add(pos),
                             slen,
@@ -371,7 +371,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_col(
             flags: 0,
             pad: 0,
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             p,
             (&raw mut ch).cast::<u8>(),
             size_of::<CSiftColDeltaColHdr>(),
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_col_delta_decode_col(
                 return ptr::null();
             }
             let mut bits = [0u8; 8];
-            ptr::copy_nonoverlapping(p, bits.as_mut_ptr(), 8);
+            sift_pg_base::guard::copy_opt(p, bits.as_mut_ptr(), 8);
             p = p.add(8);
             patch.val_bits = u64::from_ne_bytes(bits);
             *out = patch;
@@ -492,7 +492,7 @@ pub(super) unsafe fn record_check(
             return c"a record is shorter than its header".as_ptr();
         }
         let mut h = SiftColDeltaEntryHdr::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
@@ -657,7 +657,7 @@ pub(super) fn batch_slice(
         while off < b.nbytes {
             let mut h = SiftColDeltaEntryHdr::default();
             let rec = b.bytes.add(off as usize);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 rec,
                 (&raw mut h).cast::<u8>(),
                 size_of::<SiftColDeltaEntryHdr>(),

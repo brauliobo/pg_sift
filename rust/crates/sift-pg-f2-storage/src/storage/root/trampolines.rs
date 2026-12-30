@@ -146,7 +146,7 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
                 part,
                 def,
                 pred,
-                opt_slice(ex, nex as usize),
+                opt_slice(ex, nex.max(0) as usize),
                 nex,
                 col,
                 out,

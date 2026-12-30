@@ -1,6 +1,5 @@
 use crate::host_helpers::si_append;
 use core::ffi::c_int;
-use core::ptr;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::SIFT_SIMD_AVX2;
 use sift_codec::kernels::bits_of;
@@ -151,7 +150,7 @@ unsafe fn gq_bits(b: *const u8, pos: u32, w: u32) -> u32 {
     }
     let mut x = 0u64;
     unsafe {
-        ptr::copy_nonoverlapping(b.add((pos >> 3) as usize), (&raw mut x).cast::<u8>(), 8);
+        sift_pg_base::guard::copy_opt(b.add((pos >> 3) as usize), (&raw mut x).cast::<u8>(), 8);
     }
     let mask = if w == 32 {
         u64::from(u32::MAX)

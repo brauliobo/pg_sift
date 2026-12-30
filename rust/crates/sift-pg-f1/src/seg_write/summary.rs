@@ -556,7 +556,7 @@ pub(crate) fn segw_write_zones(
                     z.flags & !SIFT_COLZ_JNULL
                 };
                 if def.store == SIFT_COLS_STR {
-                    ptr::copy_nonoverlapping(z.set.as_ptr(), set_ptr.add(u * 4), 4);
+                    sift_pg_base::guard::copy_opt(z.set.as_ptr(), set_ptr.add(u * 4), 4);
                 }
             }
             if !w.lst.is_null() {

@@ -41,7 +41,7 @@ fn load_word(bits: *const u8, nbytes: u32, at: u32) -> u64 {
     if at < nbytes {
         let take = (nbytes - at).min(8) as usize;
         unsafe {
-            ptr::copy_nonoverlapping(bits.add(at as usize), (&raw mut w).cast::<u8>(), take);
+            sift_pg_base::guard::copy_opt(bits.add(at as usize), (&raw mut w).cast::<u8>(), take);
         }
     }
     w
@@ -147,7 +147,7 @@ fn is_str_enc(enc: u16) -> bool {
 #[inline]
 fn load_be64(p: *const c_char) -> u64 {
     let mut b = [0u8; 8];
-    unsafe { ptr::copy_nonoverlapping(p.cast::<u8>(), b.as_mut_ptr(), 8) };
+    unsafe { sift_pg_base::guard::copy_opt(p.cast::<u8>(), b.as_mut_ptr(), 8) };
     u64::from_be_bytes(b)
 }
 fn vec_cursor_open_impl(
@@ -357,7 +357,7 @@ fn cursor_fill_ints(
         want_enc(&cur.chunk, is_int_enc(cur.chunk.enc))?;
         if cur.chunk.enc == SIFT_CENC_NUM64 {
             let mut sb = [0u8; 8];
-            ptr::copy_nonoverlapping(cur.chunk.body.cast::<u8>(), sb.as_mut_ptr(), 8);
+            sift_pg_base::guard::copy_opt(cur.chunk.body.cast::<u8>(), sb.as_mut_ptr(), 8);
             dst.scale = i64::from_ne_bytes(sb) as i16;
         }
         let vals = cursor_num(cur)?.cast::<i64>();
@@ -365,7 +365,7 @@ fn cursor_fill_ints(
         if dst.all_valid {
             if dst.vtype == (SVEC_I64 as i32) || dst.vtype == (SVEC_NUM64 as i32) {
                 if nrows > 0 {
-                    ptr::copy_nonoverlapping(vals, dst.data.cast::<i64>(), nrows);
+                    sift_pg_base::guard::copy_opt(vals, dst.data.cast::<i64>(), nrows);
                 }
             } else if dst.vtype == (SVEC_I32 as i32) {
                 let o = dst.data.cast::<i32>();
@@ -474,7 +474,7 @@ fn cursor_fill_strs(
                     *o = load_be64(sp);
                     *o.add(1) = load_be64(sp.add(8));
                 } else {
-                    ptr::copy_nonoverlapping(sp.cast::<u8>(), o.cast::<u8>(), 16);
+                    sift_pg_base::guard::copy_opt(sp.cast::<u8>(), o.cast::<u8>(), 16);
                 }
             }
         }
@@ -527,7 +527,7 @@ fn cursor_decode_inner(
         dst.dict = ptr::null();
         dst.all_valid = (k1 - k0) == i32::from(nrows);
         let valid = if !dst.all_valid {
-            ptr::copy_nonoverlapping(local.as_ptr(), dst.valid, SIFT_VEC_WORDS);
+            sift_pg_base::guard::copy_opt(local.as_ptr(), dst.valid, SIFT_VEC_WORDS);
             local.as_ptr()
         } else {
             ptr::null()
@@ -546,7 +546,7 @@ fn cursor_decode_inner(
             unsafe {
                 if all_valid {
                     if nrows > 0 {
-                        ptr::copy_nonoverlapping(vals, out, nrows);
+                        sift_pg_base::guard::copy_opt(vals, out, nrows);
                     }
                 } else {
                     let mut k = 0usize;

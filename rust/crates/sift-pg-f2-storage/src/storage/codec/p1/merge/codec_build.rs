@@ -381,7 +381,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
                 let mut sdicts_owned: Vec<Option<(Box<CR3DictEnc>, Vec<u32>)>> =
                     (0..nc).map(|_| None).collect();
                 let mut sdicts_ptrs: Vec<*const CR3DictEnc> = vec![ptr::null(); nc];
-                for (c, &dptr) in sift_pg_base::guard::opt_slice(sc.dicts, f.ncols as usize)
+                for (c, &dptr) in sift_pg_base::guard::opt_slice(sc.dicts, f.ncols.max(0) as usize)
                     .iter()
                     .enumerate()
                 {

@@ -236,7 +236,7 @@ fn bucket_put(f: &mut CSiftFusedDistinct, mut entry: FusedSlot, h: u64) -> bool 
                     let b = &mut opt_slice_mut(f.bk, FUSED_BUCKETS)[bi];
                     if !b.p.is_null() {
                         if b.n > 0 {
-                            ptr::copy_nonoverlapping(b.p, new_p, b.n as usize);
+                            sift_pg_base::guard::copy_opt(b.p, new_p, b.n as usize);
                         }
                         sift_host_free(b.p);
                     }

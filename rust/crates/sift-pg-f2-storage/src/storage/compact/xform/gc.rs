@@ -120,7 +120,7 @@ fn part_blocks_vec(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError> {
         if n <= 0 || ptr_ext.is_null() {
             return Ok(Vec::new());
         }
-        let v = (opt_slice(ptr_ext, n as usize)).to_vec();
+        let v = (opt_slice(ptr_ext, n.max(0) as usize)).to_vec();
         pg_free(ptr_ext);
         Ok(v)
     }
@@ -423,7 +423,8 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         }
         if !moved {
             if nto > 0 {
-                let st = sift_f2d_fsm_release_try(rel, opt_slice(to, nto as usize), nto, &mut eb);
+                let st =
+                    sift_f2d_fsm_release_try(rel, opt_slice(to, nto.max(0) as usize), nto, &mut eb);
                 sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             return Ok(());
@@ -444,10 +445,10 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                     return Err(oom_err());
                 }
                 if n0 > 0 && !mv.freed.is_null() {
-                    ptr::copy_nonoverlapping(mv.freed, p, n0);
+                    sift_pg_base::guard::copy_opt(mv.freed, p, n0);
                 }
                 if n1 > 0 {
-                    ptr::copy_nonoverlapping(old_root_ext.as_ptr(), p.add(n0), n1);
+                    sift_pg_base::guard::copy_opt(old_root_ext.as_ptr(), p.add(n0), n1);
                 }
                 p
             }
@@ -473,7 +474,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             if mv.nmade > 0 && !mv.made.is_null() {
                 let _ = sift_f2d_fsm_release_try(
                     rel,
-                    opt_slice(mv.made, mv.nmade as usize),
+                    opt_slice(mv.made, mv.nmade.max(0) as usize),
                     mv.nmade,
                     &mut eb,
                 );
@@ -483,7 +484,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                     rel,
                     opt_slice(
                         new_root_ext.as_ptr(),
-                        (new_root_ext.len() as c_int) as usize,
+                        (new_root_ext.len() as c_int).max(0) as usize,
                     ),
                     new_root_ext.len() as c_int,
                     &mut eb,

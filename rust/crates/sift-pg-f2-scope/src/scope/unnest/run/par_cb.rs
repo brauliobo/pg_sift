@@ -41,7 +41,7 @@ pub(crate) unsafe fn par_next_batch(
                 (*u.stats).batches += 1;
             }
             u.bs.mask.fill(0);
-            ptr::copy_nonoverlapping(b.live, u.bs.mask.as_mut_ptr(), words);
+            sift_pg_base::guard::copy_opt(b.live, u.bs.mask.as_mut_ptr(), words);
             if (b.n & 63) != 0 {
                 u.bs.mask[words - 1] &= (1u64 << (b.n & 63)) - 1;
             }

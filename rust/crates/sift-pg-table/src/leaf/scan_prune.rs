@@ -544,7 +544,7 @@ pub unsafe fn sp_freeze_parts(
         if bytes > 0 {
             end -= bytes;
             unsafe {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     tv.cd_entries.cast::<u8>(),
                     par_raw.cast::<u8>().add(end),
                     bytes,
@@ -606,7 +606,7 @@ fn sp_rd_dir(
         c.count[lv] = n;
         let body = page.as_ptr().add(SIFT_PAGE_HDR_SIZE + 24);
         if lv == 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 body.cast::<CSiftPartitionEntry>(),
                 c.entries.as_mut_ptr(),
                 usize::from(n),

@@ -413,7 +413,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 break 'work;
             }
             if ncells > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*gran).cells.cast::<u8>(),
                     work,
                     (u64::from(ncells) * size) as usize,
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                     MemoryContextSwitchTo(prev);
                 }
                 if ncells > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         work,
                         (*gran).cells.cast::<u8>(),
                         (u64::from(ncells) * size) as usize,
@@ -518,7 +518,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
             return false;
         }
         if ncells > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*gran).cells.cast::<u8>(),
                 work,
                 (u64::from(ncells) * size) as usize,
@@ -531,7 +531,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
             )
         });
         if ok && ncells > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 work,
                 (*gran).cells.cast::<u8>(),
                 (u64::from(ncells) * size) as usize,

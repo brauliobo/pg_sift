@@ -154,7 +154,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                         return Ok(());
                     }
                     let k = plan.ndim_rels as usize;
-                    let dr_slice = opt_slice_mut(plan.dim_rels, (nbrels - 2) as usize);
+                    let dr_slice = opt_slice_mut(plan.dim_rels, (nbrels - 2).max(0) as usize);
                     dr_slice[k] = CScopeDimRel {
                         rel: dr.cast(),
                         pk_att,

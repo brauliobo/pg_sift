@@ -103,7 +103,7 @@ pub(super) fn key_exists_rows(c: &CChunk, out_mask: *mut u64) -> c_int {
                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             let payload = (kp as *const crate::f2::storage::abi::granule_gp::CKeyPresentHdr).add(1);
             if kp.mode == SIFT_KP_BITMAP {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     payload.cast::<u8>(),
                     out_mask.cast::<u8>(),
                     (nrows as usize).div_ceil(8),
@@ -214,9 +214,9 @@ pub(super) fn filter_opened(
         }
         let nw = (nrows as usize).div_ceil(64);
         if c.validity.is_null() {
-            ptr::copy_nonoverlapping(dense.as_ptr(), out_mask, nw);
+            sift_pg_base::guard::copy_opt(dense.as_ptr(), out_mask, nw);
             if recheck && !recheck_mask.is_null() {
-                ptr::copy_nonoverlapping(recheck_dense.as_ptr(), recheck_mask, nw);
+                sift_pg_base::guard::copy_opt(recheck_dense.as_ptr(), recheck_mask, nw);
             }
         } else {
             validity_words(c, valid.as_mut_ptr());

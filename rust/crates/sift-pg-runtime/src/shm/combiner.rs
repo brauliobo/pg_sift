@@ -538,7 +538,7 @@ unsafe fn park(
     unsafe {
         let qv = qview(q);
         let slot = slot_at(a, idx);
-        ptr::copy_nonoverlapping(req.cast::<u8>(), slot.cast::<u8>(), used);
+        sift_pg_base::guard::copy_opt(req.cast::<u8>(), slot.cast::<u8>(), used);
         (*slot).procno = sift_shm_host_my_procno();
         (*slot).result = 0;
         (*slot).out = 0;

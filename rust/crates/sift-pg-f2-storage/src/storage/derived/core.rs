@@ -176,7 +176,7 @@ pub unsafe fn sift_proj_link_of(p: *const SiftProjParts, src_gen: u64) -> *const
         if pr.nlinks <= 0 || pr.links.is_null() {
             return ptr::null();
         }
-        let links = sift_pg_base::guard::opt_slice(pr.links, pr.nlinks as usize);
+        let links = sift_pg_base::guard::opt_slice(pr.links, pr.nlinks.max(0) as usize);
         proj_link_of(links, src_gen).map_or(ptr::null(), ptr::from_ref)
     }
 }

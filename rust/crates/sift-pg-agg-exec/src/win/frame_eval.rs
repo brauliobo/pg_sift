@@ -228,7 +228,7 @@ unsafe fn init_ntile(
             ff.ntile_start = 0;
         } else {
             let (cur, mut pos) = (fb.scratch, 0u64);
-            ptr::copy_nonoverlapping(row0, cur, fb.row_size);
+            sift_pg_base::guard::copy_opt(row0, cur, fb.row_size);
             while pos < fb.nrows && (*frame_row_cell_ptr(cur, f)).null {
                 pos += 1;
                 if pos < fb.nrows {

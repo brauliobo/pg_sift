@@ -102,7 +102,7 @@ unsafe fn verify_merged_cube_matches(
         let got = copy_super_blob(seg, k, 0)?;
         let same = (want.len as usize) == got.len()
             && (got.is_empty()
-                || crate::guard::opt_slice(want.data.cast::<u8>(), want.len as usize)
+                || crate::guard::opt_slice(want.data.cast::<u8>(), want.len.max(0) as usize)
                     == got.as_slice());
         if !same {
             return Err(seg_corrupt(format!(
@@ -323,7 +323,7 @@ unsafe fn verify_key_cube(
                 (&raw mut built).cast(),
             );
             let same_ds = (built.len as usize) == ds.len()
-                && crate::guard::opt_slice(built.data.cast::<u8>(), built.len as usize)
+                && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize)
                     == ds.as_slice();
             if !same_ds {
                 return Err(seg_corrupt(format!(
@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             let (defs, directory) = {
                 let schema = &*s.schema;
                 (
-                    opt_slice(schema.cols, schema.ncols as usize),
+                    opt_slice(schema.cols, schema.ncols.max(0) as usize),
                     opt_slice(s.sbdir, s.nsb as usize),
                 )
             };

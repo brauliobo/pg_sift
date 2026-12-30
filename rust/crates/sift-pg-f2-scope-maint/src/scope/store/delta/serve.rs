@@ -126,7 +126,7 @@ pub(crate) fn fold_into(
     unsafe {
         sift_f2b_hook_scube_flatten_leaves(src.as_mut_ptr());
         if !*have {
-            ptr::copy_nonoverlapping(src.bytes.as_ptr(), dst as *mut u8, 664);
+            sift_pg_base::guard::copy_opt(src.bytes.as_ptr(), dst as *mut u8, 664);
             *have = true;
             Ok(())
         } else {
@@ -432,7 +432,7 @@ pub(crate) fn range_cube_dims(
                     return Err(e);
                 }
             } else {
-                ptr::copy_nonoverlapping(c.bytes.as_ptr(), out as *mut u8, 664);
+                sift_pg_base::guard::copy_opt(c.bytes.as_ptr(), out as *mut u8, 664);
                 have = true;
             }
         }

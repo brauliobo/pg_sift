@@ -288,7 +288,11 @@ fn ext_eval(
                     let cp = crate::plan::host::pg::context_alloc(cxt, u64::from(len.max(1)))?
                         .cast::<u8>();
                     if len > 0 {
-                        ptr::copy_nonoverlapping(txt.0 as usize as *const u8, cp, len as usize);
+                        sift_pg_base::guard::copy_opt(
+                            txt.0 as usize as *const u8,
+                            cp,
+                            len as usize,
+                        );
                     }
                     ext.iin_vals.push(SiftColValue {
                         v: SiftColValUnion {

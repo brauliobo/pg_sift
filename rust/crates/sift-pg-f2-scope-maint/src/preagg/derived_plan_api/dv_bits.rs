@@ -194,7 +194,7 @@ unsafe fn dv_cache_get(
             let ncap = (*cap * 2).max(16);
             let nbuf = host_alloc_array::<CDvCacheEntry>(ncap, false);
             if cur_len > 0 {
-                ptr::copy_nonoverlapping(*cache, nbuf, cur_len);
+                sift_pg_base::guard::copy_opt(*cache, nbuf, cur_len);
             }
             *cache = nbuf;
             *cap = ncap;

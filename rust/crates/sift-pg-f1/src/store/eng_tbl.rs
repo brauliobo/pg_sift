@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
                     Ok(v) => v,
                     Err(st) => return st,
                 };
-                ptr::copy_nonoverlapping(p, copy, SIFT_BLCKSZ);
+                sift_pg_base::guard::copy_opt(p, copy, SIFT_BLCKSZ);
                 *gen_out = seg.gen_id;
                 found = true;
                 UnlockReleaseBuffer(buf);

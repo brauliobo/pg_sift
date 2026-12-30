@@ -397,7 +397,7 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
             count: n as u32,
             col_count: 0,
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&hdr).cast::<u8>(),
             buf,
             size_of::<SiftGranuleStateHeaderC>(),

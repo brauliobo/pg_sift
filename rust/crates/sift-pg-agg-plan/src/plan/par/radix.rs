@@ -170,17 +170,17 @@ pub unsafe fn sift_rs_dist_fill_value(
             _tail: 0,
         };
         let mut at = size_of::<CSiftAggDistRec>();
-        ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), rec, at);
+        sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), rec, at);
         if plen >= PLEN_BIG {
-            ptr::copy_nonoverlapping(plen.to_ne_bytes().as_ptr(), rec.add(at), 4);
+            sift_pg_base::guard::copy_opt(plen.to_ne_bytes().as_ptr(), rec.add(at), 4);
             at += 4;
         }
         if (flags & AGGREC_DIST_FUSED) != 0 {
-            ptr::copy_nonoverlapping(mask.to_ne_bytes().as_ptr(), rec.add(at), 8);
+            sift_pg_base::guard::copy_opt(mask.to_ne_bytes().as_ptr(), rec.add(at), 8);
             at += 8;
         }
         if plen > 0 && !prefix.is_null() {
-            ptr::copy_nonoverlapping(prefix, rec.add(at), plen as usize);
+            sift_pg_base::guard::copy_opt(prefix, rec.add(at), plen as usize);
         }
         let pad = (rlen as usize).saturating_sub(at + plen as usize);
         if pad > 0 {

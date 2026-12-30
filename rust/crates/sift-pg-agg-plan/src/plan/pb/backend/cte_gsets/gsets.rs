@@ -368,7 +368,7 @@ pub(crate) fn compile_head(
         fd_set_ptr(p, FD_AGGPLAN_OPS, ops);
         fd_set(p, FD_AGGPLAN_IS_TABLE, 1);
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 schema.cast::<u8>(),
                 fd_addr(p, FD_AGGPLAN_SCH).cast::<u8>(),
                 struct_size(SZ_SIFTSTORESCHEMA) as usize,
@@ -395,7 +395,7 @@ pub(crate) fn compile_head(
 }
 pub(crate) fn write_spec(plan: Ptr, spec: Ptr, targets: Ptr) -> Result<(), SiftError> {
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             fd_addr(plan, FD_AGGPLAN_SPEC).cast::<u8>(),
             spec.cast::<u8>(),
             struct_size(SZ_SIFTAGGSPEC) as usize,

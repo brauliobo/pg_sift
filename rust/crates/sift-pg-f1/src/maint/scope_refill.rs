@@ -424,7 +424,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 }
             };
             let roots = sift_rs_maint_segs_roots(
-                opt_slice(ents.as_ptr(), (ents.len() as c_int) as usize),
+                opt_slice(ents.as_ptr(), (ents.len() as c_int).max(0) as usize),
                 ents.len() as c_int,
             );
             let fmt = sift_col_format_minor.load(Ordering::Relaxed);

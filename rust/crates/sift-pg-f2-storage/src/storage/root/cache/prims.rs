@@ -75,7 +75,7 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
                 ptr::null_mut()
             },
         )?;
-        ptr::copy_nonoverlapping((&raw const r), mr, 1);
+        sift_pg_base::guard::copy_opt((&raw const r), mr, 1);
         *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &page);
         if want_scopes {
             *scopes = sc_ptr.cast();
@@ -210,11 +210,11 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         (*pa).cov_loaded = cov_loaded;
         if nc > 0 && !cubes.is_null() {
             let dst = raw.cast::<u8>().add(size_of::<PlanPreaggHdr>());
-            ptr::copy_nonoverlapping(cubes.cast::<u8>(), dst, (nc as usize) * cube_sz);
+            sift_pg_base::guard::copy_opt(cubes.cast::<u8>(), dst, (nc.max(0) as usize) * cube_sz);
             (*pa).cubes = dst;
         }
         if !cov.is_null() {
-            ptr::copy_nonoverlapping(cov, (*pa).cov.as_mut_ptr(), SIFT_PREAGG_MAX_CUBES);
+            sift_pg_base::guard::copy_opt(cov, (*pa).cov.as_mut_ptr(), SIFT_PREAGG_MAX_CUBES);
         }
         if !phys.is_null() && nphys > 0 {
             let mut prow = ptr::null_mut();
@@ -227,7 +227,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
                 pg_free(raw);
                 return Err(e);
             }
-            ptr::copy_nonoverlapping(phys, prow.cast::<i16>(), nphys as usize);
+            sift_pg_base::guard::copy_opt(phys, prow.cast::<i16>(), nphys.max(0) as usize);
             (*pa).nphys = nphys;
             (*pa).phys = prow.cast();
         }

@@ -77,7 +77,7 @@ fn sel_copy_impl(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<*mut SiftCol
     unsafe {
         let s = pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? as *mut SiftColSelC;
         host_result!(sift_rs_col_sel_alloc(unit.src.cast(), base.n, s))?;
-        ptr::copy_nonoverlapping(base.bits, (*s).bits, base.nwords as usize);
+        sift_pg_base::guard::copy_opt(base.bits, (*s).bits, base.nwords as usize);
         (*s).count = base.count;
         Ok(s)
     }
@@ -159,7 +159,7 @@ unsafe fn pair_cmp(
 }
 unsafe fn sel_assign(dst: &mut SiftColSelC, src: &SiftColSelC) {
     unsafe {
-        ptr::copy_nonoverlapping(src.bits, dst.bits, dst.nwords as usize);
+        sift_pg_base::guard::copy_opt(src.bits, dst.bits, dst.nwords as usize);
         sift_col_sel_count(dst);
     }
 }
@@ -229,7 +229,7 @@ unsafe fn colw_apply(
                 return Ok((*sel).count > 0);
             }
             SIFT_COLW_NAN => {
-                ptr::copy_nonoverlapping(nan.as_ptr(), (*sel).bits, nw);
+                sift_pg_base::guard::copy_opt(nan.as_ptr(), (*sel).bits, nw);
                 return Ok(sift_col_sel_count(sel) > 0);
             }
             SIFT_COLW_NONNULL | SIFT_COLW_NONNULL_NONAN => {
@@ -287,7 +287,7 @@ unsafe fn colw_filter_impl(
             SIFT_COL_CMP_IN => {
                 let acc = sel_copy_impl(&*(unit), &*sel)?;
                 sift_pg_base::zero::zero_slice((*acc).bits, (*acc).nwords as usize);
-                for v in opt_slice(p.vals, p.nvals as usize) {
+                for v in opt_slice(p.vals, p.nvals.max(0) as usize) {
                     let one = pair_cmp(unit, col, SIFT_COL_CMP_EQ as i32, v.v as i64, v.lo, &*sel)?;
                     bits_or((*acc).bits, (*one).bits, (*acc).nwords as usize);
                 }
@@ -370,7 +370,7 @@ unsafe fn colw_prune_impl(
             let mut any = vec![0u64; nwords.max(8)];
             let mut kept = vec![0u64; nwords.max(8)];
             for a in 0..(nalt as usize) {
-                ptr::copy_nonoverlapping(keep, kept.as_mut_ptr(), nwords);
+                sift_pg_base::guard::copy_opt(keep, kept.as_mut_ptr(), nwords);
                 for i in 0..(npred[a] as usize) {
                     let ap = &*alt[a].add(i);
                     prune(ap, kept.as_mut_ptr())?;
@@ -380,7 +380,7 @@ unsafe fn colw_prune_impl(
                 }
             }
             if nalt > 0 {
-                ptr::copy_nonoverlapping(any.as_ptr(), keep, nwords);
+                sift_pg_base::guard::copy_opt(any.as_ptr(), keep, nwords);
             }
             return Ok(());
         }
@@ -412,7 +412,7 @@ unsafe fn colw_prune_impl(
             };
             let (wz0, wz1) = (wide_zone(&z0), wide_zone(&z1));
             let mut any = false;
-            for v in opt_slice(p.vals, nvals as usize) {
+            for v in opt_slice(p.vals, nvals.max(0) as usize) {
                 if wide_zone_keeps(wz0, wz1, cmp_op, v.v as i64, v.lo) {
                     any = true;
                     break;

@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
 ) -> Result<(), SiftError> {
     let ok = unsafe {
         col_zone_point_impl(
-            opt_slice(segs_ptr, nseg as usize),
+            opt_slice(segs_ptr, nseg.max(0) as usize),
             c,
             units,
             &mut *(point_out),
@@ -136,7 +136,7 @@ unsafe fn col_f1_clustering_impl(
         unsafe { dir_read_snap(index, 1, false, false)? };
     let mut open_segs: Vec<*mut SiftColSegmentC> = Vec::new();
     let res: Result<(), SiftError> = (|| {
-        let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries as usize) };
+        let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize) };
         let mut units: i64 = 0;
         for e in entries {
             if e.kind == SIFT_SEG_IMMUTABLE {
@@ -214,7 +214,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
         let (sp, entries_ptr, nentries, _, _, _, _, _, _) =
             unsafe { dir_read_snap(index, 1, false, false)? };
         snap = sp;
-        let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries as usize) };
+        let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize) };
         let mut units: i64 = 0;
         let mut rows: f64 = 0.0;
         for e in entries {

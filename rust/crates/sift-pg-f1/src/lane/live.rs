@@ -134,7 +134,7 @@ pub(crate) fn seg_read_header_used_rs(
         if copy.is_null() {
             return SiftStatus::ErrOom;
         }
-        ptr::copy_nonoverlapping(h, copy, used as usize);
+        sift_pg_base::guard::copy_opt(h, copy, used as usize);
         *used_out = used;
         *copy_out = copy;
         SiftStatus::Ok
@@ -265,7 +265,7 @@ pub(crate) fn live_copy_rs(
                 );
                 return raise_seg_corrupt(l.index, l.generation, &msg, err);
             }
-            ptr::copy_nonoverlapping(info.page.add(SIFT_PAGE_DATA_OFFSET + off), out, n);
+            sift_pg_base::guard::copy_opt(info.page.add(SIFT_PAGE_DATA_OFFSET + off), out, n);
             UnlockReleaseBuffer(buf);
             out = out.add(n);
             b += n as u64;
@@ -566,7 +566,7 @@ pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
     while at < end {
         let n = ((end - at) as usize).min(SIFT_PAGE_PAYLOAD - payload_off(at));
         let s_off = (at - lo) as usize;
-        unsafe { ptr::copy_nonoverlapping(src.as_ptr().add(s_off), e.at(at), n) };
+        unsafe { sift_pg_base::guard::copy_opt(src.as_ptr().add(s_off), e.at(at), n) };
         at += n as u64;
     }
 }
@@ -642,7 +642,10 @@ pub unsafe fn sift_dir_clear_order(snap: *const CSiftDirSnapshot, order: *mut c_
     unsafe {
         let s = &*snap;
         dir_clear_order_rs(
-            opt_slice(s.segs_ptr().cast::<SiftSegEntryC>(), s.nsegs as usize),
+            opt_slice(
+                s.segs_ptr().cast::<SiftSegEntryC>(),
+                s.nsegs.max(0) as usize,
+            ),
             s.nsegs,
             order,
         )

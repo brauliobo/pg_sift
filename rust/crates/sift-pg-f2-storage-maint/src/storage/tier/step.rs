@@ -339,7 +339,7 @@ pub(crate) fn ttl_cut(
                 let (parts_raw, np) = mf_read_parts(s.rel, e)?;
                 gens.resize(np.max(1) as usize, 0u64);
                 let ncut = sift_ttl_cut_gens(
-                    opt_slice(parts_raw.cast(), np as usize),
+                    opt_slice(parts_raw.cast(), np.max(0) as usize),
                     np,
                     slot,
                     cutoff,
@@ -574,7 +574,7 @@ fn move_part(
         let use_v2 = format_version() >= FMT_2_4;
         let ilen = part.inline_len as usize;
         let mut image = vec![0u8; ilen];
-        ptr::copy_nonoverlapping(part.inline_payload.cast::<u8>(), image.as_mut_ptr(), ilen);
+        sift_pg_base::guard::copy_opt(part.inline_payload.cast::<u8>(), image.as_mut_ptr(), ilen);
         let h = &mut *image.as_mut_ptr().cast::<CPartHeaderData>();
         strip_object_image_extents(
             &mut image,
@@ -702,7 +702,8 @@ impl TierPartitions for TierOutRunner<'_> {
             }
             self.e = e;
             self.parts =
-                crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np as usize).to_vec();
+                crate::guard::opt_slice(parts_raw.cast::<CSiftPartDesc>(), np.max(0) as usize)
+                    .to_vec();
             Ok(Some(self.parts.len()))
         }
     }

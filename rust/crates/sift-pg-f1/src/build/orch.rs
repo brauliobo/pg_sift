@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_colb_copy_row(
         dr.elem = (host_alloc(mcxt, nc.max(1) * size_of::<*mut SiftColValueC>(), 8, true))
             .cast::<*mut SiftColValueC>();
         if nc > 0 {
-            ptr::copy_nonoverlapping(sr.val, dr.val, nc);
+            sift_pg_base::guard::copy_opt(sr.val, dr.val, nc);
         }
         let cols = crate::guard::opt_slice((*sc).cols, nc);
         for (c, def) in cols.iter().enumerate() {
@@ -103,7 +103,7 @@ pub unsafe fn sift_rs_colb_copy_row(
                     let len = sv.len as usize;
                     let s = host_alloc(mcxt, len.max(1), 1, false).cast::<u8>();
                     if len > 0 {
-                        ptr::copy_nonoverlapping(sv.as_str_ptr(), s, len);
+                        sift_pg_base::guard::copy_opt(sv.as_str_ptr(), s, len);
                     }
                     (*dr.val.add(c)).v = s as usize;
                 }
@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_colb_copy_row(
                     let de = (host_alloc(mcxt, n.max(1) * size_of::<SiftColValueC>(), 8, false))
                         .cast::<SiftColValueC>();
                     if n > 0 {
-                        ptr::copy_nonoverlapping(se, de, n);
+                        sift_pg_base::guard::copy_opt(se, de, n);
                     }
                     *dr.elem.add(c) = de;
                     if def.store == SIFT_COLS_STR {
@@ -129,7 +129,7 @@ pub unsafe fn sift_rs_colb_copy_row(
                                 let len = ev.len as usize;
                                 let s = host_alloc(mcxt, len.max(1), 1, false).cast::<u8>();
                                 if len > 0 {
-                                    ptr::copy_nonoverlapping(ev.as_str_ptr(), s, len);
+                                    sift_pg_base::guard::copy_opt(ev.as_str_ptr(), s, len);
                                 }
                                 ev.v = s as usize;
                             }
@@ -572,7 +572,7 @@ pub unsafe fn sift_rs_colb_format_choose_detail(
         }
         s.push('\0');
         let dst = host_alloc(mcxt, s.len(), 1, false).cast::<c_char>();
-        ptr::copy_nonoverlapping(s.as_ptr().cast::<c_char>(), dst, s.len());
+        sift_pg_base::guard::copy_opt(s.as_ptr().cast::<c_char>(), dst, s.len());
         dst
     }
 }

@@ -1,6 +1,5 @@
 use core::ffi::{CStr, c_char};
 use core::fmt::Write;
-use core::ptr;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_span_fail_msg(
     what: *const c_char,
@@ -25,7 +24,7 @@ pub unsafe extern "C" fn sift_rs_span_fail_msg(
         );
         let bytes = msg.as_bytes();
         let copy_len = bytes.len().min(cap - 1);
-        ptr::copy_nonoverlapping(bytes.as_ptr(), out.cast::<u8>(), copy_len);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), out.cast::<u8>(), copy_len);
         *out.add(copy_len) = 0;
     }
 }

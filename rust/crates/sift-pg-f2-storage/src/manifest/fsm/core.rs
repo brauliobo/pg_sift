@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_fsm_release_guard_check_batch(
             "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null",
         ));
     }
-    let slice = unsafe { sift_pg_base::guard::opt_slice(ext, n as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) };
     let mut ranges = Vec::with_capacity(slice.len());
     for e in slice {
         if e.nblocks == 0 {

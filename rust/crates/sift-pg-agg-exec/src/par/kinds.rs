@@ -352,7 +352,7 @@ unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CPar
         {
             return false;
         }
-        let keys = opt_slice(spec.key, spec.nkeys as usize);
+        let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
         for (i, c) in keys.iter().enumerate() {
             let it = &spec.topk_item[i];
             let cl = agg_class_of_oid(c.typid);

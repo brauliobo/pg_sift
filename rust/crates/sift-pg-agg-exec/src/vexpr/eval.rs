@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_vexpr_step(
                     let a = ctx.regs[oa];
                     let av = VecView::with_len(&a, n_usize);
                     let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         a.data.cast::<u8>(),
                         (*d_ptr).data.cast::<u8>(),
                         n_usize * esize(ty),

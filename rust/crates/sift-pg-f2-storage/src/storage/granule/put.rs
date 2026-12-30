@@ -82,7 +82,7 @@ fn chunk_mark_elems(ref_: &mut CChunkRef, col: &CColIn) {
     }
 }
 fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: bool) -> CGranuleDesc {
-    let tids = unsafe { sift_pg_base::guard::opt_slice(in_.tid, in_.nrows as usize) };
+    let tids = unsafe { sift_pg_base::guard::opt_slice(in_.tid, in_.nrows.max(0) as usize) };
     let (tmin, tmax) = tids[1..]
         .iter()
         .fold((tids[0], tids[0]), |(lo, hi), &t| (lo.min(t), hi.max(t)));
@@ -113,7 +113,7 @@ pub(crate) fn sift_rs_granule_has_wide_str(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
-        for col in sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) {
+        for col in sift_pg_base::guard::opt_slice(ir.cols, ir.ncols.max(0) as usize) {
             let n = chunk_rows(ir, col)?;
             let pay = sift_chunk_payload(&*col, n);
             bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
@@ -396,7 +396,11 @@ fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {
             }
             let mut image = [0u64; 4];
             if len > 0 && !val.is_null() {
-                ptr::copy_nonoverlapping(val.cast::<u8>(), image.as_mut_ptr().cast::<u8>(), len);
+                sift_pg_base::guard::copy_opt(
+                    val.cast::<u8>(),
+                    image.as_mut_ptr().cast::<u8>(),
+                    len,
+                );
             }
             let (mut lo, mut hi) = (0i64, 0i64);
             if !sift_f2d_gran_col_range_span(image.as_ptr(), &mut lo, &mut hi) {
@@ -488,7 +492,7 @@ pub unsafe fn sift_rs_range_zone_join(
         if n <= 0 || src.is_null() {
             return Ok(());
         }
-        let rzs = sift_pg_base::guard::opt_slice(src, n as usize);
+        let rzs = sift_pg_base::guard::opt_slice(src, n.max(0) as usize);
         for &rz in rzs {
             let mut shifted = rz;
             shifted.granule += goff;

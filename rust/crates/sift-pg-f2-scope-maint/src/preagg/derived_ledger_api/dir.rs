@@ -351,16 +351,16 @@ unsafe fn read_cursor_node(
         if level < 0 && out.level > 0 && ((out.level - 1) as usize) != slot_lvl {
             let dst_lvl = (out.level - 1) as usize;
             if (*shape).v3 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*cursor).branch.v3[0].as_ptr(),
                     (*cursor).branch.v3[dst_lvl].as_mut_ptr(),
-                    out.count as usize,
+                    out.count.max(0) as usize,
                 );
             } else {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*cursor).branch.v2[0].as_ptr(),
                     (*cursor).branch.v2[dst_lvl].as_mut_ptr(),
-                    out.count as usize,
+                    out.count.max(0) as usize,
                 );
             }
         }

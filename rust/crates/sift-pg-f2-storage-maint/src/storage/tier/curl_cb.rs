@@ -103,14 +103,14 @@ pub unsafe extern "C" fn sift_tier_curl_write_cb(
             }
             {
                 let dst = (*r.grow).add(r.grow_len as usize);
-                ptr::copy_nonoverlapping(ptr, dst, n as usize);
+                sift_pg_base::guard::copy_opt(ptr, dst, n as usize);
                 *dst.add(n as usize) = 0;
             }
             r.grow_len += n;
         } else if !r.dst.is_null() && x.hdr_status / 100 != 2 {
             return n as usize;
         } else if !r.dst.is_null() && r.received + n <= r.dst_cap {
-            ptr::copy_nonoverlapping(ptr, r.dst.add(r.received as usize), n as usize);
+            sift_pg_base::guard::copy_opt(ptr, r.dst.add(r.received as usize), n as usize);
         } else if !r.dst.is_null() {
             x.overflow = true;
             return 0;
@@ -332,7 +332,11 @@ pub(crate) unsafe fn tier_curl_parse_hdr_raw(
             CurlHeaderAction::Etag(tag) => {
                 let tb = tag.as_bytes();
                 let n = tb.len().min(req.etag.len().saturating_sub(1));
-                ptr::copy_nonoverlapping(tb.as_ptr().cast::<c_char>(), req.etag.as_mut_ptr(), n);
+                sift_pg_base::guard::copy_opt(
+                    tb.as_ptr().cast::<c_char>(),
+                    req.etag.as_mut_ptr(),
+                    n,
+                );
                 req.etag[n] = 0;
             }
         }

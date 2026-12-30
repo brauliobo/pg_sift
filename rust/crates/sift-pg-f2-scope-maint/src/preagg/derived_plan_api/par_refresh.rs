@@ -75,7 +75,7 @@ pub(crate) unsafe fn derived_plan_from_sorted(
                 cap = (cap * 2).max(16).min(max_cap);
                 raw = sift_host_derived_repalloc_sources(raw, cap);
             }
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 data,
                 raw.add(n as usize).cast::<u8>(),
                 size_of::<SiftDerivedSourcePart>(),

@@ -477,7 +477,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         };
         let kept = got.min(n);
         if kept > 0 {
-            ptr::copy_nonoverlapping(tmp.as_ptr(), out, kept as usize);
+            sift_pg_base::guard::copy_opt(tmp.as_ptr(), out, kept as usize);
         }
         *from_ring = fr.min(kept);
         if !tie_at_cut.is_null() {

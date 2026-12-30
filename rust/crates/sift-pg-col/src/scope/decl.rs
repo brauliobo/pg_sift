@@ -495,7 +495,7 @@ pub unsafe fn sift_rs_scope_leaves(
         unsafe { *leaf.add(c as usize) = n };
         n += 1;
     }
-    let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n as usize) };
+    let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize) };
     let time = time_leaf(&cols[..first as usize]);
     for c in 0..(nsp as usize) {
         let (kc_has_cols, kc_attrs, kc_count) =

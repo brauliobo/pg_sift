@@ -20,7 +20,7 @@ struct BufTierSrc {
 }
 unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut u8) {
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             arg.cast::<u8>().add(off as usize),
             dst.cast::<u8>(),
             n as usize,

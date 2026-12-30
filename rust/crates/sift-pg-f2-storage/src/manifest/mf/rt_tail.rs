@@ -413,7 +413,7 @@ fn plan_needs_hydration(
 ) -> Result<bool, SiftError> {
     unsafe {
         let slice = if pv.nparts > 0 && !pv.parts.is_null() {
-            sift_pg_base::guard::opt_slice(pv.parts, pv.nparts as usize)
+            sift_pg_base::guard::opt_slice(pv.parts, pv.nparts.max(0) as usize)
         } else {
             &[]
         };
@@ -442,12 +442,12 @@ fn snapshot_entries_match(
         return Ok(true);
     }
     let plan_slice = if pv.nparts > 0 && !pv.parts.is_null() {
-        unsafe { sift_pg_base::guard::opt_slice(pv.parts, pv.nparts as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(pv.parts, pv.nparts.max(0) as usize) }
     } else {
         &[]
     };
     if !inl.is_null() {
-        let cur = unsafe { sift_pg_base::guard::opt_slice(inl, ninl as usize) };
+        let cur = unsafe { sift_pg_base::guard::opt_slice(inl, ninl.max(0) as usize) };
         let m = snapshot_entries_match_slice(plan_slice, cur);
         unsafe { free_opt(inl) };
         Ok(m)

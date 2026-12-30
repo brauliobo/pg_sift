@@ -184,7 +184,7 @@ unsafe fn stage_add_inner(
 ) -> Result<*mut CSiftStageColDelta, SiftError> {
     unsafe {
         let mut h = SiftColDeltaEntryHdr::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
@@ -204,7 +204,7 @@ unsafe fn stage_add_inner(
         it.part_id = part_id;
         it.manifest_gen = 0;
         it.anchor_tid = hdr_tid(&h);
-        ptr::copy_nonoverlapping(key_lo, it.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(key_lo, it.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
         it.subxid = subxid;
         if st.records.is_null() {
             st.records = sift_r3_gen_mcxt_create_try(
@@ -213,7 +213,7 @@ unsafe fn stage_add_inner(
             )?;
         }
         let rbuf = try_alloc(st.records, h.rec_bytes as usize, false, false)?;
-        ptr::copy_nonoverlapping(rec, rbuf, h.rec_bytes as usize);
+        sift_pg_base::guard::copy_opt(rec, rbuf, h.rec_bytes as usize);
         it.rec = rbuf;
         tids_add(st, hdr_tid(&h))?;
         stage_book_inner(st, &*it_ptr, i64::from(h.rec_bytes), 1)?;
@@ -237,7 +237,7 @@ fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(), Sift
         let it_ptr = st.items.add(i as usize);
         let it = &mut *it_ptr;
         let mut h = SiftColDeltaEntryHdr::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             it.rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_col_delta_stage_drop_sub(
             for it in sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize) {
                 if !it.rec.is_null() {
                     let mut h = SiftColDeltaEntryHdr::default();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         it.rec,
                         (&raw mut h).cast::<u8>(),
                         size_of::<SiftColDeltaEntryHdr>(),
@@ -305,7 +305,7 @@ pub unsafe fn sift_col_delta_stage_promote_sub(st: *mut CSiftColDeltaStage, sub:
         if stage.sub_items == 0 || stage.n <= 0 {
             return;
         }
-        let items = sift_pg_base::guard::opt_slice_mut(stage.items, stage.n as usize);
+        let items = sift_pg_base::guard::opt_slice_mut(stage.items, stage.n.max(0) as usize);
         (stage, items)
     };
     for it in items.iter_mut().rev() {
@@ -327,21 +327,21 @@ pub unsafe fn sift_col_delta_stage_normalize_top(st: *mut CSiftColDeltaStage, to
             if stage.n <= 0 {
                 return;
             }
-            sift_pg_base::guard::opt_slice(stage.items, stage.n as usize)
+            sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize)
         };
         for it in items {
             if it.rec.is_null() {
                 continue;
             }
             let mut h = SiftColDeltaEntryHdr::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 it.rec,
                 (&raw mut h).cast::<u8>(),
                 size_of::<SiftColDeltaEntryHdr>(),
             );
             h.xmin = top_xid;
             h.flags &= !SIFT_CDENT_FLAG_SUBXID;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const h).cast::<u8>(),
                 it.rec,
                 size_of::<SiftColDeltaEntryHdr>(),
@@ -436,7 +436,7 @@ pub unsafe fn sift_rs_col_delta_stage_compact(
         }
         stage.bytes = 0;
         stage.records = ptr::null_mut();
-        for &it in sift_pg_base::guard::opt_slice(stage.items, n as usize) {
+        for &it in sift_pg_base::guard::opt_slice(stage.items, n.max(0) as usize) {
             if !it.rec.is_null() {
                 let d = stage_add_inner(stage, it.part_id, it.key_lo.as_ptr(), it.subxid, it.rec)?;
                 (*d).anchor_tid = it.anchor_tid;

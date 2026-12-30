@@ -55,7 +55,7 @@ fn opt_index_read(
                         ));
                     }
                     oc.cnt = bytes / (size_of::<CScopeOptSubEntry>() as u32);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         cached,
                         oc.entries.as_mut_ptr().cast::<u8>(),
                         bytes as usize,
@@ -99,7 +99,7 @@ fn opt_index_read(
             cached_bytes = (cnt as usize) * size_of::<CScopeOptSubEntry>();
             let mut tmp = vec![0u8; cached_bytes];
             packed_read(r, idx_off, &mut tmp)?;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 tmp.as_ptr(),
                 r.opt_cache[slot].entries.as_mut_ptr().cast::<u8>(),
                 cached_bytes,
@@ -151,7 +151,7 @@ fn opt_lru_read_sub(
                         oc.lru_clock += 1;
                         oc.lru[s].used = oc.lru_clock;
                     }
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         oc.lru[s].sub_bytes.add(in_off as usize),
                         out,
                         n as usize,
@@ -222,7 +222,7 @@ fn opt_lru_read_sub(
         if check_crc && crc32c(raw_slice) != e.crc {
             return seg_corrupt(r, c"scope opt sub-chunk checksum mismatch.");
         }
-        ptr::copy_nonoverlapping(raw_ptr.add(in_off as usize), out, n as usize);
+        sift_pg_base::guard::copy_opt(raw_ptr.add(in_off as usize), out, n as usize);
         if can_hot && !r.verify && !r.no_put {
             let _ = hot_put(&key, r.relhash, raw_slice)?;
         }

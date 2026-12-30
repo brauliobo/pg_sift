@@ -604,7 +604,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         };
         ext.jexpr_elem_slot =
             mcxt_alloc(ptr::null_mut(), ext.njexpr.max(1) as usize, false)?.cast();
-        sift_pg_base::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr as usize).fill(-1);
+        sift_pg_base::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr.max(0) as usize)
+            .fill(-1);
         if !sift_rs_two_plan_header_ok(outer_ptr, inner_ptr, true) {
             return Ok(false);
         }
@@ -776,7 +777,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         });
         ext.base.naggs = outer.naggs;
         let mut base_copy = ext.base;
-        for (j, oa) in sift_pg_base::guard::opt_slice(outer.agg, outer.naggs as usize)
+        for (j, oa) in sift_pg_base::guard::opt_slice(outer.agg, outer.naggs.max(0) as usize)
             .iter()
             .enumerate()
         {

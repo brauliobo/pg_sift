@@ -310,7 +310,7 @@ unsafe fn sday_merge_leaves(
         if src_nmeas < u32::from(t.shape.nmeas) {
             let wp = wide.as_mut_ptr().cast::<SiftScopeLeafAggC>();
             if src_nmeas > 0 {
-                ptr::copy_nonoverlapping(src_leaf, wp, src_nmeas as usize);
+                sift_pg_base::guard::copy_opt(src_leaf, wp, src_nmeas as usize);
             }
             sift_sday_null_leaves(&t.shape, wp, src_nmeas, src_rows);
             src_leaf = wp;

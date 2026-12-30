@@ -633,7 +633,7 @@ unsafe fn remap_note_ref_cb(
             (*hdr).hash = sift_derived_str_hash(p, l);
             let dst = hdr.add(1).cast::<u8>();
             if l > 0 {
-                ptr::copy_nonoverlapping(p.cast::<u8>(), dst, l as usize);
+                sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, l as usize);
             }
             dst.add(l as usize).write(0);
             hdr

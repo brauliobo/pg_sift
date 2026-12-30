@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_bulk_run_sort_extents(
             *max_dst = 0;
             return Ok(());
         }
-        let slice = sift_pg_base::guard::opt_slice_mut(extents, n as usize);
+        let slice = sift_pg_base::guard::opt_slice_mut(extents, n.max(0) as usize);
         let mut pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
         let max_end = sort_extents_and_max_end(&mut pairs, max_block_number)?;
         for (dst, (start, nblocks)) in slice.iter_mut().zip(pairs) {
@@ -204,8 +204,8 @@ pub(crate) unsafe fn sift_rs_vm_page_or(
             return;
         };
         let (idx, bits) = (
-            sift_pg_base::guard::opt_slice(word_idx, nwords as usize),
-            sift_pg_base::guard::opt_slice(bit_or, nwords as usize),
+            sift_pg_base::guard::opt_slice(word_idx, nwords.max(0) as usize),
+            sift_pg_base::guard::opt_slice(bit_or, nwords.max(0) as usize),
         );
         vm_page_or_words(buf, idx, bits);
     }

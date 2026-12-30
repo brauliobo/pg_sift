@@ -552,7 +552,7 @@ pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
                         *gl_out = sp.group_leaf;
                         let lo = layout_out.cast::<CSiftPreaggBindLayout>();
                         (*lo).ncubes = sp.plan.ncubes;
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             sp.plan.cube.as_ptr(),
                             (*lo).cube.as_mut_ptr(),
                             sp.plan.ncubes.max(0) as usize,

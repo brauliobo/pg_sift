@@ -71,7 +71,7 @@ fn kll_regrow(s: &mut SiftKll, new_cap: u32) {
         let used = (s.lvl[usize::from(s.nlevels)] - s.lvl[0]) as usize;
         let delta = new_cap - s.cap;
         if used > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 s.items.add(s.lvl[0] as usize),
                 p.add(new_cap as usize - used),
                 used,
@@ -340,10 +340,14 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
             let out_base = p.add(lvl[h] as usize);
             if h == 0 {
                 if da > 0 {
-                    ptr::copy_nonoverlapping(d.items.add(d.lvl[0] as usize), out_base, da);
+                    sift_pg_base::guard::copy_opt(d.items.add(d.lvl[0] as usize), out_base, da);
                 }
                 if sa > 0 {
-                    ptr::copy_nonoverlapping(s.items.add(s.lvl[0] as usize), out_base.add(da), sa);
+                    sift_pg_base::guard::copy_opt(
+                        s.items.add(s.lvl[0] as usize),
+                        out_base.add(da),
+                        sa,
+                    );
                 }
             } else {
                 let a = if da > 0 {

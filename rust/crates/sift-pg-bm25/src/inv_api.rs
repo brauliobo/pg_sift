@@ -550,7 +550,11 @@ unsafe fn spill_to_inner(
             (*run).sum_dl = meta.sum_dl;
             if (*run).nfields > 0 {
                 let fdl_dst = run.add(1).cast::<u64>();
-                ptr::copy_nonoverlapping(meta.sum_fdl.as_ptr(), fdl_dst, (*run).nfields as usize);
+                sift_pg_base::guard::copy_opt(
+                    meta.sum_fdl.as_ptr(),
+                    fdl_dst,
+                    (*run).nfields.max(0) as usize,
+                );
             }
             crate::try_status!(sift_rs_r3_run_finish(run, &mut io, eb));
             (*run).maxdf = meta.maxdf;

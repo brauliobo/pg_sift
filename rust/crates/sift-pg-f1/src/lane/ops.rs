@@ -150,7 +150,7 @@ pub(crate) fn lane_copy_page_rs(
     };
     let used = buf_page_info(buf).used as usize;
     unsafe {
-        ptr::copy_nonoverlapping(page, dst, SIFT_BLCKSZ);
+        sift_pg_base::guard::copy_opt(page, dst, SIFT_BLCKSZ);
         UnlockReleaseBuffer(buf);
     }
     if used < hdrsize {
@@ -224,7 +224,7 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
             } else {
                 SIFT_BLCKSZ
             };
-            ptr::copy_nonoverlapping(page, dst, copy_len);
+            sift_pg_base::guard::copy_opt(page, dst, copy_len);
             UnlockReleaseBuffer(buf);
             sift_pg_base::guard::write_opt(skipped_out, skipped);
             if used < hdrsize {
@@ -497,7 +497,7 @@ pub(crate) fn new_wbuf_seg_rs(
                             ndocs: 0,
                             sum_dl: 0,
                         };
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             ptr::from_ref(&sum).cast::<u8>(),
                             p.add(SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF),
                             size_of::<CSiftWbufSummaryData>(),

@@ -194,7 +194,7 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
     let st = unsafe {
         let ctx = (*(*pc).ic).pos.cast::<CPosCtx>();
         let ph = (*(*ctx).plan).phr.add((*pc).ph as usize);
-        for &leaf in crate::guard::opt_slice((*ph).leaf, (*ph).nterms as usize) {
+        for &leaf in crate::guard::opt_slice((*ph).leaf, (*ph).nterms.max(0) as usize) {
             let tc = *(*(*(*pc).ic).leafpc.add(leaf as usize));
             let cur = sift_post_cursor(tc.cast::<CSiftPostingCursor>());
             if (*cur).state != 1 || (*cur).g.gid != (*g).gid {

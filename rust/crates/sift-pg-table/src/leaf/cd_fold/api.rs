@@ -92,7 +92,7 @@ pub unsafe fn cd_gc_replace_segment(
         let ptr_sr = unsafe { sift_rs_trail_copy_dir_blks(t_rs.cast(), &mut n_sr) };
         if !ptr_sr.is_null() && n_sr > 0 {
             sr_vec.extend_from_slice(unsafe {
-                sift_pg_base::guard::opt_slice(ptr_sr, n_sr as usize)
+                sift_pg_base::guard::opt_slice(ptr_sr, n_sr.max(0) as usize)
             });
             unsafe { sift_host_free(ptr_sr) };
         }
@@ -512,7 +512,7 @@ pub unsafe fn sift_col_delta_patch_widened(
                     &mut eb,
                 );
                 if !copy.is_null() {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         p.val_bits as *const u8,
                         copy.cast::<u8>(),
                         usize::from(p.vlen),

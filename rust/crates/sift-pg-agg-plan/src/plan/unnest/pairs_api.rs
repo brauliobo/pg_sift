@@ -27,11 +27,11 @@ pub unsafe fn strview_from_ptr(p: *const c_char, len: u32) -> CSiftStrView {
     if len <= 12 {
         unsafe {
             let dst = ptr::addr_of_mut!(sv.prefix).cast::<u8>();
-            ptr::copy_nonoverlapping(p.cast::<u8>(), dst, len as usize);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, len as usize);
         }
     } else {
         unsafe {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), sv.prefix.as_mut_ptr(), 4);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), sv.prefix.as_mut_ptr(), 4);
         }
         sv.u = CSiftStrViewTail { ptr: p };
     }

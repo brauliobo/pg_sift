@@ -361,7 +361,7 @@ unsafe fn interleave_side(
             let mut rows: CSiftRows = FromZeros::new_zeroed();
             if !cols.is_null() {
                 let r_tmp = sift_rowbuf_rows(rb.cast(), cols, h.spec.cast());
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const r_tmp).cast::<u8>(),
                     (&raw mut rows).cast::<u8>(),
                     size_of::<CSiftRows>(),
@@ -401,7 +401,7 @@ unsafe fn interleave_side(
                 og.gd = *inp.dir.add(it.g as usize);
                 sift_hybrid_pass_freeze_gd(&*hx, &mut og.gd, res);
                 let tix_src = inp.tix.cast::<u8>().add((it.g as usize) * 24);
-                ptr::copy_nonoverlapping(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
+                sift_pg_base::guard::copy_opt(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
                 let (has_mem, mem_used, budget) = if !h.mem.is_null() {

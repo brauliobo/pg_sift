@@ -7,7 +7,6 @@ use crate::scope::store::chunk::tree_types::{
 };
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
-use core::ptr;
 use sift_f2_scope_store::ctree_flip_exec::{
     CtreeChunkWire, CtreeHdrWire, KEY_RANGE_CHUNK_BYTES, PLANE_SPAN_BYTES, PackedRangeWire,
     fast_flip_build_rewrite_prefix, fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span,
@@ -123,13 +122,13 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
             reader.rawlen = reader.hdr.raw_total_len;
             reader.nspans = nspans;
             if nspans > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     hbuf.add(size_of::<CScopeChunkTreeHdr>()),
                     reader.spans.as_mut_ptr().cast::<u8>(),
                     (nspans as usize) * PLANE_SPAN_BYTES,
                 );
             }
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 hbuf.add(reader.hdr.chunks_off as usize),
                 chunks_ptr.cast::<u8>(),
                 nc * KEY_RANGE_CHUNK_BYTES,

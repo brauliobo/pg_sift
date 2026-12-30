@@ -206,11 +206,11 @@ unsafe fn decode_with_meta(
         (*out).hdr = hdr;
         let mut p = tail.cast::<u8>().add(size_of::<CSiftColPlanSynopsisHdr>());
         let col_bytes = (hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
-        ptr::copy_nonoverlapping(p, (*out).cols.as_mut_ptr().cast::<u8>(), col_bytes);
+        sift_pg_base::guard::copy_opt(p, (*out).cols.as_mut_ptr().cast::<u8>(), col_bytes);
         p = p.add(col_bytes);
         if hdr.njoints > 0 {
             let j_bytes = (hdr.njoints as usize) * size_of::<CSiftCardJoint>();
-            ptr::copy_nonoverlapping(p, (*out).joints.as_mut_ptr().cast::<u8>(), j_bytes);
+            sift_pg_base::guard::copy_opt(p, (*out).joints.as_mut_ptr().cast::<u8>(), j_bytes);
         }
         true
     }
@@ -271,7 +271,11 @@ unsafe fn materialize_synopsis_view(
             }
         }
         if syn.hdr.njoints > 0 && !joints_dst.is_null() {
-            ptr::copy_nonoverlapping(syn.joints.as_ptr(), joints_dst, syn.hdr.njoints as usize);
+            sift_pg_base::guard::copy_opt(
+                syn.joints.as_ptr(),
+                joints_dst,
+                syn.hdr.njoints as usize,
+            );
         }
         for c in 0..(ncols as usize) {
             let sc = &syn.cols[c];
@@ -614,7 +618,7 @@ unsafe fn build_col_synopsis(
                 sc.max_i64 = cs.max_i64;
             }
             if out.hdr.njoints > 0 && !bv.joints.is_null() {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     bv.joints,
                     out.joints.as_mut_ptr(),
                     out.hdr.njoints as usize,
@@ -691,12 +695,12 @@ pub unsafe extern "C" fn sift_col_plan_synopsis_refresh(
         let col_bytes = (syn.hdr.ncols as usize) * size_of::<CSiftColPlanSynopsisCol>();
         let j_bytes = (syn.hdr.njoints as usize) * size_of::<CSiftCardJoint>();
         let mut wp = wire.as_mut_ptr();
-        ptr::copy_nonoverlapping((&raw const syn.hdr).cast::<u8>(), wp, hdr_bytes);
+        sift_pg_base::guard::copy_opt((&raw const syn.hdr).cast::<u8>(), wp, hdr_bytes);
         wp = wp.add(hdr_bytes);
-        ptr::copy_nonoverlapping(syn.cols.as_ptr().cast::<u8>(), wp, col_bytes);
+        sift_pg_base::guard::copy_opt(syn.cols.as_ptr().cast::<u8>(), wp, col_bytes);
         wp = wp.add(col_bytes);
         if j_bytes > 0 {
-            ptr::copy_nonoverlapping(syn.joints.as_ptr().cast::<u8>(), wp, j_bytes);
+            sift_pg_base::guard::copy_opt(syn.joints.as_ptr().cast::<u8>(), wp, j_bytes);
         }
         sift_f2e_pg_syn_publish_wire(
             rel,

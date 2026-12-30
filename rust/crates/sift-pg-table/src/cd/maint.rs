@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
                     ));
                 }
                 if uniq > 0 {
-                    ptr::copy_nonoverlapping(blks.as_ptr(), buf, uniq);
+                    sift_pg_base::guard::copy_opt(blks.as_ptr(), buf, uniq);
                 }
                 pgs = buf;
                 npages = uniq as i32;
@@ -386,7 +386,7 @@ pub unsafe fn sift_rs_mc_collect_page(
                                 String::new(),
                             ));
                         }
-                        ptr::copy_nonoverlapping(pg, copy, SIFT_RS_BLCKSZ);
+                        sift_pg_base::guard::copy_opt(pg, copy, SIFT_RS_BLCKSZ);
                         *cut_pg_io = copy;
                         *cut_blk_io = blk;
                         *cut_used_io = cut;

@@ -117,7 +117,7 @@ unsafe fn cmp_find(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut u64 {
         let s = unsafe { c.tab.add((i as usize) * sw) };
         unsafe {
             if cmp_count(c, s) == 0 {
-                ptr::copy_nonoverlapping(key, s, kw);
+                sift_pg_base::guard::copy_opt(key, s, kw);
                 c.count += 1;
                 return s;
             }

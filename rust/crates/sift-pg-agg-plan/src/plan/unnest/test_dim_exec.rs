@@ -126,7 +126,7 @@ unsafe fn open_pred(
         let nin = (blen / size_of::<CSiftAggCol>()) as i32;
         let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
         for i in 0..nin as usize {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bptr.add(i * size_of::<CSiftAggCol>()).cast::<CSiftAggCol>(),
                 &raw mut (*pr).col[i],
                 1,
@@ -577,7 +577,7 @@ unsafe fn dim_on_pred_cb(
         crate::guard::run_ffi(err, || {
             let c = &*arg.cast::<DimOnCtx>();
             let mut obs = batch_sel_zero(c.cnt as u16);
-            ptr::copy_nonoverlapping(mask, obs.mask.as_mut_ptr(), c.cnt.div_ceil(64) as usize);
+            sift_pg_base::guard::copy_opt(mask, obs.mask.as_mut_ptr(), c.cnt.div_ceil(64) as usize);
             let on_pred = &mut *(*c.lk).on_pred;
             eval_pred(
                 &*c.x,

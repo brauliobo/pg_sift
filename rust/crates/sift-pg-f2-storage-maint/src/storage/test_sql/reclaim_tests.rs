@@ -293,10 +293,10 @@ pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
             let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
             let rows = dir_rows_vec(rel.raw(), p)?;
             let dv = dv_read_stream_rs(rel.raw(), &d, &rows)?;
-            let grans = sift_pg_base::guard::opt_slice((*dv).gran, (*dv).ndirty as usize);
+            let grans = sift_pg_base::guard::opt_slice((*dv).gran, (*dv).ndirty.max(0) as usize);
             for g in grans {
                 let unsettled = if !g.xmax.is_null() && g.ndead > 0 {
-                    let xs = sift_pg_base::guard::opt_slice(g.xmax, g.ndead as usize);
+                    let xs = sift_pg_base::guard::opt_slice(g.xmax, g.ndead.max(0) as usize);
                     xs.iter().any(|x| x.xmax != 0)
                 } else {
                     false
@@ -560,8 +560,10 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         }
                         let dicts = part_dicts_rs(rel.raw(), part_ptr)?;
                         if !dicts.is_null() {
-                            let ds =
-                                sift_pg_base::guard::opt_slice((*dicts).d, (*dicts).n as usize);
+                            let ds = sift_pg_base::guard::opt_slice(
+                                (*dicts).d,
+                                (*dicts).n.max(0) as usize,
+                            );
                             for dc in ds {
                                 if c_int::from(dc.kind) == kind {
                                     let d = part_dict_load_rs(

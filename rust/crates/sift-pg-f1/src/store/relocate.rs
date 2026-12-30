@@ -223,7 +223,10 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
 ) -> Result<(), SiftError> {
     unsafe {
         debug_assert!(is_space_exclusive());
-        let (entry, old) = (&*entry_ptr, crate::guard::opt_slice(old_ptr, n as usize));
+        let (entry, old) = (
+            &*entry_ptr,
+            crate::guard::opt_slice(old_ptr, n.max(0) as usize),
+        );
         let blocks: u64 = old.iter().map(|e| u64::from(e.nblocks)).sum();
         if blocks > budget / (SIFT_BLCKSZ as u64) {
             *written_out = 0;

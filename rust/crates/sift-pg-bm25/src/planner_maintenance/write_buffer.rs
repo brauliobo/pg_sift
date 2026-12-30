@@ -485,7 +485,7 @@ pub(super) fn blob_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<BlobStat
                 &eb,
             );
             if len > 0 {
-                ptr::copy_nonoverlapping(raw_ptr, blob_raw.cast::<u8>(), len);
+                sift_pg_base::guard::copy_opt(raw_ptr, blob_raw.cast::<u8>(), len);
             }
             let pc = sift_post_open_blob(&info, blob_raw.cast(), mcxt);
             let cur = sift_post_cursor(pc);

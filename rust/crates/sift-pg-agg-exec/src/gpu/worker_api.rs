@@ -83,7 +83,7 @@ pub unsafe fn write_cstr(dst: *mut c_char, cap: usize, src: &[u8]) {
     }
     let n = src.len().min(cap - 1);
     unsafe {
-        ptr::copy_nonoverlapping(src.as_ptr().cast::<c_char>(), dst, n);
+        sift_pg_base::guard::copy_opt(src.as_ptr().cast::<c_char>(), dst, n);
         *dst.add(n) = 0;
     }
 }

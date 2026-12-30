@@ -131,7 +131,7 @@ pub unsafe fn grow_ring(w: &mut CSiftWindowExec) -> Result<(), SiftError> {
         let nr = pg_alloc_bytes(w.cxt, nbytes as usize, 16, true)?;
         for i in w.pend_first..w.n_recv {
             let dst = ((i & (ncap - 1)) as usize) * w.row_size;
-            ptr::copy_nonoverlapping(slot_of(w, i), nr.add(dst), w.row_size);
+            sift_pg_base::guard::copy_opt(slot_of(w, i), nr.add(dst), w.row_size);
         }
         sift_host_free(w.ring);
         w.ring = nr;

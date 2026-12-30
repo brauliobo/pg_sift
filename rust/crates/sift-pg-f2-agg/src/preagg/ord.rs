@@ -17,6 +17,7 @@ use crate::source::pred::CColView;
 use crate::stats::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
 pub use crate::two::preagg::*;
 use core::ffi::{c_int, c_void};
+use sift_pg_base::guard::copy_opt;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 use core::ptr;
@@ -197,9 +198,7 @@ unsafe fn f2_table_datum_err(
                 return false;
             }
             {
-                if slen > 0 {
-                    ptr::copy_nonoverlapping((*c.s.add(ru)).cast::<u8>(), dst.cast::<u8>(), slen);
-                }
+                copy_opt((*c.s.add(ru)).cast::<u8>(), dst.cast::<u8>(), slen);
                 *d = dst as usize;
             }
         }
@@ -282,7 +281,7 @@ pub unsafe fn sift_f2as_pg_datum_one(
                 return false;
             }
             {
-                ptr::copy_nonoverlapping((*c.xpay.add(ru)).cast::<u8>(), dst.cast::<u8>(), xl);
+                sift_pg_base::guard::copy_opt((*c.xpay.add(ru)).cast::<u8>(), dst.cast::<u8>(), xl);
                 *d = dst as usize;
             }
             true

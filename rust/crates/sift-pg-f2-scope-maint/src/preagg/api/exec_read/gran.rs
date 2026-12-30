@@ -231,8 +231,8 @@ pub(crate) unsafe fn read_granule_exec(
                 #[cfg(feature = "testing")]
                 {
                     sift_preagg_refresh_stats.pred_measure_decodes_skipped += count_non_pred_leaves(
-                        opt_slice(want, layout.ncols as usize),
-                        opt_slice(pred_want, layout.ncols as usize),
+                        opt_slice(want, layout.ncols.max(0) as usize),
+                        opt_slice(pred_want, layout.ncols.max(0) as usize),
                     );
                 }
                 *selection = selected;
@@ -285,7 +285,7 @@ pub(crate) unsafe fn read_granule_exec(
             let decode_want = if !pass.is_null() {
                 let ncols = layout.ncols as usize;
                 let dw = host_alloc_array::<bool>(ncols, false);
-                ptr::copy_nonoverlapping(want, dw, ncols);
+                sift_pg_base::guard::copy_opt(want, dw, ncols);
                 for (decode, &skip) in opt_slice_mut(dw, ncols)
                     .iter_mut()
                     .zip(opt_slice(pass, ncols))
@@ -314,8 +314,8 @@ pub(crate) unsafe fn read_granule_exec(
             #[cfg(feature = "testing")]
             if kept == 0 && !(*(*input).predicate).qual.is_null() {
                 sift_preagg_refresh_stats.pred_measure_decodes_unnecessary += count_non_pred_leaves(
-                    opt_slice(want, layout.ncols as usize),
-                    opt_slice(pred_want, layout.ncols as usize),
+                    opt_slice(want, layout.ncols.max(0) as usize),
+                    opt_slice(pred_want, layout.ncols.max(0) as usize),
                 );
             }
         }
@@ -746,7 +746,7 @@ pub(crate) unsafe fn dv_state_append_exec(
             let nr = src_g.nrows as usize;
             let rows = host_alloc_array::<u16>(nr, false);
             if nr > 0 {
-                ptr::copy_nonoverlapping(src_g.rows, rows, nr);
+                sift_pg_base::guard::copy_opt(src_g.rows, rows, nr);
             }
             *dst_grans.add(k) = CPreaggDvGran {
                 granule: src_g.granule,

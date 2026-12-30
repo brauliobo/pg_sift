@@ -185,7 +185,7 @@ pub unsafe fn sift_f2_scope_dim_setup(
         }
         *sd_out = sd;
         *nk_out = nk;
-        ptr::copy_nonoverlapping(ds.as_ptr(), dim_slot, SIFT_SCOPE_DIMS_CAP);
+        sift_pg_base::guard::copy_opt(ds.as_ptr(), dim_slot, SIFT_SCOPE_DIMS_CAP);
         true
     }
 }

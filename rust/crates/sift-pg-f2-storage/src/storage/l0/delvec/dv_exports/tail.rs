@@ -20,7 +20,8 @@ pub unsafe fn sift_r3_dv_release(
         let n = dv_extents_impl(rel, d, &mut exts)?;
         if n > 0 {
             let mut eb = SiftErrBuf::default();
-            let st = sift_r3_dv_fsm_release_try(rel, opt_slice(exts, n as usize), n, &mut eb);
+            let st =
+                sift_r3_dv_fsm_release_try(rel, opt_slice(exts, n.max(0) as usize), n, &mut eb);
             scope_free(exts);
             sift_pg_base::pg::error::check_status(st, &eb)?;
         }
@@ -79,7 +80,7 @@ pub unsafe fn sift_r3_dv_gran_bits(
         let g = &*g;
         let words = (g.granule_rows as usize).div_ceil(64);
         let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-        for &r in opt_slice(g.rows, g.ndead as usize) {
+        for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
             *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
         }
         *out = bits;
@@ -146,7 +147,7 @@ pub unsafe fn sift_r3_dv_read_masks(
                     }
                     let words = (g.granule_rows as usize).div_ceil(64);
                     let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-                    for &r in opt_slice(g.rows, g.ndead as usize) {
+                    for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
                         *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
                     }
                     {

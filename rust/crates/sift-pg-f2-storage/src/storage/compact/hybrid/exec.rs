@@ -578,7 +578,7 @@ pub unsafe fn sift_dicts_section(
                                 (&raw const pol).cast(),
                             )?;
                         let mut ent = [0u8; 24];
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (&raw const ent_struct).cast::<u8>(),
                             ent.as_mut_ptr(),
                             24,
@@ -625,7 +625,7 @@ pub unsafe fn sift_dicts_section(
                 }
                 let dst = sec_out.data.add(8);
                 for (k, e) in entries.iter().enumerate() {
-                    ptr::copy_nonoverlapping(e.as_ptr(), dst.add(k * 24), 24);
+                    sift_pg_base::guard::copy_opt(e.as_ptr(), dst.add(k * 24), 24);
                 }
                 Ok(())
             })

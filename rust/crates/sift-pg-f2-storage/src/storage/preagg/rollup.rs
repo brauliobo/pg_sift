@@ -500,7 +500,7 @@ pub unsafe fn sift_preagg_sec_gran_cells(
         }
         let (sec_s, cubes_s, cells_buf) = (
             sift_pg_base::guard::opt_slice(sec, slen as usize),
-            sift_pg_base::guard::opt_slice(cubes, (k as usize) + 1),
+            sift_pg_base::guard::opt_slice(cubes, (k.max(0) as usize) + 1),
             &mut *cells,
         );
         let cd = &cubes_s[k as usize];

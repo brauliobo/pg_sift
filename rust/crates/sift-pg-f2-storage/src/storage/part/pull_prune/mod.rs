@@ -47,7 +47,7 @@ fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> b
     if exc.is_null() || n <= 0 {
         return false;
     }
-    let s = unsafe { sift_pg_base::guard::opt_slice(exc, n as usize) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(exc, n.max(0) as usize) };
     let key = (g, leaf as u16);
     s.binary_search_by_key(&key, |e| (e.granule, e.col)).is_ok()
 }

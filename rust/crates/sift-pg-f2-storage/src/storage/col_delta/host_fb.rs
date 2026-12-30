@@ -38,7 +38,7 @@ fn copy_in_cx(cx: *mut HostMemCtx, src: *const u8, len: usize) -> Result<*mut u8
     }
     let dst = pg_alloc_in(cx, len, false)?;
     if len > 0 {
-        unsafe { ptr::copy_nonoverlapping(src, dst, len) };
+        unsafe { sift_pg_base::guard::copy_opt(src, dst, len) };
     }
     Ok(dst)
 }
@@ -146,7 +146,7 @@ unsafe fn host_load_options_impl(
             if !kptr.is_null() {
                 let klen = (*f.key_len.add(i)) as usize;
                 let buf = pg_alloc_in(cx, klen + 1, true)?;
-                ptr::copy_nonoverlapping(kptr.cast::<u8>(), buf, klen);
+                sift_pg_base::guard::copy_opt(kptr.cast::<u8>(), buf, klen);
                 *key_name.add(i) = buf.cast::<c_char>();
             }
         }
@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
         }
         let (st, want) = (
             &*s,
-            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize),
+            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize),
         );
         for c in 0..st.ncols.max(0) as usize {
             if *st.key_leaf.add(c)

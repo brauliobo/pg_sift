@@ -55,7 +55,7 @@ pub(crate) fn chunk_rank_advance_impl(
         while *cur_word < tw {
             let mut w = 0u64;
             {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     c.validity.add((*cur_word as usize) * 8),
                     (&raw mut w).cast::<u8>(),
                     8,
@@ -71,7 +71,7 @@ pub(crate) fn chunk_rank_advance_impl(
         let nbytes = ((c.nrows + 7) >> 3) as usize;
         let avail = nbytes.saturating_sub((tw as usize) * 8).min(8);
         if avail > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 c.validity.add((tw as usize) * 8),
                 (&raw mut tail).cast::<u8>(),
                 avail,
@@ -108,7 +108,7 @@ fn rows_of_bitmap(bm: *const u8, nrows: c_int, out: *mut u16, cap: u16) -> u16 {
             let nw = ((chunk as usize) + 63) >> 6;
             words[nw - 1] = 0;
             let copy_bytes = ((chunk as usize) + 7) >> 3;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bm.add((base >> 3) as usize),
                 words.as_mut_ptr().cast::<u8>(),
                 copy_bytes,
@@ -163,7 +163,7 @@ pub(super) fn chunk_nonnull_rows_impl(
             check_row_list(rf, p.cast::<u8>(), nrows)?;
         }
         if (rf.enc & SIFT_ENC_NONNULL_SPARSE) != 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p.cast::<u8>().add(2),
                 out.cast::<u8>(),
                 2 * rf.nnonnull as usize,
@@ -175,7 +175,7 @@ pub(super) fn chunk_nonnull_rows_impl(
             for r in 0..nrows {
                 let null_row = if i < nnull {
                     let mut rb = [0u8; 2];
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         p.cast::<u8>().add(2 + 2 * i as usize),
                         rb.as_mut_ptr(),
                         2,
@@ -365,7 +365,7 @@ pub(crate) fn chunk_ints_impl(
             SIFT_CENC_INT_CONST => {
                 body_holds(c, 8)?;
                 let mut vb = [0u8; 8];
-                ptr::copy_nonoverlapping(c.body.cast::<u8>(), vb.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(c.body.cast::<u8>(), vb.as_mut_ptr(), 8);
                 let v = i64::from_ne_bytes(vb);
                 for i in 0..n as usize {
                     *out.add(i) = v;
@@ -442,7 +442,7 @@ pub(crate) fn chunk_ints_sel_impl(
             );
             return cc.decode_sel(idxs, dst);
         }
-        for (i, &ix) in opt_slice(idx, m as usize).iter().enumerate() {
+        for (i, &ix) in opt_slice(idx, m.max(0) as usize).iter().enumerate() {
             values_hold(c, ix as i64, ix as i64 + 1)?;
             chunk_ints_impl(c, ix as i32, ix as i32 + 1, out.add(i))?;
         }
@@ -462,10 +462,10 @@ pub(crate) fn chunk_f8_impl(
             SIFT_CENC_FLOAT_RAW => {
                 body_holds(c, (k1 as u64) * 8)?;
                 if n > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         c.body.cast::<u8>().add((k0 as usize) * 8),
                         out.cast::<u8>(),
-                        (n as usize) * 8,
+                        (n.max(0) as usize) * 8,
                     );
                 }
                 Ok(())
@@ -560,7 +560,7 @@ pub(crate) fn chunk_f8_sel_impl(
                 sift_rs_frames_f8_sel(c, opt_slice(idx, m.max(0) as usize), m, out)
             }
             _ => {
-                for (i, &ix) in opt_slice(idx, m as usize).iter().enumerate() {
+                for (i, &ix) in opt_slice(idx, m.max(0) as usize).iter().enumerate() {
                     values_hold(c, ix as i64, ix as i64 + 1)?;
                     chunk_f8_impl(c, ix as i32, ix as i32 + 1, out.add(i))?;
                 }
@@ -633,7 +633,7 @@ pub(crate) fn chunk_dict_impl(
             ));
         }
         let mut nb = [0u8; 4];
-        ptr::copy_nonoverlapping(c.body.cast::<u8>(), nb.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(c.body.cast::<u8>(), nb.as_mut_ptr(), 4);
         let nd = u32::from_ne_bytes(nb);
         if nd > SIFT_DICT_GRANULE_MAX {
             return Err(corrupt_err(format!(

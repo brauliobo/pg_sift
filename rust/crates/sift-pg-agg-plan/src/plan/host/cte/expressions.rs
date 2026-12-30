@@ -77,7 +77,7 @@ pub(crate) fn copy_bytes(
     other: *mut sift_abi::PgNode,
     third: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe { ptr::copy_nonoverlapping(other.cast::<u8>(), node.cast::<u8>(), third as usize) };
+    unsafe { sift_pg_base::guard::copy_opt(other.cast::<u8>(), node.cast::<u8>(), third as usize) };
     Ok(node)
 }
 pub(crate) fn plan_sizes() -> Result<u64, SiftError> {

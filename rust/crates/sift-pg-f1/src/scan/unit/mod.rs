@@ -609,7 +609,7 @@ pub(crate) unsafe fn unit_allvisible_impl(
             let flags: u32 = (*src).flags;
             if !(*cu).lane {
                 let vm = unit_allvisible_vm_impl(cu, err)?;
-                ptr::copy_nonoverlapping(vm, (*cu).av.as_mut_ptr(), SIFT_PAGEMASK_WORDS);
+                sift_pg_base::guard::copy_opt(vm, (*cu).av.as_mut_ptr(), SIFT_PAGEMASK_WORDS);
                 sb_add_log_impl(src, (*cu).seg, (*cu).sb, (*cu).av.as_mut_ptr(), err)?;
                 for w in 0..SIFT_PAGEMASK_WORDS {
                     if ((*cu).v.pagemask[w] & !(*cu).av[w]) != 0

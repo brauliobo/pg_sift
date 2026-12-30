@@ -110,7 +110,7 @@ fn copy_sample_str(src: *const c_char, len: u32) -> Result<*const c_char, SiftEr
         return Ok(c"".as_ptr());
     }
     let dst = scope_alloc(len as usize, false)?.cast::<u8>();
-    unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dst, len as usize) };
+    unsafe { sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst, len as usize) };
     Ok(dst.cast::<c_char>().cast_const())
 }
 fn merge_from_local(
@@ -262,9 +262,9 @@ fn merge_from_blob(
                     let mut ob = [0u8; 4];
                     let mut lb = [0u8; 4];
                     let mut fb = [0u8; 8];
-                    ptr::copy_nonoverlapping(doff_p.add(i * 4), ob.as_mut_ptr(), 4);
-                    ptr::copy_nonoverlapping(dlen_p.add(i * 4), lb.as_mut_ptr(), 4);
-                    ptr::copy_nonoverlapping(dfreq_p.add(i * 8), fb.as_mut_ptr(), 8);
+                    sift_pg_base::guard::copy_opt(doff_p.add(i * 4), ob.as_mut_ptr(), 4);
+                    sift_pg_base::guard::copy_opt(dlen_p.add(i * 4), lb.as_mut_ptr(), 4);
+                    sift_pg_base::guard::copy_opt(dfreq_p.add(i * 8), fb.as_mut_ptr(), 8);
                     let oi = u32::from_ne_bytes(ob) as usize;
                     let li = u32::from_ne_bytes(lb);
                     let fi = u64::from_ne_bytes(fb);
@@ -301,7 +301,7 @@ fn merge_from_blob(
                 let take = ns.min(f8_cap.saturating_sub(m.f8.len()));
                 for i in 0..take {
                     let mut fb = [0u8; 8];
-                    ptr::copy_nonoverlapping(p.add(i * 8), fb.as_mut_ptr(), 8);
+                    sift_pg_base::guard::copy_opt(p.add(i * 8), fb.as_mut_ptr(), 8);
                     m.f8.push(f64::from_ne_bytes(fb));
                 }
                 p = p.add(ns * 8);

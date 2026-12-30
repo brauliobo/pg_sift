@@ -143,7 +143,7 @@ fn put(h: &mut SiftHll, reg: u32, rank: u32) {
                     return;
                 }
                 if !h.e.is_null() && h.n > 0 {
-                    ptr::copy_nonoverlapping(h.e, new_e, h.n as usize);
+                    sift_pg_base::guard::copy_opt(h.e, new_e, h.n as usize);
                 }
                 if !h.e.is_null() {
                     sift_host_free(h.e);
@@ -367,7 +367,7 @@ pub unsafe fn sift_hll_hash_bytes(p: *const c_void, len: c_int) -> u64 {
     if len <= 0 || p.is_null() {
         return hash_bytes(&CAbiHost, &[]);
     }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len.max(0) as usize) };
     hash_bytes(&CAbiHost, bytes)
 }
 pub unsafe extern "C" fn sift_hll_leaf_ok(

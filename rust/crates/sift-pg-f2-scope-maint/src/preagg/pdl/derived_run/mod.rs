@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
             sift_pdl_pg_corrupt(index.cast(), msg.as_ptr().cast_mut().cast())?;
         }
         unsafe {
-            ptr::copy_nonoverlapping(pg_data.as_ptr().add(start), out.cast::<u8>(), bytes);
+            sift_pg_base::guard::copy_opt(pg_data.as_ptr().add(start), out.cast::<u8>(), bytes);
         }
         Ok(())
     });

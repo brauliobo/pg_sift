@@ -348,7 +348,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_test_syn_lookup(
             return false;
         }
         let mbytes = CStr::from_ptr(map).to_bytes();
-        let ibytes = opt_slice(input.cast::<u8>(), len as usize);
+        let ibytes = opt_slice(input.cast::<u8>(), len.max(0) as usize);
         let mut off = 0usize;
         while off < mbytes.len() {
             let rest = &mbytes[off..];

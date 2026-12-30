@@ -188,7 +188,7 @@ unsafe fn any_col(
                 let n = (det.u32s[0] as usize) / size_of::<CSiftAggCol>();
                 for i in 0..n {
                     let mut col = CSiftAggCol::default();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         bptr.add(i * size_of::<CSiftAggCol>()).cast::<CSiftAggCol>(),
                         &raw mut col,
                         1,

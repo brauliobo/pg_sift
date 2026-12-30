@@ -429,7 +429,7 @@ fn emit_spilled(
             }
             let pay = sift_pg_base::guard::opt_slice(pay_ptr, pay_len);
             let mut hdr = ScopeCubePayHdr::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 pay.as_ptr(),
                 (&raw mut hdr).cast::<u8>(),
                 size_of::<ScopeCubePayHdr>(),
@@ -444,7 +444,7 @@ fn emit_spilled(
             }
             row_cube.row_count = hdr.count;
             if lbytes > 0 && !row_cube.leaf.is_null() {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     pay.as_ptr().add(size_of::<ScopeCubePayHdr>()),
                     row_cube.leaf.cast::<u8>(),
                     lbytes,
@@ -465,7 +465,7 @@ fn emit_spilled(
                     }
                 } else if dlen > 0 {
                     let mut tmp = vec![0i64; dlen];
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         pay.as_ptr().add(doff),
                         tmp.as_mut_ptr().cast::<u8>(),
                         dbytes,
@@ -577,7 +577,7 @@ fn build_row_cube(
         st.into_result()?;
         cube.row_count = row.count;
         if nmeas > 0 && !cube.leaf.is_null() {
-            ptr::copy_nonoverlapping(row.leaf.as_ptr(), cube.leaf, nmeas);
+            sift_pg_base::guard::copy_opt(row.leaf.as_ptr(), cube.leaf, nmeas);
         }
         if let Err(st) = fill_cube_dsets(
             &mut cube,

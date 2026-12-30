@@ -218,7 +218,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
         {
             let part_nrows = (*part).hdr.nrows;
             let mut init = Vec::with_capacity(npreds as usize);
-            for (k, pk) in sift_pg_base::guard::opt_slice(preds, npreds as usize)
+            for (k, pk) in sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
                 .iter()
                 .enumerate()
             {

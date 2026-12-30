@@ -266,7 +266,7 @@ pub(crate) unsafe fn outer_add_lit(
                 return status_from_err(err);
             }
             if len > 0 {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), copy.cast::<u8>(), len as usize);
+                sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy.cast::<u8>(), len as usize);
             }
             sv = make_str_view(copy.cast::<u8>(), len);
         }

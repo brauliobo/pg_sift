@@ -95,7 +95,7 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
         if w.nc > 0 {
             sift_pg_base::guard::opt_slice_mut(
                 w.zones_rm.add((w.gcap as usize) * (w.nc as usize)),
-                add * (w.nc as usize),
+                add * (w.nc.max(0) as usize),
             )
             .fill(Default::default());
         }
@@ -371,7 +371,7 @@ pub(crate) fn part_rows_writer_append_impl(
                 _pad2: [0; 6],
             };
             sift_granule_xid_bounds(
-                opt_slice(rows.xmin.add(from as usize), cnt as usize),
+                opt_slice(rows.xmin.add(from as usize), cnt.max(0) as usize),
                 &mut gi,
             );
             let rc = {
@@ -466,8 +466,8 @@ pub(crate) fn part_rows_writer_append_impl(
         }
         let keys = rows.keys;
         if keys.is_null() {
-            ptr::copy_nonoverlapping(rows.key_lo, w.kmin.as_mut_ptr(), SIFT_BOUND_BYTES);
-            ptr::copy_nonoverlapping(rows.key_hi, w.kmax.as_mut_ptr(), SIFT_BOUND_BYTES);
+            sift_pg_base::guard::copy_opt(rows.key_lo, w.kmin.as_mut_ptr(), SIFT_BOUND_BYTES);
+            sift_pg_base::guard::copy_opt(rows.key_hi, w.kmax.as_mut_ptr(), SIFT_BOUND_BYTES);
         } else {
             for r in 0..n as usize {
                 let kr: &[u8] = &*keys.add(r);

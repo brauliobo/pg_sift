@@ -164,7 +164,7 @@ pub unsafe fn find_member(
         let key_bytes: &[u8] = if len <= 0 || key.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize)
         };
         let (mut lo, mut hi) = (0usize, nm);
         while lo < hi {
@@ -173,7 +173,7 @@ pub unsafe fn find_member(
             let m_bytes = if m.len <= 0 || m.key.is_null() {
                 &[]
             } else {
-                sift_pg_base::guard::opt_slice(m.key.cast::<u8>(), m.len as usize)
+                sift_pg_base::guard::opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize)
             };
             let ord = m_bytes
                 .len()

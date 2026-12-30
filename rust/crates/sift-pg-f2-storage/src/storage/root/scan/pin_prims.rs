@@ -124,7 +124,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         let gd = &*(*pin).gdir.add(g as usize);
         let mut wmask = [false; 1024];
         let nc = usize::try_from(ncols).unwrap_or(0).min(wmask.len());
-        core::ptr::copy_nonoverlapping(want, wmask.as_mut_ptr(), nc);
+        sift_pg_base::guard::copy_opt(want, wmask.as_mut_ptr(), nc);
         crate::guard::call_host(|eb| {
             f2e_pin_reserve(
                 cx,

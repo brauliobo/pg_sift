@@ -301,7 +301,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
             let npreds = (*o).npreds;
             if npreds > 0 {
                 let offer_dec: *mut u8 = (*s).offer_decided.cast();
-                ptr::copy_nonoverlapping(decided, offer_dec, npreds as usize);
+                sift_pg_base::guard::copy_opt(decided, offer_dec, npreds as usize);
             }
             let mut ar = sift_pg_base::req!(expr::F2AsAnswered; store: (p).cast(), granule: g);
             if sift_f2as_answered(&mut ar, err) != SiftStatus::Ok {
@@ -550,7 +550,7 @@ pub unsafe fn sift_f2as_pg_inj_pgexpr_inputs(
             {
                 *nin_out = nin;
                 let nbytes = (nin.max(0) as usize) * 44; // sizeof(SiftAggCol)
-                ptr::copy_nonoverlapping((&raw const item.col).cast(), cols_out, nbytes);
+                sift_pg_base::guard::copy_opt((&raw const item.col).cast(), cols_out, nbytes);
             }
         }
     }

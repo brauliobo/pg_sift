@@ -1,6 +1,5 @@
 use core::cmp::Ordering;
 use core::ffi::c_char;
-use core::ptr;
 const SIFT_MAX_TERM_BYTES: usize = 255;
 use crate::abi::consts::MAX_MERGE_FANIN;
 const BLOB_POSTING_BYTES: u64 = 8;
@@ -83,7 +82,7 @@ pub unsafe fn runs_choose_cuts(
                 let len = (s.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES);
                 let dst = &mut *cuts.add(ncuts);
                 dst.len = len as i32;
-                ptr::copy_nonoverlapping(s.term, dst.term.as_mut_ptr(), len);
+                sift_pg_base::guard::copy_opt(s.term, dst.term.as_mut_ptr(), len);
                 ncuts += 1;
             }
             acc = acc.wrapping_add(s.vol);
@@ -303,7 +302,7 @@ pub unsafe fn sift_rs_run_file_fmt(worker: i32, run: i32, dst: *mut c_char, cap:
     let bytes = s.as_bytes();
     let n = bytes.len().min(cap - 1);
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast::<u8>(), n);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst.cast::<u8>(), n);
         *dst.add(n) = 0;
     }
 }

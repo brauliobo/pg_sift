@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_r3_dv_dir_read(
                 }
             };
             let dst = arr.cast::<TrackSegInfoC>();
-            for (i, e) in opt_slice(segs, nsegs as usize).iter().enumerate() {
+            for (i, e) in opt_slice(segs, nsegs.max(0) as usize).iter().enumerate() {
                 *dst.add(i) = TrackSegInfoC {
                     seg_gen: e.seg_gen,
                     ndocs: e.ndocs,

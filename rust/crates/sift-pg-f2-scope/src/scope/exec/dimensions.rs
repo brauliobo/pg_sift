@@ -122,7 +122,7 @@ pub unsafe fn sift_f2_scope_select_dim(
         sift_pg_base::guard::opt_slice_mut(dim_slot, SIFT_SCOPE_DIMS_CAP)
             .copy_from_slice(&sel.dim_slot);
         if !rdims_out.is_null() {
-            ptr::copy_nonoverlapping(sel.rdims.as_ptr(), rdims_out, sel.nk as usize);
+            sift_pg_base::guard::copy_opt(sel.rdims.as_ptr(), rdims_out, sel.nk as usize);
         }
         true
     }

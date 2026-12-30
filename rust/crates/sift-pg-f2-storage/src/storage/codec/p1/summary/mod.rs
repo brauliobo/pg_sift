@@ -290,7 +290,7 @@ fn observe_str_sample(
             cs.nsamples += 1;
             let copy = if clen > 0 {
                 let p = scope_alloc(clen as usize, false)?.cast::<c_char>();
-                ptr::copy_nonoverlapping(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
+                sift_pg_base::guard::copy_opt(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
                 p
             } else {
                 ptr::null_mut()
@@ -309,7 +309,7 @@ fn observe_str_sample(
             if (cs.str_samp_bytes as i64) + delta <= SIFT_P1_STR_SAMPLE_BYTES as i64 {
                 let copy = if clen > 0 {
                     let p = scope_alloc(clen as usize, false)?.cast::<c_char>();
-                    ptr::copy_nonoverlapping(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
+                    sift_pg_base::guard::copy_opt(s.cast::<u8>(), p.cast::<u8>(), clen as usize);
                     p
                 } else {
                     ptr::null_mut()

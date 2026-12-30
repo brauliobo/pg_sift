@@ -424,7 +424,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
             )?;
             let lsn = sift_f2_l0::l0_wire::slab_page_lsn(page);
             let used = pr.payload().len() as u32;
-            core::ptr::copy_nonoverlapping(page.as_ptr().add(24), out_data, 8152);
+            sift_pg_base::guard::copy_opt(page.as_ptr().add(24), out_data, 8152);
             *out_used = used;
             *out_lsn = lsn;
             Ok(())

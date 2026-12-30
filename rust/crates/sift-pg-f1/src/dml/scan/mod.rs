@@ -712,7 +712,7 @@ pub(crate) unsafe fn sift_rs_f1_scan_bitmap_page(
         let offs = if n < 0 {
             None
         } else {
-            Some(opt_slice(offsets, n as usize))
+            Some(opt_slice(offsets, n.max(0) as usize))
         };
         let mut host = PgF1ScanHost {
             scan: scan.cast(),

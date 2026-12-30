@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_stage_part_get(
                     false,
                 )?;
                 if !(*parts_slot).is_null() && nparts > 0 {
-                    ptr::copy_nonoverlapping(*parts_slot, np, nparts);
+                    sift_pg_base::guard::copy_opt(*parts_slot, np, nparts);
                     scope_free(*parts_slot);
                 }
                 *parts_slot = np;

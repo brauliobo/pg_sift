@@ -439,7 +439,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let cur = sift_cpg_mcxt_current();
         let cx = create_context(cur, c"damage", false)?;
         let mut t = [0i64; 7];
-        ptr::copy_nonoverlapping(tally_io, t.as_mut_ptr(), 7);
+        sift_pg_base::guard::copy_opt(tally_io, t.as_mut_ptr(), 7);
         let mut d = UnitDmgState {
             section,
             sc,
@@ -494,7 +494,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
         let del_res = host_mcxt_delete(cx);
         res?;
         del_res?;
-        ptr::copy_nonoverlapping(t.as_ptr(), tally_io, 7);
+        sift_pg_base::guard::copy_opt(t.as_ptr(), tally_io, 7);
         *flags_io = d.flags;
         Ok(())
     }

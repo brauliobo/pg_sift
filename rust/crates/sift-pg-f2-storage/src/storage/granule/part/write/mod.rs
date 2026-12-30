@@ -377,7 +377,7 @@ fn put_dicts(
                 }
             }
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ent.cast::<u8>(),
             (*sec).data.add(8),
             nd * core::mem::size_of::<CDictsEntry>(),
@@ -389,7 +389,7 @@ fn put_dicts(
 fn single_xact(xmin: *const u32, cmin: *const u32, cnt: c_int) -> bool {
     unsafe {
         let (x0, c0) = (*xmin, *cmin);
-        for (r, &xr) in (sift_pg_base::guard::opt_slice(xmin, cnt as usize))
+        for (r, &xr) in (sift_pg_base::guard::opt_slice(xmin, cnt.max(0) as usize))
             .iter()
             .enumerate()
         {

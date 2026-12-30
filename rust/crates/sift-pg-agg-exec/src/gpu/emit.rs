@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
         u32::from(where_slot)
     };
     let mut na = 0u32;
-    for (a, call) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs as usize) }
+    for (a, call) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs.max(0) as usize) }
         .iter()
         .enumerate()
     {
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
         }
     }
     job.naggs = na;
-    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(spec.key, nkeys as usize) }
+    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(spec.key, nkeys.max(0) as usize) }
         .iter()
         .enumerate()
     {

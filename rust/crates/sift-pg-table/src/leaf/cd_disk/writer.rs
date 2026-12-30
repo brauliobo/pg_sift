@@ -421,7 +421,7 @@ pub(super) unsafe fn dd_op_rs(
             unlock_buf_opt(&mut x.tbuf);
             unlock_buf_opt(&mut x.hbuf);
             if !a.blks.is_null() && a.i32_a > 0 {
-                let sl = opt_slice(a.blks, a.i32_a as usize);
+                let sl = opt_slice(a.blks, a.i32_a.max(0) as usize);
                 disk_release_blks_quiet(d.rel, sl);
             }
             let mut loc = CRelFileLocator::default();
@@ -589,7 +589,7 @@ pub(super) unsafe fn dd_op_rs(
                             d.replace_blks.push(a.blk);
                         }
                         if !a.blks.is_null() && a.i32_a > 0 {
-                            for &b in opt_slice(a.blks, a.i32_a as usize) {
+                            for &b in opt_slice(a.blks, a.i32_a.max(0) as usize) {
                                 if b != INVALID_BLOCK_NUMBER {
                                     d.alloc_blks.push(b);
                                 }

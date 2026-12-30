@@ -59,7 +59,7 @@ pub fn str_const_raw(
         let sv = host_alloc_in(keep, size_of::<CSiftStrView>(), 16, true)?.cast::<CSiftStrView>();
         let bytes_ptr = if len > 12 {
             let c = host_alloc_in(keep, len as usize, 0, false)?.cast::<u8>();
-            ptr::copy_nonoverlapping(p, c, len as usize);
+            sift_pg_base::guard::copy_opt(p, c, len as usize);
             c.cast_const()
         } else {
             p

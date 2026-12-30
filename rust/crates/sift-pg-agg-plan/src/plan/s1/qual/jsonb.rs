@@ -208,7 +208,7 @@ pub fn path_next(
                 let sa = pg::path_string(a1)?;
                 out[1..3].copy_from_slice(&[(sa.data) as usize as u64, sa.len as u32 as u64]);
                 let sz = pg::json_sizes()?;
-                ptr::copy_nonoverlapping(a1.cast::<u8>(), a0.cast::<u8>(), sz.item as usize);
+                sift_pg_base::guard::copy_opt(a1.cast::<u8>(), a0.cast::<u8>(), sz.item as usize);
                 Ok(1)
             } else {
                 let hn = pg::path_has_next(a1)?;

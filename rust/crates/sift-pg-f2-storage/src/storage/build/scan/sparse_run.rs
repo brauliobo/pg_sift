@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             }
             let _mg = McxtRestoreGuard::switch_to(d.gcx);
             let nc_sch = (*d.schema).ncols.max(0) as usize;
-            let mut leaf_vec: Vec<c_int> = opt_slice(leaves, nleaves as usize).to_vec();
+            let mut leaf_vec: Vec<c_int> = opt_slice(leaves, nleaves.max(0) as usize).to_vec();
             let mut full_decode = false;
             let gm = if d.has_cdi {
                 sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g)
@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         gm,
                         parent,
                         nc_sch as i32,
-                        opt_slice_mut(extra.as_mut_ptr(), (nc_sch as i32) as usize),
+                        opt_slice_mut(extra.as_mut_ptr(), (nc_sch as i32).max(0) as usize),
                         nc_sch as i32,
                     );
                     if nextra > 0 {

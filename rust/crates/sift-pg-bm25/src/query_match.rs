@@ -100,7 +100,7 @@ pub unsafe fn sift_rs_query_leaf_dead_prefix(
         };
         let (qw, bytes) = (
             opt_slice(node.tail, node.ntail.max(0) as usize),
-            opt_slice(term.cast::<u8>(), len as usize),
+            opt_slice(term.cast::<u8>(), len.max(0) as usize),
         );
         fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as i32
     }
@@ -390,7 +390,7 @@ pub unsafe fn sift_rs_doc_term_tf(
     if len <= 0 || term.is_null() {
         return 0;
     }
-    let mut bytes = unsafe { opt_slice(term.cast::<u8>(), len as usize) };
+    let mut bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
     let mut field = 0u8;
     if bytes[0] >= SIFT_FIELD_BASE && usize::from(bytes[0] - SIFT_FIELD_BASE) < SIFT_MAX_FIELDS {
         field = bytes[0] - SIFT_FIELD_BASE + 1;

@@ -95,7 +95,7 @@ unsafe fn cost_part_count(
         if !sift_plan_cache_nparts(rel, version, &mut ps) {
             let (ents, nents) = cost_count_parts(rel, &mut ps)?;
             if nents > 0 && !ents.is_null() {
-                for e in opt_slice(ents, nents as usize) {
+                for e in opt_slice(ents, nents.max(0) as usize) {
                     let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
                         u64::from(e.flags >> SIFT_PARTENTRY_L1_SHIFT)
                     } else {

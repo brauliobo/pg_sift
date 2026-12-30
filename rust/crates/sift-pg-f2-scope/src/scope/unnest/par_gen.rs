@@ -549,7 +549,7 @@ fn build_probe_vec(
                     } else {
                         let mut val = 0i64;
                         let cp = ke.width.min(8);
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             ke.data.cast::<u8>().add(code * ke.width),
                             (&raw mut val).cast::<u8>(),
                             cp,

@@ -47,7 +47,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
             let v = pg_alloc(sigcx, nv.max(1) * size_of::<SiftColValueC>(), 8, true)?
                 as *mut SiftColValueC;
             if nv > 0 {
-                ptr::copy_nonoverlapping(pi.vals, v, nv);
+                sift_pg_base::guard::copy_opt(pi.vals, v, nv);
             }
             let is_str = pred_bytes(src, pi.col);
             if is_str {
@@ -55,7 +55,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
                     let vj = &mut *v.add(j);
                     if vj.len > 0 {
                         let s = pg_alloc(sigcx, vj.len as usize, 1, false)? as *mut u8;
-                        ptr::copy_nonoverlapping(vj.v as *const u8, s, vj.len as usize);
+                        sift_pg_base::guard::copy_opt(vj.v as *const u8, s, vj.len as usize);
                         vj.v = s as usize;
                     }
                 }

@@ -194,7 +194,7 @@ pub fn star_keys(
     let sk_sz = struct_size(SZ_SCANKEYDATA) as usize;
     let out = pg::alloc(((nk + 3 * np).max(1) * sk_sz) as u64)?;
     if nk > 0 {
-        unsafe { ptr::copy_nonoverlapping(keys.cast::<u8>(), out.cast::<u8>(), nk * sk_sz) };
+        unsafe { sift_pg_base::guard::copy_opt(keys.cast::<u8>(), out.cast::<u8>(), nk * sk_sz) };
     }
     let mut no = nk;
     let mut fl = ptr::null_mut::<sift_abi::PgNode>();

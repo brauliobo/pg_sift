@@ -322,7 +322,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                     }
                 }
                 *pl.moff.add(kept) = mlen;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     mr.match_rows,
                     pl.mrows.add(mlen as usize),
                     cmatch as usize,
@@ -402,7 +402,7 @@ pub(super) unsafe fn cell_rows(
         } else {
             let start = *pl.moff.add(ci);
             let count = *pl.moff.add(ci + 1) - start;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 pl.mrows.add(start as usize),
                 (*m).match_rows,
                 count as usize,

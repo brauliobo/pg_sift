@@ -4,7 +4,6 @@ use crate::par::tseries::CSiftParGroupBatch;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
 use sift_ht::hash::hash1;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
@@ -76,7 +75,7 @@ unsafe fn put_words(
             return false;
         }
         let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
-        ptr::copy_nonoverlapping(r.key.as_ptr(), dst, nk);
+        sift_pg_base::guard::copy_opt(r.key.as_ptr(), dst, nk);
         let mut i = nk;
         if partial {
             *dst.add(i) = r.count;
@@ -124,22 +123,22 @@ unsafe fn put_mixed(
             } else {
                 r.key[j]
             };
-            ptr::copy_nonoverlapping(hdr.to_ne_bytes().as_ptr(), q, 8);
+            sift_pg_base::guard::copy_opt(hdr.to_ne_bytes().as_ptr(), q, 8);
             q = q.add(8);
             if body > 0 {
                 let len = t.len as usize;
-                ptr::copy_nonoverlapping(t.p, q, len);
+                sift_pg_base::guard::copy_opt(t.p, q, len);
                 sift_pg_base::guard::opt_slice_mut(q.add(len), body - len).fill(0);
                 q = q.add(body);
             }
         }
         if partial {
-            ptr::copy_nonoverlapping(r.count.to_ne_bytes().as_ptr(), q, 8);
+            sift_pg_base::guard::copy_opt(r.count.to_ne_bytes().as_ptr(), q, 8);
             q = q.add(8);
         }
         let sum_bytes = (sp.nsum as usize) * size_of::<u64>();
         if sum_bytes > 0 {
-            ptr::copy_nonoverlapping(r.sum.as_ptr().cast::<u8>(), q, sum_bytes);
+            sift_pg_base::guard::copy_opt(r.sum.as_ptr().cast::<u8>(), q, sum_bytes);
         }
         true
     }
@@ -211,7 +210,7 @@ pub unsafe fn pgk_parse(
         let mut q = b;
         for j in 0..spec.nk as usize {
             let mut x_b = [0u8; 8];
-            ptr::copy_nonoverlapping(q, x_b.as_mut_ptr(), 8);
+            sift_pg_base::guard::copy_opt(q, x_b.as_mut_ptr(), 8);
             q = q.add(8);
             let x = u64::from_ne_bytes(x_b);
             if !is_str(spec, j) {
@@ -226,12 +225,12 @@ pub unsafe fn pgk_parse(
         row.count = 1;
         if partial {
             let mut cnt_b = [0u8; 8];
-            ptr::copy_nonoverlapping(q, cnt_b.as_mut_ptr(), 8);
+            sift_pg_base::guard::copy_opt(q, cnt_b.as_mut_ptr(), 8);
             row.count = u64::from_ne_bytes(cnt_b);
         }
         let sum_bytes = (spec.nsum as usize) * size_of::<u64>();
         if sum_bytes > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 q.add(if partial { 8 } else { 0 }),
                 row.sum.as_mut_ptr().cast::<u8>(),
                 sum_bytes,

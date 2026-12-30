@@ -134,12 +134,12 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, ima
             used: used as u16,
             pad: [0; 3],
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             image.add(SIFT_PAGE_SPECIAL_OFFSET),
             rec.opaque.as_mut_ptr(),
             16,
         );
-        ptr::copy_nonoverlapping(image, page, SIFT_RS_BLCKSZ);
+        sift_pg_base::guard::copy_opt(image, page, SIFT_RS_BLCKSZ);
         sift_cf2_rt_xlog_crit(
             1,
             rel,
@@ -373,13 +373,13 @@ unsafe fn redo_mf_init(r: *mut c_void) -> Result<(), SiftError> {
             {
                 let page = buf_page(buf);
                 let _ = sift_cf2_redo_dirty(r.cast(), 1 | (16 << 1), buf);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     rec.opaque.as_ptr(),
                     page.add(SIFT_PAGE_SPECIAL_OFFSET),
                     16,
                 );
                 if used > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         data.cast::<u8>().add(hdr_sz),
                         page.add(SIFT_PAGE_DATA_OFFSET),
                         used,

@@ -230,10 +230,10 @@ pub unsafe fn cd_fo_env_open(
                 &mut eb,
             );
             if np > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     parts.cast::<u8>(),
                     pc.cast::<u8>(),
-                    (np as usize) * size_of::<CSiftPartDesc>(),
+                    (np.max(0) as usize) * size_of::<CSiftPartDesc>(),
                 );
             }
             let pe = sift_host_alloc(
@@ -537,7 +537,7 @@ pub unsafe fn cd_fo_place_leaf(
     };
     let out = out_p;
     let wslice = if nwant > 0 {
-        unsafe { sift_pg_base::guard::opt_slice(want, nwant as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) }
     } else {
         &[]
     };

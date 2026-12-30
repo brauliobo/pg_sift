@@ -24,6 +24,19 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::dictcache::DictKey;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
+
+fn copy_palloc_val(cx: *mut HostMemCtx, val: &SiftColValue) -> usize {
+    let mut p = ptr::null_mut();
+    let mut eb = SiftErrBuf::default();
+    if unsafe { sift_cpg_palloc(cx, val.len as usize, true, &mut p, &mut eb) } == SiftStatus::Ok {
+        unsafe {
+            sift_pg_base::guard::copy_opt(val.v.s.cast::<u8>(), p.cast::<u8>(), val.len as usize)
+        };
+        return p as usize;
+    }
+    0
+}
+
 pub unsafe fn sift_flip7_types_values_to_datum(
     def: *const SiftColDef,
     typid: u32,
@@ -58,36 +71,16 @@ pub unsafe fn sift_flip7_types_values_to_datum(
             let mut p = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
             if unsafe { sift_cpg_palloc(cx, asz, true, &mut p, &mut eb) } == SiftStatus::Ok {
-                unsafe { ptr::copy_nonoverlapping(val.v.s.cast::<u8>(), p.cast::<u8>(), csz) };
+                unsafe { sift_pg_base::guard::copy_opt(val.v.s.cast::<u8>(), p.cast::<u8>(), csz) };
                 return p as usize;
             }
             return 0;
         }
         SIFT_COLT_BYTEA | SIFT_COLT_VARLENA => {
-            let mut p = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            if unsafe { sift_cpg_palloc(cx, val.len as usize, true, &mut p, &mut eb) }
-                == SiftStatus::Ok
-            {
-                unsafe {
-                    ptr::copy_nonoverlapping(val.v.s.cast::<u8>(), p.cast::<u8>(), val.len as usize)
-                };
-                return p as usize;
-            }
-            return 0;
+            return copy_palloc_val(cx, val);
         }
         SIFT_COLT_OTHER if !typbyval => {
-            let mut p = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            if unsafe { sift_cpg_palloc(cx, val.len as usize, true, &mut p, &mut eb) }
-                == SiftStatus::Ok
-            {
-                unsafe {
-                    ptr::copy_nonoverlapping(val.v.s.cast::<u8>(), p.cast::<u8>(), val.len as usize)
-                };
-                return p as usize;
-            }
-            return 0;
+            return copy_palloc_val(cx, val);
         }
         SIFT_COLT_NUMERIC | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER => {}
         _ => {
@@ -105,7 +98,9 @@ pub unsafe fn sift_flip7_types_values_to_datum(
                     == SiftStatus::Ok
                 {
                     let n = (val.len as usize).min(NAMEDATALEN - 1);
-                    unsafe { ptr::copy_nonoverlapping(val.v.s.cast::<u8>(), p.cast::<u8>(), n) };
+                    unsafe {
+                        sift_pg_base::guard::copy_opt(val.v.s.cast::<u8>(), p.cast::<u8>(), n)
+                    };
                     res = p as usize;
                 }
             }

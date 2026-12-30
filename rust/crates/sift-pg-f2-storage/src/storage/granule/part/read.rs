@@ -198,7 +198,7 @@ pub(super) fn read_zstd_dict(
             )));
         }
         let zbytes = alloc_in(dst, e.len as usize, false, true)?.cast::<c_char>();
-        ptr::copy_nonoverlapping(sec, zbytes.cast::<u8>(), e.len as usize);
+        sift_pg_base::guard::copy_opt(sec, zbytes.cast::<u8>(), e.len as usize);
         let mut ddict = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         let st = sift_r3_gp_zstd_create_ddict_try(dst.cast(), zbytes, e.len, &mut ddict, &mut eb);
@@ -543,7 +543,7 @@ pub(super) fn lazy_load_impl(
         let chunks_arr = lg.rec.add(16).cast::<CChunkRef>();
         let mut ranges = Vec::with_capacity(n.max(1) as usize);
         let mut bytes = 0u64;
-        for &ci in sift_pg_base::guard::opt_slice(chunks, n as usize) {
+        for &ci in sift_pg_base::guard::opt_slice(chunks, n.max(0) as usize) {
             let Some((r, end)) = lazy_chunk_ref(lg, chunks_arr, hdrlen, ci)? else {
                 continue;
             };

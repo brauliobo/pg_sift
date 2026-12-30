@@ -549,7 +549,7 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
                     if img.is_null() {
                         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                     }
-                    ptr::copy_nonoverlapping(par.image.as_ptr(), img.cast(), BLCKSZ);
+                    sift_pg_base::guard::copy_opt(par.image.as_ptr(), img.cast(), BLCKSZ);
                     par.cursor.source.image = img.cast();
                 }
                 let more = sc_list_units(s, &mut par.cursor, &mut par.window, &mut par.work, 0)?;
@@ -557,7 +557,7 @@ pub(super) fn sc_claim(s: &mut ScanStateRs) -> Result<bool, SiftError> {
                 par.cursor.source.chain.rel = ptr::null_mut();
                 par.has_image = !par.cursor.source.image.is_null();
                 if par.has_image {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         par.cursor.source.image,
                         par.image.as_mut_ptr(),
                         BLCKSZ,

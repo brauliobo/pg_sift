@@ -216,7 +216,7 @@ pub(super) unsafe fn dir_summary(
         let seg_arr = segs;
         let (mut paid, mut rows, mut entries, mut ecol, mut stored) =
             (0u64, 0u64, 0u64, 0.0f64, false);
-        for s in sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) {
+        for s in sift_pg_base::guard::opt_slice(seg_arr, nsegs.max(0) as usize) {
             if s.kind == SIFT_SEG_IMMUTABLE && (s.flags & SIFT_SEG_SCOPE) == 0 {
                 rows += s.ndocs;
                 stored = true;
@@ -238,7 +238,7 @@ pub(super) unsafe fn dir_summary(
                 break;
             }
             let kept = f64::from(kept);
-            for s in sift_pg_base::guard::opt_slice(seg_arr, nsegs as usize) {
+            for s in sift_pg_base::guard::opt_slice(seg_arr, nsegs.max(0) as usize) {
                 if (s.flags & SIFT_SEG_SCOPE) != 0 && ((s.flags >> 8) & 0xff) as i32 == i {
                     entries += s.ndocs;
                     ecol += s.ndocs as f64 * kept;

@@ -249,7 +249,7 @@ unsafe fn decode_child_vec(p: *mut c_void, g: c_int, c: c_int, vtype: u32, err: 
                         let pm = sift_pg_base::guard::opt_slice_mut(p_poison, pwords);
                         poison_parents_from_exc(offs, gr.lay.n_parents, em, gr.n_elems, pm);
                     }
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         tmp.data.cast::<u8>(),
                         out_data.cast::<u8>().add((at as usize) * es),
                         usize::from(cnt) * es,

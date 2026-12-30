@@ -152,7 +152,11 @@ pub(crate) unsafe fn refresh_object(
         if changed.n > 0 || held_n > 0 {
             let mut members = vec![0i64; changed.n.max(1) as usize];
             if changed.n > 0 {
-                ptr::copy_nonoverlapping(changed.keys, members.as_mut_ptr(), changed.n as usize);
+                sift_pg_base::guard::copy_opt(
+                    changed.keys,
+                    members.as_mut_ptr(),
+                    changed.n as usize,
+                );
             }
             nd_members = sift_f2s_sorted_members(
                 sift_pg_base::guard::opt_slice_mut(members.as_mut_ptr(), changed.n as usize),
@@ -456,7 +460,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
             core::ptr::from_ref(diff).cast(),
         );
         let p = &mut *p_raw;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             mr.cast::<u8>(),
             (&raw mut p.mr_entries).cast::<u8>(),
             size_of::<CManifestRead>(),

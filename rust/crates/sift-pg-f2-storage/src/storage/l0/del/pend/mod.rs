@@ -159,7 +159,7 @@ pub(crate) fn pdel_idx_build_impl(
         let mask = (slots - 1) as u32;
         let mut tid_min = u64::MAX;
         let (mut tid_max, mut blk_bloom) = (0u64, 0u64);
-        for &tid in sift_pg_base::guard::opt_slice(tids, n as usize) {
+        for &tid in sift_pg_base::guard::opt_slice(tids, n.max(0) as usize) {
             let mut slot = ((tid.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as u32) & mask;
             tid_min = tid_min.min(tid);
             tid_max = tid_max.max(tid);
@@ -335,7 +335,7 @@ pub(crate) fn trim_settled_impl(
         }
         let nrel = n - keep;
         let rel_buf = scope_alloc(nrel.max(1) * 4, false)?.cast::<u32>();
-        ptr::copy_nonoverlapping(blocks.as_ptr().add(keep), rel_buf, nrel);
+        sift_pg_base::guard::copy_opt(blocks.as_ptr().add(keep), rel_buf, nrel);
         *released = rel_buf;
         *nreleased = nrel as i32;
         sift_r3_pend_wal_conflict_try(rel, removed)?;

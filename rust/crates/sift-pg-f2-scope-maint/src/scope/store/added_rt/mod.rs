@@ -863,7 +863,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
         }
         if (g0.src & SIFT_F2S_SRC_PART) == 0 {
             let a = &*p.added;
-            for &gq in sift_pg_base::guard::opt_slice(grp, cnt as usize) {
+            for &gq in sift_pg_base::guard::opt_slice(grp, cnt.max(0) as usize) {
                 let rb = *a.bufs.add((*gq).src as usize);
                 let off = (gq.offset_from(rows) as usize) * (nl as usize);
                 let dst = cells.add(off);

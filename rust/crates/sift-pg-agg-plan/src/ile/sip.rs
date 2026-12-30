@@ -717,20 +717,20 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
             (*dsm).refs_off = st.dsm_refs_off;
             (*dsm).staged_off = st.dsm_staged_off;
             let base = coord.cast::<u8>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 st.par_sip.cast::<u8>(),
                 base.add((*dsm).sip_off),
                 st.dsm_sip_sz,
             );
             if (*dsm).nrefs > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     st.par_plan.refs.cast::<u8>(),
                     base.add((*dsm).refs_off),
                     ((*dsm).nrefs as usize) * ((*dsm).ref_bytes as usize),
                 );
             }
             if (*dsm).nstaged > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     st.par_plan.staged_dead.cast::<u8>(),
                     base.add((*dsm).staged_off),
                     ((*dsm).nstaged as usize) * mem::size_of::<u64>(),
@@ -781,7 +781,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
                 )));
             }
             let bytes = SIFT_SIP_HDR_BYTES + (nb as usize) * SIFT_SBBF_BLOCK_BYTES;
-            ptr::copy_nonoverlapping(sip.cast::<u8>(), shared.cast::<u8>(), bytes);
+            sift_pg_base::guard::copy_opt(sip.cast::<u8>(), shared.cast::<u8>(), bytes);
             leaf::delete_context(cx)?;
             sip_bind_dsm(st, dsm);
             (*dsm).next_unit = 0;

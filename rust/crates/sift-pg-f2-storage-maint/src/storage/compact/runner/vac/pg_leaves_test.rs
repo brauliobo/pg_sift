@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
         let bytes = text.as_bytes();
         let n = bytes.len().min(cap.saturating_sub(1));
         unsafe {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf.cast::<u8>(), n);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), out_buf.cast::<u8>(), n);
             *out_buf.add(n) = 0;
         }
         Ok(())
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
         claim.kind = kind;
         claim.tier = 1; // SIFT_TIER_P1
         claim.part_id = part_id;
-        unsafe { ptr::copy_nonoverlapping(key_lo, claim.part_key.as_mut_ptr(), 40) };
+        unsafe { sift_pg_base::guard::copy_opt(key_lo, claim.part_key.as_mut_ptr(), 40) };
         let full = unsafe { sift_test_manifest_full_reads };
         crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| c.set(0));
         let cp = &raw const claim;
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             req.kind = kind as u32;
             req.tier = tier;
             req.part_id = part_id;
-            ptr::copy_nonoverlapping(key_lo, (&raw mut req.part_key).cast::<u8>(), 40);
+            sift_pg_base::guard::copy_opt(key_lo, (&raw mut req.part_key).cast::<u8>(), 40);
             let rp = &raw const req;
             let enq = pg_try(move || {
                 sift_vac_rel_close_nolock(rel);

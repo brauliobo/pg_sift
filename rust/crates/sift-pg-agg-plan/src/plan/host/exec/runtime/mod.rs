@@ -177,7 +177,7 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                     fa(f, FD_SIFTAGGRECFN_KEY),
                     field_pointer(f, FD_SIFTAGGRECFN_DESC),
                 ];
-                ptr::copy_nonoverlapping(ptrs.as_ptr(), a.arg1.cast::<*mut PgNode>(), 23);
+                sift_pg_base::guard::copy_opt(ptrs.as_ptr(), a.arg1.cast::<*mut PgNode>(), 23);
             }
             12 => {
                 let doc = pg_try_call(|| {

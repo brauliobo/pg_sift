@@ -261,7 +261,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
             return SiftStatus::ErrOom;
         }
         unsafe {
-            ptr::copy_nonoverlapping(iv.inputs.as_ptr(), in_buf.cast(), iv.ninputs as usize);
+            sift_pg_base::guard::copy_opt(iv.inputs.as_ptr(), in_buf.cast(), iv.ninputs as usize);
             *dd = CSiftScopeDerivedDim {
                 state: ie.arg0.cast(),
                 slot: sl.arg0.cast(),

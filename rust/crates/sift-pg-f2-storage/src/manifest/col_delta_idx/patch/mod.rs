@@ -21,7 +21,7 @@ unsafe fn copy_buf<T>(src: *const T, n: usize, cx: *mut HostMemCtx) -> Result<*m
         let bytes = n.max(1) * size_of::<T>();
         let dst = try_alloc(cx, bytes, false, false)?;
         if n > 0 {
-            ptr::copy_nonoverlapping(src.cast::<u8>(), dst, n * size_of::<T>());
+            sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst, n * size_of::<T>());
         }
         Ok(dst.cast())
     }
@@ -231,11 +231,11 @@ unsafe fn resize_elem_arr_inner(
         if !src.is_null() {
             let src_b = src.cast::<u8>();
             if off > 0 {
-                ptr::copy_nonoverlapping(src_b, dst, (off as usize) * esz);
+                sift_pg_base::guard::copy_opt(src_b, dst, (off as usize) * esz);
             }
             if total > off + old_cnt {
                 let tail = (total - off - old_cnt) as usize;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     src_b.add(((off + old_cnt) as usize) * esz),
                     dst.add(((off + new_cnt) as usize) * esz),
                     tail * esz,

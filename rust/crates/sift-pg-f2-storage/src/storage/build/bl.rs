@@ -7,7 +7,6 @@ use crate::f2::storage::part::base::format_abi::{
     sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
@@ -257,7 +256,7 @@ pub unsafe fn l0_write_batch_to_page(
         );
         {
             let data = sift_r3_pf_page_data(page).cast::<u8>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 batch.cast::<u8>(),
                 data.add(used as usize),
                 batch_bytes as usize,

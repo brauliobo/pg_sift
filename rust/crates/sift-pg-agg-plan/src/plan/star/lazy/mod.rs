@@ -248,7 +248,7 @@ fn match_ix(
     if sq.is_null() {
         return Ok(false);
     }
-    let indkey = unsafe { opt_slice(hdr.1.cast::<i16>(), nka as usize) };
+    let indkey = unsafe { opt_slice(hdr.1.cast::<i16>(), nka.max(0) as usize) };
     let (mut ixe, mut eidx, mut le) = (ptr::null_mut::<PgList>(), 0i64, false);
     let mut c = 0i32;
     while (c as usize) < STAR_MAX_KEYS && c + 1 + nk <= nka {
@@ -348,10 +348,10 @@ fn extract_tb(
     let nf_p = star_lazy::star_lazy_planstate_plan_fields_1_5(sp)?.cast::<bool>();
     let (cols, ops, colls, nfs) = unsafe {
         (
-            opt_slice(si.1 as usize as *const i16, num_cols as usize),
-            opt_slice(si.2 as usize as *const u32, num_cols as usize),
-            opt_slice(si.3 as usize as *const u32, num_cols as usize),
-            opt_slice(nf_p, num_cols as usize),
+            opt_slice(si.1 as usize as *const i16, num_cols.max(0) as usize),
+            opt_slice(si.2 as usize as *const u32, num_cols.max(0) as usize),
+            opt_slice(si.3 as usize as *const u32, num_cols.max(0) as usize),
+            opt_slice(nf_p, num_cols.max(0) as usize),
         )
     };
     spec.ntb = ntb;
@@ -390,7 +390,7 @@ fn cols_match(
     nk: i32,
 ) -> Result<bool, SiftError> {
     let mut atts = [0i16; STAR_MAX_KEYS];
-    let cols = unsafe { opt_slice(cols_ptr as usize as *const i16, nk as usize) };
+    let cols = unsafe { opt_slice(cols_ptr as usize as *const i16, nk.max(0) as usize) };
     for i in 0..(nk as usize) {
         let tv = trace_var(top, scp, cols[i])?;
         let v = star_lazy::star_lazy_resolve_ios_var(scp, tv)?.cast::<PgNode>();

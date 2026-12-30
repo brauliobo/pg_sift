@@ -67,7 +67,7 @@ unsafe fn array_datum<T: Copy>(
     to_datum: impl Fn(T) -> usize,
 ) -> usize {
     let d = if n > 0 {
-        let slice = unsafe { sift_pg_base::guard::opt_slice(vals, n as usize) };
+        let slice = unsafe { sift_pg_base::guard::opt_slice(vals, n.max(0) as usize) };
         let p = unsafe {
             pg_server::MemoryContextAlloc(
                 pg_externs::CurrentMemoryContext,

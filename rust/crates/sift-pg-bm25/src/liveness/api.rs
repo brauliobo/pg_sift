@@ -156,7 +156,7 @@ pub(crate) unsafe fn seg_term_live_rs(
                         let bit = m.trailing_zeros() as usize;
                         let mut mask = [0u64; SIFT_OFFMASK_WORDS];
                         let mut plive = [0u64; SIFT_OFFMASK_WORDS];
-                        ptr::copy_nonoverlapping(off, mask.as_mut_ptr().cast(), g.w as usize);
+                        sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                         seg_page_live_rs(s, &dc, wd * 64 + bit, plive.as_mut_ptr(), err)?;
                         for k in 0..SIFT_OFFMASK_WORDS {
                             if (mask[k] & plive[k]) != 0 {

@@ -73,7 +73,7 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
         out.leafno = c.leafno;
         out.headlen = c.headlen.max(0) as usize;
         if c.textlen > 0 && !c.text.is_null() {
-            let bytes = opt_slice(c.text.cast::<u8>(), c.textlen as usize);
+            let bytes = opt_slice(c.text.cast::<u8>(), c.textlen.max(0) as usize);
             out.text = bytes.to_vec();
         }
         if !c.fieldname.is_null() {
@@ -86,7 +86,7 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> QNode {
             out.terms = Vec::with_capacity(nt);
             for i in 0..nt {
                 if tlens[i] > 0 && !tptrs[i].is_null() {
-                    let tb = opt_slice(tptrs[i].cast::<u8>(), tlens[i] as usize);
+                    let tb = opt_slice(tptrs[i].cast::<u8>(), tlens[i].max(0) as usize);
                     out.terms.push(tb.to_vec());
                 } else {
                     out.terms.push(Vec::new());

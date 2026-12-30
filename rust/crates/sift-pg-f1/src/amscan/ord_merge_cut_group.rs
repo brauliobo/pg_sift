@@ -524,7 +524,7 @@ unsafe fn text_skip(
                             t2 += *tmp.add(j);
                         }
                         if t2 > total {
-                            ptr::copy_nonoverlapping(tmp, clo, ncur);
+                            sift_pg_base::guard::copy_opt(tmp, clo, ncur);
                             total = t2;
                             moved = true;
                         }
@@ -643,7 +643,7 @@ pub unsafe fn sift_rs_ordm_skip(
                     for i in 0..ncur {
                         taken += *done.add(i);
                     }
-                    ptr::copy_nonoverlapping(done, clo, ncur);
+                    sift_pg_base::guard::copy_opt(done, clo, ncur);
                     let ok = if (*g).collid != 0 {
                         text_skip(
                             g,

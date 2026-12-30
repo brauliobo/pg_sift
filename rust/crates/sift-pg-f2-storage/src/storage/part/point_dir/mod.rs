@@ -373,7 +373,7 @@ pub unsafe fn sift_rs_point_dir_build(
         let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
         let _eb = SiftErrBuf::default();
         sift_f2d_strinfo_append_zeros_try(out, cols_bytes as i32)?;
-        let gs = sift_pg_base::guard::opt_slice(gstart, (ng as usize) + 1);
+        let gs = sift_pg_base::guard::opt_slice(gstart, (ng.max(0) as usize) + 1);
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for (idx, (k, &n)) in kept.iter().zip(nnz.iter()).enumerate() {
             let c0 = col_in_at(rr, k.leaf[0]);
@@ -413,7 +413,7 @@ pub unsafe fn sift_rs_point_dir_build(
             )?;
         }
         let base = sift_f2d_strinfo_data(out).add((init_len as usize) + 8);
-        ptr::copy_nonoverlapping(cols.as_ptr().cast::<u8>(), base, cols_bytes);
+        sift_pg_base::guard::copy_opt(cols.as_ptr().cast::<u8>(), base, cols_bytes);
         *built_out = true;
         Ok(())
     }

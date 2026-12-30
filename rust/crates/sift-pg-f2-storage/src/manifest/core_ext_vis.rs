@@ -58,7 +58,7 @@ pub(crate) unsafe fn sift_rs_extlist_fill_page(
     unsafe {
         let buf = &mut *img.cast::<[u8; BLCKSZ]>();
         let pairs: Vec<(u32, u32)> = if cnt > 0 && !ext.is_null() {
-            let slice = sift_pg_base::guard::opt_slice(ext.add(from as usize), cnt as usize);
+            let slice = sift_pg_base::guard::opt_slice(ext.add(from as usize), cnt.max(0) as usize);
             slice.iter().map(|e| (e.start, e.nblocks)).collect()
         } else {
             Vec::new()

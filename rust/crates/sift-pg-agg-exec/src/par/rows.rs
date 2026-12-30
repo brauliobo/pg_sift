@@ -299,7 +299,7 @@ unsafe extern "C" fn row_store(
         e.tid = r.tid;
         e.candidate = ptr::null();
 
-        ptr::copy_nonoverlapping(r.candidate, e.keys.as_mut_ptr(), nkeys);
+        sift_pg_base::guard::copy_opt(r.candidate, e.keys.as_mut_ptr(), nkeys);
         e.len = len;
 
         rebase_text(sp, e, e.buf);
@@ -308,7 +308,7 @@ unsafe extern "C" fn row_store(
                 let rk = &*r.candidate.add(j);
                 if sp.is_str[j] && !rk.isnull && rk.v.str_ref.len > 0 {
                     let ek = &*e.keys.as_ptr().add(j);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         rk.v.str_ref.p,
                         ek.v.str_ref.p.cast_mut(),
                         rk.v.str_ref.len as usize,

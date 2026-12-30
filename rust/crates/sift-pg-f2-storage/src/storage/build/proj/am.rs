@@ -58,7 +58,7 @@ unsafe fn sift_r3_pa_rowbuf_row(
     let rbuf = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
     unsafe {
         *tid_out = *rbuf.tid.add(r as usize);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (*rbuf.keys.add(r as usize)).as_ptr(),
             key_out,
             SIFT_BOUND_BYTES,

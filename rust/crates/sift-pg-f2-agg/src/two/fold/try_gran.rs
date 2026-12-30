@@ -355,7 +355,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 if ((kv >> (i as u32)) & 1) != 0 {
                     let dst = &mut *self.ctx.keyvec[i];
                     let w = vec_cell_size(dst.r#type);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         self.red_keys.add((g as usize) * nkeys + i).cast::<u8>(),
                         dst.data.cast::<u8>().add((n as usize) * w),
                         w,
@@ -363,7 +363,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     *dst.valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
                 }
             }
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 self.red_acc.add((g as usize) * naggs),
                 self.ctx.acc.add((n as usize) * naggs),
                 naggs,
@@ -505,13 +505,13 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     self.cur_acc_cell = c;
                 }
                 if self.cur_acc_ok {
-                    ptr::copy_nonoverlapping(self.cur_acc.as_ptr(), dst, naggs);
+                    sift_pg_base::guard::copy_opt(self.cur_acc.as_ptr(), dst, naggs);
                     true
                 } else {
                     false
                 }
             } else if *f.acc_ok.add(c as usize) {
-                ptr::copy_nonoverlapping(f.acc.add((c as usize) * naggs), dst, naggs);
+                sift_pg_base::guard::copy_opt(f.acc.add((c as usize) * naggs), dst, naggs);
                 true
             } else {
                 false
@@ -548,7 +548,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     }
                     let src_b = v.data.cast::<u8>().add((n as usize) * w);
                     for r in (n + 1)..(n + take) {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             src_b,
                             v.data.cast::<u8>().add((r as usize) * w),
                             w,
@@ -558,7 +558,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 }
             }
             if self.ctx.dv.r#type == TWO_SVEC_I64 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     vals,
                     self.ctx.dv.data.cast::<i64>().add(n as usize),
                     take as usize,

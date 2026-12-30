@@ -428,7 +428,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_dup(cx: *mut HostMemCtx, q: *const u8) -
         pwt_pg_entry(|| {
             let bytes = size_of::<crate::abi::agg::CSiftAggVexpr>();
             let dst = crate::abi::vec::allocate(cx, bytes, 8, false)?;
-            ptr::copy_nonoverlapping(q, dst.cast(), bytes);
+            sift_pg_base::guard::copy_opt(q, dst.cast(), bytes);
             Ok(dst)
         })
         .cast()

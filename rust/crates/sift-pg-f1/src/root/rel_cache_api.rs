@@ -27,7 +27,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
             let mut total = 0.0f64;
             let loop_res: Result<(), SiftError> = (|| {
                 if nsegs > 0 && !segs.is_null() {
-                    let slice = crate::guard::opt_slice(segs, nsegs as usize);
+                    let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
                     let mut heb_g = SiftErrBuf::default();
                     for e in slice {
                         if e.kind == SIFT_SEG_IMMUTABLE {
@@ -98,7 +98,7 @@ pub unsafe fn col_pre_stats_impl(
         };
         let pre_ptr = {
             let p = crate::common::alloc_huge_in(entry_cx, sz, false)?;
-            ptr::copy_nonoverlapping(pre_buf.as_ptr(), p.cast::<u8>(), sz);
+            sift_pg_base::guard::copy_opt(pre_buf.as_ptr(), p.cast::<u8>(), sz);
             p
         };
         with_cache_state(|st| {

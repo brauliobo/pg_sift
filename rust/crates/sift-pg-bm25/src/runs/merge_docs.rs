@@ -116,7 +116,7 @@ pub(super) unsafe fn batch_put_rs(
                 bt.pos = nb.cast();
             }
             if ulen > 0 {
-                ptr::copy_nonoverlapping(rec, bt.pos.add(bt.poslen), ulen);
+                sift_pg_base::guard::copy_opt(rec, bt.pos.add(bt.poslen), ulen);
             }
             bt.plen[idx] = len;
             bt.poslen += ulen;

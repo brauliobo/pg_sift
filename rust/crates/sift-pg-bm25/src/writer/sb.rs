@@ -33,7 +33,7 @@ pub(super) unsafe fn flush_sb(
         let mut np = 0usize;
         for p in 0..SIFT_SB_PAGES {
             if ((w.pagemask[p / 64] >> (p % 64)) & 1) != 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     w.offmask.add(p * SIFT_OFFMASK_WORDS),
                     om_vec.as_mut_ptr().add(np * SIFT_OFFMASK_WORDS),
                     SIFT_OFFMASK_WORDS,
@@ -150,7 +150,7 @@ pub(super) unsafe fn reserve_slots(
             ))?;
             let fdl = nfdl.cast::<u16>();
             for f in 0..(w.nf as usize) {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     w.fdl.add(f * (w.slotcap as usize)),
                     fdl.add(f * (cap as usize)),
                     w.nslots as usize,

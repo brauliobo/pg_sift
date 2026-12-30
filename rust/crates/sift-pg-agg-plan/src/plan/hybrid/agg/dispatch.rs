@@ -569,7 +569,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     if exec::iter_next(it, pm_u)? != 0 {
                         let pm_ref = &*hyb_pm_ptr(&*ptr);
                         ptr::write_unaligned(r.input as usize as *mut u32, pm_ref.blk);
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             pm_ref.offmask.as_ptr(),
                             r.context as usize as *mut u64,
                             SIFT_OFFMASK_WORDS,

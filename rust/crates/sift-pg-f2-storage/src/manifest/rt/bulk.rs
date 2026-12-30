@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_bulk_run_start_fresh(
         return ptr::null_mut();
     }
     pg_call_res(rel, || {
-        let sl = unsafe { opt_slice(ext, next as usize) };
+        let sl = unsafe { opt_slice(ext, next.max(0) as usize) };
         bulk_run_start_fresh_inner(rel, sl)
     })
 }
@@ -351,7 +351,7 @@ pub unsafe fn bulk_run_begin_inner(
         if next <= 0 || !sift_bulk_run_eligible(rel) {
             return Ok(ptr::null_mut());
         }
-        let mut sorted = (opt_slice(ext, next as usize)).to_vec();
+        let mut sorted = (opt_slice(ext, next.max(0) as usize)).to_vec();
         let mut max_end = 0u32;
         (sift_rs_bulk_run_sort_extents(
             sorted.as_mut_ptr(),
@@ -384,7 +384,7 @@ pub unsafe fn bulk_run_begin_inner(
 pub unsafe extern "C" fn sift_bulk_run_fresh(run: *const CSiftBulkRun, blk: u32) -> bool {
     unsafe {
         let r = &*run;
-        sift_rs_bulk_run_fresh(opt_slice(r.fresh, r.nfresh as usize), r.nfresh, blk)
+        sift_rs_bulk_run_fresh(opt_slice(r.fresh, r.nfresh.max(0) as usize), r.nfresh, blk)
     }
 }
 #[unsafe(no_mangle)]

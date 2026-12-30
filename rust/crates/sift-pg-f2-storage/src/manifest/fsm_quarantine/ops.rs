@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_fsm_quarantine_refresh(
             repair_tree: 0,
             repair_path: 0,
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             fsmq_ptr(queue, h.nentries).cast::<u8>(),
             (&raw mut dir).cast::<u8>(),
             size_of::<SiftQueueDirectory>(),

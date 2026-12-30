@@ -556,8 +556,8 @@ pub unsafe extern "C" fn sift_agg_row_batch_next(
             fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
             let vals: *mut u64 = u64_p(tsf[0]);
             let nulls: *mut bool = u64_p(tsf[1]);
-            ptr::copy_nonoverlapping(bx.vals[bx.at].as_ptr(), vals, bx.nout);
-            ptr::copy_nonoverlapping(bx.nulls[bx.at].as_ptr(), nulls, bx.nout);
+            sift_pg_base::guard::copy_opt(bx.vals[bx.at].as_ptr(), vals, bx.nout);
+            sift_pg_base::guard::copy_opt(bx.nulls[bx.at].as_ptr(), nulls, bx.nout);
             bx.at += 1;
             Ok(true)
         })

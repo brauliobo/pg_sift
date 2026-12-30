@@ -14,6 +14,7 @@ use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftPartDesc, SiftPartDirKey, SiftPartitionEntry,
 };
 use sift_host::{BlockNo, SiftError};
+use sift_pg_base::guard::opt_slice;
 pub unsafe fn sift_rs_mf_partlist_anchor(
     page: *const u8,
     out: *mut SiftColDeltaAnchor,
@@ -136,7 +137,7 @@ pub unsafe fn sift_rs_mf_leaf_search(
     }
     let (slice, k) = unsafe {
         (
-            sift_pg_base::guard::opt_slice(entries, n as usize),
+            opt_slice(entries, n.max(0) as usize),
             &*key.cast::<BoundBytes>(),
         )
     };
@@ -148,7 +149,7 @@ pub unsafe fn sift_rs_mf_int_search(keys: *const SiftPartDirKey, n: i32, key: *c
     }
     let (slice, k) = unsafe {
         (
-            sift_pg_base::guard::opt_slice(keys, n as usize),
+            opt_slice(keys, n.max(0) as usize),
             &*key.cast::<BoundBytes>(),
         )
     };

@@ -12,7 +12,7 @@ pub unsafe fn sift_bm25_unique_term(key: u64, term: *mut c_char) {
     let bytes = key.to_be_bytes();
     unsafe {
         *term = 0;
-        ptr::copy_nonoverlapping(bytes.as_ptr(), term.add(1).cast::<u8>(), 8);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), term.add(1).cast::<u8>(), 8);
     }
 }
 pub unsafe extern "C" fn sift_bm25_unique_terms(
@@ -67,8 +67,8 @@ pub unsafe extern "C" fn sift_bm25_unique_terms(
                 break;
             }
             if n > 0 {
-                ptr::copy_nonoverlapping(terms, merged, at);
-                ptr::copy_nonoverlapping(terms.add(at), merged.add(at + 1), n - at);
+                sift_pg_base::guard::copy_opt(terms, merged, at);
+                sift_pg_base::guard::copy_opt(terms.add(at), merged.add(at + 1), n - at);
             }
             *merged.add(at) = kentry;
             *dl = (*dl).max(1);

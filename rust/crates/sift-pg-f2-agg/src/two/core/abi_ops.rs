@@ -361,11 +361,11 @@ pub fn vstr_make(ptr: *const u8, len: u32) -> CTwoKeyValue {
         dst.cast::<u32>().write(len);
         if len <= 12 {
             if len > 0 && !ptr.is_null() {
-                core::ptr::copy_nonoverlapping(ptr, dst.add(4), len as usize);
+                sift_pg_base::guard::copy_opt(ptr, dst.add(4), len as usize);
             }
         } else {
             if !ptr.is_null() {
-                core::ptr::copy_nonoverlapping(ptr, dst.add(4), 4);
+                sift_pg_base::guard::copy_opt(ptr, dst.add(4), 4);
             }
             dst.add(8).cast::<*const u8>().write(ptr);
         }

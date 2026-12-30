@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_rs_dsm_list(
                     entry_size = dyn_bytes;
                 }
             }
-            ptr::copy_nonoverlapping(copied_name.as_ptr(), name_out as *mut u8, DSM_NAME_LEN);
+            sift_pg_base::guard::copy_opt(copied_name.as_ptr(), name_out as *mut u8, DSM_NAME_LEN);
             *size_out = entry_size;
         } else {
             *name_out = 0;

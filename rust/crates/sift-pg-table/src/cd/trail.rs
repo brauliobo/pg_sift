@@ -254,7 +254,7 @@ pub unsafe fn sift_rs_trail_copy_dir_blks(
         )
         .cast::<u32>();
         if !buf.is_null() {
-            ptr::copy_nonoverlapping(t.dir_blks.as_ptr(), buf, t.dir_blks.len());
+            sift_pg_base::guard::copy_opt(t.dir_blks.as_ptr(), buf, t.dir_blks.len());
         }
         buf
     }

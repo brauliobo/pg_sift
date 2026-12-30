@@ -63,7 +63,7 @@ pub unsafe fn group_compact_acc(
                 let words = state_words(a) as usize;
                 let kind = a.kind;
                 *dst = CAggAcc::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     slot.add(wo as usize).cast::<u8>(),
                     ptr::from_mut(dst).cast::<u8>(),
                     words * 8,
@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_compact_slot_key(
             return slot != c.null_group.as_ptr();
         }
         if c.strk >= 0 {
-            let sw = crate::guard::opt_slice(slot, c.kw as usize);
+            let sw = crate::guard::opt_slice(slot, c.kw.max(0) as usize);
             let (val, non_null) = compact_strk_slot_key(sw, i as usize, c.strk as usize);
             *x = val;
             return non_null;

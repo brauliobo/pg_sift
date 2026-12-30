@@ -367,7 +367,7 @@ unsafe fn try_value_visit_one(
             ((*set).plain.add(agg_idx), k)
         } else {
             let mut plen = 0u32;
-            ptr::copy_nonoverlapping(k, (&raw mut plen).cast::<u8>(), size_of::<u32>());
+            sift_pg_base::guard::copy_opt(k, (&raw mut plen).cast::<u8>(), size_of::<u32>());
             let mut state = ptr::null_mut();
             let st = dist_group_state(set, k.add(size_of::<u32>()), plen, &mut state);
             st?;
@@ -377,7 +377,7 @@ unsafe fn try_value_visit_one(
             )
         };
         let mut x = 0i64;
-        ptr::copy_nonoverlapping(valp.add(1), (&raw mut x).cast::<u8>(), size_of::<i64>());
+        sift_pg_base::guard::copy_opt(valp.add(1), (&raw mut x).cast::<u8>(), size_of::<i64>());
         if agg_class_of_oid((*a).arg.typid) == SAGG_C_F64 {
             let d = f64::from_bits(x as u64);
             crate::guard::call_host(|eb| {

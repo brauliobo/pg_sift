@@ -88,7 +88,7 @@ pub(crate) unsafe fn colp_collect(
         for slot in 0..nslots {
             let (ns_p, src) = colp_part(parts, segcap, slot);
             let ns = (*ns_p) as usize;
-            ptr::copy_nonoverlapping(src, segs.add(pos), ns);
+            sift_pg_base::guard::copy_opt(src, segs.add(pos), ns);
             pos += ns;
         }
         Ok((segs, total))
@@ -254,7 +254,7 @@ unsafe fn colp_merge_impl(
         let (next_p, in_dst) = (rinit.p1, rinit.p2.cast::<SiftSegEntry>());
         pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 0, p0: next_p, u32s_0: 0)
             .try_run()?;
-        ptr::copy_nonoverlapping(in_segs, in_dst, n as usize);
+        sift_pg_base::guard::copy_opt(in_segs, in_dst, n.max(0) as usize);
         sift_pg_base::zero::zero_slice(out.cast::<u8>(), out_sz);
         let rln =
             pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0: ldr, p1: index, i32s_2: nworkers)

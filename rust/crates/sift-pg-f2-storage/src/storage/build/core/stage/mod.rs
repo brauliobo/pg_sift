@@ -302,7 +302,7 @@ fn store_slice(st: &mut CF2Stage, mut s: CStageSlice) -> Result<(), SiftError> {
                     (*node).slice = s;
                     (*node).next = (*st.heads.add(p)).ram;
                     let dst = node.cast::<u8>().add(core::mem::size_of::<CStageNode>());
-                    ptr::copy_nonoverlapping(st.slice_buf.data.cast::<u8>(), dst, sb_len);
+                    sift_pg_base::guard::copy_opt(st.slice_buf.data.cast::<u8>(), dst, sb_len);
                     (*st.heads.add(p)).ram = link;
                     (*st.heads.add(p)).resident += bytes;
                     return Ok(());

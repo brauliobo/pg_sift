@@ -11,7 +11,6 @@ use super::col_kern::{
 };
 use core::arch::x86_64::*;
 use core::ffi::{c_char, c_void};
-use core::ptr;
 use sift_simd::bits::{bits_and_count_avx2, bits_count_avx2, bits_to_flags_avx2, bits_to_idx_avx2};
 use sift_simd::codec::{zone_notnull_avx2, zone_range_avx2};
 #[inline(always)]
@@ -53,7 +52,7 @@ unsafe extern "C" fn colk_lut_u8_avx2(
         }
         if i < n {
             let mut tmp = [0u8; 64];
-            ptr::copy_nonoverlapping(p.add(i as usize), tmp.as_mut_ptr(), (n - i) as usize);
+            sift_pg_base::guard::copy_opt(p.add(i as usize), tmp.as_mut_ptr(), (n - i) as usize);
             let lo = u64::from(lut8x32_avx2(tmp.as_ptr(), tlo, thi, pw));
             let hi = u64::from(lut8x32_avx2(tmp.as_ptr().add(32), tlo, thi, pw));
             *bits.add((i / 64) as usize) = (lo | (hi << 32)) & colk_tail(n, i / 64);
@@ -91,7 +90,7 @@ unsafe fn lut_wide_avx2<T: Copy + Default>(
         }
         if i < n {
             let mut tmp = [T::default(); 64];
-            ptr::copy_nonoverlapping(p.add(i as usize), tmp.as_mut_ptr(), (n - i) as usize);
+            sift_pg_base::guard::copy_opt(p.add(i as usize), tmp.as_mut_ptr(), (n - i) as usize);
             *bits.add((i / 64) as usize) = eval_word(tmp.as_ptr()) & colk_tail(n, i / 64);
         }
         zero_pad_bits(bits, n);
@@ -355,7 +354,7 @@ unsafe extern "C" fn colk_unpack_avx2(src: *const u8, bits: u32, n: u32, dst: *m
                 wide,
             );
             _mm256_storeu_si256(tmp.as_mut_ptr().cast(), v);
-            ptr::copy_nonoverlapping(tmp.as_ptr(), dst.add(i as usize), (n - i) as usize);
+            sift_pg_base::guard::copy_opt(tmp.as_ptr(), dst.add(i as usize), (n - i) as usize);
         }
     }
 }

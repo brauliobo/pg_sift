@@ -73,8 +73,8 @@ pub(super) unsafe fn store_dimension(
             let _ = fast_tuple(opaque(source), opaque(sp_i.as_mut_ptr()));
             let sv = u64_p::<u64>(sp_i[0]);
             let sn = u64_p::<bool>(sp_i[1]);
-            ptr::copy_nonoverlapping(sv, dv.add(off), nc);
-            ptr::copy_nonoverlapping(sn, dn.add(off), nc);
+            sift_pg_base::guard::copy_opt(sv, dv.add(off), nc);
+            sift_pg_base::guard::copy_opt(sn, dn.add(off), nc);
         } else {
             sift_pg_base::guard::opt_slice_mut(dv.add(off), nc).fill(0);
             sift_pg_base::guard::opt_slice_mut(dn.add(off), nc).fill(true);

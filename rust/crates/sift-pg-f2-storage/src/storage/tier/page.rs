@@ -26,7 +26,7 @@ pub unsafe fn sift_tier_refs_find(
         if n <= 0 || refs.is_null() {
             return ptr::null();
         }
-        let s = sift_pg_base::guard::opt_slice(refs, n as usize);
+        let s = sift_pg_base::guard::opt_slice(refs, n.max(0) as usize);
         match s.binary_search_by_key(&part_gen, |r| r.part_gen) {
             Ok(idx) => refs.add(idx),
             Err(_) => ptr::null(),

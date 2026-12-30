@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
             let agg_scan = s.cast::<CAggScan>();
             let gate = (*agg_scan).gate;
             if gate.is_null() {
-                ptr::copy_nonoverlapping(live, out, VEC_WORDS);
+                sift_pg_base::guard::copy_opt(live, out, VEC_WORDS);
                 return a.n_live;
             }
             let scan = agg_scan;
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                 );
                 return_on_error!(err);
 
-                ptr::copy_nonoverlapping(lead_bs_mask, a.live.as_mut_ptr(), VEC_WORDS);
+                sift_pg_base::guard::copy_opt(lead_bs_mask, a.live.as_mut_ptr(), VEC_WORDS);
                 sift_f2as_pg_agg_fuse_dispatch(
                     a.cohort,
                     ptr::from_mut(a).cast(),
@@ -411,7 +411,7 @@ unsafe fn arms_zones(
                         let kids =
                             host_alloc_in(ptr::null_mut(), m * size_of::<CSiftColPrune>(), 8, true)
                                 .cast::<CSiftColPrune>();
-                        ptr::copy_nonoverlapping(gbuf.as_ptr(), gp, m);
+                        sift_pg_base::guard::copy_opt(gbuf.as_ptr(), gp, m);
                         for k in 0..m {
                             (*kids.add(k)).preds = gp.add(k);
                             (*kids.add(k)).npreds = 1;
@@ -435,7 +435,7 @@ unsafe fn arms_zones(
             if np > 0 {
                 let ap = host_alloc_in(ptr::null_mut(), np * size_of::<CColPred>(), 8, false)
                     .cast::<CColPred>();
-                ptr::copy_nonoverlapping(pbuf.as_ptr(), ap, np);
+                sift_pg_base::guard::copy_opt(pbuf.as_ptr(), ap, np);
                 prune.preds = ap;
                 prune.npreds = np as c_int;
             }
@@ -445,10 +445,10 @@ unsafe fn arms_zones(
                     host_alloc_in(ptr::null_mut(), ntot * size_of::<CSiftColPrune>(), 8, false)
                         .cast::<CSiftColPrune>();
                 if nz > 0 {
-                    ptr::copy_nonoverlapping(az, ak, nz as usize);
+                    sift_pg_base::guard::copy_opt(az, ak, nz as usize);
                 }
                 if nk > 0 {
-                    ptr::copy_nonoverlapping(kbuf.as_ptr(), ak.add(nz as usize), nk);
+                    sift_pg_base::guard::copy_opt(kbuf.as_ptr(), ak.add(nz as usize), nk);
                 }
                 prune.kids = ak;
                 prune.nkids = ntot as c_int;

@@ -158,7 +158,7 @@ unsafe fn gord_next_tree(
                 if (*g).collid != 0 && (*best).cls == 1 {
                     let sl = (*best).slen as usize;
                     if sl > 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (*best).str_buf.as_ptr(),
                             (*g).last_str.as_mut_ptr(),
                             sl,

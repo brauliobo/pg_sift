@@ -256,9 +256,13 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
             col_count,
         };
         ptr::write_unaligned(buf.cast::<GranuleStateHeader>(), hdr);
-        ptr::copy_nonoverlapping(entries.cast::<u8>(), buf.add(hdr_sz), entry_bytes);
+        sift_pg_base::guard::copy_opt(entries.cast::<u8>(), buf.add(hdr_sz), entry_bytes);
         if col_count > 0 && !cols.is_null() {
-            ptr::copy_nonoverlapping(cols.cast::<u8>(), buf.add(hdr_sz + entry_bytes), col_bytes);
+            sift_pg_base::guard::copy_opt(
+                cols.cast::<u8>(),
+                buf.add(hdr_sz + entry_bytes),
+                col_bytes,
+            );
         }
         *len_out = bytes as u64;
         *out_ptr = buf.cast();
@@ -315,7 +319,7 @@ pub unsafe fn sift_rs_granule_state_read(
             let dst_base = out.add(hdr_sz).cast::<GranuleState>();
             for i in 0..(hdr.count as usize) {
                 let dst = dst_base.add(i);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     src_base.add(i * LEGACY_ENTRY_SIZE),
                     dst.cast::<u8>(),
                     LEGACY_ENTRY_SIZE,

@@ -282,7 +282,7 @@ unsafe fn locate_remapped_cb(
                     continue;
                 }
                 sift_cd_pg_misc_hook(1, 1, ptr::null());
-                for d in sift_pg_base::guard::opt_slice(list.parts, list.nparts as usize) {
+                for d in sift_pg_base::guard::opt_slice(list.parts, list.nparts.max(0) as usize) {
                     if d.part_gen == hit.part_gen {
                         let mut ok = false;
                         let _oeb = SiftErrBuf::default();

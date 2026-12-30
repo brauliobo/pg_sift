@@ -402,10 +402,10 @@ pub(crate) fn aborted_runs_rs(
                                             )?
                                             .cast::<[u64; 2]>();
                                             if !runs.run.is_null() && runs.n > 0 {
-                                                ptr::copy_nonoverlapping(
+                                                sift_pg_base::guard::copy_opt(
                                                     runs.run,
                                                     new_buf,
-                                                    runs.n as usize,
+                                                    runs.n.max(0) as usize,
                                                 );
                                             }
                                             runs.run = new_buf;
@@ -612,7 +612,7 @@ pub(crate) fn merge_rs(
             let mut all = collect_matching(&segs)?;
             if !all.is_empty() {
                 n = sift_rs_f1_freeze_pick_adjacent(
-                    opt_slice_mut(all.as_mut_ptr(), (all.len() as i32) as usize),
+                    opt_slice_mut(all.as_mut_ptr(), (all.len() as i32).max(0) as usize),
                     all.len() as i32,
                     (wbuf_kb as u64) * 1024 / 2,
                     sel.as_mut_ptr(),

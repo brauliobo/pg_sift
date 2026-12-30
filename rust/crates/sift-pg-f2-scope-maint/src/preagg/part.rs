@@ -118,7 +118,7 @@ pub(crate) unsafe fn part_buf_append(b: *mut SiftPartBuf, src: *const u8, n: usi
     unsafe {
         part_buf_reserve(b, n as u64);
         let buf = &mut *b;
-        ptr::copy_nonoverlapping(src.cast::<u8>(), buf.data.add(buf.len as usize), n);
+        sift_pg_base::guard::copy_opt(src.cast::<u8>(), buf.data.add(buf.len as usize), n);
         buf.len += n as u64;
     }
 }
@@ -153,7 +153,7 @@ pub(crate) unsafe fn preagg_cube_desc_unpack(
     unsafe {
         let is_legacy = ver <= 4;
         if !is_legacy {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 src.cast::<u8>(),
                 dst.cast::<u8>(),
                 size_of::<SiftPreaggCubeDesc>(),

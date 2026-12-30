@@ -81,13 +81,13 @@ fn key_has_bin(spec: &CSiftAggSpec, key_idx: c_int) -> bool {
 fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
     unsafe {
         if spec.nkeys > 0 && !spec.key.is_null() {
-            let keys = crate::guard::opt_slice(spec.key, spec.nkeys as usize);
+            let keys = crate::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize);
             if keys.iter().any(|k| k.attno == SIFT_AGG_SCORE_ATTNO) {
                 return true;
             }
         }
         if spec.naggs > 0 && !spec.agg.is_null() {
-            let aggs = crate::guard::opt_slice(spec.agg, spec.naggs as usize);
+            let aggs = crate::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize);
             if aggs
                 .iter()
                 .any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO)
@@ -137,7 +137,7 @@ pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -
         if sp.naggs <= 0 || sp.agg.is_null() {
             return false;
         }
-        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
+        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
         aggs.iter()
             .any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
     }
@@ -156,7 +156,7 @@ pub unsafe fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
         if sp.naggs <= 0 || sp.agg.is_null() {
             return 0;
         }
-        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
+        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
         aggs.iter()
             .filter(|a| {
                 a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG
@@ -233,7 +233,7 @@ pub unsafe fn agg_preagg_star_ok_inner(spec: *const CSiftAggSpec) -> bool {
             return false;
         }
         if sp.naggs > 0 && !sp.agg.is_null() {
-            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
+            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
             for a in aggs {
                 if a.kind == SAGG_COUNT_DISTINCT && !agg_cubeable(spec, a, false, false) {
                     return false;
@@ -334,7 +334,7 @@ unsafe fn spec_cube_aggs(
             return false;
         }
         if sp.naggs > 0 && !sp.agg.is_null() {
-            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
+            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
             for a in aggs {
                 if !agg_cubeable(spec, a, sketches, paths) {
                     return false;

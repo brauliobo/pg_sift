@@ -645,7 +645,7 @@ pub(crate) fn par_run_groups_rs(
                 (*sh).run = *r;
                 sift_pg_base::zero::zero_slice((&raw mut (*sh).run.common).cast::<u8>(), 44);
                 wr_at((&raw mut (*sh).run.common), 0, relid);
-                ptr::copy_nonoverlapping(rows.as_ptr(), sh.add(1).cast::<u8>(), rowsz);
+                sift_pg_base::guard::copy_opt(rows.as_ptr(), sh.add(1).cast::<u8>(), rowsz);
                 (*sh).ngroups = ng;
                 (*sh).next.store(0, Ordering::Release);
                 if crate::table::f2::pg::parallel_launch(
@@ -657,7 +657,7 @@ pub(crate) fn par_run_groups_rs(
                     let parts_p: *mut CSiftSegEntry = rd_at(ldr, 32);
                     take_shared_groups(sh, parts_p, rel)?;
                     crate::table::f2::pg::parallel_wait(ldr)?;
-                    ptr::copy_nonoverlapping(parts_p, segs.as_mut_ptr(), ng as usize);
+                    sift_pg_base::guard::copy_opt(parts_p, segs.as_mut_ptr(), ng.max(0) as usize);
                     crate::table::f2::pg::parallel_end(ldr)?;
                     ran_par = true;
                 }

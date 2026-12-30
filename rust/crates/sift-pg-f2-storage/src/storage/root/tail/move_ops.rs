@@ -146,7 +146,7 @@ unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), Sif
         unsafe {
             sift_f2s3_tail_fsm_release_try(
                 rel,
-                opt_slice(exts.as_ptr(), (exts.len() as i32) as usize),
+                opt_slice(exts.as_ptr(), (exts.len() as i32).max(0) as usize),
                 exts.len() as i32,
                 &mut eb,
             )

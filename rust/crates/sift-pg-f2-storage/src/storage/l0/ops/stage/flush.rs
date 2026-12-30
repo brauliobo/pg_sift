@@ -150,7 +150,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             } else {
                 let bytes = n * core::mem::size_of::<CStageDel>();
                 let copy = scope_alloc(bytes, false)?.cast::<CStageDel>();
-                ptr::copy_nonoverlapping(st_dels(st), copy, n);
+                sift_pg_base::guard::copy_opt(st_dels(st), copy, n);
                 copy
             };
             let _ = crate::guard::run_ffi(ptr::null_mut(), || sift_rs_stage_sort_dels(v, ndels));

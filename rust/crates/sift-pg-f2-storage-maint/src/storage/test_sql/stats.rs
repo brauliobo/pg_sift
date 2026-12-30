@@ -544,10 +544,10 @@ pub fn sql_poke_sealed(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         }
         let pin = BufPin::read(rel.raw(), 1, blk, BUF_LOCK_EXCL)?;
         let vb = value.to_ne_bytes();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             vb.as_ptr(),
             pin.page.cast::<u8>().add(off as usize),
-            width as usize,
+            width.max(0) as usize,
         );
         pin.finish(true, true, None, false)?;
         drop(rel);

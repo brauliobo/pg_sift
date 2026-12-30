@@ -19,7 +19,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         }
         let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
         let mut hdr = SiftScopePartContribBlobHdrC::default();
-        ptr::copy_nonoverlapping(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hsz_min);
+        sift_pg_base::guard::copy_opt(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hsz_min);
         let mut pos = pcontrib_hdr_size(&hdr) as usize;
         if (len as usize) < pos
             || (pos as u64)
@@ -321,7 +321,7 @@ pub(crate) unsafe fn load_cold_opts(
                     let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
                     if (si.len as usize) >= bh_sz {
                         let mut bhdr = SiftScopePartContribBlobHdrC::default();
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             buf_data.cast::<u8>(),
                             ptr::from_mut(&mut bhdr).cast::<u8>(),
                             bh_sz,
@@ -389,7 +389,7 @@ pub(crate) unsafe fn load_cold_opts(
                 folded_blobs += 1;
                 if (cube_len as usize) >= bh_sz {
                     let mut bhdr = SiftScopePartContribBlobHdrC::default();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         bytes.cast::<u8>(),
                         ptr::from_mut(&mut bhdr).cast::<u8>(),
                         bh_sz,

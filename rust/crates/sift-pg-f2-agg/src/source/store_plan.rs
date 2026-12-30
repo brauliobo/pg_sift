@@ -66,7 +66,7 @@ unsafe fn f2as_excl_add_part_units(
         let rp = p_ref.as_mut_ptr();
         let scan = s.cast::<CSiftStoreScan>();
         {
-            ptr::copy_nonoverlapping(d, (&raw mut (*rp).desc).cast(), 1);
+            sift_pg_base::guard::copy_opt(d, (&raw mut (*rp).desc).cast(), 1);
             (*rp).cd_view_off = cd_view_off;
             sift_f2as_pg_phase(12);
         }
@@ -162,7 +162,7 @@ unsafe fn f2as_excl_add_part_units(
                 let refs = (*u.out).refs.cast::<CSiftParPartRef>();
                 let nrefs: u32 = (*u.out).nrefs;
                 {
-                    ptr::copy_nonoverlapping(rp, refs.add(nrefs as usize), 1);
+                    sift_pg_base::guard::copy_opt(rp, refs.add(nrefs as usize), 1);
                     (*u.out).nrefs = nrefs + 1;
                 }
             }

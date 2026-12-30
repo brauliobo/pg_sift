@@ -470,13 +470,13 @@ unsafe fn prune_zone(
             let mut any = vec![0u64; nw];
             let mut kid = vec![0u64; nw];
             for i in 0..(z.nkids.max(0) as usize) {
-                ptr::copy_nonoverlapping(keep, kid.as_mut_ptr(), nw);
+                sift_pg_base::guard::copy_opt(keep, kid.as_mut_ptr(), nw);
                 prune_zone(src, seg, &*z.kids.add(i), kid.as_mut_ptr(), pr)?;
                 for w in 0..nw {
                     any[w] |= kid[w];
                 }
             }
-            ptr::copy_nonoverlapping(any.as_ptr(), keep, nw);
+            sift_pg_base::guard::copy_opt(any.as_ptr(), keep, nw);
         } else {
             for i in 0..(z.nkids.max(0) as usize) {
                 prune_zone(src, seg, &*z.kids.add(i), keep, pr)?;

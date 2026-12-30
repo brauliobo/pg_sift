@@ -346,7 +346,7 @@ unsafe fn pres_flush_cb(arg: *mut c_void, chunk: *const i64, n: u32) {
         if c.err.is_some() {
             return;
         }
-        ptr::copy_nonoverlapping(chunk, c.v.data.cast::<i64>(), n as usize);
+        sift_pg_base::guard::copy_opt(chunk, c.v.data.cast::<i64>(), n as usize);
         if let Err(e) = sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n as u16) {
             c.err = Some(e);
         }

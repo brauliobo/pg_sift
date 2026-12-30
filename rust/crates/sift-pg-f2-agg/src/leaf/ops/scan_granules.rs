@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
                     return;
                 }
                 if vlen > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         pt.val_bits as usize as *const u8,
                         dst.cast::<u8>(),
                         vlen as usize,

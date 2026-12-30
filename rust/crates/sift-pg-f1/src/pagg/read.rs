@@ -197,7 +197,11 @@ fn decode_dim_into(
                     return false;
                 }
                 hr.sumf[m] = sf_ptr;
-                ptr::copy_nonoverlapping(r.data.as_ptr().add(r.pos), sf_ptr.cast::<u8>(), ng * 8);
+                sift_pg_base::guard::copy_opt(
+                    r.data.as_ptr().add(r.pos),
+                    sf_ptr.cast::<u8>(),
+                    ng * 8,
+                );
                 r.pos += ng * 8;
                 continue;
             }

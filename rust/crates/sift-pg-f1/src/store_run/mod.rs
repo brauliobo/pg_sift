@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
             return ptr::null();
         }
         let mut found: *const SiftSrcLeafC = ptr::null();
-        for l in opt_slice(lay_ref.leaf, lay_ref.nleaves as usize) {
+        for l in opt_slice(lay_ref.leaf, lay_ref.nleaves.max(0) as usize) {
             if l.attno != att || l.typid == 0 || l.scope {
                 continue;
             }
@@ -188,7 +188,7 @@ fn elem_list(l: &SiftSrcLeafC) -> bool {
 }
 fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     let mut found: *const SiftSrcLeafC = ptr::null();
-    for l in unsafe { opt_slice(lay.leaf, lay.nleaves as usize) } {
+    for l in unsafe { opt_slice(lay.leaf, lay.nleaves.max(0) as usize) } {
         if l.attno != att || l.typid == 0 || l.scope || l.arrlen != 0 || elem_list(l) {
             continue;
         }

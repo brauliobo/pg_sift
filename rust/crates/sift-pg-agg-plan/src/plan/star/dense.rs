@@ -86,7 +86,7 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
             set_bit(has, t, true);
             for c in 0..(sh.npay as usize) {
                 let w = star_pay_width(&sh, c) as usize;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     d.dpay[c].add((s as usize) * w),
                     pay[c].add((t as usize) * w),
                     w,

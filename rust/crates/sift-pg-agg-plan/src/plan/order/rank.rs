@@ -156,7 +156,7 @@ fn rank_hash(k: &RankKeyState, d: usize) -> u32 {
             };
             return rank_hash_bytes(bytes);
         }
-        let bytes = crate::guard::opt_slice(d as *const u8, k.typlen as usize);
+        let bytes = crate::guard::opt_slice(d as *const u8, k.typlen.max(0) as usize);
         rank_hash_bytes(bytes)
     }
 }
@@ -232,7 +232,7 @@ unsafe fn rank_intern(
                 err,
             ))?;
             if len > 0 {
-                ptr::copy_nonoverlapping(d as *const u8, copy, len);
+                sift_pg_base::guard::copy_opt(d as *const u8, copy, len);
             }
             d = copy as usize;
             let aligned = maxalign(len as u64) as usize;

@@ -129,7 +129,7 @@ unsafe fn read_sec_raw(
         }
         if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             let payload = (*part).inline_payload.cast::<u8>();
-            ptr::copy_nonoverlapping(payload.add((sec.off + off) as usize), dst, len as usize);
+            sift_pg_base::guard::copy_opt(payload.add((sec.off + off) as usize), dst, len as usize);
             return Ok(());
         }
         sift_f2d_part_read_bytes_try(rel, part, sec.off + off, len, dst.cast())?;
@@ -214,10 +214,10 @@ unsafe fn compress_section_blocked(
                 comp_bound,
             );
             let (store_len, store_alg) = if clen > 0 && clen < (raw_len as usize) {
-                ptr::copy_nonoverlapping(comp_buf.as_ptr(), out.add(pos as usize), clen);
+                sift_pg_base::guard::copy_opt(comp_buf.as_ptr(), out.add(pos as usize), clen);
                 (clen as u32, alg as u16)
             } else {
-                ptr::copy_nonoverlapping(src_ptr, out.add(pos as usize), raw_len as usize);
+                sift_pg_base::guard::copy_opt(src_ptr, out.add(pos as usize), raw_len as usize);
                 (raw_len, SIFT_CC_ALG_NONE as u16)
             };
             let blk_crc = crc32c(sift_pg_base::guard::opt_slice(
@@ -246,7 +246,7 @@ unsafe fn compress_section_blocked(
             reserved: 0,
         };
         let mut hdr_bytes = [0u8; 32];
-        ptr::copy_nonoverlapping((&raw const hdr).cast::<u8>(), hdr_bytes.as_mut_ptr(), 32);
+        sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), hdr_bytes.as_mut_ptr(), 32);
         let mut h = Crc32cHasher::new();
         h.update(&hdr_bytes);
         h.update(sift_pg_base::guard::opt_slice(

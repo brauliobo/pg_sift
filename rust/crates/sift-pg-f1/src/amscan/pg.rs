@@ -95,14 +95,26 @@ unsafe fn ord_key_put(otype: u32, dst: *mut u8, key: i64) {
         match otype {
             INT2OID => {
                 let x = key as i16;
-                ptr::copy_nonoverlapping(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i16>());
+                sift_pg_base::guard::copy_opt(
+                    ptr::from_ref(&x).cast::<u8>(),
+                    dst,
+                    size_of::<i16>(),
+                );
             }
             INT4OID | DATEOID => {
                 let x = key as i32;
-                ptr::copy_nonoverlapping(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i32>());
+                sift_pg_base::guard::copy_opt(
+                    ptr::from_ref(&x).cast::<u8>(),
+                    dst,
+                    size_of::<i32>(),
+                );
             }
             _ => {
-                ptr::copy_nonoverlapping(ptr::from_ref(&key).cast::<u8>(), dst, size_of::<i64>());
+                sift_pg_base::guard::copy_opt(
+                    ptr::from_ref(&key).cast::<u8>(),
+                    dst,
+                    size_of::<i64>(),
+                );
             }
         }
     }
@@ -225,7 +237,7 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
             let mem_res = palloc_cur(n * size_of::<c_int>(), false);
             mcxt_switch(old);
             let dst = mem_res?.cast::<c_int>();
-            ptr::copy_nonoverlapping(first, dst, n);
+            sift_pg_base::guard::copy_opt(first, dst, n);
             (*so).first = dst;
         }
         Ok(())

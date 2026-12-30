@@ -203,8 +203,8 @@ pub unsafe fn sift_r3_tf_alloc_outer_spec(
                     naggs * core::mem::size_of::<crate::abi::spec::CSiftAggCall>(),
                 )
                 .cast::<crate::abi::spec::CSiftAggCall>();
-                ptr::copy_nonoverlapping(spec, os, 1);
-                ptr::copy_nonoverlapping(spec.agg, oa, naggs);
+                sift_pg_base::guard::copy_opt(spec, os, 1);
+                sift_pg_base::guard::copy_opt(spec.agg, oa, naggs);
                 result_spec = os.cast();
                 result_aggs = oa.cast();
                 (result_spec, result_aggs)

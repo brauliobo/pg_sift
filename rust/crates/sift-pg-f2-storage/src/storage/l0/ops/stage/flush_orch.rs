@@ -465,7 +465,7 @@ pub(crate) unsafe fn flush_part_rust(
         if row_source != SIFT_STAGE_VALUES && n <= SIFT_L0_HEAPREF_BATCH_MAX {
             let rb = &*pr.rb.cast::<CSiftRowBuf>();
             let mut refs: Vec<CL0HeapRef> = Vec::with_capacity(n as usize);
-            for (r, &tid) in sift_pg_base::guard::opt_slice(rb.tid, n as usize)
+            for (r, &tid) in sift_pg_base::guard::opt_slice(rb.tid, n.max(0) as usize)
                 .iter()
                 .enumerate()
             {

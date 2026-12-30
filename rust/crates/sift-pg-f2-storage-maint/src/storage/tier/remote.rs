@@ -301,7 +301,7 @@ fn verify_run_ranges(
                 }
             }
             if !direct {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     whole_ptr.add((from - start) as usize),
                     dst,
                     (to - from) as usize,

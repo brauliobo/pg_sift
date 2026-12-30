@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(
             }
             pg_regrow_array(&mut plan.spec.agg, plan.spec.naggs, &mut plan.cap_aggs, 16);
             let idx = plan.spec.naggs;
-            opt_slice_mut(plan.spec.agg, (idx + 1) as usize)[idx as usize] = g;
+            opt_slice_mut(plan.spec.agg, (idx + 1).max(0) as usize)[idx as usize] = g;
             plan.spec.naggs += 1;
             sift_rs_scope_plan_add_col(p, written, idx);
             ok = true;
@@ -400,7 +400,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
             plan.spec.nkey_rel_key_groups = nkr;
             if nkr > 0 {
                 let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
-                let dst = opt_slice_mut(kgs, nkr as usize);
+                let dst = opt_slice_mut(kgs, nkr.max(0) as usize);
                 for (i, slot) in dst.iter_mut().enumerate() {
                     let ke = list_nth((plan.key_rel_group_exprs) as usize as u64, i as c_int)?;
                     let (ty, _, coll) = expr_type_mod_coll(ke)?;

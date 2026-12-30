@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_util_reindex_snapshot(dst: *mut u32, cap: c_int) -> c_int 
     UTIL.with(|cell| {
         let st = cell.borrow();
         let n = st.reindex_oids.len().min(cap as usize);
-        unsafe { ptr::copy_nonoverlapping(st.reindex_oids.as_ptr(), dst, n) };
+        unsafe { sift_pg_base::guard::copy_opt(st.reindex_oids.as_ptr(), dst, n) };
         n as i32
     })
 }
@@ -223,7 +223,7 @@ unsafe extern "C" fn rebind_push_cb(
     unsafe {
         let mut nm = [0u8; 64];
         if !name.is_null() {
-            ptr::copy_nonoverlapping(name, nm.as_mut_ptr(), 64);
+            sift_pg_base::guard::copy_opt(name, nm.as_mut_ptr(), 64);
         }
         let out = &mut *(arg.cast::<Vec<RebuiltIndex>>());
         out.push(RebuiltIndex {

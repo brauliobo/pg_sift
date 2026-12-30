@@ -196,7 +196,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 let mut next = *ledger;
                 next.links_base_rows = false;
                 next.header.total_linked_rows = 0;
-                for rec in unsafe { opt_slice(ledger.records, ledger.n as usize) } {
+                for rec in unsafe { opt_slice(ledger.records, ledger.n.max(0) as usize) } {
                     if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
                         next.header.total_linked_rows += rec.part.nrows;
                     }
@@ -666,7 +666,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel.cast(), fcinfo, &mut entry)?;
             let mut by_level = [0i64; 8];
-            for p in unsafe { opt_slice(parts, n as usize) } {
+            for p in unsafe { opt_slice(parts, n.max(0) as usize) } {
                 let lv = (p.level as usize).min(7);
                 by_level[lv] += p.nbytes as i64;
             }

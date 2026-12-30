@@ -226,7 +226,7 @@ fn rewrite_dv_inner(
         if last_seen == INVALID_BLOCK_NUMBER {
             nb2 = 0;
         } else if !bl.is_null() && nb2 > 0 {
-            let bsl = unsafe { opt_slice(bl, nb2 as usize) };
+            let bsl = unsafe { opt_slice(bl, nb2.max(0) as usize) };
             if let Some(pos) = bsl.iter().position(|&b| b == last_seen) {
                 nb2 = (pos + 1) as i32;
             }

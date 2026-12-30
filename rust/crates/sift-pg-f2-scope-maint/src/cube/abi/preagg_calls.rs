@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
         if st.is_ok() {
             *found_out = !ptr_out.is_null();
             if !ptr_out.is_null() && ptr_out != out.cast_const() {
-                core::ptr::copy_nonoverlapping(ptr_out, out, 1);
+                sift_pg_base::guard::copy_opt(ptr_out, out, 1);
             }
         }
         st

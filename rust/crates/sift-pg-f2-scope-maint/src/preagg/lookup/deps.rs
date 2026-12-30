@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_lookup_deps_pruned(
         let span_bytes =
             sift_pg_base::guard::opt_slice(p.ref_data.add(rspan.off as usize), rspan.len as usize);
         let mut deps = SiftDerivedGranDeps::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             span_bytes.as_ptr(),
             (&raw mut deps).cast::<u8>(),
             size_of::<SiftDerivedGranDeps>(),
@@ -546,7 +546,7 @@ unsafe fn deps_vec_push(arr: &mut *mut i64, n: &mut u32, cap: &mut u32, val: i64
             let next = if *cap == 0 { 16 } else { *cap * 2 };
             let dst = host_alloc_array::<i64>(next as usize, false);
             if !(*arr).is_null() && *n > 0 {
-                ptr::copy_nonoverlapping(*arr, dst, *n as usize);
+                sift_pg_base::guard::copy_opt(*arr, dst, (*n).max(0) as usize);
                 host_free_ptr(*arr);
             }
             *arr = dst;

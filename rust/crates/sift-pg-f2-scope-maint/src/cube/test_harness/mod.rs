@@ -128,7 +128,11 @@ unsafe extern "C" fn sparse_read(
                 0
             };
             if take > 0 {
-                ptr::copy_nonoverlapping(s.tail.add(at as usize), dst.cast::<u8>(), take as usize);
+                sift_pg_base::guard::copy_opt(
+                    s.tail.add(at as usize),
+                    dst.cast::<u8>(),
+                    take as usize,
+                );
             }
             if len > take {
                 sift_pg_base::guard::opt_slice_mut(
@@ -388,7 +392,7 @@ fn scenario_probed(t: &mut TCheck) {
         }
         let pg_pairs = palloc(N * core::mem::size_of::<SiftScopeMemberKeyC>(), false)
             .cast::<SiftScopeMemberKeyC>();
-        ptr::copy_nonoverlapping(pairs.as_ptr(), pg_pairs, N);
+        sift_pg_base::guard::copy_opt(pairs.as_ptr(), pg_pairs, N);
         let held = super::pairmap::sift_spm_build(pg_pairs, N as u64, false);
         let probed = sift_f2a_test_probed_pairmap(pairs.as_ptr(), N as u32);
         for member in -5i64..2200 {

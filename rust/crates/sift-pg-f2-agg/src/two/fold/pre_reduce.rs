@@ -594,7 +594,7 @@ unsafe fn run_pre_reduce_with_table(
                         has_last_rm = true;
                         last_rm_key = rk;
                         last_rm_cmatch = cm;
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             host.ctx.match_rows,
                             last_rm_rows.as_mut_ptr(),
                             cm as usize,
@@ -883,7 +883,7 @@ unsafe fn emit_reduced_row(
             return n;
         }
         let dst = host.ctx.acc.add((n as usize) * naggs);
-        ptr::copy_nonoverlapping(b_acc, dst, naggs);
+        sift_pg_base::guard::copy_opt(b_acc, dst, naggs);
         if host.ctx.lookup_mult > 1 {
             two_preagg_scale_accs(host.ctx, dst, host.ctx.lookup_mult, host.err);
             if err_failed(host.err) {

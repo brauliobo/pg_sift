@@ -176,7 +176,7 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
                 let copy_res = palloc_cur(arr_sz, false);
                 mcxt_switch(old2);
                 let arr_copy = copy_res?;
-                ptr::copy_nonoverlapping(arr_ptr, arr_copy, arr_sz);
+                sift_pg_base::guard::copy_opt(arr_ptr, arr_copy, arr_sz);
                 SET_MEMO.with(|cell| {
                     let mut st = cell.borrow_mut();
                     if st.used < 4 {
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
             }
             let nk = rii.9 as usize;
             let first_copy = palloc_cur((nk + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
-            ptr::copy_nonoverlapping(rcr.p7.cast::<c_int>(), first_copy, nk + 1);
+            sift_pg_base::guard::copy_opt(rcr.p7.cast::<c_int>(), first_copy, nk + 1);
             o.first = first_copy;
             o.nleaves = rcr.i32s_5;
             let (ls0, z0, _, _) = leaf_cache_entry(irel, ptr::null())?;

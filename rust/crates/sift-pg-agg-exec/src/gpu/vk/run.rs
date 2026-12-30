@@ -720,7 +720,7 @@ pub fn read_result(rc: &mut RunCtx<'_>, bytes: u64) -> *const c_void {
             return ptr::null();
         }
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 rc.vk.hout.map.cast::<u8>(),
                 rc.vk.rbuf.as_mut_ptr().add(off as usize),
                 n as usize,

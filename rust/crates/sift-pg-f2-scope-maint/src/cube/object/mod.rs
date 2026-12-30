@@ -405,7 +405,7 @@ pub(crate) fn sift_scope_dset_filter_meas(m: &SiftScopeMetaC) -> i32 {
 fn rings_valid(h: &SiftScopeMetaHeaderC, nrings: &mut u32) -> bool {
     let mut d = SiftScopeTopKDescC::default();
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&h.reserved[0]).cast::<u8>(),
             ptr::from_mut(&mut d).cast::<u8>(),
             size_of::<SiftScopeTopKDescC>(),

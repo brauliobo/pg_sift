@@ -370,7 +370,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
         shape.gs.str_nulls_last = true;
         let max_sums =
             sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
-        let aggs = opt_slice(spec.agg, spec.naggs as usize);
+        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
         let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for a in aggs {
             let w = grp_agg_words(

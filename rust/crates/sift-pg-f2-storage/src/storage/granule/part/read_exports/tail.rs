@@ -58,7 +58,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             let cx = sift_r3_mcxt_current();
             let data_len = gd_data_len(gdesc);
             let rec = alloc_in(cx, data_len as usize, false, true)?.cast::<c_char>();
-            ptr::copy_nonoverlapping(hdr.as_ptr(), rec.cast::<u8>(), hdrlen as usize);
+            sift_pg_base::guard::copy_opt(hdr.as_ptr(), rec.cast::<u8>(), hdrlen as usize);
             sift_r3_gp_part_read_bytes_try(
                 rel,
                 part,
@@ -332,7 +332,7 @@ pub unsafe fn sift_r3_part_read_tstride(
                 }
             }
             let kept_off = alloc_in(a.cx, off_len, false, false)?.cast::<u32>();
-            ptr::copy_nonoverlapping(off.as_ptr(), kept_off, h.ngranules as usize + 1);
+            sift_pg_base::guard::copy_opt(off.as_ptr(), kept_off, h.ngranules as usize + 1);
             a.tstride_data = data;
             a.tstride_ng = h.ngranules;
             a.tstride_off = kept_off;
@@ -363,7 +363,7 @@ pub unsafe fn sift_r3_part_read_tstride(
         let res = scope_alloc(cnt.max(1) * 16, false)?.cast::<CTimeStride>();
         if !a.tstride_vals.is_null() {
             if cnt > 0 {
-                ptr::copy_nonoverlapping(a.tstride_vals.add(o0 as usize), res, cnt);
+                sift_pg_base::guard::copy_opt(a.tstride_vals.add(o0 as usize), res, cnt);
             }
         } else if cnt > 0 {
             crate::f2::storage::part::base::read::part_read_section_bytes_impl(

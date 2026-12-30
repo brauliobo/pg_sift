@@ -251,7 +251,7 @@ fn route_finish_impl(
             return Ok(());
         }
         let mut cur_key = [0u8; SIFT_BOUND_BYTES];
-        ptr::copy_nonoverlapping(key_lo, cur_key.as_mut_ptr(), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(key_lo, cur_key.as_mut_ptr(), SIFT_BOUND_BYTES);
         for _ in 0..SIFT_DEL_FINISH_TRIES {
             if !more {
                 break;

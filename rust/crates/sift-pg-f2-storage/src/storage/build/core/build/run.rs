@@ -84,7 +84,7 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
                 )?;
             }
             if did_split {
-                for item in sift_pg_base::guard::opt_slice(es.items, es.nbuckets as usize) {
+                for item in sift_pg_base::guard::opt_slice(es.items, es.nbuckets.max(0) as usize) {
                     if !item.rb.is_null() && (*item.rb).n > 0 {
                         let ep_flag = sift_r3_st_epoch_part_flag(cut.as_ptr(), item.epoch_id);
                         write_part_rb(b, item.rb, SIFT_PART_FLAG_BUILT | ep_flag)?;
@@ -333,7 +333,7 @@ pub(super) unsafe fn build_ranges(
                 return Ok(());
             }
             let keys_slice =
-                sift_pg_base::guard::opt_slice_mut(sample.split_keys, sample.n as usize);
+                sift_pg_base::guard::opt_slice_mut(sample.split_keys, sample.n.max(0) as usize);
             keys_slice.sort_unstable();
             let mut bounds: Vec<[u8; SIFT_BOUND_BYTES]> = Vec::with_capacity(target as usize);
             for i in 1..target {

@@ -158,7 +158,7 @@ pub(crate) unsafe fn record_replace_fallback(slug: *const c_char, msg: *const c_
             let dst = d.as_mut_ptr().cast::<u8>().wrapping_add(11 * 8);
             let n = bytes.len().min(39);
             unsafe {
-                ptr::copy_nonoverlapping(bytes.as_ptr(), dst, n);
+                sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, n);
                 *dst.add(n) = 0;
             }
         }

@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_f1c_read_page_raw_try(
     match crate::store::host::read_buf_mode(index, blk, 0, PG_BUF_SHARE, err) {
         Ok((b, p)) => {
             unsafe {
-                ptr::copy_nonoverlapping(p, page_out, SIFT_BLCKSZ);
+                sift_pg_base::guard::copy_opt(p, page_out, SIFT_BLCKSZ);
                 UnlockReleaseBuffer(b);
             }
             SiftStatus::Ok
@@ -334,7 +334,7 @@ pub(crate) unsafe fn sift_f1c_dir_snap_copy_bytes_try(
             return SiftStatus::ErrOom;
         }
         {
-            ptr::copy_nonoverlapping(raw, p.cast(), len);
+            sift_pg_base::guard::copy_opt(raw, p.cast(), len);
             let c = &mut *(p.cast::<CSiftDirSnapshot>());
             c.chain = ptr::null_mut();
             c.nchain = 0;

@@ -193,7 +193,7 @@ impl Host for CAbiHost {
                     "sift_host_buf_read returned OK with null page",
                 ));
             }
-            core::ptr::copy_nonoverlapping(buf.page, dst.as_mut_ptr(), SIFT_RS_BLCKSZ);
+            crate::guard::copy_opt(buf.page, dst.as_mut_ptr(), SIFT_RS_BLCKSZ);
             sift_host_buf_release(&mut buf);
             Ok(())
         }
@@ -312,7 +312,7 @@ impl Host for CAbiHost {
                     "sift_host_xlog_register returned OK with null page",
                 ));
             }
-            core::ptr::copy_nonoverlapping(page.as_ptr(), dst_page, SIFT_RS_BLCKSZ);
+            crate::guard::copy_opt(page.as_ptr(), dst_page, SIFT_RS_BLCKSZ);
             tx.bufs[tx.len] = buf;
             tx.len += 1;
             Ok(())

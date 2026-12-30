@@ -1,5 +1,4 @@
 use core::ffi::c_char;
-use core::ptr;
 use sift_codec::fsst::{
     FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstTable,
 };
@@ -298,13 +297,17 @@ unsafe fn decode_run(t: &SiftFsst, mut inp: *const u8, end: *const u8, outp: &mu
             if inp.add(1) < end && code != usize::from(FSST_ESCAPE) && *inp.add(1) != FSST_ESCAPE {
                 let next = usize::from(*inp.add(1));
                 let first = usize::from(t.len[code]);
-                ptr::copy_nonoverlapping(t.sym[code].as_ptr(), out, FSST_SYMBOL_BYTES);
-                ptr::copy_nonoverlapping(t.sym[next].as_ptr(), out.add(first), FSST_SYMBOL_BYTES);
+                sift_pg_base::guard::copy_opt(t.sym[code].as_ptr(), out, FSST_SYMBOL_BYTES);
+                sift_pg_base::guard::copy_opt(
+                    t.sym[next].as_ptr(),
+                    out.add(first),
+                    FSST_SYMBOL_BYTES,
+                );
                 out = out.add(first + usize::from(t.len[next]));
                 inp = inp.add(2);
                 continue;
             }
-            ptr::copy_nonoverlapping(t.sym[code].as_ptr(), out, FSST_SYMBOL_BYTES);
+            sift_pg_base::guard::copy_opt(t.sym[code].as_ptr(), out, FSST_SYMBOL_BYTES);
             if code == usize::from(FSST_ESCAPE) {
                 if inp.add(1) >= end {
                     return false;
@@ -339,7 +342,7 @@ unsafe fn decode_checked(
             if pos + (l as u64) + (FSST_SLACK as u64) > cap || (esc && inp.add(1) >= end) {
                 return false;
             }
-            ptr::copy_nonoverlapping(t.sym[code].as_ptr(), o, FSST_SYMBOL_BYTES);
+            sift_pg_base::guard::copy_opt(t.sym[code].as_ptr(), o, FSST_SYMBOL_BYTES);
             if esc {
                 *o |= *inp.add(1);
                 inp = inp.add(2);

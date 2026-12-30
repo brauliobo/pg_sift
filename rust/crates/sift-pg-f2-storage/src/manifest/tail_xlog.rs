@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
             )));
         }
         *rec = sift_pg_base::zero::FromZeros::new_zeroed();
-        ptr::copy_nonoverlapping(data, rec.cast::<u8>(), len);
+        sift_pg_base::guard::copy_opt(data, rec.cast::<u8>(), len);
         let r = &*rec;
         if r.tail_seq == 0
             || (r.is_new != 0 && r.pgen == 0)
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_part_tail_desc(
             format!("short record of {len} bytes")
         } else {
             let mut rec_bytes = [0u8; size_of::<CSiftXlPartTailSet>()];
-            ptr::copy_nonoverlapping(data, rec_bytes.as_mut_ptr(), len);
+            sift_pg_base::guard::copy_opt(data, rec_bytes.as_mut_ptr(), len);
             let rec: CSiftXlPartTailSet =
                 ptr::read_unaligned(rec_bytes.as_ptr().cast::<CSiftXlPartTailSet>());
             let l0b_flags = if len >= size_of::<CSiftXlPartTailSet>() {
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_rs_part_tail_desc(
         }
         let bytes = text.as_bytes();
         let n = bytes.len().min(cap - 1);
-        ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast::<u8>(), n);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst.cast::<u8>(), n);
         *dst.add(n) = 0;
         n as i32
     }

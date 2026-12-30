@@ -203,8 +203,8 @@ sift_pg_base::pg_plain_fns! {
         let (l, rel) = (sys::pg_layout(), p0.cast::<sys::RelationData>());
         let (relid, rd_idx, rd_rel) = (sys::pg_relation_id(rel), sys::pg_relation_index(rel), sys::pg_relation_class(rel));
         let u = [relid, if rd_idx.is_null() { relid } else { sys::pg_pg_index_indrelid(rd_idx) }, p0.byte_add(l.relation_number).cast::<u32>().read(), sys::pg_pg_class_am(rd_rel)];
-        ptr::copy_nonoverlapping(u.as_ptr().cast::<u8>(), p1.cast_mut().cast(), 16);
-        ptr::copy_nonoverlapping(rd_rel.byte_add(l.class_name).cast::<u8>(), p1.cast_mut().cast::<u8>().add(16), NAMEDATALEN);
+        sift_pg_base::guard::copy_opt(u.as_ptr().cast::<u8>(), p1.cast_mut().cast(), 16);
+        sift_pg_base::guard::copy_opt(rd_rel.byte_add(l.class_name).cast::<u8>(), p1.cast_mut().cast::<u8>().add(16), NAMEDATALEN);
         0
     };
     pub(crate) sift_crt_pg_locator(p0: *const HostRel, p1: *const u8) -> u64 => {
@@ -212,7 +212,7 @@ sift_pg_base::pg_plain_fns! {
         let rd_rel = sys::pg_relation_class(rel);
         let (rk, rp) = (sys::pg_pg_class_relkind(rd_rel), sys::pg_pg_class_persistence(rd_rel));
         let o = [sys::pg_relation_id(rel), p0.byte_add(l.relation_spc).cast::<u32>().read(), p0.byte_add(l.relation_db).cast::<u32>().read(), p0.byte_add(l.relation_number).cast::<u32>().read(), u32::from(rk) | (u32::from(rp) << 8) | (u32::from(matches!(rk, b'r' | b'i' | b'S' | b't' | b'm')) << 16)];
-        ptr::copy_nonoverlapping(o.as_ptr().cast::<u8>(), p1.cast_mut(), 20);
+        sift_pg_base::guard::copy_opt(o.as_ptr().cast::<u8>(), p1.cast_mut(), 20);
         0
     };
     pub(crate) sift_crt_pg_attr_types(p0: *const PgTupleDesc, p1: *const u32) -> u64 => {

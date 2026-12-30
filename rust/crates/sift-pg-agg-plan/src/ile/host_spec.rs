@@ -403,7 +403,7 @@ pub(crate) fn spec_unpack_impl(
             }
             let pa = pg_alloc_in(ptr::null_mut(), ab, false)?;
             if ab > 0 {
-                ptr::copy_nonoverlapping(u64_ptr::<u8>(mw[0]), pa.cast::<u8>(), ab);
+                sift_pg_base::guard::copy_opt(u64_ptr::<u8>(mw[0]), pa.cast::<u8>(), ab);
             }
             s.part_attno = pa.cast();
         }
@@ -604,7 +604,7 @@ unsafe fn pg_dup_array<T: Copy>(src: *const T, count: i32) -> Result<*mut T, Sif
     let n = count.max(0) as usize;
     let buf = pg_alloc_in(ptr::null_mut(), n.max(1) * mem::size_of::<T>(), false)?.cast::<T>();
     if n > 0 {
-        unsafe { ptr::copy_nonoverlapping(src, buf, n) };
+        unsafe { sift_pg_base::guard::copy_opt(src, buf, n) };
     }
     Ok(buf)
 }

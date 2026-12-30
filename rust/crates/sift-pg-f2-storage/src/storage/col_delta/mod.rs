@@ -28,7 +28,6 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 pub use pg_op::sift_cd_pg_mcxt_op;
 use pg_op::{
     sift_cd_pg_misc_hook, sift_cd_pg_remap_init_try, sift_cd_pg_restore_close_try,
@@ -199,7 +198,7 @@ impl Drop for McxtRestoreGuard {
 pub(crate) fn cd_anchor_of(tv: &CSiftPartTailView) -> CCdAnchor {
     let mut a = CCdAnchor::default();
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const tv.col_delta).cast::<u8>(),
             (&raw mut a).cast::<u8>(),
             core::mem::size_of::<CCdAnchor>(),

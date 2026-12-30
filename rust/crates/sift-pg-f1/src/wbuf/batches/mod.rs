@@ -338,7 +338,7 @@ fn fresh_read(
                 }
                 let copy = pg_alloc(f.arena, rec.len.max(1), 1, false)? as *mut u8;
                 if rec.len > 0 {
-                    ptr::copy_nonoverlapping(rec.payload, copy, rec.len);
+                    sift_pg_base::guard::copy_opt(rec.payload, copy, rec.len);
                 }
                 let seq = f.held.len() as u32;
                 f.held.push(Held {

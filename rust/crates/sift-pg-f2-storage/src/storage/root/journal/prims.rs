@@ -244,7 +244,7 @@ unsafe fn jrnl_write_page_inner(
     let mut x = PgXlog::start(index, sift_abi::pg::INVALID_BUFFER)?;
     let pg = x.register_borrowed(buf, 0)?;
     unsafe {
-        core::ptr::copy_nonoverlapping(payload, pg.add(SIFT_PAGE_DATA_OFFSET), len);
+        sift_pg_base::guard::copy_opt(payload, pg.add(SIFT_PAGE_DATA_OFFSET), len);
         let mut pw = PageWriter::from_existing(&mut *pg.cast::<[u8; BLCKSZ]>())?;
         pw.set_used(if is_hdr {
             core::mem::size_of::<SiftKeyJrnlHeader>()
@@ -429,7 +429,7 @@ pub unsafe fn sift_f2s3_jrnl_peek_pages_try(
     use sift_f2_wire::page::BLCKSZ;
     unsafe {
         let pbuf = PgBuf::read(index, blk, BUFFER_LOCK_SHARE)?;
-        core::ptr::copy_nonoverlapping(pbuf.page, page_out, BLCKSZ);
+        sift_pg_base::guard::copy_opt(pbuf.page, page_out, BLCKSZ);
         Ok(())
     }
 }

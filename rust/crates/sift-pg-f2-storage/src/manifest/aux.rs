@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_scopedir_format_page(
         let slice = if n <= 0 || refs.is_null() {
             &[][..]
         } else {
-            sift_pg_base::guard::opt_slice(refs, n as usize)
+            sift_pg_base::guard::opt_slice(refs, n.max(0) as usize)
         };
         format_scope_dir_page(
             page,
@@ -146,12 +146,12 @@ pub unsafe fn sift_rs_scopedir_merge(
         let ex = if nexisting <= 0 || existing.is_null() {
             &[][..]
         } else {
-            sift_pg_base::guard::opt_slice(existing, nexisting as usize)
+            sift_pg_base::guard::opt_slice(existing, nexisting.max(0) as usize)
         };
         let upd = if nupdates <= 0 || updates.is_null() {
             &[][..]
         } else {
-            sift_pg_base::guard::opt_slice(updates, nupdates as usize)
+            sift_pg_base::guard::opt_slice(updates, nupdates.max(0) as usize)
         };
         let exp = if expect.is_null() {
             None
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_tierdir_find_batch(
         let gens = if n <= 0 || part_gens.is_null() {
             &[][..]
         } else {
-            sift_pg_base::guard::opt_slice(part_gens, n as usize)
+            sift_pg_base::guard::opt_slice(part_gens, n.max(0) as usize)
         };
         let (results, pages) = find_tier_batch(&CAbiHost, rel_h, m, gens)?;
         let mut hits = 0i32;

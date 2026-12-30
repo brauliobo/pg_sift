@@ -197,7 +197,7 @@ pub(crate) fn chunk_strs_own_impl(
                         }
                         for k in k0..k1 {
                             let i = (k - k0) as usize;
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 tmp.add(i).cast::<u8>(),
                                 vals.add(i * 16 + 8 * h).cast::<u8>(),
                                 8,
@@ -260,7 +260,7 @@ pub(crate) fn chunk_fixed16_sel_impl(
             sift_cc_close(lane.cast());
             res?;
             for k in 0..cnt {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     tmp.add(k).cast::<u8>(),
                     vals.add(k * 16 + lane_off).cast::<u8>(),
                     8,

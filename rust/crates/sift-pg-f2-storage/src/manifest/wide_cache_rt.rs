@@ -98,7 +98,7 @@ unsafe fn load_slice(
                 key.stream_id, key.block_idx
             )));
         }
-        ptr::copy_nonoverlapping(raw.add(slice_off as usize), dst, slice_len as usize);
+        sift_pg_base::guard::copy_opt(raw.add(slice_off as usize), dst, slice_len as usize);
         Ok(got)
     }
 }
@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
                         key.stream_id, key.block_idx
                     )));
                 }
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     data.cast::<u8>().add(slice_off as usize),
                     dst,
                     slice_len as usize,

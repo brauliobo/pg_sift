@@ -511,7 +511,11 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_apply(
         };
         let mut out_syn = <SiftPreaggCostSynopsisC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let tail_ptr: *const u8 = if valid && syn_bytes > 0 {
-            ptr::copy_nonoverlapping(syn.cast::<u8>(), (&raw mut out_syn).cast::<u8>(), syn_bytes);
+            sift_pg_base::guard::copy_opt(
+                syn.cast::<u8>(),
+                (&raw mut out_syn).cast::<u8>(),
+                syn_bytes,
+            );
             #[repr(C)]
             struct CColMetaPage {
                 _hdr: [u8; 24],
@@ -582,7 +586,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
             .cast::<u8>()
             .add(size_of::<SiftPreaggCostSynopsisHdrC>());
         for k in 0..usize::from(hdr.ncubes) {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 base.add(k * cube_size),
                 (&raw mut (*out).cube[k]).cast::<u8>(),
                 cube_size,

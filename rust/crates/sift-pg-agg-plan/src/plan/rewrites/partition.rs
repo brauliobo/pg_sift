@@ -393,7 +393,11 @@ fn pt_ext_dispatch(
                             copy_object(i0[2] as usize as *mut sift_abi::PgNode)?,
                         );
                         let ik = palloc(ncolumns * 4)?;
-                        ptr::copy_nonoverlapping(u2p::<i32>(i1[0]), ik.cast::<i32>(), ncolumns);
+                        sift_pg_base::guard::copy_opt(
+                            u2p::<i32>(i1[0]),
+                            ik.cast::<i32>(),
+                            ncolumns,
+                        );
                         set::index_keys(cp.cast(), ik);
                         f.index = cp.cast();
                     }
@@ -402,7 +406,7 @@ fn pt_ext_dispatch(
                             ((nodes::relation(pc.parent.cast())[0] >> 32) & 0xFFFF) as i16 as usize;
                         let by = max_a.max(1) * 2;
                         let cp = palloc(by)?;
-                        ptr::copy_nonoverlapping(f.tab_att.cast::<u8>(), cp.cast::<u8>(), by);
+                        sift_pg_base::guard::copy_opt(f.tab_att.cast::<u8>(), cp.cast::<u8>(), by);
                         f.tab_att = cp.cast();
                     }
                     let _ = crate::plan::host::pg::delete_context(b)?;

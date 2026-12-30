@@ -216,8 +216,8 @@ fn group_open(se: &mut CSiftStreamExec, r: &CSiftStreamRow) {
             nvals * size_of::<CSiftStreamVal>(),
         )
         .fill(0);
-        ptr::copy_nonoverlapping(r.key, se.cur_group.key, nkeys);
-        ptr::copy_nonoverlapping(r.key_nulls, se.cur_group.key_nulls, nkeys);
+        sift_pg_base::guard::copy_opt(r.key, se.cur_group.key, nkeys);
+        sift_pg_base::guard::copy_opt(r.key_nulls, se.cur_group.key_nulls, nkeys);
     }
     se.has_cur_group = true;
 }

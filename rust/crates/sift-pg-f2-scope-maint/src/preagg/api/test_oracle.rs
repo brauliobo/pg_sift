@@ -276,7 +276,7 @@ unsafe fn oracle_ints(
             let pd =
                 sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>();
             sift_granule_strs(v, leaf, sc);
-            for (r, cell) in sift_pg_base::guard::opt_slice(sc, n as usize)
+            for (r, cell) in sift_pg_base::guard::opt_slice(sc, n.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -555,7 +555,7 @@ unsafe fn dist_matches(
         }
         vals[..n].sort_unstable();
         let mut want = [0i64; SIFT_GRANULE_ROWS];
-        ptr::copy_nonoverlapping(o.dv[d], want.as_mut_ptr(), n);
+        sift_pg_base::guard::copy_opt(o.dv[d], want.as_mut_ptr(), n);
         want[..n].sort_unstable();
         vals[..n] == want[..n]
     }
@@ -684,7 +684,7 @@ fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
         let Some(gran) = sift_dv_granule(dv, g).as_ref() else {
             return &[];
         };
-        sift_pg_base::guard::opt_slice(gran.rows, gran.ndead as usize)
+        sift_pg_base::guard::opt_slice(gran.rows, gran.ndead.max(0) as usize)
     }
 }
 fn mark_dead(mask: &mut [bool], rows: &[u16]) {
@@ -797,7 +797,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             t.dead += i64::from(nd);
             t.not_null += i64::from(nall);
             let excluded = host_alloc_bytes(nr.max(1) as usize, true).cast::<bool>();
-            let mask = sift_pg_base::guard::opt_slice_mut(excluded, nr as usize);
+            let mask = sift_pg_base::guard::opt_slice_mut(excluded, nr.max(0) as usize);
             mark_dead(mask, rows);
             for &row in sift_pg_base::guard::opt_slice(all, usize::from(nall)) {
                 let slot = &mut mask[usize::from(row)];
@@ -809,7 +809,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let csz = (*pp).cube[k as usize].cell_size();
             let cells_copy = host_alloc_bytes((gran.ncells.max(1) as usize) * csz, false);
             if gran.ncells > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     gran.cells.cast::<u8>(),
                     cells_copy,
                     (gran.ncells as usize) * csz,

@@ -78,15 +78,19 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
                     *out_desc = e.old_parts[j];
                     *out_part_id = e.part_id;
                     *out_nold = e.nold;
-                    ptr::copy_nonoverlapping(e.old_parts.as_ptr(), out_old_parts, e.nold as usize);
+                    sift_pg_base::guard::copy_opt(
+                        e.old_parts.as_ptr(),
+                        out_old_parts,
+                        e.nold as usize,
+                    );
                     *out_nnew = e.nnew;
                     if e.nnew > 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             e.new_gens.as_ptr(),
                             out_new_gens,
                             e.nnew as usize,
                         );
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             e.new_dv_sigs.as_ptr(),
                             out_new_dv_sigs,
                             e.nnew as usize,

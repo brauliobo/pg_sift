@@ -142,7 +142,7 @@ pub unsafe fn sift_pack_key(
 ) -> u64 {
     let (spec, vals) = unsafe {
         let spec = &*ps;
-        (spec, crate::guard::opt_slice(x, spec.nk as usize))
+        (spec, crate::guard::opt_slice(x, spec.nk.max(0) as usize))
     };
     let n = spec.nk as usize;
     let (u64s, h) = inline_pack_key(&spec.width[..n], &spec.shift[..n], vals, nulls);
@@ -765,7 +765,7 @@ pub(crate) unsafe fn wide_dict_upsert(
                         append_dict32_code(b, &mut at, &vv, val_i as usize)?;
                     } else {
                         batch_room(b, at + 8)?;
-                        ptr::copy_nonoverlapping(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
+                        sift_pg_base::guard::copy_opt(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
                         at += 8;
                     }
                 }

@@ -76,7 +76,7 @@ unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u
             if cp.is_null() {
                 return bits;
             }
-            ptr::copy_nonoverlapping(all, cp, bytes / 8);
+            sift_pg_base::guard::copy_opt(all, cp, bytes / 8);
             bits = cp;
         }
         *bits.add(usize::from(row >> 6)) &= !(1u64 << (row & 63));
@@ -479,7 +479,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
                 )
             });
             sift_pg_base::try_status!(st);
-            let st = sift_f2d_fsm_release_try(rel, opt_slice(blocks, nb as usize), nb, err);
+            let st = sift_f2d_fsm_release_try(rel, opt_slice(blocks, nb.max(0) as usize), nb, err);
             sift_pg_base::try_status!(st);
             let st = crate::guard::run_ffi(err, || sift_r3_dv_release(rel, (&raw const d).cast()));
             sift_pg_base::try_status!(st);

@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
         let w = &mut *w_ptr;
         let take = handoff_shm_take(w, len);
         if take > 0 {
-            ptr::copy_nonoverlapping(bytes, w.shm.add(w.shm_len as usize), take as usize);
+            sift_pg_base::guard::copy_opt(bytes, w.shm.add(w.shm_len as usize), take as usize);
             w.shm_len += take;
         }
         w.raw_len += len;
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_read(
     unsafe {
         let r = &mut *r_ptr;
         if r.file.is_null() {
-            ptr::copy_nonoverlapping(r.shm.add(off as usize), dst.cast::<u8>(), len as usize);
+            sift_pg_base::guard::copy_opt(r.shm.add(off as usize), dst.cast::<u8>(), len as usize);
             return Ok(());
         }
         sift_f2b_hook_spill_read(r.lz4.as_mut_ptr().cast(), off, len, dst.cast())

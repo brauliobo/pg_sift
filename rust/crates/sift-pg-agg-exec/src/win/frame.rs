@@ -123,7 +123,7 @@ pub unsafe fn with_win_func_flags<R>(
         let funcs = if sp.n_funcs <= 0 || sp.funcs.is_null() {
             &[]
         } else {
-            crate::guard::opt_slice(sp.funcs, sp.n_funcs as usize)
+            crate::guard::opt_slice(sp.funcs, sp.n_funcs.max(0) as usize)
         };
         (sp, funcs)
     };
@@ -306,7 +306,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                         )?;
                         loc
                     };
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const loc).cast::<u8>(),
                         (&raw mut cell.arg).cast::<u8>(),
                         size_of::<CSiftWinVarLoc>(),
@@ -546,7 +546,7 @@ pub unsafe fn sift_rs_win_frame_push(
                         &mut loc,
                     )?;
                     cell.arg = CSiftWinVal::default();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const loc).cast::<u8>(),
                         (&raw mut cell.arg).cast::<u8>(),
                         size_of::<CSiftWinVarLoc>(),
@@ -557,7 +557,7 @@ pub unsafe fn sift_rs_win_frame_push(
             sift_r3_mcxt_reset(fb.emit_cx);
             res?;
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 fr,
                 fb.rows.add((fb.nrows as usize) * fb.row_size),
                 fb.row_size,
@@ -577,7 +577,11 @@ pub unsafe fn load_row_meta(
 ) -> Result<(), SiftError> {
     unsafe {
         if !fb.spilled {
-            ptr::copy_nonoverlapping(fb.rows.add((idx as usize) * fb.row_size), out, fb.row_size);
+            sift_pg_base::guard::copy_opt(
+                fb.rows.add((idx as usize) * fb.row_size),
+                out,
+                fb.row_size,
+            );
             return Ok(());
         }
         crate::leaf::direct::buffile_seek(fb.row_spill, 0, (idx as i64) * (fb.row_size as i64), 0)
@@ -617,7 +621,7 @@ pub unsafe fn load_row(
                 continue;
             }
             let mut loc = CSiftWinVarLoc::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const cell.arg).cast::<u8>(),
                 (&raw mut loc).cast::<u8>(),
                 size_of::<CSiftWinVarLoc>(),

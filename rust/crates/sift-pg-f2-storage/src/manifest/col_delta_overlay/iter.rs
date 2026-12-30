@@ -247,7 +247,7 @@ fn apply_cell(
                 let len = p.vlen as usize;
                 let dst = try_alloc(cells.cx, len + 1, false, false)?;
                 if len > 0 {
-                    ptr::copy_nonoverlapping(p.val_bits as usize as *const u8, dst, len);
+                    sift_pg_base::guard::copy_opt(p.val_bits as usize as *const u8, dst, len);
                 }
                 *dst.add(len) = 0;
                 dst.cast_const()

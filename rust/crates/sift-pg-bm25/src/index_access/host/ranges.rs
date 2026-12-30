@@ -101,7 +101,7 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
             let total = 4 + len;
             let b = crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total);
             b.cast::<u32>().write((total as u32) << 2);
-            core::ptr::copy_nonoverlapping(raw, b.add(4), len);
+            sift_pg_base::guard::copy_opt(raw, b.add(4), len);
             tuplesort_putdatum(sort, b as usize, false);
             crate::pg::externs::pfree(b);
         })

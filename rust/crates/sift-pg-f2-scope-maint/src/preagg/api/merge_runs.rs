@@ -359,7 +359,7 @@ pub unsafe fn sift_merge_emit_carried_run(
         r.granule = (*run).out_gran;
         if !(*build).lookup_view.is_null() {
             let lv = &*(*build).lookup_view.cast::<CDerivedListBuildView>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 lv.stamps_raw.as_ptr(),
                 r.lookup_stamp.as_mut_ptr().cast::<u8>(),
                 32,

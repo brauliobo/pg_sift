@@ -124,7 +124,7 @@ unsafe fn copy_cstr_raw(dst: *mut u8, src: *const c_char, cap: usize) {
         {
             let bytes = sift_pg_base::cstr::cstr_bytes(src);
             let n = bytes.len().min(cap - 1);
-            ptr::copy_nonoverlapping(bytes.as_ptr(), dst, n);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, n);
             *dst.add(n) = 0;
         }
     }
@@ -273,7 +273,7 @@ pub(crate) unsafe fn prng_range(p0: *const u8, p1: *const u8) -> u64 {
 pub(crate) unsafe fn meta_reads_get(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
         let src = p0.cast::<u8>().add(624 + (i0 as usize) * 16);
-        ptr::copy_nonoverlapping(src, p1.cast_mut().cast::<u8>(), 16);
+        sift_pg_base::guard::copy_opt(src, p1.cast_mut().cast::<u8>(), 16);
         0
     }
 }

@@ -103,7 +103,7 @@ unsafe fn cmp_find_local(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut 
         loop {
             let s = c.tab.add((i as usize) * sw);
             if cmp_count_of(c, s) == 0 {
-                ptr::copy_nonoverlapping(key, s, kw);
+                sift_pg_base::guard::copy_opt(key, s, kw);
                 c.count += 1;
                 return s;
             }
@@ -351,10 +351,10 @@ pub unsafe fn pgk_add(
             if ((spec.float_sums >> m) & 1) != 0 {
                 let mut dst = [0u64; 4];
                 let mut src = [0u64; 4];
-                ptr::copy_nonoverlapping(slot.add(sum0 + m), dst.as_mut_ptr(), 4);
+                sift_pg_base::guard::copy_opt(slot.add(sum0 + m), dst.as_mut_ptr(), 4);
                 src.copy_from_slice(&row.sum[m..m + 4]);
                 fsum_combine_words(&mut dst, &src, ((spec.avg_sums >> m) & 1) != 0);
-                ptr::copy_nonoverlapping(dst.as_ptr(), slot.add(sum0 + m), 4);
+                sift_pg_base::guard::copy_opt(dst.as_ptr(), slot.add(sum0 + m), 4);
                 m += 4;
             } else if ((spec.wide_sums >> m) & 1) != 0 {
                 {

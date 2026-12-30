@@ -5,7 +5,6 @@ use crate::plan::host::client::{fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::rewrite::throwing as ops;
 use crate::plan::join::pg::u64_p;
-use core::ptr;
 fn fields<const N: usize>(node: *mut sift_abi::PgNode, values: [(u16, u64); N]) {
     fd_set_batch(node, values);
 }
@@ -23,7 +22,7 @@ pub(crate) fn from_list(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNod
 }
 pub(crate) fn replace_query(node: *mut sift_abi::PgNode, value: *mut sift_abi::PgNode) {
     let qsz = sift_pg_sys::pg_layout().size_query;
-    unsafe { ptr::copy_nonoverlapping(value.cast::<u8>(), node.cast::<u8>(), qsz) };
+    unsafe { sift_pg_base::guard::copy_opt(value.cast::<u8>(), node.cast::<u8>(), qsz) };
 }
 pub(crate) fn rte_kind(node: *mut sift_abi::PgNode, value: u64) {
     let rk = match value {

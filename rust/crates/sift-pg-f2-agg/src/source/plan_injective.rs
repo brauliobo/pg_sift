@@ -48,10 +48,10 @@ unsafe fn vstr_make_inline(p: *const c_char, len: u32) -> CSiftStrView {
         let mut raw = [0u8; 16];
         raw[0..4].copy_from_slice(&len.to_ne_bytes());
         if len > 12 {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), raw.as_mut_ptr().add(4), 4);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), raw.as_mut_ptr().add(4), 4);
             raw[8..16].copy_from_slice(&(p as usize as u64).to_ne_bytes());
         } else if len > 0 {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), raw.as_mut_ptr().add(4), len as usize);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), raw.as_mut_ptr().add(4), len as usize);
         }
         ptr::read(raw.as_ptr().cast::<CSiftStrView>())
     }

@@ -265,7 +265,8 @@ pub fn read_parts_vec(
     unsafe {
         let (ptr, np) = { mf_read_parts(rel, entry) }?;
         let out = if np > 0 && !ptr.is_null() {
-            { sift_pg_base::guard::opt_slice(ptr.cast::<CSiftPartDesc>(), np as usize) }.to_vec()
+            { sift_pg_base::guard::opt_slice(ptr.cast::<CSiftPartDesc>(), np.max(0) as usize) }
+                .to_vec()
         } else {
             Vec::new()
         };
@@ -281,7 +282,7 @@ pub fn read_all_partitions(
     unsafe {
         let mr = { mf_read_range(rel, ptr::null(), ptr::null()) }?;
         let entries = if mr.n > 0 && !mr.entries.is_null() {
-            { sift_pg_base::guard::opt_slice(mr.entries, mr.n as usize) }.to_vec()
+            { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) }.to_vec()
         } else {
             Vec::new()
         };
@@ -480,7 +481,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
         };
         check_st(st, &eb)?;
         let out = if n > 0 && !ptr_out.is_null() {
-            { sift_pg_base::guard::opt_slice(ptr_out, n as usize) }.to_vec()
+            { sift_pg_base::guard::opt_slice(ptr_out, n.max(0) as usize) }.to_vec()
         } else {
             Vec::new()
         };
@@ -740,7 +741,7 @@ pub fn pending_dead_vec_rs(
         sift_rs_f2_pending_dead(rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr)
     }?;
     if npend > 0 && !pend_ptr.is_null() {
-        Ok(unsafe { sift_pg_base::guard::opt_slice(pend_ptr, npend as usize) }.to_vec())
+        Ok(unsafe { sift_pg_base::guard::opt_slice(pend_ptr, npend.max(0) as usize) }.to_vec())
     } else {
         Ok(Vec::new())
     }

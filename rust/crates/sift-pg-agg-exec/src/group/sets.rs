@@ -28,12 +28,12 @@ pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const CSiftAggSpec) -> c_int {
         let aggs = if spec.naggs <= 0 || spec.agg.is_null() {
             &[]
         } else {
-            crate::guard::opt_slice(spec.agg, spec.naggs as usize)
+            crate::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize)
         };
         let masks = if spec.nsets <= 0 || spec.set_mask.is_null() {
             &[]
         } else {
-            crate::guard::opt_slice(spec.set_mask, spec.nsets as usize)
+            crate::guard::opt_slice(spec.set_mask, spec.nsets.max(0) as usize)
         };
         (aggs, masks, spec.nsets, spec.topk)
     };
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_group_sets_pos(
     let (from, to, out) = unsafe {
         let from = &*from_raw;
         let to = &*to_raw;
-        let out = crate::guard::opt_slice_mut(pos_out, to.nk as usize);
+        let out = crate::guard::opt_slice_mut(pos_out, to.nk.max(0) as usize);
         (from, to, out)
     };
     map_set_key_positions(

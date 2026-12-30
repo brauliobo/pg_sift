@@ -525,7 +525,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
             );
         }
         if n > 0 {
-            ptr::copy_nonoverlapping(cells, ar.cells.add(at as usize), n as usize);
+            sift_pg_base::guard::copy_opt(cells, ar.cells.add(at as usize), n as usize);
         }
         ar.ncells = ar.ncells - had + n;
         if have && n == 0 {

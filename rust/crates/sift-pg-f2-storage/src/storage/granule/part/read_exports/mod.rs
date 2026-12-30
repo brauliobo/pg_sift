@@ -51,7 +51,7 @@ pub unsafe fn sift_r3_part_dict_strings(
         let dsr = &*ds;
         let nc = (part_ncols(part) as usize).max(1);
         let n = scope_alloc(nc * 4, true)?.cast::<u32>();
-        for (i, d) in sift_pg_base::guard::opt_slice(dsr.d, dsr.n as usize)
+        for (i, d) in sift_pg_base::guard::opt_slice(dsr.d, dsr.n.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -164,7 +164,7 @@ pub unsafe fn sift_r3_part_codec_dicts(
         let ds = part_dicts_impl(rel, part)?;
         if !ds.is_null() {
             let dsr = &*ds;
-            for d in sift_pg_base::guard::opt_slice(dsr.d, dsr.n as usize) {
+            for d in sift_pg_base::guard::opt_slice(dsr.d, dsr.n.max(0) as usize) {
                 let _ = part_dict_load_impl(rel, part, i32::from(d.col), d.kind.into())?;
             }
         }
@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
         let chunks_arr = lg.rec.add(16).cast::<CChunkRef>();
         let mut ranges: Vec<CByteRange> = Vec::with_capacity((n as usize * 4).max(32));
         let mut bytes = 0u64;
-        for &ci in sift_pg_base::guard::opt_slice(chunks, n as usize) {
+        for &ci in sift_pg_base::guard::opt_slice(chunks, n.max(0) as usize) {
             let Some((r, end)) = lazy_chunk_ref(lg, chunks_arr, hdrlen, ci)? else {
                 continue;
             };
@@ -423,7 +423,7 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                         bytes += tr.len as u64;
                     }
                     let mut fhdr = CChunkFrameHdr::default();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         lg.rec.add(r.off as usize).cast::<u8>(),
                         (&raw mut fhdr).cast::<u8>(),
                         8,

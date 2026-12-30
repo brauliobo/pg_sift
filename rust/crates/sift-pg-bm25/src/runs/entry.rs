@@ -288,7 +288,7 @@ unsafe fn merge_to_run_status(
             crate::try_status!(sift_rs_r3_run_finish(out, &raw mut mo.io, eb));
             let nf = (*rd).nf as usize;
             let out_fdl = out.add(1).cast::<u64>();
-            for &r in opt_slice(runs, nruns as usize) {
+            for &r in opt_slice(runs, nruns.max(0) as usize) {
                 (*out).sum_dl += (*r).sum_dl;
                 let r_fdl = r.add(1).cast::<u64>();
                 for f in 0..nf {
@@ -368,7 +368,7 @@ pub unsafe fn sift_shrink_work(
             *docs.add(i) = (**runs.add(i)).ndocs;
         }
         let work = sift_pg_core::sys::shm::bm25_runs::sift_rs_shrink_work_docs(
-            opt_slice(docs, nruns as usize),
+            opt_slice(docs, nruns.max(0) as usize),
             nruns,
             target,
             sift_merge_fanin(budget),

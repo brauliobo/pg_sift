@@ -656,31 +656,32 @@ pub(crate) fn part_rows_writer_finish_impl(
                 } else {
                     0
                 });
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     w.kmin.as_ptr(),
                     pdesc_key_lo_mut(&mut desc),
                     SIFT_BOUND_BYTES,
                 );
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     w.kmax.as_ptr(),
                     pdesc_key_hi_mut(&mut desc),
                     SIFT_BOUND_BYTES,
                 );
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     tmin.as_ptr(),
                     pdesc_time_min_mut(&mut desc),
                     SIFT_MANIFEST_TIME_COLS,
                 );
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     tmax.as_ptr(),
                     pdesc_time_max_mut(&mut desc),
                     SIFT_MANIFEST_TIME_COLS,
                 );
             }
             if !w.dicts.is_null() {
-                for (c, &d) in unsafe { sift_pg_base::guard::opt_slice(w.dicts, w.nc as usize) }
-                    .iter()
-                    .enumerate()
+                for (c, &d) in
+                    unsafe { sift_pg_base::guard::opt_slice(w.dicts, w.nc.max(0) as usize) }
+                        .iter()
+                        .enumerate()
                 {
                     if !d.is_null() {
                         let slot = dict_enc_row_codes_slot(d);

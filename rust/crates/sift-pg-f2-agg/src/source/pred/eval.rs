@@ -518,7 +518,7 @@ pub unsafe extern "C" fn sift_f2_net_lane_preds(
             }
             let add = npred[0].max(0) as usize;
             if add > 0 && !alt[0].is_null() {
-                ptr::copy_nonoverlapping(alt[0], preds.add(out as usize), add);
+                sift_pg_base::guard::copy_opt(alt[0], preds.add(out as usize), add);
                 out += add as i32;
             }
         }

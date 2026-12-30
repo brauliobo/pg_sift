@@ -69,7 +69,7 @@ unsafe fn dyn_decode_jsonb(
         if jbuf.len() < l {
             jbuf.resize(l.max(4096), 0);
         }
-        ptr::copy_nonoverlapping(p.cast::<u8>(), jbuf.as_mut_ptr(), l);
+        sift_pg_base::guard::copy_opt(p.cast::<u8>(), jbuf.as_mut_ptr(), l);
         if { varlena_size_any(jbuf.as_ptr()) } > l {
             return Ok(ptr::null_mut());
         }
@@ -135,7 +135,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 }
                 let attname = sift_pg_base::cstr::cstr_bytes(ai.name.cast());
                 let mut gcol = -1i32;
-                for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols as usize) }
+                for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols.max(0) as usize) }
                     .iter()
                     .enumerate()
                 {
@@ -157,7 +157,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 let mut kcol = -1i32;
                 let mut vcol = -1i32;
                 let mut nvals = 0i32;
-                for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols as usize) }
+                for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols.max(0) as usize) }
                     .iter()
                     .enumerate()
                 {
@@ -213,7 +213,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             }
             let mut jsonb_col = *att_first.add(jsonb_att as usize);
             let mut schema_sec: Option<&CSecInput> = None;
-            for s in sift_pg_base::guard::opt_slice(secs, nsec as usize) {
+            for s in sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) {
                 if s.tag == SEC_SCHEMA {
                     schema_sec = Some(s);
                     break;

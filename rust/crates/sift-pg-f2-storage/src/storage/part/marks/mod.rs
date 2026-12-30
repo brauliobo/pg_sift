@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(preds, npreds as usize)
+            sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
         };
         let mut total = 0usize;
         let lead_col = if !scols.is_null() {

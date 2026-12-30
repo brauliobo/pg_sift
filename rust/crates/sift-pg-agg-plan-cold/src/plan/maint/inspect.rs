@@ -114,7 +114,7 @@ pub unsafe fn sift_maint_obs_read(
         let e = rel_obs_find_locked(&v, db, rel, false);
         let found = !e.is_null();
         if found {
-            ptr::copy_nonoverlapping(e, out, 1);
+            sift_pg_base::guard::copy_opt(e, out, 1);
         }
         let mut next = 0i64;
         let mut i = *v.rel_head.add(rel_bucket(db, rel));
@@ -524,7 +524,7 @@ fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usiz
     let bytes = s.as_bytes();
     let copy_len = bytes.len().min(buf_len - 1);
     unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr().cast::<c_char>(), buf, copy_len);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr().cast::<c_char>(), buf, copy_len);
         *buf.add(copy_len) = 0;
     }
     copy_len

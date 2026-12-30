@@ -232,7 +232,7 @@ pub unsafe fn sift_compact_drop_dead_outputs(
                 map[(i - from) as usize] = live;
             }
             if live != i {
-                ptr::copy_nonoverlapping(out_p.add(i as usize), out_p.add(live as usize), 1);
+                sift_pg_base::guard::copy_opt(out_p.add(i as usize), out_p.add(live as usize), 1);
             }
             live += 1;
         }
@@ -309,7 +309,7 @@ pub unsafe fn sift_rs_compact_merge_due(
             return Ok(());
         }
         let mut left = [0u8; SIFT_BOUND_BYTES];
-        ptr::copy_nonoverlapping(elo, left.as_mut_ptr(), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(elo, left.as_mut_ptr(), SIFT_BOUND_BYTES);
         for b in left.iter_mut().rev() {
             let prev = *b;
             *b = prev.wrapping_sub(1);

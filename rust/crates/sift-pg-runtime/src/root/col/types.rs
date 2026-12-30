@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_col_numeric_exception(xp: *const c_char, xplen: u3
         if dst.is_null() {
             return 0;
         }
-        ptr::copy_nonoverlapping(xp.cast::<u8>(), dst, xplen as usize);
+        sift_pg_base::guard::copy_opt(xp.cast::<u8>(), dst, xplen as usize);
         dst as usize
     }
 }

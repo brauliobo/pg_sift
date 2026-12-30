@@ -220,7 +220,7 @@ unsafe fn code_datum(
             let l = len as usize;
             let dst = pg_alloc(batch_cx, l.max(1), 8, false)? as *mut u8;
             if l > 0 {
-                ptr::copy_nonoverlapping(p as *const u8, dst, l);
+                sift_pg_base::guard::copy_opt(p as *const u8, dst, l);
             }
             return Ok(dst as usize);
         }
@@ -232,7 +232,7 @@ unsafe fn code_datum(
         let name = pg_alloc(batch_cx, NAMEDATALEN, 8, true)? as *mut u8;
         let copy_len = (len as usize).min(NAMEDATALEN - 1);
         if copy_len > 0 {
-            ptr::copy_nonoverlapping(p as *const u8, name, copy_len);
+            sift_pg_base::guard::copy_opt(p as *const u8, name, copy_len);
         }
         Ok(name as usize)
     }

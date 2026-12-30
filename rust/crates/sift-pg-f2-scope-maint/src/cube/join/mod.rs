@@ -138,11 +138,15 @@ unsafe fn finish_node_refs(
             let mut c = SiftScopeMonthCellC::default();
             let at = unsafe { copy.add((nr.node.month_dir_off as usize) + i * csz) };
             unsafe {
-                ptr::copy_nonoverlapping(at.cast::<u8>(), ptr::from_mut(&mut c).cast::<u8>(), csz)
+                sift_pg_base::guard::copy_opt(
+                    at.cast::<u8>(),
+                    ptr::from_mut(&mut c).cast::<u8>(),
+                    csz,
+                )
             };
             c.cube_off = (shift_rel(c.cube_off, cbase, "scope level-1 month cube"))?;
             unsafe {
-                ptr::copy_nonoverlapping(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz)
+                sift_pg_base::guard::copy_opt(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz)
             };
         }
     }

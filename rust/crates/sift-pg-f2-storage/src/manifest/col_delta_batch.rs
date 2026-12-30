@@ -571,7 +571,7 @@ fn run_put(r: &mut CSiftColDeltaRun, rec: *const u8, row: &DecodedRow) {
         if r.nrows == 0 {
             r.nbytes = 0;
             r.first = row.h;
-            ptr::copy_nonoverlapping(rec, r.single.as_mut_ptr(), usize::from(row.h.rec_bytes));
+            sift_pg_base::guard::copy_opt(rec, r.single.as_mut_ptr(), usize::from(row.h.rec_bytes));
             r.attnum = row.attnum;
             for k in 0..usize::from(row.h.ncols) {
                 r.cflags[k] = batch_cflags(row.cflags[k]);
@@ -641,7 +641,7 @@ unsafe fn run_take(r: &mut CSiftColDeltaRun, out: *mut u8) -> u32 {
         if r.nrows == 1 {
             let n = u32::from(r.first.rec_bytes);
             r.nrows = 0;
-            ptr::copy_nonoverlapping(r.single.as_ptr(), out, n as usize);
+            sift_pg_base::guard::copy_opt(r.single.as_ptr(), out, n as usize);
             return n;
         }
         let (mut h, nrows) = (r.first, r.nrows as u16);
@@ -666,7 +666,7 @@ unsafe fn run_take(r: &mut CSiftColDeltaRun, out: *mut u8) -> u32 {
                 ptr::write_unaligned(p.cast::<SiftColDeltaColHdr>(), ch);
                 p = p.add(size_of::<SiftColDeltaColHdr>());
             }
-            ptr::copy_nonoverlapping(r.rows.as_ptr(), p, r.nbytes as usize);
+            sift_pg_base::guard::copy_opt(r.rows.as_ptr(), p, r.nbytes as usize);
         }
         r.nrows = 0;
         total as u32
@@ -699,7 +699,7 @@ pub unsafe extern "C" fn sift_col_delta_run_feed(
             run_put(run, rec, row);
         } else {
             let len = usize::from(h.rec_bytes);
-            ptr::copy_nonoverlapping(rec, out.add(n as usize), len);
+            sift_pg_base::guard::copy_opt(rec, out.add(n as usize), len);
             n += len as u32;
         }
         n

@@ -227,7 +227,7 @@ pub unsafe fn sift_tbl_vm_clear_ranges(
             if !vm_can_clear(rel)? {
                 return Ok(());
             }
-            let merged = sift_rs_vm_merge_ranges(opt_slice_mut(ranges, n as usize), n);
+            let merged = sift_rs_vm_merge_ranges(opt_slice_mut(ranges, n.max(0) as usize), n);
             let smask =
                 sift_rs_f2_vm_clear_stripes(opt_slice(ranges.cast(), merged.max(0) as usize));
             for s in 0..SIFT_VM_LOCK_SLOTS {

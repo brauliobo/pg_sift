@@ -321,7 +321,7 @@ unsafe fn derived_list_open_impl(
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, false);
         let (dlp, old) = alloc_dlp_in_cx(rel, part, c"sift derived list".as_ptr());
         let data = host_alloc_bytes(hdr.preagg_off as usize, false);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const hdr).cast::<u8>(),
             data,
             size_of::<CDerivedListHdr>(),
@@ -355,7 +355,7 @@ unsafe fn derived_list_open_impl(
         if dh.where_str_len != 0 {
             let wlen = dh.where_str_len as usize;
             let wbuf = host_alloc_bytes(wlen + 1, false);
-            ptr::copy_nonoverlapping(data.add(dh.where_str_off as usize), wbuf, wlen);
+            sift_pg_base::guard::copy_opt(data.add(dh.where_str_off as usize), wbuf, wlen);
             wbuf.add(wlen).write(0);
             (*dlp).where_str = wbuf.cast();
         }
@@ -435,7 +435,7 @@ pub unsafe fn sift_derived_list_open_plan(
             );
         }
         let (dlp, old) = alloc_dlp_in_cx(rel, part, c"sift derived list plan".as_ptr());
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const hdr).cast::<u8>(),
             (&raw mut (*dlp).hdr).cast::<u8>(),
             size_of::<CDerivedListHdr>(),

@@ -23,7 +23,7 @@ pub unsafe fn sift_f2a_bytes_read(
             return Ok(());
         }
         if !s.p.is_null() {
-            ptr::copy_nonoverlapping(s.p.add(off as usize).cast(), dst, len as usize);
+            sift_pg_base::guard::copy_opt(s.p.add(off as usize).cast(), dst, len as usize);
             Ok(())
         } else {
             let f: unsafe extern "C" fn(*mut u8, u64, u64, *mut u8) = crate::cast_fn_ptr(s.read);
@@ -341,13 +341,13 @@ unsafe extern "C" fn v3_collect_append(arg: *mut c_void, bytes: *const c_void, n
             return;
         }
         if c.collecting_owners {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bytes.cast::<u8>(),
                 c.owners.add(c.nparts as usize).cast::<u8>(),
                 (add as usize) * esz,
             );
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bytes.cast::<u8>(),
                 c.parts.add(c.nparts as usize).cast::<u8>(),
                 (add as usize) * esz,

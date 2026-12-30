@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
         let safe_spec = {
             let dim_ptrs = opt_slice(sp.dims, sp.ndims.max(0) as usize);
             let dims = dim_ptrs.iter().map(|&p| cstr_str(p).to_owned()).collect();
-            let meas_c = opt_slice(sp.measures, sp.nmeasures as usize);
+            let meas_c = opt_slice(sp.measures, sp.nmeasures.max(0) as usize);
             let measures = meas_c
                 .iter()
                 .map(|m| PreaggPathMeasure {

@@ -158,8 +158,8 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 )?;
                 let n = fi.a as usize;
                 if n > 0 {
-                    ptr::copy_nonoverlapping(fi.p4.cast::<usize>(), vi.p4.cast::<usize>(), n);
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(fi.p4.cast::<usize>(), vi.p4.cast::<usize>(), n);
+                    sift_pg_base::guard::copy_opt(
                         fi.cp0.cast::<bool>(),
                         vi.cp0.cast_mut().cast::<bool>(),
                         n,

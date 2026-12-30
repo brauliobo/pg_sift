@@ -100,14 +100,14 @@ fn point_hash_bytes(p: *const c_char, mut len: u32) -> u64 {
         let mut h = fmix64(u64::from(len));
         while len >= 8 {
             let mut w = 0u64;
-            ptr::copy_nonoverlapping(b, (&raw mut w).cast::<u8>(), 8);
+            sift_pg_base::guard::copy_opt(b, (&raw mut w).cast::<u8>(), 8);
             b = b.add(8);
             h = fmix64(h ^ w);
             len -= 8;
         }
         if len > 0 {
             let mut w = 0u64;
-            ptr::copy_nonoverlapping(b, (&raw mut w).cast::<u8>(), len as usize);
+            sift_pg_base::guard::copy_opt(b, (&raw mut w).cast::<u8>(), len as usize);
             h = fmix64(h ^ w);
         }
         h

@@ -342,7 +342,7 @@ pub unsafe fn sift_rs_cddir_xlog_append_redo(r: *mut c_void) -> Result<(), sift_
         let mut nh_val = CSiftXlCddirNewHdr::default();
         let nh_ptr = if is_new {
             {
-                ptr::copy_nonoverlapping(cursor, (&raw mut nh_val).cast::<u8>(), hdr_size);
+                sift_pg_base::guard::copy_opt(cursor, (&raw mut nh_val).cast::<u8>(), hdr_size);
                 cursor = cursor.add(hdr_size);
             }
             &raw const nh_val

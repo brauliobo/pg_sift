@@ -135,7 +135,7 @@ fn advance_slot(
             })
         })?;
         let gens_vec = if !out_gens.is_null() && out_ngens > 0 {
-            let v = sift_pg_base::guard::opt_slice(out_gens, out_ngens as usize).to_vec();
+            let v = sift_pg_base::guard::opt_slice(out_gens, out_ngens.max(0) as usize).to_vec();
             crate::c::sift_host_free(out_gens);
             v
         } else {

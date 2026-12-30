@@ -19,7 +19,7 @@ pub unsafe extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
 }
 pub unsafe extern "C" fn f2t_key(v: i64, out: *mut u8) {
     let k = encode_key(v);
-    unsafe { ptr::copy_nonoverlapping(k.as_ptr(), out, SIFT_BOUND_BYTES) };
+    unsafe { sift_pg_base::guard::copy_opt(k.as_ptr(), out, SIFT_BOUND_BYTES) };
 }
 pub unsafe extern "C" fn f2t_tid(base: i64, i: c_int) -> u64 {
     make_tid(base, i)
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn f2t_arg_bound(
         pg_global::call_out(buf.cast_const(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 let k = arg_bound_rs(fcinfo, n)?;
-                ptr::copy_nonoverlapping(k.as_ptr(), buf, SIFT_BOUND_BYTES);
+                sift_pg_base::guard::copy_opt(k.as_ptr(), buf, SIFT_BOUND_BYTES);
                 *out = buf.cast_const();
                 Ok(())
             })
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn f2t_arg_gens(
                 )
                 .cast::<u64>();
                 if n > 0 {
-                    ptr::copy_nonoverlapping(vals.as_ptr(), mem, n);
+                    sift_pg_base::guard::copy_opt(vals.as_ptr(), mem, n);
                 }
                 *ng = n as i32;
                 *out = mem;
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn f2t_find_parts(
                         false,
                     )
                     .cast::<CSiftPartDesc>();
-                    ptr::copy_nonoverlapping(parts.as_ptr(), mem, cnt);
+                    sift_pg_base::guard::copy_opt(parts.as_ptr(), mem, cnt);
                     *out = mem;
                 }
                 Ok(())
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn f2t_find_gen(
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 if n > 0 && !parts.is_null() {
-                    let s = sift_pg_base::guard::opt_slice(parts, n as usize);
+                    let s = sift_pg_base::guard::opt_slice(parts, n.max(0) as usize);
                     for (idx, p) in s.iter().enumerate() {
                         if p.part_gen == pgen {
                             *out = parts.add(idx);

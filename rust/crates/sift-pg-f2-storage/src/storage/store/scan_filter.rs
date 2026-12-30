@@ -643,7 +643,7 @@ pub(crate) fn dyn_prune_granule_impl(
     if !dyn_granules_aligned_check(ng, part_nrows, st.ngranules, u64::from(st.nrows), &gnr) {
         return Ok(StorePrune::Keep);
     }
-    let pslice = unsafe { crate::guard::opt_slice(dyn_preds, ndyn_preds as usize) };
+    let pslice = unsafe { crate::guard::opt_slice(dyn_preds, ndyn_preds.max(0) as usize) };
     let quals: Vec<DynQual> = pslice
         .iter()
         .map(|d| DynQual {

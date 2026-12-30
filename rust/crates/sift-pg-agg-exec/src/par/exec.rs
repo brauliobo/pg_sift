@@ -401,7 +401,7 @@ pub unsafe extern "C" fn put_slot_cb(arg: *mut c_void, rec: *const u8, len: u32)
                 "the state of an ungrouped aggregate matches its header length",
             )?;
             if len <= (*h).plain_slot_bytes {
-                ptr::copy_nonoverlapping(rec, slot, len as usize);
+                sift_pg_base::guard::copy_opt(rec, slot, len as usize);
                 return Ok(());
             }
             let name = std::ffi::CString::new(format!(

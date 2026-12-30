@@ -24,7 +24,7 @@ pub unsafe fn sift_agg_root_pg_cb(
     unsafe {
         let _f = || {
             let v = root_pg_call(op, a, b, c)?;
-            core::ptr::copy_nonoverlapping(v.as_ptr(), out, 8);
+            sift_pg_base::guard::copy_opt(v.as_ptr(), out, 8);
             Ok(())
         };
         crate::guard::run_ffi(err, _f)

@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_r3_host_prog_copy_row(
                 pg::sift_crt_pg_alloc(cx.cast(), sz, result, eb)
             })
         });
-        ptr::copy_nonoverlapping(row, dst.cast::<CProgressRow>(), 1);
+        sift_pg_base::guard::copy_opt(row, dst.cast::<CProgressRow>(), 1);
     }
     dst.cast()
 }

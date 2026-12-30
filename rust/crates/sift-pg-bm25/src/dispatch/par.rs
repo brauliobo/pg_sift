@@ -179,7 +179,7 @@ pub(crate) unsafe fn par_init_raw(sh: *mut ParPlanHead, nworkers: c_int, nsb: u3
         };
         sift_pg_base::guard::opt_slice_mut(
             sh.cast::<u8>().add(lay.slot_off),
-            (nslots as usize) * lay.slot_size,
+            (nslots.max(0) as usize) * lay.slot_size,
         )
         .fill(0);
     }
@@ -214,7 +214,7 @@ pub(crate) unsafe fn par_set_bind_try(
         (*bp).bind = dp;
         (*bp).bind_len = len;
         if len > 0 {
-            ptr::copy_nonoverlapping(data.cast::<u8>(), addr.cast::<u8>(), len);
+            sift_pg_base::guard::copy_opt(data.cast::<u8>(), addr.cast::<u8>(), len);
         }
     }
     SiftStatus::Ok
@@ -309,10 +309,10 @@ pub(crate) unsafe fn par_units_grow_try(
         if old != 0 {
             if ncur > 0 {
                 let src = dsa_addr(area.cast(), old);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     src.cast::<u8>(),
                     dst.cast::<u8>(),
-                    (ncur as usize) * width,
+                    (ncur.max(0) as usize) * width,
                 );
             }
             dsa_free(area.cast(), old);
@@ -417,7 +417,7 @@ pub(crate) unsafe fn par_slot_publish_try(
             let bytes = (n as usize) * size_of::<CSiftParHit>();
             let (dp, addr) =
                 sift_pg_base::try_status!(value, dsa_alloc_try((*par).area.cast(), bytes, err));
-            ptr::copy_nonoverlapping(hits.cast::<u8>(), addr.cast::<u8>(), bytes);
+            sift_pg_base::guard::copy_opt(hits.cast::<u8>(), addr.cast::<u8>(), bytes);
             (*slot).hits = dp;
         }
         (*slot).nhits = n;

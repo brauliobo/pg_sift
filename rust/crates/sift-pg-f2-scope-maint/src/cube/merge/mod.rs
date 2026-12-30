@@ -352,7 +352,11 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
             && len <= u64::from(w.win_len) - (abs_off - w.win_off)
         {
             let start = (abs_off - w.win_off) as usize;
-            ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
+            sift_pg_base::guard::copy_opt(
+                w.buf.as_ptr().add(start),
+                dst.cast::<u8>(),
+                len as usize,
+            );
             return Ok(());
         }
         if w.buf.is_empty() {
@@ -377,7 +381,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
             return st;
         }
         let start = (abs_off - w.win_off) as usize;
-        ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
+        sift_pg_base::guard::copy_opt(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
         Ok(())
     }
 }
@@ -428,7 +432,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
                 sw.excl_keys.max_end = sw.excl_keys.min_off + kbytes;
             }
             sw.has_excl_ft = true;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ptr::from_ref(&sw.excl_ft).cast::<u8>(),
                 dst.cast::<u8>(),
                 fsz as usize,
@@ -436,7 +440,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
             return Ok(());
         }
         if sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ptr::from_ref(&sw.excl_ft).cast::<u8>(),
                 dst.cast::<u8>(),
                 fsz as usize,

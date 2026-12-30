@@ -396,8 +396,8 @@ unsafe extern "C" fn record_order_cb(
 ) -> c_int {
     unsafe {
         let (mut x, mut y) = (0u32, 0u32);
-        ptr::copy_nonoverlapping(a.add(344), (&raw mut x).cast::<u8>(), 4);
-        ptr::copy_nonoverlapping(b.add(344), (&raw mut y).cast::<u8>(), 4);
+        sift_pg_base::guard::copy_opt(a.add(344), (&raw mut x).cast::<u8>(), 4);
+        sift_pg_base::guard::copy_opt(b.add(344), (&raw mut y).cast::<u8>(), 4);
         sift_f2_derived::schedule_exec::record_order_cmp(ak, x, bk, y)
     }
 }
@@ -432,7 +432,7 @@ unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
                 &mut nclaims,
             )
         });
-        for cl in opt_slice(claims, nclaims as usize) {
+        for cl in opt_slice(claims, nclaims.max(0) as usize) {
             assign_claim(s, src, cl.owner, cl.first, cl.end);
         }
         sift_host_free(claims);
@@ -599,7 +599,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(
                     reuse: false,
                     unchanged: false,
                 };
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     data,
                     (&raw mut src).cast::<u8>(),
                     size_of::<SiftDerivedSourcePart>(),

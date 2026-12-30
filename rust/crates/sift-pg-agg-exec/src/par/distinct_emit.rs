@@ -113,7 +113,11 @@ pub unsafe extern "C" fn sift_par_distinct_each(
                         let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
                         row.str_p = k.p;
                         row.len = k.len;
-                        ptr::copy_nonoverlapping(k.w, row.key.as_mut_ptr(), usize::from(d.sp.kw));
+                        sift_pg_base::guard::copy_opt(
+                            k.w,
+                            row.key.as_mut_ptr(),
+                            usize::from(d.sp.kw),
+                        );
                         let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
                         row_add(
                             d,
@@ -156,7 +160,7 @@ unsafe extern "C" fn input_values_chunk(arg: *mut c_void, bytes: *const u8, len:
         let mut at = 0usize;
         while at < (len as usize) {
             let mut pair = CSiftDuPair::default();
-            ptr::copy_nonoverlapping(bytes.add(at), ptr::from_mut(&mut pair).cast::<u8>(), rb);
+            sift_pg_base::guard::copy_opt(bytes.add(at), ptr::from_mut(&mut pair).cast::<u8>(), rb);
             let mut direct = 0u64;
             let id = if d.grouped { pair.gid1 - 1 } else { 0 };
             let key = input_key(d, w, id, &mut direct);
@@ -195,7 +199,7 @@ pub unsafe fn sift_par_distinct_each_input(
 ) {
     unsafe {
         let d = &*d_raw;
-        for w in sift_pg_base::guard::opt_slice(d.w, d.nw as usize) {
+        for w in sift_pg_base::guard::opt_slice(d.w, d.nw.max(0) as usize) {
             let mut input = DistInputCtx {
                 d,
                 w,
@@ -213,7 +217,7 @@ pub unsafe fn sift_par_distinct_each_input(
                 let mut r: CSiftParDistinctRow = FromZeros::new_zeroed();
                 r.str_p = k.p;
                 r.len = k.len;
-                ptr::copy_nonoverlapping(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw));
+                sift_pg_base::guard::copy_opt(k.w, r.key.as_mut_ptr(), usize::from(d.sp.kw));
                 row_add(d, &mut r, &mut mm, pay);
                 row_emit(d, &mut r, &mm, row_cb, arg);
             }

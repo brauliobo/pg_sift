@@ -283,8 +283,8 @@ pub unsafe fn sift_rs_agg_rows_put(
             return Ok(());
         }
         let nkeys = (*r.spec).nkeys as usize;
-        ptr::copy_nonoverlapping(values, r.values.as_mut_ptr(), nkeys);
-        ptr::copy_nonoverlapping(isnull, r.isnull.as_mut_ptr(), nkeys);
+        sift_pg_base::guard::copy_opt(values, r.values.as_mut_ptr(), nkeys);
+        sift_pg_base::guard::copy_opt(isnull, r.isnull.as_mut_ptr(), nkeys);
         r.values[nkeys] = tid | r.source;
         r.isnull[nkeys] = false;
         rows_keep(r)

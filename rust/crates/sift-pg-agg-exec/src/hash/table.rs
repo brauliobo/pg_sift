@@ -226,7 +226,7 @@ fn ext_resize(ht: &mut CSiftSaltedHT, cap: u32) -> Result<(), SiftError> {
     unsafe {
         let slab = allocate(ht.cxt, bytes, SIFT_HT_EXT_ALIGN, true)?.cast::<u8>();
         if !ht.ext_slab.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ht.ext_slab,
                 slab,
                 (ht.ext_used as usize) * (ht.ext_stride as usize),
@@ -311,8 +311,8 @@ unsafe fn ht_arena_put(
 pub(crate) unsafe fn copy_key(src: *const u8, dst: *mut u8, len: usize) {
     unsafe {
         let pair = |width: usize| {
-            ptr::copy_nonoverlapping(src, dst, width);
-            ptr::copy_nonoverlapping(src.add(len - width), dst.add(len - width), width);
+            sift_pg_base::guard::copy_opt(src, dst, width);
+            sift_pg_base::guard::copy_opt(src.add(len - width), dst.add(len - width), width);
         };
         match len {
             0 => (),
@@ -321,7 +321,7 @@ pub(crate) unsafe fn copy_key(src: *const u8, dst: *mut u8, len: usize) {
             4..=7 => pair(4),
             8..=15 => pair(8),
             16..=32 => pair(16),
-            _ => ptr::copy_nonoverlapping(src, dst, len),
+            _ => sift_pg_base::guard::copy_opt(src, dst, len),
         }
     }
 }

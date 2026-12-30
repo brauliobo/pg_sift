@@ -240,7 +240,7 @@ pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftErro
         if n > 0 {
             // SAFETY: caller guarantees `src[..n]` was written by the C error path.
             unsafe {
-                core::ptr::copy_nonoverlapping(src.as_ptr().cast::<u8>(), dst.as_mut_ptr(), n);
+                copy_opt(src.as_ptr().cast::<u8>(), dst.as_mut_ptr(), n);
             }
             dst[n] = 0;
         }
@@ -558,7 +558,7 @@ pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
 pub unsafe fn write_slice<T: Copy>(dst: *mut T, src: &[T]) {
     if !src.is_empty() && !dst.is_null() {
         // SAFETY: the caller supplies storage, which need not be initialized.
-        unsafe { core::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
+        unsafe { copy_opt(src.as_ptr(), dst, src.len()) };
     }
 }
 
@@ -616,7 +616,7 @@ pub unsafe fn opt_cstr_bytes<'a>(ptr: *const c_char) -> &'a [u8] {
 /// reads of `len` elements, `dst` must be valid for writes of `len` elements,
 /// both must be properly aligned, and the regions must not overlap.
 #[inline]
-pub unsafe fn copy_opt<T: Copy>(src: *const T, dst: *mut T, len: usize) {
+pub unsafe fn copy_opt<T>(src: *const T, dst: *mut T, len: usize) {
     if len > 0 && !src.is_null() && !dst.is_null() {
         // SAFETY: caller upholds `copy_nonoverlapping` contract for non-empty non-null spans.
         unsafe { core::ptr::copy_nonoverlapping(src, dst, len) };

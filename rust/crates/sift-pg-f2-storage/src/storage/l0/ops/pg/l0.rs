@@ -218,8 +218,8 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
         let e = &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>();
 
         *part_id_out = e.part_id;
-        ptr::copy_nonoverlapping(e.key_lo.as_ptr(), key_lo_out, SIFT_BOUND_BYTES);
-        ptr::copy_nonoverlapping(e.key_hi.as_ptr(), key_hi_out, SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(e.key_lo.as_ptr(), key_lo_out, SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(e.key_hi.as_ptr(), key_hi_out, SIFT_BOUND_BYTES);
 
         Ok(())
     }
@@ -352,7 +352,7 @@ pub unsafe fn sift_r3_l0_part_tail_read_try(
             let tv = &*tv_buf.cast::<CSiftPartTailView>();
 
             *l0_head_out = tv.l0_head;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const tv.l0_bounds).cast::<u8>(),
                 bounds_out.cast::<u8>(),
                 size_of::<CL0Bounds>(),

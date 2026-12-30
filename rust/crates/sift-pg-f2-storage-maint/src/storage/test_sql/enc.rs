@@ -190,7 +190,8 @@ pub(super) fn encode_and_open_one(
     let st = unsafe { sift_rs_granule_encode(&mut out, &gin, &mut desc, &mut eb) };
     check_st(st, &eb)?;
     let raw = unsafe {
-        let v = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), out.len as usize).to_vec();
+        let v =
+            sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), out.len.max(0) as usize).to_vec();
         if !out.data.is_null() {
             pg_free(out.data);
         }

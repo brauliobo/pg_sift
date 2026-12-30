@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
         let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
         let cz = pg_mcxt_alloc(card_cx, bytes, 0, false, err);
         if !cz.is_null() && bytes > 0 {
-            ptr::copy_nonoverlapping(src.cast::<u8>(), cz.cast::<u8>(), bytes);
+            sift_pg_base::guard::copy_opt(src.cast::<u8>(), cz.cast::<u8>(), bytes);
         }
         cz.cast()
     }

@@ -858,7 +858,7 @@ pub unsafe fn sift_rs_preagg_image_codes(
                     let l_arr = host_alloc_array::<u32>(n, false);
                     let b_arr = host_alloc_bytes(d.bytes.len().max(1), false);
                     if !d.bytes.is_empty() {
-                        ptr::copy_nonoverlapping(d.bytes.as_ptr(), b_arr, d.bytes.len());
+                        sift_pg_base::guard::copy_opt(d.bytes.as_ptr(), b_arr, d.bytes.len());
                     }
                     let p_sl = opt_slice_mut(p_arr, n);
                     let l_sl = opt_slice_mut(l_arr, n);
@@ -912,7 +912,7 @@ pub unsafe fn sift_rs_preagg_image_finish_leaf(
         let rc_arr = host_alloc_array::<u32>(n, false);
         let b_arr = host_alloc_bytes(sorted_bytes.len().max(1), false);
         sift_pg_base::guard::write_slice(b_arr, sorted_bytes.as_ref());
-        ptr::copy_nonoverlapping(remap.as_ptr(), rc_arr, n);
+        sift_pg_base::guard::copy_opt(remap.as_ptr(), rc_arr, n);
         let p_sl = opt_slice_mut(p_arr, n);
         let l_sl = opt_slice_mut(l_arr, n);
         for k in 0..n {

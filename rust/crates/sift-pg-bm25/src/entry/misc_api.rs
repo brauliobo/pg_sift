@@ -127,7 +127,7 @@ fn build_estimate_key(
                 if tlen > 0 {
                     buf.extend_from_slice(sift_pg_base::guard::opt_slice(
                         tptr.cast::<u8>(),
-                        tlen as usize,
+                        tlen.max(0) as usize,
                     ));
                 }
             }
@@ -216,7 +216,7 @@ pub unsafe fn sift_estimate_cached_src(
             if st == SiftStatus::Ok {
                 key_copy = raw.cast::<u8>();
 
-                ptr::copy_nonoverlapping(k.as_ptr(), key_copy, key_len);
+                sift_pg_base::guard::copy_opt(k.as_ptr(), key_copy, key_len);
             }
             drop(k);
         }

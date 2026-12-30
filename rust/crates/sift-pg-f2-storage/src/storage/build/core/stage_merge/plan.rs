@@ -74,7 +74,7 @@ pub(crate) unsafe fn stage_reduce_impl(
             k = next_k;
             fanin = fanin.min(stage_merge_fanin_impl(
                 st,
-                opt_slice(slices, k as usize),
+                opt_slice(slices, k.max(0) as usize),
                 k,
                 true,
             ));
@@ -366,14 +366,14 @@ pub(super) unsafe fn merge_slices(
                 &mut est_bytes,
             )?;
             if validate {
-                for run in opt_slice_mut(slices, k0 as usize) {
+                for run in opt_slice_mut(slices, k0.max(0) as usize) {
                     project_key_slice(run);
                 }
             }
             let fanin = if tfl == 0 {
                 k0
             } else {
-                stage_merge_fanin_impl(st, opt_slice(slices, k0 as usize), k0, false)
+                stage_merge_fanin_impl(st, opt_slice(slices, k0.max(0) as usize), k0, false)
             };
             if k0 > fanin {
                 k0 = stage_reduce_impl(st, merge_cx, slices, k0, fanin, is_group_parent, rd)?;
@@ -459,7 +459,7 @@ pub unsafe fn sift_r3_f2_stage_merge_fanin(
     k: c_int,
     any_spilled: bool,
 ) -> c_int {
-    unsafe { stage_merge_fanin_impl(st, opt_slice(slices, k as usize), k, any_spilled) }
+    unsafe { stage_merge_fanin_impl(st, opt_slice(slices, k.max(0) as usize), k, any_spilled) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_reduce(

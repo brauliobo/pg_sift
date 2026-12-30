@@ -589,7 +589,7 @@ pub fn enter_sources(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 let mut es_info = [0u64; 2];
                 let _ = fast_estate(opaque(a.p1), opaque(es_info.as_mut_ptr()));
                 let snap = u64_p::<c_void>(es_info[0]);
-                for s in sift_pg_base::guard::opt_slice(st.sources, st.nsources as usize) {
+                for s in sift_pg_base::guard::opt_slice(st.sources, st.nsources.max(0) as usize) {
                     let (rel, is_tbl) = if !s.index.is_null() {
                         (s.index, false)
                     } else {

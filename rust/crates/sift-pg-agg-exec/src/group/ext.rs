@@ -229,7 +229,7 @@ unsafe fn tslot_set(
             s.v0 = 0;
             s.aux = SIFT_TSLOT_INLINE as i64;
             if len > 0 {
-                ptr::copy_nonoverlapping(p, ptr::from_mut(&mut s.v0).cast::<u8>(), len);
+                sift_pg_base::guard::copy_opt(p, ptr::from_mut(&mut s.v0).cast::<u8>(), len);
             }
             s.v1 = len as i64;
             return Ok(());
@@ -246,7 +246,7 @@ unsafe fn tslot_set(
         };
         s.v0 = dst as usize as u64;
         s.aux = (room.max(len) as i64) << 8;
-        ptr::copy_nonoverlapping(p, dst, len);
+        sift_pg_base::guard::copy_opt(p, dst, len);
         s.v1 = len as i64;
         Ok(())
     }
@@ -314,7 +314,7 @@ unsafe fn string_append(
             };
             let dst = resize_text(ar, old, room, grow)?.cast::<u8>();
             if room == 0 && oldlen > 0 {
-                ptr::copy_nonoverlapping(ptr::from_ref(&s.v0).cast::<u8>(), dst, oldlen);
+                sift_pg_base::guard::copy_opt(ptr::from_ref(&s.v0).cast::<u8>(), dst, oldlen);
             }
             s.v0 = dst as usize as u64;
             s.aux = (grow as i64) << 8;
@@ -327,10 +327,10 @@ unsafe fn string_append(
             s.v0 as usize as *mut u8
         };
         if seplen > 0 {
-            ptr::copy_nonoverlapping(sep_b, dst.add(oldlen), seplen);
+            sift_pg_base::guard::copy_opt(sep_b, dst.add(oldlen), seplen);
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(p, dst.add(oldlen + seplen), len);
+            sift_pg_base::guard::copy_opt(p, dst.add(oldlen + seplen), len);
         }
         s.v1 = need as i64;
         s.n += add_n;

@@ -196,20 +196,20 @@ pub unsafe fn sift_par_filter_publish(par: *mut CSiftPar, f: *const CSiftFilter)
         );
         check_r3(st, &eb);
         let dst = dst_raw.cast::<u8>();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const hdr).cast::<u8>(),
             dst,
             size_of::<ParFilterHdr>(),
         );
         if sbbytes > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*f).sb.cast::<u8>(),
                 dst.add(size_of::<ParFilterHdr>()),
                 sbbytes,
             );
         }
         if rowbytes > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*f).row.cast::<u8>(),
                 dst.add(size_of::<ParFilterHdr>() + sbbytes),
                 rowbytes,
@@ -298,7 +298,7 @@ pub(crate) unsafe fn par_collect_status(
             let (mut strm, mut addr) = (false, ptr::null());
             par_slot_info(par, i, &mut nh, &mut strm, &mut addr);
             if nh > 0 {
-                ptr::copy_nonoverlapping(addr, all.add(off as usize), nh as usize);
+                sift_pg_base::guard::copy_opt(addr, all.add(off as usize), nh.max(0) as usize);
                 off += nh;
             }
         }

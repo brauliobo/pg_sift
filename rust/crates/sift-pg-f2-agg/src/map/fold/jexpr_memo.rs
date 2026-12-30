@@ -131,7 +131,7 @@ unsafe fn copy_elem(data: *mut u8, src: usize, r: usize, w: usize) {
                 let p = data.cast::<u32>();
                 *p.add(r) = *p.add(src);
             }
-            _ => ptr::copy_nonoverlapping(data.add(src * w), data.add(r * w), w),
+            _ => sift_pg_base::guard::copy_opt(data.add(src * w), data.add(r * w), w),
         }
     }
 }

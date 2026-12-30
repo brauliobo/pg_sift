@@ -33,7 +33,9 @@ pub(crate) fn par_raw_read(
     }
     let sec = unsafe { &*s };
     if !sec.p.is_null() {
-        unsafe { ptr::copy_nonoverlapping(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len()) };
+        unsafe {
+            sift_pg_base::guard::copy_opt(sec.p.add(off as usize), dst.as_mut_ptr(), dst.len())
+        };
         return Ok(());
     }
     unsafe { super::read_section_into(s, off, dst.len() as u64, dst.as_mut_ptr().cast()) }

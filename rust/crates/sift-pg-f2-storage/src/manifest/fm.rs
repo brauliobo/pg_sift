@@ -577,7 +577,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
         let er = &*e;
         let dr = &*d;
         *out_part_id = er.part_id;
-        ptr::copy_nonoverlapping(er.key_lo.as_ptr(), out_key_lo, SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(er.key_lo.as_ptr(), out_key_lo, SIFT_BOUND_BYTES);
         *out_part_gen = dr.part_gen;
         *out_dv_gen = dr.dv_gen;
         *out_dv_blk = dr.dv_blk;
@@ -675,7 +675,7 @@ pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
     unsafe {
         *out_same = false;
         let mut kl = [0u8; SIFT_BOUND_BYTES];
-        ptr::copy_nonoverlapping(key_lo, kl.as_mut_ptr(), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(key_lo, kl.as_mut_ptr(), SIFT_BOUND_BYTES);
         let (_ver, e) = match find_key_ver_inner(index, Some(&kl), false) {
             Ok(v) => v,
             Err(er) => return write_err_buf(err, &er),

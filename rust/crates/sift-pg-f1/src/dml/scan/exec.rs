@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_estimate(rel: *mut sift_abi::Host
                 scan_off::par(scan_off::PAR_DIR_LEN),
                 dir_len,
             );
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 dir.cast::<u8>(),
                 img.as_mut_ptr().add(scan_off::par(scan_off::PAR_DATA)),
                 dir_len,
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(
                 ));
             };
             let len = buf.len();
-            ptr::copy_nonoverlapping(buf.as_ptr(), pscan.cast::<u8>(), len);
+            sift_pg_base::guard::copy_opt(buf.as_ptr(), pscan.cast::<u8>(), len);
             crate::table::f2::pg::init_parallel(pscan, rel)?;
             let next_p =
                 ptr_at(pscan.cast(), scan_off::par(scan_off::PAR_NEXT)).cast::<AtomicU64>();
@@ -852,7 +852,11 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
                     false,
                 )?;
                 if nw > 0 {
-                    ptr::copy_nonoverlapping(wb_src, wb.cast::<CSiftTblSeg>(), nw as usize);
+                    sift_pg_base::guard::copy_opt(
+                        wb_src,
+                        wb.cast::<CSiftTblSeg>(),
+                        nw.max(0) as usize,
+                    );
                 }
                 f.ss = CSiftTblScanState {
                     st: st.cast(),

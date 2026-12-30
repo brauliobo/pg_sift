@@ -130,7 +130,11 @@ unsafe fn resolve_batch_slots(
         let mut off = 0usize;
         while off < n_act {
             let chunk = row_cap.min(n_act - off);
-            ptr::copy_nonoverlapping(active_rows.as_ptr().add(off), (*g).sel.as_mut_ptr(), chunk);
+            sift_pg_base::guard::copy_opt(
+                active_rows.as_ptr().add(off),
+                (*g).sel.as_mut_ptr(),
+                chunk,
+            );
             let st = exec_status(
                 sift_r3_cells_grouped_slots(g, set0, chunk as u16, keyvec),
                 err,
@@ -564,7 +568,7 @@ impl DistDirectCtx<'_> {
                                         i64::from(vals[pos + k] as i32) as u64;
                                 }
                             } else {
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     vals.as_ptr().add(pos).cast::<u64>(),
                                     self.fused_buf.vals.as_mut_ptr().add(dst0),
                                     take,

@@ -421,7 +421,7 @@ pub unsafe fn sift_f2s3_tail_mf_leaf_from_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = crate::f2::manifest::mf::rt_read::read_leaf_from_inner(rel, key)?;
-        core::ptr::copy_nonoverlapping((&raw const r), out, 1);
+        sift_pg_base::guard::copy_opt((&raw const r), out, 1);
         *path_hi_out = r.path_hi;
         Ok(())
     }

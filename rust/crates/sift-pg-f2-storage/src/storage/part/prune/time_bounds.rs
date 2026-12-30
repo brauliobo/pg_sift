@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_f2_time_window_leaf(
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(preds, npreds as usize)
+            sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
         };
         for p in pslice {
             if p.col == col {

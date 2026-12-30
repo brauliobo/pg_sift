@@ -358,7 +358,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         let (_, rfr) = f2_rel_fields(idx.cast(), false, err);
         let name_bytes = sift_pg_base::cstr::cstr_bytes(rfr.name.cast::<c_char>());
         let copy_n = name_bytes.len().min(63);
-        ptr::copy_nonoverlapping(name_bytes.as_ptr(), (*src).name.as_mut_ptr().cast(), copy_n);
+        sift_pg_base::guard::copy_opt(name_bytes.as_ptr(), (*src).name.as_mut_ptr().cast(), copy_n);
         (*src).name[copy_n] = 0;
         let recs = ledger.records;
         let mut nparts = 0;

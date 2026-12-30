@@ -145,7 +145,7 @@ pub(crate) unsafe fn scan_amrescan_impl(
         if nscankeys > 0 {
             let kd = (*index_scan).keys;
 
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 scankey.cast::<u8>(),
                 kd,
                 (nscankeys as usize) * SCANKEY_SIZE,

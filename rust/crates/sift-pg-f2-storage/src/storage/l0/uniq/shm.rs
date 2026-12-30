@@ -333,7 +333,11 @@ pub unsafe fn sift_uniq_key_add(
             return;
         }
         if !p.is_null() {
-            ptr::copy_nonoverlapping(p, k.bytes.as_mut_ptr().add(k.len as usize), len as usize);
+            sift_pg_base::guard::copy_opt(
+                p,
+                k.bytes.as_mut_ptr().add(k.len as usize),
+                len.max(0) as usize,
+            );
         } else {
             let v = value as u64;
             for b in 0..len as usize {

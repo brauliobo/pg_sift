@@ -280,7 +280,7 @@ pub(crate) unsafe fn release_quiet(
 ) {
     unsafe {
         hold_interrupts();
-        let slice = opt_slice(ext, n as usize);
+        let slice = opt_slice(ext, n.max(0) as usize);
         if release_inner(rel, slice, safexid).is_err() {
             sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));
         }
@@ -298,7 +298,7 @@ pub(crate) unsafe fn adopt_below(
     };
     ctx_lock_inner(&mut c)?;
     let mut cg = CtxGuard(c);
-    unsafe { adopt_slabs_inner(&mut cg.0, opt_slice(ext, n as usize), n) }
+    unsafe { adopt_slabs_inner(&mut cg.0, opt_slice(ext, n.max(0) as usize), n) }
 }
 pub(crate) fn rehome_list_page(
     c: &mut CFsmCtx,
@@ -332,7 +332,7 @@ pub(crate) fn rehome_list_page(
             if !skip {
                 let nb = PgBuf::new_blk(rel, to)?;
                 let page = x.register_owned(nb, GENERIC_XLOG_FULL_IMAGE)?;
-                unsafe { ptr::copy_nonoverlapping(old.page, page, BLCKSZ) };
+                unsafe { sift_pg_base::guard::copy_opt(old.page, page, BLCKSZ) };
                 drop(old);
                 unsafe { sift_fsm_list_seal(page) };
                 if prev != INVALID_BLOCK_NUMBER {

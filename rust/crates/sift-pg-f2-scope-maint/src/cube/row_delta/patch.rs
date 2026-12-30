@@ -126,7 +126,7 @@ unsafe fn finish_patch_plan(
         dl.rows.sort_unstable();
         if !dl.rows.is_empty() {
             let taken_p = palloc(dl.rows.len() * size_of::<u64>(), false).cast::<u64>();
-            ptr::copy_nonoverlapping(dl.rows.as_ptr(), taken_p, dl.rows.len());
+            sift_pg_base::guard::copy_opt(dl.rows.as_ptr(), taken_p, dl.rows.len());
             pr.taken = taken_p;
             pr.ntaken = dl.rows.len() as u32;
         } else {
@@ -136,7 +136,7 @@ unsafe fn finish_patch_plan(
         if !dl.slices.is_empty() {
             let slices_p = palloc(dl.slices.len() * size_of::<SiftSliceSwapC>(), false)
                 .cast::<SiftSliceSwapC>();
-            ptr::copy_nonoverlapping(dl.slices.as_ptr(), slices_p, dl.slices.len());
+            sift_pg_base::guard::copy_opt(dl.slices.as_ptr(), slices_p, dl.slices.len());
             pr.slices = slices_p.cast();
             pr.nslices = dl.slices.len() as u32;
         } else {

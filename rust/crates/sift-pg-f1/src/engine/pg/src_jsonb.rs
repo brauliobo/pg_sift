@@ -131,7 +131,7 @@ unsafe fn src_filter_key_impl(
         let old = mcxt_switch(s.unit_cx);
         let res = (|| -> Result<bool, SiftError> {
             let mut given = vec![0u64; nw + 8];
-            ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
+            sift_pg_base::guard::copy_opt(bits, given.as_mut_ptr(), nw);
             let k0 = list_nth_ptr(l.path.cast(), 0);
             let sval = *(k0.cast::<*const c_char>().add(1));
             let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
                 rootless: s.jrootless[idx],
             };
             let mut has = vec![0u64; nw + 8];
-            ptr::copy_nonoverlapping(s.bits, has.as_mut_ptr(), nw);
+            sift_pg_base::guard::copy_opt(s.bits, has.as_mut_ptr(), nw);
             let _ = src_filter_key_impl(s, &t, has.as_mut_ptr())?;
             let old = mcxt_switch(s.unit_cx);
             let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
@@ -401,7 +401,7 @@ unsafe fn jsonb_key_leaf_impl(
             if list_len(path.cast_mut().cast()) != 1 {
                 return Ok(-1);
             }
-            for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize)
+            for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                 let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t).try_run()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
                 let plen = list_len(path.cast_mut().cast());
-                for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) {
+                for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {
                     if l.attno != att || l.parent >= 0 {
                         continue;
                     }

@@ -92,7 +92,7 @@ pub(crate) unsafe fn host_grow_copy(
         }
         if !old_ptr.is_null() && old_len > 0 {
             let copy_len = old_len.min(new_len);
-            ptr::copy_nonoverlapping(old_ptr.cast::<u8>(), dst.cast::<u8>(), copy_len);
+            sift_pg_base::guard::copy_opt(old_ptr.cast::<u8>(), dst.cast::<u8>(), copy_len);
             sift_host_free(old_ptr);
         } else if !old_ptr.is_null() {
             sift_host_free(old_ptr);
@@ -156,7 +156,7 @@ pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
     }
     if !buf.data.is_null() {
         if buf.len > 0 {
-            unsafe { ptr::copy_nonoverlapping(buf.data, new_data, buf.len as usize) };
+            unsafe { sift_pg_base::guard::copy_opt(buf.data, new_data, buf.len as usize) };
         }
         unsafe { host_free_ptr(buf.data) };
     }

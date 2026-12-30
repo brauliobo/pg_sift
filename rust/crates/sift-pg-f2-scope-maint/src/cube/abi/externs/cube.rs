@@ -161,7 +161,7 @@ pub unsafe fn sift_f2a_spec_rings_set(
     unsafe {
         let sp = &mut *spec;
         sp.ntopk_rings = nrings;
-        ptr::copy_nonoverlapping(extra, sp.extra_leaf.as_mut_ptr(), sp.extra_leaf.len());
+        sift_pg_base::guard::copy_opt(extra, sp.extra_leaf.as_mut_ptr(), sp.extra_leaf.len());
     }
 }
 #[inline]

@@ -82,7 +82,7 @@ fn tally_one_partition(
         let raw_slice = if raw_ptr.is_null() || raw_n <= 0 {
             &[]
         } else {
-            unsafe { sift_pg_base::guard::opt_slice(raw_ptr, raw_n as usize) }
+            unsafe { sift_pg_base::guard::opt_slice(raw_ptr, raw_n.max(0) as usize) }
         };
         let tids = extract_live_pend_tids(raw_slice);
         dirty_del = tids.len() as i64;

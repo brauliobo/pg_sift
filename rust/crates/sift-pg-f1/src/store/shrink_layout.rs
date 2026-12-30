@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
             &mut chain_ptr,
             &mut nchain,
         );
-        let segs_slice = opt_slice(segs_ptr, nsegs as usize);
+        let segs_slice = opt_slice(segs_ptr, nsegs.max(0) as usize);
         let mut segs = Vec::new();
         for s in segs_slice {
             if s.kind != SiftSegKind::Immutable as u8 {
@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
                 sift_f1s_imm_extents_try(rel, s, &mut ext_p, output, err)
             })?;
             let ext_vec = if n > 0 && !ext_p.is_null() {
-                let v = crate::guard::opt_slice(ext_p, n as usize).to_vec();
+                let v = crate::guard::opt_slice(ext_p, n.max(0) as usize).to_vec();
                 crate::common::pg_free(ext_p);
                 v
             } else {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
         }
         sift_host::sort::sort_unstable_by_key(&mut segs[..], |b| core::cmp::Reverse(b.end));
         let chain = if nchain > 0 && !chain_ptr.is_null() {
-            crate::guard::opt_slice(chain_ptr, nchain as usize).to_vec()
+            crate::guard::opt_slice(chain_ptr, nchain.max(0) as usize).to_vec()
         } else {
             Vec::new()
         };

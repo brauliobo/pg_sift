@@ -106,7 +106,7 @@ unsafe fn put_ring_as(
             if si.len > 0 {
                 out.extend_from_slice(sift_pg_base::guard::opt_slice(
                     si.data.cast::<u8>(),
-                    si.len as usize,
+                    si.len.max(0) as usize,
                 ));
             }
         }

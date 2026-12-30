@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_par_ts_shape(
         let sh = &mut *sh_out;
         let leaves = crate::guard::opt_slice_mut(leaves_out, SIFT_TS_LEAVES_MAX);
         let nl = &mut *nleaves_out;
-        let keys = opt_slice(s.key, s.nkeys as usize);
+        let keys = opt_slice(s.key, s.nkeys.max(0) as usize);
         sh.nk = s.nkeys;
         for (i, c) in keys.iter().enumerate() {
             let cl = agg_class_of_oid(c.typid);
@@ -283,7 +283,7 @@ pub unsafe fn sift_rs_par_ts_shape(
                 stride_status: b.status,
             };
         }
-        let aggs = opt_slice(s.agg, s.naggs as usize);
+        let aggs = opt_slice(s.agg, s.naggs.max(0) as usize);
         for a in aggs {
             if a.fclause != 0 || a.nxcols != 0 {
                 return false;

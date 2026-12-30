@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         let write_bad_key = |bad: &[u8]| {
             if !bad_key_out.is_null() && bad_key_cap > 0 {
                 let n = bad.len().min(bad_key_cap - 1);
-                ptr::copy_nonoverlapping(bad.as_ptr(), bad_key_out.cast::<u8>(), n);
+                sift_pg_base::guard::copy_opt(bad.as_ptr(), bad_key_out.cast::<u8>(), n);
                 *bad_key_out.add(n) = 0;
             }
         };
@@ -397,7 +397,7 @@ unsafe fn keep_payload(
             return;
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), dst, len as usize);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst, len as usize);
         }
         v.xp = dst.cast::<c_char>();
         v.xplen = len;

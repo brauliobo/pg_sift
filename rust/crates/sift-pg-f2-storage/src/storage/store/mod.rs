@@ -700,7 +700,7 @@ pub(crate) unsafe fn sift_f2_unnamed_path_ids(
             let bytes = ncol_ids * size_of::<CSiftPartColIdentity>();
             let dst = pg_alloc(ptr::null_mut(), bytes)?.cast::<CSiftPartColIdentity>();
             if ncol_ids > 0 && !src.is_null() {
-                ptr::copy_nonoverlapping(src, dst, ncol_ids);
+                sift_pg_base::guard::copy_opt(src, dst, ncol_ids);
             }
             for c in 0..ncol_ids {
                 if leaf_is_path_impl(s, c as i32) {

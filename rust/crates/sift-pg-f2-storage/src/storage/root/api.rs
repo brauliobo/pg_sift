@@ -385,7 +385,7 @@ unsafe fn dyn_serialize_common(
             }
         };
         if len > 0 {
-            ptr::copy_nonoverlapping(ptr, out, len);
+            sift_pg_base::guard::copy_opt(ptr, out, len);
         }
         {
             sift_rs_cc_buf_free(ptr, len, cap);

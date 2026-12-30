@@ -56,10 +56,10 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
             for v in [ncolumns, nkeycolumns, pred_ok] {
                 s.extend_from_slice(&v.to_le_bytes());
             }
-            s.extend_from_slice(opt_slice(u2p(i1[0]), ncolumns as usize * 4));
-            s.extend_from_slice(opt_slice(u2p(i1[1]), nkeycolumns as usize * 4));
-            s.extend_from_slice(opt_slice(u2p(i1[2]), nkeycolumns as usize * 4));
-            s.extend_from_slice(opt_slice(u2p(i1[3]), nkeycolumns as usize * 4));
+            s.extend_from_slice(opt_slice(u2p(i1[0]), ncolumns.max(0) as usize * 4));
+            s.extend_from_slice(opt_slice(u2p(i1[1]), nkeycolumns.max(0) as usize * 4));
+            s.extend_from_slice(opt_slice(u2p(i1[2]), nkeycolumns.max(0) as usize * 4));
+            s.extend_from_slice(opt_slice(u2p(i1[3]), nkeycolumns.max(0) as usize * 4));
             s.extend_from_slice(&h0.to_le_bytes());
             s.extend_from_slice(&h1.to_le_bytes());
         } else {
@@ -75,7 +75,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
             if !p.sch.att_opfamily.is_null() && p.sch.natts > 0 {
                 s.extend_from_slice(opt_slice(
                     p.sch.att_opfamily.add(1).cast(),
-                    p.sch.natts as usize * 4,
+                    p.sch.natts.max(0) as usize * 4,
                 ));
             }
         }
@@ -103,7 +103,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
         s.extend_from_slice(&fl);
         for (flag, ptr) in [(fl[1], p.sch.att_first), (fl[2], p.sch.att_nleaves)] {
             if flag != 0 && p.sch.natts > 0 {
-                s.extend_from_slice(opt_slice(ptr.cast(), (p.sch.natts as usize + 1) * 4));
+                s.extend_from_slice(opt_slice(ptr.cast(), (p.sch.natts.max(0) as usize + 1) * 4));
             }
         }
         if fl[3] != 0 {
@@ -124,9 +124,15 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
                 && !p.leaves.nleaves.is_null()
                 && !p.leaves.json.is_null()
             {
-                s.extend_from_slice(opt_slice(p.leaves.first.add(1).cast(), n as usize * 4));
-                s.extend_from_slice(opt_slice(p.leaves.nleaves.add(1).cast(), n as usize * 4));
-                s.extend_from_slice(opt_slice(p.leaves.json.add(1).cast(), n as usize));
+                s.extend_from_slice(opt_slice(
+                    p.leaves.first.add(1).cast(),
+                    n.max(0) as usize * 4,
+                ));
+                s.extend_from_slice(opt_slice(
+                    p.leaves.nleaves.add(1).cast(),
+                    n.max(0) as usize * 4,
+                ));
+                s.extend_from_slice(opt_slice(p.leaves.json.add(1).cast(), n.max(0) as usize));
             }
         }
         if ncols > 0 && sch_info[2] != 0 {

@@ -15,7 +15,6 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_warm_probe_try,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const FOUND_NONE: c_int = 0;
@@ -46,7 +45,7 @@ fn buf_ensure(ptr_p: &mut *mut u8, cap: &mut usize, need: usize) -> Result<(), S
     }
     let nb = scope_alloc(ncap, false)?.cast::<u8>();
     if !ptr_p.is_null() && *cap > 0 {
-        unsafe { ptr::copy_nonoverlapping(*ptr_p, nb, *cap) };
+        unsafe { sift_pg_base::guard::copy_opt(*ptr_p, nb, *cap) };
     }
     *ptr_p = nb;
     *cap = ncap;

@@ -256,7 +256,7 @@ pub(crate) fn set_err(err: *mut SiftErrBuf, st: SiftStatus, msg: &str) -> SiftSt
             (*err).arg1 = 0;
             let bytes = msg.as_bytes();
             let n = bytes.len().min((*err).msg.len().saturating_sub(1));
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), (*err).msg.as_mut_ptr(), n);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), (*err).msg.as_mut_ptr(), n);
             *(*err).msg.as_mut_ptr().add(n) = 0;
             (*err).msg_len = n as u32;
             (*err).detail_len = 0;

@@ -112,13 +112,13 @@ pub unsafe fn sift_f2s3_tail_mf_stream_partlist_try(
                     let new_buf: *mut CSiftPartDesc =
                         pg_alloc_cur(new_cap * size_of::<CSiftPartDesc>(), false)?.cast();
                     if !parts.is_null() && n > 0 {
-                        ptr::copy_nonoverlapping(parts, new_buf, n);
+                        sift_pg_base::guard::copy_opt(parts, new_buf, n);
                         pg_free(parts);
                     }
                     parts = new_buf;
                     cap = new_cap;
                 }
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const page.parts[i]).cast::<CSiftPartDesc>(),
                     parts.add(n),
                     1,
@@ -200,7 +200,7 @@ pub unsafe fn tail_dv_copy_rs(
                     let sblk = fe.start + j as u32;
                     let pb = PgBuf::read(rel, sblk, BUFFER_LOCK_SHARE)?;
                     let dst = imgs.as_mut_ptr().add(j * BLCKSZ);
-                    ptr::copy_nonoverlapping(pb.page, dst, BLCKSZ);
+                    sift_pg_base::guard::copy_opt(pb.page, dst, BLCKSZ);
                     drop(pb);
                     sift_f2_pg_page_expect_try(
                         rel,
@@ -211,10 +211,10 @@ pub unsafe fn tail_dv_copy_rs(
                         SIFT_PART_ID_ANY,
                     )?;
                     if idx == 0 && n > 1 && j == 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             to.add(1).cast::<u8>(),
                             dst.add(SIFT_PAGE_DATA_OFFSET + DV_HDR_BYTES),
-                            ((n - 1) as usize)
+                            ((n - 1).max(0) as usize)
                                 * size_of::<crate::f2::storage::abi::base::CExtent>(),
                         );
                     }

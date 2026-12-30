@@ -297,7 +297,7 @@ pub(super) fn stream_skip_add_impl(
         };
         let stream_cap =
             65536u64.max((w.gdata_bytes() + (1u64 << 20)) * SIFT_AUX_SKIP_COMP_PERMILLE / 1000);
-        for (c, col) in (sift_pg_base::guard::opt_slice(gcols, f.ncols as usize))
+        for (c, col) in (sift_pg_base::guard::opt_slice(gcols, f.ncols.max(0) as usize))
             .iter()
             .enumerate()
         {

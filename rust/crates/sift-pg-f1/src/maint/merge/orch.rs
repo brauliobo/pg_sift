@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
                     {
                         kk += 1;
                     }
-                    ptr::copy_nonoverlapping(ents.add(i), sel, kk);
+                    sift_pg_base::guard::copy_opt(ents.add(i), sel, kk);
                     return kk as i32;
                 }
                 i += 1;
@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
         }
         if longest >= 2 && (nover as i32) > merge_entries_limit {
             let n = longest.min(fi);
-            ptr::copy_nonoverlapping(ents.add(lat), sel, n);
+            sift_pg_base::guard::copy_opt(ents.add(lat), sel, n);
             return n as i32;
         }
         0

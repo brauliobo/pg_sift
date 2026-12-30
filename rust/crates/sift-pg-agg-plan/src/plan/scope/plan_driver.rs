@@ -265,7 +265,7 @@ impl DirectCandHost {
         let base = pg_alloc_typed::<CScopePlan>(1, false).unwrap_or(ptr::null_mut());
         let best = pg_alloc_typed::<CScopePlan>(1, true).unwrap_or(ptr::null_mut());
         let cand = pg_alloc_typed::<CScopePlan>(1, false).unwrap_or(ptr::null_mut());
-        unsafe { ptr::copy_nonoverlapping(p, base, 1) };
+        unsafe { sift_pg_base::guard::copy_opt(p, base, 1) };
         let b = unsafe { &mut *base };
         b.summary_index = ptr::null();
         b.index = ptr::null_mut();
@@ -297,7 +297,7 @@ impl Drop for DirectCandHost {
 }
 impl ScopeCandidateHost for DirectCandHost {
     fn reset_cand_from_base(&mut self) {
-        unsafe { ptr::copy_nonoverlapping(self.base, self.cand, 1) };
+        unsafe { sift_pg_base::guard::copy_opt(self.base, self.cand, 1) };
     }
     fn open_cand(&mut self) {
         let _ = crate::plan::pb::scope::scope_open_rs(self.cand.cast());
@@ -318,7 +318,7 @@ impl ScopeCandidateHost for DirectCandHost {
         let _ = plan_refuse_derived(self.cand);
     }
     fn save_cand_as_best(&mut self) {
-        unsafe { ptr::copy_nonoverlapping(self.cand, self.best, 1) };
+        unsafe { sift_pg_base::guard::copy_opt(self.cand, self.best, 1) };
     }
     fn propagate_cand_why(&mut self) {
         unsafe {
@@ -328,7 +328,7 @@ impl ScopeCandidateHost for DirectCandHost {
         }
     }
     fn commit_best(&mut self) {
-        unsafe { ptr::copy_nonoverlapping(self.best, self.p, 1) };
+        unsafe { sift_pg_base::guard::copy_opt(self.best, self.p, 1) };
     }
     fn n_indexes(&self) -> i32 {
         self.n_idx
@@ -509,7 +509,7 @@ impl ScopePlanHost for DirectUpperHost {
             };
             part_ptrs.push(part);
             unsafe {
-                ptr::copy_nonoverlapping(self.plan, part, 1);
+                sift_pg_base::guard::copy_opt(self.plan, part, 1);
                 (*part).leaf = u2p(leaf);
             }
             if !unsafe { compile_relation_direct(part, first_part, self.extra, self.out, mode) }

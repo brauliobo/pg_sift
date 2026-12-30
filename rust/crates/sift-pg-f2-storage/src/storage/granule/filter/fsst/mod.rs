@@ -77,7 +77,7 @@ pub(crate) fn fsst_pred_prepare_impl(
             };
             fc.ht = ht;
             fc.ht_mask = cap - 1;
-            for (j, &nd) in sift_pg_base::guard::opt_slice(needles, n as usize)
+            for (j, &nd) in sift_pg_base::guard::opt_slice(needles, n.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -417,7 +417,7 @@ fn validity_words(c: &CChunk, valid: *mut u64) {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(valid, nw)
             .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        ptr::copy_nonoverlapping(c.validity, valid.cast::<u8>(), (nrows as usize).div_ceil(8));
+        sift_pg_base::guard::copy_opt(c.validity, valid.cast::<u8>(), (nrows as usize).div_ceil(8));
         if (nrows & 63) != 0 {
             *valid.add(nw - 1) &= (1u64 << (nrows & 63)) - 1;
         }
@@ -431,7 +431,7 @@ fn dense_live_make(c: &CChunk, live: *const u64, dense_live: *mut u64) -> u32 {
             .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         if c.validity.is_null() {
             let mut n = 0u32;
-            ptr::copy_nonoverlapping(live, dense_live, nw);
+            sift_pg_base::guard::copy_opt(live, dense_live, nw);
             dense_clear_tail(dense_live, nrows);
             for w in 0..nw {
                 n += (*dense_live.add(w)).count_ones();

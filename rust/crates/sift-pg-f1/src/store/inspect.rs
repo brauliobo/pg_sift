@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_f1_inspect_dir_summary(
             ..CF1DirSummary::default()
         };
         if nsegs > 0 && !segs.is_null() {
-            let slice = crate::guard::opt_slice(segs, nsegs as usize);
+            let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
             for e in slice {
                 if is_table && (e.flags & SIFT_TBL_SEG_TOMB) != 0 {
                     continue;

@@ -90,7 +90,7 @@ pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
     let src = bytes.as_ptr();
     unsafe {
         if n > STRVIEW_INLINE_MAX {
-            core::ptr::copy_nonoverlapping(src, sv.prefix.as_mut_ptr(), 4);
+            sift_pg_base::guard::copy_opt(src, sv.prefix.as_mut_ptr(), 4);
             sv.u = CSiftStrViewTail { ptr: src.cast() };
             return sv;
         }
@@ -98,13 +98,13 @@ pub fn make_strview(bytes: &[u8]) -> CSiftStrView {
             .cast::<u8>()
             .add(core::mem::offset_of!(CSiftStrView, prefix));
         if n >= 8 {
-            core::ptr::copy_nonoverlapping(src, dst, 8);
-            core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+            sift_pg_base::guard::copy_opt(src, dst, 8);
+            sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
         } else if n >= 4 {
-            core::ptr::copy_nonoverlapping(src, dst, 4);
-            core::ptr::copy_nonoverlapping(src.add(n - 4), dst.add(n - 4), 4);
+            sift_pg_base::guard::copy_opt(src, dst, 4);
+            sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
         } else if n >= 2 {
-            core::ptr::copy_nonoverlapping(src, dst, 2);
+            sift_pg_base::guard::copy_opt(src, dst, 2);
             *dst.add(n - 1) = *src.add(n - 1);
         } else {
             *dst = *src;

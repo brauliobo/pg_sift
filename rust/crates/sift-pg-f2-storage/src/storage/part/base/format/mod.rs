@@ -152,7 +152,7 @@ fn tid_envelope(pin: &CPartIn, d: &mut CPartDesc) {
     unsafe {
         let mut tmin = u64::MAX;
         let mut tmax = 0u64;
-        for s in sift_pg_base::guard::opt_slice(pin.sections, pin.nsections as usize) {
+        for s in sift_pg_base::guard::opt_slice(pin.sections, pin.nsections.max(0) as usize) {
             if s.tag != SEC_TID_INDEX {
                 continue;
             }
@@ -187,7 +187,7 @@ fn write_stream_impl(
         let (bw, run) = sift_r3_pf_bulk_open_try(rel, ext, next, pre_extended, pin.bulk_tail)?;
         let res = (|| -> Result<(), SiftError> {
             let mut g = 0u64;
-            for &ex in sift_pg_base::guard::opt_slice(ext, next as usize) {
+            for &ex in sift_pg_base::guard::opt_slice(ext, next.max(0) as usize) {
                 for b in 0..ex.nblocks {
                     if g >= npages {
                         break;
@@ -216,7 +216,7 @@ fn write_stream_impl(
                             )?;
                             crc[i] = sift_r3_pf_crc_comp(crc[i], to.cast(), (hi - lo) as usize);
                         } else {
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 secs[i].data.cast::<u8>().add((lo - dir[i].off) as usize),
                                 to.cast::<u8>(),
                                 (hi - lo) as usize,
@@ -293,13 +293,13 @@ pub(crate) fn part_write_header_page_impl(
             inline_stream,
         );
         if ninline > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ext.cast::<u8>(),
                 pdata.add(h.extents_off as usize).cast::<u8>(),
                 (ninline as usize) * core::mem::size_of::<CExtent>(),
             );
         }
-        for (i, s) in sift_pg_base::guard::opt_slice(secs, nsec as usize)
+        for (i, s) in sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -315,13 +315,17 @@ pub(crate) fn part_write_header_page_impl(
                     d.crc32c = sift_r3_part_crc32c(dst.cast(), s.len as usize);
                 }
             } else if s.len > 0 {
-                ptr::copy_nonoverlapping(s.data.cast::<u8>(), dst.cast::<u8>(), s.len as usize);
+                sift_pg_base::guard::copy_opt(
+                    s.data.cast::<u8>(),
+                    dst.cast::<u8>(),
+                    s.len as usize,
+                );
             }
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             dir.cast::<u8>(),
             pdata.add(h.secdir_off as usize).cast::<u8>(),
-            (nsec as usize) * core::mem::size_of::<CSecDirEntry>(),
+            (nsec.max(0) as usize) * core::mem::size_of::<CSecDirEntry>(),
         );
         sift_r3_pf_page_set_used(
             page,
@@ -517,7 +521,7 @@ fn parse_part_impl(
         .cast::<CExtent>();
         *part_extents_mut(p) = exts;
         if h.ninline_extents > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 payload.add(h.extents_off as usize).cast::<u8>(),
                 exts.cast::<u8>(),
                 (h.ninline_extents as usize) * core::mem::size_of::<CExtent>(),
@@ -536,7 +540,7 @@ fn parse_part_impl(
                 part_nextlist_pages_mut(p),
                 &mut rest,
             )?;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 rest,
                 exts.add(h.ninline_extents as usize),
                 (h.total_extents - h.ninline_extents) as usize,
@@ -668,7 +672,7 @@ fn open_at_impl(
         }
         let used = sift_r3_pf_page_get_used(page);
         let payload = scope_alloc((used as usize).max(1), false)?.cast::<c_char>();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             sift_r3_pf_page_data(page).cast::<u8>(),
             payload.cast::<u8>(),
             used as usize,

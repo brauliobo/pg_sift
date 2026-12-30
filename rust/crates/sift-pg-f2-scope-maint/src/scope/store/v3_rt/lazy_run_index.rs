@@ -281,7 +281,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
         }
         let p = &mut *p_ptr;
         if p.n > 1 {
-            let sl = sift_pg_base::guard::opt_slice_mut(p.s, p.n as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(p.s, p.n.max(0) as usize);
             sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
         }
         if zp > 0 {

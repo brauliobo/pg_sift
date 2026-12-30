@@ -328,7 +328,7 @@ pub(crate) unsafe fn copy_inline_inner(
             *n = cnt;
             let bytes = (cnt.max(1) as usize) * size_of::<CSiftPartitionEntry>();
             let dst = pg_alloc_cur(bytes, false)?.cast::<CSiftPartitionEntry>();
-            ptr::copy_nonoverlapping(sift_col_meta_inline(page), dst, cnt as usize);
+            sift_pg_base::guard::copy_opt(sift_col_meta_inline(page), dst, cnt.max(0) as usize);
             *inline_entries = dst;
         }
         Ok(())
@@ -358,7 +358,7 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
             && (m.common.struct_size as usize) - old_base_end <= SIFT_PAGE_PAYLOAD;
         if keep_col_syn {
             saved_len = (m.common.struct_size as usize) - old_base_end;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p0.add(SIFT_PAGE_DATA_OFFSET + old_base_end),
                 saved_tail.as_mut_ptr(),
                 saved_len,
@@ -392,7 +392,7 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
             };
             let dst_ents = h.cast::<u8>().add(size_of::<SiftMetaInlineHeader>());
             if nu > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     ents.cast::<u8>(),
                     dst_ents,
                     nu * size_of::<CSiftPartitionEntry>(),
@@ -412,7 +412,7 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
             (m.inline_off as usize) + (m.inline_len as usize)
         };
         if keep_col_syn && new_base_end + saved_len <= SIFT_PAGE_PAYLOAD {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 saved_tail.as_ptr(),
                 p0.add(SIFT_PAGE_DATA_OFFSET + new_base_end),
                 saved_len,

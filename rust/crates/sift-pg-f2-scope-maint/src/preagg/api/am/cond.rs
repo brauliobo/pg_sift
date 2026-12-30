@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         }
         let raw = pag_sec.cast::<u8>();
         let mut hdr = SiftPreaggSecHdr::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             raw,
             (&raw mut hdr).cast::<u8>(),
             size_of::<SiftPreaggSecHdr>(),
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
         let raw_u8 = raw.cast::<u8>();
         if hdr.nstreams > 0 {
             let st = host_alloc_bytes(s_bytes, false).cast::<SiftPreaggCondStreamDesc>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 raw_u8.add(size_of::<SiftPreaggCondSecHdr>()),
                 st.cast(),
                 s_bytes,
@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
         }
         if hdr.nentries > 0 {
             let en = host_alloc_bytes(e_bytes, false).cast::<SiftPreaggCondEntry>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 raw_u8.add(size_of::<SiftPreaggCondSecHdr>() + s_bytes),
                 en.cast(),
                 e_bytes,

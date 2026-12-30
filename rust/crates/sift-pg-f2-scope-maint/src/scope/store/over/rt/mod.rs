@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
     let mut merged = vec![0u16; gr];
     let existing = unsafe { sift_pg_base::guard::opt_slice(rows, n as usize) };
     let k = crate::scope::store::common::union_u16(existing, &own, &mut merged) as usize;
-    unsafe { ptr::copy_nonoverlapping(merged.as_ptr(), rows, k) };
+    unsafe { sift_pg_base::guard::copy_opt(merged.as_ptr(), rows, k) };
     k as u32
 }
 pub(crate) unsafe fn sift_f2s_rowset_room(a_ptr: *mut CScopeRowSetFull, extra: u32) {

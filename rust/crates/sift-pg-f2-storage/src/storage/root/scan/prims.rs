@@ -11,7 +11,7 @@ use sift_f2_part::tid_locate::{TidHashHitC, TidIndexEntryC};
 pub(super) unsafe fn sift_f2s3_slab_rel_loc(rel: *mut HostRel, loc_out: &mut CRelFileLocator) {
     unsafe {
         let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(rel);
-        core::ptr::copy_nonoverlapping(loc, loc_out, 1);
+        sift_pg_base::guard::copy_opt(loc, loc_out, 1);
     }
 }
 pub(super) use crate::storage::root::scan::slab::slab_build_part_rs as sift_f2s3_slab_build_part_try;

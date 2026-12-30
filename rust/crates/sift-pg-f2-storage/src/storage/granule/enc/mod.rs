@@ -348,7 +348,7 @@ fn put_exceptions(
             payload_bytes: 0,
         };
         let (tag, mut pay) = (col.tag, 0u64);
-        for (i, &t) in sift_pg_base::guard::opt_slice(tag, n as usize)
+        for (i, &t) in sift_pg_base::guard::opt_slice(tag, n.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -419,7 +419,7 @@ fn put_exceptions(
             sb_append_raw(s, mask.as_ptr().cast::<u8>(), SIFT_EXC_MASK_WORDS * 8)?;
         }
         let mut off = 0u32;
-        for (i, &t) in sift_pg_base::guard::opt_slice(tag, n as usize)
+        for (i, &t) in sift_pg_base::guard::opt_slice(tag, n.max(0) as usize)
             .iter()
             .enumerate()
         {

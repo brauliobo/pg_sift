@@ -92,7 +92,7 @@ unsafe fn lane_copy<T>(p: &mut *mut u8, bytes: usize, src: *const T) -> *mut T {
         *p = dst.add(bytes);
         if bytes > 0 {
             if !src.is_null() {
-                ptr::copy_nonoverlapping(src.cast::<u8>(), dst, bytes);
+                sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst, bytes);
             } else {
                 sift_pg_base::guard::opt_slice_mut(dst, bytes).fill(0);
             }
@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut
         o.ord = sc.ord;
         o.leaf = p.excl_leaf;
         o.path_meas = p.path_meas.w;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const p.need).cast::<u8>(),
             (&raw mut o.need).cast::<u8>(),
             size_of::<SiftScopeNeedMaskC>(),

@@ -41,7 +41,7 @@ pub unsafe fn sift_tier_obj_parse_header(
             return write_tier_err(err, SIFT_TIER_E_ARG, "null header buffer");
         }
         let raw = sift_pg_base::guard::opt_slice(buf.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
-        ptr::copy_nonoverlapping(raw.as_ptr(), hdr.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
+        sift_pg_base::guard::copy_opt(raw.as_ptr(), hdr.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
         match parse_header(raw) {
             Ok(parsed) => {
                 ptr::write(hdr, SiftRemotePartHeaderC::from(parsed));

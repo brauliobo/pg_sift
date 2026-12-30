@@ -228,7 +228,7 @@ fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
         (*sl).flags = SIFT_L0_SLAB_SHARD_DIR;
         (*sl).min_xid = floor;
         (*pg.cast::<CPgPageHdr>()).pd_lower += core::mem::size_of::<CL0ShardDirData>() as u16;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             core::ptr::from_ref(d).cast::<u8>(),
             sl.add(1).cast::<u8>(),
             core::mem::size_of::<CL0ShardDirData>(),

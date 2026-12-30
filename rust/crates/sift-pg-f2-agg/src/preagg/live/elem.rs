@@ -462,7 +462,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         if cells.is_null() {
             return false;
         }
-        ptr::copy_nonoverlapping(gr.cells, cells, (gr.ncells as usize) * csize);
+        sift_pg_base::guard::copy_opt(gr.cells, cells, (gr.ncells as usize) * csize);
         gr.cells = cells;
         gr.cx = sift_host_current_mcxt();
         gr.borrowed = false;

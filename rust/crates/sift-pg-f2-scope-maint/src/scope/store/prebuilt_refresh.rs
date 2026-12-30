@@ -197,9 +197,13 @@ unsafe extern "C" fn fill_patch_cb(arg: *mut c_void, off: u64, len: u64, out: *m
         for op in ops.iter().take(nops as usize) {
             let dst = out.cast::<u8>().add(op.dst_off as usize);
             if op.kind == 0 {
-                ptr::copy_nonoverlapping(c.meta.add(op.src_off as usize), dst, op.len as usize);
+                sift_pg_base::guard::copy_opt(
+                    c.meta.add(op.src_off as usize),
+                    dst,
+                    op.len as usize,
+                );
             } else if op.kind == 1 {
-                ptr::copy_nonoverlapping(c.hot.add(op.src_off as usize), dst, op.len as usize);
+                sift_pg_base::guard::copy_opt(c.hot.add(op.src_off as usize), dst, op.len as usize);
             } else if op.kind == 2 {
                 sift_pg_base::guard::opt_slice_mut(dst, op.len as usize).fill(0);
             } else {
@@ -378,19 +382,19 @@ unsafe fn fast_flip_write(
             return Ok(false);
         }
         let mut mh = SiftScopeMetaHeaderC::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             hraw.as_ptr().add(hbuf as usize),
             (&raw mut mh).cast::<u8>(),
             size_of::<SiftScopeMetaHeaderC>(),
         );
         mh.meta_epoch = gen_id;
         let spec_stamps = &(*spec_ptr).stamps;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             spec_stamps.as_ptr().cast::<u8>(),
             mh.stamps.as_mut_ptr().cast::<u8>(),
             size_of::<[[u8; 24]; 3]>(),
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const mh).cast::<u8>(),
             hraw.as_mut_ptr().add(hbuf as usize),
             size_of::<SiftScopeMetaHeaderC>(),
@@ -617,7 +621,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
             ch.keys = keys;
             for d in sift_pg_base::guard::opt_slice(dirty, nd as usize) {
                 if d.nmembers > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         d.members,
                         ch.keys.add(ch.n as usize),
                         d.nmembers as usize,

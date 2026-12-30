@@ -79,12 +79,12 @@ pub(crate) unsafe fn sift_rs_xform_parse_root(
                 Ok(l) => {
                     {
                         let v = &mut *out_view;
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             raw.cast::<CSiftTransformRoot>(),
                             &mut v.root as *mut CSiftTransformRoot,
                             1,
                         );
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             raw.add(size_of::<CSiftTransformRoot>())
                                 .cast::<CSiftTransformDirHdr>(),
                             &mut v.dir_hdr as *mut CSiftTransformDirHdr,

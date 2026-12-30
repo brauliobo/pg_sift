@@ -179,7 +179,7 @@ pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLed
 fn first_derived_part(rel: *mut HostRel, want_delvec: bool) -> Result<*mut CSiftPart, SiftError> {
     let ledger = derived_ledger_read_rs(rel)?;
     let pid = derived_part_id(rel)?;
-    for rec in unsafe { sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) } {
+    for rec in unsafe { sift_pg_base::guard::opt_slice(ledger.records, ledger.n.max(0) as usize) } {
         if rec.part.part_gen == 0 {
             continue;
         }
@@ -357,7 +357,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             }
             if first_row >= 0 {
                 let fr = (first_row as u16).to_ne_bytes();
-                ptr::copy_nonoverlapping(fr.as_ptr(), base.add(gran.payload_off as usize), 2);
+                sift_pg_base::guard::copy_opt(fr.as_ptr(), base.add(gran.payload_off as usize), 2);
             }
             let body = sift_pg_base::guard::opt_slice(base.add(12), (hdr.stream_len - 12) as usize);
             hdr.crc32c = crc32c(body);

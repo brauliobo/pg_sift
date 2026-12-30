@@ -267,7 +267,7 @@ unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bo
         {
             sift_pg_base::guard::opt_slice_mut(
                 w.local.tab,
-                (w.local.cap as usize) * (w.local.sw as usize),
+                (w.local.cap as usize) * (w.local.sw.max(0) as usize),
             )
             .fill(0);
         }
@@ -555,13 +555,17 @@ pub unsafe extern "C" fn ent_store(
                     *cj = bytes as u32;
                 }
                 if sj.len > 0 {
-                    ptr::copy_nonoverlapping(r.str_vals[j].p, sj.p.cast_mut(), sj.len as usize);
+                    sift_pg_base::guard::copy_opt(
+                        r.str_vals[j].p,
+                        sj.p.cast_mut(),
+                        sj.len as usize,
+                    );
                 }
             }
         }
         {
-            ptr::copy_nonoverlapping(r.key.as_ptr(), words, nk);
-            ptr::copy_nonoverlapping(r.sum.as_ptr(), sum, nsum);
+            sift_pg_base::guard::copy_opt(r.key.as_ptr(), words, nk);
+            sift_pg_base::guard::copy_opt(r.sum.as_ptr(), sum, nsum);
         }
         e.candidate = ptr::null();
         e.count = r.count;

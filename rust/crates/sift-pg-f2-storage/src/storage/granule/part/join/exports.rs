@@ -86,7 +86,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut tstride_total = 0u32;
         let mut pmin = 0u64;
         let mut pmax = 0u64;
-        for (i, &p) in sift_pg_base::guard::opt_slice(src, n as usize)
+        for (i, &p) in sift_pg_base::guard::opt_slice(src, n.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -508,22 +508,22 @@ pub unsafe fn sift_r3_part_write_joined(
         }
         *pdesc_ext_flags_mut(&mut d) |=
             ext_flags | if has_preagg { SIFT_PART_EXT_PREAGG } else { 0 };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             pdesc_key_lo_ptr(sdesc),
             pdesc_key_lo_mut(&mut d),
             SIFT_BOUND_BYTES,
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             pdesc_key_hi_ptr(sdesc.add(n as usize - 1)),
             pdesc_key_hi_mut(&mut d),
             SIFT_BOUND_BYTES,
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             tmin.as_ptr(),
             pdesc_time_min_mut(&mut d),
             SIFT_MANIFEST_TIME_COLS,
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             tmax.as_ptr(),
             pdesc_time_max_mut(&mut d),
             SIFT_MANIFEST_TIME_COLS,

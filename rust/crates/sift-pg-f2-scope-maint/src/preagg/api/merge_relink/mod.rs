@@ -390,7 +390,7 @@ unsafe fn merge_lookup_parts(
             }
         }
         sift_merge_lookup_plan_end(&mut lplan);
-        for &dlp in sift_pg_base::guard::opt_slice(srcs.dlps, srcs.n as usize) {
+        for &dlp in sift_pg_base::guard::opt_slice(srcs.dlps, srcs.n.max(0) as usize) {
             if !dlp.is_null() {
                 sift_derived_list_close(dlp);
             }

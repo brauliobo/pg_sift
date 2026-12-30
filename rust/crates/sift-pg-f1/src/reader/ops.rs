@@ -23,8 +23,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
         if idx_is_wide(r, leaf) {
             let w = &*wide_unit(r, leaf)?;
             let (m, codes) = (w.n as usize, buf.data as *mut u32);
-            ptr::copy_nonoverlapping(w.codes, codes, m);
-            ptr::copy_nonoverlapping(w.isnull, buf.isnull, m);
+            sift_pg_base::guard::copy_opt(w.codes, codes, m);
+            sift_pg_base::guard::copy_opt(w.isnull, buf.isnull, m);
             sift_pg_base::zero::zero_slice(codes.add(m), SIFT_SRC_PAD);
             *vec = SiftSrcVecC {
                 data: codes.cast(),

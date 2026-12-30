@@ -102,13 +102,13 @@ unsafe fn write_pinned_outputs(
             let (base, l) = (pinned.raw.as_ptr(), pinned.layout);
             {
                 let mut root = CSiftTransformRoot::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     base,
                     ptr::addr_of_mut!(root).cast::<u8>(),
                     core::mem::size_of::<CSiftTransformRoot>(),
                 );
                 let mut dir_hdr = CSiftTransformDirHdr::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     base.add(core::mem::size_of::<CSiftTransformRoot>()),
                     ptr::addr_of_mut!(dir_hdr).cast::<u8>(),
                     core::mem::size_of::<CSiftTransformDirHdr>(),

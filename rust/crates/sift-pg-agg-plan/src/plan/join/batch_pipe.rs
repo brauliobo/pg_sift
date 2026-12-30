@@ -317,16 +317,20 @@ pub fn batch_put_value(
             if len <= 12 {
                 let p = (len as usize).min(4);
                 if p > 0 {
-                    ptr::copy_nonoverlapping(src, sv.prefix.as_mut_ptr(), p);
+                    sift_pg_base::guard::copy_opt(src, sv.prefix.as_mut_ptr(), p);
                 }
                 if len > 4 {
-                    ptr::copy_nonoverlapping(src.add(4), sv.u.tail.as_mut_ptr(), len as usize - 4);
+                    sift_pg_base::guard::copy_opt(
+                        src.add(4),
+                        sv.u.tail.as_mut_ptr(),
+                        len as usize - 4,
+                    );
                 }
             } else {
                 let copy =
                     join_host::context_zero(core::ptr::null_mut(), u64::from(len))?.cast::<u8>();
-                ptr::copy_nonoverlapping(src, copy, len as usize);
-                ptr::copy_nonoverlapping(copy, sv.prefix.as_mut_ptr(), 4);
+                sift_pg_base::guard::copy_opt(src, copy, len as usize);
+                sift_pg_base::guard::copy_opt(copy, sv.prefix.as_mut_ptr(), 4);
                 sv.u = CSiftStrViewTail {
                     ptr: copy.cast::<c_char>(),
                 };
@@ -422,7 +426,7 @@ pub fn pipe_batch_slot_cols(
     let sl = join_host::complex::tail::slot_values(slot, 0)?;
     let (vals, nulls) = (sl.0.cast::<usize>(), sl.1.cast::<bool>());
     if b.ncols > 0 {
-        unsafe { sift_pg_base::guard::opt_slice_mut(nulls, b.ncols as usize).fill(true) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(nulls, b.ncols.max(0) as usize).fill(true) };
     }
     for ci in bms_members(cols)? {
         fill_slot_col(b, row, ci as usize, vals, nulls)?;
@@ -632,7 +636,7 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
             if batch.ncols > 0 && !batch.valid.is_null() {
                 sift_pg_base::guard::opt_slice_mut(
                     batch.valid,
-                    batch.ncols as usize * SIFT_VEC_WORDS,
+                    batch.ncols.max(0) as usize * SIFT_VEC_WORDS,
                 )
                 .fill(0);
             }
@@ -686,7 +690,7 @@ pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
     unsafe {
         let puller = &mut *p;
         if !puller.arm_pullers.is_null() {
-            for &arm in guard::opt_slice(puller.arm_pullers, puller.narms as usize) {
+            for &arm in guard::opt_slice(puller.arm_pullers, puller.narms.max(0) as usize) {
                 if !arm.is_null() {
                     batch_puller_free(arm);
                     host_free_ptr(arm);

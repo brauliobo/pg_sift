@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2s3_chk_dyn_stats_try(
         let dp = sift_rs_dyn_deserialize(buf.cast(), len);
         if !dp.is_null() {
             let st = sift_rs_dyn_part_stats(dp.cast());
-            ptr::copy_nonoverlapping((&raw const st).cast::<CDynStats>(), st_out, 1);
+            sift_pg_base::guard::copy_opt((&raw const st).cast::<CDynStats>(), st_out, 1);
             sift_rs_dyn_part_drop(dp.cast());
             *ok_out = true;
         }

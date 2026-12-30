@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_pg_w5a_dv_stamp(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let st = crate::host::sift_dv_stamp(rel, blk);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const st).cast::<u8>(),
                 out.cast::<u8>(),
                 core::mem::size_of::<CChainStamp>(),
@@ -513,7 +513,7 @@ pub(crate) unsafe fn sift_pg_w5a_pend_del_stamp(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let st = crate::host::sift_pend_del_stamp(rel, part_id, head, 0);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const st).cast::<u8>(),
                 out.cast::<u8>(),
                 core::mem::size_of::<CChainStamp>(),

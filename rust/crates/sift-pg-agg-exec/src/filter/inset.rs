@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_agg_inset_index(
     unsafe {
         let set = &mut *s;
         let vals = if set.n > 0 && !set.vals.is_null() {
-            crate::guard::opt_slice(set.vals, set.n as usize)
+            crate::guard::opt_slice(set.vals, set.n.max(0) as usize)
         } else {
             &[]
         };
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
     let (set, vals, bloom, table, valid, d32, d64, out_s) = unsafe {
         let (set, vec) = (&*s, &*col);
         let vals = if set.n > 0 && !set.vals.is_null() {
-            crate::guard::opt_slice(set.vals, set.n as usize)
+            crate::guard::opt_slice(set.vals, set.n.max(0) as usize)
         } else {
             &[]
         };
@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
     if len <= 1 || vals.is_null() {
         return len.max(0);
     }
-    let s = unsafe { crate::guard::opt_slice_mut(vals, len as usize) };
+    let s = unsafe { crate::guard::opt_slice_mut(vals, len.max(0) as usize) };
     inset_sort_dedup(s) as i32
 }
 pub fn sift_rs_agg_inset_types_ok(arr_elem: u32, vartype: u32) -> bool {

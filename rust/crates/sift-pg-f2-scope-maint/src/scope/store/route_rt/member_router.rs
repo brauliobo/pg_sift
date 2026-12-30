@@ -153,7 +153,7 @@ pub(super) unsafe fn build_router_with(
                             return SiftStatus::ErrOom;
                         }
                         if !mask.want.is_null() {
-                            ptr::copy_nonoverlapping(mask.want.cast::<u8>(), cp.cast(), bytes);
+                            sift_pg_base::guard::copy_opt(mask.want.cast::<u8>(), cp.cast(), bytes);
                         }
                         SiftStatus::Ok
                     });

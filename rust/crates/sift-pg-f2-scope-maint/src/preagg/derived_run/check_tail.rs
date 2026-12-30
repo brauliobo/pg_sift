@@ -372,7 +372,7 @@ unsafe extern "C" fn collect_base_part_cb(
         let c = &*arg.cast::<CollectBaseCtx>();
         let mut np = 0;
         let parts = sift_manifest_read_parts(base.cast(), entry, &mut np);
-        for pd in opt_slice(parts, np as usize) {
+        for pd in opt_slice(parts, np.max(0) as usize) {
             for i in 0..(c.ngens as usize) {
                 if !*c.found.add(i) && *c.gens.add(i) == pd.part_gen {
                     *c.found.add(i) = true;

@@ -303,7 +303,7 @@ pub(crate) unsafe fn deadkeys_live_block_status(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ptr::copy_nonoverlapping(tm, tmc, SIFT_BLK_PAGES);
+        sift_pg_base::guard::copy_opt(tm, tmc, SIFT_BLK_PAGES);
         sift_deadkeys_clear(seg, (*dc).sb, b, tmc);
         let mut pages = 0u32;
         for pg in 0..SIFT_BLK_PAGES {

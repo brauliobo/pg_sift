@@ -386,7 +386,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             let _ = si_append(p_ptr.cast(), &dlen.to_ne_bytes());
             let _ = si_append(
                 p_ptr.cast(),
-                crate::guard::opt_slice(days.data.cast::<u8>(), days.len as usize),
+                crate::guard::opt_slice(days.data.cast::<u8>(), days.len.max(0) as usize),
             );
             let rem = (part.len as usize) % size_of::<u64>();
             if rem != 0 {
@@ -395,7 +395,7 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
             }
             let _ = si_append(
                 p_ptr.cast(),
-                crate::guard::opt_slice(sets.data.cast::<u8>(), sets.len as usize),
+                crate::guard::opt_slice(sets.data.cast::<u8>(), sets.len.max(0) as usize),
             );
         }
         host_free(days.data);
@@ -480,7 +480,7 @@ fn kg_push(
                 if src.len > 0 {
                     let _ = si_append(
                         core::ptr::from_mut(dst).cast(),
-                        crate::guard::opt_slice(src.data.cast::<u8>(), src.len as usize),
+                        crate::guard::opt_slice(src.data.cast::<u8>(), src.len.max(0) as usize),
                     );
                 }
             };
@@ -603,7 +603,7 @@ pub(crate) fn segw_kg_add(
                 *rptr = false;
                 sift_pg_base::zero::zero_slice(vdst, nrows as usize);
             } else {
-                ptr::copy_nonoverlapping(c.key, vdst, nrows as usize);
+                sift_pg_base::guard::copy_opt(c.key, vdst, nrows as usize);
             }
             for (bits, masks, present) in [(c.nulls, g.nulls, g.anynull), (c.ovf, g.ovf, g.anyovf)]
             {

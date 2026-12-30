@@ -287,8 +287,8 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
             let mut all: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
             compact_all(seg, g, col, c, &d, &mut all)?;
             let take = w.min(m) as usize;
-            ptr::copy_nonoverlapping(all.key.as_ptr(), key, take);
-            ptr::copy_nonoverlapping(all.addr.as_ptr(), addr, take);
+            sift_pg_base::guard::copy_opt(all.key.as_ptr(), key, take);
+            sift_pg_base::guard::copy_opt(all.addr.as_ptr(), addr, take);
             return Ok(take as u32);
         }
         if (d.pad & SIFT_CGORD_POS) != 0 {

@@ -102,7 +102,7 @@ pub(super) unsafe fn look_sorted_bytes(
                     BISECT_NOSTR
                 };
                 if sr.len != BISECT_NOSTR {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         ptr.cast::<u8>(),
                         sr.str_buf.as_mut_ptr().cast(),
                         slen as usize,

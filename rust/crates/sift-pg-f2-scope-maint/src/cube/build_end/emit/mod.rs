@@ -83,7 +83,7 @@ unsafe fn build_end_emit(
                 p.hdr.total_granules = u64::from(*v.total_granules);
                 p.hdr.schema_hash = sp.schema_hash;
                 p.hdr.meta_epoch = sp.meta_epoch;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     sp.stamps.as_ptr().cast::<u8>(),
                     p.hdr.stamps.as_mut_ptr().cast::<u8>(),
                     size_of::<[u64; 9]>(),
@@ -105,7 +105,11 @@ unsafe fn build_end_emit(
                     let mut ex = [-1i16; 3];
                     let n = nrings as usize - 1;
                     ex[..n].copy_from_slice(&sp.extra_leaf[..n]);
-                    ptr::copy_nonoverlapping(ex.as_ptr().cast::<u8>(), d.as_mut_ptr().add(2), 6);
+                    sift_pg_base::guard::copy_opt(
+                        ex.as_ptr().cast::<u8>(),
+                        d.as_mut_ptr().add(2),
+                        6,
+                    );
                     p.hdr.reserved[0] = u64::from_ne_bytes(d);
                 }
                 p.l0 = if !output.is_null() && (*output).len != 0 {

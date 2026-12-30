@@ -16,7 +16,7 @@ pub unsafe fn sift_rs_pos_next(
         if p.is_null() || end.is_null() || p >= end {
             return ptr::null();
         }
-        let data = sift_pg_base::guard::opt_slice(p, end.offset_from(p) as usize);
+        let data = sift_pg_base::guard::opt_slice(p, end.offset_from(p).max(0) as usize);
         let Some((consumed, cnt, last)) = pos_next_record(data) else {
             return ptr::null();
         };

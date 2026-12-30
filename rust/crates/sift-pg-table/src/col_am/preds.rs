@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_col_preds_keep(preds: *mut SiftColPred, n: c_int) 
     if preds.is_null() || n <= 0 {
         return 0;
     }
-    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(preds, n as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(preds, n.max(0) as usize) };
     let mut kept = 0usize;
     for i in 0..slice.len() {
         if slice[i].col >= 0 {
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_rs_col_like_handed_pattern(
             let pat_bytes = if pat.is_null() || len <= 0 {
                 &[]
             } else {
-                sift_pg_base::guard::opt_slice(pat.cast::<u8>(), len as usize)
+                sift_pg_base::guard::opt_slice(pat.cast::<u8>(), len.max(0) as usize)
             };
             let mut buf = vec![0u8; pat_bytes.len() + 1];
             let mut rest = pat_bytes.len();
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_col_key_preds(
             }
             let (k, preds) = (
                 &mut *k_ptr,
-                sift_pg_base::guard::opt_slice_mut(preds_ptr, nkeys as usize),
+                sift_pg_base::guard::opt_slice_mut(preds_ptr, nkeys.max(0) as usize),
             );
             for (i, p) in preds.iter_mut().enumerate() {
                 let kv = sift_pg_base::guard::host_out(

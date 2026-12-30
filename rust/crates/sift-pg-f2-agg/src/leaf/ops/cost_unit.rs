@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             arg2: (&raw mut ledger).cast(),
         });
 
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const ledger.header).cast::<u8>(),
             hdr_out,
             size_of::<SiftDerivedLinkHeader>(),

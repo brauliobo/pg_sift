@@ -468,7 +468,7 @@ pub(crate) fn with_buffer_unlocked<T>(buf: i32, inspect: impl FnOnce() -> T) -> 
 pub(crate) unsafe fn sift_f1c_buf_copy_page(buf: i32, dst: *mut u8) {
     let info = buf_page_info(buf);
     if !info.page.is_null() && !dst.is_null() {
-        unsafe { ptr::copy_nonoverlapping(info.page, dst, crate::consts::SIFT_BLCKSZ) };
+        unsafe { sift_pg_base::guard::copy_opt(info.page, dst, crate::consts::SIFT_BLCKSZ) };
     }
 }
 pub(crate) unsafe fn sift_f1c_buf_page_info(
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_f1c_buf_page_info(
             *p = info.blk;
         }
         if !info.page.is_null() && !page_out.is_null() {
-            ptr::copy_nonoverlapping(info.page, page_out, crate::consts::SIFT_BLCKSZ);
+            sift_pg_base::guard::copy_opt(info.page, page_out, crate::consts::SIFT_BLCKSZ);
         }
         if let Some(p) = layout_ok_out.as_mut() {
             *p = info.layout_ok;

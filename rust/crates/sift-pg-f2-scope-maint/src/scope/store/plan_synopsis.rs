@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
         (*out).hdr = hdr;
         if hdr.ntop_keys > 0 {
             let src = tail.cast::<u8>().add(size_of::<SiftScopePlanSynopsisHdr>());
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 src.cast::<SiftScopePlanSynopsisKey>(),
                 (*out).top_keys.as_mut_ptr(),
                 usize::from(hdr.ntop_keys),

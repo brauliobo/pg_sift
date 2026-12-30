@@ -82,7 +82,7 @@ pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const u8, len
             sr.data = repalloc_or_alloc(sr.data.cast(), newcap).cast::<c_char>();
             sr.maxlen = newcap as i32;
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             src.cast::<u8>(),
             sr.data.cast::<u8>().add(sr.len as usize),
             len,

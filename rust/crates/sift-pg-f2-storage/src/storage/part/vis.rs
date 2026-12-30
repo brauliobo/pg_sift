@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_part_count_visible(
         let xc_ptr = xc.as_mut_ptr().cast();
         sift_f2d_xid_cache_init(xc_ptr, snap);
         let px = if npend > 0 && !pend.is_null() {
-            let pslice = sift_pg_base::guard::opt_slice(pend, npend as usize);
+            let pslice = sift_pg_base::guard::opt_slice(pend, npend.max(0) as usize);
             let mut seen: Vec<u64> = Vec::with_capacity(pslice.len());
             for rec in pslice {
                 if (rec.tid & SIFT_PD_TID_SUCC) == 0 && {

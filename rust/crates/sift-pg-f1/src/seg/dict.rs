@@ -223,7 +223,7 @@ pub(crate) unsafe fn look_code_str_impl(
             let s0 = usize::from(lr.blkoff[i]);
             let slen = usize::from(lr.blkoff[i + 1] - lr.blkoff[i]);
             *len_out = slen as u32;
-            ptr::copy_nonoverlapping(lr.blkraw.as_ptr().add(s0), buf.cast::<u8>(), slen);
+            sift_pg_base::guard::copy_opt(lr.blkraw.as_ptr().add(s0), buf.cast::<u8>(), slen);
             return Ok(buf);
         }
         let (slen, at) = if lr.fixed != 0 {

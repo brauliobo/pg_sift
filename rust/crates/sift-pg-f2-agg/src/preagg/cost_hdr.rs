@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
             if e.header.len() != hdr_bytes {
                 return false;
             }
-            core::ptr::copy_nonoverlapping(e.header.as_ptr(), out.cast::<u8>(), hdr_bytes);
+            sift_pg_base::guard::copy_opt(e.header.as_ptr(), out.cast::<u8>(), hdr_bytes);
             *stats_out = e.cube_stats;
             *hit_out = true;
             true
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
                 sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, hdr, stats, syn_flags, fm, eb)
             },
         )?;
-        core::ptr::copy_nonoverlapping(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
+        sift_pg_base::guard::copy_opt(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
         *stats_out = stats;
         *hit_out = false;
         if let Ok(mut guard) = HDR_CACHE.lock() {
@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
                 return false;
             }
             if e.has_family_meta && e.family_meta.len() == fm_bytes && !out.is_null() {
-                core::ptr::copy_nonoverlapping(e.family_meta.as_ptr(), out.cast::<u8>(), fm_bytes);
+                sift_pg_base::guard::copy_opt(e.family_meta.as_ptr(), out.cast::<u8>(), fm_bytes);
             }
             *has_out = e.has_family_meta;
             true
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
                 sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, fm, has, eb)
             })?;
         if has && !out.is_null() {
-            core::ptr::copy_nonoverlapping(fm.as_ptr(), out.cast::<u8>(), fm_bytes);
+            sift_pg_base::guard::copy_opt(fm.as_ptr(), out.cast::<u8>(), fm_bytes);
         }
         *has_out = has;
         if let Ok(mut guard) = HDR_CACHE.lock() {

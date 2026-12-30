@@ -297,7 +297,7 @@ unsafe fn f1_rekey_layout_impl(
         let (snap, entries_ptr, nentries, _, _, _, _, _, _) =
             dir_read_snap(index, 0, false, false)?;
         let same_res: Result<bool, SiftError> = (|| {
-            let entries = crate::guard::opt_slice(entries_ptr, nentries as usize);
+            let entries = crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize);
             let mut same = true;
             for e in entries {
                 if !same {

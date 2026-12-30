@@ -220,7 +220,7 @@ fn fold_star_stage(
                 let gcell = *ctx.cells.add(ci) as u32;
                 let grp = pag_group(ctx.cd, ctx.v.gran_cells, gcell);
                 kb_put(ctx.pa, ctx.pb, ctx.v, ctx.cd, grp);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     ctx.acc.add(ci * ctx.naggs),
                     ctx.out_acc.as_mut_ptr().add(m * ctx.naggs),
                     ctx.naggs,

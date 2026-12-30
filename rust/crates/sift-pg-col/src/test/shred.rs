@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_test_shred_payloads(
                 let copy = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_cpg_palloc(ptr::null_mut(), plen as usize, false, output, eb)
                 })?;
-                ptr::copy_nonoverlapping(pay.cast::<u8>(), copy.cast::<u8>(), plen as usize);
+                sift_pg_base::guard::copy_opt(pay.cast::<u8>(), copy.cast::<u8>(), plen as usize);
                 let vals = [pay_rec.key as usize, pay_rec.slot as usize, copy as usize];
                 let nulls = [false; 3];
                 host_result!(sift_cpg_srf_put(rsi.cast(), vals.as_ptr(), nulls.as_ptr()))?;

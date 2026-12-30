@@ -490,7 +490,8 @@ pub unsafe fn sift_rs_colw_finish(
         sift_r3_si_init(cur, &mut schema_si)?;
         sift_cschema_serialize(w.schema, (&raw mut schema_si).cast());
         let mut schema_bytes = if schema_si.len > 0 {
-            crate::guard::opt_slice(schema_si.data.cast::<u8>(), schema_si.len as usize).to_vec()
+            crate::guard::opt_slice(schema_si.data.cast::<u8>(), schema_si.len.max(0) as usize)
+                .to_vec()
         } else {
             Vec::new()
         };

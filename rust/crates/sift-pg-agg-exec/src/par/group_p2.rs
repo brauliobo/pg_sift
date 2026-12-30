@@ -263,11 +263,11 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
             let key = top_ent_key(&g.sp, e);
             let mut row: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
             row.count = e.count;
-            ptr::copy_nonoverlapping(key.word, row.key.as_mut_ptr(), nk);
-            ptr::copy_nonoverlapping(e.words.as_ptr().add(nk), row.sum.as_mut_ptr(), nsum);
+            sift_pg_base::guard::copy_opt(key.word, row.key.as_mut_ptr(), nk);
+            sift_pg_base::guard::copy_opt(e.words.as_ptr().add(nk), row.sum.as_mut_ptr(), nsum);
             if g.sp.strs != 0 {
                 let nstr = nk - usize::from(g.sp.has_knulls);
-                ptr::copy_nonoverlapping(key.str_vals, row.str_vals.as_mut_ptr(), nstr);
+                sift_pg_base::guard::copy_opt(key.str_vals, row.str_vals.as_mut_ptr(), nstr);
             }
             emit(g.hooks.arg, 0, &row);
         }
@@ -396,7 +396,7 @@ pub unsafe fn sift_par_group_records(g_raw: *const CSiftParGroup) -> u64 {
         return unsafe { dict_fast_records(g) };
     }
     let mut n = 0u64;
-    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, g.nw as usize) } {
+    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, g.nw.max(0) as usize) } {
         for p in 0..SIFT_RADIX_PARTS {
             n += wt.fin.st[p].nrec;
         }

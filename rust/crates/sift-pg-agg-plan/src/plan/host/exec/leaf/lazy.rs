@@ -265,14 +265,14 @@ pub(crate) fn copy_tid(
     dest: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let src = fd_addr(slot, FD_TUPLETABLESLOT_TTS_TID);
-    unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), dest.cast::<u8>(), 6) };
+    unsafe { sift_pg_base::guard::copy_opt(src.cast::<u8>(), dest.cast::<u8>(), 6) };
     Ok(())
 }
 pub(crate) fn save_tid(lz: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let sl = fd_ptr(lz, FD_SIFTSTARLAZY_SLOT);
     let bsl = fd_ptr(lz, FD_SIFTSTARLAZY_BEST_SLOT);
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             fd_addr(sl, FD_TUPLETABLESLOT_TTS_TID).cast::<u8>(),
             fd_addr(bsl, FD_TUPLETABLESLOT_TTS_TID).cast::<u8>(),
             6,

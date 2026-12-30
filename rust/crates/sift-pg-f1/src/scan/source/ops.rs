@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
             if unit_clean_impl(cu, &mut *err)? {
                 set_ones((*sel).bits, (*sel).n);
             } else if !(*cu).live.is_null() {
-                ptr::copy_nonoverlapping((*cu).live, (*sel).bits, (*sel).nwords as usize);
+                sift_pg_base::guard::copy_opt((*cu).live, (*sel).bits, (*sel).nwords as usize);
             } else {
                 try_res(cseg_live_try((*cu).seg, (*cu).u, (*sel).bits), &mut *err)?;
             }

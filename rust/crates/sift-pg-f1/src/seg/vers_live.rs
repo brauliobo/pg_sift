@@ -518,7 +518,7 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
         }
         k.off[..=cnt].copy_from_slice(&l.blkoff[..=cnt]);
         if need > 0 {
-            ptr::copy_nonoverlapping(l.blkraw.as_ptr(), k.raw, need);
+            sift_pg_base::guard::copy_opt(l.blkraw.as_ptr(), k.raw, need);
         }
         k.b1 = b + 1;
         Ok(())

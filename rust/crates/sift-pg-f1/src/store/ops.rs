@@ -171,7 +171,7 @@ pub(crate) unsafe fn dir_is_chained(dpage: *const u8) -> bool {
 #[inline]
 pub(crate) unsafe fn copy_meta_into(snap: &mut CSiftDirSnapshot, mpage: *const u8, used: u32) {
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             mpage.add(SIFT_PAGE_DATA_OFFSET),
             snap.meta.as_mut_ptr(),
             SIFT_META_SIZE,
@@ -431,11 +431,15 @@ pub fn dir_read_rs(
                     UnlockReleaseBuffer(mb);
                     return SiftStatus::ErrOom;
                 }
-                ptr::copy_nonoverlapping(ents.blocks, cp.cast(), ents.nblocks as usize);
+                sift_pg_base::guard::copy_opt(ents.blocks, cp.cast(), ents.nblocks.max(0) as usize);
                 snap.chain = cp.cast();
             }
             if ents.nsegs > 0 {
-                ptr::copy_nonoverlapping(ents.segs, snap.segs_mut_ptr(), ents.nsegs as usize);
+                sift_pg_base::guard::copy_opt(
+                    ents.segs,
+                    snap.segs_mut_ptr(),
+                    ents.nsegs.max(0) as usize,
+                );
             }
             sift_dirchain_entries_release(&mut ents);
             UnlockReleaseBuffer(db);

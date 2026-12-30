@@ -190,7 +190,7 @@ fn load_side(
         *buf = join_host::resize(*buf, *cap as u64, cx)?;
     }
     if l > 0 {
-        unsafe { ptr::copy_nonoverlapping(bytes, (*buf).cast::<u8>(), l) };
+        unsafe { sift_pg_base::guard::copy_opt(bytes, (*buf).cast::<u8>(), l) };
     }
     join_host::store_minimal(*buf, slot)?;
     Ok(())

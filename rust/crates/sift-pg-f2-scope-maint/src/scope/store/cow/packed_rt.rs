@@ -144,8 +144,8 @@ pub(crate) unsafe extern "C" fn pmark_cb(arg: *mut c_void, mut off: u64, mut len
                         return SiftStatus::ErrOom;
                     }
                     if o.nspans > 0 {
-                        ptr::copy_nonoverlapping(o.spans, ns, o.nspans as usize);
-                        ptr::copy_nonoverlapping(o.span_borrowed, nb, o.nspans as usize);
+                        sift_pg_base::guard::copy_opt(o.spans, ns, o.nspans as usize);
+                        sift_pg_base::guard::copy_opt(o.span_borrowed, nb, o.nspans as usize);
                     }
                     if !o.spans.is_null() {
                         sift_host_free(o.spans);
@@ -248,7 +248,7 @@ pub(crate) unsafe extern "C" fn pread_cb(arg: *mut c_void, off: u64, len: u64, d
         }
     } else if len > 0 {
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 o.bytes.as_ptr().add(ph as usize),
                 dst.cast::<u8>(),
                 len as usize,
@@ -274,7 +274,7 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
         }
     } else if n > 0 {
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bs.cast::<u8>(),
                 o.bytes.as_mut_ptr().add(ph as usize),
                 n as usize,
@@ -610,7 +610,7 @@ unsafe extern "C" fn fill_root_cb(
     if off < hdr_sz {
         let n = len.min(hdr_sz - off);
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const r.hdr).cast::<u8>().add(off as usize),
                 dst.cast::<u8>(),
                 n as usize,
@@ -623,7 +623,7 @@ unsafe extern "C" fn fill_root_cb(
     if len > 0 && off < pfx {
         let n = len.min(pfx - off);
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 r.exts.cast::<u8>().add((off - hdr_sz) as usize),
                 dst.cast::<u8>(),
                 n as usize,

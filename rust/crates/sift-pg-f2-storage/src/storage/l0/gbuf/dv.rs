@@ -59,7 +59,7 @@ pub unsafe fn sift_f2_pin_take_desc(pin_p: *mut c_void, d: *const CPartDesc) {
         if pin.refcnt() > 1 && dv_desc_is_older(&d_snap, &cur_snap) {
             return;
         }
-        ptr::copy_nonoverlapping(d.cast::<u8>(), pin.desc().cast::<u8>(), 312);
+        sift_pg_base::guard::copy_opt(d.cast::<u8>(), pin.desc().cast::<u8>(), 312);
         *pin.dv_current() = false;
     }
 }

@@ -236,7 +236,7 @@ unsafe fn fuse_begin_inner(
             fs.spec = specs[i];
             fs.pairs_off = poffs[i];
             let pair_ref = sift_f2s_pair_share(pms[i], h.byte_add(poffs[i]).cast());
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const pair_ref).cast::<u8>(),
                 fs.pairs.as_mut_ptr(),
                 80,
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_share(
 ) {
     unsafe {
         let fz = &mut *fz_ptr;
-        ptr::copy_nonoverlapping(fz.h.cast::<u8>(), at.cast::<u8>(), fz.size);
+        sift_pg_base::guard::copy_opt(fz.h.cast::<u8>(), at.cast::<u8>(), fz.size);
         sift_host_free(fz.h);
         fz.h = at.cast();
         fz.fs = fs.cast();
@@ -633,7 +633,7 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
             let mut spec = fs.spec;
             wb.pm = fuse_pm_view(fz.h, fs);
             scope_nkeys[s as usize] = wb.pm.nkeys;
-            ptr::copy_nonoverlapping(&fs.maps, &mut wb.maps, 1);
+            sift_pg_base::guard::copy_opt(&fs.maps, &mut wb.maps, 1);
             wb.lists = fs.lists;
             sift_f2s_fuse_cfg(fz.index, store, fs, &wb.maps, &mut wb.cfg);
             if fs.dict_n > 0 {

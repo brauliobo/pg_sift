@@ -178,7 +178,7 @@ unsafe fn arena_put(d: &mut CSiftStarDim, p: *const core::ffi::c_char, len: u32)
             d.arena_cap = cap;
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p.cast::<u8>(),
                 d.arena.cast::<u8>().add(off as usize),
                 len as usize,

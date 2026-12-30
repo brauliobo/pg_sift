@@ -38,6 +38,7 @@ use sift_agg_exec::win::regroup::{CELL_VALUE, VEC_STRVIEW};
 use sift_agg_exec::win::spill_codec::{INLINE_STR_MAX, WinSpillCodec};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const KEY_TEXT: u8 = 2;
@@ -107,17 +108,21 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
             SVEC_BOOL => Ok(u64::from(*cell.cast::<u8>())),
             SVEC_I32 => {
                 let mut v = 0i32;
-                ptr::copy_nonoverlapping(cell.cast::<u8>(), (&raw mut v).cast(), size_of::<i32>());
+                sift_pg_base::guard::copy_opt(
+                    cell.cast::<u8>(),
+                    (&raw mut v).cast(),
+                    size_of::<i32>(),
+                );
                 Ok(i64::from(v) as u64)
             }
             SVEC_F64 => {
                 let mut v = 0u64;
-                ptr::copy_nonoverlapping(cell.cast::<u8>(), (&raw mut v).cast(), size_of::<u64>());
+                copy_opt(cell.cast::<u8>(), (&raw mut v).cast(), size_of::<u64>());
                 Ok(v)
             }
             SVEC_NUM64 => {
                 let mut v = 0i64;
-                ptr::copy_nonoverlapping(cell.cast::<u8>(), (&raw mut v).cast(), size_of::<i64>());
+                copy_opt(cell.cast::<u8>(), (&raw mut v).cast(), size_of::<i64>());
                 let w = CWinI128 {
                     lo: v as u64,
                     hi: if v < 0 { -1 } else { 0 },
@@ -126,7 +131,7 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
             }
             SVEC_NUM128 => {
                 let mut w = CWinI128::default();
-                ptr::copy_nonoverlapping(
+                copy_opt(
                     cell.cast::<u8>(),
                     (&raw mut w).cast(),
                     size_of::<CWinI128>(),
@@ -135,7 +140,7 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
             }
             SVEC_STRVIEW => {
                 let mut sv: CSiftStrView = FromZeros::new_zeroed();
-                ptr::copy_nonoverlapping(
+                copy_opt(
                     cell.cast::<u8>(),
                     (&raw mut sv).cast(),
                     size_of::<CSiftStrView>(),
@@ -146,12 +151,12 @@ unsafe fn key_datum(t: u32, scale: i16, cell: *const c_char) -> Result<u64, Sift
             }
             SVEC_DATUM => {
                 let mut d = 0u64;
-                ptr::copy_nonoverlapping(cell.cast::<u8>(), (&raw mut d).cast(), size_of::<u64>());
+                copy_opt(cell.cast::<u8>(), (&raw mut d).cast(), size_of::<u64>());
                 Ok(d)
             }
             _ => {
                 let mut v = 0i64;
-                ptr::copy_nonoverlapping(cell.cast::<u8>(), (&raw mut v).cast(), size_of::<i64>());
+                copy_opt(cell.cast::<u8>(), (&raw mut v).cast(), size_of::<i64>());
                 Ok(v as u64)
             }
         }
@@ -372,7 +377,7 @@ unsafe fn encode_row<'a>(
                 c_try(|| datumSerialize(d, false, false, tl, &raw mut end))?;
                 dst.extend_from_slice(crate::guard::opt_slice(
                     buf.cast(),
-                    end.offset_from(buf) as usize,
+                    end.offset_from(buf).max(0) as usize,
                 ));
                 Ok(())
             },
@@ -427,15 +432,19 @@ pub unsafe fn sift_win_spill_put(
                 let grow =
                     c_try(|| sift_alloc_grow(0, len, c"a row of a window that spills".as_ptr()))?;
                 let row = palloc(grow)?.cast::<u8>();
-                ptr::copy_nonoverlapping(vals.cast::<u8>(), row, key_bytes);
+                sift_pg_base::guard::copy_opt(vals.cast::<u8>(), row, key_bytes);
                 let hdr = ((VARHDR_BYTES + pl_len) as u32) << 2;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const hdr).cast::<u8>(),
                     row.add(key_bytes),
                     VARHDR_BYTES,
                 );
                 if pl_len > 0 {
-                    ptr::copy_nonoverlapping(pl_ptr, row.add(key_bytes + VARHDR_BYTES), pl_len);
+                    sift_pg_base::guard::copy_opt(
+                        pl_ptr,
+                        row.add(key_bytes + VARHDR_BYTES),
+                        pl_len,
+                    );
                 }
                 let ts = (*sp).ts;
                 c_try(|| sift_bsort_put_raw(ts.cast(), seq as u64, row.cast(), len as u32))?;
@@ -491,7 +500,7 @@ fn decode_row(
             },
             |_, bytes| -> Result<u64, SiftError> {
                 let dst = mcxt_alloc(out.cx, bytes.len())?.cast::<u8>();
-                ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+                sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, bytes.len());
                 Ok(p_u64(dst))
             },
         )?;
@@ -572,7 +581,7 @@ fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8
                 return Ok(ptr::null());
             }
             let key_bytes = keys * size_of::<u64>();
-            ptr::copy_nonoverlapping(row, vals.cast::<u8>(), key_bytes);
+            sift_pg_base::guard::copy_opt(row, vals.cast::<u8>(), key_bytes);
             sift_pg_base::guard::opt_slice_mut(nulls, keys).fill(false);
             *len_out = (len as usize) - key_bytes - VARHDR_BYTES;
             return Ok(row.add(key_bytes + VARHDR_BYTES));

@@ -128,7 +128,7 @@ pub(crate) fn sql_test_posblk(
             };
             sift_posblk_put(rec.as_ptr(), rec.len(), k as u32, &raw mut blk);
             let mut buf = vec![0u8; blk.len + 8];
-            ptr::copy_nonoverlapping(blk.data, buf.as_mut_ptr(), blk.len);
+            sift_pg_base::guard::copy_opt(blk.data, buf.as_mut_ptr(), blk.len);
             let mut same = true;
             let leb_ok = sift_posblk_leb(
                 buf.as_ptr(),
@@ -169,7 +169,7 @@ pub(crate) fn sql_test_posblk(
             if blk.len > 0 {
                 let mut dmg = vec![0u8; blk.len + 8];
                 for _ in 0..64 {
-                    ptr::copy_nonoverlapping(blk.data, dmg.as_mut_ptr(), blk.len);
+                    sift_pg_base::guard::copy_opt(blk.data, dmg.as_mut_ptr(), blk.len);
                     dmg[blk.len..].fill(0);
                     let pos = rng.range(0, (blk.len - 1) as u64) as usize;
                     dmg[pos] = rng.next_u64() as u8;

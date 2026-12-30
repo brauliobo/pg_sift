@@ -1,6 +1,5 @@
 use crate::sys::runtime::maint::sched::maint_kind_from_u8;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
 use core::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use sift_maint::crash::CRASH_LIMIT;
 use sift_maint::horizon::{
@@ -219,14 +218,10 @@ fn cstr_path(p: *const c_char) -> Option<PathBuf> {
     Some(PathBuf::from(s))
 }
 fn write_err_msg(dst: *mut c_char, cap: usize, msg: &str) {
-    if dst.is_null() || cap == 0 {
-        return;
-    }
-    let bytes = msg.as_bytes();
-    let n = bytes.len().min(cap - 1);
-    unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast::<u8>(), n);
-        *dst.add(n) = 0;
+    if !dst.is_null() && cap > 0 {
+        let bytes = msg.as_bytes();
+        let n = bytes.len().min(cap - 1);
+        unsafe { sift_pg_base::guard::write_cstr(dst.cast::<u8>(), &bytes[..n]) };
     }
 }
 fn ensure_crash_dir(data_dir: &Path) -> Result<PathBuf, String> {

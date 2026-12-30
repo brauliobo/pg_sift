@@ -151,7 +151,7 @@ fn part_buf_reserve_cur(buf: &mut SiftPartBuf, need: u64) -> Result<(), SiftErro
         let raw = pg_alloc_cur(ncap as usize, false)?;
         if !buf.data.is_null() {
             if buf.len > 0 {
-                ptr::copy_nonoverlapping(buf.data, raw, buf.len as usize);
+                sift_pg_base::guard::copy_opt(buf.data, raw, buf.len as usize);
             }
             sift_host_free(buf.data);
         }

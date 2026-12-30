@@ -44,7 +44,7 @@ fn append_score_target_entries(
                 Some(s) => {
                     let b = s.as_bytes_with_nul();
                     let p = palloc(b.len()).cast::<c_char>();
-                    ptr::copy_nonoverlapping(s.as_ptr(), p, b.len());
+                    sift_pg_base::guard::copy_opt(s.as_ptr(), p, b.len());
                     p
                 }
                 None => ptr::null_mut(),

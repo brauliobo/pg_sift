@@ -336,7 +336,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                     sift_f2a_em_merge_slot(a, ar.slots.add((out - 1) * ssz), cur)?;
                 } else {
                     if out != i {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             cur.cast::<u8>(),
                             ar.slots.add(out * ssz).cast::<u8>(),
                             ssz,

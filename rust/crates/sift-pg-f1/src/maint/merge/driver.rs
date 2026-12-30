@@ -303,7 +303,7 @@ pub(crate) fn pick_merge_impl(
                 };
                 let min_ok = sift_rs_maint_force_min_ok(
                     index,
-                    opt_slice(sel, n as usize),
+                    opt_slice(sel, n.max(0) as usize),
                     n,
                     kb * 1024,
                     kc,

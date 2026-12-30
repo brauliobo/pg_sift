@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
     };
     let ops = rops.p2;
     let inp = unsafe { &mut *in_p };
-    for &leaf in unsafe { sift_pg_base::guard::opt_slice(s.leaves, s.nleaves as usize) } {
+    for &leaf in unsafe { sift_pg_base::guard::opt_slice(s.leaves, s.nleaves.max(0) as usize) } {
         let att = unsafe { (*(*lay).leaf.add(leaf as usize)).attno };
         let mut typid = 0u32;
         unsafe { sift_rs_f1_att_typid(&*lay, att, &mut typid) }?;

@@ -212,7 +212,7 @@ unsafe fn attach_prepared_to_edit(
             if new_re.is_null() {
                 return SiftStatus::ErrOom;
             }
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 pr.xform.old_ext,
                 new_re.cast::<CSiftExtent>().add(cur_n),
                 add_n,

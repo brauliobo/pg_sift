@@ -68,7 +68,7 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
         let mut grows = vec![0u16; ng.max(1)];
         if packed {
             if tail > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     bytes.add(h.stream_len as usize).cast::<u8>(),
                     grows.as_mut_ptr().cast::<u8>(),
                     tail as usize,

@@ -125,7 +125,7 @@ pub(crate) fn stream_base(r: &CTierRemote) -> u64 {
 #[inline]
 fn ref_hash(sha: &[u8; SHA256_LEN]) -> [u64; 2] {
     let mut out = [0u64; 2];
-    unsafe { ptr::copy_nonoverlapping(sha.as_ptr(), out.as_mut_ptr().cast::<u8>(), 16) };
+    unsafe { sift_pg_base::guard::copy_opt(sha.as_ptr(), out.as_mut_ptr().cast::<u8>(), 16) };
     out
 }
 pub(crate) fn header_names_ref(

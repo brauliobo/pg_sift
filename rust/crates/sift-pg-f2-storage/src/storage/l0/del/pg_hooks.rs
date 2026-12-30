@@ -133,7 +133,11 @@ pub unsafe fn sift_r3_del_manifest_find_entry_try(
     unsafe {
         let (v, st) = res_to_status(mf_find_entry_inner(rel, part_id, key_lo), err);
         if let Some((found, _ver, ent)) = v {
-            ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), (*out).0.as_mut_ptr(), 192);
+            sift_pg_base::guard::copy_opt(
+                (&raw const ent).cast::<u8>(),
+                (*out).0.as_mut_ptr(),
+                192,
+            );
             *found_out = found;
         }
         st
@@ -153,7 +157,11 @@ pub unsafe fn sift_r3_del_manifest_find_key_try(
         };
         let (v, st) = res_to_status(find_key_ver_inner(rel, key, false), err);
         if let Some((_ver, ent)) = v {
-            ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), (*out).0.as_mut_ptr(), 192);
+            sift_pg_base::guard::copy_opt(
+                (&raw const ent).cast::<u8>(),
+                (*out).0.as_mut_ptr(),
+                192,
+            );
         }
         st
     }
@@ -411,7 +419,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
         *cd_appends_out = appends;
         let (found, ver, mut ent) = mf_find_entry_inner(rel, part_id, key_lo)?;
         *ver_out = ver;
-        ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), entry_out.cast::<u8>(), 192);
+        sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), entry_out.cast::<u8>(), 192);
         if !found {
             return Ok(false);
         }
@@ -420,7 +428,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
             .as_mut_ptr()
             .cast::<crate::f2::manifest::common::CSiftPartTailView>();
         let ok = part_tail_read_chain_at_inner(&read, &mut ent, ver, u64::MAX, tv_ref)?;
-        ptr::copy_nonoverlapping((&raw const ent).cast::<u8>(), entry_out.cast::<u8>(), 192);
+        sift_pg_base::guard::copy_opt((&raw const ent).cast::<u8>(), entry_out.cast::<u8>(), 192);
         Ok(ok)
     }
 }

@@ -304,7 +304,7 @@ unsafe fn list_granule(
             idx
         };
         let dec = if !decided.is_null() && npreds > 0 {
-            opt_slice(decided, npreds as usize).to_vec()
+            opt_slice(decided, npreds.max(0) as usize).to_vec()
         } else {
             Vec::new()
         };

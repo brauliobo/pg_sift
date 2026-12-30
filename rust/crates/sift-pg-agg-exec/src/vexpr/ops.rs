@@ -61,7 +61,7 @@ pub unsafe fn source_of(
     if !ptr::eq(src, dst) || to_sz <= from_sz {
         return src.cast();
     }
-    unsafe { ptr::copy_nonoverlapping(src.cast::<u8>(), scratch, usize::from(n) * from_sz) };
+    unsafe { sift_pg_base::guard::copy_opt(src.cast::<u8>(), scratch, usize::from(n) * from_sz) };
     scratch.cast()
 }
 #[inline]

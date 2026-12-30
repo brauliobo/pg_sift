@@ -588,7 +588,7 @@ pub(crate) unsafe fn eval_new_impl(
         (*s).in_r = *in_p;
         (*s).sorted = sorted;
         if !quals.is_null() {
-            ptr::copy_nonoverlapping(quals, ptr::addr_of_mut!((*s).quals), 1);
+            sift_pg_base::guard::copy_opt(quals, ptr::addr_of_mut!((*s).quals), 1);
             (*s).has_quals = true;
         }
         (*s).c = c;
@@ -663,7 +663,7 @@ pub(crate) unsafe fn eval_rows_impl(
             fill_rows(s, g, r0, n, 0, false, err);
             return_on_error!(err, 0);
             (*s).live_mask.fill(0);
-            ptr::copy_nonoverlapping(cand.add(w0), (*s).live_mask.as_mut_ptr(), words);
+            sift_pg_base::guard::copy_opt(cand.add(w0), (*s).live_mask.as_mut_ptr(), words);
             if (n & 63) != 0 {
                 (*s).live_mask[(n as usize) / 64] &= (1u64 << (n & 63)) - 1;
             }
@@ -676,7 +676,7 @@ pub(crate) unsafe fn eval_rows_impl(
                 raises: ptr::null(),
             };
             if batch_finish(s, n, &mut b, err) {
-                ptr::copy_nonoverlapping((*s).mask.as_ptr(), pass.add(w0), words);
+                sift_pg_base::guard::copy_opt((*s).mask.as_ptr(), pass.add(w0), words);
                 for w in 0..words {
                     total += (*s).mask[w].count_ones();
                 }

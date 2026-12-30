@@ -441,7 +441,7 @@ pub unsafe fn sift_r3_gbuf_single_row(
                     if !isnull_v && slen > 0 {
                         let src = *(*rb.s.add(c)).add(row);
                         let dst = scope_alloc(slen as usize, false)?.cast::<c_char>();
-                        ptr::copy_nonoverlapping(src, dst, slen as usize);
+                        sift_pg_base::guard::copy_opt(src, dst, slen as usize);
                         *sp = CStrCell {
                             p: dst,
                             len: slen,

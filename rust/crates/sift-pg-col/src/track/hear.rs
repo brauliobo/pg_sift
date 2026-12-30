@@ -127,7 +127,7 @@ pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftErro
             idx += 1;
             let (raw, n) = th_direct_parents(cur)?;
             if n > 0 && !raw.is_null() {
-                let parents = sift_pg_base::guard::opt_slice(raw, n as usize);
+                let parents = sift_pg_base::guard::opt_slice(raw, n.max(0) as usize);
                 for &p in parents {
                     if !tables.contains(&p) {
                         tables.push(p);
@@ -146,7 +146,7 @@ fn extract_ptr_vec<T>(list: *const sift_abi::PgList) -> Result<Vec<*mut T>, Sift
         }
         let (raw, n) = th_list_to_ptr_array::<T>(list)?;
         if n > 0 && !raw.is_null() {
-            let s = sift_pg_base::guard::opt_slice(raw, n as usize).to_vec();
+            let s = sift_pg_base::guard::opt_slice(raw, n.max(0) as usize).to_vec();
             sift_host_free(raw);
             Ok(s)
         } else {

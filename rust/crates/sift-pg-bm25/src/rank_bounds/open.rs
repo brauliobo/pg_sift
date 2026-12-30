@@ -84,7 +84,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
             };
             rs.phrase_score = vec![ptr::null_mut(); p.nphr as usize];
             rs.phrase_group = vec![ptr::null(); p.nphr as usize];
-            for (i, ph) in sift_pg_base::guard::opt_slice(p.phr, p.nphr as usize)
+            for (i, ph) in sift_pg_base::guard::opt_slice(p.phr, p.nphr.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -515,7 +515,7 @@ pub unsafe fn sift_rs_r3_rank_parallel(
                 return st;
             }
             if r.nunit > 1 {
-                let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit as usize);
+                let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit.max(0) as usize);
                 sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
             }
             crate::par_api::sift_par_units_publish(par.cast(), r.nunit);

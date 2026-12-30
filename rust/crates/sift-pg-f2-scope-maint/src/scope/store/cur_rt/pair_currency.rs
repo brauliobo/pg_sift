@@ -180,10 +180,10 @@ pub(super) unsafe fn delta_park(
                 return SiftStatus::ErrOom;
             }
             if xcnt > 0 {
-                ptr::copy_nonoverlapping(xip, xc, xcnt as usize);
+                sift_pg_base::guard::copy_opt(xip, xc, xcnt as usize);
             }
             if subxcnt > 0 {
-                ptr::copy_nonoverlapping(subxip, sc, subxcnt as usize);
+                sift_pg_base::guard::copy_opt(subxip, sc, subxcnt.max(0) as usize);
             }
             let d = &mut *d_ptr;
             d.cx = cx;

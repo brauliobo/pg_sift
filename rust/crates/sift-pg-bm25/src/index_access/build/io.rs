@@ -95,7 +95,7 @@ pub(crate) unsafe fn build_run_meta_rs(run: *const CSiftRun, out: &mut Bm25aRunM
         let nf = (r.nfields.max(0) as usize).min(SIFT_MAX_FIELDS);
         if nf > 0 {
             let fdl = run.add(1).cast::<u64>();
-            ptr::copy_nonoverlapping(fdl, m.sum_fdl.as_mut_ptr(), nf);
+            sift_pg_base::guard::copy_opt(fdl, m.sum_fdl.as_mut_ptr(), nf);
         }
     }
 }
@@ -166,7 +166,7 @@ pub(crate) unsafe fn build_par_hand_over_rs(
                 let nf = (r.nfields.max(0) as usize).min(SIFT_MAX_FIELDS);
                 if nf > 0 {
                     let fdl = (*runs.add(i)).cast::<CSiftRun>().add(1).cast::<u64>();
-                    ptr::copy_nonoverlapping(fdl, m.sum_fdl.as_mut_ptr(), nf);
+                    sift_pg_base::guard::copy_opt(fdl, m.sum_fdl.as_mut_ptr(), nf);
                 }
                 check_st(
                     pg_spool_write(mf, (&raw const m).cast(), size_of::<CBuildRun>(), &mut eb),
@@ -239,7 +239,11 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                         nfields: m.nfields,
                     };
                     if nf > 0 {
-                        ptr::copy_nonoverlapping(m.sum_fdl.as_ptr(), r.add(1).cast::<u64>(), nf);
+                        sift_pg_base::guard::copy_opt(
+                            m.sum_fdl.as_ptr(),
+                            r.add(1).cast::<u64>(),
+                            nf,
+                        );
                     }
                     emit(emit_ctx, raw);
                 }

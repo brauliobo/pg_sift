@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_f2_scan_append_ext(
     };
     if bv.n_ext_preds > 0 && !bv.preds.is_null() && !bv.ext_preds.is_null() {
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bv.ext_preds,
                 bv.preds.add(kept.max(0) as usize),
                 bv.n_ext_preds as usize,

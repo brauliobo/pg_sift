@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_take_work(
         let seq = sr.seq;
         let take = sr.nxids.min(max_xids).max(0) as usize;
         if take > 0 {
-            ptr::copy_nonoverlapping(sr.xids.as_ptr(), out_xids, take);
+            sift_pg_base::guard::copy_opt(sr.xids.as_ptr(), out_xids, take);
             sr.nxids = 0;
         }
         *seen_seq = seq;

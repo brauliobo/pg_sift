@@ -77,7 +77,7 @@ pub unsafe fn sift_ext_append(
         if dst.is_null() {
             return;
         }
-        ptr::copy_nonoverlapping(src, dst.add(cur_n as usize), nsrc as usize);
+        sift_pg_base::guard::copy_opt(src, dst.add(cur_n as usize), nsrc.max(0) as usize);
         *ext = dst;
         *n = cur_n + nsrc;
     }

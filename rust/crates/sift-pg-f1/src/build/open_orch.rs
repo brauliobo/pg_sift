@@ -294,7 +294,8 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                         )
                     })?;
                     if next > 0 {
-                        rel_ext.extend_from_slice(crate::guard::opt_slice(exts, next as usize));
+                        rel_ext
+                            .extend_from_slice(crate::guard::opt_slice(exts, next.max(0) as usize));
                     }
                 }
                 let fmt = sift_col_format_minor.load(Ordering::Relaxed);

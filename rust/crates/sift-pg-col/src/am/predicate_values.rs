@@ -66,10 +66,14 @@ pub unsafe fn sift_r3_pred_key_value_try(
                         &mut buf,
                         err,
                     ));
-                    ptr::copy_nonoverlapping(s.cast::<u8>(), buf.cast::<u8>(), len as usize);
+                    sift_pg_base::guard::copy_opt(
+                        s.cast::<u8>(),
+                        buf.cast::<u8>(),
+                        len.max(0) as usize,
+                    );
                     sift_pg_base::guard::opt_slice_mut(
                         buf.cast::<u8>().add(len as usize),
-                        pad as usize,
+                        pad.max(0) as usize,
                     )
                     .fill(b' ');
                     s = buf.cast();

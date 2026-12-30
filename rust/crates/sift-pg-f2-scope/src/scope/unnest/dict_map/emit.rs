@@ -272,7 +272,7 @@ unsafe fn resolve_2key_matches(
                     } else {
                         mk.as_mut_ptr()
                     };
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         dd.kexpr_data
                             .cast::<u8>()
                             .add((uniq_code[j] as usize) * dd.dim_kwidth),

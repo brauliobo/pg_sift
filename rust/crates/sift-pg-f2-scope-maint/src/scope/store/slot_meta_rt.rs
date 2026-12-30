@@ -204,7 +204,7 @@ unsafe fn granule_excl_mode(
                 sift_pg_base::guard::opt_slice(dead, nr as usize),
                 sift_pg_base::guard::opt_slice_mut(gone, gr),
             );
-            ptr::copy_nonoverlapping(gone, out_buf, xn as usize);
+            sift_pg_base::guard::copy_opt(gone, out_buf, xn as usize);
         }
         if for_summary {
             xn = sift_f2s_without_absorbed(p_ptr, s_ptr.cast(), g, out_buf, xn);
@@ -227,7 +227,7 @@ unsafe fn granule_excl_mode(
                 return SiftStatus::ErrOom;
             }
             if xn > 0 {
-                ptr::copy_nonoverlapping(out_buf, rp, xn as usize);
+                sift_pg_base::guard::copy_opt(out_buf, rp, xn as usize);
             }
             x.rows = rp;
             SiftStatus::Ok

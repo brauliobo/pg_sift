@@ -562,7 +562,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                         for g in 0..ng as usize {
                             grows.push((*dir.add(g)).nrows);
                         }
-                        let marks = opt_slice(marks_ptr, nmarks as usize).to_vec();
+                        let marks = opt_slice(marks_ptr, nmarks.max(0) as usize).to_vec();
                         slots.borrow_mut()[k] = AdoptionSlot {
                             marks,
                             grows,

@@ -220,7 +220,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
             }
             if got == 0 {
                 let nw = col_nwords(nsb as usize);
-                ptr::copy_nonoverlapping(c.ppend, c.keep, nw);
+                sift_pg_base::guard::copy_opt(c.ppend, c.keep, nw);
                 c.ps = ptr::null_mut();
                 pstream += 1;
             }
@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_col_point_sel(
                     bit_set(keep, r);
                 }
             }
-            ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
+            sift_pg_base::guard::copy_opt(keep, sel_ref.bits, nw);
             sift_col_sel_count(sel);
             *out = cu.ppred;
             Ok(())
@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
                 }
             }
         }
-        ptr::copy_nonoverlapping(keep, sel_ref.bits, nw);
+        sift_pg_base::guard::copy_opt(keep, sel_ref.bits, nw);
         let cnt = sift_col_sel_count(sel);
         let sp = cu.src as *mut SiftColSourceC;
         (*sp).cnt.point_units += 1;

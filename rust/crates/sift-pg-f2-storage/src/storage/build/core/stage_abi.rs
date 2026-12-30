@@ -318,7 +318,7 @@ pub unsafe fn sift_r3_st_unique_order_matches_try(
 pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
     unsafe {
         let c = crate::f2::storage::part::prune::sift_f2_rel_cut(f.cast());
-        core::ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const c).cast::<u8>(),
             cut_out,
             core::mem::size_of_val(&c),

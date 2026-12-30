@@ -693,7 +693,7 @@ pub unsafe fn sift_col_delta_fold_apply_group(rb: *mut CSiftRowBuf, p: *const CS
             if group.replace_row_elems(row, new_cnt, &writes).is_err() {
                 continue;
             }
-            ptr::copy_nonoverlapping(group.estart.as_ptr(), es_ptr, nrows + 1);
+            sift_pg_base::guard::copy_opt(group.estart.as_ptr(), es_ptr, nrows + 1);
             if !rb_ref.nelem.is_null() {
                 *rb_ref.nelem.add(pcol) = group.total_elems() as u32;
             }

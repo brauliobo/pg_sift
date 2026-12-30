@@ -116,7 +116,7 @@ unsafe fn group_counts_add(
         }
         let idx = gc.ngroups as usize;
         gc.ngroups += 1;
-        ptr::copy_nonoverlapping(keys.as_ptr(), gc.keys.add(idx * nk), nk);
+        sift_pg_base::guard::copy_opt(keys.as_ptr(), gc.keys.add(idx * nk), nk);
         *gc.nulls.add(idx) = nullmask;
         *gc.counts.add(idx) = 1;
         *gc.slots.add(h as usize) = (idx + 1) as u32;
@@ -265,7 +265,7 @@ unsafe fn count_group_grouped(
                 let mut mask = [0u64; SIFT_OFFMASK_WORDS];
                 let mut unknown = [0u64; SIFT_OFFMASK_WORDS];
                 let mut known = [0u64; SIFT_OFFMASK_WORDS];
-                ptr::copy_nonoverlapping(off, mask.as_mut_ptr().cast(), g.w as usize);
+                sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                 let mut keep = fs.is_null()
                     || filter_page_mask(plan.filter, &*fs, page as i32, mask.as_mut_ptr());
                 if keep && dirty {

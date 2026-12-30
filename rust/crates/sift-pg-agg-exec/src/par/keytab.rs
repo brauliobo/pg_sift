@@ -93,7 +93,7 @@ fn ents_alloc(t: &mut CSiftKeyTab, ecap: u32) -> bool {
             return false;
         }
         if t.count > 0 {
-            ptr::copy_nonoverlapping(t.ent, e, (t.count as usize) * (t.ew as usize));
+            sift_pg_base::guard::copy_opt(t.ent, e, (t.count as usize) * (t.ew as usize));
         }
         t.ent = e;
         t.ecap = ecap;
@@ -180,7 +180,7 @@ unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
             if copy.is_null() {
                 return SIFT_KEYTAB_NONE;
             }
-            ptr::copy_nonoverlapping(k.p, copy, k.len as usize);
+            sift_pg_base::guard::copy_opt(k.p, copy, k.len as usize);
             p = copy;
         }
         if !grow(t) {
@@ -193,7 +193,7 @@ unsafe fn append(t: &mut CSiftKeyTab, k: &CSiftTabKey) -> u32 {
         *e.add(1) = p as usize as u64;
         *e.add(2) = u64::from(k.len);
         if t.sh.kw > 0 {
-            ptr::copy_nonoverlapping(k.w, e.add(KEY_HEAD_WORDS), t.sh.kw as usize);
+            sift_pg_base::guard::copy_opt(k.w, e.add(KEY_HEAD_WORDS), t.sh.kw as usize);
         }
         let slots = crate::guard::opt_slice_mut(t.slot, t.scap as usize);
         let pos = keytab_find_empty(slots, k.h);

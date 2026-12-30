@@ -53,7 +53,7 @@ pub unsafe fn sift_proj_layout_width(
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n as usize)
+            sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n.max(0) as usize)
         };
         let mut n = spec.nkeys;
         for c in 0..cslice.len() {
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_proj_layout(
         let cslice = if cdesc.n <= 0 || cdesc.col.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n as usize)
+            sift_pg_base::guard::opt_slice(cdesc.col, cdesc.n.max(0) as usize)
         };
         let mut n = 0usize;
         for i in 0..(spec.nkeys.max(0) as usize) {

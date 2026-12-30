@@ -275,7 +275,7 @@ pub unsafe fn sift_mstats_col_ndv(ms: *const SiftMStatsC, c: i32, out: &mut Sift
         if (mc.flags & SIFT_MCOL_HAS_NDV) == 0 || mc.ndv_off == 0 {
             return false;
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (*ms).base.add(mc.ndv_off as usize),
             out.reg.as_mut_ptr(),
             SIFT_MSTATS_NDV_REGS,
@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_mstats_col_hist(
             return 0;
         }
         let nf = usize::from(mc.n_hist) + 1;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (*ms).base.add(mc.hist_off as usize),
             fences_out.cast::<u8>(),
             nf * 8,
@@ -355,7 +355,7 @@ pub unsafe fn sift_mstats_joint_ndv(
         if mj.ndv_off == 0 {
             return false;
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (*ms).base.add(mj.ndv_off as usize),
             out.reg.as_mut_ptr(),
             SIFT_MSTATS_NDV_REGS,
@@ -399,7 +399,7 @@ fn merged_rows_le(srcs: &[SiftMStatsHistSrc], rest: bool, kept: &[u64], x: i64) 
             let fences = sift_pg_base::guard::opt_slice(s.fences, nb + 1);
             r += s.weight * s.rows * hist_range(fences, nb, i64::MIN, x);
             if !s.mcvs.is_null() && s.n_mcv > 0 {
-                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv as usize);
+                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv.max(0) as usize);
                 for m in mcvs {
                     if (m.val_or_hash as i64) <= x && hist_point(s, m.val_or_hash, rest, kept) {
                         r += s.weight * (m.count as f64);
@@ -430,7 +430,7 @@ pub unsafe fn sift_mstats_merge_hists(
         let kept_slice = if n_kept <= 0 || kept.is_null() {
             &[][..]
         } else {
-            sift_pg_base::guard::opt_slice(kept, n_kept as usize)
+            sift_pg_base::guard::opt_slice(kept, n_kept.max(0) as usize)
         };
         let all_rest = srcs.iter().all(|s| s.rest);
         *rest = all_rest;
@@ -444,7 +444,7 @@ pub unsafe fn sift_mstats_merge_hists(
             hi = hi.max(fences[nb]);
             total += s.weight * s.rows;
             if !s.mcvs.is_null() && s.n_mcv > 0 {
-                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv as usize);
+                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv.max(0) as usize);
                 for m in mcvs {
                     if hist_point(s, m.val_or_hash, all_rest, kept_slice) {
                         let v = m.val_or_hash as i64;

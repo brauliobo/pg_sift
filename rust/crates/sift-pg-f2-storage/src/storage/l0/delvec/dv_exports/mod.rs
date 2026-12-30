@@ -301,7 +301,7 @@ pub unsafe fn sift_r3_dv_settle(
             true,
         )?
         .cast();
-        for g in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty as usize) {
+        for g in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) {
             let o = &mut *(*out).gran.add((*out).ndirty as usize);
             *o = *g;
             o.ndead = 0;

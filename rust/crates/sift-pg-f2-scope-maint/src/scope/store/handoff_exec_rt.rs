@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
             plan.has_remapped_meta = true;
             return true;
         }
-        ptr::copy_nonoverlapping(old_ptr, out_ptr, 1);
+        sift_pg_base::guard::copy_opt(old_ptr, out_ptr, 1);
         let out = &mut *out_ptr;
         out.hdr.nparts = plan.new_nparts;
         out.hdr.total_granules = plan.new_total_g;
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
                 read: ptr::null(),
                 arg: ptr::null_mut(),
             };
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 plan.v3_part_dir.data.cast::<u8>(),
                 (&raw mut out.root_v3).cast::<u8>(),
                 size_of::<crate::f2::cube::abi::ScopeRootV3C>(),

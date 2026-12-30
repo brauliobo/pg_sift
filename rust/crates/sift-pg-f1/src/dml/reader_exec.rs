@@ -185,14 +185,18 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
                     let cp = CString::new(format!("{anm}#present")).unwrap_or_default();
                     let buf = pg_alloc_in(ptr::null_mut(), cp.as_bytes_with_nul().len(), false)?
                         .cast::<u8>();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         cp.as_ptr().cast::<u8>(),
                         buf,
                         cp.as_bytes_with_nul().len(),
                     );
                     lf.colpath = buf.cast();
                     let nm = b"#present\0";
-                    ptr::copy_nonoverlapping(nm.as_ptr(), lf.name.as_mut_ptr().cast(), nm.len());
+                    sift_pg_base::guard::copy_opt(
+                        nm.as_ptr(),
+                        lf.name.as_mut_ptr().cast(),
+                        nm.len(),
+                    );
                 }
             }
             Ok(lay)
@@ -225,7 +229,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 let (dir, mut wbuf): (*mut c_void, Vec<CSiftTblSeg>) = if !view.is_null() {
                     let vh = &*view;
                     let d = pg_alloc_in(mcxt, vh.dir_len, false)?;
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         view.cast::<u8>().add(size_of::<TblViewHdr>()),
                         d.cast::<u8>(),
                         vh.dir_len,
@@ -234,7 +238,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     let mut wb = vec![CSiftTblSeg::default(); nw];
                     if nw > 0 {
                         let off = maxalign(size_of::<TblViewHdr>() + vh.dir_len);
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             view.byte_add(off).cast::<CSiftTblSeg>(),
                             wb.as_mut_ptr(),
                             nw,
@@ -250,7 +254,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     let swb: *const CSiftTblSeg = rd_at(st, rel_off::WBUF);
                     let mut wb = vec![CSiftTblSeg::default(); nw];
                     if nw > 0 {
-                        ptr::copy_nonoverlapping(swb, wb.as_mut_ptr(), nw);
+                        sift_pg_base::guard::copy_opt(swb, wb.as_mut_ptr(), nw);
                     }
                     for s in &mut wb {
                         crate::dml::stor_direct::reset_segment(
@@ -499,14 +503,14 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_view_export(
         let vh = &mut *buf.cast::<TblViewHdr>();
         vh.nwbuf = t.wbuf.len() as c_int;
         vh.dir_len = dlen;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             t.dir.cast::<u8>(),
             buf.cast::<u8>().add(size_of::<TblViewHdr>()),
             dlen,
         );
         if !t.wbuf.is_empty() {
             let off = maxalign(size_of::<TblViewHdr>() + dlen);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 t.wbuf.as_ptr(),
                 buf.byte_add(off).cast::<CSiftTblSeg>(),
                 t.wbuf.len(),

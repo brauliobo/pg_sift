@@ -367,7 +367,7 @@ unsafe fn copy_opt(
             return Ok(ptr::null_mut());
         }
         let dst = alloc_in(cx, len, false)?;
-        ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len);
+        sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst.cast::<u8>(), len);
         Ok(dst)
     }
 }

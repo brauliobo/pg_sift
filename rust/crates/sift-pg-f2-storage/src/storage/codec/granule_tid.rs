@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
             }
             let (raw, dst) = (
                 sift_pg_base::guard::opt_slice(body, body_len as usize),
-                sift_pg_base::guard::opt_slice_mut(out, w as usize),
+                sift_pg_base::guard::opt_slice_mut(out, w.max(0) as usize),
             );
             decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
         })

@@ -516,7 +516,7 @@ fn dispatch_op39(a: &mut CScanOp) -> Result<(), SiftError> {
                 );
                 a.u0 = u64::from(used);
                 a.n = c_int::from((*sl).nbatches);
-                ptr::copy_nonoverlapping(data.cast::<u8>(), a.p0.cast::<u8>(), used as usize);
+                sift_pg_base::guard::copy_opt(data.cast::<u8>(), a.p0.cast::<u8>(), used as usize);
             }
         })
     }

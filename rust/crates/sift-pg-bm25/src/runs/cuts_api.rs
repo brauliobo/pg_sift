@@ -109,7 +109,7 @@ pub unsafe fn sift_runs_cuts(
                 ));
                 let ios = ios_raw.cast::<CRunIO>();
                 let wins = wins_raw.cast::<u8>();
-                let run_list = opt_slice(runs, nruns as usize);
+                let run_list = opt_slice(runs, nruns.max(0) as usize);
                 for (i, &run) in run_list.iter().enumerate() {
                     crate::try_status!(open_samples(
                         &mut *(ios.add(i)),

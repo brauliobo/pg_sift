@@ -64,7 +64,7 @@ fn pred_short_noncontainer_str(pred: &CColPred) -> bool {
     if pred.nvals <= 0 || pred.vals.is_null() {
         return false;
     }
-    let vals = unsafe { sift_pg_base::guard::opt_slice(pred.vals, pred.nvals as usize) };
+    let vals = unsafe { sift_pg_base::guard::opt_slice(pred.vals, pred.nvals.max(0) as usize) };
     for v in vals {
         if v.len >= SIFT_SHRED_DEFAULT_TEXT {
             return false;
@@ -135,7 +135,7 @@ unsafe fn pin_keep(pin: &mut CSiftF2PartPin, read_ptr: *mut c_void, len: u64) ->
         let cx = pin.cx;
         let kept = pg_alloc(cx, (len as usize).max(1), false);
         if !kept.is_null() && len > 0 {
-            ptr::copy_nonoverlapping(read_ptr.cast::<u8>(), kept, len as usize);
+            sift_pg_base::guard::copy_opt(read_ptr.cast::<u8>(), kept, len as usize);
         }
         pg_free(read_ptr);
         kept.cast()
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_f2_exc_has(
     if ex.is_null() || nex <= 0 {
         return false;
     }
-    let slice = unsafe { sift_pg_base::guard::opt_slice(ex, nex as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(ex, nex.max(0) as usize) };
     exc_find_idx(slice, g, col).is_some()
 }
 pub unsafe fn sift_rs_f2_scan_pin(
@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             *out_blocks = false;
             return Ok(());
         }
-        let eslice = sift_pg_base::guard::opt_slice(ex, nex as usize);
+        let eslice = sift_pg_base::guard::opt_slice(ex, nex.max(0) as usize);
         let Some(idx) = exc_find_idx(eslice, g, col) else {
             *out_blocks = false;
             return Ok(());
@@ -577,7 +577,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
             *out_ptr = ptr::null();
             return Ok(());
         }
-        let rzs = sift_pg_base::guard::opt_slice(rz_ptr, n as usize);
+        let rzs = sift_pg_base::guard::opt_slice(rz_ptr, n.max(0) as usize);
         let found = rzs
             .binary_search_by(|z| z.granule.cmp(&g).then_with(|| z.col.cmp(&col)))
             .ok()

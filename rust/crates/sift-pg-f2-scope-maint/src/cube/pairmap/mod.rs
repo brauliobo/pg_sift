@@ -411,7 +411,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         om.nkeys = pmr.nkeys + om.nextra_keys;
         om.tomb_members = palloc((nm.max(1) as usize) * size_of::<i64>(), false).cast::<i64>();
         if nm > 0 && !members.is_null() {
-            ptr::copy_nonoverlapping(members, om.tomb_members, nm as usize);
+            sift_pg_base::guard::copy_opt(members, om.tomb_members, nm as usize);
         }
         om.ntomb = nm;
         om.nmembers = member_ids.len() as u32;

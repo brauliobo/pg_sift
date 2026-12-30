@@ -233,7 +233,7 @@ unsafe fn stream_part_feed(
         let rb = u64::from(sp.rec_bytes);
         if sp.carry > 0 {
             let take = len.min(rb - u64::from(sp.carry)) as usize;
-            ptr::copy_nonoverlapping(src, sp.spill.as_mut_ptr().add(sp.carry as usize), take);
+            sift_pg_base::guard::copy_opt(src, sp.spill.as_mut_ptr().add(sp.carry as usize), take);
             sp.carry += take as u32;
             src = src.add(take);
             len -= take as u64;
@@ -272,7 +272,7 @@ unsafe fn stream_part_feed(
             len -= nbytes;
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(src, sp.spill.as_mut_ptr(), len as usize);
+            sift_pg_base::guard::copy_opt(src, sp.spill.as_mut_ptr(), len as usize);
             sp.carry = len as u32;
         }
         Ok(())
@@ -455,7 +455,7 @@ pub unsafe fn sift_rs_gpu_slot_result(
         let mut off = 0u64;
         while off < bytes {
             let n = (bytes - off).min(SIFT_GPU_STAGE_BYTES as u64);
-            ptr::copy_nonoverlapping(stage, data.add(off as usize), n as usize);
+            sift_pg_base::guard::copy_opt(stage, data.add(off as usize), n as usize);
             off += n;
             if off < bytes {
                 if !sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING) {

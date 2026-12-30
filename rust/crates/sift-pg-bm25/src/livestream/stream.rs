@@ -169,7 +169,7 @@ pub(super) unsafe fn stream_slice_add(
                     regrow_in(sw.cxt, &mut sw.pos, sw.poscap, true, &mut *err)?;
                 }
                 if ulen > 0 {
-                    ptr::copy_nonoverlapping(rec, sw.pos.add(s.poslen), ulen);
+                    sift_pg_base::guard::copy_opt(rec, sw.pos.add(s.poslen), ulen);
                 }
                 s.poslen += ulen;
                 *sw.plen.add(s.n as usize) = rlen;

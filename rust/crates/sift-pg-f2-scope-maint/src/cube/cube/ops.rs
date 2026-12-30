@@ -39,7 +39,11 @@ pub unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: *const SiftScope
             if bytes > 0 {
                 dd.groups = palloc(bytes, false).cast::<c_char>();
                 dd.cap = sd.ngroups;
-                ptr::copy_nonoverlapping(sd.groups.cast::<u8>(), dd.groups.cast::<u8>(), bytes);
+                sift_pg_base::guard::copy_opt(
+                    sd.groups.cast::<u8>(),
+                    dd.groups.cast::<u8>(),
+                    bytes,
+                );
             }
         }
         for s in 0..SIFT_SCOPE_DSETS_CAP {
@@ -110,7 +114,7 @@ pub unsafe fn sift_scube_dset_append(
                 let bytes = (s.cap as usize) * size_of::<i64>();
                 s.ids = repalloc_or_alloc(s.ids.cast(), bytes).cast::<i64>();
             }
-            ptr::copy_nonoverlapping(ids, s.ids.add(s.n as usize), take as usize);
+            sift_pg_base::guard::copy_opt(ids, s.ids.add(s.n as usize), take as usize);
             ids = ids.add(take as usize);
             s.n += take;
             n -= take;

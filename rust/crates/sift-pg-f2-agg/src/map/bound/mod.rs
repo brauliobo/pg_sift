@@ -685,7 +685,11 @@ pub(crate) unsafe fn map_try_bound_rs(
                                             }
                                             return Ok(());
                                         }
-                                        ptr::copy_nonoverlapping(mr.match_rows, p, nmatch as usize);
+                                        sift_pg_base::guard::copy_opt(
+                                            mr.match_rows,
+                                            p,
+                                            nmatch as usize,
+                                        );
                                         spr.match_rows = p;
                                     }
                                     done = true;

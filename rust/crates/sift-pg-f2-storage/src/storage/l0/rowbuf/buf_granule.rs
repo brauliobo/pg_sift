@@ -286,7 +286,7 @@ fn add_granule_rows(
                     let start = (*rb.estart.add(g)).add(base).cast::<MaybeUninit<u32>>();
                     (
                         *rb.nelem.add(g),
-                        sift_pg_base::guard::opt_slice_mut(start, cnt as usize + 1),
+                        sift_pg_base::guard::opt_slice_mut(start, cnt.max(0) as usize + 1),
                     )
                 };
                 let Some(ref fg) = first[g] else {
@@ -353,13 +353,13 @@ fn add_granule_rows(
             }
             let mut cells = vec![CCell::default(); nc];
             let (sort_cols, tids, keys) = (
-                opt_slice(spec.sort_cols, spec.nsort as usize),
-                opt_slice(rb.tid.add(base), cnt as usize),
+                opt_slice(spec.sort_cols, spec.nsort.max(0) as usize),
+                opt_slice(rb.tid.add(base), cnt.max(0) as usize),
                 sift_pg_base::guard::opt_slice_mut(
                     rb.keys
                         .add(base)
                         .cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>(),
-                    cnt as usize,
+                    cnt.max(0) as usize,
                 ),
             );
             for (i, (&tid, key)) in tids.iter().zip(keys).enumerate() {

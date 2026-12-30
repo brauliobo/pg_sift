@@ -253,7 +253,7 @@ pub(super) unsafe fn build_rel_with_inner(
         }
         r.schema = schema;
         let names: *mut *mut c_char = alloc_res(mcxt, n as usize, false)?;
-        for (i, d) in sift_pg_base::guard::opt_slice(defs, n as usize)
+        for (i, d) in sift_pg_base::guard::opt_slice(defs, n.max(0) as usize)
             .iter()
             .enumerate()
         {

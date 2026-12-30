@@ -216,7 +216,7 @@ unsafe fn parse_blocks(
                 };
                 if ok && pos + sum <= nbytes as usize {
                     if sum > 0 {
-                        ptr::copy_nonoverlapping(payload.as_ptr(), bytes.add(pos), sum);
+                        sift_pg_base::guard::copy_opt(payload.as_ptr(), bytes.add(pos), sum);
                     }
                     pos += sum;
                 } else {
@@ -321,9 +321,9 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
             let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes) else {
                 return ptr::null_mut();
             };
-            ptr::copy_nonoverlapping(offs_v.as_ptr(), off, n_us + 1);
+            sift_pg_base::guard::copy_opt(offs_v.as_ptr(), off, n_us + 1);
             if nbytes > 0 {
-                ptr::copy_nonoverlapping(bytes_v.as_ptr(), bytes, nbytes.min(bytes_v.len()));
+                sift_pg_base::guard::copy_opt(bytes_v.as_ptr(), bytes, nbytes.min(bytes_v.len()));
             }
             sift_pg_base::guard::write_opt(used, len);
             return adopt_dict(mcxt, n, off, bytes, nbytes);
@@ -345,9 +345,9 @@ pub unsafe extern "C" fn sift_rs_cdict_parse(
         let Some((off, bytes)) = alloc_dict_arrays(mcxt, n, nbytes) else {
             return ptr::null_mut();
         };
-        ptr::copy_nonoverlapping(body.as_ptr(), off.cast::<u8>(), off_bytes_len);
+        sift_pg_base::guard::copy_opt(body.as_ptr(), off.cast::<u8>(), off_bytes_len);
         if nbytes > 0 {
-            ptr::copy_nonoverlapping(body.as_ptr().add(off_bytes_len), bytes, nbytes);
+            sift_pg_base::guard::copy_opt(body.as_ptr().add(off_bytes_len), bytes, nbytes);
         }
         sift_pg_base::guard::write_opt(used, DICT_HEAD + off_bytes_len + nbytes);
         adopt_dict(mcxt, n, off, bytes, nbytes)

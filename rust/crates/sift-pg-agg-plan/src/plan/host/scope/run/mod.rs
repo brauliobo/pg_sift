@@ -586,7 +586,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 json: a.expression.cast_const().cast(),
             };
             unsafe {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     &lv,
                     fd_addr(a.plan.cast(), FD_AGGPLAN_LEAVES).cast::<SiftAggLeaves>(),
                     1,
@@ -599,7 +599,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             let sz = (settings.store_sizes & 0xFFFF) as usize;
             let dst = unsafe { a.input.cast::<u8>().add(a.kind as usize * sz) };
             let src = unsafe { a.context.cast::<u8>().add(a.attribute as usize * sz) };
-            unsafe { ptr::copy_nonoverlapping(src, dst, sz) };
+            unsafe { sift_pg_base::guard::copy_opt(src, dst, sz) };
             let _ = (dst, src);
             Ok(false)
         }
@@ -762,12 +762,12 @@ pub fn scope_catalog(
                 fd_ptr(f, FD_AGGPLAN_SCAN_TLIST),
             );
             unsafe {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     fsp.cast::<u8>(),
                     fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_TOP).cast::<u8>(),
                     ssz,
                 );
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     fsp.cast::<u8>(),
                     fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_SPEC).cast::<u8>(),
                     ssz,
@@ -790,7 +790,7 @@ pub fn scope_catalog(
                     })
                 }?;
                 unsafe {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         src_sp.cast::<u8>(),
                         fd_addr(p.cast(), FD_SCOPEPLAN_SCAN_SPEC).cast::<u8>(),
                         ssz,

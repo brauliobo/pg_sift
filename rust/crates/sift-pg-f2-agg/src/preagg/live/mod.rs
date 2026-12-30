@@ -349,13 +349,13 @@ pub(crate) unsafe fn extend_key_dict(
         if new_bytes.is_null() {
             return None;
         }
-        ptr::copy_nonoverlapping(kd.d.off, new_off, old_n + 1);
+        sift_pg_base::guard::copy_opt(kd.d.off, new_off, old_n + 1);
         *new_off.add(old_n + 1) = new_blen as u32;
         if old_blen > 0 {
-            ptr::copy_nonoverlapping(kd.d.bytes.cast::<u8>(), new_bytes, old_blen);
+            sift_pg_base::guard::copy_opt(kd.d.bytes.cast::<u8>(), new_bytes, old_blen);
         }
         if !val.is_empty() {
-            ptr::copy_nonoverlapping(val.as_ptr(), new_bytes.add(old_blen), val.len());
+            sift_pg_base::guard::copy_opt(val.as_ptr(), new_bytes.add(old_blen), val.len());
         }
         kd.d.off = new_off;
         kd.d.bytes = new_bytes.cast();

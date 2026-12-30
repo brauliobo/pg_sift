@@ -165,7 +165,7 @@ fn const_passes(z: &SiftSrcPruneC, c: *const SiftSrcConstC) -> bool {
         if z.nvals <= 0 {
             return true;
         }
-        let zv = crate::guard::opt_slice(z.vals, z.nvals as usize);
+        let zv = crate::guard::opt_slice(z.vals, z.nvals.max(0) as usize);
         zv.contains(&cr.v)
     }
 }
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_srczone_preds(
         }
         zr.nzpred = n as i32;
         if n > 0 {
-            ptr::copy_nonoverlapping(zr.zpred, out, n);
+            sift_pg_base::guard::copy_opt(zr.zpred, out, n);
         }
         zr.nzpred
     }

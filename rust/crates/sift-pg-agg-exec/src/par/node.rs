@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
             let pn = mcxt_alloc0(mcx, size_of::<CSiftAggParNode>())?.cast::<CSiftAggParNode>();
             let srcs_copy = mcxt_alloc(mcx, (ns as usize) * size_of::<CSiftAggScanSrc>())?
                 .cast::<CSiftAggScanSrc>();
-            ptr::copy_nonoverlapping(srcs, srcs_copy, ns as usize);
+            sift_pg_base::guard::copy_opt(srcs, srcs_copy, ns.max(0) as usize);
             (*pn).spec = sp;
             (*pn).desc = desc.cast();
             (*pn).base = srcs;
@@ -427,7 +427,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
                     .byte_add(((*pn).plan.nrefs as usize) * rb)
                     .cast::<CSiftParPartHdr>();
                 (*pn).plan.nrefs += 1;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     par_ref(each[k].refs, each[k].ref_bytes, i).cast::<u8>(),
                     dst.cast::<u8>(),
                     each[k].ref_bytes,
@@ -436,7 +436,7 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
                 gr += u64::from((*dst).ngranules);
             }
             if each[k].nstaged != 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     each[k].staged_dead,
                     (*pn).plan.staged_dead.add((*pn).plan.nstaged as usize),
                     each[k].nstaged as usize,
@@ -618,13 +618,13 @@ pub unsafe fn units_share(pn: *mut CSiftAggParNode, h: *mut CSiftAggParDsmHdr) -
                 .cast::<u8>()
                 .add((*h).parts_off + (i as usize) * (*h).part_ref_bytes);
             let src = par_ref((*pn).plan.refs, (*pn).plan.ref_bytes, i).cast::<u8>();
-            ptr::copy_nonoverlapping(src, dst, (*pn).plan.ref_bytes);
+            sift_pg_base::guard::copy_opt(src, dst, (*pn).plan.ref_bytes);
         }
         let ss = (*h).staged_starts();
         let ns = (*pn).nsources as usize;
-        ptr::copy_nonoverlapping((*pn).staged_start, ss, ns + 1);
+        sift_pg_base::guard::copy_opt((*pn).staged_start, ss, ns + 1);
         if (*pn).plan.nstaged != 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*pn).plan.staged_dead,
                 ss.add(ns + 1),
                 (*pn).plan.nstaged as usize,

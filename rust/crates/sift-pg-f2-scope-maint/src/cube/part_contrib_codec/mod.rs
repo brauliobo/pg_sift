@@ -286,14 +286,14 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         }
         let si = &*(out.cast::<crate::f2::cube::abi::StringInfoDataC>());
         let base = si.data.cast::<u8>().add(hdr_pos);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&hdr).cast::<u8>(),
             base,
             size_of::<SiftScopePartContribBlobHdrC>(),
         );
         if has_bounds {
             bounds.sub_span_bytes = hdr.months_len + hdr.days_len;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ptr::from_ref(&bounds).cast::<u8>(),
                 base.add(size_of::<SiftScopePartContribBlobHdrC>()),
                 size_of::<SiftScopePartContribBoundsC>(),

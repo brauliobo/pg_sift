@@ -426,7 +426,7 @@ pub fn rows_scan_target(
             &mut *(&raw mut exprs).cast()
         })?;
     }
-    for &a in unsafe { guard::opt_slice(sp.agg, sp.naggs as usize) } {
+    for &a in unsafe { guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         if agg_kind_reads_column(a.kind) {
             rows_target_add(rel, ix.cast(), a.arg, unsafe {
                 &mut *(&raw mut exprs).cast()

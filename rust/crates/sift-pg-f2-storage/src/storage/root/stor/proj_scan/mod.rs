@@ -399,7 +399,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
                 rec.link.derived_gen = part_gen;
                 let mut pd = <CPartDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
                 { sift_r3_part_rows_writer_finish(part_writer.cast(), &mut pd) }?;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const pd).cast::<u8>(),
                     (&raw mut rec.part).cast::<u8>(),
                     312,

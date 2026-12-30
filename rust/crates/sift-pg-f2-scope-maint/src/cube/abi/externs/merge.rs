@@ -342,7 +342,7 @@ pub unsafe fn sift_f2a_merge_spec_info(
         *source_out = sp.source.cast();
         *schema_hash_out = sp.schema_hash;
         *meta_epoch_out = sp.meta_epoch;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             sp.stamps_u32.as_ptr().cast::<u8>(),
             stamps_out.cast::<u8>(),
             72,

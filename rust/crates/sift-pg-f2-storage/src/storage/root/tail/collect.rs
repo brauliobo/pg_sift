@@ -68,9 +68,9 @@ pub(super) unsafe fn tail_add(
             let new_item = alloc_in(t.cx, cap * size_of::<CTailItem>(), false)?.cast::<CTailItem>();
             let new_part = alloc_in(t.cx, cap * size_of::<CTailPart>(), false)?.cast::<CTailPart>();
             if old_n > 0 {
-                ptr::copy_nonoverlapping(t.span, new_span, old_n);
-                ptr::copy_nonoverlapping(t.item, new_item, old_n);
-                ptr::copy_nonoverlapping(t.part, new_part, old_n);
+                sift_pg_base::guard::copy_opt(t.span, new_span, old_n);
+                sift_pg_base::guard::copy_opt(t.item, new_item, old_n);
+                sift_pg_base::guard::copy_opt(t.part, new_part, old_n);
                 pg_free(t.span);
                 pg_free(t.item);
                 pg_free(t.part);
@@ -83,7 +83,7 @@ pub(super) unsafe fn tail_add(
         if part.nstream > 0 {
             let ns = part.nstream as usize;
             let dst = alloc_in(t.cx, ns * size_of::<Extent>(), false)?.cast::<Extent>();
-            ptr::copy_nonoverlapping(part.stream, dst, ns);
+            sift_pg_base::guard::copy_opt(part.stream, dst, ns);
             part.stream = dst;
         }
         let idx = t.n as usize;

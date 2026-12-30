@@ -64,9 +64,9 @@ pub unsafe extern "C" fn sift_derived_list_add(
         let all = host_alloc_bytes(n * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
         let adict = host_alloc_bytes(n * size_of::<*const SiftDictEnc>(), true)
             .cast::<*const SiftDictEnc>();
-        ptr::copy_nonoverlapping(cols, all, ncols);
+        sift_pg_base::guard::copy_opt(cols, all, ncols);
         if !dicts.is_null() {
-            ptr::copy_nonoverlapping(dicts, adict, ncols);
+            sift_pg_base::guard::copy_opt(dicts, adict, ncols);
         }
         let mut refs = <LookupRefs as FromZeros>::new_zeroed();
         if !(*b).deps_writer.is_null() {

@@ -221,7 +221,7 @@ pub(crate) fn set_bands(
     fd_set_ptr(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_VALS, values.cast::<c_void>());
     fd_set_ptr(sp, FD_SCOPEPLAN_BIN_BAND_EXPR, group);
     let dst = fd_addr(sp, FD_SCOPEPLAN_SPEC_BIN_BAND_MASKS);
-    unsafe { ptr::copy_nonoverlapping(masks.as_ptr(), dst.cast::<u8>(), masks.len()) };
+    unsafe { sift_pg_base::guard::copy_opt(masks.as_ptr(), dst.cast::<u8>(), masks.len()) };
 }
 pub(crate) struct BandDetailsInfo {
     pub(crate) kinds: *mut sift_abi::PgNode,

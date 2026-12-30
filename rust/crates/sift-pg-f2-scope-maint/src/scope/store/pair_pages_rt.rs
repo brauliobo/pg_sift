@@ -554,14 +554,14 @@ pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
         r.packed = true;
         unsafe {
             if pm.nkeys > 0 {
-                ptr::copy_nonoverlapping(pm.scope_keys, ks, pm.nkeys as usize);
+                sift_pg_base::guard::copy_opt(pm.scope_keys, ks, pm.nkeys as usize);
             }
             if pm.nmembers > 0 {
-                ptr::copy_nonoverlapping(pm.member_ids, ms, pm.nmembers as usize);
+                sift_pg_base::guard::copy_opt(pm.member_ids, ms, pm.nmembers as usize);
             }
-            ptr::copy_nonoverlapping(pm.offsets, of, pm.nmembers as usize + 1);
+            sift_pg_base::guard::copy_opt(pm.offsets, of, pm.nmembers as usize + 1);
             if pm.npairs > 0 {
-                ptr::copy_nonoverlapping(pm.key_ordinals, or, pm.npairs as usize);
+                sift_pg_base::guard::copy_opt(pm.key_ordinals, or, pm.npairs as usize);
             }
             sift_rs_f2b_pair_share_stats(
                 opt_slice(pm.offsets, pm.nmembers as usize + 1),

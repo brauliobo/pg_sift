@@ -197,7 +197,7 @@ pub(crate) unsafe fn syn_collect(
         let (ledger, raw) = (&*ledger_ptr, &mut *raw_out);
         raw.eligible = true;
         {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const ledger.header).cast::<u8>(),
                 (&raw mut raw.link_hdr).cast::<u8>(),
                 size_of::<sift_f2_wire::caps::SiftDerivedLinkHeader>(),
@@ -207,7 +207,7 @@ pub(crate) unsafe fn syn_collect(
         raw.ready = ledger.header.derived_state == SIFT_DERIVED_READY;
         let mut root_rec = None;
         if raw.ready && !ledger.records.is_null() && ledger.n > 0 {
-            let recs = sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize);
+            let recs = sift_pg_base::guard::opt_slice(ledger.records, ledger.n.max(0) as usize);
             for r in recs {
                 if r.link.src_gen == 1
                     && r.link.derived_gen != 0
@@ -248,7 +248,7 @@ pub(crate) unsafe fn syn_collect(
         raw.total_granules = u64::from(meta.hdr.total_granules);
         raw.njournals = meta.hdr.njournals.min(3);
         {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 meta.hdr.stamps.as_ptr().cast::<u8>(),
                 raw.stamps.as_mut_ptr().cast::<u8>(),
                 size_of::<[sift_f2_wire::synopses::SiftScopeStampImage; 3]>(),
@@ -289,7 +289,7 @@ pub(crate) unsafe fn syn_collect(
             let mut desc = CScopeTopKDesc::default();
             raw.multi_topk = true;
             {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     meta.hdr.reserved.as_ptr().cast::<u8>(),
                     (&raw mut desc).cast::<u8>(),
                     size_of::<CScopeTopKDesc>(),

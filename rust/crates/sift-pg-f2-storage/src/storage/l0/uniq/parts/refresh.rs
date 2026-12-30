@@ -71,7 +71,7 @@ pub(super) fn refresh(
         }
         sift_host::sort::sort_by_key(&mut now[..], |c| c.id.part_gen);
         if !f.covered.is_null() {
-            let old = sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize);
+            let old = sift_pg_base::guard::opt_slice(f.covered, f.ncovered.max(0) as usize);
             let mut j = 0usize;
             for o in old {
                 while j < now.len() && now[j].id.part_gen < o.id.part_gen {
@@ -121,7 +121,7 @@ pub(super) fn shallow_snapshot(
         if out.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
-        ptr::copy_nonoverlapping(plan.cast::<u8>(), out.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
+        sift_pg_base::guard::copy_opt(plan.cast::<u8>(), out.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
         *plan_partlists_mut(out) = partlists;
         #[repr(C)]
         struct CPlanSnapshotReset {
@@ -155,7 +155,7 @@ pub(super) fn narrowed(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut CPlanPartList, SiftError> {
     unsafe {
-        let cov = sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize);
+        let cov = sift_pg_base::guard::opt_slice(f.covered, f.ncovered.max(0) as usize);
         let mut pick: Vec<usize> = Vec::new();
         for (i, c) in cov.iter().enumerate() {
             if uniq_bloom_has(c.bloom, c.nblocks, tag) {
@@ -168,7 +168,7 @@ pub(super) fn narrowed(
         let np = plan_npartitions(plan.cast()) as usize;
         let partlists: *mut CPlanPartList =
             crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, np.max(1), false)?;
-        ptr::copy_nonoverlapping(f.rest_partlists, partlists, np);
+        sift_pg_base::guard::copy_opt(f.rest_partlists, partlists, np);
         let mut counts = vec![0usize; np.max(1)];
         for &pi in &pick {
             counts[cov[pi].partition as usize] += 1;
@@ -180,10 +180,10 @@ pub(super) fn narrowed(
                 let arr: *mut CPartDesc =
                     crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, total, false)?;
                 if rest.nparts > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         rest.parts.cast::<CPartDesc>(),
                         arr,
-                        rest.nparts as usize,
+                        rest.nparts.max(0) as usize,
                     );
                 }
                 list.parts = arr.cast();
@@ -384,7 +384,8 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                     let tag = uniq_bloom_tag(fp64);
                     let mut hit = !f.ubits.is_null() && union_has(f, tag);
                     if !hit && f.has_direct {
-                        let cov = sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize);
+                        let cov =
+                            sift_pg_base::guard::opt_slice(f.covered, f.ncovered.max(0) as usize);
                         for c in cov {
                             if c.tags.is_null() && uniq_bloom_has(c.bloom, c.nblocks, tag) {
                                 hit = true;

@@ -191,7 +191,7 @@ fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) {
                 return;
             }
             if !cb.entries.is_null() && cb.nentries > 0 {
-                ptr::copy_nonoverlapping(cb.entries, dst, cb.nentries as usize);
+                sift_pg_base::guard::copy_opt(cb.entries, dst, cb.nentries as usize);
                 host_free_ptr(cb.entries);
             }
             cb.entries = dst;
@@ -398,16 +398,16 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
         if buf.is_null() {
             return ptr::null_mut();
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const hdr).cast::<u8>(),
             buf,
             size_of::<SiftPreaggCondSecHdr>(),
         );
         let mut off = size_of::<SiftPreaggCondSecHdr>();
-        ptr::copy_nonoverlapping(b.streams.as_ptr().cast::<u8>(), buf.add(off), sbytes);
+        sift_pg_base::guard::copy_opt(b.streams.as_ptr().cast::<u8>(), buf.add(off), sbytes);
         off += sbytes;
         if ebytes > 0 && !b.entries.is_null() {
-            ptr::copy_nonoverlapping(b.entries.cast::<u8>(), buf.add(off), ebytes);
+            sift_pg_base::guard::copy_opt(b.entries.cast::<u8>(), buf.add(off), ebytes);
         }
         *len_out = total as u64;
         buf.cast()

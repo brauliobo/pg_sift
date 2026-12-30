@@ -13,7 +13,6 @@ use crate::store::types::{
     CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftDirPart, CSiftExtent, CSiftSegEntry,
 };
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -123,7 +122,7 @@ impl ChainOut {
         let dst_off = SIFT_PAGE_DATA_OFFSET + 8;
         let byte_len = (leaf_n as usize) * size_of::<CSiftSegEntry>();
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 segs.as_ptr().add(first as usize).cast::<u8>(),
                 img.as_mut_ptr().add(dst_off),
                 byte_len,
@@ -183,7 +182,7 @@ impl ChainOut {
         let dst_off = SIFT_PAGE_DATA_OFFSET + 16;
         let byte_len = (nrefs as usize) * size_of::<CSiftChainRef>();
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 refs.as_ptr().add(from).cast::<u8>(),
                 img.as_mut_ptr().add(dst_off),
                 byte_len,
@@ -547,7 +546,7 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
             let (ol, oi, ob) = (
                 opt_slice(oc.leaf, oc.nleaves as usize),
                 opt_slice(oc.inner, oc.ninner as usize),
-                opt_slice(oc.blocks, oc.nblocks as usize),
+                opt_slice(oc.blocks, oc.nblocks.max(0) as usize),
             );
             let total_old: usize = ol.iter().map(|r| usize::from(r.n)).sum();
             let os = opt_slice(oldsegs, total_old);

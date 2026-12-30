@@ -162,7 +162,7 @@ pub fn route_share_summary(
     };
     let (mut use_cache, mut cache_epoch, mut max_entries) = (false, 0u64, 0usize);
     let k_slice = if n >= 0 {
-        unsafe { guard::opt_slice(kptr, n as usize) }
+        unsafe { guard::opt_slice(kptr, n.max(0) as usize) }
     } else {
         &[]
     };

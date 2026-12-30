@@ -43,7 +43,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
                     + swar_pc64((*g).pages[3])) as usize;
                 (*c).g = *g;
                 let nbytes = len * ((*g).w as usize);
-                ptr::copy_nonoverlapping((*g).off, (*c).buf, nbytes);
+                sift_pg_base::guard::copy_opt((*g).off, (*c).buf, nbytes);
                 (*c).g.off = (*c).buf;
                 (*c).state = 1;
                 return &raw const (*c).g;

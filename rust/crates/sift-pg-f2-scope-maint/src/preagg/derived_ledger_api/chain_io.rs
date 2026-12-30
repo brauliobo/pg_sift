@@ -210,7 +210,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_first(
         let found = (*p).n > 0;
         if found && !first.is_null() {
             *first = sift_pg_base::zero::FromZeros::new_zeroed();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p.cast::<u8>().add(LINK_HEADER_SIZE),
                 first.cast::<u8>(),
                 LEGACY_RECORD_BYTES,
@@ -274,7 +274,7 @@ unsafe extern "C" fn legacy_read_page(
                 ptr::null()
             };
             let mut item = SiftDerivedRecord::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 recs_base.add(i * LEGACY_RECORD_BYTES),
                 (&raw mut item).cast::<u8>(),
                 LEGACY_RECORD_BYTES,
@@ -404,7 +404,7 @@ unsafe extern "C" fn legacy_fill_page(
         (*p).header = l.header;
         let dst = p.cast::<u8>().add(LINK_HEADER_SIZE);
         for i in 0..usize::from(n) {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 l.records.add((from as usize) + i).cast::<u8>(),
                 dst.add(i * LEGACY_RECORD_BYTES),
                 LEGACY_RECORD_BYTES,

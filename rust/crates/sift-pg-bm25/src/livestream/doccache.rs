@@ -77,7 +77,7 @@ unsafe fn sbdocs_mark_dead(
             let present = dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS);
             let mut live = [0u64; SIFT_OFFMASK_WORDS];
             if !g.is_null() && (((*g).pages[p / 64] >> (p % 64)) & 1) != 0 {
-                ptr::copy_nonoverlapping(row, live.as_mut_ptr().cast(), gw);
+                sift_pg_base::guard::copy_opt(row, live.as_mut_ptr().cast(), gw);
                 row = row.add(gw);
             }
             if ix.rows[p].is_null() {
@@ -154,7 +154,7 @@ unsafe fn sbdocs_build(
         e.bits = bits as u8;
         e.dl = e_ptr.add(1).cast();
         e.dead = e.dl.add(dllen);
-        ptr::copy_nonoverlapping(dm.row0, e.dl, dllen);
+        sift_pg_base::guard::copy_opt(dm.row0, e.dl, dllen);
         sift_pg_base::guard::opt_slice_mut(e.dead, deadlen).fill(0);
         if !ch.dirty || !sbdocs_mark_dead(seg, dm, sb, e, err)? {
             e.dead = ptr::null_mut();

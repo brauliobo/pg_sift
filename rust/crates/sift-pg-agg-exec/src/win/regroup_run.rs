@@ -569,9 +569,9 @@ pub unsafe fn sift_win_regroup_over(
                 keep: window_keep(&*spec),
                 max_bytes,
             };
-            ptr::copy_nonoverlapping((*spec).part_slot, rg.part_slot, np as usize);
+            sift_pg_base::guard::copy_opt((*spec).part_slot, rg.part_slot, np.max(0) as usize);
             if no > 0 {
-                ptr::copy_nonoverlapping((*spec).ps.ord, rg.ord, no as usize);
+                sift_pg_base::guard::copy_opt((*spec).ps.ord, rg.ord, no.max(0) as usize);
             }
             for i in 0..(nc as usize) {
                 rg.vtype[i] = (*inp).col[i].r#type;
@@ -638,7 +638,7 @@ pub unsafe fn sift_win_regroup_over(
                 }
             }
             let mut ords = Vec::with_capacity(no.max(0) as usize);
-            for (k, ok) in sift_pg_base::guard::opt_slice(rg.ord, no as usize)
+            for (k, ok) in sift_pg_base::guard::opt_slice(rg.ord, no.max(0) as usize)
                 .iter()
                 .enumerate()
             {

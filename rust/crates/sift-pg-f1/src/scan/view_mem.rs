@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_col_view_export(
             heap_sbs: sp.heap_sbs,
             ends: true,
         };
-        ptr::copy_nonoverlapping(dir.cast::<u8>(), hdr.add(1).cast::<u8>(), bytes);
+        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), hdr.add(1).cast::<u8>(), bytes);
     }
 }
 pub(crate) unsafe fn scan_load_wbuf_keys_impl(
@@ -367,7 +367,7 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
             let n = (word + 1).max(cr.nseen * 2);
             let s = pg_alloc(mcxt, (n as usize) * size_of::<u64>(), 8, true)? as *mut u64;
             if cr.nseen > 0 {
-                ptr::copy_nonoverlapping(cr.seen, s, cr.nseen as usize);
+                sift_pg_base::guard::copy_opt(cr.seen, s, cr.nseen as usize);
                 pg_free(cr.seen);
             }
             cr.seen = s;
@@ -451,7 +451,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             let br = &*b;
             if (br.have & HF_GONE) != 0 {
                 SIFT_COL_HF_BLOCK_HITS.fetch_add(1, Ordering::Relaxed);
-                ptr::copy_nonoverlapping(br.gone.as_ptr(), gone, SIFT_OFFMASK_WORDS);
+                sift_pg_base::guard::copy_opt(br.gone.as_ptr(), gone, SIFT_OFFMASK_WORDS);
                 return Ok(br.ok);
             }
         }
@@ -468,7 +468,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             let br = &mut *b;
             br.have |= HF_GONE;
             br.ok = ok;
-            ptr::copy_nonoverlapping(gone, br.gone.as_mut_ptr(), SIFT_OFFMASK_WORDS);
+            sift_pg_base::guard::copy_opt(gone, br.gone.as_mut_ptr(), SIFT_OFFMASK_WORDS);
         }
         Ok(ok)
     }

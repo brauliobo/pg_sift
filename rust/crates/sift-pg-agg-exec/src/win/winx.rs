@@ -90,13 +90,13 @@ fn winx_row_bytes(funcs: &[CSiftWinxFunc]) -> u64 {
     (2 * size_of::<u64>() + size_of::<WinxCell>() * winx_ncells(funcs).max(1)) as u64
 }
 pub unsafe fn sift_winx_max_pending(spec: &CSiftWinxSpec, max_bytes: u64) -> u64 {
-    let funcs = unsafe { crate::guard::opt_slice(spec.func, spec.nfuncs as usize) };
+    let funcs = unsafe { crate::guard::opt_slice(spec.func, spec.nfuncs.max(0) as usize) };
     max_bytes / winx_row_bytes(funcs)
 }
 pub unsafe fn sift_winx_lead_fits(spec: &CSiftWinxSpec) -> bool {
     unsafe {
         let s = spec;
-        let funcs = crate::guard::opt_slice(s.func, s.nfuncs as usize);
+        let funcs = crate::guard::opt_slice(s.func, s.nfuncs.max(0) as usize);
         let (mut max_lead, mut any) = (0u32, false);
         for f in funcs {
             if f.kind == SWX_LEAD {

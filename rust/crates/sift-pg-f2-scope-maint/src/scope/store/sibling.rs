@@ -204,9 +204,9 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
         let kept_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
         let added_p = host_palloc(alloc_n * size_of::<bool>(), true)?.cast::<bool>();
         if n > 0 {
-            ptr::copy_nonoverlapping(res.keys.as_ptr(), keys_p, n);
-            ptr::copy_nonoverlapping(res.kept.as_ptr(), kept_p, n);
-            ptr::copy_nonoverlapping(res.added.as_ptr(), added_p, n);
+            sift_pg_base::guard::copy_opt(res.keys.as_ptr(), keys_p, n);
+            sift_pg_base::guard::copy_opt(res.kept.as_ptr(), kept_p, n);
+            sift_pg_base::guard::copy_opt(res.added.as_ptr(), added_p, n);
         }
         *overflow_out = false;
         *keys_out = keys_p;
@@ -343,11 +343,11 @@ pub unsafe extern "C" fn sift_rs_f2b_plan_journal_fill(
         let iks = opt_slice(indkeys, nu);
         let plan = plan_journal_fill(iks, blocks, can_parallel, max_pw, max_pmw, maint_kb);
         if !plan.attrs.is_empty() {
-            ptr::copy_nonoverlapping(plan.attrs.as_ptr(), attrs_out, plan.attrs.len());
+            sift_pg_base::guard::copy_opt(plan.attrs.as_ptr(), attrs_out, plan.attrs.len());
         }
         *nattrs_out = plan.attrs.len() as i32;
         if !plan.lanes.is_empty() {
-            ptr::copy_nonoverlapping(plan.lanes.as_ptr(), lanes_out, plan.lanes.len());
+            sift_pg_base::guard::copy_opt(plan.lanes.as_ptr(), lanes_out, plan.lanes.len());
         }
         *workers_out = plan.workers;
         *work_kb_out = plan.work_kb;

@@ -197,7 +197,7 @@ pub unsafe fn sift_hybrid_encode_slice(
         let gcols = pg_alloc(ptr::null_mut(), nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let mut rows: CSiftRows = FromZeros::new_zeroed();
         let r_tmp = sift_rowbuf_rows(rb.cast(), cols, h.spec.cast());
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const r_tmp).cast::<u8>(),
             (&raw mut rows).cast::<u8>(),
             size_of::<CSiftRows>(),
@@ -314,7 +314,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             false,
         )
         .cast::<u64>();
-        ptr::copy_nonoverlapping(rows.tid.add(from as usize), tids_p, cnt.max(0) as usize);
+        sift_pg_base::guard::copy_opt(rows.tid.add(from as usize), tids_p, cnt.max(0) as usize);
         ogr.tids = tids_p;
         ogr.tix[0] = ogr.gd.tid_min;
         ogr.tix[1] = ogr.gd.tid_max;

@@ -193,7 +193,7 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
         .cast::<CPartDesc>();
         let res = (|| -> Result<(), SiftError> {
             let mut nall = 0usize;
-            for (i, h) in sift_pg_base::guard::opt_slice(hands, n as usize)
+            for (i, h) in sift_pg_base::guard::opt_slice(hands, n.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -204,7 +204,7 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
                     )));
                 }
                 if h.n > 0 {
-                    ptr::copy_nonoverlapping(h.parts.as_ptr(), all.add(nall), h.n as usize);
+                    sift_pg_base::guard::copy_opt(h.parts.as_ptr(), all.add(nall), h.n as usize);
                     nall += h.n as usize;
                 }
                 *b_tiny(b) |= h.tiny;

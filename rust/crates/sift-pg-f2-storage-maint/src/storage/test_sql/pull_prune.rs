@@ -203,7 +203,8 @@ impl PullTest {
         epreds: &[String],
         hint: bool,
     ) -> Result<(), SiftError> {
-        let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize) };
+        let cols =
+            unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) };
         let mut nv = 0usize;
         for txt in preds {
             let (att, op, val) = parse_pred(txt)?;

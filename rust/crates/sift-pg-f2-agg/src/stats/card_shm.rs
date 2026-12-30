@@ -332,7 +332,7 @@ pub(crate) unsafe fn card_shm_load_impl(
         }
         let mut copy: Box<CardShmData> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let k = ptr::read_volatile(&raw const sl.key);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const sl.data).cast::<u8>(),
             (&raw mut *copy).cast::<u8>(),
             size_of::<CardShmData>(),
@@ -373,21 +373,21 @@ pub(crate) unsafe fn card_shm_load_impl(
             return ptr::null_mut();
         }
         if n_joints > 0 && !imp.joints.is_null() {
-            ptr::copy_nonoverlapping(copy.joints.as_ptr(), imp.joints, n_joints as usize);
+            sift_pg_base::guard::copy_opt(copy.joints.as_ptr(), imp.joints, n_joints as usize);
         }
         if copy.ncols > 0 {
-            ptr::copy_nonoverlapping(copy.cols.as_ptr(), imp.cols, copy.ncols as usize);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(copy.cols.as_ptr(), imp.cols, copy.ncols as usize);
+            sift_pg_base::guard::copy_opt(
                 copy.col_loaded.as_ptr(),
                 imp.col_loaded,
                 copy.ncols as usize,
             );
         }
         if copy.nparts > 0 {
-            ptr::copy_nonoverlapping(copy.parts.as_ptr(), imp.parts, copy.nparts as usize);
+            sift_pg_base::guard::copy_opt(copy.parts.as_ptr(), imp.parts, copy.nparts as usize);
         }
         if copy.n_sample > 0 {
-            ptr::copy_nonoverlapping(copy.sample.as_ptr(), imp.sample, copy.n_sample as usize);
+            sift_pg_base::guard::copy_opt(copy.sample.as_ptr(), imp.sample, copy.n_sample as usize);
             for c in 0..(copy.ncols as usize) {
                 let zs = copy.col_zslot[c];
                 if zs >= 0 && (zs as usize) < CARD_SHM_MAX_ZCOLS {
@@ -404,7 +404,7 @@ pub(crate) unsafe fn card_shm_load_impl(
         let ns = copy.nsampled.clamp(0, SIFT_AGG_CARD_PARTS as i32);
         *nsampled = ns;
         if ns > 0 {
-            ptr::copy_nonoverlapping(copy.sampled.as_ptr(), sampled, ns as usize);
+            sift_pg_base::guard::copy_opt(copy.sampled.as_ptr(), sampled, ns as usize);
         }
         imp.view
     }
@@ -459,7 +459,7 @@ pub(crate) unsafe fn card_shm_store_impl(
         sl.data.n_zcols = 0;
         sl.data.n_joints = exp.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
         if sl.data.n_joints > 0 && !exp.joints.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 exp.joints,
                 sl.data.joints.as_mut_ptr(),
                 sl.data.n_joints as usize,
@@ -467,26 +467,30 @@ pub(crate) unsafe fn card_shm_store_impl(
         }
         sl.data.col_loaded.fill(0);
         if exp.ncols > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 exp.col_loaded,
                 sl.data.col_loaded.as_mut_ptr(),
                 exp.ncols as usize,
             );
-            ptr::copy_nonoverlapping(exp.cols, sl.data.cols.as_mut_ptr(), exp.ncols as usize);
+            sift_pg_base::guard::copy_opt(exp.cols, sl.data.cols.as_mut_ptr(), exp.ncols as usize);
         }
         sl.data.col_zslot.fill(-1);
         if exp.nparts > 0 {
-            ptr::copy_nonoverlapping(exp.parts, sl.data.parts.as_mut_ptr(), exp.nparts as usize);
+            sift_pg_base::guard::copy_opt(
+                exp.parts,
+                sl.data.parts.as_mut_ptr(),
+                exp.nparts as usize,
+            );
         }
         if exp.n_sample > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 exp.sample,
                 sl.data.sample.as_mut_ptr(),
                 exp.n_sample as usize,
             );
         }
         if sl.data.nsampled > 0 && !sampled.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 sampled,
                 sl.data.sampled.as_mut_ptr(),
                 sl.data.nsampled as usize,
@@ -539,7 +543,7 @@ pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_vo
                     sl.data.n_zcols += 1;
                 }
                 if zs >= 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         cz,
                         sl.data.col_zones[zs as usize].as_mut_ptr(),
                         sl.data.n_sample as usize,

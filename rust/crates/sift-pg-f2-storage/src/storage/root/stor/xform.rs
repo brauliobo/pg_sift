@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
         hdr.expect_pd_blk = req.expect_pd_blk;
         if req.rec_bytes > 0 {
             {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     req.rec.cast::<u8>(),
                     buf.as_mut_ptr().add(SIFT_L0_GC_PAYLOAD_OFF),
                     req.rec_bytes as usize,
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
         }
         if dels_bytes > 0 {
             {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     req.dels.cast::<u8>(),
                     buf.as_mut_ptr()
                         .add(SIFT_L0_GC_PAYLOAD_OFF + req.rec_bytes as usize),
@@ -332,9 +332,10 @@ pub(crate) struct UniqFilterPgInfo {
     pg_ctx: *mut c_void,
 }
 fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
-    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize) }
-        .iter()
-        .enumerate()
+    for (c, d) in
+        unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) }
+            .iter()
+            .enumerate()
     {
         let empty_path = d.path.is_null() || unsafe { *(d.path.cast::<u8>()) } == 0;
         if d.attno == attno

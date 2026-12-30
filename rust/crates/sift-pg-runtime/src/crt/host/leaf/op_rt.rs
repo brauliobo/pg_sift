@@ -118,7 +118,7 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut u8, err: &mut SiftErrBuf) -> Sift
             return SiftStatus::Ok;
         }
         let mut rec = <CSiftXlStructReuse as FromZeros>::new_zeroed();
-        ptr::copy_nonoverlapping(ra_p1.cast::<u8>(), (&raw mut rec).cast::<u8>(), len);
+        sift_pg_base::guard::copy_opt(ra_p1.cast::<u8>(), (&raw mut rec).cast::<u8>(), len);
         let count = (len - header) / 4;
         for &blk in &rec.blocks[..count] {
             st_try!(pg::sift_crt_pg_replay_reuse(

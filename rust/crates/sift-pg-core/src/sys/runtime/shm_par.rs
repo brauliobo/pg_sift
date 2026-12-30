@@ -239,7 +239,7 @@ unsafe fn topk_store_into(tk: *mut CParTopK, i: u32, cand: *const c_void) -> boo
         if let Some(store_fn) = (*tk).store {
             return store_fn(topk_elem(&*(tk), i).cast(), cand, tk);
         }
-        ptr::copy_nonoverlapping(cand.cast::<u8>(), topk_elem(&*(tk), i), (*tk).elem_size);
+        sift_pg_base::guard::copy_opt(cand.cast::<u8>(), topk_elem(&*(tk), i), (*tk).elem_size);
         true
     }
 }
@@ -397,7 +397,7 @@ pub unsafe extern "C" fn sift_par_topk_merge(
                 }
                 lo += 2 * width;
             }
-            ptr::copy_nonoverlapping(tmp, v, total);
+            sift_pg_base::guard::copy_opt(tmp, v, total);
             width = width.saturating_mul(2);
         }
         *sorted = v;
@@ -517,7 +517,7 @@ unsafe fn radix_line_copy_sse2(dst: *mut u8, src: *const u8) {
         }
         return;
     }
-    unsafe { ptr::copy_nonoverlapping(src, dst, RADIX_LINE) };
+    unsafe { sift_pg_base::guard::copy_opt(src, dst, RADIX_LINE) };
 }
 #[inline]
 unsafe fn radix_line_copy(dst: *mut u8, src: *const u8) {
@@ -537,7 +537,7 @@ unsafe fn radix_line_copy(dst: *mut u8, src: *const u8) {
     {
         let _ = SIFT_SIMD_SCALAR;
     }
-    unsafe { ptr::copy_nonoverlapping(src, dst, RADIX_LINE) };
+    unsafe { sift_pg_base::guard::copy_opt(src, dst, RADIX_LINE) };
 }
 pub extern "C" fn sift_radix_simd_init() {}
 pub extern "C" fn sift_radix_publish() {
@@ -615,7 +615,7 @@ pub unsafe extern "C" fn sift_radix_reserve_flush(
             if fill as usize == RADIX_LINE {
                 radix_line_copy(dst, src);
             } else {
-                ptr::copy_nonoverlapping(src, dst, fill as usize);
+                sift_pg_base::guard::copy_opt(src, dst, fill as usize);
             }
             (*o).fill[pi] = 0;
         }

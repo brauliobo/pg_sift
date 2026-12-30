@@ -250,7 +250,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             }
         }
         if !has_measures_opt {
-            for &leaf in opt_slice(include_leaves, ninclude as usize) {
+            for &leaf in opt_slice(include_leaves, ninclude.max(0) as usize) {
                 let kind = schema_v.col_i32(leaf).map_or(0, |col| {
                     sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col))
                 });

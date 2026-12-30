@@ -128,7 +128,7 @@ pub unsafe fn sift_r3_rs_num64_exc_datum_inner(
         let dst = f2_palloc_in(cx, len as usize, false, eb);
         if !crate::common::err_failed(eb) {
             if len > 0 {
-                ptr::copy_nonoverlapping(p.cast::<u8>(), dst.cast::<u8>(), len as usize);
+                sift_pg_base::guard::copy_opt(p.cast::<u8>(), dst.cast::<u8>(), len as usize);
             }
             sift_pg_base::guard::write_opt(out, dst as usize as u64);
         }

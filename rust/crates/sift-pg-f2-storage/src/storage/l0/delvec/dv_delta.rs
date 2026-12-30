@@ -467,7 +467,7 @@ fn bare_need(bytes: *const c_char, len: u32, e: &CDvGranuleEntry) -> u32 {
         }
         if kind == SIFT_DV_ARRAY16 && (e.payload_off as u64) + (e.ndead as u64) * 2 <= len as u64 {
             let mut row = 0u16;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bytes
                     .add(e.payload_off as usize + ((e.ndead as usize) - 1) * 2)
                     .cast::<u8>(),
@@ -613,7 +613,7 @@ pub(super) fn dv_head_page(
         sift_r3_dv_read_page_lsn_try(rel, blk, gen_id, page.as_mut_ptr(), &mut used, lsn_out)?;
         let mut h = CDvHeaderData::default();
         let hsz = core::mem::size_of::<CDvHeaderData>();
-        ptr::copy_nonoverlapping(page.as_ptr(), (&raw mut h).cast(), hsz);
+        sift_pg_base::guard::copy_opt(page.as_ptr(), (&raw mut h).cast(), hsz);
         if h.magic != SIFT_DV_MAGIC
             || !dv_hdr_ver_ok(&h)
             || ((h.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0

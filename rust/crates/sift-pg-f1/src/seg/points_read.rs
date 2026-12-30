@@ -78,7 +78,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                 pv.point_bytes = cr.point_bytes;
                 pv.gorder_bytes = cr.gorder_bytes;
                 pv.pt = host_alloc(s.mcxt, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
-                ptr::copy_nonoverlapping(cr.pt, pv.pt, ncols);
+                sift_pg_base::guard::copy_opt(cr.pt, pv.pt, ncols);
                 if !cr.go.is_null() {
                     pv.go = host_alloc(
                         s.mcxt,
@@ -87,7 +87,7 @@ pub(crate) unsafe fn seg_points_read_impl(
                         false,
                     )
                     .cast();
-                    ptr::copy_nonoverlapping(cr.go, pv.go, 2 * ncols);
+                    sift_pg_base::guard::copy_opt(cr.go, pv.go, 2 * ncols);
                 }
                 return Ok(pv.pt);
             }
@@ -407,13 +407,13 @@ pub(crate) unsafe fn seg_points_read_impl(
             let p: *mut SegPtsC = host_alloc(cx, size_of::<SegPtsC>(), 8, false).cast();
             let pt_copy: *mut PointLeafC =
                 host_alloc(cx, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
-            ptr::copy_nonoverlapping(pv.pt, pt_copy, ncols);
+            sift_pg_base::guard::copy_opt(pv.pt, pt_copy, ncols);
             let go_copy: *mut GOrdLeafC = if pv.go.is_null() {
                 ptr::null_mut()
             } else {
                 let g: *mut GOrdLeafC =
                     host_alloc(cx, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, false).cast();
-                ptr::copy_nonoverlapping(pv.go, g, 2 * ncols);
+                sift_pg_base::guard::copy_opt(pv.go, g, 2 * ncols);
                 g
             };
             *p = SegPtsC {

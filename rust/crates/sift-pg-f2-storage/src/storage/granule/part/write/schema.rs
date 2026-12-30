@@ -93,7 +93,7 @@ pub(crate) fn part_encode_schema_impl(
             pad8(&mut eb)?;
             append((&raw const cnt).cast(), 2, &mut eb)?;
             pad8(&mut eb)?;
-            for p in opt_slice(promos, nc as usize) {
+            for p in opt_slice(promos, nc.max(0) as usize) {
                 if p.kind != SIFT_PROMO_NONE {
                     append(
                         (p as *const CColPromo).cast(),
@@ -354,7 +354,7 @@ pub unsafe fn sift_granule_xid_bounds(xmin: &[u32], gi: &mut CGranuleIn) {
 pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32) -> u16 {
     unsafe {
         let (mut cf, mut n) = (0u16, 0u32);
-        for (r, &t) in (opt_slice(col.tag, nv as usize)).iter().enumerate() {
+        for (r, &t) in (opt_slice(col.tag, nv.max(0) as usize)).iter().enumerate() {
             if t == 0 {
                 continue;
             }

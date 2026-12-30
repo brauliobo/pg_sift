@@ -115,7 +115,7 @@ unsafe fn read_strs(
             let r = *idx.add(k) as usize;
             let len = (*vo.add(k + 1) - *vo.add(k)) as usize;
             if len > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (bytes as *const u8).add(*off.add(r) as usize),
                     dst.add(*vo.add(k) as usize),
                     len,
@@ -266,7 +266,7 @@ unsafe fn sel_positions(
             let bbytes = sel.nwords as usize * size_of::<u64>();
             let mut bp = ptr::null_mut();
             check_status(alloc_in_try(arena, bbytes, &mut bp, err))?;
-            ptr::copy_nonoverlapping(sel.bits as *const u8, bp as *mut u8, bbytes);
+            sift_pg_base::guard::copy_opt(sel.bits as *const u8, bp as *mut u8, bbytes);
             sc.bits = bp as *mut u64;
             let mut ip = ptr::null_mut();
             check_status(alloc_in_try(

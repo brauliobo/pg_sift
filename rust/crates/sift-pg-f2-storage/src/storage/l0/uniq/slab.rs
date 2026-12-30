@@ -728,16 +728,20 @@ pub unsafe fn sift_r3_uniq_slab_prune(
                         false,
                     )?,
                 );
-                ptr::copy_nonoverlapping(plan.cast::<u8>(), p.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
+                    plan.cast::<u8>(),
+                    p.cast::<u8>(),
+                    SIZEOF_PLAN_SNAPSHOT,
+                );
+                sift_pg_base::guard::copy_opt(
                     plan_partitions(plan.cast()),
                     parts,
-                    (npart as usize) * SIZEOF_PARTITION_ENTRY,
+                    (npart.max(0) as usize) * SIZEOF_PARTITION_ENTRY,
                 );
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     plan_tails(plan.cast()),
                     tails,
-                    (npart as usize) * SIZEOF_PART_TAIL_VIEW,
+                    (npart.max(0) as usize) * SIZEOF_PART_TAIL_VIEW,
                 );
                 *plan_partitions_mut(p.cast()) = parts;
                 *plan_tails_mut(p.cast()) = tails;

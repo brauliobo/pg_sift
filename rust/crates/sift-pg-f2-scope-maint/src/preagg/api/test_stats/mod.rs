@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_test_for_each_part(
             return;
         }
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
-        for entry in opt_slice(mr.entries, mr.n as usize) {
+        for entry in opt_slice(mr.entries, mr.n.max(0) as usize) {
             let mut np: c_int = 0;
             let pd = sift_manifest_read_parts(rel, entry, &mut np);
             for j in 0..(np as usize) {
@@ -373,7 +373,7 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
         let meta = sift_col_meta_read(rel);
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
-        for r in opt_slice(ledger.records, ledger.n as usize) {
+        for r in opt_slice(ledger.records, ledger.n.max(0) as usize) {
             let is_contrib = (r.link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
             if r.link.src_gen == SIFT_DERIVED_GLOBAL_GEN {
                 vals[0] = 1;
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
         let mut max_end = 0u32;
-        for r in opt_slice(ledger.records, ledger.n as usize) {
+        for r in opt_slice(ledger.records, ledger.n.max(0) as usize) {
             if r.link.src_gen != target_gen {
                 continue;
             }
@@ -417,7 +417,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
         }
         if max_end > 0 {
             let cov = host_alloc_array::<u32>(max_end as usize, true);
-            for r in opt_slice(ledger.records, ledger.n as usize) {
+            for r in opt_slice(ledger.records, ledger.n.max(0) as usize) {
                 if r.link.src_gen != target_gen {
                     continue;
                 }
@@ -571,7 +571,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
         let mut buf = host_alloc_bytes(cap, false);
         let mut len = 0usize;
         if !dicts.is_null() && dlen > 0 {
-            ptr::copy_nonoverlapping(dicts.cast::<u8>(), buf, dlen as usize);
+            sift_pg_base::guard::copy_opt(dicts.cast::<u8>(), buf, dlen as usize);
             len = dlen as usize;
         }
         let ng = (*part).hdr.ngranules;
@@ -585,12 +585,12 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
                 }
                 let nb = host_alloc_bytes(cap, false);
                 if len > 0 {
-                    ptr::copy_nonoverlapping(buf, nb, len);
+                    sift_pg_base::guard::copy_opt(buf, nb, len);
                 }
                 host_free(buf);
                 buf = nb;
             }
-            ptr::copy_nonoverlapping(rec.cast::<u8>(), buf.add(len), gd.data_len as usize);
+            sift_pg_base::guard::copy_opt(rec.cast::<u8>(), buf.add(len), gd.data_len as usize);
             len += gd.data_len as usize;
             host_free(rec);
         }

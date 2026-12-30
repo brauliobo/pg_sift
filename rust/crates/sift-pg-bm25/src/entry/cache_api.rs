@@ -118,7 +118,7 @@ unsafe fn pg_tsort_get_bytes(
         )
     };
     if st == SiftStatus::Ok && (*ok) && len_out >= len {
-        unsafe { ptr::copy_nonoverlapping(ptr_out, dst, len) };
+        unsafe { sift_pg_base::guard::copy_opt(ptr_out, dst, len) };
     }
     st
 }
@@ -365,7 +365,7 @@ pub unsafe fn sift_semi_cache_get(
             let mut eb = SiftErrBuf::default();
             let bytes = (n as usize) * size_of::<i64>();
             check_r3(pg_alloc(into, bytes, false, false, &mut raw, &mut eb), &eb);
-            ptr::copy_nonoverlapping(src, raw.cast::<i64>(), n as usize);
+            sift_pg_base::guard::copy_opt(src, raw.cast::<i64>(), n.max(0) as usize);
             *set = raw.cast::<i64>();
         }
         true
@@ -424,7 +424,7 @@ pub unsafe fn sift_semi_cache_put(
             let mut eb = SiftErrBuf::default();
             let bytes = (nset as usize) * size_of::<i64>();
             check_r3(pg_alloc(cx, bytes, false, false, &mut raw, &mut eb), &eb);
-            ptr::copy_nonoverlapping(set, raw.cast::<i64>(), nset as usize);
+            sift_pg_base::guard::copy_opt(set, raw.cast::<i64>(), nset.max(0) as usize);
             copy = raw.cast::<i64>();
         }
         let slot = CSemiSlot {

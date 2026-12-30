@@ -84,7 +84,7 @@ pub unsafe fn sift_rs_f1_tomb_fit_whole(
         if n <= 0 || room <= 0 || ents.is_null() {
             return 0;
         }
-        let s = opt_slice(ents, n as usize);
+        let s = opt_slice(ents, n.max(0) as usize);
         let (mut k, room_u) = (0usize, room as usize);
         while k < s.len() {
             let len = if s[k].kind == 6 {

@@ -94,7 +94,7 @@ pub fn part_read_bytes_impl(
             return wide_read_bytes_impl(rel, part, off, len, dst);
         }
         if is_inline(part) {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 part_inline_payload(part).add(off as usize).cast::<u8>(),
                 dst.cast::<u8>(),
                 len as usize,
@@ -118,7 +118,7 @@ fn read_stored_section(
         }
         if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             if s.len > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     part_inline_payload(part).add(s.off as usize).cast::<u8>(),
                     out.cast::<u8>(),
                     s.len as usize,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
                         )));
                     }
                     if len > 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             entry.data.add(off as usize).cast::<u8>(),
                             dst.cast::<u8>(),
                             len as usize,
@@ -284,7 +284,7 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
         }
         if let Some(e) = entry {
             if len > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     e.data.add(off as usize).cast::<u8>(),
                     dst.cast::<u8>(),
                     len as usize,
@@ -292,7 +292,7 @@ pub(crate) unsafe fn part_read_section_bytes_impl(
             }
         } else if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             if len > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     part_inline_payload(part)
                         .add((s.off + off) as usize)
                         .cast::<u8>(),
@@ -344,7 +344,7 @@ pub unsafe fn sift_part_slice_ranges(
 ) -> u32 {
     unsafe {
         let (mut nreqs, mut nslices) = (0u32, 0u32);
-        for &r in sift_pg_base::guard::opt_slice(sorted, n as usize) {
+        for &r in sift_pg_base::guard::opt_slice(sorted, n.max(0) as usize) {
             let (mut off, mut len, mut done) = (r.off, r.len as u64, 0u32);
             while len > 0 {
                 let page = off / (SIFT_PAGE_PAYLOAD as u64);
@@ -503,7 +503,7 @@ pub unsafe fn sift_r3_part_read_section(
                 let entry = &*decoded_section(rel, part, sec)?;
                 let copy = scope_alloc((entry.len as usize).max(1), false)?;
                 if entry.len > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         entry.data.cast::<u8>(),
                         copy.cast::<u8>(),
                         entry.len as usize,
@@ -639,7 +639,7 @@ pub unsafe fn sift_r3_part_blocks(
             k += 1;
         }
         if text > 0 {
-            ptr::copy_nonoverlapping(part_extents(part), exts.add(k), text as usize);
+            sift_pg_base::guard::copy_opt(part_extents(part), exts.add(k), text as usize);
         }
         *n_out = total as c_int;
         *out = exts;

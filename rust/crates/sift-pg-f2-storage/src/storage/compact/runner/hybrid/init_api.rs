@@ -399,7 +399,7 @@ pub(crate) unsafe fn init_inputs(
                 *grows.add(g) = (*dir.add(g)).nrows;
             }
             (*inp).grows = grows;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 deads.add(i).cast::<u8>(),
                 (&raw mut (*inp).dead).cast::<u8>(),
                 size_of::<CSiftCompactDead>(),

@@ -526,7 +526,7 @@ unsafe extern "C" fn read_cdview_cb(
             })?;
             let body = (hdr[1] as usize) * 32 + (hdr[2] as usize) * 24;
             let buf = mcxt_alloc(mcxt, size_of::<[u32; 4]>() + body)?.cast::<u8>();
-            ptr::copy_nonoverlapping(hdr.as_ptr().cast::<u8>(), buf, size_of::<[u32; 4]>());
+            sift_pg_base::guard::copy_opt(hdr.as_ptr().cast::<u8>(), buf, size_of::<[u32; 4]>());
             if body != 0 {
                 let dst = buf.add(size_of::<[u32; 4]>());
                 c_try(|| sift_spool_read(cdv.cast(), dst.cast(), body))?;

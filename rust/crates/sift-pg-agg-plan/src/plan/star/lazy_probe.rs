@@ -113,7 +113,7 @@ unsafe fn arena_put_bytes(
             *cap = ncap;
         }
         let off = cur_used as u32;
-        ptr::copy_nonoverlapping(s, (*arena).add(off as usize).cast::<u8>(), len as usize);
+        sift_pg_base::guard::copy_opt(s, (*arena).add(off as usize).cast::<u8>(), len as usize);
         *used = cur_used + u64::from(len);
         off
     }
@@ -171,7 +171,7 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
         } else {
             sift_pg_base::guard::opt_slice_mut(
                 (*v.memo).cast::<u8>(),
-                (*v.memo_cap as usize) * size_of::<CLazyMemoEntry>(),
+                ((*v.memo_cap).max(0) as usize) * size_of::<CLazyMemoEntry>(),
             )
             .fill(0);
         }

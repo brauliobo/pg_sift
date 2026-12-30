@@ -209,7 +209,9 @@ pub(crate) unsafe fn say_same_layout(
                             && same_opt(opt_str(o.cast(), 12), opt_str(index, 12))
                         {
                             let mut cols = String::new();
-                            for &a in sift_pg_base::guard::opt_slice(om.indkey, om.natts as usize) {
+                            for &a in
+                                sift_pg_base::guard::opt_slice(om.indkey, om.natts.max(0) as usize)
+                            {
                                 if a <= 0 {
                                     continue;
                                 }

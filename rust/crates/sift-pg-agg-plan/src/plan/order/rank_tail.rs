@@ -467,11 +467,13 @@ pub unsafe fn rank_tie_sort(
                                 rank_mask_byval(kp.typlen, ta.val as u64)
                                     != rank_mask_byval(kp.typlen, tb.val as u64)
                             } else if kp.typlen != -1 {
-                                crate::guard::opt_slice(ta.val as *const u8, kp.typlen as usize)
-                                    != crate::guard::opt_slice(
-                                        tb.val as *const u8,
-                                        kp.typlen as usize,
-                                    )
+                                crate::guard::opt_slice(
+                                    ta.val as *const u8,
+                                    kp.typlen.max(0) as usize,
+                                ) != crate::guard::opt_slice(
+                                    tb.val as *const u8,
+                                    kp.typlen.max(0) as usize,
+                                )
                             } else {
                                 !rank_varlena_eq(ta.val, tb.val)
                             };

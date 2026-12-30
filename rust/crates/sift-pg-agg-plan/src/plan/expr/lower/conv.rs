@@ -142,7 +142,7 @@ impl ConvCtx {
                 } else {
                     let klen = CStr::from_ptr(key).to_bytes_with_nul().len();
                     let dst = host_alloc_in(self.keep, klen, 0, false)?.cast::<c_char>();
-                    ptr::copy_nonoverlapping(key, dst, klen);
+                    sift_pg_base::guard::copy_opt(key, dst, klen);
                     dst
                 };
                 inp.mask[m] = CSiftAggInMask {

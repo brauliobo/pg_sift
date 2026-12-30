@@ -118,7 +118,7 @@ fn pred_vals(p: &SiftColPred) -> &[SiftColValue] {
     if p.nvals <= 0 || p.vals.is_null() {
         &[]
     } else {
-        unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) }
     }
 }
 struct FloatSat {

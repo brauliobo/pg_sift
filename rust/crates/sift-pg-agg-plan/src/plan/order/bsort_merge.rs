@@ -206,7 +206,7 @@ pub unsafe fn bsort_try_prune_bound(
             let e = &mut *s.entries.add(i as usize);
             let len = e.len_flags & BSORT_LEN_MASK;
             if len > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     s.arena.add(e.off as usize),
                     new_arena.add(off as usize),
                     len as usize,
@@ -293,7 +293,7 @@ unsafe fn mrun_read_bytes(
             let take = n.min(avail);
             {
                 let r = &mut *s.mruns.add(idx);
-                ptr::copy_nonoverlapping(r.buf.add(r.buf_pos as usize), dst, take as usize);
+                sift_pg_base::guard::copy_opt(r.buf.add(r.buf_pos as usize), dst, take as usize);
                 r.buf_pos += take;
                 dst = dst.add(take as usize);
             }

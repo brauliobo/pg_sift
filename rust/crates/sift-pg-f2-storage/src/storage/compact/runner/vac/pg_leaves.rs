@@ -68,7 +68,7 @@ pub unsafe fn sift_f2v_drop_read_anchor(
 ) {
     unsafe {
         let a = crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(rel, e.cast());
-        ptr::copy_nonoverlapping((&raw const a).cast::<u8>(), out, size_of_val(&a));
+        sift_pg_base::guard::copy_opt((&raw const a).cast::<u8>(), out, size_of_val(&a));
     }
 }
 
@@ -104,7 +104,7 @@ pub unsafe fn sift_f2v_meta_version(rel: *mut HostRel) -> u64 {
 pub unsafe fn sift_f2v_meta_read<T>(rel: *mut HostRel, out: *mut T) {
     unsafe {
         let m = sift_col_meta_read(rel);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const m).cast::<u8>(),
             out.cast::<u8>(),
             size_of::<SiftColMetaPageData>(),

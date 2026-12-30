@@ -67,7 +67,7 @@ pub(crate) unsafe fn stage_group_parents_impl(
         let p = crate::f2::storage::common::mcxt_alloc(cx, spec.ncols.max(1) as usize, true)?;
         let is_grp = p.cast::<bool>();
         if !spec.parent.is_null() {
-            for &par in sift_pg_base::guard::opt_slice(spec.parent, spec.ncols as usize) {
+            for &par in sift_pg_base::guard::opt_slice(spec.parent, spec.ncols.max(0) as usize) {
                 if par >= 0 {
                     *is_grp.add(par as usize) = true;
                 }
@@ -152,7 +152,7 @@ unsafe fn cursor_read_spill(
             let avail = (cur.io_len - cur.io_pos) as usize;
             if avail > 0 {
                 let take = n.min(avail);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     cur.io_buf.cast::<u8>().add(cur.io_pos as usize),
                     out,
                     take,
@@ -212,7 +212,7 @@ unsafe fn read_bytes(
 ) -> Result<(), SiftError> {
     unsafe {
         let src = take_bytes(p, end, n)?;
-        ptr::copy_nonoverlapping(src, dst, n);
+        sift_pg_base::guard::copy_opt(src, dst, n);
         Ok(())
     }
 }
@@ -263,7 +263,7 @@ unsafe fn decode_compact_ints(
             }
         } else {
             let raw = take_bytes(p, end, nv * 8)?;
-            ptr::copy_nonoverlapping(raw, iv.cast::<u8>(), nv * 8);
+            sift_pg_base::guard::copy_opt(raw, iv.cast::<u8>(), nv * 8);
         }
         Ok(iv)
     }
@@ -295,7 +295,7 @@ unsafe fn decode_compact_u32s(
             }
         } else {
             let raw = take_bytes(p, end, nv * 4)?;
-            ptr::copy_nonoverlapping(raw, dst.cast::<u8>(), nv * 4);
+            sift_pg_base::guard::copy_opt(raw, dst.cast::<u8>(), nv * 4);
         }
         Ok(())
     }
@@ -332,7 +332,7 @@ unsafe fn decode_col_view(
             } else if kind == SIFT_CELL_F8 as i32 {
                 let fv = cursor_arena_alloc(cur, nv * 8)?.cast::<f64>();
                 let raw = take_bytes(p, end, nv * 8)?;
-                ptr::copy_nonoverlapping(raw, fv.cast::<u8>(), nv * 8);
+                sift_pg_base::guard::copy_opt(raw, fv.cast::<u8>(), nv * 8);
                 (*cur.cols.add(c)).f = fv;
             } else {
                 let lens = cursor_arena_alloc(cur, nv * 4)?.cast::<u32>();
@@ -356,7 +356,7 @@ unsafe fn decode_col_view(
             let xraw = take_bytes(p, end, nv * 4)?;
             let xlens = cursor_arena_alloc(cur, nv * 4)?.cast::<u32>();
             let xp = cursor_arena_alloc(cur, nv * 8)?.cast::<*const c_char>();
-            ptr::copy_nonoverlapping(xraw, xlens.cast::<u8>(), nv * 4);
+            sift_pg_base::guard::copy_opt(xraw, xlens.cast::<u8>(), nv * 4);
             for (i, &xl) in sift_pg_base::guard::opt_slice(xlens, nv).iter().enumerate() {
                 *xp.add(i) = if xl > 0 {
                     take_bytes(p, end, xl as usize)?.cast()

@@ -515,7 +515,7 @@ pub fn sift_bytes_put(
             };
         }
         unsafe {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), br.buf.add(br.len as usize), n as usize);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), br.buf.add(br.len as usize), n as usize);
         }
     }
     br.len += n;

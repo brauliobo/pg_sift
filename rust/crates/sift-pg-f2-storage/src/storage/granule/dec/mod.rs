@@ -256,7 +256,7 @@ pub(crate) fn cc_blob_ints_impl(
                 Ok(all) => {
                     let st2 = sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, all));
                     if st2 == SiftStatus::Ok && m > 0 {
-                        ptr::copy_nonoverlapping(all, out, m as usize);
+                        sift_pg_base::guard::copy_opt(all, out, m.max(0) as usize);
                     }
                     scope_free(all);
                     if st2 != SiftStatus::Ok {
@@ -382,7 +382,11 @@ fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
             let start_w = (nrows / 64) as usize;
             for w in start_w..SIFT_EXC_MASK_WORDS {
                 let mut word = 0u64;
-                ptr::copy_nonoverlapping(mask.add(w).cast::<u8>(), (&raw mut word).cast::<u8>(), 8);
+                sift_pg_base::guard::copy_opt(
+                    mask.add(w).cast::<u8>(),
+                    (&raw mut word).cast::<u8>(),
+                    8,
+                );
                 let forbidden = if w == start_w {
                     !((1u64 << (nrows & 63)) - 1)
                 } else {
@@ -412,7 +416,9 @@ fn group_total(v: &CGranuleView, col: c_int) -> Result<c_int, SiftError> {
         match body_holds(&g, 8) {
             Ok(()) => {
                 let mut b = [0u8; 4];
-                unsafe { ptr::copy_nonoverlapping(g.body.cast::<u8>().add(4), b.as_mut_ptr(), 4) };
+                unsafe {
+                    sift_pg_base::guard::copy_opt(g.body.cast::<u8>().add(4), b.as_mut_ptr(), 4)
+                };
                 total = u32::from_ne_bytes(b).min(SIFT_GRANULE_ROWS as u32 + 1) as i32;
                 Ok(())
             }
@@ -462,7 +468,7 @@ pub(crate) fn chunk_open_impl(
                     ));
                 }
                 let mut hb = [0u8; 8];
-                ptr::copy_nonoverlapping(p.cast::<u8>(), hb.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(p.cast::<u8>(), hb.as_mut_ptr(), 8);
                 let alg = u32::from_ne_bytes([hb[0], hb[1], hb[2], hb[3]]);
                 let raw_len = u32::from_ne_bytes([hb[4], hb[5], hb[6], hb[7]]);
                 if raw_len > SIFT_CHUNK_RAW_MAX {
@@ -509,7 +515,7 @@ pub(crate) fn chunk_open_impl(
                         ));
                     }
                     let mut lb = [0u8; 2];
-                    ptr::copy_nonoverlapping(p.cast::<u8>(), lb.as_mut_ptr(), 2);
+                    sift_pg_base::guard::copy_opt(p.cast::<u8>(), lb.as_mut_ptr(), 2);
                     let listed = u16::from_ne_bytes(lb) as u32;
                     if listed > c.nrows as u32 || 2 + 2 * listed > len {
                         return Err(corrupt_err(format!(
@@ -524,7 +530,11 @@ pub(crate) fn chunk_open_impl(
                     });
                     for i in 0..listed as usize {
                         let mut rb = [0u8; 2];
-                        ptr::copy_nonoverlapping(p.cast::<u8>().add(2 + 2 * i), rb.as_mut_ptr(), 2);
+                        sift_pg_base::guard::copy_opt(
+                            p.cast::<u8>().add(2 + 2 * i),
+                            rb.as_mut_ptr(),
+                            2,
+                        );
                         let row = u16::from_ne_bytes(rb) as usize;
                         let byte = bm.add(row >> 3);
                         if nulls {

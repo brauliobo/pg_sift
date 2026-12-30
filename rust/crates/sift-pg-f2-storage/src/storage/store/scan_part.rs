@@ -654,7 +654,7 @@ pub(crate) fn granule_load(p: *mut CSiftStorePart, g: u32) -> Result<bool, SiftE
             return Ok(false);
         }
         if o.npreds > 0 {
-            ptr::copy_nonoverlapping(pr.decided, s.offer_decided, o.npreds as usize);
+            sift_pg_base::guard::copy_opt(pr.decided, s.offer_decided, o.npreds.max(0) as usize);
         }
         if mask.is_null() && !offered && store_granule_answered_impl(p, g)? {
             return Ok(false);

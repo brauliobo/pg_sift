@@ -144,7 +144,7 @@ fn covered_find<'a>(f: &'a PartsFilter, id: &CUniqPartId) -> Option<&'a Covered>
     if f.ncovered <= 0 || f.covered.is_null() {
         return None;
     }
-    let slice = unsafe { sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(f.covered, f.ncovered.max(0) as usize) };
     let idx = slice
         .binary_search_by_key(&id.part_gen, |c| c.id.part_gen)
         .ok()?;
@@ -271,7 +271,7 @@ fn cover(
                             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
                         }
                         {
-                            ptr::copy_nonoverlapping(words, b.cast::<u8>(), bytes);
+                            sift_pg_base::guard::copy_opt(words, b.cast::<u8>(), bytes);
                             sift_uniq_persist_store(&loc, &id, b, hdr.nblocks, hdr.nkeys);
                         }
                         *out = Covered {
@@ -350,7 +350,7 @@ fn cover(
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
             if ntags > 0 {
-                ptr::copy_nonoverlapping(tslice.as_ptr(), tbuf, ntags as usize);
+                sift_pg_base::guard::copy_opt(tslice.as_ptr(), tbuf, ntags as usize);
             }
             for &t in tslice {
                 union_put(f, t);

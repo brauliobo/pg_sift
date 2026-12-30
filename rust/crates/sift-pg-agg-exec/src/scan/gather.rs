@@ -74,7 +74,7 @@ unsafe fn gather<const W: usize>(s: &CSiftVec, indices: &[u32], dst: *mut u8, va
                 let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
                 let lane = dst.add(i);
                 if ok && !from.is_null() {
-                    ptr::copy_nonoverlapping(from.add(r as usize), lane, 1);
+                    sift_pg_base::guard::copy_opt(from.add(r as usize), lane, 1);
                 } else {
                     lane.write([0; W]);
                 }

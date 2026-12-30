@@ -261,7 +261,7 @@ unsafe fn leader_publish_codecs(
                 return Err(e);
             }
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             sc_blob.cast::<u8>(),
             sift_r3_bs_dsa_get_address(dsa, sc_dp).cast::<u8>(),
             sc_len,
@@ -389,12 +389,12 @@ unsafe fn init_shared(
         sh.fuse_dp = INVALID_DSA_POINTER;
         /* Copy derived.stamps (48B at derived+16) and derived.probe (ptr@64, bytes@72) */
         let drv = b.derived_ptr().cast::<u8>();
-        ptr::copy_nonoverlapping(drv.add(16), sh.derived_stamps.as_mut_ptr(), 48);
+        sift_pg_base::guard::copy_opt(drv.add(16), sh.derived_stamps.as_mut_ptr(), 48);
         let probe_bytes = drv.add(72).cast::<usize>().read_unaligned();
         if probe_bytes > 0 {
             let probe = *drv.add(64).cast::<*const u8>();
             sh.derived_probe_offset = lay.shared_size;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 probe,
                 sh_ptr.cast::<u8>().add(sh.derived_probe_offset),
                 probe_bytes,
@@ -423,13 +423,13 @@ unsafe fn init_shared(
             sh.gens.first = first_gen;
             sh.gens.end = first_gen + (*b.ranges() as u64);
             sh.gens.next.store(sh.gens.end, Ordering::Relaxed);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*b.splits()).cast::<u8>(),
                 sh_ptr.cast::<u8>().add(lay.range_offset),
-                (*b.ranges() as usize) * core::mem::size_of::<CBuildRange>(),
+                ((*b.ranges()).max(0) as usize) * core::mem::size_of::<CBuildRange>(),
             );
             let rout = range_out_of(sh_ptr);
-            sift_pg_base::guard::opt_slice_mut(rout, *b.ranges() as usize)
+            sift_pg_base::guard::opt_slice_mut(rout, (*b.ranges()).max(0) as usize)
                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             for i in 0..(*b.ranges() as usize) {
                 (*rout.add(i)).parts_ref = INVALID_DSA_POINTER;

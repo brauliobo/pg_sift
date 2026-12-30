@@ -1,7 +1,6 @@
 pub use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::guard::opt_slice;
 use core::ffi::c_void;
-use core::ptr;
 use sift_f2_agg::scope::exec::FoldCellsArgs;
 use sift_f2_agg::scope::exec::{
     LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC, ListCubeExecTable, TopRowC,
@@ -83,7 +82,7 @@ pub unsafe fn sift_rs_scope_intersect_keys(
             Some(vec![0usize; cap])
         };
         let n = intersect_sorted_keys(sn, sg, &mut keys_tmp, idx_tmp.as_deref_mut());
-        ptr::copy_nonoverlapping(keys_tmp.as_ptr(), out_keys, n);
+        sift_pg_base::guard::copy_opt(keys_tmp.as_ptr(), out_keys, n);
         if let Some(ref iv) = idx_tmp {
             for (k, &v) in iv.iter().enumerate().take(n) {
                 *out_got_idx.add(k) = v as u32;

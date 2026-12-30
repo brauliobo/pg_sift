@@ -337,14 +337,14 @@ unsafe fn validate_parallel(
         let build_raw = build
             .cast::<u8>()
             .add(core::mem::size_of::<CBuildSnapshot>());
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             build_raw,
             sh_ptr
                 .cast::<u8>()
                 .add(core::mem::size_of::<CValidationShared>()),
             (*build).bytes,
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             plan_ptr.cast::<u8>(),
             sh_ptr.cast::<u8>().add(offset),
             plan_size((*plan_ptr).end),

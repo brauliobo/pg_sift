@@ -62,7 +62,7 @@ pub unsafe fn sift_agg_winx_order_free(s: *const CSiftWinxSpec) -> bool {
         if sp.nfuncs <= 0 || sp.func.is_null() {
             return true;
         }
-        let funcs = crate::guard::opt_slice(sp.func, sp.nfuncs as usize);
+        let funcs = crate::guard::opt_slice(sp.func, sp.nfuncs.max(0) as usize);
         let kinds: Vec<u32> = funcs.iter().map(|f| f.kind).collect();
         winx_order_free(sp.range_frame, &kinds)
     }

@@ -80,7 +80,7 @@ pub(super) unsafe fn zone_test_time_windows(
             }
             if z.nkids > 0 && !z.kids.is_null() {
                 let mut sub = Vec::new();
-                for kid in sift_pg_base::guard::opt_slice(z.kids, z.nkids as usize) {
+                for kid in sift_pg_base::guard::opt_slice(z.kids, z.nkids.max(0) as usize) {
                     if !{ zone_test_time_windows(col, kid, &mut sub) } {
                         out.clear();
                         return false;
@@ -106,7 +106,7 @@ pub(super) unsafe fn zone_test_time_windows(
         }
         if z.nkids > 0 && !z.kids.is_null() {
             let mut sub = Vec::new();
-            for kid in sift_pg_base::guard::opt_slice(z.kids, z.nkids as usize) {
+            for kid in sift_pg_base::guard::opt_slice(z.kids, z.nkids.max(0) as usize) {
                 if zone_test_time_windows(col, kid, &mut sub) {
                     if constrained {
                         *out = intersect_windows(out, &sub);
@@ -141,7 +141,7 @@ pub(super) unsafe fn daymask_zone_tests_skip(
             return false;
         }
         let mut wins = Vec::new();
-        for z in sift_pg_base::guard::opt_slice(pr.zone_tests, pr.nzone_tests as usize) {
+        for z in sift_pg_base::guard::opt_slice(pr.zone_tests, pr.nzone_tests.max(0) as usize) {
             if zone_test_time_windows(dm_col, z, &mut wins) {
                 let any_hit = wins
                     .iter()
@@ -231,8 +231,10 @@ pub(super) unsafe fn subgran_prune_rows(
                     }
                 }
                 if pr.nzone_tests > 0 && !pr.zone_tests.is_null() {
-                    for z in sift_pg_base::guard::opt_slice(pr.zone_tests, pr.nzone_tests as usize)
-                    {
+                    for z in sift_pg_base::guard::opt_slice(
+                        pr.zone_tests,
+                        pr.nzone_tests.max(0) as usize,
+                    ) {
                         let mut wins = Vec::new();
                         if zone_test_time_windows(tcol, z, &mut wins) {
                             if wins.is_empty() {
@@ -428,11 +430,11 @@ pub(super) unsafe fn eval_two_range_cfilt(
                         return Ok(None);
                     }
                     let mut kb = [0u8; 8];
-                    ptr::copy_nonoverlapping(c.body.cast::<u8>(), kb.as_mut_ptr(), 8);
+                    sift_pg_base::guard::copy_opt(c.body.cast::<u8>(), kb.as_mut_ptr(), 8);
                     let key = i64::from_ne_bytes(kb);
                     let hit = (key >= lo1 && key <= hi1) || (key >= lo2 && key <= hi2);
                     if hit {
-                        ptr::copy_nonoverlapping(rows, zmask, nw);
+                        sift_pg_base::guard::copy_opt(rows, zmask, nw);
                     } else {
                         sift_pg_base::guard::opt_slice_mut(zmask, nw)
                             .fill(sift_pg_base::zero::FromZeros::new_zeroed());

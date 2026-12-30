@@ -335,7 +335,7 @@ pub(super) unsafe fn init_scope_leaf(
             &mut pbuf,
             eb,
         ));
-        ptr::copy_nonoverlapping(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
+        sift_pg_base::guard::copy_opt(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
         let n = arg_column as i32;
         let mut d = SiftColDef::default();

@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_manifest_batch_retire(
     }
     unsafe {
         if let Some(h) = batch.cast::<ManifestBatchHandle>().as_mut() {
-            for e in opt_slice(ext, n as usize) {
+            for e in opt_slice(ext, n.max(0) as usize) {
                 h.state.retired.push((e.start, e.nblocks));
             }
         }
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_manifest_batch_next(
         let Some(h) = batch.cast::<ManifestBatchHandle>().as_mut() else {
             return 0;
         };
-        (h, opt_slice_mut(out, capacity as usize))
+        (h, opt_slice_mut(out, capacity.max(0) as usize))
     };
     let rem = h.state.retired.len().saturating_sub(h.state.retire_pos);
     let take = rem.min(dst.len());

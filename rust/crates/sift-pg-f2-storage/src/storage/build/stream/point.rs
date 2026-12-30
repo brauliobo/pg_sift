@@ -344,7 +344,7 @@ fn stream_point_finish_impl(
             cols[k].leaves[0] = pc.col;
             sift_r3_saux_point_col_put(pc.hashes, pc.refs, pc.n, out, &mut cols[k])?;
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             cols.as_ptr().cast::<u8>(),
             out.data.cast::<u8>().add(hsz),
             nkeep * csz,

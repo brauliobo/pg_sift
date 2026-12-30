@@ -152,7 +152,7 @@ pub(crate) fn bms_copy(set: Ptr) -> Result<Ptr, SiftError> {
         + unsafe { sys::pg_bitmap_nwords(set.cast()) } as usize * size_of::<usize>();
     let cp = mcxt::pg_alloc_cur(sz, false)?;
     // SAFETY: `set` and `cp` are distinct valid buffers of `sz` bytes.
-    unsafe { ptr::copy_nonoverlapping(set.cast::<u8>(), cp, sz) };
+    unsafe { sift_pg_base::guard::copy_opt(set.cast::<u8>(), cp, sz) };
     Ok(cp.cast())
 }
 pg_nothrow!(pub(crate) bms_free(set: Ptr) -> Ptr => { if !set.is_null() { externs::bms_free(set.cast()); } set });
@@ -179,7 +179,7 @@ pub(crate) fn duplicate(value: Ptr) -> Result<Ptr, SiftError> {
     let bytes = unsafe { sift_pg_base::cstr::cstr_bytes_with_nul(value.cast()) };
     let cp = mcxt::pg_alloc_cur(bytes.len(), false)?;
     // SAFETY: `bytes` and `cp` are distinct valid buffers of `bytes.len()` bytes.
-    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), cp, bytes.len()) };
+    unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), cp, bytes.len()) };
     Ok(cp.cast())
 }
 #[inline]
@@ -194,7 +194,7 @@ pub(crate) fn duplicate_n(value: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
     // SAFETY: `src` has `len` readable bytes and `cp` has `len + 1` writable bytes.
     unsafe {
         if len > 0 {
-            ptr::copy_nonoverlapping(src, cp, len);
+            sift_pg_base::guard::copy_opt(src, cp, len);
         }
         *cp.add(len) = 0;
     }

@@ -47,7 +47,7 @@ pub unsafe extern "C" fn sift_shred_dec_parse(
         if s.is_null() || len <= 0 {
             return false;
         }
-        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len.max(0) as usize);
         let Some(parsed) = ShredDec::parse(bytes) else {
             return false;
         };
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_shred_dec_float(
             return false;
         }
         let dec = to_shred_dec(&*d);
-        let bytes = sift_pg_base::guard::opt_slice(text.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(text.cast::<u8>(), len.max(0) as usize);
         match dec.to_float(bytes, is4) {
             Some(v) => {
                 *out = v;

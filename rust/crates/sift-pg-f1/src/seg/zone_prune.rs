@@ -688,7 +688,7 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                 acc.set_sampled += 1.0;
                 if !blob.is_null() && blen >= SIFT_CSET_HDR as u32 {
                     let mut n = 0u32;
-                    ptr::copy_nonoverlapping(blob.add(4), (&raw mut n).cast::<u8>(), 4);
+                    sift_pg_base::guard::copy_opt(blob.add(4), (&raw mut n).cast::<u8>(), 4);
                     acc.set_units += 1.0;
                     acc.set_keys += f64::from(n);
                 }

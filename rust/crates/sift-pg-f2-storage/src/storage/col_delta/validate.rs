@@ -343,7 +343,7 @@ unsafe extern "C" fn copy_slab_page_cb(arg: *mut c_void, blk: u32, pg: *const c_
             s.err = Some(cd_corrupt(s.index, msg.as_ptr(), 0, false));
             return;
         }
-        ptr::copy_nonoverlapping(pg.cast::<u8>(), s.image.as_mut_ptr(), BLCKSZ);
+        sift_pg_base::guard::copy_opt(pg.cast::<u8>(), s.image.as_mut_ptr(), BLCKSZ);
         (*s.validation).slab_reads += 1;
     }
 }

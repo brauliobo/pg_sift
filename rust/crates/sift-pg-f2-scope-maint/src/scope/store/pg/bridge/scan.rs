@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_pg_scan_source(
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let src = crate::scope::store::ent_cb_rt::sift_f2s_source(p);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const src).cast::<u8>(),
                 out.cast::<u8>(),
                 core::mem::size_of::<CScopeGranSource>(),

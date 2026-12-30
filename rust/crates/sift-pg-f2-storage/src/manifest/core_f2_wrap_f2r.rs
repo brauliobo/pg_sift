@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
             rel, l0_head, 1, &mut buf, &mut page, err
         ));
         let mut pg = [0u8; SIFT_RS_BLCKSZ];
-        ptr::copy_nonoverlapping(page, pg.as_mut_ptr(), SIFT_RS_BLCKSZ);
+        sift_pg_base::guard::copy_opt(page, pg.as_mut_ptr(), SIFT_RS_BLCKSZ);
         UnlockReleaseBuffer(buf);
         let pd_lower = u16::from_ne_bytes([pg[12], pg[13]]) as usize;
         let pd_upper = u16::from_ne_bytes([pg[14], pg[15]]) as usize;

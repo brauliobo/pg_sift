@@ -1,6 +1,5 @@
 use crate::lru_cache::{LruByteCache, LruEntry, lock_unpoison};
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_bm25::varint::fnv1a_64;
 use std::sync::{LazyLock, Mutex};
@@ -62,7 +61,7 @@ pub unsafe fn sift_rs_wmemo_find(
         e.used = tick;
         *out = e.memo;
         if nsegs > 0 {
-            ptr::copy_nonoverlapping(e.all_mb.as_ptr(), all_mb, nsegs);
+            sift_pg_base::guard::copy_opt(e.all_mb.as_ptr(), all_mb, nsegs);
         }
         true
     }

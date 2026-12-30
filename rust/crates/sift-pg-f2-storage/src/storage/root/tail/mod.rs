@@ -411,14 +411,14 @@ pub unsafe extern "C" fn sift_tail_collect(
         pg_rs_call_out(rel, FromZeros::new_zeroed(), |out, eb| {
             run_ffi(eb, || {
                 let mut k = [0u8; SIFT_BOUND_BYTES];
-                ptr::copy_nonoverlapping(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
+                sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
                 let hw = sift_f2s3_tail_meta_hw(meta.cast());
                 let mut snap = CTailRelSnap::default();
                 let mut ceb = SiftErrBuf::default();
                 let st = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false, &mut snap, &mut ceb);
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let t = tail_collect(rel, hw, snap.nscopes, slab_lo, &mut k, resume)?;
-                ptr::copy_nonoverlapping(k.as_ptr(), key, SIFT_BOUND_BYTES);
+                sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
                 *out = t;
                 Ok(())
             })

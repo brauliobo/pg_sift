@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_rs_colb_flush_page(
         if nrows <= 0 {
             return Ok(());
         }
-        let slice = crate::guard::opt_slice_mut(rows, nrows as usize);
+        let slice = crate::guard::opt_slice_mut(rows, nrows.max(0) as usize);
         sift_host::sort::sort_by_key(&mut slice[..], |r| {
             let blk = (u32::from(r.tid.bi_hi) << 16) | u32::from(r.tid.bi_lo);
             (blk, r.tid.ip_posid)
@@ -291,7 +291,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 if nb > 0 {
                     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
                     let mut br = 0u64;
-                    for &bj in opt_slice(bs, nb as usize) {
+                    for &bj in opt_slice(bs, nb.max(0) as usize) {
                         br += u64::from((*bj).nrows);
                         if !sift_cbatch_kinds_exact(bj) {
                             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
@@ -328,7 +328,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                             )
                         })?;
                     } else {
-                        for &bj in opt_slice(bs, nb as usize) {
+                        for &bj in opt_slice(bs, nb.max(0) as usize) {
                             sift_rs_colw_add(w, bj)?;
                         }
                     }
@@ -345,7 +345,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                         sift_cpg_store_imm_extents(index, dst, &mut k, output, err)
                     })?;
                     if k > 0 {
-                        rel.extend_from_slice(crate::guard::opt_slice(exts, k as usize));
+                        rel.extend_from_slice(crate::guard::opt_slice(exts, k.max(0) as usize));
                     }
                     *nin_io = idx + 1;
                 }

@@ -117,24 +117,24 @@ unsafe fn build_distinct(
         rec_buf_reserve(b, len)?;
         sift_pg_base::guard::opt_slice_mut(b.p, len).fill(0);
         let mut at = b.p;
-        ptr::copy_nonoverlapping((len as u32).to_ne_bytes().as_ptr(), at, 4);
-        ptr::copy_nonoverlapping(kind.to_ne_bytes().as_ptr(), at.add(4), 4);
+        sift_pg_base::guard::copy_opt((len as u32).to_ne_bytes().as_ptr(), at, 4);
+        sift_pg_base::guard::copy_opt(kind.to_ne_bytes().as_ptr(), at.add(4), 4);
         at = at.add(REC_HDR_SIZE);
-        ptr::copy_nonoverlapping(sr.hash64.to_ne_bytes().as_ptr(), at, 8);
+        sift_pg_base::guard::copy_opt(sr.hash64.to_ne_bytes().as_ptr(), at, 8);
         at = at.add(8);
-        ptr::copy_nonoverlapping(sr.key.as_ptr().cast::<u8>(), at, 16);
+        sift_pg_base::guard::copy_opt(sr.key.as_ptr().cast::<u8>(), at, 16);
         if ht.key_is_wide {
             let klen64 = u64::from(klen);
-            ptr::copy_nonoverlapping(klen64.to_ne_bytes().as_ptr(), at, 8);
+            sift_pg_base::guard::copy_opt(klen64.to_ne_bytes().as_ptr(), at, 8);
         }
         at = at.add(16);
-        ptr::copy_nonoverlapping(v.to_ne_bytes().as_ptr(), at, 8);
+        sift_pg_base::guard::copy_opt(v.to_ne_bytes().as_ptr(), at, 8);
         at = at.add(8);
         if klen > 0 && !kb.is_null() {
-            ptr::copy_nonoverlapping(kb, at, klen as usize);
+            sift_pg_base::guard::copy_opt(kb, at, klen as usize);
         }
         if vlen > 0 && !vbytes.is_null() {
-            ptr::copy_nonoverlapping(vbytes, at.add(klen as usize), vlen as usize);
+            sift_pg_base::guard::copy_opt(vbytes, at.add(klen as usize), vlen as usize);
         }
         Ok(len as u32)
     }
@@ -271,7 +271,7 @@ unsafe fn aligned_ext(m: &mut CSiftRecMerge, ext: *const u8) -> Result<*const u8
         if m.ext_copy.is_null() {
             m.ext_copy = allocate(ht.cxt, stride, 16, false)?.cast();
         }
-        ptr::copy_nonoverlapping(ext, m.ext_copy, stride);
+        sift_pg_base::guard::copy_opt(ext, m.ext_copy, stride);
         Ok(m.ext_copy)
     }
 }

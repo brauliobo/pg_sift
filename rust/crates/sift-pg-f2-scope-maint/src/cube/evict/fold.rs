@@ -597,8 +597,10 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
         let l1_meas = sbld_l1_meas_only(&sp);
         let ht = sp.time_leaf >= 0;
         let rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
-        let buf =
-            sift_pg_base::guard::opt_slice(kr.l1_rows.data.cast::<u8>(), kr.l1_rows.len as usize);
+        let buf = sift_pg_base::guard::opt_slice(
+            kr.l1_rows.data.cast::<u8>(),
+            kr.l1_rows.len.max(0) as usize,
+        );
         let mut c = WireSlice::new(buf);
         let mut ts = 0i64;
         let mut dim_v = [0i64; SIFT_SCOPE_DIMS_CAP];

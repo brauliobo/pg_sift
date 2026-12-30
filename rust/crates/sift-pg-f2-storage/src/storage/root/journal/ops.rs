@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_ops_changed(
                         let n = found.len();
                         if n > 0 {
                             let kp = pg_alloc_cur(n * size_of::<i64>(), false)?.cast::<i64>();
-                            ptr::copy_nonoverlapping(found.as_ptr(), kp, n);
+                            sift_pg_base::guard::copy_opt(found.as_ptr(), kp, n);
                             let kept = pg_alloc_cur(n, true)?.cast::<bool>();
                             let added = pg_alloc_cur(n, true)?.cast::<bool>();
                             *out = CConnKeys {

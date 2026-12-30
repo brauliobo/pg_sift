@@ -194,7 +194,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                         }
                         !ir_flag0
                     } else {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (&raw const (*dc).month_const_iv).cast(),
                             iv.as_mut_ptr(),
                             16,

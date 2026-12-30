@@ -441,7 +441,7 @@ unsafe fn scan_granules(
                     win_dec[wi * np..].as_ptr()
                 };
                 let decided_buf = pg_alloc_in(gcx.cast(), np, false)?;
-                ptr::copy_nonoverlapping(dec_src.cast::<u8>(), decided_buf, np);
+                sift_pg_base::guard::copy_opt(dec_src.cast::<u8>(), decided_buf, np);
                 let exc_ptr: *const bool = if info.preloaded.is_null() {
                     win_exc[wi * np..].as_ptr()
                 } else {

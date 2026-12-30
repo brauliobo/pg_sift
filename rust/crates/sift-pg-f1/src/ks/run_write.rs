@@ -356,8 +356,8 @@ pub unsafe fn sift_rs_ks_merge_current_check(
             return false;
         }
         let (seg_slice, old_slice) = (
-            crate::guard::opt_slice(segs, nsegs as usize),
-            crate::guard::opt_slice(old, nold as usize),
+            crate::guard::opt_slice(segs, nsegs.max(0) as usize),
+            crate::guard::opt_slice(old, nold.max(0) as usize),
         );
         let mut found = 0usize;
         for s in seg_slice {
@@ -437,7 +437,7 @@ pub unsafe fn sift_rs_ks_collect_old_extents(
         let _f = || {
             let mut nrel = 0i32;
             if nold > 0 && !old.is_null() {
-                let slice = crate::guard::opt_slice(old, nold as usize);
+                let slice = crate::guard::opt_slice(old, nold.max(0) as usize);
                 let mut tmp = [CSiftExtent::default(); SIFT_MAX_EXTENTS];
                 for e in slice {
                     let k = host_out(0i32, |output, err| {

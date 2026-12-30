@@ -174,15 +174,19 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         }
         let mut at = 0usize;
         if body_off > 0 {
-            ptr::copy_nonoverlapping(raw, dst.add(at), body_off as usize);
+            sift_pg_base::guard::copy_opt(raw, dst.add(at), body_off as usize);
             at += body_off as usize;
         }
-        ptr::copy_nonoverlapping(head.as_ptr().cast::<u8>(), dst.add(at), 8);
+        sift_pg_base::guard::copy_opt(head.as_ptr().cast::<u8>(), dst.add(at), 8);
         at += 8;
-        ptr::copy_nonoverlapping(blob.data.cast::<u8>(), dst.add(at), blob.len as usize);
+        sift_pg_base::guard::copy_opt(
+            blob.data.cast::<u8>(),
+            dst.add(at),
+            blob.len.max(0) as usize,
+        );
         at += blob.len as usize;
         if tail_len > 0 {
-            ptr::copy_nonoverlapping(raw.add(tail as usize), dst.add(at), tail_len);
+            sift_pg_base::guard::copy_opt(raw.add(tail as usize), dst.add(at), tail_len);
         }
         out.bytes = dst.cast();
         out.len = total as u32;

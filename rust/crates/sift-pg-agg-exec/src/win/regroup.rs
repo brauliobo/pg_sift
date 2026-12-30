@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_win_rg_fits(
     let ts = if ncols == 0 {
         &[]
     } else {
-        unsafe { opt_slice(types, ncols as usize) }
+        unsafe { opt_slice(types, ncols.max(0) as usize) }
     };
     regroup_fits(ts, n_part.max(0) as usize, rows, groups, keep, max_bytes)
 }
@@ -51,12 +51,12 @@ pub unsafe fn sift_rs_win_rg_new(
         let ts = if ncols <= 0 || types.is_null() {
             Vec::new()
         } else {
-            opt_slice(types, ncols as usize).to_vec()
+            opt_slice(types, ncols.max(0) as usize).to_vec()
         };
         let ords = if n_ord <= 0 || ord.is_null() {
             Vec::new()
         } else {
-            opt_slice(ord, n_ord as usize)
+            opt_slice(ord, n_ord.max(0) as usize)
                 .iter()
                 .map(|o| RegroupOrdKey {
                     slot: o.slot as usize,

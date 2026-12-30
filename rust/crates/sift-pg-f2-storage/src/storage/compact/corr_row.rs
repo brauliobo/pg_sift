@@ -180,7 +180,7 @@ fn push_corr_record(
         let dst = buf.payload.add(off as usize);
         ptr::write_unaligned(dst.cast::<CCorrRowHdr>(), hdr);
         if !vals.is_empty() {
-            ptr::copy_nonoverlapping(vals.as_ptr().cast::<u8>(), dst.add(8), vals.len() * 16);
+            sift_pg_base::guard::copy_opt(vals.as_ptr().cast::<u8>(), dst.add(8), vals.len() * 16);
         }
         if !strs.is_empty() {
             sift_pg_base::guard::write_slice(dst.add(8 + vals.len() * 16), strs.as_ref());
@@ -786,7 +786,7 @@ pub unsafe fn sift_corr_row_attach_draft(d: *mut u8, buf: *const CCorrRowBuf) {
         ptr::write_unaligned(d.add(120).cast::<*mut CTransformCorrection>(), new_corrs);
         ptr::write_unaligned(d.add(128).cast::<*mut u8>(), new_pay);
         if br.payload_len > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 br.payload,
                 new_pay.add(old_pb as usize),
                 br.payload_len as usize,

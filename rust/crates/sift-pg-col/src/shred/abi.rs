@@ -622,7 +622,7 @@ pub unsafe fn pay_keep(
                 }
             };
             {
-                ptr::copy_nonoverlapping(bytes, copy, len as usize);
+                sift_pg_base::guard::copy_opt(bytes, copy, len as usize);
                 sift_host_free(bytes.cast_mut());
                 let idx = sh.doc.npay as usize;
                 ptr::write(
@@ -656,7 +656,7 @@ pub unsafe fn pay_keep(
             }
             {
                 if len > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         bytes,
                         sh.doc.paytext.add(sh.doc.npaytext as usize),
                         len as usize,

@@ -164,7 +164,7 @@ fn head_stamps(
         hd.nconn = nconn as i32;
         hd.nscope = nscope as i32;
         if nconn > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 schema.as_ptr().add(end),
                 hd.conn.as_mut_ptr().cast::<u8>(),
                 nconn * stamp_sz,
@@ -173,7 +173,7 @@ fn head_stamps(
         }
         for (s, &cnt) in counts.iter().enumerate().take(nscope) {
             let c = cnt as usize;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 schema.as_ptr().add(end),
                 hd.scope[s].as_mut_ptr().cast::<u8>(),
                 c * stamp_sz,
@@ -226,7 +226,7 @@ unsafe fn head_read(
         let hdrlen = seg_hdrlen(h);
         let hd: *mut SegHeadC = host_alloc(cx, size_of::<SegHeadC>(), 8, true).cast();
         let hcopy: *mut SiftSegHeaderDataC = host_alloc(cx, hdrlen, 8, false).cast();
-        ptr::copy_nonoverlapping(sr.hdr.cast::<u8>(), hcopy.cast::<u8>(), hdrlen);
+        sift_pg_base::guard::copy_opt(sr.hdr.cast::<u8>(), hcopy.cast::<u8>(), hdrlen);
         let hdr_ref = &mut *hd;
         hdr_ref.hdrlen = hdrlen;
         hdr_ref.hdr = hcopy;

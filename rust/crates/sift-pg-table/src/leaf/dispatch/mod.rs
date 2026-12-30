@@ -358,7 +358,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     .write_unaligned(sift_r3_host_read_next_fxid() as u32);
                 *p.add(pg_layout().snap_xip).cast::<*mut u32>() = xip;
                 if xcnt > 0 {
-                    ptr::copy_nonoverlapping(io.cp0.cast::<u32>(), xip, xcnt);
+                    sift_pg_base::guard::copy_opt(io.cp0.cast::<u32>(), xip, xcnt);
                 }
                 p.add(pg_layout().snap_xcnt)
                     .cast::<u32>()

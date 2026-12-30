@@ -162,7 +162,7 @@ unsafe fn append_block(l: *mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<()
         if len <= SIFT_RADIX_PAYLOAD && reserve_chunk(l, part, len, &raw mut idx, &raw mut at) {
             let ch = chunk_at(c, idx);
             let dst = ch.add(1).cast::<u8>().add(at as usize);
-            ptr::copy_nonoverlapping(blk.as_ptr(), dst, len as usize);
+            sift_pg_base::guard::copy_opt(blk.as_ptr(), dst, len as usize);
             (*ch).committed.fetch_add(len, Ordering::AcqRel);
             return Ok(());
         }

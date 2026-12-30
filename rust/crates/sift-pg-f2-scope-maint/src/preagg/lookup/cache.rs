@@ -106,7 +106,7 @@ unsafe fn str_make(
         core::ptr::write_unaligned(s.cast::<u32>(), len);
         core::ptr::write_unaligned(s.add(4).cast::<u32>(), hash);
         if len > 0 {
-            ptr::copy_nonoverlapping(p.cast::<u8>(), s.add(8), len as usize);
+            sift_pg_base::guard::copy_opt(p.cast::<u8>(), s.add(8), len as usize);
         }
         *s.add(8 + len as usize) = 0;
         s.cast()
@@ -396,7 +396,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
             .add(maxalign(core::mem::size_of::<CDerivedLookupEntry>()));
         for i in 0..n_out.min(2) {
             if out_size[i] != 0 {
-                ptr::copy_nonoverlapping(val.out[i].cast::<u8>(), data, out_size[i]);
+                sift_pg_base::guard::copy_opt(val.out[i].cast::<u8>(), data, out_size[i]);
                 (*e).out[i] = data.cast();
                 data = data.add(maxalign(out_size[i]));
             }
@@ -406,7 +406,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
             .chain(target.keys.iter_mut().zip(&mut target.lengths));
         for ((source, length), (dest, dest_len)) in k.components().zip(slots) {
             let len = length as usize;
-            ptr::copy_nonoverlapping(source.cast::<u8>(), data, len);
+            sift_pg_base::guard::copy_opt(source.cast::<u8>(), data, len);
             *data.add(len) = 0;
             *dest = data.cast();
             *dest_len = length;

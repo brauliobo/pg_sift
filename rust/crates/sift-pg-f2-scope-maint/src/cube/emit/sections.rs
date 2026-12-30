@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_block(
             let at = (cells - base_off) as usize;
             let size = (nmonths as usize) * size_of::<SiftScopeMonthCellC>();
             let mut rebased = vec![0u8; size];
-            ptr::copy_nonoverlapping(bytes.add(at).cast::<u8>(), rebased.as_mut_ptr(), size);
+            sift_pg_base::guard::copy_opt(bytes.add(at).cast::<u8>(), rebased.as_mut_ptr(), size);
             let st = rebase_cells(&mut rebased, nmonths, delta);
             if st.is_ok() {
                 let s1 = sift_f2a_scope_write(out, bytes.cast(), at as u64);
@@ -229,7 +229,7 @@ unsafe fn l0_read_batch(
         let take = (L0_EMIT_BATCH as u32).min(em.l0_nentries - pos);
         *take_out = take;
         if !em.l0_entries.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 em.l0_entries.add(pos as usize),
                 buf.as_mut_ptr(),
                 take as usize,

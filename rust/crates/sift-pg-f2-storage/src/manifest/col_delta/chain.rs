@@ -24,7 +24,7 @@ pub unsafe fn sift_rs_col_delta_batch_add(
     unsafe {
         let batch = &mut *b;
         let mut h = SiftColDeltaEntryHdr::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             rec,
             (&raw mut h).cast::<u8>(),
             size_of::<SiftColDeltaEntryHdr>(),
@@ -37,7 +37,7 @@ pub unsafe fn sift_rs_col_delta_batch_add(
                 try_realloc(batch.bytes.cast(), batch.cap as usize, false)?
             };
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             rec,
             batch.bytes.add(batch.nbytes as usize),
             h.rec_bytes as usize,
@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_col_delta_batch_split(
             return Ok(());
         }
         let copy = try_alloc(sift_r3_current_mcxt(), prefix.nbytes as usize, false, false)?;
-        ptr::copy_nonoverlapping(prefix.bytes, copy, prefix.nbytes as usize);
+        sift_pg_base::guard::copy_opt(prefix.bytes, copy, prefix.nbytes as usize);
         prefix.bytes = copy;
         prefix.cap = prefix.nbytes;
         *head_ref = prefix;

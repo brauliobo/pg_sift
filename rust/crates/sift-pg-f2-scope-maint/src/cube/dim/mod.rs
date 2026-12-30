@@ -282,7 +282,7 @@ pub unsafe fn sift_sdim_merge(
             }
             let dst = out.add((n as usize) * gs);
             let pick = if c != Ordering::Greater { x } else { y };
-            ptr::copy_nonoverlapping(pick.cast::<u8>(), dst.cast::<u8>(), gs);
+            sift_pg_base::guard::copy_opt(pick.cast::<u8>(), dst.cast::<u8>(), gs);
             if c == Ordering::Equal {
                 fn_cb(a, dst, y, nk);
             }

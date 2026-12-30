@@ -64,7 +64,7 @@ const fn l2x_partial(ring: u32) -> u16 {
 fn root_extra(r: &SiftScopeL2RootC) -> SiftScopeL2ExtraTopKC {
     let mut x = SiftScopeL2ExtraTopKC::default();
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&r.reserved1[0]).cast::<u8>(),
             ptr::from_mut(&mut x).cast::<u8>(),
             size_of::<SiftScopeL2ExtraTopKC>(),
@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_topk_read(
         for i in 0..n {
             let mut entry = if wide {
                 let mut e = SiftScopeTopKEntryWideC::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     slot.add((i as usize) * size_of::<SiftScopeTopKEntryWideC>())
                         .cast::<u8>(),
                     ptr::from_mut(&mut e).cast::<u8>(),
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_topk_read(
                 }
             } else {
                 let mut e = SiftScopeTopKEntryC::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     slot.add((i as usize) * size_of::<SiftScopeTopKEntryC>())
                         .cast::<u8>(),
                     ptr::from_mut(&mut e).cast::<u8>(),
@@ -123,7 +123,7 @@ pub(crate) fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
     }
     let mut d = SiftScopeTopKDescC::default();
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&hr.reserved[0]).cast::<u8>(),
             ptr::from_mut(&mut d).cast::<u8>(),
             size_of::<SiftScopeTopKDescC>(),
@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_f2a_rings_write(
         }
     }
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&x).cast::<u8>(),
             ptr::from_mut(&mut rr.reserved1[0]).cast::<u8>(),
             size_of::<SiftScopeL2ExtraTopKC>(),
@@ -453,7 +453,7 @@ pub unsafe fn sift_scope_ring_nulls_last(
     }
     let mut d = SiftScopeTopKDescC::default();
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref(&info.reserved0).cast::<u8>(),
             ptr::from_mut(&mut d).cast::<u8>(),
             size_of::<SiftScopeTopKDescC>(),

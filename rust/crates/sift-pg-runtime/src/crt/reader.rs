@@ -300,7 +300,7 @@ pub unsafe fn sift_rs_r3_sr_get(
             let p0 = sr_bytes(sr, lpage, in_off, first_n, &mut *err)?;
             lpage += 1;
             let mut dst = scratch.cast::<u8>();
-            core::ptr::copy_nonoverlapping(p0, dst, first_n);
+            sift_pg_base::guard::copy_opt(p0, dst, first_n);
             dst = dst.add(first_n);
             sr_unlock(sr);
             len -= first_n;
@@ -324,7 +324,7 @@ pub unsafe fn sift_rs_r3_sr_get(
                 let n = len.min(SIFT_PAGE_PAYLOAD);
                 let p = sr_bytes(sr, lpage, 0, n, &mut *err)?;
                 lpage += 1;
-                core::ptr::copy_nonoverlapping(p, dst, n);
+                sift_pg_base::guard::copy_opt(p, dst, n);
                 dst = dst.add(n);
                 sr_unlock(sr);
                 sift_r3_host_check_interrupts(err).into_result()?;

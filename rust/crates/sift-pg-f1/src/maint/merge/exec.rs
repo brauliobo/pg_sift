@@ -227,7 +227,7 @@ pub(crate) fn merge_segments_rs(
             };
             let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, np, 1);
             let in_sl = if n > 0 {
-                crate::guard::opt_slice(in_segs, n as usize)
+                crate::guard::opt_slice(in_segs, n.max(0) as usize)
             } else {
                 &[]
             };
@@ -282,7 +282,8 @@ pub(crate) fn merge_segments_rs(
                 keyed: false,
                 lo_known: true,
                 first_ok: false,
-                roots: info.is_index && sift_rs_maint_segs_roots(opt_slice(in_segs, n as usize), n),
+                roots: info.is_index
+                    && sift_rs_maint_segs_roots(opt_slice(in_segs, n.max(0) as usize), n),
                 budget: merge_writer_budget(np),
                 held: 0,
                 fill: ptr::null_mut(),
@@ -333,9 +334,9 @@ pub(crate) fn merge_segments_rs(
                 }
             }
             let ovr = sift_rs_maint_overlay_rows(
-                opt_slice(d_segs, d_n as usize),
+                opt_slice(d_segs, d_n.max(0) as usize),
                 d_n,
-                opt_slice(in_segs, n as usize),
+                opt_slice(in_segs, n.max(0) as usize),
                 n,
             );
             sift_cpg_dir_free(dir_snap.cast());
@@ -580,7 +581,7 @@ pub(crate) fn merge_segments_rs(
                         )
                     })?;
                     if !o.neu.is_empty() {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             o.neu.as_ptr(),
                             dst.cast::<SiftSegEntry>(),
                             o.neu.len(),
@@ -598,7 +599,7 @@ pub(crate) fn merge_segments_rs(
                     ?;
                         return Ok(0);
                     }
-                    ptr::copy_nonoverlapping(o.neu.as_ptr(), sl.out, o.neu.len());
+                    sift_pg_base::guard::copy_opt(o.neu.as_ptr(), sl.out, o.neu.len());
                 }
                 if !sl.nout.is_null() {
                     *sl.nout = nneu;

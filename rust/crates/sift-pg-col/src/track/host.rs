@@ -124,7 +124,7 @@ pub unsafe fn th_depend_index(trigger: u32, legacy: bool) -> Result<u32, SiftErr
         ))?;
         let mut found = 0u32;
         let res = (|| -> Result<(), SiftError> {
-            for &oid in opt_slice(arr, n as usize) {
+            for &oid in opt_slice(arr, n.max(0) as usize) {
                 let mut qk = crate::ks::KsRelation::default();
                 host_result!(crate::ks::sift_ks_relation(oid, &mut qk))?;
                 if qk.found && qk.kind == b'i' {

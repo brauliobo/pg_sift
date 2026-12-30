@@ -226,7 +226,7 @@ unsafe fn join_append(
             };
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(payload, r.joined.add(r.joinedlen), len);
+            sift_pg_base::guard::copy_opt(payload, r.joined.add(r.joinedlen), len);
         }
         r.joinedlen += len;
         Ok(())

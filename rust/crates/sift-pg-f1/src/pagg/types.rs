@@ -489,7 +489,7 @@ pub unsafe fn sift_cdsets_build(
             buf.extend_from_slice(&m.to_le_bytes());
         }
         let mut built_leaves = 0u32;
-        let leaves = crate::guard::opt_slice(leaf, nleaf as usize);
+        let leaves = crate::guard::opt_slice(leaf, nleaf.max(0) as usize);
         for &lf in leaves {
             let c = &*cols.add(lf as usize);
             if !c.ready || c.key.is_null() || has_ovf(c) {

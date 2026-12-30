@@ -72,13 +72,13 @@ unsafe extern "C" fn retired_ovf_put_cb(val: *mut c_void, created: bool, arg: *m
         if created {
             v.n = ctx.n;
             if ctx.n > 0 {
-                ptr::copy_nonoverlapping(ctx.pages, v.pages.as_mut_ptr(), ctx.n as usize);
+                sift_pg_base::guard::copy_opt(ctx.pages, v.pages.as_mut_ptr(), ctx.n as usize);
             }
             (*ctx.overflow_count).fetch_add(1, Ordering::Relaxed);
         } else {
             let keep = ctx.n.min((SIFT_LEASE_PAGES as i32) - v.n);
             if keep > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     ctx.pages,
                     v.pages.as_mut_ptr().add(v.n as usize),
                     keep as usize,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
         if !same.is_null() {
             let keep = n.min((SIFT_LEASE_PAGES as i32) - (*same).n);
             if keep > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     pages,
                     (*same).pages.as_mut_ptr().add((*same).n as usize),
                     keep as usize,
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
             *sh_seq = (*sh_seq).wrapping_add(1);
             (*empty).stamp = *sh_seq;
             if n > 0 {
-                ptr::copy_nonoverlapping(pages, (*empty).pages.as_mut_ptr(), n as usize);
+                sift_pg_base::guard::copy_opt(pages, (*empty).pages.as_mut_ptr(), n as usize);
             }
             (*v.count).fetch_add(1, Ordering::Relaxed);
         } else if !zero.is_null() {
@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
             *sh_seq = (*sh_seq).wrapping_add(1);
             (*zero).stamp = *sh_seq;
             if n > 0 {
-                ptr::copy_nonoverlapping(pages, (*zero).pages.as_mut_ptr(), n as usize);
+                sift_pg_base::guard::copy_opt(pages, (*zero).pages.as_mut_ptr(), n as usize);
             }
         } else {
             need_overflow = true;
@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_retired_pool_take(
         (*v.overflow_count).fetch_sub(1, Ordering::Relaxed);
         let ov = ovf;
         if ov.n > 0 {
-            ptr::copy_nonoverlapping(ov.pages.as_ptr(), pages, ov.n as usize);
+            sift_pg_base::guard::copy_opt(ov.pages.as_ptr(), pages, ov.n as usize);
         }
         ov.n
     }
@@ -269,7 +269,7 @@ unsafe fn take_inline_retired(
                 if let Some(dst) = pages_out
                     && n > 0
                 {
-                    ptr::copy_nonoverlapping((*s).pages.as_ptr(), dst, n as usize);
+                    sift_pg_base::guard::copy_opt((*s).pages.as_ptr(), dst, n as usize);
                 }
                 (*s).n = -1;
                 (*v.count).fetch_sub(1, Ordering::Relaxed);

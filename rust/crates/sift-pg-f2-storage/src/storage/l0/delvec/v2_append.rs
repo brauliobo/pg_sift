@@ -115,7 +115,7 @@ fn dv_read_coverage_impl(
             cov = ptr::read_unaligned(page_buf.as_ptr().add(hsz).cast::<CDvCoverage>());
             bits = if expect_nwords > 0 {
                 let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     page_buf.as_ptr().add(hsz + csz),
                     p.cast::<u8>(),
                     (expect_nwords as usize) * 8,
@@ -130,7 +130,7 @@ fn dv_read_coverage_impl(
             cov = ptr::read_unaligned(raw.as_ptr().add(hsz).cast::<CDvCoverage>());
             bits = if expect_nwords > 0 {
                 let p = scope_alloc((expect_nwords as usize) * 8, false)?.cast::<u64>();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     raw.as_ptr().add(hsz + csz),
                     p.cast::<u8>(),
                     (expect_nwords as usize) * 8,
@@ -337,7 +337,11 @@ fn dv_prepare_delta_impl(
         let csz = core::mem::size_of::<CDvCoverage>();
         let (mut cov, mut cov_bytes) = (CDvCoverage::default(), 0usize);
         if is_v2 {
-            ptr::copy_nonoverlapping(base.cast::<u8>().add(hsz), (&raw mut cov).cast::<u8>(), csz);
+            sift_pg_base::guard::copy_opt(
+                base.cast::<u8>().add(hsz),
+                (&raw mut cov).cast::<u8>(),
+                csz,
+            );
             cov_bytes = (cov.nwords as usize) * 8;
             if (hsz + csz + cov_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
                 return Ok(ptr::null_mut());
@@ -354,7 +358,7 @@ fn dv_prepare_delta_impl(
         let mut tail = vec![0u8; pad];
         let mut sorted = vec![CDvMark::default(); n.max(0) as usize];
         if n > 0 {
-            ptr::copy_nonoverlapping(marks, sorted.as_mut_ptr(), n as usize);
+            sift_pg_base::guard::copy_opt(marks, sorted.as_mut_ptr(), n.max(0) as usize);
         }
         if !encode_chunks(
             &mut tail,
@@ -366,7 +370,7 @@ fn dv_prepare_delta_impl(
         }
         let mut dirty = vec![0u8; cov_bytes];
         if is_v2 && cov_bytes > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 base.cast::<u8>().add(hsz + csz),
                 dirty.as_mut_ptr(),
                 cov_bytes,
@@ -386,7 +390,7 @@ fn dv_prepare_delta_impl(
             let mut bytes = vec![0u8; base_pad];
             h.flags |= SIFT_DV_FLAG_DELTA_TAIL;
             h.pad = base_pad as u32;
-            ptr::copy_nonoverlapping(base.cast::<u8>(), bytes.as_mut_ptr(), oldlen as usize);
+            sift_pg_base::guard::copy_opt(base.cast::<u8>(), bytes.as_mut_ptr(), oldlen as usize);
             h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
         }
         let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
@@ -405,10 +409,14 @@ fn dv_prepare_delta_impl(
             cov_bytes: cov_bytes as u32,
         };
         {
-            ptr::copy_nonoverlapping((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);
+            sift_pg_base::guard::copy_opt(
+                (&raw const app_hdr).cast::<u8>(),
+                app.cast::<u8>(),
+                hdr_off,
+            );
             let data = app.cast::<u8>().add(hdr_off);
             if cov_bytes > 0 {
-                ptr::copy_nonoverlapping(dirty.as_ptr(), data, cov_bytes);
+                sift_pg_base::guard::copy_opt(dirty.as_ptr(), data, cov_bytes);
             }
             if !tail.is_empty() {
                 sift_pg_base::guard::write_slice(data.add(cov_bytes), tail.as_ref());

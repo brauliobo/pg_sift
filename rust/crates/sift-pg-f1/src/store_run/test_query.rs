@@ -90,7 +90,7 @@ fn parse_value_rs(
                 let n = tok.len();
                 let dst = (host_alloc(mcxt, n + 1, 1, false)).cast::<u8>();
                 if n > 0 {
-                    ptr::copy_nonoverlapping(tok.as_ptr(), dst, n);
+                    sift_pg_base::guard::copy_opt(tok.as_ptr(), dst, n);
                 }
                 *dst.add(n) = 0;
                 v.v = dst as usize;

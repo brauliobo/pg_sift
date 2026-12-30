@@ -274,7 +274,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
                 &eb,
             ));
         }
-        ptr::copy_nonoverlapping(sql.as_ptr().cast(), dst, sql.len());
+        sift_pg_base::guard::copy_opt(sql.as_ptr().cast(), dst, sql.len());
         Ok(dst)
     }
 }

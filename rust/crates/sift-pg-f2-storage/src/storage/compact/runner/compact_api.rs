@@ -202,7 +202,7 @@ pub unsafe fn sift_compact_write_slice(
                 result = SIFT_COMPACT_PAR_OFF;
             }
             if *nout > 0 {
-                ptr::copy_nonoverlapping(written, out, *nout as usize);
+                sift_pg_base::guard::copy_opt(written, out, (*nout).max(0) as usize);
             }
             sift_f2d_mcxt_switch(old);
             if result == SIFT_COMPACT_PAR_DONE {
@@ -266,7 +266,7 @@ pub unsafe fn sift_compact_batch_write(
                     r_sum += d.nrows - d.nrows.min(d.ndead);
                 }
                 let dv = sift_derived_list_prepare(rel);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const dv).cast::<u8>(),
                     (*run).derived.as_mut_ptr(),
                     280,

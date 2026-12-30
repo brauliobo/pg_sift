@@ -132,8 +132,8 @@ pub unsafe extern "C" fn sift_tid_hash_build(
         let nb = 1u32 << h.log2_buckets;
         let (start, tids, gs) = (
             hdr.add(1).cast::<u32>(),
-            sift_pg_base::guard::opt_slice(tids_ptr, nrows as usize),
-            sift_pg_base::guard::opt_slice(gstart, (ng + 1) as usize),
+            sift_pg_base::guard::opt_slice(tids_ptr, nrows.max(0) as usize),
+            sift_pg_base::guard::opt_slice(gstart, (ng + 1).max(0) as usize),
         );
         for &tid in tids {
             let b = tid_hash_bucket(tid, h.log2_buckets) as usize;

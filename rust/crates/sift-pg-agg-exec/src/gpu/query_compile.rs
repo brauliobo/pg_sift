@@ -269,7 +269,9 @@ impl GpuQueryBox {
             let slen = text_len as u32;
             let dst = unsafe { pg_alloc_cx(self.cx, slen as usize, false, eb) }?.cast::<u8>();
             if slen > 0 {
-                unsafe { ptr::copy_nonoverlapping(text_bytes.cast::<u8>(), dst, slen as usize) };
+                unsafe {
+                    sift_pg_base::guard::copy_opt(text_bytes.cast::<u8>(), dst, slen as usize)
+                };
             }
             let code_node = unsafe { self.node_const(INT8OID, SVEC_I64, 0, eb) }?;
             let idx = self.dict.n as usize;

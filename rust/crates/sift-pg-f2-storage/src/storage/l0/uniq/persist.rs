@@ -124,7 +124,11 @@ pub(crate) fn uniq_persist_load_impl(
         sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
         for s in &sh.slots {
             if slot_matches(s, loc, id) && uniq_bloom_bytes(s.nblocks) == bytes {
-                ptr::copy_nonoverlapping(s.words.as_ptr().cast::<u8>(), copy.cast::<u8>(), bytes);
+                sift_pg_base::guard::copy_opt(
+                    s.words.as_ptr().cast::<u8>(),
+                    copy.cast::<u8>(),
+                    bytes,
+                );
                 let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
                 s.tick.store(t, Ordering::Relaxed);
                 u.hits.fetch_add(1, Ordering::Relaxed);
@@ -183,7 +187,11 @@ pub(crate) unsafe fn sift_uniq_persist_store(
             s.ntags = ntags;
             let t = u.clock.fetch_add(1, Ordering::Relaxed) + 1;
             s.tick.store(t, Ordering::Relaxed);
-            ptr::copy_nonoverlapping(bloom.cast::<u8>(), s.words.as_mut_ptr().cast::<u8>(), bytes);
+            sift_pg_base::guard::copy_opt(
+                bloom.cast::<u8>(),
+                s.words.as_mut_ptr().cast::<u8>(),
+                bytes,
+            );
             u.stores.fetch_add(1, Ordering::Relaxed);
         }
         sift_r3_uniq_lwlock_rel(sh.lock.as_mut_ptr().cast());

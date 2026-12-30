@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_pack_item(
                         img.add(off as usize).cast::<c_char>(),
                     );
                     if n > 0 && off + (n as u32) < u32::from(item.len) {
-                        ptr::copy_nonoverlapping(item.image.cast::<u8>(), img, off as usize);
+                        sift_pg_base::guard::copy_opt(item.image.cast::<u8>(), img, off as usize);
                         ptr::write_unaligned(img.cast::<u32>(), PACKED_PGLZ);
                         item.image = img.cast::<c_char>();
                         item.len = (off + (n as u32)) as u16;
@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_pack_read(
             if raw.is_null() {
                 return Err(oom_err());
             }
-            ptr::copy_nonoverlapping(bytes.cast::<u8>(), raw, usize::from(sl.len));
+            sift_pg_base::guard::copy_opt(bytes.cast::<u8>(), raw, usize::from(sl.len));
             *len_out = u32::from(sl.len);
             *out_ptr = raw.cast::<c_char>();
             return Ok(());
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_pack_read(
         if raw.is_null() {
             return Err(oom_err());
         }
-        ptr::copy_nonoverlapping(bytes.cast::<u8>(), raw, h.inline_meta_off as usize);
+        sift_pg_base::guard::copy_opt(bytes.cast::<u8>(), raw, h.inline_meta_off as usize);
         ptr::write_unaligned(raw.cast::<u32>(), SIFT_PARTHDR_MAGIC);
         let dec = sift_f2d_pglz_decompress(
             bytes.add(h.inline_meta_off as usize),
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_pack_write(
             let slot_off = 16 + i * core::mem::size_of::<CPackedSlot>();
             ptr::write_unaligned(data.as_mut_ptr().add(slot_off).cast::<CPackedSlot>(), slot);
             if item.len > 0 && !item.image.is_null() {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     item.image.cast::<u8>(),
                     data.as_mut_ptr().add(end as usize),
                     usize::from(item.len),

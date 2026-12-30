@@ -84,7 +84,7 @@ unsafe extern "C" fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
         let n = core::mem::offset_of!(CShmKeyedProbeVal, data)
             + usize::from((*probe).key_len)
             + usize::from((*probe).row_len);
-        ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), n);
+        sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst.cast::<u8>(), n);
     }
 }
 unsafe extern "C" {

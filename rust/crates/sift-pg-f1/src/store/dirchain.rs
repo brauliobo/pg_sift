@@ -601,10 +601,10 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
         .cast::<CSiftSegEntry>();
         let blks_p = pg_alloc(ptr::null_mut(), nb.max(1) * size_of::<u32>(), false)?.cast::<u32>();
         if n > 0 {
-            ptr::copy_nonoverlapping(r.segs.as_ptr(), segs_p, n);
+            sift_pg_base::guard::copy_opt(r.segs.as_ptr(), segs_p, n);
         }
         if nb > 0 {
-            ptr::copy_nonoverlapping(r.blocks.as_ptr(), blks_p, nb);
+            sift_pg_base::guard::copy_opt(r.blocks.as_ptr(), blks_p, nb);
         }
         *out = CSiftDirEntries {
             segs: segs_p,

@@ -302,7 +302,7 @@ pub(crate) unsafe fn put_key_to_sink(
         }
         let mut e = *m;
         {
-            ptr::copy_nonoverlapping(k.cast::<u8>(), e.key.as_mut_ptr(), l as usize);
+            sift_pg_base::guard::copy_opt(k.cast::<u8>(), e.key.as_mut_ptr(), l as usize);
             if let Some(f) = sink {
                 f(arg, &e, cnt);
             }

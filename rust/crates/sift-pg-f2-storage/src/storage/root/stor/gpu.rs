@@ -900,7 +900,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
                 let bytes = (n as usize) * size_of::<[u32; 2]>();
                 let arr = stor_mcxt_alloc_zero(plan_cx, bytes)?;
                 {
-                    ptr::copy_nonoverlapping(sp.as_ptr(), arr.cast::<u8>(), bytes);
+                    sift_pg_base::guard::copy_opt(sp.as_ptr(), arr.cast::<u8>(), bytes);
                     *spans_out = arr.cast();
                 }
             }

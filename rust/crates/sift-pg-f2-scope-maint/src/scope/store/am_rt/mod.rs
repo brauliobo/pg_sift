@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_scope_f2_stamps(
     }
     unsafe {
         for j in 0..max_stamps.max(0) as usize {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 meta.hdr.stamps[j].as_ptr(),
                 stamps.cast::<u8>().add(j * 16),
                 16,
@@ -480,7 +480,7 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
                 SIFT_SMETA_OPEN_LAZY_TOPK,
             );
             for j in 0..max_stamps.max(0) as usize {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     meta.hdr.stamps[j].as_ptr(),
                     stamps.cast::<u8>().add(j * 16),
                     16,

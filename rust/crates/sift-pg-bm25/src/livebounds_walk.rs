@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_walk_term_prefix(
     unsafe {
         let (p_opt, t_slice) = (
             if prevlen >= 0 {
-                Some(opt_slice(prev, prevlen as usize))
+                Some(opt_slice(prev, prevlen.max(0) as usize))
             } else {
                 None
             },

@@ -450,7 +450,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
 fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
     let mut h = MirrorHeaderC::default();
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             pv.mirror,
             (&raw mut h).cast::<u8>(),
             size_of::<MirrorHeaderC>(),
@@ -462,7 +462,7 @@ fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
 fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
     let mut r = MirrorRangeC::default();
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             pv.mirror
                 .add(size_of::<MirrorHeaderC>() + (i as usize) * size_of::<MirrorRangeC>()),
             (&raw mut r).cast::<u8>(),
@@ -553,7 +553,7 @@ pub unsafe fn sift_rs_seg_mirror_copy(
                 (*pv.head).mirror_sound = true;
             }
         }
-        ptr::copy_nonoverlapping(pv.mirror.add(at), dst.cast::<u8>(), len);
+        sift_pg_base::guard::copy_opt(pv.mirror.add(at), dst.cast::<u8>(), len);
         *out = true;
         Ok(())
     }

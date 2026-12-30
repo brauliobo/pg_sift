@@ -245,7 +245,7 @@ impl UnParState {
             sl.base.mask[..words].copy_from_slice(&chunk.mask[..words]);
             sl.base.mask[words..].fill(0);
             if !es.doc_valid.is_null() {
-                ptr::copy_nonoverlapping(es.doc_valid, sl.base.doc_valid.as_mut_ptr(), words);
+                sift_pg_base::guard::copy_opt(es.doc_valid, sl.base.doc_valid.as_mut_ptr(), words);
             }
             sl.base.emask = if !self.cursor.keep.is_null() {
                 sl.base.ebits
@@ -257,7 +257,7 @@ impl UnParState {
                 .enumerate()
             {
                 let w = self.widths[i];
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     src_col.data.cast::<u8>(),
                     sl.base.data[i].cast::<u8>(),
                     (n as usize) * w,

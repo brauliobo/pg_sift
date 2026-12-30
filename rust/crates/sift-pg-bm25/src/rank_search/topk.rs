@@ -624,7 +624,7 @@ pub(super) unsafe fn rank_wbuf_rs(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let p = &*r.plan;
-        for &h in sift_pg_base::guard::opt_slice(p.mhit, p.nmhit as usize) {
+        for &h in sift_pg_base::guard::opt_slice(p.mhit, p.nmhit.max(0) as usize) {
             if (!p.score_root.is_null() && h.score <= 0.0)
                 || (!p.filter.is_null()
                     && !sift_pg_core::sys::root::filter::sift_filter_has(p.filter.cast(), h.key))

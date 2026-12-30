@@ -83,7 +83,7 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
         }
         let dst = palloc_in(dr.mcxt, (len as usize) + 1, false).cast::<c_char>();
         if len > 0 && !dst.is_null() {
-            ptr::copy_nonoverlapping(s, dst, len as usize);
+            sift_pg_base::guard::copy_opt(s, dst, len as usize);
         }
         let idx = dr.n as usize;
         *dr.str_arr.add(idx) = dst;

@@ -497,7 +497,7 @@ pub unsafe fn sift_agg_scope_compile_dim_group(
             let slot = sift_agg_scope_add_dim_group(p);
             let (ty, _, coll) = expr_type_mod_coll((g) as usize as u64)?;
             plan.spec.ngroup_key_dims += 1;
-            let dst = opt_slice_mut(plan.spec.dim_groups, (slot + 1) as usize);
+            let dst = opt_slice_mut(plan.spec.dim_groups, (slot + 1).max(0) as usize);
             dst[slot as usize] = CScopeDimGroup {
                 expr: g.cast(),
                 dim: d,

@@ -269,7 +269,7 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
         if !pag_sec.is_null() && (pag_len as usize) >= size_of::<SiftPreaggSecHdr>() {
             let mut phdr = SiftPreaggSecHdr::default();
 
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 pag_sec.cast::<u8>(),
                 (&raw mut phdr).cast::<u8>(),
                 size_of::<SiftPreaggSecHdr>(),
@@ -495,7 +495,7 @@ pub unsafe extern "C" fn sift_preagg_family_meta_decode(
         dst.hdr = hdr;
         let src_base = raw.cast::<u8>();
         for k in 0..usize::from(hdr.ncubes) {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 src_base.add(size_of::<SiftPreaggFamilyMetaHdr>() + k * cube_size),
                 (&raw mut dst.cube[k]).cast::<u8>(),
                 cube_size,

@@ -257,10 +257,10 @@ where
             (*cu).nrows
         };
         sift_pg_base::host_result!(sift_rs_col_sel_alloc(src, n, &mut vs))?;
-        ptr::copy_nonoverlapping(bits, vs.bits, vs.nwords as usize);
+        sift_pg_base::guard::copy_opt(bits, vs.bits, vs.nwords as usize);
         sift_col_sel_count(&mut vs);
         op(cu, &mut vs)?;
-        ptr::copy_nonoverlapping(vs.bits, bits, vs.nwords as usize);
+        sift_pg_base::guard::copy_opt(vs.bits, bits, vs.nwords as usize);
         Ok(())
     }
 }

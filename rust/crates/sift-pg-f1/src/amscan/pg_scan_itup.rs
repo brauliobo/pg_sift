@@ -47,6 +47,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{TEXTOID, UUIDOID, VARCHAROID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::copy_opt;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
@@ -108,12 +109,12 @@ pub(crate) unsafe fn scan_begin_pg_try(
             unsafe {
                 let first_dst =
                     palloc_cur((natts + 1) as usize * size_of::<c_int>(), false)?.cast::<c_int>();
-                ptr::copy_nonoverlapping(first_src, first_dst, (natts + 1) as usize);
+                sift_pg_base::guard::copy_opt(first_src, first_dst, (natts + 1).max(0) as usize);
                 (*so).first = first_dst;
                 (*so).natts = natts;
                 let defs_dst = palloc_cur(ncols as usize * size_of::<SiftColDef>(), false)?
                     .cast::<SiftColDef>();
-                ptr::copy_nonoverlapping(cols, defs_dst, ncols as usize);
+                sift_pg_base::guard::copy_opt(cols, defs_dst, ncols.max(0) as usize);
                 (*so).defs = defs_dst;
                 (*so).preds = palloc_cur(nkeys.max(1) as usize * size_of::<SiftColPredC>(), false)?
                     .cast::<SiftColPredC>();
@@ -212,7 +213,11 @@ pub(crate) unsafe fn scan_begin_pg_try(
                             repalloc((*so).dtids.cast(), tot)?
                         }
                         .cast::<CItemPointerData>();
-                        ptr::copy_nonoverlapping(wt, dst.add((*so).ndtids as usize), nw as usize);
+                        sift_pg_base::guard::copy_opt(
+                            wt,
+                            dst.add((*so).ndtids as usize),
+                            nw as usize,
+                        );
                         (*so).dtids = dst;
                         (*so).ndtids += nw;
                         recheck = true;
@@ -258,7 +263,7 @@ pub(crate) unsafe fn tomb_hides_pg_try(
             let mut n: c_int = 0;
             let ents = sift_tomb_find((*so).log.cast(), tid_to_key_d(&*tid), &mut n);
             let mut hides = false;
-            for e in sift_pg_base::guard::opt_slice(ents, n as usize) {
+            for e in sift_pg_base::guard::opt_slice(ents, n.max(0) as usize) {
                 if e.kind != SIFT_TOMB_LOCK {
                     let rv = pg::tomb_verdict(snap, ptr::from_ref(e).cast_mut().cast())?;
                     if rv == SIFT_TOMB_DELETES {
@@ -348,7 +353,7 @@ fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, Si
                 )));
             }
             let u = palloc_cur(UUID_LEN, false)?;
-            ptr::copy_nonoverlapping(s.cast::<u8>(), u, UUID_LEN);
+            sift_pg_base::guard::copy_opt(s.cast::<u8>(), u, UUID_LEN);
             return Ok(u as usize);
         }
         let r = pg::f4_datum(
@@ -438,26 +443,34 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
         match def.col_type {
             SIFT_COLT_INT2 => {
                 let x = *v.i.add(k) as i16;
-                ptr::copy_nonoverlapping(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i16>());
+                sift_pg_base::guard::copy_opt(
+                    ptr::from_ref(&x).cast::<u8>(),
+                    dst,
+                    size_of::<i16>(),
+                );
             }
             SIFT_COLT_INT4 | SIFT_COLT_DATE => {
                 let x = *v.i.add(k) as i32;
-                ptr::copy_nonoverlapping(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i32>());
+                sift_pg_base::guard::copy_opt(
+                    ptr::from_ref(&x).cast::<u8>(),
+                    dst,
+                    size_of::<i32>(),
+                );
             }
             SIFT_COLT_BOOL => {
                 *dst = u8::from(*v.i.add(k) != 0);
             }
             SIFT_COLT_FLOAT4 => {
                 let x = *v.f.add(k) as f32;
-                ptr::copy_nonoverlapping(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<f32>());
+                copy_opt(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<f32>());
             }
             SIFT_COLT_FLOAT8 => {
                 let x = *v.f.add(k);
-                ptr::copy_nonoverlapping(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<f64>());
+                copy_opt(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<f64>());
             }
             _ => {
                 let x = *v.i.add(k);
-                ptr::copy_nonoverlapping(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i64>());
+                copy_opt(ptr::from_ref(&x).cast::<u8>(), dst, size_of::<i64>());
             }
         }
     }
@@ -515,7 +528,7 @@ unsafe fn am_fast_init(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftErr
                 form_index_tuple(desc.cast(), vals.as_ptr(), nulls.as_ptr())?;
             (*so).ftup = ftup;
             let mut tmp = vec![0u8; fsz];
-            ptr::copy_nonoverlapping(ftup.cast::<u8>(), tmp.as_mut_ptr(), fsz);
+            sift_pg_base::guard::copy_opt(ftup.cast::<u8>(), tmp.as_mut_ptr(), fsz);
             for j in 0..(*so).nfast as usize {
                 let attno = (*so).fatt[j];
                 let (_, attlen, _, aligned) = tdesc_attr(desc.cast(), attno - 1, off);

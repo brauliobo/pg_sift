@@ -20,7 +20,6 @@ use crate::f2::manifest::pg_io::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_fsm::quarantine::tail_enough;
 use sift_f2_fsm::wire::{
@@ -134,7 +133,7 @@ unsafe fn read_hdr(p: *const u8) -> CSiftFsmPageHdr {
         next_blk: 0,
         pad: 0,
     };
-    unsafe { ptr::copy_nonoverlapping(p, (&raw mut h).cast::<u8>(), SIFT_FSM_PAGE_HDR_SIZE) };
+    unsafe { sift_pg_base::guard::copy_opt(p, (&raw mut h).cast::<u8>(), SIFT_FSM_PAGE_HDR_SIZE) };
     h
 }
 #[inline]
@@ -145,7 +144,7 @@ unsafe fn read_ext(p: *const u8, i: u32) -> SiftFsmExtent {
         fence: 0,
     };
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             p.add(SIFT_FSM_PAGE_HDR_SIZE + (i as usize) * size_of::<SiftFsmExtent>()),
             (&raw mut e).cast::<u8>(),
             size_of::<SiftFsmExtent>(),
@@ -194,7 +193,7 @@ unsafe fn queue_tree(blk: u32, p: *const u8) -> CFsmQueueTree {
             tree.dir.rank = u32::MAX;
             return tree;
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             fsmq_ptr(p, h.nentries).cast::<u8>(),
             (&raw mut tree.dir).cast::<u8>(),
             size_of::<SiftQueueDirectory>(),
@@ -259,8 +258,8 @@ pub unsafe fn sift_rs_fsm_queue_push(
             ));
         }
         h.flags |= SIFT_FSM_PAGE_DIRECTORY;
-        ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), p, SIFT_FSM_PAGE_HDR_SIZE);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), p, SIFT_FSM_PAGE_HDR_SIZE);
+        sift_pg_base::guard::copy_opt(
             (&raw const dir).cast::<u8>(),
             fsmq_mut_ptr(p, h.nentries).cast::<u8>(),
             size_of::<SiftQueueDirectory>(),

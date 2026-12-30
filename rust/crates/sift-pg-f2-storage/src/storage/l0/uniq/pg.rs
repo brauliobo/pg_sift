@@ -143,7 +143,7 @@ pub(super) unsafe fn key_equal(
     bn: *const bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        for (i, &ai) in { sift_pg_base::guard::opt_slice(an, k.n as usize) }
+        for (i, &ai) in { sift_pg_base::guard::opt_slice(an, k.n.max(0) as usize) }
             .iter()
             .enumerate()
         {
@@ -303,7 +303,7 @@ pub(super) unsafe fn eq_keys(
     keys_buf: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        for (i, &nl) in { sift_pg_base::guard::opt_slice(isnull, k.n as usize) }
+        for (i, &nl) in { sift_pg_base::guard::opt_slice(isnull, k.n.max(0) as usize) }
             .iter()
             .enumerate()
         {

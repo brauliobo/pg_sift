@@ -114,7 +114,7 @@ unsafe fn load_snap(
                         if do_copy && !pl.parts.is_null() && pl.nparts > 0 {
                             let bytes = (pl.nparts as usize) * size_of::<CSiftPartDesc>();
                             let dup = alloc_in(scx.cast(), bytes, false)?.cast::<CSiftPartDesc>();
-                            ptr::copy_nonoverlapping(pl.parts, dup, pl.nparts as usize);
+                            sift_pg_base::guard::copy_opt(pl.parts, dup, pl.nparts.max(0) as usize);
                             pl.parts = dup;
                         }
                         *lists.add(i) = pl;
@@ -168,7 +168,7 @@ unsafe fn load_snap(
                     );
                     for (i, &k) in idx.iter().enumerate() {
                         if k >= 0 {
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 sr.scope_maps.cast::<u8>().add((k as usize) * elem_sz),
                                 next.cast::<u8>().add(i * elem_sz),
                                 elem_sz,
@@ -191,10 +191,10 @@ unsafe fn load_snap(
             )?
             .cast::<CSiftManifestScopeRef>();
             if nn > 0 {
-                ptr::copy_nonoverlapping(mr.entries, entries, nn);
+                sift_pg_base::guard::copy_opt(mr.entries, entries, nn);
             }
             if ns > 0 {
-                ptr::copy_nonoverlapping(scopes, kept, ns);
+                sift_pg_base::guard::copy_opt(scopes, kept, ns);
             }
             let mut part_id_ht = ptr::null_mut();
             let mut part_id_mask = 0u32;

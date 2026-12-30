@@ -292,11 +292,11 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
                 if orig_preds.is_null() {
                     return false;
                 }
-                ptr::copy_nonoverlapping(preds, orig_preds, npred as usize);
+                sift_pg_base::guard::copy_opt(preds, orig_preds, npred as usize);
                 if or.npreds == npred && !or.decided.is_null() {
                     sub_decided = host_alloc_in(cx, npred as usize, 1, false).cast::<bool>();
                     if !sub_decided.is_null() {
-                        ptr::copy_nonoverlapping(or.decided, sub_decided, npred as usize);
+                        sift_pg_base::guard::copy_opt(or.decided, sub_decided, npred as usize);
                         sub_o.decided = sub_decided;
                     }
                 }

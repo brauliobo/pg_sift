@@ -307,7 +307,7 @@ unsafe fn put_col(
                 if sv.len > 12 {
                     let own = host_alloc_in((*o).cx, sv.len as usize, 1, false).cast::<c_char>();
                     if !own.is_null() {
-                        ptr::copy_nonoverlapping(sv.u.ptr, own, sv.len as usize);
+                        sift_pg_base::guard::copy_opt(sv.u.ptr, own, sv.len as usize);
                         sv.u.ptr = own;
                     }
                 }
@@ -489,7 +489,7 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
         let dst_words = n.div_ceil(64);
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
             let w = src_col_width((*s).in_r.col[i].r#type);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*s).gran.data[i].cast::<u8>().add(p0 * w),
                 (*s).out.data[i].cast::<u8>(),
                 n * w,
@@ -526,7 +526,7 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
                 opt_slice_mut((*s).out.mbits[m], dst_words),
             );
         }
-        ptr::copy_nonoverlapping((*s).par_tag.add(p0), (*s).tag.as_mut_ptr(), n);
+        sift_pg_base::guard::copy_opt((*s).par_tag.add(p0), (*s).tag.as_mut_ptr(), n);
         (*s).par_pos += n as c_int;
         n as c_int
     }

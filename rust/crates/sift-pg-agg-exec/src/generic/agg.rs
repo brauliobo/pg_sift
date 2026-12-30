@@ -43,8 +43,8 @@ pub unsafe extern "C" fn gen_cmp_pct_f8(
     let (desc, va, vb) = unsafe {
         let d = *arg.cast::<bool>();
         let (mut a, mut b) = (0.0f64, 0.0f64);
-        core::ptr::copy_nonoverlapping(pa.add(8), (&raw mut a).cast::<u8>(), 8);
-        core::ptr::copy_nonoverlapping(pb.add(8), (&raw mut b).cast::<u8>(), 8);
+        sift_pg_base::guard::copy_opt(pa.add(8), (&raw mut a).cast::<u8>(), 8);
+        sift_pg_base::guard::copy_opt(pb.add(8), (&raw mut b).cast::<u8>(), 8);
         (d, a, b)
     };
     let c = gen_f8_cmp(va, vb);

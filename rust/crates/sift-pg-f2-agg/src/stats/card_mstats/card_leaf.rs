@@ -390,7 +390,7 @@ pub(super) unsafe fn copy_chosen_parts(
             if !ch.phys.is_null() {
                 fp.phys =
                     host_alloc_in(cx, ncols.max(1) * size_of::<i16>(), 2, false).cast::<i16>();
-                ptr::copy_nonoverlapping(ch.phys, fp.phys, ncols);
+                sift_pg_base::guard::copy_opt(ch.phys, fp.phys, ncols);
             }
             granules += u64::from(ch.ng);
         }

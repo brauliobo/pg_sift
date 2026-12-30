@@ -293,10 +293,10 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                 let buf = pg_alloc(ptr::null_mut(), sz, false);
                 (*buf.cast::<OwedCompactHdr>()).n = vr.mr.n;
                 if vr.mr.n > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         vr.mr.entries.cast::<u8>(),
                         buf.add(size_of::<OwedCompactHdr>()),
-                        (vr.mr.n as usize) * size_of::<CSiftPartitionEntry>(),
+                        (vr.mr.n.max(0) as usize) * size_of::<CSiftPartitionEntry>(),
                     );
                 }
                 sift_f2d_mcxt_switch(old);

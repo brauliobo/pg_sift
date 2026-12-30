@@ -189,7 +189,7 @@ fn make_stream(p: &CSiftPlan, rs: &RankSeg, mode: c_int) -> UnitStream {
     let mut cur = Vec::new();
     let (mut seg_ub, mut seg_ub_d, mut dead) = (0.0f32, 0.0f64, false);
     unsafe {
-        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize)
+        for (i, l) in sift_pg_base::guard::opt_slice(p.leaves, p.nleaves.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -605,7 +605,7 @@ pub(crate) unsafe fn rank_seed_units_rs(
                         }
                         continue;
                     }
-                    for gb in sift_pg_base::guard::opt_slice(t.gb, t.ngb as usize) {
+                    for gb in sift_pg_base::guard::opt_slice(t.gb, t.ngb.max(0) as usize) {
                         push_seed(
                             &mut ent,
                             gb_seed_entry(seg, hlb, t, s, gb.bound, gb.gid, &gb.blk_bound),

@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
                     "sift: expected at least one remote part",
                 ));
             }
-            let refs = crate::guard::opt_slice(refs_p, n as usize);
+            let refs = crate::guard::opt_slice(refs_p, n.max(0) as usize);
             let mut policy = CSiftTierPolicy::default();
             tier_policy_by_id_impl(g.rel, refs[0].policy_id, &mut policy)?;
             let cache = sift_tier_cache(&policy);
@@ -782,8 +782,9 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
             })
             .collect();
         let mut plan = ptr::null_mut();
-        let nplan =
-            unsafe { sift_tier_plan_ranges(opt_slice(raw.as_ptr(), n as usize), n, &mut plan) };
+        let nplan = unsafe {
+            sift_tier_plan_ranges(opt_slice(raw.as_ptr(), n.max(0) as usize), n, &mut plan)
+        };
         let mut out = String::new();
         for i in 0..nplan.max(0) as usize {
             if i > 0 {

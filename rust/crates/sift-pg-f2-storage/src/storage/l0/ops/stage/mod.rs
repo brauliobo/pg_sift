@@ -547,7 +547,7 @@ fn stage_row_impl(
                     (&raw const (*p).l0_bounds).cast(),
                     row_bounds.cast(),
                 );
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const b).cast::<u8>(),
                     (&raw mut (*p).l0_bounds).cast::<u8>(),
                     core::mem::size_of::<CL0Bounds>(),
@@ -565,7 +565,7 @@ fn stage_row_impl(
                     (&raw const (*p).l0_bounds).cast(),
                     (&raw const rb_b).cast(),
                 );
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const b).cast::<u8>(),
                     (&raw mut (*p).l0_bounds).cast::<u8>(),
                     core::mem::size_of::<CL0Bounds>(),
@@ -663,7 +663,7 @@ fn add_delete_impl(
             let nd: *mut CStageDel = rb_alloc_typed(st_cx(st), ncap as usize, false)?;
             let cur = st_dels(st);
             if !cur.is_null() && *ndels_p > 0 {
-                ptr::copy_nonoverlapping(cur, nd, *ndels_p as usize);
+                sift_pg_base::guard::copy_opt(cur, nd, (*ndels_p).max(0) as usize);
                 scope_free(cur);
             }
             *crate::f2::storage::l0::ops::st_dels_slot(st) = nd;
@@ -681,7 +681,7 @@ fn add_delete_impl(
         rec.cmax = by.cid;
         rec.subxid = by.sub;
         rec.is_update = is_update;
-        ptr::copy_nonoverlapping(key, rec._head.as_mut_ptr(), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(key, rec._head.as_mut_ptr(), SIFT_BOUND_BYTES);
         *dels.add(idx) = rec;
         *ndels_p = (idx + 1) as i32;
         let sm = st_sub_max_mut(st);

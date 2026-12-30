@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_cddir_parts_summary(
         ptr::null::<u8>(),
     );
     if !parts.is_null() && n > 0 {
-        let slice = unsafe { opt_slice(parts, n as usize) };
+        let slice = unsafe { opt_slice(parts, n.max(0) as usize) };
         for p in slice {
             if p.min_xid != 0 && (lo == 0 || p.min_xid < lo) {
                 lo = p.min_xid;
@@ -176,7 +176,7 @@ fn merge_cov_to_pg(
         )?
         .cast::<CSiftCdCoverage>();
         if nmerged > 0 {
-            ptr::copy_nonoverlapping(all.as_ptr(), out_ptr, nmerged as usize);
+            sift_pg_base::guard::copy_opt(all.as_ptr(), out_ptr, nmerged as usize);
         }
         Ok((nmerged, out_ptr))
     }
@@ -360,7 +360,11 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
                 let src_e = dp
                     .add(size_of::<CSiftColDeltaDirHdr>())
                     .cast::<CSiftColDeltaDirEntry>();
-                ptr::copy_nonoverlapping(src_e, ent_ptr.add(lo as usize), (hi - lo) as usize);
+                sift_pg_base::guard::copy_opt(
+                    src_e,
+                    ent_ptr.add(lo as usize),
+                    (hi - lo).max(0) as usize,
+                );
             }
             if complete && sift_cddir_page_is_v2(p_ptr) {
                 let ch = &*sift_cddir_cov_page_hdr(p_ptr);
@@ -409,7 +413,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
                     false,
                 )?
                 .cast::<CSiftCdCoverage>();
-                ptr::copy_nonoverlapping(cov_vec.as_ptr(), p, nmerged as usize);
+                sift_pg_base::guard::copy_opt(cov_vec.as_ptr(), p, nmerged as usize);
                 p
             } else {
                 ptr::null_mut()

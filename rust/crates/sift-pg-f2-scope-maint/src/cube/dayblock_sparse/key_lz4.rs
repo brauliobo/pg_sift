@@ -332,7 +332,7 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
         sift_pg_base::guard::write_opt(is_sparse, alg == 3);
         require_lz4()?;
         let mut rlen_bytes = [0u8; 4];
-        ptr::copy_nonoverlapping(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4);
         let rlen = u32::from_ne_bytes(rlen_bytes);
         if rlen == 0 || rlen / 255 > len - 5 || (rlen as usize) > PG_MAX_ALLOC_SIZE {
             return Ok(false);

@@ -86,7 +86,7 @@ unsafe fn shape_of(
             &raw const PAR_KIND_ROWS,
         ];
         for kind in kinds {
-            ptr::copy_nonoverlapping(base, sh, 1);
+            sift_pg_base::guard::copy_opt(base, sh, 1);
             (*sh).kind = kind.cast();
             let shape_fn = (*kind).shape.unwrap_or_else(|| unreachable!());
             if shape_fn(sp, first, sh) && par_quals_of(sp, first, sh, quals) {

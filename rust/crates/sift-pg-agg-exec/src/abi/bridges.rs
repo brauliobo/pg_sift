@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_two_remap_cov_masks(
             let ents = if entries.is_null() || nentries <= 0 {
                 &mut [][..]
             } else {
-                crate::guard::opt_slice_mut(entries, nentries as usize)
+                crate::guard::opt_slice_mut(entries, nentries.max(0) as usize)
             };
             let mut masks: Vec<u32> = ents.iter().map(|e| e.arm_mask).collect();
             let (all_mask, partial) = remap_coverage_masks(&mut masks, pos, nstream as usize);

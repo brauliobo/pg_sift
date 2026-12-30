@@ -45,7 +45,7 @@ pub unsafe fn sift_rs_r3_segw_begin_term(
             -1
         };
         crate::postw_api::sift_postw_field(w.pw.cast(), field);
-        ptr::copy_nonoverlapping(term, w.term.as_mut_ptr(), len as usize);
+        sift_pg_base::guard::copy_opt(term, w.term.as_mut_ptr(), len.max(0) as usize);
         w.termlen = len;
         *out_pw = w.pw;
     }

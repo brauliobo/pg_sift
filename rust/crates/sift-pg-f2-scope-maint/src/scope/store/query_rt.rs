@@ -595,7 +595,7 @@ pub(crate) unsafe fn sift_f2b_hook_copy_cstr_in(
             return SiftStatus::ErrOom;
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(src, c, len as usize);
+            sift_pg_base::guard::copy_opt(src, c, len as usize);
         }
         *c.add(len as usize) = 0;
         *copy_out = c.cast();

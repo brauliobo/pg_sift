@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             }
             (*s).has_quals = !quals.is_null();
             if !quals.is_null() {
-                ptr::copy_nonoverlapping(quals, ptr::addr_of_mut!((*s).quals), 1);
+                sift_pg_base::guard::copy_opt(quals, ptr::addr_of_mut!((*s).quals), 1);
             }
             if !err_failed(eb) {
                 let mut vctx = ptr::null_mut();

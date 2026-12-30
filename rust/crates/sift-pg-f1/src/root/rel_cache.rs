@@ -246,7 +246,7 @@ pub(super) fn fold_segments(
         if !is_pre {
             unsafe { rc_fold_init_leaf_rs(st_out, zs_out.cast(), ncols) };
         }
-        let entries = unsafe { crate::guard::opt_slice(segs_ptr, nsegs as usize) };
+        let entries = unsafe { crate::guard::opt_slice(segs_ptr, nsegs.max(0) as usize) };
         let mut nfold: c_int = 0;
         if !stale {
             for e in entries {

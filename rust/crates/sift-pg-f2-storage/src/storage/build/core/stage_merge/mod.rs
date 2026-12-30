@@ -430,7 +430,7 @@ unsafe fn stage_merge_batch(
                     offset: out_offset,
                     ..CStageSlice::default()
                 };
-                for bi in sift_pg_base::guard::opt_slice(batch, k as usize) {
+                for bi in sift_pg_base::guard::opt_slice(batch, k.max(0) as usize) {
                     (*reduced_out).nrows =
                         ((*reduced_out).nrows as u64 + bi.nrows as u64).min(u32::MAX as u64) as u32;
                     (*reduced_out).ndels =

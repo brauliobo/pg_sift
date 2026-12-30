@@ -8,7 +8,6 @@ use crate::f2::storage::l0::del::{
 };
 use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid, fxid_precedes};
 use core::ffi::c_int;
-use core::ptr;
 #[inline]
 fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
     if n <= 1 {
@@ -60,7 +59,7 @@ pub unsafe fn sift_pd_encode(
                 break;
             }
             if !out.is_null() {
-                ptr::copy_nonoverlapping(cur, out.add(h as usize), width as usize);
+                sift_pg_base::guard::copy_opt(cur, out.add(h as usize), width.max(0) as usize);
                 if pairs > 1 {
                     (*out.add(h as usize)).tid |= SIFT_PD_TID_RUN;
                     (*out.add((h + 1) as usize)).xmax = pairs as u32;
@@ -129,7 +128,7 @@ pub unsafe fn sift_r3_pd_apply(
                 .add(24 + hdr_sz as usize)
                 .cast::<CPendDelRec>()
                 .add(have);
-            ptr::copy_nonoverlapping(enc, dst, rec.held as usize);
+            sift_pg_base::guard::copy_opt(enc, dst, rec.held as usize);
         }
         pd.nrecs = pd.nrecs.wrapping_add(rec.take);
         pd.flags |= rec.add_flags;

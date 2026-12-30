@@ -1,6 +1,5 @@
 #![cfg(feature = "testing")]
 use core::ffi::c_char;
-use core::ptr;
 use sift_f2_scope_store::telemetry::{BuildStatsSnapshot, RefreshesBase, ScopeTestTelemetry};
 use std::cell::RefCell;
 sift_pg_base::pg_backend_local! {
@@ -132,14 +131,10 @@ pub(crate) fn sift_rs_f2b_telemetry_map_puts(reset: bool) -> i64 {
     })
 }
 fn write_cstr_buf(s: &str, dst: *mut c_char, cap: usize) {
-    if dst.is_null() || cap == 0 {
-        return;
-    }
-    let bytes = s.as_bytes();
-    let n = bytes.len().min(cap - 1);
-    unsafe {
-        ptr::copy_nonoverlapping(bytes.as_ptr(), dst.cast::<u8>(), n);
-        *dst.add(n) = 0;
+    if !dst.is_null() && cap > 0 {
+        let bytes = s.as_bytes();
+        let n = bytes.len().min(cap - 1);
+        unsafe { sift_pg_base::guard::write_cstr(dst.cast::<u8>(), &bytes[..n]) };
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_telemetry_build_read(

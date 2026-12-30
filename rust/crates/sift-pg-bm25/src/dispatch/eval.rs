@@ -56,7 +56,7 @@ pub(crate) unsafe fn eval_mtab_inc(
         }
         let tab = &mut **mtab_slot;
         let mut k = [0u8; SIFT_MAX_TERM_BYTES + 1];
-        ptr::copy_nonoverlapping(key, k.as_mut_ptr(), SIFT_MAX_TERM_BYTES + 1);
+        sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_MAX_TERM_BYTES + 1);
         let ent = tab
             .map
             .entry(k)

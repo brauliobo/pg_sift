@@ -248,7 +248,7 @@ pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
             *ncb.add(i) = b;
             *ncn.add(i) = (*b).nrows;
         }
-        ptr::copy_nonoverlapping((*src).wtok, ntok, nwtok as usize);
+        sift_pg_base::guard::copy_opt((*src).wtok, ntok, nwtok.max(0) as usize);
         Ok((nmem, ncb, ncn, nwtok, ntok))
     }
 }
@@ -522,12 +522,20 @@ unsafe fn gkept_extend_in(
             *pos.add(b) = start as u32 + old_len as u32;
             let old_start = *(*g).bstart.add(b) as usize;
             if old_len > 0 {
-                ptr::copy_nonoverlapping((*g).raw.add(old_start), nraw.add(start), old_len);
+                sift_pg_base::guard::copy_opt((*g).raw.add(old_start), nraw.add(start), old_len);
             }
             if *add.add(b) == 0 && *(*g).bdone.add(b) {
                 if old_len > 0 {
-                    ptr::copy_nonoverlapping((*g).key.add(old_start), nkey.add(start), old_len);
-                    ptr::copy_nonoverlapping((*g).tid.add(old_start), ntid.add(start), old_len);
+                    sift_pg_base::guard::copy_opt(
+                        (*g).key.add(old_start),
+                        nkey.add(start),
+                        old_len,
+                    );
+                    sift_pg_base::guard::copy_opt(
+                        (*g).tid.add(old_start),
+                        ntid.add(start),
+                        old_len,
+                    );
                 }
                 *nbdone.add(b) = true;
             }
@@ -540,7 +548,7 @@ unsafe fn gkept_extend_in(
         }
         let nulls = crate::common::palloc_typed::<u64>(nnull as usize + nn as usize + 1, err)?;
         if nnull > 0 {
-            ptr::copy_nonoverlapping((*g).tid.add((*g).nvals as usize), nulls, nnull as usize);
+            sift_pg_base::guard::copy_opt((*g).tid.add((*g).nvals as usize), nulls, nnull as usize);
         }
         for i in 0..nn as usize {
             *nulls.add(nnull as usize + i) = (*pn.add(i)).tid;
@@ -548,7 +556,11 @@ unsafe fn gkept_extend_in(
         let tot_null = nnull as usize + nn as usize;
         crate::guard::opt_slice_mut(nulls, tot_null).sort_unstable();
         if tot_null > 0 {
-            ptr::copy_nonoverlapping(nulls, ntid.add((*g).nvals as usize + nv as usize), tot_null);
+            sift_pg_base::guard::copy_opt(
+                nulls,
+                ntid.add((*g).nvals as usize + nv as usize),
+                tot_null,
+            );
         }
         check_status(gkept_fail_hook_try(err))?;
         let (_, ncb, ncn, _nwtok, ntok) = copy_wbuf_cov_and_tokens(src, ncx, err)?;

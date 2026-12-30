@@ -231,7 +231,7 @@ fn qual_test(
                 if m == 0 {
                     return Ok(false);
                 }
-                let slice = unsafe { opt_slice(set_ptr, m as usize) };
+                let slice = unsafe { opt_slice(set_ptr, m.max(0) as usize) };
                 let res = add_test(*tests, col, op, 0, slice, -1);
                 unsafe { pg_pfree(set_ptr) };
                 *tests = res?;

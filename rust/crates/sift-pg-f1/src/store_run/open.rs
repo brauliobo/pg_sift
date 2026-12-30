@@ -408,7 +408,7 @@ pub(crate) unsafe fn f1_source_open_impl(
                 (*sp).cx = cx;
                 (*sp).unit_cx = unit_cx;
                 (*sp).batch_cx = batch_cx;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     in_ptr as *const SiftAggInputC,
                     ptr::addr_of_mut!((*sp).r#in),
                     1,

@@ -24,7 +24,7 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
                 return;
             }
             if br.ndead > 0 && !br.dead.is_null() {
-                ptr::copy_nonoverlapping(br.dead, dead, (br.deadrows / 64) as usize);
+                sift_pg_base::guard::copy_opt(br.dead, dead, (br.deadrows / 64) as usize);
             }
             if !br.dead.is_null() {
                 host_free(br.dead);
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
         }
         let (bkeys, kslice, dead) = (
             crate::guard::opt_slice(br.keys, br.nrows as usize),
-            crate::guard::opt_slice(keys, n as usize),
+            crate::guard::opt_slice(keys, n.max(0) as usize),
             crate::guard::opt_slice_mut(br.dead, (br.deadrows / 64) as usize),
         );
         let mut r = 0usize;
@@ -120,8 +120,8 @@ pub unsafe fn sift_cfound_view(
         cr.view = *sr;
         cr.view.mcxt = (*cr.own).mcxt;
         cr.view.image = ptr::null_mut();
-        ptr::copy_nonoverlapping(sr.col, cr.vcol, ncols);
-        ptr::copy_nonoverlapping(sr.dict, cr.vdict, ncols);
+        sift_pg_base::guard::copy_opt(sr.col, cr.vcol, ncols);
+        sift_pg_base::guard::copy_opt(sr.dict, cr.vdict, ncols);
         cr.view.col = cr.vcol;
         cr.view.dict = cr.vdict;
         for i in (cr.first as usize)..(cr.end as usize) {

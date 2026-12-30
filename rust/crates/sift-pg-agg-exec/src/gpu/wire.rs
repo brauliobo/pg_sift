@@ -241,7 +241,7 @@ unsafe fn wire_emit(stage: *mut u8, p0: u64, p1: u64, pos: &mut u64, src: *const
     unsafe {
         let dst = stage.add((lo - p0) as usize);
         if !src.is_null() {
-            ptr::copy_nonoverlapping(src.add((lo - cur) as usize), dst, n);
+            sift_pg_base::guard::copy_opt(src.add((lo - cur) as usize), dst, n);
         } else {
             sift_pg_base::guard::opt_slice_mut(dst, n).fill(0);
         }

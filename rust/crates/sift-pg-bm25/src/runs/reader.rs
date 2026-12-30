@@ -37,7 +37,7 @@ pub(super) unsafe fn run_sample_rs(
         let mut record = [0u8; SIFT_MAX_TERM_BYTES + 30];
         let ulen = len.max(0) as usize;
         let mut p = put_varint(record.as_mut_ptr(), ulen as u64);
-        ptr::copy_nonoverlapping(term, p, ulen);
+        sift_pg_base::guard::copy_opt(term, p, ulen);
         p = put_varint(p.add(ulen), if io.lz4 { io.phys_off } else { at });
         p = put_varint(p, at);
         let nbytes = p.offset_from(record.as_ptr()) as usize;
@@ -146,7 +146,7 @@ pub(super) fn reader_next_term_rs(
                 return Ok(());
             }
             rd.len = len;
-            ptr::copy_nonoverlapping(term, rd.term.as_mut_ptr(), len.max(0) as usize);
+            sift_pg_base::guard::copy_opt(term, rd.term.as_mut_ptr(), len.max(0) as usize);
             rd.df = df;
             rd.thaspos = haspos;
             return Ok(());
@@ -208,7 +208,7 @@ pub(super) fn reader_next_doc_rs(
                 return Ok(false);
             }
             if !fdl.is_null() && rd.nf > 0 {
-                ptr::copy_nonoverlapping(fdl, rd.dfdl.as_mut_ptr(), rd.nf as usize);
+                sift_pg_base::guard::copy_opt(fdl, rd.dfdl.as_mut_ptr(), rd.nf.max(0) as usize);
             }
             return Ok(true);
         }

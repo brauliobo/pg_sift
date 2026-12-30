@@ -56,14 +56,14 @@ pub unsafe fn f1_strview_impl(
     let pfx = l.min(4);
     unsafe {
         if pfx > 0 {
-            ptr::copy_nonoverlapping(p, sv.prefix.as_mut_ptr(), pfx);
+            sift_pg_base::guard::copy_opt(p, sv.prefix.as_mut_ptr(), pfx);
         }
         if l > 12 {
             let dst = pg_alloc(cx, l, 1, false)? as *mut u8;
-            ptr::copy_nonoverlapping(p, dst, l);
+            sift_pg_base::guard::copy_opt(p, dst, l);
             sv.u = (dst as usize).to_ne_bytes();
         } else if l > 4 {
-            ptr::copy_nonoverlapping(p.add(4), sv.u.as_mut_ptr(), l - 4);
+            sift_pg_base::guard::copy_opt(p.add(4), sv.u.as_mut_ptr(), l - 4);
         }
     }
     Ok(())
@@ -208,7 +208,7 @@ pub(crate) unsafe fn f1_elems_unit_impl(
         let nw = col_nwords(unit.nrow as usize);
         let bytes = nw * size_of::<u64>();
         let absent = pg_alloc(cx, bytes, 8, false)? as *mut u64;
-        ptr::copy_nonoverlapping(live, absent, nw);
+        sift_pg_base::guard::copy_opt(live, absent, nw);
         let mut known = false;
         rd_filter_types_try(
             rd,
@@ -412,14 +412,14 @@ unsafe fn put_image(
                     };
                     let pfx = l.min(4);
                     if pfx > 0 {
-                        ptr::copy_nonoverlapping(ep, sv.prefix.as_mut_ptr(), pfx);
+                        sift_pg_base::guard::copy_opt(ep, sv.prefix.as_mut_ptr(), pfx);
                     }
                     if l > 12 {
                         let dst = pg_alloc(cx, l, 1, false)? as *mut u8;
-                        ptr::copy_nonoverlapping(ep, dst, l);
+                        sift_pg_base::guard::copy_opt(ep, dst, l);
                         sv.u = (dst as usize).to_ne_bytes();
                     } else if l > 4 {
-                        ptr::copy_nonoverlapping(ep.add(4), sv.u.as_mut_ptr(), l - 4);
+                        sift_pg_base::guard::copy_opt(ep.add(4), sv.u.as_mut_ptr(), l - 4);
                     }
                     *(data as *mut SiftStrViewC).add(at as usize) = sv;
                 }

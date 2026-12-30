@@ -596,7 +596,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
         let mut meta = SiftColMetaPageData::default();
         sift_pg_base::try_status!(sift_f2_pg_col_meta_read_try(rel, &mut meta, err));
         if meta_cap >= core::mem::size_of::<SiftColMetaPageData>() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const meta).cast::<u8>(),
                 out_meta_bytes,
                 core::mem::size_of::<SiftColMetaPageData>(),
@@ -608,7 +608,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
         match crate::manifest::rt::walk::walk_blocks_inner(&mut w) {
             Ok(ok) => {
                 *out_ok = ok;
-                ptr::copy_nonoverlapping(w.root.as_ptr(), out_root, SIFT_RS_BLCKSZ);
+                sift_pg_base::guard::copy_opt(w.root.as_ptr(), out_root, SIFT_RS_BLCKSZ);
                 *out_slabs = w.slabs;
                 *out_why = w.why;
                 SiftStatus::Ok

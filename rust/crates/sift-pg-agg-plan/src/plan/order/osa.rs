@@ -396,7 +396,7 @@ pub unsafe fn agg_osa_put(
             buffile_tell(h.pairs, &mut file, &mut no);
             osa_ship_pos_set_inner(h.rs.cast(), sid, file, no, left, true);
             let dst = (*buf).buf.add(header);
-            ptr::copy_nonoverlapping((&raw const npairs).cast::<u8>(), dst, 4);
+            sift_pg_base::guard::copy_opt((&raw const npairs).cast::<u8>(), dst, 4);
             (*out).v1 = 1;
         }
         Ok(left > 0)
@@ -435,8 +435,12 @@ pub unsafe fn agg_osa_take(
             let old = sift_r3_mcxt_switch(tmp_ptm.cast::<HostMemCtx>());
             let step: Result<(), SiftError> = (|| {
                 let (mut count, mut len) = (0i64, 0u32);
-                ptr::copy_nonoverlapping(tail.cast::<u8>(), (&raw mut count).cast::<u8>(), 8);
-                ptr::copy_nonoverlapping(tail.cast::<u8>().add(8), (&raw mut len).cast::<u8>(), 4);
+                sift_pg_base::guard::copy_opt(tail.cast::<u8>(), (&raw mut count).cast::<u8>(), 8);
+                sift_pg_base::guard::copy_opt(
+                    tail.cast::<u8>().add(8),
+                    (&raw mut len).cast::<u8>(),
+                    4,
+                );
                 let ra = ca::Serialize {
                     oid0: 1,
                     arg0: tail.add(12).cast_mut().cast(),

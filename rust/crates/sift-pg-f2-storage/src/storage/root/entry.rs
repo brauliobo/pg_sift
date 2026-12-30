@@ -229,7 +229,7 @@ pub unsafe fn sift_str_arena_copy(a: *mut CStrArena, s: *const c_char, len: u32)
             cur
         };
         if len > 0 && !s.is_null() {
-            ptr::copy_nonoverlapping(s.cast::<u8>(), p, len as usize);
+            sift_pg_base::guard::copy_opt(s.cast::<u8>(), p, len as usize);
         }
         *p.add(len as usize) = 0;
         ar.bytes += need;
@@ -418,7 +418,7 @@ unsafe fn collect_unsorted_pending_dead(
         sift_f2d_xid_cache_init(xc_ptr, snap);
         let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
         if nrecs > 0 && !recs.is_null() {
-            let rslice = sift_pg_base::guard::opt_slice(recs, nrecs as usize);
+            let rslice = sift_pg_base::guard::opt_slice(recs, nrecs.max(0) as usize);
             for r in rslice {
                 if (r.tid & SIFT_PD_TID_SUCC) == 0 && {
                     sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax)

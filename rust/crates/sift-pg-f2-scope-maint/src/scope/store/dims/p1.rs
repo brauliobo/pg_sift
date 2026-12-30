@@ -137,7 +137,7 @@ pub(crate) fn dim_cand_arr_flags(leaf: i32, items: &mut [CSiftDimStrItem]) -> CS
     for (b, it) in items.iter().take(nf as usize).enumerate() {
         let copy_len = (it.len as usize + 1).min(64);
         unsafe {
-            ptr::copy_nonoverlapping(it.s as *const u8, dc.flag_str[b].as_mut_ptr(), copy_len);
+            sift_pg_base::guard::copy_opt(it.s as *const u8, dc.flag_str[b].as_mut_ptr(), copy_len);
         }
         dc.flag_len[b] = it.len;
     }
@@ -259,7 +259,7 @@ pub(crate) fn dim_vec_add_impl(
         }
         let buf = host_palloc(len as usize + 1, false)? as *mut u8;
         if len > 0 {
-            ptr::copy_nonoverlapping(s_bytes.as_ptr(), buf, len as usize);
+            sift_pg_base::guard::copy_opt(s_bytes.as_ptr(), buf, len as usize);
         }
         *buf.add(len as usize) = 0;
         *v.items.add(v.n as usize) = CSiftDimStrItem {
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_f2s_dim_plan_pack(
             if len > 0 {
                 {
                     let src = *pl.dict_str.add(k) as *const u8;
-                    ptr::copy_nonoverlapping(src, data_out.add(off), len as usize);
+                    sift_pg_base::guard::copy_opt(src, data_out.add(off), len as usize);
                 }
             }
             off += len as usize;

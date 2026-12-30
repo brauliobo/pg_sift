@@ -50,7 +50,7 @@ pub unsafe fn host_regrow_in<T>(
         let old = *buf;
         if !old.is_null() {
             if len > 0 {
-                ptr::copy_nonoverlapping(old, raw, len as usize);
+                sift_pg_base::guard::copy_opt(old, raw, len as usize);
             }
             sift_host_free(old);
         }

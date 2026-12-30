@@ -71,7 +71,7 @@ pub(super) fn cdi_read_typed_rs(
         }
         let (mut buf, mut page) = (0i32, ptr::null_mut());
         (sift_f2_pg_blk_read_try(d.rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
-        ptr::copy_nonoverlapping(page, dst.cast::<u8>(), 8192);
+        sift_pg_base::guard::copy_opt(page, dst.cast::<u8>(), 8192);
         sift_f2_pg_buf_unlock_release(buf);
         cd_op(
             7,

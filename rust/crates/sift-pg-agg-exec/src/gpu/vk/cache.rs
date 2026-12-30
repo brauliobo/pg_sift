@@ -10,7 +10,6 @@ use crate::gpu::vk::mem::{
 };
 use crate::gpu::vk::pipe::{bind_buffers, slots_alloc, slots_release};
 use crate::gpu::vk::run::{copy_buffer, settle_all};
-use core::ptr;
 const ENT_PER_SLAB: u64 = 1024;
 const ENT_START_SLAB: u64 = 128;
 const ARENA_USAGE: u32 = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
@@ -591,7 +590,7 @@ fn tab_upload(
     bytes: u64,
 ) -> bool {
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             host.as_ptr().cast::<u8>(),
             vk.slot[0].stage.map.cast::<u8>(),
             bytes as usize,

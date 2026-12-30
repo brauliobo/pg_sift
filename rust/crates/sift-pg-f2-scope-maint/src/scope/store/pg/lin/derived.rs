@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
                     crate::scope::store::pg::probe::sift_pg_w5b_scope_tables_unlock(locks);
                     return SiftStatus::ErrOom;
                 }
-                ptr::copy_nonoverlapping(changed.keys, kp, changed.n as usize);
+                sift_pg_base::guard::copy_opt(changed.keys, kp, changed.n as usize);
                 *keys_out = kp;
                 *nkeys_out = changed.n;
             }

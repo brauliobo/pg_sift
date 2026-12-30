@@ -307,7 +307,7 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
                 inputs.child.cast(),
                 inputs.slot.cast(),
                 inputs.random,
-                opt_slice(init.as_ptr(), inputs.nkeys as usize),
+                opt_slice(init.as_ptr(), inputs.nkeys.max(0) as usize),
             );
             sift_rank_own(
                 node.cast(),

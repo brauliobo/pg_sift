@@ -290,7 +290,7 @@ pub(crate) unsafe fn dv_rekey_emit_move(
     unsafe {
         let ws = &mut *state.cast::<DvWalkState>();
         let mut cp = vec![SiftTombC::default(); ws.cur_n as usize];
-        ptr::copy_nonoverlapping(ws.cur, cp.as_mut_ptr(), ws.cur_n as usize);
+        sift_pg_base::guard::copy_opt(ws.cur, cp.as_mut_ptr(), ws.cur_n as usize);
         sift_dv_rekey_slots(cp.as_mut_ptr().cast(), ws.cur_n, gen2, unit2);
         pg::tomb_append_many(
             ws.index.cast(),

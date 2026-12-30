@@ -95,7 +95,7 @@ pub unsafe fn tail_build(
         let naggs = sp.naggs;
         sift_pg_base::guard::opt_slice_mut(
             out.cast::<u8>(),
-            (naggs as usize) * size_of::<CAggAcc>(),
+            (naggs.max(0) as usize) * size_of::<CAggAcc>(),
         )
         .fill(0);
         if tc.first {
@@ -278,8 +278,8 @@ pub unsafe extern "C" fn park_dist_cb(
             } else {
                 let (mut pl, mut nl) = (0u32, 0u64);
                 let b = bytes.cast::<u8>();
-                ptr::copy_nonoverlapping(b, (&raw mut pl).cast(), 4);
-                ptr::copy_nonoverlapping(b.add(4), (&raw mut nl).cast(), 8);
+                sift_pg_base::guard::copy_opt(b, (&raw mut pl).cast(), 4);
+                sift_pg_base::guard::copy_opt(b.add(4), (&raw mut nl).cast(), 8);
                 group_group_hash(set, b.add(12).cast(), pl - 8, nl)
             };
             let sz = maxalign(size_of::<CSiftAggRecHdr>() + (len as usize));
@@ -294,12 +294,12 @@ pub unsafe extern "C" fn park_dist_cb(
             hd.key.u64s[0] = u64::from(slot);
             hd.key.u64s[1] = u64::from(len);
             let rec = rec_room(l, sz)?;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const hd).cast::<u8>(),
                 rec,
                 size_of::<CSiftAggRecHdr>(),
             );
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bytes.cast::<u8>(),
                 rec.add(size_of::<CSiftAggRecHdr>()),
                 len as usize,

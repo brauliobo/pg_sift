@@ -613,7 +613,7 @@ pub unsafe fn sift_agg_window_partsort(
         }
         ps.n_part = sp.win.n_part;
         if n_part > 0 {
-            ptr::copy_nonoverlapping(sp.part_slot, ps.part_slot.cast_mut(), n_part);
+            sift_pg_base::guard::copy_opt(sp.part_slot, ps.part_slot.cast_mut(), n_part);
         }
         ps.n_ord = sp.win.n_ord;
         ps.max_bytes = (work_mem.max(0) as u64) * 1024 / 4;

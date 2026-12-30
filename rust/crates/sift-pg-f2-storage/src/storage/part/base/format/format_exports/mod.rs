@@ -17,7 +17,7 @@ pub unsafe fn sift_part_inline_sections(
             - (nsec as u64) * core::mem::size_of::<CSecDirEntry>() as u64
             - extent_reserve_bytes;
         let mut cand: Vec<usize> = Vec::with_capacity(nsec.max(0) as usize);
-        for (i, s) in (sift_pg_base::guard::opt_slice(secs, nsec as usize))
+        for (i, s) in (sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize))
             .iter()
             .enumerate()
         {
@@ -91,7 +91,7 @@ pub unsafe fn sift_part_build_desc(
         *pd_nbytes_mut(&mut d) = nbytes;
         *pd_section_flags_mut(&mut d) = SIFT_PART_DESC_KNOWN_SECTIONS
             | sift_f2_l0::l0_wire::part_desc_f21_flags(hdr_version, fmt21_flags);
-        for s in sift_pg_base::guard::opt_slice(r.sections, r.nsections as usize) {
+        for s in sift_pg_base::guard::opt_slice(r.sections, r.nsections.max(0) as usize) {
             if s.tag == SEC_VARIANT_EXC && !has_exc {
                 exc_data = s.data.cast();
                 exc_len = s.len;
@@ -182,7 +182,7 @@ pub unsafe fn sift_r3_part_write(
         let mut secs = vec![CSecInput::default(); cap];
         let mut dir = vec![CSecDirEntry::default(); cap];
         if nsec > 0 {
-            ptr::copy_nonoverlapping(pin.sections, secs.as_mut_ptr(), nsec as usize);
+            sift_pg_base::guard::copy_opt(pin.sections, secs.as_mut_ptr(), nsec.max(0) as usize);
         }
         let mut fmt21_flags = pin.fmt21_flags;
         let hdr_ver = part_write_version_impl(rel, fmt21_flags)?;

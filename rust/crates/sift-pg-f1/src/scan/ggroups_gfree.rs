@@ -359,8 +359,8 @@ unsafe fn gfree_loaded(
         if gfn != (*src).gpin_n {
             return false;
         }
-        let a = crate::guard::opt_slice((*src).gf_vals.as_ptr(), gfn as usize);
-        let b = crate::guard::opt_slice((*src).gpin_vals.as_ptr(), gfn as usize);
+        let a = crate::guard::opt_slice((*src).gf_vals.as_ptr(), gfn.max(0) as usize);
+        let b = crate::guard::opt_slice((*src).gpin_vals.as_ptr(), gfn.max(0) as usize);
         a == b
     }
 }
@@ -426,7 +426,7 @@ unsafe fn gfree_open(
                 &mut tmp,
                 err,
             ))?;
-            for (i, &pv_val) in sift_pg_base::guard::opt_slice(gpin_vals, gpin_n as usize)
+            for (i, &pv_val) in sift_pg_base::guard::opt_slice(gpin_vals, gpin_n.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -482,7 +482,11 @@ unsafe fn gfree_open(
         (*src).gf_leaf = leaf;
         (*src).gf_gleaf = gleaf;
         (*src).gf_n = gpin_n;
-        ptr::copy_nonoverlapping(gpin_vals, (*src).gf_vals.as_mut_ptr(), gpin_n as usize);
+        sift_pg_base::guard::copy_opt(
+            gpin_vals,
+            (*src).gf_vals.as_mut_ptr(),
+            gpin_n.max(0) as usize,
+        );
         Ok(true)
     }
 }

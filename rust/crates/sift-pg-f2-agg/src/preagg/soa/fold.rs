@@ -466,13 +466,13 @@ fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usiz
             };
             if len > 0 {
                 if (len as usize) <= 12 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         img.cast::<u8>(),
                         ptr::addr_of_mut!(sv.prefix).cast::<u8>(),
                         len as usize,
                     );
                 } else {
-                    ptr::copy_nonoverlapping(img.cast::<u8>(), sv.prefix.as_mut_ptr(), 4);
+                    sift_pg_base::guard::copy_opt(img.cast::<u8>(), sv.prefix.as_mut_ptr(), 4);
                     sv.u = CSiftStrViewTail { ptr: img };
                 }
             }

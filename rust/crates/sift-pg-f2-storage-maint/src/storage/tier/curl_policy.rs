@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_curl_open(
         }
         {
             let dst = (&raw mut (*c).global_init).cast::<*mut c_void>();
-            ptr::copy_nonoverlapping(ptrs.as_ptr(), dst, 17);
+            sift_pg_base::guard::copy_opt(ptrs.as_ptr(), dst, 17);
             (*c).cx = cx;
             let ok = ((*c).global_init)(3) == SC_OK;
             let easy = if ok {

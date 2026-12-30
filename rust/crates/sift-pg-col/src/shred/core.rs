@@ -262,7 +262,11 @@ unsafe fn leaf_text(
                 sh.doc.textcap = cap;
             }
             if ulen > 0 {
-                ptr::copy_nonoverlapping(s, sh.doc.text.add(sh.doc.ntext as usize), ulen as usize);
+                sift_pg_base::guard::copy_opt(
+                    s,
+                    sh.doc.text.add(sh.doc.ntext as usize),
+                    ulen as usize,
+                );
             }
             let gi = ((*sh.doc.grp.add((*t).group as usize)).n - 1) as usize;
             let v = &mut *(*sh.doc.col.add((*t).col as usize)).val.add(gi);
@@ -443,8 +447,8 @@ pub unsafe fn shred_key_impl(
         let fast_hit = !m.is_null()
             && (*m).len == len
             && (len <= 0
-                || sift_pg_base::guard::opt_slice((*m).key.cast::<u8>(), len as usize)
-                    == sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize));
+                || sift_pg_base::guard::opt_slice((*m).key.cast::<u8>(), len.max(0) as usize)
+                    == sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize));
         if !fast_hit {
             m = find_member(node, key, len, ptr::null_mut());
         }

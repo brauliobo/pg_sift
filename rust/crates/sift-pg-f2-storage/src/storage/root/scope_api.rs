@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_chunk_put_tids(
-                opt_slice(tid, n as usize),
+                opt_slice(tid, n.max(0) as usize),
                 n,
                 (*opt).tier,
                 (*opt).alg,

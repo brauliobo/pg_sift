@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             let cf_ok = prr.cf_ok.cast_const();
             let cf_bytes = (npred as usize) * core::mem::size_of::<CSiftCfiltPred>();
             let pcf = pg_alloc(ptr::null_mut(), cf_bytes, false).cast::<CSiftCfiltPred>();
-            ptr::copy_nonoverlapping(cf, pcf, npred as usize);
+            sift_pg_base::guard::copy_opt(cf, pcf, npred.max(0) as usize);
             prr.part_cf = pcf;
             let mut cfilt_ok = false;
             let _eb = SiftErrBuf::default();
@@ -471,7 +471,7 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             }
             let mut skipped = false;
             if !skip.is_null() && !sq.is_null() {
-                for (k, &sqk) in sift_pg_base::guard::opt_slice(sq, npred as usize)
+                for (k, &sqk) in sift_pg_base::guard::opt_slice(sq, npred.max(0) as usize)
                     .iter()
                     .enumerate()
                 {

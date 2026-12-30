@@ -372,7 +372,7 @@ pub unsafe fn sift_rs_cwbuf_lookup(
             let dst = pg_alloc(mcxt, m.max(1) * size_of::<CItemPointerData>(), 8, false)?
                 as *mut CItemPointerData;
             if m > 0 {
-                ptr::copy_nonoverlapping(tids.as_ptr(), dst, m);
+                sift_pg_base::guard::copy_opt(tids.as_ptr(), dst, m);
             }
             *n = m as u32;
             Ok(dst)

@@ -254,7 +254,7 @@ pub(crate) unsafe fn insp_prog_rs(
     crate::try_status!(dir_read_rs(idx, true, ptr::null(), &mut s, err));
     unsafe {
         *out = sift_rs_f1_inspect_progress_total(
-            opt_slice((*s).segs_ptr(), (*s).nsegs as usize),
+            opt_slice((*s).segs_ptr(), (*s).nsegs.max(0) as usize),
             (*s).nsegs,
             promote,
         );

@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_f2a_meta_rollups_info(
     let m = meta;
     unsafe {
         *nrollups_out = (*m).nrollups_meta;
-        ptr::copy_nonoverlapping((*m).rollup_def.as_ptr(), defs_out, SIFT_SCOPE_ROLLUPS_CAP);
+        sift_pg_base::guard::copy_opt((*m).rollup_def.as_ptr(), defs_out, SIFT_SCOPE_ROLLUPS_CAP);
     }
 }
 #[inline]

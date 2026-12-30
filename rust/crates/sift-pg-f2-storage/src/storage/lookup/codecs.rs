@@ -55,7 +55,7 @@ pub unsafe fn copy_hdr_and_dicts<H, T>(
 ) {
     unsafe {
         let base = sec.cast::<u8>();
-        ptr::copy_nonoverlapping(base, h.cast::<u8>(), size_of::<H>());
+        sift_pg_base::guard::copy_opt(base, h.cast::<u8>(), size_of::<H>());
         for (i, d) in dicts.iter().enumerate().take(n) {
             let (dn, off_pos, bytes_pos) = extract(d);
             out.add(i).write(SiftPartDictC {
@@ -375,9 +375,9 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         let all = host_alloc_bytes(raw_ncols * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
         let adict = host_alloc_bytes(raw_ncols * size_of::<*const SiftDictEnc>(), true)
             .cast::<*const SiftDictEnc>();
-        ptr::copy_nonoverlapping(cols, all, base_ncols);
+        sift_pg_base::guard::copy_opt(cols, all, base_ncols);
         if !dicts.is_null() {
-            ptr::copy_nonoverlapping(dicts, adict, base_ncols);
+            sift_pg_base::guard::copy_opt(dicts, adict, base_ncols);
         }
         let mut ok = true;
         for i in 0..((*rc).n_raw as usize) {

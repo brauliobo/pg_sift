@@ -31,7 +31,7 @@ unsafe fn alloc_vbuf(
     }
     if !old.is_null() {
         if ob > 0 {
-            unsafe { ptr::copy_nonoverlapping(old.cast::<u8>(), p.cast::<u8>(), ob) };
+            unsafe { sift_pg_base::guard::copy_opt(old.cast::<u8>(), p.cast::<u8>(), ob) };
         }
         unsafe { crate::c::sift_host_free(old) };
     }
@@ -225,7 +225,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 let dr = dm.drv[k];
                 sl.drv_width[k] = dr.width;
                 sl.drv_type[k] = dr.vtype;
-                ptr::copy_nonoverlapping(dr.valid, sl.drv_valid[k], words);
+                sift_pg_base::guard::copy_opt(dr.valid, sl.drv_valid[k], words);
                 for c in 0..cap {
                     if ((*dr.valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
                         crate::try_status!(crate::status_of(
@@ -257,7 +257,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 sl.kexpr[d].restype = (*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype;
                 sl.kexpr[d].typlen = dd.dim_ktyplen;
                 sl.kexpr[d].typbyval = dd.dim_ktypbyval;
-                ptr::copy_nonoverlapping(dd.kexpr_valid, sl.kexpr[d].valid, words);
+                sift_pg_base::guard::copy_opt(dd.kexpr_valid, sl.kexpr[d].valid, words);
                 for c in 0..cap {
                     if ((*dd.kexpr_valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
                         crate::try_status!(crate::status_of(
@@ -278,8 +278,8 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             }
             if dd.dim_1key {
                 sl.dict_dim_mask |= 1u32 << d;
-                ptr::copy_nonoverlapping(dd.dim_row, sl.dim_row[d], cap);
-                ptr::copy_nonoverlapping(dd.dim_multi, sl.dim_multi[d], cap);
+                sift_pg_base::guard::copy_opt(dd.dim_row, sl.dim_row[d], cap);
+                sift_pg_base::guard::copy_opt(dd.dim_multi, sl.dim_multi[d], cap);
             }
         }
         SiftStatus::Ok

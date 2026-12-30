@@ -51,7 +51,7 @@ fn alloc_cstr(mcxt: *mut HostMemCtx, s: &str) -> *mut c_char {
         let n = s.len();
         let dst = (host_alloc(mcxt, n + 1, 1, false)).cast::<u8>();
         if n > 0 {
-            ptr::copy_nonoverlapping(s.as_ptr(), dst, n);
+            sift_pg_base::guard::copy_opt(s.as_ptr(), dst, n);
         }
         *dst.add(n) = 0;
         dst.cast::<c_char>()

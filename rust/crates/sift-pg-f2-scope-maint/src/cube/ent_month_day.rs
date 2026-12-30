@@ -154,7 +154,11 @@ pub unsafe fn sift_em_dm_decode(
             }
             let mut hdr = SiftEmDayMaskHdrC::default();
             {
-                ptr::copy_nonoverlapping(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hdr_sz);
+                sift_pg_base::guard::copy_opt(
+                    sl.as_ptr(),
+                    ptr::from_mut(&mut hdr).cast::<u8>(),
+                    hdr_sz,
+                );
             }
             let npart = hdr.part_meas_mask.count_ones() as usize;
             if sl.len() != hdr_sz + npart * size_of::<u32>() {
@@ -343,7 +347,7 @@ pub unsafe fn sift_em_dm_from_slot(
         let lim = nmeas.min(SIFT_SCOPE_MEAS_CAP) as usize;
         if lim > 0 {
             {
-                ptr::copy_nonoverlapping(dm, or.meas_day_mask.as_mut_ptr(), lim)
+                sift_pg_base::guard::copy_opt(dm, or.meas_day_mask.as_mut_ptr(), lim)
             };
         }
     }

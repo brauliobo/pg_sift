@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_field_dl(
     let lim = read_bm25_limits();
     unsafe {
         sift_rs_field_dl(
-            opt_slice(terms, nterms as usize),
+            opt_slice(terms, nterms.max(0) as usize),
             nterms,
             nfields,
             dl,
@@ -364,7 +364,7 @@ unsafe fn analyze_source_inner(
                         dyn_buf = nb.cast::<u8>();
                         dyncap = ncap;
                     }
-                    ptr::copy_nonoverlapping(buf, dyn_buf, take as usize);
+                    sift_pg_base::guard::copy_opt(buf, dyn_buf, take.max(0) as usize);
                     while base + need < len {
                         let step = (len - (base + need)).min(cap);
                         if need + step > dyncap {

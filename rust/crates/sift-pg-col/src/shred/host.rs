@@ -305,7 +305,7 @@ pub unsafe fn sift_r3_jb_get_key(
             let ch = cont.cast::<u32>().add(1);
             let data = ch.add((2 * n) as usize).cast::<u8>();
             let (mut lo, mut hi) = (0u32, n);
-            let kslice = sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize);
+            let kslice = sift_pg_base::guard::opt_slice(key.cast::<u8>(), len.max(0) as usize);
             while lo < hi {
                 let mid = lo + ((hi - lo) >> 1);
                 let je = *ch.add(mid as usize);
@@ -318,7 +318,8 @@ pub unsafe fn sift_r3_jb_get_key(
                 let cmp = if kl != len as u32 {
                     kl.cmp(&(len as u32))
                 } else {
-                    sift_pg_base::guard::opt_slice(data.add(off as usize), len as usize).cmp(kslice)
+                    sift_pg_base::guard::opt_slice(data.add(off as usize), len.max(0) as usize)
+                        .cmp(kslice)
                 };
                 match cmp {
                     core::cmp::Ordering::Equal => {

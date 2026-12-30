@@ -48,7 +48,11 @@ pub unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str) -> i3
         buf[..n].copy_from_slice(&b[..n]);
         unsafe {
             (*err).code = code;
-            ptr::copy_nonoverlapping(buf.as_ptr().cast::<c_char>(), (*err).msg.as_mut_ptr(), 224);
+            sift_pg_base::guard::copy_opt(
+                buf.as_ptr().cast::<c_char>(),
+                (*err).msg.as_mut_ptr(),
+                224,
+            );
         }
     }
     code

@@ -48,7 +48,7 @@ pub(crate) fn href_chain_read_impl(
             if !pages_out.is_null() {
                 let pbuf = scope_alloc(dr.pages.len().max(1) * 4, false)?.cast::<u32>();
                 if !dr.pages.is_empty() {
-                    ptr::copy_nonoverlapping(dr.pages.as_ptr(), pbuf, dr.pages.len());
+                    sift_pg_base::guard::copy_opt(dr.pages.as_ptr(), pbuf, dr.pages.len());
                 }
                 *pages_out = pbuf;
             }
@@ -61,7 +61,7 @@ pub(crate) fn href_chain_read_impl(
             )?
             .cast::<CL0HeapRef>();
             if !dr.refs.is_empty() {
-                ptr::copy_nonoverlapping(dr.refs.as_ptr(), rbuf, dr.refs.len());
+                sift_pg_base::guard::copy_opt(dr.refs.as_ptr(), rbuf, dr.refs.len());
             }
             return Ok(rbuf);
         }

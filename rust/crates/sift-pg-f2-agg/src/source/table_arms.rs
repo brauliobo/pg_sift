@@ -130,9 +130,9 @@ unsafe fn table_merge_ext(
         let all = (host_alloc_in(ptr::null_mut(), total * size_of::<CColPred>(), 8, false))
             .cast::<CColPred>();
         if o.npreds > 0 {
-            ptr::copy_nonoverlapping(o.preds, all, o.npreds as usize);
+            sift_pg_base::guard::copy_opt(o.preds, all, o.npreds as usize);
         }
-        ptr::copy_nonoverlapping(ext, all.add(o.npreds as usize), next as usize);
+        sift_pg_base::guard::copy_opt(ext, all.add(o.npreds as usize), next as usize);
         o.preds = all;
         o.npreds += next;
         o.ext_recheck = true;
@@ -211,7 +211,7 @@ unsafe fn scope_table_unit_quals(
         let preds = host_alloc_in(ptr::null_mut(), (qn + 1) * size_of::<CColPred>(), 8, true)
             .cast::<CColPred>();
         if qn > 0 {
-            ptr::copy_nonoverlapping(quals_out.preds.cast::<CColPred>(), preds, qn);
+            sift_pg_base::guard::copy_opt(quals_out.preds.cast::<CColPred>(), preds, qn);
         }
         let pred = &mut *preds.add(qn);
         pred.col = leaf;

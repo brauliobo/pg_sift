@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
         }
         let n = spec.len().min(cap);
         if n > 0 {
-            ptr::copy_nonoverlapping(spec.as_ptr(), buf.cast::<u8>(), n);
+            sift_pg_base::guard::copy_opt(spec.as_ptr(), buf.cast::<u8>(), n);
         }
         Ok(n)
     }

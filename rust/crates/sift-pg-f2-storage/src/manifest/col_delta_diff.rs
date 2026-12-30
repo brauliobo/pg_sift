@@ -5,7 +5,6 @@ use crate::f2::manifest::col_delta_types::{
     CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COL_DELTA_MAX_PAYLOAD,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::guard::{opt_slice, write_slice};
 const SIFT_F2_DIFF_MAX_LEAVES: usize = 9;
@@ -169,7 +168,10 @@ unsafe fn sift_f2_leaf_diff(
                 let same_len = cell_same(group_kind, og, ng);
                 let mut same_elems = true;
                 if same_len && n > 0 {
-                    let (old, new) = (opt_slice(oe, n as usize), opt_slice(ne, n as usize));
+                    let (old, new) = (
+                        opt_slice(oe, n.max(0) as usize),
+                        opt_slice(ne, n.max(0) as usize),
+                    );
                     same_elems = old.iter().zip(new).all(|(a, b)| cell_same(kind, a, b));
                 }
                 if !same_len || !same_elems {
@@ -328,7 +330,7 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                 let slen = out.leaves.cell[i].slen as usize;
                 let dst = try_alloc(out_cx, slen.max(1), false, false)?;
                 if slen > 0 {
-                    ptr::copy_nonoverlapping(out.leaves.cell[i].s.cast::<u8>(), dst, slen);
+                    sift_pg_base::guard::copy_opt(out.leaves.cell[i].s.cast::<u8>(), dst, slen);
                 }
                 out.leaves.cell[i].s = dst.cast();
             }

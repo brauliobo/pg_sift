@@ -244,8 +244,8 @@ pub(crate) unsafe fn sift_wide_memo_warm(
                 pg_pfree(mb_raw);
                 check_r3(s2, &eb);
             }
-            ptr::copy_nonoverlapping(mb, t1.cast::<u8>(), nsegs);
-            ptr::copy_nonoverlapping(mb, t2.cast::<u8>(), nsegs);
+            sift_pg_base::guard::copy_opt(mb, t1.cast::<u8>(), nsegs);
+            sift_pg_base::guard::copy_opt(mb, t2.cast::<u8>(), nsegs);
             (*l).tail_mb = t1.cast::<u8>();
             (*l).all_mb = t2.cast::<u8>();
             (*l).warm = true;

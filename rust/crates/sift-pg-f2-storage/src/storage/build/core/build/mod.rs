@@ -379,7 +379,7 @@ fn hand_over(b: CBuildPtr) {
         let nw = *b_nwritten(b) as usize;
         let h = &mut **b_hand(b);
         if nw > 0 {
-            ptr::copy_nonoverlapping(b_written(b), h.parts.as_mut_ptr(), nw);
+            sift_pg_base::guard::copy_opt(b_written(b), h.parts.as_mut_ptr(), nw);
         }
         h.n = nw as u32;
         h.tiny = *b_tiny(b);

@@ -154,7 +154,12 @@ pub unsafe fn pth_validate_spec_try(
                     });
                 }
                 unsafe {
-                    sift_rs_tbl_f2_paths_distinct(rel, opt_slice(metas.as_ptr(), k as usize), k, nm)
+                    sift_rs_tbl_f2_paths_distinct(
+                        rel,
+                        opt_slice(metas.as_ptr(), k.max(0) as usize),
+                        k,
+                        nm,
+                    )
                 }?;
             }
             n += 1 + k;
@@ -359,7 +364,7 @@ pub unsafe fn blob_read_extents_try(
                     .unwrap_or_default();
                     aux_damage_other_try(msg.as_ptr())?;
                 }
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     page.add(SIFT_PAGE_HDR_SIZE),
                     dst.add(done as usize),
                     n as usize,
@@ -388,7 +393,7 @@ pub unsafe fn blob_decompress_datum_try(
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         if !is_lz4 {
-            ptr::copy_nonoverlapping(stored, raw.cast(), rlen as usize);
+            sift_pg_base::guard::copy_opt(stored, raw.cast(), rlen as usize);
         } else {
             if !sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
                 return Err(raise_pg_err(

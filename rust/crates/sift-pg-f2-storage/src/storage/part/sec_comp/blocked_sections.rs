@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
         let mut hdr_check = hdr;
         hdr_check.dir_crc32c = 0;
         let mut hdr_bytes = [0u8; 32];
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const hdr_check).cast::<u8>(),
             hdr_bytes.as_mut_ptr(),
             32,
@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
                 dr.cache_tick = dr.cache_tick.wrapping_add(1);
                 dr.cached_age[slot] = dr.cache_tick;
                 STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                ptr::copy_nonoverlapping(dr.cached_data[slot].add(in_blk), out, take);
+                sift_pg_base::guard::copy_opt(dr.cached_data[slot].add(in_blk), out, take);
             } else if let Some(ref mut key) = cache_key {
                 key.blk_idx = blk;
                 let out_slice = sift_pg_base::guard::opt_slice_mut(out, take);
@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
                 }
             } else {
                 let data = cache_get(rel, part, sr, dr, blk)?;
-                ptr::copy_nonoverlapping(data.add(in_blk), out, take);
+                sift_pg_base::guard::copy_opt(data.add(in_blk), out, take);
             }
             out = out.add(take);
             off += take as u64;
@@ -328,7 +328,7 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
             let at = data.add((u64::from(b) * blk_sz) as usize);
             let raw_len = (*dr.descs.add(b as usize)).raw_len as usize;
             if let Some(slot) = cache_find(dr, b) {
-                ptr::copy_nonoverlapping(dr.cached_data[slot], at, raw_len);
+                sift_pg_base::guard::copy_opt(dr.cached_data[slot], at, raw_len);
                 STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
             } else if let Some(ref mut key) = cache_key {
                 key.blk_idx = b;

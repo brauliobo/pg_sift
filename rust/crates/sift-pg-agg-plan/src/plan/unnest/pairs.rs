@@ -249,7 +249,10 @@ pub unsafe extern "C" fn sift_un_setup(
             false,
         )?
         .cast();
-        for (i, col) in opt_slice(layout.cols, em.ncols as usize).iter().enumerate() {
+        for (i, col) in opt_slice(layout.cols, em.ncols.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             types[i] = col.r#type;
             *em.nan_refused.add(i) = col.nan_refused;
             *em.out_nan.add(i) =
@@ -610,7 +613,7 @@ pub unsafe fn late_row_gate_inner(
         g.raise = raise_fn.cast_const().cast();
         g.raise_arg = read.cast();
         g.derive_on = on;
-        sift_pg_base::guard::opt_slice_mut(on, di.nderive.max(1) as usize).fill(false);
+        sift_pg_base::guard::opt_slice_mut(on, di.nderive.max(1).max(0) as usize).fill(false);
         let mut conds = list_concat(list_copy(x.kexpr.cast())?, x.resid.cast())?;
         for d in 0..x.ndims as usize {
             conds = list_concat(conds, x.on[d].cast_const().cast())?;

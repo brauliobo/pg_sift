@@ -84,7 +84,7 @@ unsafe fn read_part_dv(
 unsafe fn copy_u16_rows(src: *const u16, n: u16) -> *mut u16 {
     unsafe {
         let dst = host_alloc_array::<u16>(n as usize, false);
-        ptr::copy_nonoverlapping(src, dst, n as usize);
+        sift_pg_base::guard::copy_opt(src, dst, n as usize);
         dst
     }
 }

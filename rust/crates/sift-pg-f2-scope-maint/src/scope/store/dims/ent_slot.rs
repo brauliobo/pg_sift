@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_rs_f2b_match_flag_bits(
         for (b, slot) in flags.iter_mut().take(nf_u).enumerate() {
             let p = *fstr.add(b);
             if !p.is_null() {
-                *slot = Some(opt_slice(p, *flen.add(b) as usize));
+                *slot = Some(opt_slice(p, (*flen.add(b)).max(0) as usize));
             }
         }
         match_flag_bits(target, &flags[..nf_u])
@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
         for (b, slot) in flags.iter_mut().take(nf_u).enumerate() {
             let p = *fstr.add(b);
             if !p.is_null() {
-                *slot = Some(opt_slice(p, *flen.add(b) as usize));
+                *slot = Some(opt_slice(p, (*flen.add(b)).max(0) as usize));
             }
         }
         let sel = opt_some_slice(at, nsel as usize);

@@ -425,13 +425,13 @@ pub(crate) unsafe fn edit_set_l0_bounds(
                 bounds.cast(),
             );
 
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const nb).cast::<u8>(),
                 (&raw mut edit.new_l0_bounds).cast::<u8>(),
                 size_of::<CL0Bounds>(),
             );
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bounds.cast::<u8>(),
                 (&raw mut edit.new_l0_bounds).cast::<u8>(),
                 size_of::<CL0Bounds>(),

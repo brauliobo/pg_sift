@@ -442,11 +442,11 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         let mut cnt = 0i32;
         for i in 0..plan.npartitions as usize {
             let (part_id, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
-            for d in sift_pg_base::guard::opt_slice(plist.parts, plist.nparts as usize) {
+            for d in sift_pg_base::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) {
                 let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
                 let dicts = part_dicts_rs(rel.raw(), part)?;
                 if !dicts.is_null() {
-                    let ds = sift_pg_base::guard::opt_slice((*dicts).d, (*dicts).n as usize);
+                    let ds = sift_pg_base::guard::opt_slice((*dicts).d, (*dicts).n.max(0) as usize);
                     for dd in ds {
                         if c_int::from(dd.kind) == SIFT_DICT_KIND_ZSTD as i32 {
                             cnt += 1;
@@ -469,7 +469,7 @@ pub fn sql_f2_col_codec_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
         let mut nchunks = 0usize;
         for i in 0..plan.npartitions as usize {
             let (part_id, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
-            for d in sift_pg_base::guard::opt_slice(plist.parts, plist.nparts as usize) {
+            for d in sift_pg_base::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize) {
                 let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
                 let ng = (*part).hdr.ngranules;
                 for g in 0..ng {

@@ -217,13 +217,13 @@ fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64) -> Result<(), sift_h
         let csz = size_of::<SiftScopeMonthCellC>();
         for i in 0..(nmonths as usize) {
             let mut c = SiftScopeMonthCellC::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 cells.as_ptr().add(i * csz),
                 ptr::from_mut(&mut c).cast::<u8>(),
                 csz,
             );
             c.cube_off = (shift_u32_checked(c.cube_off, delta, "scope month cell"))?;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ptr::from_ref(&c).cast::<u8>(),
                 cells.as_mut_ptr().add(i * csz),
                 csz,
@@ -341,8 +341,8 @@ fn same_cube_inline(
             st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), br);
         }
         if st.is_ok() && sa.len == sb.len {
-            *eq_out = sift_pg_base::guard::opt_slice(sa.data.cast::<u8>(), sa.len as usize)
-                == sift_pg_base::guard::opt_slice(sb.data.cast::<u8>(), sb.len as usize);
+            *eq_out = sift_pg_base::guard::opt_slice(sa.data.cast::<u8>(), sa.len.max(0) as usize)
+                == sift_pg_base::guard::opt_slice(sb.data.cast::<u8>(), sb.len.max(0) as usize);
         }
         pfree(sa.data);
         pfree(sb.data);

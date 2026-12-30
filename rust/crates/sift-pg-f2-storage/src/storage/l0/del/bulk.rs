@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_del_apply_dv_delta(
             {
                 let idx = *nupdated as usize;
                 let dst = updated.add(idx);
-                ptr::copy_nonoverlapping(d.cast::<u8>(), dst.cast::<u8>(), 312);
+                sift_pg_base::guard::copy_opt(d.cast::<u8>(), dst.cast::<u8>(), 312);
                 *desc_u32_mut(dst, DESC_SEC_FLAGS_OFF) = next_flags;
                 *nupdated = (idx + 1) as i32;
             }

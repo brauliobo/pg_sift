@@ -415,7 +415,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(st);
             }
             unsafe {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     val.to_le_bytes().as_ptr(),
                     p.add(off as usize),
                     width as usize,

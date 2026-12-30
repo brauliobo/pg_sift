@@ -150,7 +150,7 @@ pub fn add_parallel_path(
     let [_, sp, _, _, _] = hyb_scratch_ptrs(a3)?;
     let ps_buf = pg::alloc(crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC))?;
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             sp.cast::<u8>(),
             ps_buf.cast::<u8>(),
             crate::plan::host::client::struct_size(SZ_SIFTAGGSPEC) as usize,

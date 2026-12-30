@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_smallest(
         if n < 2 || cand.is_null() || sel.is_null() {
             return 0;
         }
-        let sl = crate::guard::opt_slice_mut(cand, n as usize);
+        let sl = crate::guard::opt_slice_mut(cand, n.max(0) as usize);
         sift_host::sort::sort_by_key(&mut sl[..], |e| (e.bytes, e.generation));
         let take = sl.len().min(SIFT_MERGE_FANIN as usize);
         let out = crate::guard::opt_slice_mut(sel, take);

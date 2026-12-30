@@ -1,7 +1,6 @@
 use crate::hooks;
 use crate::plan::s1::hybrid::exec;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 pub use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
@@ -118,7 +117,7 @@ pub unsafe fn match_pages_next_impl(
             return Ok(false);
         }
         *blk = mk_ref.pm.blk;
-        ptr::copy_nonoverlapping(mk_ref.pm.offmask.as_ptr(), offmask, SIFT_OFFMASK_WORDS);
+        sift_pg_base::guard::copy_opt(mk_ref.pm.offmask.as_ptr(), offmask, SIFT_OFFMASK_WORDS);
         Ok(true)
     }
 }

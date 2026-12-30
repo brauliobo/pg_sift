@@ -640,7 +640,7 @@ pub(super) unsafe fn par_plan_build_rs(
         if !acc.refs.is_empty() {
             let bytes = acc.refs.len() * size_of::<CSiftParPartRef>();
             let dst: *mut c_void = pg_alloc_cur(bytes, false)?.cast();
-            ptr::copy_nonoverlapping(acc.refs.as_ptr().cast::<u8>(), dst.cast::<u8>(), bytes);
+            sift_pg_base::guard::copy_opt(acc.refs.as_ptr().cast::<u8>(), dst.cast::<u8>(), bytes);
             pg_free(out.refs);
             out.refs = dst;
             out.nrefs = acc.refs.len() as u32;

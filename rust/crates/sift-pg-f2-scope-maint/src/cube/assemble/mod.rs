@@ -215,7 +215,7 @@ unsafe fn bytes_dup(src: *const u8, len: usize) -> *mut u8 {
         sift_f2a_phase_visit_refresh(0);
         let dst = palloc(len.max(1), false);
         if len > 0 {
-            ptr::copy_nonoverlapping(src.cast::<u8>(), dst, len);
+            sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst, len);
         }
         dst
     }
@@ -449,7 +449,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
             let avail = (c.buf_off[slot] + u64::from(c.buf_len[slot])) - off;
             let take = len.min(avail);
             let start = (off - c.buf_off[slot]) as usize;
-            ptr::copy_nonoverlapping(c.buf[slot].as_ptr().add(start), out, take as usize);
+            sift_pg_base::guard::copy_opt(c.buf[slot].as_ptr().add(start), out, take as usize);
             out = out.add(take as usize);
             off += take;
             len -= take;

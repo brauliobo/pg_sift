@@ -458,7 +458,7 @@ pub(crate) unsafe fn sift_host_preagg_verdict_cert_info(
         if verdict.is_null() || !((*verdict).lookup_certified) {
             return false;
         }
-        ptr::copy_nonoverlapping((*verdict).certified_lookup.as_ptr(), stamps_out, 2);
+        sift_pg_base::guard::copy_opt((*verdict).certified_lookup.as_ptr(), stamps_out, 2);
         true
     }
 }
@@ -495,7 +495,7 @@ pub(crate) unsafe fn sift_preagg_verdict_certify(
         v.certified_checked = false;
         v.certified_current = false;
         if certified {
-            ptr::copy_nonoverlapping(stamps, v.certified_lookup.as_mut_ptr(), 2);
+            sift_pg_base::guard::copy_opt(stamps, v.certified_lookup.as_mut_ptr(), 2);
         }
     }
 }
@@ -512,7 +512,7 @@ pub unsafe fn sift_derived_list_stamps_current(
             key.snapshot = snap;
             key.completions = so[1];
             key.cid = so[2] as u32;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const (*lookup).hdr).cast::<u8>(),
                 key.stamps.as_mut_ptr(),
                 STAMPS_PREFIX_LEN,

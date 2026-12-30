@@ -220,7 +220,7 @@ pub unsafe fn f1c_apply_free_page(
             let cur_n = ptr::read_unaligned(fl.add(4).cast::<u32>()) as usize;
             let dst = fl.add(8).cast::<CSiftFreeExtent>().add(cur_n);
             if n > 0 {
-                ptr::copy_nonoverlapping(ext, dst, n as usize);
+                sift_pg_base::guard::copy_opt(ext, dst, n.max(0) as usize);
             }
             let new_n = cur_n + n as usize;
             ptr::write_unaligned(fl.add(4).cast::<u32>(), new_n as u32);

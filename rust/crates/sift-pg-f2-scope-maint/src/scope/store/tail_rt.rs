@@ -220,7 +220,7 @@ unsafe fn relocate_tail_in_cx(
         }
         let any = prev.nblocks > 0
             && !prev.blocks.is_null()
-            && opt_slice(prev.blocks, prev.nblocks as usize)
+            && opt_slice(prev.blocks, prev.nblocks.max(0) as usize)
                 .iter()
                 .any(|&b| b >= cut);
         let pm = sift_fsm_meta_move_set_wrap(ix.cast());
@@ -377,7 +377,7 @@ unsafe fn relocate_tail_exec(
                     SiftStatus::Ok
                 }
             })?;
-            ptr::copy_nonoverlapping(od_ptr.cast::<u8>(), nd_raw.cast::<u8>(), ds);
+            sift_pg_base::guard::copy_opt(od_ptr.cast::<u8>(), nd_raw.cast::<u8>(), ds);
             let nd = nd_raw.cast::<CScopeCowDir>();
             let nd_spans =
                 sift_pg_base::guard::opt_slice_mut(nd.add(1).cast::<CScopeCowSpan>(), nd_n);
@@ -437,7 +437,7 @@ unsafe fn relocate_tail_exec(
                 sift_pg_uncommitted_track_part_guard(guard, (&raw const ndesc).cast())?;
                 r.link.derived_gen = ng;
                 let _ = sift_fsm_meta_move_set_wrap(ix.cast());
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const ndesc).cast::<u8>(),
                     (&raw mut r.part).cast::<u8>(),
                     size_of::<CSiftPartDesc>(),

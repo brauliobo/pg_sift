@@ -325,9 +325,9 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
             sift_rs_preagg_gran_dist_batch_read(
                 rel,
                 gran,
-                opt_slice(refs, n as usize),
+                opt_slice(refs, n.max(0) as usize),
                 n,
-                opt_slice_mut(out, n as usize),
+                opt_slice_mut(out, n.max(0) as usize),
             )
         });
     }

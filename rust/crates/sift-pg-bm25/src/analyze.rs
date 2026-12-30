@@ -199,21 +199,21 @@ pub unsafe extern "C" fn sift_term_hash64(term: *const c_char, len: c_int) -> u6
     if len <= 0 || term.is_null() {
         return term_hash64(&[]);
     }
-    let bytes = unsafe { opt_slice(term.cast::<u8>(), len as usize) };
+    let bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
     term_hash64(bytes)
 }
 pub unsafe extern "C" fn sift_term_hash(term: *const c_char, len: c_int) -> u32 {
     if len <= 0 || term.is_null() {
         return term_hash(&[]);
     }
-    let bytes = unsafe { opt_slice(term.cast::<u8>(), len as usize) };
+    let bytes = unsafe { opt_slice(term.cast::<u8>(), len.max(0) as usize) };
     term_hash(bytes)
 }
 pub unsafe extern "C" fn sift_analyze_stem_en(w: *mut c_char, len: c_int) -> c_int {
     if len <= 0 || w.is_null() {
         return len.max(0);
     }
-    let buf = unsafe { sift_pg_base::guard::opt_slice_mut(w.cast::<u8>(), len as usize) };
+    let buf = unsafe { sift_pg_base::guard::opt_slice_mut(w.cast::<u8>(), len.max(0) as usize) };
     stem_en_in_place(buf, len as usize) as i32
 }
 #[cfg(feature = "host-pg")]
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_analyzer_field(
     if len <= 0 || name.is_null() {
         return 0;
     }
-    let needle = unsafe { opt_slice(name.cast::<u8>(), len as usize) };
+    let needle = unsafe { opt_slice(name.cast::<u8>(), len.max(0) as usize) };
     let stored = c_array_bytes(&an.c_cfg.field_names);
     if stored.is_empty() {
         return 0;
@@ -483,7 +483,7 @@ pub unsafe fn sift_rs_term_encode_field(
     if dst.is_null() || field <= 0 || field > SIFT_MAX_FIELDS as i32 || n < 0 {
         return 0;
     }
-    let w = unsafe { opt_slice(word.cast::<u8>(), n as usize) };
+    let w = unsafe { opt_slice(word.cast::<u8>(), n.max(0) as usize) };
     let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
     let enc = term_encode_field_lim(field as u8, w, utf8, lim);
     unsafe { sift_pg_base::guard::write_slice(dst.cast::<u8>(), enc.as_ref()) };

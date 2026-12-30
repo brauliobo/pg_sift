@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_bytes(
         sh.lo_inc = true;
         sh.hi_inc = true;
         sh.kcls[0] = sift_star_cls_of_type(ktype);
-        for (c, &pt) in opt_slice(ptypes, npay as usize).iter().enumerate() {
+        for (c, &pt) in opt_slice(ptypes, npay.max(0) as usize).iter().enumerate() {
             sh.pcls[c] = sift_star_cls_of_type(pt);
             sh.pwidth[c] = sift_star_int_width(pt);
         }

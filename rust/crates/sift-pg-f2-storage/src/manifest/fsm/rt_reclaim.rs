@@ -117,7 +117,7 @@ pub(crate) unsafe fn repack_commit_rs(
         }
         let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
         let wroot = x.register_owned(root_buf, 0)?;
-        ptr::copy_nonoverlapping(new_root.add(8), wroot.add(8), BLCKSZ - 8);
+        sift_pg_base::guard::copy_opt(new_root.add(8), wroot.add(8), BLCKSZ - 8);
         if set_hw {
             set_high_water_inner(c, &mut x.raw, cut)?;
         }
@@ -303,8 +303,8 @@ fn promote_entries(
             fsm_v2_mut(root),
             ext_base,
             nentries as u32,
-            opt_slice(slots.as_ptr(), (n as i32) as usize),
-            opt_slice(pieces.as_ptr(), (n as i32) as usize),
+            opt_slice(slots.as_ptr(), (n as i32).max(0) as usize),
+            opt_slice(pieces.as_ptr(), (n as i32).max(0) as usize),
             n as i32,
         );
         Ok(n)

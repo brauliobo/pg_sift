@@ -8,7 +8,7 @@ use core::ptr;
 use sift_host::SiftError;
 pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
     unsafe {
-        let funcs = (crate::guard::opt_slice(s.func, s.nfuncs as usize)).to_vec();
+        let funcs = (crate::guard::opt_slice(s.func, s.nfuncs.max(0) as usize)).to_vec();
         let nfuncs = funcs.len();
         let mut cell_of_func = vec![-1i32; nfuncs];
         let (mut ncells, mut has_lead, mut max_lead) = (0usize, false, 0u32);

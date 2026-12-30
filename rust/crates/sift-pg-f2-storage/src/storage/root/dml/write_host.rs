@@ -520,7 +520,7 @@ unsafe fn wr_offer_part_rs(
             }
             if (*d).tid_max != 0 {
                 crate::f2::manifest::col_vac_sparse::sift_vac_sparse_range(
-                    opt_slice(sparse_tids, sparse_ntids as usize),
+                    opt_slice(sparse_tids, sparse_ntids.max(0) as usize),
                     sparse_ntids,
                     (*d).tid_min,
                     (*d).tid_max,

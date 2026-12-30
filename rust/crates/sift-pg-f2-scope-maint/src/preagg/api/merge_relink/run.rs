@@ -602,7 +602,7 @@ unsafe fn relink_granules(
                 return false;
             }
         }
-        let run_slice = sift_pg_base::guard::opt_slice(runs, nruns as usize);
+        let run_slice = sift_pg_base::guard::opt_slice(runs, nruns.max(0) as usize);
         let coalesce_groups = if carried_run_coalesce_allowed(
             (*spec).ncond_streams.max(0) as usize,
             !(*spec).lookup.decl.is_null(),

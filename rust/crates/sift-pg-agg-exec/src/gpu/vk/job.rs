@@ -20,7 +20,6 @@ use crate::gpu::vk::cache::{
 };
 use crate::gpu::vk::fast::{fast_pipeline, fast_shape};
 use crate::gpu::vk::mem::{account_job_host, host_alloc_fits, job_host_budget, now_ms, write_cstr};
-use core::ptr;
 const TAB_GRAN_MAX: u32 = 16384;
 pub type CancelFn = Option<unsafe extern "C" fn() -> bool>;
 #[derive(Debug)]
@@ -360,7 +359,7 @@ fn stage_chunk(
             .cast::<u32>()
             .add(b.njobs as usize * SIFT_VK_DJ_WORDS as usize);
         sift_pg_base::guard::opt_slice_mut(dj, SIFT_VK_DJ_WORDS as usize).fill(0);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             c.bytes.cast::<u8>(),
             vk.slot[slot_idx].stage.map.cast::<u8>().add(up as usize),
             c.len as usize,
@@ -579,14 +578,18 @@ pub unsafe fn batch_build(
         }
         let ctl_ptr = vk.slot[slot_idx].ctl.map.cast::<u32>();
         if job.nops > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 job.ops,
                 ctl_ptr.add(op_w as usize),
                 job.nops as usize * SIFT_VK_ACT_WORDS,
             );
         }
         if job.npool > 0 {
-            ptr::copy_nonoverlapping(job.pool, ctl_ptr.add(pool_w as usize), job.npool as usize);
+            sift_pg_base::guard::copy_opt(
+                job.pool,
+                ctl_ptr.add(pool_w as usize),
+                job.npool as usize,
+            );
         }
         if let Some(tidx) = p.tab {
             tab_touch(vk, tidx);
@@ -622,7 +625,7 @@ pub unsafe fn batch_build(
                 }
                 let flat: &[u32] =
                     crate::guard::opt_slice(row.as_ptr().cast::<u32>(), nc as usize * 8);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     flat.as_ptr(),
                     ctl_ptr.add(dt_w as usize + i as usize * nc as usize * 8),
                     flat.len(),
@@ -633,7 +636,7 @@ pub unsafe fn batch_build(
                 }
             }
             let dead_off = if !g.dead.is_null() {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     g.dead,
                     ctl_ptr.add(dead_w as usize + ndead as usize * 256),
                     256,

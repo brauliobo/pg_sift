@@ -47,7 +47,12 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
             return Ok(());
         }
         let mut due = vec![0u64; n as usize];
-        let nd = sift_ttl_due_deletes(opt_slice(refs, n as usize), n, s.now, due.as_mut_ptr());
+        let nd = sift_ttl_due_deletes(
+            opt_slice(refs, n.max(0) as usize),
+            n,
+            s.now,
+            due.as_mut_ptr(),
+        );
         if nd > 0 && !tier_readers_active(s.rel)? {
             let all = mf_read_range(s.rel, ptr::null(), ptr::null())?;
             if all.n > 0 {

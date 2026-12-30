@@ -313,7 +313,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
             if copy.is_null() {
                 return Err(oom_err());
             }
-            ptr::copy_nonoverlapping(pay.cast::<u8>(), copy, plen as usize);
+            sift_pg_base::guard::copy_opt(pay.cast::<u8>(), copy, plen as usize);
             pay = copy.cast::<c_char>();
         }
         *pay_out = pay;

@@ -535,7 +535,7 @@ pub(crate) unsafe fn spec_ring_get_rs(
             *group_leaf_out = e.group_leaf;
             *gran_out = e.gran;
             if !layout_out.is_null() {
-                ptr::copy_nonoverlapping(e.layout.as_ptr(), layout_out, BIND_LAYOUT_BYTES);
+                sift_pg_base::guard::copy_opt(e.layout.as_ptr(), layout_out, BIND_LAYOUT_BYTES);
             }
         }
         return 1;
@@ -555,7 +555,7 @@ pub(crate) unsafe fn spec_ring_put_rs(
     let mut buf = [0u8; BIND_LAYOUT_BYTES];
     if !layout.is_null() {
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 layout,
                 buf.as_mut_ptr(),
                 size_of::<[u8; BIND_LAYOUT_BYTES]>(),

@@ -139,7 +139,7 @@ unsafe fn cube_extract_body(
                 return Ok(false);
             }
         } else {
-            for (i, k) in (opt_slice(spec.key, spec.nkeys as usize))
+            for (i, k) in (opt_slice(spec.key, spec.nkeys.max(0) as usize))
                 .iter()
                 .enumerate()
             {
@@ -167,7 +167,7 @@ unsafe fn cube_extract_body(
             let aggs = (palloc_cur(na * size_of::<CubeAggFlatC>(), true)?).cast::<CubeAggFlatC>();
             let agg_text = (palloc_cur(na * size_of::<bool>(), true)?).cast::<bool>();
             let lins = palloc_cur(na * 64, true)?;
-            for (j, ac) in (opt_slice(spec.agg, spec.naggs as usize))
+            for (j, ac) in (opt_slice(spec.agg, spec.naggs.max(0) as usize))
                 .iter()
                 .enumerate()
             {

@@ -282,14 +282,14 @@ unsafe fn push_bytes(
             let raw = pg_alloc_cur((new_cap as usize) * elem_sz, false)?;
             if !arr.is_null() {
                 if *n > 0 {
-                    ptr::copy_nonoverlapping(*arr, raw, (*n as usize) * elem_sz);
+                    sift_pg_base::guard::copy_opt(*arr, raw, ((*n).max(0) as usize) * elem_sz);
                 }
                 sift_host_free(*arr);
             }
             *arr = raw;
             *cap = new_cap;
         }
-        ptr::copy_nonoverlapping(src, arr.add((*n as usize) * elem_sz), elem_sz);
+        sift_pg_base::guard::copy_opt(src, arr.add((*n as usize) * elem_sz), elem_sz);
         *n += 1;
         Ok(())
     }
@@ -512,7 +512,7 @@ fn split_lineage_part(
                     span += 1;
                 }
                 let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                ptr::copy_nonoverlapping(rec, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                sift_pg_base::guard::copy_opt(rec, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
                 let kp = kept.as_mut_ptr();
                 kp.add(OFF_REC_SRC_GEN)
                     .cast::<u64>()
@@ -632,7 +632,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                     return Ok(false);
                 }
                 let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                sift_pg_base::guard::copy_opt(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
                 if end > start
                     && !sift_r3_derived_range_slice(
                         kept.as_mut_ptr(),
@@ -724,7 +724,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                 let carry_unsettled =
                     unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
                 let mut kept = [0u8; SIZEOF_DERIVED_REC];
-                ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                sift_pg_base::guard::copy_opt(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
                 let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
                     | if carry_unsettled {
                         SIFT_DERIVED_UNSETTLED_DV
@@ -784,7 +784,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                             }
                             let mut kept = [0u8; SIZEOF_DERIVED_REC];
                             {
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     rec_ptr,
                                     kept.as_mut_ptr(),
                                     SIZEOF_DERIVED_REC,

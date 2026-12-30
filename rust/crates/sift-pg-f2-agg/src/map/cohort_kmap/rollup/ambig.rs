@@ -774,7 +774,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             if ov_ptr.is_null() || err_failed(err) {
                 return false;
             }
-            ptr::copy_nonoverlapping(out_overrides.as_ptr(), ov_ptr, out_overrides.len());
+            sift_pg_base::guard::copy_opt(out_overrides.as_ptr(), ov_ptr, out_overrides.len());
             ctx.null_sub_overrides = ov_ptr;
             ctx.null_sub_noverrides = out_overrides.len() as u32;
         }

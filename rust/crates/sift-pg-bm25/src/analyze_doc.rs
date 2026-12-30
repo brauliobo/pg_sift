@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_analyzer_expand_prefixes(
             let max_terms = limits.doc_terms.max(1) as usize;
             let max_tf = limits.term_tf.min(u32::from(SIFT_MAX_TF));
             let nfields = usize::from(an.c_cfg.nfields);
-            let in_slice = opt_slice(input, nterms as usize);
+            let in_slice = opt_slice(input, nterms.max(0) as usize);
             let mut pfx_map: HashMap<Vec<u8>, usize> = HashMap::new();
             let mut pfx_entries: Vec<(usize, u16, u32, u32)> = Vec::new();
             let mut pfx_buf = Vec::new();
@@ -270,7 +270,7 @@ pub unsafe fn sift_rs_analyze_emit_word(
         if word.is_null() || wlen <= 0 || out_terms.is_null() || out_cap <= 0 {
             return;
         }
-        let wbytes = opt_slice(word.cast::<u8>(), wlen as usize);
+        let wbytes = opt_slice(word.cast::<u8>(), wlen.max(0) as usize);
         let nfields = usize::from(an.c_cfg.nfields);
         let positioned = an.inner.positions_enabled();
         let utf8 = an.inner.utf8();

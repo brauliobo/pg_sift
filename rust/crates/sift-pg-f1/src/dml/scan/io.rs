@@ -143,7 +143,7 @@ pub(crate) fn scan_io_impl(
             let mut ok = false;
             if unsafe {
                 sift_rs_f1_scan_resolve_ordinal(
-                    opt_slice(segs, nseg as usize),
+                    opt_slice(segs, nseg.max(0) as usize),
                     nseg,
                     cur_p.cast(),
                     io.u0,
@@ -225,7 +225,7 @@ pub(crate) fn scan_io_impl(
                     unsafe { &*rec },
                 );
                 unsafe {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const rv).cast::<u8>(),
                         (&raw mut io.rv).cast::<u8>(),
                         size_of::<ScanRowVer>(),
@@ -263,7 +263,7 @@ pub(crate) fn scan_io_impl(
                 unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_SEG)) };
             let nseg: c_int = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_NSEG)) };
             let idx = unsafe {
-                sift_rs_f1_scan_find_vblock_seg(opt_slice(segs, nseg as usize), nseg, io.u0)
+                sift_rs_f1_scan_find_vblock_seg(opt_slice(segs, nseg.max(0) as usize), nseg, io.u0)
             };
             if idx >= 0 {
                 let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
@@ -503,7 +503,7 @@ pub(crate) fn scan_io_impl(
             let mut vb = 0u32;
             if !unsafe {
                 sift_rs_f1_analyze_group_vblock(
-                    opt_slice(ranges, (nranges as usize) * 2),
+                    opt_slice(ranges, (nranges.max(0) as usize) * 2),
                     nranges,
                     io.a,
                     &mut vb,
@@ -586,7 +586,7 @@ pub(crate) fn scan_io_impl(
                 let e = unsafe { sift_tomb_find(tomb_ptr.cast(), rv.key, &mut n) };
                 let mut succ = 0u64;
                 if !e.is_null() {
-                    for ent in unsafe { opt_slice(e, n as usize) } {
+                    for ent in unsafe { opt_slice(e, n.max(0) as usize) } {
                         if ent.kind == SIFT_TOMB_UPDATE {
                             let is_cur = tbl_q(
                                 Q_F1_XID_OP,

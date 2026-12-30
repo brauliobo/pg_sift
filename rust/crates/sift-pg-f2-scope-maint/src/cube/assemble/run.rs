@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if !by_ord[o].is_null() {
                 let pl = &*by_ord[o];
                 if pl.nmask > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         pl.mask,
                         mgidx.add(off[o] as usize),
                         pl.nmask as usize,
@@ -281,7 +281,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             p.hdr.nparts = snap.nparts;
             p.hdr.total_granules = u64::from(snap.total_granules);
             p.hdr.max_part_gen = snap.max_part_gen;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 sinfo.stamps.as_ptr().cast::<u8>(),
                 p.hdr.stamps.as_mut_ptr().cast::<u8>(),
                 size_of::<[u64; 9]>(),

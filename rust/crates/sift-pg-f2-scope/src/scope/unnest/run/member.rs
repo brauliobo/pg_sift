@@ -55,7 +55,7 @@ pub(crate) unsafe fn json_column(
         let words = (b.n as usize).div_ceil(64);
         let w = sift_gather_width(src.r#type);
         let (jdata, jvalid) = (*u.jdata.add(i), *u.jvalid.add(i));
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             src.data.cast::<u8>(),
             jdata.cast::<u8>(),
             (b.n as usize) * w,
@@ -64,7 +64,7 @@ pub(crate) unsafe fn json_column(
             sift_pg_base::guard::opt_slice_mut(jvalid.cast::<u8>(), words * size_of::<u64>())
                 .fill(0xff);
         } else {
-            ptr::copy_nonoverlapping(src.valid, jvalid, words);
+            sift_pg_base::guard::copy_opt(src.valid, jvalid, words);
         }
         let col_cls = (*u.cols.add(i)).cls;
         let jtyp = json_type(u, i);

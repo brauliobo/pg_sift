@@ -313,7 +313,7 @@ pub(crate) fn put_block(
             if isnull.is_null() || !*isnull.add(i) {
                 let sl = (*len.add(i)) as usize;
                 if sl > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (*p.add(i)).cast::<u8>(),
                         bytes.cast::<u8>().add(off[k2] as usize),
                         sl,
@@ -646,18 +646,18 @@ pub(crate) fn put_view(
                 let sp = (*p.add(i)).cast::<u8>();
                 let (sl, dst) = (*len.add(i), views.add(k * 16));
                 k += 1;
-                ptr::copy_nonoverlapping(sl.to_ne_bytes().as_ptr(), dst, 4);
+                sift_pg_base::guard::copy_opt(sl.to_ne_bytes().as_ptr(), dst, 4);
                 let pfx = (sl as usize).min(4);
                 if pfx > 0 {
-                    ptr::copy_nonoverlapping(sp, dst.add(4), pfx);
+                    sift_pg_base::guard::copy_opt(sp, dst.add(4), pfx);
                 }
                 if sl <= 12 {
                     if sl > 4 {
-                        ptr::copy_nonoverlapping(sp.add(4), dst.add(8), (sl - 4) as usize);
+                        sift_pg_base::guard::copy_opt(sp.add(4), dst.add(8), (sl - 4) as usize);
                     }
                 } else {
                     let off = heap.len as u64;
-                    ptr::copy_nonoverlapping(off.to_ne_bytes().as_ptr(), dst.add(8), 8);
+                    sift_pg_base::guard::copy_opt(off.to_ne_bytes().as_ptr(), dst.add(8), 8);
                     sb_append_raw(&mut heap, sp, sl as usize)?;
                 }
             }
@@ -693,7 +693,7 @@ pub(crate) fn put_halves(
             for i in 0..n as usize {
                 if isnull.is_null() || !(*isnull.add(i)) {
                     let mut b = [0u8; 8];
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (*p.add(i)).cast::<u8>().add(8 * h),
                         b.as_mut_ptr(),
                         8,
@@ -720,7 +720,11 @@ pub(crate) fn uuid_clustered(col: &CColIn, n: c_int) -> bool {
             }
             probed += 1;
             let mut tb = [0u8; 4];
-            ptr::copy_nonoverlapping((*col.s.add(i as usize)).cast::<u8>(), tb.as_mut_ptr(), 4);
+            sift_pg_base::guard::copy_opt(
+                (*col.s.add(i as usize)).cast::<u8>(),
+                tb.as_mut_ptr(),
+                4,
+            );
             let top = u32::from_ne_bytes(tb);
             let mut k = 0;
             while k < ns && seen[k] != top {

@@ -67,7 +67,7 @@ pub unsafe fn sift_rs_point_dir_open(
         let pdr = &mut *pd;
         pdr.sec = ser;
         pdr.hdr = hdr;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             head.as_ptr().add(8),
             pdr.cols.as_mut_ptr().cast::<u8>(),
             ncols * core::mem::size_of::<CPointCol>(),
@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(preds, npreds as usize)
+            sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
         };
         let mut best_col: Option<&CPointCol> = None;
         let mut best_preds = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
@@ -439,7 +439,7 @@ pub unsafe fn sift_rs_point_cands_verify(
         let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(pcr.vals, pcr.nvals as usize)
+            sift_pg_base::guard::opt_slice(pcr.vals, pcr.nvals.max(0) as usize)
         };
         let mut kept = 0usize;
         for j in 0..n_us {

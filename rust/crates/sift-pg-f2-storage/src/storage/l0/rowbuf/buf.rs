@@ -110,7 +110,8 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
                 *rb.child_off.add(gi + 1) += 1;
             }
         }
-        let offsets = sift_pg_base::guard::opt_slice_mut(rb.child_off, rb.ngroups as usize + 1);
+        let offsets =
+            sift_pg_base::guard::opt_slice_mut(rb.child_off, rb.ngroups.max(0) as usize + 1);
         let mut sum = 0;
         for offset in offsets.iter_mut().skip(1) {
             sum += *offset;
@@ -160,7 +161,7 @@ pub(super) fn rowbuf_new_named_impl(
                 };
             let ptr_sz = core::mem::size_of::<usize>();
             rb.kinds = alloc_arr(nc, 4, false)?.cast::<c_int>();
-            ptr::copy_nonoverlapping(spec.kinds, rb.kinds, nc);
+            sift_pg_base::guard::copy_opt(spec.kinds, rb.kinds, nc);
             rb.i = alloc_arr(nc, ptr_sz, true)?.cast();
             rb.f = alloc_arr(nc, ptr_sz, true)?.cast();
             rb.s = alloc_arr(nc, ptr_sz, true)?.cast();
@@ -176,7 +177,7 @@ pub(super) fn rowbuf_new_named_impl(
             rb.keys = alloc_arr(0, 1, false)?.cast();
             if !spec.parent.is_null() {
                 rb.parent = rb_alloc(cx, nc * 2, false, false)?.cast::<i16>();
-                ptr::copy_nonoverlapping(spec.parent, rb.parent, nc);
+                sift_pg_base::guard::copy_opt(spec.parent, rb.parent, nc);
                 rb.estart =
                     rb_alloc(cx, nc * core::mem::size_of::<*mut u32>(), true, false)?.cast();
                 rb.nelem = rb_alloc(cx, nc * 4, true, false)?.cast();
@@ -324,7 +325,7 @@ fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(
                 grow_zero(rb.cx.cast(), &mut xl, 4, 0, cap)?;
                 *rb.xplen.add(c) = xl.cast();
             }
-            ptr::copy_nonoverlapping(cell.xp.cast::<u8>(), copy, cell.xplen as usize);
+            sift_pg_base::guard::copy_opt(cell.xp.cast::<u8>(), copy, cell.xplen as usize);
             *(*rb.xpay.add(c)).add(idx) = copy.cast::<c_char>().cast_const();
             *(*rb.xplen.add(c)).add(idx) = cell.xplen;
             rb.mem_bytes += cell.xplen as u64;
@@ -404,7 +405,7 @@ pub(super) fn row_begin(
         *rb.cmin.add(n) = cmin;
         *rb.subxid.add(n) = subxid;
         if !key.is_null() {
-            ptr::copy_nonoverlapping(key, (*rb.keys.add(n)).as_mut_ptr(), SIFT_BOUND_BYTES);
+            sift_pg_base::guard::copy_opt(key, (*rb.keys.add(n)).as_mut_ptr(), SIFT_BOUND_BYTES);
         } else {
             (*rb.keys.add(n)).fill(0);
         }

@@ -1,6 +1,5 @@
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_agg_exec::win::partsort::{
@@ -36,7 +35,11 @@ pub unsafe fn sift_rs_par_win_cell_of(
         }
         if col_type == SVEC_I32 {
             let narrow = v as i32;
-            ptr::copy_nonoverlapping((&raw const narrow).cast::<u8>(), cell_out.cast::<u8>(), 4);
+            sift_pg_base::guard::copy_opt(
+                (&raw const narrow).cast::<u8>(),
+                cell_out.cast::<u8>(),
+                4,
+            );
         } else {
             *cell_out = v;
         }

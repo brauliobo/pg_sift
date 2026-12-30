@@ -28,9 +28,9 @@ pub unsafe fn sift_rs_hitspill_encode(key: u64, root: u64, score: f32, dst: *mut
     let k = key.to_be_bytes();
     let r = root.to_be_bytes();
     unsafe {
-        ptr::copy_nonoverlapping(o.as_ptr(), dst, 4);
-        ptr::copy_nonoverlapping(k.as_ptr(), dst.add(4), 8);
-        ptr::copy_nonoverlapping(r.as_ptr(), dst.add(12), 8);
+        sift_pg_base::guard::copy_opt(o.as_ptr(), dst, 4);
+        sift_pg_base::guard::copy_opt(k.as_ptr(), dst.add(4), 8);
+        sift_pg_base::guard::copy_opt(r.as_ptr(), dst.add(12), 8);
     }
 }
 pub unsafe fn sift_rs_hitspill_decode(
@@ -43,9 +43,9 @@ pub unsafe fn sift_rs_hitspill_decode(
         let mut o = [0u8; 4];
         let mut k = [0u8; 8];
         let mut r = [0u8; 8];
-        ptr::copy_nonoverlapping(src, o.as_mut_ptr(), 4);
-        ptr::copy_nonoverlapping(src.add(4), k.as_mut_ptr(), 8);
-        ptr::copy_nonoverlapping(src.add(12), r.as_mut_ptr(), 8);
+        sift_pg_base::guard::copy_opt(src, o.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(src.add(4), k.as_mut_ptr(), 8);
+        sift_pg_base::guard::copy_opt(src.add(12), r.as_mut_ptr(), 8);
         *score = order_to_score(u32::from_be_bytes(o));
         if !key.is_null() {
             *key = u64::from_be_bytes(k);

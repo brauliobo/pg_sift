@@ -503,7 +503,7 @@ unsafe fn cells_for_chunks(
         }
         let mut saved = [0u16; VEC_LEN];
         if row_cap < n {
-            ptr::copy_nonoverlapping(sel, saved.as_mut_ptr(), usize::from(n));
+            sift_pg_base::guard::copy_opt(sel, saved.as_mut_ptr(), usize::from(n));
         }
         let mut off = 0u16;
         while off < n {
@@ -515,7 +515,7 @@ unsafe fn cells_for_chunks(
                 crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast())?;
             }
             if row_cap < n {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     saved.as_ptr().add(usize::from(off)),
                     sel,
                     usize::from(chunk),

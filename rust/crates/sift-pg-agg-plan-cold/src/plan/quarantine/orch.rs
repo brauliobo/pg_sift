@@ -158,11 +158,11 @@ pub unsafe fn sift_quar_reap(q: *mut sift_abi::PgNode, gone: *const CQuarEntry, 
     unsafe {
         let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
         if q.is_null() {
-            sift_rs_quar_reap(ptr::null(), local, opt_slice(gone, n as usize), n);
+            sift_rs_quar_reap(ptr::null(), local, opt_slice(gone, n.max(0) as usize), n);
             return;
         }
         with_shm_lock(q, true, |v| {
-            sift_rs_quar_reap(v, local, opt_slice(gone, n as usize), n)
+            sift_rs_quar_reap(v, local, opt_slice(gone, n.max(0) as usize), n)
         });
     }
 }

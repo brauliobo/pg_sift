@@ -142,14 +142,14 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
                 nkeep * core::mem::size_of::<*mut u8>(),
             )
             .cast::<*mut u8>();
-            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets as usize)
+            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets.max(0) as usize)
                 .iter()
                 .enumerate()
             {
                 if set.nk != 0 {
                     continue;
                 }
-                for (j, ag) in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize)
+                for (j, ag) in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize)
                     .iter()
                     .enumerate()
                 {
@@ -166,13 +166,13 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
                     if acc.n > 0 && (pad & crate::spill::group_abi::SIFT_TSLOT_INLINE as i64) == 0 {
                         let len = acc.v1 as u32 as usize;
                         let dst = MemoryContextAlloc(tmp, len).cast::<u8>();
-                        ptr::copy_nonoverlapping(acc.v0 as usize as *const u8, dst, len);
+                        sift_pg_base::guard::copy_opt(acc.v0 as usize as *const u8, dst, len);
                         *keep.add(s * (sp.naggs as usize) + j) = dst;
                     }
                 }
             }
             crate::abi::handles::sift_tarena_reset(&raw mut g.tx);
-            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets as usize)
+            for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
                         let len = acc.v1 as u32;
                         if len <= 8 {
                             acc.v0 = 0;
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 p,
                                 (&raw mut acc.v0).cast::<u8>(),
                                 len as usize,
@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(
                                 0,
                                 len as usize,
                             );
-                            ptr::copy_nonoverlapping(p, dst.cast::<u8>(), len as usize);
+                            sift_pg_base::guard::copy_opt(p, dst.cast::<u8>(), len as usize);
                             acc.v0 = dst as usize as u64;
                             acc.aux = i64::from(len) << 8;
                         }
@@ -497,7 +497,7 @@ pub unsafe fn sift_r3_rw_buffile_read_rec(
                 } else {
                     (*hb).len = 0;
                     crate::abi::inline::sift_hbytes_room(hb, len as usize);
-                    ptr::copy_nonoverlapping((&raw const len).cast::<u8>(), (*hb).buf, 4);
+                    sift_pg_base::guard::copy_opt((&raw const len).cast::<u8>(), (*hb).buf, 4);
                     crate::abi::pg_sys::BufFileReadExact(
                         file.cast(),
                         (*hb).buf.add(4).cast(),

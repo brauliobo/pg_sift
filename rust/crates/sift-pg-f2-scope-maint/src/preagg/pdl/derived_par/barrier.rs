@@ -92,13 +92,17 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     lookup_view,
                     view_bytes,
                 );
-                ptr::copy_nonoverlapping(parts, base_p.cast(), n as usize);
-                ptr::copy_nonoverlapping((*split).dirty, dirty, (*split).ndirty as usize);
+                sift_pg_base::guard::copy_opt(parts, base_p.cast(), n.max(0) as usize);
+                sift_pg_base::guard::copy_opt(
+                    (*split).dirty,
+                    dirty,
+                    (*split).ndirty.max(0) as usize,
+                );
                 if (*split).npriors > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (*split).priors.cast(),
                         priors,
-                        (*split).npriors as usize,
+                        (*split).npriors.max(0) as usize,
                     );
                 }
                 entered = false;

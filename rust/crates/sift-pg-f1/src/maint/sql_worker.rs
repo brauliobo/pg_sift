@@ -508,7 +508,7 @@ fn promote_write_impl(
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
         let ovr = sift_rs_maint_overlay_rows(
-            opt_slice(imm.as_ptr(), (imm.len() as c_int) as usize),
+            opt_slice(imm.as_ptr(), (imm.len() as c_int).max(0) as usize),
             imm.len() as c_int,
             &[],
             0,

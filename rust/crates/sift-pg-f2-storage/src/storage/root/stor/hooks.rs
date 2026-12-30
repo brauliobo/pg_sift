@@ -316,7 +316,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
         if !tail_buf.is_null() && struct_size > base_end {
             let avail = struct_size - base_end;
             if avail <= tail_cap {
-                unsafe { ptr::copy_nonoverlapping(meta_ptr.add(base_end), tail_buf, avail) };
+                unsafe { sift_pg_base::guard::copy_opt(meta_ptr.add(base_end), tail_buf, avail) };
                 tlen = avail;
             }
         }
@@ -333,7 +333,7 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             unsafe { *tail_len_out = tlen };
         }
         unsafe {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 meta_ptr,
                 meta_out,
                 size_of::<sift_f2_manifest::wire::SiftColMetaPageData>(),
@@ -447,7 +447,7 @@ unsafe fn diff_shred(
                 let cell = &mut *cells.add(c);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
                     let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         cell.s.cast::<u8>(),
                         copy.cast::<u8>(),
                         cell.slen as usize,
@@ -459,7 +459,7 @@ unsafe fn diff_shred(
                 let cell = &mut *(*elem.add(c)).add(j);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
                     let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         cell.s.cast::<u8>(),
                         copy.cast::<u8>(),
                         cell.slen as usize,

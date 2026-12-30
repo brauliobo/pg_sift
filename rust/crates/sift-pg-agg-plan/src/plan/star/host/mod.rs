@@ -67,8 +67,8 @@ pub fn fill_probe_view(
         v.nkeys = spec.nkeys;
         v.npay = npay;
         v.can_range = (f2.0 & 1) != 0;
-        let c2k = opt_slice(m8.1 as usize as *const u8, spec.nkeys as usize);
-        let spm = opt_slice(m8.2 as usize as *const i8, npay as usize);
+        let c2k = opt_slice(m8.1 as usize as *const u8, spec.nkeys.max(0) as usize);
+        let spm = opt_slice(m8.2 as usize as *const i8, npay.max(0) as usize);
         for k in 0..(spec.nkeys as usize) {
             let ki = star_lazy::cell_flags(lz, k as u64)?;
             v.key_cls[k] = ki as u8;
@@ -275,13 +275,13 @@ pub fn lazy_probe(
         let f4 = star_lazy::lazy_slot_state(lz.cast())?;
         let (probe_cx, econtext, lz_slot, best_slot, qual) = (m10[0], f4[0], f4[1], f4[2], f4[3]);
         let spec = &*m1.1.cast::<SiftRsLazySpecPrefix>();
-        let idx_col = opt_slice(arrs[1].cast::<i16>(), spec.nkeys as usize);
-        let eq_proc = opt_slice(arrs[2].cast::<u32>(), spec.nkeys as usize);
+        let idx_col = opt_slice(arrs[1].cast::<i16>(), spec.nkeys.max(0) as usize);
+        let eq_proc = opt_slice(arrs[2].cast::<u32>(), spec.nkeys.max(0) as usize);
         let const_skey = arrs[3].cast::<u8>();
         let dim_cx = *lz.cast::<*mut sift_abi::PgNode>().add(1);
         let mut view: CLazyProbeView = FromZeros::new_zeroed();
         fill_probe_view(lz.cast(), dim_cx.cast(), &mut view)?;
-        let pay_att = opt_slice(arrs[0].cast::<i16>(), view.npay as usize);
+        let pay_att = opt_slice(arrs[0].cast::<i16>(), view.npay.max(0) as usize);
         sift_rs_lazy_maybe_reset(&view, d);
         let mut hits = 0u32;
         let mut pending_row = [0u32; VEC_LEN];
@@ -341,10 +341,10 @@ pub fn lazy_probe(
                 let _ = crate::plan::host::pg::reset_context(probe_cx)?;
                 let old = crate::plan::host::pg::switch(probe_cx);
                 if spec.nconst > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         const_skey,
                         skeys.as_mut_ptr(),
-                        (spec.nconst as usize) * SKEY_BYTES,
+                        (spec.nconst.max(0) as usize) * SKEY_BYTES,
                     );
                 }
                 if end_excl > u + 1 {

@@ -357,7 +357,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
                         return false;
                     }
                     rr.sumf[m] = sf_ptr;
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         rd.data.as_ptr().add(rd.pos),
                         sf_ptr.cast::<u8>(),
                         nt * 8,

@@ -135,7 +135,7 @@ unsafe fn col_f1_sections_impl(
     unsafe {
         let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(rel, 0, false, false)?;
         let res: Result<(), SiftError> = (|| {
-            let entries = crate::guard::opt_slice(segs, nsegs as usize);
+            let entries = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
             let mut schema_ptr: *const crate::table::col::api::SiftColSchema = ptr::null();
             let mut chunks: Vec<i64> = Vec::new();
             let mut dicts: Vec<i64> = Vec::new();

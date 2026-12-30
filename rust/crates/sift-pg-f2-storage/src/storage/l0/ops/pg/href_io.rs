@@ -113,7 +113,11 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
             return false;
         }
         {
-            ptr::copy_nonoverlapping(blks, h.bare.as_mut_ptr().add(h.nbare as usize), n as usize);
+            sift_pg_base::guard::copy_opt(
+                blks,
+                h.bare.as_mut_ptr().add(h.nbare as usize),
+                n.max(0) as usize,
+            );
         }
         h.nbare += n;
         let mut r2 = StageRows {

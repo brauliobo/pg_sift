@@ -206,7 +206,11 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
             return Err(oom_err());
         }
         if !asm.zones.is_empty() {
-            ptr::copy_nonoverlapping(asm.zones.as_ptr(), zptr.cast::<ZoneRaw>(), asm.zones.len());
+            sift_pg_base::guard::copy_opt(
+                asm.zones.as_ptr(),
+                zptr.cast::<ZoneRaw>(),
+                asm.zones.len(),
+            );
         }
         let toff_ptr = pg_dup_slice(&asm.tstride_off)?;
         *zones_out = zptr;
@@ -584,8 +588,8 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             let merged = sift_mstats_merge(blobs.as_ptr(), lens.as_ptr(), np as i32, &mut mlen);
             if !merged.is_null() && mlen >= 24 {
                 let b = merged.cast::<u8>();
-                ptr::copy_nonoverlapping(ng.to_le_bytes().as_ptr(), b.add(8), 4);
-                ptr::copy_nonoverlapping(nrows.to_le_bytes().as_ptr(), b.add(16), 8);
+                sift_pg_base::guard::copy_opt(ng.to_le_bytes().as_ptr(), b.add(8), 4);
+                sift_pg_base::guard::copy_opt(nrows.to_le_bytes().as_ptr(), b.add(16), 8);
                 push_sec(
                     secs,
                     &mut *(nsec_inout),

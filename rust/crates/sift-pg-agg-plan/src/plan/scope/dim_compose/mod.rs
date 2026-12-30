@@ -55,7 +55,7 @@ pub fn pack_special_joins(
         let nsjs = r.1 as usize;
         let raw_sjs = u2p::<CRsSpecialJoin>(r.0);
         if c_pool.len > 0 && !c_pool.data.is_null() {
-            pool.extend_from_slice(guard::opt_slice(c_pool.data, c_pool.len as usize));
+            pool.extend_from_slice(guard::opt_slice(c_pool.data, c_pool.len.max(0) as usize));
         }
         if nsjs > 0 && !raw_sjs.is_null() {
             let sl = guard::opt_slice(raw_sjs, nsjs);

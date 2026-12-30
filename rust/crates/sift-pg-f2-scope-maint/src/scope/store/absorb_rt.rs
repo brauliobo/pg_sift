@@ -385,19 +385,19 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_run(
         }
         unsafe {
             if a.nentries > 0 {
-                ptr::copy_nonoverlapping(ao.ent, a.ent, a.nentries as usize);
+                sift_pg_base::guard::copy_opt(ao.ent, a.ent, a.nentries as usize);
             }
             if a.nrows > 0 {
-                ptr::copy_nonoverlapping(ao.rows, a.rows, a.nrows as usize);
+                sift_pg_base::guard::copy_opt(ao.rows, a.rows, a.nrows as usize);
             }
             a.ndeltas = ao.ndeltas;
             a.ncells = ao.ncells;
             a.seen = ao.seen;
             if a.ndeltas > 0 {
-                ptr::copy_nonoverlapping(ao.deltas, a.deltas, a.ndeltas as usize);
+                sift_pg_base::guard::copy_opt(ao.deltas, a.deltas, a.ndeltas as usize);
             }
             if a.ncells > 0 {
-                ptr::copy_nonoverlapping(ao.cells, a.cells, a.ncells as usize);
+                sift_pg_base::guard::copy_opt(ao.cells, a.cells, a.ncells as usize);
             }
         }
         let rs = unsafe { sift_rs_f2a_scope_absorbed_keep(a, kept_gen_cb, diff.cast_mut().cast()) };

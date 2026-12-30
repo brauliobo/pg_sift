@@ -341,7 +341,7 @@ fn emit(s: &SiftKeySpec, plan: &mut SiftKeyPlanC, lo: Option<&Bound>, hi: Option
             let next = if plan.extra.is_null() {
                 let p = host_palloc(bytes, false).cast::<SiftMarkRangeC>();
                 if !p.is_null() {
-                    ptr::copy_nonoverlapping(plan.range.as_ptr(), p, SIFT_KEY_PLAN_MAX_RANGES);
+                    sift_pg_base::guard::copy_opt(plan.range.as_ptr(), p, SIFT_KEY_PLAN_MAX_RANGES);
                 }
                 p
             } else {
@@ -453,8 +453,9 @@ fn order_ranges(plan: &mut SiftKeyPlanC) {
     if plan.n <= 0 {
         return;
     }
-    let ranges =
-        unsafe { sift_pg_base::guard::opt_slice_mut(plan_ranges_mut(plan), plan.n as usize) };
+    let ranges = unsafe {
+        sift_pg_base::guard::opt_slice_mut(plan_ranges_mut(plan), plan.n.max(0) as usize)
+    };
     sift_host::sort::sort_by(&mut ranges[..], &mut |a, b| mark_range_cmp(a, b));
     let mut n = 0usize;
     for i in 0..ranges.len() {
@@ -573,7 +574,7 @@ unsafe fn build_ranges(
         let mut con = vec![ColCon::default(); SIFT_KEY_COLS_MAX + 1];
         let ncols = usize::from(spec.ncols);
         if npreds > 0 && !preds.is_null() {
-            for p in sift_pg_base::guard::opt_slice(preds, npreds as usize) {
+            for p in sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize) {
                 if usize::from(p.col) < ncols {
                     add_pred(spec, &mut con[usize::from(p.col)], p);
                 }

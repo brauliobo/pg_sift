@@ -12,7 +12,6 @@ use crate::core::{
 };
 use crate::table::col::api::SiftColSchema;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -339,7 +338,7 @@ pub unsafe fn sift_rs_cunit_page_offmask_at(
             let cnt = *vr.rowstart.add(p as usize + 1) - *vr.rowstart.add(p as usize);
             let sl = page_sparse_len_inner(vr, p);
             if sl > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     vr.sparse.add(soff as usize),
                     offmask.cast::<u8>(),
                     sl as usize,

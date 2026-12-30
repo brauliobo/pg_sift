@@ -222,7 +222,7 @@ pub(crate) unsafe fn dirpart_arrange_rs(
     let ng = unsafe {
         sift_rs_dirpart_arrange(
             e.cast(),
-            opt_slice_mut(segs.cast(), n as usize),
+            opt_slice_mut(segs.cast(), n.max(0) as usize),
             n,
             cap,
             parts,

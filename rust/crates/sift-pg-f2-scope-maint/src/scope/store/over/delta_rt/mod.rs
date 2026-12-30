@@ -355,7 +355,7 @@ pub(crate) unsafe fn cache_slab_entry(
             pad: [0; 6],
         };
         let ex_all = slab_exact(p_ptr, rb_ptr, want, &all_sp);
-        ptr::copy_nonoverlapping((&raw const ex_all).cast::<u8>(), val.exact.as_mut_ptr(), 40);
+        sift_pg_base::guard::copy_opt((&raw const ex_all).cast::<u8>(), val.exact.as_mut_ptr(), 40);
         val.time_min = i64::MAX;
         val.time_max = i64::MIN;
         let mut n = 0usize;

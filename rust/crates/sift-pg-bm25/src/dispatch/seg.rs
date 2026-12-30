@@ -138,8 +138,8 @@ crate::dispatch::bm25_dual_try! {
         => pg: { let mut n: c_int = 0; *out_ext = crate::bm25::sift_sw_finish(sw, &mut n); *out_n = n; };
            embed: { let mut n: c_int = 0; *out_ext = embed_sw_finish(sw, &mut n); *out_n = n; };
     void seg_sr_read(sr: *mut CSiftStreamReader, off: u64, len: usize, dst: *mut u8)
-        => pg: { let src = crate::bm25::sift_sr_get(sr.cast(), off, len, dst.cast()); if src != dst.cast_const().cast() { ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len); } crate::bm25::sift_sr_unlock(sr.cast()); };
-           embed: { let src = embed_sr_get(sr, off, len, dst.cast()); if src != dst.cast_const().cast() { ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len); } embed_sr_unlock(sr); };
+        => pg: { let src = crate::bm25::sift_sr_get(sr.cast(), off, len, dst.cast()); if src != dst.cast_const().cast() { sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst.cast::<u8>(), len); } crate::bm25::sift_sr_unlock(sr.cast()); };
+           embed: { let src = embed_sr_get(sr, off, len, dst.cast()); if src != dst.cast_const().cast() { sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst.cast::<u8>(), len); } embed_sr_unlock(sr); };
 }
 #[inline]
 pub(crate) unsafe fn seg_sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64 {

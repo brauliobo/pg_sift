@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
             unpack_block(b, lo, stored, raw).map_err(|e| crate::status_of(err, Err(e)))
         );
         if len > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ptr_raw.add((off - a.raw_off) as usize),
                 dst.cast::<u8>(),
                 len as usize,
@@ -370,7 +370,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
                     unpack_block(b, n - 1, last_stored as u32, last_raw as u32)
                         .map_err(|e| crate::status_of(err, Err(e)))
                 })?;
-                ptr::copy_nonoverlapping(p, raw.as_mut_ptr(), last_raw as usize);
+                sift_pg_base::guard::copy_opt(p, raw.as_mut_ptr(), last_raw as usize);
             }
         }
         topk_copy_all(
@@ -390,7 +390,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
         };
         crate::f2::cube::write_bytes_st(out, write_bytes)?;
         let mut fences = vec![SiftScopeTopKBlock64C::default(); n as usize + 1];
-        ptr::copy_nonoverlapping(b.fences, fences.as_mut_ptr(), n as usize);
+        sift_pg_base::guard::copy_opt(b.fences, fences.as_mut_ptr(), n as usize);
         fences[n as usize] = SiftScopeTopKBlock64C {
             raw_off: lz.raw_off + pat.len,
             stored_off: la.stored_off + new_stored,

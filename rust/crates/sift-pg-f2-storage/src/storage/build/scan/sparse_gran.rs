@@ -117,7 +117,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             sift_scan_pg_gran_stat(s, GSTAT_POINT_ROWS, ncand.max(0) as u64);
         }
         let cands_opt = if ncand >= 0 {
-            Some(crate::guard::opt_slice(cand, ncand as usize))
+            Some(crate::guard::opt_slice(cand, ncand.max(0) as usize))
         } else {
             None
         };

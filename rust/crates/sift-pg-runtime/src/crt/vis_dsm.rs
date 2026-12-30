@@ -107,7 +107,7 @@ fn copy_c_msg(dst: *mut c_char, cap: usize, src: &[u8]) {
     let n = src.len().min(cap - 1);
     unsafe {
         if n > 0 {
-            ptr::copy_nonoverlapping(src.as_ptr(), dst.cast::<u8>(), n);
+            sift_pg_base::guard::copy_opt(src.as_ptr(), dst.cast::<u8>(), n);
         }
         *dst.add(n) = 0;
     }

@@ -129,7 +129,7 @@ impl ForeignRuns {
                         }
                         if !ptr.is_null() {
                             if *len > 0 {
-                                ptr::copy_nonoverlapping(*ptr, p, *len);
+                                sift_pg_base::guard::copy_opt(*ptr, p, *len);
                             }
                             host_free(*ptr);
                         }

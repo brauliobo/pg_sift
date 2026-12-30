@@ -190,7 +190,7 @@ unsafe fn sum_grp_page_masks(
                 let bit = m.trailing_zeros() as usize;
                 if ((*pages.add(wd) >> bit) & 1) != 0 {
                     let mut mask = [0u64; SIFT_OFFMASK_WORDS];
-                    ptr::copy_nonoverlapping(off, mask.as_mut_ptr().cast(), g.w as usize);
+                    sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
                     n += count_page(wd * 64 + bit, mask.as_mut_ptr())? as u64;
                 }
                 off = off.add(g.w as usize);

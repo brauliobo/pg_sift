@@ -191,7 +191,7 @@ unsafe fn maint_request_opts(rel: *mut HostRel, req: CVacuumMaintRequest) -> boo
         });
         if inserted {
             let dst = pg_alloc(cx, size_of::<CVacuumMaintRequest>(), false);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const req).cast::<u8>(),
                 dst,
                 size_of::<CVacuumMaintRequest>(),
@@ -217,7 +217,7 @@ unsafe fn init_maint_req(
         req.tier = tier;
         req.part_id = part_id;
         if !key_lo.is_null() {
-            ptr::copy_nonoverlapping(key_lo, req.part_key.as_mut_ptr(), 40);
+            sift_pg_base::guard::copy_opt(key_lo, req.part_key.as_mut_ptr(), 40);
         }
         req
     }
@@ -265,7 +265,7 @@ unsafe fn queue_refresh_inner(
         req.tier = SIFT_MAINT_TIER_DEFAULT;
         req.urgency = urgency;
         req.wake_backoff = wake;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const policy).cast::<u8>(),
             req.part_key.as_mut_ptr(),
             size_of::<CSiftRefreshPolicy>(),

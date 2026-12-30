@@ -86,7 +86,7 @@ unsafe fn append_vec_to_posbytes(
         let res = posbytes_grow(&mut *out, (*out).len + vlen, eb);
         if res.is_ok() {
             if vlen > 0 {
-                ptr::copy_nonoverlapping(vec, (*out).data.add((*out).len), vlen);
+                sift_pg_base::guard::copy_opt(vec, (*out).data.add((*out).len), vlen);
             }
             (*out).len += vlen;
         }

@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_begin(
         if nc <= 0 || cols.is_null() {
             return ptr::null_mut();
         }
-        let cslice = sift_pg_base::guard::opt_slice(cols, nc as usize);
+        let cslice = sift_pg_base::guard::opt_slice(cols, nc.max(0) as usize);
         let n = cslice.iter().filter(|c| col_eligible(c)).count();
         if n == 0 {
             return ptr::null_mut();
@@ -157,7 +157,10 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
             return;
         }
         builder_grow(b, g + 1);
-        let (br, cslice) = (&mut *b, sift_pg_base::guard::opt_slice(gcols, nc as usize));
+        let (br, cslice) = (
+            &mut *b,
+            sift_pg_base::guard::opt_slice(gcols, nc.max(0) as usize),
+        );
         let nrows = cnt as usize;
         for k in 0..(br.ncols as usize) {
             let tc = &mut *br.cols.add(k);
@@ -268,12 +271,12 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         let cols_ptr = buf
             .add(core::mem::size_of::<AggTotalsHdr>())
             .cast::<AggTotalsCol>();
-        for (k, tc) in sift_pg_base::guard::opt_slice(br.cols, br.ncols as usize)
+        for (k, tc) in sift_pg_base::guard::opt_slice(br.cols, br.ncols.max(0) as usize)
             .iter()
             .enumerate()
         {
             let off = hdr_bytes + (k as u64) * col_bytes;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 tc.sums.cast::<u8>(),
                 buf.add(off as usize),
                 col_bytes as usize,
@@ -545,7 +548,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
                     return Ok(());
                 }
                 let png = (*hdrs[i]).ngranules as usize;
-                ptr::copy_nonoverlapping(ss, dst.add(goff), png);
+                sift_pg_base::guard::copy_opt(ss, dst.add(goff), png);
                 goff += png;
                 acc.flags |= sc.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW);
                 acc.nn += sc.nn;

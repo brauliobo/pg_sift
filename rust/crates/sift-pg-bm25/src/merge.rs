@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_merge_same_tier(
     if n <= 1 || pol.is_null() || e.is_null() {
         return true;
     }
-    let (pol, entries) = unsafe { (&*pol, opt_slice(e, n as usize)) };
+    let (pol, entries) = unsafe { (&*pol, opt_slice(e, n.max(0) as usize)) };
     let sizes: Vec<u64> = entries.iter().map(|s| s.bytes).collect();
     merge_same_tier(&sizes, pol.tier_base, pol.fanin)
 }
@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_merge_pick_plan(
         );
         qr.first = first as i32;
         if picked > 0 && !sel.is_null() {
-            let dst = opt_slice_mut(sel, picked as usize);
+            let dst = opt_slice_mut(sel, picked.max(0) as usize);
             for (k, out_slot) in dst.iter_mut().enumerate() {
                 *out_slot = *order[first + k];
             }

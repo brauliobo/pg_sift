@@ -401,8 +401,8 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
         let mut row_ok = Vec::new();
         if !span.all && sc.time_leaf >= 0 && rb.n > 0 {
             let tl = sc.time_leaf as usize;
-            let isnull = sift_pg_base::guard::opt_slice(*rb.isnull.add(tl), rb.n as usize);
-            let ivals = sift_pg_base::guard::opt_slice(*rb.i.add(tl), rb.n as usize);
+            let isnull = sift_pg_base::guard::opt_slice(*rb.isnull.add(tl), rb.n.max(0) as usize);
+            let ivals = sift_pg_base::guard::opt_slice(*rb.i.add(tl), rb.n.max(0) as usize);
             row_ok.reserve(rb.n as usize);
             for r in 0..rb.n as usize {
                 let t = scale_time(ivals[r], sc.time_unit);

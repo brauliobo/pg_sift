@@ -129,7 +129,7 @@ pub(super) unsafe fn decode_node_block(
             let dir = blk.add((nd.month_dir_off - base) as usize);
             for j in 0..usize::from(nd.nmonths) {
                 let mut cell = SiftScopeMonthCellC::default();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     dir.add(j * csz).cast::<u8>(),
                     ptr::from_mut(&mut cell).cast::<u8>(),
                     csz,

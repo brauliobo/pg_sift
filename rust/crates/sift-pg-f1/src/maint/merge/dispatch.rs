@@ -407,7 +407,11 @@ pub(crate) fn allocate(
                 let mut cp = ptr::null_mut();
                 let st = sift_cpg_palloc(ptr::null_mut(), bytes as usize, false, &mut cp, eb);
                 if st == SiftStatus::Ok {
-                    ptr::copy_nonoverlapping(source.cast::<u8>(), cp.cast::<u8>(), bytes as usize);
+                    sift_pg_base::guard::copy_opt(
+                        source.cast::<u8>(),
+                        cp.cast::<u8>(),
+                        bytes as usize,
+                    );
                     result.allocation = cp;
                 }
                 st

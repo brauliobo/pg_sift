@@ -458,7 +458,7 @@ pub(crate) fn prepare_free_rs(
         )?
         .cast::<CSiftFreeExtent>();
         if n > 0 {
-            ptr::copy_nonoverlapping(coalesced.as_ptr(), dst, n);
+            sift_pg_base::guard::copy_opt(coalesced.as_ptr(), dst, n);
         }
         plan.ext = dst;
         plan.n = n as i32;

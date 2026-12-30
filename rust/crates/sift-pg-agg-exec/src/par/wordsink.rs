@@ -83,7 +83,7 @@ pub unsafe fn sift_par_word_shape(
             .fill(0);
         sh.nk = nkeys;
         let mut strs = 0u32;
-        for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys as usize)
+        for (i, c) in sift_pg_base::guard::opt_slice(sp.key, nkeys.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -101,7 +101,7 @@ pub unsafe fn sift_par_word_shape(
         let max_sum =
             sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let mut nsum = 0i32;
-        for (j, a) in sift_pg_base::guard::opt_slice(sp.agg, naggs as usize)
+        for (j, a) in sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize)
             .iter()
             .enumerate()
         {

@@ -204,14 +204,14 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             let spec = f2rel_spec(f);
             let g = *w.ngranules();
             if !*w.has_kmin() {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*rb).keys.cast::<u8>(),
                     (*w.kmin()).as_mut_ptr(),
                     SIFT_BOUND_BYTES,
                 );
                 *w.has_kmin() = true;
             }
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (*rb).keys.add((cnt - 1) as usize).cast::<u8>(),
                 (*w.kmax()).as_mut_ptr(),
                 SIFT_BOUND_BYTES,
@@ -347,7 +347,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 framed_large,
                 _pad2: [0; 6],
             };
-            sift_r3_bs_granule_xid_bounds(opt_slice((*rb).xmin, cnt as usize), &mut gi);
+            sift_r3_bs_granule_xid_bounds(opt_slice((*rb).xmin, cnt.max(0) as usize), &mut gi);
             {
                 let g_old = sift_r3_mcxt_current();
                 sift_r3_mcxt_switch(*w.granule_cx());

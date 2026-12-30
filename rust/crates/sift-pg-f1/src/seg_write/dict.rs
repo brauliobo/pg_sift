@@ -82,7 +82,7 @@ fn serialize_dict(
                     si_reset(core::ptr::from_mut(one).cast());
                     let _ = si_append(
                         core::ptr::from_mut(one).cast(),
-                        crate::guard::opt_slice(alt.data.cast::<u8>(), alt.len as usize),
+                        crate::guard::opt_slice(alt.data.cast::<u8>(), alt.len.max(0) as usize),
                     );
                     let fmt = if d.lz4_blocks {
                         SIFT_COL_FORMAT_TSIG
@@ -247,7 +247,8 @@ pub(crate) fn segw_write_dicts(
                 si_reset((&raw mut one).cast());
                 serialize_dict(w, c, &mut plan, &mut one)?;
                 if one.len > 0 {
-                    let slice = crate::guard::opt_slice(one.data.cast::<u8>(), one.len as usize);
+                    let slice =
+                        crate::guard::opt_slice(one.data.cast::<u8>(), one.len.max(0) as usize);
                     spool.write(slice)?;
                 }
             }

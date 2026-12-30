@@ -555,7 +555,7 @@ unsafe fn h_record_retry(
                 Ok(p) => p.cast::<u64>(),
                 Err(st) => return st,
             };
-            ptr::copy_nonoverlapping(mask, cp, SIFT_VK_RETRY_WORDS);
+            sift_pg_base::guard::copy_opt(mask, cp, SIFT_VK_RETRY_WORDS);
             *(*h.run).retry.add(g0 as usize) = cp.cast_const();
         }
         SiftStatus::Ok

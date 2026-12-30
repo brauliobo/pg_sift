@@ -149,7 +149,7 @@ unsafe fn collector_keep(
         let chunk = &mut *c.strs;
         let dst = chunk.at;
         if len > 0 {
-            ptr::copy_nonoverlapping(s, dst, len);
+            sift_pg_base::guard::copy_opt(s, dst, len);
         }
         chunk.at = chunk.at.add(len);
         chunk.left -= len;
@@ -275,7 +275,7 @@ pub(super) unsafe fn for_each_cd_record(
         let (mut p, end) = (data.add(start_off), data.add(to_used as usize));
         while p < end {
             let mut h = SiftColDeltaEntryHdr::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p,
                 (&raw mut h).cast::<u8>(),
                 size_of::<SiftColDeltaEntryHdr>(),
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
         let end = data.add(to_used as usize);
         while p < end {
             let mut h = SiftColDeltaEntryHdr::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p,
                 (&raw mut h).cast::<u8>(),
                 size_of::<SiftColDeltaEntryHdr>(),

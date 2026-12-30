@@ -186,7 +186,8 @@ impl GroupOffer {
                 }
             }
             let g = &*self.g;
-            sift_pg_base::guard::opt_slice_mut(r.isnull, (*g.spec).nkeys as usize).fill(true);
+            sift_pg_base::guard::opt_slice_mut(r.isnull, (*g.spec).nkeys.max(0) as usize)
+                .fill(true);
             let mut c = Cand {
                 g: self.g,
                 set: g.set,
@@ -360,8 +361,8 @@ pub unsafe fn sift_rs_topk_run_next(
         let Some((v, n)) = sift_rs_gtopk_next(r.heap)? else {
             return Ok(false);
         };
-        ptr::copy_nonoverlapping(v, values, r.natts as usize);
-        ptr::copy_nonoverlapping(n, isnull, r.natts as usize);
+        sift_pg_base::guard::copy_opt(v, values, r.natts.max(0) as usize);
+        sift_pg_base::guard::copy_opt(n, isnull, r.natts.max(0) as usize);
         Ok(true)
     }
 }

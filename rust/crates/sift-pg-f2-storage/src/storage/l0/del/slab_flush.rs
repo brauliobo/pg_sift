@@ -377,7 +377,7 @@ pub(crate) unsafe fn next_forced_blocker_impl(
         ));
         {
             let pid = *part_id;
-            ptr::copy_nonoverlapping(e.key_lo(), key_lo, SIFT_BOUND_BYTES);
+            sift_pg_base::guard::copy_opt(e.key_lo(), key_lo, SIFT_BOUND_BYTES);
             *blocked_slab = INVALID_BLOCK_NO;
             let mut st_op = sift_r3_del_part_tail_read_try(rel, &e, &mut tv, err);
             let mut foldable = false;

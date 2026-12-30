@@ -352,7 +352,7 @@ pub(crate) unsafe fn mark_raise_bit(s: *mut CAggScan, raises: &mut *mut u64, i: 
 #[inline]
 pub(crate) unsafe fn fill_scan_tidvec(s: *mut CAggScan, tid: *const u64, off: usize, n: usize) {
     unsafe {
-        ptr::copy_nonoverlapping(tid.add(off), (*s).tidvec.data.cast::<u64>(), n);
+        sift_pg_base::guard::copy_opt(tid.add(off), (*s).tidvec.data.cast::<u64>(), n);
         (*s).tidvec.len = n as u16;
         (*s).tidvec.all_valid = true;
         (*s).tidvec.dense = true;

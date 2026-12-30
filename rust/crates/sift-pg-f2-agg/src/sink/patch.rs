@@ -599,7 +599,7 @@ unsafe fn own_valid(p: *mut c_void, i: usize, cnt: u16) {
                 .fill(0xff);
         } else {
             let words = usize::from(cnt).div_ceil(64);
-            ptr::copy_nonoverlapping(v.valid, pv, words);
+            sift_pg_base::guard::copy_opt(v.valid, pv, words);
         }
         v.valid = pv;
         v.all_valid = false;

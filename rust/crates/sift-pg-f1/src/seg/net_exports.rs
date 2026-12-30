@@ -218,13 +218,13 @@ pub unsafe fn sift_rs_cseg_net_build(
                 if cube.len > 0 {
                     blobs.extend_from_slice(crate::guard::opt_slice(
                         cube.data.cast::<u8>(),
-                        cube.len as usize,
+                        cube.len.max(0) as usize,
                     ));
                 }
                 if ecube.len > 0 {
                     blobs.extend_from_slice(crate::guard::opt_slice(
                         ecube.data.cast::<u8>(),
-                        ecube.len as usize,
+                        ecube.len.max(0) as usize,
                     ));
                 }
                 for (c, uac) in ua.iter().enumerate().take(ncols) {

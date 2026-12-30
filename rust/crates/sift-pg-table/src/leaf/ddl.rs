@@ -116,7 +116,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
                 .fill(0xFF);
             sift_pg_base::guard::opt_slice_mut(
                 st.path_first.cast::<u8>(),
-                (natts as usize + 1) * size_of::<c_int>(),
+                (natts.max(0) as usize + 1) * size_of::<c_int>(),
             )
             .fill(0xFF);
         }
@@ -247,7 +247,10 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
             false,
         )?
         .cast::<CSiftPartColIdentity>();
-        for (c, &attno) in opt_slice(st.leaf_attno, n as usize).iter().enumerate() {
+        for (c, &attno) in opt_slice(st.leaf_attno, n.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
             let mut io = CSiftF2PgIo {
                 p0: rel.cast(),
                 a: attno as u32,

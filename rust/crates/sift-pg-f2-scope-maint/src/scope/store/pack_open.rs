@@ -21,7 +21,7 @@ pub(crate) unsafe fn sift_f2_scope_ref(
         if scopes_ptr.is_null() || nscopes <= 0 {
             return ptr::null();
         }
-        let scopes = sift_pg_base::guard::opt_slice(scopes_ptr, nscopes as usize);
+        let scopes = sift_pg_base::guard::opt_slice(scopes_ptr, nscopes.max(0) as usize);
         for (i, s) in scopes.iter().enumerate() {
             if i32::from(s.scope_ord) == ord && (s.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                 return scopes_ptr.add(i);

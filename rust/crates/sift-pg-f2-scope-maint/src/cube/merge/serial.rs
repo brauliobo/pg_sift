@@ -410,7 +410,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         p.hdr.total_granules = u64::from(total);
         p.hdr.schema_hash = spec_schema_hash;
         p.hdr.meta_epoch = spec_meta_epoch;
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             spec_stamps.as_ptr().cast::<u8>(),
             p.hdr.stamps.as_mut_ptr().cast::<u8>(),
             size_of::<[u64; 9]>(),

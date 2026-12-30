@@ -139,10 +139,10 @@ pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_cha
             .add(maxalign(size_of::<CFoundFlat>() as u64) as usize)
             .cast::<i64>();
         if found.changed.n > 0 {
-            ptr::copy_nonoverlapping(found.changed.keys, keys, found.changed.n as usize);
+            sift_pg_base::guard::copy_opt(found.changed.keys, keys, found.changed.n as usize);
         }
         if found.present.n > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 found.present.keys,
                 keys.add(found.changed.n as usize),
                 found.present.n as usize,
@@ -269,7 +269,7 @@ pub fn sift_agg_resid_new(cx: *mut sift_abi::PgNode, x: *const CSiftAggExt) -> *
             let sl =
                 join_host::complex::tail::slot_values(r.slot as usize as *mut sift_abi::PgNode, 0)?;
             if r.ncols > 0 && !sl.1.is_null() {
-                sift_pg_base::guard::opt_slice_mut(sl.1.cast::<bool>(), r.ncols as usize)
+                sift_pg_base::guard::opt_slice_mut(sl.1.cast::<bool>(), r.ncols.max(0) as usize)
                     .fill(true);
             }
             join_host::set_exprcontext_ecxt_scantuple(

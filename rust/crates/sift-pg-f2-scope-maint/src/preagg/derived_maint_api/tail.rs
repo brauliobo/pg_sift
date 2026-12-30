@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         let mut cands_vec: Vec<SiftIdleTailCandC> = Vec::new();
         let mut cand_parts_vec: Vec<*const sift_pg_col::host::types::CSiftPart> = Vec::new();
         let mut seen = std::collections::HashSet::<u64>::new();
-        for r in opt_slice(next.records, next.n as usize) {
+        for r in opt_slice(next.records, next.n.max(0) as usize) {
             if r.link.derived_gen == 0 || !seen.insert(r.link.derived_gen) {
                 continue;
             }

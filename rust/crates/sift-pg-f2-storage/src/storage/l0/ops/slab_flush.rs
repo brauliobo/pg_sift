@@ -28,8 +28,8 @@ pub unsafe fn sift_l0_bounds_set_keys(
     unsafe {
         b.flags |= SIFT_L0B_HAS_KEYS;
         b.key_sig = key_sig;
-        ptr::copy_nonoverlapping(lo, b.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
-        ptr::copy_nonoverlapping(hi, b.key_hi.as_mut_ptr(), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(lo, b.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
+        sift_pg_base::guard::copy_opt(hi, b.key_hi.as_mut_ptr(), SIFT_BOUND_BYTES);
         sift_r3_l0_bound_set_tid(b.key_lo.as_mut_ptr(), 0);
         sift_r3_l0_bound_set_tid(b.key_hi.as_mut_ptr(), SIFT_BOUND_TID_MAX);
     }

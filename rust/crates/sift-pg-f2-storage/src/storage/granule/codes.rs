@@ -41,7 +41,7 @@ pub unsafe extern "C" fn sift_granule_part_dict(
         if ds.n <= 0 || ds.d.is_null() {
             return ptr::null();
         }
-        let arr = sift_pg_base::guard::opt_slice(ds.d, ds.n as usize);
+        let arr = sift_pg_base::guard::opt_slice(ds.d, ds.n.max(0) as usize);
         for (i, ent) in arr.iter().enumerate() {
             if c_int::from(ent.col) == col && c_int::from(ent.kind) == kind && ent.n != 0 {
                 return ds.d.add(i).cast_const().cast();
@@ -195,7 +195,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                 if nn == nrows {
                     sift_pg_base::guard::opt_slice_mut(isnull, nrows)
                         .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-                    ptr::copy_nonoverlapping(vals.as_ptr(), codes, nrows);
+                    sift_pg_base::guard::copy_opt(vals.as_ptr(), codes, nrows);
                 } else {
                     let mut k = 0usize;
                     for r in 0..nrows {
@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                         "sift: a dictionary code is past its dictionary",
                     ));
                 }
-                let rslice = opt_slice(runs, nruns as usize);
+                let rslice = opt_slice(runs, nruns.max(0) as usize);
                 let mut tmp = [0i64; 1024 + 16];
                 let mut cur_word: c_int = 0;
                 let mut cur_rank: c_int = 0;

@@ -128,7 +128,7 @@ unsafe fn regrow(c: &CSiftCompact, old: *mut c_void, oldn: usize, newn: usize) -
         }
         let p = cmp_alloc_raw(c, newn, CMP_ARRAY_ALIGN, false);
         if !p.is_null() && !old.is_null() && oldn > 0 {
-            ptr::copy_nonoverlapping(old.cast::<u8>(), p.cast::<u8>(), oldn);
+            sift_pg_base::guard::copy_opt(old.cast::<u8>(), p.cast::<u8>(), oldn);
         }
         p
     }
@@ -307,7 +307,7 @@ unsafe fn sstr_put_ref(t: &mut CSiftCompact, p: *const c_char, len: u32) -> bool
         }
         if !p.is_null() {
             if len > 0 {
-                ptr::copy_nonoverlapping(p, t.intern.arena.add(t.intern.used), len as usize);
+                sift_pg_base::guard::copy_opt(p, t.intern.arena.add(t.intern.used), len as usize);
             }
             t.intern.used += len as usize;
         }
@@ -394,7 +394,7 @@ pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: 
         }
         let off = t.intern.used as u32;
         if len > 0 && !p.is_null() {
-            ptr::copy_nonoverlapping(p, t.intern.arena.add(t.intern.used), len as usize);
+            sift_pg_base::guard::copy_opt(p, t.intern.arena.add(t.intern.used), len as usize);
         }
         let id = t.intern.n;
         *t.intern.str_arr.add(id as usize) = CIStr { hash: h, off, len };
@@ -457,7 +457,7 @@ fn cmp_grow(c: &mut CSiftCompact, budget: u64) -> bool {
                 while *tab.add((j as usize) * 2 + cw) >> cshift != 0 {
                     j = (j + 1) & c.mask;
                 }
-                ptr::copy_nonoverlapping(s, tab.add((j as usize) * 2), 2);
+                sift_pg_base::guard::copy_opt(s, tab.add((j as usize) * 2), 2);
                 c.count += 1;
             }
         } else {
@@ -471,7 +471,7 @@ fn cmp_grow(c: &mut CSiftCompact, budget: u64) -> bool {
                 while *tab.add((j as usize) * sw + cw) >> cshift != 0 {
                     j = (j + 1) & c.mask;
                 }
-                ptr::copy_nonoverlapping(s, tab.add((j as usize) * sw), sw);
+                sift_pg_base::guard::copy_opt(s, tab.add((j as usize) * sw), sw);
                 c.count += 1;
             }
         }

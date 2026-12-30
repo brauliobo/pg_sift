@@ -245,7 +245,7 @@ pub unsafe fn sift_r3_stage_rows_among(
         }
         let np = (*st_nparts_mut(st)) as usize;
         let (parts, tmin, tmax) = (*st_parts_slot(st), *st_tid_min_mut(st), *st_tid_max_mut(st));
-        for (i, &t) in sift_pg_base::guard::opt_slice(tids, n as usize)
+        for (i, &t) in sift_pg_base::guard::opt_slice(tids, n.max(0) as usize)
             .iter()
             .enumerate()
         {

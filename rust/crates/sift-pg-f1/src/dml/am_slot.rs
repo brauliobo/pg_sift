@@ -78,7 +78,7 @@ fn slot_own_rs(sl: *mut sift_abi::HostSlot, p: *mut c_void) -> Result<(), SiftEr
             let new_arr = pg_alloc_in(mcxt, (new_cap as usize) * size_of::<*mut c_void>(), false)?
                 .cast::<*mut c_void>();
             if !ss.owned.is_null() && ss.nowned > 0 {
-                ptr::copy_nonoverlapping(ss.owned, new_arr, ss.nowned as usize);
+                sift_pg_base::guard::copy_opt(ss.owned, new_arr, ss.nowned.max(0) as usize);
             }
             if !ss.owned.is_null() {
                 pfree(ss.owned.cast());

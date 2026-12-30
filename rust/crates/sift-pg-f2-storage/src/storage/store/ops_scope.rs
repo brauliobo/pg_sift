@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
             if (syn_ref.flags & SIFT_SSYN_CLUSTERED) == 0 || syn_ref.total_granules == 0 {
                 return Ok(false);
             }
-            let ks = crate::guard::opt_slice(keys, nkeys as usize);
+            let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
             let mut grans = 0u64;
             for &k in ks {
                 let fk_p = pg_synopsis_find_key(syn_ref, k)?;

@@ -113,7 +113,7 @@ impl DerivedRecReader for CRecReader {
                 let mut tmp = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
                 crate::preagg::derived_ledger_api::sift_derived_get(self.0, idx as c_int, &mut tmp);
                 let mut buf = [0u8; 384];
-                ptr::copy_nonoverlapping((&raw const tmp).cast::<u8>(), buf.as_mut_ptr(), 384);
+                sift_pg_base::guard::copy_opt((&raw const tmp).cast::<u8>(), buf.as_mut_ptr(), 384);
                 buf
             })
         }
@@ -128,7 +128,7 @@ impl DerivedRecStream for CRecStream {
                 if crate::f2::preagg::common::sift_bsort_next_raw(self.0.cast(), &mut raw, &mut len)
                 {
                     let mut buf = [0u8; 384];
-                    ptr::copy_nonoverlapping(raw, buf.as_mut_ptr(), len as usize);
+                    sift_pg_base::guard::copy_opt(raw, buf.as_mut_ptr(), len as usize);
                     Some(buf)
                 } else {
                     None
@@ -160,7 +160,7 @@ fn build_root_meta<'a>(
 ) -> V4RootMeta<'a> {
     unsafe {
         let mut lh = [0u8; 48];
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ptr::from_ref::<SiftDerivedLinkHeader>(&led.header).cast::<u8>(),
             lh.as_mut_ptr(),
             48,
@@ -222,7 +222,7 @@ unsafe fn extract_wire_branches(
     if root_branches.is_null() || nroot_branches <= 0 {
         return Vec::new();
     }
-    unsafe { opt_slice(root_branches, nroot_branches as usize) }
+    unsafe { opt_slice(root_branches, nroot_branches.max(0) as usize) }
         .iter()
         .copied()
         .map(to_wire_branch)
@@ -405,7 +405,7 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
                 && !p.leaf_end.is_null()
                 && !p.blocks.is_null()
             {
-                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves as usize);
+                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves.max(0) as usize);
                 let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
                 let ep_meta = if p.epoch_levels > 0
                     && p.epoch_nleaves > 0
@@ -414,7 +414,10 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
                     && !p.epoch_leaf_end.is_null()
                 {
                     old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);
-                    let e_ends = opt_slice(p.epoch_leaf_end.cast_const(), p.epoch_nleaves as usize);
+                    let e_ends = opt_slice(
+                        p.epoch_leaf_end.cast_const(),
+                        p.epoch_nleaves.max(0) as usize,
+                    );
                     let ep_off = (p.nblocks as usize).saturating_sub(p.epoch_pages as usize);
                     let e_blks =
                         opt_slice(p.blocks.add(ep_off).cast_const(), p.epoch_pages as usize);
@@ -487,7 +490,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
         let nrec = p.n.max(0) as usize;
         let nleaves = p.nleaves as usize;
         let ends = (!p.leaf_end.is_null()).then(|| opt_slice(p.leaf_end.cast_const(), nleaves));
-        let blks = opt_slice(p.blocks.cast_const(), p.nblocks as usize);
+        let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
         let rec_gens: Option<Vec<u64>> = if records.is_null() {
             None
         } else {
@@ -501,7 +504,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
         let moved = if moved_gens.is_null() || nmoved <= 0 {
             &[][..]
         } else {
-            opt_slice(moved_gens, nmoved as usize)
+            opt_slice(moved_gens, nmoved.max(0) as usize)
         };
         count_dir_touched_pages(CountDirTouchedPagesArgs {
             nrecords: nrec,
@@ -548,7 +551,7 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
                 && !p.leaf_end.is_null()
                 && !p.blocks.is_null()
             {
-                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves as usize);
+                let ends = opt_slice(p.leaf_end.cast_const(), p.nleaves.max(0) as usize);
                 let blks = opt_slice(p.blocks.cast_const(), p.nblocks.max(0) as usize);
                 if p.validated.count > 0 && !p.epochs.is_null() {
                     old_ep_vec = extract_epochs(p.epochs.cast_const(), p.validated.count as usize);

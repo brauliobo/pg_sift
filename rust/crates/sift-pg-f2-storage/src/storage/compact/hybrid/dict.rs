@@ -482,7 +482,7 @@ pub(crate) unsafe fn sift_rs_hyb_rebuild_point_dir_full(
                 )?;
                 if col_kept {
                     let mut raw_col = [0u8; 32];
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         ptr::from_ref(&col_out).cast::<u8>(),
                         raw_col.as_mut_ptr(),
                         32,

@@ -118,7 +118,7 @@ pub(crate) unsafe fn palloc_copy_bytes(
     let st = unsafe { pg::sift_crt_pg_alloc(pa_p0.cast(), pa_u0, &mut pa_ret, err) };
     st.into_result()?;
     let dst = pa_ret as usize as *mut u8;
-    unsafe { ptr::copy_nonoverlapping(src, dst, bytes) };
+    unsafe { sift_pg_base::guard::copy_opt(src, dst, bytes) };
     Ok(dst.cast())
 }
 unsafe fn create_context(

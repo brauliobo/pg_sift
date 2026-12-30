@@ -234,7 +234,7 @@ pub unsafe fn bsort_sort_in_memory(
                     core::mem::swap(&mut src_ptr, &mut dst_ptr);
                 }
                 if src_ptr != s.entries {
-                    ptr::copy_nonoverlapping(src_ptr, s.entries, nrows);
+                    sift_pg_base::guard::copy_opt(src_ptr, s.entries, nrows);
                 }
                 sift_apc_bsort_pfree(tmp.cast());
                 return Ok(());

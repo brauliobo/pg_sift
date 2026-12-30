@@ -301,7 +301,7 @@ pub unsafe fn sift_f2_pull_fill_jtype(
                 };
             },
         );
-        ptr::copy_nonoverlapping(valid.as_ptr(), p_valid, VEC_WORDS);
+        sift_pg_base::guard::copy_opt(valid.as_ptr(), p_valid, VEC_WORDS);
         v.r#type = SVEC_STRVIEW;
         v.dict = ptr::null();
         v.valid = if all { ptr::null_mut() } else { p_valid };

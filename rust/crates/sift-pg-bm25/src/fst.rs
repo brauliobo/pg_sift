@@ -43,7 +43,7 @@ pub unsafe fn sift_rs_fst_builder_add(
                 "sift fst: invalid term len {len}"
             )));
         }
-        let slice = opt_slice(term.cast::<u8>(), len as usize);
+        let slice = opt_slice(term.cast::<u8>(), len.max(0) as usize);
         if let Some(hf) = builder.hash_fn {
             let wrapper = |canon: &[u8]| hf(canon.as_ptr(), canon.len());
             builder.inner.add_with_hash(slice, val, Some(&wrapper))
@@ -137,7 +137,7 @@ pub unsafe fn sift_fst_lookup(
         let Some(view) = fst_as_view(fst) else {
             return false;
         };
-        let bytes = opt_slice(term.cast::<u8>(), len as usize);
+        let bytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
         let Some(v) = view.lookup(bytes) else {
             return false;
         };

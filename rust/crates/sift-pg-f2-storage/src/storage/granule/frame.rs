@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_rs_frames_f8(
             }
             let mut planes = vec![0u8; (raw_len as usize) + 8];
             if alg == 0 {
-                ptr::copy_nonoverlapping(p.add(12), planes.as_mut_ptr(), raw_len as usize);
+                sift_pg_base::guard::copy_opt(p.add(12), planes.as_mut_ptr(), raw_len as usize);
             } else {
                 if alg != u32::from(SIFT_CC_ALG_LZ4) && alg != u32::from(SIFT_CC_ALG_ZSTD) {
                     return Err(corrupt_err(format!(
@@ -574,7 +574,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                         *dense.add(w0 + fw - 1) &= (1u64 << (cntu & 63)) - 1;
                     }
                 } else if fres == SIFT_CFILT_BITS {
-                    ptr::copy_nonoverlapping(fdense.as_ptr(), dense.add(w0), fw);
+                    sift_pg_base::guard::copy_opt(fdense.as_ptr(), dense.add(w0), fw);
                 }
             }
             Ok(())

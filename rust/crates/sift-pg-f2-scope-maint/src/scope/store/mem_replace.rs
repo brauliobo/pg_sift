@@ -442,7 +442,7 @@ fn translate_transient_st(
         let new_m = host_palloc(total.max(1) * size_of::<i64>(), false)? as *mut i64;
         sift_pg_base::guard::write_slice(new_m, hits_mut.as_ref());
         if !old_slice.is_empty() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 old_slice.as_ptr(),
                 new_m.add(hits_mut.len()),
                 old_slice.len(),

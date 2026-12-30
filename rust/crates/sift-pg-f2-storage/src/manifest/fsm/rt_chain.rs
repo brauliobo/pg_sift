@@ -250,7 +250,7 @@ pub(crate) unsafe fn dir_read_inner(
             } else {
                 let buf = chain_read_buf_inner(rel, blk, BUFFER_LOCK_SHARE)?;
                 let copy = palloc_cur(BLCKSZ, false)?;
-                ptr::copy_nonoverlapping(buf.page, copy, BLCKSZ);
+                sift_pg_base::guard::copy_opt(buf.page, copy, BLCKSZ);
                 drop(buf);
                 (copy, true)
             };
@@ -490,7 +490,7 @@ pub(crate) unsafe fn spill_root_slab_inner(
                 let _ = buf.into_raw();
             }
             r2?;
-            ptr::copy_nonoverlapping(new_img.as_ptr(), page, BLCKSZ);
+            sift_pg_base::guard::copy_opt(new_img.as_ptr(), page, BLCKSZ);
             set_chain_flag_inner(&*c, x, true)?;
         }
         Ok(true)

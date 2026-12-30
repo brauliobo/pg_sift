@@ -188,7 +188,7 @@ fn cols_may_raise(
         if child.is_null() || col_idx.is_null() || ops.is_null() {
             return Ok(true);
         }
-        for (i, &att) in (guard::opt_slice(col_idx, ncols as usize))
+        for (i, &att) in (guard::opt_slice(col_idx, ncols.max(0) as usize))
             .iter()
             .enumerate()
         {

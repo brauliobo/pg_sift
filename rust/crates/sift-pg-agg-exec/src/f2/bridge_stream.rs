@@ -111,7 +111,7 @@ pub unsafe fn sift_f2_bridge_probe_rows(
         }
         let kept = sift_tidbridge_probe_vec(br.cast(), tids, active, n, out.as_mut_ptr(), scores);
         if nw > 0 {
-            ptr::copy_nonoverlapping(out.as_ptr(), active, nw);
+            sift_pg_base::guard::copy_opt(out.as_ptr(), active, nw);
         }
         kept
     }

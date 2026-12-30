@@ -309,7 +309,11 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                     let an = (*fst).analyzer;
                     if sift_analyze_doc(an.cast(), dp, dlen, &mut ts, &mut dl) > 0 {
                         let t0 = &*ts;
-                        ptr::copy_nonoverlapping(t0.term.cast::<u8>(), term_buf, t0.len as usize);
+                        sift_pg_base::guard::copy_opt(
+                            t0.term.cast::<u8>(),
+                            term_buf,
+                            t0.len as usize,
+                        );
                         *term_len_out = c_int::from(t0.len);
                     }
                 }

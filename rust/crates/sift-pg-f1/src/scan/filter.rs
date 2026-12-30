@@ -112,7 +112,7 @@ unsafe fn chunk_filter_impl(
                         err,
                     ))?;
                     save = sp as *mut u64;
-                    ptr::copy_nonoverlapping((*sel).bits, save, (*sel).nwords as usize);
+                    sift_pg_base::guard::copy_opt((*sel).bits, save, (*sel).nwords as usize);
                 }
                 let mut m = t;
                 let mut window = false;
@@ -490,7 +490,7 @@ pub(crate) unsafe fn sift_rs_col_ovf_bits(
                 if c.n != (*unit).nrows {
                     return damage_corrupt_try(c"chunk value count mismatch".as_ptr(), err);
                 }
-                ptr::copy_nonoverlapping(c.ovf, bits, c.n.div_ceil(64) as usize);
+                sift_pg_base::guard::copy_opt(c.ovf, bits, c.n.div_ceil(64) as usize);
                 *out = true;
                 SiftStatus::Ok
             }

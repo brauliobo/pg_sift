@@ -389,8 +389,8 @@ pub unsafe fn sift_rs_col_gorder_head(
         ptr::write_unaligned(b.add(GORDBUF_OFF_AN).cast::<u32>(), cm);
         let dst_key = b.add(GORDBUF_OFF_KEY) as *mut i64;
         let dst_addr = b.add(GORDBUF_OFF_ADDR) as *mut u64;
-        ptr::copy_nonoverlapping((*g).key.add(at as usize), dst_key, cm as usize);
-        ptr::copy_nonoverlapping((*g).tid.add(at as usize), dst_addr, cm as usize);
+        sift_pg_base::guard::copy_opt((*g).key.add(at as usize), dst_key, cm as usize);
+        sift_pg_base::guard::copy_opt((*g).tid.add(at as usize), dst_addr, cm as usize);
         SiftStatus::Ok
     }
 }

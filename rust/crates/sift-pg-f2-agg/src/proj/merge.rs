@@ -389,7 +389,7 @@ unsafe fn kept_copy(
             return None;
         }
         let ncols = t.ncols.max(0) as usize;
-        ptr::copy_nonoverlapping(row, cell, ncols);
+        sift_pg_base::guard::copy_opt(row, cell, ncols);
         let mut next = cell.add(ncols).cast::<u8>();
         for c in 0..ncols {
             let (dst, src) = (&mut *cell.add(c), &*row.add(c));
@@ -398,7 +398,7 @@ unsafe fn kept_copy(
             if !src.isnull && !src.s.is_null() {
                 let slen = src.slen as usize;
                 if slen > 0 {
-                    ptr::copy_nonoverlapping(src.s.cast::<u8>(), next, slen);
+                    sift_pg_base::guard::copy_opt(src.s.cast::<u8>(), next, slen);
                 }
                 dst.s = next.cast::<core::ffi::c_char>();
                 next = next.add(slen);
@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_proj_topk_add(
         }
         if !tr.kept.is_null() {
             if tr.n > 0 {
-                unsafe { ptr::copy_nonoverlapping(tr.kept, next, tr.n as usize) };
+                unsafe { sift_pg_base::guard::copy_opt(tr.kept, next, tr.n as usize) };
             }
             unsafe { host_free_ptr(tr.kept) };
         }

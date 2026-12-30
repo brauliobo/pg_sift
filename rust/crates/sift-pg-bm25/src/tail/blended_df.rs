@@ -58,7 +58,7 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(
                 &raw mut raw_s,
                 err,
             ))?;
-            ptr::copy_nonoverlapping(e.term.as_ptr(), raw_s.cast(), tlen);
+            sift_pg_base::guard::copy_opt(e.term.as_ptr(), raw_s.cast(), tlen);
             *raw_s.cast::<u8>().add(tlen) = 0;
             let lt = &mut *raw_t.cast::<CLeafTerm>();
             lt.term = raw_s.cast();
@@ -208,7 +208,7 @@ unsafe fn stream_next(
             seg_term_stats_rs(&mut *ts.seg, &mut info, err)?;
             ts.term.clear();
             ts.term
-                .extend_from_slice(sift_pg_base::guard::opt_slice(tptr, tlen as usize));
+                .extend_from_slice(sift_pg_base::guard::opt_slice(tptr, tlen.max(0) as usize));
             ts.info = info;
             ts.ldf = f64::from(info.ldf);
             ts.more = true;
@@ -349,7 +349,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                                     &raw mut pbuf,
                                     err,
                                 ))?;
-                                ptr::copy_nonoverlapping(
+                                sift_pg_base::guard::copy_opt(
                                     cur_info[i].inline_pos,
                                     pbuf.cast(),
                                     cur_info[i].pos_len as usize,
@@ -427,7 +427,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                     &raw mut raw_t,
                     err,
                 ))?;
-                ptr::copy_nonoverlapping(item.term.as_ptr(), raw_t.cast(), item.term.len());
+                sift_pg_base::guard::copy_opt(item.term.as_ptr(), raw_t.cast(), item.term.len());
                 let raw_i = crate::host::host_alloc_typed::<SiftTermInfo>(
                     p.mcxt,
                     ns.max(1),
@@ -435,7 +435,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                     false,
                     err,
                 )?;
-                ptr::copy_nonoverlapping(item.info.as_ptr(), raw_i, ns);
+                sift_pg_base::guard::copy_opt(item.info.as_ptr(), raw_i, ns);
                 *tt.t.add(idx) = CTopTerm {
                     term: raw_t.cast(),
                     len: item.term.len() as i32,
@@ -492,8 +492,8 @@ pub(crate) unsafe fn tail_top_install_rs(
         let nt = tt.n.max(0) as usize;
         let items = sift_pg_base::guard::opt_slice_mut(tt.t, nt);
         sift_host::sort::sort_by(&mut items[..], &mut |a, b| {
-            let sa = sift_pg_base::guard::opt_slice(a.term.cast::<u8>(), a.len as usize);
-            let sb = sift_pg_base::guard::opt_slice(b.term.cast::<u8>(), b.len as usize);
+            let sa = sift_pg_base::guard::opt_slice(a.term.cast::<u8>(), a.len.max(0) as usize);
+            let sb = sift_pg_base::guard::opt_slice(b.term.cast::<u8>(), b.len.max(0) as usize);
             sa.cmp(sb)
         });
         for s in 0..(p.nsegs as usize) {
@@ -529,7 +529,11 @@ pub(crate) unsafe fn tail_top_install_rs(
                     &raw mut tbuf,
                     err,
                 ))?;
-                ptr::copy_nonoverlapping(it.term.cast::<u8>(), tbuf.cast(), it.len as usize);
+                sift_pg_base::guard::copy_opt(
+                    it.term.cast::<u8>(),
+                    tbuf.cast(),
+                    it.len.max(0) as usize,
+                );
                 let slot = &mut *dst.add(idx);
                 slot.term = tbuf.cast();
                 slot.len = it.len;

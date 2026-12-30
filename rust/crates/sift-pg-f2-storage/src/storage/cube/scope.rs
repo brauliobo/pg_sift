@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_scope_router_filter_spans(
             return nspans;
         }
         let words = mask_words(&rr.mask);
-        let sp = sift_pg_base::guard::opt_slice_mut(spans, nspans as usize);
+        let sp = sift_pg_base::guard::opt_slice_mut(spans, nspans.max(0) as usize);
         let mut n = 0usize;
         for i in 0..sp.len() {
             let [lo, hi] = sp[i];

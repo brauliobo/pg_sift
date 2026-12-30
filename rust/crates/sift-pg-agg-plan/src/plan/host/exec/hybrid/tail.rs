@@ -54,7 +54,7 @@ fn handle_col_view_datum(
             2950 => {
                 let b = pg::alloc(16)?;
                 unsafe {
-                    ptr::copy_nonoverlapping((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), 16)
+                    sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), 16)
                 };
                 (b) as usize as u64
             }
@@ -62,7 +62,7 @@ fn handle_col_view_datum(
                 let ln = unsafe { *cv.slen.add(r) } as usize;
                 let b = pg::alloc(ln as u64)?;
                 unsafe {
-                    ptr::copy_nonoverlapping((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), ln)
+                    sift_pg_base::guard::copy_opt((*cv.s.add(r)).cast::<u8>(), b.cast::<u8>(), ln)
                 };
                 (b) as usize as u64
             }
@@ -456,7 +456,7 @@ fn handle_state_flags_low(
             let off = typealign(256, a.index as usize);
             let g: [u32; 1] = [a.count as u32];
             if p3.is_null() {
-                unsafe { sift_pg_base::guard::opt_slice_mut(hdr, a.index as usize).fill(0) };
+                unsafe { sift_pg_base::guard::opt_slice_mut(hdr, a.index.max(0) as usize).fill(0) };
             } else {
                 let mb = fd_get(shape.cast_const().cast(), FD_SIFTAGGPARSHAPE_MEM_BUDGET);
                 unsafe {
@@ -763,7 +763,7 @@ fn handle_state_flags_high(
         8 => {
             let sz = struct_size(SZ_SCANKEYDATA) as usize;
             unsafe {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     a.context.cast::<u8>().add(a.limit as usize * sz),
                     a.input.cast::<u8>().add(a.size as usize * sz),
                     sz,

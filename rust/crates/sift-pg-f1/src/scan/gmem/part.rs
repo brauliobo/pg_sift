@@ -141,7 +141,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
         }
         let mut loc = CRelFileLocator::default();
         rel_locator_from_src(src, &mut loc);
-        let want = crate::guard::opt_slice(tok, n as usize);
+        let want = crate::guard::opt_slice(tok, n.max(0) as usize);
         for slot in &GKEPT {
             let k = slot.load(Ordering::Relaxed);
             if !k.is_null()
@@ -151,7 +151,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
                 && (*k).leaf == leaf
                 && (*k).gleaf == gleaf
                 && (gleaf < 0 || (*k).gval == gval)
-                && crate::guard::opt_slice((*k).ftok, n as usize) == want
+                && crate::guard::opt_slice((*k).ftok, n.max(0) as usize) == want
             {
                 return k;
             }
@@ -188,7 +188,7 @@ pub(crate) unsafe fn gkept_store_free_impl(
             err,
         ))?;
         (*k).ftok = fp as *mut GFreeTokC;
-        ptr::copy_nonoverlapping(tok, (*k).ftok, n as usize);
+        sift_pg_base::guard::copy_opt(tok, (*k).ftok, n.max(0) as usize);
         gkept_keep(k, err)?;
         *gfmem.add(v as usize) = gkept_use_impl(src, k, err)?;
         Ok(())
@@ -390,7 +390,7 @@ unsafe fn gpart_build(
             let tok = crate::common::alloc_in_typed::<SiftCWbufTokenC>(cx, nwtok as usize, err)?;
             (*p).ntok = nwtok;
             (*p).tok = tok;
-            ptr::copy_nonoverlapping((*src).wtok, (*p).tok, nwtok as usize);
+            sift_pg_base::guard::copy_opt((*src).wtok, (*p).tok, nwtok.max(0) as usize);
             let parent = gkept_context(err)?;
             sift_cache_adopt_in(cx, parent);
             Ok(p)
@@ -431,10 +431,10 @@ unsafe fn gpart_get(
             && (*p).ntok == nwtok
             && crate::guard::opt_slice(
                 (*p).tok as *const u8,
-                nwtok as usize * size_of::<SiftCWbufTokenC>(),
+                nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>(),
             ) == crate::guard::opt_slice(
                 wtok as *const u8,
-                nwtok as usize * size_of::<SiftCWbufTokenC>(),
+                nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>(),
             )
         {
             (*p).used = crate::host::sift_cache_tick();
@@ -477,10 +477,10 @@ unsafe fn gord_mem_part(
         let (pv, pn) = alloc_pair_scratch(nv as usize, nn as usize, err)?;
         let pnp = pn.cast();
         if nv > 0 {
-            ptr::copy_nonoverlapping((*p).pv.add(*(*p).vs.add(g) as usize), pv, nv as usize);
+            sift_pg_base::guard::copy_opt((*p).pv.add(*(*p).vs.add(g) as usize), pv, nv as usize);
         }
         if nn > 0 {
-            ptr::copy_nonoverlapping((*p).pn.add(*(*p).ns.add(g) as usize), pn, nn as usize);
+            sift_pg_base::guard::copy_opt((*p).pn.add(*(*p).ns.add(g) as usize), pn, nn as usize);
         }
         let mem = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn, err)?;
         (*src).gmem[v] = mem;

@@ -167,7 +167,7 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
     let a = unsafe { &*arg.cast::<Adopt>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
-    for &g in unsafe { sift_pg_base::guard::opt_slice(a.gens, a.n as usize) } {
+    for &g in unsafe { sift_pg_base::guard::opt_slice(a.gens, a.n.max(0) as usize) } {
         let mut found = false;
         for i in 0..(nsegs as usize) {
             if unsafe { (*segs.add(i)).seg_gen } == g {
@@ -250,7 +250,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
     }
     unsafe {
         crate::scope::floor_sample::sift_scope_floor_raise(meta, dir, rf.mine, rf.ents, rf.nents);
-        ptr::copy_nonoverlapping(rf.neu, segs.add(n), rf.nneu as usize);
+        sift_pg_base::guard::copy_opt(rf.neu, segs.add(n), rf.nneu.max(0) as usize);
         crate::store::types::CSiftF1DirHeader::set_nsegs(dir.cast(), (n + rf.nneu as usize) as u16);
         let mp = meta.cast::<crate::store::types::CSiftF1MetaPage>();
         let flags = &raw mut (*mp).flags;

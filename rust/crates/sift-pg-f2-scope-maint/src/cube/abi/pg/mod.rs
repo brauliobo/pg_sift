@@ -12,7 +12,6 @@ use crate::f2::cube::{palloc, set_err};
 use crate::host::sift_mem_budget_bytes;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub use sift_pg_agg_abi::externs::BufFileTell;
 use sift_pg_base::abi::engine::CMemTracker;
@@ -604,7 +603,7 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
     };
     let mut stamps = [0u64; 9];
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             sp.stamps_u32.as_ptr().cast::<u8>(),
             stamps.as_mut_ptr().cast::<u8>(),
             72,
@@ -666,7 +665,7 @@ pub(crate) fn fill_spec_snap(sp: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSn
 pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRefreshSpecInfoC) {
     let mut stamps = [0u64; 9];
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             sp.stamps_u32.as_ptr().cast::<u8>(),
             stamps.as_mut_ptr().cast::<u8>(),
             72,

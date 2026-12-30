@@ -457,7 +457,7 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
         }
         let res = sift_rs_eval_leaf_prob(SiftRsEvalLeafProbArgs {
             ndocs: (*p).stats.ndocs,
-            seg_nterms: opt_slice((*l).nterms, (*p).nsegs as usize),
+            seg_nterms: opt_slice((*l).nterms, (*p).nsegs.max(0) as usize),
             _nsegs: (*p).nsegs,
             ldfs,
             tail_none: (*l).tail_none,
@@ -535,7 +535,7 @@ pub unsafe fn sift_eval_estimate_src(
                 false,
                 false,
             );
-            for (i, src) in opt_slice(srcs, nqueries as usize).iter().enumerate() {
+            for (i, src) in opt_slice(srcs, nqueries.max(0) as usize).iter().enumerate() {
                 *q.add(i) = if src.any {
                     sift_state_query_any(st, src.texts.cast(), src.ntexts)
                 } else {

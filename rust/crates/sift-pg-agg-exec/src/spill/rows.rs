@@ -179,7 +179,7 @@ unsafe fn row_write(
         if len > (*rs).stage_bytes {
             crate::leaf::direct::buffile_write((*rs).out[part].file.cast(), rec, len as usize)?;
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 rec,
                 (*rs).stage[part].add((*rs).used[part] as usize),
                 len as usize,
@@ -227,7 +227,7 @@ unsafe fn put_row(
             ));
         }
         let len = (*rec).len as u32;
-        ptr::copy_nonoverlapping((&raw const len).cast::<u8>(), (*rec).buf, 4);
+        sift_pg_base::guard::copy_opt((&raw const len).cast::<u8>(), (*rec).buf, 4);
         row_write(rs, part, (*rec).buf, len)?;
         (*rs).puts += 1;
         (*rs).bytes += len as u64;

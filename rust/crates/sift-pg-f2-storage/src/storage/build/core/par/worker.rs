@@ -394,7 +394,7 @@ pub unsafe fn sift_r3_f2_build_worker(
             if w.restored {
                 let drv = CBuildPtr(bs.cast()).derived_ptr().cast_mut().cast::<u8>();
                 *drv.add(8).cast::<*mut c_void>() = w.snapshot.cast();
-                ptr::copy_nonoverlapping(sh.derived_stamps.as_ptr(), drv.add(16), 48);
+                sift_pg_base::guard::copy_opt(sh.derived_stamps.as_ptr(), drv.add(16), 48);
                 if sh.derived_probe_offset > 0 {
                     *drv.add(64).cast::<*const u8>() =
                         sh_ptr.cast::<u8>().add(sh.derived_probe_offset);

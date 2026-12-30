@@ -96,7 +96,7 @@ pub unsafe fn sift_rs_tbl_wal_desc(
             let _ = write!(text, "invalid: {len} bytes");
         }
         let copy_len = text.len().min(cap - 1);
-        ptr::copy_nonoverlapping(text.as_ptr(), dst.cast::<u8>(), copy_len);
+        sift_pg_base::guard::copy_opt(text.as_ptr(), dst.cast::<u8>(), copy_len);
         *dst.add(copy_len) = 0;
         copy_len
     }

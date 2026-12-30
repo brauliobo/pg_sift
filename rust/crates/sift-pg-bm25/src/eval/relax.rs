@@ -162,7 +162,11 @@ fn indexed_leaf(
         }
         *term.add(len) = SIFT_PREFIX_SEP;
         len += 1;
-        ptr::copy_nonoverlapping(n.text.cast::<u8>(), term.add(len), n.textlen as usize);
+        sift_pg_base::guard::copy_opt(
+            n.text.cast::<u8>(),
+            term.add(len),
+            n.textlen.max(0) as usize,
+        );
         let e = term_leaf(
             p,
             n,
@@ -443,7 +447,7 @@ unsafe fn expand_add(
             e.err,
         ))?;
         if len > 0 {
-            ptr::copy_nonoverlapping(term, tbuf.cast(), len as usize);
+            sift_pg_base::guard::copy_opt(term, tbuf.cast(), len.max(0) as usize);
         }
         (*slot).term = tbuf.cast();
         if (info.flags & SIFT_TERM_INLINE) != 0 && info.pos_len > 0 {
@@ -456,7 +460,7 @@ unsafe fn expand_add(
                 &raw mut pbuf,
                 e.err,
             ))?;
-            ptr::copy_nonoverlapping(info.inline_pos, pbuf.cast(), info.pos_len as usize);
+            sift_pg_base::guard::copy_opt(info.inline_pos, pbuf.cast(), info.pos_len as usize);
             (*slot).info.inline_pos = pbuf.cast();
         }
     }

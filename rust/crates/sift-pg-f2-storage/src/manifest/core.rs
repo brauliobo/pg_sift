@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_rs_partlist_format_page(
         let slice = if nparts <= 0 || parts.is_null() {
             &[][..]
         } else {
-            sift_pg_base::guard::opt_slice(parts, nparts as usize)
+            sift_pg_base::guard::opt_slice(parts, nparts.max(0) as usize)
         };
         let anc = anchor.as_ref();
         format_partlist_checkpoint_page(

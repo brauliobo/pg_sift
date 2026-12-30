@@ -158,12 +158,12 @@ impl OnlineHost for PgCompact<'_> {
                 s.slack = sift_compact_preagg_slack(
                     parts.cast(),
                     nparts,
-                    opt_slice(run.gens, s.ngens as usize),
+                    opt_slice(run.gens, s.ngens.max(0) as usize),
                     s.ngens,
                 );
                 pg_free(parts);
                 let dv = sift_derived_list_prepare(rel);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (&raw const dv).cast::<u8>(),
                     run.derived.as_mut_ptr(),
                     280,

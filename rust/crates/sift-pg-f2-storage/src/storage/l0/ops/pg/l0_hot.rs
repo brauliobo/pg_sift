@@ -97,7 +97,7 @@ unsafe fn hot_commit_anchor(
         if let Some(b) = bounds {
             full.set_l0_bounds = true;
 
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (b as *const CL0Bounds).cast::<u8>(),
                 (&raw mut full.new_l0_bounds).cast::<u8>(),
                 size_of::<CL0Bounds>(),
@@ -510,7 +510,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 } else {
                     let mut b = <CL0Bounds as sift_pg_base::zero::FromZeros>::new_zeroed();
 
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (&raw const cur_tv.l0_bounds).cast::<u8>(),
                         (&raw mut b).cast::<u8>(),
                         size_of::<CL0Bounds>(),

@@ -91,7 +91,7 @@ fn kind_of(g: &CDvGran) -> u16 {
 }
 fn palette_of(g: &CDvGran, uniq: &mut [CDvXmaxEntry; SIFT_DVG_RLE_MAX_UNIQ + 2]) -> usize {
     let mut u = 0usize;
-    for &xr in unsafe { sift_pg_base::guard::opt_slice(g.xmax, g.ndead as usize) } {
+    for &xr in unsafe { sift_pg_base::guard::opt_slice(g.xmax, g.ndead.max(0) as usize) } {
         if !uniq[..u].contains(&xr) {
             if u > SIFT_DVG_RLE_MAX_UNIQ {
                 return u;
@@ -163,7 +163,7 @@ fn note_deleters(
         let mut lo = 0u64;
         for i in 0..n {
             let mut x = CDvXmaxEntry::default();
-            ptr::copy_nonoverlapping(recs.add(i * 8), (&raw mut x).cast::<u8>(), 8);
+            sift_pg_base::guard::copy_opt(recs.add(i * 8), (&raw mut x).cast::<u8>(), 8);
             if x.xmax == 0 {
                 continue;
             }
@@ -213,7 +213,11 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
             let off = pay_take(b, maxalign(nd * 2))? as usize;
             b.ent[idx].payload_off = off as u32;
             if nd > 0 {
-                ptr::copy_nonoverlapping(g.rows.cast::<u8>(), b.pay.as_mut_ptr().add(off), nd * 2);
+                sift_pg_base::guard::copy_opt(
+                    g.rows.cast::<u8>(),
+                    b.pay.as_mut_ptr().add(off),
+                    nd * 2,
+                );
             }
         } else if kind == SIFT_DV_BITMAP {
             let off = pay_take(b, SIFT_DV_BITMAP_BYTES)? as usize;
@@ -231,12 +235,12 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
         b.ent[idx].xmax_off = xoff as u32;
         match form {
             XmaxForm::Single => {
-                ptr::copy_nonoverlapping(g.xmax.cast::<u8>(), b.pay.as_mut_ptr().add(xoff), 8);
+                sift_pg_base::guard::copy_opt(g.xmax.cast::<u8>(), b.pay.as_mut_ptr().add(xoff), 8);
                 b.ent[idx].kind |= SIFT_DVG_SINGLE_XMAX;
             }
             XmaxForm::Rows => {
                 if nd > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         g.xmax.cast::<u8>(),
                         b.pay.as_mut_ptr().add(xoff),
                         nd * 8,
@@ -248,7 +252,7 @@ pub(crate) fn dvb_gran_impl(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftE
                 let _ = palette_of(g, &mut uniq);
                 let n16 = nuniq as u16;
                 b.pay[xoff..xoff + 2].copy_from_slice(&n16.to_ne_bytes());
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     uniq.as_ptr().cast::<u8>(),
                     b.pay.as_mut_ptr().add(xoff + 4),
                     nuniq * 8,
@@ -289,7 +293,7 @@ pub(crate) fn dvb_raw_impl(
         if npay > 0 {
             let off = pay_take(b, npay)? as usize;
             b.ent[idx].payload_off = off as u32;
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bytes.cast::<u8>().add(src.payload_off as usize),
                 b.pay.as_mut_ptr().add(off),
                 npay,
@@ -309,13 +313,13 @@ pub(crate) fn dvb_raw_impl(
         let mut nu = 0usize;
         if form == XmaxForm::Rle {
             let mut nb = [0u8; 2];
-            ptr::copy_nonoverlapping(x, nb.as_mut_ptr(), 2);
+            sift_pg_base::guard::copy_opt(x, nb.as_mut_ptr(), 2);
             nu = u16::from_ne_bytes(nb) as usize;
         }
         let nbytes = xmax_bytes(form, nd, nu);
         let xoff = pay_take(b, nbytes)? as usize;
         b.ent[idx].xmax_off = xoff as u32;
-        ptr::copy_nonoverlapping(x, b.pay.as_mut_ptr().add(xoff), nbytes);
+        sift_pg_base::guard::copy_opt(x, b.pay.as_mut_ptr().add(xoff), nbytes);
         let nrec = match form {
             XmaxForm::Single => 1,
             XmaxForm::Rle => {
@@ -382,7 +386,7 @@ pub(crate) fn dvb_finish_impl(
             entries_off: entries_off as u32,
             coverage_flags: 0,
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const cov).cast::<u8>(),
             buf.add(hdr_sz as usize),
             cov_sz as usize,
@@ -403,27 +407,27 @@ pub(crate) fn dvb_finish_impl(
             nextents: 1,
             pad: 0,
         };
-        ptr::copy_nonoverlapping((&raw const h).cast::<u8>(), buf, hdr_sz as usize);
+        sift_pg_base::guard::copy_opt((&raw const h).cast::<u8>(), buf, hdr_sz as usize);
         if !b.ent.is_empty() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 b.ent.as_ptr().cast::<u8>(),
                 buf.add(entries_off as usize),
                 b.ent.len() * core::mem::size_of::<CDvGranuleEntry>(),
             );
         }
         if pay_body > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 b.pay.as_ptr().add(PAY_LEAD),
                 buf.add(base as usize),
                 pay_body as usize,
             );
         }
         h.crc32c = sift_f2d_gran_part_desc_crc(buf.add(12), (total - 12) as usize);
-        ptr::copy_nonoverlapping(h.crc32c.to_ne_bytes().as_ptr(), buf.add(8), 4);
+        sift_pg_base::guard::copy_opt(h.crc32c.to_ne_bytes().as_ptr(), buf.add(8), 4);
         if !dir.is_null() {
             for g in 0..b.ngranules as usize {
                 let nr = (*dir.add(g)).nrows;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     nr.to_ne_bytes().as_ptr(),
                     buf.add(total as usize + g * 2),
                     2,
@@ -487,7 +491,7 @@ pub(crate) fn dv_write_streams_body_impl(
             }
             Ok(())
         };
-        for (i, s) in sift_pg_base::guard::opt_slice(streams, n as usize)
+        for (i, s) in sift_pg_base::guard::opt_slice(streams, n.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -529,8 +533,12 @@ pub(crate) fn dv_write_streams_body_impl(
                 let hsz = core::mem::size_of::<CDvHeaderData>();
                 let esz = (next as usize) * core::mem::size_of::<CExtent>();
                 let mut dir_pay = vec![0u8; hsz + esz];
-                ptr::copy_nonoverlapping((&raw const hdir).cast::<u8>(), dir_pay.as_mut_ptr(), hsz);
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
+                    (&raw const hdir).cast::<u8>(),
+                    dir_pay.as_mut_ptr(),
+                    hsz,
+                );
+                sift_pg_base::guard::copy_opt(
                     exts.as_ptr().cast::<u8>(),
                     dir_pay.as_mut_ptr().add(hsz),
                     esz,

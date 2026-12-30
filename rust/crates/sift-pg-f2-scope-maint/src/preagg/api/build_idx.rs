@@ -156,7 +156,7 @@ pub(super) unsafe fn emit_carried_slice(
             compute_carried_slice_flags(record.link.flags, kept.link.flags, kept.link.src_dv_gen);
         if certify {
             let lv = &*(*build).lookup_view.cast::<CDerivedListBuildView>();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 lv.stamps_raw.as_ptr(),
                 kept.lookup_stamp.as_mut_ptr().cast::<u8>(),
                 32,

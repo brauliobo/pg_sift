@@ -143,7 +143,7 @@ unsafe fn share_directories(
                     "sift: compaction input granule count changed",
                 ));
             }
-            ptr::copy_nonoverlapping(dir, dst, count as usize);
+            sift_pg_base::guard::copy_opt(dir, dst, count as usize);
             for g in 0..count as usize {
                 *rows = (*dir.add(g)).nrows;
                 rows = rows.add(1);
@@ -443,8 +443,8 @@ pub unsafe fn sift_compact_par_write(
             (*sh).nshares = nshares;
             (*sh).slot_cap = cap;
             sift_f2c_par_fileset_init((*sh).fileset.as_mut_ptr().cast(), (*ldr).pcxt.cast());
-            ptr::copy_nonoverlapping(in_parts, inputs_of(sh), nin_u);
-            ptr::copy_nonoverlapping(granules, granules_of(sh), nin_u);
+            sift_pg_base::guard::copy_opt(in_parts, inputs_of(sh), nin_u);
+            sift_pg_base::guard::copy_opt(granules, granules_of(sh), nin_u);
             share_directories(rel, sh)?;
             sift_pg_base::guard::opt_slice_mut((*ldr).parts.cast::<u8>(), sl_sz).fill(0);
             let launched = pg_try(move || sift_par_launch_workers(ldr.cast()))?;

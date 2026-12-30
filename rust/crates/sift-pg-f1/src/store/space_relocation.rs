@@ -272,7 +272,7 @@ pub(crate) unsafe fn f1s_read_checked_page_rs(
         );
         let st = check_page_rs(rel, b, ptype, generation, err);
         if st.is_ok() {
-            ptr::copy_nonoverlapping(p, page_out, SIFT_BLCKSZ);
+            sift_pg_base::guard::copy_opt(p, page_out, SIFT_BLCKSZ);
         }
         UnlockReleaseBuffer(b);
         st
@@ -297,10 +297,10 @@ pub(crate) unsafe fn f1s_remap_page_rs(
             ptr::write_unaligned(h.cast::<u64>(), generation);
             ptr::write_unaligned(h.add(128).cast::<u32>(), ndata as u32);
             if ndata > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     data_ext,
                     h.add(132).cast::<CSiftExtent>(),
-                    ndata as usize,
+                    ndata.max(0) as usize,
                 );
             }
             page_set_used(

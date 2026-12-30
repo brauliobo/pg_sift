@@ -200,7 +200,7 @@ fn emit_extents(
 ) -> Result<(), SiftError> {
     unsafe {
         if !ext.is_null() && n > 0 {
-            for &e in sift_pg_base::guard::opt_slice(ext, n as usize) {
+            for &e in sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) {
                 emit_one(w, kind, gen_v, e.start, e.nblocks)?;
             }
         }
@@ -476,10 +476,10 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
 fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
     unsafe {
         let buf = read_root_inner(w.rel, BUFFER_LOCK_SHARE)?;
-        ptr::copy_nonoverlapping(buf.page, w.root.as_mut_ptr(), BLCKSZ);
+        sift_pg_base::guard::copy_opt(buf.page, w.root.as_mut_ptr(), BLCKSZ);
         if w.keep_slabs {
             let root_copy: *mut u8 = try_alloc(sift_r3_current_mcxt(), BLCKSZ, false, false)?;
-            ptr::copy_nonoverlapping(w.root.as_ptr(), root_copy, BLCKSZ);
+            sift_pg_base::guard::copy_opt(w.root.as_ptr(), root_copy, BLCKSZ);
             w.slabs = dir_read_inner(w.rel, root_copy, ptr::null_mut())?;
             *w.slabs.own = true;
         }

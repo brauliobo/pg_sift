@@ -317,7 +317,7 @@ pub unsafe extern "C" fn sift_tomb_edit(
         let tp = ptr::read_unaligned(ed1.add(8).cast::<*mut u8>());
         let cur_nent = (*tomb_page_ptr(tp)).nent;
         let cnt = a.count as u32;
-        ptr::copy_nonoverlapping(ents, tomb_ents_ptr(tp).add(cur_nent as usize), cnt as usize);
+        sift_pg_base::guard::copy_opt(ents, tomb_ents_ptr(tp).add(cur_nent as usize), cnt as usize);
         let new_nent = cur_nent + cnt;
         (*ptr::addr_of_mut!((*tomb_page_ptr(tp)).nent).cast::<AtomicU32>())
             .store(new_nent, AOrd::Relaxed);

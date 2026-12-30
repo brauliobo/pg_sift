@@ -284,7 +284,11 @@ unsafe extern "C" fn walk_term_cb(
                 format_args!("Dictionary term \"{tstr}\" follows \"{pstr}\"."),
             );
         }
-        ptr::copy_nonoverlapping(term.cast::<u8>(), (*w).prev.as_mut_ptr(), len as usize);
+        sift_pg_base::guard::copy_opt(
+            term.cast::<u8>(),
+            (*w).prev.as_mut_ptr(),
+            len.max(0) as usize,
+        );
         (*w).prevlen = len;
         if u64::from((*info).df) > (*w).ndocs {
             walk_corrupt_fmt(

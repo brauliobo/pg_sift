@@ -91,7 +91,7 @@ unsafe fn excl_find_cell<T: Copy>(
                 ptr::from_mut(cell).cast(),
             )?;
             let mut kb = [0u8; 4];
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ptr::from_ref(cell).cast::<u8>().add(key_at),
                 kb.as_mut_ptr(),
                 4,

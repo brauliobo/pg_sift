@@ -154,7 +154,7 @@ unsafe fn packed_decode(
         let olim = 8 * w;
         let omask = (1u64 << ob) - 1;
         let mut pages = [0u64; 4];
-        ptr::copy_nonoverlapping(p.add(1), pages.as_mut_ptr().cast::<u8>(), 32);
+        sift_pg_base::guard::copy_opt(p.add(1), pages.as_mut_ptr().cast::<u8>(), 32);
         let (offs, last) = {
             let offs = p.add(33);
             let last = offs.add((((u64::from(n) * u64::from(ob)) + 7) >> 3) as usize);
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_gr_decode(
                 return ptr::null();
             }
             let mut pages = [0u64; 4];
-            ptr::copy_nonoverlapping(p, pages.as_mut_ptr().cast::<u8>(), 32);
+            sift_pg_base::guard::copy_opt(p, pages.as_mut_ptr().cast::<u8>(), 32);
             let np = (active_kernels().popcount)(pages.as_ptr().cast::<u8>(), 32);
             if u64::from(len - 32) != np * u64::from(w) {
                 set_err(

@@ -397,7 +397,7 @@ pub unsafe fn pending_index_head_res(
             }
             if !ts.is_null() && nst > 0 {
                 let dels = st_dels(ts);
-                for rec in sift_pg_base::guard::opt_slice(dels, nst as usize) {
+                for rec in sift_pg_base::guard::opt_slice(dels, nst.max(0) as usize) {
                     if chg_vis(&mut v, rec.xmax, rec.cmax, false)? {
                         dead.push(rec.tid);
                     }

@@ -294,7 +294,7 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
                         let nw = sel.nwords as usize;
                         live.resize(nw, 0);
                         if nw > 0 {
-                            ptr::copy_nonoverlapping(sel.bits, live.as_mut_ptr(), nw);
+                            sift_pg_base::guard::copy_opt(sel.bits, live.as_mut_ptr(), nw);
                         }
                     } else {
                         tid.resize(n.max(1) as usize, CItemPointerData::new(0, 0));
@@ -457,7 +457,7 @@ pub(crate) fn gscan_begin_rs(
             }
             let d = crate::dml::stor_direct::alloc_directory(n)?;
             unsafe {
-                ptr::copy_nonoverlapping(dir.cast::<u8>(), d.cast::<u8>(), dir_off::SEGS);
+                sift_pg_base::guard::copy_opt(dir.cast::<u8>(), d.cast::<u8>(), dir_off::SEGS);
                 wr_at::<c_int>(d, dir_off::NSEGS, 0);
             }
             let out_segs: *mut CSiftSegEntry = unsafe { ptr_at(d.cast(), dir_off::SEGS).cast() };

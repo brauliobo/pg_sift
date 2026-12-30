@@ -618,7 +618,7 @@ pub(super) fn bridge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Bridge, Sift
         let tids = palloc((n.max(1) as usize) * 6).cast::<u8>();
         for i in 0..(n.max(0) as usize) {
             let src = (*el.add(i)) as *const u8;
-            ptr::copy_nonoverlapping(src, tids.add(i * 6), 6);
+            sift_pg_base::guard::copy_opt(src, tids.add(i * 6), 6);
         }
         Bridge {
             index: idx,

@@ -526,7 +526,7 @@ pub(crate) fn commit_combined_inner(
             release_blk: INVALID_BLOCK_NUMBER,
             pad: 0,
         };
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const ch.ents[idx]).cast::<u8>(),
             d.entry.as_mut_ptr(),
             size_of::<SiftPartitionEntry>(),

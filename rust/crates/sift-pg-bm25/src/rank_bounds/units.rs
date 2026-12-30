@@ -270,7 +270,7 @@ unsafe fn tree_present(
                 !(*p.leaves.add(node.leaf as usize)).scoring || ubp[node.leaf as usize].is_some()
             }
             EN_AND => {
-                for &ch in sift_pg_base::guard::opt_slice(node.child, node.nchild as usize) {
+                for &ch in sift_pg_base::guard::opt_slice(node.child, node.nchild.max(0) as usize) {
                     if (*ch).kind != EN_NOT && !tree_present(p, &*ch, ubp) {
                         return false;
                     }
@@ -577,7 +577,7 @@ pub(crate) unsafe fn rank_sort_units_rs(
             rank_materialize_units_rs(r, err)?;
         }
         if !r.by_maxub && r.nunit > 1 {
-            let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit as usize);
+            let sl = sift_pg_base::guard::opt_slice_mut(r.unit_ptr, r.nunit.max(0) as usize);
             sift_host::sort::sort_by(&mut sl[..], &mut |a, b| unit_cmp_rs(a, b));
         }
         r.by_maxub = true;

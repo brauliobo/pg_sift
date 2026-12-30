@@ -224,7 +224,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         }
         let sh = (*ldr).shared.cast::<ParShared>();
         {
-            ptr::copy_nonoverlapping(&header, sh, 1);
+            sift_pg_base::guard::copy_opt(&header, sh, 1);
             (*sh).input = *par.input;
             (*sh).merge_share = par.merge_share;
             (*sh).em_dropped = 0;
@@ -239,7 +239,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
                 size_of_val(&pair_ref),
                 sift_f2s_pair_bytes(par.pm.cast())
             ));
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 (&raw const pair_ref).cast::<u8>(),
                 (*sh).pairs.as_mut_ptr(),
                 80,
@@ -441,7 +441,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
         sh.ring_unit = cfg.ring_unit;
         sh.excl_leaf = excl_leaf;
         if !cfg.map_meas.is_null() {
-            ptr::copy_nonoverlapping(cfg.map_meas, &mut sh.maps, 1);
+            sift_pg_base::guard::copy_opt(cfg.map_meas, &mut sh.maps, 1);
         }
         if !cfg.list_meas.is_null() {
             sh.lists = *cfg.list_meas.cast::<CSiftScopeListMeasures>();

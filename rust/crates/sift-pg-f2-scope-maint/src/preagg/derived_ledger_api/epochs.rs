@@ -479,11 +479,11 @@ pub unsafe fn sift_rs_derived_retire_records(
         let mut len: u32 = 0;
         while !sort.is_null() && sift_bsort_next_raw(sort.cast(), &mut data, &mut len) {
             if (len as usize) == size_of::<u64>() {
-                ptr::copy_nonoverlapping(data, (&raw mut seen).cast::<u8>(), size_of::<u64>());
+                sift_pg_base::guard::copy_opt(data, (&raw mut seen).cast::<u8>(), size_of::<u64>());
                 continue;
             }
             let mut desc: crate::shared::SiftPartDesc = FromZeros::new_zeroed();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 data,
                 (&raw mut desc).cast::<u8>(),
                 size_of::<crate::shared::SiftPartDesc>(),
@@ -517,11 +517,11 @@ pub unsafe fn sift_rs_derived_retire_records(
             sift_bsort_end(sort.cast());
         }
         if nblocks > 0 && !blocks.is_null() {
-            let bsl = sift_pg_base::guard::opt_slice_mut(blocks, nblocks as usize);
+            let bsl = sift_pg_base::guard::opt_slice_mut(blocks, nblocks.max(0) as usize);
             bsl.sort_unstable();
         }
         let sorted_blks = if nblocks > 0 && !blocks.is_null() {
-            sift_pg_base::guard::opt_slice(blocks, nblocks as usize)
+            sift_pg_base::guard::opt_slice(blocks, nblocks.max(0) as usize)
         } else {
             &[]
         };

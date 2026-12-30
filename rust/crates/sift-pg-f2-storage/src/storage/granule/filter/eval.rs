@@ -130,7 +130,7 @@ pub(super) fn numeric_dense(
                     ));
                 }
                 let mut kb = [0u8; 8];
-                ptr::copy_nonoverlapping(c.body.cast::<u8>(), kb.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(c.body.cast::<u8>(), kb.as_mut_ptr(), 8);
                 let key = i64::from_ne_bytes(kb);
                 let hit = sift_ctest_key((&raw const cp.ct).cast(), key);
                 return Ok(if hit {

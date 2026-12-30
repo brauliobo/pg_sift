@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_f2a_em_begin(
         if !a.has_cut {
             a.shape.dim_bins = false;
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 bin_cut,
                 a.bin_cut.as_mut_ptr(),
                 SIFT_SCOPE_MEAS_CAP as usize,
@@ -438,8 +438,10 @@ impl EmRunWriter {
                 err,
                 si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr)
             ));
-            let body =
-                sift_pg_base::guard::opt_slice(self.cb.data.cast::<u8>(), self.cb.len as usize);
+            let body = sift_pg_base::guard::opt_slice(
+                self.cb.data.cast::<u8>(),
+                self.cb.len.max(0) as usize,
+            );
             let st = crate::status_of(err, si_append(ptr::from_mut(&mut self.fbuf).cast(), body));
             if st.is_ok() {
                 self.run.n += 1;

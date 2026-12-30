@@ -593,7 +593,7 @@ unsafe fn object_pairs_in_rdr(
                             return Err(SiftStatus::ErrOom);
                         }
                         if len_copy > 0 {
-                            ptr::copy_nonoverlapping(src, dst.cast(), len_copy);
+                            sift_pg_base::guard::copy_opt(src, dst.cast(), len_copy);
                         }
                         Ok(dst.cast())
                     };

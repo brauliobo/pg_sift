@@ -63,7 +63,7 @@ unsafe fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta_pg: *mut u8, dir_pg: 
         sift_page_init_data(meta_pg.cast(), 1, 0);
         let extended = wt.meta[64..].iter().any(|&b| b != 0);
         let used = if extended { wt.meta.len() } else { 64 };
-        ptr::copy_nonoverlapping(wt.meta.as_ptr(), meta_pg.add(24), used);
+        sift_pg_base::guard::copy_opt(wt.meta.as_ptr(), meta_pg.add(24), used);
         sift_page_set_used(meta_pg.cast(), used as u16);
         sift_page_init_data(dir_pg.cast(), 2, 0);
         sift_page_set_used(dir_pg.cast(), 8);
@@ -376,7 +376,7 @@ pub(crate) unsafe fn wt_put_page(
         let wt = &*a_p0.cast::<CSiftWriteTarget>();
         if !wt.bulk.is_null() {
             let dst: *mut u8 = ret_val(|r| pg::sift_crt_pg_bulk_buffer(wt.bulk.cast(), r, err))?;
-            ptr::copy_nonoverlapping(a_p1.cast::<u8>(), dst, 8192);
+            sift_pg_base::guard::copy_opt(a_p1.cast::<u8>(), dst, 8192);
             wt_bulk_write_buf(wt.bulk.cast(), a_u0, dst.cast(), err).into_result()
         } else {
             let blk = a_u0 as u32;
@@ -601,7 +601,7 @@ pub(crate) unsafe fn sr_copy_stream(
                 UnlockReleaseBuffer(buf);
                 return st;
             }
-            ptr::copy_nonoverlapping(data.add(in_off), dst.add(out_off), take);
+            sift_pg_base::guard::copy_opt(data.add(in_off), dst.add(out_off), take);
             UnlockReleaseBuffer(buf);
             out_off += take;
             left -= take;

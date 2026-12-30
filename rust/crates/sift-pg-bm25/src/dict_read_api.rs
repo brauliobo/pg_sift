@@ -167,7 +167,7 @@ pub(crate) unsafe fn dict_iter_next_skipping_status(
                         return Ok(Some(Vec::new()));
                     }
                     Ok(Some(
-                        opt_slice(next_p.cast::<u8>(), next_len as usize).to_vec(),
+                        opt_slice(next_p.cast::<u8>(), next_len.max(0) as usize).to_vec(),
                     ))
                 }
             });

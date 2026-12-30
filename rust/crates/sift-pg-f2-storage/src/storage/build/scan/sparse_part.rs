@@ -725,7 +725,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 let _mg = McxtRestoreGuard::switch_to(gcx.cast());
                 super::op_dispatch_ops::scan_cfstr_memo_open(gcx.cast())?;
                 let gdec = pg_alloc_in(gcx.cast(), np, false)?.cast::<bool>();
-                ptr::copy_nonoverlapping(decided[i * np..].as_ptr(), gdec, np);
+                sift_pg_base::guard::copy_opt(decided[i * np..].as_ptr(), gdec, np);
                 sift_scan_pg_stat(STAT_READ, 1);
                 let ncand = scan_sparse_rows_impl(
                     rel,

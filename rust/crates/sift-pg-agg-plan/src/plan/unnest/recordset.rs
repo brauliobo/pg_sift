@@ -255,7 +255,7 @@ unsafe fn put_cell(
                 let len = det.u32s[0] as usize;
                 let copy = mcxt_alloc(cx, len.max(1), false)?.cast::<u8>();
                 if len > 0 {
-                    ptr::copy_nonoverlapping(det.arg0.cast::<u8>(), copy, len);
+                    sift_pg_base::guard::copy_opt(det.arg0.cast::<u8>(), copy, len);
                 }
                 *v.data.cast::<CSiftStrView>().add(ku) =
                     make_strview(crate::guard::opt_slice(copy, len));
@@ -703,7 +703,7 @@ unsafe fn member_casts(
                             let slen = kout.i32s[1] as usize;
                             if slen < stack.len() {
                                 if slen > 0 {
-                                    ptr::copy_nonoverlapping(
+                                    sift_pg_base::guard::copy_opt(
                                         kout.arg0.cast::<u8>(),
                                         stack.as_mut_ptr(),
                                         slen,

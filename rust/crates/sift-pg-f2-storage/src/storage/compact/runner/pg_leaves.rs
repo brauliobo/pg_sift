@@ -352,7 +352,7 @@ pub unsafe extern "C" fn sift_transform_find_lineage_ref(
             false
         };
         if found {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 refs.add((n - 1) as usize).cast::<CSiftManifestScopeRef>(),
                 out,
                 1,

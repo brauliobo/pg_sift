@@ -318,7 +318,9 @@ pub(crate) fn literal_bytes(value: *mut sift_abi::PgNode) -> Result<(*mut u8, u3
     let ln = ap.len as u32;
     let dst = pg::alloc(u64::from(ln.max(1)))?;
     if ln > 0 {
-        unsafe { ptr::copy_nonoverlapping(ap.data.cast::<u8>(), dst.cast::<u8>(), ln as usize) };
+        unsafe {
+            sift_pg_base::guard::copy_opt(ap.data.cast::<u8>(), dst.cast::<u8>(), ln as usize)
+        };
     }
     Ok((dst.cast(), ln))
 }

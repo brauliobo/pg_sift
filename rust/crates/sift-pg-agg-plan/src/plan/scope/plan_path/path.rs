@@ -323,8 +323,8 @@ pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, S
         }
         let mut sa: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
         let mut sb: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
-        ptr::copy_nonoverlapping(&pa.scan_top, sa.as_mut_ptr(), 1);
-        ptr::copy_nonoverlapping(&pb.scan_top, sb.as_mut_ptr(), 1);
+        sift_pg_base::guard::copy_opt(&pa.scan_top, sa.as_mut_ptr(), 1);
+        sift_pg_base::guard::copy_opt(&pb.scan_top, sb.as_mut_ptr(), 1);
         let _ = exec::clear_spec_relation(sa.as_mut_ptr().cast())?;
         let _ = exec::clear_spec_relation(sb.as_mut_ptr().cast())?;
         Ok(expr_eq(pa.fact_tlist.cast(), pb.fact_tlist.cast())?

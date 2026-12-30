@@ -367,10 +367,14 @@ pub unsafe fn sift_f2s_bridge_begin(
             e.nnew = nnew as u32;
             e.nextents = ext.n as u32;
             if ext.n > 0 {
-                ptr::copy_nonoverlapping(ext.ext, e.extents.as_mut_ptr(), ext.n as usize);
+                sift_pg_base::guard::copy_opt(
+                    ext.ext,
+                    e.extents.as_mut_ptr(),
+                    ext.n.max(0) as usize,
+                );
             }
             for j in 0..nold as usize {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     inputs.add(j * stride).cast::<SiftPartDesc>(),
                     &mut e.old_parts[j],
                     1,

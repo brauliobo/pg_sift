@@ -78,19 +78,19 @@ pub fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
         match n {
             1 => *dst = *p,
             2..=3 => {
-                core::ptr::copy_nonoverlapping(p, dst, 2);
+                sift_pg_base::guard::copy_opt(p, dst, 2);
                 *dst.add(n - 1) = *p.add(n - 1);
             }
             4..=7 => {
-                core::ptr::copy_nonoverlapping(p, dst, 4);
-                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
+                sift_pg_base::guard::copy_opt(p, dst, 4);
+                sift_pg_base::guard::copy_opt(p.add(n - 4), dst.add(n - 4), 4);
             }
             8..=12 => {
-                core::ptr::copy_nonoverlapping(p, dst, 8);
-                core::ptr::copy_nonoverlapping(p.add(n - 4), dst.add(n - 4), 4);
+                sift_pg_base::guard::copy_opt(p, dst, 8);
+                sift_pg_base::guard::copy_opt(p.add(n - 4), dst.add(n - 4), 4);
             }
             _ => {
-                core::ptr::copy_nonoverlapping(p, dst, 4);
+                sift_pg_base::guard::copy_opt(p, dst, 4);
                 sv.u.ptr = p.cast();
             }
         }

@@ -234,7 +234,7 @@ pub(crate) unsafe fn shape_qual_try(
                     err,
                 ));
                 let kids = raw.cast::<SiftSrcPruneC>();
-                ptr::copy_nonoverlapping(ways.as_ptr(), kids, n);
+                sift_pg_base::guard::copy_opt(ways.as_ptr(), kids, n);
                 *out = if n == 1 {
                     *kids
                 } else {

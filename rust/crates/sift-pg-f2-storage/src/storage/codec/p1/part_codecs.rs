@@ -172,7 +172,7 @@ fn adopted(adopt: *const CPartDicts, col: c_int, kind: c_int) -> *const CGranule
         return ptr::null();
     }
     let a = unsafe { &*adopt };
-    for d in unsafe { sift_pg_base::guard::opt_slice(a.d, a.n as usize) } {
+    for d in unsafe { sift_pg_base::guard::opt_slice(a.d, a.n.max(0) as usize) } {
         if i32::from(d.col) == col && i32::from(d.kind) == kind {
             return ptr::from_ref(d).cast();
         }
@@ -201,7 +201,7 @@ fn fsst_for(
         let mut eb = SiftErrBuf::default();
         if !adopt.is_null() {
             let afsst = (*adopt).fsst;
-            ptr::copy_nonoverlapping(afsst.cast::<u8>(), t.cast::<u8>(), SIFT_FSST_SIZE);
+            sift_pg_base::guard::copy_opt(afsst.cast::<u8>(), t.cast::<u8>(), SIFT_FSST_SIZE);
             let coded = coded_bytes(t, sm);
             if coded * 100 <= sm.bytes * SIFT_CODEC_FSST_ADOPT_PCT {
                 let st = sift_r3_fsst_put_table_try(table, t.cast(), &mut eb);
@@ -300,7 +300,7 @@ fn zstd_for(
         if !adopt.is_null() {
             let an = (*adopt).n as usize;
             let copy_n = an.min(dict_cap);
-            ptr::copy_nonoverlapping((*adopt).bytes.cast::<u8>(), dict, copy_n);
+            sift_pg_base::guard::copy_opt((*adopt).bytes.cast::<u8>(), dict, copy_n);
             if copy_n == an {
                 zlen = an;
             }

@@ -206,7 +206,7 @@ pub(crate) unsafe fn begin_walk(
         fetch: ptr::null_mut(),
         nblocks: 0,
     });
-    for (i, k) in unsafe { sift_pg_base::guard::opt_slice(sh.key, sh.nkeys as usize) }
+    for (i, k) in unsafe { sift_pg_base::guard::opt_slice(sh.key, sh.nkeys.max(0) as usize) }
         .iter()
         .enumerate()
     {

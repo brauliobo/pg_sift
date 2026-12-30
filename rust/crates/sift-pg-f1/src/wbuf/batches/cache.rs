@@ -189,7 +189,7 @@ unsafe fn stamp_new_dead(
             } else {
                 pg_realloc(st.dpos.cast(), bytes)?.cast()
             };
-            ptr::copy_nonoverlapping(pos.as_ptr(), st.dpos, n as usize);
+            sift_pg_base::guard::copy_opt(pos.as_ptr(), st.dpos, n as usize);
             st.dead = n;
         }
         Ok(true)
@@ -470,7 +470,7 @@ unsafe fn cwbuf_batches_shared_impl(
         let out = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
             as *mut *mut SiftColBatchC;
         if nb > 0 {
-            ptr::copy_nonoverlapping(sr.b, out, nb);
+            sift_pg_base::guard::copy_opt(sr.b, out, nb);
         }
         Ok(out)
     }

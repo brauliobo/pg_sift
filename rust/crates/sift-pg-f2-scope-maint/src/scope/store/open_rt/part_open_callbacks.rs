@@ -135,12 +135,12 @@ pub(crate) unsafe fn sift_f2b_open_finish(o_ptr: *mut F2bScopeOpen) {
     unsafe {
         let ent = sift_f2s_entity(o.p);
         let src = sift_f2s_source(o.p);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const ent).cast::<u8>(),
             (&raw mut sc.entity).cast::<u8>(),
             168,
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             (&raw const src).cast::<u8>(),
             (&raw mut sc.source_arg).cast::<u8>(),
             64,
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_f2b_np_finish(
 ) -> Result<(), sift_host::SiftError> {
     let p = unsafe { &mut *p_ptr };
     if p.n > 1 {
-        let sl = unsafe { sift_pg_base::guard::opt_slice_mut(p.s, p.n as usize) };
+        let sl = unsafe { sift_pg_base::guard::opt_slice_mut(p.s, p.n.max(0) as usize) };
         sift_host::sort::sort_by_key(&mut sl[..], |s| s.base);
     }
     unsafe {

@@ -66,7 +66,7 @@ fn decode_list_len_blob(c: &CChunk, nb: usize, out: &mut [i64]) -> Result<(), Si
         }
         let p = c.body.cast::<u8>().add(skip as usize);
         let mut lb = [0u8; 4];
-        ptr::copy_nonoverlapping(p, lb.as_mut_ptr(), 4);
+        sift_pg_base::guard::copy_opt(p, lb.as_mut_ptr(), 4);
         let len = u32::from_le_bytes(lb);
         if !range_within(8, maxalign_u64(u64::from(len)), u64::from(avail)) {
             return Err(corrupt_err(format!(
@@ -223,7 +223,7 @@ pub(super) fn granule_array_layout_valid_impl(
             }
 
             let mut hdr_nelems = [0u8; 4];
-            ptr::copy_nonoverlapping(c.body.cast::<u8>().add(4), hdr_nelems.as_mut_ptr(), 4);
+            sift_pg_base::guard::copy_opt(c.body.cast::<u8>().add(4), hdr_nelems.as_mut_ptr(), 4);
             let stored_nelems = u32::from_ne_bytes(hdr_nelems);
             let (stored_blocks, got_blocks) = (
                 sift_pg_base::guard::opt_slice(c.body.cast::<u8>().add(8), nb * 4),

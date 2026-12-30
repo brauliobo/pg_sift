@@ -146,7 +146,7 @@ pub(crate) unsafe fn open_core(
                 un_heap_att(u, vi.8 as i16);
             }
         }
-        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize)
+        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -441,9 +441,10 @@ pub(crate) unsafe fn extract_cube(
                 let as_p = unsafe { palloc_cur(na * size_of::<c_int>(), false)? }.cast::<c_int>();
                 let al = unsafe { palloc_cur(na * size_of::<c_int>(), false)? }.cast::<c_int>();
                 let af = unsafe { palloc_cur(na * size_of::<bool>(), false)? }.cast::<bool>();
-                for (j, ag) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs as usize) }
-                    .iter()
-                    .enumerate()
+                for (j, ag) in
+                    unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs.max(0) as usize) }
+                        .iter()
+                        .enumerate()
                 {
                     unsafe {
                         *ak.add(j) = ag.kind as i32;

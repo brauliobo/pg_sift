@@ -95,7 +95,7 @@ pub fn store_update_rs(
                 sift_rs_f1_prepare_free(
                     index,
                     mb,
-                    opt_slice(chg.release, chg.nrelease as usize),
+                    opt_slice(chg.release, chg.nrelease.max(0) as usize),
                     safexid,
                     &mut plan,
                 )
@@ -222,8 +222,12 @@ pub fn store_update_rs(
             ptr::write_unaligned(edir.add(4).cast::<u16>(), enold as u16);
             ptr::write_unaligned(edir.add(6).cast::<u16>(), 0u16);
             if enold > 0 {
-                ptr::copy_nonoverlapping(oldp, edir.add(8).cast::<CSiftSegEntry>(), enold as usize);
-                ptr::copy_nonoverlapping(oldp, eold, enold as usize);
+                sift_pg_base::guard::copy_opt(
+                    oldp,
+                    edir.add(8).cast::<CSiftSegEntry>(),
+                    enold.max(0) as usize,
+                );
+                sift_pg_base::guard::copy_opt(oldp, eold, enold.max(0) as usize);
             }
             if echained {
                 sift_dirpart_open(
@@ -364,17 +368,17 @@ pub fn store_update_rs(
                 return SiftStatus::ErrOom;
             }
             if chg.nrelease > 0 {
-                ptr::copy_nonoverlapping(chg.release, erel, chg.nrelease as usize);
+                sift_pg_base::guard::copy_opt(chg.release, erel, chg.nrelease.max(0) as usize);
             }
             let mut enrel = chg.nrelease;
             let flat_max = sift_dir_flat_max();
             if !echained && ndparts == 0 && edir_nsegs <= flat_max {
                 ptr::write_unaligned(dpage.add(4).cast::<u16>(), edir_nsegs as u16);
                 if edir_nsegs > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         edir_segs,
                         dpage.add(8).cast::<CSiftSegEntry>(),
-                        edir_nsegs as usize,
+                        edir_nsegs.max(0) as usize,
                     );
                 }
                 page_set_used(dp, dir_used(edir_nsegs as usize) as u32);
@@ -392,8 +396,8 @@ pub fn store_update_rs(
                         ver,
                         if echained { &echain } else { ptr::null() },
                         eold,
-                        opt_slice(edir_segs, edir_nsegs as usize),
-                        opt_slice(dparts, ndparts as usize),
+                        opt_slice(edir_segs, edir_nsegs.max(0) as usize),
+                        opt_slice(dparts, ndparts.max(0) as usize),
                         below,
                         chg.chain_below_mode as i32,
                         erel,
@@ -467,7 +471,7 @@ pub fn store_update_rs(
                     sift_rs_f1_prepare_free(
                         index,
                         mb,
-                        opt_slice(erel, enrel as usize),
+                        opt_slice(erel, enrel.max(0) as usize),
                         safexid,
                         &mut plan,
                     )
@@ -487,12 +491,12 @@ pub fn store_update_rs(
                 }
             }
             let live_m = meta_ptr(buf_page_info(mb).page);
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 live_m.add(SIFT_META_OFF_HWM),
                 meta_ptr(mp).add(SIFT_META_OFF_HWM),
                 4,
             );
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 live_m.add(SIFT_META_OFF_FL_HEAD),
                 meta_ptr(mp).add(SIFT_META_OFF_FL_HEAD),
                 4,

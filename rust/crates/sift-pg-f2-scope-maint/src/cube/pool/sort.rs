@@ -67,7 +67,7 @@ unsafe fn pool_read_owned(
     unsafe {
         sift_f2a_phase_visit_pool(3);
         if p.spill.file.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 p.bytes.data.add(off as usize).cast::<u8>(),
                 dst.cast::<u8>(),
                 len as usize,
@@ -308,14 +308,14 @@ fn sort_batch(s: &mut SiftScopeSortC) {
         });
         let mut sorted = vec![0u8; n * sz];
         for (dst_i, &src_i) in order.iter().enumerate() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 s.items.add(src_i * sz).cast::<u8>(),
                 sorted.as_mut_ptr().add(dst_i * sz),
                 sz,
             );
         }
         if !s.unique {
-            ptr::copy_nonoverlapping(sorted.as_ptr(), s.items.cast::<u8>(), n * sz);
+            sift_pg_base::guard::copy_opt(sorted.as_ptr(), s.items.cast::<u8>(), n * sz);
             return;
         }
         let mut out = 0usize;
@@ -325,7 +325,7 @@ fn sort_batch(s: &mut SiftScopeSortC) {
             if dup {
                 continue;
             }
-            ptr::copy_nonoverlapping(cur, s.items.add(out * sz).cast::<u8>(), sz);
+            sift_pg_base::guard::copy_opt(cur, s.items.add(out * sz).cast::<u8>(), sz);
             out += 1;
         }
         s.n = out as u32;
@@ -380,7 +380,7 @@ pub unsafe fn sift_rs_f2a_scsort_put(
                 sort_flush(sr)?;
             }
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             record.cast::<u8>(),
             sr.items.add((sr.n as usize) * sz).cast::<u8>(),
             sz,

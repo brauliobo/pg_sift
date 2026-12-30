@@ -253,8 +253,8 @@ unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
         let sl = leaf::custom_scan::TtsValues::new(21, slot.cast()).query();
         let ncols = (*st.spec).ncols as usize;
 
-        ptr::copy_nonoverlapping(*st.vals.add(st.at as usize), sl.arg0.cast::<Datum>(), ncols);
-        ptr::copy_nonoverlapping(*st.nulls.add(st.at as usize), sl.arg1.cast::<bool>(), ncols);
+        sift_pg_base::guard::copy_opt(*st.vals.add(st.at as usize), sl.arg0.cast::<Datum>(), ncols);
+        sift_pg_base::guard::copy_opt(*st.nulls.add(st.at as usize), sl.arg1.cast::<bool>(), ncols);
 
         st.at += 1;
         let sv = leaf::custom_scan::ExecStoreVirtualTuple::new(slot).query();

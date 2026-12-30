@@ -104,7 +104,7 @@ fn push_head(out: &mut Vec<u8>, kind: u8, aux: u8, n: u32, v: u64) {
 pub unsafe fn pres_word(s: &SiftCSetC, w: u64) -> u64 {
     let mut x = 0u64;
     unsafe {
-        core::ptr::copy_nonoverlapping(s.data.add((w as usize) * 8), (&raw mut x).cast::<u8>(), 8);
+        sift_pg_base::guard::copy_opt(s.data.add((w as usize) * 8), (&raw mut x).cast::<u8>(), 8);
     }
     u64::from_le(x)
 }
@@ -116,17 +116,17 @@ unsafe fn runs_get(p: *const u8, w: u8, i: u32) -> u64 {
             1 => u64::from(*p.add(off)),
             2 => {
                 let mut b = [0u8; 2];
-                ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 2);
+                sift_pg_base::guard::copy_opt(p.add(off), b.as_mut_ptr(), 2);
                 u64::from(u16::from_le_bytes(b))
             }
             4 => {
                 let mut b = [0u8; 4];
-                ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 4);
+                sift_pg_base::guard::copy_opt(p.add(off), b.as_mut_ptr(), 4);
                 u64::from(u32::from_le_bytes(b))
             }
             _ => {
                 let mut b = [0u8; 8];
-                ptr::copy_nonoverlapping(p.add(off), b.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(p.add(off), b.as_mut_ptr(), 8);
                 u64::from_le_bytes(b)
             }
         }

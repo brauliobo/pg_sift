@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         let n = grans.len();
         let gbuf = host_palloc(n.max(1) * size_of::<u32>(), false)?.cast::<u32>();
         if n > 0 {
-            ptr::copy_nonoverlapping(grans.as_ptr(), gbuf, n);
+            sift_pg_base::guard::copy_opt(grans.as_ptr(), gbuf, n);
         }
         *gran_out = gbuf;
         *ngran_out = n as u32;

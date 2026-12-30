@@ -128,7 +128,7 @@ unsafe fn point_lazy_adopt(c: &mut ColCursorC, i: c_int, keep: *mut u64) -> Resu
         let nsb = (*(c.seg as *const SiftColSegmentC)).nsb;
         let nw = col_nwords(nsb as usize);
         c.pkept = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, false)?.cast();
-        ptr::copy_nonoverlapping(keep, c.pkept, nw);
+        sift_pg_base::guard::copy_opt(keep, c.pkept, nw);
         c.ppend = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)?.cast();
         sift_pg_base::zero::zero_slice(keep, nw);
         c.ptids = true;
@@ -219,7 +219,7 @@ unsafe fn emit_tids(
                         ptid = out_p.cast();
                     }
                 }
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     tids.add(k as usize),
                     ptid.add(nptid as usize),
                     run_len as usize,
@@ -314,7 +314,7 @@ unsafe fn prune_point_tids(
                 .cast();
                 sift_pg_base::guard::write_slice(c.pc_keys, keys.as_ref());
                 c.pc_keep = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, false)?.cast();
-                ptr::copy_nonoverlapping(keep, c.pc_keep, nw);
+                sift_pg_base::guard::copy_opt(keep, c.pc_keep, nw);
                 c.pc_gen = seg_gen;
                 c.pc_col = col;
                 c.pc_nkeys = nkeys;

@@ -464,7 +464,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                         && s.scope == a.kind as c_int
                     {
                         s.used = pg_try_call(|| (sift_cache_tick()) as u64)?;
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             s.legs.as_ptr(),
                             a.query.cast::<SiftScopeLeg>(),
                             2,
@@ -578,7 +578,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 let eq = fd_addr(q.cast(), FD_SIFTAGGCARDQUERY_EQ);
                 let vals = if nv > 0 {
                     let b = pg::alloc((nv * 8) as u64)?;
-                    ptr::copy_nonoverlapping(a.statement.cast::<u8>(), b.cast::<u8>(), nv * 8);
+                    sift_pg_base::guard::copy_opt(a.statement.cast::<u8>(), b.cast::<u8>(), nv * 8);
                     b
                 } else {
                     ptr::null_mut()
@@ -600,7 +600,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 for i in 0..np {
                     let dst = preds.cast::<u8>().add(i * psz);
                     let src = a.sql.cast::<u8>().add(i * psz);
-                    ptr::copy_nonoverlapping(src, dst, psz);
+                    sift_pg_base::guard::copy_opt(src, dst, psz);
                     let eq_i = ptr::read_unaligned(a.descriptor.cast::<u64>().add(i));
                     arr_rw(eq, 8, i as u64, true, eq_i);
                     let [off, cnt] = *offs.add(i);

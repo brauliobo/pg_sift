@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
                 plan.spec.nlookup_key_groups += 1;
             }
             let (ty, _, coll) = expr_type_mod_coll((e) as usize as u64)?;
-            let dst = opt_slice_mut(plan.spec.lookup_groups, (s + 1) as usize);
+            let dst = opt_slice_mut(plan.spec.lookup_groups, (s + 1).max(0) as usize);
             dst[s as usize] = CScopeLookupGroup {
                 expr: e.cast(),
                 r#type: ty,

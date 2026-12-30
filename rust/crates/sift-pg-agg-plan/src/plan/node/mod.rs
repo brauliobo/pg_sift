@@ -143,7 +143,7 @@ pub fn pg_strdup_cx(cx: *mut sift_abi::HostMemCtx, s: &str) -> Result<*mut c_cha
     let p = pg_alloc_cx(cx, n + 1, 1, false)?.cast::<u8>();
     unsafe {
         if n > 0 {
-            ptr::copy_nonoverlapping(s.as_ptr(), p, n);
+            sift_pg_base::guard::copy_opt(s.as_ptr(), p, n);
         }
         *p.add(n) = 0;
     }

@@ -299,7 +299,7 @@ pub unsafe fn sift_rs_f2_key_set(
             let pslice = if npreds <= 0 || preds.is_null() {
                 &[]
             } else {
-                sift_pg_base::guard::opt_slice(preds, npreds as usize)
+                sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize)
             };
             let ok = key_ranges(f.cast(), pslice, ksr);
             if ok && ksr.trusted_gen != 0 {

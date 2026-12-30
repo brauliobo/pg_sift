@@ -419,10 +419,10 @@ pub unsafe fn vac_io_try(
                     let mut gs = vec![0u64; sc.pts.len().max(1)];
                     if ng > 0 {
                         unsafe {
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 io.p.cast::<u64>(),
                                 gs.as_mut_ptr(),
-                                ng as usize,
+                                ng.max(0) as usize,
                             )
                         };
                     }

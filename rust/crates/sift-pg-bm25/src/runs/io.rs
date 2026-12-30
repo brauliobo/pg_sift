@@ -151,7 +151,7 @@ pub(crate) unsafe fn io_put_rs(
                 return Ok(());
             }
             let take = n.min((io.cap - io.len) as usize);
-            ptr::copy_nonoverlapping(src, io.buf.add(io.len as usize), take);
+            sift_pg_base::guard::copy_opt(src, io.buf.add(io.len as usize), take);
             io.len += take as i32;
             src = src.add(take);
             n -= take;

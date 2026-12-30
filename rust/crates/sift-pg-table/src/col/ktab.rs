@@ -452,7 +452,7 @@ pub unsafe fn sift_ktab_finish(
         }
         let tr = &*t;
         let mut budget = (bytes / 1000) * SIFT_KTAB_PERMILLE;
-        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) {
+        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf.max(0) as usize) {
             let mut nm = live_meas(tr, l);
             if l.dead || l.ng == 0 {
                 continue;
@@ -599,7 +599,7 @@ pub unsafe fn sift_ktab_check(t: *const SiftCKtab, d: *const SiftCHistDimC) -> b
         }
         let (tr, dr) = (&*t, &*d);
         let mut found: Option<&KtLeaf> = None;
-        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf as usize) {
+        for l in sift_pg_base::guard::opt_slice(tr.leaf, tr.nleaf.max(0) as usize) {
             if l.leaf == dr.leaf {
                 found = Some(l);
             }

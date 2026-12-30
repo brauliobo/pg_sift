@@ -407,10 +407,10 @@ impl GjTab {
             let dst = {
                 let base = c.add(1).cast::<u8>().add((*c).used as usize);
                 if klen > 0 {
-                    ptr::copy_nonoverlapping(key, base, klen as usize);
+                    sift_pg_base::guard::copy_opt(key, base, klen as usize);
                 }
                 if plen > 0 {
-                    ptr::copy_nonoverlapping(payload, base.add(klen as usize), plen as usize);
+                    sift_pg_base::guard::copy_opt(payload, base.add(klen as usize), plen as usize);
                 }
                 (*c).used += len as u32;
                 base
@@ -512,8 +512,8 @@ impl GraceJoin {
             };
             let mut kb = [0u8; 4];
             let mut pb = [0u8; 4];
-            ptr::copy_nonoverlapping(sc.buf, kb.as_mut_ptr(), 4);
-            ptr::copy_nonoverlapping(sc.buf.add(4), pb.as_mut_ptr(), 4);
+            sift_pg_base::guard::copy_opt(sc.buf, kb.as_mut_ptr(), 4);
+            sift_pg_base::guard::copy_opt(sc.buf.add(4), pb.as_mut_ptr(), 4);
             let h = GjRecHdr {
                 klen: u32::from_ne_bytes(kb),
                 plen: u32::from_ne_bytes(pb),

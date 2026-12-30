@@ -256,10 +256,10 @@ unsafe fn pick_read_chain_cb(
             let pc = &*ctx.cast::<SlabPickCtx>();
             let p = xlog_registered(pc.x, blk);
             if !p.is_null() {
-                ptr::copy_nonoverlapping(p, out_page, BLCKSZ);
+                sift_pg_base::guard::copy_opt(p, out_page, BLCKSZ);
             } else {
                 let buf = chain_read_buf_inner(pc.rel, blk, BUFFER_LOCK_SHARE)?;
-                ptr::copy_nonoverlapping(buf.page, out_page, BLCKSZ);
+                sift_pg_base::guard::copy_opt(buf.page, out_page, BLCKSZ);
             }
             Ok(())
         };

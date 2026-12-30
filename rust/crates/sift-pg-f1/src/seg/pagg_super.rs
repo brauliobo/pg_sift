@@ -380,7 +380,7 @@ pub(crate) unsafe fn super_sets_part(
                 host_free(pv.setsblob);
             }
             pv.setsblob = host_alloc((*seg).mcxt, blen as usize, 8, false).cast();
-            ptr::copy_nonoverlapping(b, pv.setsblob, blen as usize);
+            sift_pg_base::guard::copy_opt(b, pv.setsblob, blen as usize);
             pv.setslen = blen;
             pv.setsk = k;
         }

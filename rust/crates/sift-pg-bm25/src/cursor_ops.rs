@@ -241,7 +241,7 @@ impl CurHost for FfiCurHost {
                     return Err(HostErr::Host(SiftError::from_err_buf(rc, &eb)));
                 }
             } else {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     (*c).u.gr.payload.add(off as usize),
                     pages.as_mut_ptr().cast::<u8>(),
                     32,
@@ -625,7 +625,7 @@ pub unsafe fn sift_rs_cur_peek_pages(
         let res = host.gr_peek_pages(c as usize).map_err(SiftError::from)?;
         match res {
             Some(pages) => {
-                ptr::copy_nonoverlapping(pages.as_ptr(), pages_out, 4);
+                sift_pg_base::guard::copy_opt(pages.as_ptr(), pages_out, 4);
                 *out_ok = 1;
             }
             None => *out_ok = 0,

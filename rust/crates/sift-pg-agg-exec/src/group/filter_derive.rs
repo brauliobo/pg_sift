@@ -109,7 +109,7 @@ unsafe fn eval_filters_inner(
             if ((mask >> f) & 1) == 0 {
                 sift_pg_base::guard::opt_slice_mut(out, VEC_WORDS).fill(0);
             } else if ((all_true >> f) & 1) != 0 {
-                ptr::copy_nonoverlapping(active, out, VEC_WORDS);
+                sift_pg_base::guard::copy_opt(active, out, VEC_WORDS);
             } else {
                 sift_clause_eval(clauses.add(f), vecs, n_raw, active, out);
             }

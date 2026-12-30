@@ -91,7 +91,7 @@ pub fn slot_values_rs(
             if vals == base_vals {
                 vals = pg_alloc_in(ptr::null_mut(), natts * core::mem::size_of::<u64>(), false)?
                     .cast();
-                unsafe { ptr::copy_nonoverlapping(base_vals, vals, natts) };
+                unsafe { sift_pg_base::guard::copy_opt(base_vals, vals, natts) };
             }
             let det = crate::f2::pg::detoast_external(d as usize)? as u64;
             unsafe { *vals.add(i) = det };

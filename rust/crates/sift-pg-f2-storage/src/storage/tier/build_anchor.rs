@@ -452,7 +452,7 @@ pub unsafe fn sift_rs_tier_release_extents(
         let gslice = if ngens <= 0 || gens.is_null() {
             &[]
         } else {
-            sift_pg_base::guard::opt_slice(gens, ngens as usize)
+            sift_pg_base::guard::opt_slice(gens, ngens.max(0) as usize)
         };
         let mut v = ptr::null_mut();
         let mut n: c_int = 0;

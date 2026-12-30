@@ -41,7 +41,7 @@ unsafe fn bit_at(bits: *const u64, i: u32) -> bool {
 }
 fn child_of(lay: &SiftSrcLayoutC, group: c_int, name: &[u8]) -> c_int {
     unsafe {
-        for (i, l) in (opt_slice(lay.leaf, lay.nleaves as usize))
+        for (i, l) in (opt_slice(lay.leaf, lay.nleaves.max(0) as usize))
             .iter()
             .enumerate()
         {
@@ -74,12 +74,12 @@ fn make_vstr(ptr: *const c_char, len: u32) -> SiftStrViewC {
     unsafe {
         let pfx = l.min(4);
         if pfx > 0 {
-            ptr::copy_nonoverlapping(p, sv.prefix.as_mut_ptr(), pfx);
+            sift_pg_base::guard::copy_opt(p, sv.prefix.as_mut_ptr(), pfx);
         }
         if l > 12 {
             sv.u = (ptr as usize).to_ne_bytes();
         } else if l > 4 {
-            ptr::copy_nonoverlapping(p.add(4), sv.u.as_mut_ptr(), l - 4);
+            sift_pg_base::guard::copy_opt(p.add(4), sv.u.as_mut_ptr(), l - 4);
         }
     }
     sv

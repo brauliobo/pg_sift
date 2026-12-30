@@ -101,7 +101,7 @@ impl RunWriter {
                 *self.run.fence.add(self.run.nblocks as usize) = rec_key(rec);
                 self.run.nblocks += 1;
             }
-            core::ptr::copy_nonoverlapping(rec, self.blk.add(self.used as usize), recsz as usize);
+            sift_pg_base::guard::copy_opt(rec, self.blk.add(self.used as usize), recsz as usize);
             self.used += recsz;
             self.run.n += 1;
             if self.used as usize == BLCKSZ {
@@ -485,7 +485,7 @@ pub unsafe fn sift_rs_r3_srun_range(
                             *out = grown.cast();
                         }
                         let dst = (*out).cast::<u8>().add((*n as usize) * (recsz as usize));
-                        core::ptr::copy_nonoverlapping(rec.cast::<u8>(), dst, recsz as usize);
+                        sift_pg_base::guard::copy_opt(rec.cast::<u8>(), dst, recsz as usize);
                         *n += 1;
                     }
                     c.pos += 1;

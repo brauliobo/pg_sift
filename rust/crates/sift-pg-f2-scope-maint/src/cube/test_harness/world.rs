@@ -221,7 +221,7 @@ fn build_and_verify(
         let n = w.pairs.len();
         let pg_pairs = palloc(n * core::mem::size_of::<SiftScopeMemberKeyC>(), false)
             .cast::<SiftScopeMemberKeyC>();
-        ptr::copy_nonoverlapping(w.pairs.as_ptr(), pg_pairs, n);
+        sift_pg_base::guard::copy_opt(w.pairs.as_ptr(), pg_pairs, n);
         let pm = crate::f2::cube::pairmap::sift_spm_build(pg_pairs, n as u64, false);
         let shape = SiftScopeShapeC {
             nmeas: 1,

@@ -37,7 +37,7 @@ pub(crate) fn host_alloc_copy<T: Copy>(src: &[T]) -> *mut T {
         if dst.is_null() {
             return ptr::null_mut();
         }
-        ptr::copy_nonoverlapping(src.as_ptr().cast::<u8>(), dst, bytes);
+        sift_pg_base::guard::copy_opt(src.as_ptr().cast::<u8>(), dst, bytes);
         dst.cast::<T>()
     }
 }

@@ -4,8 +4,6 @@
 use core::ffi::CStr;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-#[cfg(feature = "testing")]
-use core::ptr;
 use std::ffi::CString;
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
@@ -294,7 +292,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_read(
         let (nm, sp) = unsafe {
             let bytes = sift_pg_base::cstr::cstr_bytes(name);
             let n = bytes.len().min((*r).name.len() - 1);
-            ptr::copy_nonoverlapping(bytes.as_ptr(), (*r).name.as_mut_ptr().cast::<u8>(), n);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), (*r).name.as_mut_ptr().cast::<u8>(), n);
             (*r).name[n] = 0;
             (
                 sift_pg_base::cstr::cstr_lossy(name),

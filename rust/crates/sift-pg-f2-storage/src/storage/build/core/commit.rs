@@ -39,7 +39,7 @@ unsafe fn range_reserve(
                     let dst = sift_r3_bs_dsa_get_address(dsa, next).cast::<u8>();
                     let src = sift_r3_bs_dsa_get_address(dsa, *ref_slot).cast::<u8>();
                     if used > 0 {
-                        ptr::copy_nonoverlapping(src, dst, used);
+                        sift_pg_base::guard::copy_opt(src, dst, used);
                     }
                     sift_r3_bs_dsa_free_try(dsa, *ref_slot)?;
                 }
@@ -336,7 +336,11 @@ pub unsafe fn sift_r3_f2_build_record_part(
                 used + bytes,
             )?
             .cast::<CPendDelRec>();
-            ptr::copy_nonoverlapping(ended, dels.add((*out).ndels as usize), nended as usize);
+            sift_pg_base::guard::copy_opt(
+                ended,
+                dels.add((*out).ndels as usize),
+                nended.max(0) as usize,
+            );
             (*out).ndels += nended;
         }
         if (*out).nparts == 0 {

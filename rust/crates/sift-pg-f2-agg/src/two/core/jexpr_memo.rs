@@ -251,7 +251,7 @@ pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue)
             8 => ptr::write_unaligned(vr.data.cast::<u64>().add(nu), val.words[0]),
             4 => ptr::write_unaligned(vr.data.cast::<u32>().add(nu), val.words[0] as u32),
             1 => *vr.data.cast::<u8>().add(nu) = val.words[0] as u8,
-            w => ptr::copy_nonoverlapping(
+            w => sift_pg_base::guard::copy_opt(
                 ptr::from_ref(val).cast::<u8>(),
                 vr.data.cast::<u8>().add(nu * w),
                 w,

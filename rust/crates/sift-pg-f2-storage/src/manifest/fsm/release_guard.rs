@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_fsm_release_guard(
             } else {
                 sift_pg_base::guard::opt_slice(held.v, held.n)
             };
-            let ext_slice = sift_pg_base::guard::opt_slice(ext, n as usize);
+            let ext_slice = sift_pg_base::guard::opt_slice(ext, n.max(0) as usize);
             let held_ranges: Vec<ExtentRange> = slice
                 .iter()
                 .filter_map(|h| ExtentRange::new(BlockNo::new(h.start), h.nblocks).ok())
@@ -174,7 +174,7 @@ unsafe fn reserve_inline_or_heap<T>(
         let nv: *mut T = if ptr::eq(*slot, inline_ptr) {
             let p: *mut T = try_alloc(cx, bytes, false, false)?.cast();
             if cur > 0 {
-                ptr::copy_nonoverlapping(*slot, p, cur as usize);
+                sift_pg_base::guard::copy_opt(*slot, p, cur.max(0) as usize);
             }
             p
         } else {
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_uncommitted_guard_track_extents(
         guard.may_orphan = true;
         reserve_extents(guard, n)?;
         guard.may_orphan = false;
-        ptr::copy_nonoverlapping(ext, guard.ext.add(guard.next as usize), n as usize);
+        sift_pg_base::guard::copy_opt(ext, guard.ext.add(guard.next as usize), n.max(0) as usize);
         guard.next += n;
         Ok(())
     }
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
             if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
                 return Ok(());
             }
-            sift_pg_base::guard::opt_slice(blks, n as usize)
+            sift_pg_base::guard::opt_slice(blks, n.max(0) as usize)
         };
         for &blk in blk_slice {
             if blk != INVALID_BLOCK_NUMBER {
@@ -340,11 +340,19 @@ pub unsafe fn sift_rs_uncommitted_guard_transfer(
             reserve_parts(d, s.nparts)?;
         }
         if s.next > 0 {
-            ptr::copy_nonoverlapping(s.ext, d.ext.add(d.next as usize), s.next as usize);
+            sift_pg_base::guard::copy_opt(
+                s.ext,
+                d.ext.add(d.next as usize),
+                s.next.max(0) as usize,
+            );
             d.next += s.next;
         }
         if s.nparts > 0 {
-            ptr::copy_nonoverlapping(s.parts, d.parts.add(d.nparts as usize), s.nparts as usize);
+            sift_pg_base::guard::copy_opt(
+                s.parts,
+                d.parts.add(d.nparts as usize),
+                s.nparts.max(0) as usize,
+            );
             d.nparts += s.nparts;
         }
         d.may_orphan |= s.may_orphan;
@@ -389,7 +397,7 @@ pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommi
             sift_fsm_release_unpublished_quiet(guard.rel, guard.ext, &mut guard.next);
         }
         if guard.nparts > 0 {
-            let parts = sift_pg_base::guard::opt_slice(guard.parts, guard.nparts as usize);
+            let parts = sift_pg_base::guard::opt_slice(guard.parts, guard.nparts.max(0) as usize);
             for p in parts {
                 let header_blk = desc_u32(&p.desc, SIFT_PART_DESC_HEADER_BLK_OFF);
                 let part_gen = desc_u64(&p.desc, SIFT_PART_DESC_PART_GEN_OFF);

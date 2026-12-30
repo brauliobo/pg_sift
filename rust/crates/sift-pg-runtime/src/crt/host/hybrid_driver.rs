@@ -173,8 +173,8 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
             let st = (|| -> SiftStatus {
                 r.stats.rows_probed += n as u64;
                 let kept = if !b.score.is_null() {
-                    ptr::copy_nonoverlapping(b.live, live, nw);
-                    ptr::copy_nonoverlapping(b.score, score, n.max(1));
+                    sift_pg_base::guard::copy_opt(b.live, live, nw);
+                    sift_pg_base::guard::copy_opt(b.score, score, n.max(1));
                     1
                 } else {
                     sift_tidbridge_probe_vec(r.br, b.tid, b.live, b.n, live, score)

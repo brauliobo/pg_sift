@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
             return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
         let (nmembers, nkeys) = {
-            ptr::copy_nonoverlapping(v, view.cast::<SiftRouteViewC>(), 1);
+            sift_pg_base::guard::copy_opt(v, view.cast::<SiftRouteViewC>(), 1);
             ((*v).h.nentities, (*v).h.nhome_keys)
         };
         let vt = indexed_probe_vt(

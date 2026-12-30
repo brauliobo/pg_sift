@@ -24,7 +24,7 @@ pub(crate) fn wide_read_ranges_impl(
     }
     let wp = unsafe { &*part_wide(part).cast::<CWidePart>() };
     let mut pieces: Vec<(u32, u64, u32, u32)> = Vec::with_capacity((n as usize) * 2 + 8);
-    for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, n as usize) } {
+    for &r in unsafe { sift_pg_base::guard::opt_slice(ranges, n.max(0) as usize) } {
         if r.len == 0 {
             continue;
         }
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_wide_open(
             ));
         }
         let mut m = CWideMeta::default();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             part_inline_payload(part)
                 .add((*sec).off as usize)
                 .cast::<u8>(),
@@ -190,7 +190,7 @@ pub unsafe fn sift_r3_wide_open(
             blob.as_mut_ptr().cast(),
         )?;
         let mut ih = CWideIdxHdr::default();
-        ptr::copy_nonoverlapping(blob.as_ptr(), (&raw mut ih).cast::<u8>(), ihsz as usize);
+        sift_pg_base::guard::copy_opt(blob.as_ptr(), (&raw mut ih).cast::<u8>(), ihsz as usize);
         if ih.magic != SIFT_WIDE_IDX_MAGIC
             || ih.version != m.version
             || ih.ngranules != m.ngranules
@@ -230,7 +230,7 @@ pub unsafe fn sift_r3_wide_open(
         }
         let mut at = 0usize;
         let streams = scope_alloc(sz_sl, false)?.cast::<CWideStreamLoc>();
-        ptr::copy_nonoverlapping(body.as_ptr().add(at), streams.cast::<u8>(), sz_sl);
+        sift_pg_base::guard::copy_opt(body.as_ptr().add(at), streams.cast::<u8>(), sz_sl);
         at += sz_sl;
         let dirs = scope_alloc(
             (ih.nstreams as usize + 1) * core::mem::size_of::<WideStreamDir>(),
@@ -250,7 +250,7 @@ pub unsafe fn sift_r3_wide_open(
                 Some(c) => alloc_in(c, sz, false)?,
                 None => scope_alloc(sz, false)?,
             };
-            unsafe { ptr::copy_nonoverlapping(body.as_ptr().add(*at), p.cast::<u8>(), sz) };
+            unsafe { sift_pg_base::guard::copy_opt(body.as_ptr().add(*at), p.cast::<u8>(), sz) };
             *at += sz;
             Ok(p.cast::<T>())
         }

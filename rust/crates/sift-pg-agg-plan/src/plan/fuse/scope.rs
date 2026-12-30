@@ -461,7 +461,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             }
             {
                 let ap = cohort_arms_ptr(c2);
-                for &a_p in sift_pg_base::guard::opt_slice(ap, narms as usize) {
+                for &a_p in sift_pg_base::guard::opt_slice(ap, narms.max(0) as usize) {
                     (*a_p).started = true;
                     (*a_p).cohort = c2;
                 }

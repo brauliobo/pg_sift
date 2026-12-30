@@ -309,8 +309,8 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
             if b.is_null() {
                 return SiftStatus::ErrOom;
             }
-            ptr::copy_nonoverlapping(prom, b, np_u);
-            ptr::copy_nonoverlapping(dr, b.add(np_u), 1);
+            sift_pg_base::guard::copy_opt(prom, b, np_u);
+            sift_pg_base::guard::copy_opt(dr, b.add(np_u), 1);
             let st2 = host_try_copy(err, || {
                 (*prep).xform = crate::host::sift_transform_prepare_batch(rel, b, np + 1);
                 for i in 0..np_u {

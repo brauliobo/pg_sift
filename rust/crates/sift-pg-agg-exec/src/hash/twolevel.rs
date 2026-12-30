@@ -69,7 +69,7 @@ unsafe fn copy_slot_into(
         if dst_ref.inline_ext || dst_ref.ext_stride == 0 {
             (*ns).agg_raw = slot_ref.agg_raw;
         } else {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 ht_ext_ptr(src, s),
                 ht_ext_ptr(dst_ref, ns),
                 dst_ref.ext_stride as usize,

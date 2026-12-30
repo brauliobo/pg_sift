@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_put(
                     false,
                 )
                 .cast::<SiftMembershipC>();
-                ptr::copy_nonoverlapping(mr.items, new_items, mr.n as usize);
+                sift_pg_base::guard::copy_opt(mr.items, new_items, mr.n as usize);
                 pfree(mr.items);
                 mr.items = new_items;
                 mr.cap = new_cap;

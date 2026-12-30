@@ -396,7 +396,7 @@ pub(crate) fn wbuf_page_rs(
             unsafe {
                 (*seg).npages = h_npages;
                 if h_npages > 0 {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         info.pages.cast::<u32>(),
                         (*seg).page.as_mut_ptr(),
                         h_npages as usize,
@@ -858,7 +858,7 @@ pub(crate) fn append_rs(
                     sift_pg_base::zero::zero_slice(at, need);
                     ptr::write_unaligned(at.cast::<CSiftTblRec>(), rec);
                     if rec.inline_len > 0 {
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             mtup.cast::<u8>(),
                             at.add(size_of::<CSiftTblRec>()),
                             usize::from(rec.inline_len),

@@ -488,7 +488,7 @@ unsafe fn set_open(
             let nsb = s.nsb as usize;
             let or = &mut *o;
             or.dir = host_alloc(cx, (nsb + 1) * size_of::<u64>(), 8, false).cast();
-            ptr::copy_nonoverlapping(*pv.setdir.add(c), or.dir, nsb + 1);
+            sift_pg_base::guard::copy_opt(*pv.setdir.add(c), or.dir, nsb + 1);
             or.set = host_alloc(cx, nsb.max(1) * size_of::<SiftCSetC>(), 8, false).cast();
             or.state = host_alloc(cx, nsb.max(1), 1, true).cast();
             or.memo = host_alloc(cx, (SET_MEMO_N * nsb).max(1), 1, true).cast();

@@ -128,7 +128,7 @@ impl ApHugeBytes {
     fn put(&mut self, src: *const u8, n: usize) -> Result<(), SiftError> {
         if n > 0 {
             let dst = self.room(n)?;
-            unsafe { ptr::copy_nonoverlapping(src, dst, n) };
+            unsafe { sift_pg_base::guard::copy_opt(src, dst, n) };
         }
         self.len += n;
         Ok(())
@@ -635,13 +635,13 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 let mut tail = a.input.cast::<u8>();
                 let mut len = 0u32;
                 unsafe {
-                    ptr::copy_nonoverlapping(tail, (&raw mut len).cast::<u8>(), 4);
+                    sift_pg_base::guard::copy_opt(tail, (&raw mut len).cast::<u8>(), 4);
                     tail = tail.add(4);
                 }
                 let dfc = fd_ptr(ga.cast_const().cast(), FD_AGGGENAGG_DFC);
                 let v = if !dfc.is_null() {
                     let cp = pg::alloc(u64::from(len))?;
-                    unsafe { ptr::copy_nonoverlapping(tail, cp.cast::<u8>(), len as usize) };
+                    unsafe { sift_pg_base::guard::copy_opt(tail, cp.cast::<u8>(), len as usize) };
                     fc_set_arg(dfc, 0, (cp) as usize as u64, false);
                     fc_set_arg(dfc, 1, 0, false);
                     gen_invoke(gn.cast(), ga.cast(), dfc, false, false)?.0

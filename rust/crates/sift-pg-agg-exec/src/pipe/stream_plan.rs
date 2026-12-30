@@ -145,7 +145,9 @@ pub unsafe fn stream_spec_commit(a: &mut CStreamArgs) -> Result<(), SiftError> {
             {
                 unsafe fn copy_if<T>(src: *const c_void, dst: *mut T, n: i32) {
                     if n > 0 {
-                        unsafe { ptr::copy_nonoverlapping(src.cast::<T>(), dst, n as usize) };
+                        unsafe {
+                            sift_pg_base::guard::copy_opt(src.cast::<T>(), dst, n.max(0) as usize)
+                        };
                     }
                 }
                 let sp = &mut *cx.spec;

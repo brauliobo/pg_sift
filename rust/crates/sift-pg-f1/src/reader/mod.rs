@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
         }
         let nz = r.zones.nzone as usize;
         if nz > 0 {
-            ptr::copy_nonoverlapping(r.zones.zone, r.zbuf, nz);
+            sift_pg_base::guard::copy_opt(r.zones.zone, r.zbuf, nz);
         }
         *r.zbuf.add(nz) = *r.elems;
         sift_pg_base::guard::call_host(|__err| {

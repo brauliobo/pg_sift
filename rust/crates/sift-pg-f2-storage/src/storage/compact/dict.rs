@@ -154,7 +154,7 @@ fn merge_column(
         }
         sift_pg_base::guard::write_slice(p_off, out_off.as_ref());
         if !out_bytes.is_empty() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 out_bytes.as_ptr().cast::<c_char>(),
                 p_bytes,
                 out_bytes.len(),
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
             return Err(oom_err());
         }
         if ncols > 0 {
-            ptr::copy_nonoverlapping(spec_kinds, kinds, ncols);
+            sift_pg_base::guard::copy_opt(spec_kinds, kinds, ncols);
         }
         let mr = &mut *m;
         mr.ncols = ncols as c_int;
@@ -352,7 +352,7 @@ pub unsafe fn sift_dict_merge_spec(
 }
 pub unsafe fn sift_rs_dict_merge_spec(m: *const CDictMerge, spec: *const u8, out: *mut u8) {
     unsafe {
-        ptr::copy_nonoverlapping(spec, out, 176);
+        sift_pg_base::guard::copy_opt(spec, out, 176);
         let kinds = (*m).kinds.cast_const();
         ptr::write_unaligned(out.add(8).cast::<*const i32>(), kinds);
     }

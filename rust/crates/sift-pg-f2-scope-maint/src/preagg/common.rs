@@ -45,7 +45,7 @@ pub(crate) unsafe fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
     let mut out = T::default();
-    unsafe { ptr::copy_nonoverlapping(src, (&raw mut out).cast::<u8>(), size_of::<T>()) };
+    unsafe { sift_pg_base::guard::copy_opt(src, (&raw mut out).cast::<u8>(), size_of::<T>()) };
     out
 }
 #[inline]
@@ -55,7 +55,7 @@ pub(crate) unsafe fn write_pod_and_tail<'a, H, T>(
     count: usize,
 ) -> &'a mut [T] {
     unsafe {
-        ptr::copy_nonoverlapping(core::ptr::from_ref(hdr).cast::<u8>(), buf, size_of::<H>());
+        sift_pg_base::guard::copy_opt(core::ptr::from_ref(hdr).cast::<u8>(), buf, size_of::<H>());
         sift_pg_base::guard::opt_slice_mut(buf.add(size_of::<H>()).cast::<T>(), count)
     }
 }

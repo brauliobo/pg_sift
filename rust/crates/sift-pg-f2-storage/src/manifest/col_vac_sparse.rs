@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
         let tidx = &*t;
         let (mut from, mut to) = (0, 0);
         sift_vac_sparse_range(
-            opt_slice(part_tids, npart_tids as usize),
+            opt_slice(part_tids, npart_tids.max(0) as usize),
             npart_tids,
             tidx.tid_min,
             tidx.tid_max,
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
             end: 0,
         };
         sift_cd_remap_part_cursor_init(&mut cur, rm, part_gen);
-        let tids_slice = sift_pg_base::guard::opt_slice(sparse_tids, sparse_ntids as usize);
+        let tids_slice = sift_pg_base::guard::opt_slice(sparse_tids, sparse_ntids.max(0) as usize);
         for i in cur.pos as usize..cur.end as usize {
             let m = &*(*rm).slot.add(i);
             SPARSE_REMAP_CHECKS.fetch_add(1, Ordering::Relaxed);
@@ -499,7 +499,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             }
             if is_inline {
                 for r in ranges {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         inline_payload.add(r.off as usize),
                         dst.as_mut_ptr().add(r.dst_off as usize),
                         r.len as usize,

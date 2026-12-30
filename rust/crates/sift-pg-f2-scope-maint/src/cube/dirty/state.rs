@@ -224,7 +224,7 @@ pub(super) unsafe fn load_node_months(
                 break;
             }
             let mut cell = SiftScopeMonthCellC::default();
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 dir.add((j as usize) * size_of::<SiftScopeMonthCellC>())
                     .cast::<u8>(),
                 ptr::from_mut(&mut cell).cast::<u8>(),

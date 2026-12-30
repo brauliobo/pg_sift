@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
         if !payload_slice.is_empty() {
             if reserve_payload(br, payload_slice.len() as u64) {
                 let off = br.plen;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     payload_slice.as_ptr(),
                     br.payload.add(off as usize),
                     payload_slice.len(),
@@ -235,16 +235,16 @@ pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> 
         }
         let mut hdr_bytes = [0u8; SiftDaymaskHdr::WIRE_SIZE];
         let _ = hdr.encode(&mut hdr_bytes);
-        ptr::copy_nonoverlapping(hdr_bytes.as_ptr(), out, SiftDaymaskHdr::WIRE_SIZE);
+        sift_pg_base::guard::copy_opt(hdr_bytes.as_ptr(), out, SiftDaymaskHdr::WIRE_SIZE);
         if gbytes > 0 && !grans_ptr.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 grans_ptr.cast::<u8>(),
                 out.add(SiftDaymaskHdr::WIRE_SIZE),
                 gbytes as usize,
             );
         }
         if plen > 0 && !payload_ptr.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 payload_ptr,
                 out.add(SiftDaymaskHdr::WIRE_SIZE + gbytes as usize),
                 plen as usize,

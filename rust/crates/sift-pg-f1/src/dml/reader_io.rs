@@ -155,10 +155,10 @@ fn rdr_wide_read_rs(
             false,
         )?
         .cast::<u32>();
-        unsafe { ptr::copy_nonoverlapping(roff, off, (nd as usize) + 1) };
+        unsafe { sift_pg_base::guard::copy_opt(roff, off, (nd as usize) + 1) };
         let bytes = pg_alloc_in(ptr::null_mut(), nbytes.max(1), false)?.cast::<u8>();
         if nbytes > 0 {
-            unsafe { ptr::copy_nonoverlapping(rbytes, bytes, nbytes) };
+            unsafe { sift_pg_base::guard::copy_opt(rbytes, bytes, nbytes) };
         }
         (nd, off, bytes)
     };
@@ -314,7 +314,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                         let bytes = pg_alloc_in(t.cxt, len + 1, false)?.cast::<u8>();
                         if len > 0 {
                             *off.add(1) = len as u32;
-                            ptr::copy_nonoverlapping(src_p, bytes, len);
+                            sift_pg_base::guard::copy_opt(src_p, bytes, len);
                         }
                         wr_at(ad, src_off::DICT_ID, ad);
                         wr_at::<u32>(ad, src_off::DICT_N, u32::from(!isn));

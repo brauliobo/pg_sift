@@ -66,7 +66,7 @@ unsafe fn fill_typed_vec<T: Copy>(
         let buf = ensure_col_buf(s, c, &mut *err);
         return_on_error!(err, false);
         (*c).vec.data = buf.cast();
-        ptr::copy_nonoverlapping(src, buf.cast::<T>(), n);
+        sift_pg_base::guard::copy_opt(src, buf.cast::<T>(), n);
         true
     }
 }

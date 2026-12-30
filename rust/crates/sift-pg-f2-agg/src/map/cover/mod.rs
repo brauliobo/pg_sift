@@ -267,7 +267,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
                 *preds.add(hi_idx as usize) = orig_hi;
                 return false;
             }
-            ptr::copy_nonoverlapping(or.decided, sub_decided, or.npreds as usize);
+            sift_pg_base::guard::copy_opt(or.decided, sub_decided, or.npreds as usize);
             *sub_decided.add(lo_idx as usize) = false;
             *sub_decided.add(hi_idx as usize) = false;
             sub_o.decided = sub_decided;

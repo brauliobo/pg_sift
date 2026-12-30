@@ -43,7 +43,7 @@ unsafe fn dup_host_array<T>(
     let n = count as usize;
     unsafe {
         let dst = host_alloc_in(cx, n * size_of::<T>(), align, false).cast::<T>();
-        ptr::copy_nonoverlapping(src, dst, n);
+        sift_pg_base::guard::copy_opt(src, dst, n);
         dst
     }
 }

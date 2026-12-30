@@ -375,7 +375,7 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
         sift_lane_init_page(npg, SIFT_TOMB_PAGE_INIT);
         let tp = &mut *tomb_page_ptr(npg);
         if nent > 0 {
-            ptr::copy_nonoverlapping(ents, tomb_ents_ptr(npg), nent as usize);
+            sift_pg_base::guard::copy_opt(ents, tomb_ents_ptr(npg), nent as usize);
             tp.nent = nent;
         }
         page_set_used(
@@ -605,7 +605,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             }
             let m = (tp.nent - from) as usize;
             if m > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     tomb_ents_ptr(p).add(from as usize),
                     pg_buf.as_mut_ptr(),
                     m,

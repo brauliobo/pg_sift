@@ -1,5 +1,4 @@
 use core::mem::size_of;
-use core::ptr;
 pub use sift_pg_base::abi::engine::SiftSnapVisKey;
 #[repr(C)]
 #[derive(Default)]
@@ -57,10 +56,10 @@ pub unsafe fn sift_snap_vis_copy(
         }
         let nsub = snap_nsub(&f);
         if f.xcnt > 0 && !xids.is_null() && !f.xip.is_null() {
-            ptr::copy_nonoverlapping(f.xip, xids, f.xcnt as usize);
+            sift_pg_base::guard::copy_opt(f.xip, xids, f.xcnt as usize);
         }
         if nsub > 0 && !xids.is_null() && !f.subxip.is_null() {
-            ptr::copy_nonoverlapping(f.subxip, xids.add(f.xcnt as usize), nsub as usize);
+            sift_pg_base::guard::copy_opt(f.subxip, xids.add(f.xcnt as usize), nsub as usize);
         }
         SiftSnapVisKey {
             mvcc: f.mvcc,

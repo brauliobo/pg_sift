@@ -274,7 +274,11 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
                 ps.bytes += sz as u64;
                 continue;
             }
-            ptr::copy_nonoverlapping(v.data.cast::<u8>().add(r * esz), data.add(idx * esz), esz);
+            sift_pg_base::guard::copy_opt(
+                v.data.cast::<u8>().add(r * esz),
+                data.add(idx * esz),
+                esz,
+            );
             if ct == SVEC_STRVIEW {
                 let sv = &mut *data.cast::<CSiftStrView>().add(idx);
                 if sv.len > 12 {
@@ -526,7 +530,7 @@ fn memory_batch(ps: &mut CPartSort) -> u16 {
             let dst_state = ps.ostate[c];
             for i in 0..(m as usize) {
                 let row = *ps.perm.add(opos + i) as usize;
-                ptr::copy_nonoverlapping(src_data.add(row * esz), dst_data.add(i * esz), esz);
+                sift_pg_base::guard::copy_opt(src_data.add(row * esz), dst_data.add(i * esz), esz);
                 *dst_state.add(i) = *src_valid.add(row);
             }
             seal_column(ps, c, m);

@@ -198,7 +198,7 @@ pub unsafe fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32)
         let next = sift_r3_l0h_next_fxid();
         let prows = ((*sl).page_rows) as usize;
         let dst = sl.add(1).cast::<CL0HeapRef>().add(prows);
-        ptr::copy_nonoverlapping(refs, dst, k as usize);
+        sift_pg_base::guard::copy_opt(refs, dst, k as usize);
         let mut lo = 0u64;
         let mut hi = 0u64;
         for entry in opt_slice(refs, k as usize) {

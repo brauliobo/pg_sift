@@ -162,7 +162,7 @@ pub unsafe fn elem_eval_cols_inner(ee_ptr: *const SiftAggElemEval) -> Result<u64
     unsafe {
         let ee = &*ee_ptr;
         let mut cols = 0u64;
-        for st in sift_pg_base::guard::opt_slice(ee.step, ee.nsteps as usize) {
+        for st in sift_pg_base::guard::opt_slice(ee.step, ee.nsteps.max(0) as usize) {
             if st.pg.is_null() {
                 for v in 0..st.nvec as usize {
                     cols |= 1u64 << (st.ecol[v] as u32);
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
                 return Ok(false);
             }
             let mut cmask: u8 = 0x3F;
-            for st in sift_pg_base::guard::opt_slice(ee.step, ee.nsteps as usize) {
+            for st in sift_pg_base::guard::opt_slice(ee.step, ee.nsteps.max(0) as usize) {
                 if !st.pg.is_null() {
                     return Ok(false);
                 }
@@ -272,7 +272,7 @@ unsafe fn eval_step_cb(
             if !st.pg.is_null() {
                 let (nin, isnull, vals) = pgexpr_info(st.pg.cast(), ptr::null_mut(), 0)?;
                 let mut bs = batch_sel_zero(cnt as u16);
-                ptr::copy_nonoverlapping(chunk, bs.mask.as_mut_ptr(), words);
+                sift_pg_base::guard::copy_opt(chunk, bs.mask.as_mut_ptr(), words);
                 let mut in_v = [sift_vec_zero(); SIFT_AGG_MAX_COLS];
                 let mut inp = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_COLS];
                 for i in 0..nin as usize {

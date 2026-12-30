@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
                           do_bloom: bool,
                           bloom: &mut u64|
          -> Result<(), SiftError> {
-            unsafe { ptr::copy_nonoverlapping(src.as_ptr(), dst, 40) };
+            unsafe { sift_pg_base::guard::copy_opt(src.as_ptr(), dst, 40) };
             if do_bloom {
                 let (keys_p, keys_n) = unsafe {
                     (
@@ -256,7 +256,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                 let card = palloc_pg(ncols.max(1) as usize, true)?.cast::<u8>();
                 let indkey = sift_pdl_indkey(index.cast());
                 let (pk, cols) = ((*cache).fact_pk, (*source.schema).cols.cast::<CPdlColDef>());
-                for (c, d) in opt_slice(cols, ncols as usize).iter().enumerate() {
+                for (c, d) in opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
                     let att = i32::from(*indkey.add((d.attno - 1) as usize));
                     let is_wide = d.lanes > 1;
                     let is_der = (d.flags & 96) != 0; // SIFT_COLD_DERIVED

@@ -197,7 +197,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
                 nrows += 1;
                 byval_ok = false;
             } else {
-                ptr::copy_nonoverlapping(sk, plain.cast::<CScanKeyData>().add(k - nrows), 1);
+                sift_pg_base::guard::copy_opt(sk, plain.cast::<CScanKeyData>().add(k - nrows), 1);
                 if (flags & SK_SEARCHARRAY) != 0 {
                     byval_ok = false;
                 } else if (flags & (SK_ISNULL | SK_SEARCHNULL | SK_SEARCHNOTNULL)) == 0 {
@@ -497,7 +497,7 @@ pub(crate) unsafe fn f2_view_datum_err(
                     if crate::common::err_failed(err) {
                         return false;
                     }
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         (*c.s.add(ru)).cast::<u8>(),
                         dst.cast::<u8>(),
                         UUID_LEN,
@@ -507,7 +507,7 @@ pub(crate) unsafe fn f2_view_datum_err(
                 SIFT_COLT_OTHER => {
                     if att_byval {
                         let mut img = 0i64;
-                        ptr::copy_nonoverlapping(
+                        sift_pg_base::guard::copy_opt(
                             (*c.s.add(ru)).cast::<u8>(),
                             (&raw mut img).cast::<u8>(),
                             (att_len as usize).min(8),
@@ -524,7 +524,7 @@ pub(crate) unsafe fn f2_view_datum_err(
                             return false;
                         }
                         if sl > 0 {
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 (*c.s.add(ru)).cast::<u8>(),
                                 dst.cast::<u8>(),
                                 sl,

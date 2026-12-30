@@ -105,8 +105,8 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             let cm = cursor_arena_alloc(cur, (nrows as usize) * 4)?.cast::<u32>();
             let xm_src = take_bytes(&mut p, end, (nrows as usize) * 4)?;
             let cm_src = take_bytes(&mut p, end, (nrows as usize) * 4)?;
-            ptr::copy_nonoverlapping(xm_src, xm.cast(), (nrows as usize) * 4);
-            ptr::copy_nonoverlapping(cm_src, cm.cast(), (nrows as usize) * 4);
+            sift_pg_base::guard::copy_opt(xm_src, xm.cast(), (nrows as usize) * 4);
+            sift_pg_base::guard::copy_opt(cm_src, cm.cast(), (nrows as usize) * 4);
             cur.xmin = xm;
             cur.cmin = cm;
         } else {
@@ -180,7 +180,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             let dbytes = (cur.ndels as usize) * core::mem::size_of::<CSliceStageDel>();
             let ds = cursor_arena_alloc(cur, dbytes)?.cast::<CSliceStageDel>();
             let dsrc = take_bytes(&mut p, end, dbytes)?;
-            ptr::copy_nonoverlapping(dsrc, ds.cast(), dbytes);
+            sift_pg_base::guard::copy_opt(dsrc, ds.cast(), dbytes);
             cur.dels = ds;
         } else {
             cur.dels = ptr::null();
@@ -224,7 +224,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
         cur.comp_scratch = comp_scratch;
         let mut shdr = CStageSliceHdr::default();
         if !mem_base.is_null() {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 cur.mem_base.cast::<u8>(),
                 (&raw mut shdr).cast(),
                 core::mem::size_of::<CStageSliceHdr>(),
@@ -238,7 +238,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             if !cur.streaming {
                 let hbytes = (shdr.nchunks as usize) * core::mem::size_of::<CStageChunkHdr>();
                 cur.chunk_hdrs = scope_alloc(hbytes, false)?;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     cur.mem_base.cast::<u8>().add(cur.mem_off),
                     cur.chunk_hdrs.cast(),
                     hbytes,

@@ -158,11 +158,11 @@ pub unsafe fn sift_rs_f2b_rowset_index(
         })?;
         let key_run = key_run_raw as *mut u32;
         if !idx.key_val.is_empty() {
-            ptr::copy_nonoverlapping(idx.key_val.as_ptr(), key_val, idx.key_val.len());
+            sift_pg_base::guard::copy_opt(idx.key_val.as_ptr(), key_val, idx.key_val.len());
         }
-        ptr::copy_nonoverlapping(idx.key_off.as_ptr(), key_off, idx.key_off.len());
+        sift_pg_base::guard::copy_opt(idx.key_off.as_ptr(), key_off, idx.key_off.len());
         if !idx.key_run.is_empty() {
-            ptr::copy_nonoverlapping(idx.key_run.as_ptr(), key_run, idx.key_run.len());
+            sift_pg_base::guard::copy_opt(idx.key_run.as_ptr(), key_run, idx.key_run.len());
         }
         sift_f2b_hook_rowset_set_index(a.cast(), nkeys, key_val, key_off, key_run);
         Ok(())

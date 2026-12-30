@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_dir_copy(snap: *const CSiftDirSnapshot) -> *mut CS
             if p.is_null() {
                 return SiftStatus::ErrOom;
             }
-            ptr::copy_nonoverlapping(snap.cast::<u8>(), p.cast::<u8>(), sz);
+            sift_pg_base::guard::copy_opt(snap.cast::<u8>(), p.cast::<u8>(), sz);
             let c = &mut *(p.cast::<CSiftDirSnapshot>());
             c.chain = ptr::null_mut();
             c.nchain = 0;

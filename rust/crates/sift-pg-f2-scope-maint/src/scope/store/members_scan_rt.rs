@@ -289,7 +289,7 @@ unsafe fn members_cubes_scan_inner(
                             } else {
                                 ptr::null()
                             };
-                            for &seg in opt_slice(items, ns as usize) {
+                            for &seg in opt_slice(items, ns.max(0) as usize) {
                                 let lo = seg[0].max(s.phys_first);
                                 let hi = seg[1].min(s.phys_first + s.ng);
                                 for g in lo..hi {

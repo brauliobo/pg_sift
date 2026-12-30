@@ -299,7 +299,7 @@ unsafe fn own_strings(cx: *mut HostMemCtx, views: &mut [CSiftStrView]) {
             if v.len > 12 {
                 let dst = host_alloc_in(cx, v.len as usize, 1, false).cast::<c_char>();
                 if !dst.is_null() {
-                    ptr::copy_nonoverlapping(v.u.ptr, dst, v.len as usize);
+                    sift_pg_base::guard::copy_opt(v.u.ptr, dst, v.len as usize);
                     v.u.ptr = dst;
                 }
             }
@@ -501,7 +501,7 @@ unsafe fn slice_granule(s: *mut CF2Src, r: &mut F2Run, err: *mut SiftErrBuf) -> 
         return_on_error!(err, 0);
         (*s).live_mask.fill(0);
         let words = (n as usize).div_ceil(64);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             r.cur.live.add((r.pos as usize) / 64),
             (*s).live_mask.as_mut_ptr(),
             words,

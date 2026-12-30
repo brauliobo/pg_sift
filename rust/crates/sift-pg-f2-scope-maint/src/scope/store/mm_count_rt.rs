@@ -333,7 +333,11 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
                 let mut ent: CSiftScopeMapMeasure = sift_pg_base::zero::FromZeros::new_zeroed();
                 ent.val_leaf = v as u16;
                 ent.key_leaf = key as u16;
-                ptr::copy_nonoverlapping(dstr.cast::<u8>(), ent.key.as_mut_ptr(), dlen as usize);
+                sift_pg_base::guard::copy_opt(
+                    dstr.cast::<u8>(),
+                    ent.key.as_mut_ptr(),
+                    dlen as usize,
+                );
                 im.push(ent);
                 ic.push(freq);
             }

@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 sp.map_slot_mask = map_slot_mask;
                 sp.cands = cands_raw.cast();
                 let status = (|| -> SiftStatus {
-                    for &oid in opt_slice(oids, n_oids as usize) {
+                    for &oid in opt_slice(oids, n_oids.max(0) as usize) {
                         let mut cand: SiblingPreaggCand = FromZeros::new_zeroed();
                         let mut opened = false;
                         crate::try_status!(crate::status_of(
@@ -450,7 +450,8 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                     return SiftStatus::Ok;
                 }
                 if sp.ncands > 1 {
-                    let sl = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands as usize);
+                    let sl =
+                        sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands.max(0) as usize);
                     sift_host::sort::sort_by(&mut sl[..], &mut |x, y| {
                         let c = sift_rs_f2b_sibling_cmp_cand(
                             x.stored.granularity,

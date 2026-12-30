@@ -226,11 +226,11 @@ pub unsafe fn sift_rs_colk_streams(
         let leaf_sl = if nleaf == 0 {
             &[][..]
         } else {
-            crate::guard::opt_slice(leaf, nleaf as usize)
+            crate::guard::opt_slice(leaf, nleaf.max(0) as usize)
         };
         let res = (|| -> Result<bool, SiftError> {
             let mut sorted = false;
-            for (i, &seg) in sift_pg_base::guard::opt_slice(segs, n as usize)
+            for (i, &seg) in sift_pg_base::guard::opt_slice(segs, n.max(0) as usize)
                 .iter()
                 .enumerate()
             {

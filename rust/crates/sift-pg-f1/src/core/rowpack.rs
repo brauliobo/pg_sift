@@ -195,7 +195,7 @@ pub unsafe fn sift_colrow_unpack(
         let cols = crate::guard::opt_slice(sr.cols, ncols);
         let (ntop, nchild, nb) = count_top_child(cols);
         let mut cur = p.cast::<u8>();
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             cur,
             (&raw mut rr.tid).cast::<u8>(),
             size_of::<CItemPointerData>(),

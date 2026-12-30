@@ -70,8 +70,8 @@ pub unsafe fn sift_seg_read_plan_admit(
             his[i] = (*segs.add(i)).sb_hi;
         }
         sift_rs_seg_read_plan_admit(SiftRsSegReadPlanAdmitArgs {
-            sb_los: opt_slice(los.as_ptr(), (cnt as i32) as usize),
-            sb_his: opt_slice(his.as_ptr(), (cnt as i32) as usize),
+            sb_los: opt_slice(los.as_ptr(), (cnt as i32).max(0) as usize),
+            sb_his: opt_slice(his.as_ptr(), (cnt as i32).max(0) as usize),
             n: cnt as i32,
             max_workers,
             seg_input_bytes: sift_seg_input_bytes(),
@@ -121,7 +121,7 @@ unsafe fn open_seg_readers(
             readers = sift_seg_readers(docs_b, plan.depth);
         }
         *positions = true;
-        for (i, &seg) in opt_slice(segs, nsegs as usize).iter().enumerate() {
+        for (i, &seg) in opt_slice(segs, nsegs.max(0) as usize).iter().enumerate() {
             let r = &mut *rd.add(i);
             r.idx = i as i32;
             r.klo = (*seg)
@@ -190,7 +190,11 @@ unsafe extern "C" fn seg_sample_cb(
             (*ss).cap = nc;
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(term.cast::<u8>(), copy_raw.cast::<u8>(), len as usize);
+            sift_pg_base::guard::copy_opt(
+                term.cast::<u8>(),
+                copy_raw.cast::<u8>(),
+                len.max(0) as usize,
+            );
         }
         *(*ss).all.add((*ss).n as usize) = CRunSample {
             off: post_off,
@@ -215,7 +219,7 @@ pub unsafe fn sift_segs_cuts(
             let mut all: *mut CRunSample = ptr::null_mut();
             let mut nall: c_int = 0;
             let mut cap: c_int = 0;
-            for &seg in opt_slice(segs, nsegs as usize) {
+            for &seg in opt_slice(segs, nsegs.max(0) as usize) {
                 let post = (*(*seg).hdr).sections[SIFT_SEC_POSTINGS];
                 let first = nall;
                 let mut ss = SegSamples {
@@ -248,12 +252,16 @@ pub unsafe fn sift_segs_cuts(
                     all = nb.cast::<CRunSample>();
                 }
                 if ss.n > 0 {
-                    ptr::copy_nonoverlapping(ss.all, all.add(first as usize), ss.n as usize);
+                    sift_pg_base::guard::copy_opt(
+                        ss.all,
+                        all.add(first as usize),
+                        ss.n.max(0) as usize,
+                    );
                 }
                 nall += ss.n;
             }
             let ncuts = runs_choose_cuts(
-                opt_slice_mut(all, nall as usize),
+                opt_slice_mut(all, nall.max(0) as usize),
                 nall,
                 min_bytes,
                 target,

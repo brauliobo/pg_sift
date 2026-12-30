@@ -41,13 +41,15 @@ pub(crate) fn dyn_part_build_sec_impl(
         {
             return Ok(false);
         }
-        if find_sec(opt_slice(secs, (*nsec) as usize), SEC_DYN_JSONB).is_some() {
+        if find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_DYN_JSONB).is_some() {
             return Ok(false);
         }
-        let Some(gdir_sec) = find_sec(opt_slice(secs, (*nsec) as usize), SEC_GRANULE_DIR) else {
+        let Some(gdir_sec) = find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_GRANULE_DIR)
+        else {
             return Ok(false);
         };
-        let Some(gran_sec) = find_sec(opt_slice(secs, (*nsec) as usize), SEC_GRANULES) else {
+        let Some(gran_sec) = find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_GRANULES)
+        else {
             return Ok(false);
         };
         if gdir_sec.fill.is_some()
@@ -63,7 +65,7 @@ pub(crate) fn dyn_part_build_sec_impl(
         if !probe.ok {
             return Ok(false);
         }
-        let dicts_sec = find_sec(opt_slice(secs, (*nsec) as usize), SEC_DICTS);
+        let dicts_sec = find_sec(opt_slice(secs, (*nsec).max(0) as usize), SEC_DICTS);
         if let Some(ds) = dicts_sec
             && (ds.fill.is_some() || ds.data.is_null() || ds.len > u32::MAX as u64)
         {

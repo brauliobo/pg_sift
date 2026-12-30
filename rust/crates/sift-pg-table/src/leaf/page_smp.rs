@@ -252,10 +252,10 @@ pub unsafe fn blob_spill_rows_try(
                     );
                     let refp = alloc_blob_ref(rb, v, v.flags, k as u16)?;
                     v.blob_ref = refp;
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         cut.as_ptr(),
                         refp.add(size_of::<BlobRefHdr>()).cast::<CSiftExtent>(),
-                        k as usize,
+                        k.max(0) as usize,
                     );
                     let mut done = 0u64;
                     let total = u64::from(v.stored_len);
@@ -273,7 +273,7 @@ pub unsafe fn blob_spill_rows_try(
                             };
                             let nn = (total - done).min(SIFT_PAGE_PAYLOAD as u64) as u32;
                             sift_page_init_part(pg, SIFT_PT_DATA as u32, v.page_gen, 0);
-                            ptr::copy_nonoverlapping(
+                            sift_pg_base::guard::copy_opt(
                                 v.stored.add(done as usize),
                                 pg.add(SIFT_PAGE_HDR_SIZE),
                                 nn as usize,
@@ -308,7 +308,7 @@ pub unsafe fn blob_spill_rows_try(
             if v.stored_len <= SIFT_TBL_WIDE_THRESHOLD {
                 let refp = alloc_blob_ref(rb, v, v.flags | SIFT_BLOB_FLAG_INLINE, 0)?;
                 v.blob_ref = refp;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     v.stored,
                     refp.add(size_of::<BlobRefHdr>()),
                     v.stored_len as usize,

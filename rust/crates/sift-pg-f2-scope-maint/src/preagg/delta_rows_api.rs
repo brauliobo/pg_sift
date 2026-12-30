@@ -159,7 +159,7 @@ pub unsafe fn sift_preagg_excl_rows(o: *const c_void, excl: *mut u16) -> c_int {
         let info = offer_info(o.cast());
         if !info.is_per_row {
             if ndead > 0 {
-                ptr::copy_nonoverlapping(dead.as_ptr(), excl, ndead as usize);
+                sift_pg_base::guard::copy_opt(dead.as_ptr(), excl, ndead.max(0) as usize);
             }
             return ndead;
         }

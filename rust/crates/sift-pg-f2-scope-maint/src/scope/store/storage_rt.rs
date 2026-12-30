@@ -138,7 +138,7 @@ unsafe fn refs_extents(
             if nb > 0 {
                 out.extend_from_slice(sift_pg_base::guard::opt_slice(
                     e.cast::<CSiftExtent>(),
-                    nb as usize,
+                    nb.max(0) as usize,
                 ));
             }
             if !e.is_null() {
@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(
         let mut eb = SiftErrBuf::default();
         if crate::status_of(
             &mut eb,
-            release_made_inner(rel, opt_slice_mut(refs, nr as usize), nr),
+            release_made_inner(rel, opt_slice_mut(refs, nr.max(0) as usize), nr),
         ) != SiftStatus::Ok
         {
             sift_pg_fsm_note_orphans(rel);
@@ -204,8 +204,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
         sift_pg_manifest_read_scopes(rel, &mut old, &mut nold)?;
         let mut release: Vec<CSiftExtent> = Vec::new();
         if nold > 0 && nrefs > 0 {
-            let osl = sift_pg_base::guard::opt_slice(old, nold as usize);
-            let nsl = sift_pg_base::guard::opt_slice(refs, nrefs as usize);
+            let osl = sift_pg_base::guard::opt_slice(old, nold.max(0) as usize);
+            let nsl = sift_pg_base::guard::opt_slice(refs, nrefs.max(0) as usize);
             let oid = to_ref_ids(osl);
             let nid = to_ref_ids(nsl);
             let mut oi = vec![0u32; osl.len()];
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
                 if nb > 0 {
                     release.extend_from_slice(sift_pg_base::guard::opt_slice(
                         e.cast::<CSiftExtent>(),
-                        nb as usize,
+                        nb.max(0) as usize,
                     ));
                 }
                 if !e.is_null() {
@@ -294,7 +294,7 @@ unsafe fn commit_scopes_cas_inner(
         if st == SiftStatus::Ok {
             let opt_s = |p: *const CSiftManifestScopeRef, n: i32| -> &[CSiftManifestScopeRef] {
                 if n > 0 && !p.is_null() {
-                    sift_pg_base::guard::opt_slice(p, n as usize)
+                    sift_pg_base::guard::opt_slice(p, n.max(0) as usize)
                 } else {
                     &[]
                 }
@@ -333,7 +333,7 @@ unsafe fn commit_scopes_cas_inner(
         if !*applied {
             return crate::status_of(
                 err,
-                release_made_inner(rel, opt_slice_mut(refs, nrefs as usize), nrefs),
+                release_made_inner(rel, opt_slice_mut(refs, nrefs.max(0) as usize), nrefs),
             );
         }
         SiftStatus::Ok

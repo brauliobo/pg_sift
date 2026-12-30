@@ -275,7 +275,7 @@ unsafe fn sc_key_pairs(
         let mut sorted = Vec::new();
         let has_keys = !keys.is_null();
         if has_keys && nkeys > 0 {
-            sorted.extend_from_slice(crate::guard::opt_slice(keys, nkeys as usize));
+            sorted.extend_from_slice(crate::guard::opt_slice(keys, nkeys.max(0) as usize));
             sorted.sort_unstable();
             sorted.dedup();
         }
@@ -472,7 +472,7 @@ pub(crate) unsafe fn scope_key_pairs_try(
                 &mut raw,
                 err,
             ));
-            ptr::copy_nonoverlapping(pairs.as_ptr(), raw.cast::<CSiftScopePair>(), cnt);
+            sift_pg_base::guard::copy_opt(pairs.as_ptr(), raw.cast::<CSiftScopePair>(), cnt);
         }
         *n = cnt as u32;
         *out = raw.cast();

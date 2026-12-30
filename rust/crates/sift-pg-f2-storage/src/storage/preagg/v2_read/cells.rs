@@ -265,7 +265,7 @@ unsafe fn slab_write_copy<T: Copy>(base: *mut u8, off: &mut usize, src: &[T]) ->
     let at = slab_reserve::<T>(off, src.len());
     unsafe {
         let dst = base.add(at).cast::<T>();
-        ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len());
+        sift_pg_base::guard::copy_opt(src.as_ptr(), dst, src.len());
         dst
     }
 }

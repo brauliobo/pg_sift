@@ -693,7 +693,7 @@ pub(crate) unsafe fn sift_scope_hot_sub_copy(
             return false;
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(cached.add(off as usize), dst, len as usize);
+            sift_pg_base::guard::copy_opt(cached.add(off as usize), dst, len as usize);
         }
         true
     }
@@ -755,7 +755,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
         }
         if len > 0 {
-            ptr::copy_nonoverlapping(bytes, copy, len as usize);
+            sift_pg_base::guard::copy_opt(bytes, copy, len as usize);
         }
         sift_cache_adopt(cx);
         let (nidx, used) = with_hot(|st| {

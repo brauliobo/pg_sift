@@ -136,7 +136,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
             ncols: ncols as u16,
             pad: 0,
         };
-        ptr::copy_nonoverlapping(cols_bytes, raw_ptr.add(hdr_sz), cols_sz);
+        sift_pg_base::guard::copy_opt(cols_bytes, raw_ptr.add(hdr_sz), cols_sz);
         let dst_bytes = raw_ptr.add(hdr_sz + cols_sz);
         if codec == SIFT_RPACK_CODEC_RAW {
             sift_pg_base::guard::write_slice(dst_bytes, comp);
@@ -238,7 +238,7 @@ pub unsafe fn sift_rs_row_pack_row(
         let off_dst = mem.add(head + cols_sz).cast::<u32>();
         let row_dst = mem.add(head + cols_sz + off_sz);
         let src_cols = (b.cast::<u8>()).add(core::mem::size_of::<SiftRowPackBlkC>());
-        ptr::copy_nonoverlapping(src_cols, cols_dst.cast::<u8>(), cols_sz);
+        sift_pg_base::guard::copy_opt(src_cols, cols_dst.cast::<u8>(), cols_sz);
         sift_pg_base::guard::write_slice(row_dst, rb.as_ref());
         *rp = SiftRowPackRowC {
             ncols: br.ncols,
@@ -334,18 +334,18 @@ pub unsafe fn sift_row_pack_cell(
         match u32::from(pc.kind) {
             SIFT_CELL_F8 => {
                 let mut b = [0u8; 8];
-                ptr::copy_nonoverlapping(p, b.as_mut_ptr(), 8);
+                sift_pg_base::guard::copy_opt(p, b.as_mut_ptr(), 8);
                 out.f = f64::from_le_bytes(b);
             }
             SIFT_CELL_INT => {
                 let mut b = [0u8; 8];
-                ptr::copy_nonoverlapping(p, b.as_mut_ptr(), usize::from(pc.width));
+                sift_pg_base::guard::copy_opt(p, b.as_mut_ptr(), usize::from(pc.width));
                 let delta = u64::from_le_bytes(b);
                 out.i = (pc.base as u64).wrapping_add(delta) as i64;
             }
             _ => {
                 let mut lb = [0u8; 2];
-                ptr::copy_nonoverlapping(p, lb.as_mut_ptr(), 2);
+                sift_pg_base::guard::copy_opt(p, lb.as_mut_ptr(), 2);
                 let slen = u16::from_le_bytes(lb);
                 if slen == SIFT_ROW_PACK_EXT_SENTINEL {
                     if cfg!(feature = "testing") {

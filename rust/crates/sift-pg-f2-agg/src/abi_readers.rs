@@ -2,7 +2,6 @@ use crate::preagg::{elem_month, filter};
 use crate::source::totals;
 use crate::stats::colstat;
 use core::ffi::c_void;
-use core::ptr;
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
 use sift_abi::handles::SiftPart;
@@ -65,8 +64,8 @@ pub(crate) unsafe fn desc_section_flags(desc: *const CSiftPartDesc) -> u32 {
 pub(crate) unsafe fn entry_key_bounds(e: *const CSiftPartitionEntry, lo: *mut u8, hi: *mut u8) {
     unsafe {
         let ent = &*e.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>();
-        ptr::copy_nonoverlapping(ent.key_lo.as_ptr(), lo, ent.key_lo.len());
-        ptr::copy_nonoverlapping(ent.key_hi.as_ptr(), hi, ent.key_hi.len());
+        sift_pg_base::guard::copy_opt(ent.key_lo.as_ptr(), lo, ent.key_lo.len());
+        sift_pg_base::guard::copy_opt(ent.key_hi.as_ptr(), hi, ent.key_hi.len());
     }
 }
 #[cfg(feature = "host-pg")]

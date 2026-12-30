@@ -73,7 +73,7 @@ pub unsafe fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
         let alloc_n = m.max(1);
         let dst = host_alloc_in(ptr::null_mut(), alloc_n * 8, false).cast::<i64>();
         if m > 0 {
-            ptr::copy_nonoverlapping(vals.as_ptr(), dst, m);
+            sift_pg_base::guard::copy_opt(vals.as_ptr(), dst, m);
         }
         d.exact = dst;
         d.nexact = m as u32;
@@ -235,7 +235,7 @@ where
         let n = rows.len();
         let out_rows = host_alloc_in(ptr::null_mut(), n.max(1) * 4, false).cast::<u32>();
         if n > 0 {
-            ptr::copy_nonoverlapping(rows.as_ptr(), out_rows, n);
+            sift_pg_base::guard::copy_opt(rows.as_ptr(), out_rows, n);
         }
         push.kind = SSP_EXACT;
         push.rows = out_rows;

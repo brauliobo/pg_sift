@@ -136,7 +136,7 @@ pub(crate) unsafe fn sb_append_try(
     }
     let dst = *buf;
     if sl > 0 {
-        unsafe { ptr::copy_nonoverlapping(s.cast::<u8>(), dst.cast::<u8>().add(cur_len), sl) };
+        unsafe { sift_pg_base::guard::copy_opt(s.cast::<u8>(), dst.cast::<u8>().add(cur_len), sl) };
     }
     unsafe {
         *len = cur_len + sl;

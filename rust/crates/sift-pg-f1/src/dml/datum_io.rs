@@ -76,14 +76,14 @@ pub(crate) fn image_datum_rs(
             let sz = (len as usize).max(size_of::<usize>());
             let c = pg_alloc_in(ptr::null_mut(), sz, false)?.cast::<u8>();
             if len > 0 {
-                ptr::copy_nonoverlapping(p, c, len as usize);
+                sift_pg_base::guard::copy_opt(p, c, len as usize);
             }
             return Ok(c as usize as u64);
         }
         let mut buf = [0u8; 8];
         let n = (len as usize).min(8);
         if n > 0 {
-            ptr::copy_nonoverlapping(p, buf.as_mut_ptr(), n);
+            sift_pg_base::guard::copy_opt(p, buf.as_mut_ptr(), n);
         }
         Ok(match attlen {
             1 => u64::from(buf[0]),
@@ -98,7 +98,7 @@ fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), 
         let b = pg_alloc_in(ptr::null_mut(), size_of::<usize>(), false)?.cast::<u8>();
         let bytes = d.to_ne_bytes();
         let n = (attlen.max(0) as usize).min(8);
-        unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), b, n) };
+        unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), b, n) };
         return Ok((b.cast_const(), attlen as u32));
     }
     if attlen > 0 {
@@ -150,7 +150,7 @@ pub(crate) fn value_out_rs(
                 let t = pg_alloc_in(ptr::null_mut(), total, false)?.cast::<u8>();
                 ptr::write_unaligned(t.cast::<u32>(), (total as u32) << 2);
                 if len > 0 {
-                    ptr::copy_nonoverlapping(sp, t.add(4), len);
+                    sift_pg_base::guard::copy_opt(sp, t.add(4), len);
                 }
                 Ok(t as usize as u64)
             }

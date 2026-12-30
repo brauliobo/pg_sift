@@ -537,7 +537,7 @@ unsafe fn compile_outer_agg(
         let pl = &mut *p;
         pg_regrow_array(&mut pl.spec.agg, pl.spec.naggs, &mut pl.cap_aggs, 16);
         let idx = pl.spec.naggs;
-        opt_slice_mut(pl.spec.agg, (idx + 1) as usize)[idx as usize] = call;
+        opt_slice_mut(pl.spec.agg, (idx + 1).max(0) as usize)[idx as usize] = call;
         pl.spec.naggs += 1;
         sift_rs_scope_plan_add_col(p, agg, idx);
         Ok(true)
@@ -646,7 +646,7 @@ unsafe fn try_two_level_pair(
         for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
             let ixinfo = item as usize as *mut sift_abi::PgNode;
             let mut cand: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
-            ptr::copy_nonoverlapping(&p, &mut cand, 1);
+            sift_pg_base::guard::copy_opt(&p, &mut cand, 1);
             if crate::plan::host::scope::summary::scope_candidate(
                 (&raw mut cand).cast(),
                 fact,
@@ -765,7 +765,7 @@ unsafe fn try_two_level_pair(
                 cand.root = tc.root;
                 sift_rs_scope_plan_order_target_plan(&mut cand, addr_ptr(out_exprs));
                 let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
-                ptr::copy_nonoverlapping(&cand, copy, 1);
+                sift_pg_base::guard::copy_opt(&cand, copy, 1);
                 add_path_parts(
                     list_make1(ptr_addr(copy.cast::<c_void>()))?,
                     tc.input_rel,

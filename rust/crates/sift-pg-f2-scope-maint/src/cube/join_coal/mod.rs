@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 let cap = nm.max(SIFT_SCOPE_EXACT_MEMBERS * 2);
                 {
                     let p = palloc((cap as usize) * size_of::<i64>(), false).cast::<i64>();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         src_ptr.cast::<u8>(),
                         p.cast::<u8>(),
                         ndr.bloom_len as usize,
@@ -489,7 +489,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
             } else {
                 {
                     let p = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         src_ptr.cast::<u8>(),
                         p.cast::<u8>(),
                         ndr.bloom_len as usize,
@@ -519,7 +519,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 )
                 .cast::<i64>();
             }
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 src_ptr.cast::<u8>(),
                 (*cmembers).add(*ncmembers as usize).cast::<u8>(),
                 ndr.bloom_len as usize,
@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
             let nb = ndr.bloom_len / 32;
             {
                 let tmp = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     src_ptr.cast::<u8>(),
                     tmp.cast::<u8>(),
                     ndr.bloom_len as usize,

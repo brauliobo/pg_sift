@@ -443,7 +443,7 @@ unsafe fn ht_append(
         let mask = (*cap as usize) - 1;
         let k = ptr::read(base.add((n - 1) * stride).cast::<i64>());
         let mut pos = (hash_i64(k) as usize) & mask;
-        let table = sift_pg_base::guard::opt_slice_mut(*ht, *cap as usize);
+        let table = sift_pg_base::guard::opt_slice_mut(*ht, (*cap).max(0) as usize);
         while table[pos] >= 0 {
             pos = (pos + 1) & mask;
         }
@@ -470,7 +470,7 @@ unsafe fn ht_lookup(
         }
         let mask = (ht_cap as usize) - 1;
         let mut pos = (hash_i64(key) as usize) & mask;
-        let table = sift_pg_base::guard::opt_slice(ht, ht_cap as usize);
+        let table = sift_pg_base::guard::opt_slice(ht, ht_cap.max(0) as usize);
         while table[pos] >= 0 {
             let idx = table[pos] as usize;
             let k = ptr::read_unaligned(base.add(idx * stride).cast::<i64>());
@@ -511,7 +511,7 @@ unsafe fn epoch_ensure_raw(
             }
             if !items.is_null() {
                 if n > 0 {
-                    ptr::copy_nonoverlapping(*items, new_items, n * elem_sz);
+                    sift_pg_base::guard::copy_opt(*items, new_items, n * elem_sz);
                 }
                 sift_host_free(*items);
             }

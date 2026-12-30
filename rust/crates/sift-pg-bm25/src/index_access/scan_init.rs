@@ -48,7 +48,7 @@ fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
             return SIFT_AV_UNKNOWN;
         }
         if a.width == c_int::from(SIFT_ATTR_RAW) {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 a.row[pg].add(slot * 8),
                 core::ptr::from_mut(v).cast::<u8>(),
                 8,
@@ -57,7 +57,7 @@ fn attr_get_rs(a: &CSiftAttrBlock, pg: usize, slot: usize, v: &mut i64) -> u8 {
         }
         let w = a.width as u64;
         let (bit, mut code) = ((slot as u64) * w, 0u64);
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             a.row[pg].add((bit >> 3) as usize),
             (&raw mut code).cast::<u8>(),
             8,
@@ -200,7 +200,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                         } else {
                             ((ab.nslots[pg] as usize) * (ab.width as usize) + 7) / 8
                         };
-                        ptr::copy_nonoverlapping(ab.row[pg], row, bs);
+                        sift_pg_base::guard::copy_opt(ab.row[pg], row, bs);
                         sift_pg_base::guard::opt_slice_mut(row.add(bs), 8).fill(0);
                         ab.row[pg] = row;
                     }

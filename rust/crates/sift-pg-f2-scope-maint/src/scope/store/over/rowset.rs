@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_copy_cached_part(
         )?;
         let copy_typed = |dst: *mut u8, src: *const u8, bytes: usize| {
             if !dst.is_null() && !src.is_null() {
-                ptr::copy_nonoverlapping(src, dst, bytes);
+                sift_pg_base::guard::copy_opt(src, dst, bytes);
             }
         };
         copy_typed(

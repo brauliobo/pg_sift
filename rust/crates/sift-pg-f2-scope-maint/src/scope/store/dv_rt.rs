@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
             if buf.is_null() {
                 return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
             }
-            ptr::copy_nonoverlapping(p.fkeys, buf, p.nfkeys as usize);
+            sift_pg_base::guard::copy_opt(p.fkeys, buf, p.nfkeys as usize);
             *ks = buf;
             *nk = p.nfkeys;
             *ok = true;

@@ -44,7 +44,7 @@ pub unsafe fn sift_r3_part_in_memory(
             h.inline_meta_off = 0;
         }
         if nsec > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 dir.as_ptr().cast::<u8>(),
                 image.add(h.secdir_off as usize).cast::<u8>(),
                 nsec * core::mem::size_of::<CSecDirEntry>(),
@@ -52,7 +52,7 @@ pub unsafe fn sift_r3_part_in_memory(
         }
         for i in 0..nsec {
             if secs[i].len > 0 {
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     secs[i].data.cast::<u8>(),
                     image.add(dir[i].off as usize).cast::<u8>(),
                     secs[i].len as usize,
@@ -172,7 +172,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             let pexts = part_extents(part);
             let pgen = part_part_gen(part);
             let pid = part_part_id(part);
-            for &e in sift_pg_base::guard::opt_slice(pexts, n as usize) {
+            for &e in sift_pg_base::guard::opt_slice(pexts, n.max(0) as usize) {
                 let end = (e.start as u64) + (e.nblocks as u64);
                 let moved_from = e.start.max(cut);
                 if e.start < cut {
@@ -271,7 +271,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
                 }
             }
         }
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ext.cast::<u8>(),
             pdata.add(fixed as usize).cast::<u8>(),
             (ninline as usize) * core::mem::size_of::<CExtent>(),

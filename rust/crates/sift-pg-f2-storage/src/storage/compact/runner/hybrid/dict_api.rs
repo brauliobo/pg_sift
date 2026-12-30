@@ -167,7 +167,7 @@ pub(crate) unsafe fn hyb_adopt_codecs_try(
                 *dpr.is_zstd.add(cu) = di.kind == SIFT_DICT_KIND_ZSTD as u8;
                 if di.kind == SIFT_DICT_KIND_FSST as u8 && !di.fsst.is_null() {
                     let fcopy = pg_alloc(ptr::null_mut(), SIFT_FSST_SIZE, false);
-                    ptr::copy_nonoverlapping(di.fsst.cast::<u8>(), fcopy, SIFT_FSST_SIZE);
+                    sift_pg_base::guard::copy_opt(di.fsst.cast::<u8>(), fcopy, SIFT_FSST_SIZE);
                     *(*pc).fsst.add(cu) = fcopy.cast();
                     *(*pc).raw.add(cu) = buf;
                     *(*pc).rawlen.add(cu) = e.len as u32;
@@ -221,7 +221,7 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
             *nchunks_out = nchunks;
             *nrows_out = u32::from((*v.hdr).nrows);
             let chunks_ptr = v.hdr.add(1).cast::<CSiftChunkRef>();
-            ptr::copy_nonoverlapping(chunks_ptr, refs_out, nchunks as usize);
+            sift_pg_base::guard::copy_opt(chunks_ptr, refs_out, nchunks.max(0) as usize);
         })
     }
 }

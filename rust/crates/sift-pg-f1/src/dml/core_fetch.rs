@@ -100,7 +100,7 @@ pub(crate) fn write_overflow_rs(
                 crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
                 let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, b)? as usize
                     as *mut u8;
-                ptr::copy_nonoverlapping(
+                sift_pg_base::guard::copy_opt(
                     mtup.cast::<u8>().add(off as usize),
                     p.cast::<u8>()
                         .add(SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize),
@@ -128,7 +128,7 @@ pub(crate) fn rec_tuple_rs(
     let mut got = 0u32;
     if (r.flags & SIFT_TBL_REC_OVF) == 0 {
         unsafe {
-            ptr::copy_nonoverlapping(rec.add(1).cast::<u8>(), mt.as_mut_ptr(), r.len as usize)
+            sift_pg_base::guard::copy_opt(rec.add(1).cast::<u8>(), mt.as_mut_ptr(), r.len as usize)
         };
     } else {
         let mut blk = r.aux;
@@ -140,7 +140,7 @@ pub(crate) fn rec_tuple_rs(
                 let piece = unsafe { sift_tbl_ovf_piece(p.cast(), gen_id) };
                 let n = piece.min(r.len - got);
                 unsafe {
-                    ptr::copy_nonoverlapping(
+                    sift_pg_base::guard::copy_opt(
                         p.cast::<u8>()
                             .add(SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize),
                         mt.as_mut_ptr().add(got as usize),
@@ -331,7 +331,7 @@ pub(crate) fn read_wbuf_page_copy_rs(
         let res = (|| -> Result<bool, SiftError> {
             sift_store_check_page(rel, b, u32::from(SIFT_PT_WBUFDATA), gen_id);
             let pg = crate::table::f2::pg::buffer_page(b)?.page as *const u8;
-            ptr::copy_nonoverlapping(pg, dst, BLCKSZ);
+            sift_pg_base::guard::copy_opt(pg, dst, BLCKSZ);
             let fl: u16 = rd_at(dst, SIFT_PAGE_DATA_OFFSET + 6);
             Ok((fl & SIFT_TBL_PAGE_OVFDATA) == 0)
         })();

@@ -376,18 +376,18 @@ pub(crate) fn lazy_index(
     let nkeys = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NKEYS) as usize;
     let nc = nc as usize;
     unsafe {
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ic.cast::<u8>(),
             fd_addr(lz, FD_SIFTSTARLAZY_IDX_COL).cast::<u8>(),
             nkeys * 2,
         );
-        ptr::copy_nonoverlapping(
+        sift_pg_base::guard::copy_opt(
             ep.cast::<u8>(),
             fd_addr(lz, FD_SIFTSTARLAZY_KEY_EQ_PROC).cast::<u8>(),
             nkeys * 4,
         );
         if nc > 0 {
-            ptr::copy_nonoverlapping(
+            sift_pg_base::guard::copy_opt(
                 cs.cast::<u8>(),
                 fd_addr(lz, FD_SIFTSTARLAZY_CONST_SKEY).cast::<u8>(),
                 nc * 72,

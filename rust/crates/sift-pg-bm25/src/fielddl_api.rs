@@ -430,7 +430,11 @@ pub(crate) unsafe fn sift_seg_doc_fields(
         if !legacy.is_null() {
             let dm = crate::query_api::checked_res(|eb| indexed_rs(&mut *seg, &*dc, eb));
             let rank = doc_rank_local(dc, dm, page, off) as usize;
-            ptr::copy_nonoverlapping(legacy.add(rank * (nf as usize)), out, nf as usize);
+            sift_pg_base::guard::copy_opt(
+                legacy.add(rank * (nf as usize)),
+                out,
+                nf.max(0) as usize,
+            );
             return;
         }
         let blk = (page / (SIFT_BLK_PAGES as i32)) as usize;
@@ -467,7 +471,7 @@ pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
                 nf,
                 (*(*seg).hdr).sb_lo,
                 (*(*seg).hdr).sb_hi,
-                opt_slice(want, ((*(*seg).hdr).ndocs as usize) * (nf as usize)),
+                opt_slice(want, ((*(*seg).hdr).ndocs as usize) * (nf.max(0) as usize)),
                 opt_slice(stored.as_ptr(), nf.max(0) as usize),
                 opt_slice((*(*dm).ft).ndocs_nz.as_ptr(), nf.max(0) as usize),
             )
