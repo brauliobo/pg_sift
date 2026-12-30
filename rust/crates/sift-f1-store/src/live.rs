@@ -70,18 +70,13 @@ pub fn fill_rank_page(page: u32, nsb: u32, nbits: u64, dst: &mut [u8]) -> usize 
     used
 }
 
-/// Moves `n` bits that begin at bit `shift` of `raw` to bit 0 of `out` and clears the rest of `out`.
-pub fn unpack_bits(raw: &[u8], shift: u32, n: u32, out: &mut [u64]) {
-    out.fill(0);
-    let mut words = [0; 2];
-    for (w, slot) in out.iter_mut().enumerate().take((n as usize).div_ceil(64)) {
-        words[0] = u64_at(raw, w * 8);
-        words[1] = u64_at(raw, w * 8 + 8);
-        *slot = ((u128::from(words[0]) | u128::from(words[1]) << 64) >> shift) as u64;
-    }
-    if !n.is_multiple_of(64) {
-        out[(n / 64) as usize] &= (1 << (n % 64)) - 1;
-    }
+/// The `n` bits that begin at bit `shift` of `raw`, in words from bit 0; `raw` holds a word more than they need.
+pub fn unpack_bits(raw: impl AsRef<[u8]>, shift: u32, n: u32) -> impl Iterator<Item = u64> {
+    (0..n.div_ceil(64)).map(move |w| {
+        let (raw, at) = (raw.as_ref(), w as usize * 8);
+        let word = ((u128::from(u64_at(raw, at)) | u128::from(u64_at(raw, at + 8)) << 64) >> shift) as u64;
+        word & u64::MAX >> (64 - (n - w * 64).min(64))
+    })
 }
 
 /// Liveness with one bit per document rank.
@@ -113,18 +108,15 @@ impl<R: LiveRun> RankLive<R> {
         self.run.read(RANK_DIRTY_OFF, dst)
     }
 
-    /// Live bits of `n` ranks from `rank`; clears the rest of `out`.
-    pub fn bits(&mut self, rank: u64, n: u32, out: &mut [u64]) -> Result<(), SiftError> {
-        if n == 0 {
-            out.fill(0);
-            return Ok(());
-        }
+    /// Live bits of `n` ranks from `rank`, in words from bit 0.
+    pub fn bits(&mut self, rank: u64, n: u32) -> Result<impl Iterator<Item = u64> + use<R>, SiftError> {
         let shift = (rank % 8) as u32;
         let mut raw = vec![0; (n as usize).div_ceil(64) * 8 + 8];
-        let len = (shift + n).div_ceil(8) as usize;
-        self.run.read(live_start(self.nsb) as u64 + rank / 8, &mut raw[..len])?;
-        unpack_bits(&raw, shift, n, out);
-        Ok(())
+        if n > 0 {
+            let len = (shift + n).div_ceil(8) as usize;
+            self.run.read(live_start(self.nsb) as u64 + rank / 8, &mut raw[..len])?;
+        }
+        Ok(unpack_bits(raw, shift, n))
     }
 }
 

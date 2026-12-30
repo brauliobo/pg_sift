@@ -93,10 +93,10 @@ fn rank_bits_match_a_bit_by_bit_reading() {
     let mut live = RankLive::open(run.clone(), nsb, nbits).unwrap();
     for rank in 0..20 {
         for n in [0, 1, 7, 8, 63, 64, 65, 127, 128, 129, 500] {
-            let mut out = [u64::MAX; 9];
-            live.bits(rank, n, &mut out).unwrap();
-            for i in 0..576 {
-                let got = out[i as usize / 64] >> (i % 64) & 1 != 0;
+            let words: Vec<u64> = live.bits(rank, n).unwrap().collect();
+            assert_eq!(words.len(), n.div_ceil(64) as usize);
+            for i in 0..words.len() as u64 * 64 {
+                let got = words[i as usize / 64] >> (i % 64) & 1 != 0;
                 assert_eq!(got, i < u64::from(n) && stored(rank + i), "rank {rank} n {n} bit {i}");
             }
         }

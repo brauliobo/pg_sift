@@ -18,7 +18,7 @@ sift-cost many_args 24
 sift-cost out_param 5
 sift-f1-col many_args 5
 sift-f1-col out_param 7
-sift-f1-store out_param 8
+sift-f1-store out_param 4
 sift-f2-agg many_args 59
 sift-f2-agg out_param 13
 sift-f2-compact many_args 23

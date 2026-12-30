@@ -51,7 +51,11 @@ pub unsafe extern "C" fn sift_live_ndead(l_ptr: *const CSiftLiveBridge) -> u32 {
 pub unsafe extern "C" fn sift_live_bits(l_ptr: *const CSiftLiveBridge, rank: u64, n: u32, out: *mut u64, nwords: u32) {
     unsafe {
         let (l, out) = (*l_ptr, opt_slice_mut(out, nwords as usize));
-        pg_result(l.index, || ranks(&l).bits(rank, n, out));
+        pg_result(l.index, || {
+            let mut words = ranks(&l).bits(rank, n)?;
+            out.fill_with(|| words.next().unwrap_or(0));
+            Ok(())
+        });
     }
 }
 pub unsafe fn sift_live_clear(l_ptr: *const CSiftLiveBridge, sbidx: u32, dead: *const u64, nd: c_int) {

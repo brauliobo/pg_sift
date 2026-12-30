@@ -126,6 +126,7 @@ struct ChainReader<'a, P> {
     root: u32,
     root_cap: u32,
     keys: Option<KeySpan<'a>>,
+    chain: Chain,
 }
 
 impl<P: ChainPages> ChainReader<'_, P> {
@@ -194,7 +195,7 @@ impl<P: ChainPages> ChainReader<'_, P> {
     }
 
     /// References to leaves, through the interior pages of a root of level 2.
-    fn leaf_refs(&mut self, top: RefPage, out: &mut Chain) -> Result<Vec<ChainRef>, SiftError> {
+    fn leaf_refs(&mut self, top: RefPage) -> Result<Vec<ChainRef>, SiftError> {
         if top.level == 1 {
             return Ok(top.refs);
         }
@@ -215,17 +216,17 @@ impl<P: ChainPages> ChainReader<'_, P> {
                     "Directory interior page {blk} adds {n} references past the {cap} its root allows."
                 ));
             }
-            out.inner.push(DirInner { r: *r, leaf0: refs.len() as u32, _pad: 0 });
-            out.blocks.push(r.blk);
+            self.chain.inner.push(DirInner { r: *r, leaf0: refs.len() as u32, _pad: 0 });
+            self.chain.blocks.push(r.blk);
             refs.extend(below);
         }
         Ok(refs)
     }
 
-    fn check_order(&self, r: &ChainRef, out: &Chain) -> Result<(), SiftError> {
-        let (i, root, last) = (out.leaves.len(), self.root, out.leaves.last());
-        let (n, nsegs) = (r.n, out.nall);
-        if n == 0 || usize::from(n) > SIFT_CHAIN_LEAF_CAP || out.segs.len() + usize::from(n) > nsegs as usize {
+    fn check_order(&self, r: &ChainRef) -> Result<(), SiftError> {
+        let (i, root, last) = (self.chain.leaves.len(), self.root, self.chain.leaves.last());
+        let (n, nsegs) = (r.n, self.chain.nall);
+        if n == 0 || usize::from(n) > SIFT_CHAIN_LEAF_CAP || self.chain.segs.len() + usize::from(n) > nsegs as usize {
             return self.fail(format!("Directory reference {i} of root {root} holds {n} of the {nsegs} entries."));
         }
         let after = last.is_none_or(|last| match (last.lineage, r.lineage) {
@@ -242,14 +243,14 @@ impl<P: ChainPages> ChainReader<'_, P> {
         ))
     }
 
-    fn leaves(&mut self, refs: &[ChainRef], out: &mut Chain) -> Result<(), SiftError> {
+    fn leaves(&mut self, refs: &[ChainRef]) -> Result<(), SiftError> {
         let (root, whole) = (self.root, self.keys.is_none());
         let always = refs.iter().take_while(|r| r.lineage == 0).count();
         let wanted = self.wanted(refs, always)?;
         let mut page = [0; SIFT_PAGE_PAYLOAD];
         let (mut blk, mut held, mut end) = (INVALID_BLOCK_NUMBER, 0, 0);
         for (i, r) in refs.iter().enumerate().filter(|(i, _)| *i < always || wanted.contains(i)) {
-            self.check_order(r, out)?;
+            self.check_order(r)?;
             let (at, n) = (usize::from(r.at), usize::from(r.n));
             if blk != r.blk {
                 let used = self.pages.page(r.blk, SiftPageType::DirLeaf, r.generation, &mut page)?;
@@ -257,7 +258,7 @@ impl<P: ChainPages> ChainReader<'_, P> {
                 if used != SIFT_CHAIN_LEAF_HDR_SIZE + held * SIFT_SEG_ENTRY_SIZE {
                     return self.fail(format!("Directory leaf {blk} holds {held} entries in {used} bytes."));
                 }
-                out.blocks.push(blk);
+                self.chain.blocks.push(blk);
                 end = if whole { 0 } else { at };
             }
             if (whole && at != end) || at < end || at + n > held {
@@ -265,8 +266,8 @@ impl<P: ChainPages> ChainReader<'_, P> {
                     "Directory leaf {blk} of root {root} holds {held} entries, a reference takes {n} from {at}."
                 ));
             }
-            out.segs.extend(parse_seg_entries(&page[SIFT_CHAIN_LEAF_HDR_SIZE..], at, n));
-            out.leaves.push(*r);
+            self.chain.segs.extend(parse_seg_entries(&page[SIFT_CHAIN_LEAF_HDR_SIZE..], at, n));
+            self.chain.leaves.push(*r);
             end = at + n;
             if whole && refs.get(i + 1).is_none_or(|next| next.blk != blk) && end != held {
                 return self.fail(format!("Directory leaf {blk} holds {held} entries, its references take {end}."));
@@ -275,14 +276,14 @@ impl<P: ChainPages> ChainReader<'_, P> {
         Ok(())
     }
 
-    fn check_partitions(&self, out: &Chain) -> Result<(), SiftError> {
+    fn check_partitions(&self) -> Result<(), SiftError> {
         let root = self.root;
-        let mut ids: Vec<u64> = out.leaves.iter().map(|r| r.lineage).filter(|&id| id != 0).collect();
+        let mut ids: Vec<u64> = self.chain.leaves.iter().map(|r| r.lineage).filter(|&id| id != 0).collect();
         ids.sort_unstable();
         if let Some(twice) = ids.windows(2).find(|w| w[0] == w[1]) {
             return self.fail(format!("Directory root {root} lists the partition {} twice.", twice[0]));
         }
-        let (nsegs, held) = (out.nall, out.segs.len());
+        let (nsegs, held) = (self.chain.nall, self.chain.segs.len());
         if self.keys.is_none() && held != nsegs as usize {
             return self.fail(format!("Directory root {root} says {nsegs} entries, its leaves hold {held}."));
         }
@@ -299,15 +300,15 @@ pub fn read_chain<P: ChainPages>(
     root_cap: u32,
     keys: Option<KeySpan<'_>>,
 ) -> Result<Chain, SiftError> {
-    let mut reader = ChainReader { pages, root, root_cap, keys };
+    let mut reader = ChainReader { pages, root, root_cap, keys, chain: Chain::default() };
     let top = reader.ref_page(root, version, None)?;
-    let mut out = Chain { nall: top.nsegs, blocks: vec![root], ..Chain::default() };
-    let refs = reader.leaf_refs(top, &mut out)?;
-    out.segs.reserve_exact(out.nall as usize);
-    out.leaves.reserve_exact(refs.len());
-    reader.leaves(&refs, &mut out)?;
-    reader.check_partitions(&out)?;
-    Ok(out)
+    reader.chain = Chain { nall: top.nsegs, blocks: vec![root], ..Chain::default() };
+    let refs = reader.leaf_refs(top)?;
+    reader.chain.segs.reserve_exact(reader.chain.nall as usize);
+    reader.chain.leaves.reserve_exact(refs.len());
+    reader.leaves(&refs)?;
+    reader.check_partitions()?;
+    Ok(reader.chain)
 }
 
 /// The directory page itself.

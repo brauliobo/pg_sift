@@ -50,7 +50,9 @@ pub unsafe fn sift_rs_live_fill_page(page_idx: u32, nsb: u32, nbits: u64, page_d
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
 pub unsafe fn sift_rs_live_bits_unpack(raw: *const u8, sh: u32, n: u32, out: *mut u64, nwords: u32) {
     let nraw = (n as usize).div_ceil(64) * 8 + 8;
-    unsafe { unpack_bits(opt_slice(raw, nraw), sh, n, opt_slice_mut(out, nwords as usize)) };
+    let (raw, out) = unsafe { (opt_slice(raw, nraw), opt_slice_mut(out, nwords as usize)) };
+    let mut words = unpack_bits(raw, sh, n);
+    out.fill_with(|| words.next().unwrap_or(0));
 }
 #[cfg_attr(not(feature = "host-pg"), unsafe(no_mangle))]
 pub fn sift_rs_live2_bounds_cap(nsb: u32, nslots: u32) -> u32 {
