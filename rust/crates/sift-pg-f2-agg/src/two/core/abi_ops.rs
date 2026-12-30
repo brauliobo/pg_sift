@@ -122,15 +122,6 @@ pub const fn agg_class(typid: u32) -> u32 {
     }
 }
 #[inline]
-pub const fn vec_cell_size(vtype: u32) -> usize {
-    match vtype {
-        TWO_SVEC_I32 => 4,
-        TWO_SVEC_BOOL => 1,
-        TWO_SVEC_STRVIEW => 16,
-        _ => 8,
-    }
-}
-#[inline]
 pub fn offer_leaf(o: &CSiftF2GranOffer, leaf: c_int) -> c_int {
     usize::try_from(leaf)
         .ok()

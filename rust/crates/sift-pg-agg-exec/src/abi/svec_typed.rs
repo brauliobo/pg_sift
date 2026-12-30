@@ -1,0 +1,190 @@
+use super::vec::*;
+use crate::guard::{opt_slice, opt_slice_mut};
+pub use crate::views::VecView;
+use core::mem::MaybeUninit;
+use sift_host::SiftError;
+
+macro_rules! vector_types {
+    ($($tag:ident => $variant:ident($ty:ty)),+ $(,)?) => {
+        #[derive(Debug)]
+        pub enum SvecSlice<'a> {
+            $($variant(&'a [$ty])),+
+        }
+
+        #[derive(Debug)]
+        pub enum SvecMut<'a> {
+            $($variant(&'a mut [MaybeUninit<$ty>])),+
+        }
+
+        #[inline]
+        pub const fn width(tag: u32) -> Option<usize> {
+            match tag {
+                $($tag => Some(size_of::<$ty>()),)+
+                _ => None,
+            }
+        }
+
+        impl<'a> SvecSlice<'a> {
+            /// # Safety
+            /// The specified lanes must be initialized and shared for 'a.
+            #[inline]
+            pub unsafe fn from_raw(tag: u32, data: *const u8, len: usize) -> Option<Self> {
+                match tag {
+                    $($tag => {
+                        let p = data.cast::<$ty>();
+                        if !valid(p, len) {
+                            return None;
+                        }
+                        // SAFETY: The caller provides initialized storage for this tag.
+                        Some(Self::$variant(unsafe { opt_slice(p, len) }))
+                    },)+
+                    _ => None,
+                }
+            }
+        }
+
+        impl<'a> SvecMut<'a> {
+            #[inline]
+            pub fn copy_lane(&mut self, src: usize, dst: usize) -> Option<()> {
+                match self {
+                    $(Self::$variant(xs) => {
+                        let value = *xs.get(src)?;
+                        *xs.get_mut(dst)? = value;
+                    },)+
+                }
+                Some(())
+            }
+
+            /// # Safety
+            /// The specified lanes must be writable and exclusive for 'a.
+            #[inline]
+            pub unsafe fn from_raw(tag: u32, data: *mut u8, len: usize) -> Option<Self> {
+                match tag {
+                    $($tag => {
+                        let p = data.cast::<MaybeUninit<$ty>>();
+                        if !valid(p, len) {
+                            return None;
+                        }
+                        // SAFETY: The caller provides exclusive storage, possibly uninitialized.
+                        Some(Self::$variant(unsafe { opt_slice_mut(p, len) }))
+                    },)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+vector_types! {
+    SVEC_BOOL => Bool(u8),
+    SVEC_I32 => I32(i32),
+    SVEC_DICT32 => Dict32(u32),
+    SVEC_I64 => I64(i64),
+    SVEC_F64 => F64(u64),
+    SVEC_NUM64 => Num64(i64),
+    SVEC_DATUM => Datum(u64),
+    SVEC_STRVIEW => StrView(CSiftStrView),
+    SVEC_UUID => Uuid([u8; 16]),
+    SVEC_NUM128 => Num128(CSiftI128),
+    SVEC_INTERVAL => Interval(CSiftInterval16),
+    SVEC_NUM256 => Num256([u64; 4]),
+}
+
+#[inline]
+fn valid<T>(p: *const T, len: usize) -> bool {
+    !p.is_null() && p.is_aligned() && len <= isize::MAX as usize / size_of::<T>()
+}
+
+impl<'a> VecView<'a> {
+    #[inline]
+    pub fn typed_lane(&self, row: usize) -> Option<SvecSlice<'a>> {
+        let v = self.raw();
+        if row >= self.len() || v.data.is_null() {
+            return None;
+        }
+        let offset = row.checked_mul(width(v.r#type)?)?;
+        // SAFETY: The view guarantees storage for this row and the tag determines its stride.
+        unsafe { SvecSlice::from_raw(v.r#type, v.data.wrapping_add(offset), 1) }
+    }
+
+    #[inline]
+    pub fn read_scalar_lane(&self, row: usize) -> Result<i64, SiftError> {
+        self.typed_lane(row)
+            .and_then(|lane| lane.scalar(0))
+            .ok_or_else(|| SiftError::invariant("invalid scalar vector lane"))
+    }
+}
+
+impl SvecSlice<'_> {
+    #[inline]
+    pub fn scalar(&self, row: usize) -> Option<i64> {
+        Some(match self {
+            Self::Bool(xs) => i64::from(*xs.get(row)?),
+            Self::I32(xs) => i64::from(*xs.get(row)?),
+            Self::Dict32(xs) => i64::from(*xs.get(row)?),
+            Self::I64(xs) | Self::Num64(xs) => *xs.get(row)?,
+            Self::F64(xs) | Self::Datum(xs) => *xs.get(row)? as i64,
+            _ => return None,
+        })
+    }
+}
+
+impl SvecMut<'_> {
+    #[inline]
+    pub fn write_scalar(&mut self, row: usize, bits: u64) -> Option<()> {
+        match self {
+            Self::Bool(xs) => {
+                xs.get_mut(row)?.write(u8::from(bits != 0));
+            }
+            Self::I32(xs) => {
+                xs.get_mut(row)?.write(bits as i32);
+            }
+            Self::Dict32(xs) => {
+                xs.get_mut(row)?.write(bits as u32);
+            }
+            Self::I64(xs) | Self::Num64(xs) => {
+                xs.get_mut(row)?.write(bits as i64);
+            }
+            Self::F64(xs) | Self::Datum(xs) => {
+                xs.get_mut(row)?.write(bits);
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    #[inline]
+    pub fn write_key(&mut self, row: usize, words: [u64; 2]) -> Option<()> {
+        match self {
+            Self::StrView(xs) => {
+                let [a, b, c, d, e, f, g, h] = words[0].to_ne_bytes();
+                xs.get_mut(row)?.write(CSiftStrView {
+                    len: u32::from_ne_bytes([a, b, c, d]),
+                    prefix: [e, f, g, h],
+                    u: CSiftStrViewTail { offset: words[1] },
+                });
+            }
+            Self::Uuid(xs) => {
+                let dst = xs.get_mut(row)?.write([0; 16]);
+                dst[..8].copy_from_slice(&words[0].to_ne_bytes());
+                dst[8..].copy_from_slice(&words[1].to_ne_bytes());
+            }
+            Self::Num128(xs) => {
+                xs.get_mut(row)?.write(CSiftI128 {
+                    lo: words[0],
+                    hi: words[1] as i64,
+                });
+            }
+            Self::Interval(xs) => {
+                let [a, b, c, d, e, f, g, h] = words[1].to_ne_bytes();
+                xs.get_mut(row)?.write(CSiftInterval16 {
+                    time: words[0] as i64,
+                    day: i32::from_ne_bytes([a, b, c, d]),
+                    month: i32::from_ne_bytes([e, f, g, h]),
+                });
+            }
+            _ => return self.write_scalar(row, words[0]),
+        }
+        Some(())
+    }
+}

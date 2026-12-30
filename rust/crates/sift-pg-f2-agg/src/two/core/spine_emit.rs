@@ -4,9 +4,9 @@ use super::abi::{
     TWO_KEY_MONTH, TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_COLS,
     TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_PG_FLOAT4OID, TWO_PG_INT2OID, TWO_STAR_MAX_KEYS,
     TWO_SVEC_BOOL, TWO_SVEC_DATUM, TWO_SVEC_F64, TWO_SVEC_I32, TWO_SVEC_STRVIEW, TWO_VEC_WORDS,
-    cell_day, offer_leaf, vec_cell_size, vstr_bytes, vstr_make, zone_has_int_range,
+    cell_day, offer_leaf, vstr_bytes, vstr_make, zone_has_int_range,
 };
-use super::jexpr_memo::{CtxJexprMemo, EvalTwoJexprMemoArgs, eval_two_jexpr_memo_in};
+use super::jexpr_memo::{CtxJexprMemo, EvalTwoJexprMemoArgs, eval_two_jexpr_memo_in, write_key_val};
 use super::pg::{
     sift_agg_vec_type_of, sift_f2pg_two_eval_expr, sift_f2pg_two_mcxt_alloc,
     sift_f2pg_two_rstat_inc, sift_f2pg_two_tupdesc_atttypid, two_slot_begin, two_slot_end,
@@ -37,6 +37,7 @@ use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
 use sift_pg_agg_exec::ht::sift_hash_bytes;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_agg_plan::plan::star::probe::sift_star_gather_datum;
+use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::zero::FromZeros;
@@ -56,16 +57,11 @@ pub(crate) unsafe fn sift_two_put_int(v: *mut CSiftVec, n: u32, x: i64) {
     };
     unsafe {
         let nu = n as usize;
-        match vr.r#type {
-            TWO_SVEC_I32 => ptr::write_unaligned(vr.data.cast::<i32>().add(nu), x as i32),
-            TWO_SVEC_BOOL => {
-                if let Some(b) = opt_slice_mut(vr.data.cast::<u8>(), nu + 1).get_mut(nu) {
-                    *b = u8::from(x != 0);
-                }
-            }
-            _ => ptr::write_unaligned(vr.data.cast::<i64>().add(nu), x),
+        if SvecMut::from_raw(vr.r#type, vr.data, nu + 1)
+            .and_then(|mut dst| dst.write_scalar(nu, x as u64)).is_some()
+        {
+            set_valid_bit(vr.valid, n);
         }
-        set_valid_bit(vr.valid, n);
     }
 }
 pub(crate) unsafe fn two_preagg_put_attr_val(
@@ -120,32 +116,29 @@ pub(crate) unsafe fn sift_two_put_payload(
     unsafe {
         let vr = &mut *v;
         let nu = n as usize;
-        if vr.r#type == TWO_SVEC_STRVIEW {
+        let Some(mut dst) = SvecMut::from_raw(vr.r#type, vr.data, nu + 1) else {
+            return;
+        };
+        if let SvecMut::StrView(xs) = dst {
             let Some(sv) = crate::preagg::elem_month::star_gather_str_one(dim, pay, row1) else {
                 return;
             };
-            ptr::write_unaligned(vr.data.cast::<sift_pg_agg_exec::CSiftStrView>().add(nu), sv);
+            xs[nu].write(sv);
             set_valid_bit(vr.valid, n);
         } else {
             let Some(mut val) = crate::preagg::elem_month::star_gather_bits_one(dim, pay, row1)
             else {
                 return;
             };
-            if vr.r#type == TWO_SVEC_F64 {
-                ptr::write_unaligned(vr.data.cast::<f64>().add(nu), f64::from_bits(val));
-                set_valid_bit(vr.valid, n);
-            } else if vr.r#type == TWO_SVEC_DATUM {
-                if (&*dim).shape.pcls[pay as usize] == SSC_STR {
-                    let mut nn = [0u64; TWO_VEC_WORDS];
-                    sift_star_gather_datum(dim, pay, &row1, 1, &mut val, nn.as_mut_ptr());
-                    if (nn[0] & 1) == 0 {
-                        return;
-                    }
+            if vr.r#type == TWO_SVEC_DATUM && (&*dim).shape.pcls[pay as usize] == SSC_STR {
+                let mut nn = [0u64; TWO_VEC_WORDS];
+                sift_star_gather_datum(dim, pay, &row1, 1, &mut val, nn.as_mut_ptr());
+                if (nn[0] & 1) == 0 {
+                    return;
                 }
-                ptr::write_unaligned(vr.data.cast::<usize>().add(nu), val as usize);
+            }
+            if dst.write_scalar(nu, val).is_some() {
                 set_valid_bit(vr.valid, n);
-            } else {
-                sift_two_put_int(v, n, val as i64);
             }
         }
     }
@@ -425,14 +418,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                 }
                 TWO_KEY_CONST => {
                     if ((ctx.sp.const_valid >> (i as u32)) & 1) != 0 {
-                        let vr = &*v;
-                        let w = vec_cell_size(vr.r#type);
-                        copy_opt(
-                            (&raw const ctx.sp.const_key[i]).cast::<u8>(),
-                            vr.data.cast::<u8>().add((n as usize) * w),
-                            w,
-                        );
-                        set_valid_bit(vr.valid, n);
+                        write_key_val(v, n, &ctx.sp.const_key[i]);
                     }
                 }
                 TWO_KEY_MONTH | TWO_KEY_SHIFTED_MONTH => {

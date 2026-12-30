@@ -5,10 +5,8 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
-use sift_pg_agg_exec::{
-    CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_STRVIEW,
-};
+use sift_pg_agg_abi::svec_typed::SvecMut;
+use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 pub fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
@@ -172,7 +170,10 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
             return;
         }
         let (vr, idx) = (&*v, n as usize);
-        if vr.r#type == SVEC_STRVIEW {
+        let Some(mut dst) = SvecMut::from_raw(vr.r#type, vr.data, idx + 1) else {
+            return;
+        };
+        if let SvecMut::StrView(xs) = dst {
             if dict.is_null() {
                 return;
             }
@@ -189,14 +190,9 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
             let off_sl = opt_slice(d.off, code + 2);
             let (start, end) = (off_sl[code], off_sl[code + 1]);
             let sv = make_strview(d.bytes.add(start as usize), end - start);
-            let sv_ptr: *mut MaybeUninit<CSiftStrView> = vr.data.cast();
-            opt_slice_mut(sv_ptr, idx + 1)[idx].write(sv);
-        } else if vr.r#type == SVEC_BOOL {
-            opt_slice_mut(vr.data.cast::<u8>(), idx + 1)[idx] = u8::from(code_key != 0);
-        } else if vr.r#type == SVEC_I32 || vr.r#type == SVEC_DICT32 {
-            core::ptr::write_unaligned(vr.data.cast::<i32>().add(idx), code_key as i32);
+            xs[idx].write(sv);
         } else {
-            core::ptr::write_unaligned(vr.data.cast::<i64>().add(idx), code_key);
+            dst.write_scalar(idx, code_key as u64);
         }
     }
 }

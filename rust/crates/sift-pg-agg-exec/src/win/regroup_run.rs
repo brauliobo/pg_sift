@@ -23,7 +23,7 @@ use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::partsort::{
     CSiftAggBatch, CSiftAggSource, CSiftWinPsKey, CSiftWinPsSpec, CSiftWinSpillOut,
-    SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE,
+    SIFT_CELL_STATE_VALUE,
 };
 use crate::win::plan_node::window_keep;
 use crate::win::regroup::{
@@ -49,40 +49,10 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 const RG_MAX_ROWS: i64 = (PG_MAX_ALLOC_SIZE / 16) as i64;
 const RG_MAX_GROUPS: i64 = 33_554_431;
 use crate::consts::FMGR_INFO_SIZE;
-#[inline]
-const fn vec_cell_size(vt: u32) -> usize {
-    match vt {
-        SVEC_BOOL => 1,
-        SVEC_I32 => 4,
-        SVEC_NUM128 | SVEC_STRVIEW => 16,
-        _ => 8,
-    }
-}
+use crate::abi::svec_typed::width;
+use crate::views::VecView;
+use crate::win::partsort_exec::vec_state_at;
 use crate::common::{vec_is_nan as vec_nan_at, vec_is_valid as vec_valid_at};
-#[inline]
-unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
-    unsafe {
-        if vec_nan_at(v, r) {
-            SIFT_CELL_STATE_NAN
-        } else if !vec_valid_at(v, r) {
-            SIFT_CELL_STATE_NULL
-        } else {
-            SIFT_CELL_STATE_VALUE
-        }
-    }
-}
-#[inline]
-unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
-    unsafe {
-        if v.r#type == SVEC_BOOL {
-            i64::from(*v.data.cast::<u8>().add(r))
-        } else if v.r#type == SVEC_I32 {
-            i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r)))
-        } else {
-            ptr::read_unaligned(v.data.cast::<i64>().add(r))
-        }
-    }
-}
 #[derive(Copy, Clone)]
 struct RegroupSpec {
     ncols: c_int,
@@ -185,7 +155,7 @@ unsafe fn part_key_value(
         if gk.is_null() {
             let valid = vec_valid_at(v, r);
             *is_null = !valid;
-            return Ok(if valid { vec_int_at(v, r) } else { 0 });
+            return Ok(if valid { VecView::new(v).read_scalar_lane(r)? } else { 0 });
         }
         if vec_nan_at(v, r) {
             *is_null = false;
@@ -194,7 +164,7 @@ unsafe fn part_key_value(
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
                 let res = (|| -> Result<u32, SiftError> {
                     let nan_d = if v.r#type == SVEC_F64 {
-                        ptr::read_unaligned(v.data.cast::<f64>().add(r)).to_bits()
+                        VecView::new(v).read_scalar_lane(r)? as u64
                     } else {
                         c_try(|| sift_agg_numeric_nan())? as u64
                     };
@@ -336,7 +306,7 @@ fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftErr
             .iter()
             .enumerate()
         {
-            state[c] = vec_state_at(v, r);
+            state[c] = vec_state_at(&VecView::with_len(v, r + 1), r);
             cell[c] = v.data.cast::<c_char>().add(r * g.esz[c]);
         }
         let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
@@ -366,7 +336,7 @@ unsafe fn append_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
             .iter()
             .enumerate()
         {
-            states[c] = vec_state_at(v, r);
+            states[c] = vec_state_at(&VecView::with_len(v, r + 1), r);
             if states[c] == SIFT_CELL_STATE_VALUE && g.spec.vtype[c] == SVEC_DATUM && !g.typbyval[c]
             {
                 let d_in = ptr::read_unaligned(v.data.cast::<u64>().add(r));
@@ -621,7 +591,7 @@ pub unsafe fn sift_win_regroup_over(
                     "window: a column of a type the partition regroup does not hold",
                 )?;
                 types[c] = rg.vtype[c];
-                g.esz[c] = vec_cell_size(rg.vtype[c]);
+                g.esz[c] = width(rg.vtype[c]).ok_or_else(|| SiftError::invariant("invalid window vector type"))?;
                 if rg.vtype[c] == SVEC_DATUM && rg.typid[c] != 0 {
                     let bt = c_try(|| getBaseType(rg.typid[c]))?;
                     let (tl, bv) = pg_type_len_byval(bt)?;

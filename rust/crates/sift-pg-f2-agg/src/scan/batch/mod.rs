@@ -9,15 +9,16 @@ use crate::map::abi::make_str_view;
 use crate::source::pred::CColView;
 pub use bridge::*;
 use core::ffi::c_int;
-use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
+use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_f2_agg::scan::map_match::{MapRows, MapSlice, NO_ELEM, dict_code};
 use sift_f2_agg::scan::source_batch::{
     BoundTest, IntZone, SortCell, bound_tests, cmp_sort_cells, cover_valid, fill_valid,
-    fill_values, mark_numeric_nans, set_bit, zone_excludes,
+    mark_numeric_nans, set_bit, zone_excludes,
 };
 use sift_f2_agg::scan::{SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE};
+use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
@@ -80,29 +81,30 @@ pub(crate) unsafe fn source_fill_col_rust(
                 Err(_) => return false,
             }
         }
-        match ty {
-            SVEC_I32 => fill_values(view_mut(data.cast::<i32>().add(k0), n), isnull, |j| {
-                *v.i.add(r0 + j) as i32
-            }),
-            SVEC_BOOL => fill_values(view_mut(data.cast::<u8>().add(k0), n), isnull, |j| {
-                u8::from(*v.i.add(r0 + j) != 0)
-            }),
-            SVEC_F64 => fill_values(view_mut(data.cast::<f64>().add(k0), n), isnull, |j| {
-                *v.f.add(r0 + j)
-            }),
-            SVEC_STRVIEW => {
-                let out = view_mut(data.cast::<CSiftStrView>().add(k0), n);
-                for (j, (out, &null)) in out.iter_mut().zip(isnull).enumerate() {
-                    *out = if null {
-                        CSiftStrView::empty()
-                    } else {
-                        make_str_view((*v.s.add(r0 + j)).cast::<u8>(), *v.slen.add(r0 + j))
-                    };
+        let Some(mut dst) = SvecMut::from_raw(ty, data, k0 + n) else {
+            return false;
+        };
+        if let SvecMut::StrView(xs) = dst {
+            for (j, (out, &null)) in xs[k0..].iter_mut().zip(isnull).enumerate() {
+                out.write(if null {
+                    CSiftStrView::empty()
+                } else {
+                    make_str_view((*v.s.add(r0 + j)).cast::<u8>(), *v.slen.add(r0 + j))
+                });
+            }
+        } else {
+            for (j, &null) in isnull.iter().enumerate() {
+                let bits = if null {
+                    0
+                } else if matches!(dst, SvecMut::F64(_)) {
+                    (*v.f.add(r0 + j)).to_bits()
+                } else {
+                    *v.i.add(r0 + j) as u64
+                };
+                if dst.write_scalar(k0 + j, bits).is_none() {
+                    return false;
                 }
             }
-            _ => fill_values(view_mut(data.cast::<i64>().add(k0), n), isnull, |j| {
-                *v.i.add(r0 + j)
-            }),
         }
     }
     true

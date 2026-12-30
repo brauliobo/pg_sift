@@ -14,7 +14,7 @@ use crate::two::core::abi::{
     CTwoKeyValue, CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_DIST_SRC_LIST, TWO_DIST_SRC_NONE,
     TWO_MAX_AGGS, TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_SAGG_C_I32, TWO_STAR_MAX_DIMS,
     TWO_SVEC_I32, TWO_SVEC_I64, TWO_SVEC_STRVIEW, TWO_VEC_WORDS, agg_class, pag_bins, pag_dist_ref,
-    pag_fact_bins, pag_group, two_preagg_cell_fcnt, vec_cell_size,
+    pag_fact_bins, pag_group, two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::two_preagg_lookup_rows;
 use crate::two::core::jexpr_memo::{
@@ -49,7 +49,7 @@ use sift_pg_agg_exec::compat::execution_kernels::group_cells::{
 use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at,
 };
-use sift_pg_agg_exec::gather::sift_gather_width;
+use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf::primitives::{float_overflow_error, sift_fail_corrupt};
@@ -388,14 +388,8 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 .unwrap_or(0);
             for i in 0..nkeys {
                 if ((kv >> (i as u32)) & 1) != 0 {
-                    let dst = &mut *self.ctx.keyvec[i];
-                    let w = vec_cell_size(dst.r#type);
-                    copy_opt(
-                        self.red_keys.add((g as usize) * nkeys + i).cast::<u8>(),
-                        dst.data.cast::<u8>().add((n as usize) * w),
-                        w,
-                    );
-                    set_valid_bit(dst.valid, n);
+                    let key = &*self.red_keys.add((g as usize) * nkeys + i);
+                    write_key_val(self.ctx.keyvec[i], n, key);
                 }
             }
             copy_opt(
@@ -574,13 +568,14 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 let nkeys = (&*self.ctx.outer_spec).nkeys.max(0) as usize;
                 for k in 0..nkeys {
                     let v = &mut *self.ctx.keyvec[k];
-                    let w = sift_gather_width(v.r#type);
                     if !get_valid_bit(v.valid, n) {
                         continue;
                     }
-                    let src_b = v.data.cast::<u8>().add((n as usize) * w);
+                    let Some(mut dst) = SvecMut::from_raw(v.r#type, v.data, (n + take) as usize) else {
+                        return;
+                    };
                     for r in (n + 1)..(n + take) {
-                        copy_opt(src_b, v.data.cast::<u8>().add((r as usize) * w), w);
+                        dst.copy_lane(n as usize, r as usize);
                         set_valid_bit(v.valid, r);
                     }
                 }

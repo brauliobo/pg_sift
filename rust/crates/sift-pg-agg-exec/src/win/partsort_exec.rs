@@ -30,7 +30,7 @@ use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 #[inline]
-fn vec_state_at(v: &VecView<'_>, r: usize) -> u8 {
+pub(super) fn vec_state_at(v: &VecView<'_>, r: usize) -> u8 {
     if v.is_nan(r) {
         SIFT_CELL_STATE_NAN
     } else if !v.is_valid(r) {

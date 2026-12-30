@@ -82,6 +82,7 @@ pub use sift_pg_agg_exec::abi::pg_leaves as pwt_pg_leaves;
 pub use sift_pg_agg_exec::abi::spec::CSiftAggScanArm;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::state as stream_state;
+pub use sift_pg_agg_exec::abi::svec_typed;
 pub use sift_pg_agg_exec::abi::vec as vector;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::abi::win_topn as pwt_abi_wt;

@@ -6,8 +6,8 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_exec::abi::vec::SVEC_DICT32;
-use sift_pg_agg_exec::gather::sift_gather_width;
-use sift_pg_agg_exec::{CSiftBatchSel, CSiftStrView, CSiftVec};
+use sift_pg_agg_abi::svec_typed::{SvecMut, SvecSlice, VecView};
+use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_vec::VEC_LEN;
 
 const MAX_MEMO_INS: usize = 8;
@@ -50,16 +50,10 @@ unsafe fn hash_inputs(ins: &[*const CSiftVec], r: usize) -> u64 {
             h = mix64(h ^ 0x9e37_79b9_7f4a_7c15);
             continue;
         }
-        let val = match v.r#type {
-            SVEC_BOOL => u64::from(unsafe { *v.data.cast::<u8>().add(r) }),
-            SVEC_I32 | SVEC_DICT32 => {
-                u64::from(unsafe { core::ptr::read_unaligned(v.data.cast::<u32>().add(r)) })
-            }
-            SVEC_I64 | SVEC_F64 => unsafe {
-                core::ptr::read_unaligned(v.data.cast::<u64>().add(r))
-            },
-            SVEC_STRVIEW => {
-                let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(r) };
+        let view = unsafe { VecView::with_len(v, r + 1) };
+        let val = match view.typed_lane(r) {
+            Some(SvecSlice::StrView(xs)) => {
+                let sv = &xs[0];
                 let bytes = unsafe { sv.as_bytes() };
                 let mut sh = u64::from(sv.len);
                 for &b in bytes {
@@ -67,7 +61,8 @@ unsafe fn hash_inputs(ins: &[*const CSiftVec], r: usize) -> u64 {
                 }
                 sh
             }
-            _ => 0,
+            Some(SvecSlice::I32(xs)) => u64::from(xs[0] as u32),
+            lane => lane.and_then(|xs| xs.scalar(0)).unwrap_or(0) as u64,
         };
         h = mix64(h ^ val);
     }
@@ -85,19 +80,10 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
         if !va {
             continue;
         }
-        let eq = match v.r#type {
-            SVEC_BOOL => unsafe { *v.data.cast::<u8>().add(a) == *v.data.cast::<u8>().add(b) },
-            SVEC_I32 | SVEC_DICT32 => unsafe {
-                core::ptr::read_unaligned(v.data.cast::<u32>().add(a))
-                    == core::ptr::read_unaligned(v.data.cast::<u32>().add(b))
-            },
-            SVEC_I64 | SVEC_F64 => unsafe {
-                core::ptr::read_unaligned(v.data.cast::<u64>().add(a))
-                    == core::ptr::read_unaligned(v.data.cast::<u64>().add(b))
-            },
-            SVEC_STRVIEW => unsafe {
-                let sa = &*v.data.cast::<CSiftStrView>().add(a);
-                let sb = &*v.data.cast::<CSiftStrView>().add(b);
+        let view = unsafe { VecView::with_len(v, a.max(b) + 1) };
+        let eq = match (view.typed_lane(a), view.typed_lane(b)) {
+            (Some(SvecSlice::StrView(left)), Some(SvecSlice::StrView(right))) => unsafe {
+                let (sa, sb) = (&left[0], &right[0]);
                 if sa.len != sb.len {
                     false
                 } else {
@@ -106,6 +92,7 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
                     ba.as_ptr() == bb.as_ptr() || ba == bb
                 }
             },
+            (Some(left), Some(right)) => left.scalar(0).is_some_and(|x| Some(x) == right.scalar(0)),
             _ => false,
         };
         if !eq {
@@ -115,40 +102,17 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
     true
 }
 
-#[inline]
-unsafe fn copy_elem(data: *mut u8, src: usize, r: usize, w: usize) {
-    unsafe {
-        match w {
-            8 => {
-                let p = data.cast::<u64>();
-                *p.add(r) = *p.add(src);
-            }
-            16 => {
-                let p = data.cast::<[u64; 2]>();
-                *p.add(r) = *p.add(src);
-            }
-            4 => {
-                let p = data.cast::<u32>();
-                *p.add(r) = *p.add(src);
-            }
-            _ => sift_pg_base::guard::copy_opt(data.add(src * w), data.add(r * w), w),
-        }
-    }
-}
-
 unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) {
-    if out.data.is_null() {
+    let n = usize::from(bs.n_raw);
+    let Some(mut data) = (unsafe { SvecMut::from_raw(out.r#type, out.data, n) }) else {
         return;
-    }
-    let w = sift_gather_width(out.r#type);
-    let data = out.data.cast::<u8>();
+    };
     let fast_valid = (out.all_valid || out.valid.is_null()) && out.nan.is_null();
     if bs.all_active && fast_valid {
-        let n = usize::from(bs.n_raw);
         for (r, &ds) in dup_src[..n].iter().enumerate() {
             let src = usize::from(ds);
             if src != r {
-                unsafe { copy_elem(data, src, r, w) };
+                data.copy_lane(src, r);
             }
         }
         return;
@@ -170,10 +134,10 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
                     let sv = ((*out.valid.add(src >> 6) >> (src & 63)) & 1) != 0;
                     if sv {
                         *out.valid.add(r >> 6) |= 1u64 << (r & 63);
-                        copy_elem(data, src, r, w);
+                        data.copy_lane(src, r);
                     }
                 } else {
-                    copy_elem(data, src, r, w);
+                    data.copy_lane(src, r);
                 }
                 if !out.nan.is_null() {
                     let sn = ((*out.nan.add(src >> 6) >> (src & 63)) & 1) != 0;

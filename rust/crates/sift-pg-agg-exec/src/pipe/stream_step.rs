@@ -1,4 +1,5 @@
-use crate::abi::vec::{SVEC_F64, SVEC_I32};
+use crate::views::VecView;
+use crate::abi::vec::SVEC_F64;
 use crate::c::sift_host_free;
 use crate::common::{alloc_pg_bytes, f8_takes, realloc_pg_bytes};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -87,32 +88,6 @@ use crate::leaf::{
     sift_r3_stream_call_emit_group, sift_r3_stream_call_emit_row, sift_r3_stream_call_next,
 };
 #[inline]
-fn vec_i64(v: &CSiftVec, r: usize) -> i64 {
-    unsafe {
-        if v.r#type == SVEC_I32 {
-            i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
-        } else {
-            core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
-        }
-    }
-}
-#[inline]
-fn vec_null(v: &CSiftVec, r: usize) -> bool {
-    if v.all_valid || v.valid.is_null() {
-        false
-    } else {
-        ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) == 0
-    }
-}
-#[inline]
-fn vec_nan(v: &CSiftVec, r: usize) -> bool {
-    if v.nan.is_null() {
-        false
-    } else {
-        ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
-}
-#[inline]
 fn row_active(b: &CSiftStreamBatch, r: usize) -> bool {
     if b.mask.is_null() {
         true
@@ -120,30 +95,31 @@ fn row_active(b: &CSiftStreamBatch, r: usize) -> bool {
         ((unsafe { *b.mask.add(r >> 6) } >> (r & 63)) & 1) != 0
     }
 }
-fn batch_row(b: &CSiftStreamBatch, nkeys: usize, r: usize, out: &mut CSiftStreamRow) {
+fn batch_row(b: &CSiftStreamBatch, nkeys: usize, r: usize, out: &mut CSiftStreamRow) -> Result<(), sift_host::SiftError> {
     unsafe {
         for i in 0..nkeys {
-            let kv = &**b.keys.add(i);
-            let isnull = vec_null(kv, r);
+            let kv = VecView::with_len(&**b.keys.add(i), usize::from(b.n));
+            let isnull = !kv.is_valid(r);
             *out.key_nulls.add(i) = isnull;
-            *out.key.add(i) = if isnull { 0 } else { vec_i64(kv, r) };
+            *out.key.add(i) = if isnull { 0 } else { kv.read_scalar_lane(r)? };
         }
         if b.nvals == 0 {
             out.val_null = true;
             out.val = 0;
-            return;
+            return Ok(());
         }
         let v0_ptr = *b.val;
         if v0_ptr.is_null() {
             out.val_null = true;
             out.val = 0;
-            return;
+            return Ok(());
         }
-        let v0 = &*v0_ptr;
-        let vn = v0.r#type == SVEC_F64 || vec_null(v0, r);
+        let v0 = VecView::with_len(&*v0_ptr, usize::from(b.n));
+        let vn = v0.raw().r#type == SVEC_F64 || !v0.is_valid(r);
         out.val_null = vn;
-        out.val = if vn { 0 } else { vec_i64(v0, r) };
+        out.val = if vn { 0 } else { v0.read_scalar_lane(r)? };
     }
+    Ok(())
 }
 fn row_cmp(se: &CSiftStreamExec, a: &CSiftStreamRow, b: &CSiftStreamRow) -> Ordering {
     let nkeys = se.nkeys as usize;
@@ -259,7 +235,7 @@ fn fold_i64(v: &mut CSiftStreamVal, x: i64) {
     v.sum.lo = next as u64;
     v.sum.hi = (next >> 64) as i64;
 }
-fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
+fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) -> Result<(), sift_host::SiftError> {
     let nvals = b.nvals as usize;
     for s in 0..nvals {
         unsafe {
@@ -276,20 +252,21 @@ fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
             if vp.is_null() {
                 sv.n += 1;
             } else {
-                let v = &*vp;
-                if vec_nan(v, r) {
+                let v = VecView::with_len(&*vp, usize::from(b.n));
+                if v.is_nan(r) {
                     sv.n += 1;
                     sv.n_nan += 1;
-                } else if vec_null(v, r) {
+                } else if !v.is_valid(r) {
                     continue;
-                } else if v.r#type == SVEC_F64 {
-                    fold_f64(sv, core::ptr::read_unaligned(v.data.cast::<f64>().add(r)));
+                } else if v.raw().r#type == SVEC_F64 {
+                    fold_f64(sv, f64::from_bits(v.read_scalar_lane(r)? as u64));
                 } else {
-                    fold_i64(sv, vec_i64(v, r));
+                    fold_i64(sv, v.read_scalar_lane(r)?);
                 }
             }
         }
     }
+    Ok(())
 }
 unsafe fn feed(
     se: &mut CSiftStreamExec,
@@ -317,8 +294,7 @@ unsafe fn feed(
             group_open(se, r);
         }
         se.cur_group.rows += 1;
-        fold_slots(&mut se.cur_group, b, br);
-        Ok(())
+        fold_slots(&mut se.cur_group, b, br)
     }
 }
 unsafe fn cursor_head(
@@ -331,7 +307,7 @@ unsafe fn cursor_head(
             c.pos += 1;
         }
         if c.pos < c.batch.n {
-            batch_row(&c.batch, se_nkeys, usize::from(c.pos), head);
+            batch_row(&c.batch, se_nkeys, usize::from(c.pos), head)?;
             return Ok(true);
         }
         c.pos = 0;
@@ -367,7 +343,7 @@ unsafe fn cursor_consume(
                 (*se.cursors.add(c_idx)).pos += 1;
                 continue;
             }
-            batch_row(&batch, nkeys, usize::from(pos), row);
+            batch_row(&batch, nkeys, usize::from(pos), row)?;
             if let Some(b) = bound {
                 if row_cmp(se, row, b) == Ordering::Greater {
                     return Ok(());

@@ -31,6 +31,7 @@ pub mod safety;
 pub mod spec;
 #[cfg(feature = "host-pg")]
 pub mod state;
+pub mod svec_typed;
 pub mod vec;
 #[cfg(feature = "host-pg")]
 pub mod win_topn;

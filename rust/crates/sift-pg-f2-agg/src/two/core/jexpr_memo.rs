@@ -1,6 +1,6 @@
 use super::abi::{
     CTwoKeyValue, CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_STAR_MAX_DIMS,
-    TWO_SVEC_BOOL, TWO_SVEC_I32, TWO_SVEC_STRVIEW, vec_cell_size,
+    TWO_SVEC_STRVIEW,
 };
 use super::comp::{sift_two_payload_equal, two_preagg_lookup_init_mult, two_preagg_lookup_next};
 use super::spine_emit::eval_two_jexpr;
@@ -9,6 +9,7 @@ use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::cell::RefCell;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
@@ -248,18 +249,11 @@ pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue)
     unsafe {
         let nu = n as usize;
         let vr = &mut *v;
-        match vec_cell_size(vr.r#type) {
-            16 => ptr::write_unaligned(vr.data.cast::<CTwoKeyValue>().add(nu), *val),
-            8 => ptr::write_unaligned(vr.data.cast::<u64>().add(nu), val.words[0]),
-            4 => ptr::write_unaligned(vr.data.cast::<u32>().add(nu), val.words[0] as u32),
-            1 => *vr.data.cast::<u8>().add(nu) = val.words[0] as u8,
-            w => sift_pg_base::guard::copy_opt(
-                ptr::from_ref(val).cast::<u8>(),
-                vr.data.cast::<u8>().add(nu * w),
-                w,
-            ),
+        if SvecMut::from_raw(vr.r#type, vr.data, nu + 1)
+            .and_then(|mut dst| dst.write_key(nu, val.words)).is_some()
+        {
+            *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
         }
-        *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
     }
 }
 
@@ -539,24 +533,11 @@ impl PeriodRowCache {
                 let i = m.trailing_zeros() as usize;
                 m &= m - 1;
                 let v = &mut ctx.rvec[i];
-                match v.r#type {
-                    TWO_SVEC_STRVIEW => {
-                        ptr::write_unaligned(v.data.cast::<CTwoKeyValue>().add(nu), self.vals[i]);
-                    }
-                    TWO_SVEC_I32 => {
-                        ptr::write_unaligned(
-                            v.data.cast::<i32>().add(nu),
-                            self.vals[i].words[0] as i32,
-                        );
-                    }
-                    TWO_SVEC_BOOL => {
-                        *v.data.cast::<u8>().add(nu) = u8::from(self.vals[i].words[0] != 0);
-                    }
-                    _ => {
-                        ptr::write_unaligned(v.data.cast::<u64>().add(nu), self.vals[i].words[0]);
-                    }
+                if SvecMut::from_raw(v.r#type, v.data, nu + 1)
+                    .and_then(|mut dst| dst.write_key(nu, self.vals[i].words)).is_some()
+                {
+                    *ctx.rvalid[i].add(nu >> 6) |= bit;
                 }
-                *ctx.rvalid[i].add(nu >> 6) |= bit;
             }
         }
     }

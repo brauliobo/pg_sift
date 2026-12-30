@@ -1,7 +1,8 @@
 use crate::abi::spec::CSiftAggSpec;
-use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, CSiftStrView, SVEC_DICT32};
+use crate::abi::svec_typed::{SvecSlice, VecView};
+use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict};
 use crate::c::sift_host_limit_get;
-use crate::common::{agg_class_of_oid, vec_is_valid};
+use crate::common::agg_class_of_oid;
 use crate::consts::{
     INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR,
     SAGG_SUM,
@@ -255,23 +256,27 @@ pub unsafe fn sift_rs_par_words_sink(
                     w.key[0][idx] = 0;
                 }
                 for j in 0..w.nk {
-                    let v = &*(*keyvec.add(j));
+                    let v = VecView::with_len(&*(*keyvec.add(j)), usize::from(sel.n_raw));
                     if ((w.strs >> j) & 1) != 0 {
-                        if !vec_is_valid(v, r) {
+                        if !v.is_valid(r) {
                             w.str_ref[j][idx] = CSiftStrRef {
                                 p: ptr::null(),
                                 len: SIFT_STR_NULL,
                             };
                         } else {
-                            let bytes = if v.r#type == SVEC_DICT32 {
-                                let d = &*v.dict.cast::<CSiftGranuleDict>();
-                                let code =
-                                    core::ptr::read_unaligned(v.data.cast::<u32>().add(r)) as usize;
-                                let o0 = *d.off.add(code) as usize;
-                                let o1 = *d.off.add(code + 1) as usize;
-                                crate::guard::opt_slice(d.bytes.cast::<u8>().add(o0), o1 - o0)
-                            } else {
-                                (&*v.data.cast::<CSiftStrView>().add(r)).as_bytes()
+                            let bytes = match v.typed_lane(r) {
+                                Some(SvecSlice::Dict32(codes)) => {
+                                    let d = &*v.raw().dict.cast::<CSiftGranuleDict>();
+                                    let code = codes[0] as usize;
+                                    let o0 = *d.off.add(code) as usize;
+                                    let o1 = *d.off.add(code + 1) as usize;
+                                    crate::guard::opt_slice(d.bytes.cast::<u8>().add(o0), o1 - o0)
+                                }
+                                Some(SvecSlice::StrView(views)) => views[0].as_bytes(),
+                                _ => {
+                                    w.serial = true;
+                                    return;
+                                }
                             };
                             let blen = bytes.len() as u32;
                             if bytes.len() <= INLINE_BYTES {
@@ -290,9 +295,13 @@ pub unsafe fn sift_rs_par_words_sink(
                             }
                         }
                     } else {
-                        let valid = vec_is_valid(v, r);
+                        let valid = v.is_valid(r);
                         let word = if valid {
-                            (v.int_at(r) as u64) ^ SIGN_FLIP
+                            let Ok(key) = v.read_scalar_lane(r) else {
+                                w.serial = true;
+                                return;
+                            };
+                            (key as u64) ^ SIGN_FLIP
                         } else {
                             NULL_WORD
                         };
@@ -304,12 +313,16 @@ pub unsafe fn sift_rs_par_words_sink(
                     }
                 }
                 for m in 0..w.nsum {
-                    let v = &*(*argvec.add(w.slot_agg[m]));
-                    let valid = vec_is_valid(v, r);
+                    let v = VecView::with_len(&*(*argvec.add(w.slot_agg[m])), usize::from(sel.n_raw));
+                    let valid = v.is_valid(r);
                     w.sum[m][idx] = if w.slot_valid[m] {
                         u64::from(valid)
                     } else if valid {
-                        v.int_at(r) as u64
+                        let Ok(value) = v.read_scalar_lane(r) else {
+                            w.serial = true;
+                            return;
+                        };
+                        value as u64
                     } else {
                         0
                     };

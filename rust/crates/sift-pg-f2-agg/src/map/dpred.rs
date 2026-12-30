@@ -19,7 +19,8 @@ use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi_ops::cell_day;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
+use sift_abi::agg::SVEC_DATUM;
+use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_abi::calendar::month_first_day;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NE,
@@ -40,13 +41,6 @@ use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
-#[inline]
-unsafe fn write_scalar_vec_lane(v: &sift_pg_agg_exec::CSiftVec, n: u32, val: u64) {
-    let w = sift_pg_agg_exec::gather::sift_gather_width(v.r#type);
-    let len = sift_vec::VEC_LEN * w;
-    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(v.data.cast::<u8>(), len) };
-    sift_f2_agg::map_preagg::write_scalar_lane_bytes(v.r#type, dst, n as usize, val);
-}
 unsafe fn f2as_gather_pay(
     dim: *const c_void,
     dr: u32,
@@ -56,7 +50,7 @@ unsafe fn f2as_gather_pay(
     n: u32,
 ) {
     use crate::sink::slice::make_strview;
-    use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
+    use sift_pg_agg_exec::CSiftVec;
     use sift_pg_agg_plan::plan::abi::star::{
         CSiftStarDim, star_pay_bits, star_pay_len, star_pay_null,
     };
@@ -76,20 +70,24 @@ unsafe fn f2as_gather_pay(
             } else {
                 0
             };
-            if v.r#type == SVEC_STRVIEW {
-                let sv_p: *mut CSiftStrView = v.data.cast();
-                opt_slice_mut(sv_p, nu + 1)[nu] = if valid {
+            let Some(mut dst) = SvecMut::from_raw(v.r#type, v.data, nu + 1) else {
+                continue;
+            };
+            if let SvecMut::StrView(xs) = dst {
+                xs[nu].write(if valid {
                     make_strview(dim.arena.add(bits as usize), star_pay_len(dim, p, dr - 1))
                 } else {
                     make_strview(ptr::null(), 0)
-                };
+                });
             } else {
                 let val = if valid && v.r#type == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
                     dim.arena.add(bits as usize) as u64
                 } else {
                     bits
                 };
-                write_scalar_vec_lane(v, n, val);
+                if dst.write_scalar(nu, val).is_none() {
+                    continue;
+                }
             }
             if valid {
                 let vp = opt_slice(valid_base, p + 1)[p];
@@ -158,7 +156,11 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
             } else if !state.req_const_null[req_idx] {
                 let cv = state.req_const_val[req_idx];
                 let out_v = &*opt_slice(em_out, slot + 1)[slot];
-                write_scalar_vec_lane(out_v, n, cv as u64);
+                if SvecMut::from_raw(out_v.r#type, out_v.data, nu + 1)
+                    .and_then(|mut dst| dst.write_scalar(nu, cv as u64)).is_none()
+                {
+                    return;
+                }
                 let ov = opt_slice(em_out_valid, slot + 1)[slot];
                 opt_slice_mut(ov, nword + 1)[nword] |= nbit;
             }
@@ -238,7 +240,11 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 } else {
                     let dslot = state.dim_ctx.month_date_slot as usize;
                     let out_v = &*opt_slice(em_out, dslot + 1)[dslot];
-                    write_scalar_vec_lane(out_v, n, i64::from(d0) as u64);
+                    if SvecMut::from_raw(out_v.r#type, out_v.data, nu + 1)
+                        .and_then(|mut dst| dst.write_scalar(nu, i64::from(d0) as u64)).is_none()
+                    {
+                        return;
+                    }
                     let ov = opt_slice(em_out_valid, dslot + 1)[dslot];
                     opt_slice_mut(ov, nword + 1)[nword] |= nbit;
                 }
