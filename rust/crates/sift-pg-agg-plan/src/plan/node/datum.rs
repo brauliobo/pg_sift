@@ -101,21 +101,22 @@ fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
     Ok((ptr.cast::<u8>(), len))
 }
 
+pub(crate) fn integer_datum(x: i64, typid: u32, scale: i32) -> Result<usize, SiftError> {
+    match typid {
+        INT2OID => Ok((x as i16 as u16) as usize),
+        INT4OID | DATEOID => Ok((x as i32 as u32) as usize),
+        BOOLOID => Ok(usize::from(x != 0)),
+        NUMERICOID => numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale),
+        _ => Ok(x as usize),
+    }
+}
+
 pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<usize, SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let idx = usize::from(r);
         match v.r#type {
-            SVEC_BOOL | SVEC_I32 | SVEC_I64 => {
-                let x = v.int_at(idx);
-                match typid {
-                    INT2OID => Ok((x as i16 as u16) as usize),
-                    INT4OID | DATEOID => Ok((x as i32 as u32) as usize),
-                    BOOLOID => Ok(usize::from(x != 0)),
-                    NUMERICOID => numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale),
-                    _ => Ok(x as usize),
-                }
-            }
+            SVEC_BOOL | SVEC_I32 | SVEC_I64 => integer_datum(v.int_at(idx), typid, scale),
             SVEC_F64 => {
                 let x = ptr::read_unaligned(v.data.cast::<f64>().add(idx));
                 if typid == FLOAT4OID { Ok(f4_datum(x)) } else { Ok(x.to_bits() as usize) }
@@ -236,23 +237,6 @@ pub unsafe extern "C" fn sift_agg_key_generic(s: *const CSiftAggSpec, c: *const 
         let is_extract = col.derive > 0 && spec.derive[(col.derive - 1) as usize].kind == SVD_EXTRACT;
         Ok(is_gen && !is_extract)
     })
-}
-
-/// Converts dictionary code at row `r` to PG `text` Datum (`sift_agg_dict_text`).
-///
-/// # Safety
-/// `v` must be a valid `SVEC_DICT32` vector covering row `r`.
-pub unsafe extern "C" fn sift_agg_dict_text(v: *const CSiftVec, r: u16) -> usize {
-    unsafe {
-        rs_out(|| {
-            // SAFETY: caller guarantees `v` is a valid `SVEC_DICT32` vector.
-            let vec = &*v;
-            let d = &*vec.dict.cast::<CSiftGranuleDict>();
-            let code = ptr::read_unaligned(vec.data.cast::<u32>().add(usize::from(r))) as usize;
-            let bytes = DictView::new(d).entry(code);
-            cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
-        })
-    }
 }
 
 /// Converts row `r` of a native `SiftVec` to a PG `Datum` (`sift_agg_native_datum`).

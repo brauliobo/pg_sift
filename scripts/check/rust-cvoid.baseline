@@ -2,7 +2,7 @@
 sift-ffi	44
 sift-pg-agg-abi	28
 sift-pg-agg-exec	2133
-sift-pg-agg-plan	1110
+sift-pg-agg-plan	1100
 sift-pg-agg-plan-cold	10
 sift-pg-base	146
 sift-pg-bm25	1401

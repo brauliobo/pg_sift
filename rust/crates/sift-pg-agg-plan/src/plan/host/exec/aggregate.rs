@@ -8,8 +8,9 @@ use crate::plan::host::{operations, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
+use sift_abi::agg::{SVEC_DATUM, SVEC_DICT32, SVEC_F64, SVEC_NUM128, SVEC_STRVIEW};
 use sift_host::SiftError;
-use sift_pg_base::pg::float4;
+use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_base::pg::pg_try_call;
 #[repr(C)]
 struct NullableDatum {
@@ -23,42 +24,21 @@ struct ApHugeBytes {
     len: usize,
     cap: usize,
 }
-#[repr(C)]
-struct AggGenCol {
-    att: c_int,
-    vec: c_int,
-    typid: u32,
-    scale: c_int,
-}
-#[repr(C)]
-struct ApI128 {
-    lo: u64,
-    hi: i64,
-}
-#[repr(C, align(16))]
-struct ApStrView {
-    len: u32,
-    prefix: [u8; 4],
-    u: *mut c_void,
-}
-#[inline]
-fn strview_bytes(sv: &ApStrView) -> *const PgNode {
-    if sv.len <= 12 { sv.prefix.as_ptr().cast() } else { sv.u.cast_const().cast() }
-}
-use crate::hooks::{group_int_datum, sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, sift_col_nan_numeric};
+use crate::hooks::sift_col_nan_numeric;
 use crate::pg::externs::GetUserId;
 use crate::plan::host::externs::{CreateStandaloneExprContext, getTypeInputInfo};
-use crate::plan::node::datum::sift_agg_dict_text;
+use crate::plan::node::datum::{integer_datum, native_datum_res};
 use sift_pg_agg_abi::externs::{
-    MemoryContextAllocExtended, aclcheck_error, cstring_to_text_with_len, datumEstimateSpace, datumRestore,
-    datumSerialize, get_func_name, pg_detoast_datum_packed,
+    MemoryContextAllocExtended, aclcheck_error, datumEstimateSpace, datumRestore, datumSerialize, get_func_name,
+    pg_detoast_datum_packed,
 };
+use sift_pg_agg_exec::generic::eval::CAggGenCol;
 unsafe extern "C" {
     fn object_aclcheck(classid: u32, objid: u32, roleid: u32, mode: u32) -> c_int;
-    fn get_aggregate_argtypes(aggref: *mut c_void, input_types: *mut u32) -> c_int;
-    fn resolve_aggregate_transtype(aggfnoid: u32, aggtranstype: u32, input_types: *const u32, num_args: c_int) -> u32;
+    fn get_aggregate_argtypes(aggref: *mut PgNode, input_types: *mut u32) -> c_int;
+    fn resolve_aggregate_transtype(aggfnoid: u32, aggtranstype: u32, input_types: *mut u32, num_args: c_int) -> u32;
     fn build_aggregate_transfn_expr(
-        argtypes: *const u32,
+        argtypes: *mut u32,
         nargs: c_int,
         ndirect: c_int,
         variadic: bool,
@@ -66,23 +46,34 @@ unsafe extern "C" {
         coll: u32,
         transfn: u32,
         inv: u32,
-        out_expr: *mut *mut c_void,
-        inv_out: *mut *mut c_void,
+        out_expr: *mut *mut PgNode,
+        inv_out: *mut *mut PgNode,
     );
     fn build_aggregate_finalfn_expr(
-        argtypes: *const u32,
+        argtypes: *mut u32,
         nfinal: c_int,
         transtype: u32,
         rettype: u32,
         coll: u32,
         finalfn: u32,
-        out_expr: *mut *mut c_void,
+        out_expr: *mut *mut PgNode,
     );
-    fn build_aggregate_serialfn_expr(serialfn: u32, out_expr: *mut *mut c_void);
-    fn build_aggregate_deserialfn_expr(deserialfn: u32, out_expr: *mut *mut c_void);
-    fn OidInputFunctionCall(fnid: u32, s: *mut c_void, iop: u32, tm: i32) -> u64;
-    fn text_to_cstring(t: *const c_void) -> *mut c_void;
+    fn build_aggregate_serialfn_expr(serialfn: u32, out_expr: *mut *mut PgNode);
+    fn build_aggregate_deserialfn_expr(deserialfn: u32, out_expr: *mut *mut PgNode);
+    fn OidInputFunctionCall(fnid: u32, s: *mut core::ffi::c_char, iop: u32, tm: i32) -> u64;
+    fn text_to_cstring(t: *const PgNode) -> *mut core::ffi::c_char;
     fn DeleteExpandedObject(d: u64);
+}
+fn check_execute(oid: u32, role: u32, kind: i32) -> Result<(), SiftError> {
+    // SAFETY: PostgreSQL owns the function name for the duration of the guarded ACL check.
+    unsafe {
+        pg_try_call(|| {
+            let result = object_aclcheck(1255, oid, role, 128);
+            if result != 0 {
+                aclcheck_error(result, kind, get_func_name(oid));
+            }
+        })
+    }
 }
 impl ApHugeBytes {
     fn room(&mut self, more: usize) -> Result<*mut u8, SiftError> {
@@ -221,42 +212,18 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 cat.owner,
             ];
             let (init_txt, init_null) = (cat.kind as u64, cat.index != 0);
-            let (aggregate, function) = (cat.object_aggregate as u64, cat.object_function as u64);
-            let uid = unsafe { pg_try_call(|| (GetUserId()) as u64) }?;
-            let ar0 = unsafe {
-                pg_try_call(|| {
-                    (object_aclcheck((1255) as u32, (fnoid) as u32, (uid) as u32, (128) as u32)) as i64 as u64
-                })
-            }? as i64;
-            if ar0 != 0 {
-                let nm = unsafe { pg_try_call(|| (get_func_name((fnoid) as u32)).cast::<sift_abi::PgNode>()) }?;
-                unsafe {
-                    pg_try_call(|| {
-                        aclcheck_error((ar0 as u64) as i32, (aggregate) as i32, nm.cast());
-                    })
-                }?;
-            }
+            // SAFETY: PostgreSQL supplies the current backend user.
+            let uid = unsafe { pg_try_call(|| GetUserId()) }?;
+            check_execute(fnoid as u32, uid, cat.object_aggregate as i32)?;
             for f in [tfn_id, ffn] {
                 if f != 0 {
-                    let ar = unsafe {
-                        pg_try_call(|| {
-                            (object_aclcheck((1255) as u32, (f) as u32, (owner) as u32, (128) as u32)) as i64 as u64
-                        })
-                    }? as i64;
-                    if ar != 0 {
-                        let nm = unsafe { pg_try_call(|| (get_func_name((f) as u32)).cast::<sift_abi::PgNode>()) }?;
-                        unsafe {
-                            pg_try_call(|| {
-                                aclcheck_error((ar as u64) as i32, (function) as i32, nm.cast());
-                            })
-                        }?;
-                    }
+                    check_execute(f as u32, owner as u32, cat.object_function as i32)?;
                 }
             }
             let mut in_t = [0u32; 100];
-            let n_a = unsafe {
-                pg_try_call(|| (get_aggregate_argtypes(ref_p.cast(), in_t.as_mut_ptr().cast())) as i64 as u64)
-            }? as i64;
+            let n_a =
+                unsafe { pg_try_call(|| (get_aggregate_argtypes(ref_p.cast(), in_t.as_mut_ptr())) as i64 as u64) }?
+                    as i64;
             let nargs = list_length(u2p(args).cast()) as i64;
             let ndirect = list_length(u2p(adir).cast()) as i64;
             let spec_j = fd_get(gspec, FD_SIFTAGGSPEC_AGG) + (j as u64) * struct_size(SZ_SIFTAGGCALL);
@@ -270,7 +237,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     (resolve_aggregate_transtype(
                         (fnoid) as u32,
                         (ag_tty) as u32,
-                        in_t.as_ptr().cast_mut(),
+                        in_t.as_mut_ptr(),
                         (n_a as u64) as i32,
                     )) as u64
                 })
@@ -297,7 +264,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             unsafe {
                 pg_try_call(|| {
                     build_aggregate_transfn_expr(
-                        in_t.as_ptr().cast_mut(),
+                        in_t.as_mut_ptr(),
                         (n_a as u64) as i32,
                         (ndirect as u64) as i32,
                         avar != 0,
@@ -305,7 +272,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                         (icoll) as u32,
                         (tfn_id) as u32,
                         (0) as u32,
-                        (&raw mut e).cast(),
+                        &raw mut e,
                         ptr::null_mut(),
                     );
                 })
@@ -321,13 +288,13 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 unsafe {
                     pg_try_call(|| {
                         build_aggregate_finalfn_expr(
-                            in_t.as_ptr().cast_mut(),
+                            in_t.as_mut_ptr(),
                             (nfinal as u64) as i32,
                             (tty) as u32,
                             (aty) as u32,
                             (icoll) as u32,
                             (ffn) as u32,
-                            (&raw mut e).cast(),
+                            &raw mut e,
                         );
                     })
                 }?;
@@ -344,13 +311,13 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             if sfn != 0 {
                 unsafe {
                     pg_try_call(|| {
-                        build_aggregate_serialfn_expr((sfn) as u32, (&raw mut e).cast());
+                        build_aggregate_serialfn_expr((sfn) as u32, &raw mut e);
                     })
                 }?;
                 let sfc = gen_init_fn(sfn, e, fd_addr(nga, FD_AGGGENAGG_SERIALFN), 1, 0, gas)?;
                 unsafe {
                     pg_try_call(|| {
-                        build_aggregate_deserialfn_expr((dfn) as u32, (&raw mut e).cast());
+                        build_aggregate_deserialfn_expr((dfn) as u32, &raw mut e);
                     })
                 }?;
                 let dfc = gen_init_fn(dfn, e, fd_addr(nga, FD_AGGGENAGG_DESERIALFN), 2, 0, gas)?;
@@ -358,23 +325,13 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 fd_set_ptr(nga, FD_AGGGENAGG_DFC, dfc);
             }
             if !init_null {
-                let (mut infn, mut iop) = (0u32, 0u32);
-                unsafe {
-                    pg_try_call(|| {
-                        getTypeInputInfo((tty) as u32, (&raw mut infn).cast(), (&raw mut iop).cast());
-                    })
-                }?;
-                let cs = unsafe {
-                    pg_try_call(|| (text_to_cstring(crate::pg::node_ptr(init_txt).cast())).cast::<sift_abi::PgNode>())
-                }?;
+                // SAFETY: the catalog supplies non-null initial text and PostgreSQL owns its conversion.
                 let iv = unsafe {
                     pg_try_call(|| {
-                        (OidInputFunctionCall(
-                            (u64::from(infn)) as u32,
-                            cs.cast(),
-                            (u64::from(iop)) as u32,
-                            ((-1i64) as u64) as i32,
-                        )) as u64
+                        let (mut infn, mut iop) = (0u32, 0u32);
+                        getTypeInputInfo(tty as u32, &raw mut infn, &raw mut iop);
+                        let cs = text_to_cstring(crate::pg::node_ptr(init_txt));
+                        OidInputFunctionCall(infn, cs, iop, -1)
                     })
                 }?;
                 fd_set(nga, FD_AGGGENAGG_INITVAL, iv);
@@ -551,79 +508,31 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             Ok(true)
         }
         4 => {
-            let col = unsafe { &*a.aggregate.cast::<AggGenCol>() };
-            let v = a.context;
-            let r = a.final_fn as usize;
-            let vty = fd_get(v.cast_const().cast(), FD_SIFTVEC_TYPE);
-            let vdata = fd_ptr(v.cast_const().cast(), FD_SIFTVEC_DATA);
-            let av = fd_get(v.cast_const().cast(), FD_SIFTVEC_ALL_VALID);
-            let vval = fd_ptr(v.cast_const().cast(), FD_SIFTVEC_VALID);
-            let vnan = fd_ptr(v.cast_const().cast(), FD_SIFTVEC_NAN);
-            let valid = av != 0
-                || (!vval.is_null()
-                    && ((unsafe { core::ptr::read_unaligned(vval.cast::<u64>().add(r >> 6)) } >> (r & 63)) & 1) != 0);
-            let is_nan = !vnan.is_null()
-                && ((unsafe { core::ptr::read_unaligned(vnan.cast::<u64>().add(r >> 6)) } >> (r & 63)) & 1) != 0;
-            let (d, nl) = if !valid {
-                if !is_nan {
-                    (0u64, true)
-                } else {
-                    (unsafe { pg_try_call(|| (sift_col_nan_numeric()) as u64) }?, false)
-                }
-            } else {
-                let d_val = match vty {
-                    3 => {
-                        let fv = unsafe { core::ptr::read_unaligned(vdata.cast::<f64>().add(r)) };
-                        if col.typid == 700 { u64::from(float4::narrow(fv).to_bits()) } else { fv.to_bits() }
+            // SAFETY: action 4 supplies the column and vector covering the selected row.
+            let (col, vec) = unsafe { (&*a.aggregate.cast::<CAggGenCol>(), &*a.context.cast::<CSiftVec>()) };
+            let row = a.final_fn as u16;
+            let idx = usize::from(row);
+            let mask = 1u64 << (idx & 63);
+            // SAFETY: the vector covers this row, including its possibly unaligned bitmap words.
+            let valid = vec.all_valid
+                || (!vec.valid.is_null() && unsafe { vec.valid.add(idx >> 6).read_unaligned() } & mask != 0);
+            let (d, nl) = if valid {
+                let value = match vec.r#type {
+                    SVEC_F64 | SVEC_NUM128 | SVEC_DICT32 | SVEC_DATUM => {
+                        native_datum_res(vec, row, col.typid, col.scale)?
                     }
-                    5 => {
-                        let i128v = unsafe { &*vdata.cast::<ApI128>().add(r) };
-                        unsafe {
-                            pg_try_call(|| {
-                                (sift_agg_scaled_numeric(
-                                    sift_abi::ffi::CSiftI128 { lo: i128v.lo, hi: i128v.hi },
-                                    col.scale,
-                                )) as u64
-                            })
-                        }?
-                    }
-                    7 => {
-                        let sv = unsafe { &*vdata.cast::<ApStrView>().add(r) };
-                        (unsafe {
-                            pg_try_call(|| {
-                                (cstring_to_text_with_len(
-                                    (strview_bytes(sv).cast_mut()).cast(),
-                                    (u64::from(sv.len)) as i32,
-                                ))
-                                .cast::<sift_abi::PgNode>()
-                            })
-                        }?) as usize as u64
-                    }
-                    8 => crate::plan::host::invoke::u64_ptr_u16(sift_agg_dict_text as *mut PgNode, v.cast(), r as u64)?,
-                    10 => unsafe { core::ptr::read_unaligned(vdata.cast::<u64>().add(r)) },
+                    SVEC_STRVIEW => native_datum_res(vec, row, sift_abi::pg::TEXTOID, col.scale)?,
                     _ => {
-                        let x: i64 = if vty == 1 {
-                            i64::from(unsafe { core::ptr::read_unaligned(vdata.cast::<i32>().add(r)) })
-                        } else if vty == 0 {
-                            i64::from(unsafe { *vdata.cast::<u8>().add(r) })
-                        } else {
-                            unsafe { core::ptr::read_unaligned(vdata.cast::<i64>().add(r)) }
-                        };
-                        if col.typid == 1700 {
-                            unsafe {
-                                pg_try_call(|| {
-                                    (sift_agg_scaled_numeric(
-                                        sift_abi::ffi::CSiftI128 { lo: x as u64, hi: if x < 0 { -1 } else { 0 } },
-                                        col.scale,
-                                    )) as u64
-                                })
-                            }?
-                        } else {
-                            unsafe { pg_try_call(|| (group_int_datum(col.typid, x)) as u64) }?
-                        }
+                        // SAFETY: the selected integer cell is valid and initialized.
+                        integer_datum(unsafe { vec.int_at(idx) }, col.typid, col.scale)?
                     }
                 };
-                (d_val, false)
+                (value as u64, false)
+            } else if !vec.nan.is_null() && unsafe { vec.nan.add(idx >> 6).read_unaligned() } & mask != 0 {
+                // SAFETY: the guard catches PostgreSQL allocation errors.
+                (unsafe { pg_try_call(|| sift_col_nan_numeric() as u64) }?, false)
+            } else {
+                (0, true)
             };
             *a = crate::plan::host::operations::ApStarBuild::default().with_u(&[d, u64::from(nl)]);
             Ok(true)
