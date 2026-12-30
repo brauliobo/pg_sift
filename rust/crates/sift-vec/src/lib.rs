@@ -13,6 +13,7 @@ pub mod cte_plan;
 pub mod moments;
 pub mod par_compute;
 pub mod pivot;
+pub mod rows;
 pub mod scope_plan;
 pub mod sel_iter;
 pub mod selection;

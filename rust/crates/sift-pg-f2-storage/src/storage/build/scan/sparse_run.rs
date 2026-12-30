@@ -22,7 +22,7 @@ use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabRefs};
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
 use crate::guard::opt_slice;
-use crate::host::{sift_f2_colview_decoded_bytes, sift_f2_scan_rows_to};
+use crate::host::sift_f2_colview_decoded_bytes;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -37,6 +37,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid;
+use sift_vec::rows::rows_end;
 unsafe fn slab_href_wanted(
     rel: *mut HostRel,
     info: &CScanPgInfo,
@@ -317,7 +318,11 @@ pub(crate) unsafe fn load_decode_payload(
         }
         if payload_tids {
             *tids_out = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false)?.cast();
-            let lim = if info.rowwin_fwd && !info.flag(FLG_HAS_CD) { sift_f2_scan_rows_to(mask, n) } else { n };
+            let lim = if info.rowwin_fwd && !info.flag(FLG_HAS_CD) {
+                rows_end(opt_slice(mask, (n.max(0) as usize).div_ceil(64))) as c_int
+            } else {
+                n
+            };
             super::op_dispatch_ops::scan_granule_tids_head(v, lim, *tids_out)?;
         }
         if !gm.is_null() {

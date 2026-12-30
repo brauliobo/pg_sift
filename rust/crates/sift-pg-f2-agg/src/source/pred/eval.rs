@@ -5,10 +5,10 @@ use crate::source::predicate_sets::{
     CSiftArrQuery, SIFT_LIKE_NO, SIFT_LIKE_YES, iin_set_new_in, sift_f2_arr_match, sift_f2_iin_set_free,
     sift_f2_iin_set_new, sift_f2_iin_test, sift_f2_iprefix_test,
 };
-use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 pub unsafe fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
     unsafe {
@@ -33,18 +33,8 @@ pub fn sift_f2_leaf_type(d: &SiftColDef) -> u8 {
         SIFT_COLTAG_NUMBER
     }
 }
-#[inline]
-fn json_type(d: &SiftColDef, isnull: bool, tag: u8) -> u8 {
-    if !isnull {
-        if tag != 0 { tag } else { sift_f2_leaf_type(d) }
-    } else if (SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&tag)
-        || tag == SIFT_COLTAG_JNULL
-        || tag == SIFT_COLTAG_UNSURE
-    {
-        tag
-    } else {
-        0
-    }
+fn leaf_kind(d: &SiftColDef) -> LeafKind {
+    LeafKind { json_tag: sift_f2_leaf_type(d), numeric: d.col_type == SIFT_COLT_NUMERIC }
 }
 unsafe fn str_verdict_in(ps: *mut CSiftPredSet, p: *const SiftColPred, s: *const c_char, len: u32) -> u32 {
     unsafe {
@@ -195,14 +185,6 @@ pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> 
         false
     }
 }
-#[inline]
-const fn numeric_nan_verdict(op: u32) -> u32 {
-    match op {
-        SIFT_COL_CMP_GT | SIFT_COL_CMP_GE | SIFT_COL_CMP_NOTNULL => V_YES,
-        SIFT_COL_CMP_EQ | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_IN | SIFT_COL_CMP_ISNULL => V_NO,
-        _ => V_MAYBE,
-    }
-}
 unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
     unsafe {
         if *cv.isnull.add(r) {
@@ -221,13 +203,7 @@ unsafe fn lane_row(p: *const SiftColPred, cv: &CColView, r: usize) -> u32 {
         if pr.op == SIFT_COL_CMP_IN {
             return if sift_f2_in_i64(ptr::null_mut(), p, rv) { V_YES } else { V_NO };
         }
-        let c = (*pr.vals).v.i;
-        let ord = match rv.cmp(&c) {
-            Ordering::Less => -1,
-            Ordering::Equal => 0,
-            Ordering::Greater => 1,
-        };
-        if cmp_op(pr.op, ord) { V_YES } else { V_NO }
+        compare_verdict(pr.op, rv.cmp(&(*pr.vals).v.i))
     }
 }
 unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
@@ -289,28 +265,13 @@ pub unsafe fn sift_f2_pred_row(
         }
         let isnull = *cvr.isnull.add(idx);
         let tag = if cvr.tag.is_null() { 0 } else { *cvr.tag.add(idx) };
+        let cell = Cell { isnull, tag };
         if pr.op == SIFT_COL_CMP_JSON_TYPE {
-            let jtype = json_type(dr, isnull, tag);
-            if jtype == SIFT_COLTAG_UNSURE {
-                return V_MAYBE;
-            }
-            let mask = (*pr.vals).v.i;
-            return if ((mask >> jtype) & 1) != 0 { V_YES } else { V_NO };
+            return cell.json_type_in(leaf_kind(dr), (*pr.vals).v.i).code();
         }
-        if isnull && tag == SIFT_COLTAG_UNSURE && dr.col_type == SIFT_COLT_NUMERIC {
-            return numeric_nan_verdict(pr.op);
-        }
-        if isnull && tag != 0 {
-            return if pr.exc_pass { V_YES } else { V_MAYBE };
-        }
-        if pr.op == SIFT_COL_CMP_ISNULL {
-            return if isnull { V_YES } else { V_NO };
-        }
-        if pr.op == SIFT_COL_CMP_NOTNULL {
-            return if isnull { V_NO } else { V_YES };
-        }
-        if isnull {
-            return V_NO;
+        let nulls = NullTest { op: pr.op, unheld_passes: pr.exc_pass };
+        if let Some(verdict) = nulls.verdict(leaf_kind(dr), cell) {
+            return verdict.code();
         }
         if pr.op == SIFT_COL_CMP_SHAPE {
             return shape_row(pr, cv, idx);
@@ -330,16 +291,11 @@ pub unsafe fn sift_f2_pred_row(
             return if hit == (pr.op == SIFT_COL_CMP_IN) { V_YES } else { V_NO };
         }
         let ord = if cvr.kind == SIFT_CELL_INT {
-            let (rv, cv0) = (*cvr.i.add(idx), (*pr.vals).v.i);
-            match rv.cmp(&cv0) {
-                Ordering::Less => -1,
-                Ordering::Equal => 0,
-                Ordering::Greater => 1,
-            }
+            (*cvr.i.add(idx)).cmp(&(*pr.vals).v.i)
         } else {
-            pg_f8_cmp(*cvr.f.add(idx), (*pr.vals).v.f)
+            pg_f8_cmp(*cvr.f.add(idx), (*pr.vals).v.f).cmp(&0)
         };
-        if cmp_op(pr.op, ord) { V_YES } else { V_NO }
+        compare_verdict(pr.op, ord)
     }
 }
 pub unsafe fn sift_f2_pred_int_refuse(
@@ -354,36 +310,14 @@ pub unsafe fn sift_f2_pred_int_refuse(
             return false;
         }
         let (pr, cvr) = (&*p, &*cv);
-        if cvr.kind != SIFT_CELL_INT || !cvr.tag.is_null() || pr.op < SIFT_COL_CMP_EQ || pr.op > SIFT_COL_CMP_GE {
+        let Some(cmp) = Compare::from_op(pr.op) else {
+            return false;
+        };
+        if cvr.kind != SIFT_CELL_INT || !cvr.tag.is_null() || sift_f2_undecided(d, p) {
             return false;
         }
-        if sift_f2_undecided(d, p) {
-            return false;
-        }
-        let c = (*pr.vals).v.i;
-        let nwords = (n.max(0) as usize).div_ceil(64);
-        for w in 0..nwords {
-            let mut bits = *sel.add(w);
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let r = (w << 6) + bit;
-                let isnull = *cvr.isnull.add(r);
-                let ord = if isnull {
-                    0
-                } else {
-                    let rv = *cvr.i.add(r);
-                    match rv.cmp(&c) {
-                        Ordering::Less => -1,
-                        Ordering::Equal => 0,
-                        Ordering::Greater => 1,
-                    }
-                };
-                if isnull || !cmp_op(pr.op, ord) {
-                    *sel.add(w) &= !(1u64 << bit);
-                }
-            }
-        }
+        let rows = opt_slice_mut(sel, (n.max(0) as usize).div_ceil(64));
+        retain_ints(rows, cmp, (*pr.vals).v.i, |r| (!*cvr.isnull.add(r)).then(|| *cvr.i.add(r)));
         true
     }
 }
@@ -396,24 +330,11 @@ pub unsafe fn sift_f2_pred_refuse(
     sel: *mut u64,
 ) {
     unsafe {
-        if sift_f2_pred_int_refuse(d, p, cv, n, sel) {
+        if sel.is_null() || sift_f2_pred_int_refuse(d, p, cv, n, sel) {
             return;
         }
-        if sel.is_null() {
-            return;
-        }
-        let nwords = (n.max(0) as usize).div_ceil(64);
-        for w in 0..nwords {
-            let mut bits = *sel.add(w);
-            while bits != 0 {
-                let bit = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let r = ((w << 6) + bit) as i32;
-                if sift_f2_pred_row(d, p, ps, cv, r) == V_NO {
-                    *sel.add(w) &= !(1u64 << bit);
-                }
-            }
-        }
+        let rows = opt_slice_mut(sel, (n.max(0) as usize).div_ceil(64));
+        retain_rows(rows, |r| sift_f2_pred_row(d, p, ps, cv, r as c_int) != V_NO);
     }
 }
 pub unsafe extern "C" fn sift_f2_net_lane_preds(defs: *const SiftColDef, preds: *mut SiftColPred, n: c_int) -> c_int {

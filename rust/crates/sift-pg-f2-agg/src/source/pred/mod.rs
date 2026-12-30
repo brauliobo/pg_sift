@@ -1,6 +1,7 @@
 pub mod eval;
 pub mod set;
 use crate::common::{call_eb, fmix64, fnv1a_64};
+use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 pub use eval::*;
@@ -8,19 +9,20 @@ pub use set::*;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::col::{
-    SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE,
-    SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_IPREFIX,
-    SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
-    SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
-    SIFT_COL_CMP_SHAPE, SIFT_COL_CMP_SUFFIX, SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLS_STR,
-    SIFT_COLT_BOOL, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLT_TIMETZ, SIFT_COLT_VARLENA, SIFT_COLTAG_ARRAY,
-    SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNSURE,
+    SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS,
+    SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN, SIFT_COL_CMP_IPREFIX, SIFT_COL_CMP_ISNULL,
+    SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN,
+    SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SHAPE, SIFT_COL_CMP_SUFFIX, SIFT_COLD_LOSSY,
+    SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLS_STR, SIFT_COLT_BOOL, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER,
+    SIFT_COLT_TIMETZ, SIFT_COLT_VARLENA, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
     SIFT_COLTAG_WIDE_BLOB,
 };
 use sift_host::SiftError;
+use sift_f2_agg::select::{Cell, Compare, LeafKind, NullTest, Verdict, retain_ints};
 use sift_pg_core::shred::{sift_like_find, sift_like_has_high, sift_like_needle_borrow, sift_like_test};
 pub use sift_pg_f2_storage::consts::{V_MAYBE, V_NO, V_YES};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_vec::rows::retain_rows;
 const SIFT_PRED_SET_MIN_VALS: i32 = 9;
 use sift_pg_base::abi::consts::SIFT_COL_SHAPE_INET;
 pub use sift_pg_col::host::types::CSiftLikeNeedle;
@@ -63,15 +65,8 @@ fn ctype_is_c(collid: u32) -> Result<bool, SiftError> {
     call_eb(|eb| unsafe { sift_f2e_pg_ctype_is_c(collid, eb) })
 }
 #[inline]
-const fn cmp_op(op: u32, c: i32) -> bool {
-    match op {
-        SIFT_COL_CMP_EQ => c == 0,
-        SIFT_COL_CMP_NE => c != 0,
-        SIFT_COL_CMP_LT => c < 0,
-        SIFT_COL_CMP_LE => c <= 0,
-        SIFT_COL_CMP_GT => c > 0,
-        _ => c >= 0,
-    }
+fn compare_verdict(op: u32, ord: Ordering) -> u32 {
+    Compare::from_op(op).map_or(Verdict::Maybe, |cmp| cmp.holds(ord).into()).code()
 }
 #[inline]
 fn str_hash(s: *const c_char, len: u32) -> u64 {

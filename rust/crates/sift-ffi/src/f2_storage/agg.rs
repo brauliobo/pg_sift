@@ -236,8 +236,6 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_scan_used_cols: crate::f2::agg::scan::fetch_part::sift_f2_scan_used_cols,
     sift_f2_heap_verdict: crate::f2::agg::scan::verdict::sift_f2_heap_verdict,
     sift_f2_row_verdict: crate::f2::agg::scan::verdict::sift_f2_row_verdict,
-    sift_f2_scan_few_rows: crate::f2::agg::scan::verdict::sift_f2_scan_few_rows,
-    sift_f2_scan_rows_to: crate::f2::agg::scan::verdict::sift_f2_scan_rows_to,
     sift_f2_scan_window: crate::f2::agg::scan::verdict::sift_f2_scan_window,
     sift_f2_entry_meets_keys: crate::f2::agg::scan::zones::sift_f2_entry_meets_keys,
     sift_f2_prune_exclude_part: |rel, zones, nzones, schema, part, zs, zone_by_leaf, g, nrows, exc, nexc| unsafe {

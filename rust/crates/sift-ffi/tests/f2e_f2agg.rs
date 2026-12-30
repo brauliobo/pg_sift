@@ -29,7 +29,6 @@ use sift_pg_f2_agg::preagg::elem_month::{
 use sift_pg_f2_agg::scan::chunk_filter::{
     SiftF2CfiltApplyResArgs, sift_f2_cfilt_apply_res, sift_f2_colview_decoded_bytes,
 };
-use sift_pg_f2_agg::scan::verdict::{sift_f2_scan_few_rows, sift_f2_scan_rows_to};
 use sift_pg_f2_agg::source::pred::sift_f2_str_cmp;
 use sift_pg_f2_agg::source::pred_ext::{SIFT_LIKE_NO, SIFT_LIKE_YES};
 use sift_pg_f2_agg::source::store_prune::{CSiftStoreTimeWindow, sift_store_gen_skipped, sift_store_time_may_hold};
@@ -93,18 +92,11 @@ fn store_prune_and_pred_ext_basics() {
 }
 
 #[test]
-fn str_cmp_and_bitmap_helpers() {
+fn str_cmp_and_chunk_filter_masks() {
     // SAFETY: valid byte slices.
     unsafe {
         assert_eq!(sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abd".as_ptr().cast(), 3), -1);
         assert_eq!(sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abc".as_ptr().cast(), 3), 0);
-    }
-
-    let bits = [0b1010_0001u64, 0u64];
-    // SAFETY: `bits` covers 128 bits.
-    unsafe {
-        assert!(sift_f2_scan_few_rows(bits.as_ptr(), 128));
-        assert_eq!(sift_f2_scan_rows_to(bits.as_ptr(), 128), 8);
     }
 
     let mut active = [u64::MAX; 128];

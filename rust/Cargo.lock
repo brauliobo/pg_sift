@@ -738,6 +738,7 @@ dependencies = [
  "sift-simd",
  "sift-sketches",
  "sift-table-f2",
+ "sift-vec",
 ]
 
 [[package]]

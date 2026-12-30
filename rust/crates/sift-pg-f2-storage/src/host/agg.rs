@@ -375,8 +375,6 @@ rs_unsafe fn sift_f2_row_verdict(
     decided: *const bool,
     r: c_int,
 ) -> u32;
-rs_unsafe fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool;
-rs_unsafe fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int;
 rs_unsafe fn sift_f2_scan_window(s: *mut sift_abi::HostF2Scan, active: *mut u64, n: c_int) -> u32;
 rs_unsafe fn sift_f2_entry_meets_keys(e: *const c_void, ks: *const CSiftF2KeySetPrefix) -> bool;
 rs_unsafe fn sift_f2_prune_exclude_part(rel: *mut sift_abi::HostRel, zones: *const crate::f2::storage::part::pull_prune::abi::CSiftColPrune, nzones: c_int, schema: *const SiftColSchema, part: *const sift_abi::handles::SiftPart, zs: *const c_void, zone_by_leaf: *const *const crate::f2::storage::abi::SiftZone, g: u32, nrows: u32, exc: *const c_void, nexc: c_int) -> Result<bool, sift_host::SiftError>;

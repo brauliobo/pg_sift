@@ -16,7 +16,7 @@ use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
-use crate::host::{sift_f2_heap_verdict, sift_f2_row_verdict, sift_f2_scan_few_rows, sift_f2_scan_window};
+use crate::host::{sift_f2_heap_verdict, sift_f2_row_verdict, sift_f2_scan_window};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -28,6 +28,8 @@ use sift_f2_l0::scan_algo::{
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_table::types::CSiftColDeltaGranMap;
+use sift_vec::rows::count_rows;
+const HEAP_DECIDE_ROWS: u32 = 64;
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2DeferredLoadCtx {
@@ -164,7 +166,8 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 return Ok(());
             }
         }
-        let few = info.flag(FLG_HEAP_DECIDE) && !info.bridge.is_null() && sift_f2_scan_few_rows(active.as_ptr(), n);
+        let few =
+            info.flag(FLG_HEAP_DECIDE) && !info.bridge.is_null() && count_rows(&active[..nwords]) <= HEAP_DECIDE_ROWS;
         if sift_f2_scan_bitmap_answers(s, decided, pend_hit, few) {
             return scan_sink_bitmap_impl(s, schema, dg, snap, active.as_ptr(), n);
         }

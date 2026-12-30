@@ -4,7 +4,7 @@ use core::ffi::c_int;
 use sift_abi::col::SIFT_COL_CMP_IIN;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_table::col::api::SiftColSchema;
-const SIFT_F2_HEAP_DECIDE_ROWS: u32 = 64;
+use sift_vec::rows::RowWindow;
 /// C-ABI mirror of `SiftF2RowWin` (`src/col/f2/scan/int.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -82,105 +82,18 @@ pub unsafe fn sift_f2_heap_verdict(s: *const sift_abi::HostF2Scan, decided: *con
         if sv.nsink_leaves == 0 { V_YES } else { V_MAYBE }
     }
 }
-pub unsafe fn sift_f2_scan_few_rows(active: *const u64, n: c_int) -> bool {
-    if active.is_null() || n <= 0 {
-        return true;
-    }
-    let nwords = (n as usize).div_ceil(64);
-    let words = unsafe { sift_pg_base::guard::opt_slice(active, nwords) };
-    let mut rows = 0u32;
-    for &w in words {
-        rows = rows.saturating_add(w.count_ones());
-    }
-    rows <= SIFT_F2_HEAP_DECIDE_ROWS
-}
-fn nth_row(words: &[u64], mut k: u32) -> i32 {
-    for (w, &orig) in words.iter().enumerate() {
-        let mut bits = orig;
-        let c = bits.count_ones();
-        if k <= c {
-            for _ in 1..k {
-                bits &= bits - 1;
-            }
-            return ((w << 6) as i32) + (bits.trailing_zeros() as i32);
-        }
-        k -= c;
-    }
-    -1
-}
 pub unsafe fn sift_f2_scan_window(s: *mut sift_abi::HostF2Scan, active: *mut u64, n: c_int) -> u32 {
-    unsafe {
-        if s.is_null() || active.is_null() || n <= 0 {
-            return 0;
-        }
-        let sv = load_verdict_view(s);
-        if sv.rowwin.is_null() {
-            return 0;
-        }
-        let w = &mut *sv.rowwin;
-        let nwords = (n as usize).div_ceil(64);
-        let words = sift_pg_base::guard::opt_slice_mut(active, nwords);
-        let mut total = 0u32;
-        w.end = if w.fwd { w.hi } else { w.lo };
-        for (i, word) in words.iter_mut().enumerate() {
-            let lo = i32::from(w.lo) - (i as i32) * 64;
-            let hi = i32::from(w.hi) - (i as i32) * 64;
-            let lo_mask = if lo <= 0 {
-                u64::MAX
-            } else if lo >= 64 {
-                0
-            } else {
-                u64::MAX << (lo as u32)
-            };
-            let hi_mask = if hi >= 64 {
-                u64::MAX
-            } else if hi <= 0 {
-                0
-            } else {
-                (1u64 << (hi as u32)) - 1
-            };
-            *word &= lo_mask & hi_mask;
-            total += word.count_ones();
-        }
-        let keep = u32::from(w.keep);
-        if keep == 0 || total <= keep {
-            return total;
-        }
-        let target = if w.fwd { keep } else { total - keep + 1 };
-        let cut = nth_row(words, target);
-        for (i, word) in words.iter_mut().enumerate() {
-            let at = cut - (i as i32) * 64;
-            let m = if w.fwd {
-                if at >= 63 {
-                    u64::MAX
-                } else if at < 0 {
-                    0
-                } else {
-                    (1u64 << ((at + 1) as u32)) - 1
-                }
-            } else if at <= 0 {
-                u64::MAX
-            } else if at >= 64 {
-                0
-            } else {
-                u64::MAX << (at as u32)
-            };
-            *word &= m;
-        }
-        w.end = if w.fwd { (cut + 1) as u16 } else { cut as u16 };
-        keep
-    }
-}
-pub unsafe fn sift_f2_scan_rows_to(active: *const u64, n: c_int) -> c_int {
-    if active.is_null() || n <= 0 {
+    if s.is_null() || active.is_null() || n <= 0 {
         return 0;
     }
-    let nwords = (n as usize).div_ceil(64);
-    let words = unsafe { sift_pg_base::guard::opt_slice(active, nwords) };
-    for w in (0..nwords).rev() {
-        if words[w] != 0 {
-            return ((w << 6) + 64 - (words[w].leading_zeros() as usize)) as i32;
-        }
-    }
-    0
+    let (window, rows) = unsafe {
+        let Some(window) = load_verdict_view(s).rowwin.as_mut() else {
+            return 0;
+        };
+        (window, sift_pg_base::guard::opt_slice_mut(active, (n as usize).div_ceil(64)))
+    };
+    let CSiftF2RowWin { lo, hi, keep, fwd, .. } = *window;
+    let cut = RowWindow { lo, hi, keep, forward: fwd }.narrow(rows);
+    window.end = cut.end;
+    cut.rows
 }

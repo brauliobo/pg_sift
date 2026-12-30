@@ -389,7 +389,7 @@ pub unsafe fn str_pred_in_inner(ps: *mut CSiftPredSet, p: *const SiftColPred, s:
             }
             _ => {
                 let v = &*pr.vals;
-                cmp_op(pr.op, sift_f2_str_cmp(s, len, v.v.s, v.len))
+                Compare::from_op(pr.op).is_some_and(|cmp| cmp.holds(sift_f2_str_cmp(s, len, v.v.s, v.len).cmp(&0)))
             }
         }
     }

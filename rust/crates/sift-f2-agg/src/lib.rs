@@ -28,6 +28,7 @@ pub mod preagg_pred;
 pub mod proj;
 pub mod scan;
 pub mod scope;
+pub mod select;
 pub mod shared_f2_agg_abi_types;
 pub mod sink_slice_consts;
 pub mod source_root_abi_types;
