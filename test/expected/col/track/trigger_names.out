@@ -143,7 +143,7 @@ CREATE INDEX events_col ON events USING sift_col (id, entity_id, v) WITH (scope 
 NOTICE:  scope "parent_id": the pairs of "entity_parents" are the rows of its unique btree "entity_parents_pkey"
 NOTICE:  scope "parent_id": making the journal index "entity_parents_entity_id_parent_id_sift_journal1" of "entity_parents" (entity_id, parent_id)
 DETAIL:  The writers of "entity_parents" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.entity_parents USING sift_col (entity_id, parent_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.entity_parents USING sift_col (entity_id, parent_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "entity_parents_entity_id_parent_id_sift_journal1" stores columns parent_id, entity_id of index "entity_parents_entity_id_parent_id_sift_journal", which has the same layout
 HINT:  One index over the union of their columns is smaller at the same read cost: create it, drop both.
 NOTICE:  sift_col index "entity_parents_entity_id_parent_id_sift_journal1": 1 automatic choice

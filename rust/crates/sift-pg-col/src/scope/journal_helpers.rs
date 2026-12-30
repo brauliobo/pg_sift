@@ -34,7 +34,7 @@ pub(super) unsafe fn jstmt_str(
         let qk = sift_r3_proj_quote_ident(k)?;
         let cstr = if conc { "CONCURRENTLY " } else { "" };
         Ok(format!(
-            "CREATE INDEX {cstr}ON {} USING sift_col ({}, {}) WITH (track_changes = 'ctid')",
+            "CREATE INDEX {cstr}ON {} USING sift_col ({}, {}) WITH (track_changes = 'ctid', connect = 'off')",
             cstr_lossy(qtbl),
             cstr_lossy(qm),
             cstr_lossy(qk)

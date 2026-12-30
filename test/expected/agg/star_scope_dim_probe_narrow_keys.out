@@ -86,19 +86,19 @@ NOTICE:  scope "_scope": the joined pairs of "mem1" (k1, k2) are the rows of its
 NOTICE:  scope "_scope": the via relation of "mem2" (k1, entity_id) are the rows of its unique btree "mem2_k1_ent_idx" that satisfy (deleted_at IS NULL)
 NOTICE:  scope "_scope": making the journal index "mem2_entity_id_k1_sift_journal" of "mem2" (entity_id, k1)
 DETAIL:  The writers of "mem2" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem2 USING sift_col (entity_id, k1) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem2 USING sift_col (entity_id, k1) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "mem2_entity_id_k1_sift_journal": 2 automatic choices (key_columns, track_changes)
 DETAIL:  key_columns = entity_id; track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('mem2_entity_id_k1_sift_journal');
 NOTICE:  scope "_scope": making the journal index "mem1_entity_id_k2_sift_journal" of "mem1" (entity_id, k2)
 DETAIL:  The writers of "mem1" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem1 USING sift_col (entity_id, k2) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem1 USING sift_col (entity_id, k2) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "mem1_entity_id_k2_sift_journal": 1 automatic choice (track_changes)
 DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('mem1_entity_id_k2_sift_journal');
 NOTICE:  scope "_scope": making the journal index "mem1_k1_k2_sift_journal" of "mem1" (k1, k2)
 DETAIL:  The writers of "mem1" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem1 USING sift_col (k1, k2) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.mem1 USING sift_col (k1, k2) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "mem1_k1_k2_sift_journal" stores columns k2 of index "mem1_entity_id_k2_sift_journal", which has the same layout
 HINT:  One index over the union of their columns is smaller at the same read cost: create it, drop both.
 NOTICE:  sift_col index "mem1_k1_k2_sift_journal": 1 automatic choice (track_changes)

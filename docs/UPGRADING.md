@@ -81,7 +81,7 @@ A 6.0 binary reads the 16-byte header of block 0 to tell the two formats apart a
 
 ### Defaults of 6.0
 
-New columnar relations default to Format `2.1`. Set `sift.format_version = '2.0'` to create them in Format `2.0`. The options `key_order = 'auto'`, `paths = 'auto'`, `preagg = 'auto'`, and `track_changes = 'auto'` are chosen once at build time and reported in a `NOTICE`. Two cases are built in Format Major 1 on purpose because Format Major 2 does not hold them yet: a `sift_col` index that declares or is the target of a `connect`, and one whose `scope` has a `text`, `varchar`, or `uuid` member or key ([SCOPES.md](SCOPES.md)). `sift.index_format(rel)` and `sift.indexes.format` report the format of any relation. Other defaults that change what a query does: `sift.parallel_scan = on`, `sift.agg_exact_float = off`, and `sift.backend_cache_kb = 4096` with `0` as the least.
+New columnar relations default to Format `2.1`. Set `sift.format_version = '2.0'` to create them in Format `2.0`. The options `key_order = 'auto'`, `paths = 'auto'`, `preagg = 'auto'`, and `track_changes = 'auto'` are chosen once at build time and reported in a `NOTICE`. Two cases are built in Format Major 1 on purpose: the journal of a pair relation (`track_changes = 'ctid', connect = 'off'`), and a `sift_col` index joined by `connect` to an existing index of Format Major 1, until that one is rebuilt ([SCOPES.md](SCOPES.md)). `sift.index_format(rel)` and `sift.indexes.format` report the format of any relation. Other defaults that change what a query does: `sift.parallel_scan = on`, `sift.agg_exact_float = off`, and `sift.backend_cache_kb = 4096` with `0` as the least.
 
 ## 2a. The Migration Plan (`sift.migrate_plan()`)
 

@@ -18,7 +18,7 @@ sift-cost many_args 24
 sift-cost out_param 5
 sift-f1-col many_args 5
 sift-f1-col out_param 7
-sift-f1-store out_param 4
+sift-f1-store out_param 8
 sift-f2-agg many_args 59
 sift-f2-agg out_param 13
 sift-f2-compact many_args 23
@@ -86,9 +86,9 @@ sift-pg-core many_args 16
 sift-pg-core out_param 113
 sift-pg-core raw_ptr 866
 sift-pg-f1 extern_c 725
-sift-pg-f1 many_args 288
-sift-pg-f1 out_param 889
-sift-pg-f1 raw_ptr 4507
+sift-pg-f1 many_args 287
+sift-pg-f1 out_param 888
+sift-pg-f1 raw_ptr 4504
 sift-pg-f2-agg extern_c 263
 sift-pg-f2-agg many_args 236
 sift-pg-f2-agg out_param 335
@@ -115,8 +115,8 @@ sift-pg-runtime out_param 136
 sift-pg-runtime raw_ptr 1996
 sift-pg-table extern_c 362
 sift-pg-table many_args 34
-sift-pg-table out_param 321
-sift-pg-table raw_ptr 2366
+sift-pg-table out_param 318
+sift-pg-table raw_ptr 2362
 sift-plan-ir many_args 38
 sift-plan-ir out_param 7
 sift-plan-ir raw_ptr 2

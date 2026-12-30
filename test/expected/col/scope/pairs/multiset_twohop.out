@@ -60,7 +60,7 @@ NOTICE:  scope "tenant_id": the via relation of "memberships" (group_id, dim_a_i
 DETAIL:  A pair may be several rows: a read with the meaning of IN or EXISTS counts a fact once, a join counts it once for each row and runs as written.
 NOTICE:  scope "tenant_id": making the journal index "grants_dim_a_id_tenant_id_sift_journal" of "grants" (dim_a_id, tenant_id)
 DETAIL:  The writers of "grants" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.grants USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.grants USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "grants_dim_a_id_tenant_id_sift_journal" stores columns dim_a_id, tenant_id of index "grants_by_member", which has the same layout
 HINT:  One index over the union of their columns is smaller at the same read cost: create it, drop both.
 NOTICE:  sift_col index "grants_dim_a_id_tenant_id_sift_journal": 1 automatic choice (track_changes)
@@ -68,7 +68,7 @@ DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('grants_dim_a_id_tenant_id_sift_journal');
 NOTICE:  scope "tenant_id": making the journal index "grants_group_id_tenant_id_sift_journal" of "grants" (group_id, tenant_id)
 DETAIL:  The writers of "grants" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.grants USING sift_col (group_id, tenant_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.grants USING sift_col (group_id, tenant_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "grants_group_id_tenant_id_sift_journal" stores columns tenant_id of index "grants_by_member", which has the same layout
 HINT:  One index over the union of their columns is smaller at the same read cost: create it, drop both.
 NOTICE:  sift_col index "grants_group_id_tenant_id_sift_journal": 1 automatic choice (track_changes)
@@ -76,7 +76,7 @@ DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('grants_group_id_tenant_id_sift_journal');
 NOTICE:  scope "tenant_id": making the journal index "memberships_dim_a_id_group_id_sift_journal" of "memberships" (dim_a_id, group_id)
 DETAIL:  The writers of "memberships" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.memberships USING sift_col (dim_a_id, group_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.memberships USING sift_col (dim_a_id, group_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "memberships_dim_a_id_group_id_sift_journal" stores columns dim_a_id, group_id of index "memberships_by_member", which has the same layout
 HINT:  One index over the union of their columns is smaller at the same read cost: create it, drop both.
 NOTICE:  sift_col index "memberships_dim_a_id_group_id_sift_journal": 1 automatic choice (track_changes)

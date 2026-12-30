@@ -43,7 +43,7 @@ CREATE INDEX sc_cow_scope ON sc_cow_facts USING sift_scope (entity_id, ts)
 NOTICE:  scope "_scope": the pairs of "sc_cow_mem" are the rows of its unique btree "sc_cow_mem_active" that satisfy (deleted_at IS NULL)
 NOTICE:  scope "_scope": making the journal index "sc_cow_mem_entity_id_grp_id_sift_journal" of "sc_cow_mem" (entity_id, grp_id)
 DETAIL:  The writers of "sc_cow_mem" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.sc_cow_mem USING sift_col (entity_id, grp_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.sc_cow_mem USING sift_col (entity_id, grp_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "sc_cow_mem_entity_id_grp_id_sift_journal": 2 automatic choices
 DETAIL:  key_columns = entity_id; track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('sc_cow_mem_entity_id_grp_id_sift_journal');

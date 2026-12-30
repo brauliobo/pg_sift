@@ -803,7 +803,7 @@ WITH (key_order = 'entity_id, day', paths = 'doc.* float8',
 NOTICE:  scope "group_id": the pairs of "pref_members" are the rows of its unique btree "pref_members_active" that satisfy (deleted_at IS NULL)
 NOTICE:  scope "group_id": making the journal index "pref_members_entity_id_group_id_sift_journal" of "pref_members" (entity_id, group_id)
 DETAIL:  The writers of "pref_members" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.pref_members USING sift_col (entity_id, group_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.pref_members USING sift_col (entity_id, group_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "pref_members_entity_id_group_id_sift_journal": 1 automatic choice (track_changes)
 DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('pref_members_entity_id_group_id_sift_journal');

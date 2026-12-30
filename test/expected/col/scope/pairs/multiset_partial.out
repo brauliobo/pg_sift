@@ -30,7 +30,7 @@ NOTICE:  scope "tenant_id": the pairs of "soft_pairs" (dim_a_id, tenant_id) are 
 DETAIL:  A pair may be several rows: a read with the meaning of IN or EXISTS counts a fact once, a join counts it once for each row and runs as written.
 NOTICE:  scope "tenant_id": making the journal index "soft_pairs_dim_a_id_tenant_id_sift_journal" of "soft_pairs" (dim_a_id, tenant_id)
 DETAIL:  The writers of "soft_pairs" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.soft_pairs USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.soft_pairs USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "soft_pairs_dim_a_id_tenant_id_sift_journal" stores columns dim_a_id, tenant_id of index "soft_pairs_journal", which has the same layout
 HINT:  One index over the union of their columns is smaller at the same read cost: create it, drop both.
 NOTICE:  sift_col index "soft_pairs_dim_a_id_tenant_id_sift_journal": 1 automatic choice (track_changes)

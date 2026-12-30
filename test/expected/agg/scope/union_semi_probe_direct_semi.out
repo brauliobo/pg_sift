@@ -48,7 +48,7 @@ NOTICE:  scope "_scope": the pairs of "d_mem2" (ent_id, g_id) are the distinct r
 DETAIL:  A pair may be several rows: a read with the meaning of IN or EXISTS counts a fact once, a join counts it once for each row and runs as written.
 NOTICE:  scope "_scope": making the journal index "d_mem2_ent_id_g_id_sift_journal" of "d_mem2" (ent_id, g_id)
 DETAIL:  The writers of "d_mem2" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.d_mem2 USING sift_col (ent_id, g_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.d_mem2 USING sift_col (ent_id, g_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "d_mem2_ent_id_g_id_sift_journal": 1 automatic choice (track_changes)
 DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('d_mem2_ent_id_g_id_sift_journal');
@@ -63,13 +63,13 @@ NOTICE:  scope "_scope": the via relation of "d_mem2" (g_id, ent_id) are the dis
 DETAIL:  A pair may be several rows: a read with the meaning of IN or EXISTS counts a fact once, a join counts it once for each row and runs as written.
 NOTICE:  scope "_scope": making the journal index "d_mem1_ent_id_s_id_sift_journal" of "d_mem1" (ent_id, s_id)
 DETAIL:  The writers of "d_mem1" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.d_mem1 USING sift_col (ent_id, s_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.d_mem1 USING sift_col (ent_id, s_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "d_mem1_ent_id_s_id_sift_journal": 2 automatic choices
 DETAIL:  rollup_columns = ent_id, s_id; track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('d_mem1_ent_id_s_id_sift_journal');
 NOTICE:  scope "_scope": making the journal index "d_mem1_g_id_s_id_sift_journal" of "d_mem1" (g_id, s_id)
 DETAIL:  The writers of "d_mem1" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.d_mem1 USING sift_col (g_id, s_id) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.d_mem1 USING sift_col (g_id, s_id) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "d_mem1_g_id_s_id_sift_journal": 1 automatic choice (track_changes)
 DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('d_mem1_g_id_s_id_sift_journal');

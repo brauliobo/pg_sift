@@ -41,13 +41,13 @@ scope = 'name: fk -> [schema.]pairs(member, scope_key) [using btree]
 
 ### Which Format a Scope Gets
 
-| Scope | `sift_col` index |
+| `sift_col` index | Format |
 |---|---|
-| One path or two paths, `int2` / `int4` / `int8` member and scope key | Format Major 2: summarized by the engine below |
-| `text`, `varchar`, or `uuid` member or scope key | Stays Format Major 1: same grammar and answers, served by the Format Major 1 scope engine |
-| An index that also declares or is the target of a `connect` | Stays Format Major 1 |
+| New or rebuilt with `REINDEX`, one path or two paths, member and scope key of any type above, with or without a `connect` | Format Major 2: summarized by the engine below |
+| Joined by `connect` to an existing Format Major 1 index | Format Major 1, until the indexes it is joined to are rebuilt |
+| Journal of a pair relation (`track_changes = 'ctid', connect = 'off'`) | Format Major 1, always |
 
-A Format Major 1 index never errors because of its format and upgrades only when its scope and `connect` fit Format Major 2; `sift.indexes.format` shows which one an index got. A Format Major 1 index refuses `INCLUDE` columns and `UNIQUE`; leave out the scope or `connect` that holds it back to get Format Major 2 and both.
+A Format Major 1 index never errors because of its format and keeps its answers until it is rebuilt; `sift.indexes.format` shows which one an index got. A Format Major 1 index refuses `INCLUDE` columns and `UNIQUE`; `REINDEX` it, after the indexes joined to it, to get Format Major 2 and both.
 
 ### 1-Hop and 2-Hop Hierarchies
 
@@ -129,7 +129,7 @@ Instead of duplicating fact rows `G` times for `G`-way membership, `pg_sift` 6.0
 Queries stay consistent with PostgreSQL MVCC snapshots while facts and pairs change:
 
 - **Fact-table deletes & updates:** Queries subtract unvacuumed deletes (from Copy-on-Write deletion vectors) directly from the L2/L1 cubes on the fly, which avoids full-index invalidation cliffs.
-- **Pair-table grants & revokes:** Each pair relation has a *journal*: a ready Format Major 1 `sift_col` index on the relation (member first, holding the scope key, `track_changes = 'ctid'`) that hears every pair edit. A scope of two paths depends on three journals, one for each of its relations, each with its own stamp. When members are added to or removed from a scope key, queries patch only the changed members (`O(|changed|)`) against the active snapshot, and fall back to the join (`Scope Fallback`) when the journal cannot vouch for the pairs.
+- **Pair-table grants & revokes:** Each pair relation has a *journal*: a ready Format Major 1 `sift_col` index on the relation (member first, holding the scope key, `track_changes = 'ctid', connect = 'off'`) that hears every pair edit. A scope of two paths depends on three journals, one for each of its relations, each with its own stamp. When members are added to or removed from a scope key, queries patch only the changed members (`O(|changed|)`) against the active snapshot, and fall back to the join (`Scope Fallback`) when the journal cannot vouch for the pairs.
 - **The journal index is made for you.** `CREATE INDEX` with a `scope` builds a journal on a pair relation that has none and says so in a `NOTICE`, which prints the `CREATE INDEX` statement to run first when you want to name it, place it, or build it without blocking writers. The journal goes with the last scope index that uses it. When the pair btree is partial, a journal you make yourself must hold every row that btree holds.
 - **Pair-map cache across statements:** The map from members to their keys is read from the pair relation once and kept by the backend for the statements that follow, until the scope summary is replaced or the backend cache budget (`sift.backend_cache_kb`) asks for the memory.
 - **Incremental background refresh:** When `sift.async_maintenance = on`, background workers refresh only dirty L1/L2 nodes rather than rebuilding the full scope metadata.

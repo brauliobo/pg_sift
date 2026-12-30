@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 \pset pager off
--- A sift_col index with track_changes = 'ctid' is routed to Format 1 at build
+-- A sift_col index with track_changes = 'ctid' and connect = 'off' is routed to Format 1 at build
 -- time whether or not a sift_scope index already exists, so pre-creating it or
 -- restoring it in pg_dump order reuses it instead of spawning a duplicate
 -- Format 1 journal. Its format_note also reports that it stays in Format 1.

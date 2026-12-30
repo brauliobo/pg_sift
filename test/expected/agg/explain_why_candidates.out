@@ -41,7 +41,7 @@ NOTICE:  scope "_scope": the pairs of "ewc_mem" (k2, k1) are the distinct rows o
 DETAIL:  A pair may be several rows: a read with the meaning of IN or EXISTS counts a fact once, a join counts it once for each row and runs as written.
 NOTICE:  scope "_scope": making the journal index "ewc_mem_k2_k1_sift_journal" of "ewc_mem" (k2, k1)
 DETAIL:  The writers of "ewc_mem" wait until the build of this index ends, as for CREATE INDEX on it, for as long as it takes to read the relation. The index goes with the last scope index that uses it.
-HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.ewc_mem USING sift_col (k2, k1) WITH (track_changes = 'ctid').
+HINT:  To build it without blocking the writers, name it, place it or keep it, make it first: CREATE INDEX CONCURRENTLY ON public.ewc_mem USING sift_col (k2, k1) WITH (track_changes = 'ctid', connect = 'off').
 NOTICE:  sift_col index "ewc_mem_k2_k1_sift_journal": 1 automatic choice (track_changes)
 DETAIL:  track_changes = ctid
 HINT:  Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices('ewc_mem_k2_k1_sift_journal');

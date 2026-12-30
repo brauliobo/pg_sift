@@ -114,17 +114,23 @@ GRANT SELECT ON tenant_scope TO journal_facts_owner;	-- the role that builds a s
 ALTER TABLE events OWNER TO journal_facts_owner;
 SET ROLE journal_facts_owner;
 SELECT try('CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = ''tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)'')') AS not_the_owner;
+SELECT substring(try('CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = ''tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)'')') FROM 'CREATE INDEX .*\)') AS hinted \gset
 RESET ROLE;
 ALTER TABLE tenant_scope OWNER TO journal_pairs_owner;
+-- the statement of the hint, as printed and without the testing library, makes the journal that the scope index then uses
+SET sift.test_create_format1 = off;
 SET ROLE journal_pairs_owner;
-CREATE INDEX tenant_scope_journal ON tenant_scope USING sift_col (dim_a_id, tenant_id) WITH (track_changes = 'ctid');
+:hinted;
 RESET ROLE;
+SELECT j.journal, j.owner, i.format LIKE '1.%' AS format_1 FROM journals j JOIN sift.indexes i ON i.relation = j.journal::regclass;
 SET ROLE journal_facts_owner;
 SELECT try('CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = ''tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)'')') AS journal_made_by_the_owner;
 RESET ROLE;
+SELECT journal, commented, used_by FROM journals;
+SET sift.test_create_format1 = on;
 ALTER TABLE tenant_scope OWNER TO CURRENT_USER;
 DROP INDEX events_col;
-DROP INDEX tenant_scope_journal;
+DROP INDEX tenant_scope_dim_a_id_tenant_id_idx;
 ALTER TABLE events OWNER TO CURRENT_USER;
 DROP OWNED BY journal_facts_owner, journal_pairs_owner;
 DROP ROLE journal_facts_owner, journal_pairs_owner;
