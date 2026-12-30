@@ -9,7 +9,7 @@ pub(crate) use crate::host::sift_col_marks_note;
 pub(crate) use crate::leaf::scan_visibility::{
     bits_count, bits_to_flags, bits_to_idx, bms_add_member_try, cache_create_in_try, cbatch_dead,
     cchunk_decode_lane_try, cchunk_decode_try, cchunk_istr_codes_try, ccodes_below_try, cdict_match_try,
-    cgord_free_cap, cgord_mem_cap, check_access_try, chunk_mcxt, close_pg_try, collate_is_c, cpu_active,
+    cgord_free_cap, cgord_mem_cap, check_access_try, chunk_mcxt, close_pg_try, collate_is_c,
     cseg_decode_unit_leaves_try, cseg_gorder_count_try, cseg_gorder_each_exact_try, cseg_gorder_strkeys_try,
     cseg_gorder_tids_try, cseg_keyed, cseg_unit_of_block, cseg_unit_sb, cunit_keyed_load_try, cunit_keys_try,
     dir_bytes, dir_copy_try, dir_read_segs_try, dir_read_try, dvec_open_try, gkept_fail_hook_try, gkept_register,

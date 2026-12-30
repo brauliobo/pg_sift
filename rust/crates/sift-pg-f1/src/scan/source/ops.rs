@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_col_source_meta(src: *const crate::abi::src::SiftC
 pub unsafe fn sift_col_counters(src: *const sift_abi::HostColSource) -> *const SiftColCountersC {
     unsafe {
         let cnt = &raw mut (*src.cast::<crate::abi::src::SiftColSourceC>().cast_mut()).cnt;
-        (*cnt).simd = cpu_active();
+        (*cnt).simd = sift_pg_base::cpu::active();
         cnt
     }
 }

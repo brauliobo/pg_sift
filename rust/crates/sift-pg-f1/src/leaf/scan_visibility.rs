@@ -69,7 +69,6 @@ pub(crate) use crate::dml::tomb_dv::sift_dv_or_bits;
 pub(crate) use crate::host::sift_col_marks_note;
 pub(crate) use crate::seg::core::sift_cseg_unit_of_sb;
 unsafe extern "C" {
-    static sift_cpu: [u8; 8];
     static sift_test_no_roots: bool;
 }
 pub(crate) use crate::common::{xid_is_normal, xid_precedes_or_equals as xid_precedes_or_eq};
@@ -93,10 +92,6 @@ pub(crate) fn jitter() {
 #[inline]
 pub(crate) unsafe fn vis_reset_pages(src: *mut crate::abi::src::SiftColSourceC) {
     unsafe { (*src).vis.heap_pages = 0 };
-}
-#[inline]
-pub(crate) fn cpu_active() -> c_int {
-    unsafe { i32::from_ne_bytes([sift_cpu[0], sift_cpu[1], sift_cpu[2], sift_cpu[3]]) }
 }
 #[inline]
 pub(crate) fn test_no_roots() -> bool {

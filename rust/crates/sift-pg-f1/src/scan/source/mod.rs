@@ -14,7 +14,7 @@ use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
     COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
     SiftColCountersC, SiftColVisibilityC, bit_test, bits_count, bits_to_idx, check_access_try, chunk_mcxt,
-    close_pg_try, cpu_active, cseg_dict_search_try, cseg_live_try, cseg_unit_sb, host_fail, jitter, load_memory_pg_try,
+    close_pg_try, cseg_dict_search_try, cseg_live_try, cseg_unit_sb, host_fail, jitter, load_memory_pg_try,
     load_stored_pg_try, open_pg_try, open_table_pg_try, result_to_status, sb_pages, set_ones, sr_ahead_attach,
     status_out, test_no_roots,
 };

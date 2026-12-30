@@ -245,9 +245,11 @@ CREATE TABLE col_digest AS SELECT 'default' AS level, md5(string_agg(tid::text, 
 FROM (SELECT tid FROM col_checks, LATERAL sift._test_col_tids('o_col', preds)) s;
 SET sift.simd = scalar;
 SELECT (sift.col_index_info('o_col')).simd AS simd;
+SELECT simd = (sift.col_index_info('o_col')).simd AS scalar_reported FROM sift._test_col_counters('o_col', '0:ge:0');
 SELECT md5(string_agg(tid::text, ',' ORDER BY tid)) = (SELECT d FROM col_digest) AS scalar_same
 FROM (SELECT tid FROM col_checks, LATERAL sift._test_col_tids('o_col', preds)) s;
 SET sift.simd = avx2;
+SELECT simd = (sift.col_index_info('o_col')).simd AS avx2_reported FROM sift._test_col_counters('o_col', '0:ge:0');
 SELECT md5(string_agg(tid::text, ',' ORDER BY tid)) = (SELECT d FROM col_digest) AS avx2_same
 FROM (SELECT tid FROM col_checks, LATERAL sift._test_col_tids('o_col', preds)) s;
 RESET sift.simd;
