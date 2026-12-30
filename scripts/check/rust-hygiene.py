@@ -18,11 +18,13 @@
   8. Reject growth in pointer encodings and retired planner dispatch functions.
   9. An extern C function must be exported, or C must be able to reach its address: a cast, a macro argument, a repr(C)
      field or a parameter. One that Rust only calls or binds in a Rust host table uses the Rust ABI.
-
-  8. Reject numbered host request slots.
+  10. Boundary ratchet per crate: [av] a safe function must not dereference a raw pointer parameter; [ax] an extern C function must be
+     named by production C, since a table or a test that takes its address can hold a Rust function. [aw] a no_mangle export needs a user.
+  11. Reject numbered host request slots.
 
   scripts/check/rust-hygiene.py                    the gate
   scripts/check/rust-hygiene.py --update-baseline  lower baseline rows (never raises)
+  scripts/check/rust-hygiene.py --boundaries CRATE list what rust-boundary.baseline counts for a crate
   scripts/check/rust-hygiene.py --report FILE      write Markdown clone families report
   scripts/check/rust-hygiene.py --selftest
 """
@@ -51,6 +53,8 @@ RETIRED_DISPATCHERS = {
     "sift_pg_w6b_note_stat", "pt_list_dispatch_rs",
 }
 POINTER_BASELINE = "scripts/check/rust-pointer-casts.baseline"
+BOUNDARY_BASELINE = "scripts/check/rust-boundary.baseline"
+BOUNDARY_HEADER = "# per crate: safe functions that dereference a raw pointer parameter, extern C functions no production C names (only lower)\n"
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
 ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold", "sift-simd", "sift-shm"})
@@ -108,8 +112,9 @@ class Source:
         self.abi_pub_consts, self.abi_pub_structs = set(), set()
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
-        self.c_functions = set()
+        self.c_functions = {}
         self.private_c_functions = {}
+        self.unverified_exports = {}
         self.value_uses = set()
         self.aliases = []
         self.retired_dispatchers = []
@@ -247,8 +252,10 @@ class Source:
                 if has_inline:
                     self.inline_fn_tokens.add(i)
                 if words[i - 2:i] == ["extern", '"C"']:
-                    self.c_functions.add(name)
-                    if not no_mangle and export_name is None:
+                    self.c_functions[name] = lines[i + 1]
+                    if no_mangle and export_name is None:
+                        self.unverified_exports[name] = lines[i + 1]
+                    elif export_name is None:
                         self.private_c_functions[name] = lines[i + 1]
                 if name in RETIRED_DISPATCHERS:
                     self.retired_dispatchers.append((lines[i + 1], name))
@@ -280,7 +287,7 @@ class Source:
         """Non-overlapping (name, first token, end token) of each Rust fn body `{ ... }`."""
         return [(name, j, k) for name, j, k, _ in self._functions_with_tok()]
 
-    def _functions_with_tok(self):
+    def _functions_with_tok(self, nested=False):
         found, n, i = [], len(self.norm), 0
         while i < n:
             if self.norm[i] != KW_FN or i + 1 >= n or self.norm[i + 1] != "i":
@@ -305,7 +312,7 @@ class Source:
                         depth += (self.norm[k] == "{") - (self.norm[k] == "}")
                         k += 1
                     found.append((name, j, k, fn_tok))
-                    i = k
+                    i = i + 2 if nested else k
                     break
                 j += 1
             else:
@@ -513,7 +520,112 @@ def check_pointers(tree, sources, update):
     return ok
 
 
-def check_hygiene(tree, paths, sources):
+PRODUCTION_C = ("postgres", "include", "sqlite", "mariadb", "tools")
+
+
+def c_symbols(tree):
+    """(names production C uses, names anything outside the Rust sources uses), comments left out."""
+    paths = subprocess.check_output([
+        "git", "-C", str(tree), "ls-files", "-co", "--exclude-standard", "-z", "--",
+        "*.c", "*.h", "*.cc", "*.cpp", "*.hpp", "*.inc", "*.sql", "test/", "tools/", "rust/crates/*/tests/*.rs",
+    ]).decode().split("\0")
+    production, every = set(), set()
+    for path in set(paths) - {""}:
+        file = tree / path
+        if not file.is_file() or file.suffix in (".out", ".md"):
+            continue
+        data = file.read_bytes()
+        if b"\0" in data:
+            continue
+        text, is_c = data.decode(errors="replace"), file.suffix in (".c", ".h", ".cc", ".cpp", ".hpp", ".inc")
+        if is_c or file.suffix == ".rs":
+            text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
+        names = set(re.findall(r"\b[A-Za-z_]\w*\b", text))
+        every |= names
+        if is_c and path.split("/")[0] in PRODUCTION_C and not path.startswith("postgres/test/"):
+            production |= names
+    return production, every
+
+
+def pointer_uses(src):
+    words = src.words
+    for name, start, end, fn in src._functions_with_tok(nested=True):
+        if words[fn-1:fn] == ["unsafe"] or words[fn-3:fn-1] == ["unsafe", "extern"]:
+            continue
+        params = {words[i-1] for i in range(fn + 2, start - 2)
+                  if words[i:i+2] == [":", "*"] and words[i+2] in ("mut", "const")}
+        if not params or "unsafe" not in words[start:end]:
+            continue
+        aliases = set(params)
+        depth, block = 0, None
+        calls = []
+        for i in range(start, end):
+            word = words[i]
+            if word == "{":
+                depth += 1
+                if words[i-1] == "unsafe" and block is None:
+                    block = depth
+            elif word == "}":
+                if depth == block:
+                    block = None
+                depth -= 1
+            elif word == "(":
+                calls.append(src.norm[i-1] == "i" or words[i-1] in (")", ">", "!", "]"))
+            elif word == ")" and calls:
+                calls.pop()
+            elif word == "=" and words[i+1] in aliases and words[i+2:i+4] != [".", "is_null"]:
+                lhs = i - 1
+                while lhs > start and words[lhs] not in ("let", ";", "{", "}"):
+                    lhs -= 1
+                if words[lhs] == "let":
+                    aliases.add(words[lhs + 1 + (words[lhs+1] == "mut")])
+                else:
+                    aliases.add(words[i-1])
+            elif block and word in aliases:
+                method = words[i+2] if words[i+1] == "." else ""
+                if method in ("is_null", "addr", "expose_provenance"):
+                    continue
+                deref = words[i-1] == "*" or words[i-2:i] == ["*", "("]
+                if deref or any(calls) or method:
+                    yield name, src.lines[i]
+                    break
+
+
+def boundary_sites(sources, production):
+    """crate -> ([av] safe functions that dereference a raw pointer parameter, [ax] extern C functions no production C names)"""
+    sites = defaultdict(lambda: ([], []))
+    for src in sources:
+        raw, unnamed = sites[src.path.split("/")[2]]
+        raw += [f"{src.path}:{line}: [av] {name}" for name, line in pointer_uses(src)]
+        unnamed += [f"{src.path}:{line}: [ax] {name}" for name, line in src.c_functions.items() if name not in production]
+    return {crate: pair for crate, pair in sites.items() if any(pair)}
+
+
+def check_boundaries(tree, sources, used, update):
+    production, external = c_symbols(tree)
+    path, ok = tree / BOUNDARY_BASELINE, True
+    limits = {crate: (int(raw), int(unnamed)) for crate, raw, unnamed in
+              (row.split("\t") for row in path.read_text().splitlines() if not row.startswith("#"))}
+    sites = boundary_sites(sources, production)
+    for crate, pair in sorted(sites.items()):
+        for found, limit, fix in zip(pair, limits.get(crate, (0, 0)), (
+                "[av] safe functions that dereference a raw pointer parameter: take a reference or slice, or require an unsafe caller",
+                "[ax] extern C functions that no production C names: use the Rust ABI and Rust types in the table or callback")):
+            if len(found) > limit:
+                print(f"{crate}: {len(found)} (baseline {limit}) {fix}. List them with --boundaries {crate}", file=sys.stderr)
+                ok = False
+    for src in sources:
+        for name, line in src.unverified_exports.items():
+            if name not in used and name not in external:
+                print(f"{src.path}:{line}: [aw] {name}: remove no_mangle and use the Rust ABI for a Rust-only call",
+                      file=sys.stderr)
+                ok = False
+    if ok and update:
+        path.write_text("".join([BOUNDARY_HEADER, *(f"{crate}\t{len(raw)}\t{len(unnamed)}\n" for crate, (raw, unnamed) in sorted(sites.items()))]))
+    return ok
+
+
+def check_hygiene(tree, paths, sources, update):
     ok = True
     for p in paths:
         parts = p.split("/")
@@ -573,6 +685,7 @@ def check_hygiene(tree, paths, sources):
     aliases = [pair for src in sources for pair in src.aliases]
     while more := {name for name, alias in aliases if alias in used} - used:
         used |= more
+    ok = check_boundaries(tree, sources, used, update) and ok
     for src in sources:
         for name, line in sorted(src.private_c_functions.items()):
             if name not in used:
@@ -628,7 +741,7 @@ def check(tree, update=False):
     t0 = time.monotonic()
     paths = list_rust_files(tree)
     files = src_sources(tree, paths)
-    hygiene_ok = check_hygiene(tree, paths, files)
+    hygiene_ok = check_hygiene(tree, paths, files, update)
     hygiene_ok = check_pointers(tree, files, update) and hygiene_ok
     clones = Clones(files)
     counts, path = clones.counts(), tree / BASELINE
@@ -677,7 +790,7 @@ def selftest():
     short = "pub fn f(a: u32) -> u32 {\n    a + 1\n}\n"
     with TemporaryDirectory() as tmp:
         tree = Path(tmp)
-        for d in ("rust/crates/demo-safe/src", "rust/crates/sift-abi/src", "rust/crates/sift-ffi/src", "scripts/check"):
+        for d in ("rust/crates/demo-safe/src", "rust/crates/sift-abi/src", "rust/crates/sift-ffi/src", "scripts/check", "tools"):
             (tree / d).mkdir(parents=True)
         subprocess.run(["git", "init", "-q", str(tree)], check=True)
         (tree / POINTER_BASELINE).write_text(POINTER_VERSION + "\n", encoding="utf-8")
@@ -688,6 +801,8 @@ def selftest():
         w("rust/crates/sift-abi/src/lib.rs", "#![forbid(unsafe_code)]\npub const SIFT_DEMO_CONST: u32 = 7;\n#[repr(C)]\npub struct CDemoPair { pub a: u32, pub b: u32 }\nimpl CDemoPair { pub const EMPTY: Self = Self { a: 0, b: 0 }; }\n")
         w("rust/crates/demo-safe/src/lib.rs", "#![forbid(unsafe_code)]\npub mod a;\npub mod b;\n")
         w("rust/crates/sift-ffi/src/lib.rs", "// allowed unsafe crate\n#[unsafe(no_mangle)]\npub extern \"C\" fn sift_demo_export() {}\n")
+        w(BOUNDARY_BASELINE, BOUNDARY_HEADER + "demo-safe\t0\t2\n")
+        w("tools/demo.c", "void sift_demo_export(void);")
         w(a, body.format(name="count_u32", ty="u32", k=1) + table + short)
         w(b, short + table)
 
@@ -708,6 +823,26 @@ def selftest():
         w("postgres/pg19.c", "")
         w("include/bm25.h", "")
         w("rust/crates/demo-safe/src/f2.rs", "")
+        for expr in ("*p", "*(p.cast())", "p.read()", "read_ptr(p.cast())", "copy(q)"):
+            w(b, "fn private(p: *const u8) { let q = p; unsafe { " + expr + " }; }")
+            ok, err = run()
+            assert not ok and "demo-safe: 1 (baseline 0) [av]" in err, err
+        w(b, "fn outer() { fn nested(p: *mut i32) { let q: *mut i32 = p; unsafe { *q = 0; } } }")
+        ok, err = run()
+        assert not ok and "[av]" in err, err
+        w(b, 'pub static T: Table = Table([one as *const u8, two as *const u8, three as *const u8]);\n'
+             'extern "C" fn one() {} extern "C" fn two() {} extern "C" fn three() {}')
+        ok, err = run()
+        assert not ok and "demo-safe: 3 (baseline 2) [ax]" in err, err
+        w("tools/named.c", "/* one */ static void f(void) { three(); }")
+        assert run()[0]
+        w("tools/named.c", "/* one */")
+        assert not run()[0]
+        (tree / "tools/named.c").unlink()
+        w(b, "unsafe fn read(p: *const u8) { unsafe { *p }; } "
+             "fn check(p: *const u8) { unsafe { other(); p.is_null(); p.addr(); }; }")
+        ok, err = run()
+        assert ok, err
         callback = "pub static sift_vtbl_demo: FnTable<1> = FnTable([demo as *const ::core::ffi::c_void]);\n"
         w(b, 'mod inner { pub(crate) unsafe extern "C" fn helper() {} }\n'
              'use inner::helper; fn call() { unsafe { helper() } }')
@@ -722,7 +857,16 @@ def selftest():
             assert ok, err
         w(b, '#[unsafe(no_mangle)] extern "C" fn exported() {}\n'
              '#[unsafe(export_name = "symbol")] unsafe extern "C" fn named() {}')
-        w("postgres/callbacks/demo.h", "")
+        w("postgres/callbacks/demo.h", "/* exported */")
+        ok, err = run()
+        assert not ok and "[aw] exported" in err and "[aw] named" not in err, err
+        for path in ("test/unit/demo.c", "test/fuzz/demo.c", "tools/demo.py", "rust/crates/sift-ffi/tests/demo.rs"):
+            (tree / path).parent.mkdir(parents=True, exist_ok=True)
+            w(path, "exported()")
+            ok, err = run()
+            assert ok, err
+            (tree / path).unlink()
+        w("postgres/callbacks/demo.h", "void exported(void);")
         ok, err = run()
         assert ok, err
         w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[1])\n")
@@ -809,12 +953,17 @@ def main():
     m.add_argument("--selftest", action="store_true")
     m.add_argument("--update-baseline", action="store_true")
     m.add_argument("--report", type=Path)
+    m.add_argument("--boundaries", metavar="CRATE")
     args = p.parse_args()
     try:
         if args.selftest:
             selftest()
             return 0
         tree = args.tree.resolve()
+        if args.boundaries:
+            sites = boundary_sites(src_sources(tree, list_rust_files(tree)), c_symbols(tree)[0])
+            print("\n".join(site for found in sites.get(args.boundaries, ()) for site in found))
+            return 0
         if args.report:
             report(Clones(src_sources(tree, list_rust_files(tree))), args.report)
             return 0
