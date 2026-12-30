@@ -153,6 +153,7 @@ dependencies = [
  "sift-alloc",
  "sift-f2-wire",
  "sift-host",
+ "sift-page",
  "sift-simd",
 ]
 

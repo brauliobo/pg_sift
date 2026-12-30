@@ -63,6 +63,7 @@ pub mod route_parts;
 pub mod router;
 pub mod run_merge;
 pub mod sec_hdr_cache;
+pub mod section;
 pub mod shape;
 pub mod wire;
 pub mod wire_codec;
