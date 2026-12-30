@@ -6,6 +6,7 @@
 #   scripts/ci/build.sh OUT FLAVOR...        FLAVOR: testing (the test library), release, hardened, asan (the test library with ASan+UBSan), sb8 (the 8-page flavour of scripts/run/scaling-gate.sh)
 #   scripts/ci/build.sh --check NAME         the result of a check the testing build ran (isa-baseline, tools-build), from the staged root SIFT_ROOT: the plan's jobs of that name
 #   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the SQLite and tools host), scalar (embed without vector code) or tsan (testing under ThreadSanitizer, needs rust-src)
+#                                            The host-pg flavors are built for the PostgreSQL 18 declarations, FLAVOR-pgN for those of major N
 #   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...] and rust_arm=[...]
 #   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
 #
@@ -41,10 +42,11 @@ fast_build_env() { # SRC: exports what makes a build quicker: a compiler cache k
 	[[ -n ${SIFT_LTO:-} ]] || ! command -v ld.lld >/dev/null || export PG_LDFLAGS="${PG_LDFLAGS:-} -fuse-ld=lld"
 }
 
-rust_flavor() { # FLAVOR
-	local vars
+rust_flavor() { # FLAVOR[-pgN]
+	local vars major=18
 	local -a extra=()
-	case $1 in
+	[[ $1 != *-pg[0-9]* ]] || major=${1##*-pg}
+	case ${1%-pg[0-9]*} in
 		embed) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed" ;;
 		scalar) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed SIMD=none" ;;
 		scaling)
@@ -56,11 +58,11 @@ rust_flavor() { # FLAVOR
 			)
 			;;
 		tsan) vars="SIFT_TESTING=1 SIFT_RUST_HOST_FEATURE=host-pg SIFT_RUST_TSAN=1" ;;
-		*) vars=$(flavor_env "$1") || return ;;
+		*) vars=$(flavor_env "${1%-pg[0-9]*}") || return ;;
 	esac
 	# the includes of the root Makefile that decide the flags of the archive, without PostgreSQL
 	# shellcheck disable=SC2086  # the words of vars are assignments
-	env $vars ${extra[@]+"${extra[@]}"} make -C "$REPO" -f - <<-'EOF'
+	env $vars SIFT_PG_MAJOR="$major" ${extra[@]+"${extra[@]}"} make -C "$REPO" -f - <<-'EOF'
 		CC ?= cc
 		.DEFAULT_GOAL := rust-lib
 		.PHONY: rust-lib FORCE
@@ -74,17 +76,24 @@ rust_flavor() { # FLAVOR
 	EOF
 }
 
-# rust_matrix: BUILDS and ARM_BUILDS are the build legs of the run (x86, arm64); CASSERT, SANITIZERS, HARDENED, SQLITE and REPLICATION the jobs beside them
+# rust_matrix: BUILDS, BUILDS17, BUILDS19 and ARM_BUILDS are the build legs of the run (x86 with PostgreSQL 18, 17 and 19, arm64); CASSERT, SANITIZERS, HARDENED, SQLITE and REPLICATION the jobs beside them
 rust_matrix() {
-	local x86=() arm=()
-	[[ ${BUILDS//'[]'/} == '' && ${CASSERT:-[]} == '[]' && ${SANITIZERS:-} != true ]] || x86+=(testing)
+	local x86=() arm=() major legs all=${BUILDS:-}${BUILDS17:-}${BUILDS19:-}
+	[[ ${BUILDS//'[]'/} == '' && ${BUILDS19:-} != *'"prev-pg"'* && ${CASSERT:-[]} == '[]' && ${SANITIZERS:-} != true ]] || x86+=(testing)
 	[[ ${SANITIZERS:-} != true ]] || x86+=(tsan)
 	[[ ${BUILDS//'[]'/} == '' ]] || x86+=(scaling)
 	[[ ${BUILDS:-} != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=(release)
 	[[ ${BUILDS:-} != *'"sb8"'* ]] || x86+=(sb8)
 	[[ ${HARDENED:-} != true ]] || x86+=(hardened)
-	[[ ${BUILDS//'[]'/} == '' && ${SQLITE:-} != true && ${MARIADB:-} != true ]] || x86+=(embed)
+	[[ ${all//'[]'/} == '' && ${SQLITE:-} != true && ${MARIADB:-} != true ]] || x86+=(embed)
 	[[ ${SQLITE:-} != true ]] || x86+=(scalar)
+	for major in 17 19; do
+		legs=BUILDS$major legs=${!legs:-}
+		[[ ${legs//'[]'/} == '' ]] || x86+=("testing-pg$major" "scaling-pg$major")
+		[[ $legs != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=("release-pg$major")
+		[[ $legs != *'"sb8"'* ]] || x86+=("sb8-pg$major")
+	done
+	[[ ${BUILDS17:-[]} != '[]' || ${BUILDS:-} != *'"prev-pg"'* ]] || x86+=(testing-pg17)
 	[[ ${ARM_BUILDS:-[]} == '[]' ]] || arm+=(testing)
 	[[ ${ARM_BUILDS:-} != *'"release"'* ]] || arm+=(release)
 	printf 'rust=%s\nrust_arm=%s\n' "$(json ${x86[@]+"${x86[@]}"})" "$(json ${arm[@]+"${arm[@]}"})"
@@ -176,6 +185,9 @@ if [[ ${1:-} == --selftest ]]; then
 		{ echo "selftest: a run that links no Rust library builds one"; exit 1; }
 	[[ $(BUILDS='[{"name":"testing"},{"name":"release"},{"name":"sb8"}]' HARDENED=true SQLITE=true ARM_BUILDS='[{"name":"testing"}]' rust_matrix) == \
 		$'rust=["testing","scaling","release","sb8","hardened","embed","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
+	[[ $(BUILDS='[{"name":"testing"},{"name":"prev-pg","pg":17}]' BUILDS17='[]' BUILDS19='[{"name":"testing"},{"name":"sb8"}]' REPLICATION=true rust_matrix) == \
+		$'rust=["testing","scaling","release","embed","release-pg17","testing-pg19","scaling-pg19","release-pg19","sb8-pg19","testing-pg17"]\nrust_arm=[]' ]] ||
+		{ echo "selftest: the Rust flavors of the other majors are wrong"; exit 1; }
 	# the compiler cache keys an object by its content and the linker is lld, unless SIFT_LTO links through the compiler's own plugin
 	if command -v ccache >/dev/null; then
 		[[ $(unset CCACHE_BASEDIR CCACHE_NOHASHDIR CCACHE_COMPRESS CCACHE_COMPRESSLEVEL CCACHE_COMPILERCHECK CCACHE_MAXSIZE; fast_build_env /src/tree; echo "$CCACHE_BASEDIR $CCACHE_NOHASHDIR $CCACHE_COMPRESS $CCACHE_COMPRESSLEVEL $CCACHE_COMPILERCHECK $CCACHE_MAXSIZE") == '/src/tree 1 1 1 content 500M' ]] ||

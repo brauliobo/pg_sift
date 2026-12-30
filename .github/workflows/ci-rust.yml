@@ -1,6 +1,6 @@
 name: ci-rust
 
-# libsift_rs.a depends on no PostgreSQL: each flavor is built once for each architecture here (scripts/ci/build.sh --rust), and every job that links it downloads it (.github/actions/rust-lib).
+# libsift_rs.a is built for the declarations of one PostgreSQL major and needs no server: each flavor (NAME for 18, NAME-pgN for another major) is built once for each architecture here (scripts/ci/build.sh --rust), and every job that links it downloads it (.github/actions/rust-lib).
 # A run that changes nothing under rust/ takes the archive of an earlier one from the cache.
 on:
   workflow_call:

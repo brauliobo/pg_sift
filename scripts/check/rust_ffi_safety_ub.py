@@ -5,6 +5,8 @@ import re
 from rust_ratchet import growth, read_rows
 
 UNSAFE_BASELINE_REL = "scripts/check/rust-unsafe.baseline"
+# Its functions are PostgreSQL's own interface, not C-style code of the library.
+DECLARATION_CRATE = "sift-pg-sys"
 FORBID_UNSAFE_FLOOR = 42
 
 VEC_FROM_RAW_RE = re.compile(r"\bVec::from_raw_parts\s*\(")

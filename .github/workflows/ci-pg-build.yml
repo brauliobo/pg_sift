@@ -101,7 +101,7 @@ jobs:
       - uses: ./.github/actions/rust-lib
         if: ${{ steps.postgres.outputs.available == 'true' }}
         with:
-          artifacts: ${{ matrix.name == 'release' && 'release' || matrix.name == 'sb8' && 'sb8' || matrix.name == 'testing' && 'testing|embed' || 'testing' }}
+          artifacts: ${{ format(env.BUILD_PG == 18 && '{0}{2}' || '{0}-pg{1}{2}', matrix.name == 'release' && 'release' || matrix.name == 'sb8' && 'sb8' || 'testing', env.BUILD_PG, matrix.name == 'testing' && '|embed' || '') }}
 
       # a build whose lz4 or zstd header is missing stops with the error that names the switch (SIFT_NO_LZ4=1, SIFT_NO_ZSTD=1) and does not drop the codec
       - name: Codec probe

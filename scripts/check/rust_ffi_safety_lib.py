@@ -5,6 +5,7 @@ import re
 from collections import Counter, defaultdict
 
 from rust_ffi_safety_ub import (
+    DECLARATION_CRATE,
     FORBID_UNSAFE_RE,
     UNSAFE_BASELINE_REL,
     check_unsafe_baseline,
@@ -680,7 +681,7 @@ def scan_rust_safety(root):
                 })
 
         # (t) raw mcxt_switch / MemoryContextSwitchTo outside sift-pg-base/src/pg/{mcxt,try_call}.rs
-        if not (rel.endswith("sift-pg-base/src/pg/mcxt.rs") or rel.endswith("sift-pg-base/src/pg/try_call.rs")):
+        if not (crate == "sift-pg-sys" or rel.endswith("sift-pg-base/src/pg/mcxt.rs") or rel.endswith("sift-pg-base/src/pg/try_call.rs")):
             for m in RAW_MCXT_SWITCH_RE.finditer(prod):
                 audit["raw_mcxt_switch"].append({
                     "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
@@ -834,6 +835,9 @@ def scan_rust_safety(root):
                     })
 
     baseline_path = root / CVOID_BASELINE_REL
+    for counts in (cvoid_counts, unsafe_blocks, unsafe_fns):
+        counts.pop(DECLARATION_CRATE, None)
+
     audit["c_void_by_crate"] = dict(sorted((k, v) for k, v in cvoid_counts.items() if v > 0))
     audit["c_void_total"] = sum(cvoid_counts.values())
     if baseline_path.is_file():

@@ -89,6 +89,7 @@ jobs:
 
       - name: Build libsift_rs.a (testing and release)
         run: |
+          nice scripts/ci/build.sh --rust testing-pg17
           nice scripts/ci/build.sh --rust testing
           nice scripts/ci/build.sh --rust release
           cp rust/target/sift-opt/libsift_rs.a "$(brew --cache)/libsift_rs_release.a"

@@ -190,7 +190,9 @@ jobs:
       # the flavors of libsift_rs.a the jobs below link: each is built once (ci-rust.yml)
       - id: rust
         env:
-          BUILDS: ${{ steps.matrix.outputs.pg17_builds }}${{ steps.matrix.outputs.pg18_builds }}${{ steps.matrix.outputs.pg19_builds }}
+          BUILDS: ${{ steps.matrix.outputs.pg18_builds }}
+          BUILDS17: ${{ steps.matrix.outputs.pg17_builds }}
+          BUILDS19: ${{ steps.matrix.outputs.pg19_builds }}
           ARM_BUILDS: ${{ steps.matrix.outputs.pg_arm_builds }}
           CASSERT: ${{ steps.matrix.outputs.cassert }}
           SANITIZERS: ${{ steps.scope.outputs.sanitizers == 'true' && inputs.only == '' }}
@@ -680,7 +682,7 @@ jobs:
 
       - uses: ./.github/actions/rust-lib
         with:
-          artifacts: release
+          artifacts: ${{ matrix.pg == 18 && 'release' || format('release-pg{0}', matrix.pg) }}
 
       # the image replication.sh builds pg_sift in: its make links the archive SIFT_RS_LIB names and compiles no Rust
       - name: PostgreSQL image with the Rust library

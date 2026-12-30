@@ -107,7 +107,7 @@ jobs:
       - uses: ./.github/actions/rust-lib
         if: ${{ steps.needs.outputs.toolchain == 'yes' }}
         with:
-          artifacts: testing|embed|scaling
+          artifacts: ${{ inputs.pg == 18 && 'testing|embed|scaling' || format('testing-pg{0}|embed|scaling-pg{0}', inputs.pg) }}
 
       # The compatibility tests build released libraries from their tags
       - name: History and tags

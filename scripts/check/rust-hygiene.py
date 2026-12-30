@@ -40,6 +40,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
+GENERATED_BINDINGS = "rust/crates/sift-pg-sys/bindings/"
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
 MAX_PERIOD, PERIODIC = WINDOW // 2, 0.8
 BASELINE = "scripts/check/rust-clones.baseline"
@@ -636,7 +637,7 @@ def check_hygiene(tree, paths, sources, update):
         if len(parts) >= 6 and parts[-2] not in ("src", "tests", "benches") and base[:-3].startswith(parts[-2] + "_"):
             print(f"{p}: naming: filename repeats parent directory prefix `{parts[-2]}_`; drop the duplicate prefix", file=sys.stderr)
             ok = False
-        if not is_src_file(p):
+        if not is_src_file(p) and not p.startswith(GENERATED_BINDINGS):
             nlines = len((tree / p).read_text(encoding="utf-8", errors="replace").splitlines())
             if nlines > LOC_LIMIT:
                 print(f"{p}: {nlines} lines (limit {LOC_LIMIT}): split into smaller files", file=sys.stderr)
