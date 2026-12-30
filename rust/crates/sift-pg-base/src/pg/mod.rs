@@ -23,6 +23,8 @@ pub mod list;
 pub mod mcxt;
 pub mod mem;
 #[cfg(feature = "host-pg")]
+pub mod nodes;
+#[cfg(feature = "host-pg")]
 pub mod owned;
 #[cfg(feature = "host-pg")]
 pub mod rel;
