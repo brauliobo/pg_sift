@@ -7,7 +7,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_err_raise, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
     sift_f2as_pg_par_ref_unpack, sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux,
     sift_f2as_pg_pin_open, sift_f2as_pg_pin_unhold, sift_f2as_pg_prefetch_cols,
-    sift_f2as_pg_stage_plan_init, sift_f2as_pg_vec_cursor_close, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_stage_plan_init, sift_f2as_pg_vec_cursor_close,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
 use crate::sink::child::sift_f2_pull_ahead_reset;
@@ -193,7 +193,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
         return_on_error!(err);
         sift_host_pg_mcxt_reset(pcx, err);
         return_on_error!(err);
-        let old = sift_r3_pg_mcxt_switch(pcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let stats_cache = p.byte_add(OFF_STATS + STAT_CACHE);
         let prev_cache = sift_f2as_pg_cache_stats_push(stats_cache);
         let ok = (|| -> bool {
@@ -278,7 +278,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut c_void, err: *mut SiftErrBuf) {
         if ok {
             sift_f2_pull_ahead_reset(p);
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }
 unsafe fn pending_head(
@@ -289,12 +289,12 @@ unsafe fn pending_head(
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::HostPendingIndex {
     unsafe {
-        let old = sift_r3_pg_mcxt_switch(ecx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ecx);
         let index = pull_field::<*mut HostRel>(p, OFF_INDEX);
         let snap = pull_field(p, OFF_SNAP);
         let staged = pull_field(p, OFF_STAGED_PX);
         let px = sift_f2as_pg_pending_head(index, part_id, pd_head, snap, staged, err);
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
         px
     }
 }

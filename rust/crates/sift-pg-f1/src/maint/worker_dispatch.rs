@@ -3,10 +3,10 @@ use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_log_maint, sift_cpg_maint_lock,
-    sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_close,
-    sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_rel_open, sift_cpg_table_close,
-    sift_cpg_table_open, sift_cpg_wt_begin, sift_cpg_wt_finish,
+    sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget,
+    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+    sift_cpg_rel_nblocks, sift_cpg_rel_open, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_wt_begin, sift_cpg_wt_finish,
 };
 use crate::core::batch::sift_cbatch_create;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -97,7 +97,8 @@ pub(super) unsafe fn prepare_promotion(
             &mut cx,
             eb
         ));
-        let old = sift_cpg_mcxt_switch(cx);
+        core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(cx));
+        let old = ptr::null_mut();
         let rc = crate::pg_value!(pg::raw::private_relation(index.cast(), true, cx.cast(), eb));
         let schema = rc.2;
         let policy = rc.3;

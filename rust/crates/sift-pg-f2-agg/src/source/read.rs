@@ -12,7 +12,6 @@ use crate::leaf::pg::{
     sift_f2as_pg_pending_head, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_open,
     sift_f2as_pg_rel_close_pair, sift_f2as_pg_rel_open_pair, sift_f2as_pg_stage_plan_init,
     sift_f2as_pg_vet_begin, sift_f2as_pg_vet_end, sift_f2as_pg_xid_cache_init,
-    sift_r3_pg_mcxt_switch,
 };
 use crate::scan::batch::bridge::{CF2AggCtx, CF2AggPart};
 use crate::sink::image::CSiftStrCell;
@@ -491,7 +490,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
 ) {
     unsafe {
         let res = (|| -> *mut c_void {
-            let old = sift_r3_pg_mcxt_switch(cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res_ptr = (|| -> *mut c_void {
                 let c = host_alloc_in(cx, size_of::<CF2AggCtx>(), 8, true);
                 let agg_ctx = c.cast::<CF2AggCtx>();
@@ -532,7 +531,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_begin(
                     c.cast()
                 }
             })();
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt);
             res_ptr
         })();
         crate::common::write_out(out, err, res)
@@ -617,14 +616,14 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             if err_failed(err) || cx.is_null() {
                 return ptr::null_mut();
             }
-            let old = sift_r3_pg_mcxt_switch(cx);
+            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
             let p = host_alloc_in(cx, size_of::<CF2AggPart>(), 8, true);
             let agg_part = p.cast::<CF2AggPart>();
             let index = (*ctx).index;
             let plan = (*ctx).plan;
             let pin = sift_f2as_pg_pin_open(index, d, (*e).part_id as u32, false, false, err);
             if err_failed(err) || pin.is_null() {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return ptr::null_mut();
             }
             (*agg_part).cx = cx;
@@ -633,7 +632,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             (*agg_part).px = px;
             sift_f2as_pg_f2agg_pin_attach(pin, p.cast(), cx, &mut *err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return ptr::null_mut();
             }
             let (part, dir) = ((*pin).part, (*pin).gdir);
@@ -642,7 +641,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
             let mver = (*plan).manifest_version;
             let xc = (&raw mut (*ctx).xc).cast();
             let cd = sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, err);
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return_on_error!(err, ptr::null_mut());
             let untrusted = (*ctx).vm_untrusted || dvd_part_takes(&*d);
             (*agg_part).part = part.cast();

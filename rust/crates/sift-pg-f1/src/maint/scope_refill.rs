@@ -3,8 +3,8 @@ use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::sift_colb_peak_note;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_now_ts,
-    sift_cpg_rel_oid, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
+    sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_rel_oid,
+    sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
 };
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
                 } else {
                     fk.nulls.add((from / 64) as usize)
                 };
-                let old = sift_cpg_mcxt_switch(r.slice);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.slice);
                 let mut n = 0u32;
                 let er = sift_rs_scope_fill_expand(
                     crate::scope::fill_expand::SiftRsScopeFillExpandArgs {
@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
                         out_n: &mut n,
                     },
                 );
-                sift_cpg_mcxt_switch(old);
+                drop(_old_mcxt);
                 er?;
                 for i in 0..(n as usize) {
                     let row = from + *r.row.add(i);
@@ -318,7 +318,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
     unsafe {
         let caller = sift_cpg_mcxt_current();
         let cx = create_context(caller, c"sift_col scope refill", false)?;
-        let old = sift_cpg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<bool, SiftError> {
             let info = host_out(MergeRelInfoC::default(), |output, err| {
                 sift_cpg_mrg_rel_info(index, cx, output, err)
@@ -561,7 +561,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             ))?;
             Ok(true)
         })();
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         let dr = host_mcxt_delete(cx);
         res.and_then(|v| dr.map(|()| v))
     }

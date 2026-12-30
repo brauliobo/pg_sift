@@ -137,14 +137,16 @@ unsafe fn run_with_scan_ctx(
                 ..Default::default()
             };
             scan_host_op(enter_op, &mut io)?;
+            let _mcxt = restore_cxt.then(|| sift_pg_base::pg::PgMcxtGuard::switch(io.p1.cast()));
             let mut found = false;
             let res = host_result!(f(rs, &mut found));
             let mut pop = CF1ScanHostOp {
-                p0: if restore_cxt { io.p1 } else { io.p2 },
+                p0: if restore_cxt { ptr::null_mut() } else { io.p2 },
                 p1: if restore_cxt { io.p2 } else { ptr::null_mut() },
                 ..Default::default()
             };
             let _ = scan_host_op(leave_op, &mut pop);
+            drop(_mcxt);
             res?;
             Ok(found)
         })

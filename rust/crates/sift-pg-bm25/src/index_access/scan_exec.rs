@@ -14,7 +14,7 @@ use crate::eval_api::{
     sift_dir_export, sift_eval_count_grouped, sift_eval_count_ranges, sift_iter_begin,
     sift_iter_next, sift_plan_docs, sift_plan_export, sift_state_open, sift_state_open_dir,
 };
-use crate::host::{pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
+use crate::host::{pg_mcxt_delete, pg_mcxt_reset, pg_pfree};
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aScanStats;
 use crate::index_access::ranges_exec::check_st;
@@ -153,7 +153,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                 }
                 *empty_io = h.filter.is_null() || (*h.filter).nsb == 0;
             } else if op == 1 {
-                let old = pg_mcxt_switch(h.cxt);
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
                 let par = &*h.par_ptr;
                 let mut len = 0usize;
                 let sh = if !par.sh.is_null() {
@@ -178,9 +178,9 @@ pub(crate) unsafe fn cscan_start_op_rs(
                     },
                 );
                 *empty_io = h.plan.is_null();
-                pg_mcxt_switch(old);
+                drop(_old_mcxt);
             } else if op == 3 && !h.plan.is_null() && h.nattr > 0 {
-                let old = pg_mcxt_switch(h.cxt);
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
                 if h.has_attr_param {
                     let (empty, ptr_at, n_at) =
                         crate::index_access::scan_recheck::cscan_eval_param_attrs_inner(
@@ -194,9 +194,9 @@ pub(crate) unsafe fn cscan_start_op_rs(
                 } else {
                     sift_plan_set_attrs(h.plan, h.attr_ptr.cast(), h.nattr);
                 }
-                pg_mcxt_switch(old);
+                drop(_old_mcxt);
             } else if op == 4 {
-                let old = pg_mcxt_switch(h.cxt);
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
                 let dir_ver = crate::eval_api::sift_plan_dir_version(h.plan);
                 let _ = csc_op20(3, |a| {
                     a.scan = pg_handles.cast();
@@ -247,7 +247,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                         sift_iter_ranges(h.it, Some(sift_par_next_range), h.par_ptr.cast());
                     }
                 }
-                pg_mcxt_switch(old);
+                drop(_old_mcxt);
             } else if op == 5 {
                 let ps = if !h.plan.is_null() {
                     sift_plan_stats(h.plan)
@@ -398,7 +398,7 @@ pub(crate) unsafe fn cscan_dsm_op_rs(
                     sift_par_set_bind(par.sh.cast(), par.area.cast(), d.cast(), len);
                 }
                 sift_state_close(ist);
-                pg_mcxt_switch(old.cast());
+                drop(old);
                 pg_mcxt_delete(tmp.cast());
             } else {
                 let mut dir = ptr::null_mut();
@@ -529,7 +529,7 @@ pub(crate) unsafe fn cscan_count_rs(
             *scalar_out = 0;
             if !empty {
                 if grouped {
-                    let old = pg_mcxt_switch(h.cxt);
+                    let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.cxt);
                     *scalar_out = sift_eval_count_grouped(
                         h.plan,
                         h.vis_ptr,
@@ -539,7 +539,7 @@ pub(crate) unsafe fn cscan_count_rs(
                         pg_handles.cast(),
                         gcounts_out.cast(),
                     );
-                    pg_mcxt_switch(old);
+                    drop(_old_mcxt);
                 } else {
                     let next_fn = if !(*h.par_ptr).sh.is_null() {
                         Some(
@@ -570,13 +570,13 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
     unsafe {
         guarded_call(|| {
             let h = &*pg_handles;
-            let old = pg_mcxt_switch(h.tmpcx);
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.tmpcx);
             let doc = csc_op20(6, |a| a.scan = pg_handles.cast()).state;
             let mut sc = 0.0f32;
             let ok = !doc.is_null() && sift_plan_eval_doc(h.plan, doc.cast(), &mut sc);
             *ok_out = ok;
             *score_out = sc;
-            pg_mcxt_switch(old);
+            drop(_old_mcxt);
             pg_mcxt_reset(h.tmpcx);
         })
     }

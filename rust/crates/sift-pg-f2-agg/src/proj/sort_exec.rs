@@ -140,7 +140,7 @@ pub(crate) mod ext {
     }
     pub(crate) use crate::leaf::pg_context::{
         sift_r3_pg_count_index_scan, sift_r3_pg_mcxt_alloc_bytes, sift_r3_pg_mcxt_child_delta,
-        sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch, sift_r3_pg_mem_work_half,
+        sift_r3_pg_mcxt_create, sift_r3_pg_mem_work_half,
     };
     pub(crate) use crate::leaf::trampolines::sift_r3_pg_sort_part_next_cb;
     pub(crate) use crate::proj::ctx_key::sift_agg_proj_query_pred;
@@ -435,11 +435,11 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
             if err_failed(err) || scan_cx.is_null() {
                 return ptr::null_mut();
             }
-            let old = sift_r3_pg_mcxt_switch(scan_cx);
+            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scan_cx));
             let s_ptr = host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true)
                 .cast::<SiftAggSortScan>();
             if s_ptr.is_null() {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 sift_host_pg_mcxt_delete(scan_cx, err);
                 return ptr::null_mut();
             }
@@ -459,7 +459,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
                 err,
             );
             if err_failed(err) || !opened || ch.cand < 0 {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 sift_host_pg_mcxt_delete(scan_cx, err);
                 return ptr::null_mut();
             }
@@ -467,7 +467,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
                 let use_s = sift_agg_sort_use(s.sv.spec, &q);
                 if !use_s.order {
                     sift_r3_rs_proj_sort_end(s_ptr, err);
-                    sift_r3_pg_mcxt_switch(old);
+                    drop(_old_mcxt.take());
                     sift_host_pg_mcxt_delete(scan_cx, err);
                     return ptr::null_mut();
                 }
@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
                 if !s.hv.derived.is_null() {
                     sift_r3_pg_count_index_scan(s.hv.derived.cast());
                 }
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return s_ptr;
             }
             let mut clean_err = SiftErrBuf::default();
@@ -493,7 +493,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
                 &mut *err
             };
             sift_r3_rs_proj_sort_end(s_ptr, cleanup_err);
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             sift_host_pg_mcxt_delete(scan_cx, cleanup_err);
             ptr::null_mut()
         })();

@@ -21,8 +21,7 @@ use crate::two::core::comp::{
 };
 use crate::two::core::pg::{
     sift_agg_preagg_rows_known, sift_f2pg_two_gran_nulls_read, sift_f2pg_two_gran_read,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_switch, sift_f2pg_two_note_elem_hit,
-    sift_f2pg_two_rel_has_emb_preagg,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_note_elem_hit, sift_f2pg_two_rel_has_emb_preagg,
 };
 use crate::two::core::spine::two_preagg_verify_jexpr_gran;
 use crate::two::fill::derived::{
@@ -295,7 +294,7 @@ unsafe fn two_preagg_try_cube(
             two_preagg_batch_acquire_cx(ctx, err)
         };
         return_on_error!(err, false);
-        let old = sift_f2pg_two_mcxt_switch(gran_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
         let mut gran = CPreaggGran::default();
         let mut done = false;
         let mut queued = false;
@@ -494,7 +493,7 @@ unsafe fn two_preagg_try_cube(
                 }
             }
         }
-        sift_f2pg_two_mcxt_switch(old);
+        drop(_old_mcxt);
         if done && !err_failed(err) && !dry_run {
             ctx.gran_partial = ctx.mplan.partial && ctx.mplan.any_boundary;
             two_preagg_pair_note_gran(ctx, o);

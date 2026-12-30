@@ -170,9 +170,8 @@ unsafe fn two_run(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
-        let old_context =
+        let _old_mcxt =
             super::ops_exec::init_groups(st_ptr).map_err(|e| crate::guard::write_error(eb, &e))?;
-        let old_cx = old_context;
         st.preagg_grans = 0;
         st.stored_preagg_arms = 0;
         st.fallback_reason = ptr::null();
@@ -180,38 +179,31 @@ unsafe fn two_run(
         st.cells = 0;
         st.n_arm_groups = 0;
         st.arm_group_at = 0;
-        let res = (|| -> Result<(), SiftStatus> {
-            let mut fold = ptr::null_mut();
-            if !{ two_run_preagg(st_ptr, estate, &mut fold, eb) }? {
-                let dk0 = if st.ndims > 0 { *st.dim_kind } else { 0 };
-                if sift_agg_two::exec_plan::stream_fallback_eligible(
-                    st.ndims,
-                    dk0,
-                    !st.post.is_null(),
-                ) {
-                    let fallback_group = ops_exec::stream_fallback(st_ptr)
-                        .map_err(|e| crate::guard::write_error(eb, &e))?;
-                    fold = fallback_group.cast::<TwoFold>();
-                }
-                if fold.is_null() {
-                    fold = two_open_fold_inner(st_ptr, eb)?;
-                    two_fold_arms(st_ptr, fold, eb)?;
-                }
+        let mut fold = ptr::null_mut();
+        if !{ two_run_preagg(st_ptr, estate, &mut fold, eb) }? {
+            let dk0 = if st.ndims > 0 { *st.dim_kind } else { 0 };
+            if sift_agg_two::exec_plan::stream_fallback_eligible(st.ndims, dk0, !st.post.is_null())
+            {
+                let fallback_group = ops_exec::stream_fallback(st_ptr)
+                    .map_err(|e| crate::guard::write_error(eb, &e))?;
+                fold = fallback_group.cast::<TwoFold>();
             }
-            let folded_group = super::abi::output(|out| {
-                crate::common::status(super::fold::sift_rs_two_fold_finish(fold, out), eb)
-            })?;
-            st.group = folded_group;
-            st.stream_parallel_batches = sift_two_fold_stream_parallel_batches(&*fold);
-            st.cells += sift_two_fold_cells(fold);
-            st.ran = true;
-            if !st.sort.is_null() {
-                sort_groups(st_ptr, eb)?;
+            if fold.is_null() {
+                fold = two_open_fold_inner(st_ptr, eb)?;
+                two_fold_arms(st_ptr, fold, eb)?;
             }
-            Ok(())
-        })();
-        crate::abi::pg_leaves::mcxt_switch(old_cx.cast());
-        res
+        }
+        let folded_group = super::abi::output(|out| {
+            crate::common::status(super::fold::sift_rs_two_fold_finish(fold, out), eb)
+        })?;
+        st.group = folded_group;
+        st.stream_parallel_batches = sift_two_fold_stream_parallel_batches(&*fold);
+        st.cells += sift_two_fold_cells(fold);
+        st.ran = true;
+        if !st.sort.is_null() {
+            sort_groups(st_ptr, eb)?;
+        }
+        Ok(())
     }
 }
 unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {

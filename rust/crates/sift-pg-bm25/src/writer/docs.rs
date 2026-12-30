@@ -1,7 +1,7 @@
 use super::attrs::{attr_spool, report_write, slot_bytes, take_attr, write_segfmt};
 use super::sb::{finish_docs_rs, flush_sb, reserve_slots};
 use super::{CSiftSegmentWriter, OFFMASK_BYTES};
-use crate::host::{pg_alloc, pg_mcxt_switch, pg_spool_budget, set_err};
+use crate::host::{pg_alloc, pg_spool_budget, set_err};
 use crate::seg_abi::{
     CSiftAttrSrc, CSiftFieldDlTrailer, CSiftScoreRef, SIFT_ATTR_MAXCOLS, SIFT_AV_NULL,
     SIFT_AV_VALUE, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_SB_PAGES,
@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_r3_segw_begin(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let old = pg_mcxt_switch(mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut CSiftSegmentWriter, SiftStatus> {
             let raw =
                 crate::host::host_alloc_typed::<CSiftSegmentWriter>(mcxt, 1, true, false, err)?;
@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_r3_segw_begin(
             w.termlen = -1;
             Ok(raw)
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         match res {
             Ok(p) => {
                 *out_w = p;
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_r3_segw_fields(
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;
-        let old = pg_mcxt_switch(w.mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if w.ndocs != 0 || nfields <= 0 || (nfields as usize) > SIFT_MAX_FIELDS {
                 return Err(set_err(
@@ -114,7 +114,7 @@ pub unsafe fn sift_rs_r3_segw_fields(
             };
             Ok(())
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_r3_segw_attrs(
     unsafe {
         let w = &mut *w;
         let s = &*src;
-        let old = pg_mcxt_switch(w.mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if w.ndocs != 0 || s.ncols <= 0 || (s.ncols as usize) > SIFT_ATTR_MAXCOLS {
                 return Err(set_err(
@@ -142,7 +142,7 @@ pub unsafe fn sift_rs_r3_segw_attrs(
             }
             status_ok(seg_spool_pool(&raw mut w.pool, &raw mut w.adir, err))
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         res.err().unwrap_or(SiftStatus::Ok)
     }
 }

@@ -1,9 +1,7 @@
 use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, SIFT_TOMB_UPDATE};
 use crate::common::host_out;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs};
-use crate::dml::c_prims::{
-    MemoryContextSwitchTo, dir_off, mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at,
-};
+use crate::dml::c_prims::{dir_off, mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at};
 use crate::dml::core::{
     fetch_lazy_rs, fetch_row_rs, free_row_rs, nvblocks_rs, read_wbuf_page_copy_rs, refresh_rs,
     rowver_init, rowver_tuple_rs, store_tuple_free_rs, wbuf_page_rs,
@@ -81,12 +79,11 @@ pub(crate) fn scan_host_op_impl(op: c_int, io: &mut CF1ScanHostOp) -> Result<(),
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(io.p0, scan_off::BASE_RS_RD) };
             let rowcxt: *mut c_void =
                 unsafe { rd_at(io.p0, scan_off::scan(scan_off::SCAN_ROWCXT)) };
-            io.p1 = unsafe { MemoryContextSwitchTo(rowcxt.cast()).cast() };
+            io.p1 = rowcxt;
             io.p2 = push_errctx_box(rel);
         }
         4 => {
             pop_errctx_box(io.p1.cast());
-            unsafe { MemoryContextSwitchTo(io.p0.cast()) };
         }
         5 => {
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(io.p0, scan_off::BASE_RS_RD) };
@@ -413,13 +410,13 @@ pub(crate) fn scan_io_impl(
         27 => {
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
             let chunk_cx = crate::table::f2::pg::chunk_context(ctx)?;
-            let prev = unsafe { MemoryContextSwitchTo(chunk_cx.cast()) };
+            let _prev_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast()) };
             let res: Result<u32, SiftError> = (|| {
                 let nb = nvblocks_rs(rel)? as u32;
                 let nxt = crate::table::f2::pg::sample_block(io.p0.cast(), nb, io.u0)?;
                 Ok(if nxt >= nb { u32::MAX } else { nxt })
             })();
-            unsafe { MemoryContextSwitchTo(prev) };
+            drop(_prev_mcxt);
             io.u1 = res?;
         }
         28 => {

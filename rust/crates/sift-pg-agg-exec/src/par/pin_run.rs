@@ -10,7 +10,7 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::{
     c_try, elog_str, get_func_namespace, get_opcode, get_opname, list_len, list_nth_ptr, mcxt_cur,
-    mcxt_switch, node_fields, node_tag, palloc, palloc0, pwt_pg_entry, u64_p,
+    node_fields, node_tag, palloc, palloc0, pwt_pg_entry, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::{CParQual, CSiftAggPinCol, CSiftAggPinDesc, CSiftParCfg};
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                     let cx = c_try(|| {
                         sift_mem_allocset_create(mcxt_cur(), c"sift agg pin run".as_ptr())
                     })?;
-                    let old = mcxt_switch(cx.cast());
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                     let setup_res = (|| -> Result<(*mut CSiftParArenas, bool), SiftError> {
                         let ar = c_try(|| {
                             sift_par_arenas_create(
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                         })?;
                         Ok((ar.cast(), done))
                     })();
-                    mcxt_switch(old);
+                    drop(_old_mcxt);
                     match setup_res {
                         Err(e) => {
                             let _ = c_try(|| MemoryContextDelete(cx.cast()));

@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CAggAcc, CSiftHugeBytes};
-use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
+use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::crt::osa_order::{
     OSA_MODE_CMP, OSA_MODE_COPY, OSA_MODE_EQ, OSA_MODE_HASH, OSA_MODE_INTR, OSA_MODE_KEEP,
@@ -78,9 +78,9 @@ unsafe extern "C" fn mode_cb(
                     res = ca.value0;
                 }
                 OSA_MODE_COPY => {
-                    let old = sift_r3_mcxt_switch(m.cx);
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(m.cx);
                     let r = crate::plan::node::direct::datum_copy(a, m.typbyval, m.typlen);
-                    sift_r3_mcxt_switch(old);
+                    drop(_old_mcxt);
                     res = r?;
                 }
                 OSA_MODE_MEM => {
@@ -309,7 +309,7 @@ pub unsafe extern "C" fn agg_osa_hold(
             }
             .run()?;
             let cx = pg_mcxt_create(0, ginfo.arg1.cast(), c"sift agg ordered-set inputs held")?;
-            let old = sift_r3_mcxt_switch(cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res: Result<(), SiftError> = (|| {
                 let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?
                     .cast::<RsOsaHeld>();
@@ -342,7 +342,7 @@ pub unsafe extern "C" fn agg_osa_hold(
                 }
                 .execute()
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             res
         });
     }
@@ -432,7 +432,7 @@ pub unsafe fn agg_osa_take(
         tail = tail.add(4);
         for _ in 0..npairs {
             sift_pg_base::pg::check_interrupts()?;
-            let old = sift_r3_mcxt_switch(tmp_ptm.cast::<HostMemCtx>());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_ptm.cast::<HostMemCtx>());
             let step: Result<(), SiftError> = (|| {
                 let (mut count, mut len) = (0i64, 0u32);
                 sift_pg_base::guard::copy_opt(tail.cast::<u8>(), (&raw mut count).cast::<u8>(), 8);
@@ -461,7 +461,7 @@ pub unsafe fn agg_osa_take(
                 tail = tail.add(12 + (len as usize));
                 Ok(())
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             crate::plan::node::reset_expr(tmp_ec)?;
             step?;
         }

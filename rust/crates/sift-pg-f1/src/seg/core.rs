@@ -5,7 +5,7 @@ use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX, SIFT_SEC_DICT, SIFT_SEC_DICTIDX,
     SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_CUTREC, SIFT_SEG_IMMUTABLE, SIFT_SEG_KEYED,
     SIFT_SEG_SCOPE, SIFT_SEG_VERS, SiftColSBRefC, SiftConnStampC, SiftSegHeaderDataC, VersHeaderC,
-    VersUnitC, ZoneArraysC, sift_r3_mcxt_create, sift_r3_mcxt_switch,
+    VersUnitC, ZoneArraysC, sift_r3_mcxt_create,
 };
 pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 use crate::bm25::SiftSegEntry;
@@ -339,7 +339,7 @@ pub(crate) unsafe fn cseg_open_impl(
         {
             sift_r3_format_error(index, i32::from(er.format))?;
         }
-        let old = sift_r3_mcxt_switch(mcxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut SiftColSegmentC, SiftError> {
             let seg: *mut SiftColSegmentC =
                 host_alloc(mcxt, size_of::<SiftColSegmentC>(), 8, true).cast();
@@ -450,7 +450,7 @@ pub(crate) unsafe fn cseg_open_impl(
             pvr.zones = host_alloc(mcxt, nterms * size_of::<*mut ZoneArraysC>(), 8, true).cast();
             Ok(seg)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

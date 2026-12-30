@@ -4,7 +4,7 @@ use crate::abi::ws::{
     SiftColLeafMemoC, col_att_expr_try, col_index_meta_try, col_ovf_bit, def_arrlen_head,
     def_arrlen_lane, def_is_image, def_lane_tested, def_shape, def_typid_try, index_meta_copy_try,
     inval_counter, list_append_ptr_try, list_append_str_try, sift_col_plan_memo,
-    sift_r3_mcxt_switch, sift_scope_time_leaf, tupdesc_attname,
+    sift_scope_time_leaf, tupdesc_attname,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -296,9 +296,9 @@ pub(crate) unsafe fn f1_idx_layout_impl(
         }) {
             return Ok(hit);
         }
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let built = idx_layout_build(index);
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let lay = built?;
         LAYOUT_MEMO.with(|cell| {
             let mut cache = cell.borrow_mut();

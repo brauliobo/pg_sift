@@ -123,10 +123,6 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
                 err,
             ),
             (9, 4) => sift_pg_base::pg::externs::sift_host_pg_mcxt_delete(a.p0.cast(), err),
-            (9, 5) => {
-                a.p1 = sift_pg_base::pg::mcxt_switch(a.p0.cast()).cast();
-                SiftStatus::Ok
-            }
             (9, 6) => {
                 a.i0 = i64::from(sift_pg_base::pg::externs::work_mem);
                 SiftStatus::Ok
@@ -201,7 +197,6 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
             (13, 1) => sift_check_input(a.u0, a.b0, a.p0.cast(), err),
             (13, 2) => sift_check_estate((&raw mut a.p0).cast(), (&raw mut a.p1).cast(), err),
             (13, 3) => try_test(err, || {
-                sift_pg_base::pg::mcxt_switch(a.p1.cast());
                 sift_pg_base::pg::externs::FreeExecutorState(a.p0.cast());
             }),
             (13, 4) => sift_check_qual(a.u0, a.i0, a.n1, a.p0.cast(), a.p1.cast(), &mut a.b0, err),

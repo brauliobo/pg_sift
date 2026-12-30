@@ -41,8 +41,8 @@ use crate::host::{
     sift_col_delta_page_check, sift_col_delta_part_map_context, sift_col_delta_part_map_hold_in,
     sift_col_delta_part_map_share, sift_f2_cddir_handle_error, sift_f2_pg_blk_read_try,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_read_try, sift_manifest_read_col_delta,
-    sift_part_tail_read_chain_at, sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_switch,
-    sift_r3_stage_get, sift_standby_recycled, store_open_impl,
+    sift_part_tail_read_chain_at, sift_r3_del_manifest_find_entry_try, sift_r3_stage_get,
+    sift_standby_recycled, store_open_impl,
 };
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cache::{

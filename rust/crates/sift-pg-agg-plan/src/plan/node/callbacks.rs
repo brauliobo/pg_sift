@@ -14,11 +14,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::{ParallelContext, ScanState};
-use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
-use sift_pg_agg_abi::externs::{
-    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
-};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 /* ---- Public & CustomExec callbacks ---- */
 pub unsafe fn exec_agg_bind_params(st: *mut sift_abi::PgNode) {
@@ -76,7 +72,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut sift_abi::
             crate::plan::node::clear_slot(slot.cast())?;
             let (_, _, ptm) =
                 super::exec_slot_meta(ss.cast(), n0.estate.cast(), slot.cast(), n0.context)?;
-            sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast::<HostMemCtx>());
             let got = if !rm.rows.is_null() {
                 if !rm.batch.is_null() {
                     let bn = crate::plan::node::snapshot::next_batch(ss.cast(), slot)?;
@@ -125,8 +121,7 @@ pub unsafe extern "C" fn sift_ca_agg_exec(
 ) -> *mut sift_abi::HostSlot {
     unsafe {
         rs_out(|| {
-        let old = sift_r3_mcxt_current();
-        let res: Result<*mut sift_abi::PgNode, SiftError> = (|| {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
             let n0 = crate::plan::node::snapshot::scan_node(node.cast())?;
             let mut snap = crate::plan::node::snapshot::aggregate(node.cast())?;
             if snap.deferred {
@@ -149,11 +144,8 @@ pub unsafe extern "C" fn sift_ca_agg_exec(
                 let es = sift_pg_base::req!(ca::Scan; index0: 1, arg0: node.cast()).run()?;
                 Ok(es.arg1)
             }
-        })();
-        sift_r3_mcxt_switch(old);
-        res
-    })
-    .cast()
+        })
+        .cast()
     }
 }
 pub unsafe extern "C" fn sift_ca_agg_batch_next(

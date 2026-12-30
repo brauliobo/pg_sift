@@ -12,7 +12,7 @@ use crate::engine::unnest_orch::{
     SiftF1ElemSpecC, sift_rs_eng_unnest_apply_tests, sift_rs_eng_unnest_emit_tested,
     sift_rs_eng_unnest_prep_mask, sift_rs_eng_unnest_union_arm, sift_rs_eng_unnest_walk_bits,
 };
-use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::palloc_cur;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -183,7 +183,7 @@ fn tests_from_heap_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut meta = UnTestMetaC::default();
-        let (old_cx, mut kept) = batch::load_heap(&mut *u, tag, &mut meta)?;
+        let (_mcxt, mut kept) = batch::load_heap(&mut *u, tag, &mut meta)?;
         let res = (|| -> Result<(), SiftError> {
             let mut yes = [false; SIFT_AGG_XTESTS];
             let mut known = [false; SIFT_AGG_XTESTS];
@@ -239,7 +239,6 @@ fn tests_from_heap_impl(
             }
             Ok(())
         })();
-        mcxt_switch(old_cx);
         res
     }
 }

@@ -6,7 +6,7 @@ use super::topn::{
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan::{
-    mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap,
 };
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
@@ -318,12 +318,12 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             let s = src.cast::<TopSrc>();
             let tk = &*tok.cast::<CSiftTopNSchedTok>();
             let _ = sift_host_pg_mcxt_reset((*s).gcx, eb);
-            let old = mcxt_switch((*s).gcx);
+            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch((*s).gcx));
             let mut g = CF2AggGran::default();
             let mut pass: *mut u64 = ptr::null_mut();
             if c_int::from(tk.kind) == TOPN_L0_SLAB {
                 let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
-                    mcxt_switch(old);
+                    drop(_old_mcxt.take());
                     return sift_abi::SiftStatus::Ok;
                 };
                 let slot = tk.part_slot as usize;
@@ -490,7 +490,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     (crate::host().sift_progress_inputs)(topn_expand_phase(), g.n.max(0) as u32);
                 }
             }
-            mcxt_switch(old);
+            drop(_old_mcxt.take());
             err_status(eb)
         });
     }

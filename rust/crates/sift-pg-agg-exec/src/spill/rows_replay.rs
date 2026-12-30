@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, sift_hos
         if (*rs).sort.is_null() && (*rs).npending == 0 {
             return Ok(false);
         }
-        let old = crate::shared::externs::sift_cpg_mcxt_switch((*g).cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
         let res = (|| -> Result<(), sift_host::SiftError> {
             sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32)?;
             rows_unlock(g);
@@ -452,7 +452,7 @@ pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, sift_hos
             }
             sift_r3_rw_group_finish(g.cast())
         })();
-        crate::shared::externs::sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         res?;
         Ok(true)
     }

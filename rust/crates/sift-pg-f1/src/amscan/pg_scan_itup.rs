@@ -17,8 +17,7 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::host::{sift_errctx_pop, sift_errctx_push, sift_index_known_out};
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, mcxt_reset, mcxt_switch, palloc_cur, pfree, rel_meta_info, repalloc,
-    table_open,
+    ACCESS_SHARE_LOCK, mcxt_reset, palloc_cur, pfree, rel_meta_info, repalloc, table_open,
 };
 use crate::root::tomblog::sift_rs_col_log;
 use crate::scan::point_scope::{
@@ -101,7 +100,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (so, idx, snap, _, _, nkeys, want_itup, is_mvcc) = unsafe { scan_fields(scan) };
-        let old = unsafe { mcxt_switch((*so).cxt) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*so).cxt) };
         let body = (|| -> Result<(), SiftError> {
             let (cols, first_src, _, _, _, natts, ncols, rowkey) =
                 unsafe { col_rel_scan_info(idx.cast())? };
@@ -244,7 +243,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
             }
             Ok(())
         })();
-        unsafe { mcxt_switch(old) };
+        drop(_old_mcxt);
         body?;
         unsafe { pg::pgstat_count_index_scan(idx.cast(), (*so).src, scan) }?;
         Ok(())
@@ -488,7 +487,7 @@ unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, 
 }
 unsafe fn am_fast_init(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftError> {
     let (so, idx, _, desc, _, _, _, _) = unsafe { scan_fields(scan) };
-    let old = unsafe { mcxt_switch((*so).cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch((*so).cxt) };
     let body = (|| -> Result<(), SiftError> {
         let vals = [0usize; INDEX_MAX_KEYS];
         let mut chk = [0usize; INDEX_MAX_KEYS];
@@ -551,7 +550,7 @@ unsafe fn am_fast_init(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftErr
         }
         Ok(())
     })();
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     body
 }
 pub(crate) unsafe fn fill_batch_itup_pg_try(

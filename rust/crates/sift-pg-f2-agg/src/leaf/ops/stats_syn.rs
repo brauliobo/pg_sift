@@ -12,7 +12,7 @@ use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
 use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_switch};
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
 pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
     rel: *mut HostRel,
     bytes: usize,
@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         )
         .fill(0);
     }
-    let old = unsafe { pg_mcxt_switch(card_cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(card_cx) };
     let mut al = leaf::preaggregate::F2CardViewAlloc::new(
         ncols,
         nparts,
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         card_cx.cast(),
     );
     let st = unsafe { al.call(err) };
-    unsafe { pg_mcxt_switch(old) };
+    drop(_old_mcxt);
     if st != SiftStatus::Ok || al.arg0.is_null() {
         return;
     }

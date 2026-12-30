@@ -1,6 +1,5 @@
 use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::sift_cpg_mcxt_switch;
 use crate::maint::merge::dispatch as merge;
 use crate::maint::merge::driver::{
     MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free,
@@ -35,7 +34,6 @@ pub unsafe fn sift_rs_maint_merge_next(
     loop {
         let sc = merge::begin_step()?;
         let step_cx = sc.context.cast::<HostMemCtx>();
-        let old_cx = sc.previous.cast::<HostMemCtx>();
         let step_res = (|| -> Result<(bool, c_int), SiftError> {
             sift_pg_base::guard::result_out(false, |output| unsafe {
                 sift_rs_col_adopt_partitions(index, output)
@@ -262,7 +260,7 @@ pub unsafe fn sift_rs_maint_merge_next(
             }
             Ok((again, res))
         })();
-        unsafe { sift_cpg_mcxt_switch(old_cx) };
+        drop(sc.guard);
         let _ = unsafe { host_mcxt_delete(step_cx) };
         let (again, res) = step_res?;
         if !again {

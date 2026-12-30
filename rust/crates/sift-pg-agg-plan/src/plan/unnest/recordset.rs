@@ -14,7 +14,7 @@ use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{DEFAULT_COLLATION_OID, F_JSONB_EXTRACT_PATH_TEXT, SAGG_E_EACH};
 use crate::plan::unnest::host::{
     alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, mcxt_alloc, mcxt_alloc_aligned,
-    mcxt_pfree, mcxt_switch, node_inspect, pg_globals, requests, text_datum_to_cstr,
+    mcxt_pfree, node_inspect, pg_globals, requests, text_datum_to_cstr,
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
 ) -> *mut sift_abi::handles::SiftAggRecFn {
     pg_call_ret(ptr::null_mut(), || unsafe {
         let e = &*e_ptr;
-        let old = mcxt_switch(cx)?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             let ord_slot = elem_ord_slot(e);
             let mut kind_slot: c_int = -1;
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
             fr.execute()?;
             Ok(f)
         })();
-        let _ = mcxt_switch(old);
+        drop(_old_mcxt);
         res.map(|p| p.cast())
     })
 }
@@ -339,7 +339,7 @@ unsafe fn recfn_next_inner(
         } else {
             ts_cnt.min(u64::from(max)) as u32
         };
-        let old = mcxt_switch(cx)?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<u32, SiftError> {
             for c in 0..ncols {
                 let ct = *rv.r#type.add(c);
@@ -561,7 +561,7 @@ unsafe fn recfn_next_inner(
             }
             Ok(k)
         })();
-        let _ = mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }
@@ -867,7 +867,7 @@ pub unsafe fn recfn_values_inner(
         } else {
             0
         };
-        let old = mcxt_switch(cx)?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             for k in 0..n {
                 if !keep.is_null() && ((*keep.add((k >> 6) as usize) >> (k & 63)) & 1) == 0 {
@@ -882,7 +882,7 @@ pub unsafe fn recfn_values_inner(
             }
             Ok(())
         })();
-        let _ = mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

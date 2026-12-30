@@ -328,9 +328,9 @@ pub(crate) unsafe fn attr_src_alloc_rs(
                 let mut eb = SiftErrBuf::zero();
                 check_st(a.call(&mut eb), &eb);
                 let sl = if !a.standard {
-                    let old = crate::host::pg_mcxt_switch(mcxt);
+                    let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
                     let s = table_slot_create(h, ptr::null_mut());
-                    let _ = crate::host::pg_mcxt_switch(old);
+                    drop(_old_mcxt);
                     s
                 } else {
                     ptr::null_mut()
@@ -625,9 +625,9 @@ pub(crate) unsafe fn extract_key_outfn_rs(
                 1024,
                 8192,
             );
-            let old = crate::host::pg_mcxt_switch(sc);
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(sc);
             let s = OutputFunctionCall(a.output.cast(), val as usize);
-            let _ = crate::host::pg_mcxt_switch(old);
+            drop(_old_mcxt);
             *out_cstr = s;
             *space_out = crate::pg::server::GetMemoryChunkSpace(s.cast());
             *scratch_out = sc;

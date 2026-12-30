@@ -17,8 +17,8 @@ use crate::host::{
     sift_bulk_run_fresh, sift_bulk_run_page, sift_bulk_run_write, sift_col_delta_part_map_hold_in,
     sift_f2_pin_unhold, sift_f2_tid_scan_view, sift_f2s3_chk_mcxt_create_try,
     sift_fsm_alloc_stream, sift_fsm_release_quiet, sift_page_init_part, sift_pdel_idx_free,
-    sift_r3_gbuf_tids, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_granule_tids,
-    sift_r3_pin_open, sift_r3_pin_tidx, tid_scan_open_res, tid_scan_visit_res,
+    sift_r3_gbuf_tids, sift_r3_mcxt_current, sift_r3_pin_granule_tids, sift_r3_pin_open,
+    sift_r3_pin_tidx, tid_scan_open_res, tid_scan_visit_res,
 };
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::aux::scan_rel;
@@ -412,7 +412,7 @@ pub unsafe fn pg_open_state_try(
     SiftError,
 > {
     let rel = unsafe { scan_rel(scan) };
-    let old = unsafe { sift_r3_mcxt_switch(par.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(par.cast()) };
     let mut ow = ptr::null_mut();
     let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
         unsafe {
@@ -429,7 +429,7 @@ pub unsafe fn pg_open_state_try(
         }
         Ok((ts.cast(), cx))
     })();
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     let (ts, cx) = res?;
     Ok((rel.cast(), ow.cast(), ts, cx.cast()))
 }
@@ -471,7 +471,7 @@ unsafe extern "C" fn pg_visit_cb(
             let pm = sift_col_delta_scan_part_map(pl.delta.cast());
             let pid = (*e).part_id;
             if *pl.pdel_part != pid {
-                let o = sift_r3_mcxt_switch(pl.owner.cast());
+                let _o_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pl.owner.cast());
                 let r = (|| -> Result<(), SiftError> {
                     sift_pdel_idx_free(*pl.pdel);
                     let nx = pending_index_head_res(pl.rel, pid, (*t).pd_head, (*pl.vis).snap)?;
@@ -479,7 +479,7 @@ unsafe extern "C" fn pg_visit_cb(
                     *pl.pdel_part = pid;
                     Ok(())
                 })();
-                sift_r3_mcxt_switch(o);
+                drop(_o_mcxt);
                 r?;
             }
             if !gm.is_null() {

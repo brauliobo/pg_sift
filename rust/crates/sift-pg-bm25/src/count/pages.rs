@@ -2,9 +2,7 @@ use crate::eval_abi::{
     CSiftFilterSB, CSiftPageMatch, CSiftPlan, EN_LEAF, eval_call_page_fn, eval_call_page_step,
     eval_call_verify, eval_count_gate, eval_doc_pass, eval_vis_filter_page, eval_vis_sb_mask,
 };
-use crate::host::{
-    check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
-};
+use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset};
 use crate::iter::{
     filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
     sift_iter_ranges,
@@ -159,7 +157,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
     on_doc: impl FnOnce(*mut c_void, &mut bool) -> SiftStatus,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let old = pg_mcxt_switch(tmpcx);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(tmpcx);
         let (mut doc, mut ok) = (ptr::null_mut(), false);
         let st = if let Some(vcb) = verify {
             eval_call_verify(vcb, arg, tid, doc_needed, &raw mut doc, &raw mut ok, err)
@@ -171,7 +169,7 @@ pub(crate) unsafe fn verify_candidate_in_tmpcx(
         } else {
             st
         };
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         pg_mcxt_reset(tmpcx);
         st.into_result()?;
         Ok(ok)

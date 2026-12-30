@@ -3,8 +3,8 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_KEYGROUPS, SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC,
     SUPER_MAGIC, SetsHeaderC, SetsLeafC, SiftSectionRefC, SuperHeaderC, VERS_MAGIC, VersHeaderC,
     VersUnitC, ZONES_MAGIC, ZoneArraysC, sift_lst_leaf, sift_lst_nsample, sift_lst_sampled,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
-    sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_si_init,
+    sift_r3_sw_write, sift_sw_tell,
 };
 use crate::common::{align8, host_out, zero_si};
 use crate::core::{
@@ -203,7 +203,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             sift_r3_mcxt_delete(cx, &mut eb2);
             return Err(error);
         }
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut blobs = vec![ptr::null::<u8>(); fan as usize];
         let mut lens = vec![0u32; fan as usize];
         let merge_res = (|| -> Result<(), SiftError> {
@@ -235,7 +235,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let mut eb2 = SiftErrBuf::default();
         let _ = sift_r3_mcxt_delete(cx, &mut eb2);
         if let Err(e) = merge_res {

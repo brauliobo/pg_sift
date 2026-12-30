@@ -5,8 +5,8 @@ use crate::am::index_options::{
 use crate::am::predicate_values::{alloc_arr, build_rel_with_rs, sift_r3_rel_desc_attname};
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree,
-    sift_cpg_rel_close, sift_cpg_rel_oid, sift_r3_raise_err_try,
+    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_rel_close,
+    sift_cpg_rel_oid, sift_r3_raise_err_try,
 };
 use crate::host::agg::{
     sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
@@ -411,29 +411,25 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
             if sift_rs_col_rekey_matches_any(h0, h1, h2, hash) {
                 return Ok(true);
             }
-            let old = sift_cpg_mcxt_switch(cx);
-            let rekeyed = (|| -> Result<bool, SiftError> {
-                for s_ptr in sc {
-                    if host_out(false, |o, eb| {
-                        access::sift_cm_rekey_layout(
-                            ops.cast_mut(),
-                            index.cast(),
-                            s_ptr.cast(),
-                            u64::from(hash),
-                            i64::from(attno),
-                            from.cast_mut().cast(),
-                            to.cast_mut().cast(),
-                            o,
-                            eb,
-                        )
-                    })? {
-                        return Ok(true);
-                    }
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            for s_ptr in sc {
+                if host_out(false, |o, eb| {
+                    access::sift_cm_rekey_layout(
+                        ops.cast_mut(),
+                        index.cast(),
+                        s_ptr.cast(),
+                        u64::from(hash),
+                        i64::from(attno),
+                        from.cast_mut().cast(),
+                        to.cast_mut().cast(),
+                        o,
+                        eb,
+                    )
+                })? {
+                    return Ok(true);
                 }
-                Ok(false)
-            })();
-            sift_cpg_mcxt_switch(old);
-            rekeyed
+            }
+            Ok(false)
         })();
         let mut deb = SiftErrBuf::default();
         let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);

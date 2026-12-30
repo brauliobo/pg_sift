@@ -9,7 +9,7 @@ use super::{
 use crate::consts::{SIFT_BIND_SCORE, SIFT_SEG_WBUF_OPEN, SIFT_TBR_EXACT};
 use crate::dispatch::io::pg_dir_segs;
 use crate::dispatch::{
-    pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_pfree,
+    pg_check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree,
 };
 use crate::eval::{
     sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir,
@@ -424,8 +424,9 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
             &raw mut cx
         )
     }?;
-    let old = unsafe { pg_mcxt_switch(cx) };
+    let outer = unsafe { pg_mcxt_current() };
     let res = (|| -> Result<(), SiftError> {
+        let _mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
         let br = unsafe { sift_tidbridge_create(cx, bud, SIFT_TBR_EXACT) };
         for &key in &keys {
             unsafe { sift_tidbridge_add_tid(br, key) };
@@ -497,14 +498,15 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                         break;
                     }
                     nret += 1;
-                    unsafe { pg_mcxt_switch(old) };
-                    let er = pg_emit_row(
-                        fcinfo,
-                        &SQL_TEST_BRIDGE_SEARCH_KINDS,
-                        &[(&raw const tid) as usize as u64, u64::from(sc.to_bits())],
-                        &[false; 2],
-                    );
-                    unsafe { pg_mcxt_switch(cx) };
+                    let er = {
+                        let _outer = unsafe { crate::dispatch::PgMcxtGuard::switch(outer) };
+                        pg_emit_row(
+                            fcinfo,
+                            &SQL_TEST_BRIDGE_SEARCH_KINDS,
+                            &[(&raw const tid) as usize as u64, u64::from(sc.to_bits())],
+                            &[false; 2],
+                        )
+                    };
                     er?;
                 }
                 Ok(())
@@ -516,7 +518,6 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
         sr
     })();
     unsafe {
-        pg_mcxt_switch(old);
         pg_mcxt_delete(cx);
     }
     let _ = write_buffer::close_index(index, false);

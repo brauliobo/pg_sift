@@ -14,9 +14,7 @@ use crate::map::contract::{
     map_dense_rejects_rs, map_live_budget_rejects_rs, map_read_soa_gran_rs,
 };
 use crate::map::dim::{map_dim_gran_ok_rs, map_dim_verify_shift_rs};
-use crate::map::emit::part::{
-    sift_pg_map_gran_live_dirty, sift_pg_map_mcxt_reset, sift_r3_pg_mcxt_switch,
-};
+use crate::map::emit::part::{sift_pg_map_gran_live_dirty, sift_pg_map_mcxt_reset};
 use crate::map::fold::{SPILL_MEMORY_CLASS, map_build_cell_plan_rs, sift_agg_map_dist_gran_ok};
 use crate::map::kmap::map_dim_kmap_gran_injective_rs;
 use crate::map_helpers::map_stored_slot;
@@ -30,7 +28,7 @@ use crate::preagg::scope::CSiftPreaggGroupHdr;
 pub(crate) use cd::map_cd_filter_rs;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SLUG_COL_DELTA};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PAG_WIRE_SOA;
 use sift_pg_f2_storage::storage::l0::zone_verdict::ZoneVerdict;
@@ -255,7 +253,7 @@ unsafe fn read_gran_rs(
     gran_out: *mut CLiveGran,
     need_live_out: &mut bool,
     whole_out: &mut bool,
-    old_cx_out: &mut *mut HostMemCtx,
+    old_cx_out: &mut Option<sift_pg_base::pg::PgMcxtGuard>,
     err: *mut SiftErrBuf,
 ) -> c_int {
     unsafe {
@@ -281,19 +279,17 @@ unsafe fn read_gran_rs(
         if !sp_mode {
             sift_pg_map_mcxt_reset(mr.gcx.cast(), false);
         }
-        let old = sift_r3_pg_mcxt_switch(mr.gcx.cast());
+        let guard = sift_pg_base::pg::PgMcxtGuard::switch(mr.gcx.cast());
         let pp = &*pb.pp.cast::<CMapPreaggPart>();
         if !need_live && pp.wire_layout == SIFT_PAG_WIRE_SOA {
             let soa_ok = map_read_soa_gran_rs(m, o, cd, gran_out.cast(), err);
             if err_failed(err) || !soa_ok {
-                sift_r3_pg_mcxt_switch(old);
                 return if err_failed(err) { 0 } else { 1 };
             }
         } else {
             if need_live {
                 let live_rej = map_live_budget_rejects_rs(m, o, cd, err);
                 if err_failed(err) || live_rej {
-                    sift_r3_pg_mcxt_switch(old);
                     return if err_failed(err) { 0 } else { 1 };
                 }
             }
@@ -311,11 +307,10 @@ unsafe fn read_gran_rs(
                 err,
             );
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
                 return 0;
             }
         }
-        *old_cx_out = old;
+        *old_cx_out = Some(guard);
         0
     }
 }
@@ -377,11 +372,7 @@ unsafe fn fold_with_ctx_rs(
 ) {
     unsafe {
         let mr = &mut *m;
-        let old = if switch_gcx {
-            sift_r3_pg_mcxt_switch(mr.gcx.cast())
-        } else {
-            ptr::null_mut()
-        };
+        let _mcxt = switch_gcx.then(|| sift_pg_base::pg::PgMcxtGuard::switch(mr.gcx.cast()));
         if mr.range_dim < 0 || mr.use_month_cells {
             crate::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
             if !err_failed(err) && mr.pb.has_dist {
@@ -412,9 +403,6 @@ unsafe fn fold_with_ctx_rs(
                     }
                 }
             }
-        }
-        if switch_gcx {
-            sift_r3_pg_mcxt_switch(old);
         }
     }
 }
@@ -568,7 +556,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                         return Ok(());
                     }
                     let mut gran = CLiveGran::default();
-                    let (mut need_live, mut whole, mut old_cx) = (false, false, ptr::null_mut());
+                    let (mut need_live, mut whole, mut old_cx) = (false, false, None);
                     let read_rc = read_gran_rs(
                         m,
                         o,
@@ -609,9 +597,6 @@ pub(crate) unsafe fn map_try_bound_rs(
                             err,
                         );
                         if err_failed(err) {
-                            if !old_cx.is_null() {
-                                sift_r3_pg_mcxt_switch(old_cx);
-                            }
                             return Ok(());
                         }
                         if !subtracted {
@@ -638,9 +623,6 @@ pub(crate) unsafe fn map_try_bound_rs(
                         let mut plan = CMapCellPlan::default();
                         let vrc = verify_and_plan_rs(m, o, cd, &gran, nmatch, &mut plan, err);
                         if err_failed(err) {
-                            if !old_cx.is_null() {
-                                sift_r3_pg_mcxt_switch(old_cx);
-                            }
                             return Ok(());
                         }
                         match vrc {
@@ -680,9 +662,6 @@ pub(crate) unsafe fn map_try_bound_rs(
                                         )
                                         .cast::<u32>();
                                         if p.is_null() {
-                                            if !old_cx.is_null() {
-                                                sift_r3_pg_mcxt_switch(old_cx);
-                                            }
                                             return Ok(());
                                         }
                                         sift_pg_base::guard::copy_opt(
@@ -706,9 +685,6 @@ pub(crate) unsafe fn map_try_bound_rs(
                                         err,
                                     );
                                     if err_failed(err) {
-                                        if !old_cx.is_null() {
-                                            sift_r3_pg_mcxt_switch(old_cx);
-                                        }
                                         return Ok(());
                                     }
                                     done = true;
@@ -726,9 +702,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                     } else if !miss_reason.is_null() && (*miss_reason).is_null() {
                         set_miss(miss_reason, miss_fixable, SLUG_GRAN_SKIPPED, false);
                     }
-                    if !old_cx.is_null() {
-                        sift_r3_pg_mcxt_switch(old_cx);
-                    }
+                    drop(old_cx);
                     if done && sp.is_null() {
                         sift_pg_map_note_elem_hit(
                             mr.pb.stored,

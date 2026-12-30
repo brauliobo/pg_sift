@@ -1,7 +1,7 @@
 use crate::common::{err_failed, err_status, finish_out};
 use crate::leaf::pg::{
     sift_f2as_pg_inj_elem_eval_batch, sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive,
-    sift_f2as_pg_mcxt_delete, sift_f2as_pg_phase, sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_mcxt_delete, sift_f2as_pg_phase, sift_r3_pg_mcxt_create,
 };
 use crate::leaf::pg_req::{f2_palloc_in, scan};
 use crate::leaf::scan_planning::begin_index_morsel;
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
         if err_failed(err) {
             return finish_out(out, err, false);
         }
-        let old_cx = sift_r3_pg_mcxt_switch(cx);
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut key_set = if nk > 0 {
             Some(InjKeySet::with_capacity(dict_n as usize, nk))
         } else {
@@ -453,7 +453,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             }
             base += VEC_LEN as u32;
         }
-        sift_r3_pg_mcxt_switch(old_cx);
+        drop(_old_cx_mcxt);
         sift_f2as_pg_mcxt_delete(cx, err);
         finish_out(out, err, inj)
     }

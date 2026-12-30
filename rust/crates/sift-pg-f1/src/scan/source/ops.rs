@@ -253,7 +253,7 @@ pub unsafe fn sift_rs_col_begin_zones(
         (*src).begun = true;
         let scan_cx = (*src).scan;
         sift_r3_mcxt_reset(scan_cx);
-        let old = sift_r3_mcxt_switch(scan_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
         let body = (|| -> Result<(), SiftStatus> {
             let ncols = (*(*src).schema).ncols;
             for i in 0..npreds as usize {
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_col_begin_zones(
             (*src).ocur = 0;
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         match body {
             Ok(()) => SiftStatus::Ok,
             Err(s) => s,
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
         let src = src.cast::<crate::abi::src::SiftColSourceC>();
         let arena = (*src).arena;
         sift_r3_mcxt_reset(arena);
-        let old = sift_r3_mcxt_switch(arena);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(arena);
         let body = (|| -> Result<bool, SiftStatus> {
             let cu = &raw mut (*src).cu;
             let best = cursor_best(src, &mut *err)?;
@@ -453,7 +453,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             (*unit).priv_ptr = (cu as *mut u8).cast();
             Ok(true)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         match body {
             Ok(v) => {
                 *out = v;

@@ -59,9 +59,10 @@ fn choose_plan(
                 == SIFT_BUILD_SOURCE_HEAP,
         )?
     };
-    let (plan_cx, caller, bp, hblks, rows, sp_leaves, early_ret, key_cut) = (
+    let (plan_cx, caller, guard, bp, hblks, rows, sp_leaves, early_ret, key_cut) = (
         init.pcx,
         init.caller,
+        init.guard,
         init.participants,
         init.hblks,
         init.rows,
@@ -203,7 +204,7 @@ fn choose_plan(
             )?;
         }
     }
-    unsafe { btree_reuse::finish_choose_mem(caller, plan_cx)? };
+    unsafe { btree_reuse::finish_choose_mem(guard, plan_cx)? };
     #[cfg(feature = "testing")]
     sift_test_col_build_source_used.store(plan.source, Ordering::Relaxed);
     Ok(plan)

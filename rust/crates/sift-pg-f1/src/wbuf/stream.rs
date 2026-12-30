@@ -1,4 +1,4 @@
-use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
+use crate::abi::ws::sift_r3_mcxt_delete;
 use crate::c::sift_host_mem_budget_bytes;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::SiftColBatchC;
@@ -167,7 +167,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
 ) -> Result<(), SiftError> {
     unsafe {
         let cx = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer stream")?;
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut SiftCWbufStreamC, SiftError> {
             let s_ptr =
                 pg_alloc(cx, size_of::<SiftCWbufStreamC>(), 8, true)? as *mut SiftCWbufStreamC;
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
             *stamp = s.xwait;
             Ok(s_ptr)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let s_ptr = res?;
         *out = s_ptr;
         Ok(())

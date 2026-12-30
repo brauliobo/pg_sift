@@ -21,8 +21,7 @@ use sift_agg_vexpr::exec::effective_group_topk;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::{
-    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
-    sift_r3_mcxt_delete, sift_r3_mcxt_reset,
+    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
 };
 use sift_pg_agg_abi::group::CSiftAggGroup;
 pub fn agg_parallel(
@@ -104,7 +103,8 @@ fn bind_params_local(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
                         pg_mcxt_create(0, m.query_context.cast(), c"sift agg rtkeys")?.cast();
                     crate::plan::node::snapshot::set_keys_context(st, rtkeys_cx)?;
                 }
-                let old = sift_r3_mcxt_switch(rtkeys_cx.cast::<HostMemCtx>());
+                let _old_mcxt =
+                    sift_pg_base::pg::PgMcxtGuard::switch(rtkeys_cx.cast::<HostMemCtx>());
                 let mut ev = ca::Runtime {
                     flag1: true,
                     arg0: st,
@@ -112,7 +112,7 @@ fn bind_params_local(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
                     ..Default::default()
                 };
                 let eres = ev.execute();
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 eres?;
             }
             ca::Runtime {
@@ -134,12 +134,14 @@ pub fn exec_begin_init(a: &mut CExecArgs) -> Result<(), SiftError> {
     a.ptr_b = spec.cast();
     Ok(())
 }
-pub fn exec_run_prep(a: &mut CExecArgs) -> Result<(), SiftError> {
+pub fn exec_run_prep(
+    a: &mut CExecArgs,
+) -> Result<Option<sift_pg_base::pg::PgMcxtGuard>, SiftError> {
     unsafe {
         let st = a.st;
         let info = crate::plan::node::snapshot::runtime_keys(st.cast())?;
-        let old = sift_r3_mcxt_switch(info.query_context.cast::<HostMemCtx>());
-        a.ptr_b = old.cast();
+        let qcx_guard =
+            sift_pg_base::pg::PgMcxtGuard::switch(info.query_context.cast::<HostMemCtx>());
         bind_params_local(st.cast())?;
         crate::plan::node::snapshot::enter_sources(st.cast(), a.ptr_a.cast())?;
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
@@ -154,21 +156,22 @@ pub fn exec_run_prep(a: &mut CExecArgs) -> Result<(), SiftError> {
                 }
                 .execute()?;
                 a.flag_a = true;
-                return Ok(());
+                return Ok(None);
             }
         }
         let rcx = pg_mcxt_create(0, info.query_context.cast(), c"sift agg run")?;
         let gcx = pg_mcxt_create(0, rcx, c"sift agg groups")?;
         sift_pg_base::req!(ca::Ran; arg0: st.cast(), arg1: rcx.cast(), arg2: gcx.cast())
             .execute()?;
-        sift_r3_mcxt_switch(rcx);
+        drop(qcx_guard);
+        let rcx_guard = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
         let spec = &*snap.spec.cast::<CSiftAggSpec>();
         a.flag_b = spec.rows;
         if !spec.rows && snap.owned {
             let la = crate::plan::node::snapshot::fuse_lead(st.cast(), a.ptr_a.cast())?;
             a.ptr_c = la.lead.cast();
         }
-        Ok(())
+        Ok(Some(rcx_guard))
     }
 }
 pub fn exec_run_rows_init(a: &mut CExecArgs) -> Result<(), SiftError> {
@@ -215,7 +218,7 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
                     }
                     let cur = sift_r3_mcxt_current();
                     let pass_cx = pg_mcxt_create(0, cur, c"sift agg star pass")?;
-                    let old = sift_r3_mcxt_switch(pass_cx);
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pass_cx);
                     let pres: Result<(), SiftError> = (|| {
                         if so.index1 == SSO_SCAN {
                             let op =
@@ -231,7 +234,7 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
                         }
                         Ok(())
                     })();
-                    sift_r3_mcxt_switch(old);
+                    drop(_old_mcxt);
                     sift_r3_mcxt_delete(pass_cx);
                     pres?;
                 }

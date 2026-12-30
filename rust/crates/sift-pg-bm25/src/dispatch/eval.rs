@@ -1,7 +1,7 @@
 use crate::SiftAnalyzerConfig;
 use crate::analyze_api::sift_analyzer_create;
 use crate::dispatch::io::{bm25_budget_check, host_phase_visit, pg_analyzer_cfg_from_index};
-use crate::dispatch::{host_try_out, host_try_void, pg_alloc, pg_mcxt_switch, rs_register_drop};
+use crate::dispatch::{host_try_out, host_try_void, pg_alloc, rs_register_drop};
 use crate::eval_abi::{CSiftIndexState, CSiftWbufDoc, CWbufTermEnt};
 use crate::posting_tf_api::sift_post_rewind;
 use crate::seg_abi::{CItemPointerData, CSiftSegment, SIFT_MAX_TERM_BYTES};
@@ -222,7 +222,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             &mut raw_s,
             err,
         ));
-        let old = pg_mcxt_switch(mcxt);
+        let _mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
         let s = raw_s.cast::<CSiftIndexState>();
         (*s).index = index;
         (*s).mcxt = mcxt;
@@ -242,20 +242,17 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             }
         });
         if st != SiftStatus::Ok {
-            pg_mcxt_switch(old);
             return st;
         }
         (*s).dir = dir_ptr.cast();
         let mut cfg = SiftAnalyzerConfig::default();
         let st = pg_analyzer_cfg_from_index(index, &raw mut cfg, err);
         if st != SiftStatus::Ok {
-            pg_mcxt_switch(old);
             return st;
         }
         let (st, _) = pg_leaf!(crate::dispatch::Bm25Directory; i0: 6, p0: index, p1: (*s).dir, u0: u64::from(cfg.hash))
         .with_status(err);
         if st != SiftStatus::Ok {
-            pg_mcxt_switch(old);
             return st;
         }
         (*s).nfields = c_int::from(cfg.nfields);
@@ -270,7 +267,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
             &mut raw_priv,
             err,
         );
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         sift_pg_base::try_status!(st);
         (*s).priv_segs = raw_priv.cast();
         *out = s;

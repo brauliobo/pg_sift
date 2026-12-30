@@ -6,7 +6,7 @@ use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
 pub(crate) use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS};
 use crate::scan::fill::SIFT_VEC_ALIGN;
 use crate::scan::fill::pg_scan::{
-    get_typlenbyval_pg, mcxt_switch, pg_estate_info, sift_f2_key_leaf, sift_f2agg_mcxt_create,
+    get_typlenbyval_pg, pg_estate_info, sift_f2_key_leaf, sift_f2agg_mcxt_create,
 };
 use crate::scan::fill::scan::CSiftParPartRef;
 use crate::scan::fill::scan::setup::col_def_value_lanes;
@@ -576,10 +576,10 @@ pub(crate) unsafe fn eval_new_impl(
     err: &mut SiftErrBuf,
 ) -> *mut CF2Src {
     unsafe {
-        let old = mcxt_switch(cx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         let s = host_alloc_in(cx, size_of::<CF2Src>(), 8, true).cast::<CF2Src>();
         if s.is_null() {
-            mcxt_switch(old);
+            drop(_old_mcxt.take());
             return ptr::null_mut();
         }
         (*s).cx = cx;
@@ -630,7 +630,7 @@ pub(crate) unsafe fn eval_new_impl(
                 (*s).mvalid[m] = alloc_bm(cx);
             }
         }
-        mcxt_switch(old);
+        drop(_old_mcxt.take());
         s
     }
 }
@@ -705,9 +705,9 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
             let c = c_ptr.cast::<CF2AggCtx>();
             if !(*in_p).par.is_null() {
                 let par = &*(*in_p).par.cast::<CSiftSourceParState>();
-                let old = mcxt_switch(cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 (*c).staged_px = sift_f2_staged_index(par.staged_dead, par.nstaged as i32).cast();
-                mcxt_switch(old);
+                drop(_old_mcxt);
             }
             let s = eval_new_impl(cx, c, in_p, quals, sorted, eb);
             if err_failed(eb) || s.is_null() {

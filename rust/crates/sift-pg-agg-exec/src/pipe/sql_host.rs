@@ -1,7 +1,7 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
 use crate::abi::pg_leaves::{
-    fast_scan, fast_tag, list_len, list_nth_ptr, mcxt_switch, node_fields, opaque, u64_p,
+    fast_scan, fast_tag, list_len, list_nth_ptr, node_fields, opaque, u64_p,
 };
 use crate::abi::pg_sys::FunctionCall2Coll;
 use crate::host::{sift_datebin_raise, sift_mem_allocset_create};
@@ -542,7 +542,6 @@ pub fn stream_open_context(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             crate::host::sift_agg_source_enter(sr, a.b0, snap.cast());
             crate::host::sift_agg_source_close(sr, a.b0, 0);
         })?;
-        a.p2 = mcxt_switch(cx.cast()).cast();
         a.p0 = cx.cast();
         a.p1 = es;
         Ok(())
@@ -629,10 +628,6 @@ pub fn stream_filter_batch(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             );
         })
     }
-}
-pub fn stream_enter_context(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    a.p0 = mcxt_switch(a.p0.cast()).cast();
-    Ok(())
 }
 pub fn stream_put_row(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_put(a.p0, a.p1, a.p2, a.p3.cast(), a.p4, a.b0)) }

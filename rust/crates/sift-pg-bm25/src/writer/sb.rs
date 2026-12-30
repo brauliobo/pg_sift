@@ -4,8 +4,8 @@ use super::attrs::{
 };
 use super::{CSiftSegmentWriter, OFFMASK_BYTES};
 use crate::host::{
-    pg_alloc, pg_mcxt_switch, pg_pfree, pg_repalloc, pg_spool_close, pg_spool_read,
-    pg_spool_rewind, pg_spool_write, set_err,
+    pg_alloc, pg_pfree, pg_repalloc, pg_spool_close, pg_spool_read, pg_spool_rewind,
+    pg_spool_write, set_err,
 };
 use crate::seg_abi::{
     CSiftAttrDirEntry, CSiftDocSBRef, CSiftFieldDlRef, CSiftFieldDlTrailer, CSiftScoreRef,
@@ -272,7 +272,7 @@ pub(super) unsafe fn finish_docs_rs(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let old = pg_mcxt_switch(w.mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if w.ndocs == 0 {
                 return Err(set_err(
@@ -314,7 +314,7 @@ pub(super) unsafe fn finish_docs_rs(
             }
             Ok(())
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }
@@ -323,7 +323,7 @@ pub(super) unsafe fn start_terms(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let old = pg_mcxt_switch(w.mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
         let res = (|| -> Result<(), SiftStatus> {
             if !w.offmask.is_null() {
                 finish_docs_rs(w, err)?;
@@ -344,7 +344,7 @@ pub(super) unsafe fn start_terms(
             w.dw = dw;
             Ok(())
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

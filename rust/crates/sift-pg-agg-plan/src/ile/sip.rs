@@ -12,7 +12,7 @@ use crate::hooks::{
     sift_rs_sip_next_active_row,
 };
 use crate::ile::leaf;
-use crate::ile::pg::{get_base_type, list_nth, list_nth_int, mcxt_switch, pg_alloc_in, u64_ptr};
+use crate::ile::pg::{get_base_type, list_nth, list_nth_int, pg_alloc_in, u64_ptr};
 use crate::ile_pg_entry;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
@@ -157,7 +157,7 @@ pub fn sip_emit_row_impl(
         }
         let na = nattrs.max(0) as usize;
         if !slots.is_null() {
-            let old = mcxt_switch(per_tuple_mcx)?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple_mcx);
             let res = (|| -> Result<(), SiftError> {
                 let (sl_s, col_s) = (opt_slice(slots, na), opt_slice(cols, na));
                 for i in 0..na {
@@ -175,7 +175,7 @@ pub fn sip_emit_row_impl(
                 }
                 Ok(())
             })();
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
         } else {
             let ok = if br.tag.is_null() {
@@ -269,7 +269,7 @@ fn sip_build(
                 leaf::reset_tuple(ec.cast_const().cast())?;
                 continue;
             }
-            let old = mcxt_switch(per_tuple.cast())?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
             let res = (|| -> Result<(), SiftError> {
                 let gw = native::slot_raw(
                     4,
@@ -305,7 +305,7 @@ fn sip_build(
                 }
                 Ok(())
             })();
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
             leaf::reset_tuple(ec.cast_const().cast())?;
         }
@@ -647,7 +647,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(
             let estate = u64_ptr::<c_void>(csw[3]);
             let qcx = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?[0];
             st.par_cx = native::reset_ptr(0, qcx, 1)?.cast();
-            let old = mcxt_switch(st.par_cx)?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.par_cx);
             let res = (|| -> Result<usize, SiftError> {
                 let mut inp: SiftAggInputC = FromZeros::new_zeroed();
                 let slot = sip_key_input(st, node.cast(), estate.cast(), true, &mut inp)?;
@@ -691,7 +691,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(
                     )
                 })
             })();
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             res
         })
     }

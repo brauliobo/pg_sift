@@ -242,16 +242,8 @@ pub(crate) unsafe fn try_pg_in_mcxt<T, F: FnOnce() -> T>(
     err: *mut SiftErrBuf,
     f: F,
 ) -> (SiftStatus, Option<T>) {
-    let old = if cx.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { sift_pg_base::pg::mcxt_switch(cx) }
-    };
-    let res = unsafe { try_pg_err(err, f) };
-    if !cx.is_null() {
-        unsafe { sift_pg_base::pg::mcxt_switch(old) };
-    }
-    res
+    let _mcxt = (!cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
+    unsafe { try_pg_err(err, f) }
 }
 #[inline]
 unsafe fn target_mcxt(cx: *mut HostMemCtx) -> *mut HostMemCtx {
@@ -298,10 +290,6 @@ pub(crate) unsafe fn f2_palloc_aligned(
             .cast()
         })
     }
-}
-pub(crate) unsafe fn f2_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    // SAFETY: Caller guarantees `cx` is a live `MemoryContext`.
-    unsafe { sift_pg_base::pg::mcxt_switch(cx) }
 }
 pub(crate) fn f2_cur_mcxt() -> *mut HostMemCtx {
     // SAFETY: Called on a PostgreSQL backend thread.

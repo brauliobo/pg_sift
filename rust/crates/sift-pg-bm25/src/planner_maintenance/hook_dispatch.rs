@@ -7,7 +7,7 @@ use crate::bm25::{
     sift_store_new_gen, sift_store_ops_any, sift_subxact_must_rethrow, sift_try_open_index,
     sift_wt_abort, sift_wt_begin,
 };
-use crate::host::{pg_mcxt_switch, rs_register_drop};
+use crate::host::rs_register_drop;
 use crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try;
 use crate::planner_maintenance::exports_plan::sift_bm25_scans_only;
 use crate::planner_maintenance::pg_syms::{
@@ -66,7 +66,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
         let planner_cxt = rt_info.context;
         let all_baserels = rt_info.baserels;
         let arr_size = rt_info.size as usize;
-        let old = pg_mcxt_switch(planner_cxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(planner_cxt);
         let aggregate = sift_agg_rels_have_index(rt, all_baserels.cast());
         let mut scored = ptr::null_mut();
         let mut op_rels = ptr::null_mut();
@@ -90,7 +90,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
                 op_rels = bms_add_member(op_rels, i as c_int);
             }
         }
-        let _ = pg_mcxt_switch(old);
+        drop(_old_mcxt);
         rs_register_drop(planner_cxt, rt.cast(), clear_js_cache);
         let entry = JoinSourcesCache {
             root: rt,

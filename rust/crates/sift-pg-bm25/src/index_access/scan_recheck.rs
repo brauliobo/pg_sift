@@ -13,7 +13,7 @@ use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::{sift_semi_cache_get, sift_semi_cache_put};
 use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlanStats;
-use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
+use crate::host::pg_mcxt_reset;
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
 use crate::index_access::guarded_status;
@@ -328,7 +328,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                     &mut nset,
                 );
             if !hit {
-                let old = pg_mcxt_switch(qcxt.cast());
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(qcxt.cast());
                 let dim = table_open(roid, ACCESS_SHARE_LOCK);
                 let ec = CreateExprContext(es.cast());
                 let sl = table_slot_create(dim, ptr::null_mut());
@@ -372,7 +372,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                         set = buf;
                     }
                 }
-                let _ = pg_mcxt_switch(old);
+                drop(_old_mcxt);
                 if !key.is_null() {
                     sift_semi_cache_put(roid, att, key, snap.cast(), set, nset);
                 }
@@ -401,7 +401,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
                 return;
             }
             let (datum, cxt, idx_oid, is_any) = (a.value, a.clause, a.type_id as u32, a.flag);
-            let old = pg_mcxt_switch(cxt.cast());
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt.cast());
             let mut cfg = SiftAnalyzerConfig::default();
             let (mut k1, mut bv) = (SIFT_DEFAULT_K1, SIFT_DEFAULT_B);
             if idx_oid == 0 {
@@ -459,7 +459,7 @@ pub(crate) unsafe fn fb_bind_clause_rs(
             st_a.action = -2;
             st_a.index = i64::from(idx);
             check_st(st_a.call(&mut eb), &eb);
-            let _ = pg_mcxt_switch(old);
+            drop(_old_mcxt);
         })
     }
 }
@@ -499,14 +499,14 @@ pub(crate) unsafe fn fb_scan_op_rs(
                 a.count = i64::from(idx);
                 check_st(a.call(&mut eb), &eb);
                 if a.matched {
-                    let old = pg_mcxt_switch(a.slot.cast());
+                    let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(a.slot.cast());
                     let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(
                         a.value as usize,
                     ));
                     let (mut dp, mut dl) = (ptr::null(), 0i32);
                     pos_text_slice(t.cast(), &mut dp, &mut dl);
                     *ptr_out = sift_doc_open(a.context.cast(), dp, dl).cast();
-                    let _ = pg_mcxt_switch(old);
+                    drop(_old_mcxt);
                 }
             } else if op == 5 || op == 7 || op == 8 {
                 let mut a = sift_pg_base::req!(requests::FallbackScan; action: i64::from(op), scan: pg_handles.cast());
@@ -657,11 +657,11 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
                 let mut eb = SiftErrBuf::default();
                 let mut ok = true;
                 if need_recheck {
-                    let old = pg_mcxt_switch(h.tmpcx);
+                    let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.tmpcx);
                     let mut dcall = sift_pg_base::req!(requests::ScanAction; action: 6, scan: pg_handles.cast());
                     check_st(dcall.call(&mut eb), &eb);
                     ok = !dcall.state.is_null() && sift_plan_recheck(h.plan, dcall.state.cast());
-                    let _ = pg_mcxt_switch(old);
+                    drop(_old_mcxt);
                     pg_mcxt_reset(h.tmpcx);
                 }
                 if ok {

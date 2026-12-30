@@ -13,8 +13,8 @@ use crate::abi::ws::{
     f1_rel_close_try, f1_rel_open_try, f1_tbl_reader_ptr, get_attname_try, get_base_type_try,
     get_typlenbyval_try, get_typtype_try, list_length, list_nth, open_reader_key_range_try,
     rd_elems, rd_layout_try, rd_open_try, rd_select, rd_stats_try, rd_super, rel_tuples,
-    sift_r3_mcxt_switch, src_open_mid_try, src_open_post_try, srcfold_bounds_try,
-    store_ops_register, table_relation_size_try,
+    src_open_mid_try, src_open_post_try, srcfold_bounds_try, store_ops_register,
+    table_relation_size_try,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;

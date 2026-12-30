@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_topk_run_offer_groups(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_ptr;
-        let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.tmp);
         let result = GroupOffer {
             g,
             qual,
@@ -338,7 +338,7 @@ pub unsafe fn sift_rs_topk_run_offer_groups(
             bar: CountBar::default(),
         }
         .run(r);
-        crate::shared::externs::sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_reset(r.tmp);
         result
     }

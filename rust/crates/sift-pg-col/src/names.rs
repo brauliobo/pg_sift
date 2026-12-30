@@ -23,7 +23,6 @@ use crate::leaves::access;
 use crate::names_driver::{sift_rs_col_names_before, sift_rs_col_names_follow_ddl};
 use crate::pg_prim::{
     sift_cpg_arg_i32, sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_switch,
 };
 use crate::pg_rs_call_out;
 use crate::scope::declaration::NOTICE_ELEVEL;
@@ -386,7 +385,6 @@ pub unsafe fn suggest_spec_try(
     let _ = (
         sift_cpg_check_interrupts,
         sift_cpg_mcxt_create,
-        sift_cpg_mcxt_switch,
         sift_keystore_follow_names,
     );
     if final_st == SiftStatus::Ok {

@@ -425,7 +425,7 @@ unsafe fn fold_row_in_bcx(
     eval_input: impl Fn(usize) -> Result<(usize, bool), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = crate::shared::externs::sift_cpg_mcxt_switch((*f).bcx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*f).bcx.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
             for i in 0..(*f).ninputs as usize {
                 let (d, isnull) = eval_input(i)?;
@@ -433,7 +433,7 @@ unsafe fn fold_row_in_bcx(
             }
             Ok(())
         })();
-        crate::shared::externs::sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         res?;
         (*f).cells += 1;
         (*f).n += 1;

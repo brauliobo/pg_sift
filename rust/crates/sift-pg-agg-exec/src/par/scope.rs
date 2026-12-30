@@ -11,9 +11,8 @@ use crate::abi::pg_leaves::{
     WaitForParallelWorkersToFinish, agg_exact_float, c_try, datumEstimateSpace, datumGetSize,
     datumRestore, datumSerialize, fast_mvcc, fast_relation, fast_size, fast_workers, index_open,
     invariant_check, is_parallel_worker, list_len, list_nth_ptr, mcxt_alloc_huge, mcxt_cur,
-    mcxt_switch, nodeToString, p_u64, palloc, par_worker_num, pg_op, pwt_pg_entry,
-    shm_toc_allocate, shm_toc_insert, shm_toc_lookup, sift_parallel_scan, string_to_node_try,
-    table_open, u64_p,
+    nodeToString, p_u64, palloc, par_worker_num, pg_op, pwt_pg_entry, shm_toc_allocate,
+    shm_toc_insert, shm_toc_lookup, sift_parallel_scan, string_to_node_try, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftScopeMemberWeight, CSiftScopeWeights};
@@ -372,7 +371,7 @@ pub unsafe fn sift_agg_par_run(
             let cx = c_try(|| {
                 sift_mem_allocset_create(mcxt_cur(), c"sift parallel scope scan".as_ptr())
             })?;
-            let old = mcxt_switch(cx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let mut launched = 0i32;
             let run_res = (|| -> Result<(), SiftError> {
                 let sp = palloc(size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
@@ -575,7 +574,7 @@ pub unsafe fn sift_agg_par_run(
                 });
                 inner
             })();
-            mcxt_switch(old);
+            drop(_old_mcxt);
             c_try(|| MemoryContextDelete(cx.cast()))?;
             run_res?;
             Ok(launched)

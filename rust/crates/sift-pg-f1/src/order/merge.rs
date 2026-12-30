@@ -1,6 +1,4 @@
-use crate::abi::bm::{
-    SiftMemTrackerC, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
-};
+use crate::abi::bm::{SiftMemTrackerC, sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
@@ -106,7 +104,7 @@ impl MergeSrc {
                 let cur = self.chunk_get();
                 let b = self.chunks[cur].b;
                 sift_cbatch_reset(b, 0);
-                let old = sift_r3_mcxt_switch(self.scratch);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.scratch);
                 let res = (|| -> Result<(), SiftError> {
                     let inp = &mut self.inputs_vec[idx];
                     if inp.sorted {
@@ -174,7 +172,7 @@ impl MergeSrc {
                     }
                     Ok(())
                 })();
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 let _ = sift_r3_mcxt_reset(self.scratch, &mut eb);
                 res?;
                 let nr = (*b).nrows as usize;
@@ -275,7 +273,7 @@ impl MergeSrc {
                 while self.inputs_vec[idx].next_unit < nsb {
                     let u = self.inputs_vec[idx].next_unit;
                     self.inputs_vec[idx].next_unit += 1;
-                    let old = sift_r3_mcxt_switch(self.scratch);
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.scratch);
                     let res = (|| -> Result<(), SiftError> {
                         decode_unit_impl(
                             self.inputs_vec[idx].seg,
@@ -301,7 +299,7 @@ impl MergeSrc {
                         }
                         Ok(())
                     })();
-                    sift_r3_mcxt_switch(old);
+                    drop(_old_mcxt);
                     let _ = sift_r3_mcxt_reset(self.scratch, &mut eb);
                     res?;
                 }

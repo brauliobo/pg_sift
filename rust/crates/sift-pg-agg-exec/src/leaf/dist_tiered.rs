@@ -11,7 +11,6 @@ use crate::group::summary::group_dist_note_peak;
 use crate::leaf::dist::{FusedSpillWrap, fused_spill_wrap_drop, register_owned_wrap};
 use crate::leaf::dist_rows::{DrainCtx, group_dist_put_slot_prefix, sift_r3_dist_row_to_dist_pg};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -187,7 +186,7 @@ unsafe fn fused_spill_put(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let w = &*fs;
-        let old = sift_r3_mcxt_switch(w.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
         let mut ci = false;
         let st = crate::distinct::fused_spill::fused_spill_put(
             w.rs.cast(),
@@ -197,7 +196,7 @@ unsafe fn fused_spill_put(
             mask,
             &mut ci,
         );
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         if st.is_ok() && ci {
             crate::abi::pg_leaves::check_interrupts()?;
         }

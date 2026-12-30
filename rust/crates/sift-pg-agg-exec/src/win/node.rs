@@ -6,8 +6,8 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ExplainPropertyBool, c_try, check_interrupts, equal, fast_clear, fast_flags, fast_scan,
     fast_set_state, fast_state, fast_store, fast_tuple, invariant_check, list_len, list_nth_i32,
-    list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, mcxt_switch, node_fields,
-    node_tag, p_u64, palloc0, pg_op, pwt_pg_entry, sift_agg_release_src_cx, sift_win_partsort_open,
+    list_nth_ptr, mcxt_alloc_aligned, mcxt_create_small, mcxt_cur, node_fields, node_tag, p_u64,
+    palloc0, pg_op, pwt_pg_entry, sift_agg_release_src_cx, sift_win_partsort_open,
     sift_work_budget, u64_p,
 };
 use crate::abi::win_topn::CSiftAggSplitQuals;
@@ -255,7 +255,7 @@ unsafe fn window_start(
         sift_agg_input_bind(&raw mut inp, estate);
         c_try(|| sift_agg_source_close(source, is_table, 0))?;
         let mut quals: CSiftAggSplitQuals = sift_pg_base::zero::FromZeros::new_zeroed();
-        let old = mcxt_switch(st.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
         let comp = (|| -> Result<bool, SiftError> {
             if !build_window_spec(st.priv_, &raw mut inp, params.cast(), st.spec)? {
                 return Ok(false);
@@ -290,7 +290,7 @@ unsafe fn window_start(
             }
             Ok(true)
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let compiled = comp?;
         invariant_check(
             compiled,

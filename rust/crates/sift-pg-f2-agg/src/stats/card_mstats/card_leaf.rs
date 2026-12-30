@@ -7,7 +7,7 @@ use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_f2e_pg_part_read_sec,
+    CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec,
     sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
 };
 use crate::stats::card_shm::card_shm_update_col_impl;
@@ -522,7 +522,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                 ScanRelation::Relation.close(rel.cast(), true, eb);
                 return err_status(eb);
             }
-            let old = mcxt_switch(work);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
             if (*fv).needs_chosen {
                 hydrate_chosen(rel.cast(), fv, work, eb);
             }
@@ -585,7 +585,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     }
                 }
             }
-            mcxt_switch(old);
+            drop(_old_mcxt);
             let _ = sift_host_pg_mcxt_delete(work, eb);
             ScanRelation::Relation.close(rel.cast(), true, eb);
             err_status(eb)

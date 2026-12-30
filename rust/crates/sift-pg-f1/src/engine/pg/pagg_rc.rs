@@ -21,9 +21,7 @@ use crate::engine::{
 use crate::host::sift_col_key_numeric;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{
-    cstr_of, list_len, list_nth_ptr, mcxt_switch, palloc_cur, pg_error,
-};
+use crate::root::pg_callbacks::{cstr_of, list_len, list_nth_ptr, palloc_cur, pg_error};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::ktab::sift_ktab_spec;
 use core::ffi::{c_char, c_int, c_void};
@@ -285,10 +283,10 @@ pub(crate) unsafe fn rc_offer_impl(
         if !rtk.b0 {
             return next_call(c);
         }
-        let old = unsafe { mcxt_switch(c.cx) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(c.cx) };
         let mut rrc = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 11, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: c.leaf, p3: ptr::from_ref(&c.range).cast_mut(), p4: c.cx);
         let rc_res = unsafe { rrc.try_call() };
-        unsafe { mcxt_switch(old) };
+        drop(_old_mcxt);
         rc_res?;
         let counted = rrc.b0;
         let rows = rrc.u64s_0;
@@ -478,7 +476,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     if !rcaps.b3 {
         return Ok(());
     }
-    let old = unsafe { mcxt_switch(cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut rlay =
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table);
     let lay_res = unsafe { rlay.try_call() };
@@ -530,7 +528,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
         }
         Ok(bound)
     });
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     if bind_res? {
         let rt = unsafe { pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()? };
         let cb_tbl = rt.p0.cast::<*mut c_void>();

@@ -1,10 +1,9 @@
 use crate::common::{MemoryContextReset, pfree};
 use crate::leaf::pg::CF2Batch;
 use crate::leaf::pg_req::{
-    cbs_main, expr, f2_attr_info, f2_mcxt_switch, f2_slot_op, scan, sift_f2as_col_preds,
-    sift_f2as_consume, sift_f2as_key_set, sift_f2as_sink, sift_f2as_slot_action,
-    sift_f2as_sort_action, sift_f2as_sort_get, sift_f2as_sort_put, sift_f2as_tuple_form,
-    sift_f2as_tuple_free,
+    cbs_main, expr, f2_attr_info, f2_slot_op, scan, sift_f2as_col_preds, sift_f2as_consume,
+    sift_f2as_key_set, sift_f2as_sink, sift_f2as_slot_action, sift_f2as_sort_action,
+    sift_f2as_sort_get, sift_f2as_sort_put, sift_f2as_tuple_form, sift_f2as_tuple_free,
 };
 use crate::proj::ord::{CSiftF2KeyRange, f2_sort_alloc_state, f2_view_datum_err};
 use crate::scan::batch::bridge::CSiftColRelPrefix;
@@ -37,7 +36,7 @@ unsafe fn f2_sort_put_slot_row(
 ) {
     let state = s.cast::<ScanState>();
     unsafe {
-        let old = f2_mcxt_switch(rowcx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(rowcx));
         let _ = f2_slot_op(slot, 0, err);
         let (_, sinfo) = expr::read_slot_info(slot.cast(), err);
         let vals = sinfo.values.cast::<usize>();
@@ -81,7 +80,7 @@ unsafe fn f2_sort_put_slot_row(
         let _ = sift_f2as_sort_put(&mut pr, err);
         let _ = f2_slot_op(slot, 0, err);
         {
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
             MemoryContextReset(rowcx);
         }
     }
@@ -103,14 +102,14 @@ pub unsafe fn sift_f2as_pg_ord_sort_slot_put(
         let nkey: c_int = (*ordered).nkey;
         if to_slab && ((*cursor).slab_sort).is_null() {
             let pcx: *mut HostMemCtx = (*ordered).pcx;
-            let old = f2_mcxt_switch(pcx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
             let sfwd: bool = (*cursor).slab_fwd;
             if let Some((put, get, sort)) = f2_sort_alloc_state(s, os, sfwd, 4, err) {
                 (*cursor).slab_put = put;
                 (*cursor).slab_get = get;
                 (*cursor).slab_sort = sort;
             }
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt);
             if crate::common::err_failed(err) {
                 return;
             }
@@ -286,7 +285,7 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
         let s = (*ordered).s;
         let state = s.cast::<ScanState>();
         let scx: *mut HostMemCtx = (*state).cx;
-        let old = f2_mcxt_switch(scx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
         let mut vals = [0usize; 32];
         let mut nulls = [true; 32];
         let (vp, np) = if from_slab {
@@ -331,7 +330,7 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
                 MemoryContextReset(rowcx);
             }
         }
-        let _ = f2_mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }
 pub unsafe fn sift_f2as_pg_scan_sort_put_row(
@@ -368,16 +367,10 @@ unsafe fn call_sink<T>(
     unsafe {
         let state = s.cast::<ScanState>();
         let caller_cx: *mut HostMemCtx = (*state).caller_cx;
-        let old = if !caller_cx.is_null() {
-            f2_mcxt_switch(caller_cx)
-        } else {
-            ptr::null_mut()
-        };
+        let _mcxt =
+            (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
 
         pg_global::call(|eb| sink(request, eb));
-        if !caller_cx.is_null() {
-            let _ = f2_mcxt_switch(old);
-        }
     }
 }
 pub unsafe fn sift_f2_call_sink(s: *mut sift_abi::HostF2Scan, b: *const CF2Batch) {
@@ -572,7 +565,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
 
         pg_global::call(|eb| {
             let scx: *mut HostMemCtx = (*state).cx;
-            let old = f2_mcxt_switch(scx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
             let mut vals = [0usize; 32];
             let mut nulls = [true; 32];
             if nret > 0 {
@@ -604,7 +597,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
                 (*state).htup = fr.tuple.cast();
                 res = fr.tuple.cast();
             }
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt);
             crate::common::err_status(eb)
         });
 

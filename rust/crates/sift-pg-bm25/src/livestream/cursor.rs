@@ -5,8 +5,7 @@ use super::{
 };
 use crate::SiftTermInfo;
 use crate::host::{
-    check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
-    pg_mcxt_switch, set_err,
+    check_interrupts, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, set_err,
 };
 use crate::liveness::{seg_live_totals_rs, seg_page_live_rs};
 use crate::seg_abi::{
@@ -83,7 +82,7 @@ pub unsafe fn sift_rs_r3_seg_cursor(
             &raw mut cxt,
             err,
         ));
-        let old = pg_mcxt_switch(cxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = (|| -> Result<*mut CSiftSegCursor, SiftStatus> {
             let raw = crate::host::host_alloc_typed::<CSiftSegCursor>(cxt, 1, true, false, err)?;
             let c = &mut *raw;
@@ -113,7 +112,7 @@ pub unsafe fn sift_rs_r3_seg_cursor(
             }
             Ok(raw)
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         match res {
             Ok(p) => {
                 *out = p;

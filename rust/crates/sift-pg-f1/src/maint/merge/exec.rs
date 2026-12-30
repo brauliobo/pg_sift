@@ -6,8 +6,8 @@ use crate::bm25::SiftSegEntry;
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_register_drop, sift_cpg_mcxt_switch,
-    sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_palloc,
+    sift_cpg_mcxt_mem_alloc_rec, sift_cpg_mcxt_register_drop, sift_cpg_mem_budget, sift_cpg_now_ts,
+    sift_cpg_palloc,
 };
 use crate::common::host_out;
 pub(crate) use crate::consts::{
@@ -210,8 +210,9 @@ pub(crate) fn merge_segments_rs(
             false,
             &mut icx
         ))?;
-        let old = sift_cpg_mcxt_switch(cx);
+        let old = sift_cpg_mcxt_current();
         let work = (|| -> Result<c_int, SiftError> {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let info = host_out(MergeRelInfoC::default(), |output, err| {
                 sift_cpg_mrg_rel_info(index, cx, output, err)
             })?;
@@ -637,7 +638,6 @@ pub(crate) fn merge_segments_rs(
             crate::maint::merge::hooks::check_memory(mt_w, ptr::null_mut())?;
             Ok(nneu)
         })();
-        sift_cpg_mcxt_switch(old);
         let dr = host_mcxt_delete(cx);
         work.and_then(|v| dr.map(|()| v))
     }

@@ -44,8 +44,8 @@ use crate::host::{
     sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit,
     sift_manifest_read_col_delta, sift_manifest_read_parts, sift_part_lock_acquire,
     sift_part_lock_release, sift_part_open, sift_part_read_section, sift_part_section,
-    sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_rowbuf_set_tid,
-    sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
+    sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_rowbuf_set_tid, sift_tid_hash_probe,
+    sift_xid_horizon_init, store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
@@ -375,7 +375,7 @@ pub unsafe fn cd_fo_apply_gran(
                 != unsafe { *rows.kinds.add(lf as usize) }
             {
                 if unsafe { *remap_gen } != pg {
-                    let o = unsafe { sift_r3_mcxt_switch(cx) };
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
                     let mut k = 0usize;
                     while k < nparts as usize && unsafe { (*parts.add(k)).part_gen } != pg {
                         k += 1;
@@ -388,7 +388,6 @@ pub unsafe fn cd_fo_apply_gran(
                     unsafe {
                         *remap = rio.p2;
                         *remap_gen = pg;
-                        sift_r3_mcxt_switch(o);
                     }
                 }
                 let sc = unsafe {
@@ -523,7 +522,6 @@ pub unsafe fn cd_fo_place_leaf(
     }
     .cast::<CPlaced>();
     let mut pl = CPlacement { v, n: 0 };
-    let outer = unsafe { sift_r3_mcxt_current() };
     let (mut pcx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
     let _ = unsafe {
         sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx, &mut eb)
@@ -547,7 +545,7 @@ pub unsafe fn cd_fo_place_leaf(
             break;
         }
         let d = unsafe { &*out.add(k) };
-        unsafe { sift_r3_mcxt_switch(pcx) };
+        let _pcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
         let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }
             .cast::<crate::types::CSiftPart>();
         let dir = unsafe { sift_part_granule_dir(rel, pt) }.cast::<CGranuleDesc>();
@@ -572,40 +570,41 @@ pub unsafe fn cd_fo_place_leaf(
                 if at >= wslice.len() || wslice[at] > te.tid_max {
                     continue;
                 }
-                unsafe { sift_r3_mcxt_switch(gcx) };
-                let tids = unsafe { sift_part_read_tids(rel, pt.cast(), dir.cast(), g) };
-                let nrows = unsafe { (*dir.add(g as usize)).nrows };
-                for r in 0..nrows {
-                    if twice {
-                        break;
-                    }
-                    let t = unsafe { *tids.add(usize::from(r)) };
-                    let pos = wslice.partition_point(|&x| x < t);
-                    if pos < wslice.len() && wslice[pos] == t {
-                        if pl.n == nwant {
-                            twice = true;
-                        } else {
-                            unsafe {
-                                *pl.v.add(pl.n as usize) = CPlaced {
-                                    tid: t,
-                                    part_gen: d.part_gen,
-                                    granule_id: g,
-                                    row: r,
-                                    pad: 0,
-                                };
+                {
+                    let _gcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
+                    let tids = unsafe { sift_part_read_tids(rel, pt.cast(), dir.cast(), g) };
+                    let nrows = unsafe { (*dir.add(g as usize)).nrows };
+                    for r in 0..nrows {
+                        if twice {
+                            break;
+                        }
+                        let t = unsafe { *tids.add(usize::from(r)) };
+                        let pos = wslice.partition_point(|&x| x < t);
+                        if pos < wslice.len() && wslice[pos] == t {
+                            if pl.n == nwant {
+                                twice = true;
+                            } else {
+                                unsafe {
+                                    *pl.v.add(pl.n as usize) = CPlaced {
+                                        tid: t,
+                                        part_gen: d.part_gen,
+                                        granule_id: g,
+                                        row: r,
+                                        pad: 0,
+                                    };
+                                }
+                                pl.n += 1;
                             }
-                            pl.n += 1;
                         }
                     }
                 }
                 unsafe {
                     pg_mcxt_reset(gcx);
-                    sift_r3_mcxt_switch(pcx);
                 }
             }
         }
+        drop(_pcx_mcxt);
         unsafe {
-            sift_r3_mcxt_switch(outer);
             pg_mcxt_reset(pcx);
         }
     }

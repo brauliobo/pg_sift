@@ -10,8 +10,8 @@ use super::abi::{
 use super::cost::scan_preds_inner;
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_env, pg_list_free, pg_list_len, pg_list_nth,
-    pg_list_nth_oid, pg_mcxt_switch, pg_plan_cache_get, pg_rel_info, pg_snapshot_is_mvcc,
-    run_pg_ret, sift_derived_get, sift_derived_record, sift_host_current_mcxt, sift_pg_pp_call_c,
+    pg_list_nth_oid, pg_plan_cache_get, pg_rel_info, pg_snapshot_is_mvcc, run_pg_ret,
+    sift_derived_get, sift_derived_record, sift_host_current_mcxt, sift_pg_pp_call_c,
     sift_pg_pp_note_stat, sift_pg_pp_rel_op, store_open_inner,
 };
 use super::preagg_granule_visible_inner;
@@ -187,7 +187,7 @@ unsafe fn tracked_part_visible(
         let vet_snap = vet.snap;
         sift_host_pg_mcxt_reset(par.gcx, err);
         return_on_error!(err, false);
-        let old = pg_mcxt_switch(par.gcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let mut part = ptr::null_mut();
         sift_r3_part_open_desc(
             par.base.cast(),
@@ -202,7 +202,7 @@ unsafe fn tracked_part_visible(
                 sift_rs_part_inserts_visible(par.base.cast(), part.cast_const(), vet_snap, &mut vis)
             });
         }
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         !has_err(err) && vis
     }
 }

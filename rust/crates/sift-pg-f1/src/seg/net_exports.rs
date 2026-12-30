@@ -1,6 +1,6 @@
 use crate::abi::bm::{
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-    sift_r3_mcxt_switch, sift_r3_si_init,
+    sift_r3_si_init,
 };
 use crate::common::host_out;
 use crate::common::{check_host_st, zero_si};
@@ -191,21 +191,20 @@ pub unsafe fn sift_rs_cseg_net_build(
                 if ndead == 0 {
                     continue;
                 }
-                let old = {
-                    si_reset((&raw mut cube).cast());
-                    si_reset((&raw mut ecube).cast());
-                    sift_r3_mcxt_switch(cx)
+                si_reset((&raw mut cube).cast());
+                si_reset((&raw mut ecube).cast());
+                let ok_res = {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+                    net_unit(
+                        seg,
+                        u as u32,
+                        live.as_ptr(),
+                        ndead,
+                        &mut cube,
+                        &mut ecube,
+                        &mut ua,
+                    )
                 };
-                let ok_res = net_unit(
-                    seg,
-                    u as u32,
-                    live.as_ptr(),
-                    ndead,
-                    &mut cube,
-                    &mut ecube,
-                    &mut ua,
-                );
-                sift_r3_mcxt_switch(old);
                 let reset_st = sift_r3_mcxt_reset(cx, &mut eb);
                 let ok = ok_res?;
                 check_host_st(reset_st, &eb)?;

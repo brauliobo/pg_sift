@@ -5,7 +5,7 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, check_interrupts, dsm_find_mapping, elog_str, fast_workers, invariant_check,
-    is_parallel_worker, mcxt_switch, my_proc_pid, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init,
+    is_parallel_worker, my_proc_pid, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init,
     sift_agg_par_dsm_reinit, sift_par_budget_close, sift_par_budget_join, sift_par_budget_leave,
     test_phase_gate, u64_p,
 };
@@ -103,7 +103,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
                 return set_alone(pn, pcxt, h, true);
             }
             (*pn).alone = false;
-            let old = mcxt_switch((*pn).mcx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).mcx);
             let res = (|| -> Result<(bool, usize), SiftError> {
                 let reuse = !(*pn).star.is_null()
                     && (*pn).lookup_valid
@@ -125,7 +125,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
                 let _ = list_units(pn)?;
                 Ok((reuse, lkb))
             })();
-            mcxt_switch(old);
+            drop(_old_mcxt);
             let (reuse, lkb) = res?;
             if !units_share(pn, h) {
                 return set_alone(pn, pcxt, h, true);
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
                 })?
                 .cast();
             }
-            let old = mcxt_switch((*pn).run_cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).run_cx);
             let res = (|| -> Result<bool, SiftError> {
                 if (*pn).run.is_null() {
                     let eng = &raw mut (*pn).eng;
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(
                     c_try(|| sift_agg_par_next(run, v, nl))
                 }
             })();
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res
         })
     }

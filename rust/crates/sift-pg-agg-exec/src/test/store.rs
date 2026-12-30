@@ -182,12 +182,13 @@ pub fn run_store_rows(
             ));
         }
         let ops = &*oa.p0.cast::<CStoreOpsHead>();
+        let _estate_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut ea = SiftTestPgArgs {
             n0: 2,
             ..Default::default()
         };
         pg_op(13, &mut ea, err)?;
-        let (estate, old_cx) = (ea.p0, ea.p1);
+        let (estate, _old_cx) = (ea.p0, ea.p1);
         let mut schema: CStoreSchema = FromZeros::new_zeroed();
         if let Some(f) = ops.schema {
             f(relid, is_table, &mut schema);
@@ -415,9 +416,9 @@ pub fn run_store_rows(
         if let Some(cf) = (*src).close {
             cf(src);
         }
+        drop(_estate_mcxt);
         let mut ca = SiftTestPgArgs {
             p0: estate,
-            p1: old_cx,
             n0: 3,
             ..Default::default()
         };
@@ -807,12 +808,13 @@ pub fn run_agg_filter(
         return Ok((0, true));
     }
     let id_att = qa.n1;
+    let _estate_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut()) };
     let mut ea = SiftTestPgArgs {
         n0: 2,
         ..Default::default()
     };
     pg_op(13, &mut ea, err)?;
-    let (estate, old_cx) = (ea.p0, ea.p1);
+    let (estate, _old_cx) = (ea.p0, ea.p1);
     let mut keys = [0i16; 32];
     let mut ca = SiftTestPgArgs {
         n0: 3,
@@ -846,11 +848,11 @@ pub fn run_agg_filter(
         },
         err,
     )?;
+    drop(_estate_mcxt);
     pg_op(
         13,
         &mut SiftTestPgArgs {
             p0: estate,
-            p1: old_cx,
             n0: 3,
             ..Default::default()
         },

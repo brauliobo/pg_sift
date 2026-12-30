@@ -4,10 +4,10 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_seek, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock,
-    sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks,
-    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
+    sift_cpg_maint_unlock, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mem_budget,
+    sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close,
+    sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write, sift_host_pg_mcxt_delete,
+    sift_host_pg_mcxt_reset,
 };
 use crate::common::host_out;
 use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_head_rows};
@@ -286,9 +286,9 @@ pub(crate) unsafe fn sift_r3_fold_spill(st_p: *mut c_void, n: u32) -> Result<(),
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
         if f.spill.is_null() {
-            let old = sift_cpg_mcxt_switch(f.cxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(f.cxt);
             let res = host_result!(sift_cpg_buffile_create(false, (&raw mut f.spill).cast()));
-            sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
         }
         host_result!(sift_host_buffile_write(

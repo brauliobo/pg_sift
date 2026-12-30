@@ -131,7 +131,6 @@ pub(crate) use crate::host::pg_check_stack as bm25a_check_stack_try;
 pub(crate) use crate::host::pg_mcxt_current as bm25a_mcxt_current;
 pub(crate) use crate::host::pg_mcxt_delete as bm25a_mcxt_delete;
 pub(crate) use crate::host::pg_mcxt_reset as bm25a_mcxt_reset;
-pub(crate) use crate::host::pg_mcxt_switch as bm25a_mcxt_switch;
 pub(crate) use crate::host::pg_repalloc as bm25a_repalloc_try;
 pub(crate) unsafe fn bm25a_pfree(ptr: *mut u8) {
     if !ptr.is_null() {

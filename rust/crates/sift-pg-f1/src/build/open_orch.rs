@@ -4,8 +4,8 @@ use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_compact_pick, sift_rs_
 use crate::build::{ColRangesC, SIFT_BUILD_SOURCE_HEAP, sift_col_build_source};
 use crate::col::pg_prim::{
     sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_mem_alloc_rec,
-    sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_store_imm_extents,
-    sift_cpg_store_new_gen, sift_cpg_strinfo_init, sift_cpg_wt_release,
+    sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_store_imm_extents, sift_cpg_store_new_gen,
+    sift_cpg_strinfo_init, sift_cpg_wt_release,
 };
 use crate::common::host_out;
 use crate::consts::{SIFT_ROWFILE_BLOCK_MAX, SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWS_MEMORY};
@@ -268,7 +268,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 &mut level,
             ) as usize;
             let cx = create_context(env.cxt, c"sift_col build merge", false)?;
-            let old = sift_cpg_mcxt_switch(cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut in_ents =
                 [core::mem::MaybeUninit::new(<SiftSegEntry as FromZeros>::new_zeroed()); 32];
             let mut segs = [ptr::null_mut::<SiftColSegmentC>(); 32];
@@ -344,7 +344,7 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                 sift_rs_colw_finish(w, &raw mut neu)?;
                 Ok(())
             })();
-            sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             let mut close_err = Ok(());
             for s in segs.iter().take(opened) {
                 let r = cseg_close_impl(*s);
@@ -496,9 +496,9 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
             maxlen: 0,
             cursor: 0,
         };
-        let old = sift_cpg_mcxt_switch(cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt);
         let si_res = host_result!(sift_cpg_strinfo_init((&raw mut scratch).cast()));
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         si_res?;
         let ncols = (*sc).ncols.max(0) as usize;
         let mut relem = ptr::null_mut();
@@ -575,7 +575,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
         let x = sift_cbatch_create(o.xcx, env.schema);
         (*x).keyed = true;
         (*x).unsorted = true;
-        let old = sift_cpg_mcxt_switch(o.xcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(o.xcx);
         let mut xmin = 0u32;
         let mut cmin = 0u32;
         let mut got = false;
@@ -589,10 +589,10 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
             }
             Ok(())
         })();
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         fill_res?;
         o.units += 1;
-        let old2 = sift_cpg_mcxt_switch(o.wcxt);
+        let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(o.wcxt);
         let urows = o.unit_rows.max(o.nrows[i]);
         let write_res = (|| -> Result<(), SiftError> {
             let mut written = 0i32;
@@ -616,7 +616,7 @@ fn open_append(env: &BuildWriterEnvC, o: &mut ColOpenRs, i: usize) -> Result<(),
             }
             Ok(())
         })();
-        sift_cpg_mcxt_switch(old2);
+        drop(_old2_mcxt);
         write_res?;
         o.wpeak = o.wpeak.max(sift_cpg_mcxt_mem_alloc_rec(o.wcxt, true));
         o.upeak = o.upeak.max(sift_cpg_mcxt_mem_alloc_rec(o.ucx, true));
@@ -660,7 +660,7 @@ pub(crate) unsafe fn open_take_inner(
             let cxi = create_context(o.pcx, c"sift_col build open unit", true)?;
             o.cx[i] = cxi;
             o.nrows[i] = 0;
-            let old = sift_cpg_mcxt_switch(cxi);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxi);
             let mut rf = ptr::null_mut();
             let cr = sift_rs_rowfile_create(
                 env.schema,
@@ -670,13 +670,13 @@ pub(crate) unsafe fn open_take_inner(
                 false,
                 &mut rf,
             );
-            sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             cr?;
             o.pk[i] = rf;
         }
-        let old = sift_cpg_mcxt_switch(o.cx[i]);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(o.cx[i]);
         let pr = sift_rs_rowfile_put(o.pk[i].cast(), row, 0, 0);
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         pr?;
         o.nrows[i] += 1;
         let now = sift_cpg_mcxt_mem_alloc(o.cx[i]);

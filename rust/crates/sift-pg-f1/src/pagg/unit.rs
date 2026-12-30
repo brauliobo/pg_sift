@@ -1,6 +1,6 @@
 use crate::abi::bm::SIFT_COL_FORMAT_EXCEPT;
 use crate::abi::ws::{SIFT_PAGG_CAL, SiftColUnitC, SiftSrcPresenceC};
-use crate::col::pg_prim::{sift_cpg_mcxt_switch, sift_cpg_rel_name};
+use crate::col::pg_prim::sift_cpg_rel_name;
 use crate::common::host_out;
 use crate::core::SIFT_COLZ_OVERFLOW;
 use crate::guard::{call_host, opt_slice};
@@ -349,13 +349,13 @@ pub unsafe fn col_unit_src_presence(
         let seg = seg_raw;
         let mut cp = SiftCPresenceC::default();
         let mut has = false;
-        let old = sift_cpg_mcxt_switch(mcxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = seg_try(seg, |eb| {
             crate::guard::run_ffi(eb, || {
                 sift_rs_cseg_presence(seg, col, u, &raw mut cp, &mut has)
             })
         });
-        let _ = sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         res?;
         if has {
             let c = cp;

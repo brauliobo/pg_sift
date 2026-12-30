@@ -4,7 +4,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::{externs, mcxt, pg_try_call, server};
+use sift_pg_base::pg::{externs, pg_try_call, server};
 use sift_pg_base::pg_request;
 sift_pg_base::pg_status! {
     fn sift_pg_plan_hybrid_b_chunk(p_0: *mut sift_abi::PgNode, p_1: *mut sift_abi::PgNode, p_2: *mut sift_abi::PgNode, u_0: *mut u64);
@@ -258,7 +258,6 @@ pg_request!(MayUnion, sift_pg_plan_may_union, in arg0: *mut sift_abi::PgNode, in
 direct_request!(MemAllocsetCreate { arg0: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(crate::hooks::sift_mem_allocset_create_export(a.arg0.cast(), a.arg2.cast())); });
 pg_request!(MemoryContextAlloc, sift_pg_plan_memory_context_alloc, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out number1: i64, in value0: u64, out value1: u64);
 pg_request!(MemoryContextAllocZero, sift_pg_plan_memory_context_alloc_zero, in arg0: *mut sift_abi::PgNode, out arg1: *mut sift_abi::PgNode);
-nothrow_request!(MemoryContextSwitchTo { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(mcxt::mcxt_switch(a.arg0.cast())); });
 pg_request!(MemoryContextSwitchTo241, sift_pg_plan_memory_context_switch_to_24_1, in arg0: *mut sift_abi::handles::EState, in arg1: *mut sift_abi::PgNode, in arg2: *mut sift_abi::PgNode);
 direct_request!(
     OidIsValid { value0: u64 } | a | {

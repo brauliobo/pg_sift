@@ -1,6 +1,5 @@
 use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc,
-    sift_cpg_rel_oid,
+    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_rel_oid,
 };
 use crate::guard::call_host;
 use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
@@ -248,7 +247,7 @@ pub(crate) fn commit_inputs(
 #[derive(Default)]
 pub(crate) struct BeginStepResult {
     pub context: Ptr,
-    pub previous: Ptr,
+    pub guard: Option<sift_pg_base::pg::PgMcxtGuard>,
 }
 pub(crate) fn begin_step() -> Result<BeginStepResult, SiftError> {
     let mut result = BeginStepResult::default();
@@ -259,9 +258,9 @@ pub(crate) fn begin_step() -> Result<BeginStepResult, SiftError> {
             sift_cpg_mcxt_create(cur, c"sift col maint step".as_ptr(), true, &mut step, eb)
         };
         if st == SiftStatus::Ok {
-            let old = unsafe { sift_cpg_mcxt_switch(step) };
+            let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(step) };
             result.context = step.cast();
-            result.previous = old.cast();
+            result.guard = Some(guard);
         }
         st
     })?;

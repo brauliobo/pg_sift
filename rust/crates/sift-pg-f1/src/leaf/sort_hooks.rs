@@ -98,9 +98,9 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     }
     unsafe {
         let ver = ptr::read_unaligned(q.cast::<[u32; 2]>());
-        let old = crate::abi::bm::sift_r3_mcxt_switch(rcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
         let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
-        crate::abi::bm::sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         crate::common::host_out((), |_, err| {
             sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err)
         })?;

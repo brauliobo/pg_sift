@@ -2,8 +2,7 @@ pub(crate) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK};
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::dml::c_prims::{
-    MemoryContextSwitchTo, mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off,
-    wr_at,
+    mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off, wr_at,
 };
 use crate::dml::core::dir_backpressure_rs;
 use crate::dml::core_orch::tbl_rel_impl;
@@ -266,7 +265,7 @@ pub(crate) fn load_write_group_rs(
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
     let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
     let rowcx = mcxt_create_small(cx.cast(), c"sift_table load row")?;
-    let old = unsafe { MemoryContextSwitchTo(cx.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let res = (|| -> Result<(), SiftError> {
         let schema: *const c_void = unsafe { rd_at(l, 0) };
         let pol = layout_policy_rs(rel, l.cast())?;
@@ -322,8 +321,8 @@ pub(crate) fn load_write_group_rs(
                     (n % SIFT_TBL_MAX_OFF + 1) as u16,
                 );
                 let mut col_row = [0u8; 32];
-                unsafe { MemoryContextSwitchTo(rowcx) };
                 let step = (|| -> Result<(), SiftError> {
+                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(rowcx) };
                     crate::table::f2::tuple::deform_heap(
                         (&raw mut htd).cast(),
                         desc.cast(),
@@ -353,7 +352,6 @@ pub(crate) fn load_write_group_rs(
                     }
                     Ok(())
                 })();
-                unsafe { MemoryContextSwitchTo(cx.cast()) };
                 let _ = mcxt_reset(rowcx);
                 step?;
                 p = unsafe { p.add(maxalign(rec.len as usize)) };
@@ -364,7 +362,7 @@ pub(crate) fn load_write_group_rs(
         crate::table::f2::pg::write_finish(sw.wt.cast())?;
         Ok(())
     })();
-    unsafe { MemoryContextSwitchTo(old) };
+    drop(_old_mcxt);
     let _ = mcxt_delete(cx.cast());
     res
 }
@@ -526,7 +524,7 @@ pub(crate) fn ring_start_rs(
     {
         return Ok(None);
     }
-    let old = unsafe { MemoryContextSwitchTo(cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
     let start_res = (|| -> Result<Option<(LoadRingLeader, *mut u8, usize)>, SiftError> {
         crate::table::f2::pg::current_xid()?;
         let ldr = crate::table::f2::pg::parallel_enter(false)?;
@@ -577,7 +575,7 @@ pub(crate) fn ring_start_rs(
         }
         Ok(None)
     })();
-    unsafe { MemoryContextSwitchTo(old) };
+    drop(_old_mcxt);
     match start_res {
         Ok(Some(v)) => Ok(Some(v)),
         other => {

@@ -3,8 +3,8 @@ use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_A
 pub(crate) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 use crate::scan::fill::member::{member_end_impl, member_new_impl};
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, get_typlenbyval_pg, mcxt_switch, pg_mcxt_create_exact, scan_open_bq,
-    set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
+    CF2ScanRelMeta, get_typlenbyval_pg, pg_mcxt_create_exact, scan_open_bq, set_inv_err,
+    sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
 };
 use crate::scan::fill::scan::filter::filter_proof_setup_impl;
 use crate::scan::fill::scan::pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
@@ -705,7 +705,7 @@ pub(crate) unsafe fn scan_setup_impl(
             return;
         }
         (*s).cx = cx;
-        let old = mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         (*s).defs = defs;
         (*s).star = star;
         (*s).grans0 = if (*s).stats.is_null() {
@@ -786,7 +786,7 @@ pub(crate) unsafe fn scan_setup_impl(
         if !err_failed(err) {
             filter_proof_setup_impl(s, &mut *err);
         }
-        mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_scan_setup(

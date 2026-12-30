@@ -118,12 +118,12 @@ fn sc_next_src(
                         continue;
                     }
                     if s.slabs.is_null() {
-                        let old = sift_r3_mcxt_switch(s.cx);
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
                         let r = host_result!(sift_f2s3_chk_mcxt_create_try(
                             c"sift scan slab rows".as_ptr(),
                             &mut s.slabs
                         ));
-                        sift_r3_mcxt_switch(old);
+                        drop(_old_mcxt);
                         r?;
                     }
                     let mut d: CSiftPartDesc = FromZeros::new_zeroed();
@@ -218,7 +218,7 @@ fn sc_list_units(
     base: i64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_switch(s.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
         let res = (|| -> Result<bool, SiftError> {
             let mut part: CScanPartRef = if c.granule != 0 || c.span != 0 {
                 w.parts[(w.nparts - 1) as usize]
@@ -294,7 +294,7 @@ fn sc_list_units(
             }
             Ok(w.n != 0)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let ok = res?;
         if ok {
             work.windows += 1;

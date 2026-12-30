@@ -21,8 +21,8 @@ use crate::core::SiftColBatchC;
 use crate::host::sift_index_quarantined;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, mcxt_switch,
-    pg_notice, pstrdup, rel_meta_info, xid_op,
+    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, pg_notice, pstrdup,
+    rel_meta_info, xid_op,
 };
 use crate::seg_write::types::sift_colw_entry_leaves;
 use crate::store::eng::sift_colk_run_rows;
@@ -272,8 +272,8 @@ unsafe fn colb_old_build(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let cx = mcxt_create(cur_mcxt(), c"sift_col from-index", false)?;
-        let caller = mcxt_switch(cx);
         let res = (|| -> Result<*mut c_void, SiftError> {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut mt = SiftMemTrackerC::default();
             pg_mem_init_sub(&mut mt, c"col_from_index", cx, pg_mem_budget(1))?;
             let cr = col_rel_info(index, cx)?;
@@ -339,13 +339,12 @@ unsafe fn colb_old_build(
             let rh = pg::get_heapam_table_am_routine(heap);
             let heap_tuples = if rh.3 >= 0.0 { rh.3 } else { rows };
             pg_mem_assert_within(&mut mt)?;
-            mcxt_switch(caller);
+            drop(_mcxt);
             let rres = pg::build_alloc(heap_tuples, rows)?;
             #[cfg(feature = "testing")]
             crate::build::SIFT_TEST_COL_FROM_INDEX_USED.store(1, Ordering::Relaxed);
             Ok(rres.cast())
         })();
-        mcxt_switch(caller);
         mcxt_delete(cx);
         res
     }
@@ -353,6 +352,7 @@ unsafe fn colb_old_build(
 pub(crate) struct RebuildInit {
     pub(crate) pcx: *mut HostMemCtx,
     pub(crate) caller: *mut HostMemCtx,
+    pub(crate) guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     pub(crate) participants: i32,
     pub(crate) hblks: u32,
     pub(crate) rows: u64,
@@ -375,6 +375,7 @@ pub(crate) unsafe fn begin_rebuild(
     let early = force_heap || env.journal_empty;
     let cr = unsafe { col_rel_info(index, ptr::null_mut())? };
     let (mut hblks, mut rows, mut sp_leaves) = (0, 0, 0);
+    let mut guard = None;
     if !early {
         let rest = unsafe { pg::scan_table_relation_estimate_size(heap) }?;
         rows = rest.1.max(0.0) as u64;
@@ -386,11 +387,12 @@ pub(crate) unsafe fn begin_rebuild(
         } else {
             0
         };
-        unsafe { mcxt_switch(pcx) };
+        guard = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) });
     }
     Ok(RebuildInit {
         pcx,
         caller,
+        guard,
         participants: if par {
             1 + rii.2.min(SIFT_COL_BTREE_WORKERS)
         } else {
@@ -551,12 +553,12 @@ pub(crate) unsafe fn say_build_source(
     }
 }
 pub(crate) unsafe fn finish_choose_mem(
-    caller: *mut HostMemCtx,
+    guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     plan_cx: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     let mut mt = SiftMemTrackerC::default();
+    drop(guard);
     unsafe {
-        mcxt_switch(caller);
         pg_mem_init_sub(&mut mt, c"col_build_choose", plan_cx, pg_mem_budget(1))?;
         pg_mem_assert_within(&mut mt)
     }

@@ -113,8 +113,8 @@ pub unsafe fn pth_validate_spec_try(
 ) -> Result<(), sift_host::SiftError> {
     let cur = unsafe { sift_r3_mcxt_current() };
     let cx = crate::leaf::alloc_mcxt(cur, c"sift_table paths check")?;
-    let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
     let res = (|| -> Result<c_int, SiftError> {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
         let mut sh: *mut c_void = core::ptr::null_mut();
         if !paths.is_null() {
             def_pth_op(&mut CSiftF2PgIo {
@@ -167,7 +167,6 @@ pub unsafe fn pth_validate_spec_try(
         Ok(n)
     })();
     unsafe {
-        sift_r3_mcxt_switch(old);
         pg_mcxt_delete(cx.cast());
     }
     *tot = res?;
@@ -218,10 +217,10 @@ pub unsafe fn pth_add_leaves_try(
         let idx = (n + i) as usize;
         let d = unsafe { &mut *store.path_def.add(idx) };
         unsafe { sift_col_shred_leaf(store.paths, a, i, ptr::from_mut(d).cast()) };
-        let old_cx = unsafe { sift_r3_mcxt_switch(store.cx) };
+        let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(store.cx) };
         let mut eb = SiftErrBuf::default();
         let dup_name = unsafe { sift_r3_host_pstrdup_in_cur(name, &mut eb) };
-        unsafe { sift_r3_mcxt_switch(old_cx) };
+        drop(_old_cx_mcxt);
         if dup_name.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
@@ -282,7 +281,7 @@ pub unsafe fn pth_ready_try(
                     continue;
                 }
                 let tmp = crate::leaf::alloc_mcxt(cur, c"sift table path parts check")?;
-                let old = sift_r3_mcxt_switch(tmp.cast());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
                 let chk_res = (|| -> Result<bool, SiftError> {
                     let mut part = ptr::null_mut();
                     sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), pid, &mut part)?;
@@ -299,7 +298,7 @@ pub unsafe fn pth_ready_try(
                     }
                     Ok(ready)
                 })();
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 pg_mcxt_delete(tmp.cast());
                 if chk_res? {
                     sift_rs_f2_path_ready_put(store_p, d.part_gen);

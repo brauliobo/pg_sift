@@ -9,8 +9,8 @@ use crate::build::ranges::{sift_rs_bld_count_text, sift_rs_colb_ranges_cut};
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
     sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_mem_alloc_rec,
-    sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_store_imm_extents, sift_cpg_store_new_gen, sift_cpg_strinfo_init,
+    sift_cpg_mem_assert, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_store_imm_extents,
+    sift_cpg_store_new_gen, sift_cpg_strinfo_init,
 };
 use crate::common::host_out;
 use crate::consts::{
@@ -620,7 +620,7 @@ need / 1_048_576.0
             ))
         }?;
     } else {
-        let old = unsafe { sift_cpg_mcxt_switch(cxt) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
         let f_res = (|| -> Result<(), SiftError> {
             unsafe {
                 sift_pg_base::host_result!(sift_cpg_palloc(
@@ -640,7 +640,7 @@ need / 1_048_576.0
             }
             Ok(())
         })();
-        unsafe { sift_cpg_mcxt_switch(old) };
+        drop(_old_mcxt);
         f_res?;
     }
     let b1 = unsafe { sift_rs_colb_budget(1) };

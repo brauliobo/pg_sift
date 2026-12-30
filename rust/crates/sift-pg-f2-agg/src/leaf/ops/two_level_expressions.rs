@@ -16,7 +16,7 @@ use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{
-    node_view, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree,
+    node_view, pg_list_free, pg_list_len, pg_list_nth, pg_mcxt_current, pg_pfree,
 };
 unsafe fn hist_span_days(heap_oid: u32, attno: i16, err: &mut SiftErrBuf) -> f64 {
     let a = lcall!(
@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
         let _fx = lcall!(err, ignore => leaf::primitives::FixOpfuncids::new(expected.cast()));
         let lr = &mut *lctx;
         if !lr.static_quals_ready {
-            let old = unsafe { pg_mcxt_switch(lr.cache_cx) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(lr.cache_cx) };
             let ev = lcall!(err, ignore => leaf::primitives::EvalConstExpressions::new(true, actual.cast()));
             let sn = lcall!(err, ignore => leaf::custom_scan::ListLookupSimplifyNotnullCoalesce::new(
                 lookup.cast(),
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_f2pg_two_quals_eval_pg(
             let cn = lcall!(err, ignore => leaf::primitives::MakeAndsImplicit::new(sn.arg0.cast()));
             lr.static_quals_canon = cn.arg0.cast();
             lr.static_quals_ready = true;
-            unsafe { pg_mcxt_switch(old) };
+            drop(_old_mcxt);
         }
         let ne = unsafe { pg_list_len(expected.cast()) };
         for i in 0..ne {
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
         return ptr::null_mut();
     }
     let or = o;
-    let old = unsafe { pg_mcxt_switch(cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut dc = leaf::custom_scan::DerivedCacheOpen::new(
         index.cast(),
         or.rel.cast(),
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
         mem.cast(),
     );
     let st = unsafe { dc.call(err) };
-    unsafe { pg_mcxt_switch(old) };
+    drop(_old_mcxt);
     if st != SiftStatus::Ok {
         ptr::null_mut()
     } else {
@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
             } else {
                 unsafe { pg_mcxt_current() }
             };
-            let old = unsafe { pg_mcxt_switch(cx) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
             let mut op = leaf::custom_scan::AggPgexprOpen::new(
                 nin,
                 cx.cast(),
@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
                     .cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
                 unsafe { (*pg).restype = bt.oid0 };
             }
-            unsafe { pg_mcxt_switch(old) };
+            drop(_old_mcxt);
             if st != SiftStatus::Ok {
                 unsafe { pg_list_free(vars) };
                 return ptr::null_mut();
@@ -546,11 +546,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
     err: *mut SiftErrBuf,
 ) -> u64 {
     unsafe {
-        let old = if !cx.is_null() {
-            pg_mcxt_switch(cx)
-        } else {
-            ptr::null_mut()
-        };
+        let _mcxt = (!cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(cx));
         let mut d = 0u64;
         if mode == 0 {
             let cr = &*ctx;
@@ -606,9 +602,6 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
                 }
             }
         }
-        if !cx.is_null() {
-            pg_mcxt_switch(old);
-        }
         d
     }
 }
@@ -620,7 +613,7 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
     isnull: bool,
     ptr_in: *const c_void,
     len: u32,
-    cx_io: &mut *mut HostMemCtx,
+    cx_io: &mut Option<sift_pg_base::pg::PgMcxtGuard>,
     err: *mut SiftErrBuf,
 ) {
     let cr = ctx;
@@ -629,7 +622,7 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
         0 => {
             let per_tup: *mut HostMemCtx =
                 unsafe { *cr.sp.spine_cx.cast::<*mut HostMemCtx>().add(5) };
-            unsafe { *cx_io = pg_mcxt_switch(per_tup) };
+            *cx_io = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tup) });
             let _cl = lcall!(err, ignore => leaf::custom_scan::ExecClearTuple::new(slot.cast()));
             let sl = lcall!(err, ignore => leaf::custom_scan::TtsValues::new(21, slot.cast()));
             let n = sl.index0 as usize;
@@ -677,7 +670,7 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
         }
         _ => {
             let _ = lcall!(err, ignore => leaf::custom_scan::ResetExprContext::new(cr.sp.spine_cx.cast()));
-            unsafe { pg_mcxt_switch(*cx_io) };
+            *cx_io = None;
         }
     }
 }

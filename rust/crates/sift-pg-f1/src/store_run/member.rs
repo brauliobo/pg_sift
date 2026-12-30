@@ -2,8 +2,7 @@ use crate::abi::ws::{
     JSON_EXTRACT_INEXACT, JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SCL_OBJECT, SCL_SCALAR,
     SCV_CODE, SCV_F64, SIFT_SRC_DICT_ENTRY, SiftAggJsonValueC, SiftSrcVecC, SiftStrViewC,
     agg_json_exc_raise_try, agg_json_exc_read_try, const_val, f8_exact_int, list_last_str,
-    list_length, list_path_prefix_eq_try, member_payload_try, sift_r3_mcxt_switch,
-    sift_shred_held_int,
+    list_length, list_path_prefix_eq_try, member_payload_try, sift_shred_held_int,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
@@ -404,9 +403,9 @@ pub unsafe fn sift_rs_f1_member_doc(
             return Ok(());
         };
         if !mr.numeric_match.is_null() {
-            let old = sift_r3_mcxt_switch(cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let matched = sift_f1_num_match_payload(mr.numeric_match, pay, plen);
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             ptr::write_unaligned(data.cast::<i64>().add(n as usize), matched);
             *out = true;
             return Ok(());

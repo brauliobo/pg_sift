@@ -22,9 +22,7 @@ use sift_abi::handles::SiftGroupSpillIter;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 use sift_ht::distinct::genkey::GenKeyTable;
-use sift_pg_agg_abi::externs::{
-    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
-};
+use sift_pg_agg_abi::externs::sift_cpg_mcxt_current as sift_r3_mcxt_current;
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{
     CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT,
@@ -146,9 +144,9 @@ pub(crate) fn genkey_intern_res(k_ptr: *mut RsGenKey, value: usize) -> Result<u3
         let k = &*k_ptr;
         (k.vcx, k.typbyval, k.typlen, k.rs)
     };
-    let old = unsafe { sift_r3_mcxt_switch(vcx.cast::<HostMemCtx>()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(vcx.cast::<HostMemCtx>()) };
     let cpres = crate::plan::node::direct::datum_copy(value as u64, byval, typlen);
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     let copied = cpres? as usize;
     let val_bytes = if byval {
         0
@@ -317,9 +315,9 @@ pub unsafe extern "C" fn sift_gspill_put_ht(
 ) {
     unsafe {
         rs_void(|| {
-            let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast()));
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gspill_cxt_inner(sp.cast()));
             let res = gspill_put_ht_inner(sp.cast(), ht);
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             res
         });
     }
@@ -331,9 +329,9 @@ pub unsafe fn sift_gspill_put_bucket_ht(
 ) {
     unsafe {
         rs_void(|| {
-            let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast()));
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gspill_cxt_inner(sp.cast()));
             let res = gspill_put_bucket_ht_inner(sp.cast(), bucket, ht);
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             res
         });
     }
@@ -341,9 +339,9 @@ pub unsafe fn sift_gspill_put_bucket_ht(
 pub unsafe fn sift_gspill_flush(sp: *mut sift_abi::handles::SiftGroupSpill) {
     unsafe {
         rs_void(|| {
-            let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast()));
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gspill_cxt_inner(sp.cast()));
             let res = gspill_flush_inner(sp.cast());
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             res
         });
     }
@@ -354,14 +352,14 @@ pub fn gspill_iter_begin_res(
     consume: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cxt = unsafe { gspill_cxt_inner(sp.cast()) };
-    let old = unsafe { sift_r3_mcxt_switch(cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
     let res = unsafe { gspill_iter_begin_inner(sp.cast(), budget, consume) };
     if let Ok(it) = res
         && let Ok(slot) = own_in_cx(cxt, it.cast(), drop_gspill_iter_cb)
     {
         unsafe { gspill_iter_set_owned_inner(it.cast(), slot.cast()) };
     }
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     res
 }
 pub unsafe extern "C" fn sift_gspill_iter_begin(
@@ -372,9 +370,10 @@ pub unsafe extern "C" fn sift_gspill_iter_begin(
     rs_out(|| gspill_iter_begin_res(sp.cast(), budget, consume)).cast()
 }
 pub fn gspill_iter_next_res(it: *mut sift_abi::PgNode) -> Result<*const CSiftSaltedHT, SiftError> {
-    let old = unsafe { sift_r3_mcxt_switch(gspill_iter_cxt_inner(it.cast())) };
+    let _old_mcxt =
+        unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gspill_iter_cxt_inner(it.cast())) };
     let res = unsafe { gspill_iter_next_inner(it.cast()) };
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     res
 }
 pub unsafe extern "C" fn sift_gspill_iter_next(

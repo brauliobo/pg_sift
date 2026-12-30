@@ -12,8 +12,8 @@ use super::topn_scan::{
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan::{
-    mcxt_allocated, mcxt_switch, pg_estate_info, set_inv_err, sift_f2agg_mcxt_create,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap,
+    mcxt_allocated, pg_estate_info, set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
+    sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap,
 };
 use crate::source::store_prune::sift_store_gen_skipped;
 use crate::source::table_arms::{
@@ -220,7 +220,7 @@ pub(super) unsafe fn part_of(
         let Some(part_d) = plan.part_descs(pi as usize).get(pj as usize) else {
             return p;
         };
-        let old = mcxt_switch((*s).pcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).pcx);
         let mut part_out = ptr::null_mut();
         let _ = sift_r3_rs_f2agg_part_open(
             (*s).c.cast(),
@@ -272,7 +272,7 @@ pub(super) unsafe fn part_of(
         } else {
             SF2_ORDER_NONE
         };
-        mcxt_switch(old);
+        drop(_old_mcxt);
         p
     }
 }
@@ -412,15 +412,14 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                 let part = parts[pidx];
                 cur_slot = part.slot;
                 let _ = sift_host_pg_mcxt_reset((*s).gcx, err);
-                let old = mcxt_switch((*s).gcx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).gcx);
                 if at.is_null() || (*at).part_gen != cr.part_gen {
                     let _ = sift_host_pg_mcxt_reset((*s).pcx, err);
-                    let _ = mcxt_switch((*s).pcx);
+                    let _pcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).pcx);
                     (*s).px = pending(&*s, part.slot as usize, err);
                     if !err_failed(err) {
                         let _ = part_of(s, part.slot, part.idx, &mut *err);
                     }
-                    let _ = mcxt_switch((*s).gcx);
                 }
                 if !err_failed(err) {
                     sift_r3_rs_f2agg_granule(
@@ -433,7 +432,7 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                         &mut *err,
                     );
                 }
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 return_on_error!(err);
                 at = c;
             }
@@ -620,9 +619,9 @@ pub(super) unsafe fn expand_partition(
         let order_parts = nparts > (*s).part_page && ((*s).lead_key || (*s).time_slot[0] >= 0);
         let mut ord = Vec::with_capacity(nparts as usize);
         let o0 = (*s).spec.order[0];
-        let old = mcxt_switch((*s).pcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).pcx);
         (*s).px = pending(&*s, pi as usize, err);
-        mcxt_switch(old);
+        drop(_old_mcxt);
         return_on_error!(err);
         for j in 0..nparts {
             let d = list.parts.add(j as usize);
@@ -723,14 +722,14 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
             let (qcx, snap) = pg_estate_info(estate, eb);
             let cx = sift_f2agg_mcxt_create(qcx, c"sift f2 agg topn".as_ptr(), eb);
             sift_pg_base::try_status!(err_status(eb));
-            let old = mcxt_switch(cx);
+            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
             let s = host_alloc_in(cx, size_of::<TopSrc>(), 8, true).cast::<TopSrc>();
             (*s).cx = cx;
             (*s).spec = *spec;
             let mut c_ptr = ptr::null_mut();
             sift_r3_rs_f2agg_begin(cx, snap, (*spec).indexoid, &mut c_ptr, eb);
             if err_failed(eb) {
-                mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return err_status(eb);
             }
             (*s).c = c_ptr.cast();
@@ -739,7 +738,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
             (*s).pcx = sift_f2agg_mcxt_create(cx, c"sift f2 agg topn partition".as_ptr(), eb);
             (*s).ev = eval_new_impl(cx, (*s).c, in_p, quals, false, eb);
             if err_failed(eb) {
-                mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return err_status(eb);
             }
             let rel = &*(*(*s).c).rel;
@@ -759,7 +758,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                         && d.store != SIFT_COLS_F8)
                 {
                     sift_r3_rs_f2agg_end((*s).c.cast(), eb);
-                    mcxt_switch(old);
+                    drop(_old_mcxt.take());
                     let _ = sift_host_pg_mcxt_delete(cx, eb);
                     return err_status(eb);
                 }
@@ -789,7 +788,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                     .is_ok()
                         && nn;
                     if err_failed(eb) {
-                        mcxt_switch(old);
+                        drop(_old_mcxt.take());
                         return err_status(eb);
                     }
                 }
@@ -798,7 +797,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                 && (*s).key_leaf[0] == c_int::from(f.key_cols[0])
                 && (*defs.add((*s).key_leaf[0] as usize)).store == SIFT_COLS_INT;
             (*s).lead_flags = u32::from(f.spec.sort_flags[0]);
-            mcxt_switch(old);
+            drop(_old_mcxt.take());
             *dst = CSiftAggTopNSource {
                 ops: TOP_OPS,
                 src: s.cast(),

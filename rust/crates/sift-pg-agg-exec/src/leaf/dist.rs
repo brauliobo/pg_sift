@@ -17,7 +17,6 @@ use crate::group::fast::CSiftInlineKey16;
 use crate::group::summary::group_dist_note_peak;
 use crate::leaf::{genkeys_is, hash_budget, own_drop};
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group::group_keys_take;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -291,9 +290,9 @@ pub(crate) unsafe fn dist_add_raw(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let w = &mut *d;
-        let old = sift_r3_mcxt_switch(w.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
         let st = crate::distinct::exports::distinct_add(w.rs.cast(), slot, key.cast(), len);
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         st
     }
 }

@@ -5,7 +5,7 @@ use crate::bm25::{
 use crate::consts::SIFT_ANALYZER_KEYWORD;
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::CSiftIndexState;
-use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
+use crate::host::pg_mcxt_reset;
 use crate::index_access::doc::sift_bm25_slot_doc;
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info, bm25a_rel_name,
@@ -289,7 +289,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
             let fw = &*fwd;
             let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
             if sift_vis_fetch(fw.vis.cast(), tid.as_mut_ptr().cast(), fw.slot) {
-                let old = pg_mcxt_switch(tmpcx);
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(tmpcx);
                 let mut r =
                     sift_pg_base::req!(requests::FacetRecheck; action: 5, heap: (fw.estate).cast());
                 let mut eb = SiftErrBuf::default();
@@ -317,7 +317,7 @@ pub(crate) unsafe fn facet_fwd_visit_rs(
                         *term_len_out = c_int::from(t0.len);
                     }
                 }
-                let _ = pg_mcxt_switch(old);
+                drop(_old_mcxt);
                 pg_mcxt_reset(tmpcx);
             }
         })

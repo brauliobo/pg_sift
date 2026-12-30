@@ -3,7 +3,6 @@ use crate::plan::dim::keyed_open::keyed_next;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::host::pg;
 use crate::plan::s1::exec::{star_lazy, star_leaves};
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
 use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Result<(), SiftError> {
     let r = unsafe { &mut *r_u64.cast::<CSiftAggStarRun>() };
@@ -167,7 +166,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         && rd_shape.npay == 0;
     let mut spilled = false;
     loop {
-        let old_cx = unsafe { sift_cpg_mcxt_switch(r.qcx.cast()) };
+        let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.qcx.cast()) };
         let next = if !r.keyed_read.is_null() {
             unsafe { keyed_next(r.keyed_read.cast()) }.map(|slot| slot)
         } else if !r.leaves[d].is_null() {
@@ -175,7 +174,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         } else {
             pg::proc_node(r.ps[d].cast()).map(|out| out.slot)
         };
-        unsafe { sift_cpg_mcxt_switch(old_cx) };
+        drop(_old_cx_mcxt);
         let slot = next?.cast::<sift_abi::HostSlot>();
         if !slot_has_row(slot) {
             break;

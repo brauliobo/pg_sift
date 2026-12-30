@@ -3,7 +3,7 @@ use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
 use crate::leaf::pg::{
     CF2Batch, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice,
     sift_f2as_pg_agg_vet_slice, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan,
-    sift_f2as_pg_hybrid_survey, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_hybrid_survey,
 };
 use crate::scan::fill::{CAggCol, CAggScan, col_dict_ok};
 use crate::source::pred::CColView;
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
         } else {
             0
         };
-        let old = sift_r3_pg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         c.valid.fill(0);
         let nu = n.max(0) as usize;
         let ok_all = for_each_mask_row(mask, nu, |w, b, i| {
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
             }
             true
         });
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
         if !ok_all {
             return;
         }

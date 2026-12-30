@@ -6,9 +6,9 @@ use crate::abi::ws::{
     SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, allocset_create, col_maint_tick_try,
     col_scan_note_try, col_unit_bridge_may_try, col_unit_split_try, col_view_export_try,
     def_value_lanes, sift_col_heap_sbs, sift_col_super, sift_col_unit_lazy_dict,
-    sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
-    sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_lane_n, sift_rs_col_next,
-    sift_rs_col_open, sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_except,
+    sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset, sift_rs_col_begin_zones,
+    sift_rs_col_close, sift_rs_col_lane_n, sift_rs_col_next, sift_rs_col_open,
+    sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_except,
     sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_hll, sift_rs_col_unit_keeps_except,
     sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_range,
     sift_rs_col_zone, srczone_preds_try,
@@ -120,7 +120,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let r = pg_alloc(mcxt, size_of::<SiftF1IdxC>(), 8, true)? as *mut SiftF1IdxC;
-        let old = sift_r3_mcxt_switch(mcxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<(), SiftError> {
             let rref = &mut *r;
             rref.cxt = mcxt;
@@ -161,7 +161,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
             );
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res?;
         Ok(r.cast())
     }

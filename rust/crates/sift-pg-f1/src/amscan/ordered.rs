@@ -1,6 +1,4 @@
-use crate::abi::ws::{
-    allocset_create, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
-};
+use crate::abi::ws::{allocset_create, sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use crate::amscan::core::unordered_batch_impl;
 use crate::amscan::ord_merge::{
     ordm_next_impl, ordm_open_from_impl, ordm_state_impl, sift_ordm_compact, sift_ordm_ends,
@@ -473,7 +471,7 @@ unsafe fn ord_open(
         ))?;
         (*o).desc = desc;
         (*o).pair = (*so).ordpair;
-        let old = sift_r3_mcxt_switch((*o).cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*o).cxt);
         let body = (|| -> Result<(), SiftStatus> {
             try_res(
                 ord_tuples_pg_try(
@@ -525,7 +523,7 @@ unsafe fn ord_open(
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         body
     }
 }

@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                 if st != SiftStatus::Ok || nc == 0 {
                     break;
                 }
-                let old = crate::abi::bm::sift_r3_mcxt_switch(row_cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
                 for i in 0..nu {
                     if seen[i] > lim {
                         continue;
@@ -140,7 +140,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
                         h,
                     );
                 }
-                crate::abi::bm::sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 let st_r = crate::abi::bm::sift_r3_mcxt_reset(row_cx, err);
                 if out_st != SiftStatus::Ok {
                     break;
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 if st != SiftStatus::Ok || nc == 0 {
                     break;
                 }
-                let old = crate::abi::bm::sift_r3_mcxt_switch(row_cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
                 for k in 0..mu {
                     let h = match sample_hash_hatt(heap, slot.cast(), (*cands.add(k)).hatt, err) {
                         Ok(v) => v,
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                     };
                     keys[k][rows] = h;
                 }
-                crate::abi::bm::sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 let st_r = crate::abi::bm::sift_r3_mcxt_reset(row_cx, err);
                 if out_st != SiftStatus::Ok {
                     break;
@@ -279,7 +279,7 @@ unsafe fn sample_arr_row(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let old = crate::abi::bm::sift_r3_mcxt_switch(row_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
         let mut out_st = SiftStatus::Ok;
         for k in 0..arrs.len() {
             let cr = &mut *cands.add(k);
@@ -314,7 +314,7 @@ unsafe fn sample_arr_row(
                 );
             }
         }
-        crate::abi::bm::sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let st_r = crate::abi::bm::sift_r3_mcxt_reset(row_cx, err);
         if out_st != SiftStatus::Ok {
             out_st

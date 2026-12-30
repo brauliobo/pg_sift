@@ -159,7 +159,7 @@ unsafe fn row_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if (*rs).out[part].file.is_null() {
-            let old = crate::shared::externs::sift_cpg_mcxt_switch((*rs).cx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rs).cx.cast());
             let res = crate::leaf::direct::buffile_create_temp(false).and_then(|f| {
                 crate::common::pg_alloc_bytes((*rs).cx.cast(), (*rs).stage_bytes as usize, 0, false)
                     .map(|stg| (f, stg))
@@ -168,7 +168,7 @@ unsafe fn row_write(
                         e
                     })
             });
-            crate::shared::externs::sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             let (f, stg) = res?;
             (*rs).out[part].file = f.cast();
             (*rs).stage[part] = stg;

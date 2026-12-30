@@ -1,7 +1,7 @@
 use crate::SiftSegEntry;
 use crate::host::{
-    host_in_temp_mcxt, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch,
-    pg_pfree, pg_spool_budget, pg_spool_close,
+    host_in_temp_mcxt, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree,
+    pg_spool_budget, pg_spool_close,
 };
 use crate::query_api::{check_r3, checked_call};
 /// C-ABI mirror of `RunHome` in `src/bm25/runs.h`.
@@ -172,9 +172,9 @@ pub(crate) unsafe fn run_open_write_status(
             ));
             pg_spool_limit_resident(sp.cast(), (*run).resident_limit);
         } else {
-            let old = pg_mcxt_switch(pg_chunk_mcxt(run.cast()));
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(pg_chunk_mcxt(run.cast()));
             let st = pg_spool_budget(0, &mut sp, eb);
-            pg_mcxt_switch(old);
+            drop(_old_mcxt);
             sift_pg_base::try_status!(st);
         }
         (*run).spool = sp;
@@ -243,7 +243,7 @@ unsafe fn merge_to_run_status(
             &mut cxt,
             eb,
         ));
-        let old = pg_mcxt_switch(cxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = (|| -> SiftStatus {
             let mut mo = CMergeOut::default();
             mo.run = out;
@@ -308,7 +308,7 @@ unsafe fn merge_to_run_status(
             }
             SiftStatus::Ok
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         pg_mcxt_delete(cxt);
         if res == SiftStatus::Ok {
             *out_run = out;

@@ -2,7 +2,7 @@ use crate::abi::externs::sift_rs_own;
 use crate::abi::pg_leaves::pg_realloc;
 use crate::abi::pg_leaves::{
     c_try, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
-    mcxt_switch, pwt_pg_entry,
+    pwt_pg_entry,
 };
 use crate::abi::pg_sys::proc_exit_inprogress;
 use crate::abi::vec::CSiftBatchSel;
@@ -104,9 +104,9 @@ pub unsafe extern "C" fn sift_spill_rewind(s: *mut CSiftSpillSet, part: u32) {
 }
 impl CSiftSpillSet {
     pub(crate) unsafe fn rewind(&mut self, part: u32) -> Result<(), SiftError> {
-        let old = mcxt_switch(self.cx);
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) };
         let result = unsafe { spill_rewind(self.rs, part) };
-        mcxt_switch(old);
+        drop(_old_mcxt);
         result
     }
 }
@@ -510,9 +510,9 @@ pub unsafe fn sift_spill_get_in(
     }
     unsafe {
         pwt_pg_entry(|| {
-            let old = mcxt_switch((*s).cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
             let res = c_try(|| sift_spill_get(s.cast(), part, tag, buf, cap, len));
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res
         })
     }

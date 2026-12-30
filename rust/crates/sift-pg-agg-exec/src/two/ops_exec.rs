@@ -1,7 +1,7 @@
 use crate::abi::entry::sift_two_run_raw;
 use crate::abi::pg_leaves::{
     c_try, fast_clear, fast_estate, fast_plan_state, fast_scan, fast_store, fast_tuple, list_len,
-    list_nth_ptr, mcxt_alloc, mcxt_switch, opaque, p_u64, u64_p,
+    list_nth_ptr, mcxt_alloc, opaque, p_u64, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecShutdownNode, TTSOpsVirtual, list_concat_copy,
@@ -135,13 +135,13 @@ pub(super) unsafe fn preaggregate(
             let icx = c_try(|| {
                 sift_mem_allocset_create(st_p.gcx, c"sift agg two inner fallback".as_ptr())
             })?;
-            let old = mcxt_switch(icx.cast());
+            let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(icx.cast()));
             let ig = match c_try(|| {
                 crate::host::sift_agg_group_new(src.spec, icx.cast(), desc.cast())
             }) {
                 Ok(g) => g,
                 Err(e) => {
-                    mcxt_switch(old);
+                    _mcxt = None;
                     let _ = c_try(|| MemoryContextDelete(icx.cast()));
                     return Err(e);
                 }
@@ -239,7 +239,7 @@ pub(super) unsafe fn preaggregate(
                 }
                 Ok(())
             })();
-            mcxt_switch(old);
+            drop(_mcxt);
             let _ = c_try(|| {
                 crate::two::exec::sift_two_note_inner_group(state, ig.cast());
                 sift_agg_group_free(ig);
@@ -481,18 +481,17 @@ pub(super) unsafe fn run_stream(
 }
 pub(super) unsafe fn init_groups(
     state: *mut sift_abi::PgCustomScanState,
-) -> Result<*mut u8, SiftError> {
+) -> Result<sift_pg_base::pg::PgMcxtGuard, SiftError> {
     unsafe {
-        let old_context: *mut u8;
         let st_p = state_tail(state);
         let mut css_i = [0u64; 9];
         let _ = fast_scan(opaque(state), opaque(css_i.as_mut_ptr()));
         let qcx = u64_p::<sift_abi::HostMemCtx>(css_i[5]);
-        old_context = mcxt_switch(qcx).cast();
+        let guard = sift_pg_base::pg::PgMcxtGuard::switch(qcx);
         st_p.gcx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg two groups".as_ptr()))?.cast();
         let na = list_len(st_p.arms).max(0) as usize;
         st_p.arm_groups = mcxt_alloc(st_p.gcx, na * size_of::<*mut u8>())?.cast();
-        Ok(old_context)
+        Ok(guard)
     }
 }
 pub(super) unsafe fn stream_fallback(
@@ -743,7 +742,7 @@ pub(super) unsafe fn next_row(
         let (vals, nulls) = (u64_p::<u64>(sl_i[0]), u64_p::<bool>(sl_i[1]));
         let _ = fast_clear(u64_p(css_i[1]));
         let context = crate::host::projection_context(u64_p(css_i[2]), sl, u64_p(css_i[3]))?;
-        mcxt_switch(context.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(context.cast());
         if !st_p.sorted.is_null() {
             let got = c_try(|| {
                 tuplesort_gettupleslot(

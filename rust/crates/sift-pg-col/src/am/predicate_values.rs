@@ -1,7 +1,6 @@
 use crate::am::index_options::{CSiftColRel, SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
 use crate::am::relation_access::{
-    attribute_info, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc,
-    sift_r3_raise_err_try,
+    attribute_info, sift_cpg_mcxt_current, sift_cpg_palloc, sift_r3_raise_err_try,
 };
 use crate::am::relation_schema::build_rel_with_inner;
 use crate::host::agg::{sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len};
@@ -241,10 +240,8 @@ pub unsafe fn build_rel_with_rs(
     present: u32,
 ) -> Result<*mut CSiftColRel, SiftError> {
     unsafe {
-        let old = sift_cpg_mcxt_switch(mcxt);
-        let res = build_rel_with_inner(index, mcxt, present);
-        sift_cpg_mcxt_switch(old);
-        res
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+        build_rel_with_inner(index, mcxt, present)
     }
 }
 sift_pg_base::pg_status! {

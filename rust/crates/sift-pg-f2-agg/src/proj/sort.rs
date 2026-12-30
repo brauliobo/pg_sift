@@ -7,14 +7,13 @@ struct ProjectionSeek {
 sift_pg_base::from_zeros!(ProjectionSeek);
 const _: () = assert!(core::mem::size_of::<ProjectionSeek>() == 1392);
 use crate::leaf::pg_req::{
-    expr, f2_mcxt_switch, f2_palloc_in, scan, sift_f2as_attr_info, sift_f2as_build_keys,
-    sift_f2as_cursor_close, sift_f2as_cursor_next, sift_f2as_cursor_open, sift_f2as_cursor_seek,
-    sift_f2as_estimate, sift_f2as_eval_expr, sift_f2as_immutable, sift_f2as_init_expr,
-    sift_f2as_limits, sift_f2as_part_spec, sift_f2as_pg_phase, sift_f2as_proj_choose,
-    sift_f2as_read_open, sift_f2as_row_dead, sift_f2as_scalar_datum, sift_f2as_scan_gate,
-    sift_f2as_seek_prepare, sift_f2as_served_gens, sift_f2as_slot_action, sift_f2as_slot_copy,
-    sift_f2as_slot_create, sift_f2as_slot_drop, sift_f2as_snapshot, sift_f2as_vet,
-    sift_f2as_visibility,
+    expr, f2_palloc_in, scan, sift_f2as_attr_info, sift_f2as_build_keys, sift_f2as_cursor_close,
+    sift_f2as_cursor_next, sift_f2as_cursor_open, sift_f2as_cursor_seek, sift_f2as_estimate,
+    sift_f2as_eval_expr, sift_f2as_immutable, sift_f2as_init_expr, sift_f2as_limits,
+    sift_f2as_part_spec, sift_f2as_pg_phase, sift_f2as_proj_choose, sift_f2as_read_open,
+    sift_f2as_row_dead, sift_f2as_scalar_datum, sift_f2as_scan_gate, sift_f2as_seek_prepare,
+    sift_f2as_served_gens, sift_f2as_slot_action, sift_f2as_slot_copy, sift_f2as_slot_create,
+    sift_f2as_slot_drop, sift_f2as_snapshot, sift_f2as_vet, sift_f2as_visibility,
 };
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::sort_exec::{CProjCtxView, CProjHostView, CProjSrcView};
@@ -126,10 +125,10 @@ pub unsafe fn sift_r3_pg_vet_cache_make_slot(
     if status != SiftStatus::Ok {
         return ptr::null_mut();
     }
-    let old = unsafe { f2_mcxt_switch(cx.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let mut mr = sift_pg_base::req!(expr::F2AsSlotCreate; minimal: true, descriptor: (sinfo.descriptor).cast());
     let _ = unsafe { sift_f2as_slot_create(&mut mr, err) };
-    let _ = unsafe { f2_mcxt_switch(old) };
+    drop(_old_mcxt);
     if crate::common::err_failed(err) {
         ptr::null_mut()
     } else {
@@ -141,10 +140,10 @@ pub unsafe fn sift_r3_pg_vet_cache_copy_minimal(
     src: *mut u8,
     err: &mut SiftErrBuf,
 ) -> *mut c_void {
-    let old = unsafe { f2_mcxt_switch(cx.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let mut r = sift_pg_base::req!(expr::F2AsSlotCopy; slot: (src).cast());
     let _ = unsafe { sift_f2as_slot_copy(&mut r, err) };
-    let _ = unsafe { f2_mcxt_switch(old) };
+    drop(_old_mcxt);
     if crate::common::err_failed(err) {
         ptr::null_mut()
     } else {
@@ -573,7 +572,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
             return ptr::null_mut();
         }
         let cur = cr.cursor;
-        let old = f2_mcxt_switch(seek_cx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(seek_cx.cast());
         let mut seek: ProjectionSeek = sift_pg_base::zero::FromZeros::new_zeroed();
         let ks_p = &raw mut seek.keys;
         let plan_p = &raw mut seek.plan;
@@ -598,7 +597,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
             }
         }
         *seeked_out = seeked;
-        let _ = f2_mcxt_switch(old);
+        drop(_old_mcxt);
         MemoryContextReset(seek_cx);
         if crate::common::err_failed(err) {
             if !cur.is_null() {

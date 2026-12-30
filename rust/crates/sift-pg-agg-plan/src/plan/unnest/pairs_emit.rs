@@ -14,8 +14,8 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
 use crate::plan::unnest::host::{
-    get_typlenbyvalalign, list_len, list_nth, mcxt_alloc, mcxt_switch, node_inspect,
-    pull_var_clause, requests, rs_own,
+    get_typlenbyvalalign, list_len, list_nth, mcxt_alloc, node_inspect, pull_var_clause, requests,
+    rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_derive, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
@@ -529,14 +529,14 @@ unsafe fn pair_buf_copy_cb(
     unsafe {
         crate::guard::run_ffi(err, || {
             let c = &*arg.cast::<PairBufCtx>();
-            let old = mcxt_switch((*c.buf).str_cx)?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c.buf).str_cx);
             let mut dr = requests::Datum::default();
             dr.i32s[0] = 0;
             dr.u64s[0] = orig;
             dr.i32s[1] = 0;
             dr.i32s[2] = i32::from((*c.buf).typlen[col as usize]);
             let copied = dr.execute();
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             *out = copied?.u64s[0];
             Ok(())
         })

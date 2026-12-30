@@ -23,7 +23,7 @@ use sift_pg_f2_storage::storage::abi::consts::{
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{pg_mcxt_current, pg_mcxt_switch};
+use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
     index: *mut HostRel,
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             return st;
         }
 
-        pg_mcxt_switch(scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let mut l2: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut sample: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut have_sample = false;
@@ -187,10 +187,8 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 }
             }
         }
-        {
-            pg_mcxt_switch(old);
-            sift_host_pg_mcxt_delete(scratch, err);
-        }
+        drop(_mcxt);
+        sift_host_pg_mcxt_delete(scratch, err);
         st
     }
 }
@@ -276,7 +274,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
         }
         let scratch: *mut HostMemCtx = mc.arg0.cast();
 
-        pg_mcxt_switch(scratch);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let mut has = false;
         let (mut st, hd) =
             leaf::preaggregate::HasDirectory::new(meta.cast_mut().cast()).with_status(err);
@@ -367,10 +365,8 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 }
             }
         }
-        {
-            pg_mcxt_switch(old);
-            sift_host_pg_mcxt_delete(scratch, err);
-        }
+        drop(_mcxt);
+        sift_host_pg_mcxt_delete(scratch, err);
         let _ug = leaf::preaggregate::HorizonReadUnguard::new(guarded, index.cast()).query();
         if st == SiftStatus::Ok {
             *has_out = has;

@@ -101,10 +101,6 @@ pub unsafe fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
         sift_host_free(rx);
     }
 }
-fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let a = sift_pg_base::req!(planner::MemoryContextSwitchTo; arg0: cx.cast()).run()?;
-    Ok(a.value0 as usize as *mut sift_abi::HostMemCtx)
-}
 pub unsafe fn sift_star_radix_stream_nulls(
     rx: *mut CSiftStarRadix,
     sh: *const CSiftStarShape,
@@ -115,9 +111,10 @@ pub unsafe fn sift_star_radix_stream_nulls(
     unsafe {
         let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: (*rx).cx.cast(), arg2: c"sift agg star NULL keys".as_ptr().cast_mut().cast()).run()?;
         let cx = ca.value0 as usize as *mut sift_abi::PgNode;
-        let old = mcxt_switch(cx.cast())?;
+        let outer = sift_pg_base::pg::mcxt_current();
         let nulls = (*rx).nulls;
         let res = (|| -> Result<(), SiftError> {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             spill_rewind(nulls.cast(), 0)?;
             let mut batch: CSiftStarDim = FromZeros::new_zeroed();
             let mut row: CSiftStarRow = FromZeros::new_zeroed();
@@ -128,9 +125,10 @@ pub unsafe fn sift_star_radix_stream_nulls(
                     continue;
                 }
                 host_result!(sift_rs_star_dim_finish(&mut batch))?;
-                let _ = mcxt_switch(old)?;
-                sift_pg_base::req!(planner::SiftStarUnmatchedFn; number1: i64::from(d), arg0: emit.cast_mut(), arg1: ctx, arg2: (&raw mut batch).cast()).execute()?;
-                let _ = mcxt_switch(cx.cast())?;
+                {
+                    let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer);
+                    sift_pg_base::req!(planner::SiftStarUnmatchedFn; number1: i64::from(d), arg0: emit.cast_mut(), arg1: ctx, arg2: (&raw mut batch).cast()).execute()?;
+                }
                 pg_mcxt_reset(cx.cast());
                 sift_star_dim_init(&mut batch, sh);
                 if more && !sift_star_dim_add(&mut batch, &row) {
@@ -145,7 +143,6 @@ pub unsafe fn sift_star_radix_stream_nulls(
             }
             Ok(())
         })();
-        let _ = mcxt_switch(old);
         pg_mcxt_delete(cx.cast());
         res
     }

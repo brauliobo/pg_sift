@@ -13,8 +13,7 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, lappend, list_concat,
     list_concat_copy, list_copy, list_len, list_make1, list_make2, list_nth, make_bool_const,
-    mcxt_alloc, mcxt_switch, mutator_recurse, node_children, node_inspect, pg_copy,
-    pull_var_clause,
+    mcxt_alloc, mutator_recurse, node_children, node_inspect, pg_copy, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, root_info, throw_errdata};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -473,7 +472,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
         er.i32s[0] = 3;
         er.arg0 = estate.cast();
         let qcx = er.execute()?.arg0;
-        let old = mcxt_switch(qcx.cast())?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             let lp = mcxt_alloc(ptr::null_mut(), size_of::<SiftAggLateProbe>(), true)?
                 .cast::<SiftAggLateProbe>();
@@ -531,7 +530,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
             }
             Ok(lp.cast())
         })();
-        let _ = mcxt_switch(old);
+        drop(_old_mcxt);
         (res).map(|p| p.cast())
     })
 }

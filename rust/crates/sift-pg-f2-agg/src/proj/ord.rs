@@ -12,7 +12,7 @@ use crate::consts::{
     SK_SEARCHNOTNULL, SK_SEARCHNULL,
 };
 use crate::leaf::pg_req::{
-    cbs_ext, expr, f2_attr_info, f2_mcxt_create, f2_mcxt_switch, f2_palloc_in, f2_type_oid, scan,
+    cbs_ext, expr, f2_attr_info, f2_mcxt_create, f2_palloc_in, f2_type_oid, scan,
     sift_f2as_attr_info, sift_f2as_fetch_attr, sift_f2as_invalidate, sift_f2as_invariant,
     sift_f2as_key_numeric, sift_f2as_key_plan, sift_f2as_key_set, sift_f2as_key_union,
     sift_f2as_key_value, sift_f2as_numeric_exception, sift_f2as_pg_phase, sift_f2as_rel_key_spec,
@@ -216,7 +216,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
         }
         let scx: *mut sift_abi::HostMemCtx = (*state).cx;
         let n_ext: c_int = (*state).n_ext_preds;
-        let old = f2_mcxt_switch(scx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scx));
         (*state).rescan_keys_byval = byval_ok;
         (*index_scan).keys = plain;
         (*index_scan).nkeys = nall - nrows as c_int;
@@ -227,7 +227,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
             {
                 (*index_scan).keys = all;
                 (*index_scan).nkeys = nall;
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
             }
             return;
         }
@@ -242,7 +242,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
             pfree(plain.cast());
         }
         if st != SiftStatus::Ok {
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return;
         }
         let mut tir = expr::F2AsInvalidate {
@@ -256,7 +256,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
             let nl = sift_f2_net_lane_preds(ck.defs, preds.cast(), kept);
             let mut aer = sift_pg_base::req!(expr::F2AsScanAppend; count: nl, scan: s.cast());
             if sift_f2as_scan_append(&mut aer, err) != SiftStatus::Ok {
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
             (*state).npred = aer.result;
@@ -273,7 +273,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
                 err,
             ) != SiftStatus::Ok
         {
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return;
         }
         let f_rel = fr_ptr1;
@@ -321,7 +321,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
             if sift_f2as_key_set(&mut kr, err) != SiftStatus::Ok
                 || sift_f2as_time_window(&mut tr, err) != SiftStatus::Ok
             {
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
             possible = kr.valid && tr.valid;
@@ -411,7 +411,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(
         }
         (*state).recheck_all = ck.recheck;
         (*state).prepared = true;
-        let _ = f2_mcxt_switch(old);
+        drop(_old_mcxt.take());
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostIndexScan, s: *mut F2Scan) {
@@ -705,7 +705,7 @@ pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: &
     let state = s.cast::<ScanState>();
     unsafe {
         let scx: *mut sift_abi::HostMemCtx = (*state).cx;
-        let old = f2_mcxt_switch(scx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
         let fwd = if os.is_null() { true } else { (*ordered).fwd };
         sift_f2as_pg_phase(8);
         let rowcx = f2_mcxt_create(2, scx, c"sift f2 returned row", err);
@@ -717,6 +717,6 @@ pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: &
             (*state).get = get;
             (*state).sort = sort;
         }
-        let _ = f2_mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }

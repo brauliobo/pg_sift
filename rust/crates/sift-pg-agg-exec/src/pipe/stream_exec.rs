@@ -7,11 +7,10 @@ use crate::host::{sift_agg_input_bind, sift_col_nan_numeric, sift_rs_stream_buil
 use crate::pg::externs::sift_host_pg_mcxt_delete;
 use crate::pipe::sql_host::{
     stream_advance, stream_average_datum, stream_begin_fifo, stream_begin_run, stream_close_source,
-    stream_end_fifo, stream_enter_context, stream_explain, stream_fifo_next, stream_filter_batch,
-    stream_key_datum, stream_next_batch, stream_numeric_average_datum, stream_open_context,
-    stream_open_source, stream_private_list, stream_put_row, stream_raise_date_bin,
-    stream_rescan_fifo, stream_scaled_sum_datum, stream_state, stream_target_entry,
-    stream_wide_sum_datum,
+    stream_end_fifo, stream_explain, stream_fifo_next, stream_filter_batch, stream_key_datum,
+    stream_next_batch, stream_numeric_average_datum, stream_open_context, stream_open_source,
+    stream_private_list, stream_put_row, stream_raise_date_bin, stream_rescan_fifo,
+    stream_scaled_sum_datum, stream_state, stream_target_entry, stream_wide_sum_datum,
 };
 use crate::pipe::stream_plan::StreamPlanCxRs;
 use crate::pipe::stream_step::{
@@ -324,13 +323,8 @@ fn stream_agg_datum_rs(
 pub unsafe extern "C" fn sift_stream_emit_rs(arg: *mut c_void, g: *const CSiftStreamGroup) {
     pg_run_void(|| unsafe {
         let st = &mut *arg.cast::<StreamStateRs>();
-        let mut sw = SiftCoreBArgs {
-            p0: st.fifo.row_cx.cast(),
-            u0: 1,
-            ..SiftCoreBArgs::default()
-        };
-        stream_enter_context(&mut sw)?;
-        let old_mcxt = sw.p0;
+        let old_mcxt = sift_pg_base::pg::mcxt_current().cast();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.fifo.row_cx.cast());
         let gr = &*g;
         let n = st.n_tlist.max(0) as usize;
         let build_res: Result<(), SiftError> = (|| {
@@ -467,7 +461,8 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     stream_open_context(&mut op_a)?;
     st.cx = op_a.p0;
     let estate = op_a.p1;
-    let old_mcxt = op_a.p2;
+    let old_mcxt = unsafe { sift_pg_base::pg::mcxt_current() };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast()) };
     unsafe { sift_agg_input_bind(&mut in_data, estate.cast()) };
     let mut spec_cx = StreamPlanCxRs {
         root: ptr::null_mut(),
@@ -500,6 +495,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         ..SiftCoreBArgs::default()
     };
     stream_open_source(&mut fin)?;
+    drop(_mcxt);
     st.src = fin.p0;
     let filters = fin.p1;
     unsafe {

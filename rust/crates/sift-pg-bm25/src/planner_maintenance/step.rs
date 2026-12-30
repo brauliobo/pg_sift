@@ -9,9 +9,7 @@ use crate::consts::{
     MAX_MERGE_FANIN, SIFT_SEG_POSITIONS, SIFT_SEG_WBUF_SEALED, SIFT_WBUF_FORMAT_POS,
 };
 use crate::dispatch::io::{pg_blob_max, pg_dict_max, pg_dir_segs};
-use crate::dispatch::{
-    pg_check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_pfree,
-};
+use crate::dispatch::{pg_check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
 use crate::planner_maintenance::{maintenance, write_buffer};
@@ -142,7 +140,7 @@ pub(crate) fn promote_one_cb(
     let beg =
         sql_workers::begin_promotion(index, wt, core::ptr::from_ref(sealed).cast_mut().cast())?;
     let cx = beg.context;
-    let old = beg.previous;
+    let guard = beg.guard;
     let mt = beg.tracker;
     let pages = beg.pages;
     let npages = beg.count;
@@ -175,8 +173,8 @@ pub(crate) fn promote_one_cb(
         )?;
         Ok(())
     })();
+    drop(guard);
     unsafe {
-        pg_mcxt_switch(old.cast());
         pg_mcxt_delete(cx);
     }
     inner
@@ -396,7 +394,7 @@ pub(crate) fn merge_segments_cb(
         has_unpositioned,
     )?;
     let cx = beg.context;
-    let old = beg.previous;
+    let guard = beg.guard;
     let mt = beg.tracker;
     let mi = beg.inputs;
     let dt = beg.docs;
@@ -455,8 +453,8 @@ pub(crate) fn merge_segments_cb(
         }
         Ok(())
     })();
+    drop(guard);
     unsafe {
-        pg_mcxt_switch(old.cast());
         pg_mcxt_delete(cx);
     }
     inner
@@ -500,13 +498,11 @@ fn merge_once(
     sel: &mut MergeSel,
 ) -> Result<i32, SiftError> {
     loop {
-        let parent = unsafe { pg_mcxt_current() };
         #[cfg(feature = "testing")]
         let io_before = host::io_usage(core::ptr::null_mut());
         unsafe { host_status!(pg_check_interrupts) }?;
-        if !sel.selection.is_null() {
-            unsafe { pg_mcxt_switch(sel.selection) };
-        }
+        let _sel_mcxt = (!sel.selection.is_null())
+            .then(|| unsafe { crate::dispatch::PgMcxtGuard::switch(sel.selection) });
         if !sel.snap.is_null() {
             let cur_ver = maintenance::version(index)? as u32;
             let snap_ver = unsafe { crate::dispatch::io::pg_dir_version(sel.snap.cast()) };
@@ -537,7 +533,7 @@ fn merge_once(
                 st.wal_bytes += (io_after.wal as i64) - (io_before.wal as i64);
             });
         }
-        unsafe { pg_mcxt_switch(parent) };
+        drop(_sel_mcxt);
         sel.n = pick_res?;
         if sel.n == 0 {
             if sel.busy == 0 {
@@ -634,7 +630,7 @@ pub(crate) fn merge_next(
     } else {
         init.queue
     };
-    let old = unsafe { pg_mcxt_switch(cx) };
+    let _mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
     let mut sel = MergeSel {
         selection: ptr::null_mut(),
         n: 0,
@@ -662,8 +658,8 @@ pub(crate) fn merge_next(
         }
         Ok(r)
     })();
+    drop(_mcxt);
     unsafe {
-        pg_mcxt_switch(old);
         pg_mcxt_delete(cx);
         pg_pfree(init.queue);
     }

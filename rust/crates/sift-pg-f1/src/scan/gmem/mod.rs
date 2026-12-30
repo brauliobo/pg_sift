@@ -1,6 +1,4 @@
-use crate::abi::ws::{
-    allocset_create, sift_host_current_mcxt, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
-};
+use crate::abi::ws::{allocset_create, sift_host_current_mcxt, sift_r3_mcxt_delete};
 use crate::c::sift_host_hash_bytes_ext;
 use crate::core::{SiftCValsC, SiftColBatchC};
 use crate::execution_kernels::{sift_cache_delete_context, sift_host_mcxt_register_cb};
@@ -612,9 +610,9 @@ unsafe fn gkept_extend(
             &mut tmp,
             err,
         ))?;
-        let old = sift_r3_mcxt_switch(tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = gkept_extend_in(src, &mut *(k), ncx, err);
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_delete(tmp);
         if mcxt_parent(ncx) != (*k).cx {
             sift_cache_delete_context(ncx);

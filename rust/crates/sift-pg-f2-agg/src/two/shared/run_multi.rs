@@ -23,10 +23,10 @@ use crate::two::core::comp::{
 };
 use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_list_copy, sift_f2pg_two_list_lappend,
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_switch,
-    sift_f2pg_two_misc_op, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc,
-    sift_f2pg_two_shared_flush_all_cb, sift_f2pg_two_shared_try_gran_cb,
-    sift_f2pg_two_shared_try_whole_cb, sift_f2pg_two_stored_open_shared,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_misc_op,
+    sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc, sift_f2pg_two_shared_flush_all_cb,
+    sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_shared_try_whole_cb,
+    sift_f2pg_two_stored_open_shared,
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran::two_preagg_try_granule_rs;
@@ -410,6 +410,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 let mut n_init = 0usize;
                 let cohort_stored: *mut c_void;
                 let mut run_ok = true;
+                let _body_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
                 'body: {
                     let mut vetos: Vec<*const c_void> = Vec::with_capacity(n);
                     for i in 0..n {
@@ -425,21 +426,22 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     } else {
                         (*a0_ispec.ext).elem.group_leaf
                     };
-                    sift_f2pg_two_mcxt_switch(sh_cx);
-                    cohort_stored = sift_f2pg_two_stored_open_shared(
-                        heap.cast(),
-                        if !index.is_null() {
-                            index.cast()
-                        } else {
-                            heap.cast()
-                        },
-                        a0_ispec.fact_quals,
-                        gleaf,
-                        vetos.as_ptr(),
-                        narms,
-                        err,
-                    );
-                    sift_f2pg_two_mcxt_switch(caller_cx);
+                    cohort_stored = {
+                        let _sh_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh_cx);
+                        sift_f2pg_two_stored_open_shared(
+                            heap.cast(),
+                            if !index.is_null() {
+                                index.cast()
+                            } else {
+                                heap.cast()
+                            },
+                            a0_ispec.fact_quals,
+                            gleaf,
+                            vetos.as_ptr(),
+                            narms,
+                            err,
+                        )
+                    };
                     if err_failed(err) {
                         run_ok = false;
                         break 'body;
@@ -844,7 +846,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         }
                     }
                 }
-                sift_f2pg_two_mcxt_switch(caller_cx);
+                drop(_body_mcxt);
                 let mut cl_eb = SiftErrBuf::uninit_header();
                 let cl_err = if err_failed(err) {
                     cl_eb.as_mut_ptr()

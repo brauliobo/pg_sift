@@ -1,8 +1,8 @@
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
-    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_mcxt_switch,
-    sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
+    sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create, sift_cpg_wt_begin,
+    sift_cpg_wt_expect, sift_cpg_wt_finish,
 };
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_reset};
@@ -107,9 +107,9 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
             &mut o.pcx
         ))
     }?;
-    let old = unsafe { sift_cpg_mcxt_switch(o.pcx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(o.pcx) };
     let br = unsafe { host_result!(sift_cpg_wt_begin(o.index, SIFT_WRITE_SHARED, &mut o.wt)) };
-    unsafe { sift_cpg_mcxt_switch(old) };
+    drop(_old_mcxt);
     br?;
     if !o.build {
         unsafe { sift_cpg_wt_expect(o.wt, o.expect) };
@@ -165,7 +165,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
     let mut lo_packed = [0u8; SIFT_BOUND_BYTES];
     let sb_ptr = (&raw const o.first_lo).cast::<SiftBound>();
     unsafe { sift_bound_pack(sb_ptr, lo_packed.as_mut_ptr()) };
-    let old = unsafe { sift_cpg_mcxt_switch(o.pcx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(o.pcx) };
     let mut e = SiftSegEntry::default();
     let fr = (|| -> Result<(), SiftError> {
         unsafe { sift_rs_colw_finish(o.w, &mut e) }?;
@@ -180,7 +180,7 @@ pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
         seg_set_xstamp(&mut e, o.xstamp);
         unsafe { host_result!(sift_cpg_wt_finish(o.wt)) }
     })();
-    unsafe { sift_cpg_mcxt_switch(old) };
+    drop(_old_mcxt);
     fr?;
     o.neu.push(e);
     o.lo.push(lo_packed);

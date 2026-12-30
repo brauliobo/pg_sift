@@ -12,8 +12,8 @@ use crate::host::sift_rs_col_is_scope_journal;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, index_close, index_open, list_free, list_len, list_nth_ptr, mcxt_switch,
-    opt_str, palloc_cur,
+    ACCESS_SHARE_LOCK, index_close, index_open, list_free, list_len, list_nth_ptr, opt_str,
+    palloc_cur,
 };
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
@@ -145,9 +145,9 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
         } else {
             crate::root::pg_callbacks::cur_mcxt()
         };
-        let old = mcxt_switch(alloc_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(alloc_cx);
         let vals_res = palloc_cur(n.max(1) * size_of::<i64>(), false);
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let vals = vals_res?.cast::<i64>();
         let mut m = 0usize;
         for j in 0..n {
@@ -169,9 +169,9 @@ fn sorted_keys(const_datum: u64, et: u32) -> Result<(*mut i64, c_int), SiftError
         if !cx.is_null() {
             let need_save = SET_MEMO.with(|cell| cell.borrow().used < 4);
             if need_save {
-                let old2 = mcxt_switch(cx);
+                let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let copy_res = palloc_cur(arr_sz, false);
-                mcxt_switch(old2);
+                drop(_old2_mcxt);
                 let arr_copy = copy_res?;
                 sift_pg_base::guard::copy_opt(arr_ptr, arr_copy, arr_sz);
                 SET_MEMO.with(|cell| {

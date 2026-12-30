@@ -9,7 +9,7 @@ use crate::SiftSegEntry;
 use crate::bm25::sift_store_new_gen;
 pub(crate) use crate::consts::SIFT_STEP_IDLE;
 use crate::dispatch::io::{pg_bulkdelete_stats_add, pg_dir_segs, seg_maint_budget};
-use crate::dispatch::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch};
+use crate::dispatch::{pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete};
 use crate::guard::opt_slice;
 use crate::liveness::{sift_rs_r3_seg_bulkdelete, sift_rs_r3_seg_refresh_dead};
 use crate::livestream::sift_rs_r3_seg_live_stats;
@@ -71,15 +71,16 @@ fn with_seg_cx(
     let cur = unsafe { pg_mcxt_current() };
     let mut cx = ptr::null_mut();
     unsafe { host_status!(pg_mcxt_create, cur, name.as_ptr(), false, &raw mut cx) }?;
-    let old = unsafe { pg_mcxt_switch(cx) };
-    let res = open_seg_rs(index, entry, cx, true).and_then(|seg| {
-        maintenance::delay()?;
-        let r = f(seg);
-        unsafe { sift_seg_close(seg) };
-        r
-    });
+    let res = {
+        let _mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
+        open_seg_rs(index, entry, cx, true).and_then(|seg| {
+            maintenance::delay()?;
+            let r = f(seg);
+            unsafe { sift_seg_close(seg) };
+            r
+        })
+    };
     unsafe {
-        pg_mcxt_switch(old);
         pg_mcxt_delete(cx);
     }
     res
@@ -237,7 +238,7 @@ pub(crate) fn worker_step(
 ) -> Result<i32, SiftError> {
     let beg = sql_workers::begin_step(u64::from(indexoid), u64::from(lockblk))?;
     let cx = beg.context;
-    let old = beg.previous;
+    let guard = beg.guard;
     let mt = beg.tracker;
     let index = beg.index;
     let locked = beg.locked;
@@ -272,7 +273,7 @@ pub(crate) fn worker_step(
             maintenance::log_step(index, start)?;
         }
     }
-    maintenance::finish_step(index, mt, old.cast(), cx.cast())?;
+    maintenance::finish_step(index, mt, guard, cx.cast())?;
     Ok(r)
 }
 pub(crate) fn worker_main(main_arg: u64, promote: bool) -> Result<(), SiftError> {
@@ -397,7 +398,7 @@ fn merge_stream_runs(
 ) -> Result<i32, SiftError> {
     let beg = sql_workers::merge_context(false)?;
     let cx = beg.context;
-    let old = beg.previous;
+    let guard = beg.guard;
     let mt = beg.tracker;
     let budget = beg.budget;
     let res = (|| -> Result<i32, SiftError> {
@@ -424,7 +425,7 @@ fn merge_stream_runs(
         }
         Ok(i32::from(!runs.is_empty()))
     })();
-    let _ = sql_workers::finish_context(cx, old.cast(), mt, budget);
+    let _ = sql_workers::finish_context(cx, guard, mt, budget);
     res
 }
 fn merge_alone(
@@ -436,7 +437,7 @@ fn merge_alone(
 ) -> Result<i32, SiftError> {
     let beg = sql_workers::merge_context(true)?;
     let cx = beg.context;
-    let old = beg.previous;
+    let guard = beg.guard;
     let mt = beg.tracker;
     let bas = beg.strategy;
     let budget = beg.budget;
@@ -461,7 +462,7 @@ fn merge_alone(
         close_live(&segs);
         wr
     })();
-    let _ = sql_workers::finish_context(cx, old.cast(), mt, budget);
+    let _ = sql_workers::finish_context(cx, guard, mt, budget);
     res
 }
 pub(super) fn merge_admission(ins: &[SiftSegEntry]) -> Result<(i32, i32, bool), SiftError> {
@@ -545,7 +546,7 @@ pub(crate) fn merge_ranges(
     let ldr = par.leader;
     let shared = par.shared;
     let seg_gen = par.generation;
-    let old = unsafe { pg_mcxt_switch(cxt) };
+    let _old_mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cxt) };
     let res = (|| -> Result<(), SiftError> {
         let avgdl = (sum_dl as f64 / ndocs as f64) as f32;
         maintenance::run_ranges(
@@ -565,7 +566,7 @@ pub(crate) fn merge_ranges(
         )?;
         Ok(())
     })();
-    unsafe { pg_mcxt_switch(old) };
+    drop(_old_mcxt);
     maintenance::finish_ranges(ldr, shared, cxt, res.is_err())?;
     res?;
     Ok(1)

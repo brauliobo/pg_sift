@@ -9,7 +9,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_pin_open, sift_f2as_pg_pin_slot_detach, sift_f2as_pg_scan_count,
     sift_f2as_pg_scan_plan_get, sift_f2as_pg_scan_prepare_run, sift_f2as_pg_scan_sort_end_pg,
     sift_f2as_pg_slab_wanted, sift_f2as_pg_stage_plan_init, sift_f2as_pg_tuplesort_op,
-    sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_view_datum_idx,
 };
 use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
@@ -214,7 +214,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
         let s = (*ordered).s.cast::<sift_abi::HostF2Scan>();
         let state = s.cast::<ScanState>();
         let scx = (*state).cx;
-        let old = sift_r3_pg_mcxt_switch(scx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
         (*cursor).nrows = 0i32;
         (*cursor).win = OrdWin { gi, lo, hi };
         (*cursor).loaded = true;
@@ -323,7 +323,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 (*state).cands = ptr::null::<c_void>();
             }
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }
 pub(crate) unsafe fn ord_slab_restore_impl(c: *mut c_void, slab_cursor: i64, err: &mut SiftErrBuf) {
@@ -430,7 +430,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         let win = sift_f2_time_window_clean_flags(cd_flags, time_ptr);
         let in_window =
             sift_pg_f2_storage::storage::part::prune::sift_f2_entry_meets_time(e.cast(), &win);
-        let old = sift_r3_pg_mcxt_switch(pcx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(pcx));
         let (rel, snap, staged_px, rc) = (
             (*ordered).rel,
             (*ordered).snap,
@@ -445,14 +445,14 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         (*ordered).heap = heap.cast();
         crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, &mut *err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return;
         }
         let survey = (*state).survey;
         let want_slab =
             first == 0 && !survey && sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, &mut *err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return;
         }
         if in_window || want_slab {
@@ -465,7 +465,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 err,
             );
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
             let cur_base = (*ordered).cur;
@@ -565,7 +565,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 }
             }
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt.take());
     }
 }
 pub(crate) unsafe fn ord_begin_init_impl(
@@ -581,13 +581,13 @@ pub(crate) unsafe fn ord_begin_init_impl(
         let scx = (*state).cx;
         let os = host_alloc_in(scx, size_of::<OrderedScan>(), 8, true);
         let ordered = os.cast::<OrderedScan>();
-        let old = sift_r3_pg_mcxt_switch(scx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scx));
         sift_f2as_pg_scan_count(scan.cast(), err);
         if !err_failed(err) && !(*state).prepared {
             sift_f2as_pg_scan_prepare_run(scan.cast(), s, err);
         }
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return ptr::null_mut();
         }
         let f = sift_f2as_pg_f2_rel(rel.cast(), err);
@@ -607,7 +607,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
             ptr::null_mut()
         };
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return ptr::null_mut();
         }
         let schema = (*cr.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
@@ -622,7 +622,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
             }
         };
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return ptr::null_mut();
         }
         let nkey = (*f).nkey;
@@ -673,7 +673,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
         if !itup_ok {
             let mcx = sift_f2agg_mcxt_create(scx, c"sift f2 ordered mat".as_ptr(), err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return ptr::null_mut();
             }
             (*ordered).mat_cx = mcx;
@@ -700,27 +700,27 @@ pub(crate) unsafe fn ord_begin_init_impl(
                 err,
             );
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return ptr::null_mut();
             }
             (*ordered).staged_px = staged_px;
             if !((*state).compiled) {
                 crate::leaf::pg::sift_f2as_pg_compile_preds(s, schema, err);
                 if err_failed(err) {
-                    sift_r3_pg_mcxt_switch(old);
+                    drop(_old_mcxt.take());
                     return ptr::null_mut();
                 }
             }
             let rc = rescan_begin_impl(s, f.cast(), schema.cast(), err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return ptr::null_mut();
             }
             let mut plo = 0i32;
             let mut phi = -1i32;
             let plan = sift_f2as_pg_scan_plan_get(rel.cast(), s, &mut plo, &mut phi, err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return ptr::null_mut();
             }
             (*ordered).rc = rc;
@@ -729,7 +729,7 @@ pub(crate) unsafe fn ord_begin_init_impl(
             (*ordered).phi = phi;
             (*ordered).part = if fwd { plo - 1 } else { phi + 1 };
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt.take());
         os.cast()
     }
 }

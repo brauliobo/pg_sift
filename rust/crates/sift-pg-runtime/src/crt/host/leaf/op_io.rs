@@ -535,9 +535,8 @@ pub(crate) unsafe fn sr_stream_begin(
         }
         sr.pf_page = a_u0 as u32;
         sr.pf_end = a_u1 as u32;
-        let old_cx =
-            pg::sift_crt_pg_switch_context(sr.mcxt.cast()) as usize as *mut sift_abi::HostMemCtx;
-        let res = ret_val(|r| {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.mcxt.cast());
+        sr.stream = ret_val(|r| {
             pg::sift_crt_pg_begin_stream(
                 sr.index.cast(),
                 sr.bas.cast(),
@@ -548,9 +547,7 @@ pub(crate) unsafe fn sr_stream_begin(
                 r,
                 err,
             )
-        });
-        let _ = pg::sift_crt_pg_switch_context(old_cx.cast());
-        sr.stream = res?;
+        })?;
         Ok(())
     })
 }

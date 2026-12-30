@@ -592,6 +592,7 @@ unsafe fn cells_update_inner(
         }
         let chunk_cap = group_batch_chunk_cap(g);
         let eval_filters = !argvec.is_null() && eval_fclause_mask != 0;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
         crate::try_status!(crate::common::status(
             sift_r3_cells_enter_pg(
@@ -664,7 +665,6 @@ unsafe fn cells_update_inner(
             };
             if !st.is_ok() {
                 (*g).codes_in_flight = false;
-                crate::shared::externs::sift_cpg_mcxt_switch(old_cx.cast());
                 return st;
             }
             if nsets > 1
@@ -680,13 +680,12 @@ unsafe fn cells_update_inner(
                 );
                 if !st.is_ok() {
                     (*g).codes_in_flight = false;
-                    crate::shared::externs::sift_cpg_mcxt_switch(old_cx.cast());
                     return st;
                 }
             }
         }
         (*g).codes_in_flight = false;
-        sift_r3_cells_leave_pg(g, old_cx.cast(), err)
+        sift_r3_cells_leave_pg(g, _mcxt, err)
     }
 }
 
@@ -829,6 +828,7 @@ pub unsafe fn sift_rs_cells_dist_update(
         };
 
         let filters = eval_fclause_mask != 0;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
         let st = crate::common::status(
             sift_r3_cells_enter_pg(
@@ -886,9 +886,9 @@ pub unsafe fn sift_rs_cells_dist_update(
         }
         (*g).codes_in_flight = false;
         let leave_st = if fail_st.is_ok() {
-            sift_r3_cells_leave_pg(g, old_cx.cast(), err)
+            sift_r3_cells_leave_pg(g, _mcxt, err)
         } else {
-            crate::shared::externs::sift_cpg_mcxt_switch(old_cx.cast());
+            drop(_mcxt);
             fail_st
         };
         sift_pg_base::guard::free_opt(owned_argvec);

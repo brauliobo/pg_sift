@@ -3,7 +3,7 @@ use crate::abi::par::PG_TC_CMP_PROC_FINFO;
 use crate::abi::pg_leaves::{
     FunctionCall2Coll, PG_MAX_ALLOC_SIZE, c_try, check_interrupts, datum_copy_try, datumGetSize,
     getBaseType, invariant_check, list_len, list_nth_ptr, mcxt_alloc, mcxt_alloc_aligned,
-    mcxt_alloc0, mcxt_create_small, mcxt_switch, p_u64, pg_op, pg_type_len_byval, pwt_pg_entry,
+    mcxt_alloc0, mcxt_create_small, p_u64, pg_op, pg_type_len_byval, pwt_pg_entry,
     sift_collate_is_c, sift_rs_own, varstr_cmp,
 };
 use crate::abi::vec::{
@@ -192,7 +192,7 @@ unsafe fn part_key_value(
             *is_null = false;
             let nc = g.nan_code.add(k);
             if *nc == 0 {
-                let old = mcxt_switch(g.tmp_cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
                 let res = (|| -> Result<u32, SiftError> {
                     let nan_d = if v.r#type == SVEC_F64 {
                         ptr::read_unaligned(v.data.cast::<f64>().add(r)).to_bits()
@@ -201,7 +201,7 @@ unsafe fn part_key_value(
                     };
                     c_try(|| sift_genkey_intern(gk, nan_d as usize))
                 })();
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 *nc = res?;
             }
             return Ok(i64::from(*nc));
@@ -211,7 +211,7 @@ unsafe fn part_key_value(
             return Ok(0);
         }
         *is_null = false;
-        let old = mcxt_switch(g.tmp_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.tmp_cx);
         let res = (|| -> Result<i64, SiftError> {
             let slot = *g.spec.part_slot.add(k) as usize;
             let gt = genkey_type(v.r#type, g.spec.typid[slot])?;
@@ -219,7 +219,7 @@ unsafe fn part_key_value(
             let code = c_try(|| sift_genkey_intern(gk, d))?;
             Ok(i64::from(code))
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }
@@ -368,9 +368,9 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
             {
                 let d_in = ptr::read_unaligned(v.data.cast::<u64>().add(r));
                 let tl = i32::from((*g).typlen[c]);
-                let old = mcxt_switch((*g).data_cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).data_cx);
                 let cp = datum_copy_try(d_in, false, tl);
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 copied[c] = cp?;
                 cells[c] = (&raw const copied[c]).cast();
                 let dc = copied[c];

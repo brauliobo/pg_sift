@@ -379,7 +379,7 @@ pub unsafe fn vm_io_try(
                         let tmp = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                             sift_f2s3_chk_mcxt_create_try(c"sift vm unsettled".as_ptr(), output, eb)
                         })?;
-                        let old = sift_r3_mcxt_switch(tmp);
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
                         let l0_res = (|| -> Result<(), SiftError> {
                             let mut rb = ptr::null_mut();
                             let spec = ptr::from_ref(&(*c.store).spec);
@@ -417,7 +417,7 @@ pub unsafe fn vm_io_try(
                             sift_rowbuf_free(rb);
                             r
                         })();
-                        sift_r3_mcxt_switch(old);
+                        drop(_old_mcxt);
                         sift_mem_release_os(0);
                         pg_mcxt_delete(tmp);
                         l0_res?;

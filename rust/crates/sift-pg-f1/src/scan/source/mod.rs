@@ -1,6 +1,4 @@
-use crate::abi::ws::{
-    SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
-};
+use crate::abi::ws::{SiftColSelC, SiftColUnitC, cseg_zone_try, sift_r3_mcxt_reset};
 use crate::common::err_from_buf;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::misc_state::SiftKeyRangeC;
@@ -209,7 +207,7 @@ pub(crate) unsafe fn seg_test_status(
             }
         }
         if e.is_null() {
-            let old = sift_r3_mcxt_switch((*src).mcxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*src).mcxt);
             let res = (|| -> Result<*mut ColTestC, SiftStatus> {
                 let ne = test_copy(src, seg, p, err)?;
                 let mut d = ptr::null_mut();
@@ -217,7 +215,7 @@ pub(crate) unsafe fn seg_test_status(
                 make_test_impl(&mut *src, def, d, &(*ne).pred, &mut (*ne).t, err)?;
                 Ok(ne)
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             e = res?;
         }
         *t = (*e).t;

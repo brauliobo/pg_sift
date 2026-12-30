@@ -1,8 +1,7 @@
 use crate::bm25::caches_api::sift_merge_pick;
 use crate::consts::SIFT_MERGE_FANIN;
 use crate::dml::c_prims::{
-    CSiftColVerSum, MemoryContextSwitchTo, col_off, dir_off, mcxt_delete, mcxt_reset, ptr_at,
-    rd_at, rel_off,
+    CSiftColVerSum, col_off, dir_off, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off,
 };
 use crate::dml::core::{dir_pressure_rs, refresh_rs};
 use crate::dml::core_gscan::{sift_rs_f1_freeze_apply, sift_rs_f1_xid_final};
@@ -246,7 +245,7 @@ pub(crate) fn freeze_groups_rs(
                 continue;
             }
             let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-            let old = MemoryContextSwitchTo(cx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let fin_res = (|| -> Result<bool, SiftError> {
                 let seg = crate::dml::stor_direct::cseg_open(
                     rel.cast(),
@@ -311,7 +310,7 @@ pub(crate) fn freeze_groups_rs(
                 let _ = crate::dml::stor_direct::cseg_close(seg);
                 step
             })();
-            MemoryContextSwitchTo(old);
+            drop(_old_mcxt);
             let _ = mcxt_delete(cx.cast());
             if fin_res? {
                 gens.push(e.generation);
@@ -341,7 +340,7 @@ pub(crate) fn aborted_runs_rs(
 ) -> Result<bool, SiftError> {
     unsafe {
         let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-        let old = MemoryContextSwitchTo(cx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let res = (|| -> Result<bool, SiftError> {
             let segs = dir_segs(st);
             let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS];
@@ -443,7 +442,7 @@ pub(crate) fn aborted_runs_rs(
             }
             Ok(done)
         })();
-        MemoryContextSwitchTo(old);
+        drop(_old_mcxt);
         let _ = mcxt_delete(cx.cast());
         res
     }
@@ -472,7 +471,7 @@ pub(crate) fn group_live_rows_rs(
                 ) {
                     let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)? as usize
                         as *mut u8;
-                    let old = MemoryContextSwitchTo(cx.cast());
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                     let step = (|| -> Result<(), SiftError> {
                         let seg = crate::dml::stor_direct::cseg_open(
                             rel.cast(),
@@ -517,7 +516,7 @@ pub(crate) fn group_live_rows_rs(
                         let _ = crate::dml::stor_direct::cseg_close(seg);
                         inner
                     })();
-                    MemoryContextSwitchTo(old);
+                    drop(_old_mcxt);
                     let _ = mcxt_delete(cx.cast());
                     step?;
                 } else {

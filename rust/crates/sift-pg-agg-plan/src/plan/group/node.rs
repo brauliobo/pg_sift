@@ -25,7 +25,6 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRadixShape};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -279,8 +278,6 @@ pub fn host_new_group(a: &mut CGrpArgs) -> Result<(), SiftError> {
             true,
         )?
         .cast::<CSiftAggGroup>();
-        let old = sift_r3_mcxt_switch(cx.cast::<HostMemCtx>());
-        a.ptr_d = old.cast();
         let gk = genkeys_new_res(cx.cast(), spec, false)?;
         {
             let g = &mut *ng;

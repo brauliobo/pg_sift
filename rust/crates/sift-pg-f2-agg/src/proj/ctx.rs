@@ -4,9 +4,9 @@ use crate::consts::{
 };
 use crate::leaf::pg_context::sift_f2as_pg_mcxt_delete;
 use crate::leaf::pg_req::{
-    cbs_ext, expr, f2_cur_mcxt, f2_mcxt_create, f2_mcxt_switch, f2_palloc_in, scan,
-    sift_f2as_array_info, sift_f2as_attr_info, sift_f2as_detoast, sift_f2as_index_cost,
-    sift_f2as_invariant, sift_f2as_numeric_bounds, sift_f2as_proj_columns, sift_f2as_snapshot,
+    cbs_ext, expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_in, scan, sift_f2as_array_info,
+    sift_f2as_attr_info, sift_f2as_detoast, sift_f2as_index_cost, sift_f2as_invariant,
+    sift_f2as_numeric_bounds, sift_f2as_proj_columns, sift_f2as_snapshot,
 };
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::ctx_key::CKeyScanMeta;
@@ -227,7 +227,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
         if crate::common::err_failed(err) {
             return all;
         }
-        let old = f2_mcxt_switch(cx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         let mut c_buf: crate::proj::ctx_key::CSiftAggProjCtx =
             sift_pg_base::zero::FromZeros::new_zeroed();
         let mut r = all;
@@ -258,7 +258,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
             }
         }
         {
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
             sift_f2as_pg_mcxt_delete(cx, err);
         }
         if crate::common::err_failed(err) {
@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let old = f2_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let sk_arg: u64 = (*sk.cast::<sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData>())
             .sk_argument as u64;
         let mut ok = false;
@@ -505,7 +505,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
                 ok = true;
             }
         }
-        let _ = f2_mcxt_switch(old);
+        drop(_old_mcxt);
         ok
     }
 }
@@ -527,7 +527,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
         if crate::common::err_failed(err) {
             return;
         }
-        let old = f2_mcxt_switch(scratch);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch));
         let mut pgr_ptr3 = core::ptr::null_mut();
         let _ = scan::sift_pg_f2scan_plan_cache_get(
             base.cast(),
@@ -644,13 +644,13 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
                 offer.gd = dir;
                 offer.snap = snap;
                 offer.vis = SIFT_GVIS_SETTLED;
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
             }
             if !crate::common::err_failed(err) {
                 let _ = probe_fn(arg, &raw const offer, err);
             }
         } else {
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
         }
 
         sift_f2as_pg_mcxt_delete(scratch, err);

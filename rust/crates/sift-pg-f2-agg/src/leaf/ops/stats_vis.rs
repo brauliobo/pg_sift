@@ -11,7 +11,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch};
+use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
 pub(crate) unsafe fn sift_f2e_pg_vis_init(m: *mut c_void, cx: *mut sift_abi::HostMemCtx) {
     let _a = unsafe { leaf::preaggregate::AggVisMap::new(m.cast(), cx.cast()).query() };
 }
@@ -395,10 +395,10 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     joints_dst_out: &mut *mut CSiftCardJoint,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let old = unsafe { pg_mcxt_switch(card_cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(card_cx) };
     let mut al = sift_pg_base::req!(leaf::preaggregate::F2CardViewAlloc; oid1: ncols, oid2: npartitions as u32, arg0: rel.cast(), arg1: card_cx.cast());
     let st = unsafe { al.call(err) };
-    unsafe { pg_mcxt_switch(old) };
+    drop(_old_mcxt);
     if st != SiftStatus::Ok || al.arg0.is_null() {
         return ptr::null_mut();
     }
@@ -433,10 +433,10 @@ pub(crate) unsafe fn sift_f2e_pg_syn_can_refresh(rel: *mut HostRel, err: *mut Si
 }
 pub(crate) unsafe fn sift_f2e_pg_syn_finish_build(
     scratch: *mut sift_abi::HostMemCtx,
-    old_cx: *mut sift_abi::HostMemCtx,
+    guard: Option<sift_pg_base::pg::PgMcxtGuard>,
 ) {
+    drop(guard);
     unsafe {
-        pg_mcxt_switch(old_cx);
         sift_host_pg_mcxt_delete(scratch.cast(), ptr::null_mut());
     }
 }
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
     single_part: bool,
     out: &mut CSynBuiltView,
     err: *mut SiftErrBuf,
-) {
+) -> Option<sift_pg_base::pg::PgMcxtGuard> {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(
             (&raw mut *out).cast::<u8>(),
@@ -460,22 +460,22 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
         (c"sift col plan synopsis".as_ptr().cast_mut()).cast(),
     );
     if unsafe { mc.call(err) } != SiftStatus::Ok || mc.arg0.is_null() {
-        return;
+        return None;
     }
     let scratch = mc.arg0;
-    unsafe { pg_mcxt_switch(scratch.cast()) };
+    let guard = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) });
     let plan = if single_part {
         let mut sp = leaf::preaggregate::StructReadBegin::new(rel.cast(), scratch);
         if unsafe { sp.call(err) } != SiftStatus::Ok {
-            unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), old) };
-            return;
+            unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), guard) };
+            return None;
         }
         sp.arg0
     } else {
         let mut pc = leaf::preaggregate::PlanCacheGet::new(rel.cast(), scratch);
         if unsafe { pc.call(err) } != SiftStatus::Ok {
-            unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), old) };
-            return;
+            unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), guard) };
+            return None;
         }
         pc.arg0
     };
@@ -490,8 +490,8 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
                 scratch,
             );
             if unsafe { bf.call(err) } != SiftStatus::Ok {
-                unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), old) };
-                return;
+                unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), guard) };
+                return None;
             }
             let fv = bf.arg0;
             let sh = bf.oid0;
@@ -515,13 +515,14 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
                         scratch: scratch.cast(),
                         old_cx: old,
                     };
-                    return;
+                    return guard;
                 }
             }
         }
     }
     (*out).scratch = scratch.cast();
     (*out).old_cx = old;
+    guard
 }
 pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(
     rel: *mut HostRel,

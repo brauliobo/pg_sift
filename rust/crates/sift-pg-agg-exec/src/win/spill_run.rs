@@ -7,9 +7,8 @@ use crate::abi::pg_leaves::{
     FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple, TTSOpsVirtual,
     TupleDescInitEntry, c_try, check_interrupts, cstring_to_text_with_len, datum_copy_try,
     datumEstimateSpace, datumRestore, datumSerialize, fast_clear, fast_store, fast_tuple,
-    getBaseType, int8_numeric, mcxt_alloc, mcxt_create_small, mcxt_switch, p_u64, palloc, palloc0,
-    pg_op, pg_type_len_byval, pwt_pg_entry, sift_alloc_grow, sift_rs_own, sift_tupdesc_finalize,
-    u64_p,
+    getBaseType, int8_numeric, mcxt_alloc, mcxt_create_small, p_u64, palloc, palloc0, pg_op,
+    pg_type_len_byval, pwt_pg_entry, sift_alloc_grow, sift_rs_own, sift_tupdesc_finalize, u64_p,
 };
 use crate::abi::vec::{
     CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
@@ -183,7 +182,7 @@ pub unsafe fn sift_win_spill_begin(
     unsafe {
         pwt_pg_entry(|| {
             let cx = c_try(|| sift_mem_allocset_create(parent, c"sift window spill".as_ptr()))?;
-            let old = mcxt_switch(cx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let res = (|| -> Result<*mut CSiftWinSpill, SiftError> {
                 let sp = palloc0(size_of::<CSiftWinSpill>())?.cast::<CSiftWinSpill>();
                 let n_ord = (*spec).n_ord as usize;
@@ -331,7 +330,7 @@ pub unsafe fn sift_win_spill_begin(
                 (*sp).slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?.cast();
                 Ok(sp)
             })();
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res
         })
     }
@@ -392,7 +391,7 @@ pub unsafe fn sift_win_spill_put(
 ) -> Result<(), SiftError> {
     unsafe {
         let n = (*sp).spec.n_ord as usize;
-        let old = mcxt_switch((*sp).row_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*sp).row_cx);
         let res = (|| -> Result<(), SiftError> {
             check_interrupts()?;
             let sl_in = (*sp).slot_in;
@@ -464,7 +463,7 @@ pub unsafe fn sift_win_spill_put(
             }
             Ok(())
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let reset = c_try(|| MemoryContextReset((*sp).row_cx));
         res.and(reset)
     }
@@ -493,9 +492,9 @@ fn decode_row(
                 let mut isnull = false;
                 let start = rem.as_ptr().cast::<c_char>();
                 let mut at = start.cast_mut();
-                let old = mcxt_switch(out.cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.cx);
                 let datum = c_try(|| datumRestore(&raw mut at, &raw mut isnull));
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 Ok((datum?, at.offset_from(start) as usize))
             },
             |_, bytes| -> Result<u64, SiftError> {
@@ -545,7 +544,7 @@ unsafe fn step_peers(
             },
             || MemoryContextReset(sp.prev_cx),
             |k, kind, val| {
-                let old = mcxt_switch(sp.prev_cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.prev_cx);
                 let slot = (*sp.spec.ord.add(k)).slot as usize;
                 let (byval, len) = if kind as u8 == KEY_DATUM {
                     (sp.typbyval[slot], i32::from(sp.typlen[slot]))
@@ -553,7 +552,7 @@ unsafe fn step_peers(
                     (false, -1)
                 };
                 let res = datum_copy_try(val, byval, len);
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 res
             },
         )?;

@@ -1,4 +1,4 @@
-use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
+use crate::abi::ws::sift_r3_mcxt_delete;
 use crate::c::sift_host_hash_bytes_ext;
 use crate::common::invariant_err;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
@@ -275,7 +275,7 @@ unsafe fn leaf_fill(
 ) -> Result<(), SiftError> {
     unsafe {
         let tmp = crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer lookup")?;
-        let old = sift_r3_mcxt_switch(tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<(), SiftError> {
             let r = wbuf_open_impl(index, entry, schema, tmp)?;
             let (sref, col) = (&*schema, lf.col as usize);
@@ -320,7 +320,7 @@ unsafe fn leaf_fill(
             sift_cwbuf_close(r);
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_delete(tmp);
         res
     }

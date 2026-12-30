@@ -153,7 +153,7 @@ unsafe fn col_index_meta_impl(
             }
             return Ok(meta);
         }
-        let old = crate::execution_kernels::sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let read_r = rc_index_meta_read_rs(index);
         let (meta, lres) = match read_r {
             Ok((meta, snap)) => {
@@ -169,7 +169,7 @@ unsafe fn col_index_meta_impl(
             }
             Err(e) => (ptr::null_mut(), Err(e)),
         };
-        crate::execution_kernels::sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let (l0, l1) = lres?;
         with_cache_state(|st| {
             if st.meta_plan == plan {

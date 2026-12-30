@@ -28,7 +28,7 @@ use sift_agg_vexpr::group::{all_keys_mask, is_text_oid, merge_may_raise};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CAggAcc;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
+use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftSaltedHT, CSiftTwoLevelHT};
 use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
@@ -57,80 +57,75 @@ pub unsafe fn group_new_run(
             u64_a: budget,
             ..CGrpArgs::default()
         };
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         host_new_group(&mut na)?;
         let g = na.g;
-        let old_cx = na.ptr_d;
-        let res = (|| -> Result<(), SiftError> {
-            let grp = &mut *g;
-            let sp = &*grp.spec;
-            let naggs = sp.naggs.max(0) as usize;
-            for j in 0..naggs {
-                *grp.off.add(j) = (j * size_of::<CAggAcc>()) as u32;
-            }
-            grp.stride = (naggs.max(1) * size_of::<CAggAcc>()) as u32;
-            grp.fold = sift_agg_spec_fold_set(spec.cast());
-            for j in 0..naggs {
-                let call = &*sp.agg.add(j);
-                grp.may_overflow |= group_call_may_overflow(sp.agg.add(j).cast());
-                grp.merge_raises |= merge_may_raise(call.kind, call.arg.typid, exact_float());
-            }
-            let all = all_keys_mask(sp.nkeys);
-            for s in 0..(grp.nsets.max(0) as usize) {
-                let set_ptr = grp.set.add(s);
-                let st = &mut *set_ptr;
-                let mask = if sp.nsets == 0 {
-                    all
-                } else {
-                    *sp.set_mask.add(s)
-                };
-                st.owner = g;
-                st.mask = mask;
-                for i in 0..(sp.nkeys.max(0) as usize) {
-                    if ((mask >> i) & 1) != 0 {
-                        st.kidx[st.nk as usize] = i as i32;
-                        st.nk += 1;
-                    }
-                }
-                st.packed = pack_plan_set(sp, st);
-                st.wide = !st.packed
-                    && (st.nk > 1
-                        || (st.nk == 1 && is_text_oid((*sp.key.add(st.kidx[0] as usize)).typid)));
-                st.plain_row = !sp.constant_groups;
-                let mut sa = CGrpArgs {
-                    g,
-                    set: set_ptr,
-                    ..CGrpArgs::default()
-                };
-                host_set_init_alloc(&mut sa)?;
-                if sp.nsets == 0 && grp.ndist == 0 && st.nk > 0 {
-                    st.ht.lock_at = sp.lock_k;
+        let grp = &mut *g;
+        let sp = &*grp.spec;
+        let naggs = sp.naggs.max(0) as usize;
+        for j in 0..naggs {
+            *grp.off.add(j) = (j * size_of::<CAggAcc>()) as u32;
+        }
+        grp.stride = (naggs.max(1) * size_of::<CAggAcc>()) as u32;
+        grp.fold = sift_agg_spec_fold_set(spec.cast());
+        for j in 0..naggs {
+            let call = &*sp.agg.add(j);
+            grp.may_overflow |= group_call_may_overflow(sp.agg.add(j).cast());
+            grp.merge_raises |= merge_may_raise(call.kind, call.arg.typid, exact_float());
+        }
+        let all = all_keys_mask(sp.nkeys);
+        for s in 0..(grp.nsets.max(0) as usize) {
+            let set_ptr = grp.set.add(s);
+            let st = &mut *set_ptr;
+            let mask = if sp.nsets == 0 {
+                all
+            } else {
+                *sp.set_mask.add(s)
+            };
+            st.owner = g;
+            st.mask = mask;
+            for i in 0..(sp.nkeys.max(0) as usize) {
+                if ((mask >> i) & 1) != 0 {
+                    st.kidx[st.nk as usize] = i as i32;
+                    st.nk += 1;
                 }
             }
-            let mut fin = CGrpArgs {
+            st.packed = pack_plan_set(sp, st);
+            st.wide = !st.packed
+                && (st.nk > 1
+                    || (st.nk == 1 && is_text_oid((*sp.key.add(st.kidx[0] as usize)).typid)));
+            st.plain_row = !sp.constant_groups;
+            let mut sa = CGrpArgs {
                 g,
-                ptr_a: spec.cast_mut().cast(),
+                set: set_ptr,
                 ..CGrpArgs::default()
             };
-            host_new_tail(&mut fin)?;
-            sift_rs_group_spill_own(g.cast());
-            sift_rs_group_mem_begin(g.cast())?;
-            for s in 0..(grp.nsets.max(0) as usize) {
-                let set_ptr = grp.set.add(s);
-                if !group_compact_eligible(g.cast(), set_ptr.cast()) {
-                    presize_set_inner(g, set_ptr)?;
-                }
+            host_set_init_alloc(&mut sa)?;
+            if sp.nsets == 0 && grp.ndist == 0 && st.nk > 0 {
+                st.ht.lock_at = sp.lock_k;
             }
-            Ok(())
-        })();
-        sift_r3_mcxt_switch(old_cx.cast::<HostMemCtx>());
-        res?;
+        }
+        let mut fin = CGrpArgs {
+            g,
+            ptr_a: spec.cast_mut().cast(),
+            ..CGrpArgs::default()
+        };
+        host_new_tail(&mut fin)?;
+        sift_rs_group_spill_own(g.cast());
+        sift_rs_group_mem_begin(g.cast())?;
+        for s in 0..(grp.nsets.max(0) as usize) {
+            let set_ptr = grp.set.add(s);
+            if !group_compact_eligible(g.cast(), set_ptr.cast()) {
+                presize_set_inner(g, set_ptr)?;
+            }
+        }
         Ok(g)
     }
 }
 pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         let grp = &mut *g;
-        let old_cx = sift_r3_mcxt_switch(grp.cx);
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(grp.cx);
         let res = (|| -> Result<(), SiftError> {
             sift_rs_group_rows_drain(g.cast())?;
             host_result!(sift_rs_group_dist_finish(g))?;
@@ -172,7 +167,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old_cx);
+        drop(_old_cx_mcxt);
         res
     }
 }

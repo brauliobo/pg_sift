@@ -42,7 +42,7 @@ pub unsafe fn cc_cd_create_try(
             head_mask: ptr::null_mut(),
         };
         let reader = sift_col_delta_disk_reader(&mut dr);
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ok = false;
         let run_res = sift_rs_watch_read_run(WatchReadRunReq {
@@ -61,7 +61,7 @@ pub unsafe fn cc_cd_create_try(
             r: &mut r,
             ok_out: &mut ok,
         });
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         if let Some(err_cb) = (*raw).err.take() {
             pg_mcxt_delete(cx);
             return Err(err_cb);
@@ -481,7 +481,7 @@ pub unsafe fn gc_f_inflate_try(
 ) -> Result<GcInflatedFrame, sift_host::SiftError> {
     unsafe {
         let fcx = CACHE_CX.get().gc_f_cx;
-        let old = sift_r3_mcxt_switch(fcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fcx);
         let res = (|| -> Result<GcInflatedFrame, SiftError> {
             let mut off = ptr::null_mut();
             let mut bytes = ptr::null_mut();
@@ -523,7 +523,7 @@ pub unsafe fn gc_f_inflate_try(
                 entry_bytes,
             })
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }
@@ -677,9 +677,9 @@ pub unsafe fn gc_b_read_unkept_try(
         s.gc_bu_cx = cx.cast();
         CACHE_CX.set(s);
         let part = (*pin.cast::<CSiftF2PartPin>()).part;
-        let old = sift_r3_mcxt_switch(cx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let res = row_pack_read_block_rs(rel, part.cast(), blk);
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let blk_ptr = res?.cast::<c_void>();
         let mut s2 = CACHE_CX.get();
         s2.gc_bu_blk = blk_ptr.cast();
@@ -697,9 +697,9 @@ pub unsafe fn gc_b_read_cached_try(
     unsafe {
         let bcx = CACHE_CX.get().gc_b_cx;
         let part = (*pin.cast::<CSiftF2PartPin>()).part;
-        let old = sift_r3_mcxt_switch(bcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bcx);
         let res = row_pack_read_block_rs(rel, part.cast(), blk);
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         *out = res?.cast();
         Ok(())
     }

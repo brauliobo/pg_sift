@@ -1,4 +1,4 @@
-use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
+use crate::abi::ws::sift_r3_mcxt_delete;
 use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
 use crate::core::SiftColBatchC;
@@ -529,7 +529,7 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
     unsafe {
         let tmp =
             crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer inserters")?;
-        let old = sift_r3_mcxt_switch(tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<u64, SiftError> {
             let r = wbuf_open_impl(index, &*entry, schema, tmp)?;
             let mut lane = [WbufLaneC {
@@ -545,7 +545,7 @@ pub unsafe fn sift_rs_cwbuf_inserted_since(
             }
             Ok(since)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_delete(tmp);
         let since = res?;
         *out = since;
@@ -567,7 +567,7 @@ unsafe fn batches_read(
     unsafe {
         let tmp =
             crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
-        let old = sift_r3_mcxt_switch(tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<(*mut *mut SiftColBatchC, c_int), SiftError> {
             let r = wbuf_open_impl(index, entry, schema, tmp)?;
             if !keys.is_null() {
@@ -600,7 +600,7 @@ unsafe fn batches_read(
             };
             Ok((s.b, s.n))
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_delete(tmp);
         let (b, n) = res?;
         *n_out = n;

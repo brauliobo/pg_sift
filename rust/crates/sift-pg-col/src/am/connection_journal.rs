@@ -3,8 +3,8 @@ use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
     SIFT_META_QUARANTINED, attribute_info, cm_opt_str_raw, cm_pstrdup, cm_rel_info,
     sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_create,
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_rel_kind,
-    sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_rel_kind, sift_cpg_rel_oid,
+    sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::host::table::sift_rs_col_ops_of_major;
 use crate::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs};
@@ -177,8 +177,8 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
                 eb,
             )
         })?;
-        let old = sift_cpg_mcxt_switch(cx);
         let res = (|| -> Result<bool, SiftError> {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut why = 0;
             crate::host::table::sift_rs_jrnl_vouches(heap, index, stamp.cast(), snap, &mut why)?;
             if why != SIFT_CONN_OK {
@@ -208,7 +208,6 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
             )?;
             Ok(why == SIFT_CONN_OK)
         })();
-        sift_cpg_mcxt_switch(old);
         let mut deb = SiftErrBuf::default();
         let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
         res

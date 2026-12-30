@@ -3,9 +3,8 @@ use crate::col::compress::sift_colz_available;
 use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_seek, sift_cpg_buffile_tell, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_mem_alloc, sift_cpg_mcxt_switch, sift_cpg_pfree,
-    sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init, sift_host_buffile_write,
-    sift_host_pg_mcxt_reset,
+    sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_mem_alloc, sift_cpg_pfree, sift_cpg_strinfo_enlarge,
+    sift_cpg_strinfo_init, sift_host_buffile_write, sift_host_pg_mcxt_reset,
 };
 use crate::common::host_out;
 use crate::core::batch::{
@@ -111,9 +110,9 @@ fn create_spool_inner(
             &mut data
         ))?;
         if !counted {
-            let old = sift_cpg_mcxt_switch(parent);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
             let res = sift_pg_base::host_result!(sift_cpg_buffile_create(false, &mut file));
-            let _ = sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
         }
         let (chunk_rows, mem_cap) = ((*plan).chunk_rows, (*plan).mem_cap);
@@ -159,7 +158,7 @@ impl SpoolIo<'_> {
         unsafe {
             let p = &*self.0.plan;
             let ncols = p.str_cols.len();
-            let old = sift_cpg_mcxt_switch(self.0.data);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.0.data);
             let b = sift_cbatch_create(self.0.data, p.sc);
             (*b).keyed = true;
             sift_cbatch_reserve(b, rows);
@@ -170,7 +169,7 @@ impl SpoolIo<'_> {
                     self.0.rd[c] = sift_cdict_create(self.0.data);
                 }
             }
-            let _ = sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             Ok(())
         }
     }
@@ -210,7 +209,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             let mut inl = vec![false; ncols];
             let mut maps: Vec<Vec<u32>> = vec![Vec::new(); ncols];
             let mut map_ptrs: Vec<*mut u32> = vec![ptr::null_mut(); ncols];
-            let old = sift_cpg_mcxt_switch(self.0.data);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.0.data);
             let mut err_res: Result<(), SiftError> = Ok(());
             for c in 0..ncols {
                 let d = *(*b).dict.add(c);
@@ -246,7 +245,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 map_ptrs[c] = m.as_mut_ptr();
                 maps[c] = m;
             }
-            let _ = sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             err_res?;
             reset_strinfo(&mut p.scratch);
             let start = sift_pg_base::guard::host_out(0usize, |output, eb| {
@@ -333,7 +332,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         unsafe {
             let p = &mut *self.0.plan;
             let ncols = p.str_cols.len();
-            let old = sift_cpg_mcxt_switch(self.0.data);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.0.data);
             let res = (|| -> Result<(), SiftError> {
                 self.0.rd = vec![ptr::null_mut(); ncols];
                 if has_dicts {
@@ -402,7 +401,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     &mut self.0.tmp
                 ))
             })();
-            let _ = sift_cpg_mcxt_switch(old);
+            drop(_old_mcxt);
             res
         }
     }
@@ -601,23 +600,24 @@ pub unsafe fn sift_rs_chunkplan_make(
             },
             drop_slot: ptr::null_mut(),
         });
-        let _ = sift_cpg_mcxt_switch(tcx);
-        let mut host = PlanHostDirect {
-            plan: &raw mut *plan_box,
-            rref,
+        let built = {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tcx);
+            let mut host = PlanHostDirect {
+                plan: &raw mut *plan_box,
+                rref,
+            };
+            ChunkPlanState::build(
+                &mut host,
+                str_cols,
+                n,
+                nspools,
+                share,
+                CHUNK_ROWS_MAX,
+                tlayer,
+                tunb,
+                tchunk,
+            )
         };
-        let built = ChunkPlanState::build(
-            &mut host,
-            str_cols,
-            n,
-            nspools,
-            share,
-            CHUNK_ROWS_MAX,
-            tlayer,
-            tunb,
-            tchunk,
-        );
-        let _ = sift_cpg_mcxt_switch(caller);
         let del_res = host_mcxt_delete(tcx);
         let built = built?;
         del_res?;

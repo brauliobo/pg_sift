@@ -4,7 +4,6 @@ use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
 use crate::eval_api::{
     sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any,
 };
-use crate::host::pg_mcxt_switch;
 use crate::index_access::guarded_status;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
@@ -232,7 +231,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                     MemoryContextDelete(h.kcx);
                 }
                 h.kcx = sift_mem_allocset_create(h.cxt, c"sift keyed".as_ptr()).cast();
-                let old = pg_mcxt_switch(h.kcx);
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(h.kcx);
                 let mut a =
                     sift_pg_base::req!(requests::KeyAction; action: 0, scan: pg_handles.cast());
                 check_st(a.call(&mut eb), &eb);
@@ -251,7 +250,7 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
                 }
                 h.kcache_rs = kc.cast();
                 h.it = sift_iter_begin(h.plan);
-                let _ = pg_mcxt_switch(old);
+                drop(_old_mcxt);
             } else if op == 1 {
                 let kc = &mut *h.kcache_rs.cast::<RsKeyedPage>();
                 let pg = if h.kincluded {

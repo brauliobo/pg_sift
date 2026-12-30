@@ -23,7 +23,7 @@ use crate::crt::worker::sift_job_name;
 use crate::crt::{PhaseVisit, cstr_or_empty};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn explain_reading(
     es: *mut PgExplainState,
@@ -131,8 +131,8 @@ fn emit_reading(
         let resources = resources_slice();
         let p = (r.phase as usize != phases.len()).then(|| &phases[r.phase as usize]);
         let d = m.res_idx.map(|ri| &resources[ri]);
-        let old = pg::sift_crt_pg_switch_context(out.scratch.cast()) as usize as *mut HostMemCtx;
         let res = (|| -> Result<(), SiftStatus> {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.scratch.cast());
             let mut f = Fields::new();
             let src = if out.local { c"last" } else { c"live" };
             f.init_id(r.handle.epoch, src, err)?;
@@ -259,7 +259,6 @@ fn emit_reading(
             f.lbl(46, reason_p, err)?;
             super::crt_put_srf_row(out.rsi.cast(), &f.v, &f.nulls, err).into_result()
         })();
-        pg::sift_crt_pg_switch_context(old.cast());
         super::pg_syms::MemoryContextReset(out.scratch);
         res
     }

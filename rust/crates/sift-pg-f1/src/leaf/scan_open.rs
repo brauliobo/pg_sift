@@ -1,7 +1,5 @@
 use crate::abi::src::SiftColSourceC;
-use crate::col::pg_prim::{
-    sift_cpg_mcxt_switch, sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_xid_state,
-};
+use crate::col::pg_prim::{sift_cpg_mem_budget, sift_cpg_palloc, sift_cpg_xid_state};
 use crate::core::chunk_dec::{
     sift_rs_cchunk_decode, sift_rs_cchunk_decode_codes, sift_rs_cchunk_decode_f8,
     sift_rs_cchunk_decode_sel, sift_rs_cchunk_decode_u32,
@@ -493,7 +491,7 @@ pub(crate) unsafe fn open_table_pg_try(
             Ok(p) => p,
             Err(st) => return st,
         };
-        let old = sift_cpg_mcxt_switch(mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
         let shash = (*schema).hash;
@@ -521,7 +519,6 @@ pub(crate) unsafe fn open_table_pg_try(
             err,
         );
         if st != SiftStatus::Ok {
-            sift_cpg_mcxt_switch(old);
             return st;
         }
         src.seg = seg_raw.cast();
@@ -537,11 +534,9 @@ pub(crate) unsafe fn open_table_pg_try(
                 let mut seg_p = ptr::null_mut();
                 let st = sift_rs_cseg_open(rel, e, mcxt, &mut seg_p, err);
                 if st != SiftStatus::Ok {
-                    sift_cpg_mcxt_switch(old);
                     return st;
                 }
                 if (*(*seg_p).schema).hash != shash {
-                    sift_cpg_mcxt_switch(old);
                     return
                     invariant_fail_try(
                         c"sift_table: a segment holds another layout than its directory entry names".as_ptr(),
@@ -557,7 +552,6 @@ pub(crate) unsafe fn open_table_pg_try(
         src.visibility = *vis;
         src.heap_sbs = heap_sbs;
         src.cnt.segments = src.nseg as u64;
-        sift_cpg_mcxt_switch(old);
         *out = src_ptr.cast();
         SiftStatus::Ok
     }
@@ -576,11 +570,10 @@ pub(crate) unsafe fn open_pg_try(
 ) -> SiftStatus {
     unsafe {
         let schema = crate::pg_value!(pg::raw::buffer_schema(index, err)).cast();
-        let old = sift_cpg_mcxt_switch(mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let src_ptr = match col_source_alloc_rs(heap, index.cast(), schema, mcxt, flags, err) {
             Ok(p) => p,
             Err(st) => {
-                sift_cpg_mcxt_switch(old);
                 return st;
             }
         };
@@ -671,7 +664,6 @@ pub(crate) unsafe fn open_pg_try(
             src.cnt.segments = src.nseg as u64;
             SiftStatus::Ok
         })();
-        sift_cpg_mcxt_switch(old);
         if st == SiftStatus::Ok {
             *out = src_ptr;
         }

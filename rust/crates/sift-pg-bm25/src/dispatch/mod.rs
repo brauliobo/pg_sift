@@ -183,15 +183,41 @@ sift_pg_base::pg_leaf!(Bm25Directory, sift_bm25_pg_directory, call(err: *mut Sif
 sift_pg_base::pg_leaf!(Bm25Query, sift_bm25_pg_query, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p2: *mut c_void, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);
 sift_pg_base::pg_leaf!(Bm25Parallel, sift_bm25_pg_parallel, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p0: *mut c_void, out p1: *mut SiftAtomicBound, out p2: *mut c_void, out p3: *mut ConditionVariable, out p4: *mut u8, out p5: *mut ConditionVariable, out p6: *mut c_void, out p7: *mut ConditionVariable, out u0: u64, out u1: u64, out u2: u64, out u3: u64, out u4: u64, out u5: u64, in i1: i64, out f0: f64);
 #[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_base::pg::mcxt::mcxt_current as pg_mcxt_current;
+pub(crate) use sift_pg_base::pg::PgMcxtGuard;
 #[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_base::pg::mcxt::mcxt_switch as pg_mcxt_switch;
+pub(crate) use sift_pg_base::pg::mcxt::mcxt_current as pg_mcxt_current;
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
     #[link_name = "sift_bm25_mcxt_current"]
     pub(crate) fn pg_mcxt_current() -> *mut HostMemCtx;
     #[link_name = "sift_bm25_mcxt_switch"]
-    pub(crate) fn pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx;
+    fn sift_bm25_switch_cx(cx: *mut HostMemCtx) -> *mut HostMemCtx;
+}
+#[cfg(not(feature = "host-pg"))]
+#[derive(Debug)]
+pub(crate) struct Bm25EmbedMcxtGuard {
+    prev: *mut HostMemCtx,
+}
+#[cfg(not(feature = "host-pg"))]
+pub(crate) use Bm25EmbedMcxtGuard as PgMcxtGuard;
+#[cfg(not(feature = "host-pg"))]
+impl Bm25EmbedMcxtGuard {
+    #[inline]
+    pub(crate) unsafe fn switch(cx: *mut HostMemCtx) -> Self {
+        let prev = unsafe { sift_bm25_switch_cx(cx) };
+        Self { prev }
+    }
+}
+#[cfg(not(feature = "host-pg"))]
+impl Drop for Bm25EmbedMcxtGuard {
+    #[inline]
+    fn drop(&mut self) {
+        if !self.prev.is_null() {
+            unsafe {
+                let _ = sift_bm25_switch_cx(self.prev);
+            }
+        }
+    }
 }
 unsafe extern "C" {
     #[link_name = "sift_bm25_mcxt_create"]

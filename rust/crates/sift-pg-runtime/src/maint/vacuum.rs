@@ -110,7 +110,7 @@ fn quarantine_run<T>(index: *mut HostRel, kind: i64, state: &mut T) -> Result<()
     Ok(())
 }
 fn vac_alloc_switch_ctx()
--> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx), SiftError> {
+-> Result<(*mut sift_abi::HostMemCtx, sift_pg_base::pg::PgMcxtGuard), SiftError> {
     let cx = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::crt::host::memory_transactions::sift_mem_allocset_create(
@@ -119,8 +119,8 @@ fn vac_alloc_switch_ctx()
             )
         })
     }?;
-    let old = unsafe { mcxt::mcxt_switch(cx) };
-    Ok((cx, old))
+    let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+    Ok((cx, guard))
 }
 pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
     unsafe {
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
                 sys::pg_ivinfo_report_progress(bd.info.cast()),
                 (*bd.stats).tuples_removed,
             );
-            let (cx, old) = vac_alloc_switch_ctx()?;
+            let (cx, _mcxt) = vac_alloc_switch_ctx()?;
             let mut mt = Scratch256([0; 256]);
             let mut ctx = Scratch256([0; 256]);
             pg::mem_init_sub((&raw mut mt).cast(), cx.cast())?;
@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
             sift_dir_free(snap.cast());
-            mcxt::mcxt_switch(old.cast());
+            drop(_mcxt);
             pg_mcxt_delete(cx.cast());
             if out {
                 sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_stopped(index, 10);
@@ -215,7 +215,6 @@ pub extern "C" fn sift_vacuum_say_deferred(message_level: c_int, written: u64) {
 struct VacCleanupState {
     vc: *mut CVacuumCleanup,
     cx: *mut sift_abi::HostMemCtx,
-    old: *mut sift_abi::HostMemCtx,
     relid: u32,
     vac_hold: bool,
     keep_hold: bool,
@@ -300,8 +299,6 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 }
             }
             sift_dir_free(snap.cast());
-            mcxt::mcxt_switch(st.old.cast());
-            pg_mcxt_delete(st.cx.cast());
             st.vac_succeeded = !limited;
             st.keep_hold = vac_owed;
             Ok(())
@@ -315,13 +312,12 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
             let vc = arg.cast::<CVacuumCleanup>();
             let index = (*(*vc).info).index;
             let relid = rel_id(index.cast());
-            let (cx, old) = vac_alloc_switch_ctx()?;
+            let (cx, _mcxt) = vac_alloc_switch_ctx()?;
             let is_av = maintenance_reads::am_auto_vacuum_worker_process() != 0;
             let vac_hold = !is_av && sift_maint_rel_vacuum_begin(relid, true);
             let mut st = VacCleanupState {
                 vc,
                 cx,
-                old,
                 relid,
                 vac_hold,
                 keep_hold: false,
@@ -334,6 +330,8 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
                 0,
                 if vac_hold { relid } else { 0 },
             );
+            drop(_mcxt);
+            pg_mcxt_delete(cx.cast());
             if vac_hold && res.is_ok() {
                 sift_maint_rel_vacuum_end(relid, st.vac_succeeded, st.keep_hold);
             }

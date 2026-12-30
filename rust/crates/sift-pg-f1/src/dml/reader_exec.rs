@@ -4,8 +4,8 @@ use crate::consts::{CASHOID, SCL_SCALAR, SCV_F64, SIFT_SRCZONE_MAX};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::dml::aux_bulk::wbuf_batch_rs;
 use crate::dml::c_prims::{
-    CSiftColUnitRaw, CSiftColVisibility, CSiftTblScanState, MemoryContextSwitchTo, box_in_mcxt,
-    col_off, dir_off, mcxt_create_default, mcxt_delete, ptr_at, rd_at, rel_off, src_off, wr_at,
+    CSiftColUnitRaw, CSiftColVisibility, CSiftTblScanState, box_in_mcxt, col_off, dir_off,
+    mcxt_create_default, mcxt_delete, ptr_at, rd_at, rel_off, src_off, wr_at,
 };
 use crate::dml::core::refresh_rs;
 use crate::dml::core_gscan::sift_rs_f1_reader_pick_part;
@@ -217,7 +217,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
             auto_defrag_tick_rs(heap, st.cast())?;
             refresh_rs(heap, st.cast())?;
             scan_note_rs(heap, st)?;
-            let old = MemoryContextSwitchTo(mcxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let open_res: Result<*mut SiftF1TblRs, SiftError> = (|| {
                 let reg_snap = crate::table::f2::pg::register_snapshot(snapshot)?;
                 let relid = tbl_q(Q_REL_OID, heap.cast(), ptr::null(), 0);
@@ -478,7 +478,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 }
                 Ok(t_ptr)
             })();
-            MemoryContextSwitchTo(old);
+            drop(_old_mcxt);
             #[cfg(feature = "testing")]
             if open_res.is_ok() {
                 crate::leaf::pg::open_gate()?;

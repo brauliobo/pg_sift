@@ -368,7 +368,7 @@ pub unsafe fn sl_store_source_try(
     )?;
     let si = slot_info(s)?;
     if !si.b0 {
-        let old = unsafe { sift_r3_mcxt_switch(rcx) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(rcx) };
         let rp = if !blk.is_null() {
             unsafe { sift_row_pack_row(blk.cast(), br) }.cast()
         } else {
@@ -404,7 +404,7 @@ pub unsafe fn sl_store_source_try(
         if cur_gb.cast::<u8>() != gb.cast::<u8>() && !cur_gb.is_null() {
             unsafe { sift_f2_gbuf_unref(cur_gb.cast()) };
         }
-        unsafe { sift_r3_mcxt_switch(old) };
+        drop(_old_mcxt);
         res?;
         d2_op(
             2,
@@ -419,9 +419,9 @@ pub unsafe fn sl_store_source_try(
         ss.rel = rel;
         ss.store = store;
         ss.rp = if !blk.is_null() {
-            let o = unsafe { sift_r3_mcxt_switch(ss.rowcx) };
+            let _o_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ss.rowcx) };
             let r = unsafe { sift_row_pack_row(blk.cast(), br) }.cast();
-            unsafe { sift_r3_mcxt_switch(o) };
+            drop(_o_mcxt);
             r
         } else {
             ptr::null()

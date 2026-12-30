@@ -6,8 +6,8 @@ use crate::SiftTermInfo;
 use crate::blob::sift_blob_check;
 use crate::consts::{PG_BLCKSZ_U64, SIFT_MAX_OFFSET, SIFT_TERM_INLINE, SIFT_TERM_POS};
 use crate::dispatch::io::pg_dir_segs;
+use crate::dispatch::pg_mcxt_reset;
 use crate::dispatch::seg::seg_sr_read;
-use crate::dispatch::{pg_mcxt_reset, pg_mcxt_switch};
 use crate::guard::opt_slice;
 use crate::liveness::seg_lookup_rs;
 use crate::planner_maintenance::write_buffer;
@@ -123,7 +123,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let old = pg_mcxt_switch(cxt.cast());
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt.cast());
                 let mut st = <CSiftSegStats as FromZeros>::new_zeroed();
                 let mut live_npages = 0u32;
                 let wr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
@@ -132,7 +132,7 @@ pub(crate) fn sql_test_segment_parts(fcinfo: *mut sift_abi::HostCallInfo) -> Res
                     sift_seg_close(seg);
                     r
                 });
-                pg_mcxt_switch(old);
+                drop(_old_mcxt);
                 wr?;
                 let (p, live) = (st.parts, u64::from(live_npages) * PG_BLCKSZ_U64);
                 let rows: [(&CStr, u64, u64); 21] = [
@@ -205,7 +205,8 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let old = pg_mcxt_switch(cxt.cast());
+                let outer = crate::dispatch::pg_mcxt_current();
+                let _mcxt = crate::dispatch::PgMcxtGuard::switch(cxt.cast());
                 let sr = open_seg_rs(index.cast(), e, cxt.cast(), false).and_then(|seg| {
                     let mut nc = 0i32;
                     let r = (|| -> Result<(), SiftError> {
@@ -270,14 +271,16 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                                             val as u64,
                                         ];
                                         let nulls = [false, false, false, false, false, st != 0];
-                                        pg_mcxt_switch(old);
-                                        let er = pg_emit_row(
-                                            fcinfo,
-                                            &SQL_TEST_ATTR_DUMP_KINDS,
-                                            &vals,
-                                            &nulls,
-                                        );
-                                        pg_mcxt_switch(cxt.cast());
+                                        let er = {
+                                            let _outer =
+                                                crate::dispatch::PgMcxtGuard::switch(outer);
+                                            pg_emit_row(
+                                                fcinfo,
+                                                &SQL_TEST_ATTR_DUMP_KINDS,
+                                                &vals,
+                                                &nulls,
+                                            )
+                                        };
                                         er?;
                                     }
                                 }
@@ -289,7 +292,7 @@ pub(crate) fn sql_test_attr_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<
                     sift_seg_close(seg);
                     r
                 });
-                pg_mcxt_switch(old);
+                drop(_mcxt);
                 sr?;
                 pg_mcxt_reset(cxt.cast());
             }

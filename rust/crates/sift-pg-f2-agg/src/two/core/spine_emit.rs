@@ -588,7 +588,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let mut old = ptr::null_mut();
+        let mut old = None;
         sift_f2pg_two_slot_op(ctx, 0, 0, 0, false, ptr::null(), 0, &mut old, err);
         return_on_error!(err);
         let n_sk = (*ctx.ext).n_spine_keys.max(0) as usize;

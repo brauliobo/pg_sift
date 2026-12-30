@@ -30,8 +30,8 @@ use crate::f2::slot_fetch::{
 use crate::host::{
     entry_current_inner, pg_mcxt_delete, pg_mcxt_reset, sift_col_delta_find_row,
     sift_f2_gbuf_row_of, sift_f2_gbuf_unref, sift_f2_locate_order, sift_r3_gbuf_cell,
-    sift_r3_gbuf_tids, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_dv_granule,
-    sift_r3_stage_flush, sift_r3_stage_flush_host_pending, sift_r3_stage_holds_in, sift_stage_peek,
+    sift_r3_gbuf_tids, sift_r3_mcxt_current, sift_r3_pin_dv_granule, sift_r3_stage_flush,
+    sift_r3_stage_flush_host_pending, sift_r3_stage_holds_in, sift_stage_peek,
     sift_subxact_callback, sift_vis_f2_manifest_now, sift_vis_part_inserts_settled,
     sift_xact_callback, sift_xact_touch, sift_xid_cache_status, store_open_impl,
 };
@@ -520,9 +520,9 @@ fn fill_atts(
     };
     let mut ctx = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { crate::host::sift_errctx_push(&mut ctx, crate::leaf::rel_id(ss.rel)) };
-    let old = unsafe { sift_r3_mcxt_switch(ss.rowcx) };
     let mut dec = false;
     let res = (|| -> Result<(), SiftError> {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ss.rowcx) };
         let frames_ptr = ss.frames.as_mut_ptr();
         let mut src = CellSource {
             gb: &mut ss.gb,
@@ -552,7 +552,6 @@ fn fill_atts(
         Ok(())
     })();
     unsafe {
-        sift_r3_mcxt_switch(old);
         crate::common::tbl_pg_void(ss.rel, || res);
         crate::host::sift_errctx_pop(&mut ctx);
     }

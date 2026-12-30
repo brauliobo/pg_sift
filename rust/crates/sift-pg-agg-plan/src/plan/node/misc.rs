@@ -27,9 +27,7 @@ use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner};
 use crate::plan::group::root::{builtin_cache_lookup, builtin_cache_store};
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_cube_approx::CSiftAggLinear;
-use sift_pg_agg_abi::externs::{
-    sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete, sift_r3_mcxt_reset,
-};
+use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
 const PROVOLATILE_IMMUTABLE: i8 = b'i' as i8;
@@ -71,9 +69,9 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
         rs_out(|| {
             let store = (*f).store;
             let cx = super::direct::chunk_cx(store.cast());
-            let old = sift_r3_mcxt_switch(cx.cast::<HostMemCtx>());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast::<HostMemCtx>());
             let res = super::direct::tuplestore_get(store.cast(), slot.cast());
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             if res? {
                 return Ok(slot);
             }

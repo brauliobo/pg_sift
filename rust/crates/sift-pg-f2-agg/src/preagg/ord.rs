@@ -1,8 +1,8 @@
 use crate::common::pfree;
 use crate::leaf::pg::{CF2Batch, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
-    cbs_main, expr, f2_cur_mcxt, f2_mcxt_switch, f2_palloc_in, scan, sift_f2as_bare_datum,
-    sift_f2as_invariant, sift_f2as_jsonb_datum, sift_f2as_key_numeric, sift_f2as_numeric_exception,
+    cbs_main, expr, f2_cur_mcxt, f2_palloc_in, scan, sift_f2as_bare_datum, sift_f2as_invariant,
+    sift_f2as_jsonb_datum, sift_f2as_key_numeric, sift_f2as_numeric_exception,
     sift_f2as_values_datum,
 };
 use crate::leaf::trampolines::{
@@ -83,11 +83,11 @@ unsafe fn f2_num_exc_datum_err(
         {
             return false;
         }
-        let old = f2_mcxt_switch(cx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut req =
             sift_pg_base::req!(expr::F2AsNumericException; row: r, view: (cv.cast_mut()).cast());
         let st = sift_f2as_numeric_exception(&mut req, err);
-        let _ = f2_mcxt_switch(old);
+        drop(_old_mcxt);
         if st != SiftStatus::Ok {
             return false;
         }
@@ -149,14 +149,14 @@ unsafe fn f2_table_datum_err(
         if c.kind == SIFT_CELL_INT {
             let iv = *c.i.add(ru);
             if { (*def).r#type } == SIFT_COLT_NUMERIC {
-                let old = f2_mcxt_switch(cx.cast());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 let mut req = expr::F2AsKeyNumeric {
                     scale: i32::from((*def).scale),
                     key: iv,
                     ..Default::default()
                 };
                 let st = sift_f2as_key_numeric(&mut req, err);
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt);
                 if st != SiftStatus::Ok {
                     return false;
                 }

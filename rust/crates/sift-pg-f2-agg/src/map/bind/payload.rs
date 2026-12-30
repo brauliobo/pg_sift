@@ -15,7 +15,7 @@ use crate::map::dim::{sift_agg_map_bind_notnull, sift_agg_map_dim_part_init};
 use crate::map::emit::part::{
     map_part_cache_at_rs, part_cache_drop_derived_rs, sift_pg_map_derived_list_release,
     sift_pg_map_mcxt_reset, sift_pg_map_part_open_desc, sift_pg_map_record_covers_offer,
-    sift_pg_map_stored_implied_preds, sift_r3_pg_mcxt_switch,
+    sift_pg_map_stored_implied_preds,
 };
 use crate::map_helpers::{map_bind_same_layout, map_bind_save_layout, map_ensure_part_exc};
 use crate::preagg::dist::bind::sift_agg_preagg_elem_bind_cube;
@@ -420,10 +420,10 @@ pub(crate) unsafe fn map_bind_payload_rs(
         } else {
             ptr::null()
         };
-        let old;
+        let _mcxt;
         let part;
         if !ce.is_null() && !(*ce).part.is_null() && (*ce).part_gen_cached == dgen {
-            old = sift_r3_pg_mcxt_switch(pay_cx.cast());
+            _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
             part = (*ce).part;
             part_cache_drop_derived_rs(ce);
         } else {
@@ -438,11 +438,10 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 (*ce).counts = ptr::null_mut();
                 (*ce).part_gen_cached = 0;
             }
-            old = sift_r3_pg_mcxt_switch(pay_cx.cast());
+            _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
             part = if !record.is_null() {
                 let p = sift_pg_map_part_open_desc(rel, ptr::addr_of!((*record).part).cast(), err);
                 if err_failed(err) {
-                    sift_r3_pg_mcxt_switch(old);
                     return false;
                 }
                 p
@@ -463,7 +462,6 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 err,
             );
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
                 return false;
             }
             if !derived.is_null() {
@@ -472,7 +470,6 @@ pub(crate) unsafe fn map_bind_payload_rs(
         } else if record.is_null() || sift_pg_map_record_covers_offer(stored, record, o) {
             pp = sift_pg_map_record_open(stored, rel, part.cast(), record, o, err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
                 return false;
             }
         }
@@ -481,7 +478,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             dict.part = part.cast();
             dict.desc = ptr::addr_of!((*record).part).cast();
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_mcxt);
         let need_rebind = !ce.is_null()
             || !mr.bound
             || mr.pb.stored != stored
@@ -497,7 +494,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             }
             map_ensure_part_exc(&mut *m, o, err);
             return_on_error!(err, false);
-            let bind_old = sift_r3_pg_mcxt_switch(bind_cx.cast());
+            let mut _bind_old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(bind_cx.cast()));
             mr.pb = FromZeros::new_zeroed();
             mr.pb.stored = stored;
             mr.pb.stored_idx = stored_idx;
@@ -530,7 +527,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 err,
             );
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(bind_old);
+                drop(_bind_old_mcxt.take());
                 return false;
             }
             if mr.pb.usable && !stored.is_null() {
@@ -547,7 +544,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                     err,
                 );
                 if err_failed(err) {
-                    sift_r3_pg_mcxt_switch(bind_old);
+                    drop(_bind_old_mcxt.take());
                     return false;
                 }
             }
@@ -593,7 +590,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                     mr.layout_outputs = (*derived).out_attnum;
                 }
             }
-            sift_r3_pg_mcxt_switch(bind_old);
+            drop(_bind_old_mcxt.take());
         } else if !derived.is_null() && mr.pb.usable {
             sift_agg_preagg_rebind_list_dicts(
                 ptr::addr_of!((*pp).cube[mr.pb.cube as usize]),

@@ -2,7 +2,7 @@ use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_SCOPE_MAX};
 pub(crate) use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYTID, SIFT_SEG_KEYED};
 pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc};
+use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_palloc};
 use crate::common::host_out;
 use crate::conn::pg::dispatch::{
     conn_fill_begin_rs, conn_stale_begin_rs, conn_stale_end_rs, conn_stale_rs, sift_conn_fill_end,
@@ -164,7 +164,7 @@ pub(crate) unsafe fn view_open_rs(
     let units = alloc_z!(u32, room);
     let (mut entries, mut part, mut nrec) = (ptr::null_mut(), ptr::null_mut(), 0);
     if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && kc {
-        let old = unsafe { sift_cpg_mcxt_switch(cx) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let (st, pc) = unsafe { pg::raw::dir_parts_read(index.cast(), snap.cast_mut(), eb) };
         if st == SiftStatus::Ok {
             nrec = pc.0 as i32;
@@ -172,7 +172,7 @@ pub(crate) unsafe fn view_open_rs(
             part = pc.2;
             vr.lo = alloc_z!(SiftBound, nrec.max(1) as usize);
         }
-        unsafe { sift_cpg_mcxt_switch(old) };
+        drop(_old_mcxt);
         sift_pg_base::try_status!(st);
     }
     let mut cut_leaf = 0;

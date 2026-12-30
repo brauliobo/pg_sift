@@ -101,7 +101,7 @@ unsafe fn prune_points_once(
 ) -> Result<(), SiftError> {
     unsafe {
         let sigcx = (*(src as *const SiftColSourceC)).sigcx;
-        let old = sift_r3_mcxt_switch(sigcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
         let res = (|| -> Result<(), SiftError> {
             let cols = (*(*(seg as *const SiftColSegmentC)).schema).cols;
             for i in 0..npreds {
@@ -146,7 +146,7 @@ unsafe fn prune_points_once(
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

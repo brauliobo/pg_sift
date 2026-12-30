@@ -26,9 +26,7 @@ use crate::host::{
     sift_agg_ext_required_elems, sift_agg_star_joins_none,
 };
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    cur_mcxt, list_len, list_nth_ptr, mcxt_delete, mcxt_switch, palloc_cur,
-};
+use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, mcxt_delete, palloc_cur};
 use crate::store_run::elem::{sift_f1_elem_spec, sift_f1_image_spec};
 use crate::store_run::zone::sift_f1_spec_scan;
 use core::ffi::{c_int, c_void};
@@ -94,10 +92,10 @@ pub(crate) unsafe fn open_core(
         (u.heap_slot, u.estate) = open_heap_slot(heap)?;
         let res_es =
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate).try_run()?;
-        let old = mcxt_switch(res_es.p1.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(res_es.p1.cast());
         let mut rex = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 8, p0: spec_p, b1: true);
         let ec_res = rex.try_call();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         ec_res?;
         u.econtext = rex.p1.cast();
         let rpv =

@@ -6,10 +6,10 @@ use crate::abi::par::{
 };
 use crate::abi::pg_leaves::{
     c_try, elog_str, ereport_err, group_dist_live_bytes, group_ext_merge, group_ext_merge_text,
-    mcxt_alloc, mcxt_alloc0, mcxt_cur, mcxt_switch, my_proc_pid, palloc0, pg_realloc, phase_visit,
-    pwt_pg_entry, sift_agg_acc_combine, sift_agg_nan_op, sift_alloc_grow, sift_dist_cache_seen,
-    sift_hbytes_init, sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes, sift_mem_fits,
-    sift_tslot_bytes, test_phase_gate,
+    mcxt_alloc, mcxt_alloc0, my_proc_pid, palloc0, pg_realloc, phase_visit, pwt_pg_entry,
+    sift_agg_acc_combine, sift_agg_nan_op, sift_alloc_grow, sift_dist_cache_seen, sift_hbytes_init,
+    sift_hbytes_put, sift_hbytes_reset, sift_ht_bytes, sift_mem_fits, sift_tslot_bytes,
+    test_phase_gate,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
@@ -242,11 +242,11 @@ unsafe extern "C" fn dist_flush_put_cb(arg: *mut c_void, rec: *const u8, len: u3
         pwt_pg_entry(|| {
             let l = arg.cast::<CParLocal>();
             let e = (*l).env;
-            let old = mcxt_switch((*e).cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*e).cx);
             let put = (*e).dist_put.unwrap_or_else(|| unreachable!());
             let rarg = (*e).relief_arg;
             let res = c_try(|| put(rarg, rec, len));
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res
         });
     }
@@ -309,11 +309,11 @@ pub unsafe extern "C" fn park_dist_cb(
                 sift_pg_base::guard::opt_slice_mut(rec.add(tail_off), sz - tail_off).fill(0);
             }
             let e = (*l).env;
-            let old = mcxt_switch((*e).cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*e).cx);
             let put = (*e).dist_put.unwrap_or_else(|| unreachable!());
             let rarg = (*e).relief_arg;
             let res = c_try(|| put(rarg, rec, sz as u32));
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res
         });
     }
@@ -428,7 +428,7 @@ unsafe fn open_scan(
         let src = (*e).sources.add(ch as usize);
         let ops = sift_agg_src_par(src);
         let begin_fn = (*ops).begin.unwrap_or_else(|| unreachable!());
-        let old = mcxt_switch((*e).scan_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*e).scan_cx);
         let res = (|| -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
             let sc = c_try(|| {
                 begin_fn(
@@ -451,7 +451,7 @@ unsafe fn open_scan(
             c_try(|| sift_agg_par_begin_unit(hdr, rdr.cast(), ops, sc, ch))?;
             Ok(sc)
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let sc = res?;
         (*e).scan_bytes = MemoryContextMemAllocated((*e).scan_cx, true);
         (*e).direct_bytes = MemoryContextMemAllocated((*e).cx, false);
@@ -463,7 +463,7 @@ pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
     unsafe {
         let e = (*l).env;
         if !(*l).scanning {
-            let old = mcxt_switch((*l).cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*l).cx);
             (*l).scanning = true;
             let res = if (*e).lean {
                 let g = (*l).g;
@@ -482,7 +482,7 @@ pub unsafe fn scan_into_inner(l: *mut CParLocal) -> Result<(), SiftError> {
                     c_try(|| sift_agg_group_scan_sink(g, park_dist_cb, l.cast()))
                 })
             };
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
         }
         (*e).cur = l;
@@ -497,7 +497,6 @@ unsafe fn local_make(
 ) -> Result<*mut CParLocal, SiftError> {
     unsafe {
         let l = mcxt_alloc0((*e).cx, size_of::<CParLocal>())?.cast::<CParLocal>();
-        let old = mcxt_cur();
         let bgt = sift_agg_par_share((*e).hdr);
         (*l).env = e;
         let lcx =
@@ -506,15 +505,13 @@ unsafe fn local_make(
         let g = c_try(|| sift_agg_group_new_within(sp, lcx, (*e).desc.cast(), bgt))?;
         (*l).g = g;
         (*g).mt.parent = &raw mut (*e).owner;
-        mcxt_switch(lcx);
-        let init_res = (|| -> Result<(), SiftError> {
+        {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lcx);
             if !(*g).gkeys.is_null() {
                 c_try(|| sift_hbytes_init(&raw mut (*l).keys, lcx))?;
             }
-            c_try(|| sift_hbytes_init(&raw mut (*l).tail, lcx))
-        })();
-        mcxt_switch(old);
-        init_res?;
+            c_try(|| sift_hbytes_init(&raw mut (*l).tail, lcx))?;
+        }
         if !whole {
             for s in 0..((*g).nsets as usize) {
                 (*(*g).set.add(s)).plain_row = false;

@@ -196,7 +196,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 io.b1 = asw;
             }
             24 => {
-                let oc = sift_r3_mcxt_switch(vr.pcx);
+                let _oc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(vr.pcx);
                 let cand = vr.entries[io.i0 as usize];
                 let res = (|| -> Result<u64, SiftError> {
                     crate::leaf::check_interrupts()?;
@@ -210,7 +210,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         Ok(vr.old_fx)
                     }
                 })();
-                sift_r3_mcxt_switch(oc);
+                drop(_oc_mcxt);
                 pg_mcxt_reset(vr.pcx);
                 io.a = res?;
             }
@@ -230,7 +230,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 }
             }
             26 => {
-                let oc = sift_r3_mcxt_switch(vr.pcx);
+                let _oc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(vr.pcx);
                 let cand = vr.entries[io.i0 as usize];
                 io.b0 = sift_vac_settle(SiftVacSettleArgs {
                     r: vr.rel.cast(),
@@ -243,7 +243,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     kd: vr.kd,
                     l: &mut io.a,
                 });
-                sift_r3_mcxt_switch(oc);
+                drop(_oc_mcxt);
                 pg_mcxt_reset(vr.pcx);
             }
             27 => d2_op(
@@ -645,7 +645,7 @@ pub unsafe fn sift_vac_stage(
             entry: FromZeros::new_zeroed(),
             ver: 0,
             ds: 0.0,
-            old_cx: ptr::null_mut(),
+            mcxt_guard: None,
             keep: ptr::null_mut(),
             ord: ptr::null_mut(),
             grp: ptr::null_mut(),

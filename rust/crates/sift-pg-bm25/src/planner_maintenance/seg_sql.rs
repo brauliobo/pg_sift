@@ -10,7 +10,7 @@ use crate::dispatch::eval::eval_dir_k1_b;
 use crate::dispatch::io::pg_dir_segs;
 use crate::dispatch::live::seg_live_ndead;
 use crate::dispatch::seg::seg_read_header;
-use crate::dispatch::{pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
+use crate::dispatch::{pg_mcxt_reset, pg_pfree};
 use crate::guard::opt_slice;
 use crate::liveness::sift_rs_r3_seg_live_docs;
 use crate::planner_maintenance::{maintenance, write_buffer};
@@ -349,7 +349,7 @@ pub(crate) fn sql_sift_segment_postings(
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let old = pg_mcxt_switch(cxt.cast());
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt.cast());
                 let seg = open_seg_rs(index.cast(), e, cxt.cast(), false);
                 let mut st = <CSiftSegStats as sift_pg_base::zero::FromZeros>::new_zeroed();
                 let wr = seg.and_then(|s| {
@@ -357,7 +357,7 @@ pub(crate) fn sql_sift_segment_postings(
                     sift_seg_close(s);
                     r
                 });
-                pg_mcxt_switch(old);
+                drop(_old_mcxt);
                 wr?;
                 for (cl, name) in DF_CLASS_NAMES.iter().enumerate() {
                     let s = &st.cls[cl];

@@ -2,7 +2,6 @@ use crate::common::{err_failed, host_alloc_in};
 use crate::leaf::pg::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_err_raise, sift_f2as_pg_store_open,
     sift_f2as_pg_store_scan_close, sift_f2as_pg_store_scan_next, sift_f2as_pg_store_scan_open,
-    sift_r3_pg_mcxt_switch,
 };
 use crate::sink::child::sift_f2_pull_child_ints;
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl};
@@ -204,7 +203,7 @@ unsafe fn table_granule(
         pull_reset_granule_impl(p, err);
         return_on_error!(err);
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-        let old = sift_r3_pg_mcxt_switch(gcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let words = (bn as usize).div_ceil(64) + 1;
         let p_live =
             host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, true).cast::<u64>();
@@ -374,7 +373,7 @@ unsafe fn table_granule(
             }
         }
         pull_stat_add(p, STAT_GRANULES_READ, 1);
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }
 pub(crate) unsafe fn pull_table_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {

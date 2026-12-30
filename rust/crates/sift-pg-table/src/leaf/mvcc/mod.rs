@@ -8,9 +8,9 @@ use crate::f2::mvcc::{sift_rs_mv_page_pdel_get, sift_rs_tbl_f2_vis_begin};
 use crate::f2::pend_probe::sift_rs_f2_dense_vblock_mark;
 use crate::host::{
     entry_current_inner, locate_checked_packed_res, sift_dv_find, sift_dv_mask64,
-    sift_f2_gbuf_unref, sift_horizon_read_unguard, sift_r3_gbuf_tids, sift_r3_mcxt_switch,
-    sift_r3_pdel_idx_build, sift_r3_pend_del_read_chain, sift_r3_pin_dv_granule, sift_r3_pin_tidx,
-    sift_r3_stage_flush, sift_rs_r3_horizon_read_guard, sift_stage_find_delete, sift_stage_peek,
+    sift_f2_gbuf_unref, sift_horizon_read_unguard, sift_r3_gbuf_tids, sift_r3_pdel_idx_build,
+    sift_r3_pend_del_read_chain, sift_r3_pin_dv_granule, sift_r3_pin_tidx, sift_r3_stage_flush,
+    sift_rs_r3_horizon_read_guard, sift_stage_find_delete, sift_stage_peek,
     sift_vis_part_inserts_settled, sift_vis_snap_xmin, sift_xid_cache_init, sift_xid_cache_status,
     st_dels, st_ndels_mut, store_open_impl, visit_granules_res,
 };

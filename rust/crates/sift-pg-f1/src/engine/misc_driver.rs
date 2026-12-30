@@ -1,5 +1,5 @@
 use crate::abi::src::SiftVecC;
-use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mcxt_switch};
+use crate::col::pg_prim::sift_cpg_mcxt_create;
 use crate::common::host_out;
 use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 use crate::engine::cube_abi::zero_vec;
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
             false,
             &mut batch_cx
         )))?;
-        let old = sift_cpg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let mut setup = HybScanSetupC {
                 src: ptr::null_mut(),
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                     let nu = n.max(0) as usize;
                     let words = (nu + 63) / 64;
                     let tid = sift_cpg_hyb_hot_roots(setup.hot, tag, n, root.as_mut_ptr());
-                    sift_cpg_mcxt_switch(batch_cx);
+                    let _batch_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
                     for w in 0..words {
                         live[w] = if mask.is_null() {
                             u64::MAX
@@ -276,15 +276,15 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                         hb.cols = views.as_ptr().cast();
                         (host_result!(sift_cpg_hyb_call_sink(sink, arg, &hb)))?;
                     }
+                    drop(_batch_mcxt);
                     host_mcxt_reset(batch_cx)?;
-                    sift_cpg_mcxt_switch(cx);
                 }
                 Ok(())
             })();
             let td = sift_cpg_hyb_teardown(setup.src, setup.rel_handle);
             loop_res.and(td)
         })();
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         let del = host_mcxt_delete(cx);
         res.and(del)
     }
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
 ) -> Result<(), SiftError> {
     unsafe {
         let cx = create_context(ptr::null_mut(), c"sift f1 hybrid fold", false)?;
-        let old = sift_cpg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut setup = HybFoldSetupC {
             fold: ptr::null_mut(),
             ncols: 0,
@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
             pub_cols: [SiftAggFoldColC::default(); SIFT_AGG_MAX_COLS],
         };
         let res = sift_cpg_hyb_fold_setup(spec, g, heap, index, stats, cx, &mut setup);
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         res?;
         let ncols = setup.ncols.max(0) as usize;
         let npub = setup.npub.max(0) as usize;

@@ -22,7 +22,6 @@ use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -333,7 +332,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
                 return Ok(ptr::null_mut());
             }
             let cx = pg_mcxt_create(5, parent, c"sift keyed dimension read")?;
-            let old = sift_r3_mcxt_switch(cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let (k, owned) = sift_pg_base::pg::mcxt::pg_own_box(
                 cx,
                 RsKeyedDim {
@@ -373,7 +372,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_open(
             )?;
             (*k)._owned = owned.cast();
             let open_res = keyed_open_inner(ps.cast(), &mut *k);
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             match open_res {
                 Ok(true) => Ok(k),
                 Ok(false) => {

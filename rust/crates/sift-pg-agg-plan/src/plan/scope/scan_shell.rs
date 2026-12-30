@@ -299,14 +299,8 @@ pub unsafe fn sift_jpar_run_build(
                 }
                 if !claimed {
                     if pstate == SJPAR_SHARED_READY {
-                        let sa =
-                            sift_pg_base::req!(planner::MemoryContextSwitchTo; arg0: cx).run()?;
-                        let old = sa.value0 as usize as *mut sift_abi::PgNode;
-                        let r = replay_into_impl(dsm.cast_const(), gj);
-                        let mut ra = planner::MemoryContextSwitchTo::default();
-                        ra.arg0 = old;
-                        let _ = ra.execute();
-                        r?;
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+                        replay_into_impl(dsm.cast_const(), gj)?;
                     } else {
                         let is_pw = in_parallel_worker() != 0;
                         *is_builder = !is_pw;

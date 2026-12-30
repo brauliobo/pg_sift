@@ -28,7 +28,6 @@ use sift_agg_vexpr::dim_cache::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 struct RsDimPlanHost<'a> {
     t: &'a mut SiftDimTry,
@@ -368,7 +367,7 @@ pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut sift_abi::PgNode,
     Ok(t.rcx.cast())
 }
 pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
-    let old = unsafe { sift_r3_mcxt_switch(t.rcx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(t.rcx) };
     let res: Result<*mut DimEnt, SiftError> = (|| {
         let mut e = Box::new(DimEnt {
             key: t.key.clone(),
@@ -414,7 +413,7 @@ pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
         unsafe { (*raw)._owned = owned.cast() };
         Ok(raw)
     })();
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     res
 }
 pub fn dimcache_ent_publish(t: &SiftDimTry, e_ptr: *mut DimEnt) -> Result<bool, SiftError> {

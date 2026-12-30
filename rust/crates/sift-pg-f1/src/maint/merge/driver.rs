@@ -1,7 +1,7 @@
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
+use crate::col::pg_prim::sift_cpg_mcxt_current;
 pub(crate) use crate::consts::SIFT_DIR_WIDE_MAX;
 use crate::consts::{SIFT_MERGE_FANIN, SIFT_SEG_UNIT};
 use crate::maint::inspect_orch::sift_rs_maint_buf_rows;
@@ -138,7 +138,7 @@ fn clean_apart(
         }
         let c = merge::segment_context()?;
         let scx = c.cast::<HostMemCtx>();
-        let old = sift_cpg_mcxt_switch(scx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
         let mut apart = false;
         let res = sift_rs_maint_clean_apart(
             index,
@@ -149,7 +149,7 @@ fn clean_apart(
             sift_cpg_mrg_spans_cb,
             &mut apart,
         );
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         let _ = host_mcxt_delete(scx);
         res?;
         Ok(apart)

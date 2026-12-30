@@ -160,14 +160,8 @@ pub unsafe extern "C" fn sift_keymap_hold(m: *mut CSiftKeyMap) {
         let prev = km.holds;
         km.holds += 1;
         if prev == 0 {
-            let sa =
-                sift_pg_base::req!(planner::MemoryContextSwitchTo; arg0: km.cx.cast()).run()?;
-            let old = sa.value0 as usize as *mut sift_abi::PgNode;
-            let vs = km_store_open(km);
-            let mut ra = planner::MemoryContextSwitchTo::default();
-            ra.arg0 = old;
-            let _ = ra.execute();
-            km.held = vs?.cast();
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(km.cx.cast()) };
+            km.held = km_store_open(km)?.cast();
         }
         Ok(())
     });

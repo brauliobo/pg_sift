@@ -26,7 +26,6 @@ use sift_ht::hash::hash_bytes;
 use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -359,7 +358,7 @@ pub fn genkeys_apply_res(
                 continue;
             }
             let v = &*kv_ptr;
-            let old = sift_r3_mcxt_switch(g.scratch);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
             let res: Result<(), SiftError> = (|| {
                 if v.r#type == SVEC_DICT32 {
                     let dn = (*v.dict.cast::<CSiftGranuleDict>()).n;
@@ -392,7 +391,7 @@ pub fn genkeys_apply_res(
                 }
                 Ok(())
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
             g.vec[i] = CSiftVec {
                 data: g.codes[i].cast(),
@@ -438,10 +437,10 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
                 if g.nan_code[ki] != 0 {
                     return Ok(sift_genkey_code_hash(g.agen[ki], g.nan_code[ki]));
                 }
-                let old = sift_r3_mcxt_switch(g.scratch);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
                 let res = datum_numeric_nan_res()
                     .and_then(|d| genkey_value_hash_res(g.agen[ki].cast(), d));
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 sift_r3_mcxt_reset(g.scratch);
                 return res;
             }
@@ -454,10 +453,10 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
             } else {
                 g.scale[ki]
             };
-            let old = sift_r3_mcxt_switch(g.scratch);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
             let res = native_datum_res(v, r, g.typid[ki], scale)
                 .and_then(|d| genkey_value_hash_res(g.agen[ki].cast(), d));
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             sift_r3_mcxt_reset(g.scratch);
             res
         })
@@ -625,8 +624,8 @@ pub unsafe fn sift_agg_genkeys_get(
     unsafe {
         rs_out(|| {
             let g = &mut *g_ptr;
-            let old = sift_r3_mcxt_switch(g.scratch);
             let res = (|| {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
                 let a = ca::Serialize {
                     oid0: 1,
                     arg0: (*p).cast_mut().cast(),
@@ -637,10 +636,7 @@ pub unsafe fn sift_agg_genkeys_get(
                 *p = a.arg0.cast::<c_char>();
                 Ok(i64::from(code))
             })();
-            {
-                sift_r3_mcxt_switch(old);
-                sift_r3_mcxt_reset(g.scratch);
-            }
+            sift_r3_mcxt_reset(g.scratch);
             res
         })
     }
@@ -654,8 +650,8 @@ pub unsafe fn sift_agg_genkeys_equal(
     unsafe {
         rs_out(|| {
             let g = &mut *g_ptr;
-            let old = sift_r3_mcxt_switch(g.scratch);
             let res = (|| {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.scratch);
                 let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
                     let r = ca::Serialize {
                         oid0: 1,
@@ -670,10 +666,7 @@ pub unsafe fn sift_agg_genkeys_equal(
                 let db = read_key(b_ptr)?;
                 genkey_equal_res((g.agen[k as usize]).cast(), da, db)
             })();
-            {
-                sift_r3_mcxt_switch(old);
-                sift_r3_mcxt_reset(g.scratch);
-            }
+            sift_r3_mcxt_reset(g.scratch);
             res
         })
     }

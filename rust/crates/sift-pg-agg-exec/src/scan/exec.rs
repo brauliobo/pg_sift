@@ -5,8 +5,8 @@ use crate::group::cube_approx::sift_agg_path_avg_needs_check;
 use crate::host::sift_agg_text_close;
 use crate::scan::direct::{
     advance_partition, enter_sources, finish_group, finish_star, open_star, open_text_search,
-    parallel_scan_step, prepare_group, probe_path_averages, run_state, scan_context_step,
-    scan_source, shutdown_run, source_info, sweep_distinct,
+    parallel_scan_step, prepare_group, probe_path_averages, run_state, scan_context_create,
+    scan_context_delete, scan_source, shutdown_run, source_info, sweep_distinct,
 };
 use crate::unnest::leaf::sift_agg_two_dim_deferred;
 use crate::unnest::plan::{
@@ -95,14 +95,9 @@ unsafe fn agg_scan_source_inner(
         let stats = si.u2 as usize as *mut CSiftAggScanStats;
         let unnest = si.b0;
         let zone_is_null = si.b1;
-        let mut mc = SiftCoreBArgs {
-            p0: c"sift agg source".as_ptr().cast_mut().cast(),
-            b0: false,
-            ..SiftCoreBArgs::default()
-        };
-        scan_context_step(&mut mc)?;
-        let (cx, old) = (mc.p0, mc.p1);
+        let cx = scan_context_create(c"sift agg source".as_ptr())?;
         let scan_res: Result<(), SiftError> = (|| {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut eff_spec = src_spec;
             let needs_rw =
                 !cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(src_spec));
@@ -141,13 +136,7 @@ unsafe fn agg_scan_source_inner(
                 scan_source(&mut sa)
             }
         })();
-        let mut rd = SiftCoreBArgs {
-            p0: cx,
-            p1: old,
-            b0: true,
-            ..SiftCoreBArgs::default()
-        };
-        let cleanup_res = scan_context_step(&mut rd);
+        let cleanup_res = scan_context_delete(cx);
         scan_res?;
         cleanup_res
     }
@@ -354,18 +343,16 @@ pub unsafe extern "C" fn exec_next_part(st: *mut c_void) -> bool {
             p0: st,
             ..SiftCoreBArgs::default()
         };
-        advance_partition(&mut step)?;
-        if !step.b0 {
+        let Some(_part_mcxt) = advance_partition(&mut step)? else {
             return Ok(());
-        }
+        };
         let scan_res = agg_scan_source_inner(st, step.i0 as i32, step.p1.cast(), false);
         let mut fin = SiftCoreBArgs {
             p0: st,
-            p1: step.p2,
-            b0: true,
             ..SiftCoreBArgs::default()
         };
         let fin_res = finish_group(&mut fin);
+        drop(_part_mcxt);
         scan_res?;
         fin_res?;
         ok = true;

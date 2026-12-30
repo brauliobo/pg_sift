@@ -5,9 +5,9 @@ use super::abi::{
 };
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_env, pg_list_append_ptr, pg_list_len,
-    pg_list_nth, pg_mcxt_switch, pg_node_view, pg_plan_cache_get, pg_rel_info, rel_base_ok,
-    run_pg_ret, sift_f2e_pg_bms_is_member, sift_host_current_mcxt, sift_pg_pp_call_c,
-    sift_pg_pp_derived_op, sift_pg_pp_expr_leaf, sift_pg_pp_note_stat, store_open_inner,
+    pg_list_nth, pg_node_view, pg_plan_cache_get, pg_rel_info, rel_base_ok, run_pg_ret,
+    sift_f2e_pg_bms_is_member, sift_host_current_mcxt, sift_pg_pp_call_c, sift_pg_pp_derived_op,
+    sift_pg_pp_expr_leaf, sift_pg_pp_note_stat, store_open_inner,
 };
 use super::preagg_matches_inner;
 use super::source::stored_residual_inner;
@@ -674,7 +674,7 @@ pub(super) unsafe fn catalog_definition(
         } else {
             sift_host_current_mcxt().cast()
         };
-        let old = pg_mcxt_switch(target_cx.cast());
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(target_cx.cast()));
         let mut binding = CSiftDerivedBase::default();
         sift_pg_pp_derived_op(
             0,
@@ -690,7 +690,7 @@ pub(super) unsafe fn catalog_definition(
             &mut *err,
         );
         if has_err(err) {
-            pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return ptr::null();
         }
         let mut bit = -1;
@@ -701,7 +701,7 @@ pub(super) unsafe fn catalog_definition(
             }
             let att = bit + FIRST_LOW_INVALID_HEAP_ATT;
             if att <= 0 || binding.leaf.is_null() || *binding.leaf.add(att as usize) < 0 {
-                pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return ptr::null();
             }
         }
@@ -719,7 +719,7 @@ pub(super) unsafe fn catalog_definition(
             ptr::null_mut(),
             &mut *err,
         );
-        pg_mcxt_switch(old);
+        drop(_old_mcxt.take());
         return_on_error!(err, ptr::null());
         entry.definition = def_p as usize;
         memo_store(cx.cast(), plan, &entry, local);
@@ -748,10 +748,10 @@ pub(crate) unsafe fn cost_facts(
             } else {
                 sift_host_current_mcxt().cast()
             };
-            let old = pg_mcxt_switch(target_cx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(target_cx.cast());
             read_cost_facts(&mut entry, heap, index, base.cast());
             entry.facts_loaded = true;
-            pg_mcxt_switch(old);
+            drop(_old_mcxt);
             memo_store(cx.cast(), plan, &entry, local);
         }
         entry

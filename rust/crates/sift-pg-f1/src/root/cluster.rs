@@ -5,8 +5,7 @@ use crate::common::invalid_err;
 use crate::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, mcxt_switch,
-    rel_meta_info,
+    ACCESS_SHARE_LOCK, cur_mcxt, dir_read_snap, mcxt_create, mcxt_delete, rel_meta_info,
 };
 use crate::root::{SiftClusterZoneC, SiftLeafClustC};
 use crate::seg::SiftColSegmentC;
@@ -202,7 +201,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
         return Ok(ptr::null_mut());
     }
     let cx = unsafe { mcxt_create(ptr::null_mut(), c"sift_col key_cut report", false)? };
-    let old_cx = unsafe { mcxt_switch(cx) };
+    let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut snap = ptr::null_mut();
     let mut open_segs: Vec<*mut SiftColSegmentC> = Vec::new();
     let mut key_attno: i16 = 0;
@@ -276,7 +275,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: *mut HostRel) -> Result<*mut c
     for seg in open_segs {
         let _ = unsafe { cseg_close_impl(seg) };
     }
-    unsafe { mcxt_switch(old_cx) };
+    drop(_old_cx_mcxt);
     let out_name = if body_res.is_ok() && key_attno > 0 {
         let mut r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(key_attno), p0: index, b2: true);
         let ar = unsafe { r_at.try_call() };

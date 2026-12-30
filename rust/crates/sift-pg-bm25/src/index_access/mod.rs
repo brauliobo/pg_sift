@@ -125,9 +125,9 @@ pub(crate) fn with_mcxt<T>(
     cx: *mut HostMemCtx,
     f: impl FnOnce() -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let old = unsafe { crate::index_access::host::system::bm25a_mcxt_switch(cx) };
+    let _old_mcxt = unsafe { crate::dispatch::PgMcxtGuard::switch(cx) };
     let res = f();
-    unsafe { crate::index_access::host::system::bm25a_mcxt_switch(old) };
+    drop(_old_mcxt);
     res
 }
 pub(crate) fn with_errctx<T>(

@@ -1,7 +1,6 @@
 use crate::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
     SiftConnStampC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
-    sift_r3_mcxt_switch,
 };
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
@@ -181,9 +180,9 @@ pub(crate) fn with_switched_mcxt<T>(
 ) -> Result<T, SiftError> {
     unsafe {
         let cx = create_temp_mcxt(name)?;
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = f(cx);
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let mut eb = SiftErrBuf::default();
         let _ = sift_r3_mcxt_delete(cx, &mut eb);
         res
@@ -266,7 +265,7 @@ pub unsafe fn sift_rs_scope_precheck(
             return Ok(());
         }
         let cx = create_temp_mcxt(c"sift scope sample")?;
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let mut fill = ptr::null_mut();
             let sample_rows = (SCOPE_SAMPLE_RUNS as u64) * u64::from(SCOPE_SAMPLE_RUN_BLOCKS) * 200;
@@ -352,7 +351,7 @@ pub unsafe fn sift_rs_scope_precheck(
             let _ = crate::guard::run_ffi(&mut eb, || sift_rs_scope_fill_end(fill));
             run_res
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let _ = sift_r3_mcxt_delete(cx, &mut eb);
         res
     }

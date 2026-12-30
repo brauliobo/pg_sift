@@ -12,8 +12,8 @@ use crate::build::pg::choices_par::{col_final_name_impl, sift_colb_peak_note};
 use crate::build::pg::ops::{
     ColBuild, ColSpill, F1_ROWFILE_BLOCK_MAX, F1_ROWFILE_BLOCK_MIN, SCOPE_ROWS_FACTOR,
     SIFT_DIR_WIDE_MAX_I32, SIFT_MEM_MIN_MAINT_BYTES, SIFT_SB_PAGES, SIFT_SB_SHIFT, StringInfoDataC,
-    build_env_info, col_rel_info, colb_spill_fits_cb, colb_spill_run_cb, colb_switch_mcxt_cb,
-    pg_cbatch_add, pg_make_row, pg_mem_assert_within, pg_mem_init_sub, pg_rel_nblocks,
+    build_env_info, col_rel_info, colb_spill_fits_cb, colb_spill_run_cb, pg_cbatch_add,
+    pg_make_row, pg_mem_assert_within, pg_mem_init_sub, pg_rel_nblocks,
 };
 use crate::build::pg::run::colb_write_run;
 use crate::build::run::sift_rs_colb_budget;
@@ -28,8 +28,8 @@ use crate::core::batch::{
 use crate::leaf::pg;
 use crate::root::chunk_spool::{sift_rs_chunkplan_make, sift_rs_chunkplan_row_bytes};
 use crate::root::pg_callbacks::{
-    cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, mcxt_switch,
-    opt_str, palloc_cur, pfree, pg_error, repalloc,
+    cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, opt_str,
+    palloc_cur, pfree, pg_error, repalloc,
 };
 use crate::scope::fill::sift_rs_scope_fill_member;
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
@@ -152,8 +152,8 @@ pub(crate) unsafe fn colb_spill_price(
     let nsb = nb.div_ceil(SIFT_SB_PAGES);
     let take = nsb.min(16);
     let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col build price", false)? };
-    let old = unsafe { mcxt_switch(cx) };
     let res = (|| -> Result<f64, SiftError> {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let cr = unsafe { col_rel_info(index, cx)? };
         let tmpcx = unsafe { mcxt_create(cx, c"sift_col build price row", true)? };
         let share = unsafe { sift_rs_colb_budget(1) };
@@ -255,7 +255,6 @@ pub(crate) unsafe fn colb_spill_price(
         Ok(pr)
     })();
     unsafe {
-        mcxt_switch(old);
         mcxt_delete(cx);
     }
     res
@@ -411,10 +410,10 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
     let ncols = unsafe { (*b.r.schema).ncols } as usize;
     let rcx = unsafe { mcxt_create(b.cxt, c"sift_col build range row", false)? };
     b.spill_final = true;
-    let old = unsafe { mcxt_switch(b.cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt) };
     let row_val_res = unsafe { palloc_cur(ncols * size_of::<SiftColValueC>(), false) };
     let row_elem_res = unsafe { palloc_cur((ncols + 1) * size_of::<*mut SiftColValueC>(), true) };
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     let mut row = SiftColRowC::default();
     row.val = row_val_res?.cast();
     row.elem = row_elem_res?.cast();
@@ -442,7 +441,6 @@ pub(crate) fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError> {
                 &mut row,
                 &raw mut b.batch,
                 colb_spill_run_cb,
-                colb_switch_mcxt_cb,
                 b_ptr,
             )
         })
@@ -518,7 +516,7 @@ pub(super) unsafe fn sample_cb_impl(
                     k.n += 1;
                 }
             } else if !*isnull.add((k.att - 1) as usize) {
-                let old = mcxt_switch(b.cxt);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cxt);
                 let mut m = 0i64;
                 let mut n = 0u32;
                 let mut eb = SiftErrBuf::default();
@@ -548,7 +546,7 @@ pub(super) unsafe fn sample_cb_impl(
                 } else {
                     st1
                 };
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 check_host_st(st2, &eb)?;
                 k.rows += 1;
                 k.entries += u64::from(n);
@@ -583,9 +581,9 @@ unsafe fn sample_add(
         } else {
             (0, 0, 200_000)
         };
-        let old = mcxt_switch(br.cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.cxt);
         let keys_res = palloc_cur(cap as usize * size_of::<i64>(), false);
-        mcxt_switch(old);
+        drop(_old_mcxt);
         sm.of.push(SampleKeys {
             b,
             leaf,

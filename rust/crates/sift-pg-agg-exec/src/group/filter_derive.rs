@@ -329,7 +329,6 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
     bs: *const CSiftBatchSel,
     av: *const *mut CSiftVec,
 ) {
-    use crate::abi::pg_leaves::mcxt_switch;
     use crate::filter::pivot::sift_fmasks_union_rows;
     unsafe {
         group_filter_invalidate(g_raw.cast());
@@ -354,10 +353,10 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         let Some(gr) = g else {
             return;
         };
-        let old = mcxt_switch(gr.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gr.cx);
         group_filter_eval(g_raw.cast(), bs, av);
         group_filter_cache(g_raw.cast(), &*bs);
-        mcxt_switch(old);
+        drop(_old_mcxt);
         for k in 0..(nd.max(0) as usize) {
             if gr.dclause[k] != 0 {
                 let mut rows: CSiftBatchSel = FromZeros::new_zeroed();

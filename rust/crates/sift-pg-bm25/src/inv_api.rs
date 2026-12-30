@@ -9,7 +9,6 @@ use crate::dispatch::rs_register_drop_handle;
 use crate::host::pg_pfree;
 use crate::host::{
     check_interrupts_err, host_alloc_zero_checked, pg_alloc, pg_mcxt_create, pg_mcxt_delete,
-    pg_mcxt_switch,
 };
 #[cfg(feature = "host-pg")]
 use crate::inv_driver::sift_rs_ib_admit;
@@ -433,9 +432,9 @@ unsafe fn with_temp_mcxt(
     // SAFETY: creates a temporary child memory context, switches to it, runs `body`, and restores/deletes it.
     unsafe {
         crate::try_status!(pg_mcxt_create(parent, name.as_ptr(), false, &mut cx, eb));
-        let old = pg_mcxt_switch(cx);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cx);
         let res = body(cx, eb);
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         pg_mcxt_delete(cx);
         res
     }

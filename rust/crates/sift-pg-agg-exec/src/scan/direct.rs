@@ -2,7 +2,7 @@ use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::{
     c_try, fast_estate, fast_flags, fast_scan, fast_set_state, fast_state, fast_tuple,
-    invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_cur, mcxt_switch, p_u64, u64_p,
+    invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_cur, p_u64, u64_p,
 };
 use crate::abi::pg_leaves::{mcxt_alloc0, opaque};
 use crate::abi::pg_sys::{ExecShutdownNode, ExplainPropertyUInteger, bms_add_member};
@@ -338,7 +338,7 @@ pub fn probe_path_averages(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             } else {
                 let cx =
                     c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift avg bounds".as_ptr()))?;
-                let old = mcxt_switch(cx.cast());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 let res = (|| -> Result<(), SiftError> {
                     let mut stats: CSiftAggScanStats = sift_pg_base::zero::FromZeros::new_zeroed();
                     let g = c_try(|| {
@@ -379,7 +379,7 @@ pub fn probe_path_averages(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     let _ = c_try(|| sift_agg_group_free(g));
                     Ok(())
                 })();
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 let _ = c_try(|| MemoryContextDelete(cx.cast()));
                 res?;
             }
@@ -546,14 +546,12 @@ pub fn sweep_distinct(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
 pub fn finish_group(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(a.p0);
-        let res = c_try(|| sift_agg_group_finish(st.group));
-        if res.is_ok() && a.b0 {
-            mcxt_switch(a.p1.cast());
-        }
-        res
+        c_try(|| sift_agg_group_finish(st.group))
     }
 }
-pub fn advance_partition(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
+pub fn advance_partition(
+    a: &mut SiftCoreBArgs,
+) -> Result<Option<sift_pg_base::pg::PgMcxtGuard>, SiftError> {
     unsafe {
         {
             let st = agg_state_tail(a.p0);
@@ -565,7 +563,7 @@ pub fn advance_partition(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             if next_ok {
                 let info = css_info(a.p0.cast());
                 let desc = slot_desc(u64_p(info[1]));
-                a.p2 = mcxt_switch(st.rcx).cast();
+                let guard = sift_pg_base::pg::PgMcxtGuard::switch(st.rcx);
                 c_try(|| {
                     sift_agg_group_free(st.group);
                     MemoryContextReset(st.pcx);
@@ -574,8 +572,9 @@ pub fn advance_partition(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 c_try(|| sift_agg_group_set_budget(st.group.cast(), st.exec_budget))?;
                 a.i0 = i64::from(st.part_at);
                 a.p1 = u64_p(info[6]);
+                return Ok(Some(guard));
             }
-            Ok(())
+            Ok(None)
         }
     }
 }
@@ -689,18 +688,13 @@ pub fn open_scan_source(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn scan_context_step(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        if !a.b0 {
-            let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), a.p0.cast()))?;
-            a.p1 = mcxt_switch(cx.cast()).cast();
-            a.p0 = cx.cast();
-            Ok(())
-        } else {
-            mcxt_switch(a.p1.cast());
-            c_try(|| MemoryContextDelete(a.p0.cast()))
-        }
-    }
+pub fn scan_context_create(
+    name: *const core::ffi::c_char,
+) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
+    unsafe { c_try(|| sift_mem_allocset_create(mcxt_cur(), name)) }
+}
+pub fn scan_context_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
+    unsafe { c_try(|| MemoryContextDelete(cx)) }
 }
 pub fn open_scan_next(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {

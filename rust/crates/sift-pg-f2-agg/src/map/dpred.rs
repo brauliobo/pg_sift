@@ -4,13 +4,13 @@ use crate::leaf::pg_context::{
     sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth,
 };
 use crate::leaf::pg_req::{
-    expr, f2_cur_mcxt, f2_mcxt_create, f2_mcxt_switch, f2_palloc_in, f2_type_oid, scan,
-    sift_f2as_array_make, sift_f2as_attr_type, sift_f2as_bool_not, sift_f2as_create_context,
-    sift_f2as_eval_expr, sift_f2as_family_member, sift_f2as_implied, sift_f2as_init_expr,
-    sift_f2as_invariant, sift_f2as_make_const, sift_f2as_make_var, sift_f2as_mutate,
-    sift_f2as_null_test, sift_f2as_op_clause, sift_f2as_relabel, sift_f2as_reset_context,
-    sift_f2as_scalar_array, sift_f2as_set_param, sift_f2as_text_datum, sift_f2as_type_cache,
-    sift_f2as_type_layout, sift_f2as_type_oid,
+    expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_in, f2_type_oid, scan, sift_f2as_array_make,
+    sift_f2as_attr_type, sift_f2as_bool_not, sift_f2as_create_context, sift_f2as_eval_expr,
+    sift_f2as_family_member, sift_f2as_implied, sift_f2as_init_expr, sift_f2as_invariant,
+    sift_f2as_make_const, sift_f2as_make_var, sift_f2as_mutate, sift_f2as_null_test,
+    sift_f2as_op_clause, sift_f2as_relabel, sift_f2as_reset_context, sift_f2as_scalar_array,
+    sift_f2as_set_param, sift_f2as_text_datum, sift_f2as_type_cache, sift_f2as_type_layout,
+    sift_f2as_type_oid,
 };
 use crate::map::abi::{CMapAggExec, CMapPreagg, CMapPreaggStored};
 use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
@@ -326,11 +326,11 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
                 let estate = sift_pg_base::sys::pg_planstate_state(ps.cast());
                 let ex: *mut sift_abi::HostMemCtx =
                     sift_pg_base::sys::pg_estate_query_cxt(estate.cast()).cast();
-                let old = f2_mcxt_switch(ex);
+                let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(ex));
                 if (*cache_slot).is_null() {
                     let arr = f2_palloc_in(ex, ncache.max(1) as usize * 8, true, err);
                     if crate::common::err_failed(err) {
-                        let _ = f2_mcxt_switch(old);
+                        drop(_old_mcxt.take());
                         return ptr::null_mut();
                     }
 
@@ -347,7 +347,7 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
                     nin,
                     err,
                 );
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 if st != SiftStatus::Ok {
                     return ptr::null_mut();
                 }
@@ -738,7 +738,8 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             let n = (*dict).n;
             let nw = (n + 63) >> 6;
             let cur_cx = f2_cur_mcxt();
-            let old = f2_mcxt_switch(if !pcx.is_null() { pcx } else { cur_cx });
+            let _old_mcxt =
+                sift_pg_base::pg::PgMcxtGuard::switch(if !pcx.is_null() { pcx } else { cur_cx });
             let bits = if nw > 0 {
                 f2_palloc_in(ptr::null_mut(), nw as usize * 8, true, eb).cast::<u64>()
             } else {
@@ -748,7 +749,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             (*mask).n = n;
             (*mask).null_pass = false;
             (*mask).bits = bits;
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
@@ -756,7 +757,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
             }
-            let old = f2_mcxt_switch(sc);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc);
             let mut mr = expr::F2AsMutate {
                 node: dp.node.cast_mut().cast(),
                 attribute: i32::from(dp.attno),
@@ -821,7 +822,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
                 context: (ec).cast(),
             };
             let _ = sift_f2as_reset_context(&mut fr, eb);
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt);
             sift_f2as_pg_mcxt_delete(sc, eb);
             crate::common::err_status(eb)
         });

@@ -4,8 +4,8 @@ use crate::abi::consts_shared::SIFT_COL_FORMAT_MAX_READ;
 use crate::abi::pg_req::{RootCache, RootCallbacks, RootStats};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::pg_callbacks::{
-    ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, mcxt_allocated, mcxt_switch, pg_error,
-    rel_exists, rel_meta_info, snap_version,
+    ERRCODE_OBJ_NOT_IN_PREREQ, dir_read_snap, dir_version, mcxt_allocated, pg_error, rel_exists,
+    rel_meta_info, snap_version,
 };
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tombstone_vacuum::tl_vacuum_exec_rs;
@@ -268,9 +268,9 @@ unsafe fn refresh_dir_slot(
             *dir_slot = ptr::null_mut();
         }
     }
-    let old = unsafe { mcxt_switch(cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
     let dr = unsafe { dir_read_snap(index, 3, false, true) };
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     let (snap, _, _, _, _, _, _, _, _) = dr?;
     unsafe { *dir_slot = snap };
     Ok(())

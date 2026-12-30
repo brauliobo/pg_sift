@@ -5,7 +5,7 @@ use crate::eval_abi::{
 };
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
-    pg_mcxt_switch, pg_pfree, pg_repalloc,
+    pg_pfree, pg_repalloc,
 };
 use crate::iter::{
     filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
@@ -542,7 +542,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
                         let (mut nm, mut ok) = (0u8, false);
                         (*plan).stats.candidates += 1;
-                        let old = pg_mcxt_switch(cc.tmpcx);
+                        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cc.tmpcx);
                         let st = eval_call_group_verify(
                             verify,
                             arg,
@@ -557,7 +557,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         if st == SiftStatus::Ok && ok && doc_needed {
                             ok = eval_doc_pass(plan, doc.cast());
                         }
-                        pg_mcxt_switch(old);
+                        drop(_old_mcxt);
                         pg_mcxt_reset(cc.tmpcx);
                         st.into_result()?;
                         if ok {

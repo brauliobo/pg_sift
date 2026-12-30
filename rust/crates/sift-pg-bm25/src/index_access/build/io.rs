@@ -1,9 +1,7 @@
 use crate::dispatch::io::{
     pg_spool_delete, pg_spool_open, pg_spool_shared_named, runs_spool_export,
 };
-use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_switch, pg_spool_close, pg_spool_read, pg_spool_write,
-};
+use crate::host::{check_interrupts, pg_alloc, pg_spool_close, pg_spool_read, pg_spool_write};
 use crate::index_access::build::progress::extract_buffile_read_at_rs;
 use crate::index_access::host::build::{Bm25aRunMeta, BuildStorage};
 use crate::index_access::ranges_exec::{build_storage, check_st, rng_field};
@@ -271,7 +269,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
             if (*spool_slot).is_null() {
                 let BuildStorage { fs, arena, .. } = build_storage(shared);
                 let mut name = [0u8; 40];
-                let old = pg_mcxt_switch(cxt);
+                let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
                 let st = pg_spool_shared_named(
                     arena,
                     fs,
@@ -279,7 +277,7 @@ pub(crate) unsafe fn build_unique_spool_write_rs(
                     spool_slot,
                     &mut eb,
                 );
-                pg_mcxt_switch(old);
+                drop(_old_mcxt);
                 check_st(st, &eb);
             }
             let row = KeyRow {

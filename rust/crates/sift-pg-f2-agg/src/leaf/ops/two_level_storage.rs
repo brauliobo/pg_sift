@@ -16,11 +16,10 @@ use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) use sift_pg_f2_storage::storage::leaf::{
     pg_chunk_cx as sift_f2pg_two_chunk_cx, pg_mcxt_alloc as sift_f2pg_two_mcxt_alloc,
-    pg_mcxt_current as sift_f2pg_two_mcxt_current, pg_mcxt_switch as sift_f2pg_two_mcxt_switch,
-    pg_pfree as sift_f2pg_two_pfree,
+    pg_mcxt_current as sift_f2pg_two_mcxt_current, pg_pfree as sift_f2pg_two_pfree,
 };
 use sift_pg_f2_storage::storage::leaf::{
-    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_switch, pg_register_reset,
+    pg_list_free, pg_list_len, pg_list_nth, pg_list_nth_oid, pg_register_reset,
 };
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 pub(crate) unsafe fn sift_f2pg_two_mcxt_reg_cb(
@@ -68,11 +67,7 @@ pub(crate) unsafe fn sift_f2pg_two_list_lappend(
     uniq: bool,
     err: *mut SiftErrBuf,
 ) -> *mut PgList {
-    let old = if !cx.is_null() {
-        unsafe { pg_mcxt_switch(cx) }
-    } else {
-        ptr::null_mut()
-    };
+    let _mcxt = (!cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
     let mut result = list.cast();
     let st = unsafe {
         if uniq {
@@ -81,9 +76,6 @@ pub(crate) unsafe fn sift_f2pg_two_list_lappend(
             leaf::primitives::lappend(&mut result, elem.cast(), err)
         }
     };
-    if !cx.is_null() {
-        unsafe { pg_mcxt_switch(old) };
-    }
     if st != SiftStatus::Ok {
         list
     } else {

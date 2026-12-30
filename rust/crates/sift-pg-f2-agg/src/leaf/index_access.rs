@@ -1,11 +1,11 @@
 use crate::leaf::pg_req::{
-    cbs_ext, cbs_main, cbs_main2, expr, f2_mcxt_switch, f2_palloc_in, f2_rel_fields, scan,
-    sift_f2as_attr_info, sift_f2as_compare, sift_f2as_compile_preds, sift_f2as_drain,
-    sift_f2as_emit_tid, sift_f2as_index_scan, sift_f2as_interrupts, sift_f2as_ioss_take,
-    sift_f2as_lookup, sift_f2as_open_slot, sift_f2as_order_matches, sift_f2as_scan_bound,
-    sift_f2as_scan_collect, sift_f2as_scan_count, sift_f2as_scan_plan, sift_f2as_scan_slab,
-    sift_f2as_slab_wanted, sift_f2as_slot_action, sift_f2as_slot_drop, sift_f2as_snapshot,
-    sift_f2as_sort_action, sift_f2as_sort_get,
+    cbs_ext, cbs_main, cbs_main2, expr, f2_palloc_in, f2_rel_fields, scan, sift_f2as_attr_info,
+    sift_f2as_compare, sift_f2as_compile_preds, sift_f2as_drain, sift_f2as_emit_tid,
+    sift_f2as_index_scan, sift_f2as_interrupts, sift_f2as_ioss_take, sift_f2as_lookup,
+    sift_f2as_open_slot, sift_f2as_order_matches, sift_f2as_scan_bound, sift_f2as_scan_collect,
+    sift_f2as_scan_count, sift_f2as_scan_plan, sift_f2as_scan_slab, sift_f2as_slab_wanted,
+    sift_f2as_slot_action, sift_f2as_slot_drop, sift_f2as_snapshot, sift_f2as_sort_action,
+    sift_f2as_sort_get,
 };
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::scan::layout::{IndexScanPrefix, OrderedCursor, OrderedScan, ScanState};
@@ -345,11 +345,8 @@ unsafe fn pa_call_sink_at(
     let caller_cx: *mut HostMemCtx = unsafe { (*scan_state).caller_cx };
     let fn_p = fn_p.cast_mut();
     let arg = unsafe { (*scan_state).sink_arg };
-    let old = if !caller_cx.is_null() {
-        unsafe { f2_mcxt_switch(caller_cx) }
-    } else {
-        ptr::null_mut()
-    };
+    let _mcxt =
+        (!caller_cx.is_null()).then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(caller_cx) });
     let mut r = expr::F2AsCompare {
         callback: (fn_p).cast(),
         context: (arg).cast(),
@@ -357,11 +354,7 @@ unsafe fn pa_call_sink_at(
         right: (payload).cast(),
         ..Default::default()
     };
-    let ok = unsafe { sift_f2as_compare(&mut r, err) == SiftStatus::Ok && r.matched };
-    if !caller_cx.is_null() {
-        let _ = unsafe { f2_mcxt_switch(old) };
-    }
-    ok
+    unsafe { sift_f2as_compare(&mut r, err) == SiftStatus::Ok && r.matched }
 }
 pub unsafe fn sift_f2as_pg_pa_call_part_dict_sink(
     s: *mut HostF2Scan,

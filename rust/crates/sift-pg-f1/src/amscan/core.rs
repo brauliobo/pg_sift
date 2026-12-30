@@ -1,6 +1,4 @@
-use crate::abi::ws::{
-    SiftColSelC, SiftColUnitC, allocset_create, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
-};
+use crate::abi::ws::{SiftColSelC, SiftColUnitC, allocset_create, sift_r3_mcxt_reset};
 use crate::amscan::ordered::{
     ordered_end_impl, ordered_next_impl, sift_col_ordered_mark, sift_col_ordered_restore,
 };
@@ -182,7 +180,7 @@ unsafe fn col_fill_batch(
             return Ok(false);
         }
         sift_r3_mcxt_reset((*so).batch);
-        let old = sift_r3_mcxt_switch((*so).batch);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*so).batch);
         let body = (|| -> Result<(), SiftStatus> {
             (*so).n = sel.count;
             (*so).pos = 0;
@@ -200,7 +198,7 @@ unsafe fn col_fill_batch(
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         body?;
         Ok(true)
     }
@@ -308,7 +306,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
-        let old = sift_r3_mcxt_switch((*so).cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*so).cxt);
         let snap = ord_snapshot(scan);
         let body = (|| -> Result<i64, SiftStatus> {
             check_status(scan_begin_pg_try(scan, false, err))?;
@@ -375,7 +373,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
             }
             Ok(ntids)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         match body {
             Ok(v) => {
                 if let Err(st) = col_scan_end_impl(so, true, err) {

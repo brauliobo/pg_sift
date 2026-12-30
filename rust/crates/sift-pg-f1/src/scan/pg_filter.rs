@@ -1,7 +1,7 @@
 use crate::abi::ws::SiftColSelC;
 use crate::col::pg_prim::{
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_shared_blks_read, sift_cpg_strinfo_init,
+    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_shared_blks_read,
+    sift_cpg_strinfo_init,
 };
 use crate::common::host_out;
 use crate::consts::{SIFT_COLZ_INLINE, SIFT_CRUN_ORD};
@@ -470,7 +470,7 @@ pub(crate) unsafe fn load_memory_pg_try(
             let br = &mut *b;
             let mut im = br.image;
             if im.is_null() {
-                let old = sift_cpg_mcxt_switch(br.mcxt);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(br.mcxt);
                 let enc_res = (|| -> Result<*mut SiftColImageC, SiftError> {
                     let mut buf = StringInfoDataC {
                         data: ptr::null_mut(),
@@ -524,7 +524,7 @@ pub(crate) unsafe fn load_memory_pg_try(
                     (*imp).zones = zones_raw.cast();
                     Ok(imp)
                 })();
-                sift_cpg_mcxt_switch(old);
+                drop(_old_mcxt);
                 im = enc_res?;
                 br.image = im;
             }

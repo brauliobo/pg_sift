@@ -6,7 +6,6 @@ use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::host::{sift_rs_group_fold_row, sift_rs_group_merge_acc};
 
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
 use crate::win::dict::sift_rs_win_dict_intern_prep;
 use crate::win::frame::{CSiftWinDict, CSiftWinVarLoc, sift_rs_win_frame_create};
@@ -139,9 +138,9 @@ pub unsafe fn sift_r3_first_copy_min_tup(
     cx: *mut HostMemCtx,
     slot: *mut sift_abi::HostSlot,
 ) -> Result<*mut sift_abi::handles::MinimalTupleData, sift_host::SiftError> {
-    let old = crate::abi::pg_leaves::mcxt_switch(cx);
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let res = crate::abi::pg_leaves::pg_op(6, &[1, crate::abi::pg_leaves::p_u64(slot)]);
-    crate::abi::pg_leaves::mcxt_switch(old);
+    drop(_old_mcxt);
     res.map(|r| crate::abi::pg_leaves::u64_p(r[0]))
 }
 pub unsafe fn sift_r3_first_over_budget(
@@ -345,12 +344,12 @@ pub unsafe fn sift_r3_cells_enter_pg(
 }
 pub unsafe fn sift_r3_cells_leave_pg(
     g: *mut CSiftAggGroup,
-    old_cx: *mut HostMemCtx,
+    mcxt: sift_pg_base::pg::PgMcxtGuard,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::common::status(sift_rs_group_spill_if_over(g.cast()), err);
-        sift_r3_mcxt_switch(old_cx);
+        drop(mcxt);
         st
     }
 }

@@ -9,7 +9,7 @@ use crate::bm25::{
     sift_try_open_index, sift_wt_charge, sift_wt_expect, sift_wt_pace_worker,
 };
 use crate::dispatch::live::pg_dir_segs;
-use crate::host::{pg_mcxt_current, pg_mcxt_switch};
+use crate::host::pg_mcxt_current;
 use crate::index_access::build::ranges::ranges_worker_impl;
 use crate::index_access::doc::sift_doctext_open;
 use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info};
@@ -154,7 +154,7 @@ pub(super) struct BeginStep {
     pub bm25: bool,
     pub start: i64,
     pub context: *mut sift_abi::HostMemCtx,
-    pub previous: *mut c_void,
+    pub guard: crate::dispatch::PgMcxtGuard,
     pub tracker: *mut sift_abi::HostMemTracker,
     pub index: *mut sift_abi::HostRel,
 }
@@ -164,7 +164,7 @@ pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
         let blk = block as u32;
         bm25_pg_start_xact_cmd();
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift maintenance step".as_ptr());
-        let old = pg_mcxt_switch(cx.cast());
+        let guard = crate::dispatch::PgMcxtGuard::switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let mt = host::worker_tracker(cx.cast(), bud as u64);
         let idx = sift_try_open_index(oid, ROW_EXCLUSIVE_LOCK);
@@ -180,7 +180,7 @@ pub(super) fn begin_step(oid: u64, block: u64) -> Result<BeginStep, SiftError> {
             && maint_lock_mode(idx, false, ROW_EXCLUSIVE_LOCK);
         BeginStep {
             context: cx.cast(),
-            previous: old.cast(),
+            guard,
             tracker: mt,
             index: idx,
             start: GetCurrentTimestamp(),
@@ -225,21 +225,22 @@ pub(super) fn report_failure(error: *mut sift_abi::PgErrorData, oid: u64) -> Res
 }
 pub(super) fn finish_context(
     context: *mut sift_abi::HostMemCtx,
-    previous: *mut c_void,
+    guard: crate::dispatch::PgMcxtGuard,
     _tracker: *mut sift_abi::HostMemTracker,
     budget: u64,
 ) -> Result<(), SiftError> {
+    let mut guard = Some(guard);
     pg_try(|| unsafe {
         #[cfg(feature = "testing")]
         crate::bm25::sift_mem_assert_within(_tracker);
-        let _ = pg_mcxt_switch(previous.cast());
+        guard = None;
         MemoryContextDelete(context);
         sift_mem_trim_if_free(budget as usize);
     })
 }
 pub(super) struct MergeContext {
     pub context: *mut sift_abi::HostMemCtx,
-    pub previous: *mut c_void,
+    pub guard: crate::dispatch::PgMcxtGuard,
     pub tracker: *mut sift_abi::HostMemTracker,
     pub strategy: *mut sift_abi::handles::BufferAccessStrategyData,
     pub budget: u64,
@@ -258,7 +259,7 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
             sift_mem_allocset_create(pg_mcxt_current(), c"sift segment stream merge".as_ptr())
                 .cast()
         };
-        let old = pg_mcxt_switch(cx);
+        let guard = crate::dispatch::PgMcxtGuard::switch(cx);
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let mt = host::inner_tracker(cx.cast(), bud as u64);
         let strat = if bulk {
@@ -268,7 +269,7 @@ pub(super) fn merge_context(bulk: bool) -> Result<MergeContext, SiftError> {
         };
         MergeContext {
             context: cx,
-            previous: old.cast(),
+            guard,
             tracker: mt,
             strategy: strat.cast(),
             budget: bud as u64,
@@ -292,9 +293,9 @@ pub(super) fn segment_context() -> Result<SegmentContext, SiftError> {
         );
         #[cfg(feature = "testing")]
         host::watch_memory(cx);
-        let old = pg_mcxt_switch(cx);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cx);
         result.strategy = GetAccessStrategy(BAS_BULKREAD).cast();
-        let _ = pg_mcxt_switch(old);
+        drop(_old_mcxt);
         result.context = cx;
     })?;
     Ok(result)
@@ -305,7 +306,7 @@ pub(super) struct BeginPromotion {
     pub start: i64,
     pub temp_limit: i64,
     pub context: *mut sift_abi::HostMemCtx,
-    pub previous: *mut c_void,
+    pub guard: crate::dispatch::PgMcxtGuard,
     pub tracker: *mut sift_abi::HostMemTracker,
     pub pages: *mut c_void,
     pub bytes: u64,
@@ -318,7 +319,7 @@ pub(super) fn begin_promotion(
 ) -> Result<BeginPromotion, SiftError> {
     pg_try(|| unsafe {
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift promote".as_ptr());
-        let old = pg_mcxt_switch(cx.cast());
+        let guard = crate::dispatch::PgMcxtGuard::switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let aux = host::promote_tracker(cx.cast(), bud as u64);
         sift_vacuum_delay_point();
@@ -332,7 +333,7 @@ pub(super) fn begin_promotion(
         sift_wt_expect(writer, bytes);
         BeginPromotion {
             context: cx.cast(),
-            previous: old.cast(),
+            guard,
             tracker: aux.tracker,
             pages: pages.cast(),
             count: i64::from(npages),
@@ -349,7 +350,7 @@ pub(super) struct BeginMerge {
     pub b: f64,
     pub start: i64,
     pub context: *mut sift_abi::HostMemCtx,
-    pub previous: *mut c_void,
+    pub guard: crate::dispatch::PgMcxtGuard,
     pub tracker: *mut sift_abi::HostMemTracker,
     pub inputs: *mut c_void,
     pub docs: *mut c_void,
@@ -364,7 +365,7 @@ pub(super) fn begin_merge(
     pg_try(|| unsafe {
         let (idx, wt, in_segs, n, need_dt) = (index, writer, entries, count as c_int, need_docs);
         let cx = sift_mem_allocset_create(pg_mcxt_current(), c"sift merge".as_ptr());
-        let old = pg_mcxt_switch(cx.cast());
+        let guard = crate::dispatch::PgMcxtGuard::switch(cx.cast());
         let bud = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
         let aux = host::merge_tracker(idx, cx.cast(), bud as u64);
         let mi_ptr = aux.inputs.cast::<CSiftMaintInputs>();
@@ -383,7 +384,7 @@ pub(super) fn begin_merge(
         };
         BeginMerge {
             context: cx.cast(),
-            previous: old.cast(),
+            guard,
             tracker: aux.tracker,
             inputs: mi_ptr.cast(),
             docs: dt,

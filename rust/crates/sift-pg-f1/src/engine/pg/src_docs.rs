@@ -9,7 +9,7 @@ use crate::core::store_card::SiftSrcLeafC;
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::engine::{SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::{list_len, palloc_cur};
 use crate::root::scan_sample_exports::{
     sift_rs_eng_filter_json_types, sift_rs_eng_scatter_json_tag,
 };
@@ -125,7 +125,7 @@ pub(crate) fn src_fetch_doc_impl(
         return Ok(false);
     }
     if s.doc_estate.is_null() {
-        let old = unsafe { mcxt_switch(s.cx) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(s.cx) };
         let res = (|| -> Result<(), SiftError> {
             let re = unsafe { pg::create_executor_state(s.fslot.cast()) }?;
             s.doc_estate = re.0.cast();
@@ -133,7 +133,7 @@ pub(crate) fn src_fetch_doc_impl(
             s.doc_expr = unsafe { palloc_cur(na * size_of::<*mut c_void>(), true)? }.cast();
             Ok(())
         })();
-        unsafe { mcxt_switch(old) };
+        drop(_old_mcxt);
         res?;
     }
     let idx = (att - 1) as usize;
@@ -142,12 +142,12 @@ pub(crate) fn src_fetch_doc_impl(
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate)
                 .try_run()?
         };
-        let old = unsafe { mcxt_switch(res_es.p1.cast()) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(res_es.p1.cast()) };
         let expr = unsafe { sift_f1_att_expr(s.lay, att) };
         let mut rpe =
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: expr, p1: s.doc_estate);
         let r = unsafe { rpe.try_call() };
-        unsafe { mcxt_switch(old) };
+        drop(_old_mcxt);
         r?;
         unsafe { *s.doc_expr.add(idx) = rpe.p2.cast() };
     }
@@ -264,9 +264,9 @@ pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) 
         pg_global::result(|| {
             let s = &mut *s_p;
             let nw = nwords(s.unit.nrow);
-            let old = mcxt_switch(s.unit_cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
             let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);
-            mcxt_switch(old);
+            drop(_old_mcxt);
             let jtag = jtag_res?;
             s.jtag[i as usize] = jtag;
             let jl = &*s.jleaf[i as usize];
@@ -317,7 +317,7 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
                     "a row the aggregate scan keeps is there when its document is read",
                 ));
             }
-            let old = mcxt_switch(s.batch_cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.batch_cx);
             let res = (|| -> Result<(), SiftError> {
                 for d in 0..nd {
                     let i = s.doc_col[d] as usize;
@@ -329,7 +329,7 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
                 }
                 Ok(())
             })();
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
         }
         Ok(())
@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
         if docs {
             fill_docs_impl(s, b)?;
         }
-        let old = mcxt_switch(s.batch_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.batch_cx);
         let res1 = (|| -> Result<(), SiftError> {
             let nc = s.r#in.ncols as usize;
             let bn = b.n as usize;
@@ -585,7 +585,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
             }
             Ok(())
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         res1?;
         let nc = s.r#in.ncols as usize;
         let bn = b.n as usize;

@@ -13,7 +13,7 @@ use super::{
 };
 use super::{
     TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_nth, node_tag,
-    pg_copy_object, pg_lappend, pg_mcxt_switch,
+    pg_copy_object, pg_lappend,
 };
 use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
@@ -466,7 +466,7 @@ pub fn explain_take_rs() -> Result<*mut sift_abi::PgNode, SiftError> {
     if oids.is_empty() || notes.is_null() || cx.is_null() {
         return Ok(notes);
     }
-    let old = pg_mcxt_switch(cx)?;
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut kept: *mut sift_abi::PgNode = ptr::null_mut();
     let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
         for note in
@@ -481,7 +481,7 @@ pub fn explain_take_rs() -> Result<*mut sift_abi::PgNode, SiftError> {
         }
         Ok(kept)
     })();
-    let _ = pg_mcxt_switch(old);
+    drop(_old_mcxt);
     res
 }
 pub fn explain_planned_rs(ps: *const sift_abi::handles::PlanState) -> Result<(), SiftError> {

@@ -9,8 +9,7 @@ use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
 use super::{PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, backend};
 use super::{
-    list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_mcxt_switch,
-    pg_query_walk,
+    list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_query_walk,
 };
 use core::ptr;
 use sift_abi::PgNode;
@@ -51,7 +50,7 @@ fn plan_adaptive_alt(
 ) -> Result<*mut PgNode, SiftError> {
     let aw = backend::cte_gsets::cte_dependencies::new_walk(w)?;
     let mut acx = ptr::null_mut();
-    let alt_snap = super::cte::cte_prepare_variant_rs(
+    let (alt_snap, _acx_guard) = super::cte::cte_prepare_variant_guard(
         pp.parse,
         caller,
         c"sift adaptive alt snap".as_ptr().cast(),
@@ -67,7 +66,7 @@ fn plan_adaptive_alt(
         wi.skipped as i32,
         (wi.flags & 1) != 0,
     )?;
-    let _ = pg_mcxt_switch(caller)?;
+    drop(_acx_guard);
     let res = backend::cte_gsets::cte_dependencies::copy_values(
         pp, alt_snap, cx, caller, plain, rewritten,
     );
@@ -85,7 +84,7 @@ pub(super) fn plan_cte_alt_rs(
     best_cx: *mut *mut sift_abi::HostMemCtx,
     postgres: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    let _ = pg_mcxt_switch(cx)?;
+    let _cx_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let (alt, fences) = prepare_fences(alt_orig, w)?;
     let mut plain = unsafe { *plain_out };
     let mut trial = sift_pg_base::req!(CteTrial; cx);
@@ -126,6 +125,7 @@ pub(super) fn plan_cte_alt_rs(
             unsafe { *best_cx = trial.cx };
             return Ok(trial.stmt.cast());
         }
+        drop(_cx_guard);
         trial_discard(&mut trial, None, 0, 0.0)?;
         unsafe { *best_cx = ptr::null_mut() };
         if plain.is_null() {
@@ -134,7 +134,7 @@ pub(super) fn plan_cte_alt_rs(
         }
         return Ok(plain);
     }
-    let _ = pg_mcxt_switch(caller)?;
+    drop(_cx_guard);
     if !rewrites.1 || !changed {
         trial_discard(&mut trial, None, 0, 0.0)?;
         unsafe { *best_cx = ptr::null_mut() };
@@ -290,7 +290,8 @@ pub(super) fn plan_dim_alt_rs(
 ) -> Result<*mut PgNode, SiftError> {
     let mut trial = sift_pg_base::req!(CteTrial; cx);
     let mut pcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-    let caller = pg_mcxt_switch(trial.cx)?;
+    let caller = unsafe { sift_pg_base::pg::mcxt_current() };
+    let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
     let (alt, fences) = prepare_fences(pp.parse, w)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
@@ -302,13 +303,13 @@ pub(super) fn plan_dim_alt_rs(
         let mut plain_check = CteTrial::default();
         trial_refresh(&mut plain_check, plain.cast())?;
         if plain_check.has_agg && (plain_check.has_scope || !mark_dimensions) {
-            let _ = pg_mcxt_switch(caller)?;
+            drop(_trial_guard);
             trial_discard(&mut trial, None, 0, stmt_total_cost(plain.cast()))?;
             return Ok(plain);
         }
     }
     let mut rewrites = cte_rewrite_rs(alt, wi.fences as i32, wi.skipped as i32, union_collapsed)?;
-    let _ = pg_mcxt_switch(caller)?;
+    drop(_trial_guard);
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
         pp.parse,
@@ -432,7 +433,7 @@ pub(super) fn plan_lateral_share_alt_rs(
     mut plain: *const PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     let mut trial = sift_pg_base::req!(CteTrial; cx: lcx);
-    let _ = pg_mcxt_switch(trial.cx)?;
+    let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
     let plain_q = if plain.is_null() && !join_origins.is_null() {
         pg_copy_object(lat.cast())?
     } else {
@@ -442,12 +443,13 @@ pub(super) fn plan_lateral_share_alt_rs(
     cte_inline_ctes_rs(lat, lw, false, false)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(lw);
     if (wi.flags & 256) == 0 {
-        let _ = pg_mcxt_switch(caller);
+        drop(_trial_guard);
         trial_discard(&mut trial, None, 0, 0.0)?;
         return Ok(best);
     }
     let (alt, fences) = prepare_fences(lat, lw)?;
     let mut rewrites = cte_rewrite_rs(alt, wi.fences as i32, wi.skipped as i32, false)?;
+    drop(_trial_guard);
     let best_cost = stmt_total_cost(best.cast());
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
@@ -462,13 +464,12 @@ pub(super) fn plan_lateral_share_alt_rs(
     )?;
     let wi2 = backend::cte_gsets::cte_dependencies::walk_flags(lw);
     if (wi2.flags & 4) != 0 && plain.is_null() {
-        let _ = pg_mcxt_switch(trial.cx)?;
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
         backend::cte_gsets::cte_dependencies::tag_inputs(plain_q, lw)?;
         plain = plan_postgres_rs(PlannerParams {
             parse: plain_q,
             ..pp
         })?;
-        let _ = pg_mcxt_switch(caller)?;
     }
     let extra = backend::cte_gsets::cte_dependencies::store_cost(trial.stmt.cast(), lw)?;
     let order_ok = alternative_order_ok(lw.cast(), plain.cast(), &trial)?;
@@ -553,11 +554,13 @@ pub(super) fn plan_union_buckets_alt_rs(
     }
     let cx = backend::cte_gsets::named_context(caller, "sift union buckets plan")?;
     let mut trial = sift_pg_base::req!(CteTrial; cx);
-    let _ = pg_mcxt_switch(trial.cx)?;
-    let alt = pg_copy_object(pp.parse.cast())?;
-    let (ok, max_arms) = backend::cte_gsets::cte_dependencies::union_budget(alt)?;
+    let (alt, ok, max_arms) = {
+        let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
+        let alt = pg_copy_object(pp.parse.cast())?;
+        let (ok, max_arms) = backend::cte_gsets::cte_dependencies::union_budget(alt)?;
+        (alt, ok, max_arms)
+    };
     if !ok {
-        let _ = pg_mcxt_switch(caller);
         trial_discard(&mut trial, None, 0, 0.0)?;
         return Ok(ptr::null_mut());
     }
@@ -565,10 +568,11 @@ pub(super) fn plan_union_buckets_alt_rs(
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let run_trial_base = |t: &mut CteTrial| -> Result<(), SiftError> {
         t.saved = arms_save_rs();
-        let _ = pg_mcxt_switch(t.cx)?;
-        let result = pp.hybrid_plan(alt.cast());
-        pg_mcxt_switch(caller)?;
-        trial_refresh(t, result?.cast())
+        let result = {
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(t.cx) };
+            pp.hybrid_plan(alt.cast())?
+        };
+        trial_refresh(t, result.cast())
     };
     if max_arms < 4 {
         let (plain, pcx) = plan_in_cx(pp, caller, "sift union buckets base", false)?;

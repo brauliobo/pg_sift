@@ -9,8 +9,8 @@ pub(crate) use crate::dml::aux_promote::{
 };
 use crate::dml::aux_promote::{dir_seg_metas_vec, seg_page_rs};
 use crate::dml::c_prims::{
-    MemoryContextSwitchTo, col_off, dir_off, emit_pg_msg, mcxt_create_default, mcxt_create_small,
-    mcxt_delete, ptr_at, rd_at, rel_off,
+    col_off, dir_off, emit_pg_msg, mcxt_create_default, mcxt_create_small, mcxt_delete, ptr_at,
+    rd_at, rel_off,
 };
 use crate::dml::core::{refresh_full_rs, refresh_rs, wbuf_page_rs};
 use crate::dml::core_orch::tbl_rel_impl;
@@ -315,7 +315,7 @@ pub(crate) fn key_state_rs(
         let dir: *const c_void = rd_at(st, rel_off::DIR);
         let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
         let cx = mcxt_create_default(ptr::null_mut())?;
-        let old = MemoryContextSwitchTo(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut segs: Vec<*mut sift_pg_col::host::types::SiftColSegmentC> =
             Vec::with_capacity(nsegs);
         let mut pt = 0.0f64;
@@ -361,7 +361,7 @@ pub(crate) fn key_state_rs(
         for s in segs {
             let _ = crate::dml::stor_direct::cseg_close(s);
         }
-        MemoryContextSwitchTo(old);
+        drop(_old_mcxt);
         let _ = mcxt_delete(cx);
         res?;
         if ks.known {

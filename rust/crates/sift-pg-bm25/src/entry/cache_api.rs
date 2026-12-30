@@ -1,7 +1,7 @@
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_tick, pg_rel_locator};
 use crate::host::{
-    pg_alloc, pg_alloc_aligned, pg_mcxt_current, pg_mcxt_switch, pg_pfree, pg_spool_budget,
-    pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write, rs_register_drop,
+    pg_alloc, pg_alloc_aligned, pg_mcxt_current, pg_pfree, pg_spool_budget, pg_spool_close,
+    pg_spool_read, pg_spool_rewind, pg_spool_write, rs_register_drop,
 };
 use crate::index_access::build::progress::extract_tsort_begin_rs;
 use crate::index_access::requests::Request;
@@ -174,10 +174,9 @@ pub(crate) unsafe fn hitspill_begin_st(
 ) -> SiftStatus {
     let mut raw = ptr::null_mut();
     unsafe {
-        let old = pg_mcxt_switch(mcxt);
+        let _mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
         let st1 = pg_alloc(mcxt, size_of::<CSiftHitSpill>(), true, false, &mut raw, eb);
         if st1 != SiftStatus::Ok {
-            pg_mcxt_switch(old);
             return st1;
         }
         let s = raw.cast::<CSiftHitSpill>();
@@ -190,7 +189,7 @@ pub(crate) unsafe fn hitspill_begin_st(
         } else {
             pg_tsort_begin_bytea(work_mem_kb, &raw mut (*s).sort, eb)
         };
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         if st2 == SiftStatus::Ok {
             *out = s.cast();
         }

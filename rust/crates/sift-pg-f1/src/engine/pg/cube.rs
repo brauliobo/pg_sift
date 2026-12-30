@@ -27,7 +27,7 @@ use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAg
 use crate::host::sift_agg_class;
 use crate::leaf::pg;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, palloc_cur};
 use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
@@ -161,7 +161,7 @@ unsafe fn cube_extract_body(
                 out.key_leaf[i] = (*l).id;
             }
         }
-        let old = mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let body_res = (|| -> Result<bool, SiftError> {
             let na = spec.naggs.max(1) as usize;
             let aggs = (palloc_cur(na * size_of::<CubeAggFlatC>(), true)?).cast::<CubeAggFlatC>();
@@ -293,7 +293,7 @@ unsafe fn cube_extract_body(
             out.preds = preds;
             Ok(true)
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         body_res
     }
 }
@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
             *ok_out = false;
             return Ok(());
         }
-        let old = mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<bool, SiftError> {
             let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table).try_run()?;
             let lay = rlay.p3.cast::<SiftSrcLayoutC>();
@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
             }
             Ok(bound)
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let ok = res?;
         if ok {
             out.group = a.group;

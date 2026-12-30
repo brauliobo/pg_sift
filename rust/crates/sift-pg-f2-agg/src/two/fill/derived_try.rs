@@ -18,10 +18,9 @@ use crate::two::core::abi::{
 };
 use crate::two::core::pg::{
     sift_f2pg_two_gran_nulls_read, sift_f2pg_two_list_copy, sift_f2pg_two_mcxt_alloc,
-    sift_f2pg_two_mcxt_switch, sift_f2pg_two_misc_op, sift_f2pg_two_preagg_record_open,
-    sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_stored_elem_record, sift_part_open_desc,
-    sift_preagg_bind_same_layout, sift_preagg_bind_save_layout, sift_preagg_part_open,
-    sift_preagg_record_section,
+    sift_f2pg_two_misc_op, sift_f2pg_two_preagg_record_open, sift_f2pg_two_rel_has_emb_preagg,
+    sift_f2pg_two_stored_elem_record, sift_part_open_desc, sift_preagg_bind_same_layout,
+    sift_preagg_bind_save_layout, sift_preagg_part_open, sift_preagg_record_section,
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran_exec::two_preagg_validate_bound;
@@ -97,7 +96,7 @@ unsafe fn bind_payload(
         } else {
             offer.rel
         };
-        let old = sift_f2pg_two_mcxt_switch(ctx.payload_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.payload_cx);
         if !record.is_null() {
             ctx.bound_record = *record;
             record = &raw const ctx.bound_record;
@@ -176,7 +175,7 @@ unsafe fn bind_payload(
                 }
             }
         }
-        sift_f2pg_two_mcxt_switch(old);
+        drop(_old_mcxt);
         return_on_error!(err, false);
         let mut dict = *offer;
         if dict_gen != 0 {
@@ -211,7 +210,7 @@ unsafe fn bind_payload(
             ctx.match_rows = ptr::null_mut();
             ctx.match_cap = 0;
             ctx.derived_cubes = ptr::null_mut();
-            let old2 = sift_f2pg_two_mcxt_switch(ctx.pcx);
+            let _old2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.pcx);
             ctx.pb = FromZeros::new_zeroed();
             ctx.pb.cov_miss = i32::MAX;
             ctx.pb.score = f64::MAX;
@@ -233,9 +232,10 @@ unsafe fn bind_payload(
                     ptr::null_mut(),
                     err,
                 );
-                sift_f2pg_two_mcxt_switch(ctx.payload_cx);
-                pp = sift_preagg_part_open(rel, part.cast()).cast::<CPreaggPart>();
-                sift_f2pg_two_mcxt_switch(ctx.pcx);
+                {
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.payload_cx);
+                    pp = sift_preagg_part_open(rel, part.cast()).cast::<CPreaggPart>();
+                }
                 schema_ok = bind_cubes(
                     ctx,
                     o,
@@ -283,7 +283,7 @@ unsafe fn bind_payload(
             if !derived.is_null() {
                 ctx.layout_outputs = dlh_out_attnum(&(*derived).hdr);
             }
-            sift_f2pg_two_mcxt_switch(old2);
+            drop(_old2_mcxt);
             return_on_error!(err, false);
         }
         if !ctx.derived_cubes.is_null() {

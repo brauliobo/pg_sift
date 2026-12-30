@@ -34,7 +34,7 @@ use crate::host::{
     sift_maint_step_bytes, sift_maint_step_spent, sift_mem_budget_bytes, sift_mem_release_os,
     sift_part_lock_acquire, sift_part_lock_release, sift_r3_del_manifest_find_entry_try,
     sift_r3_dv_refresh_desc, sift_r3_l0_pace_pay_try, sift_r3_l0_slab_read_full,
-    sift_r3_mcxt_switch, sift_r3_pend_del_read_chain, sift_r3_pin_granule_tids, sift_r3_pin_open,
+    sift_r3_pend_del_read_chain, sift_r3_pin_granule_tids, sift_r3_pin_open,
     sift_r3_rowbuf_new_named, sift_rowbuf_free, sift_rs_dsm_try, sift_rs_r3_cache_create_context,
     sift_rs_shm_tid_lease_floor, sift_shm_dhash_delete, sift_shm_dhash_delete_if,
     sift_shm_dhash_insert_capped, sift_shm_dhash_lookup_copy, sift_shm_dhash_mutate,

@@ -5,7 +5,7 @@ use crate::engine::unnest_exec::{
     sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
-use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
+use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                 cur_mcxt(),
                 c"sift f1 unnest parallel scan",
             )?;
-            let old = mcxt_switch(cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res = (|| -> Result<*mut F1UnPar, SiftError> {
                 let morsel_cx = crate::root::pg_callbacks::mcxt_create_mem(
                     cx,
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                 p.u.star = ptr::null_mut();
                 Ok(Box::into_raw(p))
             })();
-            mcxt_switch(old);
+            drop(_old_mcxt);
             out = res?.cast();
             Ok(())
         });
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
                 sb_lo: first,
                 sb_hi: first + n,
             };
-            let old = mcxt_switch(p.morsel_cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.morsel_cx);
             (*p.u.pipe.cast::<CSiftAggPipe>()).group = into.cast();
             let result = unnest_read_impl(
                 &mut p.u,
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
                 p.snap,
                 ptr::from_ref(&range).cast(),
             );
-            mcxt_switch(old);
+            drop(_old_mcxt);
             mcxt_reset(p.morsel_cx);
             result
         });

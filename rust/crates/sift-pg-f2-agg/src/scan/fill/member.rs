@@ -3,9 +3,8 @@ use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, mcxt_switch, sift_f2e_pg_varlena_bytes, sift_pg_mem_fetch_jsonb,
-    sift_pg_mem_init_info, sift_pg_mem_jb_op, sift_pg_scan_rel_meta, sift_pg_sf_json_op,
-    sift_pg_sf_stat_op,
+    CF2ScanRelMeta, sift_f2e_pg_varlena_bytes, sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info,
+    sift_pg_mem_jb_op, sift_pg_scan_rel_meta, sift_pg_sf_json_op, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -297,7 +296,7 @@ pub unsafe fn sift_f2_agg_dict_resolve_cached(
 unsafe fn row_doc(s: &mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf) -> *mut c_void {
     unsafe {
         if s.reread.heap.is_null() {
-            let old = mcxt_switch(s.cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
             leaf::custom_scan::agg_vet_begin(
                 ptr::addr_of_mut!(s.reread).cast(),
                 s.rows_rel.cast(),
@@ -305,7 +304,7 @@ unsafe fn row_doc(s: &mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
                 s.stats.cast(),
                 &mut *err,
             );
-            mcxt_switch(old);
+            drop(_old_mcxt);
             return_on_error!(err, ptr::null_mut());
         }
         doc_cache_get_impl(

@@ -1,7 +1,7 @@
 use crate::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK};
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::dml::c_prims::{
-    MemoryContextSwitchTo, box_in_mcxt, mcxt_create_small, mcxt_delete, mcxt_reset, rd_at, rel_off,
+    box_in_mcxt, mcxt_create_small, mcxt_delete, mcxt_reset, rd_at, rel_off,
 };
 use crate::dml::common::{active_lock_reload_dir, active_unlock};
 use crate::dml::core::{dir_backpressure_rs, refresh_rs};
@@ -430,7 +430,7 @@ fn load_put_row_rs(
 fn finish_stream_writer(ld: &mut LoadState) -> Result<(), SiftError> {
     if let Some(sw) = ld.sw.as_mut() {
         if !sw.w.is_null() {
-            let old = unsafe { MemoryContextSwitchTo(sw.cxt) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sw.cxt) };
             let mut seg = CSiftSegEntry::default();
             let r1 = crate::dml::stor_direct::colw_finish(sw.w, (&raw mut seg).cast());
             let r2 = if r1.is_ok() {
@@ -439,7 +439,7 @@ fn finish_stream_writer(ld: &mut LoadState) -> Result<(), SiftError> {
                 Ok(Default::default())
             };
             sw.w = ptr::null_mut();
-            unsafe { MemoryContextSwitchTo(old) };
+            drop(_old_mcxt);
             r1?;
             r2?;
             ld.segs.push(seg);
@@ -624,7 +624,7 @@ pub(crate) fn load_wanted_rs(
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
     let (mut stream, mut rowcx, mut sw) = (false, ptr::null_mut(), None);
-    let old = unsafe { MemoryContextSwitchTo(cxt.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
     let init_res = (|| -> Result<(), SiftError> {
         if !refused
             && lg <= 1
@@ -653,7 +653,7 @@ pub(crate) fn load_wanted_rs(
         }
         Ok(())
     })();
-    unsafe { MemoryContextSwitchTo(old) };
+    drop(_old_mcxt);
     init_res?;
     let mut run = CLoadRun::default();
     run.limit_kb = unit_kb;
@@ -736,7 +736,7 @@ pub(crate) fn load_row_rs(
         if ld.n == 0 {
             unsafe { sift_cbatch_reset(sw.batch.cast(), (vb / u64::from(SIFT_SB_PAGES)) as u32) };
         }
-        let old = unsafe { MemoryContextSwitchTo(ld.rowcx) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ld.rowcx) };
         let mut col_row = [0u8; 32];
         let step = (|| -> Result<(), SiftError> {
             crate::dml::datum_io::row_in_rs(
@@ -760,7 +760,7 @@ pub(crate) fn load_row_rs(
             }
             Ok(())
         })();
-        unsafe { MemoryContextSwitchTo(old) };
+        drop(_old_mcxt);
         let _ = mcxt_reset(ld.rowcx);
         step?;
     } else {

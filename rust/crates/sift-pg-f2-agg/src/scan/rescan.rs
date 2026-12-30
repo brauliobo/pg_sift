@@ -7,7 +7,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_call_f2_sink, sift_f2as_pg_dv_mask64, sift_f2as_pg_err_raise,
     sift_f2as_pg_gran_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
     sift_f2as_pg_part_tail_read_ver, sift_f2as_pg_pfree, sift_f2as_pg_pin_aux,
-    sift_f2as_pg_pin_exc, sift_r3_pg_cache_delete_context, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_pin_exc, sift_r3_pg_cache_delete_context,
 };
 use crate::scan::verdict::sift_f2_row_verdict;
 use crate::source::pred::eval::sift_f2_undecided;
@@ -556,7 +556,7 @@ unsafe fn fill_granule(
             sift_host_pg_mcxt_delete(cx, err);
             return ptr::null_mut();
         }
-        let old = sift_r3_pg_mcxt_switch(tmp_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
         let pin_ref = &*pin.cast::<CSiftF2PartPin>();
         let mut lg = CSiftLazyGranule::default();
         let mut gv = [0u8; 64];
@@ -618,7 +618,7 @@ unsafe fn fill_granule(
                 );
             }
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
         if err_failed(err) {
             sift_host_pg_mcxt_delete(tmp_cx, err);
             sift_host_pg_mcxt_delete(cx, err);

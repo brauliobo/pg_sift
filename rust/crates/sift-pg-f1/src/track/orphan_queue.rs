@@ -323,7 +323,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
         }
         let funcoid = sift_r3_drop_track_func(true)?;
         pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
-        crate::col::pg_prim::sift_cpg_mcxt_switch(cur_cx);
+        core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx));
         if !oid_is_valid(funcoid) {
             pg::worker_cleanup();
             let _ = pg::run(|eb| pg::raw::lock_release(eb));

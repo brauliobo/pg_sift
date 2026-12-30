@@ -233,7 +233,7 @@ pub unsafe fn cd_test_classify_bytes(
         let mut eb = SiftErrBuf::default();
         let _ =
             sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx, &mut eb);
-        let outer = sift_r3_mcxt_switch(cx);
+        let _outer_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let pass = sift_col_delta_pass_begin(
             live,
             parts.len() as c_int,
@@ -270,7 +270,7 @@ pub unsafe fn cd_test_classify_bytes(
         };
         let _ = cd_op(8, &mut mio);
         sift_col_delta_pass_end(pass);
-        sift_r3_mcxt_switch(outer);
+        drop(_outer_mcxt);
         pg_mcxt_delete(cx);
         sift_pg_base::guard::free_opt(live);
         mio.u0 as i64
@@ -642,9 +642,6 @@ pub unsafe fn cd_own(p: *mut c_void, drop_fn: unsafe extern "C" fn(*mut c_void))
 }
 pub unsafe fn cd_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
     unsafe { pg_mcxt_reset(cx) };
-}
-pub unsafe fn cd_mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    unsafe { sift_r3_mcxt_switch(cx) }
 }
 pub unsafe fn cd_fold_page_read_try(
     fn_p: *mut c_void,

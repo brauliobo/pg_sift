@@ -1,6 +1,6 @@
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
-    sift_r3_mcxt_switch, sift_r3_si_init,
+    sift_r3_si_init,
 };
 use crate::common::{host_out, zero_si};
 use crate::core::SiftColBatchC;
@@ -161,7 +161,7 @@ pub(crate) unsafe fn colsort_begin_impl(
         let cx = host_out(ptr::null_mut(), |cx, eb| {
             crate::abi::ws::allocset_create(cur, c"sift_col merge sort".as_ptr(), cx, eb)
         })?;
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut c_void, SiftError> {
             sift_pg_base::host_result!(sift_r3_mcxt_create(
                 cx,
@@ -197,7 +197,7 @@ pub(crate) unsafe fn colsort_begin_impl(
             });
             Ok(Box::into_raw(s).cast())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         if res.is_err() {
             let _ = sift_r3_mcxt_delete(cx, ptr::null_mut());
         }
@@ -414,7 +414,7 @@ pub unsafe fn sift_rs_colsort_sample_end(
                     if n_ranges >= 2 {
                         let block = ((work as usize) / (n_ranges * 2))
                             .clamp(SIFT_ROWFILE_BLOCK_MIN, SIFT_ROWFILE_BLOCK_MAX);
-                        let old = sift_r3_mcxt_switch(s.cx);
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
                         let mut scratch = Box::new(zero_si());
                         let mut files = Vec::with_capacity(n_ranges);
                         let mk_res = (|| -> Result<(), SiftError> {
@@ -434,7 +434,7 @@ pub unsafe fn sift_rs_colsort_sample_end(
                             }
                             Ok(())
                         })();
-                        sift_r3_mcxt_switch(old);
+                        drop(_old_mcxt);
                         mk_res?;
                         sift_r3_sort_pg_ts_end(s.pg_ts, false)?;
                         s.ranges = Some(SortRanges {

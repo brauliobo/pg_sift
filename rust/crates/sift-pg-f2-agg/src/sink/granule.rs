@@ -4,7 +4,6 @@ use crate::leaf::pg::{
     sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_remap_tids,
     sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
     sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
-    sift_r3_pg_mcxt_switch,
 };
 use crate::sink::child::{pull_decode_groups_impl, pull_next_granule_impl, pull_read_slab_impl};
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
@@ -58,7 +57,6 @@ unsafe fn poison_live_by_tag(
     words: usize,
     p_live: *const u64,
     p_poison: *mut u64,
-    old_cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
     pred: impl Fn(u8) -> bool,
 ) -> bool {
@@ -66,7 +64,6 @@ unsafe fn poison_live_by_tag(
         let gv = p.byte_add(OFF_GV);
         sift_f2as_pg_gran_read(gv, leaf, 2, tag.cast(), ptr::null_mut(), 0, err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old_cx);
             return false;
         }
         for w in 0..words {
@@ -129,7 +126,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         pull_reset_granule_impl(p, err);
         return_on_error!(err, false);
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-        let old = sift_r3_pg_mcxt_switch(gcx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         *pull_field_mut::<bool>(p, OFF_IS_SLAB) = false;
         *pull_field_mut::<bool>(p, OFF_SLAB_VISIBLE) = false;
         let mut dead = [0u64; SIFT_DV_MASK_WORDS];
@@ -148,14 +145,12 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         };
         sift_f2as_pg_lazy_gran_open(index.cast(), part, g, dir.add(g as usize), lg, gv, err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         let nrows = u32::from((*lg).gd.nrows);
         let any_dead =
             !dg.is_null() && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         *pull_field_mut::<u32>(p, OFF_N) = nrows;
@@ -169,7 +164,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             !p_live.is_null() && live_any(sift_pg_base::guard::opt_slice(p_live, words), nrows);
         if !alive {
             pull_stat_add(p, STAT_GRANULES_READ, 1);
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         let prune = p.byte_add(OFF_PRUNE);
@@ -177,12 +171,10 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             sift_rs_f2_pull_prune_rows(prune.cast(), lg.cast(), gv.cast(), g, p_live)
         });
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         if !live_any(crate::guard::opt_slice(p_live, words), nrows) {
             pull_stat_add(p, STAT_GRANULES_READ, 1);
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         let spec = pull_spec(p);
@@ -199,7 +191,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
         sift_f2as_pg_lazy_gran_load(index.cast(), lg, chunks, nc, err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         let tids = host_alloc_in(
@@ -211,7 +202,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         .cast::<u64>();
         sift_f2as_pg_gran_read(gv, 0, 0, tids.cast(), ptr::null_mut(), 0, err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         let cd = pull_field::<*mut CSiftColDeltaPartMap>(p, OFF_CD);
@@ -222,7 +212,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         if !gm.is_null() {
             sift_f2as_pg_cdi_remap_tids(gm, tids, nrows as i32, err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
                 return false;
             }
         }
@@ -236,7 +225,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
         if !live_any(crate::guard::opt_slice(p_live, words), nrows) {
             pull_stat_add(p, STAT_GRANULES_READ, 1);
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         if spec.ngroups > 0 {
@@ -263,7 +251,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
                             err,
                         );
                     if err_failed(err) {
-                        sift_r3_pg_mcxt_switch(old);
                         return false;
                     }
                     gr.has_layout = has_lay;
@@ -279,7 +266,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
                             words,
                             p_live,
                             p_poison,
-                            old,
                             err,
                             |tg| {
                                 pull_array_unheld(
@@ -314,7 +300,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             }
         }
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         if elems != SIFT_F2_ELEMS_MAYBE {
@@ -335,7 +320,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
                     STAT_ELEM_SKIPPED
                 };
                 pull_stat_add(p, stat_off, 1);
-                sift_r3_pg_mcxt_switch(old);
                 return false;
             }
             let zero = zero_layout(p);
@@ -358,7 +342,6 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
         }
         sift_f2as_pg_lazy_gran_load(index.cast(), lg, chunks, bnc, err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
             return false;
         }
         if spec.ngroups > 0 {
@@ -373,7 +356,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
                 if leaf < 0 || !*key_leaf.add(leaf as usize) {
                     continue;
                 }
-                if !poison_live_by_tag(p, leaf, tag, words, p_live, p_poison, old, err, |tg| {
+                if !poison_live_by_tag(p, leaf, tag, words, p_live, p_poison, err, |tg| {
                     tg != 0 && tg != SIFT_COLTAG_JNULL
                 }) {
                     return false;
@@ -395,12 +378,10 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             }
             pull_decode_groups_impl(p, err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
                 return false;
             }
         }
         pull_stat_add(p, STAT_GRANULES_READ, 1);
-        sift_r3_pg_mcxt_switch(old);
         true
     }
 }
@@ -409,12 +390,12 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
         pull_reset_granule_impl(p, err);
         return_on_error!(err);
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-        let old = sift_r3_pg_mcxt_switch(gcx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(gcx));
         *pull_field_mut::<bool>(p, OFF_SLAB_PENDING) = false;
         let index = pull_field::<*mut c_void>(p, OFF_INDEX);
         let f_ptr = sift_f2as_pg_f2_rel(index.cast(), err);
         if err_failed(err) || f_ptr.is_null() {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return;
         }
         let rb_ptr = pull_field_mut::<*mut CSiftRowBuf>(p, OFF_RB);
@@ -432,12 +413,12 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
             err,
         );
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return;
         }
         let href = pull_read_slab_impl(p, f_ptr, err);
         if err_failed(err) {
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt.take());
             return;
         }
         let snap = pull_field::<*mut c_void>(p, OFF_SNAP);
@@ -466,7 +447,7 @@ unsafe fn begin_slab(p: *mut c_void, err: *mut SiftErrBuf) {
         for g in 0..ngroups.max(0) {
             pull_no_layout_impl(p, g);
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt.take());
     }
 }
 unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool {

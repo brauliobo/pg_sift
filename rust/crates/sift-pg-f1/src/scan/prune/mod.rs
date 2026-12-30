@@ -1,7 +1,6 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{
     allocset_create, col_nwords, cseg_zone_try, ctest_make_try, sift_r3_mcxt_reset,
-    sift_r3_mcxt_switch,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftCZoneC;
@@ -167,14 +166,14 @@ unsafe fn num_test(
         let (sigtest, sigcx) = ((*sp).sigtest, (*sp).sigcx);
         let mut slot = *sigtest.add(i);
         if slot.is_null() {
-            let old = sift_r3_mcxt_switch(sigcx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
             let res = (|| -> Result<*mut SiftCTestC, SiftError> {
                 let st_ptr =
                     pg_alloc(ptr::null_mut(), size_of::<SiftCTestC>(), 8, true)? as *mut SiftCTestC;
                 make_test(src, def, p, st_ptr)?;
                 Ok(st_ptr)
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             slot = res?;
             *sigtest.add(i) = slot;
         }

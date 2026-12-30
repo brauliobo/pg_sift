@@ -7,11 +7,10 @@ use super::cost::{
     derived_preagg_list_cost_inner,
 };
 use super::host::{
-    has_err, pg_env, pg_ix_info, pg_list_append_ptr, pg_list_len, pg_list_nth, pg_mcxt_switch,
-    pg_plan_rel_info, pg_pred_implied, pg_rel_info, refuse_preagg_cand, run_pg_ret,
-    sift_agg_preagg_star_ok, sift_agg_two_filter_dims_ok, sift_f2agg_mcxt_create,
-    sift_host_current_mcxt, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
-    sift_preagg_plan_is_month_only, spec_range_days_inner, veto_append,
+    has_err, pg_env, pg_ix_info, pg_list_append_ptr, pg_list_len, pg_list_nth, pg_plan_rel_info,
+    pg_pred_implied, pg_rel_info, refuse_preagg_cand, run_pg_ret, sift_agg_preagg_star_ok,
+    sift_agg_two_filter_dims_ok, sift_f2agg_mcxt_create, sift_host_current_mcxt, sift_pg_pp_rel_op,
+    sift_pg_pp_rel_schema, sift_preagg_plan_is_month_only, spec_range_days_inner, veto_append,
 };
 use super::plan_lookup::{
     CSiftAggAggPrice, CSiftAggScopeRoute, load_cand_lookup, lookup_dims_cover, lookup_rels_match,
@@ -415,7 +414,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 if has_err(err) {
                     break;
                 }
-                pg_mcxt_switch(scratch);
+                let mut _scratch_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch));
                 let mut probe = *sr;
                 if elem_unnest {
                     if has_pred
@@ -427,7 +426,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             err,
                         )
                     {
-                        pg_mcxt_switch(old_cx);
+                        drop(_scratch_mcxt.take());
                         if !has_err(err) && env.arms_noted {
                             refuse_plan_cand(
                                 &cand,
@@ -440,7 +439,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         continue;
                     }
                     if has_err(err) {
-                        pg_mcxt_switch(old_cx);
+                        drop(_scratch_mcxt.take());
                         break;
                     }
                     if pc.is_list_lookup {
@@ -454,7 +453,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             err,
                         );
                         if has_err(err) {
-                            pg_mcxt_switch(old_cx);
+                            drop(_scratch_mcxt.take());
                             break;
                         }
                         load_cand_lookup(&mut pc, heap.cast(), base.cast(), index.cast(), err);
@@ -508,7 +507,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             &mut ce,
                         );
                         if has_err(err) {
-                            pg_mcxt_switch(old_cx);
+                            drop(_scratch_mcxt.take());
                             break;
                         }
                         if matched {
@@ -541,7 +540,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                     sr.derived_dead_left_dim1 = (dl + 1) as i8;
                                 }
                             }
-                            pg_mcxt_switch(old_cx);
+                            drop(_scratch_mcxt.take());
                             plan_op_note_oid(root, ix_oid, err);
                             cand.cube_ordinal = cost.cube_ordinal;
                             cand.coverage = cost.coverage;
@@ -549,7 +548,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             price_plan_cand(&cand, cand_cost, normal, err);
                             continue;
                         }
-                        pg_mcxt_switch(old_cx);
+                        drop(_scratch_mcxt.take());
                         sr.derived_list_veto = veto_append(
                             sr.derived_list_veto,
                             ix_oid,
@@ -577,11 +576,11 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         err,
                     );
                     if has_err(err) {
-                        pg_mcxt_switch(old_cx);
+                        drop(_scratch_mcxt.take());
                         break;
                     }
                     if refuse_mo {
-                        pg_mcxt_switch(old_cx);
+                        drop(_scratch_mcxt.take());
                         refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, pc.relname, err);
                         continue;
                     }
@@ -596,7 +595,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     err,
                 );
                 if has_err(err) {
-                    pg_mcxt_switch(old_cx);
+                    drop(_scratch_mcxt.take());
                     break;
                 }
                 if !env.agg_force && !pc.month_only_checked {
@@ -620,7 +619,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             err,
                         )
                     {
-                        pg_mcxt_switch(old_cx);
+                        drop(_scratch_mcxt.take());
                         refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, pc.relname, err);
                         let mut ce = SiftErrBuf::default();
                         sift_pg_pp_rel_op(
@@ -679,7 +678,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         err,
                     )
                 };
-                pg_mcxt_switch(old_cx);
+                drop(_scratch_mcxt.take());
                 let mut ce = SiftErrBuf::default();
                 sift_pg_pp_rel_op(
                     3,

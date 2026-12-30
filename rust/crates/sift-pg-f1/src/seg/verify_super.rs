@@ -1,7 +1,6 @@
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SiftColSBRefC,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
-    sift_r3_si_init,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_si_init,
 };
 use crate::common::host_out;
 use crate::common::zero_si;
@@ -377,7 +376,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                 err,
             )
         })?;
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let s = &*seg;
             let (defs, directory) = {
@@ -475,7 +474,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let mut eb2 = SiftErrBuf::default();
         let _ = sift_r3_mcxt_delete(cx, &mut eb2);
         res

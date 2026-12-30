@@ -29,7 +29,7 @@ use crate::core::batch::SiftColRowC;
 use crate::leaf::pg;
 pub(crate) use crate::maint::merge::exec::{SIFT_SB_PAGES, SIFT_SEG_ROOTS};
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{cur_mcxt, mcxt_switch, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{cur_mcxt, rel_meta_info, xid_op};
 use crate::scope::fill::SiftScopeFillHeadC;
 pub(crate) use crate::seg::SIFT_SB_SHIFT;
 use crate::seg_write::types::ColSegWriter;
@@ -276,9 +276,6 @@ pub(crate) unsafe fn colb_flush_batch_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) 
         unsafe { colb_flush_batch(&mut *ctx.cast::<ColBuild>()) },
         eb,
     )
-}
-pub(crate) unsafe fn colb_switch_mcxt_cb(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { mcxt_switch(cx) }
 }
 impl ColBuild {
     pub(crate) fn writer_env(&mut self) -> BuildWriterEnvC {

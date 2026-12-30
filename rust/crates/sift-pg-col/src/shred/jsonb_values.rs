@@ -1,6 +1,5 @@
 use crate::am::relation_access::{
-    attribute_info, cm_pstrdup, cm_rel_info, sift_cpg_mcxt_switch, sift_cpg_palloc,
-    sift_r3_raise_err_try,
+    attribute_info, cm_pstrdup, cm_rel_info, sift_cpg_palloc, sift_r3_raise_err_try,
 };
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::sys::{
@@ -68,10 +67,10 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        let old = sift_cpg_mcxt_switch(mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let mut spec = ptr::null_mut();
         let st = sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb);
-        sift_cpg_mcxt_switch(old);
+        drop(_mcxt);
         st.into_result()?;
         *ncols_out = (*spec).ncols;
         *ngroups_out = (*spec).ngroups;
@@ -152,7 +151,7 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure(
     spec: *mut CSiftShredSpec,
     keep_payloads: bool,
 ) -> *mut c_void {
-    let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt) };
     let mut sh = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
@@ -176,7 +175,6 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure(
     } else {
         sh = ptr::null_mut();
     }
-    unsafe { sift_cpg_mcxt_switch(old) };
     sh.cast()
 }
 pub unsafe fn sift_flip7_jsonb_shred_set_pay_fn(sh: *mut CSiftShred) {
@@ -210,7 +208,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
     }: SiftFlip7JsonbShredRowFillArgs<'_>,
 ) -> bool {
     unsafe {
-        let old = sift_cpg_mcxt_switch(mcxt);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let sh = &mut *sh_p.cast::<CSiftShred>();
         let saved_limits = sh.limits;
         let saved_pay = sh.pay_fn;
@@ -303,7 +301,6 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
         }
         sh.limits = saved_limits;
         sh.pay_fn = saved_pay;
-        sift_cpg_mcxt_switch(old);
         ok
     }
 }

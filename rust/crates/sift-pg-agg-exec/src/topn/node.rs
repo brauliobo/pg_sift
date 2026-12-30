@@ -5,9 +5,9 @@ use crate::abi::pg_leaves::{
     FreeExprContext, FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple,
     TTSOpsVirtual, TupleDescInitEntry, TupleDescInitEntryCollation, c_try, check_interrupts,
     fast_clear, fast_phase, fast_relation, fast_scan, fast_store, fast_tuple, fmgr_info,
-    get_equality_op_for_ordering_op, get_opcode, invariant_check, mcxt_switch, node_fields, p_u64,
-    pg_op, plan_op, pull_var_clause, pwt_pg_entry, sift_agg_offset_value_try,
-    sift_tupdesc_finalize, table_open, u64_p,
+    get_equality_op_for_ordering_op, get_opcode, invariant_check, node_fields, p_u64, pg_op,
+    plan_op, pull_var_clause, pwt_pg_entry, sift_agg_offset_value_try, sift_tupdesc_finalize,
+    table_open, u64_p,
 };
 use crate::abi::win_topn::{
     CSiftAggGpu, CSiftAggTopNDevice, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinBatch,
@@ -315,7 +315,7 @@ unsafe fn topn_sort_rows(
         fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
         let params: *mut u8 = u64_p(csf[7]);
         let spec = &*st.spec;
-        let old = mcxt_switch(st.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
         let setup_res = (|| -> Result<(), SiftError> {
             st.sort_src =
                 c_try(|| sift_agg_rel_open(estate, inp.cast(), quals.cast(), false))?.cast();
@@ -383,7 +383,7 @@ unsafe fn topn_sort_rows(
             st.last = c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsMinimalTuple))?.cast();
             Ok(())
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         setup_res?;
         let (mut limit, mut offset) = (0i64, 0i64);
         let _ = sift_agg_topn_count_value(params.cast(), spec.offset.cast(), &raw mut offset);

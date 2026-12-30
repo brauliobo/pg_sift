@@ -1,7 +1,6 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{
     SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, col_nwords, ctest_make_try,
-    sift_r3_mcxt_switch,
 };
 use crate::common::host_out;
 use crate::common::{err_from_buf, invariant_err};
@@ -288,7 +287,7 @@ unsafe fn prune_point_tids(
         let (tids, n) = if cache_hit {
             (c.pc_tids as *const u64, c.pc_n)
         } else {
-            let old = sift_r3_mcxt_switch(mcxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let res = (|| -> Result<Option<(*mut u64, u32)>, SiftError> {
                 let (mut tids_out, mut n_out) = (ptr::null_mut(), 0u32);
                 if !cseg_point_tids_try(
@@ -326,7 +325,7 @@ unsafe fn prune_point_tids(
                 c.pc_n = n_out;
                 Ok(Some((c.pc_tids, n_out)))
             })();
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             let Some((t, cnt)) = res? else {
                 return Ok(false);
             };

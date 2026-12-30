@@ -31,10 +31,10 @@ use crate::f2::vac_dml_scan::{
 use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_load_maint, sift_f2_gbuf_unref,
     sift_f2_parallel_view, sift_f2_slab_desc_read, sift_f2s3_chk_mcxt_create_try,
-    sift_pdel_idx_free, sift_r3_gbuf_tids, sift_r3_mcxt_switch, sift_r3_pin_open,
-    sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_source_close, sift_source_next,
-    sift_subxact_callback, sift_tier_pf_close, sift_tier_pf_table_step, sift_xact_callback,
-    sift_xact_touch, store_open_impl, view_matching_res,
+    sift_pdel_idx_free, sift_r3_gbuf_tids, sift_r3_pin_open, sift_r3_stage_flush,
+    sift_r3_stage_flush_with_deletes, sift_source_close, sift_source_next, sift_subxact_callback,
+    sift_tier_pf_close, sift_tier_pf_table_step, sift_xact_callback, sift_xact_touch,
+    store_open_impl, view_matching_res,
 };
 pub use crate::leaf::scan::ops::*;
 use crate::leaf::scan::window::*;
@@ -242,7 +242,7 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
     };
     d_op(19, &mut cx_io)?;
     let cx = cx_io.p1;
-    let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let res = (|| -> Result<Box<ParImage>, SiftError> {
         let store = store_open_impl(rel)?;
         let rid = crate::leaf::rel_id(rel);
@@ -272,7 +272,7 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
             bytes,
         }))
     })();
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     let im = match res {
         Ok(v) => v,
         Err(e) => {
@@ -284,7 +284,7 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
     let rid = im.relid;
     let subid = im.subid;
     let top = unsafe { crate::leaf::sift_f2_pg_top_xact_cx() };
-    let old2 = unsafe { sift_r3_mcxt_switch(top.cast()) };
+    let _old2_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(top.cast()) };
     sift_xact_touch();
     if !SC_PAR_HOOKED.get() {
         sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
@@ -292,10 +292,7 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
 
         SC_PAR_HOOKED.set(true);
     }
-    unsafe {
-        sift_rs_f2_par_img_push(rid, subid, Box::into_raw(im).cast());
-        sift_r3_mcxt_switch(old2);
-    }
+    sift_rs_f2_par_img_push(rid, subid, Box::into_raw(im).cast());
     Ok(bytes)
 }
 pub unsafe fn sc_par_init_try(

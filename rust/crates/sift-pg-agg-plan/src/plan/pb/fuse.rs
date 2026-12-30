@@ -1,9 +1,6 @@
 use super::backend::query;
 use super::{PB_TAG_SAOP as TAG_SAOP, backend};
-use super::{
-    bms_is_member, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete,
-    pg_mcxt_switch,
-};
+use super::{bms_is_member, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete};
 use crate::plan::consts::{
     BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR, TAG_CONST, TAG_OPEXPR, TAG_VAR,
 };
@@ -222,7 +219,7 @@ fn own_quals_from_sets(
 }
 pub fn fuse_gates_fit_rs(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let (cx, same_keys, narms, union_n) = backend::jstar_fuse::fuse::gate_context(c.cast_mut())?;
-    let old = pg_mcxt_switch(cx.cast())?;
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let res = (|| -> Result<bool, SiftError> {
         let mut qsets = Vec::with_capacity(narms);
         let mut specs = Vec::with_capacity(narms);
@@ -246,7 +243,7 @@ pub fn fuse_gates_fit_rs(c: *const sift_abi::PgNode) -> Result<bool, SiftError> 
         }
         Ok(true)
     })();
-    let _ = pg_mcxt_switch(old);
+    drop(_old_mcxt);
     let _ = pg_mcxt_delete(cx.cast());
     res
 }
@@ -306,7 +303,7 @@ pub fn json_exc_read_rs(
     cx: *mut sift_abi::HostMemCtx,
     out: *mut sift_abi::PgNode,
 ) -> Result<u32, SiftError> {
-    let old = pg_mcxt_switch(cx)?;
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let res = (|| -> Result<u32, SiftError> {
         let cls_a = backend::sift_range::type_features(None, typid as u64)?;
         let cls = cls_a.class as u32;
@@ -319,6 +316,6 @@ pub fn json_exc_read_rs(
         )?;
         Ok(v as u32)
     })();
-    let _ = pg_mcxt_switch(old);
+    drop(_old_mcxt);
     res
 }

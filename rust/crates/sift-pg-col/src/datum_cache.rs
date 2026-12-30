@@ -1,6 +1,6 @@
 use crate::am::relation_access::{
-    attribute_info, cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_palloc, sift_cpg_srf_put,
+    attribute_info, cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_palloc,
+    sift_cpg_srf_put,
 };
 use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
 use crate::leaves::{access, values};
@@ -87,7 +87,7 @@ pub unsafe fn sift_flip7_types_values_to_datum(
             let mut bc_res: u64 = 0;
             let mut eb = SiftErrBuf::default();
             let _ = unsafe { access::sift_cm_base_type(typid as u64, &mut bc_res, &mut eb) };
-            let old = unsafe { sift_cpg_mcxt_switch(cx) };
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
             let mut res = 0usize;
             if bc_res as u32 != NAMEOID {
                 let _ =
@@ -104,7 +104,6 @@ pub unsafe fn sift_flip7_types_values_to_datum(
                     res = p as usize;
                 }
             }
-            unsafe { sift_cpg_mcxt_switch(old) };
             return res;
         }
     }

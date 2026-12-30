@@ -256,7 +256,6 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
     row: *mut SiftColRowC,
     batch_io: *mut *mut SiftColBatchC,
     flush_run_cb: unsafe fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
-    switch_rcx_cb: unsafe fn(rcx: *mut HostMemCtx) -> *mut HostMemCtx,
     ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -315,11 +314,11 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                 } else {
                     let (f, rk) = (*files.add(k), *rows_cnt.add(k));
                     for _ in 0..rk {
-                        let old = switch_rcx_cb(rcx);
                         let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);
-                        let st =
-                            sift_rs_rowfile_get(f.cast(), row, &mut xmin, &mut cmin, &mut more);
-                        let _ = switch_rcx_cb(old);
+                        let st = {
+                            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
+                            sift_rs_rowfile_get(f.cast(), row, &mut xmin, &mut cmin, &mut more)
+                        };
                         st?;
                         if !more {
                             return Err(SiftError::invariant(

@@ -10,9 +10,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{
-    node_view, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_mcxt_switch,
-};
+use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_len, pg_list_nth, pg_mcxt_alloc};
 pub(crate) unsafe fn sift_pg_scan_rel_meta(
     rel: *mut HostRel,
     is_table: bool,
@@ -132,11 +130,11 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
     let mut a = leaf::preaggregate::ShredHeldInt::default();
     match op {
         0 => {
-            let old = unsafe { pg_mcxt_switch(cx) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
             a.arg0 = pay.cast_mut().cast();
             a.oid1 = plen;
             let st = unsafe { a.call(err) };
-            unsafe { pg_mcxt_switch(old) };
+            drop(_old_mcxt);
             if st == SiftStatus::Ok && a.flag0 {
                 unsafe { *i_out = a.number0 };
                 1
@@ -304,10 +302,10 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     if ga.flag0 {
         return ptr::null_mut();
     }
-    let old = unsafe { pg_mcxt_switch(batch_cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch_cx) };
     let mut jb = leaf::primitives::DatumGetJsonbP::new(7, ga.value0);
     let st = unsafe { jb.call(err) };
-    unsafe { pg_mcxt_switch(old) };
+    drop(_old_mcxt);
     if st != SiftStatus::Ok {
         return ptr::null_mut();
     }
@@ -396,11 +394,11 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
         }
         3 => {
             let mut a = leaf::primitives::DatumGetJsonbP337::default();
-            let old = unsafe { pg_mcxt_switch(cx) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
             a.oid0 = 7;
             a.flag0 = unsafe { *i_out } != 0;
             let st = unsafe { a.call(err) };
-            unsafe { pg_mcxt_switch(old) };
+            drop(_old_mcxt);
             if st != SiftStatus::Ok {
                 return false;
             }
@@ -441,13 +439,13 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
         }
         _ => {
             let mut a = leaf::preaggregate::ArrayLayoutFromLengths::default();
-            let old = unsafe { pg_mcxt_switch(cx) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
             a.oid1 = plen;
             a.arg0 = pay.cast_mut().cast();
             a.arg1 = unsafe { *pay_out }.cast_mut().cast();
             a.arg2 = expr_out.cast();
             let st = unsafe { a.call(err) };
-            unsafe { pg_mcxt_switch(old) };
+            drop(_old_mcxt);
             st == SiftStatus::Ok
         }
     }

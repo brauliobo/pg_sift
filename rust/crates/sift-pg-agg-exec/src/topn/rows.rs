@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_agg_rows_update(
         let k0 = &*kvecs[tk0.pos as usize];
         let k0_view = crate::views::VecView::with_len(k0, n_raw);
         let coded = r.by_code && k0.r#type == SVEC_DICT32;
-        let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.tmp);
         let res = (|| -> Result<(), SiftError> {
             let (mut lo, mut hi) = if coded {
                 code_range(r, &k0_view)?
@@ -375,7 +375,7 @@ pub unsafe fn sift_rs_agg_rows_update(
             }
             Ok(())
         })();
-        crate::shared::externs::sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_reset(r.tmp);
         res?;
         if r.bounded {
@@ -402,7 +402,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_ptr;
-        let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.tmp);
         let (nkeys, keys) = ((*r.spec).nkeys as usize, (*r.spec).key);
         let keys_s = crate::guard::opt_slice(keys, nkeys);
         let isnull_s = crate::guard::opt_slice(isnull, nkeys);
@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
             }
             rows_keep(r)
         })();
-        crate::shared::externs::sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_reset(r.tmp);
         res
     }

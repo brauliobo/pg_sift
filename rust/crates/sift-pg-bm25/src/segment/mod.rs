@@ -1,4 +1,4 @@
-use super::host::{pg_alloc_aligned, pg_mcxt_switch, pg_pfree};
+use super::host::{pg_alloc_aligned, pg_pfree};
 use super::seg_abi::{
     CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_BM25_SEGFMT_MAX, SIFT_MAX_FIELDS, SIFT_SEC_DICT,
     SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FMT11,
@@ -138,7 +138,7 @@ pub unsafe fn sift_rs_r3_seg_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let old = pg_mcxt_switch(mcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut CSiftSegment, SiftStatus> {
             let raw = crate::host::host_alloc_typed::<CSiftSegment>(mcxt, 1, true, false, err)?;
             let seg = &mut *raw;
@@ -217,7 +217,7 @@ pub unsafe fn sift_rs_r3_seg_open(
             seg_sr_release(&raw mut seg.sr);
             Ok(raw)
         })();
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         match res {
             Ok(p) => {
                 *out = p;

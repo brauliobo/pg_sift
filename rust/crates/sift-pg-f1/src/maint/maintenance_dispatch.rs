@@ -2,9 +2,9 @@ use super::maintenance_hooks::*;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_log_maint,
-    sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_nblocks, sift_cpg_rel_oid,
-    sift_cpg_xid_state, sift_host_pg_mcxt_delete,
+    sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_now_ts,
+    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_xid_state,
+    sift_host_pg_mcxt_delete,
 };
 use crate::common::host_out;
 use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_rekey_slots};
@@ -65,7 +65,7 @@ unsafe fn open_dv_walk_state(
 }
 pub(crate) struct AdoptPrepOut {
     pub(crate) cx: *mut HostMemCtx,
-    pub(crate) old_cx: *mut HostMemCtx,
+    pub(crate) guard: sift_pg_base::pg::PgMcxtGuard,
     pub(crate) scx: *mut HostMemCtx,
     pub(crate) ready: bool,
     pub(crate) segs: *mut SiftSegEntry,
@@ -89,10 +89,10 @@ pub(crate) unsafe fn adopt_prep(
             &mut eb,
         )
         .map_err(|st| crate::guard::err_from_buf(st, &eb))?;
-        let old = sift_cpg_mcxt_switch(cx);
+        let guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut out = AdoptPrepOut {
             cx,
-            old_cx: old,
+            guard,
             scx: ptr::null_mut(),
             ready: false,
             segs: ptr::null_mut(),

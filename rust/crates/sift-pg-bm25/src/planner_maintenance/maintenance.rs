@@ -14,7 +14,7 @@ use crate::consts::MAX_RANGES;
 use crate::dispatch::eval::eval_dir_k1_b;
 use crate::dispatch::live::{pg_analyzer_cfg_from_index, pg_dir_segs};
 use crate::fielddl_api::sift_seg_index_nfields;
-use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_switch, pg_mem_sample, pg_repalloc};
+use crate::host::{check_interrupts, pg_mcxt_current, pg_mem_sample, pg_repalloc};
 use crate::index_access::build::io::fmt_cstr_buf;
 use crate::index_access::build::ranges::{
     ranges_close_impl, ranges_publish_impl, ranges_stitch_impl,
@@ -230,15 +230,16 @@ pg_function!(log_step(index: *mut HostRel, start: i64) -> () =>
 pub(super) fn finish_step(
     index: *mut HostRel,
     tracker: *mut HostMemTracker,
-    previous: *mut c_void,
+    guard: crate::dispatch::PgMcxtGuard,
     context: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
+    let mut guard = Some(guard);
     pg_try(|| unsafe {
         if !index.is_null() {
             index_close(index, ROW_EXCLUSIVE_LOCK);
         }
         mem_assert_within_opt(tracker);
-        let _ = pg_mcxt_switch(previous.cast());
+        guard = None;
         MemoryContextDelete(context.cast());
         CommitTransactionCommand();
     })
@@ -287,7 +288,7 @@ pub(super) fn segment_cuts(
 ) -> Result<SegmentCuts, SiftError> {
     let mut result: SegmentCuts = Default::default();
     pg_try(|| unsafe {
-        let old = pg_mcxt_switch(index.cast());
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(index.cast());
         let segs = segments.cast::<*mut CSiftSegment>();
         let cuts = palloc0((MAX_RANGES - 1) * size_of::<CSiftTermCut>()).cast::<CSiftTermCut>();
         result.count = i64::from(sift_segs_cuts(
@@ -297,7 +298,7 @@ pub(super) fn segment_cuts(
             ranges as c_int,
             cuts,
         ));
-        let _ = pg_mcxt_switch(old);
+        drop(_old_mcxt);
         result.cuts = cuts.cast();
         result.fields = sift_seg_index_nfields(*segs) > 0;
     })?;

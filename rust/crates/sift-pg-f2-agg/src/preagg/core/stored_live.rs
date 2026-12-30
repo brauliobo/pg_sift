@@ -7,8 +7,8 @@ use super::abi::{
     SIFT_PREAGG_FB_PART_BIND_FAILED, SIFT_PREAGG_FB_PREDS_UNANSWERABLE, SIFT_PREAGG_GRANULE,
 };
 use super::host::{
-    has_err, pg_alloc_cur, pg_bms_free, pg_mcxt_create_exact, pg_mcxt_parent, pg_mcxt_switch,
-    pg_rel_info, sift_derived_classify_leaf, sift_f2_pin_unhold, sift_f2e_pg_bms_is_member,
+    has_err, pg_alloc_cur, pg_bms_free, pg_mcxt_create_exact, pg_mcxt_parent, pg_rel_info,
+    sift_derived_classify_leaf, sift_f2_pin_unhold, sift_f2e_pg_bms_is_member,
     sift_host_check_interrupts, sift_pg_pp_call_c, sift_pg_pp_note_stat,
 };
 use super::preagg_bind_part_inner;
@@ -771,7 +771,7 @@ pub(super) unsafe fn fold_derived(
         }
         sift_host_pg_mcxt_reset(par.gcx, err);
         return_on_error!(err, false);
-        let old = pg_mcxt_switch(par.gcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let need_live = if !parts.is_null() && count > 0 {
             let chk = fill_live_checks(opt_slice(parts, count as usize), count as usize);
             live_parts_need_overlay(&chk, (*record).link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
@@ -858,7 +858,7 @@ pub(super) unsafe fn fold_derived(
         } else {
             true
         };
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         if done && !has_err(err) {
             cost.direct = ng.saturating_sub(cost.granules);
             let st = &mut *par.stats;

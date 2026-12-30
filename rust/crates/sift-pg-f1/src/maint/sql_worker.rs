@@ -2,7 +2,7 @@ use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_oid, sift_cpg_cstr_to_text, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_srf_init, sift_cpg_tuple_form_datum,
+    sift_cpg_pfree, sift_cpg_srf_init, sift_cpg_tuple_form_datum,
 };
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
@@ -439,6 +439,7 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
                 sealed_idx = Some(i);
             }
         }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut p = <PromotePrepC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let prep_res = host_result!(worker::prepare_promotion(
             index,
@@ -470,7 +471,7 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
             rows,
             write_res.is_ok()
         ));
-        sift_cpg_mcxt_switch(p.old_cx);
+        drop(_mcxt);
         sift_cpg_dir_free(snap);
         let _ = host_mcxt_delete(p.cx);
         write_res?;

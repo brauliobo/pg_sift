@@ -54,8 +54,8 @@ use crate::host::{
     sift_manifest_batch_retire, sift_mem_budget_bytes, sift_mem_trim_os,
     sift_pacer_note_lock_yield, sift_part_lock_acquire, sift_part_lock_release, sift_part_try_seal,
     sift_r3_del_manifest_find_entry_try, sift_r3_dv_refresh_desc, sift_r3_l0_pace_pay_try,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_dv_granule, sift_r3_pin_granule_tids,
-    sift_r3_pin_open, sift_r3_stage_flush, sift_source_begin, sift_source_close, sift_source_next,
+    sift_r3_mcxt_current, sift_r3_pin_dv_granule, sift_r3_pin_granule_tids, sift_r3_pin_open,
+    sift_r3_stage_flush, sift_source_begin, sift_source_close, sift_source_next,
     sift_standby_safe_horizon, sift_tbl_vm_fractions, sift_vacuum_rewrite_budget,
     sift_vacuum_say_deferred, sift_worker_paced, sift_xid_horizon_init, sift_xid_horizon_status,
     store_open_impl,
@@ -127,7 +127,7 @@ struct VacStageCtx {
     entry: CSiftPartitionEntry,
     ver: u64,
     ds: f64,
-    old_cx: *mut sift_abi::HostMemCtx,
+    mcxt_guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     keep: *mut c_void,
     ord: *mut c_void,
     grp: *mut c_void,
@@ -247,7 +247,7 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
     if !sift_maint_step_can_write_est(cap, est, false) {
         return Ok(false);
     }
-    let old = unsafe { sift_r3_mcxt_switch(vc.cx) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(vc.cx) };
     let mut orphans = CSiftVacOrphanBatch {
         limit: 0,
         rs: ptr::null_mut(),
@@ -283,8 +283,8 @@ fn vc_flush(vc: &mut VacCtx, prep: *const c_void) -> Result<bool, SiftError> {
     }
     unsafe {
         sift_rs_f2_vac_batch_stats(vc.rs_batch, &mut ntids, &mut tot, &mut batches);
-        sift_r3_mcxt_switch(old);
     }
+    drop(_mcxt);
     res?;
     d2_op(
         18,
@@ -561,7 +561,7 @@ fn vc_xmin_aborted_cb(ctx: *mut c_void, x: u32) -> bool {
 }
 fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
     unsafe {
-        let oc = sift_r3_mcxt_switch(vr.pcx);
+        let _oc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(vr.pcx);
         let res = (|| -> Result<(), SiftError> {
             let bdg = sift_f2_step_budget();
             let cand = vr.entries[idx];
@@ -801,7 +801,7 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        sift_r3_mcxt_switch(oc);
+        drop(_oc_mcxt);
         pg_mcxt_reset(vr.pcx);
         res?;
         sift_r3_l0_pace_pay_try()

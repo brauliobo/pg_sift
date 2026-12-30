@@ -1,7 +1,6 @@
 use crate::abi::consts::TABLE_INSERT_FROZEN;
 use crate::dml::c_prims::{
-    MemoryContextSwitchTo, ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, sift_key_to_tid,
-    wr_at,
+    ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, sift_key_to_tid, wr_at,
 };
 use crate::dml::core::append_rs;
 #[cfg(feature = "testing")]
@@ -127,7 +126,7 @@ fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Resu
     unsafe {
         let ss = slot_tail(sl);
         let mcxt: *mut sift_abi::HostMemCtx = rd_at(sl, scan_off::slot_mcxt());
-        let old_mcxt = MemoryContextSwitchTo(mcxt);
+        let _old_mcxt_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let desc: *mut c_void = rd_at(sl, scan_off::SLOT_DESC);
         let desc_natts: c_int = rd_at(desc, 0);
         let nvalid = c_int::from(rd_at::<i16>(sl, scan_off::SLOT_NVALID));
@@ -191,7 +190,7 @@ fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Resu
             wr_at::<i16>(sl, scan_off::SLOT_NVALID, natts as i16);
             Ok(())
         })();
-        MemoryContextSwitchTo(old_mcxt);
+        drop(_old_mcxt_mcxt);
         res
     }
 }
@@ -383,9 +382,9 @@ pub(crate) fn slot_store_tuple_rs(
 ) -> Result<(), SiftError> {
     crate::table::f2::pg::clear_slot(sl.cast())?;
     let mcxt: *mut sift_abi::HostMemCtx = unsafe { rd_at(sl, scan_off::slot_mcxt()) };
-    let old = unsafe { MemoryContextSwitchTo(mcxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcxt) };
     let copy_res = crate::table::f2::pg::copy_tuple(tup.cast());
-    unsafe { MemoryContextSwitchTo(old) };
+    drop(_old_mcxt);
     let copy = copy_res?;
     let desc: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_DESC) };
     let vals: *mut c_void = unsafe { rd_at(sl, scan_off::SLOT_VALUES) };

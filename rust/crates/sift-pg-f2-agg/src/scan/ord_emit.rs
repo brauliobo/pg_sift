@@ -5,7 +5,6 @@ use crate::leaf::pg::{
     sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
     sift_f2as_pg_ord_form_tuple, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_sort_drain_begin,
     sift_f2as_pg_scan_sort_end_pg, sift_f2as_pg_scan_sort_put_row, sift_f2as_pg_view_datum_idx,
-    sift_r3_pg_mcxt_switch,
 };
 use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule};
@@ -95,7 +94,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 let mcx = (*ordered).mat_cx;
                 sift_host_pg_mcxt_reset(mcx, err);
                 return_on_error!(err);
-                let old = sift_r3_pg_mcxt_switch(mcx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);
                 sift_f2as_pg_lazy_gran_open(
                     rel.cast(),
                     pin.part,
@@ -118,14 +117,14 @@ pub(crate) unsafe fn ord_emit_row_impl(
                         err,
                     );
                 }
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt);
                 return_on_error!(err);
                 (*ordered).mat_part_gen = pgen;
                 (*ordered).mat_g = g;
                 (*ordered).mat_valid = true;
             }
             let rowcx = (*ordered).rowcx;
-            let old = sift_r3_pg_mcxt_switch(rowcx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rowcx);
             let schema = &*(*ordered).schema;
             let views = host_alloc_in(
                 rowcx,
@@ -178,7 +177,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 );
                 nulls[att] = !ok;
             }
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt);
             return_on_error!(err);
         }
         sift_f2as_pg_ord_form_tuple(

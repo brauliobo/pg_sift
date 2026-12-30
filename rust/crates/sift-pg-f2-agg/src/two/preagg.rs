@@ -10,8 +10,8 @@ use crate::consts::{
 };
 use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
-    expr, f2_cur_mcxt, f2_mcxt_create, f2_mcxt_switch, f2_palloc_aligned, f2_palloc_in,
-    f2_rel_close, f2_rel_fields, f2_rel_open, scan, sift_f2as_filter_action, sift_f2as_index_info,
+    expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_aligned, f2_palloc_in, f2_rel_close,
+    f2_rel_fields, f2_rel_open, scan, sift_f2as_filter_action, sift_f2as_index_info,
     sift_f2as_rel_info, sift_f2as_slot_action, sift_f2as_snapshot, sift_f2as_sort_put,
 };
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -222,7 +222,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
             }
 
             MemoryContextReset(scratch);
-            let old = f2_mcxt_switch(scratch);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
             let mut por_ptr3 = core::ptr::null_mut();
             let st = scan::sift_pg_f2scan_f2_view_part_open(
                 base.cast(),
@@ -238,7 +238,7 @@ pub unsafe fn sift_r3_pg_preagg_cover_parts(
                 SIFT_PART_ID_ANY,
                 err,
             );
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt);
             if st != SiftStatus::Ok {
                 sift_f2as_pg_mcxt_delete(scratch, err);
                 return ptr::null();

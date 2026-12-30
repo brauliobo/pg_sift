@@ -7,8 +7,8 @@ pub(super) use crate::abi::consts::{
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_index_close, sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_indrelid,
-    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_wt_finish, sift_host_pg_mcxt_delete,
+    sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_rel_indrelid, sift_cpg_table_close,
+    sift_cpg_table_open, sift_cpg_wt_finish, sift_host_pg_mcxt_delete,
 };
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::core::SiftColBatchC;
@@ -351,9 +351,9 @@ pub(crate) unsafe fn dv_settle_begin_rs(
             &mut segcx,
             eb,
         ));
-        let old = sift_cpg_mcxt_switch(cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt);
         let dir = cpg_dir_read(index, eb);
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         let CpgDirRead { segs, nsegs, .. } = match dir {
             Ok(d) => d,
             Err(st) => return st,

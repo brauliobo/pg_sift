@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             {
                 continue;
             }
-            let old = sift_pg_base::pg::mcxt::mcxt_switch(scx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
             let step = (|| -> Result<(), SiftError> {
                 let seg = cseg_open_impl(index, e, scx)?;
                 let (mut due, mut net) = (false, ptr::null_mut());
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
                 }
                 Ok(())
             })();
-            let _ = sift_pg_base::pg::mcxt::mcxt_switch(old);
+            drop(_old_mcxt);
             host_mcxt_reset(scx)?;
             step?;
         }

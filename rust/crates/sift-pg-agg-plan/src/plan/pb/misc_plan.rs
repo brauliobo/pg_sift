@@ -10,7 +10,7 @@ use super::{
     PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND, PB_TAG_SORT as TAG_SORT,
     PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_AND,
     TAG_BITMAP_OR, TAG_GATHER, TAG_GATHER_MERGE, TAG_GROUP, TAG_INCSORT, TAG_PROJECTSET,
-    TAG_RESULT, TAG_WINDOWAGG, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
+    TAG_RESULT, TAG_WINDOWAGG, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_reset,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::{TAG_CONST, TAG_VAR};
@@ -133,9 +133,9 @@ fn collect_derived_node(
     let (lefttree, righttree, init_plan) = (pi.left, pi.right, pi.init_plan);
     let mut kids: *mut sift_abi::PgNode = ptr::null_mut();
     if tag == TAG_CUSTOM_SCAN {
-        let old = pg_mcxt_switch(scratch)?;
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch) };
         let res = collect_derived_scan(plan, oids, ams);
-        let _ = pg_mcxt_switch(old);
+        drop(_old_mcxt);
         let _ = pg_mcxt_reset(scratch);
         res?;
         let pe = query::tail::plan_extra(plan.cast_mut());

@@ -4,7 +4,6 @@ use crate::bm25::{
     sift_agg_live_outer_paths, sift_agg_live_upper_paths, sift_agg_refuse_enter_level,
     sift_agg_refuse_leave_level, sift_agg_upper_paths, sift_query_touches_sift,
 };
-use crate::host::pg_mcxt_switch;
 use crate::planner_maintenance::pg_syms::{
     AbortCurrentTransaction, CopyErrorData, FlushErrorState, GetTransactionSnapshot,
     PopActiveSnapshot, PushActiveSnapshot, copyObjectImpl, equal, lappend, make_const,
@@ -97,9 +96,12 @@ pub unsafe extern "C" fn sift_maint_worker_failed(
 ) {
     crate::index_access::pg_call(ptr::null_mut(), || {
         let err = pg_try(|| unsafe {
-            let _ = pg_mcxt_switch(cx.cast());
-            let e = CopyErrorData();
-            FlushErrorState();
+            let e = {
+                let _mcxt = crate::dispatch::PgMcxtGuard::switch(cx.cast());
+                let e = CopyErrorData();
+                FlushErrorState();
+                e
+            };
             AbortCurrentTransaction();
             e
         })?;

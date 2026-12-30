@@ -7,8 +7,7 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     agg_exact_float, c_try, elog_str, fast_natts, invariant_check, list_len, mcxt_alloc,
-    mcxt_alloc0, mcxt_cur, mcxt_switch, ordering_op_properties, palloc, pwt_pg_entry,
-    sift_collate_is_c,
+    mcxt_alloc0, mcxt_cur, ordering_op_properties, palloc, pwt_pg_entry, sift_collate_is_c,
 };
 use crate::abi::spec::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::abi::win_topn::{CParQual, CSiftParCfg};
@@ -422,7 +421,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     return Ok(());
                 }
                 let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par".as_ptr()))?;
-                let old = mcxt_switch(cx.cast());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
                 let exec_res = (|| -> Result<bool, SiftError> {
                     let ar = c_try(|| {
                         sift_par_arenas_create(cx.cast(), nt as u32, sz.scratch, st, sz.work)
@@ -460,7 +459,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                         )
                     })
                 })();
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 let done = match exec_res {
                     Err(e) => {
                         let _ = c_try(|| MemoryContextDelete(cx.cast()));

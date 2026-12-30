@@ -14,7 +14,7 @@ use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
 use crate::plan::pb::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, list_len,
-    list_nth, node_tag, pg_lappend, pg_list_make3, pg_mcxt_switch, pg_pstrdup, pg_pstrdup_c,
+    list_nth, node_tag, pg_lappend, pg_list_make3, pg_pstrdup, pg_pstrdup_c,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -538,29 +538,16 @@ pub fn scope_specs_rs(index: *mut sift_abi::HostRel) -> Result<*mut sift_abi::Pg
         return Ok(cached);
     }
     let cx = backend::run::path_properties::specs_context()?;
-    let old = pg_mcxt_switch(cx.cast())?;
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let mut parse_err = ptr::null();
-    let specs_res = scope_parse_rs(text_ptr, &raw mut parse_err);
-    let specs = match specs_res {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = pg_mcxt_switch(old);
-            return Err(e);
-        }
-    };
+    let specs = scope_parse_rs(text_ptr, &raw mut parse_err)?;
     if specs.is_null() {
-        let _ = pg_mcxt_switch(old);
+        drop(_mcxt);
         backend::run::scope_error(text_ptr.cast_mut().cast(), parse_err.cast_mut().cast())?;
         return Ok(ptr::null_mut());
     }
-    let kept_text = match pg_pstrdup(text_str) {
-        Ok(t) => t,
-        Err(e) => {
-            let _ = pg_mcxt_switch(old);
-            return Err(e);
-        }
-    };
-    let _ = pg_mcxt_switch(old)?;
+    let kept_text = pg_pstrdup(text_str)?;
+    drop(_mcxt);
     backend::run::path_properties::publish_specs(relid, cx.cast(), kept_text.cast(), specs)?;
     SCOPE_MEMO_STATE.with(|s| {
         s.borrow_mut().specs_registered = true;

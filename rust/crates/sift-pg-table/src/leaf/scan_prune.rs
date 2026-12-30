@@ -9,8 +9,8 @@ use crate::host::{
     sift_f2_pin_unhold, sift_f2_pin_zones, sift_f2_pred_refuse, sift_f2_spec_key_sig,
     sift_f2_store_zones_exclude, sift_f2_undecided, sift_l0_slab_flush, sift_manifest_walk_close,
     sift_manifest_walk_open, sift_manifest_walk_partitions, sift_r3_gbuf_decode,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_open, sift_skip_open, sift_skip_probe,
-    sift_skip_query, sift_source_begin,
+    sift_r3_mcxt_current, sift_r3_pin_open, sift_skip_open, sift_skip_probe, sift_skip_query,
+    sift_source_begin,
 };
 use crate::leaf::scan::{CScanPartRef, CScanWindow, CSiftScanWork, CUnitCursor};
 use crate::leaf::{CSiftF2PgIo, d_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_pr_init_hook};
@@ -232,7 +232,7 @@ pub unsafe fn pr_granule_try(
         } else {
             unsafe { pg_mcxt_reset(pm.part_cxt) };
         }
-        let old = unsafe { sift_r3_mcxt_switch(pm.part_cxt) };
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pm.part_cxt) };
         pm.part_cached = pin.part.cast();
         pm.part_dict = vec![ptr::null_mut(); np];
         pm.part_sq = vec![ptr::null_mut(); np];
@@ -275,7 +275,7 @@ pub unsafe fn pr_granule_try(
                 };
             }
         }
-        unsafe { sift_r3_mcxt_switch(old) };
+        drop(_old_mcxt);
     }
     let mut nexc = 0i32;
     let exc = unsafe { sift_f2_pin_exc(rel, pin_raw.cast(), &mut nexc) };

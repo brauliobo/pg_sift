@@ -368,15 +368,15 @@ pub(crate) unsafe fn check_one_exec(
             err
         ));
         let scratch = ma_ret as usize as *mut u8;
-        let old = pg::sift_crt_pg_switch_context(scratch.cast_const().cast()) as usize
-            as *mut sift_abi::HostMemCtx;
-        let st = errctx_extlock::sift_rs_r3_check_relation(
-            core::ptr::from_mut(ck).cast(),
-            relid,
-            heapall,
-            err,
-        );
-        let _ = pg::sift_crt_pg_switch_context(old.cast());
+        let st = {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
+            errctx_extlock::sift_rs_r3_check_relation(
+                core::ptr::from_mut(ck).cast(),
+                relid,
+                heapall,
+                err,
+            )
+        };
         MemoryContextDelete(scratch.cast());
         st
     }

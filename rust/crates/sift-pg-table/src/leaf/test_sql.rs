@@ -14,7 +14,7 @@ use crate::host::{
     sift_f2_scan_morsel_begin, sift_f2_step_budget, sift_f2_store_morsel_stream,
     sift_f2_store_par_stream, sift_f2_store_scan_close, sift_f2_store_scan_morsel,
     sift_f2_store_scan_open, sift_f2s3_chk_mcxt_create_try, sift_r3_mcxt_current,
-    sift_r3_mcxt_switch, sift_rs_shm_tid_lease_floor, sift_stage_find_delete, store_open_impl,
+    sift_rs_shm_tid_lease_floor, sift_stage_find_delete, store_open_impl,
 };
 use crate::leaf::SIFT_TBL_OFFMASK_WORDS;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
         let _f = || {
             let cur = unsafe { sift_r3_mcxt_current() };
             let cx = crate::leaf::alloc_mcxt(cur, c"sift test filter pages")?;
-            let old = unsafe { sift_r3_mcxt_switch(cx.cast()) };
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
             let fetch = unsafe { sift_tbl_f2_index_fetch_begin_rs(rel) };
             let before = unsafe { sift_r3_host_mcxt_allocated(cx.cast(), true) };
             let np = npages.max(1) as usize;
@@ -252,7 +252,9 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
                 .saturating_sub(before) as i64;
             unsafe {
                 sift_tbl_f2_index_fetch_end(fetch);
-                sift_r3_mcxt_switch(old);
+            }
+            drop(_mcxt);
+            unsafe {
                 pg_mcxt_delete(cx.cast());
                 *out_growth = growth;
             }
@@ -493,7 +495,6 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
             let res = (|| -> Result<i64, sift_host::SiftError> {
                 let old_x = crate::leaf::vm_oldest_xid(rel)?;
                 let horizon = xid_fxid_at(sift_r3_host_read_next_fxid(), old_x as u32);
-                let outer = sift_r3_mcxt_current();
                 let work = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
                 })?;
@@ -514,7 +515,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                 let run = (|| -> Result<(), sift_host::SiftError> {
                     for e in &entries {
                         let ce: CSiftPartitionEntry = core::ptr::read(ptr::from_ref(e).cast());
-                        sift_r3_mcxt_switch(work);
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
                         if do_gc {
                             let mut gc = crate::cd::fold::CSiftColDeltaGc::default();
                             let r = sift_rs_col_delta_gc(
@@ -524,7 +525,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                                 horizon,
                                 &mut gc,
                             );
-                            sift_r3_mcxt_switch(outer);
+                            drop(_mcxt);
                             pg_mcxt_reset(work);
                             r?;
                             bytes += gc.bytes_written as i64;
@@ -534,7 +535,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
                                 ptr::from_ref(&ce).cast(),
                                 CFullTransactionId { value: horizon },
                             );
-                            sift_r3_mcxt_switch(outer);
+                            drop(_mcxt);
                             pg_mcxt_reset(work);
                             bytes = bytes.max(b);
                         }

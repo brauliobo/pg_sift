@@ -27,7 +27,6 @@ use crate::leaf::first_cells::{group_row_takes_c, sift_r3_agg_set_ext};
 use crate::leaf::grp_rec_out::{int_datum, text_datum};
 use crate::leaf::spill_stream::sift_r3_sp_arena_limit;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group::{group_slot_keys, group_slot_of};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -171,9 +170,9 @@ fn in_group_context(
     run: impl FnOnce() -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_switch(g.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
         let result = run();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         result
     }
 }

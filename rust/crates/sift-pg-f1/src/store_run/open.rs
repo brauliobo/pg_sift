@@ -393,7 +393,7 @@ pub(crate) unsafe fn f1_source_open_impl(
         })?;
         let sp = pg_alloc(cx, size_of::<SiftF1SrcC>(), 8, true)?.cast::<SiftF1SrcC>();
         let s = sp.cast();
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let mut batch_cx = ptr::null_mut();
             let unit_cx = host_out(ptr::null_mut(), |unit_cx, eb| {
@@ -462,7 +462,7 @@ pub(crate) unsafe fn f1_source_open_impl(
             f1_src_prune_begin_impl(s.cast(), scan)?;
             Ok(())
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res?;
         f1_init_source_base(s.cast());
         Ok(s.cast())

@@ -170,9 +170,9 @@ pub unsafe fn pdel_build_in_try(
     bytes_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     let vr = unsafe { &*vis.cast::<CSiftTblVis>() };
-    let old = unsafe { sift_r3_mcxt_switch(cx) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let res = unsafe { pending_index_head_res(vr.rel, part_id, pd_head, vr.snap) };
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     let ix = res?;
     let bytes = if ix.is_null() {
         64

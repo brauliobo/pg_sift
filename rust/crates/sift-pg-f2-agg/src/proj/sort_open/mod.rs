@@ -191,13 +191,13 @@ unsafe fn drain_parts_topk(
                     }
                 }
             }
-            let scan_cx = sift_r3_pg_mcxt_switch(part_cx);
+            let mut _scan_cx_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(part_cx));
             let srv = *s.sv.serve.add(i as usize);
             let mut guard = ptr::null_mut();
             let dead =
                 sift_r3_pg_sort_part_dead_new(s.ctx_storage, i, srv.serve, l0, &mut guard, err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(scan_cx);
+                drop(_scan_cx_mcxt.take());
                 sift_host_pg_mcxt_delete(part_cx, err);
                 return false;
             }
@@ -205,7 +205,7 @@ unsafe fn drain_parts_topk(
             while let Some(proj_gen) = next_proj_gen(&mut l, links_end, src_gen) {
                 let read = sift_r3_pg_sort_open_read(s.src_ptr.cast(), proj_gen, err);
                 if err_failed(err) {
-                    sift_r3_pg_mcxt_switch(scan_cx);
+                    drop(_scan_cx_mcxt.take());
                     sift_host_pg_mcxt_delete(part_cx, err);
                     return false;
                 }
@@ -242,7 +242,7 @@ unsafe fn drain_parts_topk(
                     );
                     if err_failed(err) {
                         stream_close(&mut ps, err);
-                        sift_r3_pg_mcxt_switch(scan_cx);
+                        drop(_scan_cx_mcxt.take());
                         sift_host_pg_mcxt_delete(part_cx, err);
                         return false;
                     }
@@ -258,7 +258,7 @@ unsafe fn drain_parts_topk(
                         if err_failed(err) {
                             let mut clean_err = SiftErrBuf::default();
                             stream_close(&mut ps, &mut clean_err);
-                            sift_r3_pg_mcxt_switch(scan_cx);
+                            drop(_scan_cx_mcxt.take());
                             sift_host_pg_mcxt_delete(part_cx, &mut clean_err);
                             return false;
                         }
@@ -267,7 +267,7 @@ unsafe fn drain_parts_topk(
                         }
                         if !sift_proj_topk_add(s.rest, tid, row, ps.stale) {
                             stream_close(&mut ps, err);
-                            sift_r3_pg_mcxt_switch(scan_cx);
+                            drop(_scan_cx_mcxt.take());
                             sift_host_pg_mcxt_delete(part_cx, err);
                             return false;
                         }
@@ -277,7 +277,7 @@ unsafe fn drain_parts_topk(
                     s.granules_read += ps.read;
                 }
             }
-            sift_r3_pg_mcxt_switch(scan_cx);
+            drop(_scan_cx_mcxt.take());
             sift_host_pg_mcxt_reset(part_cx, err);
             if err_failed(err) {
                 sift_host_pg_mcxt_delete(part_cx, err);

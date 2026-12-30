@@ -14,7 +14,6 @@ use crate::two::core::abi::{
     CTwoPreaggCtx, NullSubBinOverride, TWO_MAX_AGGS, alloc_typed_mcxt, dlh_bypass_leaf,
     dlh_fk_leaf, dlh_list_group1, dlh_lookup_relid, dlh_n_out, dlh_raw_key_leaf, pag_group,
 };
-use crate::two::core::pg::sift_f2pg_two_mcxt_switch;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::{
@@ -306,7 +305,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
         if tmp_cx.is_null() || err_failed(err) {
             return false;
         }
-        let old_cx = sift_f2pg_two_mcxt_switch(tmp_cx);
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
         let mut out_overrides: Vec<NullSubBinOverride> = Vec::new();
         let ok = (|| -> bool {
             let mut lg = CSiftLazyGranule::default();
@@ -758,7 +757,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             true
         })();
 
-        sift_f2pg_two_mcxt_switch(old_cx);
+        drop(_old_cx_mcxt);
         let _ = sift_host_pg_mcxt_delete(tmp_cx, err);
         if !ok || err_failed(err) {
             return false;

@@ -10,7 +10,7 @@ use crate::engine::{
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
 use crate::pagg::types::sift_cpagg_cal_cell;
-use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
+use crate::root::pg_callbacks::palloc_cur;
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -183,7 +183,7 @@ unsafe fn cal_key_open_impl(
         if !leaf_int(l) || cells == 0 {
             return Ok(ptr::null_mut());
         }
-        let old = mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let k_res = (|| -> Result<*mut SiftF1CalKeyC, SiftError> {
             let k = (palloc_cur(size_of::<SiftF1CalKeyC>(), true)?).cast::<SiftF1CalKeyC>();
             let in_buf = (palloc_cur(SIFT_VEC_LEN * size_of::<i64>() + 64, true)?).cast::<i64>();
@@ -200,7 +200,7 @@ unsafe fn cal_key_open_impl(
             }
             Ok(k)
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         k_res
     }
 }

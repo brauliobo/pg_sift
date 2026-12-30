@@ -1,6 +1,6 @@
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SiftColSBRefC, SiftMemTrackerC, VersUnitC, sift_r3_mcxt_create,
-    sift_r3_mcxt_switch, sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_sw_begin,
+    sift_r3_mem_init_sub, sift_r3_mem_rebase, sift_r3_sw_begin,
 };
 use crate::c::sift_host_pin_heap;
 use crate::common::host_out;
@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_colw_begin(
                 err,
             )
         })?;
-        let old = sift_r3_mcxt_switch(mcxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
             sift_host_pin_heap();
             let s = &*schema;
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_colw_begin(
             let (raw, _) = crate::pg::mcxt::pg_own_box(mcxt, *writer)?;
             Ok(raw)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         let raw = res?;
         *out = raw;
         Ok(())

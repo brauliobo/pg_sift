@@ -157,6 +157,7 @@ unsafe fn srcfold_new_driver(
     out_fold: *mut *mut SiftSrcFold,
 ) -> Result<(), SiftError> {
     unsafe {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let rs = Box::into_raw(Box::new(SrcFoldState::new()));
         let (fold, old_cx, count_only) = {
             let mut fold = Default::default();
@@ -174,23 +175,17 @@ unsafe fn srcfold_new_driver(
             .map(|()| (fold, old_cx, count_only))
         }?;
         let mut has_bq = false;
-        let step = (|| -> Result<(), SiftError> {
-            if !count_only {
-                has_bq = host_out(Default::default(), |bound, eb| {
-                    granules::sift_cm_fold_bind(fold, bound, eb)
-                })?;
-                if (*rs).any_gated() {
-                    host_result!(granules::sift_cm_fold_gates(fold))?;
-                }
+        if !count_only {
+            has_bq = host_out(Default::default(), |bound, eb| {
+                granules::sift_cm_fold_bind(fold, bound, eb)
+            })?;
+            if (*rs).any_gated() {
+                host_result!(granules::sift_cm_fold_gates(fold))?;
             }
-            (*rs).count_only = count_only;
-            (*rs).has_bq = has_bq;
-            host_result!(granules::sift_cm_fold_vectors(fold, old_cx))
-        })();
-        if step.is_err() {
-            crate::pg_prim::sift_cpg_mcxt_switch(old_cx);
         }
-        step?;
+        (*rs).count_only = count_only;
+        (*rs).has_bq = has_bq;
+        host_result!(granules::sift_cm_fold_vectors(fold, old_cx))?;
         *out_fold = fold;
         Ok(())
     }

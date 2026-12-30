@@ -13,7 +13,7 @@ use sift_abi::handles::{Plan, ScanState};
 use sift_abi::{HostMemCtx, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats;
-use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
+use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
     FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
 }
@@ -97,10 +97,10 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
     let gucs = pg_gucs()?;
     let half_hash = gucs.value0 / 2;
     let half_kb = (gucs.index0 / 2).max(0) as u64;
-    let old = unsafe { sift_r3_mcxt_switch(qcx.cast::<HostMemCtx>()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast::<HostMemCtx>()) };
     let setup_res: Result<(), SiftError> = (|| {
         st.cx = pg_mcxt_create(0, qcx.cast(), c"sift agg first")?;
-        unsafe { sift_r3_mcxt_switch(st.cx) };
+        let _st_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx) };
         st.first = crate::plan::node::direct::first_new(
             st.cx.cast(),
             desc,
@@ -109,7 +109,7 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
         )?;
         Ok(())
     })();
-    unsafe { sift_r3_mcxt_switch(old) };
+    drop(_old_mcxt);
     setup_res?;
     loop {
         let row =
@@ -120,14 +120,14 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
             break;
         }
         sift_pg_base::pg::check_interrupts()?;
-        let old2 = unsafe { sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>()) };
+        let _old2_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast::<HostMemCtx>()) };
         let ores = crate::plan::node::direct::first_offer(st.first, row);
-        unsafe { sift_r3_mcxt_switch(old2) };
+        drop(_old2_mcxt);
         ores?;
         crate::plan::node::reset_expr(ec)?;
     }
     if st.keys.nsort > 0 {
-        let old3 = unsafe { sift_r3_mcxt_switch(st.cx) };
+        let _old3_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx) };
         let sres: Result<(), SiftError> = (|| {
             let gs = sift_pg_base::req!(ca::Scan; arg0: desc).run()?;
             let group = gs.arg1;
@@ -155,7 +155,7 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
             st.first = ptr::null_mut();
             crate::plan::node::direct::bsort_finish(st.sorted)
         })();
-        unsafe { sift_r3_mcxt_switch(old3) };
+        drop(_old3_mcxt);
         sres?;
     }
     st.ran = true;
@@ -177,9 +177,9 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
                 }
                 crate::plan::node::clear_slot(slot.cast())?;
                 if st.sorted.is_null() {
-                    let old = sift_r3_mcxt_switch(st.cx);
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
                     let nres = crate::plan::node::direct::first_next(st.first, slot);
-                    sift_r3_mcxt_switch(old);
+                    drop(_old_mcxt);
                     return Ok(if nres? { slot } else { ptr::null_mut() });
                 }
                 if st.bound > 0 && st.emitted == st.bound {

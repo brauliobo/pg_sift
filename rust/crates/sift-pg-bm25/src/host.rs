@@ -4,8 +4,8 @@ pub(crate) use crate::dispatch::io::{
 };
 pub(crate) use crate::dispatch::{
     bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create,
-    pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_mem_sample, pg_pfree,
-    pg_raise_err, rs_register_drop, sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
+    pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err,
+    rs_register_drop, sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
 };
 use crate::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
@@ -228,9 +228,9 @@ pub(crate) unsafe fn host_in_temp_mcxt<R>(
         if st != SiftStatus::Ok {
             pg_raise_err(st, &eb);
         }
-        let old = pg_mcxt_switch(cxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(cxt);
         let res = f(cxt.cast(), &mut eb);
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         pg_mcxt_delete(cxt);
         res
     }

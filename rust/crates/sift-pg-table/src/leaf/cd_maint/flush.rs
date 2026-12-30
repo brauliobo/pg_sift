@@ -257,7 +257,7 @@ fn cdf_table_fallback(
                     sift_f2_gbuf_unhold(loc.gb.cast());
                     continue;
                 }
-                let old = sift_r3_mcxt_switch(rcx.cast());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx.cast());
                 let row_res = (|| -> Result<(), SiftError> {
                     if !sift_tbl_f2_store_locked_row(
                         rel,
@@ -433,7 +433,7 @@ fn cdf_table_fallback(
                     remap.insert(ot, nt);
                     Ok(())
                 })();
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 pg_mcxt_reset(rcx.cast());
                 let _ = cd_op(
                     6,

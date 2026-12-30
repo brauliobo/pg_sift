@@ -36,7 +36,7 @@ use crate::host::{
     sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next, sift_f2_gbuf_bytes, sift_f2_gbuf_ref,
     sift_f2_gbuf_unref, sift_f2_pg_blk_read_try, sift_f2_pg_buf_page,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_check_interrupts_try, sift_f2s3_chk_mcxt_create_try,
-    sift_mem_trim_if_free, sift_pend_del_stamp, sift_r3_mcxt_switch, sift_r3_pend_del_read_chain,
+    sift_mem_trim_if_free, sift_pend_del_stamp, sift_r3_pend_del_read_chain,
     sift_rs_col_delta_page_summary, sift_rs_granule_frame_f8, sift_rs_granule_frame_ref,
     sift_rs_granule_frame_str, sift_rs_r3_cache_create_context,
 };
@@ -607,15 +607,7 @@ pub unsafe fn cc_pd_load_try(
                 stable = true;
             } else {
                 let mut is_stable = false;
-                struct McxtGuard(*mut HostMemCtx);
-                impl Drop for McxtGuard {
-                    fn drop(&mut self) {
-                        unsafe {
-                            let _ = sift_r3_mcxt_switch(self.0);
-                        }
-                    }
-                }
-                let _mcxt_guard = McxtGuard(sift_r3_mcxt_switch(cx));
+                let _mcxt_guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 for tr in 1..=4 {
                     crate::leaf::check_interrupts()?;
                     let mut n: c_int = 0;
@@ -794,7 +786,7 @@ pub unsafe fn cc_cd_follow_try(
         let reader = sift_col_delta_disk_reader(&mut dr);
         let mut r: CSiftColDeltaWatchRead = FromZeros::new_zeroed();
         let mut ext = false;
-        let old = sift_r3_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = sift_rs_watch_read_run(WatchReadRunReq {
             manifest_blk: e.manifest_blk,
             manifest_gen: e.manifest_gen,
@@ -815,7 +807,7 @@ pub unsafe fn cc_cd_follow_try(
             sift_rs_col_delta_watch_set(&mut l.watch, c_int::from(a.npages), &r);
             sift_col_delta_watch_release(&mut r);
         }
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         if let Some(e) = l.err.take() {
             return Err(e);
         }

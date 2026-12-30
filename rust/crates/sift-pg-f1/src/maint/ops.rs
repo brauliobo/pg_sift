@@ -1,4 +1,3 @@
-use crate::col::pg_prim::sift_cpg_mcxt_switch;
 use crate::maint::dv_net_orch::{
     sift_rs_dv_rekey_plan, sift_rs_dv_settle_fold_rec, sift_rs_dv_settle_rec_keys,
     sift_rs_dv_settle_rec_live, sift_rs_maint_net_refresh_scan,
@@ -194,7 +193,7 @@ pub unsafe fn sift_rs_col_adopt_partitions(
         if !c.scx.is_null() {
             let _ = host_mcxt_delete(c.scx);
         }
-        sift_cpg_mcxt_switch(c.old_cx);
+        drop(c.guard);
         let _ = host_mcxt_delete(c.cx);
         res?;
         *out_ok = adopted;

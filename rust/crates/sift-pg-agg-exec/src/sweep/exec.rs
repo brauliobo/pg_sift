@@ -4,7 +4,7 @@ use crate::abi::par::{CSiftParPartHdr, CSiftParPlan};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, fast_flags, invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_alloc0, mcxt_cur,
-    mcxt_switch, pwt_pg_entry,
+    pwt_pg_entry,
 };
 use crate::abi::pg_sys::ExplainPropertyBool;
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS};
@@ -158,7 +158,7 @@ unsafe fn agg_group_absorb_local(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (is, fs) = ((*into).set, (*from).set);
-        let old = mcxt_switch((*into).cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*into).cx);
         (*into).dist_done = true;
         let res = (|| -> Result<(), SiftError> {
             if (*fs).nk == 0 {
@@ -199,7 +199,7 @@ unsafe fn agg_group_absorb_local(
             crate::spill::group_ops::native_group_spill_if_over(into)?;
             Ok(())
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         res?;
         Ok(!(*into).spilled)
     }
@@ -312,106 +312,98 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
                 return Ok(ptr::null_mut());
             }
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg sweep".as_ptr()))?;
-            let old = mcxt_switch(cx.cast());
-            let res = (|| -> Result<*mut SiftAggSweep, SiftError> {
-                let w = mcxt_alloc_aligned(cx.cast(), size_of::<SiftAggSweep>(), 64, true)?
-                    .cast::<SiftAggSweep>();
-                (*w).spec = spec;
-                (*w).lead = *lead;
-                (*w).desc = desc.cast();
-                (*w).cx = cx.cast();
-                (*w).par = par;
-                (*w).out = -1;
-                let (Some(begin_fn), Some(plan_fn), Some(zones_fn), Some(mb_fn), Some(end_fn)) = (
-                    (*par).begin,
-                    (*par).plan,
-                    (*par).zones,
-                    (*par).morsel_begin,
-                    (*par).end,
-                ) else {
-                    mcxt_switch(old);
-                    c_try(|| MemoryContextDelete(cx.cast()))?;
-                    return Ok(ptr::null_mut());
-                };
-                (*w).scan = c_try(|| {
-                    begin_fn(
-                        spec,
-                        (*src).heap,
-                        (*src).index,
-                        (*src).keys,
-                        (*src).nkeys,
-                        (*src).quals,
-                        snap,
-                        stats,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        Some(sweep_route),
-                        w.cast(),
-                    )
-                })?;
-                c_try(|| plan_fn((*w).scan, ptr::null(), &raw mut (*w).plan))?;
-                let mut n = 0u32;
-                for r in 0..(*w).plan.nrefs {
-                    n += (*par_ref_at(&(*w).plan, r)).ngranules;
-                }
-                let cnt = (n as usize).max(1);
-                let zones = mcxt_alloc0(cx.cast(), cnt * size_of::<CSiftUnitZone>())?
-                    .cast::<CSiftUnitZone>();
-                let refs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
-                let gs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
-                let mut idx = 0usize;
-                for r in 0..(*w).plan.nrefs {
-                    let ng = (*par_ref_at(&(*w).plan, r)).ngranules;
-                    for g in 0..ng {
-                        *refs.add(idx) = r;
-                        *gs.add(idx) = g;
-                        idx += 1;
-                    }
-                }
-                (*w).hash_budget = get_hash_memory_limit() as u64;
-                let zok = n >= 2
-                    && c_try(|| {
-                        zones_fn((*w).scan, &raw const (*w).plan, (*lead).attno, zones.cast())
-                    })?;
-                if zok {
-                    (*w).rs = sift_rs_sweep_plan_new(
-                        spec.cast(),
-                        lead,
-                        opt_slice(zones.cast(), n as usize),
-                        refs,
-                        gs,
-                        n,
-                        (*w).hash_budget,
-                    );
-                }
-                if (*w).rs.is_null() {
-                    c_try(|| end_fn((*w).scan))?;
-                    mcxt_switch(old);
-                    c_try(|| MemoryContextDelete(cx.cast()))?;
-                    return Ok(ptr::null_mut());
-                }
-                (*w).own = c_try(|| sift_rs_own(cx.cast(), (*w).rs, sift_rs_sweep_plan_drop))?;
-                pfree(zones.cast());
-                pfree(refs.cast());
-                pfree(gs.cast());
-                (*w).n = n;
-                (*w).band_spec = *spec;
-                (*w).band_spec.groups_est = 0;
-                (*w).band =
-                    mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut CSiftAggGroup>())?.cast();
-                (*w).bcx =
-                    mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut HostMemCtx>())?.cast();
-                (*w).masks_buf =
-                    mcxt_alloc(cx.cast(), VEC_LEN * VEC_WORDS * size_of::<u64>())?.cast();
-                c_try(|| mb_fn((*w).scan, (*w).plan.staged_dead, (*w).plan.nstaged))?;
-                (*w).cx_base = MemoryContextMemAllocated(cx.cast(), true) as u64;
-                mcxt_switch(old);
-                Ok(w)
-            })();
-            if res.is_err() {
-                mcxt_switch(old);
+            let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
+            let w = mcxt_alloc_aligned(cx.cast(), size_of::<SiftAggSweep>(), 64, true)?
+                .cast::<SiftAggSweep>();
+            (*w).spec = spec;
+            (*w).lead = *lead;
+            (*w).desc = desc.cast();
+            (*w).cx = cx.cast();
+            (*w).par = par;
+            (*w).out = -1;
+            let (Some(begin_fn), Some(plan_fn), Some(zones_fn), Some(mb_fn), Some(end_fn)) = (
+                (*par).begin,
+                (*par).plan,
+                (*par).zones,
+                (*par).morsel_begin,
+                (*par).end,
+            ) else {
+                _mcxt = None;
+                c_try(|| MemoryContextDelete(cx.cast()))?;
+                return Ok(ptr::null_mut());
+            };
+            (*w).scan = c_try(|| {
+                begin_fn(
+                    spec,
+                    (*src).heap,
+                    (*src).index,
+                    (*src).keys,
+                    (*src).nkeys,
+                    (*src).quals,
+                    snap,
+                    stats,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    Some(sweep_route),
+                    w.cast(),
+                )
+            })?;
+            c_try(|| plan_fn((*w).scan, ptr::null(), &raw mut (*w).plan))?;
+            let mut n = 0u32;
+            for r in 0..(*w).plan.nrefs {
+                n += (*par_ref_at(&(*w).plan, r)).ngranules;
             }
-            res
+            let cnt = (n as usize).max(1);
+            let zones =
+                mcxt_alloc0(cx.cast(), cnt * size_of::<CSiftUnitZone>())?.cast::<CSiftUnitZone>();
+            let refs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
+            let gs = mcxt_alloc(cx.cast(), cnt * size_of::<u32>())?.cast::<u32>();
+            let mut idx = 0usize;
+            for r in 0..(*w).plan.nrefs {
+                let ng = (*par_ref_at(&(*w).plan, r)).ngranules;
+                for g in 0..ng {
+                    *refs.add(idx) = r;
+                    *gs.add(idx) = g;
+                    idx += 1;
+                }
+            }
+            (*w).hash_budget = get_hash_memory_limit() as u64;
+            let zok = n >= 2
+                && c_try(|| {
+                    zones_fn((*w).scan, &raw const (*w).plan, (*lead).attno, zones.cast())
+                })?;
+            if zok {
+                (*w).rs = sift_rs_sweep_plan_new(
+                    spec.cast(),
+                    lead,
+                    opt_slice(zones.cast(), n as usize),
+                    refs,
+                    gs,
+                    n,
+                    (*w).hash_budget,
+                );
+            }
+            if (*w).rs.is_null() {
+                c_try(|| end_fn((*w).scan))?;
+                _mcxt = None;
+                c_try(|| MemoryContextDelete(cx.cast()))?;
+                return Ok(ptr::null_mut());
+            }
+            (*w).own = c_try(|| sift_rs_own(cx.cast(), (*w).rs, sift_rs_sweep_plan_drop))?;
+            pfree(zones.cast());
+            pfree(refs.cast());
+            pfree(gs.cast());
+            (*w).n = n;
+            (*w).band_spec = *spec;
+            (*w).band_spec.groups_est = 0;
+            (*w).band =
+                mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut CSiftAggGroup>())?.cast();
+            (*w).bcx = mcxt_alloc0(cx.cast(), n as usize * size_of::<*mut HostMemCtx>())?.cast();
+            (*w).masks_buf = mcxt_alloc(cx.cast(), VEC_LEN * VEC_WORDS * size_of::<u64>())?.cast();
+            c_try(|| mb_fn((*w).scan, (*w).plan.staged_dead, (*w).plan.nstaged))?;
+            (*w).cx_base = MemoryContextMemAllocated(cx.cast(), true) as u64;
+            drop(_mcxt);
+            Ok(w)
         })
     }
 }
@@ -452,10 +444,10 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_next(
                 if !sift_rs_sweep_next_unit((*w).rs.cast(), &raw mut ref_idx, &raw mut g) {
                     return Ok(ptr::null_mut());
                 }
-                let old = mcxt_switch((*w).cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*w).cx);
                 let pref = par_ref_at(&(*w).plan, ref_idx);
                 let mr = c_try(|| morsel_fn((*w).scan, ptr::null_mut(), pref, g, 1));
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 mr?;
                 sift_rs_sweep_advance_read((*w).rs.cast());
             }

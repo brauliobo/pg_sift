@@ -24,13 +24,12 @@ use crate::f2::slot_fetch::{
 use crate::host::{
     pg_mcxt_delete, pg_mcxt_reset, sift_batch_flush_rows, sift_batch_route, sift_batch_row_bytes,
     sift_batch_vblocks, sift_f2_store_pack_row, sift_f2s3_chk_mcxt_create_try, sift_l0_slab_flush,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_row_key, sift_r3_stage_add_batch,
-    sift_r3_stage_cancel_tid, sift_r3_stage_delete, sift_r3_stage_delete_spec_abort,
-    sift_r3_stage_delete_update, sift_r3_stage_discard, sift_r3_stage_flush,
-    sift_r3_stage_flush_with_deletes, sift_r3_stage_get, sift_stage_bulk_budget, sift_stage_peek,
-    sift_stage_rows, sift_stage_set_bulk, sift_subxact_callback, sift_tbl_vm_active,
-    sift_tbl_vm_lease_open, sift_tbl_vm_lease_set, sift_tbl_vm_lease_wake, sift_xact_callback,
-    store_open_impl,
+    sift_r3_mcxt_current, sift_r3_row_key, sift_r3_stage_add_batch, sift_r3_stage_cancel_tid,
+    sift_r3_stage_delete, sift_r3_stage_delete_spec_abort, sift_r3_stage_delete_update,
+    sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes,
+    sift_r3_stage_get, sift_stage_bulk_budget, sift_stage_peek, sift_stage_rows,
+    sift_stage_set_bulk, sift_subxact_callback, sift_tbl_vm_active, sift_tbl_vm_lease_open,
+    sift_tbl_vm_lease_set, sift_tbl_vm_lease_wake, sift_xact_callback, store_open_impl,
 };
 pub use crate::leaf::dml::ops::*;
 use crate::leaf::{
@@ -213,13 +212,13 @@ pub unsafe fn bi_bulk_insert_try(
             } else {
                 ptr::null_mut()
             };
-            let old = sift_r3_mcxt_switch(cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut bcx = ptr::null_mut();
             let r = sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
                 c"sift cache bulk insert batch".as_ptr(),
                 &mut bcx
             ));
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             r?;
             b.batch_cx = bcx;
             b.row_bytes = bi_rbytes(s);
@@ -607,24 +606,24 @@ fn dml_cc_fails(
     Ok(!ok)
 }
 struct RowScopeGuard {
-    caller: *mut sift_abi::HostMemCtx,
+    mcxt: Option<sift_pg_base::pg::PgMcxtGuard>,
     cx: *mut sift_abi::HostMemCtx,
 }
 impl RowScopeGuard {
     fn enter(name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
         let cur = unsafe { sift_r3_mcxt_current() };
         let cx = crate::leaf::alloc_mcxt(cur, name)?;
-        let caller = unsafe { sift_r3_mcxt_switch(cx.cast()) };
+        let mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) });
         Ok(Self {
-            caller,
+            mcxt,
             cx: cx.cast(),
         })
     }
 }
 impl Drop for RowScopeGuard {
     fn drop(&mut self) {
+        self.mcxt = None;
         unsafe {
-            sift_r3_mcxt_switch(self.caller);
             pg_mcxt_delete(self.cx);
         }
     }

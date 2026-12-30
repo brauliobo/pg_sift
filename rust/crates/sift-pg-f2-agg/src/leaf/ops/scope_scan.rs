@@ -8,7 +8,7 @@ use sift_pg_f2_scope::scope::common::Datum;
 use sift_pg_f2_scope::scope::exec::run::abi::{CScopeStateTail, SCOPE_COL_KEY, SCOPE_COL_MONTH};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{
-    pg_bms_is_member, pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
+    pg_bms_is_member, pg_list_len, pg_list_nth, pg_mcxt_alloc,
 };
 #[repr(C)]
 struct CScopeShow {
@@ -289,7 +289,7 @@ pub unsafe extern "C" fn sift_rs_scope_exec(
     unsafe {
         let m = leaf::custom_scan::Spec::new(node.cast()).query();
         let st = &mut *m.arg0.cast::<CScopeStateTail>();
-        let old = pg_mcxt_current();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         if !st.started {
             let estate = if m.flag0 {
                 core::ptr::with_exposed_provenance_mut(m.value0 as usize)
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn sift_rs_scope_exec(
             es.arg0
         };
 
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         slot.cast()
     }
 }

@@ -2,8 +2,7 @@ use crate::common::{err_failed, err_status, host_free_ptr};
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::scan::fill::member::member_raise_expr_impl;
 use crate::scan::fill::pg_scan::{
-    mcxt_switch, pg_list_len, pg_list_nth, sflt_late_jexpr_raise, sflt_pull_var_attnos,
-    sift_pg_sf_bind_gates,
+    pg_list_len, pg_list_nth, sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates,
 };
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
@@ -270,7 +269,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
         pg_global::call(|eb| {
             let f = &*arg.cast::<CAggSliceFill>();
             let s = f.s;
-            let old = mcxt_switch(f.cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(f.cx);
             let mut raises: *mut *mut u64 = ptr::null_mut();
             let ncols = (*s).ncols.max(0) as usize;
             for i in 0..ncols {
@@ -305,7 +304,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
                     }
                 }
             }
-            mcxt_switch(old);
+            drop(_old_mcxt);
             err_status(eb)
         });
     }

@@ -17,9 +17,8 @@ use crate::two::core::abi::{
 };
 use crate::two::core::comp::two_preagg_build_comp_index;
 use crate::two::core::pg::{
-    sift_f2pg_two_dist_span_read, sift_f2pg_two_list_copy, sift_f2pg_two_mcxt_switch,
-    sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id,
-    sift_f2pg_two_rstat_inc,
+    sift_f2pg_two_dist_span_read, sift_f2pg_two_list_copy, sift_f2pg_two_pfree,
+    sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc,
 };
 use crate::two::fold::par::{TwoDistSet, TwoFoldGran, two_preagg_cal_key};
 use core::ffi::c_int;
@@ -155,10 +154,10 @@ pub(crate) unsafe fn two_preagg_shared_comp_get(
             },
         }));
         preagg_span_ref((*sc).gran.span);
-        let old = sift_f2pg_two_mcxt_switch(sh.span_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sh.span_cx);
         let gptr = &raw const (*sc).gran;
         two_preagg_build_comp_index(&ctx.pb, cdr, gptr, &mut (*sc).ix, err);
-        sift_f2pg_two_mcxt_switch(old);
+        drop(_old_mcxt);
         if err_failed(err) {
             two_shared_comp_unref(sc);
             return ptr::null_mut();

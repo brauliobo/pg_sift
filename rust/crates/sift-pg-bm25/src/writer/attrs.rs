@@ -1,5 +1,5 @@
 use super::{CSiftAttrInput, CSiftSegmentWriter};
-use crate::host::{pg_mcxt_switch, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write};
+use crate::host::{pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write};
 use crate::seg_abi::{
     CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftFieldDlRef, CSiftLive2RegionData,
     CSiftLive2RegionRef, SIFT_ATTR_MAXCOLS, SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK,
@@ -202,9 +202,9 @@ pub(super) unsafe fn take_attr(
 ) -> Result<(), SiftStatus> {
     unsafe {
         if w.ain[col].rows.is_null() {
-            let old = pg_mcxt_switch(w.mcxt);
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.mcxt);
             let sp = attr_spool(w, err);
-            pg_mcxt_switch(old);
+            drop(_old_mcxt);
             w.ain[col].rows = sp?;
             w.ain[col].lo = i64::MAX;
             w.ain[col].hi = i64::MIN;

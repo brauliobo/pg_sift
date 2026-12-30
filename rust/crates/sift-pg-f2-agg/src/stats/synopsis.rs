@@ -572,7 +572,7 @@ unsafe fn build_col_synopsis(
         *out = CSiftColPlanSynopsis::default();
         *target_version_out = 0;
         let mut bv = CSynBuiltView::default();
-        sift_f2e_pg_syn_build_view(
+        let guard = sift_f2e_pg_syn_build_view(
             rel,
             is_table,
             single_part,
@@ -628,7 +628,7 @@ unsafe fn build_col_synopsis(
             ok = true;
         }
         if !bv.scratch.is_null() {
-            sift_f2e_pg_syn_finish_build(bv.scratch.cast(), bv.old_cx);
+            sift_f2e_pg_syn_finish_build(bv.scratch.cast(), guard);
         }
         ok
     }

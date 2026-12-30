@@ -353,7 +353,7 @@ unsafe fn cwbuf_batches_shared_impl(
         let mut eb = SiftErrBuf::default();
         let tmp =
             crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer batches")?;
-        let old = sift_r3_mcxt_switch(tmp);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
         let res = (|| -> Result<*mut BatchSetC, SiftError> {
             let r = wbuf_open_lazy_impl(index, entry, schema, tmp)?;
             let mut s = set_kept_for(index, entry);
@@ -393,7 +393,7 @@ unsafe fn cwbuf_batches_shared_impl(
             }
             Ok(s)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         sift_r3_mcxt_delete(tmp);
         let s = res?;
         let st = sift_host_mcxt_register_cb(mcxt, set_release_cb, s.cast(), &mut eb);
@@ -537,14 +537,14 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
             } else {
                 let tmp =
                     crate::common::allocset_create(ptr::null_mut(), c"sift col write buffer plan")?;
-                let old = sift_r3_mcxt_switch(tmp);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
                 let plan_res = (|| -> Result<bool, SiftError> {
                     let r = wbuf_open_impl(index, eref, schema, tmp)?;
                     wbuf_reader_keys(&mut *r, keys);
                     wbuf_keys_plan_impl(&mut *r)?;
                     Ok((*r).read_recs * 2 > (*r).page_recs)
                 })();
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 sift_r3_mcxt_delete(tmp);
                 read_whole = plan_res?;
             }

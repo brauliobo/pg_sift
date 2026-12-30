@@ -7,7 +7,6 @@ use super::{
     SVEC_I64, batch_reset_impl, dist_values_buf_rs, prep_batch_rs, sift_pg_map_dist_batch_read,
 };
 use crate::common::err_failed;
-use crate::leaf::pg_context::sift_r3_pg_mcxt_switch;
 use crate::map::abi::{CMapCellPlan, CMapPreagg};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
@@ -98,6 +97,7 @@ unsafe fn resolve_batch_slots(
             return true;
         }
         let mut keyvec = (*m).keyvec.cast_const();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let mut old_cx = ptr::null_mut();
         let st = exec_status(
             sift_r3_cells_enter_pg(g, bs, &mut keyvec, ptr::null(), 0, false, &mut old_cx),
@@ -111,7 +111,6 @@ unsafe fn resolve_batch_slots(
         let st = exec_status(sift_rs_group_table_only(g, set0), err);
         if !st.is_ok() {
             (*g).codes_in_flight = false;
-            sift_r3_pg_mcxt_switch(old_cx.cast());
             return false;
         }
         let mut active_rows = [0u16; VEC_LEN];
@@ -141,7 +140,6 @@ unsafe fn resolve_batch_slots(
             );
             if !st.is_ok() {
                 (*g).codes_in_flight = false;
-                sift_r3_pg_mcxt_switch(old_cx.cast());
                 return false;
             }
             for k in 0..chunk {
@@ -152,7 +150,7 @@ unsafe fn resolve_batch_slots(
             off += chunk;
         }
         (*g).codes_in_flight = false;
-        let st = sift_r3_cells_leave_pg(g, old_cx.cast(), err);
+        let st = sift_r3_cells_leave_pg(g, _mcxt, err);
         st.is_ok() && !(*g).spilled
     }
 }
@@ -714,7 +712,7 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
         let vtypes = build_dist_vtypes(mr, naggs);
         let nn_meas_by_agg = opt_slice(mr.pb.dist_nn_meas, naggs);
         opt_slice_mut(mr.dist_seen, naggs).fill(false);
-        let old_cx = sift_r3_pg_mcxt_switch((*g).cx.cast());
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx.cast());
         (*g).filters_active = false;
         (*g).codes_in_flight = false;
         let mut ctx = DistDirectCtx {
@@ -847,9 +845,9 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
             }
         }
         if ok && !err_failed(err) {
-            let _ = sift_r3_cells_leave_pg(g, old_cx.cast(), err);
+            let _ = sift_r3_cells_leave_pg(g, _mcxt, err);
         } else {
-            sift_r3_pg_mcxt_switch(old_cx);
+            drop(_mcxt);
         }
         true
     }

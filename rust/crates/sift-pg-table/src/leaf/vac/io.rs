@@ -19,7 +19,8 @@ pub unsafe fn vac_io_try(
                     vs.runs = FromZeros::new_zeroed();
                     vs.runs.pool = ptr::from_mut(&mut vs.pool).cast();
                     vs.ds = unsafe { sift_f2_compact_policy(vs.rel) }.dead_scale;
-                    vs.old_cx = unsafe { sift_r3_mcxt_current() };
+                    vs.mcxt_guard =
+                        Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut()) });
                     let (ver, cur) = find_key_ver_inner(vs.rel, Some(&vs.cand.key_lo), false)?;
                     let found = cur.part_id == vs.cand.part_id && cur.key_lo == vs.cand.key_lo;
                     vs.entry = unsafe { core::ptr::read(ptr::from_ref(&cur).cast()) };
@@ -273,8 +274,8 @@ pub unsafe fn vac_io_try(
                     }
                 }
                 9 => {
+                    vs.mcxt_guard = None;
                     unsafe {
-                        sift_r3_mcxt_switch(vs.old_cx);
                         sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
                     }
                     let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();

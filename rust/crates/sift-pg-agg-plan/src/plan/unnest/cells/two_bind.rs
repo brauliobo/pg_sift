@@ -8,8 +8,8 @@ use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, cb_finish, get_tle_by_resno, lappend, lappend_int, list_len, list_member,
-    list_nth, list_nth_int, mcxt_switch, mutator_recurse, node_children, node_inspect, pg_copy,
-    requests, strip_relabel_const, text_bytes_equal,
+    list_nth, list_nth_int, mutator_recurse, node_children, node_inspect, pg_copy, requests,
+    strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host::{
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
@@ -470,10 +470,10 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
         if lookup.key_mask != (1u32 << (dim.nkeys as u32)) - 1 {
             return Ok(());
         }
-        let old = mcxt_switch(cx)?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut scan: CSiftTwoDeadLookupPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         let ok_res = inspect_dead_dim_plan(ps.cast(), fact.cast(), &mut scan);
-        let _ = mcxt_switch(old);
+        drop(_old_mcxt);
         if !ok_res? {
             return Ok(());
         }

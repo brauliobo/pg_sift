@@ -21,15 +21,13 @@ use crate::host::{
     sift_unnest_count_bits,
 };
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    cur_mcxt, list_len, list_nth_ptr, mcxt_reset, mcxt_switch, palloc_cur,
-};
+use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, mcxt_reset, palloc_cur};
 use crate::store_run::elem::sift_f1_source_units;
 use crate::store_run::zone::sift_f1_spec_scan;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostSnap};
+use sift_abi::HostSnap;
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::gather::sift_gather_width;
@@ -113,13 +111,13 @@ unsafe fn un_heap_elems(
         let nulls = rd.5.cast::<bool>();
         let et0 = st.etype[0];
         let el_type = (*st.el).r#type;
-        let old = mcxt_switch(u.bcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.bcx);
         let alloc_res = (|| -> Result<(*mut u8, *mut u64), SiftError> {
             let data = palloc_cur(nel.max(1) * sift_gather_width(et0) + 64, true)?;
             let valid = (palloc_cur((nel / 64 + 2) * size_of::<u64>(), true)?).cast::<u64>();
             Ok((data, valid))
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let (data, valid) = alloc_res?;
         {
             let v0 = &mut *ev;
@@ -151,7 +149,7 @@ unsafe fn un_heap_elems(
 }
 fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
     unsafe {
-        let old = mcxt_switch(u.bcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.bcx);
         let res = (|| -> Result<(), SiftError> {
             let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = FromZeros::new_zeroed();
             for c in 0..u.nel as usize {
@@ -189,7 +187,7 @@ fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }
@@ -434,12 +432,12 @@ pub(crate) unsafe fn emit_elements(
             left: (*u.x).elem.left,
         };
         if !u.eev.is_null() {
-            let old = mcxt_switch(u.bcx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.bcx);
             let kp_res = palloc_cur(
                 (eb0.layout.n_elems as usize / 64 + 2) * size_of::<u64>(),
                 true,
             );
-            mcxt_switch(old);
+            drop(_old_mcxt);
             let keep = kp_res?.cast::<u64>();
             let _ree = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev.as_mut_ptr(), u32s_0: eb0.layout.n_elems, p2: ptr::from_ref(&uin).cast_mut(), p3: keep, b1: true).try_run()?;
             uin.elem_mask = keep;
@@ -474,11 +472,11 @@ pub(crate) fn load_heap(
     u: &mut UnRun,
     tag: u64,
     meta: &mut UnTestMetaC,
-) -> Result<(*mut HostMemCtx, bool), SiftError> {
-    let old = unsafe { mcxt_switch(u.bcx) };
+) -> Result<(sift_pg_base::pg::PgMcxtGuard, bool), SiftError> {
+    let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(u.bcx) };
     let kept = un_heap_load(u, tag)?;
     un_fill_test_meta(u, meta);
-    Ok((old, kept))
+    Ok((guard, kept))
 }
 pub(crate) fn test_expr(u: &mut UnRun, k: usize) -> Result<(bool, bool), SiftError> {
     let rev = unsafe {
@@ -509,9 +507,9 @@ pub(crate) unsafe fn evaluate_stream(
         if (*err_p).is_null() {
             let mut late: *mut *mut c_void = ptr::null_mut();
             if nel > 0 && !rec.is_null() {
-                let old = mcxt_switch(u.bcx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.bcx);
                 let lp_res = palloc_cur(nel as usize * size_of::<*mut c_void>(), true);
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 late = lp_res?.cast();
                 let _rv = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 3, p0: rec, p1: u.bcx, p2: ev.as_mut_ptr(), u32s_0: nel, p3: late).try_run()?;
             }

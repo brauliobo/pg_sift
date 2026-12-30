@@ -16,10 +16,10 @@ use crate::pg_prim::{
     sift_cpg_arg_i64_array, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_arg_type,
     sift_cpg_arg_xid, sift_cpg_col_open_index, sift_cpg_dir_read, sift_cpg_fn_extra,
     sift_cpg_fn_mcxt, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_maint_lock,
-    sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree,
-    sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_must_exist, sift_cpg_rel_name,
-    sift_cpg_set_fn_extra, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
-    sift_cpg_tid_datum, sift_cpg_tomb_find_seg, sift_cpg_unlock_page,
+    sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_rel_close,
+    sift_cpg_rel_indrelid, sift_cpg_rel_must_exist, sift_cpg_rel_name, sift_cpg_set_fn_extra,
+    sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tid_datum,
+    sift_cpg_tomb_find_seg, sift_cpg_unlock_page,
 };
 use crate::scope::journal::SiftConnStampC;
 use crate::test::misc::{TEST_ROW_EXCL as ROW_EXCL, wbuf_test_schema_ptr};
@@ -152,8 +152,8 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
         };
     let st = if stale {
         let fn_mcxt = unsafe { sift_cpg_fn_mcxt(fcinfo) };
-        let old = unsafe { sift_cpg_mcxt_switch(fn_mcxt) };
-        let r = (|| -> Result<(*mut i64, u32), SiftError> {
+        let (members, n) = {
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt) };
             let idx = open_col(indexoid, ACCESS_SHARE, 1)?;
             let mut heap = ptr::null_mut();
             let hoid = unsafe { sift_cpg_rel_indrelid(idx.cast()) };
@@ -177,10 +177,8 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
             }
             mr?;
-            Ok((mc_p4.cast(), mc_u0 as u32))
-        })();
-        unsafe { sift_cpg_mcxt_switch(old) };
-        let (members, n) = r?;
+            (mc_p4.cast(), mc_u0 as u32)
+        };
         if extra.is_null() {
             let b = Box::into_raw(Box::new(InScopeRs {
                 index: indexoid,

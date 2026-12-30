@@ -9,9 +9,8 @@ use crate::leaves::{granules, testing};
 use crate::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_f8_datum, sift_cpg_fn_extra, sift_cpg_fn_mcxt, sift_cpg_index_close,
-    sift_cpg_int8_array_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
-    sift_cpg_rel_close, sift_cpg_rel_nblocks, sift_cpg_set_fn_extra, sift_cpg_srf_put,
-    sift_host_pg_mcxt_delete,
+    sift_cpg_int8_array_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_rel_close,
+    sift_cpg_rel_nblocks, sift_cpg_set_fn_extra, sift_cpg_srf_put, sift_host_pg_mcxt_delete,
 };
 use crate::shred::exports::{sift_rs_shred_create, sift_shred_free};
 use crate::shred::pg::sift_rs_shred_jsonb;
@@ -129,8 +128,8 @@ pub(super) fn run_store_alloc_cache(
                     &mut cx
                 ))
             }?;
-            let old = unsafe { sift_cpg_mcxt_switch(cx) };
             let r = (|| -> Result<i64, SiftError> {
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
                 if sub == 3 {
                     let idx = crate::test::misc::open_arg_relation(fcinfo, ACCESS_SHARE)?;
                     let n = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
@@ -163,7 +162,6 @@ pub(super) fn run_store_alloc_cache(
                 }?;
                 Ok(mc_res)
             })();
-            unsafe { sift_cpg_mcxt_switch(old) };
             let dr = unsafe { host_result!(sift_host_pg_mcxt_delete(cx)) };
             let bytes = r?;
             dr?;
@@ -727,15 +725,13 @@ pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, 
         let extra = sift_cpg_fn_extra(fcinfo).cast::<CountCacheRs>();
         let cc = if extra.is_null() || { (*extra).spec != stxt } {
             let fn_mcxt = sift_cpg_fn_mcxt(fcinfo);
-            let old = sift_cpg_mcxt_switch(fn_mcxt);
-            let r = (|| -> Result<*mut crate::shred::abi::CSiftShred, SiftError> {
+            let sh = {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt);
                 let spec = sift_shred_spec_parse(stxt_p);
                 let mut sh = ptr::null_mut();
                 (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
-                Ok(sh)
-            })();
-            sift_cpg_mcxt_switch(old);
-            let sh = r?;
+                sh
+            };
             if extra.is_null() {
                 let b = Box::into_raw(Box::new(CountCacheRs {
                     spec: stxt.to_owned(),

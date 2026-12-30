@@ -12,8 +12,8 @@ use crate::hooks::{
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR,
-    copy_object, expr_type, list_append, list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in,
-    pg_free, pg_globals, u64_ptr,
+    copy_object, expr_type, list_append, list_len, list_nth, node_tag, pg_alloc_in, pg_free,
+    pg_globals, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::{
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 periodic: true,
             };
             let calls_cx = native::reset_ptr(1, 0, 0)?;
-            let old = mcxt_switch(calls_cx.cast())?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(calls_cx.cast());
             let mut step = PeriodicStep {
                 f: f_copy,
                 ttype,
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                     err: __err,
                 })
             });
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             let _ = leaf::delete_context(calls_cx);
             run_res?;
             Ok(ok)
@@ -643,7 +643,7 @@ unsafe extern "C" fn text_rank_verify(
                 return Ok(true);
             }
             let t = &*arg.cast::<RsAggText>();
-            let old = mcxt_switch(t.tmp.cast())?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.tmp.cast());
             let res = native::visibility_raw(
                 2,
                 t.vis,
@@ -656,7 +656,7 @@ unsafe extern "C" fn text_rank_verify(
                 0,
                 core::ptr::null_mut(),
             );
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             let w = res?;
             if w[0] == 0 {
                 leaf::reset_context(t.tmp)?;
@@ -752,7 +752,7 @@ pub unsafe fn sift_agg_text_open(
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
             let cx = native::reset_ptr(0, parent, 2)?;
-            let old = mcxt_switch(cx.cast())?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
                 let sp = &*spec;
                 let index =
@@ -833,7 +833,7 @@ pub unsafe fn sift_agg_text_open(
                 tr.run = native::rank_ptr(7, cx, core::ptr::null_mut(), 0, 0)?;
                 Ok(raw.cast())
             })();
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             res
         })
     }

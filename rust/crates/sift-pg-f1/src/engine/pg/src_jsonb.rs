@@ -20,7 +20,7 @@ use crate::engine::{
 };
 use crate::host::sift_agg_bq_text;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, palloc_cur, pfree};
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, pfree};
 use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_run::member::sift_rs_f1_member_value_leaf;
@@ -128,7 +128,7 @@ unsafe fn src_filter_key_impl(
     unsafe {
         let l = &*(*s.lay).leaf.add(t.leaf as usize);
         let nw = nwords(s.unit.nrow);
-        let old = mcxt_switch(s.unit_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
         let res = (|| -> Result<bool, SiftError> {
             let mut given = vec![0u64; nw + 8];
             sift_pg_base::guard::copy_opt(bits, given.as_mut_ptr(), nw);
@@ -162,7 +162,7 @@ unsafe fn src_filter_key_impl(
                 ptr::from_mut(&mut fctx).cast(),
             ))
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }
@@ -195,9 +195,9 @@ pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_in
             let mut has = vec![0u64; nw + 8];
             sift_pg_base::guard::copy_opt(s.bits, has.as_mut_ptr(), nw);
             let _ = src_filter_key_impl(s, &t, has.as_mut_ptr())?;
-            let old = mcxt_switch(s.unit_cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
             let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
-            mcxt_switch(old);
+            drop(_old_mcxt);
             let jt = jt?;
             s.jtag[idx] = jt;
             for r in 0..s.unit.nrow as usize {
@@ -316,9 +316,9 @@ pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
                         pfree(s.texts[ti].pass);
                         s.texts[ti].pass = ptr::null_mut();
                     }
-                    let old = mcxt_switch(s.cx);
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cx);
                     let ps = palloc_cur(d.n.max(1) as usize * size_of::<bool>(), false);
-                    mcxt_switch(old);
+                    drop(_old_mcxt);
                     let pass = ps?.cast::<bool>();
                     s.texts[ti].pass = pass;
                     s.texts[ti].dict = d.id;

@@ -12,8 +12,8 @@ use crate::consts::{SIFT_PT_WBUFHEADER, SIFT_SEG_WBUF_SEALED};
 use crate::dispatch::io::{pg_dir_segs, seg_maint_budget};
 use crate::dispatch::live::pg_analyzer_cfg_from_index;
 use crate::dispatch::{
-    pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch,
-    sift_bm25_host_is_utf8, sift_bm25_host_ts_open,
+    pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, sift_bm25_host_is_utf8,
+    sift_bm25_host_ts_open,
 };
 use crate::eval_abi::CSiftWbufDoc;
 use crate::guard::opt_slice;
@@ -223,9 +223,9 @@ pub(crate) fn verify_step_segment(
                 return Err(e);
             }
         };
-        let old = pg_mcxt_switch(vctx.walk_cx);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(vctx.walk_cx);
         let wr = seg_walk_op(seg, &score_ref, true, &mut st, None, ptr::null_mut());
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         pg_mcxt_reset(vctx.walk_cx);
         let res = wr.and_then(|()| {
             vctx.nelems += st.postings + entry.ndocs;
@@ -479,7 +479,7 @@ pub(crate) fn verify_step_heap(
                         &raw mut scx
                     )?;
                     let sr = open_seg_rs(index, e, scx, false).and_then(|seg| {
-                        let old = pg_mcxt_switch(scx);
+                        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(scx);
                         let r = host_status!(
                             sift_rs_r3_seg_stream,
                             seg,
@@ -487,7 +487,7 @@ pub(crate) fn verify_step_heap(
                             &raw const sink,
                             (&raw mut ctx).cast()
                         );
-                        pg_mcxt_switch(old);
+                        drop(_old_mcxt);
                         sift_seg_close(seg);
                         r
                     });

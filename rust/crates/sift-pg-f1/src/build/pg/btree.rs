@@ -22,9 +22,8 @@ use crate::core::batch::{SiftColRowC, sift_cbatch_create};
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, f1_limit_get, index_close, index_open, list_len,
-    list_nth_oid, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, mcxt_switch, pg_error,
-    pstrdup, rel_meta_info,
+    ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, list_len, list_nth_oid,
+    mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, pg_error, pstrdup, rel_meta_info,
 };
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
@@ -222,12 +221,11 @@ pub(crate) unsafe fn colb_btree_best(
     price: &mut BtPricing,
 ) -> Result<Option<Box<BtPlan>>, SiftError> {
     unsafe {
-        let walk_cx = cur_mcxt();
         let pcx = mcxt_create(plan_cx, c"sift_col build choice", false)?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(&mut mt, c"col_btree_pick", pcx, pg_mem_budget(1))?;
-        mcxt_switch(pcx);
         let res = (|| -> Result<Option<Box<BtPlan>>, SiftError> {
+            let _pcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
             let heap_blks = pg_rel_nblocks(heap)?;
             let env = build_env_info();
             let mut best: Option<Box<BtPlan>> = None;
@@ -241,8 +239,8 @@ pub(crate) unsafe fn colb_btree_best(
                             price.costed = true;
                         }
                         let cx = mcxt_create(pcx, c"sift_col build pick", false)?;
-                        mcxt_switch(cx);
                         let pick_res = (|| -> Result<Box<BtPlan>, SiftError> {
+                            let _cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                             let cblks = env.nbuffers as u32;
                             #[cfg(feature = "testing")]
                             let cblks = {
@@ -356,7 +354,7 @@ pub(crate) unsafe fn colb_btree_best(
                                 &price.cost,
                                 &mut sr,
                             );
-                            mcxt_switch(plan_cx);
+                            let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
                             let nm_copy = pstrdup(btm.name)?;
                             let mut out_bounds = Vec::with_capacity(bound.len());
                             for bd in &bound {
@@ -393,7 +391,6 @@ pub(crate) unsafe fn colb_btree_best(
                                 bound: out_bounds,
                             }))
                         })();
-                        mcxt_switch(pcx);
                         mcxt_delete(cx);
                         let c = pick_res?;
                         let btm = rel_meta_info(bt)?;
@@ -435,7 +432,6 @@ pub(crate) unsafe fn colb_btree_best(
             pg_mem_assert_within(&mut mt)?;
             Ok(best)
         })();
-        mcxt_switch(walk_cx);
         mcxt_delete(pcx);
         res
     }
@@ -562,7 +558,7 @@ pub(crate) unsafe fn colb_btree_scan(
 ) -> Result<f64, SiftError> {
     unsafe {
         let bt = index_open(btree, ACCESS_SHARE_LOCK)?;
-        let old = mcxt_switch(b.cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cxt);
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let btrun_sz = rsz.u64s_5 as usize;
         let max_per_page = btrun_sz.saturating_sub(2) / 2;
@@ -769,7 +765,7 @@ pub(crate) unsafe fn colb_btree_scan(
             Ok(tuples)
         })();
         let _ = index_close(bt, NO_LOCK);
-        mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

@@ -6,7 +6,7 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PLACEHOLDER_VAR,
     TAG_PROJECTION_PATH, TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, copy_object, list_append, list_len,
-    list_nth, mcxt_switch, node_tag, tree_mutate, u64_ptr,
+    list_nth, node_tag, tree_mutate, u64_ptr,
 };
 use crate::ile::pg::{raise_cte_level, remap_var, set_join_quals};
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
@@ -392,13 +392,13 @@ impl LateralMemoHost for IleMemoBridge {
         q: PgPtr,
         attrs: PgPtr,
     ) -> Result<(PgPtr, PgPtr), SiftError> {
-        let old = mcxt_switch(u64_ptr(cxt))?;
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(u64_ptr(cxt)) };
         let res = (|| -> Result<(PgPtr, PgPtr), SiftError> {
             let cq = copy_object(u64_ptr(q))?;
             let ca = leaf::copy_bitmap(attrs)?;
             Ok((u64_p(cq), ca))
         })();
-        let _ = mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, SiftError> {

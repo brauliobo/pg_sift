@@ -11,8 +11,8 @@ use crate::two::core::abi::{
 use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op,
     sift_f2pg_two_exact_float, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current,
-    sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_mcxt_switch, sift_f2pg_two_par_pool_wait,
-    sift_f2pg_two_pfree, sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
+    sift_f2pg_two_mcxt_reg_cb, sift_f2pg_two_par_pool_wait, sift_f2pg_two_pfree,
+    sift_f2pg_two_rstat_inc, sift_f2pg_two_work_mem_budget,
 };
 use crate::two::shared::cache::{
     TwoSharedComp, TwoSharedSel, two_preagg_init_dist, two_preagg_read_dist,
@@ -260,12 +260,12 @@ unsafe fn merge_gran(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let old = sift_f2pg_two_mcxt_switch((*f_ptr).cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*f_ptr).cx);
         sift_f2pg_two_err_op(0, ptr::null(), err);
         if !err_failed(err) {
             fold_gran(ctx, &*f_ptr, err);
         }
-        sift_f2pg_two_mcxt_switch(old);
+        drop(_old_mcxt);
         release_gran(batch, f_ptr, err);
     }
 }
@@ -330,14 +330,14 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                             gd: (&raw const fr.gd).cast(),
                             ..Default::default()
                         };
-                        let old = sift_f2pg_two_mcxt_switch(fr.cx);
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fr.cx);
                         sift_f2pg_two_err_op(0, ptr::null(), err);
                         if !err_failed(err) {
                             ctx.pb = fr.bind;
                             ctx.comp_ix = fr.comp;
                             two_preagg_fold_dist(ctx, &o, cd, fr, false, err);
                         }
-                        sift_f2pg_two_mcxt_switch(old);
+                        drop(_old_mcxt);
                         if err_failed(err) {
                             release_gran(batch, f, err);
                             return;

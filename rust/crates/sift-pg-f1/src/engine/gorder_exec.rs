@@ -1,4 +1,4 @@
-use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
+use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::engine::gorder::{GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
 use crate::engine::pg::gorder_op;
 use crate::leaf::helpers::create_context;
@@ -18,7 +18,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let old = sift_cpg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<bool, SiftError> {
             let mut spec = GWalkRunSpec::default();
             let Some((host, cbs, reader)) =
@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
             run_r?;
             Ok(answered)
         })();
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         *out_ok = res?;
         Ok(())
     }

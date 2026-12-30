@@ -1,8 +1,7 @@
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS,
     SIFT_PAGG_KEYGROUP_PERMILLE, SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
-    sift_r3_si_init,
+    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_reset, sift_r3_si_init,
 };
 use crate::common::{check_host_st, zero_si};
 use crate::core::f1_limit;
@@ -518,7 +517,7 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
             }
             if g.nunits >= SIFT_SUPER_MIN_FAN {
                 let mut eb = SiftErrBuf::default();
-                let old = sift_r3_mcxt_switch(g.cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
                 let inner_res = (|| -> Result<(), SiftError> {
                     let mut sis = [zero_si(); 5];
                     super::init_si_array(g.cx, &mut sis)?;
@@ -540,7 +539,7 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     }
                     Ok(())
                 })();
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 let st = sift_r3_mcxt_reset(g.cx, &mut eb);
                 inner_res?;
                 check_host_st(st, &eb)?;

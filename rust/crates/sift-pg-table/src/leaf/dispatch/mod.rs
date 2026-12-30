@@ -20,11 +20,10 @@ use crate::host::{
     blk_new_inner, exc_payload_one, newlog_end_inner, newlog_page_inner, sift_col_delta_find_row,
     sift_f2_def_map_key, sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try,
     sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try, sift_mem_delete_release,
-    sift_page_init_part, sift_page_seal, sift_page_sum_ok, sift_r3_mcxt_switch,
-    sift_r3_rs_num64_datum, sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum,
-    sift_r3_rs_store_hydrate_inner, sift_r3_rs_store_scopes_inner,
-    sift_r3_stage_flush_with_deletes, sift_stage_has_pending, sift_xlog_catch_release,
-    xlog_done_inner,
+    sift_page_init_part, sift_page_seal, sift_page_sum_ok, sift_r3_rs_num64_datum,
+    sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum, sift_r3_rs_store_hydrate_inner,
+    sift_r3_rs_store_scopes_inner, sift_r3_stage_flush_with_deletes, sift_stage_has_pending,
+    sift_xlog_catch_release, xlog_done_inner,
 };
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
@@ -434,7 +433,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 let oids = rel_index_oids(io.p0.cast())?;
                 let st = &mut *io.p1.cast::<CSiftF2Store>();
                 let x = &mut *crate::leaf::tbl_extra(&*io.p1.cast::<CSiftF2Store>());
-                let old = sift_r3_mcxt_switch(st.cx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
                 let res = (|| -> Result<(), SiftError> {
                     let mut hb = ptr::null_mut();
                     for oid in oids {
@@ -466,7 +465,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     .cast();
                     Ok(())
                 })();
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 res
             }
             36 => {
@@ -475,7 +474,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     io.b1 = true;
                     return Ok(());
                 }
-                let old = sift_r3_mcxt_switch(io.p1.cast());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(io.p1.cast());
                 let mut dio = CSiftF2PgIo {
                     p0: io.p0,
                     p1: io.cp0.cast_mut(),
@@ -487,7 +486,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                     ..Default::default()
                 };
                 let res = def_pth_op(&mut dio);
-                sift_r3_mcxt_switch(old);
+                drop(_old_mcxt);
                 res?;
                 io.u0 = dio.u0;
                 io.b1 = dio.b0;

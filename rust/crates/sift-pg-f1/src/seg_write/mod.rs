@@ -13,8 +13,8 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SCOPEKEY, SIFT_COL_FORMAT_SETS, SIFT_COL_FORMAT_SUPER,
     SIFT_COL_FORMAT_TAGS, SIFT_COL_FORMAT_WIDE, SIFT_COLD_SCOPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
     SIFT_ESET_ROWS, SIFT_PAGG_SCOPE_DIM_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColFillC,
-    SiftColSBRefC, VersUnitC, sift_r3_first_unit_cb, sift_r3_mcxt_switch, sift_r3_si_init,
-    sift_r3_sw_write, sift_sw_tell,
+    SiftColSBRefC, VersUnitC, sift_r3_first_unit_cb, sift_r3_si_init, sift_r3_sw_write,
+    sift_sw_tell,
 };
 use crate::common::{align8_u64, corrupt_err, err_from_buf, status_from_u32};
 use crate::core::batch_copy::sift_cbatch_kinds_exact;
@@ -61,9 +61,9 @@ pub(crate) const fn tid_code(key: u64) -> u64 {
 pub(crate) fn eset_add(s: &mut SiftEntSetC, key: i64, code: u64) {
     unsafe {
         if s.n == s.cap {
-            let old = sift_r3_mcxt_switch(s.cxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt);
             sift_rs_eset_grow(s);
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
         }
         *s.buf.add(s.n as usize) = SiftEntC { key, code };
         s.n += 1;
@@ -562,7 +562,7 @@ pub unsafe fn sift_rs_colw_add(
 ) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
-        let old = sift_r3_mcxt_switch(w.mcxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.mcxt);
         let res = if w.fill.is_null() || w.found.is_null() {
             colw_add_inner(w, &*b)
         } else {
@@ -572,7 +572,7 @@ pub unsafe fn sift_rs_colw_add(
             sift_cfound_done(w.found);
             add_res
         };
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

@@ -3,9 +3,9 @@ use crate::leaf::pg_context::{
     sift_f2as_pg_err_raise, sift_f2as_pg_pin_aux, sift_r3_pg_list_len, sift_r3_pg_list_nth,
 };
 use crate::leaf::pg_req::{
-    cbs_ext, cbs_main, expr, f2_mcxt_switch, f2_rel_close, f2_rel_open, scan, sift_f2as_answered,
-    sift_f2as_lookup, sift_f2as_node_info, sift_f2as_prune, sift_f2as_rel_info,
-    sift_f2as_scan_span, sift_f2as_scan_stat, sift_f2as_unit,
+    cbs_ext, cbs_main, expr, f2_rel_close, f2_rel_open, scan, sift_f2as_answered, sift_f2as_lookup,
+    sift_f2as_node_info, sift_f2as_prune, sift_f2as_rel_info, sift_f2as_scan_span,
+    sift_f2as_scan_stat, sift_f2as_unit,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -500,7 +500,7 @@ pub(crate) unsafe fn begin_index_morsel(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let old = f2_mcxt_switch((*s).cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
         let mut index = ptr::null_mut();
         if lookup.is_null() {
             let _ = scan::sift_pg_f2scan_f2_staged_index(
@@ -526,7 +526,7 @@ pub(crate) unsafe fn begin_index_morsel(
                 sift_f2_scan_morsel_set_view((*s).scan, staged);
             }
         }
-        let _ = f2_mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }
 pub unsafe fn sift_f2as_pg_inj_pgexpr_inputs(

@@ -12,8 +12,8 @@ use crate::fst_api::{
     sift_fst_builder_stream,
 };
 use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_switch, pg_mem_sample,
-    pg_spool_close, pg_spool_read, pg_spool_seek,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_delete, pg_mem_sample, pg_spool_close,
+    pg_spool_read, pg_spool_seek,
 };
 use crate::index_access::build::io::fmt_cstr_buf;
 pub(crate) use crate::index_access::build::io::{
@@ -97,15 +97,15 @@ unsafe fn open_range_spool(
 pub(crate) unsafe fn mcxt_enter_small(
     name: *const c_char,
     eb: &mut SiftErrBuf,
-) -> (*mut c_void, *mut c_void) {
+) -> (*mut c_void, crate::dispatch::PgMcxtGuard) {
     let mut cx = ptr::null_mut();
     unsafe {
         check_st(
             bm25a_mcxt_create_try(pg_mcxt_current(), name, true, &mut cx, eb),
             eb,
         );
-        let old = pg_mcxt_switch(cx);
-        (cx.cast(), old.cast())
+        let guard = crate::dispatch::PgMcxtGuard::switch(cx);
+        (cx.cast(), guard)
     }
 }
 pub(crate) use crate::query_api::check_r3 as check_st;
@@ -382,7 +382,7 @@ pub(crate) unsafe fn ranges_write_one_rs(
                 a.flag = true;
             });
             pg_mem_sample();
-            pg_mcxt_switch(old.cast());
+            drop(old);
             pg_mcxt_delete(cx.cast());
         })
     }
@@ -465,7 +465,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                 a.value = est;
                 a.flag = true;
             });
-            pg_mcxt_switch(old.cast());
+            drop(old);
             pg_mcxt_delete(cx.cast());
             let _ = rng_field(sh, 8, |a| a.index = 0);
         })
@@ -505,7 +505,7 @@ pub(crate) unsafe fn ranges_stream_worker_rs(
                 if snd.used > 0 {
                     rsend_flush(&mut snd);
                 }
-                pg_mcxt_switch(old.cast());
+                drop(old);
                 pg_mcxt_delete(cx.cast());
                 i += rinfo.writers;
             }

@@ -33,12 +33,11 @@ use crate::consts::{
     RELKIND_RELATION, SIFT_CCM_LAYER, SIFT_CCM_NONE, SIFT_CHINT_NUM64, SIFT_FORMAT2_MAJOR,
 };
 use crate::leaf::pg_req::{
-    expr, f2_attr_info, f2_cur_mcxt, f2_mcxt_switch, f2_palloc_in, f2_pstrdup, f2_rel_close,
-    f2_rel_fields, f2_rel_open, f2_type_oid, scan, sift_f2as_attr_info, sift_f2as_attr_number,
-    sift_f2as_col_type, sift_f2as_detoast, sift_f2as_family_member, sift_f2as_key_numeric,
-    sift_f2as_kll, sift_f2as_numeric_datum, sift_f2as_numeric_leaf, sift_f2as_parse_scope,
-    sift_f2as_policy, sift_f2as_raise_error, sift_f2as_schema_create, sift_f2as_skip_decl,
-    sift_f2as_type_oid,
+    expr, f2_attr_info, f2_cur_mcxt, f2_palloc_in, f2_pstrdup, f2_rel_close, f2_rel_fields,
+    f2_rel_open, f2_type_oid, scan, sift_f2as_attr_info, sift_f2as_attr_number, sift_f2as_col_type,
+    sift_f2as_detoast, sift_f2as_family_member, sift_f2as_key_numeric, sift_f2as_kll,
+    sift_f2as_numeric_datum, sift_f2as_numeric_leaf, sift_f2as_parse_scope, sift_f2as_policy,
+    sift_f2as_raise_error, sift_f2as_schema_create, sift_f2as_skip_decl, sift_f2as_type_oid,
 };
 pub use crate::proj::am::*;
 pub use crate::proj::qual::*;
@@ -72,17 +71,17 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
 ) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            let old = f2_mcxt_switch(cx.cast());
+            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
             let mut nr = expr::F2AsNumericDatum { datum: d as u64 };
             if sift_f2as_numeric_datum(&mut nr, eb) != SiftStatus::Ok {
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return crate::common::err_status(eb);
             }
             let num_d = nr.datum;
             let mut kr =
                 sift_pg_base::req!(expr::F2AsNumericLeaf; scale: i32::from(sc), datum: d as u64);
             if sift_f2as_numeric_leaf(&mut kr, eb) != SiftStatus::Ok {
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return crate::common::err_status(eb);
             }
             if kr.fits {
@@ -95,7 +94,7 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
                 (*c).isnull = true;
                 (*c).tag = SIFT_COLTAG_UNSURE;
             }
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
             crate::common::err_status(eb)
         });
     }

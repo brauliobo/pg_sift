@@ -5,7 +5,7 @@ use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d};
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, mcxt_switch, palloc_cur, rel_meta_info, table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, palloc_cur, rel_meta_info, table_close, table_open,
 };
 pub(super) use crate::scan::{
     SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS,
@@ -233,9 +233,9 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
         if (*so).first.is_null() {
             let (_, first, _, _, _, natts, _, _) = col_rel_scan_info(idx.cast())?;
             let n = (natts + 1) as usize;
-            let old = mcxt_switch((*so).cxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*so).cxt);
             let mem_res = palloc_cur(n * size_of::<c_int>(), false);
-            mcxt_switch(old);
+            drop(_old_mcxt);
             let dst = mem_res?.cast::<c_int>();
             sift_pg_base::guard::copy_opt(first, dst, n);
             (*so).first = dst;
@@ -250,7 +250,7 @@ pub(super) unsafe fn fetch_heap_tuple(
 ) -> Result<bool, SiftError> {
     unsafe {
         if so.fetch.is_null() {
-            let old = mcxt_switch(so.cxt);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(so.cxt);
             let res = (|| -> Result<(), SiftError> {
                 let rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap).try_run()?;
                 so.fetch = rf.p1;
@@ -258,7 +258,7 @@ pub(super) unsafe fn fetch_heap_tuple(
                 so.slot = rs.p1.cast();
                 Ok(())
             })();
-            mcxt_switch(old);
+            drop(_old_mcxt);
             res?;
         }
         let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);

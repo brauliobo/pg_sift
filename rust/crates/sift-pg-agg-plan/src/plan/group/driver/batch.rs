@@ -27,7 +27,6 @@ use sift_agg_vexpr::group::{plan_code_epoch, plan_wide_chunk, presize_target, wi
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_group_fast::CSiftInlineKey16;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use sift_pg_agg_abi::group::{CAggCodeSlot, CAggSet, CSiftAggGroup};
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftTwoLevelHT};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
@@ -399,7 +398,7 @@ pub unsafe fn update_slice_inner(
         let grp = &mut *g;
         let arena_cap = grp.tx.cap;
         let chunk_cap = sift_rs_group_batch_chunk_cap(g.cast());
-        let old_cx = sift_r3_mcxt_switch(grp.cx);
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(grp.cx);
         let res = (|| -> Result<(), SiftError> {
             let raw_keyvec = keyvec;
             group_filter_use(g.cast(), bs, argvec);
@@ -456,7 +455,7 @@ pub unsafe fn update_slice_inner(
             grp.codes_in_flight = false;
             sift_rs_group_rows_if_over(g.cast(), arena_cap)
         })();
-        sift_r3_mcxt_switch(old_cx);
+        drop(_old_cx_mcxt);
         res
     }
 }

@@ -1,9 +1,9 @@
 use crate::common::pfree;
 use crate::leaf::pg::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
-    cbs_ext, cbs_main, expr, f2_cur_mcxt, f2_mcxt_switch, scan, sift_f2as_corrupt,
-    sift_f2as_filter_action, sift_f2as_invariant, sift_f2as_invoke, sift_f2as_raise_error,
-    try_pg_err, try_pg_in_mcxt, try_pg_or,
+    cbs_ext, cbs_main, expr, f2_cur_mcxt, scan, sift_f2as_corrupt, sift_f2as_filter_action,
+    sift_f2as_invariant, sift_f2as_invoke, sift_f2as_raise_error, try_pg_err, try_pg_in_mcxt,
+    try_pg_or,
 };
 pub use crate::leaf::scan_planning::*;
 pub use crate::leaf::scan_setup::*;
@@ -64,9 +64,6 @@ pub unsafe fn sift_r3_pg_mcxt_alloc_bytes(recursive: bool) -> usize {
 }
 pub unsafe fn sift_r3_pg_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe { MemoryContextGetParent(cx) }
-}
-pub(crate) unsafe fn sift_r3_pg_mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    unsafe { f2_mcxt_switch(cx) }
 }
 pub unsafe fn sift_r3_pg_mcxt_child_delta(last_child: *mut *mut sift_abi::HostMemCtx) -> usize {
     let mut r_ptr0: *mut core::ffi::c_void = last_child.cast();

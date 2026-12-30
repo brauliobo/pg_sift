@@ -10,7 +10,6 @@ use crate::map::abi::{CMapBind, CMapPreagg, CMapPreaggPart, CMapPreaggStored, cu
 use crate::map::dim::sift_agg_map_budget_note_reject;
 use crate::map::emit::part::{
     sift_pg_map_cell_counts_read, sift_pg_map_force_agg, sift_pg_map_gran_live_dirty,
-    sift_r3_pg_mcxt_switch,
 };
 use crate::map::emit::{
     CPreaggGranCount, map_budget_dir_rejects_rs, map_build_read_spec_rs, sift_pg_map_cell_count_get,
@@ -247,9 +246,9 @@ pub(crate) unsafe fn map_dense_rejects_rs(
         let ce = mr.cur_cache;
         if (*ce).counts.is_null() {
             let st = &*pb.stored.cast::<CMapPreaggStored>();
-            let old = sift_r3_pg_mcxt_switch((*ce).cx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*ce).cx.cast());
             let cnts = sift_pg_map_cell_counts_read(st.index, pp.part.cast(), err);
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt);
             return_on_error!(err, false);
             (*ce).counts = cnts;
         }

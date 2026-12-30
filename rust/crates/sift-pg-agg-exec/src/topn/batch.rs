@@ -7,7 +7,7 @@ use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     ChangeVarNodes, CreateExprContext, FreeExprContext, c_try, check_interrupts, copyObjectImpl,
     exprType, fast_estate, get_commutator, getBaseType, lappend, list_len, list_nth_ptr, mcxt_cur,
-    mcxt_switch, node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry, table_open, u64_p,
+    node_fields, node_tag, p_u64, palloc0, plan_op, pwt_pg_entry, table_open, u64_p,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{
@@ -233,7 +233,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
     unsafe {
         let spec = &(*s).spec;
         let scx = c_try(|| sift_mem_allocset_create((*s).cx, c"sift topn tbl scan".as_ptr()))?;
-        let old = mcxt_switch(scx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
         let res = (|| -> Result<(), SiftError> {
             let mut schema = CSiftStoreSchema::default();
             let schema_fn = (*(*s).ops).schema.unwrap_or_else(|| unreachable!());
@@ -336,7 +336,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 stats.grans_pruned_zone + stats.grans_pruned_skip + stats.grans_pruned_dict;
             Ok(())
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let _ = c_try(|| MemoryContextDelete(scx.cast()));
         res
     }

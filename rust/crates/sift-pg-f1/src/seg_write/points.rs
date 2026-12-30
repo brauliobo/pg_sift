@@ -4,7 +4,7 @@ use crate::abi::bm::{
     SIFT_CPOINT_MAGIC, SIFT_CPOINT_MODE_ORDER, SIFT_CPOINT_MODE_ROWS, SIFT_CPOINT_MODE_TIDS,
     SIFT_CPOINT_MODE_ZROWS, SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR, SIFT_CPOINT_RECLEN,
     SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD, SIFT_CPOINT_VERSION_ROWS, SiftSectionRefC,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
+    sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
 use crate::c::{sift_host_buffile_close, sift_host_buffile_seek};
 use crate::common::corrupt_err;
@@ -78,9 +78,9 @@ pub(crate) fn blob_free(b: &mut SiftBlobC) {
 }
 pub(crate) unsafe fn eset_seal(s: &mut SiftEntSetC, map: *const i64) {
     unsafe {
-        let old = sift_r3_mcxt_switch(s.cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.cxt);
         sift_rs_eset_seal(s, map);
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
     }
 }
 pub(crate) fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, SiftError> {

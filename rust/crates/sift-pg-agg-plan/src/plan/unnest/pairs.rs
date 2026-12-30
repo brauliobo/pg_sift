@@ -16,7 +16,7 @@ use crate::plan::node::pipe::exports::{
 };
 use crate::plan::unnest::host::{
     cstr_to_text_datum, list_concat, list_copy, list_len, list_make2, list_nth, mcxt_alloc,
-    mcxt_alloc_aligned, mcxt_current, mcxt_switch, node_inspect, pull_var_clause, requests,
+    mcxt_alloc_aligned, mcxt_current, node_inspect, pull_var_clause, requests,
 };
 use crate::plan::unnest::host_plan::{pgexpr_item, throw_errdata, xdim_key_col};
 use crate::plan::views::UnnestPipeView;
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn sift_un_month_column(
     pg_call_ret(empty, || unsafe {
         let m = (*em).months.cast::<SiftUnMonths>();
         let v = SiftUnMonths::col_ptr(m, i as usize);
-        let old = mcxt_switch(cx)?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<CSiftVec, SiftError> {
             sift_pg_base::guard::opt_slice_mut((*v).valid, SIFT_VEC_WORDS).fill(0);
             let nwords = ((n + 63) / 64).max(0) as usize;
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_un_month_column(
                 SVEC_I64,
             ))
         })();
-        let _ = mcxt_switch(old);
+        drop(_old_mcxt);
         res
     })
 }

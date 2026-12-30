@@ -2,9 +2,7 @@ use crate::abi::bm::{SIFT_CPOINT_BUILD_ROWS, SIFT_SCOPE_JOURNALS, SIFT_SCOPE_MAX
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::SIFT_SEG_DIRTY;
-use crate::col::pg_prim::{
-    sift_cpg_mcxt_create, sift_cpg_mcxt_switch, sift_cpg_mem_assert, sift_cpg_store_new_gen,
-};
+use crate::col::pg_prim::{sift_cpg_mcxt_create, sift_cpg_mem_assert, sift_cpg_store_new_gen};
 use crate::common::host_out;
 use crate::consts::{SIFT_COL_CUT_MAX, SIFT_SEG_UNIT, SIFT_SEG_VERS, SIFT_SLICE_SLACK_PCT};
 use crate::core::SiftColBatchC;
@@ -572,7 +570,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
     n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let old = sift_cpg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut n = 0i32;
         let step = (|| -> Result<(), SiftError> {
             for (s, &rb) in (opt_slice(rep, nscope.max(0) as usize)).iter().enumerate() {
@@ -610,7 +608,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
             }
             Ok(())
         })();
-        sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         step?;
         host_mcxt_reset(cx)?;
         for s in 0..(nscope.max(0) as usize) {
@@ -698,16 +696,17 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     last = u;
                     host_mcxt_reset(ucx)?;
                     let b = sift_cbatch_create(ucx, schema);
-                    sift_cpg_mcxt_switch(ucx);
-                    let dec = sift_rs_cseg_decode_unit(
-                        seg,
-                        u,
-                        b,
-                        ptr::null(),
-                        ptr::null(),
-                        ptr::null_mut(),
-                    );
-                    sift_cpg_mcxt_switch(cx);
+                    let dec = {
+                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ucx);
+                        sift_rs_cseg_decode_unit(
+                            seg,
+                            u,
+                            b,
+                            ptr::null(),
+                            ptr::null(),
+                            ptr::null_mut(),
+                        )
+                    };
                     dec?;
                     for s in 0..ns {
                         host_result!(members_cb(sf, s as i32, b, &mut members[s]))?;
@@ -731,7 +730,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             } else {
                                 fk.nulls.add((fr / 64) as usize)
                             };
-                            let o2 = sift_cpg_mcxt_switch(slice_cx);
+                            let _o2_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(slice_cx);
                             let mut nn = 0u32;
                             let ex = {
                                 sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
@@ -746,7 +745,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                                     out_n: &mut nn,
                                 })
                             };
-                            sift_cpg_mcxt_switch(o2);
+                            drop(_o2_mcxt);
                             ex?;
                             let sorter = *sorters.add(s);
                             let sl = *scope_leaf.add(s);

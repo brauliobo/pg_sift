@@ -1,4 +1,4 @@
-use crate::abi::ws::{SiftColSelC, SiftColUnitC, ctest_make_try, sift_r3_mcxt_switch};
+use crate::abi::ws::{SiftColSelC, SiftColUnitC, ctest_make_try};
 use crate::consts::SIFT_COL_FORMAT_KINDS;
 use crate::core::SiftCChunkC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
@@ -71,7 +71,7 @@ unsafe fn chunk_filter_impl(
         let nulltest =
             ((*p).op as u32) == SIFT_COL_CMP_ISNULL || ((*p).op as u32) == SIFT_COL_CMP_NOTNULL;
         let inl = !nulltest && unit_inline_impl(cu, (*p).col, err)?;
-        let old = sift_r3_mcxt_switch((*src).arena);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*src).arena);
         let body = (|| -> Result<bool, SiftStatus> {
             let mut t = <SiftCTestC as FromZeros>::new_zeroed();
             if inl {
@@ -157,7 +157,7 @@ unsafe fn chunk_filter_impl(
             (*sel).count = bits_count((*sel).bits, (*sel).nwords);
             Ok((*sel).count > 0)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         body
     }
 }

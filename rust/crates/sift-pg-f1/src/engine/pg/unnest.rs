@@ -25,7 +25,7 @@ pub(crate) use crate::execution_kernels::agg_abi::{
 use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
 use crate::host::sift_agg_class;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, mcxt_switch, pg_error, rel_meta_info};
+use crate::root::pg_callbacks::{list_len, list_nth_ptr, pg_error, rel_meta_info};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -252,10 +252,10 @@ pub(crate) unsafe fn un_heap_expr(
     let res_es = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: u.estate).try_run()?
     };
-    let old = unsafe { mcxt_switch(res_es.p1.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(res_es.p1.cast()) };
     let mut rpe = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 3, p0: e, p1: u.estate);
     let st = unsafe { rpe.try_call() };
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     st?;
     let rpv = unsafe { pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: e).try_run()? };
     let n = unsafe { list_len(rpv.p1.cast()) };

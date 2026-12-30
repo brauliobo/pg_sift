@@ -193,7 +193,7 @@ pub unsafe fn cds_load_map_try(
                 attnum_bloom: bloom,
             };
             let mcx = sift_col_delta_part_map_context(cx);
-            let old = sift_r3_mcxt_switch(mcx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);
             loaded = (sift_col_delta_load_map_pruned(
                 rel.cast(),
                 e.cast(),
@@ -205,7 +205,7 @@ pub unsafe fn cds_load_map_try(
                 &mut settled,
             ))
             .cast();
-            sift_r3_mcxt_switch(old);
+            drop(_old_mcxt);
             loaded = sift_col_delta_part_map_share(mcx, loaded.cast()).cast();
             *fc = false;
         }

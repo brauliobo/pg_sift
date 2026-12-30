@@ -31,7 +31,7 @@ use crate::order::sift_rs_colk_write;
 use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset,
-    mcxt_switch, palloc_cur, rel_meta_info, repalloc, table_close, table_open,
+    palloc_cur, rel_meta_info, repalloc, table_close, table_open,
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::scope::fill::{
@@ -62,7 +62,7 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
         unsafe { sift_colk_run_rows(b.index, arr.as_ptr().cast(), n) }
     };
     b.w = colb_writer_begin(b, b.budget)?;
-    let old = unsafe { mcxt_switch(b.wcxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.wcxt) };
     let mut written = 0i32;
     let mut eb = SiftErrBuf::default();
     let ubase = if b.spill_final { b.unit_base } else { 0 };
@@ -82,7 +82,7 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
             )
         })
     };
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     check_host_st(st, &eb)?;
     if b.spill_final {
         b.unit_base += written as u32;
@@ -334,7 +334,7 @@ unsafe fn colb_alloc(
             }
         };
         let (mut maxruns, mut heldcxt, mut lvl) = (0, ptr::null_mut(), ptr::null_mut());
-        let old = mcxt_switch(cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cxt);
         let alloc_res = (|| -> Result<(*mut SiftColRowC, *mut SiftSegEntry, c_int), SiftError> {
             if r.key_cut {
                 maxruns = ((SIFT_COL_BUILD_RUNS as i32) / parts).max(3);
@@ -359,7 +359,7 @@ unsafe fn colb_alloc(
             };
             Ok((rows, segs, segcap))
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         let (rows, segs, segcap) = match alloc_res {
             Ok(v) => v,
             Err(e) => {
@@ -513,7 +513,7 @@ pub(crate) unsafe fn colb_scan(
     heap: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<f64, SiftError> {
-    let old = unsafe { mcxt_switch(b.cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt) };
     let res = (|| -> Result<f64, SiftError> {
         if b.btree != 0 {
             let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
@@ -534,7 +534,7 @@ pub(crate) unsafe fn colb_scan(
             Ok(rs)
         }
     })();
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     let tuples = res?;
     colb_report_rows(b);
     Ok(tuples)
@@ -547,7 +547,7 @@ pub(crate) unsafe fn colb_scan_sb(
     sb: u32,
     nblocks: u32,
 ) -> Result<f64, SiftError> {
-    let old = unsafe { mcxt_switch(b.cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(b.cxt) };
     let st = sb << SIFT_SB_SHIFT;
     let cnt = SIFT_SB_PAGES.min(nblocks - st);
     let res = (|| -> Result<f64, SiftError> {
@@ -565,7 +565,7 @@ pub(crate) unsafe fn colb_scan_sb(
         }?;
         Ok(rs)
     })();
-    unsafe { mcxt_switch(old) };
+    drop(_old_mcxt);
     let tuples = res?;
     pg_progress_incr(PROGRESS_SCAN_BLOCKS_DONE, i64::from(cnt));
     colb_report_rows(b);

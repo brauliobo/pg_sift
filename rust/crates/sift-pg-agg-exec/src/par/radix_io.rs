@@ -9,8 +9,8 @@ use crate::abi::pg_leaves::{
     BufFileCreateFileSet, BufFileOpenFileSet, BufFileRead, BufFileReadExact, BufFileSeek,
     BufFileWrite, MyLatch, ResetLatch, WaitLatch, c_try, check_interrupts, ereport_err,
     fast_barrier, fast_lock_acquire, fast_lock_release, invariant_check, mcxt_alloc,
-    mcxt_alloc_huge, mcxt_create_small, mcxt_cur, mcxt_switch, palloc0, par_worker_num,
-    pwt_pg_entry, repalloc_huge_try, shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
+    mcxt_alloc_huge, mcxt_create_small, mcxt_cur, palloc0, par_worker_num, pwt_pg_entry,
+    repalloc_huge_try, shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
 };
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::abi::win_topn::CSiftRecBuf;
@@ -172,7 +172,7 @@ unsafe fn append_block(l: *mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<()
                 .unwrap_or_default();
             let scx = mcxt_create_small(mcxt_cur(), c"sift radix spill")?;
             (*l).spill_cx = scx;
-            let old = mcxt_switch(scx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
             let fs = (*c)
                 .spill_files
                 .as_mut_ptr()
@@ -190,7 +190,7 @@ unsafe fn append_block(l: *mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<()
                     f
                 })
             };
-            mcxt_switch(old);
+            drop(_old_mcxt);
             (*l).spill_file = bf_res?;
             (*l).spill_part = p;
         }
@@ -344,9 +344,9 @@ pub unsafe fn sift_radix_local_dist_add(l: *mut CSiftRadixLocal, s: *mut CSiftAg
                 .add((*(*l).shape).ext_dist_off as usize)
                 .cast::<*mut u8>();
             if (*setp).is_null() {
-                let old = mcxt_switch((*l).ht.cxt);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*l).ht.cxt);
                 let r = c_try(|| sift_dist_new());
-                mcxt_switch(old);
+                drop(_old_mcxt);
                 *setp = r?.cast();
             }
             let set = *setp;
@@ -494,14 +494,14 @@ pub unsafe fn radix_scan_part_inner(
                         ));
                     }
                     if len > (*sr).cap {
-                        let old = mcxt_switch((*sr).cx);
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*sr).cx);
                         let nb = if !(*sr).buf.is_null() {
                             let oldb = (*sr).buf.cast::<u8>();
                             repalloc_huge_try(oldb, len as usize)
                         } else {
                             mcxt_alloc_huge((*sr).cx, len as usize, false)
                         };
-                        mcxt_switch(old);
+                        drop(_old_mcxt);
                         (*sr).buf = nb?.cast();
                         (*sr).cap = len;
                     }

@@ -1,7 +1,7 @@
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::am::relation_access::{
     NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_switch, sift_cpg_rel_oid, sift_r3_proj_quote_ident,
+    sift_cpg_rel_oid, sift_r3_proj_quote_ident,
 };
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_get_attname, sift_host_pg_mcxt_delete};
@@ -71,9 +71,10 @@ pub(super) unsafe fn resolve_tagatt_rs(
         let mut cx = ptr::null_mut();
         let st = sift_cpg_mcxt_create(outer, c"sift scope journal tag".as_ptr(), true, &mut cx, eb);
         st.into_result()?;
-        sift_cpg_mcxt_switch(cx);
-        let att = journal_tagatt(owner, heap, index, eb);
-        sift_cpg_mcxt_switch(outer);
+        let att = {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+            journal_tagatt(owner, heap, index, eb)
+        };
         let st = sift_host_pg_mcxt_delete(cx, eb);
         st.into_result()?;
         att

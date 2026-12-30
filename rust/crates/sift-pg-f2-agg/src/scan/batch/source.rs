@@ -6,9 +6,8 @@ use super::source_run::{batch_fill, par_batch_fill};
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, ScanRelation, get_typlenbyval_pg, mcxt_switch, pg_estate_info,
-    sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta, src_fetch_tid_attrs,
-    src_index_par_plan,
+    CF2ScanRelMeta, ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create,
+    sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta, src_fetch_tid_attrs, src_index_par_plan,
 };
 use crate::scan::fill::scan::setup::f2_type_bare_bytes;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -259,7 +258,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             let cx = sift_f2agg_mcxt_create(qcx, c"sift agg source".as_ptr(), eb);
             sift_pg_base::try_status!(err_status(eb));
             let s = host_alloc_in(cx, size_of::<JoinSrc>(), 8, true).cast::<JoinSrc>();
-            let old = mcxt_switch(cx);
+            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
             (*s).cx = cx;
             (*s).run_cx = sift_f2agg_mcxt_create(cx, c"sift agg source run".as_ptr(), eb);
             (*s).out.cx = sift_f2agg_mcxt_create(cx, c"sift agg source strings".as_ptr(), eb);
@@ -274,7 +273,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             .open((*in_p).indexoid, eb)
             .cast();
             if err_failed(eb) {
-                mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return err_status(eb);
             }
             let mut meta = CF2ScanRelMeta::default();
@@ -285,7 +284,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 meta.indrelid = imeta.indrelid;
             }
             if err_failed(eb) {
-                mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return err_status(eb);
             }
             (*s).heap = if (*in_p).is_table {
@@ -295,7 +294,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
             };
             (*s).store = meta.store;
             if err_failed(eb) {
-                mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return err_status(eb);
             }
             let st = &*(*s).store;
@@ -408,7 +407,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     eb,
                 );
             }
-            mcxt_switch(old);
+            drop(_old_mcxt.take());
             if !err_failed(eb) {
                 (*s).base = CSiftAggSource {
                     next: Some(src_next_cb),

@@ -26,8 +26,8 @@ use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::cd_fold::{
     cd_corrupt_chain, cd_entry_watch_fields, cd_epq_arm_xact, cd_fold_collect_rec_try,
     cd_fold_idx_alloc_cx, cd_fold_page_read_try, cd_foreign_emit_one, cd_foreign_env,
-    cd_foreign_finish_commit, cd_foreign_visit_hooks, cd_mcxt_reset, cd_mcxt_switch, cd_rel_loc,
-    cd_snap_mvcc_cid, cd_xid_precedes,
+    cd_foreign_finish_commit, cd_foreign_visit_hooks, cd_mcxt_reset, cd_rel_loc, cd_snap_mvcc_cid,
+    cd_xid_precedes,
 };
 use crate::leaf::cd_fold::{
     cd_own as sift_pg_cd_own, cd_phase_visit as sift_pg_cd_phase_visit,
@@ -231,7 +231,7 @@ unsafe fn fold_idx_build_in_wcx(
             ptr::null_mut(),
             &mut wcx,
         );
-        let old = cd_mcxt_switch(wcx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(wcx.cast());
         let gm = rs_out(ptr::null_mut(), ptr::null(), |out, eb| {
             sift_rs_fold_idx_gran_build(FoldIdxGranBuildReq {
                 x,
@@ -252,7 +252,7 @@ unsafe fn fold_idx_build_in_wcx(
                 err: eb,
             })
         });
-        let _ = cd_mcxt_switch(old);
+        drop(_old_mcxt);
         gm.cast()
     }
 }

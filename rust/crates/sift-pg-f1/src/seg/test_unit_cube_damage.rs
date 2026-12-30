@@ -1,6 +1,5 @@
 use crate::col::pg_prim::{
-    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_strinfo_init,
-    sift_host_pg_mcxt_reset,
+    sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_strinfo_init, sift_host_pg_mcxt_reset,
 };
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
@@ -282,7 +281,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
     unsafe {
         let mut eb = SiftErrBuf::uninit_header();
         let _ = sift_host_pg_mcxt_reset(d.cx, eb.as_mut_ptr());
-        let old = sift_cpg_mcxt_switch(d.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(d.cx);
         d.sound = true;
         let res = (|| -> Result<bool, SiftStatus> {
             let mut c = SiftCChunkC::default();
@@ -362,7 +361,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                 }
             }
         })();
-        let _ = sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         match res {
             Ok(ok) => ok,
             Err(st) => {

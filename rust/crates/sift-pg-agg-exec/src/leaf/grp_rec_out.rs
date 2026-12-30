@@ -24,7 +24,6 @@ use crate::group::rec::{
 };
 use crate::group::summary::sift_rs_group_tlht_next_slot;
 use crate::host::sift_rs_group_merge_acc;
-use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
 use core::ffi::c_void;
 use core::ptr;
@@ -347,7 +346,7 @@ pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErr
         let spec = &*(*g).spec;
         let (mut keys, mut nulls, mut accs) = (ptr::null(), ptr::null(), ptr::null());
         let n = sift_rs_group_bulk_view(g.cast(), &mut keys, &mut nulls, &mut accs);
-        let old = sift_r3_mcxt_switch((*g).cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
         let mut res = SiftStatus::Ok;
         for r in 0..n as usize {
             let mut state = ptr::null_mut();
@@ -387,7 +386,7 @@ pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErr
                 break;
             }
         }
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         group_bulk_free(g.cast());
         res
     }
@@ -476,7 +475,7 @@ pub unsafe fn sift_rs_group_fold_rec(
             );
             return SiftStatus::ErrInvariant;
         }
-        let old = sift_r3_mcxt_switch((*g).cx);
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
         (*g).dist_done = true;
         let spec = &*(*g).spec;
         let bulk_slot = sift_rs_group_bulk_alloc_slot(g.cast(), key, key_nulls);
@@ -497,17 +496,14 @@ pub unsafe fn sift_rs_group_fold_rec(
                     err,
                 );
                 if !st.is_ok() {
-                    sift_r3_mcxt_switch(old);
                     return st;
                 }
             }
-            sift_r3_mcxt_switch(old);
             return SiftStatus::Ok;
         }
         let mut state = ptr::null_mut();
         let st = crate::common::status(rec_state_rs(g, key, str_in, key_nulls, &mut state), err);
         if !st.is_ok() {
-            sift_r3_mcxt_switch(old);
             return st;
         }
         for j in 0..spec.naggs as usize {
@@ -531,20 +527,16 @@ pub unsafe fn sift_rs_group_fold_rec(
                     err,
                 );
                 if !st.is_ok() {
-                    sift_r3_mcxt_switch(old);
                     return st;
                 }
             } else {
                 let st = sift_rs_group_merge_acc(g, a, dst.cast(), &raw const inp, err);
                 if !st.is_ok() {
-                    sift_r3_mcxt_switch(old);
                     return st;
                 }
             }
         }
-        let st = crate::common::status(sift_rs_group_spill_if_over(g.cast()), err);
-        sift_r3_mcxt_switch(old);
-        st
+        crate::common::status(sift_rs_group_spill_if_over(g.cast()), err)
     }
 }
 pub unsafe fn sift_rs_group_key_datums(

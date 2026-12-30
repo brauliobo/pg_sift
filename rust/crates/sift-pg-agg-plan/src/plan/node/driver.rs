@@ -9,7 +9,6 @@ use sift_agg_vexpr::exec::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 pub use sift_pg_agg_exec::scan::stats::CSiftAggParSummary;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -363,7 +362,7 @@ pub fn exec_run_run(
         ptr_a: estate.cast(),
         ..CExecArgs::default()
     };
-    exec_run_prep(&mut prep)?;
+    let _rcx_mcxt = exec_run_prep(&mut prep)?;
     let scan_res = if prep.flag_a {
         Ok(())
     } else if prep.flag_b {
@@ -390,7 +389,7 @@ pub fn exec_run_run(
             exec_run_single_and_topk(&mut tk)
         })
     };
-    unsafe { sift_r3_mcxt_switch(prep.ptr_b.cast::<sift_abi::HostMemCtx>()) };
+    drop(_rcx_mcxt);
     scan_res?;
     if sampled {
         let mut p1 = CExecArgs {

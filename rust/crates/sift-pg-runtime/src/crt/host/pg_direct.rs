@@ -15,7 +15,7 @@ use sift_abi::{
     PgExplainState, PgNode, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
 pub(crate) use sift_pg_base::pg::pg_try_eb as try_pg_err;
-use sift_pg_base::pg::{externs, mcxt_current, mcxt_switch, server};
+use sift_pg_base::pg::{PgMcxtGuard, externs, mcxt_current, server};
 use sift_pg_base::sys;
 use sift_pg_bm25::planner_maintenance::pg_syms as bm25_pg;
 use sift_pg_f2_storage::consts::{SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK};
@@ -69,7 +69,7 @@ sift_pg_base::pg_try_status_fns! {
     pub(crate) sift_crt_pg_strdup(p0: *mut c_char, out_ret: *mut u64) => *out_ret = externs::MemoryContextStrdup(mcxt_current(), p0).addr() as u64;
     pub(crate) sift_crt_pg_alloc_owner(p0: *mut HostWriteTarget, u0: u64, out_ret: *mut u64) => *out_ret = server::MemoryContextAlloc(externs::sift_r3_host_mcxt_chunk_ctx(p0.cast()), u0 as usize).addr() as u64;
     pub(crate) sift_crt_pg_bms_add(p0: *mut PgBitmapset, u0: u64, out_ret: *mut u64) => *out_ret = server::bms_add_member(p0, u0 as c_int).addr() as u64;
-    pub(crate) sift_crt_pg_create_buffile(p0: *mut HostMemCtx, out_ret: *mut u64) => { let old = mcxt_switch(p0); let bf = server::BufFileCreateTemp(false); mcxt_switch(old); *out_ret = bf.addr() as u64; };
+    pub(crate) sift_crt_pg_create_buffile(p0: *mut HostMemCtx, out_ret: *mut u64) => { let _mcxt = PgMcxtGuard::switch(p0); *out_ret = server::BufFileCreateTemp(false).addr() as u64; };
     pub(crate) sift_crt_pg_init_srf(p0: *mut HostCallInfo, out_ret: *mut u64) => { server::InitMaterializedSRF(p0, 0); *out_ret = sys::pg_fcinfo_resultinfo(p0.cast()).addr() as u64; };
     pub(crate) sift_crt_pg_default_class(u0: u64, out_ret: *mut u64) => *out_ret = u64::from(server::GetDefaultOpClass(u0 as u32, BTREE_AM_OID));
     pub(crate) sift_crt_pg_check_direct(step: CCheckStepFn, arg: *mut u8) => step(arg.cast());
@@ -173,7 +173,6 @@ pub(crate) unsafe fn sift_crt_pg_resize(
 }
 
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_crt_pg_switch_context(p0: *const HostMemCtx) -> u64 => mcxt_switch(p0.cast_mut()).addr() as u64;
     pub(crate) sift_crt_pg_mvcc(p0: *const HostSnap) -> u64 => u64::from(is_mvcc_snap(p0));
     pub(crate) sift_crt_pg_parallel_worker() -> u64 => u64::from(externs::sift_pg_is_parallel_worker());
     pub(crate) sift_crt_pg_opno(p0: *const PgNode) -> u64 => u64::from(sys::pg_op_no(p0.cast()));

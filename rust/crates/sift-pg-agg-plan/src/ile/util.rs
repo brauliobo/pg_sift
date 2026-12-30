@@ -14,8 +14,8 @@ use crate::ile::pg::{
     TAG_FLOAT, TAG_FUNCEXPR, TAG_INTEGER, TAG_INTLIST, TAG_LIST, TAG_NEXT_VALUE_EXPR, TAG_OIDLIST,
     TAG_OPEXPR, TAG_PARAM, TAG_PART_PRUNE_INFO, TAG_PART_PRUNE_STEP_COMBINE,
     TAG_PART_PRUNE_STEP_OP, TAG_PART_REL_PRUNE_INFO, TAG_SQL_VALUE_FUNC, TAG_STRING, TAG_VAR,
-    TAG_XIDLIST, children_of, expr_type, list_len, list_nth, mcxt_switch, node_tag, pg_alloc_in,
-    pg_free, u64_ptr,
+    TAG_XIDLIST, children_of, expr_type, list_len, list_nth, node_tag, pg_alloc_in, pg_free,
+    u64_ptr,
 };
 use crate::ile_pg_entry;
 use core::ffi::{c_char, c_int};
@@ -37,7 +37,7 @@ struct CSiftGjBits {
 pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
-            let old = mcxt_switch(cx.cast())?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
                 let b = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftGjBits>(), true)?
                     .cast::<CSiftGjBits>();
@@ -53,7 +53,7 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut si
                 (*b).own = own;
                 Ok(b.cast())
             })();
-            let _ = mcxt_switch(old);
+            drop(_old_mcxt);
             res
         })
     }

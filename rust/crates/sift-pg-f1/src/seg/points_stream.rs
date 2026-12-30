@@ -1,4 +1,4 @@
-use crate::abi::bm::{SIFT_CPOINT_TID_LIST, sift_r3_mcxt_current, sift_r3_mcxt_switch};
+use crate::abi::bm::{SIFT_CPOINT_TID_LIST, sift_r3_mcxt_current};
 use crate::seg::TidAccC;
 use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{cseg_dict_perm_read_impl, seg_dict_look_impl};
@@ -108,7 +108,7 @@ fn tcur_advance(s: &SiftPointStreamC, t: &mut TidCur) -> Result<(), SiftError> {
 }
 fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
     unsafe {
-        let old = sift_r3_mcxt_switch(s.mcxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.mcxt);
         let res = (|| -> Result<bool, SiftError> {
             while s.kpos < s.nkeys {
                 let k = (s.nkeys - s.kpos).min(s.kchunk);
@@ -160,7 +160,7 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
             }
             Ok(false)
         })();
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

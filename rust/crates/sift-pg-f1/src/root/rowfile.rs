@@ -5,7 +5,7 @@ use crate::col::compress::{
 use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact,
     sift_cpg_buffile_read_maybe_eof, sift_cpg_buffile_seek, sift_cpg_mcxt_current,
-    sift_cpg_mcxt_disarm_drop, sift_cpg_mcxt_switch, sift_host_buffile_write,
+    sift_cpg_mcxt_disarm_drop, sift_host_buffile_write,
 };
 use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -289,11 +289,11 @@ pub(crate) unsafe fn order_rowfile_create(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let old = sift_cpg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let st = crate::guard::run_ffi(err, || {
             sift_rs_rowfile_create(sc, scratch, SIFT_ROWS_FILE, block, true, out)
         });
-        let _ = sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         st
     }
 }
@@ -327,11 +327,11 @@ pub(crate) unsafe fn order_rowfile_get(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let old = sift_cpg_mcxt_switch(rcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
         let st = crate::guard::run_ffi(err, || {
             sift_rs_rowfile_get(rf.cast(), row, xmin, cmin, got_out)
         });
-        let _ = sift_cpg_mcxt_switch(old);
+        drop(_old_mcxt);
         st
     }
 }

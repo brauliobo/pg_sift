@@ -5,10 +5,10 @@ use super::abi::{
 };
 use super::host::{
     has_err, pg_alloc_cur, pg_bms_free, pg_list_append_ptr, pg_list_len, pg_list_nth,
-    pg_list_set_ptr, pg_mcxt_switch, pg_pred_implied, pg_rel_info, run_pg_ret,
-    sift_derived_cursor_find, sift_derived_granule_record, sift_derived_part_id,
-    sift_f2agg_mcxt_create, sift_f2e_pg_bms_is_member, sift_pg_pp_call_c, sift_pg_pp_derived_op,
-    sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
+    pg_list_set_ptr, pg_pred_implied, pg_rel_info, run_pg_ret, sift_derived_cursor_find,
+    sift_derived_granule_record, sift_derived_part_id, sift_f2agg_mcxt_create,
+    sift_f2e_pg_bms_is_member, sift_pg_pp_call_c, sift_pg_pp_derived_op, sift_pg_pp_note_stat,
+    sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
 };
 use super::source::{
     derived_granule_span, derived_is_slice, derived_payload_base_granule, derived_payload_slot,
@@ -196,7 +196,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             sr.rejected = true;
             return false;
         }
-        let old = pg_mcxt_switch(sr.open_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.open_cx);
         let mut full = CSiftDerivedBase::default();
         sift_pg_pp_derived_op(
             1,
@@ -211,16 +211,16 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             ptr::null_mut(),
             &mut *err,
         );
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         if has_err(err) || full.rel.is_null() {
             sr.rejected = true;
             return false;
         }
         sr.binding = full;
         let mut gr = sift_pg_base::req!(crate::leaf::pg_req::expr::F2AsQuarantineGuard; relation: (sr.index).cast(), callback: ((ensure_ledger_cb as *const ()).cast_mut()).cast(), state: (stored).cast(), message: (c"could not be opened during execution".as_ptr().cast_mut()).cast());
-        let old_g = pg_mcxt_switch(sr.open_cx);
+        let _old_g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.open_cx);
         let gst = crate::leaf::pg_req::sift_f2as_quarantine_guard(&mut gr, err);
-        pg_mcxt_switch(old_g);
+        drop(_old_g_mcxt);
         if gst != sift_abi::SiftStatus::Ok || !gr.allowed {
             sr.cursor = ptr::null_mut();
             sr.guarded = false;
@@ -612,7 +612,7 @@ pub(crate) unsafe fn stored_cd_inner(
         }
         sift_host_pg_mcxt_reset(sr.cd_cx, err);
         return_on_error!(err, ptr::null());
-        let old = pg_mcxt_switch(sr.cd_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cd_cx);
         let part = open_derived_part(sr.index, &rr.part, err);
         let mut cd: *const c_void = ptr::null();
         if !has_err(err) && !part.is_null() {
@@ -627,7 +627,7 @@ pub(crate) unsafe fn stored_cd_inner(
                 err,
             );
         }
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         return_on_error!(err, ptr::null());
         sr.cd = cd;
         sr.cd_part_gen = rr.link.derived_gen;
@@ -663,7 +663,7 @@ unsafe fn stored_dv(
             sift_host_pg_mcxt_reset(sr.dv_cx, err);
         }
         return_on_error!(err, ptr::null());
-        let old = pg_mcxt_switch(sr.dv_cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.dv_cx);
         let part = open_derived_part(sr.index, &rr.part, err);
         let batch_dv = (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
         let mut dv_io: *const c_void = ptr::null();
@@ -696,7 +696,7 @@ unsafe fn stored_dv(
                 err,
             );
         }
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         return_on_error!(err, ptr::null());
         sr.dv = dv_io;
         sr.dv_part_gen = rr.link.derived_gen;

@@ -162,7 +162,7 @@ pub(crate) unsafe fn argext_state_set(
         let cmp_arg = a_u0 as usize;
         let val_arg = a_u1 as usize;
         let val_null = a_u2 != 0;
-        let old = pg::sift_crt_pg_switch_context(cx.cast()) as usize as *mut sift_abi::HostMemCtx;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let copy = |datum: usize, byval: bool, len: i16, out: &mut u64| {
             pg::sift_crt_pg_copy_datum(datum as u64, u64::from(byval), i64::from(len), out, err)
         };
@@ -172,7 +172,7 @@ pub(crate) unsafe fn argext_state_set(
         if st == SiftStatus::Ok && !val_null {
             st = copy(val_arg, m.val_byval, m.val_len, &mut new_val);
         }
-        pg::sift_crt_pg_switch_context(old.cast());
+        drop(_mcxt);
         st_try!(st);
         let new_cmp = new_cmp as usize;
         let new_val = new_val as usize;
@@ -302,28 +302,23 @@ pub(crate) unsafe fn argext_deserial(
                 err,
             )
         })?;
-        let old =
-            pg::sift_crt_pg_switch_context(agg_cx.cast()) as usize as *mut sift_abi::HostMemCtx;
-        let res = (|| -> Result<*mut CArgState, SiftStatus> {
-            let s_raw: u64 = ret_val(|r| {
-                pg::sift_crt_pg_alloc_zero(agg_cx, mem::size_of::<CArgState>() as u64, r, err)
-            })?;
-            let s = &mut *s_raw.cast_ptr::<CArgState>();
-            s.m = meta;
-            s.has = true;
-            let mut p: *mut u8 = body.add(24).cast_mut();
-            let mut null_flag: u64 = 0;
-            s.cmp = ret_val(|r| {
-                pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag, r, err)
-            })?;
-            s.val = ret_val(|r| {
-                pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag, r, err)
-            })?;
-            s.val_null = null_flag != 0;
-            Ok(s)
-        })();
-        let _ = pg::sift_crt_pg_switch_context(old.cast());
-        *out_ret = res? as usize as u64;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(agg_cx.cast());
+        let s_raw: u64 = ret_val(|r| {
+            pg::sift_crt_pg_alloc_zero(agg_cx, mem::size_of::<CArgState>() as u64, r, err)
+        })?;
+        let s = &mut *s_raw.cast_ptr::<CArgState>();
+        s.m = meta;
+        s.has = true;
+        let mut p: *mut u8 = body.add(24).cast_mut();
+        let mut null_flag: u64 = 0;
+        s.cmp = ret_val(|r| {
+            pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag, r, err)
+        })?;
+        s.val = ret_val(|r| {
+            pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag, r, err)
+        })?;
+        s.val_null = null_flag != 0;
+        *out_ret = ptr::from_mut(s) as usize as u64;
         Ok(())
     })
 }

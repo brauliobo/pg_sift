@@ -36,10 +36,10 @@ use crate::host::{
     sift_f2_gbuf_unref, sift_f2_maint_request_tier, sift_f2_store_pack_row,
     sift_f2d_read_next_fxid, sift_fsm_note_orphans, sift_manifest_read_col_delta,
     sift_mem_release_os, sift_mem_trim_if_free, sift_part_lock_acquire, sift_part_lock_release,
-    sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_current, sift_r3_mcxt_switch,
-    sift_r3_row_key, sift_r3_stage_delete_update, sift_r3_stage_get, sift_stage_conflict_in,
-    sift_stage_delete_sub, sift_stage_has_pending, sift_stage_host_dropped, sift_stage_host_staged,
-    sift_subxact_callback, sift_xact_callback, sift_xid_cache_status, store_open_impl,
+    sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_current, sift_r3_row_key,
+    sift_r3_stage_delete_update, sift_r3_stage_get, sift_stage_conflict_in, sift_stage_delete_sub,
+    sift_stage_has_pending, sift_stage_host_dropped, sift_stage_host_staged, sift_subxact_callback,
+    sift_xact_callback, sift_xid_cache_status, store_open_impl,
 };
 use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::{
@@ -273,10 +273,10 @@ pub unsafe fn cd_mc_map_with_try(
     }
     let cur = unsafe { sift_r3_mcxt_current() };
     let mcx = unsafe { sift_col_delta_part_map_context(cur) };
-    let old = unsafe { sift_r3_mcxt_switch(mcx) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(mcx) };
     let m = unsafe { sift_col_delta_part_map_merge(base.cast(), goes, c.cast(), pg, ng) };
+    drop(_mcxt);
     unsafe {
-        sift_r3_mcxt_switch(old);
         *out = sift_col_delta_part_map_share(mcx, m).cast();
     }
     Ok(())
@@ -490,7 +490,7 @@ pub unsafe fn cdf_flush_rs(
     }
     let top = unsafe { sift_f2_pg_top_xact_cx() };
     let sc = crate::leaf::alloc_mcxt(top.cast(), c"sift column delta flush")?;
-    let cal = unsafe { sift_r3_mcxt_switch(sc.cast()) };
+    let _cal_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cast()) };
     cd.flushing = true;
     let res = (|| -> Result<(), SiftError> {
         let st = store_open_impl(rel)?;
@@ -500,7 +500,7 @@ pub unsafe fn cdf_flush_rs(
         }
     })();
     cd.flushing = false;
-    unsafe { sift_r3_mcxt_switch(cal) };
+    drop(_cal_mcxt);
     let _ = cd_op(8, &mut sift_pg_base::req!(CSiftF2PgIo; a: 5, p1: sc));
     res?;
     cd_op(

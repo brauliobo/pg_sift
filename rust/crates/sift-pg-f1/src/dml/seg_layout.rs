@@ -2,9 +2,7 @@ use crate::abi::bm::SIFT_COL_FORMAT_CALENDAR;
 use crate::abi::consts::{RELATION_RELATION_ID, SIFT_FORMAT_MAJOR};
 use crate::codec_policy::sift_cc_policy_for_columns;
 use crate::col::shred::pg::sift_shred_array_elem_ok;
-use crate::dml::c_prims::{
-    MemoryContextSwitchTo, col_off, mcxt_create_small, mcxt_delete, rd_at, rel_off, wr_at,
-};
+use crate::dml::c_prims::{col_off, mcxt_create_small, mcxt_delete, rd_at, rel_off, wr_at};
 use crate::dml::common::sift_col_format_minor;
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
@@ -397,7 +395,7 @@ pub(crate) fn pagg_spec_rs(
     Ok(())
 }
 pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
-    let old = unsafe { MemoryContextSwitchTo(sw.cxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sw.cxt) };
     let res = (|| -> Result<(), SiftError> {
         let nrows: u32 = unsafe { rd_at(sw.batch, col_off::BATCH_NROWS) };
         if nrows > 0 {
@@ -425,7 +423,7 @@ pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
         }
         Ok(())
     })();
-    unsafe { MemoryContextSwitchTo(old) };
+    drop(_old_mcxt);
     res
 }
 pub(crate) fn layout_of_rs(

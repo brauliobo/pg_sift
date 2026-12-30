@@ -106,7 +106,7 @@ pub fn cte_prepare_variant(
     w: *mut CCteWalk,
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-    let q = crate::plan::pb::cte::cte_prepare_variant_rs(
+    let (q, _guard) = crate::plan::pb::cte::cte_prepare_variant_guard(
         parse,
         caller.cast(),
         name.as_ptr().cast_mut().cast(),
@@ -143,11 +143,6 @@ pub fn cte_plan_dim_alt(
     a.execute()?;
     Ok(a.value0 as usize as *mut sift_abi::PgNode)
 }
-pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    let mut a = planner::MemoryContextSwitchTo::default();
-    a.arg0 = cx.cast();
-    a.execute()
-}
 pub fn plan_kept_dimensions(
     pctx: *mut sift_abi::PgNode,
     parse: *mut sift_abi::PgNode,
@@ -163,7 +158,6 @@ pub fn plan_kept_dimensions(
         let mut qi = [0u64; 8];
         let _ = query_fields(parse, qi.as_mut_ptr().cast());
         let agg_scope = (qi[1] & 65536) != 0;
-        mcxt_switch(caller.cast())?;
         let dim = cte_plan_dim_alt(
             pctx,
             dimensions,
@@ -189,7 +183,6 @@ pub fn plan_kept_dimensions(
             false,
             &mut w,
         )?;
-        mcxt_switch(caller.cast())?;
         let kept = cte_plan_dim_alt(
             pctx,
             kept_q,
@@ -438,7 +431,6 @@ pub fn plan_statement_impl(
                 dimensions = ptr::null_mut();
                 dcx = ptr::null_mut();
             } else if collapsed {
-                mcxt_switch(caller)?;
                 best = cte_plan_dim_alt(
                     pctx,
                     dimensions,
@@ -471,13 +463,12 @@ pub fn plan_statement_impl(
             if has_cte && cmd == CMD_SELECT && !agg_force && dw.lateral_share_eligible {
                 let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: caller.cast(), arg2: c"sift shared lateral cte plan".as_ptr().cast_mut().cast()).run()?;
                 lcx = ca.value0 as usize as *mut sift_abi::PgNode;
-                mcxt_switch(lcx.cast())?;
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lcx.cast());
                 let mut cnt = planner::SiftPlanCount::default();
                 cnt.execute()?;
                 let cpy = sift_pg_base::req!(planner::CopyObject; arg0: parse).run()?;
                 lat = cpy.value0 as usize as *mut sift_abi::PgNode;
             }
-            mcxt_switch(caller)?;
             if !dimensions.is_null() {
                 if !dw.full_join_order_needed {
                     postgres = ptr::null_mut();
@@ -543,7 +534,6 @@ pub fn plan_statement_impl(
                     }
                 }
                 if !alt.is_null() {
-                    mcxt_switch(caller)?;
                     let mut ca = planner::CtePlanCteAlternative {
                         arg0: pctx,
                         arg1: parse.cast(),

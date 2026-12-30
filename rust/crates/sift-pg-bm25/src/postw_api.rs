@@ -9,8 +9,8 @@ use crate::dispatch::io::{
     pg_blob_max, seg_spool_pool, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
 };
 use crate::host::{
-    check_interrupts_err, host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_mcxt_switch,
-    pg_pfree, pg_raise_err, pg_spool_budget, pg_spool_close, pg_spool_write, rs_register_drop,
+    check_interrupts_err, host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_pfree,
+    pg_raise_err, pg_spool_budget, pg_spool_close, pg_spool_write, rs_register_drop,
 };
 use crate::pos_api::{
     CSiftKeyRead, CSiftKeySpool, keyspool_add_status, keyspool_encode_list_status,
@@ -132,7 +132,7 @@ impl PostwHost for CSiftPostingWriter {
     ) -> Result<(), SiftError> {
         // SAFETY: allocates `TermSpoolHost` in `self.mcxt` and restores previous memory context.
         unsafe {
-            let old = pg_mcxt_switch(self.mcxt);
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(self.mcxt);
             let res = (|| -> Result<*mut TermSpoolHost, SiftError> {
                 let raw = crate::host::host_out(ptr::null_mut(), |out, eb| {
                     pg_alloc(self.mcxt, size_of::<TermSpoolHost>(), true, false, out, eb)
@@ -165,7 +165,7 @@ impl PostwHost for CSiftPostingWriter {
                 }
                 Ok(sp)
             })();
-            pg_mcxt_switch(old);
+            drop(_old_mcxt);
             self.sp = res?;
             Ok(())
         }

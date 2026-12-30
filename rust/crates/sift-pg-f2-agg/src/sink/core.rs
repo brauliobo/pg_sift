@@ -1,7 +1,7 @@
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::leaf::pg::{
     RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind,
-    sift_f2as_pg_xid_cache_init, sift_r3_pg_cache_delete_context, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_xid_cache_init, sift_r3_pg_cache_delete_context,
 };
 use crate::sink::child::sift_f2_pull_empty_children;
 use crate::sink::patch::{pull_close_cursors, pull_index_begin, pull_release_pin, pull_unit_impl};
@@ -196,13 +196,13 @@ pub unsafe fn sift_r3_rs_pull_begin(
             return finish_out(out, err, ptr::null_mut());
         }
         let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-        let old = sift_r3_pg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as core::ffi::c_char {
             pull_index_begin(p, &INDEX_HOST, false, ptr::null(), err);
         } else {
             pull_table_begin_impl(p, err);
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
         if err_failed(err) {
             return finish_out(out, err, ptr::null_mut());
         }
@@ -224,9 +224,9 @@ pub unsafe fn sift_r3_rs_pull_begin_units(
             return finish_out(out, err, ptr::null_mut());
         }
         let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-        let old = sift_r3_pg_mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         pull_index_begin(p, &INDEX_HOST, true, staged, err);
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt);
         if err_failed(err) {
             return finish_out(out, err, ptr::null_mut());
         }

@@ -6,7 +6,6 @@ pub(crate) use crate::leaf::ops::{
     sift_pg_map_record_covers_offer, sift_pg_map_stored_implied_preds, sift_pg_map_stored_sort,
     sift_pg_map_veto_has_cost_exceeds,
 };
-pub(crate) use crate::leaf::pg_context::sift_r3_pg_mcxt_switch;
 use crate::map::abi::{
     CMapCellCountsHdr, CMapCovReq, CMapPlanPredQuery, CMapPreagg, CMapPreaggStored,
     CMapStoredPartCache, SIFT_AGG_MAX_KEYS,
@@ -127,7 +126,7 @@ pub(super) unsafe fn preopen_prep_rs(
         if cer.part_gen_cached != dgen {
             part_cache_drop_derived_rs(ce);
             sift_pg_map_mcxt_reset(cer.cx.cast(), false);
-            let old = sift_r3_pg_mcxt_switch(cer.cx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cer.cx.cast());
             let part =
                 sift_pg_map_part_open_desc(stored.index, ptr::addr_of!((*rec).part).cast(), err);
             let counts = if !err_failed(err) {
@@ -135,7 +134,7 @@ pub(super) unsafe fn preopen_prep_rs(
             } else {
                 ptr::null_mut()
             };
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt);
             return_on_error!(err, false);
             cer.part = part;
             cer.counts = counts;
@@ -307,13 +306,13 @@ pub(crate) unsafe fn map_part_cache_at_rs(
         }
         let ce = mr.part_cache.add(idx as usize);
         if (*ce).cx.is_null() {
-            let old = sift_r3_pg_mcxt_switch(mr.pcx.cast());
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mr.pcx.cast());
             (*ce).stored = stored;
             (*ce).rej_cube = -1;
             (*ce).cx =
                 sift_f2agg_mcxt_create(mr.pcx.cast(), c"sift agg map stored part".as_ptr(), err)
                     .cast();
-            sift_r3_pg_mcxt_switch(old);
+            drop(_old_mcxt);
         } else if (*ce).stored != stored {
             let cx = (*ce).cx;
             part_cache_drop_derived_rs(ce);

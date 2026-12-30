@@ -10,8 +10,8 @@ use crate::eval_api::{
     sift_state_query,
 };
 use crate::host::{
-    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
-    pg_spool_budget, pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write,
+    check_interrupts, pg_alloc, pg_mcxt_current, pg_mcxt_reset, pg_pfree, pg_spool_budget,
+    pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write,
 };
 use crate::index_access::guarded_status;
 use crate::index_access::host::build::Bm25aHybridBatch;
@@ -94,7 +94,7 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
-            let old = pg_mcxt_switch(collectcx);
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(collectcx);
             let dir_ver = sift_plan_dir_version(plan);
             let res = fct_op9(0, |a| {
                 a.heap = heap.cast();
@@ -114,7 +114,7 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
                 (&raw mut cur).cast(),
             );
             let _ = fct_op9(1, |a| a.heap = rc.cast());
-            pg_mcxt_switch(old);
+            drop(_old_mcxt);
         })
     }
 }

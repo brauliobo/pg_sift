@@ -4,7 +4,7 @@ use super::abi::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_PAG_WIRE_SOA, SIFT_PREAGG_GRANULE,
 };
 use super::host::{
-    cube_stat_at, has_err, offer_leaf_of, part_cube_bytes, pg_alloc_cur, pg_env, pg_mcxt_switch,
+    cube_stat_at, has_err, offer_leaf_of, part_cube_bytes, pg_alloc_cur, pg_env,
     pg_snapshot_is_mvcc, run_pg_ret, sift_host_check_interrupts, sift_pg_pp_call_c,
     sift_preagg_physical_cost,
 };
@@ -249,7 +249,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         }
         sift_host_pg_mcxt_reset(par.pcx, err);
         return_on_error!(err, false);
-        let old = pg_mcxt_switch(par.pcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.pcx);
         let pb = &mut par.pb;
         *pb = sift_pg_base::zero::FromZeros::new_zeroed();
         pb.r#gen = desc.part_gen;
@@ -456,7 +456,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                 }
             }
         }
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         !has_err(err) && (*pa).pb.usable
     }
 }
@@ -610,7 +610,7 @@ unsafe fn read_and_fold_inner(
         let or = &*o;
         sift_host_pg_mcxt_reset(par.gcx, err);
         return_on_error!(err, false);
-        let old = pg_mcxt_switch(par.gcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let pb_ptr: *const CPartBind = &par.pb;
         let mut gran = CSiftPreaggGran::default();
         if nexcl == 0 && or.patch.is_null() {
@@ -730,7 +730,7 @@ unsafe fn read_and_fold_inner(
             }
             false
         };
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         done && !has_err(err)
     }
 }

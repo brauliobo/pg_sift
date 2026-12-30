@@ -15,9 +15,7 @@ use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{
-    pg_list_nth, pg_mcxt_alloc, pg_mcxt_current, pg_mcxt_switch,
-};
+use sift_pg_f2_storage::storage::leaf::{pg_list_nth, pg_mcxt_alloc, pg_mcxt_current};
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -331,7 +329,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         return 1.0;
     }
     let scratch: *mut HostMemCtx = ca.arg0.cast();
-    unsafe { pg_mcxt_switch(scratch) };
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch) };
     let mut sampled = 0u64;
     let mut residual = 0u64;
     let mut failed = false;
@@ -441,8 +439,8 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
             }
         }
     }
+    drop(_mcxt);
     unsafe {
-        pg_mcxt_switch(old);
         sift_host_pg_mcxt_delete(scratch, err);
     }
     if failed || sampled == 0 {

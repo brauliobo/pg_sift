@@ -1,7 +1,7 @@
 use crate::dml::c_prims::{
     CSiftColSelRaw, CSiftColUnitRaw, CSiftColVecRaw, CSiftColVerSum, CSiftColVisibility,
-    CSiftTblScanState, MemoryContextSwitchTo, box_in_mcxt, col_off, dir_off, mcxt_create_small,
-    mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off, sift_col_bit_test, sift_key_from_tid, wr_at,
+    CSiftTblScanState, box_in_mcxt, col_off, dir_off, mcxt_create_small, mcxt_delete, mcxt_reset,
+    ptr_at, rd_at, rel_off, sift_col_bit_test, sift_key_from_tid, wr_at,
 };
 use crate::dml::core_gscan::{sift_rs_f1_gscan_src_map, sift_rs_f1_gscan_win_bounds};
 use crate::dml::core_orch::{sift_tbl_vers_build, sift_tbl_vers_sb};
@@ -159,14 +159,14 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
                     u64::from(g.win_n),
                 )?;
             } else {
-                let old = MemoryContextSwitchTo(g.unitcxt.cast());
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.unitcxt.cast());
                 let r = crate::dml::stor_direct::col_read(
                     col as i64,
                     (&raw const g.unit).cast_mut().cast(),
                     ptr::null_mut(),
                     (&raw mut rd).cast(),
                 );
-                MemoryContextSwitchTo(old);
+                drop(_old_mcxt);
                 r?;
             }
             g.vec[col] = rd;
@@ -234,7 +234,7 @@ pub(crate) fn row_tuple_rs(
     pos: u32,
     tid: CItemPointerData,
 ) -> Result<*mut c_void, SiftError> {
-    let old = unsafe { MemoryContextSwitchTo(g.rowcxt) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.rowcxt) };
     let fill_res = (|| -> Result<(), SiftError> {
         for a in 1..=g.natts {
             let (val, isn) = fill_attr_rs(g, pos, a)?;
@@ -243,7 +243,7 @@ pub(crate) fn row_tuple_rs(
         }
         Ok(())
     })();
-    unsafe { MemoryContextSwitchTo(old) };
+    drop(_old_mcxt);
     fill_res?;
     let relid = tbl_q(Q_REL_OID, g.rel.cast(), ptr::null(), 0);
     let tup = crate::table::f2::tuple::form_index_tuple(
@@ -263,7 +263,7 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
         }
         g.cu.clear();
         g.cache_sb = u32::MAX;
-        let old = MemoryContextSwitchTo(g.cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cxt);
         let res = (|| -> Result<(), SiftError> {
             for s in 0..g.sources.len() {
                 let src = g.sources[s].src;
@@ -346,7 +346,7 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        MemoryContextSwitchTo(old);
+        drop(_old_mcxt);
         res?;
         g.cache_sb = sb;
         g.serial += 1;
@@ -446,7 +446,7 @@ pub(crate) fn gscan_begin_rs(
 ) -> Result<*mut GscanState, SiftError> {
     let point = fetch_sb != u32::MAX;
     let cxt = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-    let old = unsafe { MemoryContextSwitchTo(cxt.cast()) };
+    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
     let res = (|| -> Result<*mut GscanState, SiftError> {
         let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
         let segs_p: *const CSiftSegEntry =
@@ -608,7 +608,7 @@ pub(crate) fn gscan_begin_rs(
         };
         box_in_mcxt(cxt.cast(), gs)
     })();
-    unsafe { MemoryContextSwitchTo(old) };
+    drop(_old_mcxt);
     res
 }
 pub(crate) fn gscan_park_rs(gs: &GscanState) -> Result<(), SiftError> {
@@ -823,7 +823,7 @@ pub(crate) fn gscan_nav_io_impl(
                 gs.plain = false;
                 return Ok((0, false));
             }
-            let old = unsafe { MemoryContextSwitchTo(gs.unitcxt.cast()) };
+            let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gs.unitcxt.cast()) };
             let sel_res = (|| -> Result<u32, SiftError> {
                 let mut sel = CSiftColSelRaw::default();
                 crate::dml::stor_direct::col_sel_all(
@@ -842,7 +842,7 @@ pub(crate) fn gscan_nav_io_impl(
                 unsafe { sift_col_sel_idx((&raw const sel).cast(), gs.ord.as_mut_ptr()) };
                 Ok(n)
             })();
-            unsafe { MemoryContextSwitchTo(old) };
+            drop(_old_mcxt);
             let n = sel_res?;
             let tomb = unsafe { ptr_at(gs.st.cast(), rel_off::TOMB) };
             gs.plain = !unsafe { sift_tomb_any(tomb.cast(), lo, lo + SB_KEYS - 1) }

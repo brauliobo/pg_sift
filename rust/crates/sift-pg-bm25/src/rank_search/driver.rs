@@ -4,7 +4,7 @@ use super::topk::{
     rank_unit_stg, rank_units_rs, rank_wbuf_rs, tie_add, tie_spill,
 };
 use crate::eval_abi::{eval_call_verify, sift_key_from_tid, sift_key_to_tid};
-use crate::host::{check_interrupts, pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
+use crate::host::{check_interrupts, pg_mcxt_reset, pg_pfree};
 use crate::kernels::{SiftHit, sift_kern_topk_sort, sift_kern_topk_theta};
 use crate::liveness::seg_live_rank_rs;
 use crate::rank_abi::{
@@ -208,7 +208,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
             let mut tid = sift_key_to_tid(c.key);
             let mut doc = ptr::null_mut();
             (*r.plan).stats.candidates += 1;
-            let old = pg_mcxt_switch(r.tmpcx);
+            let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(r.tmpcx);
             r.verify_seg = c.seg;
             let mut ok = false;
             let st = if let Some(vcb) = r.verify {
@@ -225,7 +225,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                 SiftStatus::Ok
             };
             r.verify_seg = -1;
-            pg_mcxt_switch(old);
+            drop(_old_mcxt);
             pg_mcxt_reset(r.tmpcx);
             st.into_result()?;
             if !ok {

@@ -1,7 +1,7 @@
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, fast_clear, fast_item, fast_length, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small,
-    mcxt_cur, mcxt_switch, p_u64, pg_op, plan_op, pwt_pg_entry, u64_p,
+    mcxt_cur, p_u64, pg_op, plan_op, pwt_pg_entry, u64_p,
 };
 use crate::abi::pg_sys::{
     CreateTemplateTupleDesc, ExecInitExpr, FunctionCall1Coll, FunctionCall2Coll,
@@ -474,7 +474,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
             }
             let ectx = (*h.pg_keys.cast::<TwoHashPgHead>()).econtext;
             let tmp_cx = mcxt_create_small(h.cx, c"sift spine unique")?;
-            let old = mcxt_switch(h.eval_cx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(h.eval_cx);
             let res = (|| -> Result<bool, SiftError> {
                 let mut es = Vec::with_capacity(n as usize);
                 let mut eq_fn = Vec::with_capacity(n as usize);
@@ -541,7 +541,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                     {
                         continue;
                     }
-                    mcxt_switch(tmp_cx);
+                    let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
                     let hnb = (m * 2).next_power_of_two();
                     let hm = hnb - 1;
                     ht.clear();
@@ -624,12 +624,12 @@ pub unsafe fn sift_two_hash_unique_for_exprs(
                         ht[slot_b] = p as i64;
                     }
                     let _ = c_try(|| MemoryContextReset(tmp_cx));
-                    mcxt_switch(h.eval_cx);
+                    drop(_tmp_mcxt);
                 }
                 Ok(uniq)
             })();
             let _ = fast_clear(opaque(h.slot));
-            mcxt_switch(old);
+            drop(_old_mcxt);
             let _ = c_try(|| MemoryContextReset(h.eval_cx));
             let _ = c_try(|| MemoryContextDelete(tmp_cx));
             res
@@ -660,7 +660,7 @@ pub(super) unsafe fn new_fold(
     use crate::consts::{SAGG_COUNT_STAR, SAGG_GROUPING};
     use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD};
     unsafe {
-        let old = mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut TwoFold, SiftError> {
             let f = mcxt_alloc0(cx, size_of::<TwoFold>())?.cast::<TwoFold>();
             let sp = &*spec;
@@ -707,7 +707,7 @@ pub(super) unsafe fn new_fold(
             (*f).bs = mcxt_alloc_aligned(cx, size_of::<CSiftBatchSel>(), 64, true)?.cast();
             Ok(f)
         })();
-        mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

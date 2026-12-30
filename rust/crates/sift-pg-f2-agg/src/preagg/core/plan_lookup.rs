@@ -2,9 +2,9 @@ use super::abi::{ACCESS_SHARE_LOCK, CSiftAggPgItem, SIFT_AGG_JOINED_DIM};
 use super::cost::lookup_ready_inner;
 use super::host::{
     copy_predicate, copy_relname, has_err, pg_env, pg_list_free, pg_list_len, pg_list_nth,
-    pg_mcxt_switch, pg_plan_rel_info, pg_rel_info, sift_pg_pp_call_c,
-    sift_pg_pp_collect_query_rels, sift_pg_pp_derived_op, sift_pg_pp_node_view,
-    sift_pg_pp_note_stat, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
+    pg_plan_rel_info, pg_rel_info, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels,
+    sift_pg_pp_derived_op, sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_op,
+    sift_pg_pp_rel_schema,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
@@ -736,7 +736,7 @@ pub(super) unsafe fn plan_cand_get(
                     entry.resolved_base_oid = rbase;
                     entry.base_resolved = true;
                     if rbase == base_oid {
-                        let old = pg_mcxt_switch(cx);
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                         entry.relname = copy_relname(ri.relname, &mut *err) as usize;
                         if !has_err(err) && ix_has_pred && !ri.indpred.is_null() {
                             entry.indpred = copy_predicate(ri.indpred, &mut *err) as usize;
@@ -748,7 +748,7 @@ pub(super) unsafe fn plan_cand_get(
                                 entry.group_leaf = sift_preagg_find_group(sc, ri.unnest_opt);
                             }
                         }
-                        pg_mcxt_switch(old);
+                        drop(_old_mcxt);
                     }
                 }
             }

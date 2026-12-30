@@ -7,9 +7,9 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     BarrierArriveAndWait, BufFileCreateFileSet, BufFileWrite, c_try, check_interrupts, elog_str,
-    fast_grant, invariant_check, is_parallel_worker, mcxt_alloc0, mcxt_chunk_cx, mcxt_switch,
-    my_proc_pid, palloc0, pwt_pg_entry, sift_agg_topk_run_finish, sift_agg_topk_run_new,
-    sift_agg_topk_run_next, sift_par_budget_join, sift_par_budget_leave, test_phase_gate,
+    fast_grant, invariant_check, is_parallel_worker, mcxt_alloc0, mcxt_chunk_cx, my_proc_pid,
+    palloc0, pwt_pg_entry, sift_agg_topk_run_finish, sift_agg_topk_run_new, sift_agg_topk_run_next,
+    sift_par_budget_join, sift_par_budget_leave, test_phase_gate,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::host::sift_rs_par_share;
@@ -452,9 +452,9 @@ pub unsafe fn merge_part_keep_inner(
             into,
         };
         if (*r).spill_reader.is_null() {
-            let old = mcxt_switch(mcxt_chunk_cx(r.cast()));
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt_chunk_cx(r.cast()));
             let sr = c_try(|| sift_radix_spill_reader_new());
-            mcxt_switch(old);
+            drop(_old_mcxt);
             (*r).spill_reader = sr?.cast();
         }
         radix_scan_part_inner(

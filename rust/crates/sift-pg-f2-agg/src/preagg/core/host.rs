@@ -486,7 +486,6 @@ pub(crate) fn pg_alloc_cur(bytes: usize, zero: bool) -> *mut u8 {
     unsafe { host_alloc_in(ptr::null_mut::<HostMemCtx>(), bytes.max(1), 8, zero).cast::<u8>() }
 }
 pub use crate::leaf::pg_context::sift_r3_pg_mcxt_parent as pg_mcxt_parent;
-pub(crate) use leaf::pg_mcxt_switch;
 #[inline]
 pub(crate) unsafe fn pg_mcxt_mem(cx: *mut HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx, true) }

@@ -1,9 +1,9 @@
 use crate::abi::consts::SIFT_TBL_VER_NONE;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::dml::c_prims::{
-    CSiftTblScanState, MemoryContextSwitchTo, dir_off, emit_pg_msg, isolation_is_serializable,
-    mcxt_create_default, mcxt_create_small, mcxt_delete, mcxt_reg_cb, mcxt_reset, ptr_at, rd_at,
-    rel_off, scan_off, wr_at,
+    CSiftTblScanState, dir_off, emit_pg_msg, isolation_is_serializable, mcxt_create_default,
+    mcxt_create_small, mcxt_delete, mcxt_reg_cb, mcxt_reset, ptr_at, rd_at, rel_off, scan_off,
+    wr_at,
 };
 use crate::dml::core::{
     fetch_lazy_rs, fetch_tuple_rs, free_row_rs, refresh_rs, rowver_init, rowver_tuple_rs,
@@ -472,9 +472,9 @@ pub(crate) fn ensure_scan_gscan_rs(
     let dir: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_DIR)) };
     let want: *mut c_void = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_WANT)) };
     let chunk_cx = crate::table::f2::pg::chunk_context(s)?;
-    let old_cx = unsafe { MemoryContextSwitchTo(chunk_cx.cast()) };
+    let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast()) };
     let g_res = gscan_begin_rs(rel, desc.cast(), st, dir, snap, u32::MAX);
-    unsafe { MemoryContextSwitchTo(old_cx) };
+    drop(_old_cx_mcxt);
     let g = g_res?;
     gscan_want_rs(g, want);
     unsafe { wr_at(s, scan_off::scan(scan_off::SCAN_G), g) };

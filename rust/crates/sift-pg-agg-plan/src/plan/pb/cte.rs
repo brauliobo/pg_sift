@@ -4,7 +4,7 @@ use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{
     PB_TAG_FROMEXPR as TAG_FROMEXPR, PB_TAG_JOINEXPR as TAG_JOINEXPR, list_len, list_nth, node_tag,
-    pg_copy_object, pg_mcxt_delete, pg_mcxt_switch,
+    pg_copy_object, pg_mcxt_delete,
 };
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 use crate::plan::host::{invoke, pg};
@@ -119,18 +119,15 @@ pub fn plan_in_cx(
     postgres_only: bool,
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let cx = backend::cte_gsets::named_context(caller, name)?;
-    let _ = pg_mcxt_switch(cx)?;
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        let q = pg_copy_object(pp.parse)?;
-        let qpp = PlannerParams { parse: q, ..pp };
-        if postgres_only {
-            plan_postgres_rs(qpp)
-        } else {
-            cte_plan_query_rs(qpp)
-        }
-    })();
-    let _ = pg_mcxt_switch(caller);
-    Ok((res?, cx.cast()))
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+    let q = pg_copy_object(pp.parse)?;
+    let qpp = PlannerParams { parse: q, ..pp };
+    let res = if postgres_only {
+        plan_postgres_rs(qpp)?
+    } else {
+        cte_plan_query_rs(qpp)?
+    };
+    Ok((res, cx.cast()))
 }
 pub use super::cte_inline::{
     cte_inline_ctes_impl as cte_inline_ctes_rs, mark_cte_impl as mark_cte_cb,
@@ -161,7 +158,7 @@ pub fn plan_with_fences(
     w: *mut sift_abi::PgNode,
     rewrites: &mut (bool, bool, bool, bool, bool),
     trial: &mut CteTrial,
-    caller: *mut sift_abi::HostMemCtx,
+    _caller: *mut sift_abi::HostMemCtx,
     plain_cost: f64,
     save_arms: bool,
 ) -> Result<(), SiftError> {
@@ -169,8 +166,8 @@ pub fn plan_with_fences(
     if save_arms {
         trial.saved = arms_save_rs();
     }
-    let _ = pg_mcxt_switch(trial.cx)?;
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+    let rewritten = {
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
         let mut rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, pp.parse, w)?;
         for pass in 0..2 {
             if fences.is_null() {
@@ -202,10 +199,8 @@ pub fn plan_with_fences(
                 break;
             }
         }
-        Ok(rewritten)
-    })();
-    let _ = pg_mcxt_switch(caller);
-    let rewritten = res?;
+        rewritten
+    };
     trial_refresh(trial, rewritten)
 }
 pub fn prepare_fences(
@@ -266,36 +261,51 @@ pub fn cte_plan_plain_in_rs(
     scope_inline: bool,
     isolate: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if isolate {
+    let _mcxt = if isolate {
         let cx = backend::cte_gsets::named_context(caller, "sift plain plan")?;
         unsafe { *plain_cx = cx };
-        let _ = pg_mcxt_switch(cx)?;
-    }
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        if !postgres.is_null() {
-            let pg_q = pg_copy_object(postgres)?;
-            backend::cte_gsets::cte_dependencies::tag_inputs(pg_q, w)?;
-            plan_postgres_rs(PlannerParams { parse: pg_q, ..pp })
-        } else if scope_inline {
-            let q = if isolate {
-                pg_copy_object(pp.parse)?
-            } else {
-                pp.parse
-            };
-            plan_scope_keys_inline(PlannerParams { parse: q, ..pp }, w)
+        Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) })
+    } else {
+        None
+    };
+    if !postgres.is_null() {
+        let pg_q = pg_copy_object(postgres)?;
+        backend::cte_gsets::cte_dependencies::tag_inputs(pg_q, w)?;
+        plan_postgres_rs(PlannerParams { parse: pg_q, ..pp })
+    } else if scope_inline {
+        let q = if isolate {
+            pg_copy_object(pp.parse)?
         } else {
-            let q = if isolate {
-                pg_copy_object(pp.parse)?
-            } else {
-                pp.parse
-            };
-            cte_plan_query_rs(PlannerParams { parse: q, ..pp })
-        }
-    })();
-    if isolate {
-        let _ = pg_mcxt_switch(caller);
+            pp.parse
+        };
+        plan_scope_keys_inline(PlannerParams { parse: q, ..pp }, w)
+    } else {
+        let q = if isolate {
+            pg_copy_object(pp.parse)?
+        } else {
+            pp.parse
+        };
+        cte_plan_query_rs(PlannerParams { parse: q, ..pp })
     }
-    res
+}
+pub(crate) fn cte_prepare_variant_guard(
+    parse: *const sift_abi::PgNode,
+    caller: *mut sift_abi::HostMemCtx,
+    cx_name: *const sift_abi::PgNode,
+    has_cte: bool,
+    mark_dimensions: bool,
+    w: *mut sift_abi::PgNode,
+    cx_out: *mut *mut sift_abi::HostMemCtx,
+) -> Result<(*mut sift_abi::PgNode, sift_pg_base::pg::PgMcxtGuard), SiftError> {
+    let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, cx_name)?;
+    unsafe { *cx_out = cx };
+    let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
+    let q = pg_copy_object(parse)?;
+    if has_cte {
+        backend::cte_gsets::cte_dependencies::prepare_filters(q, w)?;
+        cte_inline_ctes_rs(q, w, false, mark_dimensions)?;
+    }
+    Ok((q, guard))
 }
 pub fn cte_prepare_variant_rs(
     parse: *const sift_abi::PgNode,
@@ -306,14 +316,9 @@ pub fn cte_prepare_variant_rs(
     w: *mut sift_abi::PgNode,
     cx_out: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let cx = backend::cte_gsets::cte_dependencies::reader_context(caller, cx_name)?;
-    unsafe { *cx_out = cx };
-    let _ = pg_mcxt_switch(cx)?;
-    let q = pg_copy_object(parse)?;
-    if has_cte {
-        backend::cte_gsets::cte_dependencies::prepare_filters(q, w)?;
-        cte_inline_ctes_rs(q, w, false, mark_dimensions)?;
-    }
+    let (q, guard) =
+        cte_prepare_variant_guard(parse, caller, cx_name, has_cte, mark_dimensions, w, cx_out)?;
+    core::mem::forget(guard);
     Ok(q)
 }
 fn collect_inner_join_quals(

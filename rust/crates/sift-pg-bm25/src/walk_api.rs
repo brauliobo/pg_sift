@@ -5,7 +5,7 @@ use crate::dict_read_api::{sift_dict_fst_bytes, sift_dict_scan};
 use crate::fielddl_api::{sift_seg_doc_field_dl, sift_seg_field_avgdl_ref, sift_seg_verify_fields};
 use crate::host::{
     check_interrupts, host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current,
-    pg_mcxt_delete, pg_mcxt_reset, pg_mcxt_switch, pg_pfree,
+    pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
 };
 use crate::livebounds_walk::{
     SiftDfClassStats, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class,
@@ -266,7 +266,7 @@ unsafe extern "C" fn walk_term_cb(
     let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = (*w).seg;
-        let old = pg_mcxt_switch((*w).tcxt);
+        let _old_mcxt = crate::dispatch::PgMcxtGuard::switch((*w).tcxt);
         let mut shared: c_int = 0;
         let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
@@ -550,7 +550,7 @@ unsafe extern "C" fn walk_term_cb(
         sift_rs_walk_account_df_class(&mut (*(*w).st).cls[cls_i], n, &*info);
         (*(*w).st).nterms += 1;
         (*(*w).st).postings += u64::from(n);
-        pg_mcxt_switch(old);
+        drop(_old_mcxt);
         pg_mcxt_reset((*w).tcxt);
         true
     }

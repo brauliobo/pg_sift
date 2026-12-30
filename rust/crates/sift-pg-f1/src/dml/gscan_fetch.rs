@@ -1,6 +1,6 @@
 use crate::dml::c_prims::{
-    MemoryContextMemAllocated, MemoryContextSwitchTo, col_off, dir_off, mcxt_create_small,
-    mcxt_delete, rd_at, rel_off, sift_dir_version, sift_key_to_tid,
+    MemoryContextMemAllocated, col_off, dir_off, mcxt_create_small, mcxt_delete, rd_at, rel_off,
+    sift_dir_version, sift_key_to_tid,
 };
 use crate::dml::gcache::{
     sift_rs_f1_fcache_drain_all, sift_rs_f1_fcache_find, sift_rs_f1_fcache_install,
@@ -139,10 +139,10 @@ fn fetch_scan_rs(
             fetch_drop_scan_rs(st, prev.cast())?;
         }
         let st_cxt: *mut sift_abi::HostMemCtx = rd_at(st, rel_off::CXT);
-        let old_cx = MemoryContextSwitchTo(st_cxt);
+        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st_cxt);
         let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
         let res = gscan_begin_rs(rel, desc.cast(), st, dir, ptr::null_mut(), sb);
-        MemoryContextSwitchTo(old_cx);
+        drop(_old_cx_mcxt);
         let g = res?;
         (*g).cached = true;
         sift_rs_f1_fcache_install(st, pick, g.cast(), sb, dir_ver, tx_xmin);

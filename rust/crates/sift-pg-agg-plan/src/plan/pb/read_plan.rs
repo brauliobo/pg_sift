@@ -11,7 +11,7 @@ use super::{
     PB_TAG_NESTLOOP as TAG_NESTLOOP, PB_TAG_SORT as TAG_SORT,
     PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_INDEX_SCAN,
     TAG_CTE_SCAN, TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT,
-    bms_is_empty, list_len, list_nth, node_tag, pg_mcxt_delete, pg_mcxt_switch,
+    bms_is_empty, list_len, list_nth, node_tag, pg_mcxt_delete,
 };
 use crate::plan::consts::{
     BTREE_AM_OID, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH,
@@ -580,9 +580,9 @@ pub fn plan_no_costlier_plain_rs(
             core::ptr::null_mut(),
             c"sift cost compare".as_ptr().cast_mut().cast(),
         )?;
-        let old = pg_mcxt_switch(scratch.cast())?;
+        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
         let res = plan_equiv_cost_rs(plain, rewritten);
-        let _ = pg_mcxt_switch(old);
+        drop(_old_mcxt);
         let _ = pg_mcxt_delete(scratch.cast());
         (true, res?)
     } else {

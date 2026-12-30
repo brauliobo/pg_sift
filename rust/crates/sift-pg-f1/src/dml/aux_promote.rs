@@ -1,7 +1,7 @@
 use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_PAGE_DATA_OFFSET};
 use crate::dml::c_prims::{
-    MemoryContextSwitchTo, col_off, dir_off, mcxt_create_default, mcxt_create_small, mcxt_delete,
-    mcxt_reset, ptr_at, rd_at, rel_off, sift_key_from_tid, sift_key_to_tid, wr_at,
+    col_off, dir_off, mcxt_create_default, mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at,
+    rd_at, rel_off, sift_key_from_tid, sift_key_to_tid, wr_at,
 };
 use crate::dml::common::sift_col_format_minor;
 use crate::dml::core::{
@@ -137,7 +137,7 @@ pub(crate) fn dir_seg_metas_vec(dir: *const c_void) -> Vec<CF1DirSegMeta> {
 /* ---- Promote & Maint orchestration ---- */
 pub(crate) struct PromoteStateRs {
     cx: *mut sift_abi::HostMemCtx,
-    old: *mut c_void,
+    guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     rcx: *mut sift_abi::HostMemCtx,
     desc: *mut c_void,
     sw: CSealWriter,
@@ -207,7 +207,7 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
             3 => {
                 let l = layout_of_rs(c.rel, c.st)?;
                 let cx = mcxt_create_default(ptr::null_mut())?;
-                let old = MemoryContextSwitchTo(cx);
+                let guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let init_res: Result<Box<PromoteStateRs>, SiftError> = (|| {
                     let rcx = mcxt_create_small(cx, c"sift_table promote row")?;
                     let desc = crate::table::f2::leaf_fast::relation_desc(c.rel.cast());
@@ -230,7 +230,7 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                     };
                     Ok(Box::new(PromoteStateRs {
                         cx,
-                        old: old.cast(),
+                        guard: Some(guard),
                         rcx,
                         desc,
                         sw,
@@ -241,7 +241,6 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                 match init_res {
                     Ok(ps) => c.host_state = Some(ps),
                     Err(e) => {
-                        MemoryContextSwitchTo(old);
                         let _ = mcxt_delete(cx);
                         return Err(e);
                     }
@@ -255,8 +254,8 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                 let off = (io.u1 >> 16) as u16;
                 let rec = sift_tbl_page_rec(c.copy.as_ptr(), c.seg.gen_id, u32::from(off))
                     .cast::<CSiftTblRec>();
-                MemoryContextSwitchTo(ps.rcx);
                 let step: Result<(), SiftError> = (|| {
+                    let _rcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ps.rcx);
                     let tid = CItemPointerData::new(io.u0, off);
                     let key = sift_key_from_tid(&tid);
                     let tup = rec_tuple_rs(ps.sw.rel, rec, c.seg.gen_id, key)?;
@@ -287,7 +286,6 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                     heap_freetuple(tup.cast());
                     Ok(())
                 })();
-                MemoryContextSwitchTo(ps.cx);
                 let _ = mcxt_reset(ps.rcx);
                 step?;
             }
@@ -332,7 +330,7 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                         crate::table::f2::pg::dir_update(c.rel, (&raw mut ch).cast())?;
                         Ok(())
                     })();
-                    MemoryContextSwitchTo(ps.old.cast());
+                    ps.guard = None;
                     let _ = mcxt_delete(ps.cx);
                     finish_res?;
                 }
@@ -435,7 +433,7 @@ pub(crate) fn bulk_begin_rs(
         let mut plan = CF1BulkPlan::default();
         sift_rs_f1_bulk_plan_init(&mut plan, next_vb);
         let cx = mcxt_create_default(ptr::null_mut())?;
-        let old = MemoryContextSwitchTo(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let init_res: Result<Box<F1BulkWriter>, SiftError> = (|| {
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
@@ -468,7 +466,7 @@ pub(crate) fn bulk_begin_rs(
                 segs: Vec::new(),
             }))
         })();
-        MemoryContextSwitchTo(old);
+        drop(_old_mcxt);
         if init_res.is_err() {
             let _ = mcxt_delete(cx);
         }
@@ -477,7 +475,7 @@ pub(crate) fn bulk_begin_rs(
 }
 fn bulk_end_seg_rs(b: &mut F1BulkWriter) -> Result<(), SiftError> {
     unsafe {
-        let old = MemoryContextSwitchTo(b.sw.cxt);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.sw.cxt);
         let mut seg = CSiftSegEntry::default();
         let res: Result<(), SiftError> = (|| {
             crate::dml::stor_direct::colw_finish(b.sw.w, (&raw mut seg).cast())?;
@@ -485,7 +483,7 @@ fn bulk_end_seg_rs(b: &mut F1BulkWriter) -> Result<(), SiftError> {
             b.sw.w = ptr::null_mut();
             Ok(())
         })();
-        MemoryContextSwitchTo(old);
+        drop(_old_mcxt);
         res?;
         b.segs.push(seg);
         Ok(())
@@ -507,7 +505,7 @@ pub(crate) fn bulk_tuple_rs(b: &mut F1BulkWriter, tup: *mut c_void) -> Result<()
         if switched {
             bulk_flush_rs(b)?;
         }
-        let old = MemoryContextSwitchTo(b.rowcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.rowcx);
         let res: Result<(), SiftError> = (|| {
             let tid = CItemPointerData::new(vb, off);
             let mut row = [0u8; col_off::ROW_SIZE];
@@ -526,7 +524,7 @@ pub(crate) fn bulk_tuple_rs(b: &mut F1BulkWriter, tup: *mut c_void) -> Result<()
             crate::table::f2::pg::batch_add(b.sw.batch.cast(), row.as_mut_ptr().cast())?;
             Ok(())
         })();
-        MemoryContextSwitchTo(old);
+        drop(_old_mcxt);
         let _ = mcxt_reset(b.rowcx);
         res
     }
@@ -574,7 +572,7 @@ pub(crate) fn bulk_copy_rs(
         ) as usize;
         for &seg_i in &idxs[..n] {
             let cx = mcxt_create_default(ptr::null_mut())?;
-            let prev = MemoryContextSwitchTo(cx);
+            let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut cseg = ptr::null_mut();
             let step_res: Result<(), SiftError> = (|| {
                 let e = dir_segs.add(seg_i as usize);
@@ -634,7 +632,7 @@ pub(crate) fn bulk_copy_rs(
             if !cseg.is_null() {
                 let _ = crate::dml::stor_direct::cseg_close(cseg);
             }
-            MemoryContextSwitchTo(prev);
+            drop(_prev_mcxt);
             let _ = mcxt_delete(cx);
             step_res?;
         }
@@ -725,7 +723,7 @@ pub(crate) fn scan_wbuf_page_rows(
         let nr: u16 = rd_at(copy.as_ptr(), SIFT_PAGE_DATA_OFFSET + 4);
         for off in 1..=u32::from(nr) {
             let rec = sift_tbl_page_rec(copy.as_ptr(), gen_id, off).cast::<CSiftTblRec>();
-            let old = MemoryContextSwitchTo(rcx);
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
             let step: Result<(), SiftError> = (|| {
                 if !rec.is_null() && ((*rec).flags & 1) == 0 {
                     let tid = CItemPointerData::new(vb, off as u16);
@@ -739,7 +737,7 @@ pub(crate) fn scan_wbuf_page_rows(
                 }
                 Ok(())
             })();
-            MemoryContextSwitchTo(old);
+            drop(_old_mcxt);
             let _ = mcxt_reset(rcx);
             step?;
         }

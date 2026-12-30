@@ -2,11 +2,11 @@ use crate::common::{MemoryContextReset, pfree};
 use crate::consts::{SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
-    cbs_main, expr, f2_cur_mcxt, f2_mcxt_create, f2_mcxt_switch, f2_op_strat, f2_palloc_in,
-    f2_rel_fields, scan, sift_f2as_bounds_wanted, sift_f2as_col_preds, sift_f2as_copy_datum,
-    sift_f2as_eval_expr, sift_f2as_init_expr, sift_f2as_json_keys, sift_f2as_node_info,
-    sift_f2as_op_properties, sift_f2as_pg_phase, sift_f2as_private_strategy,
-    sift_f2as_reset_context, sift_f2as_type_layout, sift_f2as_type_oid,
+    cbs_main, expr, f2_cur_mcxt, f2_mcxt_create, f2_op_strat, f2_palloc_in, f2_rel_fields, scan,
+    sift_f2as_bounds_wanted, sift_f2as_col_preds, sift_f2as_copy_datum, sift_f2as_eval_expr,
+    sift_f2as_init_expr, sift_f2as_json_keys, sift_f2as_node_info, sift_f2as_op_properties,
+    sift_f2as_pg_phase, sift_f2as_private_strategy, sift_f2as_reset_context, sift_f2as_type_layout,
+    sift_f2as_type_oid,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -562,7 +562,7 @@ pub unsafe fn sift_r3_pg_store_key_preds(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let old = f2_mcxt_switch(cx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         {
             sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftStoreQuals>())
                 .fill(0);
@@ -570,7 +570,7 @@ pub unsafe fn sift_r3_pg_store_key_preds(
             (*out).nkeys = nkeys;
             (*out).cx = cx.cast();
             f2as_excl_fill_preds(rel, store, &mut *out, err);
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
         }
     }
 }
@@ -730,7 +730,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
         if sift_f2as_reset_context(&mut ecr, err) != SiftStatus::Ok {
             return;
         }
-        let old = f2_mcxt_switch(qcx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(qcx));
         let runtime = {
             let ptr: *const StoreRuntimeKey = (*q).rt.cast();
             sift_pg_base::guard::opt_slice(ptr, (*q).nrt.max(0) as usize)
@@ -752,7 +752,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
             if sift_f2as_eval_expr(&mut ev, err) != SiftStatus::Ok
                 || sift_f2as_type_layout(&mut ty, err) != SiftStatus::Ok
             {
-                let _ = f2_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
             let sk = keys.add(kidx as usize);
@@ -763,7 +763,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
             } else {
                 let mut dc = sift_pg_base::req!(expr::F2AsCopyDatum; datum: ev.datum, by_value: ty.by_value, length: ty.length);
                 if { sift_f2as_copy_datum(&mut dc, err) } != SiftStatus::Ok {
-                    let _ = f2_mcxt_switch(old);
+                    drop(_old_mcxt.take());
                     return;
                 }
                 (*sk).sk_argument = dc.copy as usize;
@@ -772,7 +772,7 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
         }
         {
             f2as_excl_fill_preds(rel, store, &mut *q, err);
-            let _ = f2_mcxt_switch(old);
+            drop(_old_mcxt.take());
         }
     }
 }

@@ -3,7 +3,7 @@ use crate::dict_read_api::sift_dict_samples;
 use crate::fielddl_api::sift_seg_index_nfields;
 use crate::host::{
     host_in_temp_mcxt, host_mcxt_create_checked, pg_alloc, pg_mcxt_current, pg_mcxt_delete,
-    pg_mcxt_switch, pg_mem_sample, pg_pfree, pg_repalloc, pg_spool_rewind,
+    pg_mem_sample, pg_pfree, pg_repalloc, pg_spool_rewind,
 };
 use crate::livestream::{
     sift_seg_cursor_close, sift_seg_cursor_nfields, sift_seg_input_bytes, sift_seg_sb_bytes,
@@ -460,7 +460,7 @@ pub unsafe extern "C" fn sift_run_from_segment(
         }
         let nf = sift_seg_index_nfields(seg);
         let budget = seg_maint_budget();
-        let old = pg_mcxt_switch(mcxt);
+        let mut _mcxt = Some(crate::dispatch::PgMcxtGuard::switch(mcxt));
         let run = run_new(mcxt, ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
         let mut eb = SiftErrBuf::default();
         let mut ds = DumpState {
@@ -517,7 +517,7 @@ pub unsafe extern "C" fn sift_run_from_segment(
             eb.status = SiftStatus::ErrInvariant as u32;
             copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
             drop(msg);
-            pg_mcxt_switch(old);
+            _mcxt = None;
             check_r3(SiftStatus::ErrInvariant, &eb);
         }
         if let Err(s) = io_varint_rs(&mut ds.io, 0, &mut eb) {
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn sift_run_from_segment(
         check_r3(sift_rs_r3_io_flush(&raw mut ds.io, &mut eb), &eb);
         check_r3(pg_spool_rewind((*run).spool, &mut eb), &eb);
         pg_pfree(buf_raw);
-        pg_mcxt_switch(old);
+        drop(_mcxt);
         run
     }
 }

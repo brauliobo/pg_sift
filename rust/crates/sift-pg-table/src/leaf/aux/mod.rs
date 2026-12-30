@@ -20,9 +20,8 @@ use crate::host::{
     sift_defaults_free, sift_defaults_new, sift_defaults_status_text, sift_f2_def_hint,
     sift_f2_def_kind, sift_f2_def_top_key, sift_f2_inspect_partitions, sift_f2_pg_blk_read_try,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_page_expect_try, sift_f2_rel_invalidate,
-    sift_plan_cache_get, sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_open_desc,
-    sift_r3_part_read_section, sift_r3_rs_num64_datum, sift_r3_stage_note_uncommitted_layout,
-    store_open_impl,
+    sift_plan_cache_get, sift_r3_mcxt_current, sift_r3_part_open_desc, sift_r3_part_read_section,
+    sift_r3_rs_num64_datum, sift_r3_stage_note_uncommitted_layout, store_open_impl,
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::{CSiftF2PgIo, c_op, cd_op, d_op, def_pth_op, tbl_extra, upg_op};
@@ -341,7 +340,7 @@ pub unsafe fn def_attach_scan_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let store = &mut *store_p;
-        let old = sift_r3_mcxt_switch(store.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(store.cx);
         let mut tmp: *mut c_void = ptr::null_mut();
         let res = (|| -> Result<(), SiftError> {
             tmp = crate::leaf::alloc_mcxt(store.cx, c"sift table defaults")?;
@@ -426,7 +425,7 @@ pub unsafe fn def_attach_scan_try(
         if !tmp.is_null() {
             pg_mcxt_delete(tmp.cast());
         }
-        sift_r3_mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }

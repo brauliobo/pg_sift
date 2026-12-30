@@ -8,7 +8,7 @@ use crate::leaf::pg::{
     sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty, sift_f2as_pg_scan_collect,
     sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx,
     sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid,
-    sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec, sift_r3_pg_mcxt_switch,
+    sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
 use crate::scan::bridge::CSiftTidIndexEntry;
@@ -377,18 +377,11 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
             rows_pass: false,
         };
         let caller_cx = (*state).caller_cx;
-        let old = if !caller_cx.is_null() {
-            sift_r3_pg_mcxt_switch(caller_cx)
-        } else {
-            ptr::null_mut()
-        };
+        let _mcxt =
+            (!caller_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(caller_cx));
         let gran_sink = (*state).gran_sink;
         let gran_arg = (*state).gran_arg;
-        let ok = sift_f2as_pg_call_gran_sink(gran_sink, gran_arg, &offer, err);
-        if !caller_cx.is_null() {
-            sift_r3_pg_mcxt_switch(old);
-        }
-        ok
+        sift_f2as_pg_call_gran_sink(gran_sink, gran_arg, &offer, err)
     }
 }
 pub(crate) unsafe fn pa_batch_leaf_zone_impl(
@@ -478,14 +471,14 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
         }
         let load = ctx.cast::<F2DeferredLoadCtx>();
         let gcx = (*load).gcx;
-        let old = sift_r3_pg_mcxt_switch(gcx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(gcx));
         let lg = (*load).lg;
         let rel = (*load).rel;
         if !*(*lg).loaded.add((leaf + 1) as usize) {
             let ch = leaf + 1;
             sift_f2as_pg_lazy_gran_load(rel, lg, &ch, 1, err);
             if err_failed(err) {
-                sift_r3_pg_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
         }
@@ -509,7 +502,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
         } else {
             sift_f2_decode_elem_view(col.cast(), v, leaf, elems, nelems, views.add(lfu));
         }
-        sift_r3_pg_mcxt_switch(old);
+        drop(_old_mcxt.take());
     }
 }
 pub(crate) unsafe fn pa_prefetch_window_impl(

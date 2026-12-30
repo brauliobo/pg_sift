@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(xids: &[u32]) -> Result<(), S
         }
         let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
         let wcx = pg::worker_cleanup().cast::<HostMemCtx>();
-        crate::col::pg_prim::sift_cpg_mcxt_switch(wcx);
+        core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(wcx));
         res
     }
 }
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
             pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, true, wcx.cast(), eb)
         })?;
         let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
-        crate::col::pg_prim::sift_cpg_mcxt_switch(wcx);
+        core::mem::forget(sift_pg_base::pg::PgMcxtGuard::switch(wcx));
         res?;
         Ok((c.1.cast(), c.0 as c_int))
     }

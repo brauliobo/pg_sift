@@ -16,9 +16,9 @@ use crate::two::core::abi::{
 };
 use crate::two::core::comp::{two_preagg_gran_set_new, two_preagg_gran_set_skip};
 use crate::two::core::pg::{
-    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_switch,
-    sift_f2pg_two_misc_op, sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg,
-    sift_f2pg_two_rstat_inc, two_preagg_try_granule,
+    sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_misc_op,
+    sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc,
+    two_preagg_try_granule,
 };
 use crate::two::fill::derived::two_preagg_bind_granule;
 use crate::two::fold::par::two_preagg_batch_flush_rs;
@@ -365,7 +365,7 @@ pub(super) unsafe fn cov_add(
     }
     unsafe {
         let cov = &mut *cov_p;
-        let old = sift_f2pg_two_mcxt_switch(cov.cx);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cov.cx));
         if cov.nentries == cov.cap {
             let ncap = (cov.cap * 2).max(16);
             let bytes = (ncap as usize) * size_of::<CSiftTwoGranCov>();
@@ -380,7 +380,7 @@ pub(super) unsafe fn cov_add(
             }
             .cast::<CSiftTwoGranCov>();
             if err_failed(err) {
-                sift_f2pg_two_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
             cov.cap = ncap;
@@ -391,7 +391,7 @@ pub(super) unsafe fn cov_add(
                 sift_f2pg_two_mcxt_alloc(ptr::null_mut(), hcap * size_of::<u32>(), 0, true, err)
                     .cast::<u32>();
             if err_failed(err) {
-                sift_f2pg_two_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
             let ne = cov.nentries.max(0) as usize;
@@ -427,7 +427,7 @@ pub(super) unsafe fn cov_add(
                 sift_f2pg_two_mcxt_alloc(ptr::null_mut(), nm * size_of::<i32>(), 0, false, err)
                     .cast::<i32>();
             if err_failed(err) {
-                sift_f2pg_two_mcxt_switch(old);
+                drop(_old_mcxt.take());
                 return;
             }
             months_to_day_bounds(
@@ -442,7 +442,7 @@ pub(super) unsafe fn cov_add(
         cov.nentries += 1;
         let hts = sift_pg_base::guard::opt_slice_mut(cov.ht, (cov.hmask + 1) as usize);
         cov_insert_one(hts, part_gen, granule, cov.nentries as u32);
-        sift_f2pg_two_mcxt_switch(old);
+        drop(_old_mcxt.take());
     }
 }
 pub(super) fn ctx_month_plans_equal(a: &CTwoPreaggCtx, b: &CTwoPreaggCtx) -> bool {

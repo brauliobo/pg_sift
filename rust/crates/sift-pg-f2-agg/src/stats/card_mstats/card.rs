@@ -10,7 +10,7 @@ use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{err_failed, err_status, host_alloc_in};
 pub(super) use crate::consts::SIFT_AGG_CARD_PARTS;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_host_pg_mcxt_create_small,
+    CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_host_pg_mcxt_create_small,
     sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
 };
 use crate::stats::card_shm::{
@@ -220,10 +220,10 @@ pub(super) unsafe fn card_open_part(
         if let Some(addr) = cached {
             return (addr as *mut u8).cast();
         }
-        let old = mcxt_switch(cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut part = ptr::null_mut();
         let _ = sift_r3_part_open_desc(rel, d.cast(), part_id, &mut part, err);
-        mcxt_switch(old);
+        drop(_old_mcxt);
         if err_failed(err) || part.is_null() {
             return ptr::null_mut();
         }
@@ -384,7 +384,7 @@ unsafe fn build_view(
         let cur_cx = mcxt_cur();
         let _ = sift_host_pg_mcxt_create_small(cur_cx, c"sift card view".as_ptr(), &mut work, err);
         return_on_error!(err, ptr::null_mut());
-        let old = mcxt_switch(work);
+        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(work));
         let live = plan.total_rows.saturating_sub(plan.total_dead);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
         let plan_view = crate::views::PlanView::from_ref(plan);
@@ -398,7 +398,7 @@ unsafe fn build_view(
             &mut *err,
         );
         if err_failed(err) {
-            mcxt_switch(old);
+            drop(_old_mcxt.take());
             let _ = sift_host_pg_mcxt_delete(work, err);
             return ptr::null_mut();
         }
@@ -448,7 +448,7 @@ unsafe fn build_view(
         let mut unheld = vec![0.0f64; ncols.max(1)];
         sample_unheld(index, &chosen[..nchosen], &at, ncols, &mut unheld, err);
         if err_failed(err) {
-            mcxt_switch(old);
+            drop(_old_mcxt.take());
             let _ = sift_host_pg_mcxt_delete(work, err);
             return ptr::null_mut();
         }
@@ -553,7 +553,7 @@ unsafe fn build_view(
             cs.unheld_rows =
                 ((unheld[c] * f64::from(stride) * (live as f64) / rep_f) as u64).min(live);
         }
-        mcxt_switch(old);
+        drop(_old_mcxt.take());
         let _ = sift_host_pg_mcxt_delete(work, err);
         v
     }

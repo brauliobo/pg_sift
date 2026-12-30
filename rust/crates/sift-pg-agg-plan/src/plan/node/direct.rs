@@ -196,7 +196,7 @@ pub(crate) fn explain_marker(
 
 pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
     unsafe {
-        let old = crate::hooks::mcxt_switch(cx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let res = (|| -> Result<(), SiftError> {
             let rcx = c_try(|| {
                 AllocSetContextCreateInternal(cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192)
@@ -208,7 +208,7 @@ pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
             (*f).store = ts.cast();
             Ok(())
         })();
-        crate::hooks::mcxt_switch(old);
+        drop(_old_mcxt);
         res
     }
 }
