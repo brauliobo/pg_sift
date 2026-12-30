@@ -21,6 +21,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub const DICT_REF: u32 = 5;
 pub(crate) use crate::table::col::dict_ser::{
     DICT_FLAGS, DICT_HASHED, DICT_HEAD, DICT_HEAD_LOOKUP, DICT_PERM_PACKED, DICT_TSIG_MAGIC,
@@ -84,8 +85,8 @@ pub(crate) unsafe fn seg_dict_region(
     unsafe {
         let _ = seg_points_read_impl(seg)?;
         let s = &*seg;
-        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols as usize);
-        let mut next = (*s.priv_ptr).dict_end;
+        let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (&*s.schema).ncols as usize);
+        let mut next = (&*s.priv_ptr).dict_end;
         let mut hdr = [0u32; 2];
         seg_read_impl(seg, sec.off, 8, hdr.as_mut_ptr().cast())?;
         if hdr[0] != DICTS_MAGIC || hdr[1] != (ncols as u32) {
@@ -127,18 +128,22 @@ pub(crate) unsafe fn dict_load_impl(
             if head[0] == DICT_PLAIN && (len - DICT_HEAD as u64) / 4 > u64::from(head[1]) {
                 let d = sift_cdict_plain_begin(mcxt, head[1]);
                 let off_bytes = (head[1] as usize + 1) * 4;
-                seg_read_impl(seg, at + DICT_HEAD as u64, off_bytes, (*d).off.cast())?;
+                let d_off = (&*d).off;
+                seg_read_impl(seg, at + DICT_HEAD as u64, off_bytes, d_off.cast())?;
                 if !sift_cdict_plain_bytes(d, mcxt, len - DICT_HEAD as u64 - (off_bytes as u64)) {
                     return Err(seg_corrupt(format!(
                         "The dictionary of leaf {col} is malformed."
                     )));
                 }
-                let nbytes = (*d).nbytes;
+                let (nbytes, d_bytes) = {
+                    let dr = &*d;
+                    (dr.nbytes, dr.bytes)
+                };
                 seg_read_impl(
                     seg,
                     at + DICT_HEAD as u64 + (off_bytes as u64),
                     nbytes,
-                    (*d).bytes,
+                    d_bytes,
                 )?;
                 if !sift_cdict_plain_valid(d) {
                     return Err(seg_corrupt(format!(
@@ -167,28 +172,33 @@ pub(crate) unsafe fn cseg_dict_impl(
 ) -> Result<*mut SiftCDictC, SiftError> {
     unsafe {
         let s = &*seg;
-        if (*(*s.schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        let sc = &*s.schema;
+        let ncols = sc.ncols as usize;
+        if opt_slice(sc.cols, ncols)[col as usize].store != SIFT_COLS_STR {
             return Ok(ptr::null_mut());
         }
         let pv = &mut *s.priv_ptr;
-        let slot = pv.dict.add(col as usize);
-        if (*slot).is_null() {
+        let dict_sl = opt_slice_mut(pv.dict, ncols);
+        let c = col as usize;
+        if dict_sl[c].is_null() {
             let d = sift_r3_dict_cached(seg, col)?;
-            *slot = d;
+            dict_sl[c] = d;
         }
-        Ok(*slot)
+        Ok(dict_sl[c])
     }
 }
 pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let (ncols, pv) = ((*s.schema).ncols as usize, &mut *s.priv_ptr);
-        for col in 0..ncols {
-            let cx = *pv.stream_cx.add(col);
-            if !cx.is_null() {
-                host_mcxt_delete(cx)?;
-                *pv.stream_cx.add(col) = ptr::null_mut();
-                *pv.dict.add(col) = ptr::null_mut();
+        let (ncols, pv) = ((&*s.schema).ncols as usize, &mut *s.priv_ptr);
+        for (scx, dict) in opt_slice_mut(pv.stream_cx, ncols)
+            .iter_mut()
+            .zip(opt_slice_mut(pv.dict, ncols))
+        {
+            if !scx.is_null() {
+                host_mcxt_delete(*scx)?;
+                *scx = ptr::null_mut();
+                *dict = ptr::null_mut();
                 #[cfg(feature = "testing")]
                 sift_stream_dict_count(-1);
             }
@@ -272,8 +282,8 @@ pub(crate) unsafe fn cseg_dict_perm_read_impl(
         seg_read_impl(lr.seg, lr.perm_at + (bit >> 3), nb, buf.as_mut_ptr())?;
         let sh0 = (bit & 7) as usize;
         let bits = lr.perm_bits;
-        for i in 0..(k as usize) {
-            *codes.add(i) = ckeyed_get(&buf, sh0 + i * (bits as usize), bits);
+        for (i, slot) in opt_slice_mut(codes, k as usize).iter_mut().enumerate() {
+            *slot = ckeyed_get(&buf, sh0 + i * (bits as usize), bits);
         }
         Ok(())
     }
@@ -319,7 +329,7 @@ unsafe fn look_from_head(
     unsafe {
         let l = seg_look_alloc(&mut *(seg));
         let lr = &mut *l;
-        let h = &(*bc).head;
+        let h = &(&*bc).head;
         lr.seg = seg;
         lr.col = col;
         lr.n = h.n;
@@ -462,8 +472,8 @@ unsafe fn look_at(
                 lr.searchable = true;
                 if bisect && lr.n >= BISECT_MIN && head_cached() {
                     let bc: *mut SiftCBisectC = sift_cseg_bisect(seg.cast(), col).cast();
-                    if !bc.is_null() {
-                        (*bc).head = DictLookHeadC {
+                    if let Some(bcr) = bc.as_mut() {
+                        bcr.head = DictLookHeadC {
                             n: lr.n,
                             fixed: lr.fixed,
                             nbytes: lr.nbytes,
@@ -482,7 +492,7 @@ unsafe fn look_at(
                             sig_lg: lr.sig_lg,
                             _pad2: 0,
                         };
-                        (*bc).have_head = true;
+                        bcr.have_head = true;
                         lr.bc = bc.cast();
                     }
                 }
@@ -548,24 +558,28 @@ pub(crate) unsafe fn seg_dict_look_impl(
     col: c_int,
 ) -> Result<*mut DictLookC, SiftError> {
     unsafe {
-        let pv = &mut *(*seg).priv_ptr;
+        let s = &*seg;
+        let ncols = (&*s.schema).ncols as usize;
+        let pv = &mut *s.priv_ptr;
+        let checked_sl = opt_slice_mut(pv.look_checked, ncols);
+        let look_sl = opt_slice_mut(pv.look, ncols);
         let c = col as usize;
-        if *pv.look_checked.add(c) {
-            return Ok(*pv.look.add(c));
+        if checked_sl[c] {
+            return Ok(look_sl[c]);
         }
-        *pv.look_checked.add(c) = true;
+        checked_sl[c] = true;
         if head_cached() {
             let bc: *mut SiftCBisectC = sift_cseg_bisect_find(seg.cast(), col).cast();
-            if !bc.is_null() && (*bc).have_head {
+            if bc.as_ref().is_some_and(|b| b.have_head) {
                 let l = look_from_head(seg, col, bc);
-                *pv.look.add(c) = l;
+                look_sl[c] = l;
                 return Ok(l);
             }
         }
         let (off, len) = seg_dict_region(seg, col)?;
-        let sec_off = seg_sec_ref(&*seg, SIFT_SEC_DICT).off;
+        let sec_off = seg_sec_ref(s, SIFT_SEC_DICT).off;
         let l = look_at(seg, col, sec_off + off, len, true)?;
-        *pv.look.add(c) = l;
+        look_sl[c] = l;
         Ok(l)
     }
 }

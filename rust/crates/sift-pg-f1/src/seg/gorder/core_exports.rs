@@ -36,12 +36,13 @@ pub(crate) unsafe fn sift_rs_cseg_gorder(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        if g.is_null() || (*g).hdr.vtotal != 0 || !seg_gord_probe_ok_impl(seg, g, col)? {
+        if g.as_ref().is_none_or(|gr| gr.hdr.vtotal != 0) || !seg_gord_probe_ok_impl(seg, g, col)? {
             *out = false;
             return Ok(());
         }
-        *entries = (*g).hdr.entries;
-        *values = (*g).hdr.values;
+        let gr = &*g;
+        *entries = gr.hdr.entries;
+        *values = gr.hdr.values;
         *out = true;
         Ok(())
     }
@@ -53,7 +54,7 @@ pub unsafe fn sift_rs_cseg_gorder_compact(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        *out = !g.is_null() && (*g).hdr.quant != 0;
+        *out = g.as_ref().is_some_and(|gr| gr.hdr.quant != 0);
         Ok(())
     }
 }
@@ -68,14 +69,18 @@ pub unsafe fn sift_rs_cseg_gorder_ends(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        if g.is_null() || (*g).hdr.vtotal == 0 || (*g).hdr.gcol >= 0 || (*g).hdr.strbytes != 0 {
+        let Some(gr) = g.as_ref() else {
+            *out = false;
+            return Ok(());
+        };
+        if gr.hdr.vtotal == 0 || gr.hdr.gcol >= 0 || gr.hdr.strbytes != 0 {
             *out = false;
             return Ok(());
         }
-        *entries = (*g).hdr.entries;
-        *values = (*g).hdr.values;
-        *head = (*g).hdr.head;
-        *vtotal = (*g).hdr.vtotal;
+        *entries = gr.hdr.entries;
+        *values = gr.hdr.values;
+        *head = gr.hdr.head;
+        *vtotal = gr.hdr.vtotal;
         *out = true;
         Ok(())
     }
@@ -110,7 +115,7 @@ pub unsafe fn sift_rs_cseg_gorder_group(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        *out = if g.is_null() { -1 } else { (*g).hdr.gcol };
+        *out = g.as_ref().map_or(-1, |gr| gr.hdr.gcol);
         Ok(())
     }
 }
@@ -132,16 +137,12 @@ pub unsafe fn sift_rs_cseg_gorder_ngroups(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        if g.is_null() {
+        let Some(gr) = g.as_ref() else {
             return Err(seg_corrupt(format!(
                 "The global order of leaf {col} is not there."
             )));
-        }
-        *out = if (*g).hdr.gcol < 0 {
-            1
-        } else {
-            (*g).hdr.ngroups
         };
+        *out = if gr.hdr.gcol < 0 { 1 } else { gr.hdr.ngroups };
         Ok(())
     }
 }

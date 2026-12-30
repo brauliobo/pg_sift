@@ -29,6 +29,7 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 #[inline]
 fn gord_decoded(n: u32) {
@@ -47,8 +48,8 @@ pub(crate) unsafe fn seg_gord_present_impl(
     unsafe {
         let mut pl = ptr::null();
         sift_r3_seg_points_read(seg, &mut pl)?;
-        let go = (*(*seg).priv_ptr).go;
-        Ok(!go.is_null() && (*go.add(col as usize)).bytes != 0)
+        let go = (&*(&*seg).priv_ptr).go;
+        Ok(!go.is_null() && opt_slice(go, (col as usize) + 1)[col as usize].bytes != 0)
     }
 }
 pub(crate) unsafe fn seg_gord_leaf_impl(
@@ -59,7 +60,8 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
         if !seg_gord_present_impl(seg, col)? {
             return Ok(None);
         }
-        let g = (*(*seg).priv_ptr).go.add(col as usize);
+        let s = &*seg;
+        let g = (&*s.priv_ptr).go.add(col as usize);
         let gr = &mut *g;
         if !gr.dir.is_null() {
             return Ok(Some(g));
@@ -78,7 +80,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
         }
         let cx = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(
-                (*seg).mcxt,
+                s.mcxt,
                 c"sift cache segment order head".as_ptr(),
                 true,
                 output,
@@ -89,7 +91,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
         sift_r3_sr_point(seg);
         seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw)?;
         let mut h = SiftCGOrdHdrC::default();
-        let ncols = (*(*seg).schema).ncols;
+        let ncols = (&*s.schema).ncols;
         if !sift_cgord_head(raw, gr.bytes, &mut h)
             || h.entries != gr.hdr.entries
             || h.values != gr.hdr.values
@@ -207,7 +209,7 @@ pub(crate) unsafe fn seg_gord_gat_impl(
                 )));
             }
             gr.gat = gat;
-            (*gr.head).gat = gat;
+            (&mut *gr.head).gat = gat;
         }
         Ok(gr.gat)
     }
@@ -247,7 +249,7 @@ pub(crate) unsafe fn seg_gord_perm_impl(
 ) -> Result<u32, SiftError> {
     unsafe {
         let base = seg_gord_strs_impl(seg, &mut *g, col)?;
-        let pbits = (*g).pbits;
+        let pbits = (&*g).pbits;
         let bit = u64::from(r) * u64::from(pbits);
         let nb = ((bit & 7) + u64::from(pbits)).div_ceil(8) as usize;
         let mut buf = [0u8; 8];
@@ -300,7 +302,7 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
                 return Ok(sift_cdict_str(gr.sdict, code, len_out));
             }
             if gr.sblk.is_null() {
-                gr.sblk = host_alloc((*seg).mcxt, SIFT_CGORD_STR_MAX, 1, false).cast();
+                gr.sblk = host_alloc((&*seg).mcxt, SIFT_CGORD_STR_MAX, 1, false).cast();
             }
             sift_cseg_dict_spent(seg.cast(), col, DICT_ZSTD_COST + DICT_READ_COST);
             let out_ptr = sift_pg_base::guard::result_out(ptr::null(), |output| {
@@ -320,7 +322,7 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
                 )));
             }
             if gr.sblk.is_null() {
-                gr.sblk = host_alloc((*seg).mcxt, blk_cap + SIFT_CGORD_STR_MAX, 1, false).cast();
+                gr.sblk = host_alloc((&*seg).mcxt, blk_cap + SIFT_CGORD_STR_MAX, 1, false).cast();
             }
             let blen = (off[1] - off[0]) as usize;
             seg_read_impl(seg, sec + u64::from(off[0]), blen, gr.sblk)?;
@@ -353,7 +355,7 @@ pub(crate) unsafe fn cseg_gorder_has_impl(
         if seg_gord_present_impl(seg, col)? {
             return Ok(true);
         }
-        let ncols = (*(*seg).schema).ncols;
+        let ncols = (&*(&*seg).schema).ncols;
         seg_gord_present_impl(seg, ncols + col)
     }
 }
@@ -427,7 +429,7 @@ pub(crate) unsafe fn plain_leaf(
     col: c_int,
 ) -> Result<*mut GOrdLeafC, SiftError> {
     unsafe {
-        let ncols = (*(*seg).schema).ncols;
+        let ncols = (&*(&*seg).schema).ncols;
         let pg = if col >= ncols {
             seg_gord_leaf_impl(seg, col - ncols)?
         } else {
@@ -465,7 +467,8 @@ unsafe fn plain_load(
                 "The global order of leaf {pcol} has a compact chunk {c} under positions."
             )));
         }
-        let raw: *mut u8 = host_alloc((*seg).mcxt, kl + al + SIFT_COL_PAD, 8, false).cast();
+        let mcxt = (&*seg).mcxt;
+        let raw: *mut u8 = host_alloc(mcxt, kl + al + SIFT_COL_PAD, 8, false).cast();
         seg_read_impl(seg, pgr.at + u64::from(d.off), kl + al, raw)?;
         if !pc.raw.is_null() {
             host_free(pc.raw);
@@ -488,7 +491,7 @@ unsafe fn plain_load(
             })
         } else {
             sift_cgord_decode(SiftCgordDecodeArgs {
-                mcxt: (*seg).mcxt,
+                mcxt,
                 kb: raw,
                 klen: d.klen,
                 ab: raw.add(kl),
@@ -528,8 +531,8 @@ pub(crate) unsafe fn plain_get(
             )));
         }
         if pgr.pcache.is_null() {
-            pgr.pcache = host_alloc((*seg).mcxt, size_of::<GOrdPlainCacheC>(), 8, true).cast();
-            (*pgr.pcache).c = u32::MAX;
+            pgr.pcache = host_alloc((&*seg).mcxt, size_of::<GOrdPlainCacheC>(), 8, true).cast();
+            (&mut *pgr.pcache).c = u32::MAX;
         }
         let pc = &mut *pgr.pcache;
         let crows = u64::from(pgr.hdr.crows);
@@ -562,15 +565,17 @@ pub(crate) unsafe fn pos_resolve(
 ) -> Result<(), SiftError> {
     unsafe {
         let pg = plain_leaf(seg, col)?;
-        let pcol = col - (*(*seg).schema).ncols;
+        let pcol = col - (&*(&*seg).schema).ncols;
         let mut pos = [0i64; SIFT_CGORD_CAP];
         for b in (e0 / SIFT_CGORD_SUB as u32)..e1.div_ceil(SIFT_CGORD_SUB as u32) {
             sift_cgord_pos_decode(s, b, pos.as_mut_ptr());
         }
+        let key_sl = opt_slice_mut(key, e1 as usize);
+        let addr_sl = opt_slice_mut(addr, e1 as usize);
         for i in e0..e1 {
             let (k, a) = plain_get(seg, pg, pcol, pos[i as usize] as u64)?;
-            *key.add(i as usize) = k;
-            *addr.add(i as usize) = a;
+            key_sl[i as usize] = k;
+            addr_sl[i as usize] = a;
         }
         Ok(())
     }
@@ -589,7 +594,7 @@ pub(crate) unsafe fn seek_fence(
             return Ok(sift_cgord_seek_fence(s, lo, hi, key, after));
         }
         let pg = plain_leaf(seg, col)?;
-        let pcol = col - (*(*seg).schema).ncols;
+        let pcol = col - (&*(&*seg).schema).ncols;
         Ok(
             sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
                 let (k, _) = plain_get(seg, pg, pcol, s.fence[mid] as u64)?;

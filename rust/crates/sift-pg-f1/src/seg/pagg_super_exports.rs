@@ -16,6 +16,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub unsafe fn sift_rs_cseg_super_fan(
     seg: *mut SiftColSegmentC,
     out: *mut u32,
@@ -24,7 +25,7 @@ pub unsafe fn sift_rs_cseg_super_fan(
     unsafe {
         let _f = || {
             let h = super_header(seg)?;
-            *out = if h.is_null() { 0 } else { (*h).fan };
+            *out = h.as_ref().map_or(0, |hr| hr.fan);
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -36,7 +37,7 @@ pub unsafe fn sift_rs_cseg_super_keyed(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = super_header(seg)?;
-        *out = !h.is_null() && (*h).magic == SUPER_KMAGIC;
+        *out = h.as_ref().is_some_and(|hr| hr.magic == SUPER_KMAGIC);
         Ok(())
     }
 }
@@ -113,7 +114,7 @@ pub unsafe fn sift_rs_cseg_unit_pagemask(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = super_header(seg)?;
-        if h.is_null() || u >= (*seg).nsb {
+        if h.is_null() || u >= (&*seg).nsb {
             *out = false;
             return Ok(());
         }
@@ -136,9 +137,10 @@ pub unsafe fn sift_rs_cseg_sb_spans(
             let mut r = Vec::with_capacity(nsb.max(1));
             let has_super = !super_header(seg)?.is_null();
             let sb_pages = SIFT_SB_PAGES as u32;
+            let sbdir = opt_slice(s.sbdir, nsb);
             for u in 0..nsb {
                 if !keyed {
-                    let id = (*s.sbdir.add(u)).id;
+                    let id = sbdir[u].id;
                     r.push(SiftCSbSpanC { lo: id, hi: id });
                 } else if has_super {
                     let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
@@ -193,23 +195,27 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
     unsafe {
         let h = super_header(seg)?;
         let (s, c) = (&*seg, col as usize);
-        let def = &*(*s.schema).cols.add(c);
-        if h.is_null() || k >= (*h).nsu || !super_leaf_ok(def) {
+        let sc = &*s.schema;
+        let ncols = sc.ncols as usize;
+        let cols = opt_slice(sc.cols, ncols);
+        let def = &cols[c];
+        let Some(hr) = h.as_ref() else {
+            *out = false;
+            return Ok(());
+        };
+        if k >= hr.nsu || !super_leaf_ok(def) {
             *out = false;
             return Ok(());
         }
-        let (hr, pv) = (&*h, &mut *s.priv_ptr);
-        if (*pv.sleaf.add(c)).is_null() {
-            let mut slot = 0u64;
-            for j in 0..c {
-                if super_leaf_ok(&*(*s.schema).cols.add(j)) {
-                    slot += 1;
-                }
-            }
+        let pv = &mut *s.priv_ptr;
+        let sleaf_sl = opt_slice_mut(pv.sleaf, ncols);
+        if sleaf_sl[c].is_null() {
+            let slot = cols[..c].iter().filter(|d| super_leaf_ok(d)).count() as u64;
             let nsu = hr.nsu as usize;
             let bytes = nsu * size_of::<SiftCSuperLeafC>();
             let blk: *mut SiftCSuperLeafC = host_alloc(s.mcxt, bytes.max(1), 8, false).cast();
-            let sdir = (*pv.pagg).lagg_off(((*pv.pagg).ncols as usize) + 4);
+            let pagg_r = &*pv.pagg;
+            let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
             let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off
                 + (pv.pagg_end as u64)
                 + sdir
@@ -217,7 +223,7 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
                 + u64::from(s.nsb) * (SIFT_PAGEMASK_WORDS as u64) * 8
                 + slot * (bytes as u64);
             seg_read_impl(seg, off, bytes, blk.cast())?;
-            for (i, l) in sift_pg_base::guard::opt_slice(blk, nsu).iter().enumerate() {
+            for (i, l) in opt_slice(blk, nsu).iter().enumerate() {
                 let bad = (l.flags & !(SIFT_CAGG_SUMSQ_OVF | SIFT_SUPER_LEAF_OK)) != 0
                     || (l.zflags & !SIFT_COLZ_CONST) != 0
                     || if (l.flags & SIFT_SUPER_LEAF_OK) != 0 {
@@ -245,9 +251,9 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
                     )));
                 }
             }
-            *pv.sleaf.add(c) = blk;
+            sleaf_sl[c] = blk;
         }
-        let r = &*(*pv.sleaf.add(c)).add(k as usize);
+        let r = &opt_slice(sleaf_sl[c], hr.nsu as usize)[k as usize];
         if (r.flags & SIFT_SUPER_LEAF_OK) == 0 {
             *out = false;
             return Ok(());
@@ -396,10 +402,11 @@ pub unsafe fn sift_rs_cseg_super_sets_count(
     unsafe {
         let (mut g, mut u) = (0u32, 0u32);
         let nsu = cseg_super_count_impl(seg)?;
+        let sgn_sl = opt_slice((&*(&*seg).priv_ptr).sgn, nsu as usize);
         for k in 0..nsu {
             if super_dset_mask_impl(seg, k)? != 0 {
                 g += 1;
-                u += *(*(*seg).priv_ptr).sgn.add(k as usize);
+                u += sgn_sl[k as usize];
             }
         }
         *groups = g;
@@ -415,10 +422,11 @@ pub unsafe fn sift_rs_cseg_super_rollups(
     unsafe {
         let (mut g, mut u) = (0u32, 0u32);
         let nsu = cseg_super_count_impl(seg)?;
+        let sgn_sl = opt_slice((&*(&*seg).priv_ptr).sgn, nsu as usize);
         for k in 0..nsu {
             if super_has_rollup_impl(seg, k)? {
                 g += 1;
-                u += *(*(*seg).priv_ptr).sgn.add(k as usize);
+                u += sgn_sl[k as usize];
             }
         }
         *groups = g;

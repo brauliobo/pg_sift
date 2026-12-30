@@ -3,8 +3,8 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_HLL, SIFT_COL_FORMAT_KTAB, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS,
     SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create,
 };
+use crate::common::align8_u64;
 use crate::common::host_out;
-use crate::common::{align8_u64, check_host_st};
 use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
@@ -25,8 +25,9 @@ use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::hll::sift_hll_leaf_ok;
 const SET_PROBE_KEYS: usize = 64;
 const SET_PROBE_WORK: u64 = 4 * 1024 * 1024;
@@ -76,9 +77,11 @@ unsafe fn blob_records(
 ) -> Result<*mut SetsLeafC, SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (*s.schema).ncols as usize;
+        let sc = &*s.schema;
+        let ncols = sc.ncols as usize;
+        let sc_cols = opt_slice(sc.cols, ncols);
         let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
-        let pagg_end = (*s.priv_ptr).pagg_end as u64;
+        let pagg_end = (&*s.priv_ptr).pagg_end as u64;
         let at = sec.off + pagg_end + off;
         let sh: SetsHeaderC = seg_read_struct(seg, at)?;
         if sh.magic != magic
@@ -107,6 +110,7 @@ unsafe fn blob_records(
             + u64::from(sh.nleaves) * (size_of::<SetsLeafC>() as u64);
         let out: *mut SetsLeafC =
             host_alloc(s.mcxt, ncols.max(1) * size_of::<SetsLeafC>(), 8, true).cast();
+        let out_sl = opt_slice_mut(out, ncols);
         let mut prev = -1i64;
         for (i, r) in rec.iter().enumerate() {
             let rel = r.dir_off.wrapping_sub(off);
@@ -114,7 +118,7 @@ unsafe fn blob_records(
                 && i64::from(r.leaf) > prev
                 && r.flags != 0
                 && (r.flags & !flags_ok) == 0
-                && leaf_ok(s.schema, (*s.schema).cols.add(r.leaf as usize));
+                && leaf_ok(s.schema, &sc_cols[r.leaf as usize]);
             if !valid_leaf {
                 return Err(seg_corrupt(format!(
                     "The {what} record {i} names leaf {}, which cannot have one.",
@@ -132,7 +136,7 @@ unsafe fn blob_records(
             }
             lowest = align8_u64(r.dir_off + u64::from(s.nsb + 1) * 8 + r.bytes);
             prev = i64::from(r.leaf);
-            *out.add(r.leaf as usize) = *r;
+            out_sl[r.leaf as usize] = *r;
         }
         if lowest != off + room {
             return Err(seg_corrupt(format!(
@@ -190,7 +194,7 @@ pub(super) unsafe fn pagg_sub_span(
             return Ok(None);
         }
         let base_off =
-            (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64)) + sub_off;
+            (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((&*s.priv_ptr).pagg_end as u64)) + sub_off;
         Ok(Some((base_off, sub_len, ncols)))
     }
 }
@@ -207,13 +211,13 @@ pub(super) unsafe fn read_sets_unit_blob(
     label: &str,
 ) -> Result<*const u8, SiftError> {
     unsafe {
-        let (nsb, mut blob) = ((*seg).nsb, ptr::null());
+        let (nsb, mut blob) = ((&*seg).nsb, ptr::null());
         sift_r3_seg_unit_blob(
             seg, nsb, u, sl.dir_off, sl.bytes, dir_slot, buf, cap, len_out, &mut blob,
         )?;
         let dir = *dir_slot;
         if !dir.is_null() {
-            let end = *dir.add(nsb as usize);
+            let end = opt_slice(dir, (nsb as usize) + 1)[nsb as usize];
             if end != sl.bytes {
                 return Err(seg_corrupt(format!(
                     "The directory of the {label} of leaf {col} ends at {end}, not at {}.",
@@ -259,7 +263,7 @@ unsafe fn load_sets_like_leaf(
                 *os = host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut c_void>(), 8, true).cast();
             }
         }
-        let r = *(*rec_slot).add(col as usize);
+        let r = opt_slice(*rec_slot, ncols)[col as usize];
         Ok((r.dir_off != 0).then_some(r))
     }
 }
@@ -294,7 +298,7 @@ pub(crate) unsafe fn cseg_set_impl(
         let Some(sl) = seg_set_leaf_impl(seg, col)? else {
             return Ok(ptr::null());
         };
-        let pv = &mut *(*seg).priv_ptr;
+        let pv = &mut *(&*seg).priv_ptr;
         read_sets_unit_blob(
             seg,
             col,
@@ -377,16 +381,15 @@ pub(crate) unsafe fn cseg_run_impl(
         let pv = &*s.priv_ptr;
         let base = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64) + rl.dir_off;
         let c = col as usize;
-        let rslot = pv.rundir.add(c);
-        if (*rslot).is_null() {
+        let ncols = (&*s.schema).ncols as usize;
+        let rundir_sl = opt_slice_mut(pv.rundir, ncols);
+        if rundir_sl[c].is_null() {
             let label = format!("sorted-run directory of leaf {col}");
-            *rslot =
+            rundir_sl[c] =
                 super::pagg::read_monotone_u64_dir(seg, s.mcxt, base, s.nsb, rl.bytes, &label)?;
         }
-        let (b0, b1) = {
-            let dir = *rslot;
-            (*dir.add(u as usize), *dir.add(u as usize + 1))
-        };
+        let dir_sl = opt_slice(rundir_sl[c], (s.nsb as usize) + 1);
+        let (b0, b1) = (dir_sl[u as usize], dir_sl[u as usize + 1]);
         if b1 == b0 {
             return Ok(false);
         }
@@ -401,7 +404,7 @@ pub(crate) unsafe fn cseg_run_impl(
         let mut hdr = [0u8; SIFT_CRUN_HDR as usize];
         let to_read = (SIFT_CRUN_HDR as u64).min(blen) as usize;
         seg_read_impl(seg, at, to_read, hdr.as_mut_ptr())?;
-        let nrows = (*s.sbdir.add(u as usize)).nrows;
+        let nrows = opt_slice(s.sbdir, s.nsb as usize)[u as usize].nrows;
         if !sift_crun_head(hdr.as_ptr(), blen as u32, nrows, r) {
             return Err(seg_corrupt(format!(
                 "The sorted run of leaf {col} in unit {u} is malformed."
@@ -472,7 +475,8 @@ unsafe fn set_open(
     unsafe {
         let s = &*seg;
         let (pv, c) = (&*s.priv_ptr, col as usize);
-        let mut o: *mut SetsOpenC = (*pv.setopen.add(c)).cast();
+        let ncols = (&*s.schema).ncols as usize;
+        let mut o: *mut SetsOpenC = opt_slice(pv.setopen, ncols)[c].cast();
         if !o.is_null() || sl.bytes > SET_OPEN_MAX {
             return Ok(o);
         }
@@ -480,7 +484,6 @@ unsafe fn set_open(
             o = sift_cseg_sets_find(seg.cast(), col).cast();
         }
         if o.is_null() {
-            let mut eb = SiftErrBuf::default();
             let cx = create_small_mcxt(s.mcxt, c"sift cache small-set summaries")?;
             o = host_alloc(cx, size_of::<SetsOpenC>(), 8, true).cast();
             let mut dummy_len = 0u32;
@@ -488,7 +491,7 @@ unsafe fn set_open(
             let nsb = s.nsb as usize;
             let or = &mut *o;
             or.dir = host_alloc(cx, (nsb + 1) * size_of::<u64>(), 8, false).cast();
-            sift_pg_base::guard::copy_opt(*pv.setdir.add(c), or.dir, nsb + 1);
+            sift_pg_base::guard::copy_opt(opt_slice(pv.setdir, ncols)[c], or.dir, nsb + 1);
             or.set = host_alloc(cx, nsb.max(1) * size_of::<SiftCSetC>(), 8, false).cast();
             or.state = host_alloc(cx, nsb.max(1), 1, true).cast();
             or.memo = host_alloc(cx, (SET_MEMO_N * nsb).max(1), 1, true).cast();
@@ -502,16 +505,13 @@ unsafe fn set_open(
                     + (pv.pagg_end as u64)
                     + sl.dir_off
                     + u64::from(s.nsb + 1) * 8;
-                let st = crate::guard::run_ffi(&mut eb, || {
-                    sift_r3_seg_read(seg, off, sl.bytes as usize, or.blobs.cast())
-                });
-                check_host_st(st, &eb)?;
+                sift_r3_seg_read(seg, off, sl.bytes as usize, or.blobs.cast())?;
             }
             if head_cached() {
                 sift_cseg_sets_keep(seg.cast(), col, cx, o.cast());
             }
         }
-        *pv.setopen.add(c) = o.cast();
+        opt_slice_mut(pv.setopen, ncols)[c] = o.cast();
         Ok(o)
     }
 }
@@ -537,19 +537,23 @@ unsafe fn set_unit(
             return Ok(tmp);
         }
         let or = &mut *o;
+        let nsb = (&*seg).nsb as usize;
         let idx = u as usize;
-        if *or.state.add(idx) == SET_UNSEEN {
-            let (d0, d1) = (*or.dir.add(idx), *or.dir.add(idx + 1));
+        let state_sl = opt_slice_mut(or.state, nsb);
+        let dir_sl = opt_slice(or.dir, nsb + 1);
+        let set_sl = opt_slice_mut(or.set, nsb);
+        if state_sl[idx] == SET_UNSEEN {
+            let (d0, d1) = (dir_sl[idx], dir_sl[idx + 1]);
             let len = (d1 - d0) as u32;
-            if len != 0 && !sift_cset_open(or.blobs.add(d0 as usize), len, or.set.add(idx)) {
+            if len != 0 && !sift_cset_open(or.blobs.add(d0 as usize), len, &mut set_sl[idx]) {
                 return Err(seg_corrupt(format!(
                     "The small-set summary of leaf {col} in unit {u} is malformed."
                 )));
             }
-            *or.state.add(idx) = if len == 0 { SET_NONE } else { SET_OPEN };
+            state_sl[idx] = if len == 0 { SET_NONE } else { SET_OPEN };
         }
-        if *or.state.add(idx) == SET_OPEN {
-            Ok(or.set.add(idx))
+        if state_sl[idx] == SET_OPEN {
+            Ok(&set_sl[idx])
         } else {
             Ok(ptr::null())
         }
@@ -596,16 +600,19 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
         {
             return Ok(());
         }
+        let words = (uhi as usize).div_ceil(64);
+        let keep_sl = opt_slice_mut(keep, words);
+        let setcut_sl = opt_slice_mut(setcut, words);
         let mut todo = 0u64;
         for u in ulo..uhi {
-            todo += ((*keep.add((u as usize) / 64)) >> (u % 64)) & 1;
+            todo += (keep_sl[(u as usize) / 64] >> (u % 64)) & 1;
         }
         if t.kind == COL_TEST_SET && (t.nset as u64) * todo > SET_PROBE_WORK {
             return Ok(());
         }
-        let z = super::zone_prune::Zones::new(&*zone_arrays_impl(seg, col)?, (*seg).nsb as usize);
+        let nsb = (&*seg).nsb as usize;
+        let z = super::zone_prune::Zones::new(&*zone_arrays_impl(seg, col)?, nsb);
         let o = set_open(seg, col, &sl)?;
-        let nsb = (*seg).nsb as usize;
         let mut memo: *mut u8 = ptr::null_mut();
         if !o.is_null() && t.kind == COL_TEST_RANGE {
             let or = &mut *o;
@@ -624,11 +631,12 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
                 or.mnext = ((slot + 1) % SET_MEMO_N) as i32;
             }
         }
+        let memo_sl = opt_slice_mut(memo, nsb);
         let mut tmp = SiftCSetC::default();
         for u in ulo..uhi {
             let wi = (u as usize) / 64;
             let bit = 1u64 << (u % 64);
-            let skip = (*keep.add(wi) & bit) == 0
+            let skip = (keep_sl[wi] & bit) == 0
                 || (z.flags[u as usize] & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0
                 || z.nnull[u as usize] >= z.nvals[u as usize]
                 || (t.kind == COL_TEST_RANGE
@@ -637,23 +645,23 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
             if skip {
                 continue;
             }
-            let pass = if !memo.is_null() && *memo.add(u as usize) != 0 {
-                *memo.add(u as usize) == 1
+            let pass = if !memo_sl.is_empty() && memo_sl[u as usize] != 0 {
+                memo_sl[u as usize] == 1
             } else {
                 let sp = set_unit(seg, col, o, u, &mut tmp)?;
                 if sp.is_null() {
                     continue;
                 }
                 let p = set_may_pass(&*sp, t, &codes, ncodes);
-                if !memo.is_null() {
-                    *memo.add(u as usize) = if p { 1 } else { 2 };
+                if !memo_sl.is_empty() {
+                    memo_sl[u as usize] = if p { 1 } else { 2 };
                 }
                 p
             };
             if !pass {
-                *keep.add(wi) &= !bit;
-                if !setcut.is_null() {
-                    *setcut.add(wi) |= bit;
+                keep_sl[wi] &= !bit;
+                if !setcut_sl.is_empty() {
+                    setcut_sl[wi] |= bit;
                 }
             }
         }

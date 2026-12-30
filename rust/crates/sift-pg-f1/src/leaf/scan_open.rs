@@ -33,6 +33,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use std::ffi::CString;
 pub(crate) unsafe fn cchunk_decode_try(
@@ -133,7 +134,7 @@ pub(crate) unsafe fn sb_append_try(
     }
     unsafe {
         *len = cur_len + sl;
-        *dst.add(cur_len + sl) = 0;
+        opt_slice_mut(dst, cur_len + sl + 1)[cur_len + sl] = 0;
     }
     SiftStatus::Ok
 }
@@ -218,7 +219,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
             let out_err_ptr: *const SiftColDvUnitC = ptr::null();
             let src = &mut *o.src;
             let log = src.hflog;
-            let n = (*seg.sbdir.add(u as usize)).nrows;
+            let n = opt_slice(seg.sbdir, seg.nsb as usize)[u as usize].nrows;
             let nw = n.div_ceil(64) as usize;
             let bits = o.scratch;
             sift_pg_base::zero::zero_slice(bits, nw);
@@ -307,10 +308,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                     Ok(())
                 });
             }
-            let mut ndead = 0u32;
-            for i in 0..nw {
-                ndead += (*bits.add(i)).count_ones();
-            }
+            let ndead: u32 = opt_slice(bits, nw).iter().map(|w| w.count_ones()).sum();
             o.cur_gen = seg.entry.seg_gen;
             o.cur_unit = u;
             o.cur_val = SiftColDvUnitC {
@@ -374,9 +372,8 @@ pub(crate) unsafe fn dvec_open_try(src_p: *mut SiftColSourceC, err: &mut SiftErr
             .cast();
             o.unit_fn = (pg::c_dvec_open_try() as *const u8).cast();
             o.src = src;
-            for i in 0..(src.nseg.max(0) as usize) {
-                let seg = (*src.seg.add(i)).seg;
-                (*seg).dv = (&raw mut o.unit_fn).cast();
+            for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
+                (&mut *cur.seg).dv = (&raw mut o.unit_fn).cast();
             }
             src.dvov = raw.cast();
             Ok(())
@@ -454,16 +451,15 @@ pub(crate) unsafe fn open_table_pg_try(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let mut nsegs = 0;
             let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
-            let shash = (*schema).hash;
+            let nsegs_u = nsegs.max(0) as usize;
+            let segs_sl = opt_slice(segs, nsegs_u);
+            let lay_sl = opt_slice(layouts, nsegs_u);
+            let shash = (&*schema).hash;
             let mut nseg = 0usize;
-            for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
-                let lay = *layouts.add(i);
+            for (e, &lay) in segs_sl.iter().zip(lay_sl) {
                 if e.kind == SIFT_SEG_IMMUTABLE
                     && (e.flags & SIFT_SEG_SCOPE) == 0
-                    && (*lay).hash == shash
+                    && (&*lay).hash == shash
                 {
                     nseg += 1;
                 }
@@ -480,19 +476,16 @@ pub(crate) unsafe fn open_table_pg_try(
                 )
             })?;
             src.seg = seg_raw.cast();
-            for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize)
-                .iter()
-                .enumerate()
-            {
-                let lay = *layouts.add(i);
+            let dst_segs = opt_slice_mut(src.seg, nseg);
+            for (e, &lay) in segs_sl.iter().zip(lay_sl) {
                 if e.kind == SIFT_SEG_IMMUTABLE
                     && (e.flags & SIFT_SEG_SCOPE) == 0
-                    && (*lay).hash == shash
+                    && (&*lay).hash == shash
                 {
                     let seg_p = crate::common::host_out(ptr::null_mut(), |o, eb| {
                         sift_rs_cseg_open(rel, e, mcxt, o, eb)
                     })?;
-                    if (*(*seg_p).schema).hash != shash {
+                    if (&*(&*seg_p).schema).hash != shash {
                         return sift_pg_base::guard::call_host(|eb| {
                             invariant_fail_try(
                                 c"sift_table: a segment holds another layout than its directory entry names".as_ptr(),
@@ -500,7 +493,7 @@ pub(crate) unsafe fn open_table_pg_try(
                             )
                         });
                     }
-                    (*src.seg.add(src.nseg as usize)).seg = seg_p;
+                    dst_segs[src.nseg as usize].seg = seg_p;
                     src.nseg += 1;
                 }
             }
@@ -577,7 +570,7 @@ pub(crate) unsafe fn open_pg_try(
                     pg::raw::lane_layout_error(
                         false,
                         src.dir.cast(),
-                        u64::from((*src.schema).hash),
+                        u64::from((&*src.schema).hash),
                         eb,
                     )
                 })?;
@@ -586,19 +579,21 @@ pub(crate) unsafe fn open_pg_try(
                 }
                 let mut nsegs = 0;
                 let segs = sift_r3_dir_segs(src.dir.cast(), &mut nsegs);
+                let nsegs_u = nsegs.max(0) as usize;
                 src.seg = crate::common::pg_alloc_aligned(
                     ptr::null_mut(),
-                    (nsegs.max(1) as usize) * size_of::<ColCursorC>(),
+                    nsegs_u.max(1) * size_of::<ColCursorC>(),
                     8,
                     true,
                 )?
                 .cast();
-                for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+                let dst_segs = opt_slice_mut(src.seg, nsegs_u);
+                for e in opt_slice(segs, nsegs_u) {
                     if e.kind == SIFT_SEG_IMMUTABLE {
                         let seg_p = crate::common::host_out(ptr::null_mut(), |o, eb| {
                             sift_rs_cseg_open(index, e, mcxt, o, eb)
                         })?;
-                        (*src.seg.add(src.nseg as usize)).seg = seg_p;
+                        dst_segs[src.nseg as usize].seg = seg_p;
                         src.nseg += 1;
                     }
                 }
@@ -614,10 +609,12 @@ pub(crate) unsafe fn open_pg_try(
                 jitter();
                 pg::vis(src_ptr.cast());
                 if !leader_end {
-                    for i in 0..(src.nseg.max(0) as usize) {
-                        let seg = &*(*src.seg.add(i)).seg;
+                    for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
+                        let seg = &*cur.seg;
                         if cseg_keyed((&raw const seg.entry).cast()) && seg.nsb > 0 {
-                            let last_id = (*seg.sbdir.add((seg.nsb - 1) as usize)).id;
+                            let last_id = opt_slice(seg.sbdir, seg.nsb as usize)
+                                [(seg.nsb - 1) as usize]
+                                .id;
                             src.heap_sbs = src.heap_sbs.max(last_id + 1);
                         }
                     }
@@ -638,9 +635,8 @@ pub(crate) unsafe fn close_pg_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             let src = &mut *src_p;
-            for i in 0..(src.nseg.max(0) as usize) {
-                let seg = (*src.seg.add(i)).seg;
-                sift_pg_base::host_result!(sift_rs_cseg_close(seg))?;
+            for cur in opt_slice(src.seg, src.nseg.max(0) as usize) {
+                sift_pg_base::host_result!(sift_rs_cseg_close(cur.seg))?;
             }
             if (src.flags & COLO_TABLE) == 0 {
                 pg::run(|eb| pg::raw::maint_release_buffer(i64::from(src.dirbuf), eb))?;

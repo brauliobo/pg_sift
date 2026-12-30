@@ -29,6 +29,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub const SIFT_COL_UNIT_HEAD: u64 = 2048;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
 use crate::consts::{SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
@@ -74,7 +75,7 @@ pub(crate) unsafe fn seg_read_stream_impl(
     unsafe {
         let corrupt_at = sift_test_seg_flip_at;
         if corrupt_at != u64::MAX && corrupt_at >= off && (corrupt_at - off) < (len as u64) {
-            *dst.add((corrupt_at - off) as usize) ^= sift_test_seg_flip_mask;
+            opt_slice_mut(dst, len)[(corrupt_at - off) as usize] ^= sift_test_seg_flip_mask;
         }
     }
     Ok(())
@@ -201,7 +202,7 @@ fn head_cut(hd: &mut SegHeadC, schema: &[u8], mut end: usize) -> Result<(), Sift
     }
     end -= (tail0 as usize) * 2;
     hd.ncut = tail0 as i32;
-    let ncols = unsafe { (*hd.schema).ncols };
+    let ncols = unsafe { (&*hd.schema).ncols };
     for i in 0..(tail0 as usize) {
         let o = end + i * 2;
         let lf = i16::from_ne_bytes([schema[o], schema[o + 1]]);
@@ -234,7 +235,7 @@ unsafe fn head_read(
         let mut schema_buf = vec![0u8; slen];
         seg_read_impl(seg, docmap.off, slen, schema_buf.as_mut_ptr())?;
         let sc = sift_cschema_parse(cx, schema_buf.as_ptr().cast(), slen);
-        if sc.is_null() || (*sc).ncols as u64 != h.nterms {
+        if sc.is_null() || (&*sc).ncols as u64 != h.nterms {
             return Err(seg_corrupt(format!(
                 "The schema section is not a schema of {} leaves.",
                 h.nterms
@@ -289,11 +290,11 @@ unsafe fn head_read(
             dir_bytes,
             dir.cast(),
         )?;
+        let dir_sl = opt_slice(dir, nsb);
         let mut rank = 0u64;
-        for i in 0..nsb {
-            let r = &*dir.add(i);
+        for (i, r) in dir_sl.iter().enumerate() {
             let prev_bad = if i > 0 {
-                let p = &*dir.add(i - 1);
+                let p = &dir_sl[i - 1];
                 r.id <= p.id || r.off < p.off + u64::from(p.len)
             } else {
                 false
@@ -402,7 +403,7 @@ pub(crate) unsafe fn cseg_open_impl(
                     )
                 })?;
                 let hd = head_read(seg, cx)?;
-                (*hd).mirror_sound = pvr.mirror_sound;
+                (&mut *hd).mirror_sound = pvr.mirror_sound;
                 if head_cached() {
                     sift_cseg_head_keep(index.cast(), entry.cast(), cx, hd.cast(), mcxt);
                 }
@@ -504,8 +505,8 @@ pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 
         if seg_is_keyed(&s.entry) {
             return SIFT_CUNIT_UNKNOWN;
         }
-        let u = sift_cseg_unit_lower_bound(&*seg, sb);
-        if u < s.nsb && (*s.sbdir.add(u as usize)).id == sb {
+        let u = sift_cseg_unit_lower_bound(s, sb);
+        if u < s.nsb && opt_slice(s.sbdir, s.nsb as usize)[u as usize].id == sb {
             u
         } else {
             s.nsb
@@ -517,7 +518,7 @@ pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64
 }
 pub unsafe fn sift_cseg_unit_head_span(s: &SiftColSegmentC, u: u32, off: *mut u64, len: *mut u64) {
     unsafe {
-        let r = &*s.sbdir.add(u as usize);
+        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         *off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
         *len = u64::from(r.len).min(SIFT_COL_UNIT_HEAD);
     }
@@ -530,10 +531,10 @@ pub(crate) unsafe fn cseg_unit_impl(
     unsafe {
         let s = &*seg;
         let pv = s.priv_ptr;
-        let r = &*s.sbdir.add(u as usize);
+        let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         cseg_unit_room_impl(seg, pv, r.len)?;
         let off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
-        let buf = (*pv).unitbuf;
+        let buf = (&*pv).unitbuf;
         seg_read_impl(seg, off, r.len as usize, buf)?;
         sift_pg_base::zero::zero_slice(buf.add(r.len as usize), SIFT_COL_PAD);
         *len_out = r.len;
@@ -548,7 +549,8 @@ pub(crate) unsafe fn cseg_unit_fill_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let (pv, r) = (&*s.priv_ptr, &*s.sbdir.add(u as usize));
+        let pv = &*s.priv_ptr;
+        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let stream_off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
         seg_read_impl(seg, stream_off, len as usize, pv.unitbuf.add(off as usize))?;
         sift_pg_base::zero::zero_slice(pv.unitbuf.add(r.len as usize), SIFT_COL_PAD);
@@ -564,15 +566,15 @@ pub(crate) unsafe fn cseg_unit_head_impl(
     unsafe {
         let s = &*seg;
         let pv = s.priv_ptr;
-        let r = &*s.sbdir.add(u as usize);
+        let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         cseg_unit_room_impl(seg, pv, r.len)?;
         let mut off = 0u64;
         let mut n = 0u64;
-        sift_cseg_unit_head_span(&*seg, u, &mut off, &mut n);
+        sift_cseg_unit_head_span(s, u, &mut off, &mut n);
         let mut avail = n as u32;
-        let buf = (*pv).unitbuf;
+        let buf = (&*pv).unitbuf;
         seg_read_impl(seg, off, avail as usize, buf)?;
-        let ncols = (*s.schema).ncols;
+        let ncols = (&*s.schema).ncols;
         loop {
             if avail >= r.len {
                 break;
@@ -601,8 +603,9 @@ pub(crate) unsafe fn cseg_unit_view_impl(
         let mut len = 0u32;
         let mut avail = 0u32;
         let rec = cseg_unit_head_impl(seg, u, &mut len, &mut avail)?;
-        let ok = sift_cunit_parse_head(rec, avail, len, (*seg).schema, v);
-        if !ok || (*v).nrows != (*(*seg).sbdir.add(u as usize)).nrows {
+        let s = &*seg;
+        let ok = sift_cunit_parse_head(rec, avail, len, s.schema, v);
+        if !ok || (&*v).nrows != opt_slice(s.sbdir, s.nsb as usize)[u as usize].nrows {
             return Ok(false);
         }
         sift_r3_set_unit_view_fill(v, seg, u);
@@ -615,19 +618,16 @@ pub(crate) unsafe fn unit_stored_dirty(
 ) -> Result<bool, SiftError> {
     unsafe {
         let s = &*seg;
-        let sb_lo = (*s.hdr).sb_lo;
-        if u >= s.nsb || (*s.sbdir.add(u as usize)).id < sb_lo {
-            let id = if u < s.nsb {
-                (*s.sbdir.add(u as usize)).id
-            } else {
-                0
-            };
+        let sb_lo = (&*s.hdr).sb_lo;
+        let dir = opt_slice(s.sbdir, s.nsb as usize);
+        if u >= s.nsb || dir[u as usize].id < sb_lo {
+            let id = if u < s.nsb { dir[u as usize].id } else { 0 };
             return Err(seg_corrupt(format!(
                 "Unit {u} of {} (SB {id}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
                 s.nsb
             )));
         }
-        let idx = (*s.sbdir.add(u as usize)).id - sb_lo;
+        let idx = dir[u as usize].id - sb_lo;
         let b = sift_r3_live_byte_kept(seg, idx / 8)?;
         Ok(((b >> (idx % 8)) & 1) != 0)
     }
@@ -652,13 +652,13 @@ pub(crate) unsafe fn cseg_live_impl(
             )));
         }
         let dv_bits = sift_r3_dv_bits(seg, u);
-        let r = &*s.sbdir.add(u as usize);
+        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let n = r.nrows;
         let nw = crate::seg::net::col_nwords(n) as u32;
         if unit_stored_dirty(seg, u)? {
             sift_r3_live_bits(seg, r.rank_base, n, bits, nw)?;
         } else {
-            let sl = crate::guard::opt_slice_mut(bits, nw as usize);
+            let sl = opt_slice_mut(bits, nw as usize);
             sl.fill(0);
             let full = (n / 64) as usize;
             for w in sl.iter_mut().take(full) {
@@ -668,13 +668,14 @@ pub(crate) unsafe fn cseg_live_impl(
                 sl[full] = (1u64 << (n % 64)) - 1;
             }
         }
+        let sl = opt_slice_mut(bits, nw as usize);
         if !dv_bits.is_null() {
-            for w in 0..(nw as usize) {
-                *bits.add(w) &= !*dv_bits.add(w);
+            for (b, &dv) in sl.iter_mut().zip(opt_slice(dv_bits, nw as usize)) {
+                *b &= !dv;
             }
         }
         if !n.is_multiple_of(64) {
-            *bits.add((n / 64) as usize) &= (1u64 << (n % 64)) - 1;
+            sl[(n / 64) as usize] &= (1u64 << (n % 64)) - 1;
         }
         Ok(())
     }

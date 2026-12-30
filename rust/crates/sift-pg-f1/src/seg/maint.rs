@@ -1,6 +1,5 @@
 use crate::abi::bm::{SIFT_SEG_VERS, VU_FROZEN, VU_VEC};
 pub(super) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use crate::common::check_host_st;
 use crate::core::batch::{sift_cbatch_reset, sift_cbatch_set_ver};
 use crate::core::batch_unit::sift_rs_cunit_decode;
 use crate::core::unit_find::sift_rs_cunit_find_addrs;
@@ -21,7 +20,6 @@ use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::dict::SiftCDictC;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
@@ -44,10 +42,10 @@ pub(crate) unsafe fn decode_unit_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let (r, ncols) = (&*s.sbdir.add(u as usize), (*s.schema).ncols as usize);
+        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
+        let ncols = (&*s.schema).ncols as usize;
         let mut v = SiftCUnitViewC::default();
         let dirty = unit_dirty_impl(seg, u)?;
-        let mut eb = SiftErrBuf::default();
         if want.is_null() {
             let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;
@@ -63,15 +61,16 @@ pub(crate) unsafe fn decode_unit_impl(
                 r.id
             )));
         }
+        let want_sl = opt_slice(want, ncols);
+        let clen_sl = opt_slice(v.chunk_len, ncols);
+        let coff_sl = opt_slice(v.chunk_off, ncols);
         let mut dicts: Vec<*mut SiftCDictC> = vec![ptr::null_mut(); ncols];
         for (c, slot) in dicts.iter_mut().enumerate() {
-            if !want.is_null() {
-                let wc = *want.add(c);
-                if wc {
-                    let clen = *v.chunk_len.add(c);
+            if !want_sl.is_empty() {
+                if want_sl[c] {
+                    let clen = clen_sl[c];
                     if clen > 0 {
-                        let coff = *v.chunk_off.add(c);
-                        cseg_unit_fill_impl(seg, u, coff, clen)?;
+                        cseg_unit_fill_impl(seg, u, coff_sl[c], clen)?;
                     }
                     *slot = cseg_dict_impl(seg, c as i32)?;
                 }
@@ -82,7 +81,7 @@ pub(crate) unsafe fn decode_unit_impl(
             }
         }
         sift_cbatch_reset(dst, r.id);
-        (*dst).keyed = v.keyed;
+        (&mut *dst).keyed = v.keyed;
         let nw = crate::seg::net::col_nwords(r.nrows).max(8);
         let mut live = vec![0u64; nw];
         if !rows.is_null() {
@@ -98,20 +97,16 @@ pub(crate) unsafe fn decode_unit_impl(
             ))?;
         } else {
             cseg_live_impl(seg, u, live.as_mut_ptr())?;
-            check_host_st(
-                sift_rs_cunit_decode(
-                    &v,
-                    r.id,
-                    dicts.as_ptr(),
-                    if dirty { live.as_ptr() } else { ptr::null() },
-                    ptr::null(),
-                    0,
-                    want,
-                    dst,
-                    &mut eb,
-                ),
-                &eb,
-            )?;
+            host_result!(sift_rs_cunit_decode(
+                &v,
+                r.id,
+                dicts.as_ptr(),
+                if dirty { live.as_ptr() } else { ptr::null() },
+                ptr::null(),
+                0,
+                want,
+                dst
+            ))?;
         }
         if want.is_null() && u + 1 == s.nsb {
             cseg_dict_release_impl(seg)?;
@@ -145,15 +140,10 @@ pub(crate) unsafe fn decode_unit_impl(
     }
 }
 pub(super) unsafe fn vals_have_ovf(ovf: *const u64, n: u32) -> bool {
-    if ovf.is_null() {
-        return false;
-    }
-    for w in 0..(n as usize).div_ceil(64) {
-        if unsafe { *ovf.add(w) } != 0 {
-            return true;
-        }
-    }
-    false
+    !ovf.is_null()
+        && unsafe { opt_slice(ovf, (n as usize).div_ceil(64)) }
+            .iter()
+            .any(|&w| w != 0)
 }
 pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
     // SAFETY: Caller passes a valid initialized batch with valid schema and column arrays.
@@ -172,7 +162,8 @@ pub(super) fn batch_row_ovf(b: &SiftColBatchC, r: u32) -> bool {
         } else {
             let pcol = &cols[parent as usize];
             // SAFETY: `pcol.eoff` has `nrows + 1` elements for a valid group column.
-            unsafe { (*pcol.eoff.add(r as usize), *pcol.eoff.add(r as usize + 1)) }
+            let eoff = unsafe { opt_slice(pcol.eoff, (r as usize) + 2) };
+            (eoff[r as usize], eoff[r as usize + 1])
         };
         for i in lo..hi {
             // SAFETY: `v.ovf` is non-null and valid for all row/element indices in the batch.
@@ -200,7 +191,7 @@ pub(super) unsafe fn unit_live_rows(
 ) -> Result<u32, SiftError> {
     unsafe {
         let s = &*seg;
-        let r = &*s.sbdir.add(u as usize);
+        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         if !cseg_unit_view_impl(seg, u, v)? {
             return Err(seg_corrupt(format!(
                 "Unit {u} (SB {}) does not parse.",
@@ -238,16 +229,19 @@ pub(super) unsafe fn unit_live_rows(
             )?;
         }
         cseg_live_impl(seg, u, live)?;
-        let mut nl = 0u32;
+        let rows_sl = opt_slice_mut(rows, nr as usize);
+        let at_sl = opt_slice_mut(at, nr as usize);
+        let live_sl = opt_slice(live, (r.nrows as usize).div_ceil(64));
+        let mut nl = 0usize;
         for i in 0..(nr as usize) {
-            let row = *rows.add(i);
-            if (*live.add((row / 64) as usize) >> (row % 64)) & 1 != 0 {
-                *rows.add(nl as usize) = row;
-                *at.add(nl as usize) = *at.add(i);
+            let row = rows_sl[i];
+            if ((live_sl[(row / 64) as usize] >> (row % 64)) & 1) != 0 {
+                rows_sl[nl] = row;
+                at_sl[nl] = at_sl[i];
                 nl += 1;
             }
         }
-        Ok(nl)
+        Ok(nl as u32)
     }
 }
 pub use super::maint_exports::*;
@@ -260,11 +254,13 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
             return Ok(());
         }
         let vu = vers_units_impl(seg)?;
+        let vu_sl = opt_slice(vu, s.nsb as usize);
+        let sbdir = opt_slice(s.sbdir, s.nsb as usize);
         let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
         let (mut lo, mut hi, mut any) = (0u32, 0u32, false);
-        for u in 0..s.nsb {
-            let v = &*vu.add(u as usize);
+        for (u_idx, v) in vu_sl.iter().enumerate() {
+            let u = u_idx as u32;
             if (v.flags & VU_VEC) == 0 {
                 if v.xmin_lo != 0 || v.xmin_hi != 0 || v.cmin_hi != 0 || (v.flags & VU_FROZEN) != 0
                 {
@@ -274,7 +270,7 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
                 }
                 continue;
             }
-            let n = (*s.sbdir.add(u as usize)).nrows;
+            let n = sbdir[u_idx].nrows;
             sift_rs_cseg_ver_unit(seg, u, xm.as_mut_ptr(), cm.as_mut_ptr())?;
             let (mut ulo, mut uhi, mut cmax, mut flags) = (0u32, 0u32, 0u32, 0u32);
             let mut first = true;

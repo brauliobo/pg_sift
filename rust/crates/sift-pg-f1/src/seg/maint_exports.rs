@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_rs_cseg_decode_unit(
@@ -30,7 +31,7 @@ unsafe fn mark_dead_and_check(
     dead: &[u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let sbidx = r.id - (*(*seg).hdr).sb_lo;
+        let sbidx = r.id - (&*(&*seg).hdr).sb_lo;
         sift_r3_mark_dirty_clear(seg, sbidx, dead.as_ptr(), dead.len() as i32)?;
         crate::pg::error::check_interrupts()
     }
@@ -47,12 +48,8 @@ unsafe fn walk_live_key_units(
         let mut rows = vec![0u32; cap];
         let mut at = vec![0u64; cap];
         let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-        let kslice = if n == 0 {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(keys, n as usize)
-        };
-        let nsb = (*seg).nsb;
+        let kslice = opt_slice(keys, n as usize);
+        let nsb = (&*seg).nsb;
         for u in 0..nsb {
             let mut v = SiftCUnitViewC::default();
             let nl = unit_live_rows(
@@ -81,7 +78,7 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
         crate::scope::floor_sample::with_switched_mcxt(c"sift_col stale overflow", |cx| {
             let s = &*seg;
             let live = sift_cbatch_create(cx, s.schema);
-            let (ncols, mut stale) = ((*s.schema).ncols as usize, false);
+            let (ncols, mut stale) = ((&*s.schema).ncols as usize, false);
             for u in 0..s.nsb {
                 if stale {
                     break;
@@ -93,7 +90,8 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
                     }
                     let z = &*zone_arrays_impl(seg, c as i32)?;
                     if !z.any_ovf
-                        || (*z.flags.add(u as usize) & SIFT_COLZ_OVERFLOW) == 0
+                        || (opt_slice(z.flags, s.nsb as usize)[u as usize] & SIFT_COLZ_OVERFLOW)
+                            == 0
                         || !unit_dirty_impl(seg, u)?
                     {
                         continue;
@@ -111,7 +109,7 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
                         )?;
                         decoded = true;
                     }
-                    let col = &*(*live).col.add(c);
+                    let col = &opt_slice((&*live).col, ncols)[c];
                     stale = !vals_have_ovf(col.ovf, col.n);
                 }
             }
@@ -140,16 +138,18 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
             ))?;
             let s = &*seg;
             let b = sift_cbatch_create(cx, s.schema);
-            let ncols = (*s.schema).ncols as usize;
+            let ncols = (&*s.schema).ncols as usize;
+            let sbdir = opt_slice(s.sbdir, s.nsb as usize);
             let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
             let mut gone = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
             let mut removed = 0i64;
-            for u in 0..s.nsb {
-                let r = &*s.sbdir.add(u as usize);
+            for (u_idx, r) in sbdir.iter().enumerate() {
+                let u = u_idx as u32;
                 let mut flagged = false;
                 for c in 0..ncols {
                     let z = &*zone_arrays_impl(seg, c as i32)?;
-                    flagged |= z.any_ovf && (*z.flags.add(u as usize) & SIFT_COLZ_OVERFLOW) != 0;
+                    flagged |= z.any_ovf
+                        && (opt_slice(z.flags, s.nsb as usize)[u_idx] & SIFT_COLZ_OVERFLOW) != 0;
                 }
                 if !flagged {
                     continue;
@@ -167,6 +167,7 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
                 crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
                 cseg_live_impl(seg, u, live.as_mut_ptr())?;
                 let br = &*b;
+                let bkeys = opt_slice(br.keys, br.nrows as usize);
                 let mut j = 0u32;
                 let mut nd = 0usize;
                 for i in 0..r.nrows {
@@ -174,7 +175,7 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
                         continue;
                     }
                     if batch_row_ovf(br, j) {
-                        let key = *br.keys.add(j as usize);
+                        let key = bkeys[j as usize];
                         let is_dead = sift_r3_call_dead_cb(dead_fn, arg, key)?;
                         if is_dead {
                             gone[nd] = r.rank_base + u64::from(i);
@@ -211,8 +212,8 @@ pub unsafe fn sift_rs_cseg_bulkdelete(
         let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
         let (mut removed, mut kept_tuples) = (0i64, 0i64);
-        for u in 0..s.nsb {
-            let r = &*s.sbdir.add(u as usize);
+        for (u_idx, r) in opt_slice(s.sbdir, s.nsb as usize).iter().enumerate() {
+            let u = u_idx as u32;
             let mut len = 0u32;
             let rec = cseg_unit_impl(seg, u, &mut len)?;
             let mut v = SiftCUnitViewC::default();
@@ -258,17 +259,17 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let r = &*s.sbdir.add(u as usize);
+        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let mut live = vec![0u64; crate::seg::net::col_nwords(r.nrows).max(8)];
         let mut dead: Vec<u64> = Vec::with_capacity(n as usize);
         cseg_live_impl(seg, u, live.as_mut_ptr())?;
-        for &row in sift_pg_base::guard::opt_slice(rows, n as usize) {
+        for &row in opt_slice(rows, n as usize) {
             if ((live[(row / 64) as usize] >> (row % 64)) & 1) != 0 {
                 dead.push(r.rank_base + u64::from(row));
             }
         }
         if !dead.is_empty() {
-            let sbidx = r.id - (*s.hdr).sb_lo;
+            let sbidx = r.id - (&*s.hdr).sb_lo;
             sift_r3_mark_dirty_clear(seg, sbidx, dead.as_ptr(), dead.len() as i32)?;
         }
         *out = dead.len() as i64;
@@ -284,15 +285,12 @@ pub(crate) unsafe fn sift_rs_cseg_row_keys(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut v = SiftCUnitViewC::default();
+        let s = &*seg;
+        let id = opt_slice(s.sbdir, s.nsb as usize)[u as usize].id;
         if !cseg_unit_view_impl(seg, u, &mut v)? {
-            let id = (*(*seg).sbdir.add(u as usize)).id;
             return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
         }
-        let sb = if v.keyed {
-            0
-        } else {
-            (*(*seg).sbdir.add(u as usize)).id
-        };
+        let sb = if v.keyed { 0 } else { id };
         sift_r3_cunit_row_keys(&v, sb, rows, nrows, out)
     }
 }
@@ -332,8 +330,9 @@ pub unsafe fn sift_rs_cseg_clear_keys(
         let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
         let mut dead = vec![0u64; cap];
         let (s, mut removed) = (&*seg, 0i64);
+        let sbdir = opt_slice(s.sbdir, s.nsb as usize);
         walk_live_key_units(seg, keys, n, ptr::null(), |u, rows, _at| {
-            let r = &*s.sbdir.add(u as usize);
+            let r = &sbdir[u as usize];
             for (i, &row) in rows.iter().enumerate() {
                 dead[i] = r.rank_base + u64::from(row);
             }

@@ -7,7 +7,7 @@ use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_ESET_ROWS: u32 = 16_384;
 const SIFT_ESET_FANIN: usize = 64;
@@ -155,7 +155,7 @@ fn eset_spill(s: &mut SiftEntSetC) -> &mut SiftEntSpillC {
     unsafe {
         if s.sp.is_null() {
             let sp = host_alloc(s.cxt, size_of::<SiftEntSpillC>(), 8, true).cast::<SiftEntSpillC>();
-            (*sp).file = bf_create();
+            (&mut *sp).file = bf_create();
             s.sp = sp;
         }
         &mut *s.sp
@@ -240,10 +240,11 @@ fn ecur_fill(c: &mut SiftEntCurC, i: usize) {
         let take = c.left[i].min(SIFT_ESET_BLOCK as u64) as u32;
         c.cnt[i] = take;
         c.pos[i] = 0;
-        let file = (*c.run.add(i)).file;
+        let file = opt_slice(c.run, c.nrun as usize)[i].file;
         bf_seek(file, c.at[i]);
         let nbytes = (take as usize) * size_of::<SiftEntC>();
-        let dst = crate::guard::opt_slice_mut(c.base[i].cast::<u8>(), nbytes);
+        let dst_ptr: *mut u8 = c.base[i].cast();
+        let dst = opt_slice_mut(dst_ptr, nbytes);
         bf_read_exact(file, dst);
         c.left[i] -= u64::from(take);
         c.at[i] += BLOCK_BYTES;
@@ -251,14 +252,14 @@ fn ecur_fill(c: &mut SiftEntCurC, i: usize) {
 }
 fn ecur_order(c: &mut SiftEntCurC) -> bool {
     unsafe {
+        let runs = opt_slice(c.run, c.nrun as usize);
         let (mut k, mut apart) = (0usize, true);
-        for i in 0..(c.nrun as usize) {
-            let ri = &*c.run.add(i);
+        for (i, ri) in runs.iter().enumerate() {
             if ri.n > 0 {
                 let mut j = k;
                 k += 1;
                 while j > 0 {
-                    let prev = &*c.run.add(c.order[j - 1] as usize);
+                    let prev = &runs[c.order[j - 1] as usize];
                     if !ent_less(&ri.first, &prev.first) {
                         break;
                     }
@@ -269,10 +270,8 @@ fn ecur_order(c: &mut SiftEntCurC) -> bool {
             }
         }
         for j in 1..k {
-            let (prev, curr) = (
-                &*c.run.add(c.order[j - 1] as usize),
-                &*c.run.add(c.order[j] as usize),
-            );
+            let prev = &runs[c.order[j - 1] as usize];
+            let curr = &runs[c.order[j] as usize];
             apart = apart && ent_less(&prev.last, &curr.first);
         }
         c.nheap = k as u32;
@@ -363,7 +362,7 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
                 ecur_fill(c, i);
             }
             if c.pos[i] < c.cnt[i] {
-                c.head[w] = *c.base[i].add(c.pos[i] as usize);
+                c.head[w] = opt_slice(c.base[i], c.cnt[i] as usize)[c.pos[i] as usize];
             } else {
                 c.head[w] = ENT_END;
                 c.nlive -= 1;
@@ -375,7 +374,7 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
 }
 fn ecur_close(c: *mut SiftEntCurC) {
     unsafe {
-        let blk = (*c).blk;
+        let blk = (&*c).blk;
         if !blk.is_null() {
             host_free(blk);
         }
@@ -408,9 +407,9 @@ fn eset_push(s: &mut SiftEntSetC, run: SiftEntRunC, level: usize) {
             sp.nlev[level] as usize
         };
         if nlev == SIFT_ESET_FANIN {
-            let runs_copy = (*s.sp).lev[level];
+            let runs_copy = (&*s.sp).lev[level];
             let merged = eset_merge_runs(s, runs_copy.as_ptr(), SIFT_ESET_FANIN as u32);
-            (*s.sp).nlev[level] = 0;
+            (&mut *s.sp).nlev[level] = 0;
             eset_push(s, merged, level + 1);
         }
     }
@@ -505,9 +504,11 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
                 let nbytes = m * size_of::<SiftEntC>();
                 let dst = crate::guard::opt_slice_mut(chunk.as_mut_ptr().cast::<u8>(), nbytes);
                 bf_read_exact(sr.raw, dst);
-                if !map.is_null() {
+                if !map.is_null() && m > 0 {
+                    let max_k = chunk[..m].iter().map(|e| e.key as usize).max().unwrap_or(0);
+                    let map_sl = opt_slice(map, max_k + 1);
                     for ent in &mut chunk[..m] {
-                        ent.key = *map.add(ent.key as usize);
+                        ent.key = map_sl[ent.key as usize];
                     }
                 }
                 ent_sort(&mut chunk[..m]);
@@ -521,25 +522,30 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
             sr.raw = ptr::null_mut();
             sr.nraw = 0;
         } else if sr.n > 0 {
-            let buf = crate::guard::opt_slice_mut(sr.buf, sr.n as usize);
+            let buf = opt_slice_mut(sr.buf, sr.n as usize);
             if !map.is_null() {
+                let max_k = buf.iter().map(|e| e.key as usize).max().unwrap_or(0);
+                let map_sl = opt_slice(map, max_k + 1);
                 for ent in buf.iter_mut() {
-                    ent.key = *map.add(ent.key as usize);
+                    ent.key = map_sl[ent.key as usize];
                 }
             }
             ent_sort(buf);
         }
         if !sr.sp.is_null() {
-            let (mut total, nlev_init) = (u32::from(sr.n > 0), (*sr.sp).nlev);
+            let (mut total, nlev_init) = (u32::from(sr.n > 0), (&*sr.sp).nlev);
             for &nl in &nlev_init {
                 total += nl;
             }
             while (total as usize) > SIFT_ESET_FANIN {
                 let mut l = 0usize;
-                while (*sr.sp).nlev[l] < 2 {
+                while (&*sr.sp).nlev[l] < 2 {
                     l += 1;
                 }
-                let (runs_copy, nl) = ((*sr.sp).lev[l], (*sr.sp).nlev[l]);
+                let (runs_copy, nl) = {
+                    let sp_r = &*sr.sp;
+                    (sp_r.lev[l], sp_r.nlev[l])
+                };
                 let merged = eset_merge_runs(sr, runs_copy.as_ptr(), nl);
                 {
                     let sp = &mut *sr.sp;
@@ -559,7 +565,8 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
                 }
             }
             if sr.n > 0 {
-                let (first, last) = (*sr.buf, *sr.buf.add((sr.n - 1) as usize));
+                let buf_sl = opt_slice(sr.buf, sr.n as usize);
+                let (first, last) = (buf_sl[0], buf_sl[buf_sl.len() - 1]);
                 sp.flat[k] = SiftEntRunC {
                     file: ptr::null_mut(),
                     mem: sr.buf,
@@ -573,18 +580,19 @@ pub unsafe fn sift_rs_eset_seal(s: *mut SiftEntSetC, map: *const i64) {
             sr.sealed_run = sp.flat.as_ptr();
             sr.nsealed = k as u32;
         } else {
+            let buf_sl = opt_slice(sr.buf, sr.n as usize);
             sr.solo = SiftEntRunC {
                 file: ptr::null_mut(),
                 mem: sr.buf,
                 off: 0,
                 n: u64::from(sr.n),
-                first: if sr.n > 0 {
-                    *sr.buf
+                first: if !buf_sl.is_empty() {
+                    buf_sl[0]
                 } else {
                     SiftEntC::default()
                 },
-                last: if sr.n > 0 {
-                    *sr.buf.add((sr.n - 1) as usize)
+                last: if !buf_sl.is_empty() {
+                    buf_sl[buf_sl.len() - 1]
                 } else {
                     SiftEntC::default()
                 },
@@ -607,14 +615,13 @@ pub unsafe fn sift_eset_free(s: *mut SiftEntSetC) {
             return;
         }
         let sr = &mut *s;
-        for i in 0..(sr.nsealed as usize) {
-            let mem = (*sr.sealed_run.add(i)).mem;
-            if !mem.is_null() {
-                host_free(mem);
+        for run in opt_slice(sr.sealed_run, sr.nsealed as usize) {
+            if !run.mem.is_null() {
+                host_free(run.mem);
             }
         }
         if !sr.sp.is_null() {
-            bf_close((*sr.sp).file);
+            bf_close((&*sr.sp).file);
             host_free(sr.sp);
         }
         bf_close(sr.raw);
@@ -661,7 +668,7 @@ pub unsafe fn sift_esrc_read(r: *mut SiftEntSrcC, out: &mut [SiftEntC], m: u32) 
     }
 }
 pub unsafe fn sift_esrc_close(r: *mut SiftEntSrcC) {
-    if !r.is_null() {
-        ecur_close(unsafe { &raw mut (*r).cur });
+    if let Some(rr) = unsafe { r.as_mut() } {
+        ecur_close(&raw mut rr.cur);
     }
 }

@@ -71,32 +71,23 @@ pub struct VfyHostCbs {
 fn corrupt(msg: String) -> SiftError {
     SiftError::corrupt_index(msg)
 }
-fn scope_partial(scope_cols: *const *const bool, s: usize, ncols: usize) -> bool {
-    unsafe {
-        let cols = *scope_cols.add(s);
-        for c in 0..ncols {
-            if !(*cols.add(c)) {
-                return true;
-            }
-        }
-        false
-    }
+fn scope_partial(scope_cols: &[*const bool], s: usize, ncols: usize) -> bool {
+    unsafe { opt_slice(scope_cols[s], ncols).iter().any(|&c| !c) }
 }
 fn entity_hash(
-    sc: *const SiftColSchema,
-    nscope: usize,
-    scope_cols: *const *const bool,
-    row: *const SiftColRowC,
+    sc: &SiftColSchema,
+    scope_cols: &[*const bool],
+    row: &SiftColRowC,
     key: u64,
 ) -> RowHashC {
     unsafe {
         let mut rh = RowHashC::default();
-        vfy_row_hash_impl(sc, row.cast(), key, ptr::null(), &mut rh);
-        let ncols = (*sc).ncols as usize;
-        for s in 0..nscope.min(SIFT_SCOPE_MAX) {
+        vfy_row_hash_impl(sc, core::ptr::from_ref(row).cast(), key, ptr::null(), &mut rh);
+        let ncols = sc.ncols as usize;
+        for (s, &scols) in scope_cols.iter().enumerate().take(SIFT_SCOPE_MAX) {
             if scope_partial(scope_cols, s, ncols) {
                 let mut k = RowHashC::default();
-                vfy_row_hash_impl(sc, row.cast(), key, *scope_cols.add(s), &mut k);
+                vfy_row_hash_impl(sc, core::ptr::from_ref(row).cast(), key, scols, &mut k);
                 rh.khash[s] = k.hash;
                 rh.krest[s] = k.rest;
                 if k.strovf {
@@ -110,13 +101,15 @@ fn entity_hash(
 fn check_wide(
     index: *mut HostRel,
     sc: &SiftColSchema,
-    row: *const SiftColRowC,
+    row: &SiftColRowC,
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = sc.ncols as usize;
+        let defs = opt_slice(sc.cols, ncols);
+        let vals = opt_slice(row.val, ncols);
         for c in 0..ncols {
-            let (def, v) = (&*sc.cols.add(c), &*(*row).val.add(c));
+            let (def, v) = (&defs[c], &vals[c]);
             let lanes = def.lanes as usize;
             if lanes < 2 || (cbs.def_arrlen_head)(def) {
                 continue;
@@ -125,8 +118,7 @@ fn check_wide(
                 sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as i32))?;
                 continue;
             }
-            for k in 1..lanes.min(SIFT_COL_MAX_LANES) {
-                let lk = &*(*row).val.add(c + k);
+            for lk in &vals[c + 1..c + lanes.min(SIFT_COL_MAX_LANES)] {
                 if lk.isnull != v.isnull || lk.overflow != v.overflow {
                     return Err(corrupt(format!(
                         "The lanes of leaf {c} disagree on whether a value is NULL."
@@ -143,7 +135,7 @@ fn check_wide(
                         "Leaf {c} holds a numeric image that is not canonical."
                     )));
                 }
-                let dscale = (*(*row).val.add(c + 1)).v as i64;
+                let dscale = vals[c + 1].v as i64;
                 if !(0..=SIFT_NIMG_DSCALE_MAX).contains(&dscale) {
                     return Err(corrupt(format!(
                         "Leaf {c} holds a display scale of {dscale}."
@@ -153,8 +145,8 @@ fn check_wide(
                 let mut ok = false;
                 (cbs.check_interval_wide)(
                     v.v as i64,
-                    (*(*row).val.add(c + 1)).v as i64,
-                    (*(*row).val.add(c + 2)).v as i64,
+                    vals[c + 1].v as i64,
+                    vals[c + 2].v as i64,
                     &mut ok,
                 );
                 if !ok {
@@ -182,27 +174,32 @@ fn collect_batch(
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (ncols, nrows) = ((*sc).ncols as usize, (*b).nrows);
+        let sc_ref = &*sc;
+        let b_ref = &*b;
+        let (ncols, nrows) = (sc_ref.ncols as usize, b_ref.nrows);
+        let bcols = opt_slice(b_ref.col, ncols);
+        let keys = opt_slice(b_ref.keys, nrows as usize);
+        let scols_sl = opt_slice(scope_cols, nscope);
+        let sleaf_sl = opt_slice(scope_leaf, nscope);
         let mut nulls = [ptr::null::<u64>(); SIFT_COL_MAX_COLS];
         if scope {
-            for (c, slot) in nulls.iter_mut().enumerate().take(ncols) {
-                *slot = (*(*b).col.add(c)).nulls;
+            for (slot, col) in nulls.iter_mut().zip(bcols.iter()) {
+                *slot = col.nulls;
             }
         }
         let mut row = SiftColRowC::default();
-        for r in 0..nrows {
-            sift_cbatch_row(b, r, &raw mut row);
-            check_wide(index, &*(sc), &raw const row, cbs)?;
-            let key = *(*b).keys.add(r as usize);
+        for (r, &key) in keys.iter().enumerate() {
+            sift_cbatch_row(b, r as u32, &raw mut row);
+            check_wide(index, sc_ref, &row, cbs)?;
             if !scope {
                 sift_pg_base::host_result!((cbs.put_key)(cv, key))?;
                 if !hashes {
                     continue;
                 }
-                let rh = entity_hash(sc, nscope, scope_cols, &raw const row, key);
+                let rh = entity_hash(sc_ref, scols_sl, &row, key);
                 sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
             } else {
-                let leaf = vfy_scope_leaf_of_impl(&*sc, nulls.as_ptr(), r);
+                let leaf = vfy_scope_leaf_of_impl(sc_ref, nulls.as_ptr(), r as u32);
                 let blk = (key >> 16) as u32;
                 let off = (key & 0xffff) as u32;
                 if leaf == -2 {
@@ -215,20 +212,17 @@ fn collect_batch(
                         "Row ({blk},{off}) of a scope segment holds no scope key."
                     )));
                 }
-                let s = sift_pg_base::guard::opt_slice(scope_leaf, nscope)
-                    .iter()
-                    .position(|&x| x == leaf)
-                    .unwrap_or(nscope);
+                let s = sleaf_sl.iter().position(|&x| x == leaf).unwrap_or(nscope);
                 let mut rh = RowHashC::default();
                 vfy_row_hash_impl(
                     sc,
                     (&raw const row).cast(),
                     key,
-                    *scope_cols.add(s),
+                    scols_sl[s],
                     &mut rh,
                 );
                 rh.sleaf = leaf;
-                rh.skey = *(*(*b).col.add(leaf as usize)).key.add(r as usize);
+                rh.skey = opt_slice(bcols[leaf as usize].key, nrows as usize)[r];
                 sift_pg_base::host_result!((cbs.put_row)(cv, &rh))?;
                 *nscope_out += 1;
             }
@@ -316,18 +310,17 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     if !is_sc {
                         *ndocs_io += ent.ndocs;
                     }
-                    for k in 0..(nparts.max(0) as usize) {
-                        let p = &*parts.add(k);
+                    let parts_sl = opt_slice(parts, nparts.max(0) as usize);
+                    for (k, p) in parts_sl.iter().enumerate() {
                         if seg_at < p.first as i32 || seg_at >= (p.first + p.n) as i32 {
                             continue;
                         }
                         let mut lo: SiftBound = FromZeros::new_zeroed();
                         let mut nxt: SiftBound = FromZeros::new_zeroed();
-                        let has_nxt = k + 1 < nparts as usize;
+                        let has_nxt = k + 1 < parts_sl.len();
                         let lo_ok = sift_bound_unpack(p.lo.as_ptr(), &raw mut lo);
-                        let nxt_ok = !has_nxt || {
-                            sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), &raw mut nxt)
-                        };
+                        let nxt_ok = !has_nxt
+                            || sift_bound_unpack(parts_sl[k + 1].lo.as_ptr(), &raw mut nxt);
                         if !lo_ok || !nxt_ok {
                             return Err(corrupt(format!(
                                 "The lower bound of the partition {} is no bound.",
@@ -351,7 +344,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                         }
                         break;
                     }
-                    let nsb = (*seg).nsb;
+                    let nsb = (&*seg).nsb;
                     for u in 0..nsb {
                         decode_unit_full(seg, u, batch)?;
                         collect_batch(
@@ -418,7 +411,9 @@ pub(crate) unsafe fn vfy_step_scope_impl(
     cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cb, ncols, ns) = (&*cbs, (*sc).ncols as usize, nscope.max(0) as usize);
+        let (cb, ncols, ns) = (cbs, (&*sc).ncols as usize, nscope.max(0) as usize);
+        let sleaf_sl = opt_slice(scope_leaf, ns);
+        let scols_sl = opt_slice(scope_cols, ns);
         let (mut e, mut prev) = (RowHashC::default(), RowHashC::default());
         loop {
             let mut s = RowHashC::default();
@@ -446,11 +441,8 @@ pub(crate) unsafe fn vfy_step_scope_impl(
                     "Row ({blk},{off}) of the scope segments is not in the segments of the entities."
                 )));
             }
-            let so = sift_pg_base::guard::opt_slice(scope_leaf, ns)
-                .iter()
-                .position(|&x| x == s.sleaf)
-                .unwrap_or(ns);
-            let partial = scope_partial(scope_cols, so, ncols);
+            let so = sleaf_sl.iter().position(|&x| x == s.sleaf).unwrap_or(ns);
+            let partial = scope_partial(scols_sl, so, ncols);
             if !(vfy_scope_same_impl(&e, &s, so as i32, partial)) {
                 return Err(corrupt(format!(
                     "The values of row ({blk},{off}) in the scope segments differ from those of the segments of the entities."
@@ -479,12 +471,11 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
             host_mcxt_reset(segcx)?;
             if e.kind == SIFT_SEG_IMMUTABLE {
                 crate::seg::with_open_seg(index, e, segcx, |seg| {
-                    let nsb = (*seg).nsb;
+                    let nsb = (&*seg).nsb;
                     for u in 0..nsb {
                         decode_unit_full(seg, u, batch)?;
-                        let nrows = (*batch).nrows as usize;
-                        for r in 0..nrows {
-                            let k = *(*batch).keys.add(r);
+                        let br = &*batch;
+                        for &k in opt_slice(br.keys, br.nrows as usize) {
                             sift_pg_base::host_result!((cb.put_key)(cv, k))?;
                         }
                     }
@@ -503,9 +494,8 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     &mut bs,
                 )?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
-                    let nrows = (*bj).nrows as usize;
-                    for r in 0..nrows {
-                        let k = *(*bj).keys.add(r);
+                    let bjr = &*bj;
+                    for &k in opt_slice(bjr.keys, bjr.nrows as usize) {
                         sift_pg_base::host_result!((cb.put_key)(cv, k))?;
                     }
                 }

@@ -6,6 +6,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::format::SIFT_BOUND_COMPS;
 use sift_f1_store::dir_substrate::wire::SiftBound;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 fn crun_key(def: &SiftColDef, key: i64) -> i64 {
     if (def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8) && key == -1 {
@@ -111,8 +112,9 @@ fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) ->
             return Ordering::Equal;
         };
         let cols = b.cols();
-        for t in 0..nb {
-            let leaf = (*ctx.leaf.add(t)) as usize;
+        let nrows = b.rows();
+        for &leaf_i in opt_slice(ctx.leaf, nb) {
+            let leaf = leaf_i as usize;
             let cv = &cols[leaf];
             let nx = bit_test(cv.nulls, x);
             let ny = bit_test(cv.nulls, y);
@@ -127,8 +129,9 @@ fn row_order(ctx: &OrderCtxC, b: crate::abi::F1BatchView<'_>, x: u32, y: u32) ->
                 continue;
             }
             let def = &sv.cols()[leaf];
-            let kx = crun_key(def, *cv.key.add(x as usize));
-            let ky = crun_key(def, *cv.key.add(y as usize));
+            let ckeys = opt_slice(cv.key, nrows);
+            let kx = crun_key(def, ckeys[x as usize]);
+            let ky = crun_key(def, ckeys[y as usize]);
             if kx != ky {
                 return kx.cmp(&ky);
             }
@@ -172,13 +175,14 @@ pub unsafe fn sift_colk_batch_bound(
             return false;
         };
         let bcols = bv.cols();
-        for t in 0..nb {
-            let leaf = (*cr.leaf.add(t)) as usize;
+        let nrows = bv.rows();
+        for &leaf_i in opt_slice(cr.leaf, nb) {
+            let leaf = leaf_i as usize;
             let cv = &bcols[leaf];
             if bit_test(cv.nulls, best) {
                 let _ = sb.push_null();
             } else {
-                let k = crun_key(&sv.cols()[leaf], *cv.key.add(best as usize));
+                let k = crun_key(&sv.cols()[leaf], opt_slice(cv.key, nrows)[best as usize]);
                 let _ = sb.push_i64(k);
             }
         }
@@ -201,10 +205,14 @@ pub unsafe fn sift_colk_bound_cmp(
         }
         let (cr, br, bkr) = (&*ctx, &*b, &*bk);
         let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);
-        let cols = (*cr.schema).cols;
-        for t in 0..nb {
-            let leaf = (*cr.leaf.add(t)) as usize;
-            let cv = &*br.col.add(leaf);
+        let sc = &*cr.schema;
+        let ncols = sc.ncols.max(0) as usize;
+        let cols = opt_slice(sc.cols, ncols);
+        let bcols = opt_slice(br.col, ncols);
+        let nrows = br.nrows as usize;
+        for (t, &leaf_i) in opt_slice(cr.leaf, nb).iter().enumerate() {
+            let leaf = leaf_i as usize;
+            let cv = &bcols[leaf];
             let nr = bit_test(cv.nulls, r);
             if nr || bkr.nul[t] {
                 if nr != bkr.nul[t] {
@@ -212,7 +220,7 @@ pub unsafe fn sift_colk_bound_cmp(
                 }
                 continue;
             }
-            let kr = crun_key(&*cols.add(leaf), *cv.key.add(r as usize));
+            let kr = crun_key(&cols[leaf], opt_slice(cv.key, nrows)[r as usize]);
             if kr != bkr.k[t] {
                 return if kr < bkr.k[t] { -1 } else { 1 };
             }
@@ -220,7 +228,7 @@ pub unsafe fn sift_colk_bound_cmp(
         if !bkr.has_tid {
             return 0;
         }
-        let tid = *br.keys.add(r as usize);
+        let tid = opt_slice(br.keys, nrows)[r as usize];
         match tid.cmp(&bkr.tid) {
             Ordering::Less => -1,
             Ordering::Equal => 0,
@@ -309,10 +317,7 @@ pub fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, open: bool) ->
     held >= due_at && (!open || held - due_at >= (due_at / 100) * u64::from(slack_pct))
 }
 pub unsafe fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {
-    if schema.is_null() {
-        return 32;
-    }
-    let ncols = unsafe { (*schema).ncols }.max(0) as u64;
+    let ncols = unsafe { schema.as_ref().map_or(0, |s| s.ncols) }.max(0) as u64;
     32 + ncols * 16
 }
 pub fn sift_colk_unit_rows(aim: u32) -> u32 {

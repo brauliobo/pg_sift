@@ -19,6 +19,7 @@ pub(crate) use sift_f1_store::chunk_codec::{
     bitmap_count_words, decode_for_i64 as decode_for_i64_safe, decode_for_sel_i64, istr_split_slice,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const CHUNK_HEAD: usize = 16;
 const CHUNK_MAX_N: u32 = 1u32 << 28;
 const KINDS_ALLOWED: u64 = (1u64 << SIFT_COLTAG_STRING)
@@ -181,7 +182,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
                 ));
             }
             sift_pg_base::guard::write_slice(bytes_ptr, bytes.as_ref());
-            *bytes_ptr.add(bytes.len()) = 0;
+            opt_slice_mut(bytes_ptr, bytes.len() + 1)[bytes.len()] = 0;
             *off_out = off_ptr;
             *bytes_out = bytes_ptr.cast::<c_char>();
             Ok(())
@@ -228,11 +229,12 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
                     String::new(),
                 ));
             }
-            let codes = crate::guard::opt_slice_mut(codes_ptr, n);
-            let count = if !idx.is_null() { m as usize } else { n };
+            let codes = opt_slice_mut(codes_ptr, n);
+            let idx_sl = opt_slice(idx, m as usize);
+            let count = if !idx_sl.is_empty() { m as usize } else { n };
             for k in 0..count {
-                let i = if !idx.is_null() {
-                    *idx.add(k)
+                let i = if !idx_sl.is_empty() {
+                    idx_sl[k]
                 } else {
                     k as u32
                 };
@@ -256,11 +258,12 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
                 }
             }
             *dict_out = dict;
-            (*out).enc = SIFT_COLENC_FOR;
-            (*out).bits = 32;
-            (*out).base = 0;
-            (*out).payload = codes_ptr.cast::<u8>();
-            (*out).paylen = cr.n * (size_of::<u32>() as u32);
+            let out_r = &mut *out;
+            out_r.enc = SIFT_COLENC_FOR;
+            out_r.bits = 32;
+            out_r.base = 0;
+            out_r.payload = codes_ptr.cast::<u8>();
+            out_r.paylen = cr.n * (size_of::<u32>() as u32);
             *hit_out = true;
             Ok(())
         };
@@ -372,30 +375,20 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
     {
         return false;
     }
+    let nul_s = unsafe { opt_slice(chunk.nulls, words) };
+    let ovf_s = unsafe { opt_slice(chunk.ovf, words) };
     if !chunk.n.is_multiple_of(64) {
         let tail = !0u64 << (chunk.n % 64);
-        if !chunk.nulls.is_null() {
-            let last = unsafe { *chunk.nulls.add(words - 1) };
-            if (last & tail) != 0 {
-                return false;
-            }
+        if !nul_s.is_empty() && (nul_s[words - 1] & tail) != 0 {
+            return false;
         }
-        if !chunk.ovf.is_null() {
-            let last = unsafe { *chunk.ovf.add(words - 1) };
-            if (last & tail) != 0 {
-                return false;
-            }
+        if !ovf_s.is_empty() && (ovf_s[words - 1] & tail) != 0 {
+            return false;
         }
     }
-    if !chunk.ovf.is_null() {
-        let (ovf_s, nul_s) = unsafe {
-            (
-                crate::guard::opt_slice(chunk.ovf, words),
-                crate::guard::opt_slice(chunk.nulls, words),
-            )
-        };
-        for w in 0..words {
-            if (ovf_s[w] & !nul_s[w]) != 0 {
+    if !ovf_s.is_empty() {
+        for (&o, &n) in ovf_s.iter().zip(nul_s) {
+            if (o & !n) != 0 {
                 return false;
             }
         }
@@ -403,7 +396,7 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
     if !chunk.tags.is_null() {
         let nov = unsafe { bitmap_count(chunk.ovf, chunk.n) } as usize;
         let tb = tags_bytes(nov as u32);
-        let tslice = unsafe { crate::guard::opt_slice(chunk.tags, tb) };
+        let tslice = unsafe { opt_slice(chunk.tags, tb) };
         for k in 0..nov {
             if tag_nibble(tslice, k) > SIFT_COLTAG_OVF_MAX {
                 return false;
@@ -420,18 +413,10 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
             continue;
         }
         let mut any = 0u64;
-        let ks = unsafe { crate::guard::opt_slice(chunk.kind[tag], words) };
+        let ks = unsafe { opt_slice(chunk.kind[tag], words) };
         for (w, &m) in ks.iter().enumerate() {
-            let nul = if !chunk.nulls.is_null() {
-                unsafe { *chunk.nulls.add(w) }
-            } else {
-                0
-            };
-            let ovf = if !chunk.ovf.is_null() {
-                unsafe { *chunk.ovf.add(w) }
-            } else {
-                0
-            };
+            let nul = if !nul_s.is_empty() { nul_s[w] } else { 0 };
+            let ovf = if !ovf_s.is_empty() { ovf_s[w] } else { 0 };
             let bad_tail = w == (chunk.n / 64) as usize
                 && !chunk.n.is_multiple_of(64)
                 && (m >> (chunk.n % 64)) != 0;
@@ -445,7 +430,7 @@ pub unsafe extern "C" fn sift_cchunk_parse(p: *const u8, len: u32, c: *mut SiftC
             }
             for o in 1..tag {
                 if !chunk.kind[o].is_null() {
-                    let om = unsafe { *chunk.kind[o].add(w) };
+                    let om = unsafe { opt_slice(chunk.kind[o], words)[w] };
                     if (m & om) != 0 {
                         return false;
                     }
@@ -471,12 +456,13 @@ pub unsafe extern "C" fn sift_cchunk_ovf_tag(c: *const SiftCChunkC, slot: u32) -
         }
         let mut k = 0u32;
         let sw = (slot / 64) as usize;
-        for w in 0..sw {
-            k += swar_popcount64(*cr.ovf.add(w));
+        let ovf_s = opt_slice(cr.ovf, sw + 1);
+        for &w in &ovf_s[..sw] {
+            k += swar_popcount64(w);
         }
-        let cur = *cr.ovf.add(sw);
-        k += swar_popcount64(cur & ((1u64 << (slot % 64)) - 1));
-        let byte = *cr.tags.add((k / 2) as usize);
+        k += swar_popcount64(ovf_s[sw] & ((1u64 << (slot % 64)) - 1));
+        let byte_idx = (k / 2) as usize;
+        let byte = opt_slice(cr.tags, byte_idx + 1)[byte_idx];
         (byte >> ((k % 2) * 4)) & 0xF
     }
 }
@@ -489,17 +475,18 @@ pub unsafe extern "C" fn sift_cchunk_tags(c: *const SiftCChunkC, dst: *mut u8) -
         if cr.tags.is_null() && cr.kmask == 0 {
             return false;
         }
-        let out = crate::guard::opt_slice_mut(dst, cr.n as usize);
+        let out = opt_slice_mut(dst, cr.n as usize);
         out.fill(0);
         let nw = words_of(cr.n);
         if !cr.tags.is_null() && !cr.ovf.is_null() {
             let mut k = 0usize;
-            let ovf = crate::guard::opt_slice(cr.ovf, nw);
+            let ovf = opt_slice(cr.ovf, nw);
+            let tags_s = opt_slice(cr.tags, tags_bytes(bitmap_count(cr.ovf, cr.n)));
             for (w, &word) in ovf.iter().enumerate() {
                 let mut m = word;
                 while m != 0 {
                     let tz = m.trailing_zeros() as usize;
-                    let byte = *cr.tags.add(k / 2);
+                    let byte = tags_s[k / 2];
                     out[w * 64 + tz] = (byte >> ((k % 2) * 4)) & 0xF;
                     k += 1;
                     m &= m - 1;
@@ -510,7 +497,7 @@ pub unsafe extern "C" fn sift_cchunk_tags(c: *const SiftCChunkC, dst: *mut u8) -
             if cr.kind[tag].is_null() {
                 continue;
             }
-            let ks = crate::guard::opt_slice(cr.kind[tag], nw);
+            let ks = opt_slice(cr.kind[tag], nw);
             for (w, &word) in ks.iter().enumerate() {
                 let mut m = word;
                 while m != 0 {
@@ -530,16 +517,21 @@ pub unsafe extern "C" fn sift_cchunk_tag_bits(c: *const SiftCChunkC, tag: u8, bi
         }
         let cr = &*c;
         let nw = words_of(cr.n);
-        let out = crate::guard::opt_slice_mut(bits, nw);
+        let out = opt_slice_mut(bits, nw);
         out.fill(0);
         if !cr.ovf.is_null() {
             let mut k = 0usize;
-            let ovf = crate::guard::opt_slice(cr.ovf, nw);
+            let ovf = opt_slice(cr.ovf, nw);
+            let tags_s = if cr.tags.is_null() {
+                &[]
+            } else {
+                opt_slice(cr.tags, tags_bytes(bitmap_count(cr.ovf, cr.n)))
+            };
             for (w, &word) in ovf.iter().enumerate() {
                 let mut m = word;
                 while m != 0 {
-                    let t = if !cr.tags.is_null() {
-                        let byte = *cr.tags.add(k / 2);
+                    let t = if !tags_s.is_empty() {
+                        let byte = tags_s[k / 2];
                         (byte >> ((k % 2) * 4)) & 0xF
                     } else {
                         SIFT_COLTAG_UNKNOWN

@@ -38,6 +38,7 @@ use sift_pg_agg_exec::compat::agg_core_b_ffi::pipe_exec::sift_agg_key_takes_nan;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::host::{sift_agg_vec_col, sift_agg_xdim_key_col};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -51,7 +52,7 @@ fn register_vec<T>(values: Vec<T>) -> Result<*mut T, SiftError> {
     // SAFETY: Registers `values` in the current Postgres memory context.
     let (raw, _) = unsafe { crate::pg::mcxt::pg_own_box(ptr::null_mut(), values)? };
     // SAFETY: `raw` is non-null and owned by the current memory context.
-    Ok(unsafe { (*raw).as_mut_ptr() })
+    Ok(unsafe { (&mut *raw).as_mut_ptr() })
 }
 pub(crate) fn allocate_runs(n: usize) -> Result<*mut UnRun, SiftError> {
     let runs = (0..n.max(1)).map(|_| new_unrun_zeroed()).collect();
@@ -105,7 +106,7 @@ pub(crate) unsafe fn open_core(
             un_heap_att(u, vi.8 as i16);
         }
         if !spec.exec.is_null() {
-            u.hqual = (*spec.exec.cast::<CSiftAggExec>()).heap_qual;
+            u.hqual = (&*spec.exec.cast::<CSiftAggExec>()).heap_qual;
         }
         for s in 0..u.nst as usize {
             let el = sift_agg_ext_stream(&*spec.ext, s as i32);
@@ -372,12 +373,13 @@ pub(crate) unsafe fn open_core(
                     palloc_cur(3 * size_of::<SiftColPruneC>(), true)?.cast::<SiftColPruneC>();
                 let z = palloc_cur(size_of::<SiftColPruneC>(), true)?.cast::<SiftColPruneC>();
                 {
-                    (*held).col = x.elem.group_leaf;
-                    (*held).op = SIFT_COL_CMP_LT as i32;
-                    (*held).nvals = 1;
-                    (*held).vals = vals.add(n);
-                    (*held.add(1)).col = x.elem.group_leaf;
-                    (*held.add(1)).op = SIFT_COL_CMP_ISNULL as i32;
+                    let held_sl = opt_slice_mut(held, 2);
+                    held_sl[0].col = x.elem.group_leaf;
+                    held_sl[0].op = SIFT_COL_CMP_LT as i32;
+                    held_sl[0].nvals = 1;
+                    held_sl[0].vals = vals.add(n);
+                    held_sl[1].col = x.elem.group_leaf;
+                    held_sl[1].op = SIFT_COL_CMP_ISNULL as i32;
                     let make_prune = |any: bool,
                                       nkids: c_int,
                                       kids: *const SiftColPruneC,
@@ -392,9 +394,10 @@ pub(crate) unsafe fn open_core(
                         p.npreds = npreds;
                         p
                     };
-                    *kids = make_prune(false, 0, ptr::null(), preds, n as i32);
-                    *kids.add(1) = make_prune(false, 0, ptr::null(), held, 1);
-                    *kids.add(2) = make_prune(false, 0, ptr::null(), held.add(1), 1);
+                    let kids_sl = opt_slice_mut(kids, 3);
+                    kids_sl[0] = make_prune(false, 0, ptr::null(), preds, n as i32);
+                    kids_sl[1] = make_prune(false, 0, ptr::null(), held, 1);
+                    kids_sl[2] = make_prune(false, 0, ptr::null(), held.add(1), 1);
                     *z = make_prune(true, if calls { 3 } else { 2 }, kids, ptr::null(), 0);
                     u.elems = z;
                 }
@@ -424,7 +427,7 @@ pub(crate) unsafe fn extract_cube(
                 ptr::null_mut()
             } else {
                 let rlay = unsafe {
-                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0:  (*u.spec).is_table ).try_run()?
+                    pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: host, b0: (&*u.spec).is_table).try_run()?
                 };
                 unsafe { zone_tests_impl(host, rlay.p3.cast(), x.heap_where.cast())? }
             };
@@ -436,17 +439,18 @@ pub(crate) unsafe fn extract_cube(
                 let as_p = unsafe { palloc_cur(na * size_of::<c_int>(), false)? }.cast::<c_int>();
                 let al = unsafe { palloc_cur(na * size_of::<c_int>(), false)? }.cast::<c_int>();
                 let af = unsafe { palloc_cur(na * size_of::<bool>(), false)? }.cast::<bool>();
-                for (j, ag) in
-                    unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs.max(0) as usize) }
-                        .iter()
-                        .enumerate()
+                let ak_sl = unsafe { opt_slice_mut(ak, na) };
+                let as_sl = unsafe { opt_slice_mut(as_p, na) };
+                let al_sl = unsafe { opt_slice_mut(al, na) };
+                let af_sl = unsafe { opt_slice_mut(af, na) };
+                for (j, ag) in unsafe { opt_slice(spec.agg, naggs.max(0) as usize) }
+                    .iter()
+                    .enumerate()
                 {
-                    unsafe {
-                        *ak.add(j) = ag.kind as i32;
-                        *as_p.add(j) = ag.arg.src as i32;
-                        *al.add(j) = ag.arg.slot;
-                        *af.add(j) = sift_agg_class(ag.arg.typid) as u32 == SAGG_C_F64;
-                    }
+                    ak_sl[j] = ag.kind as i32;
+                    as_sl[j] = ag.arg.src as i32;
+                    al_sl[j] = ag.arg.slot;
+                    af_sl[j] = unsafe { sift_agg_class(ag.arg.typid) } as u32 == SAGG_C_F64;
                 }
                 let mut nzp = 0;
                 let rp = unsafe { sift_f1_zone_tests_preds(zt, &mut nzp) };
@@ -482,8 +486,10 @@ pub(crate) fn extract_count(u: &mut UnRun) -> Result<Option<UnCountBindInC>, Sif
     let (spec, x) = unsafe { (&*u.spec, &*u.x) };
     if spec.nkeys == 0
         && spec.naggs == 1
-        && unsafe { (*spec.agg).kind } == SAGG_COUNT_STAR
-        && unsafe { (*spec.agg).fclause } == 0
+        && unsafe {
+            let a0 = &*spec.agg;
+            a0.kind == SAGG_COUNT_STAR && a0.fclause == 0
+        }
         && spec.nsets == 0
         && spec.nfilters == 0
         && spec.nfuncs == 0
@@ -552,12 +558,8 @@ pub(crate) unsafe fn open_source(
     let mut vx: *mut c_void = ptr::null_mut();
     let mut probe = u.r#in;
     let estate = if !spec.exec.is_null() {
-        let ps = unsafe { (*spec.exec.cast::<CSiftAggExec>()).ps };
-        if !ps.is_null() {
-            unsafe { (*ps.cast::<PlanStateHeadC>()).state }
-        } else {
-            ptr::null_mut()
-        }
+        let ps = unsafe { (&*spec.exec.cast::<CSiftAggExec>()).ps };
+        unsafe { ps.cast::<PlanStateHeadC>().as_ref() }.map_or(ptr::null_mut(), |p| p.state)
     } else {
         ptr::null_mut()
     };
@@ -567,7 +569,7 @@ pub(crate) unsafe fn open_source(
         };
     }
     let mut stored: *mut c_void = ptr::null_mut();
-    let wl = unsafe { (*u.x).r#where };
+    let wl = unsafe { (&*u.x).r#where };
     for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(wl.cast()) } {
         let rrv = unsafe {
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 3, p0: q, p1: host).try_run()?
@@ -628,12 +630,12 @@ pub(in crate::engine) unsafe fn close_source(
     u_p: *mut UnRun,
     src: *mut u8,
 ) -> Result<(), SiftError> {
-    if !u_p.is_null() {
+    if let Some(ur) = unsafe { u_p.as_ref() } {
         let mut grans = crate::abi::ws::SiftAggGranCountsC::default();
         let _rg = unsafe {
             pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: (&raw mut grans), b2: true).try_run()?
         };
-        let st = unsafe { &mut *(*u_p).stats };
+        let st = unsafe { &mut *ur.stats };
         st.grans += grans.read;
         st.grans_pruned_zone += grans.pruned_zone;
         st.grans_pruned_skip += grans.pruned_skip;
@@ -641,8 +643,8 @@ pub(in crate::engine) unsafe fn close_source(
     let _rcl = unsafe {
         pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, b1: true).try_run()?
     };
-    if !u_p.is_null() {
-        unsafe { (*u_p).src = ptr::null_mut() };
+    if let Some(ur) = unsafe { u_p.as_mut() } {
+        ur.src = ptr::null_mut();
     }
     Ok(())
 }

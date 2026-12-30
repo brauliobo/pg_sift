@@ -17,6 +17,7 @@ use crate::table::col::dict_ser::{sift_cdict_hash, sift_cdict_tsig_fill};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 /* ---------- FFI entrypoints ---------- */
 
@@ -31,8 +32,9 @@ pub unsafe fn sift_rs_look_str(
     out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let l = look as *mut DictLookC;
+    let buf = unsafe { (&mut *l).buf.as_mut_ptr() };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
-    let p = unsafe { look_code_str_impl(l, code, len, (*l).buf.as_mut_ptr())? };
+    let p = unsafe { look_code_str_impl(l, code, len, buf)? };
     *out = p;
     Ok(())
 }
@@ -48,17 +50,18 @@ pub unsafe fn sift_rs_look_find(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = look as *mut DictLookC;
-        let code = if (*l).hash_at != 0 {
+        let code = if (&*l).hash_at != 0 {
             look_find_hash(l, s, len)?
         } else {
             look_cache(&mut *l);
             let key = if len == 0 {
                 &[][..]
             } else {
-                crate::guard::opt_slice(s.cast::<u8>(), len as usize)
+                let s_u8: *const u8 = s.cast();
+                opt_slice(s_u8, len as usize)
             };
             let pos = sorted_bound(l, key, false)?;
-            if pos < (*l).n && sorted_cmp(l, pos, key)? == Ordering::Equal {
+            if pos < (&*l).n && sorted_cmp(l, pos, key)? == Ordering::Equal {
                 i64::from(look_perm(l, pos)?)
             } else {
                 -1
@@ -93,10 +96,11 @@ pub unsafe fn sift_rs_look_match(
         look_cache(&mut *l);
         let (from, to) = sorted_range(l, op, &*c)?;
         let lr = &*l;
+        let lut_sl = opt_slice_mut(lut, (lr.n as usize).div_ceil(64));
         let mut codes = [0u32; 1024];
         for pos in (from..to).step_by(codes.len()) {
             let k = (to - pos).min(codes.len() as u32);
-            cseg_dict_perm_read_impl(&*l, pos, k, codes.as_mut_ptr())?;
+            cseg_dict_perm_read_impl(lr, pos, k, codes.as_mut_ptr())?;
             for &code in codes.iter().take(k as usize) {
                 if code >= lr.n {
                     return Err(seg_corrupt(format!(
@@ -104,7 +108,7 @@ pub unsafe fn sift_rs_look_match(
                         lr.col, lr.n
                     )));
                 }
-                *lut.add((code >> 6) as usize) |= 1u64 << (code & 63);
+                lut_sl[(code >> 6) as usize] |= 1u64 << (code & 63);
             }
         }
         *out = to - from;
@@ -131,7 +135,8 @@ pub unsafe fn sift_rs_look_match_blocks(
             let mut passed = 0u32;
             look_contains(&mut *l, op, c, nvals, lut, &mut passed)?
         } else {
-            let d = cseg_dict_impl((*l).seg, (*l).col)?;
+            let lr = &*l;
+            let d = cseg_dict_impl(lr.seg, lr.col)?;
             sift_cdict_match(d, op, c, nvals, lut)
         };
         *out = cnt;
@@ -149,19 +154,24 @@ pub unsafe fn sift_rs_cseg_dict_verify_hash(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = seg_dict_look_impl(seg, col)?;
-        if l.is_null() || (*l).hash_at == 0 {
+        let Some(lr) = l.as_ref() else {
+            return Err(seg_corrupt(format!(
+                "The dictionary of leaf {col} has no hash."
+            )));
+        };
+        if lr.hash_at == 0 {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {col} has no hash."
             )));
         }
-        let n = (*d).n;
+        let n = (&*d).n;
         let ns = cdict_hash_slots(n);
         let cb = cdict_hash_cb(n);
         let mut slot = vec![0u32; ns as usize];
 
         seg_read_impl(
             seg,
-            (*l).hash_at,
+            lr.hash_at,
             (ns as usize) * 4,
             slot.as_mut_ptr().cast(),
         )?;
@@ -200,6 +210,7 @@ pub unsafe fn sift_rs_cseg_dict_count_check(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = &*seg_dict_look_impl(seg, col)?;
+        let rows_sl = opt_slice(rows, l.n as usize);
         let nb = dict_count_nb(l.n);
         let mut cum = 0u32;
         let mut vals = [0u32; DICT_BLOCK];
@@ -214,10 +225,10 @@ pub unsafe fn sift_rs_cseg_dict_count_check(
                     "The row counts of the dictionary of leaf {col} start block {b} at {base} rows, not the {cum} before it."
                 )));
             }
-            cseg_dict_perm_read_impl(&*l, lo, k, codes.as_mut_ptr())?;
+            cseg_dict_perm_read_impl(l, lo, k, codes.as_mut_ptr())?;
             for i in 0..(k as usize) {
                 let code = codes[i];
-                if code >= l.n || vals[i] != *rows.add(code as usize) {
+                if code >= l.n || vals[i] != rows_sl[code as usize] {
                     return Err(seg_corrupt(format!(
                         "The row count of the string at place {} of the dictionary of leaf {col} is not the rows of its code.",
                         lo + (i as u32)
@@ -260,12 +271,13 @@ pub unsafe fn sift_rs_cseg_dict_places(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if (*(*(*seg).schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        let sc = &*(&*seg).schema;
+        if opt_slice(sc.cols, sc.ncols as usize)[col as usize].store != SIFT_COLS_STR {
             *out = false;
             return Ok(());
         }
         let l = seg_dict_look_impl(seg, col)?;
-        if l.is_null() || !(*l).searchable {
+        if l.is_null() || !(&*l).searchable {
             *out = false;
             return Ok(());
         }
@@ -291,19 +303,20 @@ pub(crate) unsafe fn sift_rs_cseg_dict_count(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        if (*(*(*seg).schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        let sc = &*(&*seg).schema;
+        if opt_slice(sc.cols, sc.ncols as usize)[col as usize].store != SIFT_COLS_STR {
             *out = false;
             return Ok(());
         }
         let l = seg_dict_look_impl(seg, col)?;
-        if l.is_null() || (*l).cum_at == 0 {
+        if l.is_null() || (&*l).cum_at == 0 {
             *out = false;
             return Ok(());
         }
         let (from, to) = dict_places(l, op, &*c)?;
         let c0 = look_cum(&*l, from)?;
         let c1 = look_cum(&*l, to)?;
-        if c1 < c0 || u64::from(c1) > (*seg).entry.ndocs {
+        if c1 < c0 || u64::from(c1) > (&*seg).entry.ndocs {
             return Err(seg_corrupt(format!(
                 "The row counts of the dictionary of leaf {col} are not ascending."
             )));
@@ -351,7 +364,7 @@ pub unsafe fn sift_rs_cseg_dict_search(
                     let spent = sift_cseg_dict_spent(seg.cast(), col, 0);
                     spent < parse_cost
                 } else if !lr.bc.is_null() {
-                    let spent = (*lr.bc).spent;
+                    let spent = (&*lr.bc).spent;
                     spent < parse_cost
                 } else {
                     let asked = sift_cseg_dict_asked(seg.cast(), col);
@@ -379,10 +392,13 @@ pub unsafe fn sift_rs_cseg_dict_tsig_check(
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let l = seg_dict_look_impl(seg, col)?;
-        if l.is_null() || (*l).sig_at == 0 {
+        let Some(lr) = l.as_ref() else {
+            return Ok(());
+        };
+        if lr.sig_at == 0 {
             return Ok(());
         }
-        let (lr, fmt) = (&*l, (*seg).entry.format);
+        let fmt = (&*seg).entry.format;
         if fmt < SIFT_COL_FORMAT_TSIG {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {col} has trigram signatures in a segment of column format 1.{fmt}."
@@ -419,16 +435,17 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let l = if (*(*(*seg).schema).cols.add(col as usize)).store == SIFT_COLS_STR {
+        let sc = &*(&*seg).schema;
+        let l = if opt_slice(sc.cols, sc.ncols as usize)[col as usize].store == SIFT_COLS_STR {
             seg_dict_look_impl(seg, col)?
         } else {
             ptr::null_mut()
         };
-        if l.is_null() || (*l).sig_at == 0 {
+        if l.is_null() || (&*l).sig_at == 0 {
             *out = false;
             return Ok(());
         }
-        let n = (*l).n;
+        let n = (&*l).n;
         let mut lut = vec![0u64; crate::seg::net::col_nwords(n).max(8)];
         let c = SiftColValueC {
             v: needle as usize,

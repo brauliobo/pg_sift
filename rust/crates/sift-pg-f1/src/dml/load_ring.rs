@@ -244,7 +244,14 @@ pub(crate) unsafe fn ring_slot(rg: *mut CLoadRing, idx: usize) -> *mut CLoadSlot
 }
 #[inline]
 pub(crate) unsafe fn ring_slot_rows(rg: *mut CLoadRing, idx: usize) -> *mut u8 {
-    unsafe { rg.cast::<u8>().add((*rg).data_off + idx * (*rg).cap) }
+    unsafe {
+        let rgr = &*rg;
+        rg.cast::<u8>().add(rgr.data_off + idx * rgr.cap)
+    }
+}
+#[inline]
+pub(crate) unsafe fn ring_cv_ptr(rg: *mut CLoadRing) -> *mut sift_abi::handles::ConditionVariable {
+    unsafe { rg.cast::<u8>().add(core::mem::offset_of!(CLoadRing, cv)).cast() }
 }
 pub(crate) fn ring_room_rs(st: *mut sift_abi::HostTableState, pending: c_int) -> bool {
     unsafe {
@@ -370,7 +377,7 @@ pub(crate) fn load_write_group_rs(
 }
 pub(crate) fn ring_claim_rs(rg: *mut CLoadRing) -> Option<(*mut CLoadSlot, c_int)> {
     unsafe {
-        let nslots = (*rg).nslots.max(0) as usize;
+        let nslots = (&*rg).nslots.max(0) as usize;
         for i in 0..nslots {
             let sl_ptr = ring_slot(rg, i);
             let sl = &*sl_ptr;
@@ -404,8 +411,7 @@ pub(crate) fn ring_write_rs(
     let done = sl.done.fetch_add(1, Ordering::AcqRel) + 1;
     let need = ((sl.claim.load(Ordering::Acquire) >> 8) & 0xff) as u32;
     if done == need {
-        let cv = unsafe { (&raw mut (*rg).cv).cast::<u8>() };
-        crate::table::f2::pg::cv_broadcast(cv.cast())?;
+        crate::table::f2::pg::cv_broadcast(unsafe { ring_cv_ptr(rg) }.cast())?;
     }
     Ok(())
 }
@@ -415,7 +421,7 @@ pub(crate) fn ring_reap_rs(
     wait: bool,
 ) -> Result<bool, SiftError> {
     let rg = rl.rg;
-    let nslots = unsafe { (*rg).nslots as u64 };
+    let nslots = unsafe { (&*rg).nslots as u64 };
     let sl = unsafe { &*ring_slot(rg, (rl.tail % nslots) as usize) };
     let is_ready = || -> bool {
         let done = sl.done.load(Ordering::Acquire);
@@ -425,7 +431,7 @@ pub(crate) fn ring_reap_rs(
     if rl.tail == rl.head || (!wait && !is_ready()) {
         return Ok(false);
     }
-    let cv = unsafe { (&raw mut (*rg).cv).cast::<u8>() };
+    let cv = unsafe { ring_cv_ptr(rg) };
     let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
     crate::table::f2::pg::cv_prepare(cv.cast())?;
     while !is_ready() {
@@ -435,7 +441,7 @@ pub(crate) fn ring_reap_rs(
             crate::table::f2::pg::cv_prepare(cv.cast())?;
             continue;
         }
-        crate::table::f2::pg::cv_sleep(cv.cast(), we)?;
+        crate::table::f2::pg::cv_sleep(cv, we)?;
     }
     crate::table::f2::pg::cv_cancel()?;
     fence(Ordering::Acquire);
@@ -452,16 +458,16 @@ pub(crate) fn ring_publish_inline_rs(
     #[cfg(feature = "testing")]
     if unsafe { sift_test_load_reap_late } {
         let rg = rl.rg;
-        let nslots = unsafe { (*rg).nslots as u64 };
-        let cv = unsafe { (&raw mut (*rg).cv).cast::<u8>() };
+        let nslots = unsafe { (&*rg).nslots as u64 };
+        let cv = unsafe { ring_cv_ptr(rg) };
         let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
         for t in rl.tail..rl.head {
-            let late = unsafe { ring_slot(rg, (t % nslots) as usize) };
+            let late = unsafe { &*ring_slot(rg, (t % nslots) as usize) };
             crate::table::f2::pg::cv_prepare(cv.cast())?;
-            while unsafe { (*late).done.load(Ordering::Acquire) }
-                != ((unsafe { (*late).claim.load(Ordering::Acquire) } >> 8) & 0xff) as u32
+            while late.done.load(Ordering::Acquire)
+                != ((late.claim.load(Ordering::Acquire) >> 8) & 0xff) as u32
             {
-                crate::table::f2::pg::cv_sleep(cv.cast(), we)?;
+                crate::table::f2::pg::cv_sleep(cv, we)?;
             }
             crate::table::f2::pg::cv_cancel()?;
         }
@@ -673,8 +679,8 @@ pub(crate) fn ring_stop_drain_rs(
     rel: *mut sift_abi::HostRel,
 ) -> Result<Vec<CSiftSegEntry>, SiftError> {
     let rg = rl.rg;
-    unsafe { (*rg).closed.store(1, Ordering::Release) };
-    let cv = unsafe { (&raw mut (*rg).cv).cast::<u8>() };
+    unsafe { (&*rg).closed.store(1, Ordering::Release) };
+    let cv = unsafe { ring_cv_ptr(rg) };
     crate::table::f2::pg::cv_broadcast(cv.cast())?;
     while let Some((sl, g)) = ring_claim_rs(rg) {
         ring_write_rs(rg, sl, g, rel)?;
@@ -699,7 +705,7 @@ pub(crate) fn worker_main_rs(toc: *mut c_void, is_ring: bool) -> Result<(), Sift
             take_shared_groups(shared.cast::<CLoadShared>(), parts, heap)?;
         } else {
             let rg = shared.cast::<CLoadRing>();
-            let cv = unsafe { (&raw mut (*rg).cv).cast::<u8>() };
+            let cv = unsafe { ring_cv_ptr(rg) };
             let we = sift_wait_event(SIFT_WAIT_LOAD_RING as u32);
             loop {
                 crate::table::f2::pg::cv_prepare(cv.cast())?;
@@ -707,10 +713,10 @@ pub(crate) fn worker_main_rs(toc: *mut c_void, is_ring: bool) -> Result<(), Sift
                     if let Some(hit) = ring_claim_rs(rg) {
                         break Some(hit);
                     }
-                    if unsafe { (*rg).closed.load(Ordering::Acquire) } != 0 {
+                    if unsafe { (&*rg).closed.load(Ordering::Acquire) } != 0 {
                         break None;
                     }
-                    crate::table::f2::pg::cv_sleep(cv.cast(), we)?;
+                    crate::table::f2::pg::cv_sleep(cv, we)?;
                 };
                 crate::table::f2::pg::cv_cancel()?;
                 let Some((sl, g)) = claimed else {

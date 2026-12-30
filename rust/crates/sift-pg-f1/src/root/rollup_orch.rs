@@ -21,7 +21,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
 pub type LeafLabelFn =
     unsafe fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
@@ -47,8 +47,10 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
             format_minor as u8
         };
         let mut n = 0usize;
+        let nsegs_u = nsegs.max(0) as usize;
+        let gens_sl = opt_slice_mut(gens_out, nsegs_u);
         let res = (|| -> Result<(), SiftError> {
-            for e in opt_slice(segs, nsegs.max(0) as usize) {
+            for e in opt_slice(segs, nsegs_u) {
                 if e.kind != SIFT_SEG_IMMUTABLE
                     || (e.flags & SIFT_SEG_SCOPE) != 0
                     || e.format > max_fmt
@@ -74,7 +76,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
                 r3?;
                 r4?;
                 if stale {
-                    *gens_out.add(n) = e.seg_gen;
+                    gens_sl[n] = e.seg_gen;
                     n += 1;
                 }
             }
@@ -100,10 +102,13 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
     ctx: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (sp, ncols) = (&*spec, (*sc).ncols as usize);
+        let sp = &*spec;
+        let sc_r = &*sc;
+        let ncols = sc_r.ncols as usize;
+        let sc_cols = opt_slice(sc_r.cols, ncols);
         let (mut left, mut nleft) = (String::new(), 0usize);
         if !sp.fixed && !sp.off {
-            for c in 0..ncols {
+            for (c, def) in sc_cols.iter().enumerate() {
                 let mut have = false;
                 for d in 0..(sp.ndims as usize) {
                     if c_int::from(sp.dim[d].leaf) == c as i32 && !sp.dim[d].cal {
@@ -111,8 +116,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         break;
                     }
                 }
-                let def = (*sc).cols.add(c);
-                if !have && (*def).parent < 0 && sift_cpagg_dim_ok(sc, def) {
+                if !have && def.parent < 0 && sift_cpagg_dim_ok(sc, def) {
                     let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(index, def));
                     if nleft > 0 {
                         left.push_str(", ");
@@ -155,7 +159,8 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;
                     let rows_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_ROWS as i32;
                     sift_rs_cseg_pre_census(seg, spec, format_minor, 0, &raw mut c)?;
-                    let (cv, nsb, s_ncols) = (c, (*seg).nsb, (*(*seg).schema).ncols as usize);
+                    let seg_r = &*seg;
+                    let (cv, nsb, s_ncols) = (c, seg_r.nsb, (&*seg_r.schema).ncols as usize);
                     units += nsb;
                     if sets_ok {
                         sets_units += nsb;
@@ -215,11 +220,11 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
             }
             let mut dim_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_DIMS];
             for d in 0..(sp.ndims as usize) {
-                dim_lbls[d] = label_fn(index, (*sc).cols.add(sp.dim[d].leaf as usize));
+                dim_lbls[d] = label_fn(index, &sc_cols[sp.dim[d].leaf as usize]);
             }
             let mut col_lbls = [ptr::null::<c_char>(); SIFT_COL_MAX_COLS];
-            for l in 0..ncols {
-                col_lbls[l] = label_fn(index, (*sc).cols.add(l));
+            for (l, def) in sc_cols.iter().enumerate() {
+                col_lbls[l] = label_fn(index, def);
             }
             let mut roll_strs = Vec::with_capacity(sp.nrollups as usize);
             let mut roll_lbls = [ptr::null::<c_char>(); SIFT_PAGG_MAX_ROLLUPS];
@@ -234,7 +239,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         }
                         let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(
                             index,
-                            (*sc).cols.add(sp.rollup[r].dim[j] as usize),
+                            &sc_cols[sp.rollup[r].dim[j] as usize],
                         ));
                         s.push_str(lbl);
                     }
@@ -301,10 +306,8 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     if !what.is_empty() {
                         what.push_str(", ");
                     }
-                    let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(
-                        index,
-                        (*sc).cols.add(m as usize),
-                    ));
+                    let lbl =
+                        sift_pg_base::guard::cstr_or_empty(label_fn(index, &sc_cols[m as usize]));
                     what.push_str(lbl);
                 }
                 what.push('\0');

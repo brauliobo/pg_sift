@@ -30,6 +30,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
 #[repr(C)]
 struct VisArg {
@@ -193,7 +194,8 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
                 let eat = ensure_window_rs(g, pos, exc)? as usize;
                 let vbytes: *const u8 = rd_at(&raw const g.vec[exc], col_off::VEC_VBYTES);
                 let voff: *const u64 = rd_at(&raw const g.vec[exc], col_off::VEC_VOFF);
-                let (off0, off1) = (*voff.add(eat), *voff.add(eat + 1));
+                let voff_sl = opt_slice(voff, eat + 2);
+                let (off0, off1) = (voff_sl[eat], voff_sl[eat + 1]);
                 let (mut ep, mut elen) = (ptr::null::<u8>(), 0u32);
                 let found = sift_rs_f1_gscan_exc_find(
                     vbytes.add(off0 as usize),
@@ -460,10 +462,11 @@ pub(crate) fn gscan_begin_rs(
                 wr_at::<c_int>(d, dir_off::NSEGS, 0);
             }
             let out_segs: *mut CSiftSegEntry = unsafe { ptr_at(d.cast(), dir_off::SEGS).cast() };
+            let out_segs_sl = unsafe { opt_slice_mut(out_segs, n as usize) };
             let mut out_n = 0usize;
-            for s in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) } {
+            for s in unsafe { opt_slice(segs_p, nsegs.max(0) as usize) } {
                 if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
-                    unsafe { *out_segs.add(out_n) = *s };
+                    out_segs_sl[out_n] = *s;
                     out_n += 1;
                 }
             }
@@ -624,7 +627,7 @@ pub(crate) fn gscan_end_rs(g: *mut GscanState) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn gscan_ref_rs(g: *mut GscanState) {
-    unsafe { (*g).refs += 1 };
+    unsafe { (&mut *g).refs += 1 };
 }
 pub(crate) fn gscan_unref_rs(g: *mut GscanState) {
     let gs = unsafe { &mut *g };
@@ -640,10 +643,10 @@ pub(crate) fn gscan_range_rs(g: *mut GscanState, sb_lo: u32, sb_hi: u32) {
     unsafe { sift_rs_f1_gnav_range(gs.nav.cast(), sb_lo, sb_hi) };
 }
 pub(crate) fn gscan_plain_rs(g: *const GscanState) -> bool {
-    unsafe { (*g).plain }
+    unsafe { (&*g).plain }
 }
 pub(crate) fn gscan_want_rs(g: *mut GscanState, want: *mut c_void) {
-    unsafe { (*g).want = want };
+    unsafe { (&mut *g).want = want };
 }
 pub(crate) fn gscan_cursor_rs(g: *const GscanState) -> (u32, CItemPointerData, u32) {
     let gs = unsafe { &*g };
@@ -670,6 +673,8 @@ pub(crate) fn gscan_fill_rs(
         if gs.token != token {
             return Ok(false);
         }
+        let vals_sl = opt_slice_mut(vals, to.max(0) as usize);
+        let isn_sl = opt_slice_mut(isn, to.max(0) as usize);
         let res = (|| -> Result<(), SiftError> {
             for col in (from + 1)..=to {
                 let need = gs.want.is_null()
@@ -679,8 +684,8 @@ pub(crate) fn gscan_fill_rs(
                 } else {
                     (0, true)
                 };
-                *vals.add((col - 1) as usize) = v;
-                *isn.add((col - 1) as usize) = nl;
+                vals_sl[(col - 1) as usize] = v;
+                isn_sl[(col - 1) as usize] = nl;
             }
             Ok(())
         })();
@@ -733,7 +738,7 @@ pub(crate) fn gscan_block_rs(
                     (0, 0)
                 };
                 if !lazy.is_null() {
-                    *lazy.add(nout) = CSiftTblBlockRow {
+                    opt_slice_mut(lazy, nout + 1)[nout] = CSiftTblBlockRow {
                         tid,
                         _pad: 0,
                         token: gs.token,
@@ -745,11 +750,11 @@ pub(crate) fn gscan_block_rs(
                     continue;
                 }
                 if !xmin.is_null() {
-                    *xmin.add(nout) = xm_v;
-                    *cmin.add(nout) = cm_v;
+                    opt_slice_mut(xmin, nout + 1)[nout] = xm_v;
+                    opt_slice_mut(cmin, nout + 1)[nout] = cm_v;
                 }
                 let tup = row_tuple_rs(gs, pos, tid)?;
-                *out_tups.add(nout) = tup;
+                opt_slice_mut(out_tups, nout + 1)[nout] = tup;
                 nout += 1;
             }
         }

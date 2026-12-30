@@ -17,6 +17,7 @@ use sift_abi::agg::{
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 /// C-ABI mirror of `ColView` (`src/core/scan_types.h`).
 #[repr(C)]
@@ -182,12 +183,10 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                     let words = (nu + 63) / 64;
                     let tid = sift_cpg_hyb_hot_roots(setup.hot, tag, n, root.as_mut_ptr());
                     let _batch_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
-                    for w in 0..words {
-                        live[w] = if mask.is_null() {
-                            u64::MAX
-                        } else {
-                            *mask.add(w)
-                        };
+                    if mask.is_null() {
+                        live[..words].fill(u64::MAX);
+                    } else {
+                        live[..words].copy_from_slice(opt_slice(mask, words));
                     }
                     if (nu & 63) != 0 && words > 0 {
                         live[words - 1] &= (1u64 << (nu & 63)) - 1;
@@ -218,12 +217,18 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
                         if setup.heap_decides {
                             hb.maybe = hb.live;
                         }
+                        let max_slot = setup.col_slot[..ncols].iter().copied().max().unwrap_or(-1);
+                        let cols_sl = if max_slot >= 0 {
+                            opt_slice(cols, max_slot as usize + 1)
+                        } else {
+                            &[]
+                        };
                         for i in 0..ncols {
                             let leaf = setup.col_leaf[i] as usize;
                             let slot = setup.col_slot[i];
                             let vb = &mut vbufs[i];
                             if slot >= 0 {
-                                let v = &*cols.add(slot as usize);
+                                let v = &cols_sl[slot as usize];
                                 let isnull_ptr = if v.all_valid {
                                     ptr::null_mut()
                                 } else {
@@ -391,6 +396,13 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
     unsafe {
         let vf = &mut *state.cast::<HybFoldState>();
         let tot = total.max(0) as usize;
+        let score_sl = opt_slice(score, tot);
+        let max_leaf = vf.leaf.iter().copied().max().unwrap_or(-1);
+        let views_sl = if max_leaf >= 0 {
+            opt_slice(views, max_leaf as usize + 1)
+        } else {
+            &[]
+        };
         for off in (0..tot).step_by(SIFT_VEC_LEN) {
             let n = SIFT_VEC_LEN.min(tot - off);
             let mut mask = [0u64; SIFT_VEC_WORDS];
@@ -411,46 +423,50 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                 vf.vecs[i].all_valid = true;
                 vf.vecs[i].sel = ptr::null_mut();
                 if vf.attno[i] == SIFT_AGG_SCORE_ATTNO {
-                    let dst = vf.vecs[i].data.cast::<f64>();
-                    for r in 0..n {
-                        let sv = if score.is_null() {
-                            0.0
-                        } else {
-                            f64::from(*score.add(off + r))
-                        };
-                        *dst.add(r) = sv;
+                    let dst_ptr: *mut f64 = vf.vecs[i].data.cast();
+                    let dst = opt_slice_mut(dst_ptr, n);
+                    if score_sl.is_empty() {
+                        dst.fill(0.0);
+                    } else {
+                        for (d, &s) in dst.iter_mut().zip(&score_sl[off..off + n]) {
+                            *d = f64::from(s);
+                        }
                     }
                     continue;
                 }
-                let cv = &*views.add(vf.leaf[i] as usize);
+                let cv = &views_sl[vf.leaf[i] as usize];
                 let vt = vf.vecs[i].r#type as u32;
                 if vt == SVEC_F64 {
-                    let dst = vf.vecs[i].data.cast::<f64>();
-                    for r in 0..n {
-                        *dst.add(r) = *cv.f.add(off + r);
-                    }
+                    let dst_ptr: *mut f64 = vf.vecs[i].data.cast();
+                    opt_slice_mut(dst_ptr, n).copy_from_slice(&opt_slice(cv.f, tot)[off..off + n]);
                 } else if vt == SVEC_STRVIEW {
-                    let dst = vf.vecs[i].data.cast::<SiftStrViewC>();
-                    for r in 0..n {
-                        *dst.add(r) =
-                            SiftStrViewC::make((*cv.s.add(off + r)).cast(), *cv.slen.add(off + r));
+                    let dst_ptr: *mut SiftStrViewC = vf.vecs[i].data.cast();
+                    let dst = opt_slice_mut(dst_ptr, n);
+                    let src_s = opt_slice(cv.s, tot);
+                    let src_slen = opt_slice(cv.slen, tot);
+                    for (r, d) in dst.iter_mut().enumerate() {
+                        *d = SiftStrViewC::make(src_s[off + r].cast(), src_slen[off + r]);
                     }
                 } else if vt == SVEC_DATUM {
-                    let dst = vf.vecs[i].data.cast::<usize>();
-                    for r in 0..n {
-                        let is_n = !cv.isnull.is_null() && *cv.isnull.add(off + r);
+                    let dst_ptr: *mut usize = vf.vecs[i].data.cast();
+                    let dst = opt_slice_mut(dst_ptr, n);
+                    let src_i = opt_slice(cv.i, tot);
+                    let src_null = opt_slice(cv.isnull, tot);
+                    for (r, d_out) in dst.iter_mut().enumerate() {
+                        let is_n = !src_null.is_empty() && src_null[off + r];
                         let mut d = 0usize;
                         if !is_n {
-                            let x = *cv.i.add(off + r);
-                            host_result!(sift_cpg_hyb_scaled_numeric(x, vf.scale[i], &mut d))?;
+                            host_result!(sift_cpg_hyb_scaled_numeric(
+                                src_i[off + r],
+                                vf.scale[i],
+                                &mut d
+                            ))?;
                         }
-                        *dst.add(r) = d;
+                        *d_out = d;
                     }
                 } else {
-                    let dst = vf.vecs[i].data.cast::<i64>();
-                    for r in 0..n {
-                        *dst.add(r) = *cv.i.add(off + r);
-                    }
+                    let dst_ptr: *mut i64 = vf.vecs[i].data.cast();
+                    opt_slice_mut(dst_ptr, n).copy_from_slice(&opt_slice(cv.i, tot)[off..off + n]);
                 }
                 if !cv.isnull.is_null() {
                     sift_rs_eng_isnull_to_valid(
@@ -503,11 +519,12 @@ pub unsafe fn sift_rs_f1_scope_key_members(
     unsafe {
         let nk = nkeys.max(0) as usize;
         let mut codes = Vec::with_capacity(nk.max(1));
-        for i in 0..nk {
-            let c = sift_cpg_scope_key_code(key_type, *keys.add(i));
-            codes.push(c);
+        for &key in opt_slice(keys, nk) {
+            codes.push(sift_cpg_scope_key_code(key_type, key));
         }
         let groups = if by_key { nk } else { 1 };
+        let out_sl = opt_slice_mut(out, groups);
+        let router_sl = opt_slice_mut(router, groups);
         for g in 0..groups {
             let (mut pairs, mut n) = (ptr::null(), 0u32);
             let cptr = if nk > 0 {
@@ -519,24 +536,22 @@ pub unsafe fn sift_rs_f1_scope_key_members(
             (sift_cpg_scope_key_pairs(heap, rel, ord, snap, cptr, cn, &mut pairs, &mut n))?;
             let (mut mem_ptr, mut nk_ptr) = (ptr::null_mut(), ptr::null_mut());
             (sift_cpg_scope_alloc_members(n, &mut mem_ptr, &mut nk_ptr))?;
-            let mut out_n = 0u32;
-            for i in 0..(n as usize) {
-                let p = *pairs.add(i);
-                if i == 0 || p.member != (*pairs.add(i - 1)).member {
-                    let d = sift_cpg_scope_key_datum(member_type, p.member);
-                    *mem_ptr.add(out_n as usize) = d;
-                    *nk_ptr.add(out_n as usize) = 0;
+            let pairs_sl = opt_slice(pairs, n as usize);
+            let mem_sl = opt_slice_mut(mem_ptr, n as usize);
+            let nk_sl = opt_slice_mut(nk_ptr, n as usize);
+            let mut out_n = 0usize;
+            for (i, &p) in pairs_sl.iter().enumerate() {
+                if i == 0 || p.member != pairs_sl[i - 1].member {
+                    mem_sl[out_n] = sift_cpg_scope_key_datum(member_type, p.member);
+                    nk_sl[out_n] = 0;
                     out_n += 1;
                 }
-                *nk_ptr.add((out_n - 1) as usize) += 1;
+                nk_sl[out_n - 1] += 1;
             }
-            {
-                let o = &mut *out.add(g);
-                o.member = mem_ptr;
-                o.nkeys = nk_ptr;
-                o.n = out_n;
-                *router.add(g) = ptr::null();
-            }
+            out_sl[g].member = mem_ptr;
+            out_sl[g].nkeys = nk_ptr;
+            out_sl[g].n = out_n as u32;
+            router_sl[g] = ptr::null();
         }
         Ok(())
     }
@@ -565,37 +580,38 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
         let nu = n.max(0) as usize;
         let words = (nu + 63) / 64;
         if b_mask != s_mask.cast_const() {
-            for w in 0..words {
+            let b_sl = opt_slice(b_mask, words);
+            let s_sl = opt_slice_mut(s_mask, words);
+            for (w, slot) in s_sl.iter_mut().enumerate() {
                 let mut m = u64::MAX;
                 if w + 1 == words && (nu & 63) != 0 {
                     m = (1u64 << (nu & 63)) - 1;
                 }
-                if !b_mask.is_null() {
-                    m &= *b_mask.add(w);
+                if !b_sl.is_empty() {
+                    m &= b_sl[w];
                 }
-                *s_mask.add(w) = m;
+                *slot = m;
             }
         }
+        let s_sl = opt_slice_mut(s_mask, words);
         let uwords = crate::abi::ws::col_nwords(unit_nrow.max(0) as usize);
         let mut bits = vec![0u64; uwords.max(1)];
         let vf = vet_from.max(0) as usize;
+        let ords_sl = opt_slice(ords, nu.saturating_sub(vf));
         for r in vf..nu {
-            if ((*s_mask.add(r >> 6) >> (r & 63)) & 1) != 0 {
-                let o = (*ords.add(r - vf)) as usize;
+            if ((s_sl[r >> 6] >> (r & 63)) & 1) != 0 {
+                let o = ords_sl[r - vf] as usize;
                 bits[o >> 6] |= 1u64 << (o & 63);
             }
         }
         host_result!(sift_cpg_src_vet_call(s, bits.as_mut_ptr()))?;
         for r in vf..nu {
-            let o = (*ords.add(r - vf)) as usize;
+            let o = ords_sl[r - vf] as usize;
             if ((bits[o >> 6] >> (o & 63)) & 1) == 0 {
-                *s_mask.add(r >> 6) &= !(1u64 << (r & 63));
+                s_sl[r >> 6] &= !(1u64 << (r & 63));
             }
         }
-        let mut left = 0u64;
-        for w in 0..words {
-            left |= *s_mask.add(w);
-        }
+        let left = s_sl.iter().fold(0u64, |acc, &w| acc | w);
         *out_any = left != 0;
         Ok(())
     }
@@ -624,12 +640,13 @@ pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
                 sift_cpg_src_bridge_probe(s, tag, live.as_ptr(), n, output, err)
             })?;
             if kept > 0 && score_col >= 0 {
-                for r in 0..nu {
-                    *score_dst.add(r) = f64::from(*score_src.add(r));
+                for (d, &src) in opt_slice_mut(score_dst, nu)
+                    .iter_mut()
+                    .zip(opt_slice(score_src, nu))
+                {
+                    *d = f64::from(src);
                 }
-                for w in 0..words {
-                    *score_valid.add(w) = live[w];
-                }
+                opt_slice_mut(score_valid, words).copy_from_slice(&live[..words]);
             }
             *out_kept = kept;
             Ok(())

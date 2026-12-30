@@ -7,7 +7,7 @@ use crate::core::{
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SCAN_INLINE, SiftCChunkC, SiftCValsC, SiftCZoneC,
     SiftColBatchC, bit_test, codec_paylen, codec_valid, str_prefix, tags_bytes, words_of,
 };
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::col::dict::{SiftCDictC, cdict_len, sift_cdict_find};
 use crate::table::col::dict_ser::{
     SiftCcPolicyC, SiftCcScanSumC, load_cenc_scan_hook, policy_from_c,
@@ -309,13 +309,14 @@ fn chunk_encode_istr_vec(
         let mut bytes = Vec::new();
         off.push(0u32);
         let vkeys = opt_slice(v.key, n);
+        let bd_off = opt_slice(bd.off, (bd.n as usize) + 1);
         for (i, &k) in vkeys.iter().enumerate() {
             if !bit_test(v.nulls, i as u32) {
-                let code = k as u32;
-                let s0 = (*bd.off.add(code as usize)) as usize;
-                let s1 = (*bd.off.add(code as usize + 1)) as usize;
+                let code = k as u32 as usize;
+                let s0 = bd_off[code] as usize;
+                let s1 = bd_off[code + 1] as usize;
                 if s1 > s0 {
-                    bytes.extend_from_slice(crate::guard::opt_slice(bd.bytes.add(s0), s1 - s0));
+                    bytes.extend_from_slice(opt_slice(bd.bytes.add(s0), s1 - s0));
                 }
             }
             off.push(bytes.len() as u32);
@@ -365,11 +366,12 @@ pub unsafe extern "C" fn sift_cbatch_str_inline(
             return false;
         }
         let br = &*b;
-        let cv = &*br.col.add(col as usize);
+        let ncols = (&*br.schema).ncols.max(0) as usize;
+        let cv = &opt_slice(br.col, ncols)[col as usize];
         if cv.n == 0 {
             return false;
         }
-        let bd = &**br.dict.add(col as usize);
+        let bd = &*opt_slice(br.dict, ncols)[col as usize];
         for c in 0..bd.n {
             if cdict_len(bd, c) > SIFT_COL_DICT_MAX_ENTRY {
                 return true;
@@ -379,13 +381,11 @@ pub unsafe extern "C" fn sift_cbatch_str_inline(
         if segr.nbytes + bd.nbytes <= maxbytes {
             return false;
         }
+        let bd_off = opt_slice(bd.off, (bd.n as usize) + 1);
         let mut add = 0usize;
         for c in 0..bd.n {
             let len = cdict_len(bd, c);
-            let s = bd
-                .bytes
-                .add(*bd.off.add(c as usize) as usize)
-                .cast::<c_char>();
+            let s = bd.bytes.add(bd_off[c as usize] as usize).cast::<c_char>();
             if sift_cdict_find(seg, s, len) < 0 {
                 add += len as usize;
             }
@@ -538,14 +538,20 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             if br.keyed && tabfirst {
                 buf.extend_from_slice(&body);
             }
-            let cols = crate::guard::opt_slice(sr.cols, ncols);
+            let cols = opt_slice(sr.cols, ncols);
+            let bcols = opt_slice(br.col, ncols);
+            let bdicts = opt_slice(br.dict, ncols);
+            let absent_sl = opt_slice(absent, ncols);
+            let inl_sl = opt_slice(inl, ncols);
+            let dmap_sl = opt_slice(dictmap, ncols);
+            let zones_sl = opt_slice_mut(zones, ncols);
             let mut mapped = Vec::new();
             for (col, col_def) in cols.iter().enumerate() {
-                let v = &*br.col.add(col);
-                let is_absent = !absent.is_null() && *absent.add(col);
+                let v = &bcols[col];
+                let is_absent = !absent_sl.is_empty() && absent_sl[col];
                 if is_absent {
-                    if !zones.is_null() {
-                        *zones.add(col) = SiftCZoneC {
+                    if !zones_sl.is_empty() {
+                        zones_sl[col] = SiftCZoneC {
                             nvals: v.n,
                             nnull: v.n,
                             ..SiftCZoneC::default()
@@ -553,14 +559,16 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                     }
                     continue;
                 }
-                let inline_str = !inl.is_null() && *inl.add(col) && v.n > 0;
-                let dmap = if !dictmap.is_null() && !inline_str {
-                    *dictmap.add(col)
+                let inline_str = !inl_sl.is_empty() && inl_sl[col] && v.n > 0;
+                let dmap = if !dmap_sl.is_empty() && !inline_str {
+                    dmap_sl[col]
                 } else {
                     ptr::null_mut()
                 };
                 let vkeys = opt_slice(v.key, v.n as usize);
                 let key_slice: &[i64] = if !dmap.is_null() {
+                    let dm_len = (&*bdicts[col]).n as usize;
+                    let dm_sl = opt_slice(dmap, dm_len);
                     mapped.clear();
                     mapped.resize(v.n as usize, 0);
                     for i in 0..(v.n as usize) {
@@ -568,7 +576,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                         mapped[i] = if is_null {
                             0
                         } else {
-                            i64::from(*dmap.add(vkeys[i] as usize))
+                            i64::from(dm_sl[vkeys[i] as usize])
                         };
                     }
                     &mapped
@@ -583,7 +591,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                     None
                 };
                 let zone = if inline_str {
-                    let bd = &**br.dict.add(col);
+                    let bd = &*bdicts[col];
                     let mut scan = CcScan::default();
                     let z = chunk_encode_istr_vec(&mut buf, v, bd, col_pol, tags, &mut scan)?;
                     let hook_opt = load_cenc_scan_hook();
@@ -620,8 +628,8 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
                 let l_pos = tab + (ncols + col) * size_of::<u32>();
                 buf[o_pos..o_pos + 4].copy_from_slice(&off.to_le_bytes());
                 buf[l_pos..l_pos + 4].copy_from_slice(&clen.to_le_bytes());
-                if !zones.is_null() {
-                    *zones.add(col) = zone;
+                if !zones_sl.is_empty() {
+                    zones_sl[col] = zone;
                 }
             }
             si_pad(out.cast(), 0, 8);

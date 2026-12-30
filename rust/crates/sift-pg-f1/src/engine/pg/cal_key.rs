@@ -23,6 +23,7 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 /// C-ABI mirror of `SiftSrcFoldArgs` (`src/col/ffi.h`).
@@ -107,7 +108,7 @@ pub(crate) fn leaf_int(l: *const SiftSrcLeafC) -> bool {
 }
 #[inline]
 fn cal_group_value(typid: u32, h: &SiftSrcHistC, r: u32) -> i64 {
-    let k = unsafe { *h.key.add(r as usize) };
+    let k = unsafe { opt_slice(h.key, h.ngroups as usize)[r as usize] };
     if h.grain == 0 || typid == DATEOID {
         k
     } else {
@@ -152,7 +153,7 @@ unsafe fn cal_key_open_impl(
                 ptr::null()
             }
         } else {
-            if d.is_null() || { (*d).kind } != SVD_PG_EXPR {
+            if d.as_ref().is_none_or(|dr| dr.kind != SVD_PG_EXPR) {
                 return Ok(ptr::null_mut());
             }
             let mut it: SiftAggPgItemC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -188,15 +189,17 @@ unsafe fn cal_key_open_impl(
             let k = (palloc_cur(size_of::<SiftF1CalKeyC>(), true)?).cast::<SiftF1CalKeyC>();
             let in_buf = (palloc_cur(SIFT_VEC_LEN * size_of::<i64>() + 64, true)?).cast::<i64>();
             {
-                (*k).x = x;
+                let kr = &mut *k;
+                let lr = &*l;
+                kr.x = x;
                 if !bin.is_null() {
-                    let _rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut(), p1: (*k).bin.as_mut_ptr(), b0: true).try_run()?;
+                    let _rdb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: bin.cast_mut(), p1: kr.bin.as_mut_ptr(), b0: true).try_run()?;
                 }
-                (*k).typid = (*l).typid;
-                (*k).cells = cells;
-                (*k).in_buf = in_buf;
-                let _rvo = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!((*k).out), p1: cx).try_run()?;
-                *leaf_out = (*l).id;
+                kr.typid = lr.typid;
+                kr.cells = cells;
+                kr.in_buf = in_buf;
+                let _rvo = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 1, i32s_2: 7, p0: ptr::addr_of_mut!(kr.out), p1: cx).try_run()?;
+                *leaf_out = lr.id;
             }
             Ok(k)
         })();
@@ -235,7 +238,7 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_put(
     }
     let idx = row as usize;
     k.valid[idx >> 6] |= 1u64 << (idx & 63);
-    unsafe { *k.in_buf.add(idx) = cal_group_value(k.typid, hr, r) };
+    unsafe { opt_slice_mut(k.in_buf, idx + 1)[idx] = cal_group_value(k.typid, hr, r) };
 }
 pub(crate) unsafe fn sift_cpg_f1_cal_key_vec(
     ck: *mut SiftF1CalKeyC,
@@ -309,7 +312,11 @@ unsafe fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> boo
                 ));
             }
             let isnull = cal_null_group(hr, r);
-            let v = if isnull { 0 } else { *hr.key.add(r as usize) };
+            let v = if isnull {
+                0
+            } else {
+                opt_slice(hr.key, hr.ngroups as usize)[r as usize]
+            };
             out = cal_test_at(&*cal.cast::<SiftF1CalTestC>(), v, isnull)?;
             Ok(())
         });

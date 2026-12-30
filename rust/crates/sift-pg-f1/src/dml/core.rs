@@ -74,8 +74,9 @@ unsafe extern "C" fn tbl_init_dir_cb(
         let fl: u32 = rd_at(m, 20);
         wr_at(m, 20, fl | SIFT_TBL_META_FLAG);
         let n: c_int = rd_at(d, 4);
-        let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
-        *segs.add(n as usize) = *arg.cast::<CSiftSegEntry>();
+        let entry = *arg.cast::<CSiftSegEntry>();
+        let segs: *mut CSiftSegEntry = ptr_at(d.cast(), 8).cast();
+        opt_slice_mut(segs, (n as usize) + 1)[n as usize] = entry;
         wr_at(d, 4, n + 1);
     }
 }
@@ -111,9 +112,8 @@ pub(super) unsafe extern "C" fn set_wide_fmt_cb(
         }
         let g = core::ptr::read_unaligned(arg.cast::<u64>());
         let n: c_int = rd_at(d, 4);
-        let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
-        for i in 0..(n.max(0) as usize) {
-            let s = &mut *segs.add(i);
+        let segs: *mut CSiftSegEntry = ptr_at(d.cast(), 8).cast();
+        for s in opt_slice_mut(segs, n.max(0) as usize) {
             if s.generation == g {
                 s.format = SIFT_COL_FORMAT_WIDE_ROWS as u8;
             }
@@ -128,8 +128,8 @@ unsafe extern "C" fn link_wb_cb(c: *mut c_void, n: *mut c_void, h: *mut c_void, 
         l.vblock = (vbase as u32) + npages;
         init_data_page_rs(n, l.vblock, l.flags);
         let next_blk: u32 = rd_at(c, 24);
-        let pages = ptr_at(h.cast(), TBL_WBUF_HDR_PAGE_OFF + 24).cast::<u32>();
-        *pages.add(npages as usize) = next_blk;
+        let pages: *mut u32 = ptr_at(h.cast(), TBL_WBUF_HDR_PAGE_OFF + 24).cast();
+        opt_slice_mut(pages, (npages as usize) + 1)[npages as usize] = next_blk;
         wr_at::<u32>(h, TBL_WBUF_HDR_PAGE_OFF + 20, npages + 1);
     }
 }
@@ -291,31 +291,19 @@ pub(crate) fn refresh_full_rs(
     let wbuf =
         pg_alloc_in(cxt.cast(), n.max(1) * size_of::<CSiftTblSeg>(), true)?.cast::<CSiftTblSeg>();
     if n > 0 {
-        let mut old_gens = Vec::with_capacity(nold);
-        for j in 0..nold {
-            old_gens.push(unsafe { (*old_wbuf.add(j)).gen_id });
-        }
+        let old_sl = unsafe { opt_slice(old_wbuf, nold) };
+        let old_gens: Vec<u64> = old_sl.iter().map(|s| s.gen_id).collect();
         let mut matched = vec![-1i32; n];
-        unsafe {
-            sift_rs_f1_match_wbuf_gens(
-                opt_slice(
-                    if nold > 0 {
-                        old_gens.as_ptr()
-                    } else {
-                        ptr::null()
-                    },
-                    nold,
-                ),
-                opt_slice(new_gens.as_ptr(), n),
-                opt_slice_mut(matched.as_mut_ptr(), n),
-            );
-        }
-        for (k, &seg_idx) in new_indices.iter().enumerate() {
-            let s = unsafe { &mut *wbuf.add(k) };
-            if matched[k] >= 0 {
-                *s = unsafe { *old_wbuf.add(matched[k] as usize) };
+        sift_rs_f1_match_wbuf_gens(&old_gens, &new_gens, &mut matched);
+        let segs_sl = unsafe { opt_slice(segs_p, nsegs) };
+        for (s, (&seg_idx, &m_idx)) in unsafe { opt_slice_mut(wbuf, n) }
+            .iter_mut()
+            .zip(new_indices.iter().zip(&matched))
+        {
+            if m_idx >= 0 {
+                *s = old_sl[m_idx as usize];
             }
-            let e = unsafe { &*segs_p.add(seg_idx) };
+            let e = &segs_sl[seg_idx];
             s.gen_id = e.generation;
             s.hdr = e.header_blk;
             s.vbase = u64::from(e.sb_lo) * u64::from(SIFT_TBL_VBLOCKS_SB);
@@ -373,9 +361,9 @@ pub(crate) fn wbuf_page_rs(
     seg: *mut CSiftTblSeg,
     idx: u32,
 ) -> Result<u32, SiftError> {
-    let np = unsafe { (*seg).npages };
-    if idx >= np {
-        let (hdr, gen_id) = unsafe { ((*seg).hdr, (*seg).gen_id) };
+    let seg_r = unsafe { &mut *seg };
+    if idx >= seg_r.npages {
+        let (hdr, gen_id) = (seg_r.hdr, seg_r.gen_id);
         let buf = crate::table::f2::pg::read_locked(rel, hdr, BUFFER_LOCK_SHARE)?;
         let res = (|| -> Result<(), SiftError> {
             unsafe { sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
@@ -392,12 +380,12 @@ pub(crate) fn wbuf_page_rs(
                     None,
                 ));
             }
-            unsafe {
-                (*seg).npages = h_npages;
-                if h_npages > 0 {
+            seg_r.npages = h_npages;
+            if h_npages > 0 {
+                unsafe {
                     sift_pg_base::guard::copy_opt(
                         info.pages.cast::<u32>(),
-                        (*seg).page.as_mut_ptr(),
+                        seg_r.page.as_mut_ptr(),
                         h_npages as usize,
                     );
                 }
@@ -407,7 +395,6 @@ pub(crate) fn wbuf_page_rs(
         unsafe { UnlockReleaseBuffer(buf) };
         res?;
     }
-    let seg_r = unsafe { &*seg };
     Ok(if idx < seg_r.npages {
         seg_r.page[idx as usize]
     } else {
@@ -425,9 +412,8 @@ pub(crate) fn rec_flag_rs(
         let vb = u64::from(tid.block());
         let nwbuf = rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize;
         let wbuf: *mut CSiftTblSeg = rd_at(st, rel_off::WBUF);
-        for i in 0..nwbuf {
-            let seg = wbuf.add(i);
-            let (vbase, vcap, gen_id) = ((*seg).vbase, u64::from((*seg).vcap), (*seg).gen_id);
+        for seg in opt_slice_mut(wbuf, nwbuf) {
+            let (vbase, vcap, gen_id) = (seg.vbase, u64::from(seg.vcap), seg.gen_id);
             if vb < vbase || vb >= vbase + vcap {
                 continue;
             }
@@ -447,9 +433,9 @@ pub(crate) fn rec_flag_rs(
                         p,
                         SIFT_PAGE_DATA_OFFSET + 16 + (usize::from(tid.ip_posid) - 1) * 2,
                     );
-                    let rec = ptr_at(p.cast(), SIFT_PAGE_DATA_OFFSET + usize::from(off_slot))
+                    let rec = &mut *ptr_at(p.cast(), SIFT_PAGE_DATA_OFFSET + usize::from(off_slot))
                         .cast::<CSiftTblRec>();
-                    (*rec).flags = ((*rec).flags | set) & !clear;
+                    rec.flags = (rec.flags | set) & !clear;
                     crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
                 }
                 Ok(())
@@ -514,7 +500,7 @@ fn create_wbuf_rs(
                 if let Some((idx, _, _, _)) = act {
                     let segs: *const CSiftSegEntry =
                         unsafe { ptr_at(dir.cast(), dir_off::SEGS).cast() };
-                    old_seg = unsafe { *segs.add(idx) };
+                    old_seg = unsafe { opt_slice(segs, idx + 1)[idx] };
                     had_old = true;
                 }
                 let next_vb = tbl_q(Q_F1_DIR_FIELDS, dir, ptr::null(), 1);
@@ -631,12 +617,11 @@ pub(crate) fn close_wbuf_rs(
     };
     let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
     let wbuf: *mut CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
-    for i in 0..nwbuf {
-        let seg = unsafe { wbuf.add(i) };
-        if unsafe { (*seg).gen_id } == act_gen {
-            unsafe { (*seg).npages = 0 };
+    for seg in unsafe { opt_slice_mut(wbuf, nwbuf) } {
+        if seg.gen_id == act_gen {
+            seg.npages = 0;
             let _ = wbuf_page_rs(rel, seg, 0)?;
-            if unsafe { (*seg).npages } < minpages {
+            if seg.npages < minpages {
                 return Ok(());
             }
         }

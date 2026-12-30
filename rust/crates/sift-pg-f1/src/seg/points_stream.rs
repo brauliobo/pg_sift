@@ -15,6 +15,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const TCUR_BUF: usize = 2048;
 const TCUR_MAX: usize = 8;
 #[repr(C)]
@@ -177,7 +178,9 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
             *out = ptr::null_mut();
             return Ok(());
         }
-        let pl = &*pl_arr.add(col as usize);
+        let s_ref = &*seg;
+        let ncols = (&*s_ref.schema).ncols as usize;
+        let pl = &opt_slice(pl_arr, ncols)[col as usize];
         if pl.nslots == 0 || !pl.tids {
             *out = ptr::null_mut();
             return Ok(());
@@ -189,7 +192,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
         sr.mcxt = mcxt;
         sr.seg = seg;
         sr.col = col;
-        let last = &*(*seg).sbdir.add(((*seg).nsb - 1) as usize);
+        let last = &opt_slice(s_ref.sbdir, s_ref.nsb as usize)[(s_ref.nsb - 1) as usize];
         let seg_rows = last.rank_base + u64::from(last.nrows);
         if nkeys >= SIFT_CPOINT_CHUNK_MIN as i32 && seg_rows <= SIFT_CPOINT_CHUNK_ROWS {
             let kbuf: *mut i64 = host_alloc(mcxt, (nkeys as usize) * 8, 8, false).cast();
@@ -204,11 +207,10 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
         }
         let mut slots: Vec<u64> = Vec::new();
         let mut nlists = 0usize;
-        for k in 0..(nkeys as usize) {
+        for &key in opt_slice(keys, nkeys.max(0) as usize) {
             if nlists > TCUR_MAX {
                 break;
             }
-            let key = *keys.add(k);
             point_probe(seg, col, pl, key, |slot, _pos| {
                 if (tid_payload(slot) & 0xFFFF) == SIFT_CPOINT_TID_LIST {
                     if nlists == TCUR_MAX {
@@ -307,10 +309,10 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
             *out = ptr::null_mut();
             return Ok(());
         }
-        let (pl, last) = (
-            &*pl_arr.add(col as usize),
-            &*(*seg).sbdir.add(((*seg).nsb - 1) as usize),
-        );
+        let s_ref = &*seg;
+        let ncols = (&*s_ref.schema).ncols as usize;
+        let pl = &opt_slice(pl_arr, ncols)[col as usize];
+        let last = &opt_slice(s_ref.sbdir, s_ref.nsb as usize)[(s_ref.nsb - 1) as usize];
         let seg_rows = last.rank_base + u64::from(last.nrows);
         if pl.nslots == 0 || !pl.tids || seg_rows > SIFT_CPOINT_CHUNK_ROWS {
             *out = ptr::null_mut();
@@ -343,8 +345,8 @@ pub unsafe fn sift_rs_cseg_dict_codes(
         let k = to - from;
         let mut codes = vec![0u32; k as usize];
         cseg_dict_perm_read_impl(&*l, from, k, codes.as_mut_ptr())?;
-        for (i, &c) in codes.iter().enumerate() {
-            *keys.add(i) = i64::from(c);
+        for (dst, &c) in opt_slice_mut(keys, k as usize).iter_mut().zip(&codes) {
+            *dst = i64::from(c);
         }
         Ok(())
     }
@@ -375,13 +377,15 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
             *out_n = n;
             return Ok(());
         }
+        let one_sl = opt_slice(s.one, s.none as usize);
+        let out_sl = opt_slice_mut(out_buf, max as usize);
         loop {
             if n >= max {
                 break;
             }
             let mut best: Option<usize> = None;
             let mut head = if s.pone < s.none {
-                *s.one.add(s.pone as usize)
+                one_sl[s.pone as usize]
             } else {
                 u64::MAX
             };
@@ -396,7 +400,7 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
                 break;
             }
             if !s.any || head != s.last {
-                *out_buf.add(n as usize) = head;
+                out_sl[n as usize] = head;
                 n += 1;
             }
             s.last = head;
@@ -425,12 +429,17 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
 ) -> Result<(), SiftError> {
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
-        let pl = &*pl_arr.add(col as usize);
+        let ncols = (&*(&*seg).schema).ncols as usize;
+        let pl = &opt_slice(pl_arr, ncols)[col as usize];
+        let nu = n as usize;
+        let nulls_sl = opt_slice(nulls, nu.div_ceil(64));
+        let key_sl = opt_slice(key, nu);
+        let tid_sl = opt_slice(tid, nu);
         let mut e: Vec<(i64, u64)> = Vec::new();
-        for i in 0..(n as usize) {
-            let is_null = !nulls.is_null() && (*nulls.add(i / 64) >> (i % 64)) & 1 != 0;
+        for i in 0..nu {
+            let is_null = !nulls_sl.is_empty() && ((nulls_sl[i / 64] >> (i % 64)) & 1) != 0;
             if !is_null {
-                e.push((*key.add(i), *tid.add(i)));
+                e.push((key_sl[i], tid_sl[i]));
             }
         }
         e.sort_unstable();

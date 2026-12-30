@@ -21,6 +21,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::{SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS};
 use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
 pub(super) use sift_pg_base::abi::consts::UNNEST_BATCH_ROWS;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[derive(Copy, Clone, Default)]
 pub(crate) struct UnBatchInfoC {
     pub n: c_int,
@@ -95,7 +96,7 @@ unsafe extern "C" fn walk_heap_cb(cp: *mut c_void, row: u32) {
             return;
         }
         let res = if ctx.ntests > 0 {
-            let tag = *ctx.b_tags.add(row as usize);
+            let tag = opt_slice(ctx.b_tags, (row as usize) + 1)[row as usize];
             tests_from_heap_impl(ctx.u, ctx.ntests, ctx.nst, ctx.row_tests, tag, row)
         } else {
             batch::emit_heap_row(&mut *ctx.u, &*ctx.b, row as usize)
@@ -227,11 +228,14 @@ fn tests_from_heap_impl(
                 kept = false;
             }
             if kept {
+                let r_idx = row as usize;
+                let w_idx = (row >> 6) as usize;
                 for k in 0..nt {
                     if meta.flag_used[k] {
-                        *meta.flag_data[k].add(row as usize) = i64::from(yes[k]);
+                        opt_slice_mut(meta.flag_data[k], r_idx + 1)[r_idx] = i64::from(yes[k]);
                         if !meta.nullables[k] || known[k] {
-                            *meta.flag_valid[k].add((row >> 6) as usize) |= 1u64 << (row & 63);
+                            opt_slice_mut(meta.flag_valid[k], w_idx + 1)[w_idx] |=
+                                1u64 << (row & 63);
                         }
                     }
                 }
@@ -414,15 +418,17 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
     alone: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = (*cohort.cast::<sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort>())
-            .narms as usize;
+        let n = (&*cohort).narms as usize;
         let runs = source::allocate_runs(n)?;
         let maps = source::allocate_maps(n)?;
         let input = palloc_cur(size_of::<SiftAggInputC>(), true)?.cast::<SiftAggInputC>();
         let elem = palloc_cur(size_of::<SiftF1ElemSpecC>(), true)?.cast::<SiftF1ElemSpecC>();
+        let arms_sl = opt_slice(arms, n);
+        let alone_sl = opt_slice_mut(alone, n);
+        let maps_sl = opt_slice_mut(maps, n);
         let mut elems = false;
-        for i in 0..n {
-            let (arm, run) = (&*arms.add(i), runs.add(i));
+        for (i, arm) in arms_sl.iter().enumerate() {
+            let run = runs.add(i);
             unnest_open_impl(
                 run,
                 arm.spec.cast(),
@@ -433,12 +439,12 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
                 arm.star.cast(),
                 false,
             )?;
-            let (u, m, inp) = (&mut *run, &mut *maps.add(i), &mut *input);
+            let (u, m, inp) = (&mut *run, &mut maps_sl[i], &mut *input);
             if i == 0 {
                 *inp = u.r#in;
                 inp.ncols = 0;
             }
-            let is_alone = (*u.spec).tid_range
+            let is_alone = (&*u.spec).tid_range
                 || u.nst > 1
                 || !sift_rs_eng_unnest_union_arm(
                     inp.col.as_mut_ptr(),
@@ -454,20 +460,20 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
                     m.child.as_mut_ptr(),
                     sift_cpg_un_arm_path_eq,
                 );
-            *alone.add(i) = is_alone;
+            alone_sl[i] = is_alone;
         }
         let shared = batch::open_shared(runs, alone, n, snap, input, elem, elems)?;
         let mut storage = [0u64; 16];
         let mut view = [0u64; 16];
         while source::next_batch(shared.cast(), storage.as_mut_ptr().cast(), elems)?.is_some() {
             for i in 0..n {
-                if *alone.add(i) {
+                if alone_sl[i] {
                     continue;
                 }
                 let run = runs.add(i);
                 let elements = batch::project_arm(
                     &*run,
-                    &mut *maps.add(i),
+                    &mut maps_sl[i],
                     shared.cast(),
                     &*storage.as_ptr().cast(),
                     &mut *view.as_mut_ptr().cast(),
@@ -478,10 +484,10 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
         source::close_source(ptr::null_mut(), shared.cast())?;
         for i in 0..n {
             let run = runs.add(i);
-            if *alone.add(i) {
+            if alone_sl[i] {
                 let src = batch::open_alone(&mut *run, snap)?;
                 while let Some(elements) =
-                    source::next_batch(src.cast(), storage.as_mut_ptr().cast(), (*run).has_elems)?
+                    source::next_batch(src.cast(), storage.as_mut_ptr().cast(), (&*run).has_elems)?
                 {
                     unnest_batch_impl(run, storage.as_ptr().cast(), elements)?;
                 }

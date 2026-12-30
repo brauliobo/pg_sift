@@ -59,7 +59,7 @@ impl MergeWindowRs {
     }
     fn fold(&mut self, sb: u32) -> Result<(), SiftError> {
         let done = self.take()?;
-        let rows: u32 = self.used.iter().map(|&b| unsafe { (*b).nrows }).sum();
+        let rows: u32 = self.used.iter().map(|&b| unsafe { (&*b).nrows }).sum();
         unsafe {
             sift_cbatch_reset(done, sb);
             sift_cbatch_reserve(done, rows);
@@ -150,10 +150,10 @@ pub(crate) unsafe fn sift_rs_mw_discard(w: *mut c_void, b: *mut SiftColBatchC) {
     wr.give(b);
 }
 pub(crate) unsafe fn sift_rs_mw_peak(w: *const c_void) -> usize {
-    unsafe { (*w.cast::<MergeWindowRs>()).peak }
+    unsafe { (&*w.cast::<MergeWindowRs>()).peak }
 }
 pub(crate) unsafe fn sift_rs_mw_context(w: *const MergeWindowRs) -> *mut HostMemCtx {
-    unsafe { (*w.cast::<MergeWindowRs>()).cx }
+    unsafe { (&*w).cx }
 }
 pub(crate) unsafe fn sift_rs_maint_keycut_spans(
     seg: *const SiftColSegmentC,
@@ -161,17 +161,18 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
     out: *mut SbSpansC,
 ) {
     unsafe {
-        let nsb = (*seg).nsb as usize;
+        let s = &*seg;
+        let nsb = s.nsb as usize;
         let r = (host_alloc(mcxt, nsb.max(1) * size_of::<SiftCSbSpanC>(), 8, false))
             .cast::<SiftCSbSpanC>();
+        let r_sl = opt_slice_mut(r, nsb);
         let mut n = 0usize;
-        for u in 0..nsb {
-            let id = (*(*seg).sbdir.add(u)).id;
-            if n > 0 && id <= ((*r.add(n - 1)).hi).saturating_add(1) {
-                let cur = &mut *r.add(n - 1);
-                cur.hi = cur.hi.max(id);
+        for sb_ent in opt_slice(s.sbdir, nsb) {
+            let id = sb_ent.id;
+            if n > 0 && id <= r_sl[n - 1].hi.saturating_add(1) {
+                r_sl[n - 1].hi = r_sl[n - 1].hi.max(id);
             } else {
-                *r.add(n) = SiftCSbSpanC { lo: id, hi: id };
+                r_sl[n] = SiftCSbSpanC { lo: id, hi: id };
                 n += 1;
             }
         }
@@ -370,10 +371,12 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
         } else {
             0
         };
+        let idx_sl = opt_slice_mut(idx_out, np as usize);
+        let lo_sl = opt_slice_mut(lo_out, np as usize);
         for k in 0..(np as usize) {
             let p = pick[k] as usize;
-            *idx_out.add(k) = idx[p];
-            *lo_out.add(k) = ranges[p].lo;
+            idx_sl[k] = idx[p];
+            lo_sl[k] = ranges[p].lo;
         }
         *np_out = np as i32;
         Ok(())
@@ -388,10 +391,18 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
 ) -> bool {
     unsafe {
         let n = vr.n.max(0) as usize;
+        let imm_sl = opt_slice(vr.imm, n);
+        let part_sl = opt_slice_mut(vr.part, n);
+        let max_e = parts
+            .iter()
+            .map(|pk| (pk.first + pk.n) as usize)
+            .max()
+            .unwrap_or(0);
+        let entries_sl = opt_slice(entries, max_e);
         for pk in parts {
             let mut sized = false;
-            for e in pk.first..(pk.first + pk.n) {
-                sized |= sift_rs_maint_is_partition(entries.add(e as usize));
+            for e in &entries_sl[pk.first as usize..(pk.first + pk.n) as usize] {
+                sized |= sift_rs_maint_is_partition(e);
             }
             if !sized {
                 continue;
@@ -401,11 +412,11 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
                 *bad_lineage_out = pk.lineage;
                 return false;
             }
-            for e in pk.first..(pk.first + pk.n) {
-                let egen = (*entries.add(e as usize)).seg_gen;
-                for i in 0..n {
-                    if (*vr.imm.add(i)).seg_gen == egen {
-                        *vr.part.add(i) = vr.np;
+            for e in &entries_sl[pk.first as usize..(pk.first + pk.n) as usize] {
+                let egen = e.seg_gen;
+                for (i, imm_e) in imm_sl.iter().enumerate() {
+                    if imm_e.seg_gen == egen {
+                        part_sl[i] = vr.np;
                     }
                 }
             }
@@ -499,13 +510,18 @@ pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
     unsafe {
         let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);
         let mut stale = false;
-        for (i, e) in (opt_slice(vr.imm, vr.n.max(0) as usize)).iter().enumerate() {
-            let seg = *vr.seg.add(i);
+        let vn = vr.n.max(0) as usize;
+        let seg_sl = opt_slice(vr.seg, vn);
+        let stale_sl = opt_slice(vr.stale, vn);
+        let over_sl = opt_slice(vr.over, vn);
+        let kover_sl = opt_slice(vr.kover, vn);
+        for (i, e) in opt_slice(vr.imm, vn).iter().enumerate() {
+            let seg = seg_sl[i];
             rows += e.ndocs;
-            let nsb = u64::from((*seg).nsb);
+            let nsb = u64::from((&*seg).nsb);
             if (e.flags & SIFT_SEG_UNIT) == 0 {
                 listed += nsb;
-                stale |= *vr.stale.add(i);
+                stale |= stale_sl[i];
                 if (e.flags & SIFT_SEG_DIRTY) != 0 {
                     let mut unc = 0u32;
                     (sift_rs_cseg_net_uncovered(seg, &mut unc))?;
@@ -514,7 +530,7 @@ pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
                 let ok_part = if part && key_cut {
                     sift_rs_maint_is_partition(e)
                 } else {
-                    !(*vr.over.add(i)) && !(*vr.kover.add(i))
+                    !over_sl[i] && !kover_sl[i]
                 };
                 if !ok_part {
                     over_listed += nsb;

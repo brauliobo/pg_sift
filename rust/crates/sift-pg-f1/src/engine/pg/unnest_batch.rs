@@ -33,6 +33,7 @@ use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_exec::host::{sift_unnest_done, sift_unnest_expand};
 use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 #[inline]
@@ -59,14 +60,16 @@ fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
             u.reread_unit = units;
         }
         let rsl = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: u.heap_slot).try_run()?;
-        let vals = rsl.p1.cast::<usize>();
-        let nulls = rsl.p2.cast::<bool>();
+        let vals: *mut usize = rsl.p1.cast();
+        let nulls: *mut bool = rsl.p2.cast();
         let natts = rsl.i32s_2 as usize;
-        sift_pg_base::zero::fill_bytes(nulls, 1, natts);
+        let vals_sl = opt_slice_mut(vals, natts);
+        let nulls_sl = opt_slice_mut(nulls, natts);
+        nulls_sl.fill(true);
         for i in 0..n {
             let idx = (u.heap_atts[i] - 1) as usize;
-            *vals.add(idx) = u.hval[i];
-            *nulls.add(idx) = u.hnull[i];
+            vals_sl[idx] = u.hval[i];
+            nulls_sl[idx] = u.hnull[i];
         }
         let _rsv =
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: u.heap_slot, u32s_0: (tag >> 16) as u32, u32s_1: (tag & 0xFFFF) as u32, b2: true, b3: true).try_run()?
@@ -107,10 +110,10 @@ unsafe fn un_heap_elems(
         }
         let rd = pg::datum_get_array_type_p(d, true)?;
         let nel = rd.6.max(0) as usize;
-        let elems = rd.4.cast::<u64>();
-        let nulls = rd.5.cast::<bool>();
+        let elems: *const u64 = rd.4.cast();
+        let nulls: *const bool = rd.5.cast();
         let et0 = st.etype[0];
-        let el_type = (*st.el).r#type;
+        let el_type = (&*st.el).r#type;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.bcx);
         let alloc_res = (|| -> Result<(*mut u8, *mut u64), SiftError> {
             let data = palloc_cur(nel.max(1) * sift_gather_width(et0) + 64, true)?;
@@ -125,16 +128,25 @@ unsafe fn un_heap_elems(
             v0.all_valid = false;
             v0.data = data.cast();
             v0.valid = valid;
+            let elems_sl = opt_slice(elems, nel);
+            let nulls_sl = opt_slice(nulls, nel);
+            let valid_sl = opt_slice_mut(valid, nel / 64 + 2);
+            let sv_ptr: *mut SiftStrViewC = data.cast();
+            let sv_sl = if et0 == SVEC_STRVIEW {
+                opt_slice_mut(sv_ptr, nel)
+            } else {
+                &mut []
+            };
             for k in 0..nel {
-                if *nulls.add(k) {
+                if nulls_sl[k] {
                     continue;
                 }
-                *valid.add(k >> 6) |= 1u64 << (k & 63);
+                valid_sl[k >> 6] |= 1u64 << (k & 63);
                 if et0 == SVEC_STRVIEW {
-                    let rt = pg::scan_datum_get_text_pp(*elems.add(k))?;
-                    *data.cast::<SiftStrViewC>().add(k) = SiftStrViewC::make(rt.0.cast(), rt.1);
+                    let rt = pg::scan_datum_get_text_pp(elems_sl[k])?;
+                    sv_sl[k] = SiftStrViewC::make(rt.0.cast(), rt.1);
                 } else {
-                    let raw = *elems.add(k);
+                    let raw = elems_sl[k];
                     let iv = match el_type {
                         INT2OID => (raw as i16) as i64,
                         INT4OID => (raw as i32) as i64,
@@ -163,7 +175,7 @@ fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
             };
             let nel = un_heap_elems(u, 0, ev.as_mut_ptr(), err_out)?;
             if !err_p.is_null() {
-                let at = if (*u.x).elem.semi {
+                let at = if (&*u.x).elem.semi {
                     UNNEST_EXISTS
                 } else {
                     UNNEST_JOIN
@@ -177,7 +189,7 @@ fn un_emit_loaded_row(u: &mut UnRun, row: u32) -> Result<(), SiftError> {
                 pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 4, p0: u.probe, p1: u.eev, p2: u.st[0].rec, p3: u.econtext, p4: u.bcx, p5: ev.as_mut_ptr(), u32s_0: nel, p6: ptr::from_mut(&mut late)).try_run()?
             ;
                 let keep = rlk.p5.cast::<u64>();
-                if (*u.x).elem.left && sift_unnest_count_bits(keep, 0, nel) == 0 {
+                if (&*u.x).elem.left && sift_unnest_count_bits(keep, 0, nel) == 0 {
                     emit_unmatched(u, row, ev.as_mut_ptr().cast())?;
                 } else {
                     let _rc =
@@ -212,7 +224,7 @@ pub(crate) unsafe fn prepare_batch(
     eb_arr: *mut *const SiftF1ElemBatchC,
     bi: &mut UnBatchInfoC,
 ) -> Result<(), SiftError> {
-    unsafe { (*u.stats).batches += 1 };
+    unsafe { (&mut *u.stats).batches += 1 };
     if u.row_slot >= 0 {
         let _r = unsafe {
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 9, p0: u.pipe, b2: true)
@@ -226,7 +238,7 @@ pub(crate) unsafe fn prepare_batch(
         ntests: u.ntests,
         nst: u.nst,
         nbq: u.nbq,
-        row_tests: unsafe { (*u.x).row_tests },
+        row_tests: unsafe { (&*u.x).row_tests },
         b_mask: b.mask,
         bs_mask: u.bs.mask.as_mut_ptr(),
         poison: u.poison.as_mut_ptr(),
@@ -239,8 +251,12 @@ pub(crate) unsafe fn prepare_batch(
         sp: [ptr::null(); SIFT_AGG_XSTREAMS],
     };
     if !eb_arr.is_null() {
-        for s in 0..u.nst as usize {
-            bi.sp[s] = unsafe { (*(*eb_arr.add(s))).poison };
+        for (slot, &eb) in bi
+            .sp
+            .iter_mut()
+            .zip(unsafe { opt_slice(eb_arr, u.nst as usize) })
+        {
+            *slot = unsafe { (&*eb).poison };
         }
     }
     Ok(())
@@ -256,13 +272,14 @@ pub(crate) unsafe fn evaluate_tests(
         mcxt_reset(u.bcx);
         u.held.fill(0);
         if !eb_arr.is_null() {
+            let eb_sl = opt_slice(eb_arr, u.nst as usize);
             let mut ev: [[SiftVecC; SIFT_AGG_XELEM_COLS]; SIFT_AGG_XSTREAMS] =
                 FromZeros::new_zeroed();
             let mut sin: [CSiftAggStreamIn; SIFT_AGG_XSTREAMS] = FromZeros::new_zeroed();
-            for s in 0..u.nst as usize {
+            for (s, &eb_ptr) in eb_sl.iter().enumerate() {
                 let el = sift_agg_ext_stream(&*u.x, s as i32);
-                let ebs = &*(*eb_arr.add(s));
-                for k in 0..(*el).ncols as usize {
+                let ebs = &*eb_ptr;
+                for k in 0..(&*el).ncols as usize {
                     ev[s][k] = to_sift_vec(sift_agg_elem_col_vec(
                         el,
                         k as i32,
@@ -290,7 +307,7 @@ pub(crate) unsafe fn evaluate_tests(
                     && slot < u.espec[sidx].nchild as usize
                     && u.espec[sidx].child_type[slot] == SVEC_F64 as i32
                 {
-                    let stream = &*(*eb_arr.add(sidx));
+                    let stream = &*eb_sl[sidx];
                     sift_agg_unnest_path_recheck_rows(
                         u.held.as_mut_ptr(),
                         u32::from(b.n),
@@ -339,10 +356,10 @@ pub(crate) unsafe fn filter_batch(
 ) -> Result<(), SiftError> {
     unsafe {
         let words = ((b.n + 63) / 64) as usize;
-        let bcol = b.col.cast::<SiftVecC>();
+        let bcol: *const SiftVecC = b.col.cast();
         if u.has_where {
             let mut keep = [0u64; SIFT_VEC_WORDS];
-            let nf = (*u.spec).nfcols as usize;
+            let nf = (&*u.spec).nfcols as usize;
             for i in 0..nf {
                 if u.wcol[i] >= 0 {
                     u.wvecs[i] = bcol.add(u.wcol[i] as usize).cast_mut();
@@ -353,18 +370,19 @@ pub(crate) unsafe fn filter_batch(
                 u.bs.mask[w] &= keep[w] | if u.where_flags { !u.held[w] } else { 0 };
             }
         }
-        for i in 0..u.ncols as usize {
+        let bcol_sl = opt_slice(bcol, u.ncols as usize);
+        for (i, &bv) in bcol_sl.iter().enumerate() {
             u.fv[i] = if u.cols[i].month {
                 to_sift_vec(sift_un_month_column(
                     ptr::addr_of_mut!(u.em),
                     i as i32,
-                    bcol.add(i).cast(),
+                    ptr::from_ref(&bcol_sl[i]).cast(),
                     c_int::from(b.n),
                     u.bs.mask.as_ptr(),
                     u.bcx,
                 ))
             } else {
-                *bcol.add(i)
+                bv
             };
         }
         if !u.bq.is_null() && !eb_arr.is_null() {
@@ -397,8 +415,9 @@ pub(crate) unsafe fn filter_batch(
                 u.bs.mask[w] |= heap[w];
             }
         }
+        let stats_r = &mut *u.stats;
         for w in 0..words {
-            (*u.stats).rows += u64::from(u.bs.mask[w].count_ones());
+            stats_r.rows += u64::from(u.bs.mask[w].count_ones());
         }
         Ok(())
     }
@@ -410,10 +429,11 @@ pub(crate) unsafe fn emit_elements(
 ) -> Result<(), SiftError> {
     unsafe {
         mcxt_reset(u.bcx);
+        let ux = &*u.x;
         let mut ev: [SiftVecC; SIFT_AGG_XELEM_COLS] = FromZeros::new_zeroed();
         for k in 0..u.nel as usize {
             ev[k] = to_sift_vec(sift_agg_elem_col_vec(
-                ptr::addr_of!((*u.x).elem),
+                ptr::addr_of!(ux.elem),
                 k as i32,
                 u.st[0].etype[k],
                 eb0.child_data[k].cast(),
@@ -428,7 +448,7 @@ pub(crate) unsafe fn emit_elements(
             poison: u.poison.as_ptr(),
             doc_valid: eb0.doc_valid,
             elem_mask: ptr::null(),
-            left: (*u.x).elem.left,
+            left: ux.elem.left,
         };
         if !u.eev.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(u.bcx);
@@ -462,7 +482,8 @@ pub(crate) fn emit_pairs(u: &mut UnRun, count: u32) -> Result<(), SiftError> {
 }
 pub(crate) fn emit_heap_row(u: &mut UnRun, b: &SiftAggBatchC, row: usize) -> Result<(), SiftError> {
     unsafe { mcxt_reset(u.bcx) };
-    if unsafe { un_heap_load(u, *b.tag.add(row))? } {
+    let tag = unsafe { opt_slice(b.tag, row + 1)[row] };
+    if un_heap_load(u, tag)? {
         un_emit_loaded_row(u, row as u32)?;
     }
     Ok(())
@@ -614,9 +635,9 @@ pub(crate) unsafe fn open_shared(
         pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 4, p0:  cur_mcxt() , p1: snap, p2: input, p4: ptr::from_mut(&mut scan)).try_run()?
     };
     let src = rso.p2;
-    for i in 0..n {
-        if !unsafe { *alone.add(i) } {
-            unsafe { (*runs.add(i)).src = src.cast() };
+    for (run, &is_alone) in unsafe { opt_slice_mut(runs, n).iter_mut().zip(opt_slice(alone, n)) } {
+        if !is_alone {
+            run.src = src.cast();
         }
     }
     Ok(src)
@@ -629,15 +650,24 @@ pub(crate) unsafe fn project_arm(
     view: &mut SiftAggBatchC,
 ) -> Result<*mut *const SiftF1ElemBatchC, SiftError> {
     *view = *b;
-    let bcol = b.col.cast::<SiftVecC>();
-    for k in 0..u.r#in.ncols as usize {
-        m.vcol[k] = unsafe { *bcol.add(m.col[k] as usize) };
+    let nc = u.r#in.ncols as usize;
+    let max_col = m.col[..nc].iter().copied().max().unwrap_or(-1);
+    let bcol_len = if max_col >= 0 {
+        max_col as usize + 1
+    } else {
+        0
+    };
+    let bcol: *const SiftVecC = b.col.cast();
+    let bcol_sl = unsafe { opt_slice(bcol, bcol_len) };
+    for k in 0..nc {
+        m.vcol[k] = bcol_sl[m.col[k] as usize];
     }
     view.col = m.vcol.as_mut_ptr().cast();
     let braises = b.pad_40 as usize as *const *const u64;
     if !braises.is_null() {
-        for k in 0..u.r#in.ncols as usize {
-            m.vraises[k] = unsafe { *braises.add(m.col[k] as usize) };
+        let braises_sl = unsafe { opt_slice(braises, bcol_len) };
+        for k in 0..nc {
+            m.vraises[k] = braises_sl[m.col[k] as usize];
         }
         view.pad_40 = m.vraises.as_ptr() as usize as u64;
     }

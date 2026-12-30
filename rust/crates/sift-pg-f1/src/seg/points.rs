@@ -12,6 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub const SIFT_CPOINT_MAX_ROWS: u32 = 65_536;
 pub use crate::scan::SIFT_CPOINT_CHUNK_MIN;
 pub const SIFT_CPOINT_CHUNK_FIRST: c_int = 32;
@@ -314,7 +315,7 @@ fn tid_push(a: &mut TidAccC, key: u64) -> Result<(), SiftError> {
             a.last_u
         } else {
             let u = sift_cseg_unit_of_sb(seg, sb);
-            if u >= (*seg).nsb {
+            if u >= (&*seg).nsb {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {} lists the address {key:x}, which is in no unit of the segment.",
                     a.col
@@ -333,7 +334,8 @@ fn tid_push(a: &mut TidAccC, key: u64) -> Result<(), SiftError> {
             )));
         }
         if !a.keep.is_null() {
-            let keep_bit = (*a.keep.add((u / 64) as usize) >> (u % 64)) & 1;
+            let wi = (u / 64) as usize;
+            let keep_bit = (opt_slice(a.keep, wi + 1)[wi] >> (u % 64)) & 1;
             if keep_bit == 0 {
                 return Ok(());
             }
@@ -344,7 +346,7 @@ fn tid_push(a: &mut TidAccC, key: u64) -> Result<(), SiftError> {
             a.t = crate::common::regrow_huge_in(ptr::null_mut(), a.t.cast(), bytes)?.cast();
             a.cap = new_cap;
         }
-        *a.t.add(a.n as usize) = key;
+        opt_slice_mut(a.t, a.cap as usize)[a.n as usize] = key;
         a.n += 1;
         Ok(())
     }
@@ -417,11 +419,13 @@ pub(crate) unsafe fn point_tids_impl(
         if pl_arr.is_null() {
             return Ok(false);
         }
-        let pl = &*pl_arr.add(col as usize);
+        let s = &*seg;
+        let ncols = (&*s.schema).ncols as usize;
+        let pl = &opt_slice(pl_arr, ncols)[col as usize];
         if pl.nslots == 0 || !pl.tids {
             return Ok(false);
         }
-        let nsb = (*seg).nsb;
+        let nsb = s.nsb;
         let mut a = TidAccC {
             seg,
             col,
@@ -448,8 +452,8 @@ pub(crate) unsafe fn point_tids_impl(
         if !keep.is_null() {
             let nw = nsb.div_ceil(64);
             let (full, rem) = (nsb / 64, nsb % 64);
-            for w in 0..nw {
-                let raw = *keep.add(w as usize);
+            for (w_idx, &raw) in opt_slice(keep, nw as usize).iter().enumerate() {
+                let w = w_idx as u32;
                 let bits = if w == full {
                     raw & ((1u64 << rem) - 1)
                 } else {
@@ -466,19 +470,20 @@ pub(crate) unsafe fn point_tids_impl(
                 return Ok(true);
             }
         }
-        for k in 0..(nkeys as usize) {
+        let seen_nw = (pl.nslots as usize).div_ceil(64);
+        for &key in opt_slice(keys, nkeys.max(0) as usize) {
             if a.over {
                 break;
             }
-            let key = *keys.add(k);
             point_probe(seg, col, pl, key, |slot, pos| {
                 if !a.slot_seen.is_null() {
-                    let word = a.slot_seen.add((pos / 64) as usize);
+                    let seen_sl = opt_slice_mut(a.slot_seen, seen_nw);
+                    let wi = (pos / 64) as usize;
                     let bit = 1u64 << (pos % 64);
-                    if (*word & bit) != 0 {
+                    if (seen_sl[wi] & bit) != 0 {
                         return Ok(());
                     }
-                    *word |= bit;
+                    seen_sl[wi] |= bit;
                 }
                 if !a.over {
                     seg_tid_slot_read_impl(&mut a, slot)?;
@@ -577,15 +582,14 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
             return Ok(());
         };
         let s = &*seg;
-        let last = &*s.sbdir.add((s.nsb - 1) as usize);
+        let last = &opt_slice(s.sbdir, s.nsb as usize)[(s.nsb - 1) as usize];
         let total = (last.rank_base + u64::from(last.nrows)) as u32;
         let mut r: Vec<u32> = Vec::with_capacity(16);
         let mut over = false;
-        for k in 0..(nkeys as usize) {
+        for &key in opt_slice(keys, nkeys.max(0) as usize) {
             if over {
                 break;
             }
-            let key = *keys.add(k);
             point_probe(seg, col, pl, key, |slot, _pos| {
                 if over {
                     return Ok(());
@@ -684,10 +688,11 @@ pub(super) unsafe fn point_leaf_field(
     unsafe {
         let _f = || {
             let pl = seg_points_read_impl(seg)?;
+            let ncols = (&*(&*seg).schema).ncols as usize;
             *out = if pl.is_null() {
                 0
             } else {
-                field(&*pl.add(col as usize))
+                field(&opt_slice(pl, ncols)[col as usize])
             };
             Ok(())
         };
@@ -703,7 +708,8 @@ unsafe fn row_point_leaf<'a>(
         if pl_arr.is_null() {
             return Ok(None);
         }
-        let pl = &*pl_arr.add(col as usize);
+        let ncols = (&*(&*seg).schema).ncols as usize;
+        let pl = &opt_slice(pl_arr, ncols)[col as usize];
         Ok((pl.nslots != 0 && !pl.tids).then_some(pl))
     }
 }
@@ -793,7 +799,11 @@ pub unsafe fn sift_rs_cseg_point_is_tid(
 ) -> Result<(), SiftError> {
     unsafe {
         let pl = seg_points_read_impl(seg)?;
-        *out = !pl.is_null() && (*pl.add(col as usize)).nslots != 0 && (*pl.add(col as usize)).tids;
+        let ncols = (&*(&*seg).schema).ncols as usize;
+        *out = !pl.is_null() && {
+            let p = &opt_slice(pl, ncols)[col as usize];
+            p.nslots != 0 && p.tids
+        };
         Ok(())
     }
 }

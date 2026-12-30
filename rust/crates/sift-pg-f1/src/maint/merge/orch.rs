@@ -44,7 +44,7 @@ use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
@@ -58,9 +58,9 @@ pub unsafe fn sift_rs_maint_set_unordered(
     unsafe {
         let mut cap = u64::MAX;
         let ncols = sc.ncols.max(0) as usize;
-        for c in 0..ncols {
+        for (c, col) in opt_slice(sc.cols, ncols).iter().enumerate() {
             if sp.gorder[c] {
-                let is_str = (*sc.cols.add(c)).store != SIFT_COLS_INT;
+                let is_str = col.store != SIFT_COLS_INT;
                 cap = cap.min(crate::leaf::scan_visibility::cgord_free_cap(is_str));
             }
         }
@@ -129,18 +129,14 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
     unsafe {
         let m_u = m.max(0) as usize;
         let fi = fanin.max(1) as usize;
-        let mut nover = 0usize;
-        for i in 0..m_u {
-            if is_ov(&*ents.add(i)) {
-                nover += 1;
-            }
-        }
+        let ents_sl = opt_slice(ents, m_u);
+        let nover = ents_sl.iter().filter(|e| is_ov(e)).count();
         let (mut longest, mut lat, mut s) = (0usize, 0usize, 0usize);
         loop {
             if s >= m_u {
                 break;
             }
-            let end = s + (s..m_u).take_while(|&k| is_ov(&*ents.add(k))).count();
+            let end = s + ents_sl[s..].iter().take_while(|e| is_ov(e)).count();
             if end - s > longest {
                 longest = end - s;
                 lat = s;
@@ -149,12 +145,13 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
                 if i + fi > end {
                     break;
                 }
-                if same_tier_cb(pol, ents.add(i), fi as i32) {
+                let base_ptr = ents_sl[i..].as_ptr();
+                if same_tier_cb(pol, base_ptr, fi as i32) {
                     let kk = fi
                         + (fi..(2 * fi).min(end - i))
-                            .take_while(|&k| same_tier_cb(pol, ents.add(i), (k + 1) as i32))
+                            .take_while(|&k| same_tier_cb(pol, base_ptr, (k + 1) as i32))
                             .count();
-                    sift_pg_base::guard::copy_opt(ents.add(i), sel, kk);
+                    sift_pg_base::guard::copy_opt(base_ptr, sel, kk);
                     return kk as i32;
                 }
             }
@@ -162,7 +159,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
         }
         if longest >= 2 && (nover as i32) > merge_entries_limit {
             let n = longest.min(fi);
-            sift_pg_base::guard::copy_opt(ents.add(lat), sel, n);
+            sift_pg_base::guard::copy_opt(ents_sl[lat..].as_ptr(), sel, n);
             return n as i32;
         }
         0
@@ -219,21 +216,25 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
         if pn <= 0 {
             return Ok(());
         }
+        let pn_u = pn as usize;
+        let pf_u = pf as usize;
+        let lo_sl = opt_slice_mut(lo_out, pn_u);
         let mut em: SiftBound = FromZeros::new_zeroed();
         sift_bound_clear(&raw mut em);
         let b0 = if lo0.is_null() { &raw const em } else { lo0 };
-        sift_bound_pack(b0, (*lo_out).as_mut_ptr());
-        let kn = if known.is_null() {
-            ptr::null()
+        sift_bound_pack(b0, lo_sl[0].as_mut_ptr());
+        let kn_sl = if known.is_null() {
+            &[]
         } else {
-            known.add(pf as usize)
+            opt_slice(known.add(pf_u), pn_u)
         };
-        for j in 1..(pn as usize) {
-            if !kn.is_null() {
-                *lo_out.add(j) = *kn.add(j);
+        let out_sl = opt_slice(out.add(pf_u), pn_u);
+        for j in 1..pn_u {
+            if !kn_sl.is_empty() {
+                lo_sl[j] = kn_sl[j];
                 continue;
             }
-            let ent = out.add(pf as usize + j);
+            let ent = &out_sl[j];
             let mut b: SiftBound = FromZeros::new_zeroed();
             let mut ok = false;
             with_open_seg(index, ent, mcxt, |seg| {
@@ -242,10 +243,10 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
             if !ok {
                 return Err(SiftError::corrupt_index(format!(
                     "Segment {} is a partition of the key and holds no row.",
-                    (*ent).seg_gen
+                    ent.seg_gen
                 )));
             }
-            sift_bound_pack(&raw const b, (*lo_out.add(j)).as_mut_ptr());
+            sift_bound_pack(&raw const b, lo_sl[j].as_mut_ptr());
         }
         Ok(())
     }
@@ -273,12 +274,12 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
     nwin_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rr = &*rs;
+        let rr = rs;
         let nu = n.max(0) as usize;
         let mut over = Vec::with_capacity(nu);
-        for i in 0..nu {
-            if *rr.bounded.add(i) {
-                over.push(*sel.add(i));
+        for (&bounded, &ent) in opt_slice(rr.bounded, nu).iter().zip(opt_slice(sel, nu)) {
+            if bounded {
+                over.push(ent);
             }
         }
         let every = vec![true; nu.max(1)];
@@ -373,17 +374,28 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let vr = &mut *v;
+        let imm_cap = vr.n as usize
+            + segs
+                .iter()
+                .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
+                .count();
+        let imm_sl = opt_slice_mut(vr.imm, imm_cap);
+        let seg_sl = opt_slice_mut(vr.seg, imm_cap);
+        let span_sl = opt_slice_mut(vr.span, imm_cap);
+        let units_sl = opt_slice_mut(units, imm_cap);
+        let over_sl = opt_slice_mut(vr.over, imm_cap);
+        let stale_sl = opt_slice_mut(vr.stale, imm_cap);
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
             let k = vr.n as usize;
-            *vr.imm.add(k) = *e;
-            let sp = cseg_open_impl(index, vr.imm.add(k), cx)?;
-            *vr.seg.add(k) = sp;
-            host_result!(spans_cb(sp, vr.span.add(k)))?;
-            *units.add(k) = (*sp).nsb;
-            *vr.over.add(k) = !sift_rs_maint_is_partition(vr.imm.add(k));
+            imm_sl[k] = *e;
+            let sp = cseg_open_impl(index, &imm_sl[k], cx)?;
+            seg_sl[k] = sp;
+            host_result!(spans_cb(sp, &mut span_sl[k]))?;
+            units_sl[k] = (*sp).nsb;
+            over_sl[k] = !sift_rs_maint_is_partition(&imm_sl[k]);
             let mut sc = false;
             if !conn.is_null() {
                 (host_result!(conn_stale_cb(conn, sp, &mut sc)))?;
@@ -395,14 +407,14 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
             if !sc && !scope.is_null() {
                 (host_result!(scope_stale_cb(scope, sp, &mut ss)))?;
             }
-            *vr.stale.add(k) = sc || ss;
+            stale_sl[k] = sc || ss;
             vr.n += 1;
         }
         sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over);
         if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && key_cut {
             let mut bad_lin = 0u64;
             if !(sift_rs_maint_view_match_parts(
-                &mut *v,
+                vr,
                 entries,
                 opt_slice(parts, nrec.max(0) as usize),
                 &mut bad_lin,
@@ -411,12 +423,16 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
                     "The lower bound of the partition {bad_lin} is no bound."
                 )));
             }
-            for i in 0..(vr.n as usize) {
+            let vn = vr.n as usize;
+            let segs_sl = opt_slice(vr.seg, vn);
+            let klo_sl = opt_slice_mut(vr.klo, vn);
+            let khi_sl = opt_slice_mut(vr.khi, vn);
+            for i in 0..vn {
                 (sift_rs_maint_seg_key_range(
-                    *vr.seg.add(i),
+                    segs_sl[i],
                     cut_leaf,
-                    vr.klo.add(i),
-                    vr.khi.add(i),
+                    &mut klo_sl[i],
+                    &mut khi_sl[i],
                 ))?;
             }
             vr.nkover += sift_rs_col_view_key_overlap(
@@ -459,17 +475,22 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);
-        for i in 0..(n.max(0) as usize) {
+        let nu = n.max(0) as usize;
+        let ents_sl = opt_slice(in_ents, nu);
+        let seg_out_sl = opt_slice_mut(seg_out, nu);
+        let nsc = (nscope.max(0) as usize).min(SIFT_SCOPE_MAX);
+        let carry_sl = opt_slice_mut(carry, nsc);
+        for (i, ent) in ents_sl.iter().enumerate() {
             let in_cx = create_context(icx, c"sift_col merge input", false)?;
             let src_rel = if !from.is_null() && (i as i32) < nfrom {
                 from
             } else {
                 index.cast()
             };
-            let ent = &*in_ents.add(i);
             let sp = cseg_open_impl(src_rel.cast(), ent, in_cx)?;
-            *seg_out.add(i) = sp;
-            if !(same_leaves_cb((*sp).schema, schema, index.cast())) {
+            seg_out_sl[i] = sp;
+            let sp_schema = (&*sp).schema;
+            if !(same_leaves_cb(sp_schema, schema, index.cast())) {
                 return Err(SiftError::corrupt_index(format!(
                     "Segment {} was written for another column layout.",
                     ent.seg_gen
@@ -483,19 +504,19 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
             } else {
                 0.0
             };
-            let nsb = ((*sp).nsb) as usize;
-            let mut uu = 0u64;
-            for u in 0..nsb {
-                uu += u64::from((*(*sp).sbdir.add(u)).len);
-            }
+            let sp_ref = &*sp;
+            let uu: u64 = opt_slice(sp_ref.sbdir, sp_ref.nsb as usize)
+                .iter()
+                .map(|d| u64::from(d.len))
+                .sum();
             lb += ((ent.bytes as f64) * lv) as u64;
             lu += ((uu as f64) * lv) as u64;
             lr += lrows;
+            let sp_scope = sp_ref.scope;
             host_result!(sift_cpg_mem_assert(c"col_merge".as_ptr(), cx, mb))?;
-            for k in 0..(nscope.max(0) as usize).min(SIFT_SCOPE_MAX) {
-                for j in 0..SIFT_SCOPE_JOURNALS {
-                    let s_st = (*sp).scope[k][j];
-                    let dst = &mut (*carry.add(k))[j];
+            for (k, carry_row) in carry_sl.iter_mut().enumerate() {
+                for (j, dst) in carry_row.iter_mut().enumerate() {
+                    let s_st = sp_scope[k][j];
                     *dst = if i == 0 {
                         s_st
                     } else {
@@ -569,17 +590,22 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
 ) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let ns = nscope.max(0) as usize;
+        let scols_sl = opt_slice(scope_cols, ns);
         let mut n = 0i32;
         let step = (|| -> Result<(), SiftError> {
-            for (s, &rb) in (opt_slice(rep, nscope.max(0) as usize)).iter().enumerate() {
-                if (*rb).nrows == 0 {
+            let rep_sl = opt_slice(rep, ns);
+            let n_nonempty = rep_sl.iter().filter(|&&rb| (&*rb).nrows != 0).count();
+            let out_sl = opt_slice_mut(out, n_nonempty);
+            for (s, &rb) in rep_sl.iter().enumerate() {
+                if (&*rb).nrows == 0 {
                     continue;
                 }
                 let mut pagg = *pagg_base;
                 let mut cut = [0i32; SIFT_COL_CUT_MAX];
                 let nc = sift_scope_cut(r, s as i32, cut.as_mut_ptr());
                 pagg.lean = true;
-                sift_cpagg_spec_keep(&mut pagg, schema, *scope_cols.add(s));
+                sift_cpagg_spec_keep(&mut pagg, schema, scols_sl[s]);
                 let w = begin_colw_with_fill(index, wt, schema, policy, fmt, cx, budget, fill)?;
                 sift_colw_set_index_rows(w, idx_rows);
                 (sift_rs_colw_set_preagg(w, &pagg))?;
@@ -598,10 +624,10 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
                     0,
                     &mut wr,
                 ))?;
-                let dst = out.add(n as usize);
+                let dst = &mut out_sl[n as usize];
                 sift_rs_colw_finish(w, dst)?;
-                (*dst).flags |= SIFT_SEG_SCOPE;
-                (*dst).pad = s as u32;
+                dst.flags |= SIFT_SEG_SCOPE;
+                dst.pad = s as u32;
                 n += 1;
             }
             Ok(())
@@ -609,11 +635,12 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
         drop(_old_mcxt);
         step?;
         host_mcxt_reset(cx)?;
-        for s in 0..(nscope.max(0) as usize) {
+        for slot in opt_slice_mut(rep, ns) {
             let b = sift_cbatch_create(cx, schema);
-            (*b).keyed = true;
-            (*b).unsorted = true;
-            *rep.add(s) = b;
+            let br = &mut *b;
+            br.keyed = true;
+            br.unsorted = true;
+            *slot = b;
         }
         *n_out = n;
         Ok(())
@@ -655,8 +682,15 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
         let mut sampled = 0u64;
         let ns = nscope.max(0) as usize;
         let ne = nents.max(0) as usize;
+        let ents_sl = opt_slice(ents, ne);
+        let fk_leaves_sl = opt_slice(fk_leaves, ns);
+        let sorters_sl = opt_slice(sorters, ns);
+        let scope_leaf_sl = opt_slice(scope_leaf, ns);
+        let scope_cols_sl = opt_slice(scope_cols, ns);
+        let counts_sl = opt_slice_mut(counts_io, ns);
+        let ncols = (&*schema).ncols.max(0) as usize;
         let mut members = vec![ptr::null::<i64>(); ns.max(1)];
-        for i in 0..ne {
+        for (i, ent) in ents_sl.iter().enumerate() {
             let take = if is_sample {
                 ((24i64 * (i as i64 + 1) / (ne as i64)) - (24i64 * (i as i64) / (ne as i64)))
                     as usize
@@ -675,8 +709,8 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     &mut seg_cx
                 ))?;
             }
-            let pass_res = with_open_seg(index, ents.add(i), seg_cx, |seg| {
-                let nsb = (*seg).nsb;
+            let pass_res = with_open_seg(index, ent, seg_cx, |seg| {
+                let nsb = (&*seg).nsb;
                 let mut last = u32::MAX;
                 let iters = if is_sample { take } else { nsb as usize };
                 for j in 0..iters {
@@ -706,8 +740,8 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                         )
                     };
                     dec?;
-                    for s in 0..ns {
-                        host_result!(members_cb(sf, s as i32, b, &mut members[s]))?;
+                    for (s, mem_slot) in members.iter_mut().enumerate().take(ns) {
+                        host_result!(members_cb(sf, s as i32, b, mem_slot))?;
                     }
                     if !is_sample {
                         sift_pg_base::host_result!(sift_cpg_mem_assert(
@@ -716,12 +750,14 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             budget
                         ))?;
                     }
-                    let nrows = (*b).nrows;
+                    let br = &*b;
+                    let nrows = br.nrows;
+                    let bcols = opt_slice(br.col, ncols);
                     let st = (nrows / 256).max(1);
                     for fr in (0..nrows).step_by(SCOPE_RUN_SLICE as usize) {
                         let chunk = (fr + SCOPE_RUN_SLICE).min(nrows) - fr;
                         for s in 0..ns {
-                            let fk = &*(*b).col.add(*fk_leaves.add(s) as usize);
+                            let fk = &bcols[fk_leaves_sl[s] as usize];
                             let nulls_p = if fk.nulls.is_null() {
                                 ptr::null()
                             } else {
@@ -744,9 +780,11 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             };
                             drop(_o2_mcxt);
                             ex?;
-                            let sorter = *sorters.add(s);
-                            let sl = *scope_leaf.add(s);
-                            let scols = *scope_cols.add(s);
+                            let sorter = sorters_sl[s];
+                            let sl = scope_leaf_sl[s];
+                            let scols = scope_cols_sl[s];
+                            let rows_sl = opt_slice(row_buf, nn as usize);
+                            let keys_sl = opt_slice(key_buf, nn as usize);
                             if is_sample {
                                 let mut e = 0u32;
                                 loop {
@@ -756,26 +794,26 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                                     sift_rs_colsort_sample_put_scoped(
                                         sorter.cast(),
                                         b,
-                                        fr + *row_buf.add(e as usize),
+                                        fr + rows_sl[e as usize],
                                         sl,
-                                        *key_buf.add(e as usize),
+                                        keys_sl[e as usize],
                                         scols,
                                     )?;
                                     e = sample_next_cb(u64::from(e), st) as u32;
                                 }
                             } else {
-                                for e in 0..(nn as usize) {
+                                for (&row_off, &key_val) in rows_sl.iter().zip(keys_sl) {
                                     sift_rs_colsort_put_scoped(
                                         sorter.cast(),
                                         b,
-                                        fr + *row_buf.add(e),
+                                        fr + row_off,
                                         sl,
-                                        *key_buf.add(e),
+                                        key_val,
                                         scols,
                                     )?;
                                 }
                             }
-                            *counts_io.add(s) += u64::from(nn);
+                            counts_sl[s] += u64::from(nn);
                         }
                         if !is_sample && let Some(cb) = peak_cb {
                             cb();

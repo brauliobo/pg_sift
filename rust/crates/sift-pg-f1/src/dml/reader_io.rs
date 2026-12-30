@@ -36,6 +36,7 @@ use sift_abi::handles::{
 };
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_col::host::types::SiftColVecC;
 #[repr(C)]
@@ -83,7 +84,8 @@ fn rdr_wide_read_rs(
     dnull: bool,
     vec: *mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
-    let lf = unsafe { &*(*t.lay.cast::<SiftSrcLayoutC>()).leaf.add(leaf) };
+    let lay_r = unsafe { &*t.lay.cast::<SiftSrcLayoutC>() };
+    let lf = unsafe { &opt_slice(lay_r.leaf, lay_r.nleaves.max(0) as usize)[leaf] };
     let attno = lf.attno;
     let desc = crate::table::f2::leaf_fast::relation_desc(t.rel.cast());
     let att_info = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc.cast())?;
@@ -100,13 +102,15 @@ fn rdr_wide_read_rs(
     };
     let wd = WideDictGuard(sift_rs_f1_wide_dict_new(wd_cap));
     let lbuf = unsafe { &*b_ptr.cast::<SiftSrcLeafBufC>() };
-    let b_data = lbuf.data.cast::<u32>();
+    let b_data: *mut u32 = lbuf.data.cast();
     let b_isnull = lbuf.isnull;
+    let b_data_sl = unsafe { opt_slice_mut(b_data, n) };
+    let b_isnull_sl = unsafe { opt_slice_mut(b_isnull, n) };
     let mut has_null = false;
     let (nd, off, bytes) = {
         let _mcxt = unsafe { PgMcxtGuard::switch(t.wcxt[leaf].cast()) };
         let v_nulls = v.map_or(ptr::null(), |vr| unsafe {
-            (*ptr::from_ref(vr).cast::<SiftColVecC>()).nulls
+            (&*ptr::from_ref(vr).cast::<SiftColVecC>()).nulls
         });
         let def_p: *const c_void = p.map_or(ptr::null(), |pr| column_def(pr, pr.col[leaf]).cast());
         for i in 0..n {
@@ -115,10 +119,8 @@ fn rdr_wide_read_rs(
             } else {
                 dnull
             };
-            unsafe {
-                *b_data.add(i) = 0;
-                *b_isnull.add(i) = u8::from(isnull);
-            }
+            b_data_sl[i] = 0;
+            b_isnull_sl[i] = u8::from(isnull);
             if isnull {
                 has_null = true;
                 continue;
@@ -145,7 +147,7 @@ fn rdr_wide_read_rs(
                     err,
                 )
             })?;
-            unsafe { *b_data.add(i) = code };
+            b_data_sl[i] = code;
         }
         let (mut nd, mut roff, mut rbytes, mut nbytes) = (0u32, ptr::null(), ptr::null(), 0usize);
         unsafe { sift_rs_f1_wide_dict_view(&*wd.0, &mut nd, &mut roff, &mut rbytes, &mut nbytes) };
@@ -246,16 +248,16 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                     sift_pg_base::zero::fill_bytes(b_isn, 1, n);
                     sift_pg_base::zero::fill_bytes(b_ovf, 0xFF, nw);
                     if (n & 63) != 0 && nw > 0 {
-                        *b_ovf.add(nw - 1) = (1u64 << (n & 63)) - 1;
+                        opt_slice_mut(b_ovf, nw)[nw - 1] = (1u64 << (n & 63)) - 1;
                     }
-                    let vec = vec.cast::<SiftSrcVecC>();
-                    vec.write(SiftSrcVecC {
+                    let vec_r = &mut *vec.cast::<SiftSrcVecC>();
+                    *vec_r = SiftSrcVecC {
                         data: b_data.cast(),
                         isnull: b_isn,
                         ovf: b_ovf,
                         n: n as i64,
                         ..Default::default()
-                    });
+                    };
                     if vtype == SCV_CODE {
                         let ad = t.adict[lf_i].as_mut_ptr().cast::<u8>();
                         if rd_at::<*const c_void>(ad, src_off::DICT_ID).is_null() {
@@ -267,7 +269,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                             wr_at(ad, src_off::DICT_OFF, off);
                             wr_at(ad, src_off::DICT_BYTES, bytes);
                         }
-                        (*vec).dict = ad.cast();
+                        vec_r.dict = ad.cast();
                     }
                     return Ok(());
                 }
@@ -283,15 +285,15 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 let b_data: *mut u8 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut u8 = rd_at(b_ptr, src_off::LBUF_ISNULL);
                 sift_pg_base::zero::zero_slice(b_data, (n + SIFT_SRC_PAD) * esz);
-                let vec = vec.cast::<SiftSrcVecC>();
-                vec.write(SiftSrcVecC {
+                let vec_r = &mut *vec.cast::<SiftSrcVecC>();
+                *vec_r = SiftSrcVecC {
                     data: b_data.cast(),
                     n: n as i64,
                     ..Default::default()
-                });
+                };
                 if isn {
                     sift_pg_base::zero::fill_bytes(b_isn, 1, n);
-                    (*vec).isnull = b_isn;
+                    vec_r.isnull = b_isn;
                 } else {
                     let abs_v: i64 = rd_at(t.absent[lf_i].as_ptr(), src_off::CONST_V);
                     let typid: u32 = rd_at(lf, src_off::LEAF_TYPID);
@@ -323,7 +325,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                         };
                         let bytes = pg_alloc_in(t.cxt, len + 1, false)?.cast::<u8>();
                         if len > 0 {
-                            *off.add(1) = len as u32;
+                            opt_slice_mut(off, 2)[1] = len as u32;
                             sift_pg_base::guard::copy_opt(src_p, bytes, len);
                         }
                         wr_at(ad, src_off::DICT_ID, ad);
@@ -331,7 +333,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                         wr_at(ad, src_off::DICT_OFF, off);
                         wr_at(ad, src_off::DICT_BYTES, bytes);
                     }
-                    (*vec).dict = ad.cast();
+                    vec_r.dict = ad.cast();
                 }
                 return Ok(());
             }
@@ -358,10 +360,12 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 let b_data: *mut i64 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut bool = rd_at(b_ptr, src_off::LBUF_ISNULL);
                 let v_nulls: *const u64 = rd_at(&raw const v, col_off::VEC_NULLS);
+                let b_isn_sl = opt_slice_mut(b_isn, vn);
+                let b_data_sl = opt_slice_mut(b_data, vn);
                 for i in 0..vn {
                     let isnull = !v_nulls.is_null() && sift_col_bit_test(v_nulls, i as u32);
-                    *b_isn.add(i) = isnull;
-                    *b_data.add(i) = i64::from(!isnull);
+                    b_isn_sl[i] = isnull;
+                    b_data_sl[i] = i64::from(!isnull);
                 }
                 sift_pg_base::zero::zero_slice(b_data.add(vn), SIFT_SRC_PAD);
                 vec.cast::<SiftSrcVecC>().write(SiftSrcVecC {
@@ -654,7 +658,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_preagg(
         tbl_pg_void(rel, || {
             let st = tbl_rel_impl(rel)?;
             let l = layout_of_rs(rel, st.cast())?;
-            let schema = (*l).schema;
+            let schema = (&*l).schema;
             let mut sp = vec![0u8; 3512];
             pagg_spec_rs(rel, schema.cast(), sp.as_mut_ptr().cast())?;
             sift_ktab_spec(schema.cast(), sp.as_mut_ptr().cast());
@@ -672,13 +676,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
             let tr = tbl_rel_impl(rel)?;
             refresh_rs(rel, tr.cast())?;
             let l = layout_of_rs(rel, tr.cast())?;
-            let cur = (*l).schema;
+            let cur = (&*l).schema;
             let nwbuf = rd_at::<c_int>(tr, rel_off::NWBUF).max(0) as usize;
             let wbuf: *mut CSiftTblSeg = rd_at(tr, rel_off::WBUF);
-            let mut vcaps = Vec::with_capacity(nwbuf);
-            for i in 0..nwbuf {
-                vcaps.push((*wbuf.add(i)).vcap);
-            }
+            let vcaps: Vec<u32> = opt_slice(wbuf, nwbuf).iter().map(|s| s.vcap).collect();
             let dir: *const c_void = rd_at(tr, rel_off::DIR);
             let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
             let nunits = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as f64;
@@ -705,11 +706,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
             let nwbuf2 = rd_at::<c_int>(tr, rel_off::NWBUF).max(0) as usize;
             let wbuf2: *mut CSiftTblSeg = rd_at(tr, rel_off::WBUF);
             let mut pages = 0.0f64;
-            for i in 0..nwbuf2 {
-                let seg = wbuf2.add(i);
-                (*seg).npages = 0;
+            for seg in opt_slice_mut(wbuf2, nwbuf2) {
+                seg.npages = 0;
                 let _ = wbuf_page_rs(rel, seg, 0)?;
-                pages += f64::from((*seg).npages);
+                pages += f64::from(seg.npages);
             }
             let nblks = (crate::table::f2::pg::blocks(rel)? as u64).max(1) as f64;
             wr_at::<f64>(out_st, src_off::STATS_EXACT_FRAC, exact_frac);
@@ -735,8 +735,9 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
                 wjnull.as_mut_ptr().cast(),
                 out_st.cast(),
             )?;
-            let nd_base = out_st.byte_add(src_off::STATS_NDISTINCT).cast::<f64>();
-            for i in 0..nleaves.min(128) {
+            let nd_base: *mut f64 = out_st.byte_add(src_off::STATS_NDISTINCT).cast();
+            let nd_sl = opt_slice_mut(nd_base, nleaves.min(128));
+            for (i, slot) in nd_sl.iter_mut().enumerate() {
                 let def = cols.cast::<u8>().add(i * col_off::DEF_SIZE);
                 let attno: i16 = rd_at(def, col_off::DEF_ATTNO);
                 let path: *const c_char = rd_at(def, col_off::DEF_PATH);
@@ -749,7 +750,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
                     if nd < 0.0 {
                         nd *= -nrows;
                     }
-                    *nd_base.add(i) = nd;
+                    *slot = nd;
                 }
             }
             Ok(())

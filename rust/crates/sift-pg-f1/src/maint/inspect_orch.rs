@@ -24,6 +24,7 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SIFT_COL_FORMAT_M1: u8 = 52;
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     host_out(0usize, |output, err| unsafe {
@@ -78,9 +79,15 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
     dead_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        for k in 0..(n.max(0) as usize) {
-            let idx = (*ord.add(k)) as usize;
-            let e = &*segs.add(idx);
+        let ord_sl = opt_slice(ord, n.max(0) as usize);
+        let max_idx = ord_sl.iter().copied().max().unwrap_or(-1);
+        let segs_sl = if max_idx >= 0 {
+            opt_slice(segs, max_idx as usize + 1)
+        } else {
+            &[]
+        };
+        for &idx in ord_sl {
+            let e = &segs_sl[idx as usize];
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
@@ -157,6 +164,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
         let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
         let mut nwbuf: c_int = 0;
         let mut nplain: c_int = 0;
+        let plain_sl = opt_slice_mut(plain_segs, segs.len());
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = cseg_open_impl(index, e, mcxt)?;
@@ -165,7 +173,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
                     (sift_rs_cseg_preagg_bytes(seg, &mut s_pb))?;
                     sift_rs_cseg_preagg_units(seg, &mut s_pu)
                 })();
-                let nsb = (*seg).nsb;
+                let nsb = (&*seg).nsb;
                 let cl = cseg_close_impl(seg);
                 step?;
                 cl?;
@@ -179,7 +187,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
                 if keyed {
                     units += i64::from(nsb);
                 } else {
-                    *plain_segs.add(nplain as usize) = *e;
+                    plain_sl[nplain as usize] = *e;
                     nplain += 1;
                 }
             } else if e.kind != SIFT_SEG_TOMB {
@@ -216,13 +224,15 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     db: *mut i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = (*sc).ncols.max(0) as usize;
+        let ncols = (&*sc).ncols.max(0) as usize;
+        let dn_sl = opt_slice_mut(dn, ncols);
+        let db_sl = opt_slice_mut(db, ncols);
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
             crate::seg::with_open_seg(index, e, mcxt, |seg| {
-                let nsb = (*seg).nsb;
+                let nsb = (&*seg).nsb;
                 for u in 0..nsb {
                     let mut len = 0u32;
                     let rec = cseg_unit_impl(seg, u, &mut len)?;
@@ -239,10 +249,9 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
                     let d: *mut SiftCDictC = host_out(ptr::null_mut(), |output, err| {
                         sift_rs_cseg_dict(seg, c as i32, output, err)
                     })?;
-                    if !d.is_null() {
-                        let dr = &*d;
-                        *dn.add(c) += i64::from(dr.n);
-                        *db.add(c) += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
+                    if let Some(dr) = d.as_ref() {
+                        dn_sl[c] += i64::from(dr.n);
+                        db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
                     }
                 }
                 Ok(())
@@ -297,7 +306,8 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                     live = cseg_live_rows(seg)?;
                     sift_rs_cseg_preagg_bytes(seg, &mut pb)
                 })();
-                let (nsb, nextents) = ((*seg).nsb, (*(*seg).hdr).nextents);
+                let seg_r = &*seg;
+                let (nsb, nextents) = (seg_r.nsb, (&*seg_r.hdr).nextents);
                 let cl = cseg_close_impl(seg);
                 step?;
                 cl?;
@@ -344,23 +354,29 @@ pub(crate) unsafe fn sift_rs_maint_leaves_emit(
     db: *const i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ncols = (*sc).ncols.max(0) as usize;
-        for c in 0..ncols {
-            let def = &*(*sc).cols.add(c);
+        let sc_r = &*sc;
+        let ncols = sc_r.ncols.max(0) as usize;
+        let defs = opt_slice(sc_r.cols, ncols);
+        let paths_sl = opt_slice(paths, ncols);
+        let types_sl = opt_slice(types, ncols);
+        let ch_sl = opt_slice(ch, ncols * 5);
+        let by_sl = opt_slice(by, ncols);
+        let db_sl = opt_slice(db, ncols);
+        for (c, def) in defs.iter().enumerate() {
             let mut v = [0usize; 11];
             v[0] = c;
-            v[1] = cstr_ptr_datum(*paths.add(c))?;
+            v[1] = cstr_ptr_datum(paths_sl[c])?;
             v[2] = cstr_datum(if def.kind == SIFT_COLK_GROUP {
                 "group"
             } else {
                 "scalar"
             })?;
-            v[3] = cstr_ptr_datum(*types.add(c))?;
+            v[3] = cstr_ptr_datum(types_sl[c])?;
             for e in 0..5 {
-                v[4 + e] = (*ch.add(c * 5 + e)) as usize;
+                v[4 + e] = ch_sl[c * 5 + e] as usize;
             }
-            v[9] = (*by.add(c)) as usize;
-            v[10] = (*db.add(c)) as usize;
+            v[9] = by_sl[c] as usize;
+            v[10] = db_sl[c] as usize;
             put_row(rsi.cast(), v, [false; 11])?;
         }
         Ok(())

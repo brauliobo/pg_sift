@@ -17,6 +17,7 @@ use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLTA
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::format::SIFT_COL_DICT_MAX_BYTES;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 struct UnitLeaf {
     present: bool,
     c: SiftCChunkC,
@@ -55,10 +56,11 @@ pub unsafe fn sift_cbatch_reserve(b: *mut SiftColBatchC, rows: u32) {
         }
         let sr = &*br.schema;
         let ncols = sr.ncols.max(0) as usize;
-        let cols = crate::guard::opt_slice(sr.cols, ncols);
         let mcxt = br.mcxt;
-        for (i, cdef) in cols.iter().enumerate() {
-            let v = &mut *br.col.add(i);
+        for (cdef, v) in opt_slice(sr.cols, ncols)
+            .iter()
+            .zip(opt_slice_mut(br.col, ncols))
+        {
             if cdef.parent < 0 && cdef.kind != SIFT_COLK_GROUP && v.n + rows > v.cap {
                 vals_resize_inner(mcxt, v, v.n + rows);
             }
@@ -74,6 +76,7 @@ fn unit_emit(
 ) -> Result<(), SiftError> {
     unsafe {
         let mcxt = dst.mcxt;
+        let ncols = (&*dst.schema).ncols.max(0) as usize;
         let mut isnull = !lf.present || bit_test(lf.c.nulls, slot);
         let mut ovf = lf.present && bit_test(lf.c.ovf, slot);
         let mut tag = if lf.present && !lf.tag.is_empty() {
@@ -102,7 +105,7 @@ fn unit_emit(
                 let code_key = if isnull {
                     0
                 } else {
-                    let ddict = *dst.dict.add(col);
+                    let ddict = opt_slice(dst.dict, ncols)[col];
                     let mut eb = SiftErrBuf::default();
                     let code =
                         sift_rs_cdict_intern(ddict, sptr.cast::<c_char>(), key as u32, &mut eb);
@@ -114,35 +117,44 @@ fn unit_emit(
                     }
                     i64::from(code)
                 };
-                vals_put_inner(mcxt, &mut *dst.col.add(col), code_key, isnull, ovf, tag);
+                vals_put_inner(
+                    mcxt,
+                    &mut opt_slice_mut(dst.col, ncols)[col],
+                    code_key,
+                    isnull,
+                    ovf,
+                    tag,
+                );
                 if !isnull {
                     str_record_inner(dst, col, key as u32);
                 }
             } else {
-                let (def_ptr, cv) = ((*dst.schema).cols.add(col), &mut *dst.col.add(col));
+                let def_ptr = &opt_slice((&*dst.schema).cols, ncols)[col];
+                let cv = &mut opt_slice_mut(dst.col, ncols)[col];
                 vals_put_var_inner(mcxt, cv, def_ptr, sptr, key as u32, isnull, ovf, tag)?;
             }
             return Ok(());
         }
         if !isnull && !lf.remap.is_empty() {
-            let sdict = *dicts.add(col);
-            let sn = (*sdict).n;
+            let sdict = opt_slice(dicts, ncols)[col];
+            let sn = (&*sdict).n;
             if key < 0 || key >= i64::from(sn) {
                 return Err(SiftError::corrupt_data(format!(
                     "invalid column unit: dictionary code {key} is outside the dictionary of {sn} values"
                 )));
             }
-            let ddict = *dst.dict.add(col);
+            let ddict = opt_slice(dst.dict, ncols)[col];
             let dict_lim = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES as i64).max(0) as u64;
             let cur = lf.remap[key as usize];
             if cur != u32::MAX {
-                let (dlong, dnbytes) = ((*dst.col.add(col)).str_long, (*ddict).nbytes as u64);
+                let dlong = opt_slice(dst.col, ncols)[col].str_long;
+                let dnbytes = (&*ddict).nbytes as u64;
                 if dlong || dnbytes > dict_lim {
                     let clen = cdict_len(&*ddict, cur);
                     if !leaf_fits_inner(dst, col, ptr::null(), clen) {
                         vals_put_inner(
                             mcxt,
-                            &mut *dst.col.add(col),
+                            &mut opt_slice_mut(dst.col, ncols)[col],
                             0,
                             true,
                             true,
@@ -154,12 +166,13 @@ fn unit_emit(
                 key = i64::from(cur);
             } else {
                 let mut slen = 0u32;
-                let s = if !(*sdict).look.is_null() {
+                let sdict_look = (&*sdict).look;
+                let s = if !sdict_look.is_null() {
                     #[cfg(feature = "host-pg")]
                     {
                         let mut out = ptr::null();
                         crate::seg::dict_search_exports::sift_rs_look_str(
-                            (*sdict).look,
+                            sdict_look,
                             key as u32,
                             &mut slen,
                             &mut out,
@@ -168,7 +181,7 @@ fn unit_emit(
                     }
                     #[cfg(not(feature = "host-pg"))]
                     {
-                        ((*(*sdict).look).str_fn)((*sdict).look, key as u32, &mut slen)
+                        ((&*sdict_look).str_fn)(sdict_look, key as u32, &mut slen)
                     }
                 } else {
                     sift_cdict_str(sdict, key as u32, &mut slen)
@@ -176,7 +189,7 @@ fn unit_emit(
                 if !leaf_fits_inner(dst, col, s.cast::<u8>(), slen) {
                     vals_put_inner(
                         mcxt,
-                        &mut *dst.col.add(col),
+                        &mut opt_slice_mut(dst.col, ncols)[col],
                         0,
                         true,
                         true,
@@ -198,7 +211,14 @@ fn unit_emit(
             let clen = cdict_len(&*ddict, key as u32);
             str_record_inner(dst, col, clen);
         }
-        vals_put_inner(mcxt, &mut *dst.col.add(col), key, isnull, ovf, tag);
+        vals_put_inner(
+            mcxt,
+            &mut opt_slice_mut(dst.col, ncols)[col],
+            key,
+            isnull,
+            ovf,
+            tag,
+        );
         Ok(())
     }
 }
@@ -247,10 +267,13 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     return Err(SiftError::from_err_buf(st, &eb));
                 }
             }
-            let cols = crate::guard::opt_slice(sr.cols, ncols);
+            let cols = opt_slice(sr.cols, ncols);
+            let want_sl = opt_slice(want, ncols);
+            let dicts_sl = opt_slice(dicts, ncols);
+            let rslice = opt_slice(rows, m as usize);
             let mut lf: Vec<UnitLeaf> = (0..ncols).map(|_| UnitLeaf::default()).collect();
             for (col, cdef) in cols.iter().enumerate() {
-                if !want.is_null() && !*want.add(col) {
+                if !want_sl.is_empty() && !want_sl[col] {
                     continue;
                 }
                 let l = &mut lf[col];
@@ -278,7 +301,6 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     if st != SiftStatus::Ok {
                         return Err(SiftError::from_err_buf(st, &eb));
                     }
-                    let rslice = crate::guard::opt_slice(rows, m as usize);
                     for (j, &r) in rslice.iter().enumerate() {
                         l.key[r as usize] = some[j];
                     }
@@ -295,7 +317,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     l.vb = vb;
                 }
                 if leaf_is_str(cdef) && !l.inl {
-                    let dn = (*(*dicts.add(col))).n as usize;
+                    let dn = (&*dicts_sl[col]).n as usize;
                     l.remap = vec![u32::MAX; dn.max(1)];
                 }
                 if cdef.kind == SIFT_COLK_GROUP {
@@ -333,29 +355,30 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             }
             let plain_cols = !rows.is_null()
                 && cols.iter().enumerate().all(|(col, cdef)| {
-                    let skip = !want.is_null() && !*want.add(col);
+                    let skip = !want_sl.is_empty() && !want_sl[col];
                     skip || (cdef.parent < 0
                         && cdef.kind != SIFT_COLK_GROUP
                         && !lf[col].inl
                         && lf[col].voff.is_empty())
                 });
             if plain_cols {
-                let rslice = crate::guard::opt_slice(rows, m as usize);
                 let mcxt = dr.mcxt;
                 batch_reserve_rows_inner(dr, m);
+                let dkeys = opt_slice_mut(dr.keys, (dr.nrows as usize) + (m as usize));
                 for (i, &r) in rslice.iter().enumerate() {
-                    *dr.keys.add((dr.nrows as usize) + i) = keys[r as usize];
+                    dkeys[(dr.nrows as usize) + i] = keys[r as usize];
                 }
                 batch_check_keys_inner(dr, m, true)?;
                 for (col, l) in lf.iter_mut().enumerate().take(ncols) {
-                    if !want.is_null() && !*want.add(col) {
+                    if !want_sl.is_empty() && !want_sl[col] {
                         continue;
                     }
                     if l.present && l.remap.is_empty() {
-                        let dv = &mut *dr.col.add(col);
+                        let dv = &mut opt_slice_mut(dr.col, ncols)[col];
                         vals_reserve_inner(mcxt, dv, m);
+                        let dv_keys = opt_slice_mut(dv.key, (dv.n as usize) + (m as usize));
                         for (i, &r) in rslice.iter().enumerate() {
-                            *dv.key.add((dv.n as usize) + i) = l.key[r as usize];
+                            dv_keys[(dv.n as usize) + i] = l.key[r as usize];
                         }
                         if !l.c.nulls.is_null() {
                             for (i, &r) in rslice.iter().enumerate() {
@@ -384,7 +407,8 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                                         dv.otag =
                                             host_alloc(mcxt, dv.cap as usize, 1, true).cast::<u8>();
                                     }
-                                    *dv.otag.add((dv.n as usize) + i) = t;
+                                    opt_slice_mut(dv.otag, dv.cap as usize)[(dv.n as usize) + i] =
+                                        t;
                                 }
                             }
                         }
@@ -400,8 +424,8 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             }
             let total = if !rows.is_null() { m } else { vr.nrows };
             for i in 0..total {
-                let r = if !rows.is_null() {
-                    *rows.add(i as usize)
+                let r = if !rslice.is_empty() {
+                    rslice[i as usize]
                 } else {
                     i
                 };
@@ -410,7 +434,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                 }
                 batch_row_begin_inner(dr, keys[r as usize])?;
                 for (col, cdef) in cols.iter().enumerate() {
-                    if cdef.parent >= 0 || (!want.is_null() && !*want.add(col)) {
+                    if cdef.parent >= 0 || (!want_sl.is_empty() && !want_sl[col]) {
                         continue;
                     }
                     unit_emit(dr, dicts, &mut lf[col], col, r)?;

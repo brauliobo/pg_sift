@@ -42,6 +42,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering, fence};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const LOAD_ROOM_TRIES: c_int = 8;
 use crate::table::am::opts::ROW_EXCL_LOCK;
 const SIZEOF_HEAP_TUPLE_HEADER: usize = 23;
@@ -104,7 +105,7 @@ impl LoadState {
 }
 use crate::dml::core::st_opts;
 pub(crate) fn load_refused_c_rs(ld: *mut LoadState) -> bool {
-    unsafe { (*ld).refused }
+    unsafe { (&*ld).refused }
 }
 fn drop_load_rs(ld: *mut LoadState) -> Result<(), SiftError> {
     let (relid, cxt) = unsafe {
@@ -201,8 +202,8 @@ fn load_ring_hand_over_rs(
         .as_mut()
         .ok_or_else(|| SiftError::invariant("ring loader not initialized"))?;
     let rg = rl.rg;
-    let nslots = unsafe { (*rg).nslots as u64 };
-    let sl = unsafe { ring_slot(rg, (rl.head % nslots) as usize) };
+    let nslots = unsafe { (&*rg).nslots as u64 };
+    let sl = unsafe { &mut *ring_slot(rg, (rl.head % nslots) as usize) };
     let mut run = ld.run;
     run.xid = if run.vers {
         crate::table::f2::pg::current_xid()?
@@ -221,21 +222,17 @@ fn load_ring_hand_over_rs(
     } else {
         1
     };
-    unsafe {
-        (*sl).run = run;
-        (*sl).done.store(0, Ordering::Release);
-    }
+    sl.run = run;
+    sl.done.store(0, Ordering::Release);
     fence(Ordering::Release);
     rl.seq = rl.seq.wrapping_add(1);
-    unsafe {
-        (*sl).claim.store(
-            ((u64::from(rl.seq)) << 16) | ((ng as u64) << 8),
-            Ordering::Release,
-        );
-    }
+    sl.claim.store(
+        ((u64::from(rl.seq)) << 16) | ((ng as u64) << 8),
+        Ordering::Release,
+    );
     rl.head += 1;
     ld.open = false;
-    let cv = unsafe { (&raw mut (*rg).cv).cast::<u8>() };
+    let cv = unsafe { crate::dml::load_ring::ring_cv_ptr(rg) };
     crate::table::f2::pg::cv_broadcast(cv.cast())?;
     if last {
         return Ok(None);
@@ -327,12 +324,13 @@ fn load_reserve_run_rs(
     };
     if let Some(rl) = ld.rl.as_mut() {
         let rg = rl.rg;
-        let nslots = unsafe { (*rg).nslots as u64 };
+        let rg_r = unsafe { &*rg };
+        let nslots = rg_r.nslots as u64;
         while rl.head - rl.tail >= nslots {
             let _ = ring_reap_rs(rl, rel, true)?;
         }
         ld.ring_buf = unsafe { ring_slot_rows(rg, (rl.head % nslots) as usize) };
-        ld.ring_cap = unsafe { (*rg).cap }.min(i32::MAX as usize);
+        ld.ring_cap = rg_r.cap.min(i32::MAX as usize);
         ld.ring_len = 0;
     }
     let dir = active_lock_reload_dir(rel, st)?;
@@ -375,12 +373,13 @@ fn load_put_row_rs(
 ) -> Result<bool, SiftError> {
     let mut hasnull = false;
     let mut used_flat = false;
-    for a in 0..ld.natts {
-        if unsafe { *isnull.add(a) } {
+    let isnull_sl = unsafe { opt_slice(isnull, ld.natts) };
+    let values_sl = unsafe { opt_slice(values, ld.natts) };
+    for (a, (&is_null, &d)) in isnull_sl.iter().zip(values_sl).enumerate() {
+        if is_null {
             hasnull = true;
             continue;
         }
-        let d = unsafe { *values.add(a) };
         let is_ext = crate::table::f2::leaf_fast::external_attr(a as i64, ld.desc, d)? != 0;
         if is_ext {
             if !used_flat {
@@ -518,7 +517,7 @@ pub(crate) fn load_publish_c_rs(ld: *mut c_void) -> Result<(), SiftError> {
     Ok(())
 }
 fn flush_and_drop_rs(ld: *mut LoadState) -> Result<(), SiftError> {
-    let relid = unsafe { (*ld).relid };
+    let relid = unsafe { (&*ld).relid };
     let rel = crate::table::f2::pg::try_open_table(relid, ROW_EXCL_LOCK as i32)?;
     let res = if !rel.is_null() {
         let r = if !load_refused_c_rs(ld) {

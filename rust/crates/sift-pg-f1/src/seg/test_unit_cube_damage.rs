@@ -32,28 +32,30 @@ use crate::seg::test_set_damage::TEST_VALS;
 pub use sift_pg_col::host::types::SiftTestDamageC;
 fn cube_sound(sc: &SiftColSchema, h: &SiftCHistC) -> bool {
     unsafe {
+        let sc_cols = opt_slice(sc.cols, sc.ncols as usize);
         for d in 0..(h.ndims as usize) {
             let hd = &h.dim[d];
             if hd.leaf >= SIFT_PAGG_CAL {
-                let lim = hd.ngroups - u32::from(hd.has_null);
-                let col_type =
-                    c_int::from((*sc.cols.add((hd.leaf % SIFT_PAGG_CAL) as usize)).col_type);
+                let lim = (hd.ngroups - u32::from(hd.has_null)) as usize;
+                let col_type = c_int::from(sc_cols[(hd.leaf % SIFT_PAGG_CAL) as usize].col_type);
                 let grain = hd.leaf / SIFT_PAGG_CAL;
-                for g in 0..(lim as usize) {
-                    let k = *hd.key.add(g);
-                    if !sift_cpagg_cal_key_ok(col_type, grain, k)
-                        || (g > 0 && k <= *hd.key.add(g - 1))
-                    {
+                let keys = opt_slice(hd.key, lim);
+                for (g, &k) in keys.iter().enumerate() {
+                    if !sift_cpagg_cal_key_ok(col_type, grain, k) || (g > 0 && k <= keys[g - 1]) {
                         return false;
                     }
                 }
             }
+            let ng = hd.ngroups as usize;
             for m in 0..(hd.nmeas as usize) {
                 if hd.min[m].is_null() {
                     continue;
                 }
-                for g in 0..(hd.ngroups as usize) {
-                    if *hd.nn[m].add(g) > 0 && *hd.min[m].add(g) > *hd.max[m].add(g) {
+                let nn = opt_slice(hd.nn[m], ng);
+                let mn = opt_slice(hd.min[m], ng);
+                let mx = opt_slice(hd.max[m], ng);
+                for g in 0..ng {
+                    if nn[g] > 0 && mn[g] > mx[g] {
                         return false;
                     }
                 }
@@ -72,7 +74,7 @@ fn census_odd_units(
 ) -> i64 {
     let mut c = SiftCPaggCensusC::default();
     unsafe {
-        sift_cpagg_census(sc, spec, (*spec).minmax, blob, len, eblob, elen, &raw mut c);
+        sift_cpagg_census(sc, spec, (&*spec).minmax, blob, len, eblob, elen, &raw mut c);
         i64::from(c.odd)
     }
 }
@@ -164,7 +166,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
         if blob.is_null() {
             return Ok(());
         }
-        let sc = (*seg).schema;
+        let sc = (&*seg).schema;
         if rows {
             let len_u = len as usize;
             let orig = crate::guard::opt_slice(blob, len_u).to_vec();
@@ -212,13 +214,11 @@ fn chunk_sound(c: &SiftCChunkC) -> bool {
         let words = ((c.n as usize) + 63) / 64;
         let rem = (c.n as usize) % 64;
         let tail = if rem != 0 { !0u64 << rem } else { 0 };
+        let nul_sl = opt_slice(c.nulls, words);
+        let ovf_sl = opt_slice(c.ovf, words);
         for w in 0..words {
-            let nul = if c.nulls.is_null() {
-                0
-            } else {
-                *c.nulls.add(w)
-            };
-            let ovf = if c.ovf.is_null() { 0 } else { *c.ovf.add(w) };
+            let nul = if nul_sl.is_empty() { 0 } else { nul_sl[w] };
+            let ovf = if ovf_sl.is_empty() { 0 } else { ovf_sl[w] };
             if (ovf & !nul) != 0 || (w + 1 == words && ((nul | ovf) & tail) != 0) {
                 return false;
             }
@@ -227,7 +227,7 @@ fn chunk_sound(c: &SiftCChunkC) -> bool {
                 let m = if c.kind[tag].is_null() {
                     0
                 } else {
-                    *c.kind[tag].add(w)
+                    opt_slice(c.kind[tag], words)[w]
                 };
                 let bad_null = if tag == usize::from(SIFT_COLTAG_JNULL) {
                     (m & !nul) != 0
@@ -299,12 +299,14 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     }
                     let vv = v;
                     d.needed = 0;
-                    let ncols = (*d.sc).ncols as usize;
+                    let ncols = (&*d.sc).ncols as usize;
+                    let coff = opt_slice(vv.chunk_off, ncols);
+                    let clen = opt_slice(vv.chunk_len, ncols);
                     for col in 0..ncols {
                         let mut has = false;
                         host_result!(sift_rs_cunit_chunk(&vv, col as i32, &raw mut c, &mut has))?;
                         if has {
-                            let end = *vv.chunk_off.add(col) + *vv.chunk_len.add(col);
+                            let end = coff[col] + clen[col];
                             d.needed = d.needed.max(end);
                             let cv = c;
                             chunk_read(d, &cv)?;
@@ -319,18 +321,19 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                 }
                 _ => {
                     let s = sift_cschema_parse(d.cx, p.as_ptr().cast(), p.len());
-                    if s.is_null() {
+                    let Some(sr) = s.as_ref() else {
                         return Ok(false);
-                    }
+                    };
                     d.needed = p.len() as u32;
-                    let (on, sn) = (orig.ncols, (*s).ncols);
-                    for i in 0..(sn as usize) {
+                    let (on, sn) = (orig.ncols, sr.ncols);
+                    let s_cols = opt_slice(sr.cols, sn as usize);
+                    let o_cols = opt_slice(orig.cols, on as usize);
+                    for (i, a) in s_cols.iter().enumerate() {
                         if (i as i32) >= on {
                             d.sound = false;
                             break;
                         }
-                        let a = &*(*s).cols.add(i);
-                        let b = &*orig.cols.add(i);
+                        let b = &o_cols[i];
                         d.sound &= a.id == b.id
                             && a.parent == b.parent
                             && a.kind == b.kind
@@ -465,16 +468,15 @@ pub unsafe fn sift_rs_test_col_damage_step(
                     let mut uv = SiftCUnitViewC::default();
                     if sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
                         let vv = uv;
-                        let ncols = (*sc).ncols as usize;
+                        let ncols = (&*sc).ncols as usize;
+                        let coff = opt_slice(vv.chunk_off, ncols);
+                        let clen = opt_slice(vv.chunk_len, ncols);
                         for col in 0..ncols {
-                            let (off, clen) = (
-                                *vv.chunk_off.add(col) as usize,
-                                *vv.chunk_len.add(col) as usize,
-                            );
-                            if clen > 0 {
+                            let (off, clen_u) = (coff[col] as usize, clen[col] as usize);
+                            if clen_u > 0 {
                                 damage_object(
                                     &mut d,
-                                    &rslice[off..off + clen],
+                                    &rslice[off..off + clen_u],
                                     ptr::null(),
                                     &mut t,
                                 );

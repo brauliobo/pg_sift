@@ -1,5 +1,5 @@
 use crate::dml::store_ks::{CSiftChainRef, CSiftDirPart};
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::table::col::live::SiftSegEntryC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::cell::Cell;
@@ -72,7 +72,7 @@ fn part_add(
         if let Some(b) = lo {
             entry.lo = *b;
         }
-        *e.of.add(idx) = entry;
+        opt_slice_mut(e.of, e.max as usize)[idx] = entry;
         e.n += 1;
     }
 }
@@ -105,14 +105,15 @@ pub unsafe fn sift_dirpart_open(
         if nleaves == 0 || cr.leaf.is_null() {
             return;
         }
-        let leaves = crate::guard::opt_slice(cr.leaf, nleaves);
+        let leaves = opt_slice(cr.leaf, nleaves);
+        let total_old: usize = leaves.iter().map(|lf| usize::from(lf.n)).sum();
+        let old_sl = opt_slice(old, total_old);
         let mut at = 0usize;
         for lf in leaves {
             let cnt = usize::from(lf.n);
             if lf.lineage != 0 {
-                for i in 0..cnt {
-                    let generation = (*old.add(at + i)).r#gen;
-                    part_add(er, generation, lf.lineage, Some(&lf.lo));
+                for seg in &old_sl[at..at + cnt] {
+                    part_add(er, seg.r#gen, lf.lineage, Some(&lf.lo));
                 }
             }
             at += cnt;
@@ -138,9 +139,10 @@ pub unsafe extern "C" fn sift_dir_part_replace(
             opt_slice(neu, nneu.max(0) as usize),
         );
         let mut lin: Vec<u64> = Vec::with_capacity(old_s.len());
+        let en = e.n.max(0) as usize;
         for &g in old_s {
             if let Some(idx) = part_find_idx(e, g) {
-                let l = (*e.of.add(idx)).lineage;
+                let l = opt_slice(e.of, en)[idx].lineage;
                 if !lin.contains(&l) {
                     lin.push(l);
                 }
@@ -148,18 +150,20 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         }
         for &g in old_s {
             if let Some(idx) = part_find_idx(e, g) {
-                (*e.of.add(idx)).r#gen = u64::MAX;
+                opt_slice_mut(e.of, en)[idx].r#gen = u64::MAX;
             }
         }
         part_sort(e);
+        let of_sl = opt_slice(e.of, e.n.max(0) as usize);
         while e.n > 0 {
-            if (*e.of.add((e.n - 1) as usize)).r#gen == u64::MAX {
+            if of_sl[(e.n - 1) as usize].r#gen == u64::MAX {
                 e.n -= 1;
             } else {
                 break;
             }
         }
         let (m, nn) = (lin.len(), neu_s.len());
+        let lo_sl = opt_slice(lo, nn);
         for (j, ne) in neu_s.iter().enumerate() {
             let mut id = ne.r#gen;
             if m > 0 && nn == 1 {
@@ -174,10 +178,10 @@ pub unsafe extern "C" fn sift_dir_part_replace(
             } else if m > 0 && (nn - 1 - j) < m {
                 id = lin[m - 1 - (nn - 1 - j)];
             }
-            let lo_ref = if lo.is_null() {
+            let lo_ref = if lo_sl.is_empty() {
                 None
             } else {
-                Some(&*lo.add(j))
+                Some(&lo_sl[j])
             };
             part_add(e, ne.r#gen, id, lo_ref);
         }
@@ -197,15 +201,16 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
         }
         let (e, old_s, neu_s) = (
             &mut *e_ptr,
-            crate::guard::opt_slice(old, nold.max(0) as usize),
-            crate::guard::opt_slice(neu, nneu.max(0) as usize),
+            opt_slice(old, nold.max(0) as usize),
+            opt_slice(neu, nneu.max(0) as usize),
         );
+        let of_sl = opt_slice(e.of, e.n.max(0) as usize);
         let mut home: Option<SiftPartOfC> = None;
         for &g in old_s {
             let Some(idx) = part_find_idx(e, g) else {
                 return;
             };
-            let p = *e.of.add(idx);
+            let p = of_sl[idx];
             if let Some(h) = home
                 && h.lineage != p.lineage
             {
@@ -234,11 +239,12 @@ pub unsafe fn sift_rs_dirpart_arrange(
             return 0;
         }
         let (er, nu) = (&*e, n as usize);
+        let of_sl = opt_slice(er.of, er.n.max(0) as usize);
         let seg_slice = segs;
         let mut refs: Vec<(u64, [u8; SIFT_BOUND_BYTES], usize)> = Vec::new();
         for (i, s) in seg_slice.iter().enumerate() {
             if let Some(idx) = part_find_idx(er, s.r#gen) {
-                let p = *er.of.add(idx);
+                let p = of_sl[idx];
                 refs.push((p.lineage, p.lo, i));
             }
         }
@@ -288,8 +294,9 @@ pub unsafe fn sift_rs_dirpart_arrange(
             false,
         )
         .cast::<CSiftDirPart>();
-        for (k, g) in groups.iter().enumerate() {
-            *parts_ptr.add(k) = CSiftDirPart {
+        let parts_sl = opt_slice_mut(parts_ptr, ng);
+        for (slot, g) in parts_sl.iter_mut().zip(&groups) {
+            *slot = CSiftDirPart {
                 lineage: g.lineage,
                 first: out.len() as u32,
                 n: g.len as u32,
@@ -306,11 +313,10 @@ pub unsafe fn sift_rs_dirpart_arrange(
 }
 pub unsafe extern "C" fn sift_dirpart_leave(e: *mut SiftDirPartsC) {
     unsafe {
-        if !e.is_null() {
-            let of = (*e).of;
-            if !of.is_null() {
-                host_free(of);
-            }
+        if let Some(er) = e.as_ref()
+            && !er.of.is_null()
+        {
+            host_free(er.of);
         }
     }
 }

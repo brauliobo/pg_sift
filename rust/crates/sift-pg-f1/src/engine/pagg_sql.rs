@@ -24,6 +24,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub(crate) const ACCESS_SHARE_I: c_int = 1;
 use crate::engine::pg::pagg_rc::{sift_cpg_pagg_attname, sift_cpg_pagg_index_info};
@@ -70,7 +71,8 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
     cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cb, def) = (cbs, &*(*sc).cols.add(leaf as usize));
+        let sc_r = &*sc;
+        let (cb, def) = (cbs, &opt_slice(sc_r.cols, sc_r.ncols as usize)[leaf as usize]);
         let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit)? {
@@ -93,7 +95,7 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
             let minmax = def.store != SIFT_COLS_STR && a.nnull < a.nvals;
             let mut v = [0usize; 11];
             let mut nl = [false; 11];
-            v[0] = ((*seg).entry.seg_gen) as usize;
+            v[0] = ((&*seg).entry.seg_gen) as usize;
             v[1] = unit.sb as usize;
             v[2] = unit.nrows as usize;
             v[3] = usize::from(exact);
@@ -143,9 +145,11 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
     cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cb, dd) = (cbs, &*(*sc).cols.add(dim as usize));
+        let sc_r = &*sc;
+        let cols = opt_slice(sc_r.cols, sc_r.ncols as usize);
+        let (cb, dd) = (cbs, &cols[dim as usize]);
         let md = if meas >= 0 {
-            Some(&*(*sc).cols.add(meas as usize))
+            Some(&cols[meas as usize])
         } else {
             None
         };
@@ -167,25 +171,29 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             };
             let mut exact = false;
             sift_rs_pagg_unit_preagg_ok(&unit, &mut exact)?;
-            let seg_gen = (*seg).entry.seg_gen as usize;
+            let seg_gen = (&*seg).entry.seg_gen as usize;
             let mut dict = ptr::null_mut();
             if dd.store == SIFT_COLS_STR {
                 (host_result!(sift_rs_cseg_dict(seg, dim, &mut dict)))?;
             }
-            for g in 0..(hd.ngroups as usize) {
+            let ng = hd.ngroups as usize;
+            let keys_sl = opt_slice(hd.key, ng);
+            let counts_sl = opt_slice(hd.count, ng);
+            for g in 0..ng {
                 let mut v = [0usize; 8];
                 let mut nl = [false; 8];
-                let is_null_group = hd.has_null && g + 1 == (hd.ngroups as usize);
+                let is_null_group = hd.has_null && g + 1 == ng;
                 v[0] = seg_gen;
                 v[1] = unit.sb as usize;
                 v[2] = usize::from(exact);
                 nl[3] = is_null_group;
                 if !is_null_group {
-                    let kg = *hd.key.add(g);
+                    let kg = keys_sl[g];
                     if dd.store == SIFT_COLS_STR {
                         let dr = &*dict;
                         let cu = kg as u32 as usize;
-                        let (off0, off1) = (*dr.off.add(cu), *dr.off.add(cu + 1));
+                        let offs = opt_slice(dr.off, (dr.n as usize) + 1);
+                        let (off0, off1) = (offs[cu], offs[cu + 1]);
                         let sp = dr.bytes.add(off0 as usize);
                         (host_result!(sift_cpg_cstr_to_text(
                             sp.cast::<c_char>(),
@@ -196,24 +204,24 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
                         (sift_pg_base::host_result!((cb.key_text)(index, dd, kg, &mut v[3])))?;
                     }
                 }
-                v[4] = (*hd.count.add(g)) as usize;
+                v[4] = counts_sl[g] as usize;
                 nl[5] = slot < 0;
                 nl[6] = slot < 0;
                 nl[7] = slot < 0;
                 if slot >= 0 {
                     let su = slot as usize;
-                    v[5] = (*hd.nn[su].add(g)) as usize;
+                    v[5] = opt_slice(hd.nn[su], ng)[g] as usize;
                     nl[6] = hd.sum[su].is_null();
                     nl[7] = hd.sumf[su].is_null();
                     if !hd.sum[su].is_null() {
-                        let sv = *hd.sum[su].add(g);
+                        let sv = opt_slice(hd.sum[su], ng)[g];
                         let scale = md.map_or(0, |m| c_int::from(m.scale));
                         (sift_pg_base::host_result!((cb.w128_numeric)(
                             sv.lo, sv.hi, scale, &mut v[6]
                         )))?;
                     }
                     if !hd.sumf[su].is_null() {
-                        v[7] = sift_cpg_f8_datum(*hd.sumf[su].add(g));
+                        v[7] = sift_cpg_f8_datum(opt_slice(hd.sumf[su], ng)[g]);
                     }
                 }
                 put_row(rsi, v, nl)?;

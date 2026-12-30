@@ -44,7 +44,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::host_out;
+use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int};
@@ -70,8 +70,9 @@ pub(super) unsafe fn prepare_promotion(
     unsafe {
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
+        let segs_sl = opt_slice(segs, nsegs.max(0) as usize);
         for &k in pending {
-            let e = &*segs.add(k);
+            let e = &segs_sl[k];
             let mut chg = StampChg {
                 seg_gen: e.seg_gen,
                 stamp: seg_xstamp_of_entry(e),
@@ -87,7 +88,8 @@ pub(super) unsafe fn prepare_promotion(
         let Some(idx) = sealed else {
             return Ok(());
         };
-        let s = segs.add(idx);
+        let s_ref = &segs_sl[idx];
+        let s = ptr::from_ref(s_ref);
         let cur = sift_cpg_mcxt_current();
         let cx = host_out(ptr::null_mut(), |out, eb| {
             sift_cpg_mcxt_create(cur, c"sift_col promote".as_ptr(), false, out, eb)
@@ -141,16 +143,17 @@ pub(super) unsafe fn prepare_promotion(
         let ac = pg::run(|eb| pg::raw::colk_aim_rows(index.cast(), eb)).unwrap_or(0);
         let qc = crate::leaf::helpers::maintenance_index_info(index);
         let ps_ptr = Box::into_raw(ps);
+        let ps_r = &mut *ps_ptr;
         *pp = PromotePrepC {
             cx,
             old_cx: old,
-            wt: (*ps_ptr).wt,
-            st: (*ps_ptr).st,
+            wt: ps_r.wt,
+            st: ps_r.st,
             schema,
             policy: policy.cast(),
-            pagg: &raw mut (*ps_ptr).rw,
-            fill: (*ps_ptr).fill,
-            s_flags: (*s).flags,
+            pagg: &raw mut ps_r.rw,
+            fill: ps_r.fill,
+            s_flags: s_ref.flags,
             is_index: qc.8,
             key_cut,
             cut,
@@ -158,9 +161,9 @@ pub(super) unsafe fn prepare_promotion(
             unit_floor: ufloor,
             aim: ac as u32,
             budget: sift_cpg_mem_budget(2, 1, 2),
-            ba: (*ps_ptr).ba,
-            neu0: &raw mut (*ps_ptr).neu[0],
-            nb: (*ps_ptr).nb,
+            ba: ps_r.ba,
+            neu0: &raw mut ps_r.neu[0],
+            nb: ps_r.nb,
             fmt: sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
             ctx_state: ps_ptr.cast(),
         };
@@ -186,7 +189,7 @@ pub(super) unsafe fn finish_write(
                     break;
                 }
                 host_result!(sift_rs_maint_scope_run_batch(run.cast(), ps.ba))?;
-                let nr = (*ps.ba).nrows;
+                let nr = (&*ps.ba).nrows;
                 host_result!(sift_rs_maint_scope_run_add(run.cast(), ps.ba, 0, nr))?;
             }
             let nw = host_out(0, |out, eb| {
@@ -232,10 +235,11 @@ pub(super) unsafe fn commit_promotion(
             if ps.stamps.n > 0 {
                 host_result!(sift_rs_scope_floor_lower(ps.index, &ps.stamps))?;
             }
+            let s_gen = (&*ps.s).seg_gen;
             pg::run(|eb| {
                 pg::raw::maint_promote_n(
                     ps.index.cast(),
-                    (*ps.s).seg_gen,
+                    s_gen,
                     ps.records,
                     ps.neu.as_ptr().cast(),
                     if ps.nb > 0 { i64::from(ps.nneu) } else { 0 },
@@ -246,7 +250,7 @@ pub(super) unsafe fn commit_promotion(
                     eb,
                 )
             })?;
-            return sift_rs_cwbuf_arena_drop(ps.index, (*ps.s).seg_gen);
+            return sift_rs_cwbuf_arena_drop(ps.index, s_gen);
         }
     }
     Ok(())
@@ -458,8 +462,8 @@ pub(super) unsafe fn read_directory(
             pg::run(|eb| pg::raw::private_relation(index.cast(), false, ptr::null_mut(), eb))
         } {
             sc_ptr = rc.2;
-            if !sc_ptr.is_null() {
-                ncols = unsafe { (*sc_ptr).ncols as u64 };
+            if let Some(sc_r) = unsafe { sc_ptr.as_ref() } {
+                ncols = sc_r.ncols as u64;
             }
         }
     }
@@ -622,7 +626,7 @@ pub(crate) unsafe fn sql_info_aux_begin(
         Ok(SqlInfoAuxOut {
             plain,
             plain_segs: segs,
-            nplain_ptr: &raw mut (*plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs,
+            nplain_ptr: &raw mut (&mut *plain.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs,
             simd_name: ptr::with_exposed_provenance(fc.0 as usize),
             fs_blocks: fc.1,
             fs_reusable: fc.2,
@@ -671,9 +675,14 @@ pub(crate) unsafe fn sql_leaves_names(
     types: &mut [*const c_char],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        for k in 0..((*sc).ncols.max(0) as usize) {
-            let lc =
-                pg::run(|eb| pg::raw::col_leaf_path(index.cast(), (*sc).cols.add(k).cast(), eb))?;
+        let sc_r = &*sc;
+        for (k, col) in opt_slice(sc_r.cols, sc_r.ncols.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let lc = pg::run(|eb| {
+                pg::raw::col_leaf_path(index.cast(), ptr::from_ref(col).cast_mut().cast(), eb)
+            })?;
             paths[k] = lc.0.cast();
             types[k] = lc.1.cast();
         }

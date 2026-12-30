@@ -46,7 +46,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int, c_void};
 pub(super) const B2_SEG_ROOTS: u16 = 0x0004;
@@ -185,11 +185,10 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
     })
 }
 pub(crate) unsafe fn maint_stamp_settled_rs(dir: *mut c_void, arg: *mut StampChg) {
-    let ch = unsafe { &*arg.cast::<StampChg>() };
+    let ch = unsafe { &*arg };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
-    for i in 0..(nsegs as usize) {
-        let e = unsafe { &mut *segs.add(i) };
+    for e in unsafe { opt_slice_mut(segs, nsegs.max(0) as usize) } {
         if e.seg_gen == ch.seg_gen && (e.flags & SIFT_SEG_XPENDING) != 0 {
             seg_set_xstamp_entry(e, ch.stamp);
         }
@@ -200,15 +199,16 @@ pub(crate) unsafe fn maint_refill_switch_rs(
     dir: *mut c_void,
     arg: *mut RefillArg,
 ) -> Result<(), SiftError> {
-    let rf = unsafe { &*arg.cast::<RefillArg>() };
+    let rf = unsafe { &*arg };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
-    let old = unsafe { sift_pg_base::guard::opt_slice(rf.old, rf.nold.max(0) as usize) };
+    let old = unsafe { opt_slice(rf.old, rf.nold.max(0) as usize) };
+    let segs_sl = unsafe { opt_slice_mut(segs, nsegs.max(0) as usize) };
     let mut n = 0usize;
-    for i in 0..(nsegs as usize) {
-        let cur = unsafe { *segs.add(i) };
+    for i in 0..segs_sl.len() {
+        let cur = segs_sl[i];
         if !old.contains(&cur.seg_gen) {
-            unsafe { *segs.add(n) = cur };
+            segs_sl[n] = cur;
             n += 1;
         }
     }
@@ -243,12 +243,11 @@ pub(crate) unsafe fn maint_refill_switch_rs(
     Ok(())
 }
 pub(crate) unsafe fn maint_set_roots_rs(dir: *mut c_void, arg: *mut RootsG) {
-    let g = unsafe { &*arg.cast::<RootsG>() };
+    let g = unsafe { &*arg };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
-    let gens = unsafe { sift_pg_base::guard::opt_slice(g.gens, g.n.max(0) as usize) };
-    for i in 0..(nsegs as usize) {
-        let e = unsafe { &mut *segs.add(i) };
+    let gens = unsafe { opt_slice(g.gens, g.n.max(0) as usize) };
+    for e in unsafe { opt_slice_mut(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_IMMUTABLE && gens.contains(&e.seg_gen) {
             e.flags |= B2_SEG_ROOTS;
         }
@@ -326,7 +325,8 @@ pub(crate) unsafe fn dv_settle_begin_rs(
 }
 pub(crate) unsafe fn dv_settle_end_rs(st_p: *mut DvSettleC) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (rs, cxt) = ((*st_p).rs, (*st_p).cxt);
+        let st_r = &*st_p;
+        let (rs, cxt) = (st_r.rs, st_r.cxt);
         sift_pg_base::host_result!(sift_rs_dv_settle_free(rs.cast()))?;
         sift_pg_base::host_result!(sift_host_pg_mcxt_delete(cxt))
     }
@@ -342,25 +342,28 @@ pub(crate) unsafe fn col_net_write_rs(
         let mut at = 0u64;
         let mut net_pages = 0u32;
         sift_rs_cseg_net_pages(seg, &mut at, &mut net_pages)?;
-        let sr_npages = (*seg).sr.npages;
+        let sr_npages = (&*seg).sr.npages;
         let keep_pages = sr_npages - net_pages;
         sift_pg_base::host_result!(sift_rs_cseg_net_finish(net, at))?;
+        let er = &*entry;
         let sw = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
-            sift_r3_sw_begin(wt, (*entry).seg_gen, out, eb)
+            sift_r3_sw_begin(wt, er.seg_gen, out, eb)
         })?;
+        let net_r = &*net;
         sift_pg_base::host_result!(crate::host::sift_rs_r3_sw_write(
             sw.cast(),
-            (*net).data.cast(),
-            (*net).len as usize
+            net_r.data.cast(),
+            net_r.len as usize
         ))?;
         let (mut nadd, mut add) = (0, ptr::null_mut());
         sift_pg_base::host_result!(sift_r3_sw_finish(sw, &mut nadd, &mut add))?;
-        let old_hdr = (*seg).hdr;
-        let old_next = (*old_hdr).nextents as usize;
+        let old_hdr = (&*seg).hdr;
+        let old_hdr_r = &*old_hdr;
+        let old_next = old_hdr_r.nextents as usize;
         const _: () = assert!(
             core::mem::offset_of!(sift_pg_col::host::types::SiftSegHeaderDataC, _flex_pad) == 132
         );
-        let old_exts = (&raw const (*old_hdr)._flex_pad).cast::<SiftExtent>();
+        let old_exts = (&raw const old_hdr_r._flex_pad).cast::<SiftExtent>();
         let list_p = crate::common::pg_alloc_aligned(
             ptr::null_mut(),
             (old_next + nadd as usize) * size_of::<SiftExtent>(),
@@ -395,19 +398,20 @@ pub(crate) unsafe fn col_net_write_rs(
         let hdr_blk = sift_pg_base::guard::host_out(0u32, |out, eb| {
             sift_r3_wt_write_seghdr(wt, old_hdr, list_p.cast(), nlist as u32, mir, mlen, out, eb)
         })?;
-        let mut fresh = *entry;
+        let mut fresh = *er;
         fresh.header_blk = hdr_blk;
         fresh.flags |= SIFT_SEG_NET;
         fresh.bytes = fresh
             .bytes
             .wrapping_add(blocks.wrapping_sub(u64::from(sr_npages - keep_pages)) * 8192);
-        *rel_p.cast::<SiftExtent>().add(nrel as usize) = SiftExtent {
-            start: (*entry).header_blk,
+        let rel_exts: *mut SiftExtent = rel_p.cast();
+        opt_slice_mut(rel_exts, old_next + 1)[nrel as usize] = SiftExtent {
+            start: er.header_blk,
             nblocks: 1,
         };
         nrel += 1;
         sift_pg_base::host_result!(sift_cpg_wt_finish(wt))?;
-        let old_gen = (*entry).seg_gen;
+        let old_gen = er.seg_gen;
         pg::run(|eb| {
             pg::raw::wt_publish(
                 (&raw const old_gen).cast(),
@@ -463,7 +467,7 @@ pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
                 idx,
                 c"wrote the net pre-aggregates of".as_ptr(),
                 start,
-                (*e).ndocs as i64,
+                (&*e).ndocs as i64,
                 (step.written * 8192) as i64,
                 eb,
             );
@@ -502,7 +506,10 @@ pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
         unsafe { *ok_out = false };
         return;
     }
-    let ncols = unsafe { (*sc).ncols.max(0) as usize };
+    let ncols = unsafe { (&*sc).ncols.max(0) as usize };
+    let ch_sl = unsafe { opt_slice_mut(ch, ncols * 5) };
+    let by_sl = unsafe { opt_slice_mut(by, ncols) };
+    let clen_sl = unsafe { opt_slice(v.chunk_len, ncols) };
     for c_idx in 0..ncols {
         let mut cc = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ok = false;
@@ -516,10 +523,8 @@ pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
             } else {
                 (cc.enc as usize).min(3)
             };
-            unsafe {
-                *ch.add(c_idx * 5 + slot) += 1;
-                *by.add(c_idx) += i64::from(*v.chunk_len.add(c_idx));
-            }
+            ch_sl[c_idx * 5 + slot] += 1;
+            by_sl[c_idx] += i64::from(clen_sl[c_idx]);
         }
     }
     unsafe { *ok_out = true };

@@ -14,6 +14,15 @@ use crate::table::col::dict_order::sift_cdict_str;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+
+#[inline]
+unsafe fn col_is_str(s: &SiftColSegmentC, col: c_int) -> bool {
+    unsafe {
+        let sc = &*s.schema;
+        opt_slice(sc.cols, sc.ncols as usize)[col as usize].store == SIFT_COLS_STR
+    }
+}
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_rs_cseg_dict_stored(
     seg: *mut SiftColSegmentC,
@@ -21,7 +30,7 @@ pub unsafe fn sift_rs_cseg_dict_stored(
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*(*(*seg).schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        if !col_is_str(&*seg, col) {
             *out = 0;
             return Ok(());
         }
@@ -66,15 +75,17 @@ pub(super) unsafe fn dict_peek_or_look(
 ) -> Result<DictPeekResult, sift_host::SiftError> {
     unsafe {
         let s = &*seg;
-        if (*(*s.schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        if !col_is_str(s, col) {
             return Ok(DictPeekResult::NotStr);
         }
         let pv = &mut *s.priv_ptr;
+        let ncols = (&*s.schema).ncols as usize;
+        let dicts = opt_slice_mut(pv.dict, ncols);
         let c = col as usize;
-        if (*pv.dict.add(c)).is_null() {
-            *pv.dict.add(c) = sift_cseg_dict_peek(seg.cast(), col).cast();
+        if dicts[c].is_null() {
+            dicts[c] = sift_cseg_dict_peek(seg.cast(), col).cast();
         }
-        let cached = *pv.dict.add(c);
+        let cached = dicts[c];
         if !cached.is_null() {
             return Ok(DictPeekResult::Cached(cached));
         }
@@ -89,6 +100,7 @@ pub unsafe fn sift_rs_cseg_dict_stream(
     unsafe {
         let s = &*seg;
         let pv = &mut *s.priv_ptr;
+        let ncols = (&*s.schema).ncols as usize;
         let c = col as usize;
         match dict_peek_or_look(seg, col)? {
             DictPeekResult::NotStr => {
@@ -114,13 +126,13 @@ pub unsafe fn sift_rs_cseg_dict_stream(
                         err,
                     )
                 })?;
-                *pv.stream_cx.add(c) = cx;
-                *pv.dict.add(c) = dict_load_impl(seg, col, cx)?;
+                opt_slice_mut(pv.stream_cx, ncols)[c] = cx;
+                opt_slice_mut(pv.dict, ncols)[c] = dict_load_impl(seg, col, cx)?;
                 #[cfg(feature = "testing")]
                 sift_stream_dict_count(1);
             }
         }
-        *out = *pv.dict.add(c);
+        *out = opt_slice(pv.dict, ncols)[c];
         Ok(())
     }
 }
@@ -141,11 +153,12 @@ pub unsafe fn sift_rs_cseg_dict_counted(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = if (*(*(*seg).schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        let ok = if !col_is_str(&*seg, col) {
             false
         } else {
-            let l = seg_dict_look_impl(seg, col)?;
-            !l.is_null() && (*l).cum_at != 0
+            seg_dict_look_impl(seg, col)?
+                .as_ref()
+                .is_some_and(|lr| lr.cum_at != 0)
         };
         *out = ok;
         Ok(())
@@ -157,11 +170,12 @@ pub unsafe fn sift_rs_cseg_dict_hashed(
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = if (*(*(*seg).schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        let ok = if !col_is_str(&*seg, col) {
             false
         } else {
-            let l = seg_dict_look_impl(seg, col)?;
-            !l.is_null() && (*l).hash_at != 0
+            seg_dict_look_impl(seg, col)?
+                .as_ref()
+                .is_some_and(|lr| lr.hash_at != 0)
         };
         *out = ok;
         Ok(())
@@ -200,8 +214,9 @@ pub unsafe fn sift_rs_lazy_get(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l = gctx as *mut DictLookC;
-        let p = if !look_lazy_left(&*l) {
-            let d = cseg_dict_impl((*l).seg, (*l).col)?;
+        let lr = &*l;
+        let p = if !look_lazy_left(lr) {
+            let d = cseg_dict_impl(lr.seg, lr.col)?;
             sift_cdict_str(d, code, len)
         } else {
             look_code_str_impl(l, code, len, buf)?
@@ -215,7 +230,7 @@ pub unsafe fn sift_rs_col_dict_full(
     self_view: *mut SiftColDictC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (l, id) = (&*gctx.cast::<DictLookC>(), (*self_view).id);
+        let (l, id) = (&*gctx, (&*self_view).id);
         let d = cseg_dict_impl(l.seg, l.col)?;
         sift_cdict_view(d, id, self_view);
         Ok(())
@@ -250,7 +265,10 @@ pub unsafe fn sift_rs_cseg_dict_get(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l = seg_dict_look_impl(seg, col)?;
-        let p = if l.is_null() || !(*(*(*seg).priv_ptr).dict.add(col as usize)).is_null() {
+        let s = &*seg;
+        let ncols = (&*s.schema).ncols as usize;
+        let cached = !opt_slice((&*s.priv_ptr).dict, ncols)[col as usize].is_null();
+        let p = if l.is_null() || cached {
             let d = cseg_dict_impl(seg, col)?;
             sift_cdict_str(d, code, len)
         } else {

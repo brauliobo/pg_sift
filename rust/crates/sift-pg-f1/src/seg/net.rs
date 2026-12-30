@@ -1,4 +1,4 @@
-use crate::common::{check_host_st, host_out};
+use crate::common::host_out;
 use crate::core::enc::sift_cchunk_zone_keys;
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::wide::SiftW128C;
@@ -22,7 +22,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 pub(crate) use sift_f1_store::seg_net_records::{NET_MAGIC, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC};
 pub(crate) const NET_NONE: u32 = u32::MAX;
@@ -88,7 +88,7 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                     )));
                 }
                 seg_read_impl(seg, nr.at, size_of::<NetHeaderC>(), (&raw mut nr.h).cast())?;
-                let ncols = (*s.schema).ncols as u32;
+                let ncols = (&*s.schema).ncols as u32;
                 if nr.h.magic != NET_MAGIC
                     || nr.h.nsb != s.nsb
                     || nr.h.ncols != ncols
@@ -118,8 +118,7 @@ pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, 
                 )
                 .cast();
                 seg_read_impl(seg, nr.at + nr.h.units_off, units_bytes, nr.unit.cast())?;
-                for u in 0..s.nsb {
-                    let nu = &*nr.unit.add(u as usize);
+                for (u, nu) in opt_slice(nr.unit, s.nsb as usize).iter().enumerate() {
                     if nu.off + u64::from(nu.len[0]) + u64::from(nu.len[1])
                         > nr.h.len - nr.h.blob_off
                     {
@@ -146,12 +145,10 @@ pub(crate) unsafe fn live_dead_impl(
             return Ok(0);
         }
         cseg_live_impl(seg, u, live)?;
-        let n = (*(*seg).sbdir.add(u as usize)).nrows;
+        let s = &*seg;
+        let n = opt_slice(s.sbdir, s.nsb as usize)[u as usize].nrows;
         let nw = col_nwords(n);
-        let mut alive = 0u32;
-        for w in 0..nw {
-            alive += (*live.add(w)).count_ones();
-        }
+        let alive: u32 = opt_slice(live, nw).iter().map(|w| w.count_ones()).sum();
         Ok(n - alive)
     }
 }
@@ -162,10 +159,10 @@ pub(crate) unsafe fn net_has_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let n = seg_net(seg)?;
-        if n.is_null() {
+        let Some(nr) = n.as_ref() else {
             return Ok(false);
-        }
-        let nu = &*(*n).unit.add(u as usize);
+        };
+        let nu = &opt_slice(nr.unit, (&*seg).nsb as usize)[u as usize];
         Ok(nu.ndead == ndead && (nu.len[0] + nu.len[1]) > 0)
     }
 }
@@ -176,28 +173,24 @@ pub(crate) unsafe fn net_blob_impl(
     len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
-        let w = seg_net(seg)?;
+        let wr = &mut *seg_net(seg)?;
         let k = kind as usize;
-        let (at, blob_off, nu) = ((*w).at, (*w).h.blob_off, *(*w).unit.add(u as usize));
+        let (at, blob_off) = (wr.at, wr.h.blob_off);
+        let nu = opt_slice(wr.unit, (&*seg).nsb as usize)[u as usize];
         *len_out = nu.len[k];
         if *len_out == 0 {
             return Ok(ptr::null());
         }
-        let wr = &mut *w;
         if (*len_out as usize) > wr.cap[k] {
             wr.cap[k] = (*len_out as usize).max(2 * wr.cap[k]);
             wr.buf[k] = if wr.buf[k].is_null() {
-                host_alloc((*seg).mcxt, wr.cap[k], 8, false).cast()
+                host_alloc((&*seg).mcxt, wr.cap[k], 8, false).cast()
             } else {
                 host_realloc(wr.buf[k].cast(), wr.cap[k]).cast()
             };
         }
-        let mut eb = SiftErrBuf::default();
         let off = at + blob_off + nu.off + if k == 1 { u64::from(nu.len[0]) } else { 0 };
-        let st = crate::guard::run_ffi(&mut eb, || {
-            sift_r3_seg_read(seg, off, *len_out as usize, wr.buf[k].cast())
-        });
-        check_host_st(st, &eb)?;
+        sift_r3_seg_read(seg, off, *len_out as usize, wr.buf[k].cast())?;
         Ok(wr.buf[k])
     }
 }
@@ -208,17 +201,20 @@ pub(crate) unsafe fn net_agg_impl(
     a: *mut SiftCAggC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let n = seg_net(seg)?;
+        let nr = &*seg_net(seg)?;
+        let s = &*seg;
         let c = col as usize;
-        let (nsb, slot) = ((*seg).nsb as usize, (*n).agg.add(c));
-        if (*slot).is_null() {
+        let ncols = (&*s.schema).ncols as usize;
+        let nsb = s.nsb as usize;
+        let agg_sl = opt_slice_mut(nr.agg, ncols);
+        if agg_sl[c].is_null() {
             let bytes = nsb * size_of::<NetAggC>();
-            let blk: *mut NetAggC = host_alloc((*seg).mcxt, bytes.max(1), 8, false).cast();
-            let off = ((*n).at + (*n).h.agg_off) + (c as u64) * (bytes as u64);
+            let blk: *mut NetAggC = host_alloc(s.mcxt, bytes.max(1), 8, false).cast();
+            let off = (nr.at + nr.h.agg_off) + (c as u64) * (bytes as u64);
             seg_read_impl(seg, off, bytes, blk.cast())?;
-            *slot = blk;
+            agg_sl[c] = blk;
         }
-        let x = &*(*slot).add(u as usize);
+        let x = &opt_slice(agg_sl[c], nsb)[u as usize];
         if x.nvals == u32::MAX {
             return Ok(false);
         }
@@ -259,7 +255,7 @@ pub(crate) unsafe fn net_unit(
 ) -> Result<bool, SiftError> {
     unsafe {
         let s = &*seg;
-        let (r, sc) = (*s.sbdir.add(u as usize), &*s.schema);
+        let (r, sc) = (opt_slice(s.sbdir, s.nsb as usize)[u as usize], &*s.schema);
         let (ncols, nl) = (sc.ncols as usize, r.nrows - ndead);
         let (mut len, mut clen, mut elen, mut xlen) = (0u32, 0u32, 0u32, 0u32);
         let (mut rec, mut cb, mut eb_ptr, mut xb) =
@@ -360,10 +356,12 @@ pub(crate) unsafe fn net_unit(
             let nulls_ptr = if !ch.nulls.is_null() {
                 let nw = col_nwords(nl);
                 nulls_vec.resize(nw + 1, 0u64);
+                let live_sl = opt_slice(live, col_nwords(r.nrows));
+                let ch_nulls_sl = opt_slice(ch.nulls, col_nwords(r.nrows));
                 let mut kk = 0usize;
                 for i in 0..(r.nrows as usize) {
-                    if ((*live.add(i / 64)) >> (i % 64)) & 1 != 0 {
-                        if !ch.nulls.is_null() && ((*ch.nulls.add(i / 64)) >> (i % 64)) & 1 != 0 {
+                    if ((live_sl[i / 64] >> (i % 64)) & 1) != 0 {
+                        if ((ch_nulls_sl[i / 64] >> (i % 64)) & 1) != 0 {
                             nulls_vec[kk / 64] |= 1u64 << (kk % 64);
                         }
                         kk += 1;

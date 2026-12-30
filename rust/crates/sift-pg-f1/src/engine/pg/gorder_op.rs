@@ -24,6 +24,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 unsafe fn keep_reader(
@@ -156,7 +157,7 @@ unsafe extern "C" fn head_offer_tramp(
                 for i in 0..h.want as usize {
                     let _rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: h.rows, p1: ptr::addr_of!(ents[i].key).cast_mut(), p2: ptr::from_ref(&isnull).cast_mut(), u64s_0: ents[i].addr, b1: true).try_run()?;
                 }
-                (*h.stats).run_heads += 1;
+                (&mut *h.stats).run_heads += 1;
                 out = true;
                 Ok(())
             });
@@ -177,6 +178,8 @@ pub(crate) unsafe fn begin_walk(
         return Ok(None);
     };
     let im = unsafe { rel_meta_info(index)? };
+    let sh_keys = unsafe { opt_slice(sh.key, sh.nkeys.max(0) as usize) };
+    let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
     let mut p = Box::new(WalkHost {
         sh,
         lay,
@@ -184,7 +187,7 @@ pub(crate) unsafe fn begin_walk(
         index,
         snapshot: snap,
         heap_att,
-        typid: unsafe { (*sh.key.add(sh.lead as usize)).typid },
+        typid: sh_keys[sh.lead as usize].typid,
         collid,
         bound: sift_pg_base::zero::FromZeros::new_zeroed(),
         bounded: Vec::new(),
@@ -206,11 +209,8 @@ pub(crate) unsafe fn begin_walk(
         fetch: ptr::null_mut(),
         nblocks: 0,
     });
-    for (i, k) in unsafe { sift_pg_base::guard::opt_slice(sh.key, sh.nkeys.max(0) as usize) }
-        .iter()
-        .enumerate()
-    {
-        p.att[i] = unsafe { *im.indkey.add((k.attno - 1) as usize) };
+    for (i, k) in sh_keys.iter().enumerate() {
+        p.att[i] = indkey_sl[(k.attno - 1) as usize];
         let rtd =
             unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(p.att[i]), p0: heap).try_run()? };
         p.typlen[i] = rtd.i32s_3 as i16;
@@ -318,6 +318,7 @@ pub(crate) unsafe fn begin_walk(
     let corr = if rst.b0 { rst.f64s_1 } else { 0.0 };
     let has_b = p.bound.has_lo || p.bound.has_hi || p.bound.npin > 0;
     let raw = Box::into_raw(p);
+    let raw_r = unsafe { &*raw };
     *rs = GWalkRunSpec {
         cx: unsafe { cur_mcxt() },
         colsource: rcs.p3.cast(),
@@ -332,16 +333,16 @@ pub(crate) unsafe fn begin_walk(
         nkeys: sh.nkeys,
         budget: GORD_SCAN_MIN.max(GORD_SCAN_MULT * sh.rows),
         bound: if has_b {
-            unsafe { ptr::addr_of!((*raw).bound) }
+            ptr::from_ref(&raw_r.bound)
         } else {
             ptr::null()
         },
         has_clauses: !sh.clauses.is_null(),
-        ukeys: unsafe { (*raw).ukeys },
-        nucol: unsafe { (*raw).ucol_leaf.len() as c_int },
-        ucol_leaf: unsafe { (*raw).ucol_leaf.as_ptr() },
-        zone: unsafe { (*raw).zone.as_ptr() },
-        nzone: unsafe { (*raw).nzone },
+        ukeys: raw_r.ukeys,
+        nucol: raw_r.ucol_leaf.len() as c_int,
+        ucol_leaf: raw_r.ucol_leaf.as_ptr(),
+        zone: raw_r.zone.as_ptr(),
+        nzone: raw_r.nzone,
         relpages,
         vis,
         corr,
@@ -420,29 +421,25 @@ pub(crate) unsafe fn prepare_rows(
     drop(_old_mcxt);
     let sh = sh_res?;
     let keep = keep_p.cast::<SiftRowsKeepC>();
-    if !keep.is_null() && unsafe { (*keep).state.is_null() } {
-        let kcx = unsafe { (*keep).cx };
+    if let Some(kr) = unsafe { keep.as_mut() }
+        && kr.state.is_null()
+    {
+        let kcx = kr.cx;
         let k = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(kcx) };
             let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), true)? }
                 .cast::<SiftF1GOrdKeepC>();
             unsafe {
-                (*k).cx =
+                (&mut *k).cx =
                     crate::root::pg_callbacks::mcxt_create_mem(kcx, c"sift f1 gorder kept reader")?
             };
             k
         };
-        unsafe {
-            (*keep).state = k.cast();
-        }
+        kr.state = k.cast();
     }
     Ok((
         sh.cast(),
-        if !keep.is_null() {
-            unsafe { (*keep).state }
-        } else {
-            ptr::null_mut()
-        },
+        unsafe { keep.as_ref().map_or(ptr::null_mut(), |kr| kr.state) },
     ))
 }
 pub(crate) unsafe fn release_rows(
@@ -453,11 +450,12 @@ pub(crate) unsafe fn release_rows(
     answered: bool,
 ) -> Result<(), SiftError> {
     let stats = unsafe { &mut *stats_p.cast::<CSiftAggScanStats>() };
-    let nkeys = unsafe { (*spec_p.cast::<CSiftAggSpec>()).nkeys } as usize;
+    let nkeys = unsafe { (&*spec_p.cast::<CSiftAggSpec>()).nkeys } as usize;
     if answered {
-        for i in 0..w.n as usize {
+        let tid_sl = unsafe { opt_slice(w.tid, w.n as usize) };
+        for (i, &tid) in tid_sl.iter().enumerate() {
             let _rp = unsafe {
-                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows, p1: w.val.add(i * nkeys), p2: w.nul.add(i * nkeys), u64s_0: *w.tid.add(i), b0: true).try_run()?
+                pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: rows, p1: w.val.add(i * nkeys), p2: w.nul.add(i * nkeys), u64s_0: tid, b0: true).try_run()?
             };
         }
     }
@@ -498,7 +496,7 @@ pub(crate) unsafe fn finish_order(
         unsafe { sift_rs_f1_star_prunes(index, star, &mut scan) }?;
     }
     let q_list = if is_table {
-        unsafe { (*quals).clauses }
+        unsafe { (&*quals).clauses }
     } else {
         let rsq = unsafe {
             pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 3, p0: index, p1: keys, i32s_3: nkeys, b0: true).try_run()?
@@ -539,7 +537,7 @@ pub(crate) unsafe fn finish_order(
         is_table,
         quals: q_list.cast(),
         estate: if is_table {
-            unsafe { (*quals).estate }
+            unsafe { (&*quals).estate }
         } else {
             ptr::null_mut()
         },
@@ -547,14 +545,15 @@ pub(crate) unsafe fn finish_order(
     let fold =
         unsafe { crate::engine::pg::hyb_scope::create_fold(cx, c"sift f1 rows fold", &mut a)? };
     emit.fold.set(fold);
+    let spec_keys = unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) };
+    let k0 = &spec_keys[spec.topk_item[0].pos as usize];
     let mut hs_box: Option<Box<HeadSink>> = None;
     if totals.is_null() && star.is_null() && next_chunk == 0 {
         let filtered = if is_table {
-            !unsafe { (*quals).clauses.is_null() }
+            !unsafe { (&*quals).clauses.is_null() }
         } else {
             nkeys > 0
         };
-        let k0 = unsafe { &*spec.key.add(spec.topk_item[0].pos as usize) };
         if !filtered
             && spec.nkeys == 1
             && k0.jleaf == 0
@@ -578,7 +577,7 @@ pub(crate) unsafe fn finish_order(
                     },
                     rows,
                     stats,
-                    leaf: unsafe { lp.offset_from((*lay).leaf) as c_int },
+                    leaf: unsafe { lp.offset_from((&*lay).leaf) as c_int },
                     desc: sort_desc(&spec.topk_item[0])?,
                     want: spec.topk,
                 });
@@ -589,13 +588,9 @@ pub(crate) unsafe fn finish_order(
             }
         }
     }
-    if !is_table
-        && totals.is_null()
-        && star.is_null()
-        && unsafe { (*spec.key.add(spec.topk_item[0].pos as usize)).jleaf } == 0
-    {
+    if !is_table && totals.is_null() && star.is_null() && k0.jleaf == 0 {
         scan.bound = unsafe { sift_agg_rows_bound(rows.cast()).cast() };
-        scan.bound_att = unsafe { (*spec.key.add(spec.topk_item[0].pos as usize)).attno };
+        scan.bound_att = k0.attno;
     }
     let mut ropen = RowsOpenCtx { cx, snap, scan };
     if next_chunk == 0 {

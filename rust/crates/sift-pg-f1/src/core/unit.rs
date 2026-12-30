@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
 pub(crate) const SIFT_CKEYED_BATCH: u32 = 64;
 #[inline]
@@ -24,11 +25,13 @@ pub(crate) fn page_sparse_len_inner(v: &SiftCUnitViewC, p: u32) -> u32 {
     if v.keyed {
         return 0;
     }
+    let np = v.npages as usize;
     let (mo, r0, r1) = unsafe {
+        let rs = opt_slice(v.rowstart, np + 1);
         (
-            *v.maxoff.add(p as usize),
-            *v.rowstart.add(p as usize),
-            *v.rowstart.add(p as usize + 1),
+            opt_slice(v.maxoff, np)[p as usize],
+            rs[p as usize],
+            rs[p as usize + 1],
         )
     };
     if u32::from(mo) == r1 - r0 {
@@ -50,7 +53,7 @@ pub(crate) fn page_offsets_plain(
     bitmap: Option<&[u8]>,
     offs: &mut [u16],
 ) {
-    let mo = unsafe { *v.maxoff.add(p as usize) };
+    let mo = unsafe { opt_slice(v.maxoff, v.npages as usize)[p as usize] };
     let mut n = 0usize;
     for o in 1..=u32::from(mo) {
         let keep = match bitmap {
@@ -322,13 +325,13 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
     unsafe {
         keyed_load_inner(&mut *v)?;
         let vr = &mut *v;
-        let (r0, r1) = (
-            *vr.rowstart.add(p as usize),
-            *vr.rowstart.add(p as usize + 1),
-        );
+        let np = vr.npages as usize;
+        let rs = opt_slice(vr.rowstart, np + 1);
+        let (r0, r1) = (rs[p as usize], rs[p as usize + 1]);
         let cnt = (r1 - r0) as usize;
-        if *vr.kdone.add(p as usize) {
-            return Ok(crate::guard::opt_slice(vr.koff.add(r0 as usize), cnt));
+        let kdone = opt_slice_mut(vr.kdone, np);
+        if kdone[p as usize] {
+            return Ok(opt_slice(vr.koff.add(r0 as usize), cnt));
         }
         let first = r0 & !7u32;
         let bits = (vr.kwidths >> 16) & 0xFF;
@@ -336,7 +339,7 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
         if r1 - r0 > MAX_HEAP_TUPLES_PER_PAGE || (byte_off as u64) > vr.koff_left {
             return Err(keyed_corrupt_err());
         }
-        let slice_bits = crate::guard::opt_slice(
+        let slice_bits = opt_slice(
             vr.koff_bits.add(byte_off),
             (vr.koff_left as usize) - byte_off,
         );
@@ -344,15 +347,16 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(
         if !get_packed(slice_bits, r1 - first, bits, &mut off) {
             return Err(keyed_corrupt_err());
         }
+        let koff = opt_slice_mut(vr.koff, vr.nrows as usize);
         for r in r0..r1 {
             let o = off[(r - first) as usize];
             if o >= MAX_HEAP_TUPLES_PER_PAGE || (r > r0 && o <= off[(r - first - 1) as usize]) {
                 return Err(keyed_corrupt_err());
             }
-            *vr.koff.add(r as usize) = (o + 1) as u16;
+            koff[r as usize] = (o + 1) as u16;
         }
-        *vr.kdone.add(p as usize) = true;
-        Ok(crate::guard::opt_slice(vr.koff.add(r0 as usize), cnt))
+        kdone[p as usize] = true;
+        Ok(opt_slice(vr.koff.add(r0 as usize), cnt))
     }
 }
 pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<(), SiftError> {
@@ -361,27 +365,30 @@ pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<()
         if !vr.keyed {
             return Ok(());
         }
-        keyed_load_inner(&mut *v)?;
+        keyed_load_inner(vr)?;
         let (nrows, npages) = (vr.nrows as usize, vr.npages as usize);
         let bits = (vr.kwidths >> 16) & 0xFF;
         let mut off = vec![0u32; nrows.max(1)];
-        let kbits = crate::guard::opt_slice(vr.koff_bits, vr.koff_left as usize);
+        let kbits = opt_slice(vr.koff_bits, vr.koff_left as usize);
         if !get_packed(kbits, vr.nrows, bits, &mut off) {
             return Err(keyed_corrupt_err());
         }
+        let kdone = opt_slice_mut(vr.kdone, npages);
+        let rs = opt_slice(vr.rowstart, npages + 1);
+        let koff = opt_slice_mut(vr.koff, nrows);
         for p in 0..npages {
-            if *vr.kdone.add(p) {
+            if kdone[p] {
                 continue;
             }
-            let r0 = (*vr.rowstart.add(p)) as usize;
-            let r1 = (*vr.rowstart.add(p + 1)) as usize;
+            let r0 = rs[p] as usize;
+            let r1 = rs[p + 1] as usize;
             for r in r0..r1 {
                 if off[r] >= MAX_HEAP_TUPLES_PER_PAGE || (r > r0 && off[r] <= off[r - 1]) {
                     return Err(keyed_corrupt_err());
                 }
-                *vr.koff.add(r) = (off[r] + 1) as u16;
+                koff[r] = (off[r] + 1) as u16;
             }
-            *vr.kdone.add(p) = true;
+            kdone[p] = true;
         }
         Ok(())
     }
@@ -500,12 +507,15 @@ pub(crate) unsafe fn keyed_get(p: *const u8, avail: u64, bitpos: u64, bits: u32)
         }
         let at = bitpos >> 3;
         let w = if at + 8 <= avail {
-            let b = crate::guard::opt_slice(p.add(at as usize), 8);
+            let b = opt_slice(p.add(at as usize), 8);
             u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
         } else {
             let mut acc = 0u64;
-            for k in 0..(avail - at) {
-                acc |= u64::from(*p.add((at + k) as usize)) << (8 * k);
+            for (k, &byte) in opt_slice(p.add(at as usize), (avail - at) as usize)
+                .iter()
+                .enumerate()
+            {
+                acc |= u64::from(byte) << (8 * k);
             }
             acc
         };
@@ -537,6 +547,9 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
             }
             let wr = &mut *w;
             let n = SIFT_CKEYED_BATCH.min(wr.np - wr.q);
+            let blk_sl = opt_slice_mut(blk_out, n as usize);
+            let row_sl = opt_slice_mut(row_out, n as usize);
+            let cnt_sl = opt_slice_mut(cnt_out, n as usize);
             let (mut dbit, mut cbit, mut b) = (wr.dbit, wr.cbit, u64::from(wr.blk));
             let mut r = u64::from(wr.row);
             for i in 0..n {
@@ -550,9 +563,9 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_batch(
                 if c > u64::from(MAX_HEAP_TUPLES_PER_PAGE) {
                     return Err(keyed_corrupt_err());
                 }
-                *blk_out.add(i as usize) = b as u32;
-                *row_out.add(i as usize) = r as u32;
-                *cnt_out.add(i as usize) = c as u32;
+                blk_sl[i as usize] = b as u32;
+                row_sl[i as usize] = r as u32;
+                cnt_sl[i as usize] = c as u32;
                 r += c;
             }
             if b >= u64::from(MAX_BLOCK_NUMBER) || r > u64::from(wr.nrows) {

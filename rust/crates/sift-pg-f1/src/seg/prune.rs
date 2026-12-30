@@ -27,6 +27,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) const PAGG_ECUBE_MINOR: i32 = 4;
 pub unsafe fn sift_rs_cseg_gorder_chunks(
     seg: *mut SiftColSegmentC,
@@ -38,7 +39,7 @@ pub unsafe fn sift_rs_cseg_gorder_chunks(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let ncols = (*(*seg).schema).ncols;
+            let ncols = (&*(&*seg).schema).ncols;
             let mut n = 0.0f64;
             for k in 0..2 {
                 let slot = col + k * ncols;
@@ -98,12 +99,13 @@ pub unsafe fn sift_rs_cseg_zone_sample(
 ) -> Result<(), SiftError> {
     unsafe {
         let (s, zsr) = (&*seg, &mut *zs);
-        let ncols = ((*s.schema).ncols as usize).min(zsr.ncols as usize);
+        let ncols = ((&*s.schema).ncols as usize).min(zsr.ncols as usize);
         let blk = lst_block(seg)?;
         let mut smp = [ptr::null::<i64>(); SIFT_COL_MAX_COLS];
         let mut fast = !blk.is_null();
+        let zs_lo = opt_slice(zsr.lo, ncols);
         for (c, slot) in smp.iter_mut().enumerate().take(ncols) {
-            if !(*zsr.lo.add(c)).is_null() && fast {
+            if !zs_lo[c].is_null() && fast {
                 *slot = lst_sample(blk, c);
                 if slot.is_null() {
                     fast = false;
@@ -111,16 +113,19 @@ pub unsafe fn sift_rs_cseg_zone_sample(
             }
         }
         if fast {
-            let ns = (*blk.cast::<LstHeaderC>()).nsample as usize;
+            let ns = (&*blk.cast::<LstHeaderC>()).nsample as usize;
             for k in 0..ns {
                 if !sample_offer(zsr) {
                     continue;
                 }
                 let dst = zsr.n as usize;
+                let lo_arr = opt_slice(zsr.lo, ncols);
+                let hi_arr = opt_slice(zsr.hi, ncols);
                 for (c, &sp) in smp.iter().enumerate().take(ncols) {
                     if !sp.is_null() {
-                        *(*zsr.lo.add(c)).add(dst) = *sp.add(k);
-                        *(*zsr.hi.add(c)).add(dst) = *sp.add(ns + k);
+                        let sp_sl = opt_slice(sp, 2 * ns);
+                        opt_slice_mut(lo_arr[c], dst + 1)[dst] = sp_sl[k];
+                        opt_slice_mut(hi_arr[c], dst + 1)[dst] = sp_sl[ns + k];
                     }
                 }
                 zsr.n += 1;
@@ -130,7 +135,7 @@ pub unsafe fn sift_rs_cseg_zone_sample(
         }
         let mut z = [ptr::null::<ZoneArraysC>(); SIFT_COL_MAX_COLS];
         for (c, slot) in z.iter_mut().enumerate().take(ncols) {
-            if !(*zsr.lo.add(c)).is_null() {
+            if !zs_lo[c].is_null() {
                 *slot = zone_arrays_impl(seg, c as i32)?;
             }
         }
@@ -139,11 +144,13 @@ pub unsafe fn sift_rs_cseg_zone_sample(
                 continue;
             }
             let dst = zsr.n as usize;
+            let lo_arr = opt_slice(zsr.lo, ncols);
+            let hi_arr = opt_slice(zsr.hi, ncols);
             for (c, &zp) in z.iter().enumerate().take(ncols) {
                 if !zp.is_null() {
                     let (lo, hi) = sample_zone(&Zones::new(&*zp, s.nsb as usize), u);
-                    *(*zsr.lo.add(c)).add(dst) = lo;
-                    *(*zsr.hi.add(c)).add(dst) = hi;
+                    opt_slice_mut(lo_arr[c], dst + 1)[dst] = lo;
+                    opt_slice_mut(hi_arr[c], dst + 1)[dst] = hi;
                 }
             }
             zsr.n += 1;
@@ -158,7 +165,7 @@ pub(crate) unsafe fn sift_rs_cseg_preagg_units(
     out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (nsb, mut n) = ((*seg).nsb, 0u32);
+        let (nsb, mut n) = ((&*seg).nsb, 0u32);
         for u in 0..nsb {
             let mut len = 0u32;
             let c = cseg_cube_impl(seg, u, &mut len)?;
@@ -211,7 +218,8 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
 }
 unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<bool, SiftError> {
     unsafe {
-        let def = &*(*(*seg).schema).cols.add(leaf as usize);
+        let sc = &*(&*seg).schema;
+        let def = &opt_slice(sc.cols, sc.ncols as usize)[leaf as usize];
         let mut ls = SiftColLeafStatsC::default();
         sift_col_leaf_stats_init(&mut ls);
         cseg_leaf_stats_impl(seg, leaf, &mut ls)?;
@@ -462,7 +470,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let z = &*zone_arrays_impl(seg, col)?;
-        let nsb = (*seg).nsb;
+        let nsb = (&*seg).nsb;
         uhi = uhi.min(nsb);
         if ulo >= uhi {
             return Ok(());

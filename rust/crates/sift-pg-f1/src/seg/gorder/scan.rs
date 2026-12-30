@@ -40,7 +40,7 @@ unsafe fn gord_chunk_memo(
 ) -> Result<u32, SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        let at = c * (*g).hdr.crows;
+        let at = c * (&*g).hdr.crows;
         if memo.at != at || (!memo.compact && (memo.afrom != 0 || memo.an < memo.rows)) {
             gord_fill_impl(seg, col, at, u32::MAX, false, memo)?;
         }
@@ -64,7 +64,7 @@ unsafe fn gord_keys(
             let mut raw = vec![0u8; klen8 + SIFT_COL_PAD];
             seg_read_impl(seg, gr.at + u64::from(d.off), klen8, raw.as_mut_ptr())?;
             sift_cgord_decode_keys(
-                (*seg).mcxt,
+                (&*seg).mcxt,
                 raw.as_ptr(),
                 d.klen,
                 m,
@@ -150,7 +150,7 @@ pub(crate) unsafe fn seg_gord_seek_impl(
         if vs >= ve {
             return Ok(ve);
         }
-        let crows = (*g).hdr.crows;
+        let crows = (&*g).hdr.crows;
         let c0 = vs / crows;
         let lo = c0 + 1;
         let hi = (ve - 1) / crows + 1;
@@ -210,18 +210,18 @@ unsafe fn gorder_span(
     unsafe {
         let g = gord_leaf(seg, col)?;
         if group {
-            if g.is_null() || (*g).hdr.gcol < 0 || is_str || (*g).hdr.vtotal != 0 {
+            if g.as_ref()
+                .is_none_or(|gr| gr.hdr.gcol < 0 || is_str || gr.hdr.vtotal != 0)
+            {
                 return Ok(false);
             }
             let (mut ns, mut ne) = (0u32, 0u32);
             cseg_gorder_range_impl(seg, col, lo, a, b, &mut ns, &mut ne)?;
             return Ok(ns == ne);
         }
-        if g.is_null()
-            || (*g).hdr.gcol >= 0
-            || ((*g).hdr.strbytes != 0) != is_str
-            || (*g).hdr.vtotal != 0
-            || !seg_gord_probe_ok_impl(seg, g, col)?
+        if g.as_ref().is_none_or(|gr| {
+            gr.hdr.gcol >= 0 || (gr.hdr.strbytes != 0) != is_str || gr.hdr.vtotal != 0
+        }) || !seg_gord_probe_ok_impl(seg, g, col)?
         {
             return Ok(false);
         }
@@ -229,7 +229,7 @@ unsafe fn gorder_span(
             *a = 0;
             *b = 0;
         } else {
-            let vals = (*g).hdr.values;
+            let vals = (&*g).hdr.values;
             *a = seg_gord_seek_impl(seg, col, 0, vals, lo, false, memo)?;
             *b = seg_gord_seek_impl(seg, col, *a, vals, hi, true, memo)?;
         }
@@ -250,7 +250,7 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
             return Ok(());
         }
         let g = gord_leaf(seg, col)?;
-        let crows = (*g).hdr.crows;
+        let crows = (&*g).hdr.crows;
         for c in (a / crows)..=((b - 1) / crows) {
             let d = seg_gord_dirent_impl(seg, g, col, c)?;
             let from = a.max(c * crows);
@@ -287,7 +287,7 @@ unsafe fn gord_chunk_keys(
 ) -> Result<(), SiftError> {
     unsafe {
         let d = seg_gord_dirent_impl(seg, g, col, c)?;
-        let at = c * (*g).hdr.crows;
+        let at = c * (&*g).hdr.crows;
         if (d.pad & SIFT_CGORD_COMPACT) != 0 {
             if memo.at != at || !memo.compact || !memo.kmin_ok {
                 compact_load(seg, &*g, col, c, &d, true, memo)?;
@@ -356,7 +356,9 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        if g.is_null() || (*g).hdr.strbytes == 0 || (*g).hdr.collid != collid {
+        if g.as_ref()
+            .is_none_or(|gr| gr.hdr.strbytes == 0 || gr.hdr.collid != collid)
+        {
             *out = false;
             return Ok(());
         }
@@ -508,7 +510,7 @@ pub unsafe fn sift_rs_cseg_gorder_each(
             return Ok(());
         }
         if a < b {
-            let crows = (*gord_leaf(seg, col)?).hdr.crows;
+            let crows = (&*gord_leaf(seg, col)?).hdr.crows;
             for c in (a / crows)..=((b - 1) / crows) {
                 let from = a.max(c * crows);
                 let to = b.min((c + 1) * crows);
@@ -538,12 +540,9 @@ pub unsafe fn sift_rs_cseg_gorder_before(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
-        if g.is_null()
-            || (*g).hdr.gcol >= 0
-            || (*g).hdr.strbytes != 0
-            || (*g).hdr.vtotal != 0
-            || ve > (*g).hdr.values
-            || !seg_gord_probe_ok_impl(seg, g, col)?
+        if g.as_ref().is_none_or(|gr| {
+            gr.hdr.gcol >= 0 || gr.hdr.strbytes != 0 || gr.hdr.vtotal != 0 || ve > gr.hdr.values
+        }) || !seg_gord_probe_ok_impl(seg, g, col)?
         {
             *out = false;
             return Ok(());

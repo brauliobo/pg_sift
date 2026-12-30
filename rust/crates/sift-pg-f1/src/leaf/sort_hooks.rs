@@ -16,6 +16,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(
     dir: *mut c_void,
     nsegs_out: &mut c_int,
@@ -46,18 +47,22 @@ unsafe fn pack_sort_row(
     schema: *const SiftColSchema,
     row: *const SiftColRowC,
     k: &SortKeysC,
-    buf: *mut StringInfoDataC,
+    buf: &mut StringInfoDataC,
 ) {
     unsafe {
-        (*buf).len = 0;
-        if !(*buf).data.is_null() {
-            *(*buf).data = 0;
+        buf.len = 0;
+        if !buf.data.is_null() {
+            *buf.data = 0;
         }
         appendStringInfoSpaces(buf, 4);
-        crate::pg::externs::appendBinaryStringInfo(buf.cast(), k.ver.as_ptr().cast(), 8);
-        sift_colrow_pack(buf.cast(), schema, row);
-        let sz = ((*buf).len as u32) << 2;
-        ptr::write_unaligned((*buf).data.cast::<u32>(), sz);
+        crate::pg::externs::appendBinaryStringInfo(
+            ptr::from_mut(buf).cast(),
+            k.ver.as_ptr().cast(),
+            8,
+        );
+        sift_colrow_pack(ptr::from_mut(buf).cast(), schema, row);
+        let sz = (buf.len as u32) << 2;
+        ptr::write_unaligned(buf.data.cast::<u32>(), sz);
     }
 }
 pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
@@ -69,7 +74,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
 ) -> Result<(), SiftError> {
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
-        pg::run(|err| pg::raw::sort_put(pg_ts.cast(), k.cast(), (*buf).data.cast(), err))
+        pg::run(|err| pg::raw::sort_put(pg_ts.cast(), k.cast(), buf.data.cast(), err))
     }
 }
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
@@ -79,8 +84,8 @@ pub(crate) unsafe fn sift_r3_sort_pg_pack_len(
     buf: &mut StringInfoDataC,
 ) -> u32 {
     unsafe {
-        pack_sort_row(schema, row, &*(k), buf);
-        (*buf).len as u32
+        pack_sort_row(schema, row, k, buf);
+        buf.len as u32
     }
 }
 pub(crate) use pg::sort_perform as sift_r3_sort_pg_perform;
@@ -126,18 +131,23 @@ pub(crate) unsafe fn sift_r3_sort_read_keys(
 ) {
     let nl = (nleaf.max(0) as usize).min(SIFT_COL_CUT_MAX);
     unsafe {
-        let kr = &mut *k;
-        let rr = &*row;
-        for i in 0..nl {
-            let v = &*rr.val.add(*leaf.add(i) as usize);
+        let leaf_sl = opt_slice(leaf, nl);
+        let max_lf = leaf_sl.iter().copied().max().unwrap_or(-1);
+        let vals_sl = if max_lf >= 0 {
+            opt_slice(row.val, max_lf as usize + 1)
+        } else {
+            &[]
+        };
+        for (i, &lf) in leaf_sl.iter().enumerate() {
+            let v = &vals_sl[lf as usize];
             let nul = v.isnull || v.overflow;
-            kr.isnull[i] = nul;
-            kr.key[i] = if nul { 0 } else { v.v as i64 };
+            k.isnull[i] = nul;
+            k.key[i] = if nul { 0 } else { v.v as i64 };
         }
-        kr.isnull[nl] = false;
-        let tid: CItemPointerData = rr.tid;
+        k.isnull[nl] = false;
+        let tid: CItemPointerData = row.tid;
         let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-        kr.key[nl] = ((u64::from(blk) << 16) | u64::from(tid.ip_posid)) as i64;
+        k.key[nl] = ((u64::from(blk) << 16) | u64::from(tid.ip_posid)) as i64;
     }
 }
 pub(crate) unsafe fn sift_r3_sort_row_init(
@@ -168,24 +178,40 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
     kept: *const bool,
 ) {
     unsafe {
-        let (sr, vals) = (schema, row.val);
-        for id in 0..(sr.ncols.max(0) as usize) {
-            let col = &*sr.cols.add(id);
+        let nc = schema.ncols.max(0) as usize;
+        let cols = opt_slice(schema.cols, nc);
+        let vals = opt_slice_mut(row.val, nc);
+        let kept_sl = opt_slice(kept, nc);
+        for (id, (col, val)) in cols.iter().zip(vals.iter_mut()).enumerate() {
             if col.parent >= 0 {
                 continue;
             }
             if id as i32 == scope_leaf {
-                sift_pg_base::zero::zero_slice(vals.add(id), 1);
-                (*vals.add(id)).tag = SIFT_COLTAG_UNKNOWN;
-                (*vals.add(id)).v = key as usize;
-            } else if !kept.is_null()
-                && !*kept.add(id)
+                *val = SiftColValueC {
+                    v: key as usize,
+                    len: 0,
+                    lo: 0,
+                    isnull: false,
+                    overflow: false,
+                    xp: ptr::null(),
+                    xplen: 0,
+                    tag: SIFT_COLTAG_UNKNOWN,
+                };
+            } else if !kept_sl.is_empty()
+                && !kept_sl[id]
                 && col.kind != SIFT_COLK_GROUP
                 && col.store != SIFT_COLS_VAR
             {
-                sift_pg_base::zero::zero_slice(vals.add(id), 1);
-                (*vals.add(id)).tag = SIFT_COLTAG_UNKNOWN;
-                (*vals.add(id)).isnull = true;
+                *val = SiftColValueC {
+                    v: 0,
+                    len: 0,
+                    lo: 0,
+                    isnull: true,
+                    overflow: false,
+                    xp: ptr::null(),
+                    xplen: 0,
+                    tag: SIFT_COLTAG_UNKNOWN,
+                };
             }
         }
     }

@@ -57,9 +57,11 @@ unsafe fn verify_unit(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let r = &*s.sbdir.add(u as usize);
+        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let sc = s.schema;
-        let (ncols, mut len) = ((*sc).ncols as usize, 0u32);
+        let sc_r = &*sc;
+        let (ncols, mut len) = (sc_r.ncols as usize, 0u32);
+        let sc_cols = opt_slice(sc_r.cols, ncols);
         let rec = cseg_unit_impl(seg, u, &mut len)?;
         let (mut clen, mut elen) = (0u32, 0u32);
         let cube = cseg_cube_impl(seg, u, &mut clen)?;
@@ -99,8 +101,7 @@ unsafe fn verify_unit(
         let mut kept_vals: Vec<Vec<i64>> = vec![Vec::new(); ncols];
         let mut kept_nulls: Vec<Vec<u64>> = vec![Vec::new(); ncols];
         let fmt = s.entry.format;
-        for c in 0..ncols {
-            let def = &*(*sc).cols.add(c);
+        for (c, def) in sc_cols.iter().enumerate() {
             let expected_n = if def.parent < 0 {
                 u64::from(r.nrows)
             } else {
@@ -218,7 +219,7 @@ unsafe fn verify_unit(
             verify_point(seg, c as i32, u, &pc, grp, keys.as_ptr(), &mut listed[c])?;
             if def.store == SIFT_COLS_STR && ch.enc != SIFT_COLENC_ISTR {
                 let d = cseg_dict_impl(seg, c as i32)?;
-                let dn = (*d).n;
+                let dn = (&*d).n;
                 for i in 0..ch.n {
                     if !bit_test(ch.nulls, i) {
                         let code = vals[i as usize];
@@ -291,7 +292,7 @@ unsafe fn verify_unit(
             let mut own: Vec<Vec<u32>> = vec![Vec::new(); ncols];
             let mut eoff: Vec<*const u32> = vec![ptr::null(); ncols];
             for (c, eoff_c) in eoff.iter_mut().enumerate().take(ncols) {
-                let g = (*(*sc).cols.add(c)).parent;
+                let g = sc_cols[c].parent;
                 if g < 0 || !need[g as usize] {
                     continue;
                 }
@@ -333,9 +334,11 @@ unsafe fn verify_unit(
 unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let (ncols, fmt) = ((*s.schema).ncols as usize, s.entry.format);
-        for c in 0..ncols {
-            if (*(*s.schema).cols.add(c)).store != SIFT_COLS_STR {
+        let sc_r = &*s.schema;
+        let (ncols, fmt) = (sc_r.ncols as usize, s.entry.format);
+        let sc_cols = opt_slice(sc_r.cols, ncols);
+        for (c, def) in sc_cols.iter().enumerate() {
+            if def.store != SIFT_COLS_STR {
                 continue;
             }
             let d = cseg_dict_impl(seg, c as i32)?;
@@ -371,8 +374,8 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
                 continue;
             }
             let mut seen = vec![0u64; (dr.n as usize).div_ceil(64).max(1)];
-            for i in 0..(dr.n as usize) {
-                let code = *dr.sorted.add(i);
+            let sorted = opt_slice(dr.sorted, dr.n as usize);
+            for (i, &code) in sorted.iter().enumerate() {
                 let mut slen = 0u32;
                 let cur = sift_cdict_str(d, code, &mut slen);
                 if ((seen[(code >> 6) as usize] >> (code & 63)) & 1) != 0 {
@@ -383,7 +386,7 @@ unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
                 seen[(code >> 6) as usize] |= 1u64 << (code & 63);
                 if i > 0 {
                     let mut prev_len = 0u32;
-                    let prev_code = *dr.sorted.add(i - 1);
+                    let prev_code = sorted[i - 1];
                     let prev = sift_cdict_str(d, prev_code, &mut prev_len);
                     if sift_cstr_cmp(prev, prev_len, cur, slen) >= 0 {
                         return Err(seg_corrupt(format!(
@@ -403,7 +406,7 @@ pub unsafe fn sift_rs_cseg_verify(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let ncols = (*s.schema).ncols as usize;
+        let ncols = (&*s.schema).ncols as usize;
         let mut haskt = [false; SIFT_COL_MAX_COLS];
         for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
             let dim: *const crate::pagg::types::SiftCHistDimC =
@@ -425,7 +428,7 @@ pub unsafe fn sift_rs_cseg_verify(
             })?;
             if counted {
                 let d = cseg_dict_impl(seg, c as i32)?;
-                *row_vec = vec![0u32; ((*d).n as usize).max(1)];
+                *row_vec = vec![0u32; ((&*d).n as usize).max(1)];
             }
         }
         sift_rs_cseg_verify_points(seg)?;
@@ -537,7 +540,7 @@ pub unsafe fn sift_rs_cseg_verify(
                 }
             }
         }
-        let mut live = (*s.hdr).ndocs;
+        let mut live = (&*s.hdr).ndocs;
         if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
             let ndead = sift_r3_live_ndead(seg)?;
             live -= ndead;

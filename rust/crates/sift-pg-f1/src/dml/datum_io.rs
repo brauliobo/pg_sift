@@ -17,6 +17,7 @@ use sift_abi::col::{
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{BPCHAROID, NUMERICOID, UUIDOID};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::float4::{narrow, wide};
 use sift_pg_col::host::types::SiftColVecC;
 use sift_pg_col::types::sift_flip7_types_key_numeric;
@@ -123,7 +124,7 @@ pub(crate) fn value_out_rs(
         let i = idx as usize;
         match def.store {
             SIFT_COLS_INT => {
-                let iv = *vec.i.add(i);
+                let iv = opt_slice(vec.i, i + 1)[i];
                 if def.col_type == SIFT_COLT_NUMERIC {
                     return Ok(sift_flip7_types_key_numeric(c_int::from(def.scale), iv) as u64);
                 }
@@ -134,13 +135,13 @@ pub(crate) fn value_out_rs(
                     _ => iv as u64,
                 })
             }
-            SIFT_COLS_F4 => Ok(u64::from(narrow(*vec.f.add(i)).to_bits())),
-            SIFT_COLS_F8 => Ok((*vec.f.add(i)).to_bits()),
+            SIFT_COLS_F4 => Ok(u64::from(narrow(opt_slice(vec.f, i + 1)[i]).to_bits())),
+            SIFT_COLS_F8 => Ok(opt_slice(vec.f, i + 1)[i].to_bits()),
             SIFT_COLS_STR => {
-                let code = *vec.codes.add(i) as usize;
+                let code = opt_slice(vec.codes, i + 1)[i] as usize;
                 let dict = &*vec.dict;
-                let o0 = *dict.off.add(code) as usize;
-                let o1 = *dict.off.add(code + 1) as usize;
+                let offs = opt_slice(dict.off, code + 2);
+                let (o0, o1) = (offs[code] as usize, offs[code + 1] as usize);
                 let sp = dict.bytes.cast::<u8>().add(o0);
                 if is_uuid(&ai)? {
                     return image_datum_rs(attbyval, attlen, sp, UUID_LEN as u32);
@@ -155,8 +156,8 @@ pub(crate) fn value_out_rs(
                 Ok(t as usize as u64)
             }
             _ => {
-                let o0 = *vec.voff.add(i) as usize;
-                let o1 = *vec.voff.add(i + 1) as usize;
+                let voff = opt_slice(vec.voff, i + 2);
+                let (o0, o1) = (voff[i] as usize, voff[i + 1] as usize);
                 image_datum_rs(
                     attbyval,
                     attlen,
@@ -198,14 +199,19 @@ pub(crate) fn row_in_rs(
             elem: elem_arr,
         };
         let sv = crate::abi::F1SchemaView::from_ref(schema);
+        let val_sl = opt_slice_mut(val_arr, nc);
+        let na = lr.natts.max(0) as usize;
+        let leaf_sl = opt_slice(lr.leaf, na + 1);
+        let isnull_sl = opt_slice(isnull, na);
+        let values_sl = opt_slice(values, na);
         let mut exc: Vec<u8> = Vec::new();
         for a in 1..=lr.natts {
-            let leaf_i = *lr.leaf.add(a as usize);
+            let leaf_i = leaf_sl[a as usize];
             if leaf_i < 0 {
                 continue;
             }
-            let v = &mut *val_arr.add(leaf_i as usize);
-            if *isnull.add((a - 1) as usize) {
+            let v = &mut val_sl[leaf_i as usize];
+            if isnull_sl[(a - 1) as usize] {
                 v.isnull = true;
                 continue;
             }
@@ -213,7 +219,7 @@ pub(crate) fn row_in_rs(
             let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc)?;
             let attlen = ai.length as i16;
             let attbyval = ai.byval != 0;
-            let d = (*values.add((a - 1) as usize)) as u64;
+            let d = values_sl[(a - 1) as usize] as u64;
             let mut fits = true;
             match def.store {
                 SIFT_COLS_INT => {
@@ -282,7 +288,7 @@ pub(crate) fn row_in_rs(
                 lr.first.cast(),
             )?;
         }
-        let exc_v = &mut *val_arr.add(lr.exc as usize);
+        let exc_v = &mut val_sl[lr.exc as usize];
         if exc.is_empty() {
             exc_v.isnull = true;
         } else {

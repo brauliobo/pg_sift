@@ -47,6 +47,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_maint::tomb::SNAPSHOT_MVCC;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use std::cell::RefCell;
 const SIFT_TBL_VER_ROWS: c_int = 2;
 const SIFT_TBL_DEL_DELETED: c_int = 3;
@@ -123,9 +124,11 @@ fn snap_segs_rs(
 ) -> Result<u32, SiftError> {
     let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
     let wbuf: *const CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
+    let wbuf_sl = unsafe { opt_slice(wbuf, nwbuf) };
+    let segs_sl = unsafe { opt_slice_mut(segs, nwbuf) };
     let mut pages = 0u32;
     for i in (0..nwbuf).rev() {
-        let w = unsafe { &*wbuf.add(i) };
+        let w = &wbuf_sl[i];
         let s = CSiftTblScanSeg {
             generation: w.gen_id,
             hdr: w.hdr,
@@ -133,10 +136,10 @@ fn snap_segs_rs(
             vcap: w.vcap as u16,
             npages: 0,
         };
-        unsafe { *segs.add(i) = s };
+        segs_sl[i] = s;
         let m = seg_map_rs(map, &s);
         crate::dml::stor_direct::reset_segment(rel.cast(), (m as *mut CSiftTblSeg).cast())?;
-        unsafe { (*segs.add(i)).npages = m.npages as u16 };
+        segs_sl[i].npages = m.npages as u16;
         pages += m.npages;
     }
     Ok(pages)
@@ -242,7 +245,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(
             crate::table::f2::pg::init_parallel(pscan, rel)?;
             let next_p =
                 ptr_at(pscan.cast(), scan_off::par(scan_off::PAR_NEXT)).cast::<AtomicU64>();
-            (*next_p).store(0, Ordering::Relaxed);
+            (&*next_p).store(0, Ordering::Relaxed);
             #[cfg(feature = "testing")]
             crate::leaf::pg::open_gate()?;
             Ok(len)
@@ -256,7 +259,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_reinitialize(
 ) {
     unsafe {
         let next_p = ptr_at(pscan.cast(), scan_off::par(scan_off::PAR_NEXT)).cast::<AtomicU64>();
-        (*next_p).store(0, Ordering::Relaxed);
+        (&*next_p).store(0, Ordering::Relaxed);
     }
 }
 /* ---- Scan lifecycle ---- */
@@ -400,7 +403,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             let rowcxt = mcxt_create_default(ptr::null_mut())?;
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox>(), false)?
                 .cast::<F1ScanRsBox>();
-            (*bx).rs = rs;
+            (&mut *bx).rs = rs;
             let chunk_cx = crate::table::f2::pg::chunk_context(s.cast())?;
             mcxt_reg_cb(chunk_cx.cast(), scan_rs_drop_cb, bx.cast())?;
             wr_at(s, scan_off::scan(scan_off::SCAN_COPY), copy);
@@ -492,7 +495,7 @@ fn scan_version_tuple_rs(
     }
     let rec: *const CSiftTblRec = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_REC)) };
     let cur: *const CSiftTblScanSeg = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_CUR)) };
-    let cur_gen = unsafe { (*cur).generation };
+    let cur_gen = unsafe { (&*cur).generation };
     let tid = key_tid(rv.key);
     rowver_tuple_rs(rel, rv, rec, cur_gen, tid)?;
     Ok(rv.tuple.cast())
@@ -557,10 +560,11 @@ pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(
                 ptr::null(),
                 1,
             ) as usize as *mut u8;
-            (*f).rel = rel;
-            (*f).parent = cur_cx.cast();
-            (*f).st = st.cast();
-            (*f).fresh = true;
+            let fr = &mut *f;
+            fr.rel = rel;
+            fr.parent = cur_cx.cast();
+            fr.st = st.cast();
+            fr.fresh = true;
             Ok(f.cast())
         })
     }

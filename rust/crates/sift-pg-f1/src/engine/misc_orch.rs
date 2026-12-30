@@ -1,5 +1,6 @@
 use crate::engine::preagg_orch::SiftStrViewC;
 use core::ffi::{c_char, c_int, c_void};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) unsafe fn sift_rs_eng_tid_narrow_loop(
     n: c_int,
     mask: *mut u64,
@@ -10,18 +11,16 @@ pub(crate) unsafe fn sift_rs_eng_tid_narrow_loop(
     unsafe {
         let nu = n.max(0) as usize;
         let words = (nu + 63) / 64;
-        for r in 0..nu {
+        let mask_sl = opt_slice_mut(mask, words);
+        let tags_sl = opt_slice(tags, nu);
+        for (r, &tag) in tags_sl.iter().enumerate() {
             let w = r >> 6;
             let b = r & 63;
-            if ((*mask.add(w) >> b) & 1) != 0 && !(keeps_cb(ctx, *tags.add(r))) {
-                *mask.add(w) &= !(1u64 << b);
+            if ((mask_sl[w] >> b) & 1) != 0 && !(keeps_cb(ctx, tag)) {
+                mask_sl[w] &= !(1u64 << b);
             }
         }
-        let mut left = 0u64;
-        for w in 0..words {
-            left |= *mask.add(w);
-        }
-        left != 0
+        mask_sl.iter().any(|&w| w != 0)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -37,14 +36,17 @@ pub(crate) unsafe fn sift_rs_eng_filter_key_loop(
     ctx: *mut c_void,
 ) -> bool {
     unsafe {
+        let words = (nrow as usize).div_ceil(64);
+        let given_sl = opt_slice(given, words);
+        let ovf_sl = opt_slice(ovf, words);
         let mut rows = Vec::with_capacity(vec_len);
         for r in 0..nrow {
             let w = (r >> 6) as usize;
             let b = r & 63;
-            if ((*given.add(w) >> b) & 1) == 0 || ((*bits.add(w) >> b) & 1) != 0 {
+            if ((given_sl[w] >> b) & 1) == 0 || ((opt_slice(bits, words)[w] >> b) & 1) != 0 {
                 continue;
             }
-            if known && !rootless && (ovf.is_null() || ((*ovf.add(w) >> b) & 1) == 0) {
+            if known && !rootless && (ovf_sl.is_empty() || ((ovf_sl[w] >> b) & 1) == 0) {
                 continue;
             }
             if rows.len() == vec_len {
@@ -56,13 +58,7 @@ pub(crate) unsafe fn sift_rs_eng_filter_key_loop(
         if !rows.is_empty() {
             flush_cb(ctx, rows.as_ptr(), rows.len() as i32);
         }
-        let words = ((nrow + 63) / 64) as usize;
-        for w in 0..words {
-            if *bits.add(w) != 0 {
-                return true;
-            }
-        }
-        false
+        opt_slice(bits, words).iter().any(|&w| w != 0)
     }
 }
 pub(crate) unsafe fn sift_rs_eng_lut_to_pass(
@@ -72,9 +68,12 @@ pub(crate) unsafe fn sift_rs_eng_lut_to_pass(
     pass: *mut bool,
 ) {
     unsafe {
-        for c in 0..ndict {
-            let bit = ((*lut.add((c >> 6) as usize) >> (c & 63)) & 1) != 0;
-            *pass.add(c as usize) = bit != negate;
+        let n = ndict as usize;
+        let lut_sl = opt_slice(lut, n.div_ceil(64));
+        let pass_sl = opt_slice_mut(pass, n);
+        for (c, slot) in pass_sl.iter_mut().enumerate() {
+            let bit = ((lut_sl[c >> 6] >> (c & 63)) & 1) != 0;
+            *slot = bit != negate;
         }
     }
 }
@@ -87,19 +86,26 @@ pub(crate) unsafe fn sift_rs_eng_text_pass_rows(
     pass: *const bool,
 ) -> bool {
     unsafe {
+        let nr = nrow as usize;
+        let words = nr.div_ceil(64);
+        let bits_sl = opt_slice_mut(bits, words);
+        let ovf_sl = opt_slice(ovf, words);
+        let isnull_sl = opt_slice(isnull, nr);
+        let codes_sl = opt_slice(codes, nr);
         let mut left = false;
-        for r in 0..nrow {
-            let w = (r >> 6) as usize;
+        for r in 0..nr {
+            let w = r >> 6;
             let b = r & 63;
-            if ((*bits.add(w) >> b) & 1) == 0 {
+            if ((bits_sl[w] >> b) & 1) == 0 {
                 continue;
             }
-            let is_ovf = !ovf.is_null() && ((*ovf.add(w) >> b) & 1) != 0;
+            let is_ovf = !ovf_sl.is_empty() && ((ovf_sl[w] >> b) & 1) != 0;
+            let code = codes_sl[r] as usize;
             let drop_row = !is_ovf
-                && ((!isnull.is_null() && *isnull.add(r as usize) != 0)
-                    || !(*pass.add(*codes.add(r as usize) as usize)));
+                && ((!isnull_sl.is_empty() && isnull_sl[r] != 0)
+                    || !opt_slice(pass, code + 1)[code]);
             if drop_row {
-                *bits.add(w) &= !(1u64 << b);
+                bits_sl[w] &= !(1u64 << b);
             } else {
                 left = true;
             }
@@ -118,23 +124,24 @@ pub(crate) unsafe fn sift_rs_eng_hyb_unpack_vec(
     unsafe {
         let nu = n.max(0) as usize;
         if !isnull_out.is_null() && !valid.is_null() {
-            for r in 0..nu {
-                let bit = (*valid.add(r >> 6) >> (r & 63)) & 1;
-                *isnull_out.add(r) = bit == 0;
+            let valid_sl = opt_slice(valid, nu.div_ceil(64));
+            let isnull_sl = opt_slice_mut(isnull_out, nu);
+            for (r, slot) in isnull_sl.iter_mut().enumerate() {
+                let bit = (valid_sl[r >> 6] >> (r & 63)) & 1;
+                *slot = bit == 0;
             }
         }
         if !str_views.is_null() {
-            for (r, sv) in sift_pg_base::guard::opt_slice(str_views, nu)
-                .iter()
-                .enumerate()
-            {
+            let s_sl = opt_slice_mut(s_out, nu);
+            let slen_sl = opt_slice_mut(slen_out, nu);
+            for (r, sv) in opt_slice(str_views, nu).iter().enumerate() {
                 let ptr = if sv.len <= 12 {
                     sv.prefix.as_ptr().cast::<c_char>()
                 } else {
                     usize::from_ne_bytes(sv.u) as *const c_char
                 };
-                *s_out.add(r) = ptr;
-                *slen_out.add(r) = sv.len;
+                s_sl[r] = ptr;
+                slen_sl[r] = sv.len;
             }
         }
     }
@@ -155,23 +162,23 @@ pub(crate) unsafe fn sift_rs_eng_hyb_fold_mask(
         let offu = off.max(0) as usize;
         let words = (nu + 63) / 64;
         let live_off = offu / 64;
-        for w in 0..words {
-            *mask_out.add(w) = *live.add(live_off + w);
-        }
-        if !maybe.is_null() {
-            if let Some(rc) = recheck_cb {
-                for r in 0..nu {
-                    let idx = offu + r;
-                    if ((*maybe.add(idx >> 6) >> (idx & 63)) & 1) != 0
-                        && rc(recheck_arg, *tid.add(idx))
-                    {
-                        *mask_out.add(r >> 6) |= 1u64 << (r & 63);
-                    }
+        let mask_sl = opt_slice_mut(mask_out, words);
+        mask_sl.copy_from_slice(opt_slice(live.add(live_off), words));
+        if !maybe.is_null()
+            && let Some(rc) = recheck_cb
+        {
+            let tot = offu + nu;
+            let maybe_sl = opt_slice(maybe, tot.div_ceil(64));
+            let tid_sl = opt_slice(tid, tot);
+            for r in 0..nu {
+                let idx = offu + r;
+                if ((maybe_sl[idx >> 6] >> (idx & 63)) & 1) != 0 && rc(recheck_arg, tid_sl[idx]) {
+                    mask_sl[r >> 6] |= 1u64 << (r & 63);
                 }
             }
         }
         if (nu & 63) != 0 && words > 0 {
-            *mask_out.add(words - 1) &= (1u64 << (nu & 63)) - 1;
+            mask_sl[words - 1] &= (1u64 << (nu & 63)) - 1;
         }
     }
 }
@@ -183,13 +190,13 @@ pub(crate) unsafe fn sift_rs_eng_isnull_to_valid(
     vec_words: usize,
 ) {
     unsafe {
-        for w in 0..vec_words {
-            *valid.add(w) = 0;
-        }
+        let valid_sl = opt_slice_mut(valid, vec_words);
+        valid_sl.fill(0);
         let offu = off.max(0) as usize;
-        for r in 0..(n.max(0) as usize) {
-            if !(*isnull.add(offu + r)) {
-                *valid.add(r >> 6) |= 1u64 << (r & 63);
+        let nu = n.max(0) as usize;
+        for (r, &is_null) in opt_slice(isnull.add(offu), nu).iter().enumerate() {
+            if !is_null {
+                valid_sl[r >> 6] |= 1u64 << (r & 63);
             }
         }
     }

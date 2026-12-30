@@ -29,6 +29,7 @@ use sift_host::SiftError;
 pub(crate) use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_par::{SIFT_CMP_GT, SIFT_TOURN_MAX_KEYS};
 pub(crate) use sift_pg_agg_exec::compat::agg1_exec_ffi::SIFT_AGG_MAX_KEYS;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg_leaf;
 pub(crate) const GORD_ZONE_TESTS: usize = 8;
 pub(crate) const GORD_SCAN_MIN: u64 = 4096;
@@ -166,11 +167,14 @@ pub(crate) unsafe fn int_leaf(
     att: i16,
 ) -> Result<c_int, SiftError> {
     let im = unsafe { rel_meta_info(index)? };
-    for c in 0..im.natts as usize {
-        if unsafe { *im.indkey.add(c) } == att {
+    for (c, &k) in unsafe { opt_slice(im.indkey, im.natts as usize) }
+        .iter()
+        .enumerate()
+    {
+        if k == att {
             let lp = unsafe { sift_f1_att_leaf(lay, (c + 1) as i32) };
-            if !lp.is_null() && int_key_type(unsafe { (*lp).typid }) {
-                return Ok(unsafe { lp.offset_from((*lay).leaf) as i32 });
+            if unsafe { lp.as_ref() }.is_some_and(|lr| int_key_type(lr.typid)) {
+                return Ok(unsafe { lp.offset_from((&*lay).leaf) as i32 });
             }
             return Ok(-1);
         }
@@ -252,13 +256,15 @@ pub(crate) unsafe fn pin_values(
     if nel == 0 || nel > SIFT_GORD_PIN_MAX {
         return Ok(0);
     }
-    let el = rd.4.cast::<u64>();
-    let nl = rd.5.cast::<bool>();
-    for i in 0..nel {
-        if unsafe { *nl.add(i) } {
+    let el: *const u64 = rd.4.cast();
+    let nl: *const bool = rd.5.cast();
+    for (i, (&is_null, &ev)) in unsafe { opt_slice(nl, nel).iter().zip(opt_slice(el, nel)) }
+        .enumerate()
+    {
+        if is_null {
             return Ok(0);
         }
-        vals[i] = key_of(vi.1, unsafe { *el.add(i) });
+        vals[i] = key_of(vi.1, ev);
     }
     *att = vi.8 as i16;
     Ok(nel)
@@ -283,7 +289,8 @@ pub(crate) unsafe fn walk_shape_init(
     sh: &SiftF1GWalkShapeC,
     index: *mut HostRel,
 ) -> Result<Option<(*const SiftSrcLayoutC, c_int, i16, u32)>, SiftError> {
-    let lead = unsafe { &*sh.key.add(sh.lead as usize) };
+    let sh_keys = unsafe { opt_slice(sh.key, sh.nkeys.max(0) as usize) };
+    let lead = &sh_keys[sh.lead as usize];
     let text = lead.typid == TEXTOID && sh.collid != 0;
     if sh.rows == 0
         || sh.rows > u64::from(SIFT_CORDER_MAX_ROWS)
@@ -299,12 +306,13 @@ pub(crate) unsafe fn walk_shape_init(
         return Ok(None);
     }
     let im = unsafe { rel_meta_info(index)? };
-    for k in unsafe { sift_pg_base::guard::opt_slice(sh.key, sh.nkeys.max(0) as usize) } {
+    let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
+    for k in sh_keys {
         if k.attno > im.natts
             || k.jleaf != 0
             || k.jmember != 0
             || k.derive != 0
-            || unsafe { *im.indkey.add((k.attno - 1) as usize) } == 0
+            || indkey_sl[(k.attno - 1) as usize] == 0
         {
             return Ok(None);
         }
@@ -318,8 +326,8 @@ pub(crate) unsafe fn walk_shape_init(
     if lp.is_null() {
         return Ok(None);
     }
-    let leaf = unsafe { lp.offset_from((*lay).leaf) as i32 };
-    let hatt = unsafe { *im.indkey.add((lead.attno - 1) as usize) };
+    let leaf = unsafe { lp.offset_from((&*lay).leaf) as i32 };
+    let hatt = indkey_sl[(lead.attno - 1) as usize];
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))
 }
@@ -478,13 +486,16 @@ unsafe fn gw_fill_unit(
         let p = &*hp.cast::<WalkHost>();
         let mut rs = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot);
         let _ = rs.try_call();
-        let vals = rs.p1.cast::<usize>();
-        let nulls = rs.p2.cast::<bool>();
+        let vals: *mut usize = rs.p1.cast();
+        let nulls: *mut bool = rs.p2.cast();
         let natts = rs.i32s_2 as usize;
         {
-            sift_pg_base::zero::fill_bytes(nulls, 1, natts);
-            *nulls.add((p.heap_att - 1) as usize) = lead_isnull;
-            *vals.add((p.heap_att - 1) as usize) = if lead_isnull {
+            let vals_sl = opt_slice_mut(vals, natts);
+            let nulls_sl = opt_slice_mut(nulls, natts);
+            nulls_sl.fill(true);
+            let lead_idx = (p.heap_att - 1) as usize;
+            nulls_sl[lead_idx] = lead_isnull;
+            vals_sl[lead_idx] = if lead_isnull {
                 0
             } else if p.collid != 0 {
                 let rt = pg::f4_datum(
@@ -502,14 +513,18 @@ unsafe fn gw_fill_unit(
             } else {
                 key_datum(p.typid, lead_key)
             };
+            let tot = p.ucol.len() * (m as usize);
+            let ust_sl = opt_slice(ust, tot);
+            let uv_sl = opt_slice(uv, tot);
             for (c, uc) in p.ucol.iter().enumerate() {
                 let at = c * (m as usize) + (kk as usize);
-                let isn = *ust.add(at) == 2;
-                *nulls.add((uc.att - 1) as usize) = isn;
-                *vals.add((uc.att - 1) as usize) = if isn {
+                let isn = ust_sl[at] == 2;
+                let u_idx = (uc.att - 1) as usize;
+                nulls_sl[u_idx] = isn;
+                vals_sl[u_idx] = if isn {
                     0
                 } else {
-                    key_datum(uc.typid, *uv.add(at))
+                    key_datum(uc.typid, uv_sl[at])
                 };
             }
             let mut rsv = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 5, p0: p.uslot, b2: true);
@@ -529,18 +544,20 @@ unsafe fn gw_extract_keys(
         (|| -> Result<(), SiftError> {
             let p = unsafe { &*hp.cast::<WalkHost>() };
             let slot = if !sp.is_null() { sp } else { p.slot };
-            let nkeys = unsafe { (*p.sh).nkeys } as usize;
+            let nkeys = unsafe { (&*p.sh).nkeys } as usize;
+            let nul_sl = unsafe { opt_slice_mut(nul, nkeys) };
+            let val_sl = unsafe { opt_slice_mut(val, nkeys) };
             for j in 0..nkeys {
                 let rg = unsafe {
                     pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(p.att[j]))
                         .try_run()?
                 };
-                unsafe {
-                    *nul.add(j) = rg.b0;
-                    *val.add(j) = if rg.b0 {
-                        0
-                    } else {
-                        let rc = pg::f4_datum(
+                nul_sl[j] = rg.b0;
+                val_sl[j] = if rg.b0 {
+                    0
+                } else {
+                    let rc = unsafe {
+                        pg::f4_datum(
                             rg.u64s_0,
                             false,
                             0.0,
@@ -549,10 +566,10 @@ unsafe fn gw_extract_keys(
                             0,
                             p.byval[j],
                             i32::from(p.typlen[j]),
-                        )?;
-                        rc as usize
+                        )?
                     };
-                }
+                    rc as usize
+                };
             }
             Ok(())
         })(),

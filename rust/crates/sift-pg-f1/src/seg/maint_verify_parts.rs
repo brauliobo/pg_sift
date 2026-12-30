@@ -15,6 +15,7 @@ use crate::table::col::setsum_query::{sift_cset_matches, sift_cset_open};
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::hll::sift_hll_build_buf;
 pub(super) const VERIFY_DUP_SCAN: u32 = 16;
 pub(super) use crate::common::bit_test;
@@ -94,7 +95,8 @@ pub(super) unsafe fn verify_run(
         let total = sift_crun_total(&r);
         let mut blob = vec![0u8; total as usize];
         sift_rs_cseg_run_blob(seg, at, &r, blob.as_mut_ptr())?;
-        let def = (*(*seg).schema).cols.add(c as usize);
+        let sc = &*(&*seg).schema;
+        let def = &opt_slice(sc.cols, sc.ncols as usize)[c as usize];
         if !sift_crun_matches(def, col, keys, blob.as_ptr(), total) {
             return Err(seg_corrupt(format!(
                 "The sorted run of leaf {c} in unit {u} differs from its chunk."
@@ -117,7 +119,8 @@ pub(super) unsafe fn verify_hll(
         if blob.is_null() {
             return Ok(());
         }
-        let def = &*(*(*seg).schema).cols.add(c as usize);
+        let sc = &*(&*seg).schema;
+        let def = &opt_slice(sc.cols, sc.ncols as usize)[c as usize];
         let dict = if def.store == SIFT_COLS_STR {
             cseg_dict_impl(seg, c)?
         } else {
@@ -181,14 +184,14 @@ pub(super) unsafe fn verify_point(
                 "Leaf {c} has a point directory and no keys in the unit {u}."
             )));
         }
-        if !col.ovf.is_null() {
-            for i in 0..(col.n as usize).div_ceil(64) {
-                if *col.ovf.add(i) != 0 {
-                    return Err(seg_corrupt(format!(
-                        "Leaf {c} has a point directory and an overflow value in the unit {u}."
-                    )));
-                }
-            }
+        if !col.ovf.is_null()
+            && opt_slice(col.ovf, (col.n as usize).div_ceil(64))
+                .iter()
+                .any(|&w| w != 0)
+        {
+            return Err(seg_corrupt(format!(
+                "Leaf {c} has a point directory and an overflow value in the unit {u}."
+            )));
         }
         let is_tid = sift_pg_base::guard::result_out(false, |output| {
             sift_rs_cseg_point_is_tid(seg, c, output)
@@ -205,22 +208,26 @@ pub(super) unsafe fn verify_point(
             }
             return Ok(());
         }
-        let base = (*(*seg).sbdir.add(u as usize)).rank_base as u32;
+        let s = &*seg;
+        let sbref = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
+        let base = sbref.rank_base as u32;
+        let col_keys = opt_slice(col.key, col.n as usize);
         if let Some(g) = grp {
-            let nrows = (*(*seg).sbdir.add(u as usize)).nrows;
+            let nrows = sbref.nrows;
+            let g_keys = opt_slice(g.key, nrows as usize);
             let mut j = 0u32;
             let mut tmp: Vec<i64> = Vec::new();
             for r in 0..nrows {
-                let gn = if bit_test(g.nulls, r) || *g.key.add(r as usize) < 0 {
+                let gn = if bit_test(g.nulls, r) || g_keys[r as usize] < 0 {
                     0
                 } else {
-                    (*g.key.add(r as usize)) as u32
+                    g_keys[r as usize] as u32
                 };
                 if gn > VERIFY_DUP_SCAN {
                     tmp.clear();
                     for i in j..(j + gn) {
                         if !bit_test(col.nulls, i) {
-                            tmp.push(*col.key.add(i as usize));
+                            tmp.push(col_keys[i as usize]);
                         }
                     }
                     tmp.sort_unstable();
@@ -235,10 +242,10 @@ pub(super) unsafe fn verify_point(
                         if bit_test(col.nulls, j + i) {
                             continue;
                         }
-                        let key = *col.key.add((j + i) as usize);
+                        let key = col_keys[(j + i) as usize];
                         let mut dup = false;
                         for k in j..(j + i) {
-                            if !bit_test(col.nulls, k) && *col.key.add(k as usize) == key {
+                            if !bit_test(col.nulls, k) && col_keys[k as usize] == key {
                                 dup = true;
                                 break;
                             }
@@ -253,17 +260,16 @@ pub(super) unsafe fn verify_point(
             }
             return Ok(());
         }
-        for i in 0..col.n {
-            if bit_test(col.nulls, i) {
+        for (i, &key) in col_keys.iter().enumerate() {
+            if bit_test(col.nulls, i as u32) {
                 continue;
             }
-            let key = *col.key.add(i as usize);
             let (mut dense, mut has) = (false, false);
-            sift_rs_cseg_point_has(seg, c, key, base + i, &mut dense, &mut has)?;
+            sift_rs_cseg_point_has(seg, c, key, base + (i as u32), &mut dense, &mut has)?;
             if !has {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} does not list row {} of unit {u} under its key.",
-                    base + i
+                    base + (i as u32)
                 )));
             }
             *listed += 1;

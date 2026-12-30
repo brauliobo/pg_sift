@@ -66,7 +66,7 @@ pub(crate) fn nwords(nrow: c_int) -> usize {
 }
 #[inline]
 pub(crate) unsafe fn src_bit(bits: *const u64, r: usize) -> bool {
-    ((unsafe { *bits.add(r >> 6) } >> (r & 63)) & 1) != 0
+    ((unsafe { opt_slice(bits, (r >> 6) + 1)[r >> 6] } >> (r & 63)) & 1) != 0
 }
 #[inline]
 fn f4_datum_wide(d: u64) -> f64 {
@@ -129,7 +129,7 @@ pub(crate) fn src_fetch_doc_impl(
         let res = (|| -> Result<(), SiftError> {
             let re = unsafe { pg::create_executor_state(s.fslot.cast()) }?;
             s.doc_estate = re.0.cast();
-            let na = unsafe { (*s.lay).natts } as usize;
+            let na = unsafe { (&*s.lay).natts } as usize;
             s.doc_expr = unsafe { palloc_cur(na * size_of::<*mut c_void>(), true)? }.cast();
             Ok(())
         })();
@@ -137,7 +137,9 @@ pub(crate) fn src_fetch_doc_impl(
         res?;
     }
     let idx = (att - 1) as usize;
-    if unsafe { (*s.doc_expr.add(idx)).is_null() } {
+    let na = unsafe { (&*s.lay).natts } as usize;
+    let exprs = unsafe { opt_slice_mut(s.doc_expr, na) };
+    if exprs[idx].is_null() {
         let res_es = unsafe {
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate)
                 .try_run()?
@@ -149,7 +151,7 @@ pub(crate) fn src_fetch_doc_impl(
         let r = unsafe { rpe.try_call() };
         drop(_old_mcxt);
         r?;
-        unsafe { *s.doc_expr.add(idx) = rpe.p2.cast() };
+        exprs[idx] = rpe.p2.cast();
     }
     let res_es = unsafe {
         pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: s.doc_estate).try_run()?
@@ -159,7 +161,7 @@ pub(crate) fn src_fetch_doc_impl(
     let _ = unsafe { pg::reset_expr_context(ec.cast()) };
 
     let rev = unsafe {
-        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0:  *s.doc_expr.add(idx) , p1: ec, p2: s.fslot).try_run()?
+        pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 4, p0: exprs[idx], p1: ec, p2: s.fslot).try_run()?
     };
     *doc = rev.u64s_0 as usize;
     *isnull = rev.b0;
@@ -183,6 +185,9 @@ unsafe fn fetch_types(
             return Ok(());
         }
         let tids = row_tids(s, rows.as_ptr(), rows.len())?;
+        let nrow = s.unit.nrow.max(0) as usize;
+        let tags_sl = opt_slice_mut(tags, nrow);
+        let bits_sl = opt_slice_mut(bits, nwords(s.unit.nrow));
         for (j, &row) in rows.iter().enumerate() {
             let t = tids[j];
             let blk = (u64::from(t.bi_hi) << 16) | u64::from(t.bi_lo);
@@ -194,10 +199,10 @@ unsafe fn fetch_types(
                 } else {
                     doc_type(doc, l.path)?
                 };
-                *tags.add(row as usize) = tg;
+                tags_sl[row as usize] = tg;
             } else {
                 let r = row as usize;
-                *bits.add(r >> 6) &= !(1u64 << (r & 63));
+                bits_sl[r >> 6] &= !(1u64 << (r & 63));
             }
         }
         Ok(())
@@ -298,15 +303,18 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
             return Ok(());
         }
         let nd = s.ndocs as usize;
+        let bn = b.n as usize;
+        let nw = nwords(c_int::from(b.n));
+        let b_tags = opt_slice(b.tag, bn);
         let mut vals = [0usize; SIFT_AGG_MAX_COLS];
         let mut nulls = [false; SIFT_AGG_MAX_COLS];
-        for r in 0..b.n as usize {
+        for (r, &tag) in b_tags.iter().enumerate() {
             if !b.mask.is_null() && !src_bit(b.mask, r) {
                 continue;
             }
             let found = src_fetch_via_base(
                 s,
-                *b.tag.add(r),
+                tag,
                 s.doc_att.as_ptr(),
                 s.ndocs,
                 vals.as_mut_ptr(),
@@ -323,7 +331,7 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
                     let i = s.doc_col[d] as usize;
                     if !nulls[d] {
                         let rdt = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 1, u64s_0: vals[d] as u64).try_run()?;
-                        *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+                        opt_slice_mut(s.valid[i], nw)[r >> 6] |= 1u64 << (r & 63);
                         ptr::write_unaligned(s.data[i].cast::<usize>().add(r), rdt.u64s_1 as usize);
                     }
                 }
@@ -384,7 +392,7 @@ unsafe fn put_exception(
             let mut out_v = 0i64;
             if crate::col::shred::exports::sift_rs_shred_held_int(m.cast(), mlen, &mut out_v) > 0 {
                 ptr::write_unaligned(s.data[i].cast::<i64>().add(r), out_v);
-                *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+                opt_slice_mut(s.valid[i], (r >> 6) + 1)[r >> 6] |= 1u64 << (r & 63);
             }
             return Ok(());
         }
@@ -396,7 +404,7 @@ unsafe fn put_exception(
         let rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: typid, u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, p3: ptr::from_mut(&mut v), b0: false, b1: col.jsonb_cast).try_run()?;
         let x = rr.i32s_3;
         let raises = x == JSON_EXTRACT_RAISES as c_int;
-        *s.raises[i].add(r >> 6) |= u64::from(raises) << (r & 63);
+        opt_slice_mut(s.raises[i], (r >> 6) + 1)[r >> 6] |= u64::from(raises) << (r & 63);
         s.has_raises |= raises;
         if x != JSON_EXTRACT_VALUE {
             return Ok(());
@@ -413,10 +421,10 @@ unsafe fn put_exception(
                     sift_f1_datum_int(typid, v.value),
                 );
             } else {
-                *s.data[i].cast::<SiftStrViewC>().add(r) =
-                    SiftStrViewC::make(v.text.cast(), v.tlen);
+                let sv_ptr: *mut SiftStrViewC = s.data[i].cast();
+                opt_slice_mut(sv_ptr, r + 1)[r] = SiftStrViewC::make(v.text.cast(), v.tlen);
             }
-            *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+            opt_slice_mut(s.valid[i], (r >> 6) + 1)[r >> 6] |= 1u64 << (r & 63);
         }
         Ok(())
     }
@@ -437,7 +445,7 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
         let ru = r as usize;
         let v = &s.read_vec[s.col_read[idx] as usize];
         let ovf = !v.ovf.is_null() && src_bit(v.ovf, ru);
-        if !ovf && !v.isnull.is_null() && (*v.isnull.add(ru) != 0) {
+        if !ovf && !v.isnull.is_null() && opt_slice(v.isnull, ru + 1)[ru] != 0 {
             return;
         }
         let ci =
@@ -446,13 +454,13 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
         let mut out_v = 0i64;
         let f = ptr::read_unaligned(v.data.cast::<f64>().add(ru));
         if ovf || !sift_f1_num_match(f, wanted, &mut out_v) {
-            *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63);
+            opt_slice_mut(s.unheld[idx], (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
             s.has_unheld[idx] = true;
             return;
         }
 
         ptr::write_unaligned(s.data[idx].cast::<i64>().add(nu), out_v);
-        *s.valid[idx].add(nu >> 6) |= 1u64 << (nu & 63);
+        opt_slice_mut(s.valid[idx], (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
     }
 }
 pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, n: c_int, f: f64) {
@@ -476,7 +484,7 @@ pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, 
                 &mut s.has_raises,
             );
         } else {
-            *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63);
+            opt_slice_mut(s.unheld[idx], (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
             s.has_unheld[idx] = true;
         }
     }
@@ -533,6 +541,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
         let res1 = (|| -> Result<(), SiftError> {
             let nc = s.r#in.ncols as usize;
             let bn = b.n as usize;
+            let nw = nwords(c_int::from(b.n));
             for i in 0..nc {
                 if !s.has_unheld[i] {
                     continue;
@@ -552,12 +561,12 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                                 mlen,
                             );
                             ptr::write_unaligned(s.data[i].cast::<i64>().add(r), v);
-                            *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+                            opt_slice_mut(s.valid[i], nw)[r >> 6] |= 1u64 << (r & 63);
                         }
                     } else if s.jkind[i] != SIFT_F1_JSON_VALUE {
                         let mut d = 0usize;
                         let mut isnull = false;
-                        let att = (*s.col_leaf[i]).attno as i16;
+                        let att = (&*s.col_leaf[i]).attno as i16;
                         let found = src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)?;
                         if !found || isnull {
                             return Err(SiftError::invariant(format!(
@@ -566,7 +575,7 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                             )));
                         }
                         if s.r#in.col[i].r#type == SVEC_F64 as c_int {
-                            let fv = if (*s.col_leaf[i]).typid == FLOAT4OID {
+                            let fv = if (&*s.col_leaf[i]).typid == FLOAT4OID {
                                 f4_datum_wide(d as u64)
                             } else {
                                 f64::from_bits(d as u64)
@@ -589,19 +598,20 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
         res1?;
         let nc = s.r#in.ncols as usize;
         let bn = b.n as usize;
+        let nw = nwords(c_int::from(b.n));
+        let b_tags = opt_slice(b.tag, bn);
         for i in 0..nc {
             if s.col_mem[i].is_null() {
                 continue;
             }
             let poison = sift_f1_member_poison(s.col_mem[i]);
-            for r in 0..bn {
+            for (r, &tag) in b_tags.iter().enumerate() {
                 if !src_bit(poison, r) || (!b.mask.is_null() && !src_bit(b.mask, r)) {
                     continue;
                 }
                 s.reread[r >> 6] |= 1u64 << (r & 63);
                 let mut doc = 0usize;
                 let mut isnull = false;
-                let tag = *b.tag.add(r);
                 if !src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)? {
                     return Err(SiftError::invariant(
                         "a row the aggregate scan keeps is there when its document is read",
@@ -620,10 +630,11 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                         &mut ok_doc,
                     )?;
                 }
+                let valid_sl = opt_slice_mut(s.valid[i], nw);
                 if ok_doc {
-                    *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);
+                    valid_sl[r >> 6] |= 1u64 << (r & 63);
                 } else {
-                    *s.valid[i].add(r >> 6) &= !(1u64 << (r & 63));
+                    valid_sl[r >> 6] &= !(1u64 << (r & 63));
                 }
             }
         }

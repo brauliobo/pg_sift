@@ -42,7 +42,7 @@ use sift_abi::pg::{
     TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use std::ffi::CString;
 const SIFT_COL_PRED_SIZE: usize = 32;
 #[repr(C)]
@@ -103,7 +103,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
         tbl_pg_ptr(rel, || {
             let st = tbl_rel_impl(rel)?;
             let l = layout_of_rs(rel, st.cast())?;
-            let cur = (*l).schema;
+            let cur = (&*l).schema;
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as c_int;
             let lay = pg_alloc_in(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), true)?
@@ -133,8 +133,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
                 leaf: leaves,
             });
             let sv = crate::abi::F1SchemaView::from_ref(schema);
-            for (i, def) in sv.cols().iter().take(nleaves).enumerate() {
-                let lf = &mut *leaves.add(i);
+            let leaves_sl = opt_slice_mut(leaves, nleaves);
+            for (i, (def, lf)) in sv.cols().iter().take(nleaves).zip(leaves_sl.iter_mut()).enumerate() {
                 if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
                     crate::dml::stor_direct::src_def_leaf(
                         i as i64,
@@ -276,12 +276,12 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     }
                 }
                 let lay = sift_f1_tbl_layout(heap).cast::<SiftSrcLayoutC>();
-                let nl = (*lay).nleaves.max(0) as usize;
-                let leaves = (*lay).leaf;
+                let lay_r = &*lay;
+                let nl = lay_r.nleaves.max(0) as usize;
+                let leaves_sl = opt_slice(lay_r.leaf, nl);
                 let desc = crate::table::f2::leaf_fast::relation_desc(heap.cast());
                 let mut absent = vec![[0u8; src_off::CONST_SIZE]; nl.max(1)];
-                for i in 0..nl {
-                    let lf = &*leaves.add(i);
+                for (i, lf) in leaves_sl.iter().enumerate() {
                     let ab = &mut *absent[i]
                         .as_mut_ptr()
                         .cast::<crate::core::src_zone::SiftSrcConstC>();
@@ -371,12 +371,12 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 };
                 let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
                 let sbs = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as u32;
-                let cur = (*layout_of_rs(heap, st.cast())?).schema;
+                let cur = (&*layout_of_rs(heap, st.cast())?).schema;
                 let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
                 let dir_segs: *const CSiftSegEntry = ptr_at(dir.cast(), dir_off::SEGS).cast();
                 let mut layouts: Vec<*const c_void> = vec![ptr::null(); nsegs.max(1)];
-                for i in 0..nsegs {
-                    if (*dir_segs.add(i)).kind == SIFT_SEG_IMMUTABLE {
+                for (i, ds) in opt_slice(dir_segs, nsegs).iter().enumerate() {
+                    if ds.kind == SIFT_SEG_IMMUTABLE {
                         layouts[i] = schema_of_rs(heap, st.cast(), dir, i)?;
                     }
                 }
@@ -549,7 +549,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_pruned(
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_source_layout(
     impl_ptr: *const SiftF1TblRs,
 ) -> *const SiftSrcLayout {
-    unsafe { (*impl_ptr).lay.cast() }
+    unsafe { (&*impl_ptr).lay.cast() }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_nsb(impl_ptr: *mut SiftF1TblRs) -> u32 {
     unsafe {
@@ -695,23 +695,23 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(
                     return Ok(false);
                 }
                 t.last = bk;
-                let best: *mut TblPartRs = &mut *t.parts[bk as usize];
-                let mut nrow = (*best).unit.nrows;
+                let best = &mut *t.parts[bk as usize];
+                let mut nrow = best.unit.nrows;
                 let keep: *const c_void = rd_at(t.sel.as_ptr(), src_off::SEL_KEEP);
                 if !keep.is_null() {
                     let u_a = crate::dml::stor_direct::selection_unit(
                         t.sel.as_mut_ptr().cast(),
-                        (&raw mut (*best).unit).cast(),
+                        (&raw mut best.unit).cast(),
                     )?;
                     if u_a.found == 0 {
                         continue;
                     }
                     nrow = u_a.rows as u32;
                 }
-                wr_at::<u32>(unit, src_off::UNIT_SB, (*best).unit.sb);
+                wr_at::<u32>(unit, src_off::UNIT_SB, best.unit.sb);
                 wr_at::<u32>(unit, src_off::UNIT_NROW, nrow);
-                wr_at::<u32>(unit, src_off::UNIT_NSU, (*best).unit.nsu);
-                wr_at::<*mut c_void>(unit, src_off::UNIT_PRIV, best.cast());
+                wr_at::<u32>(unit, src_off::UNIT_NSU, best.unit.nsu);
+                wr_at::<*mut c_void>(unit, src_off::UNIT_PRIV, ptr::from_mut(best).cast());
                 return Ok(true);
             }
         })

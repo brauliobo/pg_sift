@@ -2,7 +2,6 @@ use crate::abi::bm::{
     SIFT_COL_FORMAT_VERS, SIFT_SEC_DOCMAP, SIFT_SEG_VERS, VERS_MAGIC, VU_FROZEN, VU_VEC,
     VersHeaderC, VersUnitC,
 };
-use crate::common::check_host_st;
 use crate::common::host_out;
 use crate::core::ver::sift_cver_decode;
 use crate::host::sift_cseg_dict_peek;
@@ -22,8 +21,9 @@ use crate::table::host_helpers::{host_alloc, host_realloc};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const BOFF_WIN: u32 = 256;
 use crate::abi::consts::MAX_ALLOC_SIZE;
 /// C-ABI mirror of `SiftColVerSum` (20 bytes).
@@ -43,7 +43,7 @@ fn vers_tag(seg: &SiftColSegmentC) -> bool {
     seg.entry.format < SIFT_COL_FORMAT_VERS && seg.entry.reserved != 0
 }
 pub unsafe fn sift_cseg_vers(s: &SiftColSegmentC) -> bool {
-    unsafe { vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (*s.priv_ptr).vers_len > 0) }
+    unsafe { vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (&*s.priv_ptr).vers_len > 0) }
 }
 pub(crate) unsafe fn vers_units_impl(
     seg: *mut SiftColSegmentC,
@@ -79,8 +79,7 @@ pub(crate) unsafe fn vers_units_impl(
             dirsz,
             vu.cast(),
         )?;
-        for u in 0..s.nsb {
-            let v = &*vu.add(u as usize);
+        for (u, v) in opt_slice(vu, s.nsb as usize).iter().enumerate() {
             if (v.flags & !(VU_VEC | VU_FROZEN)) != 0
                 || ((v.flags & VU_VEC) == 0 && (v.xlen != 0 || v.clen != 0))
                 || v.off > h.blob_bytes
@@ -112,8 +111,9 @@ pub unsafe fn sift_rs_cseg_ver_range(
             *xmin_hi = s.entry.reserved;
         } else {
             let _ = vers_units_impl(seg)?;
-            *xmin_lo = (*s.priv_ptr).vmin;
-            *xmin_hi = (*s.priv_ptr).vmax;
+            let pv = &*s.priv_ptr;
+            *xmin_lo = pv.vmin;
+            *xmin_hi = pv.vmax;
         }
         Ok(())
     }
@@ -131,14 +131,14 @@ pub unsafe fn sift_rs_cseg_ver_sum(
             out.any = true;
             out.xmin_lo = s.entry.reserved;
             out.xmin_hi = s.entry.reserved;
-            out.cmin_hi = (*s.hdr).sum_dl as u32;
+            out.cmin_hi = (&*s.hdr).sum_dl as u32;
             return Ok(());
         }
-        if !sift_cseg_vers(&*seg) {
+        if !sift_cseg_vers(s) {
             return Ok(());
         }
         let vu_base = vers_units_impl(seg)?;
-        let vu = &*vu_base.add(u as usize);
+        let vu = &opt_slice(vu_base, s.nsb as usize)[u as usize];
         out.any = (vu.flags & VU_VEC) != 0;
         out.frozen_rows = (vu.flags & VU_VEC) == 0 || (vu.flags & VU_FROZEN) != 0;
         out.xmin_lo = vu.xmin_lo;
@@ -155,23 +155,21 @@ pub unsafe fn sift_rs_cseg_ver_unit(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let sbref = &*s.sbdir.add(u as usize);
+        let sbref = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let n = sbref.nrows;
         if vers_tag(s) {
-            let cm = (*s.hdr).sum_dl as u32;
-            for i in 0..(n as usize) {
-                *xmin.add(i) = s.entry.reserved;
-                *cmin.add(i) = cm;
-            }
+            let cm = (&*s.hdr).sum_dl as u32;
+            opt_slice_mut(xmin, n as usize).fill(s.entry.reserved);
+            opt_slice_mut(cmin, n as usize).fill(cm);
             return Ok(());
         }
-        if sift_cseg_vers(&*seg) {
+        if sift_cseg_vers(s) {
             let vu_base = vers_units_impl(seg)?;
-            let vu = &*vu_base.add(u as usize);
+            let vu = &opt_slice(vu_base, s.nsb as usize)[u as usize];
             if (vu.flags & VU_VEC) != 0 {
                 let total = (vu.xlen as usize) + (vu.clen as usize);
                 let mut buf = vec![0u8; total];
-                let vblob_at = (*s.priv_ptr).vblob_at;
+                let vblob_at = (&*s.priv_ptr).vblob_at;
                 seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr())?;
                 let ok_x = sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin);
                 let ok_c = sift_cver_decode(
@@ -197,9 +195,9 @@ pub unsafe fn sift_rs_cseg_ver_unit(
 /* ---------- live.c ---------- */
 fn seg_live_units(seg: &SiftColSegmentC) -> Vec<SiftLiveUnitC> {
     unsafe {
-        let sb_lo = (*seg.hdr).sb_lo;
+        let sb_lo = (&*seg.hdr).sb_lo;
         let mut out = Vec::with_capacity(seg.nsb as usize);
-        for r in sift_pg_base::guard::opt_slice(seg.sbdir, seg.nsb as usize) {
+        for r in opt_slice(seg.sbdir, seg.nsb as usize) {
             out.push(SiftLiveUnitC {
                 sbidx: r.id.wrapping_sub(sb_lo),
                 nrows: r.nrows,
@@ -290,10 +288,11 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
             sift_r3_keystore_open_epoch(head[3], head[4], output, err)
         })?;
         let d = sift_cdict_plain_begin(mcxt, head[1]);
+        let d_off = opt_slice_mut((&*d).off, (head[1] as usize) + 1);
         let mut all: Vec<u8> = Vec::new();
         let read_res = (|| -> Result<(), SiftError> {
-            for i in 0..head[1] {
-                let code = ckeyed_get(&packed, (i as usize) * (head[2] as usize), head[2]);
+            for (i, slot) in d_off.iter_mut().enumerate().take(head[1] as usize) {
+                let code = ckeyed_get(&packed, i * (head[2] as usize), head[2]);
                 let mut slen = 0u32;
                 let sptr = sift_pg_base::guard::result_out(ptr::null(), |output| {
                     sift_r3_keystore_string(ks, code, &mut slen, output)
@@ -303,26 +302,25 @@ pub unsafe fn sift_rs_seg_dict_ref_load(
                         "The dictionary of leaf {col} is malformed."
                     )));
                 }
-                *(*d).off.add(i as usize) = all.len() as u32;
+                *slot = all.len() as u32;
                 if slen > 0 {
-                    let slice = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
-                    all.extend_from_slice(slice);
+                    let s_u8: *const u8 = sptr.cast();
+                    all.extend_from_slice(opt_slice(s_u8, slen as usize));
                 }
             }
             Ok(())
         })();
-        let mut eb2 = SiftErrBuf::default();
-        let close_st = crate::guard::run_ffi(&mut eb2, || sift_r3_keystore_close(ks));
+        let close_res = sift_r3_keystore_close(ks);
         read_res?;
-        check_host_st(close_st, &eb2)?;
-        *(*d).off.add(head[1] as usize) = all.len() as u32;
+        close_res?;
+        d_off[head[1] as usize] = all.len() as u32;
         if !sift_cdict_plain_bytes(d, mcxt, all.len() as u64) {
             return Err(seg_corrupt(format!(
                 "The dictionary of leaf {col} is malformed."
             )));
         }
         if !all.is_empty() {
-            sift_pg_base::guard::write_slice((*d).bytes, all.as_ref());
+            sift_pg_base::guard::write_slice((&*d).bytes, all.as_ref());
         }
         if !sift_cdict_plain_valid(d) {
             return Err(seg_corrupt(format!(
@@ -345,7 +343,7 @@ fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {
             };
             if l.boffw.is_null() {
                 l.boffw = host_alloc(
-                    (*l.seg).mcxt,
+                    (&*l.seg).mcxt,
                     (BOFF_WIN as usize) * size_of::<u32>(),
                     4,
                     false,
@@ -363,7 +361,8 @@ fn look_boff(l: &mut DictLookC, b: u32) -> Result<[u32; 2], SiftError> {
         }
         l.boffw_last1 = b + 1;
         let idx = (b - l.boffw_b0) as usize;
-        Ok([*l.boffw.add(idx), *l.boffw.add(idx + 1)])
+        let boff = opt_slice(l.boffw, l.boffw_n as usize);
+        Ok([boff[idx], boff[idx + 1]])
     }
 }
 pub(crate) fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), SiftError> {
@@ -456,7 +455,7 @@ pub(crate) fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), SiftError>
         }
         l.blkno = b;
         l.loads += 1;
-        if !l.bc.is_null() {
+        if let Some(bcr) = l.bc.as_mut() {
             let cost = if alg == 0 {
                 DICT_READ_COST
             } else if alg == SIFT_CC_ALG_LZ4 {
@@ -464,7 +463,7 @@ pub(crate) fn look_load_impl(l: &mut DictLookC, b: u32) -> Result<(), SiftError>
             } else {
                 DICT_ZSTD_COST
             };
-            (*l.bc).spent += cost;
+            bcr.spent += cost;
         }
         Ok(())
     }
@@ -494,9 +493,10 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
             sift_pg_col::test::gucs::SIFT_CSEG_DICT_BLOCKS
                 .fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         }
+        let seg_mcxt = (&*l.seg).mcxt;
         if l.kept.is_null() {
             l.kept = host_alloc(
-                (*l.seg).mcxt,
+                seg_mcxt,
                 LOOK_KEEP * size_of::<LookKeptC>(),
                 align_of::<LookKeptC>(),
                 true,
@@ -505,11 +505,11 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
         }
         let slot = (l.kept_ring as usize) % LOOK_KEEP;
         l.kept_ring = l.kept_ring.wrapping_add(1);
-        let k = &mut *l.kept.add(slot);
+        let k = &mut opt_slice_mut(l.kept, LOOK_KEEP)[slot];
         let need = usize::from(l.blkoff[cnt]);
         if (k.cap as usize) < need {
             k.raw = (if k.raw.is_null() {
-                host_alloc((*l.seg).mcxt, need.max(1), 1, false)
+                host_alloc(seg_mcxt, need.max(1), 1, false)
             } else {
                 host_realloc(k.raw.cast(), need.max(1))
             })
@@ -531,20 +531,23 @@ pub unsafe fn sift_rs_cseg_dict_inplace(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &*s.priv_ptr;
-        if (*(*s.schema).cols.add(col as usize)).store != SIFT_COLS_STR {
+        let sc = &*s.schema;
+        let ncols = sc.ncols as usize;
+        if opt_slice(sc.cols, ncols)[col as usize].store != SIFT_COLS_STR {
             *out = false;
             return Ok(());
         }
-        let dslot = pv.dict.add(col as usize);
-        if (*dslot).is_null() {
-            *dslot = sift_cseg_dict_peek(seg.cast(), col).cast();
+        let pv = &*s.priv_ptr;
+        let dict_sl = opt_slice_mut(pv.dict, ncols);
+        let c = col as usize;
+        if dict_sl[c].is_null() {
+            dict_sl[c] = sift_cseg_dict_peek(seg.cast(), col).cast();
         }
         let mut ans = false;
-        if (*dslot).is_null() {
+        if dict_sl[c].is_null() {
             let mut look = ptr::null_mut();
             sift_r3_seg_dict_look(seg, col, &mut look)?;
-            ans = !look.is_null() && (*look).blocked;
+            ans = look.as_ref().is_some_and(|lr| lr.blocked);
         }
         *out = ans;
         Ok(())
