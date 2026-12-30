@@ -156,3 +156,28 @@ pub fn star_coalesce_ranges(ranges: &mut [(i64, i64)], max_ranges: usize) -> usi
     }
     out + 1
 }
+
+pub fn star_period_ranges(
+    lower: &[i64],
+    upper: &[i64],
+    lo_inc: bool,
+    hi_inc: bool,
+    max_ranges: usize,
+) -> Vec<(i64, i64)> {
+    let mut ranges: Vec<(i64, i64)> = Vec::new();
+    for (&lo, &hi) in lower.iter().zip(upper) {
+        let Some((lo, hi)) = star_closed_period_range(lo, hi, lo_inc, hi_inc) else {
+            continue;
+        };
+        if let Some(last) = ranges.last_mut()
+            && lo <= last.1.saturating_add(1)
+        {
+            last.1 = last.1.max(hi);
+        } else {
+            ranges.push((lo, hi));
+        }
+    }
+    let n = star_coalesce_ranges(&mut ranges, max_ranges);
+    ranges.truncate(n);
+    ranges
+}

@@ -183,15 +183,24 @@ pub fn agg_members_again(
 
 /// Clamps star-join integer push keys to `[tlo, thi]` (`fit_int_push` in `src/agg/star/keys.c`).
 pub fn star_fit_int_keys(src: &[i64], tlo: i64, thi: i64, dst: &mut [i64]) -> usize {
-    let mut m = 0usize;
-    let cap = dst.len();
-    for &v in src {
-        if v >= tlo && v <= thi && m < cap {
-            dst[m] = v;
-            m += 1;
-        }
+    star_write_int_keys(src.iter().copied(), tlo, thi, dst)
+}
+
+pub fn star_write_int_keys(
+    values: impl IntoIterator<Item = i64>,
+    tlo: i64,
+    thi: i64,
+    dst: &mut [i64],
+) -> usize {
+    let mut n = 0;
+    for (slot, value) in dst
+        .iter_mut()
+        .zip(values.into_iter().filter(|v| (tlo..=thi).contains(v)))
+    {
+        *slot = value;
+        n += 1;
     }
-    m
+    n
 }
 
 /// Clamps star-join integer push ranges to `[tlo, thi]` in place (`fit_int_push` in `src/agg/star/keys.c`).
