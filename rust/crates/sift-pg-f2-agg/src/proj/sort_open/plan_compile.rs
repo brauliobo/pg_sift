@@ -286,22 +286,14 @@ impl SortPlanCtx {
                                     );
                                 })?;
                                 let mut pred = CSiftProjPred::default();
-                                let mut ok_p = false;
-                                call_eb(|eb| {
-                                    sift_r3_rs_proj_pred_of_key(
-                                        self.store,
-                                        owner_td.cast_mut().cast(),
-                                        sk.as_ptr().cast(),
-                                        &mut pred,
-                                        sift_host_current_mcxt(),
-                                        &mut ok_p,
-                                        eb,
-                                    );
-                                })?;
-                                if ok_p {
-                                    self.keys = call_eb(|eb| {
-                                        pg_list_append_ptr(self.keys.cast(), k, &mut *eb).cast()
-                                    })?;
+                                if sift_r3_rs_proj_pred_of_key(
+                                    self.store,
+                                    owner_td.cast(),
+                                    sk.as_ptr().cast(),
+                                    &mut pred,
+                                    sift_host_current_mcxt(),
+                                )? {
+                                    self.keys = pg_list_append_ptr(self.keys.cast(), k).cast();
                                     accepted = true;
                                 }
                             }
@@ -312,8 +304,7 @@ impl SortPlanCtx {
                     let implied =
                         call_eb(|eb| ps_pred_implied_by(self.derived, self.ix, ri, &mut *eb))?;
                     if !implied {
-                        residual =
-                            call_eb(|eb| pg_list_append_ptr(residual.cast(), ri, &mut *eb).cast())?;
+                        residual = pg_list_append_ptr(residual.cast(), ri).cast();
                     }
                 }
             }

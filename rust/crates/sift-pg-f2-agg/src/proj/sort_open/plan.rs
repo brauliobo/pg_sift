@@ -10,9 +10,9 @@ use crate::preagg::core::abi::{
     CSiftRefusalCandidate, NO_LOCK,
 };
 use crate::preagg::core::host::{
-    pg_alloc_cur, pg_env, pg_ix_info, pg_list_len, pg_list_nth, pg_plan_rel_info, pg_rel_info,
+    pg_alloc_cur, pg_env, pg_ix_info, pg_list_len, pg_list_nth, plan_rel_info,
     pp_derived_base_close, pp_derived_bind, pp_f2_store_open_owner, pp_get_rel_name,
-    pp_index_close, pp_index_open, pp_rel_unique_bound, pp_table_close, pp_table_open,
+    pp_index_close, pp_index_open, pp_rel_unique_bound, pp_table_close, pp_table_open, rel_info,
     sift_derived_proj_orderable, sift_host_current_mcxt,
 };
 use crate::proj::ctx_key::{sift_agg_proj_query_pred, sift_r3_rs_proj_preds_of_keys};
@@ -233,23 +233,13 @@ unsafe fn limit_ok(
         return Ok(false);
     }
     unsafe {
-        if !call_eb(|eb| sift_r3_rs_sort_bound_fixed(sh.limit_count, &mut *eb))? {
+        if !sift_r3_rs_sort_bound_fixed(sh.limit_count)?
+            || !sift_r3_rs_sort_bound_fixed(sh.limit_offset)?
+        {
             return Ok(false);
         }
-        if !call_eb(|eb| sift_r3_rs_sort_bound_fixed(sh.limit_offset, &mut *eb))? {
-            return Ok(false);
-        }
-        let mut lim: c_int = 0;
-        let ri = call_eb(|eb| pg_plan_rel_info(root.cast(), ptr::null_mut(), &mut *eb))?;
-        call_eb(|eb| {
-            sift_r3_rs_sort_plan_limit(
-                root.cast(),
-                ri.parse,
-                i64::from(SORT_LIMIT_GUESS),
-                &mut lim,
-                eb,
-            );
-        })?;
+        let ri = plan_rel_info(root.cast(), ptr::null_mut())?;
+        let lim = sift_r3_rs_sort_plan_limit(root.cast(), ri.parse, i64::from(SORT_LIMIT_GUESS))?;
         Ok(lim > 0)
     }
 }
@@ -378,24 +368,19 @@ impl SortPlanCtx {
             };
             let mut lim = -1;
             if !unbounded {
-                let ri = call_eb(|eb| pg_plan_rel_info(self.root, ptr::null_mut(), &mut *eb))?;
-                call_eb(|eb| {
-                    sift_r3_rs_sort_plan_limit(
-                        self.root,
-                        ri.parse,
-                        i64::from(SORT_LIMIT_GUESS),
-                        &mut lim,
-                        eb,
-                    );
-                })?;
+                let ri = plan_rel_info(self.root, ptr::null_mut())?;
+                lim = sift_r3_rs_sort_plan_limit(self.root, ri.parse, i64::from(SORT_LIMIT_GUESS))?;
             }
             let off_expr = if !unbounded && !self.sh.limit_offset.is_null() {
                 self.sh.limit_offset
             } else {
-                let mut a = sift_pg_base::req!(
-                    leaf::primitives::MakeConst;
-                    oid1: INT8OID, index0: -1, index1: 8, flag1: true
-                );
+                let mut a = leaf::primitives::MakeConst {
+                    oid1: INT8OID,
+                    index0: -1,
+                    index1: 8,
+                    flag1: true,
+                    ..Default::default()
+                };
                 pg_try(|eb| a.call(eb))?;
                 a.arg0.cast()
             };
@@ -429,7 +414,7 @@ impl SortPlanCtx {
                 ptr::addr_of!(self.cols).cast(),
                 self.kept.as_mut_ptr(),
             );
-            let dri = call_eb(|eb| pg_rel_info(self.derived.cast(), false, eb))?;
+            let dri = rel_info(self.derived.cast(), false)?;
             self.spec.derivedoid = dri.oid;
             if !dri.relname.is_null() {
                 let b = CStr::from_ptr(dri.relname).to_bytes();
@@ -450,24 +435,17 @@ impl SortPlanCtx {
             }
             build_sort_keys(&mut self.spec, self.keys.cast(), ptr::null_mut())?;
             let owner_td = rel_descr(self.owner.cast())?;
-            let mut preds = ptr::null_mut();
-            let mut pok = false;
-            call_eb(|eb| {
-                sift_r3_rs_proj_preds_of_keys(
-                    self.store,
-                    owner_td.cast_mut().cast(),
-                    self.spec.key.cast(),
-                    self.spec.nkeys,
-                    SCAN_KEY_SIZE,
-                    &mut preds,
-                    sift_host_current_mcxt(),
-                    &mut pok,
-                    &mut *eb,
-                );
-            })?;
-            if !pok {
+            let Some(preds) = sift_r3_rs_proj_preds_of_keys(
+                self.store,
+                owner_td.cast(),
+                self.spec.key.cast(),
+                self.spec.nkeys,
+                SCAN_KEY_SIZE,
+                sift_host_current_mcxt(),
+            )?
+            else {
                 return Ok(false);
-            }
+            };
             self.spec.ios = self.compile_ios()?;
             if self.spec.ios && self.pick_projection(preds) {
                 return Ok(true);
@@ -513,7 +491,7 @@ impl SortPlanCtx {
             );
             let priv_list = pack_sort_spec(&self.spec, self.keys)?;
             if !self.derived.is_null() && pg_env().arms_noted {
-                let dri = call_eb(|eb| pg_rel_info(self.derived.cast(), false, eb))?;
+                let dri = rel_info(self.derived.cast(), false)?;
                 let cand = new_refusal_cand(dri.oid, dri.am);
                 pg_try(|eb| {
                     leaf::preaggregate::agg_arm_candidate_priced(
@@ -648,7 +626,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                                 ctx.ix_ncols = count;
                             }
                         }
-                        let dri = call_eb(|eb| pg_rel_info(ctx.derived.cast(), false, eb))?;
+                        let dri = rel_info(ctx.derived.cast(), false)?;
                         if ctx.owner.is_null() {
                             refuse_proj_cand(&cand, AGG_REFUSE_DETACHED, dri.relname, false);
                         } else if ctx.owner != heap.cast() && ctx.ix.is_null() {

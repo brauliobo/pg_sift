@@ -84,8 +84,11 @@ unsafe fn f2_num_exc_datum_err(
             return false;
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut req =
-            sift_pg_base::req!(expr::F2AsNumericException; row: r, view: (cv.cast_mut()).cast());
+        let mut req = expr::F2AsNumericException {
+            row: r,
+            view: cv.cast_mut().cast(),
+            ..Default::default()
+        };
         let st = sift_f2as_numeric_exception(&mut req, err);
         drop(_old_mcxt);
         if st != SiftStatus::Ok {
@@ -120,7 +123,15 @@ unsafe fn f2_index_datum_err(
         if vals[0].isnull {
             return f2_num_exc_datum_err(&*(def), head, r, cx, &mut *(d), err);
         }
-        let mut req = sift_pg_base::req!(expr::F2AsValuesDatum; type_id: typid, length: i32::from(typlen), by_value: typbyval, values: (def.cast_mut()).cast(), context: (vals.as_mut_ptr()).cast(), nulls: (cx).cast());
+        let mut req = expr::F2AsValuesDatum {
+            type_id: typid,
+            length: i32::from(typlen),
+            by_value: typbyval,
+            values: def.cast_mut().cast(),
+            context: vals.as_mut_ptr().cast(),
+            nulls: cx.cast(),
+            ..Default::default()
+        };
         if sift_f2as_values_datum(&mut req, err) != SiftStatus::Ok {
             return false;
         }
@@ -267,7 +278,12 @@ pub unsafe fn sift_f2as_pg_datum_one(
         let c = &*cv;
         let ru = r as usize;
         if !{ *c.isnull.add(ru) } {
-            let mut req = sift_pg_base::req!(expr::F2AsJsonbDatum; is_string: true, view: (cv.cast_mut()).cast(), row: r);
+            let mut req = expr::F2AsJsonbDatum {
+                is_string: true,
+                view: cv.cast_mut().cast(),
+                row: r,
+                ..Default::default()
+            };
             if sift_f2as_jsonb_datum(&mut req, err) != SiftStatus::Ok {
                 return false;
             }
@@ -286,7 +302,10 @@ pub unsafe fn sift_f2as_pg_datum_one(
             }
             true
         } else if !c.tag.is_null() && (*c.tag.add(ru)) == SIFT_COLTAG_JNULL {
-            let mut req = sift_pg_base::req!(expr::F2AsJsonbDatum; is_string: false);
+            let mut req = expr::F2AsJsonbDatum {
+                is_string: false,
+                ..Default::default()
+            };
             if sift_f2as_jsonb_datum(&mut req, err) != SiftStatus::Ok {
                 return false;
             }

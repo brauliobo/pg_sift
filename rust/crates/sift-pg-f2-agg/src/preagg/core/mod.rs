@@ -13,7 +13,7 @@ pub mod source_ledger;
 pub(crate) mod source_live;
 pub(crate) mod stored;
 pub(crate) mod stored_live;
-use crate::common::{host_free_ptr, sift_host_pg_mcxt_delete};
+use crate::common::{call_eb, host_free_ptr, sift_host_pg_mcxt_delete};
 use crate::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dist;
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
@@ -42,13 +42,11 @@ pub(crate) use granule::{
     preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner,
 };
 use host::{
-    has_err, offer_leaf_of, pg_alloc_aligned, pg_alloc_cur, pg_list_len, pg_list_nth,
-    pg_mcxt_create_exact, pg_rel_oid, pp_agg_key_bin, pp_index_advice, pp_stat_add, run_pg_ret,
-    sift_agg_agg_linear, sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt,
-    sift_stats_rollup_miss,
+    alloc_aligned_rs, mcxt_create_exact_rs, offer_leaf_of, pg_alloc_cur, pg_list_len, pg_list_nth,
+    pg_rel_oid, pp_agg_key_bin, pp_index_advice, pp_stat_add, run_pg_res, sift_agg_agg_linear,
+    sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt, sift_stats_rollup_miss,
 };
-use pred::{compile_qual_eb, sift_agg_preagg_bind_preds};
-use sift_abi::SiftErrBuf;
+use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
 use sift_abi::agg::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SVEC_DICT32, SVEC_I64, SVEC_NUM64,
     SVEC_STRVIEW, SVEC_UUID,
@@ -62,6 +60,7 @@ use sift_f2_agg::preagg::core_bind::{
     SAGG_BOOL_OR, SAGG_MAX, SAGG_MIN, SAGG_SUM, bind_preagg_agg_core, find_cube_dim,
     preagg_dict_gen, preagg_finish_slug, preagg_path_count, preagg_row_dim,
 };
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
@@ -69,6 +68,7 @@ use sift_pg_agg_plan::plan::group::root::{
     sift_rs_stats_rollup_advice, sift_rs_stats_rollup_needs_advice,
 };
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use stored::close_stored_inner;
@@ -180,12 +180,7 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
             total += e.units;
         }
         if total > 0 {
-            let mut eb = SiftErrBuf::default();
-            pp_stat_add(
-                (u64::from(SIFT_STAT_UNITS_NO_ROLLUP)) as c_int,
-                total as u64,
-                &mut eb,
-            );
+            let _ = call_eb(|eb| pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, total as u64, eb));
         }
     }
 }
@@ -196,13 +191,12 @@ pub(crate) unsafe fn preagg_begin_inner(
     vet: *mut c_void,
     vis: *mut c_void,
     stats: *mut CSiftAggScanStats,
-    err: *mut SiftErrBuf,
-) -> *mut CSiftAggPreagg {
+) -> Result<*mut CSiftAggPreagg, SiftError> {
     unsafe {
         let sr = &*spec;
         let cubeable = sift_agg_spec_cubeable(spec.cast(), sr.derived_preagg != 0, true, true);
         if !cubeable || !sift_agg_preagg_fcols_cubeable(spec.cast()) {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let nquals = if sr.derived_quals_implied {
             0
@@ -214,17 +208,22 @@ pub(crate) unsafe fn preagg_begin_inner(
         if nquals > 0 {
             quals = pg_alloc_cur((nquals as usize) * size_of::<CSiftPreaggQual>(), true).cast();
             for i in 0..nquals {
-                if !compile_qual_eb(
+                let ok = match compile_qual_inner(
                     pg_list_nth(sr.vqual.cast(), i).cast(),
                     quals.add(i as usize),
                     &mut nqual_leaves,
-                    err,
-                ) || has_err(err)
-                {
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        host_free_ptr(quals);
+                        return Err(e);
+                    }
+                };
+                if !ok {
                     host_free_ptr(quals);
                     quals = ptr::null_mut();
-                    if has_err(err) || sr.derived_preagg == 0 {
-                        return ptr::null_mut();
+                    if sr.derived_preagg == 0 {
+                        return Ok(ptr::null_mut());
                     }
                     quals_unusable = true;
                     break;
@@ -291,40 +290,28 @@ pub(crate) unsafe fn preagg_begin_inner(
             dist |= a.kind == SAGG_COUNT_DISTINCT;
         }
         let cur_cx = sift_host_current_mcxt();
-        par.pcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg part".as_ptr(), &mut *err);
-        par.gcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg granule".as_ptr(), &mut *err);
-        return_on_error!(err, ptr::null_mut());
-        let kb = pg_alloc_cur(size_of::<abi::CKeyBatch>(), true).cast::<abi::CKeyBatch>();
-        par.kb = kb.cast();
+        par.pcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg part".as_ptr())?;
+        par.gcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg granule".as_ptr())?;
+        let kb = &mut *pg_alloc_cur(size_of::<abi::CKeyBatch>(), true).cast::<abi::CKeyBatch>();
+        par.kb = ptr::from_mut(kb).cast();
         for i in 0..(sr.nkeys.max(0) as usize) {
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
-            (*kb).data[i] = pg_alloc_aligned(sz, SIFT_VEC_ALIGN, err).cast();
-            let mut bin: *const c_void = ptr::null();
-            {
-                if let Some(__p) = pp_agg_key_bin(spec.cast_mut().cast(), i as u64, err) {
-                    *(ptr::addr_of_mut!(bin)).cast::<*const u8>() = __p;
-                    true
-                } else {
-                    false
-                }
-            };
-            if !bin.is_null() && !has_err(err) {
-                par.bin_out[i] = pg_alloc_aligned(
+            kb.data[i] = alloc_aligned_rs(sz, SIFT_VEC_ALIGN)?.cast();
+            let bin = call_eb(|eb| pp_agg_key_bin(spec.cast_mut().cast(), i as u64, eb))?;
+            if bin.is_some() {
+                par.bin_out[i] = alloc_aligned_rs(
                     SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
                     SIFT_VEC_ALIGN,
-                    err,
-                )
+                )?
                 .cast();
             }
-            return_on_error!(err, ptr::null_mut());
         }
         if dist {
-            par.ddata = pg_alloc_aligned(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, err);
-            return_on_error!(err, ptr::null_mut());
+            par.ddata = alloc_aligned_rs(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?;
             par.scratch = pg_alloc_cur(SIFT_PAG_DIST_BM_BITS * size_of::<i64>(), false).cast();
         }
         par.totals = sift_agg_totals_begin(spec.cast(), g, first, vet, vis, stats.cast()).cast();
-        pa
+        Ok(pa)
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_begin(
@@ -336,15 +323,16 @@ pub unsafe extern "C" fn sift_agg_preagg_begin(
     stats: *mut CSiftAggScanStats,
 ) -> *mut CSiftAggPreagg {
     unsafe {
-        run_pg_ret(ptr::null_mut(), ptr::null_mut(), |eb| {
-            preagg_begin_inner(spec, g.cast(), first, vet.cast(), vis.cast(), stats, eb)
+        run_pg_res(ptr::null_mut(), || {
+            preagg_begin_inner(spec, g.cast(), first, vet.cast(), vis.cast(), stats)
         })
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *mut SiftAggGroup) {
     unsafe {
-        (*pa).group = g.cast();
-        sift_agg_totals_set_group((*pa).totals.cast(), g.cast());
+        let par = &mut *pa;
+        par.group = g.cast();
+        sift_agg_totals_set_group(par.totals.cast(), g.cast());
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_set_star(
@@ -353,7 +341,7 @@ pub unsafe extern "C" fn sift_agg_preagg_set_star(
 ) {
     unsafe { (*pa).star = star.cast() };
 }
-pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), SiftError> {
     unsafe {
         let par = &mut *pa;
         sift_preagg_report_misses(&par.misses);
@@ -367,14 +355,17 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErr
                 {
                     let mut adv: *const c_char = ptr::null();
                     let mut tbl = 0u32;
-                    pp_index_advice(
-                        par.misses.relid,
-                        par.spec.cast_mut().cast(),
-                        ptr::addr_of_mut!(adv).cast(),
-                        ptr::addr_of_mut!(tbl),
-                        err,
-                    );
-                    if !has_err(err) {
+                    if call_eb(|eb| {
+                        pp_index_advice(
+                            par.misses.relid,
+                            par.spec.cast_mut().cast(),
+                            ptr::addr_of_mut!(adv).cast(),
+                            ptr::addr_of_mut!(tbl),
+                            eb,
+                        )
+                    })
+                    .is_ok()
+                    {
                         sift_rs_stats_rollup_advice(par.misses.relid, e.slug, tbl, adv);
                     }
                 }
@@ -382,16 +373,23 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg, err: *mut SiftErr
         }
         sift_agg_totals_end(par.totals.cast());
         par.totals = ptr::null_mut();
-        close_stored_inner(pa, err);
-        if !par.pcx_alt.is_null() {
-            sift_host_pg_mcxt_delete(par.pcx_alt, err);
+        let mut first_err = close_stored_inner(pa).err();
+        for cx in [par.pcx_alt, par.pcx, par.gcx] {
+            if !cx.is_null()
+                && let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))
+                && first_err.is_none()
+            {
+                first_err = Some(e);
+            }
         }
-        sift_host_pg_mcxt_delete(par.pcx, err);
-        sift_host_pg_mcxt_delete(par.gcx, err);
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_end(pa: *mut CSiftAggPreagg) {
-    unsafe { run_pg_ret(ptr::null_mut(), (), |eb| preagg_end_inner(pa, eb)) }
+    unsafe { run_pg_res((), || preagg_end_inner(pa)) }
 }
 pub unsafe extern "C" fn sift_agg_preagg_finish(
     pa: *mut CSiftAggPreagg,
@@ -401,13 +399,12 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
     scanned: u64,
 ) {
     unsafe {
-        run_pg_ret(ptr::null_mut(), (), |err| {
+        run_pg_res((), || {
             if !pa.is_null() {
-                preagg_end_inner(pa, err);
-                return;
+                return preagg_end_inner(pa);
             }
             if !elig || index.is_null() || scanned == 0 || spec.is_null() {
-                return;
+                return Ok(());
             }
             let sr = &*spec;
             let cubeable = sift_agg_spec_cubeable(spec.cast(), sr.derived_preagg != 0, true, true);
@@ -419,11 +416,9 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
                 1,
                 scanned as i64,
             );
-            pp_stat_add(
-                (u64::from(SIFT_STAT_UNITS_NO_ROLLUP)) as c_int,
-                scanned,
-                err,
-            );
+            call_eb(|eb| {
+                let _ = pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, scanned, eb);
+            })
         });
     }
 }
@@ -434,14 +429,14 @@ pub(crate) unsafe fn bind_cube(
     sketches: *const CSiftPreaggSketchSpec,
     allow_residual: bool,
     pb: *mut CPartBind,
-    err: &mut SiftErrBuf,
-) -> c_int {
+) -> Result<c_int, SiftError> {
     unsafe {
         let par = &*pa;
         let (sr, or, cdr) = (&*par.spec, &*o, &*cd);
         let pbr = &mut *pb;
-        let ncols = (*or.schema).ncols.max(0) as usize;
-        let cols = opt_slice((*or.schema).cols, ncols);
+        let schema = &*or.schema;
+        let ncols = schema.ncols.max(0) as usize;
+        let cols = opt_slice(schema.cols, ncols);
         let (ndims, nmeas) = (usize::from(cdr.ndims), usize::from(cdr.nmeasures));
         let nsk = usize::from(cdr.nsketches);
         pbr.map_dim = -1;
@@ -468,7 +463,7 @@ pub(crate) unsafe fn bind_cube(
             sleaf,
             pbr.scope.as_mut_ptr().cast(),
         ) {
-            return -1;
+            return Ok(-1);
         }
         for i in 0..(sr.nkeys.max(0) as usize) {
             let key = &*sr.key.add(i);
@@ -484,17 +479,9 @@ pub(crate) unsafe fn bind_cube(
             let leaf = offer_leaf_of(or, kl);
             let mut kd = find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
             if kd < 0 {
-                let mut bin_p: *const c_void = ptr::null();
+                if let Some(b) =
+                    call_eb(|eb| pp_agg_key_bin(par.spec.cast_mut().cast(), i as u64, eb))?
                 {
-                    if let Some(__p) = pp_agg_key_bin(par.spec.cast_mut().cast(), i as u64, err) {
-                        *(ptr::addr_of_mut!(bin_p)).cast::<*const u8>() = __p;
-                        true
-                    } else {
-                        false
-                    }
-                };
-                if !bin_p.is_null() {
-                    let b = bin_p.cast::<u8>();
                     let status = *b.add(28).cast::<c_int>();
                     if status == 0 {
                         let stride = core::ptr::read_unaligned(b.add(8).cast::<i64>());
@@ -515,7 +502,7 @@ pub(crate) unsafe fn bind_cube(
                 || (kt == SVEC_DICT32 && kind != SIFT_PDIM_DICT32)
                 || ((kt == SVEC_UUID || kt == SVEC_STRVIEW) && kind != SIFT_PDIM_IMAGE32)
             {
-                return -1;
+                return Ok(-1);
             }
             pbr.key_dim[i] = kd;
             pbr.key_scale[i] = if key.typid == NUMERICOID {
@@ -531,13 +518,13 @@ pub(crate) unsafe fn bind_cube(
                 for k in 0..(xd.nkeys.max(0) as usize) {
                     let fleaf = *par.first.add(xd.fatt[k] as usize);
                     if fleaf < 0 || (fleaf as usize) >= ncols {
-                        return -1;
+                        return Ok(-1);
                     }
                     let d = &cols[fleaf as usize];
                     let dinfo = col_def_info(d);
                     let kind = sift_preagg_dimension_kind(ptr::from_ref(d)) as u8;
                     if !preagg_row_dim(dinfo) || kind == 0 {
-                        return -1;
+                        return Ok(-1);
                     }
                     let leaf = offer_leaf_of(or, fleaf);
                     let mut sd =
@@ -546,7 +533,7 @@ pub(crate) unsafe fn bind_cube(
                         if !par.star.is_null() {
                             let sdim = sift_agg_star_dim_try(par.star.cast(), dim as c_int);
                             if sdim.is_null() || !sift_agg_preagg_range_month_aligned(sdim) {
-                                return -1;
+                                return Ok(-1);
                             }
                         }
                         sd = find_cube_dim(
@@ -557,7 +544,7 @@ pub(crate) unsafe fn bind_cube(
                         );
                     }
                     if sd < 0 {
-                        return -1;
+                        return Ok(-1);
                     }
                     pbr.star_key_dim[dim][k] = sd;
                 }
@@ -572,16 +559,22 @@ pub(crate) unsafe fn bind_cube(
         let nsk_c = nsk.min(16);
         if !sketches.is_null() {
             for k in 0..nsk_c {
-                sk_leaves[k] = (*sketches.add(k)).leaf;
-                sk_kinds[k] = (*sketches.add(k)).kind as u8;
+                let sk = &*sketches.add(k);
+                sk_leaves[k] = sk.leaf;
+                sk_kinds[k] = sk.kind as u8;
             }
         }
         for j in 0..(sr.naggs.max(0) as usize) {
             let a = &*sr.agg.add(j);
-            let out = pbr.agg.add(j);
+            let out_ptr = pbr.agg.add(j);
             let bound = if !elements
-                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as c_int, out.cast())
-            {
+                && sift_agg_preagg_bind_cond_agg(
+                    pa.cast(),
+                    o,
+                    pb.cast(),
+                    j as c_int,
+                    out_ptr.cast(),
+                ) {
                 true
             } else {
                 let today = *par.agg_leaf.add(j);
@@ -627,17 +620,21 @@ pub(crate) unsafe fn bind_cube(
                     exact_float,
                 };
                 if let Some(dec) = bind_preagg_agg_core(&inp) {
-                    sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CPaAggBind>())
-                        .fill(0);
-                    (*out).src = dec.src;
-                    (*out).idx = dec.idx;
-                    (*out).leaf = dec.leaf;
-                    (*out).dist_kind = u32::from(dec.dist_kind);
+                    sift_pg_base::guard::opt_slice_mut(
+                        out_ptr.cast::<u8>(),
+                        size_of::<CPaAggBind>(),
+                    )
+                    .fill(0);
+                    let out = &mut *out_ptr;
+                    out.src = dec.src;
+                    out.idx = dec.idx;
+                    out.leaf = dec.leaf;
+                    out.dist_kind = u32::from(dec.dist_kind);
                     if dec.check_linear {
-                        (*out).linear = sift_agg_agg_linear(
+                        out.linear = sift_agg_agg_linear(
                             par.spec.cast(),
                             ptr::from_ref(a).cast(),
-                            (*out).lin.as_mut_ptr().cast(),
+                            out.lin.as_mut_ptr().cast(),
                         );
                     }
                     true
@@ -654,21 +651,21 @@ pub(crate) unsafe fn bind_cube(
                 bound,
                 allow_residual,
             ) {
-                return -1;
+                return Ok(-1);
             }
-            let src = (*out).src;
-            if src == ASRC_DIST || src == ASRC_DIM_DIST {
+            let out = &*out_ptr;
+            if out.src == ASRC_DIST || out.src == ASRC_DIM_DIST {
                 pbr.has_dist = true;
             }
-            if src == ASRC_DIST {
-                pbr.reads.dist |= 1u32 << ((*out).idx as u32);
+            if out.src == ASRC_DIST {
+                pbr.reads.dist |= 1u32 << (out.idx as u32);
             }
-            if src == ASRC_MEAS {
-                let bit = 1u32 << ((*out).idx as u32);
+            if out.src == ASRC_MEAS {
+                let bit = 1u32 << (out.idx as u32);
                 let is_sum = a.kind == SAGG_SUM || a.kind == SAGG_AVG;
                 pbr.reads.meas |= bit;
                 if matches!(a.kind, SAGG_MIN | SAGG_MAX | SAGG_BOOL_OR | SAGG_BOOL_AND)
-                    || (*out).linear
+                    || out.linear
                 {
                     pbr.reads.minmax |= bit;
                 }
@@ -678,14 +675,14 @@ pub(crate) unsafe fn bind_cube(
             }
         }
         if elements && !sift_agg_preagg_bind_map(par.spec.cast(), par.agg_leaf, o, cd, pb.cast()) {
-            return -1;
+            return Ok(-1);
         }
         let preds = sift_agg_preagg_bind_preds(o, cd, pb);
-        if preds < 0 {
+        Ok(if preds < 0 {
             -1
         } else {
             c_int::from(cdr.ndims) + preds
-        }
+        })
     }
 }
 #[unsafe(no_mangle)]

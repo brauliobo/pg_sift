@@ -516,14 +516,12 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 stages: (0..nd).map(|_| StarFoldStage::default()).collect(),
             };
             let mut init_cell = [0i32; VEC_LEN];
-            let mut base = 0;
-            while base < ncells {
+            for base in (0..ncells).step_by(VEC_LEN) {
                 let chunk = (ncells - base).min(VEC_LEN as i32) as usize;
                 for (r, slot) in init_cell.iter_mut().take(chunk).enumerate() {
                     *slot = base + (r as i32);
                 }
                 fold_star_stage(&mut ctx, 0, chunk as u16, &init_cell[..chunk], None);
-                base += VEC_LEN as i32;
             }
             return true;
         }

@@ -537,8 +537,8 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             }
             &agg_info_vec
         };
-        let (mut base, total) = (0usize, soar.ncells as usize);
-        while base < total {
+        let total = soar.ncells as usize;
+        for base in (0..total).step_by(VEC_LEN) {
             let chunk = (total - base).min(VEC_LEN);
             let mut eb = sift_abi::SiftErrBuf::default();
             if !sift_host_check_interrupts(&mut eb).is_ok() {
@@ -548,7 +548,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             let nout_u16 =
                 soa_eval_chunk_mask(&fv, cdr, or, soar, base, chunk, has_preds, &mut mask);
             if nout_u16 == 0 {
-                base += VEC_LEN;
                 continue;
             }
             let nwords = chunk.div_ceil(64);
@@ -575,7 +574,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 }
             }
             if nout == 0 {
-                base += VEC_LEN;
                 continue;
             }
             let all_pass = nout == chunk;
@@ -688,7 +686,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                 used_dict32,
                 SiftErrBuf::uninit_header().as_mut_ptr(),
             );
-            base += VEC_LEN;
         }
         true
     }

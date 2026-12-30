@@ -246,12 +246,13 @@ pub unsafe extern "C" fn sift_rs_proj_merge_advance(
         }
         let n = mr.n as usize;
         let mut i = 0usize;
-        while i < n / 2 {
+        loop {
             let mut child = i * 2 + 1;
-            if child + 1 < n {
-                if head_before(mr, &*mr.head.add(child + 1), &*mr.head.add(child)) {
-                    child += 1;
-                }
+            if child >= n {
+                break;
+            }
+            if child + 1 < n && head_before(mr, &*mr.head.add(child + 1), &*mr.head.add(child)) {
+                child += 1;
             }
             let ch = *mr.head.add(child);
             if !head_before(mr, &ch, &h) {
@@ -298,11 +299,10 @@ pub unsafe fn sift_proj_merge_source(m: *const SiftProjMerge) -> *mut c_void {
 }
 pub unsafe fn sift_proj_merge_free(m: *mut SiftProjMerge) {
     unsafe {
-        if m.is_null() {
+        let Some(mr) = m.as_mut() else {
             return;
-        }
-        let head = (*m).head;
-        host_free_ptr(head);
+        };
+        host_free_ptr(mr.head);
         host_free_ptr(m);
     }
 }
@@ -619,12 +619,11 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
 }
 pub unsafe fn sift_proj_topk_free(t: *mut SiftProjTopK) {
     unsafe {
-        if t.is_null() {
+        let Some(tr) = t.as_mut() else {
             return;
-        }
-        let mem_handle = (*t).mem_handle;
-        if !mem_handle.is_null() {
-            sift_f2e_pg_topk_mem_end(mem_handle.cast());
+        };
+        if !tr.mem_handle.is_null() {
+            sift_f2e_pg_topk_mem_end(tr.mem_handle.cast());
         }
         host_free_ptr(t);
     }

@@ -8,17 +8,16 @@ use crate::consts::{
 use crate::leaf::pg_context::{sift_r3_pg_bms_add, sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
     cbs_ext, expr, f2_cat_name, f2_op_strat, f2_palloc_in, f2_rel_close, f2_rel_fields,
-    f2_type_oid, scan, sift_f2as_advice, sift_f2as_catalog_name, sift_f2as_derived_base,
-    sift_f2as_derived_ready, sift_f2as_derived_spec, sift_f2as_explain, sift_f2as_horizon_guard,
-    sift_f2as_index_info, sift_f2as_node_info, sift_f2as_note_unusable, sift_f2as_or_consts,
-    sift_f2as_path_key, sift_f2as_planner_keys, sift_f2as_quarantine_guard,
+    f2_type_oid, scan, sift_f2as_advice, sift_f2as_derived_base, sift_f2as_derived_ready,
+    sift_f2as_derived_spec, sift_f2as_explain, sift_f2as_horizon_guard, sift_f2as_note_unusable,
+    sift_f2as_or_consts, sift_f2as_path_key, sift_f2as_planner_keys, sift_f2as_quarantine_guard,
     sift_f2as_quarantine_planned, sift_f2as_quarantined, sift_f2as_refuse_candidate,
-    sift_f2as_rel_info, sift_f2as_restriction, sift_f2as_type_oid, sift_f2as_varattnos,
+    sift_f2as_restriction, sift_f2as_varattnos,
 };
 use crate::leaf::trampolines::sift_agg_proj_plan_rest_rows;
 use crate::preagg::core::abi::CSiftAggProjHost;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::CSiftProjLink;
@@ -57,18 +56,14 @@ struct F2AsProjSrcCtx {
 pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
     unsafe {
         let ctx = &mut *arg.cast::<F2AsProjPickCtx>();
-        let base_rel: *mut c_void = (*ctx.base.cast::<CSiftDerivedBase>()).rel.cast();
-        let base_store: *mut sift_pg_table::types::CSiftF2Store =
-            (*ctx.base.cast::<CSiftDerivedBase>()).store.cast();
-        let mut h = MaybeUninit::<CSiftAggProjHost>::zeroed();
-        let hp = h.as_mut_ptr();
-
-        (*hp).rel = base_rel.cast();
-        (*hp).store = base_store;
-        (*hp).derived = ctx.index.cast();
+        let base_ref = &*ctx.base.cast::<CSiftDerivedBase>();
+        let base_rel: *mut c_void = base_ref.rel.cast();
+        let mut h: CSiftAggProjHost = sift_pg_base::zero::FromZeros::new_zeroed();
+        h.rel = base_rel.cast();
+        h.store = base_ref.store.cast();
+        h.derived = ctx.index.cast();
         pg_global::call(|eb| {
-            let (status, rfr_fields) =
-                crate::leaf::pg_req::f2_rel_fields(base_rel.cast(), false, eb);
+            let (status, rfr_fields) = f2_rel_fields(base_rel.cast(), false, eb);
             if status != SiftStatus::Ok {
                 return crate::common::err_status(eb);
             }
@@ -77,25 +72,40 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
                 if heap.is_null() {
                     return crate::common::err_status(eb);
                 }
-                (*hp).heap = heap.cast();
+                h.heap = heap.cast();
             }
-            let mut gr1 = sift_pg_base::req!(expr::F2AsHorizonGuard; release: false, relation: (base_rel).cast());
+            let mut gr1 = expr::F2AsHorizonGuard {
+                release: false,
+                relation: base_rel.cast(),
+                ..Default::default()
+            };
             let _ = sift_f2as_horizon_guard(&mut gr1, eb);
             let bg = gr1.guarded;
-            let mut gr2 = sift_pg_base::req!(expr::F2AsHorizonGuard; release: false, relation: (ctx.index).cast());
+            let mut gr2 = expr::F2AsHorizonGuard {
+                release: false,
+                relation: ctx.index.cast(),
+                ..Default::default()
+            };
             let _ = sift_f2as_horizon_guard(&mut gr2, eb);
             let dg = gr2.guarded;
             let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut lr = sift_pg_base::req!(expr::F2AsDerivedReady; strict: true, force: false, relation: (ctx.index).cast(), base: (ctx.base.cast_mut()).cast(), ledger: (&raw mut ledger).cast());
+            let mut lr = expr::F2AsDerivedReady {
+                strict: true,
+                force: false,
+                relation: ctx.index.cast(),
+                base: ctx.base.cast_mut().cast(),
+                ledger: (&raw mut ledger).cast(),
+                ..Default::default()
+            };
             if sift_f2as_derived_ready(&mut lr, eb) == SiftStatus::Ok {
                 ctx.matched = lr.ready;
                 if ctx.matched {
                     let (_, ir) = f2_rel_fields(ctx.index, false, eb);
-                    *ctx.rest = sift_agg_proj_plan_rest_rows(*hp, ir.name.cast(), ctx.all);
+                    *ctx.rest = sift_agg_proj_plan_rest_rows(h, ir.name.cast(), ctx.all);
                 } else {
                     let mut ur = expr::F2AsNoteUnusable {
-                        relation: (ctx.index).cast(),
-                        base: (ctx.base.cast_mut()).cast(),
+                        relation: ctx.index.cast(),
+                        base: ctx.base.cast_mut().cast(),
                         reason: (&raw mut ledger).cast(),
                     };
                     let _ = sift_f2as_note_unusable(&mut ur, eb);
@@ -104,14 +114,14 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
             let mut ugr = expr::F2AsHorizonGuard {
                 release: true,
                 guarded: dg,
-                relation: (ctx.index).cast(),
+                relation: ctx.index.cast(),
             };
             let _ = sift_f2as_horizon_guard(&mut ugr, eb);
             ugr.guarded = bg;
             ugr.relation = base_rel.cast();
             let _ = sift_f2as_horizon_guard(&mut ugr, eb);
-            if !(*hp).heap.is_null() {
-                let _ = f2_rel_close(2, (*hp).heap, 0, eb);
+            if !h.heap.is_null() {
+                let _ = f2_rel_close(2, h.heap, 0, eb);
             }
             crate::common::err_status(eb)
         });
@@ -120,7 +130,14 @@ pub(crate) unsafe fn f2as_proj_pick_cb_rs(arg: *mut c_void) {
 pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<F2AsProjSrcCtx>();
-        let mut lr = sift_pg_base::req!(expr::F2AsDerivedReady; strict: false, force: false, relation: (c.index).cast(), base: (c.base.cast_mut()).cast(), ledger: (c.ledger).cast());
+        let mut lr = expr::F2AsDerivedReady {
+            strict: false,
+            force: false,
+            relation: c.index.cast(),
+            base: c.base.cast_mut().cast(),
+            ledger: c.ledger.cast(),
+            ..Default::default()
+        };
         pg_global::call(|eb| sift_f2as_derived_ready(&mut lr, eb));
         c.ready = lr.ready;
     }
@@ -176,11 +193,10 @@ pub unsafe fn sift_r3_pg_proj_am_indexes(
                     coverage: -1.0,
                     linked_ratio: -1.0,
                 };
-                let mut nr = sift_pg_base::req!(expr::F2AsCatalogName; kind: 0, oid: ir.oid);
-                let _ = sift_f2as_catalog_name(&mut nr, err);
+                let name = f2_cat_name(0, ir.oid, 0, ptr::null_mut(), err);
                 let mut rf = expr::F2AsRefuseCandidate {
                     context: (&raw mut cand).cast(),
-                    candidate: nr.result.cast(),
+                    candidate: name.cast(),
                 };
                 let _ = sift_f2as_refuse_candidate(&mut rf, err);
             }
@@ -198,18 +214,17 @@ pub unsafe fn sift_r3_pg_proj_am_base_index(
         if base.is_null() || base == heap.cast() {
             return ptr::null_mut();
         }
-        let mut rr = sift_pg_base::req!(expr::F2AsRelInfo; relation: (rel.cast_mut()).cast());
-        let (status, br_fields) = crate::leaf::pg_req::f2_rel_fields(base.cast(), false, err);
-        if status != SiftStatus::Ok || sift_f2as_rel_info(&mut rr, err) != SiftStatus::Ok {
+        let (status, br_fields) = f2_rel_fields(base.cast(), false, err);
+        let (st, rr) = expr::read_rel_info(rel.cast_mut().cast(), err);
+        if status != SiftStatus::Ok || st != SiftStatus::Ok {
             return ptr::null_mut();
         }
         let want_oid = br_fields.oid;
         let list = rr.indexes;
-        let n = sift_r3_pg_list_len(list.cast());
-        for i in 0..n {
+        for i in 0..sift_r3_pg_list_len(list.cast()) {
             let ix = sift_r3_pg_list_nth(list.cast(), i);
-            let mut ir = sift_pg_base::req!(expr::F2AsIndexInfo; index: (ix).cast());
-            if sift_f2as_index_info(&mut ir, err) != SiftStatus::Ok {
+            let (st, ir) = expr::read_index_info(ix.cast(), err);
+            if st != SiftStatus::Ok {
                 return ptr::null_mut();
             }
             if ir.oid == want_oid && ir.predicate_ok {
@@ -226,7 +241,13 @@ unsafe fn proj_quar_guard(
     why: &'static core::ffi::CStr,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let mut gr = sift_pg_base::req!(expr::F2AsQuarantineGuard; relation: (idx).cast(), callback: callback.cast(), state: (ctx).cast(), message: (why.as_ptr().cast_mut()).cast());
+    let mut gr = expr::F2AsQuarantineGuard {
+        relation: idx.cast(),
+        callback: callback.cast(),
+        state: ctx.cast(),
+        message: why.as_ptr().cast_mut().cast(),
+        ..Default::default()
+    };
     unsafe { sift_f2as_quarantine_guard(&mut gr, err) == SiftStatus::Ok && gr.allowed }
 }
 pub unsafe fn sift_r3_pg_proj_am_pick(
@@ -239,18 +260,27 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut qr = sift_pg_base::req!(expr::F2AsQuarantined; relation: (idx).cast());
+        let mut qr = expr::F2AsQuarantined {
+            relation: idx.cast(),
+            ..Default::default()
+        };
         if sift_f2as_quarantined(&mut qr, err) != SiftStatus::Ok {
             return false;
         }
         if qr.quarantined {
             let mut pr = expr::F2AsQuarantinePlanned {
-                relation: (idx).cast(),
+                relation: idx.cast(),
             };
             let _ = sift_f2as_quarantine_planned(&mut pr, err);
             return false;
         }
-        let mut psr = sift_pg_base::req!(expr::F2AsDerivedSpec; relation: (idx).cast(), base: (base.cast_mut()).cast(), spec: (cols.cast_mut()).cast(), options: (spec).cast());
+        let mut psr = expr::F2AsDerivedSpec {
+            relation: idx.cast(),
+            base: base.cast_mut().cast(),
+            spec: cols.cast_mut().cast(),
+            options: spec.cast(),
+            ..Default::default()
+        };
         if sift_f2as_derived_spec(&mut psr, err) != SiftStatus::Ok || !psr.valid {
             return false;
         }
@@ -278,23 +308,18 @@ pub(crate) unsafe fn f2_proj_am_source_err(
     src: *mut u8,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let proj_ctx = ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>();
-
     unsafe {
-        let h: *const CSiftAggProjHost = (*proj_ctx).h.cast();
-        let idx = (*h).derived;
-        let heap = if !(*h).heap.is_null() {
-            (*h).heap
-        } else {
-            (*h).rel
-        };
+        let proj_ctx = &mut *ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>();
+        let h = &*proj_ctx.h.cast::<CSiftAggProjHost>();
+        let idx = h.derived;
+        let heap = if !h.heap.is_null() { h.heap } else { h.rel };
         let mut base = CSiftDerivedBase::default();
         let mut br = expr::F2AsDerivedBase {
             base: (&raw mut base).cast(),
             relation: heap.cast(),
             spec: idx.cast(),
-            ledger: (*h).rel.cast(),
-            context: (*h).store.cast(),
+            ledger: h.rel.cast(),
+            context: h.store.cast(),
         };
         if sift_f2as_derived_base(&mut br, err) != SiftStatus::Ok {
             return false;
@@ -306,15 +331,13 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             ledger: (&raw mut ledger).cast(),
             ready: false,
         };
-        if !{
-            proj_quar_guard(
-                idx.cast(),
-                cbs_ext().projection_source.cast(),
-                (&raw mut sc).cast(),
-                c"could not be opened during execution",
-                err,
-            )
-        } || !sc.ready
+        if !proj_quar_guard(
+            idx.cast(),
+            cbs_ext().projection_source.cast(),
+            (&raw mut sc).cast(),
+            c"could not be opened during execution",
+            err,
+        ) || !sc.ready
         {
             return false;
         }
@@ -336,20 +359,21 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         if crate::common::err_failed(err) {
             return false;
         }
-        let src = src.cast::<crate::proj::ctx_key::CSiftAggProjSource>();
+        let src_ptr = src.cast::<crate::proj::ctx_key::CSiftAggProjSource>();
         sift_pg_base::guard::opt_slice_mut(
-            src.cast::<u8>(),
+            src_ptr.cast::<u8>(),
             size_of::<crate::proj::ctx_key::CSiftAggProjSource>(),
         )
         .fill(0);
-        (*src).rel = idx.cast();
-        (*src).parts.parts = parts_arr;
-        (*src).parts.links = links_arr;
+        let src_ref = &mut *src_ptr;
+        src_ref.rel = idx.cast();
+        src_ref.parts.parts = parts_arr;
+        src_ref.parts.links = links_arr;
         let mut psr = expr::F2AsDerivedSpec {
             relation: idx.cast(),
             base: (&raw mut base).cast(),
-            spec: (&raw mut (*proj_ctx).cols).cast(),
-            options: (&raw mut (*src).spec).cast(),
+            spec: (&raw mut proj_ctx.cols).cast(),
+            options: (&raw mut src_ref.spec).cast(),
             ..Default::default()
         };
         if sift_f2as_derived_spec(&mut psr, err) != SiftStatus::Ok || !psr.valid {
@@ -358,13 +382,17 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         let (_, rfr) = f2_rel_fields(idx.cast(), false, err);
         let name_bytes = sift_pg_base::cstr::cstr_bytes(rfr.name.cast::<c_char>());
         let copy_n = name_bytes.len().min(63);
-        sift_pg_base::guard::copy_opt(name_bytes.as_ptr(), (*src).name.as_mut_ptr().cast(), copy_n);
-        (*src).name[copy_n] = 0;
+        sift_pg_base::guard::copy_opt(
+            name_bytes.as_ptr(),
+            src_ref.name.as_mut_ptr().cast(),
+            copy_n,
+        );
+        src_ref.name[copy_n] = 0;
         let recs = ledger.records;
         let mut nparts = 0;
         for i in 0..ln.max(0) as usize {
-            let r = recs.add(i);
-            let link = (*r).link;
+            let r = &*recs.add(i);
+            let link = r.link;
             links_arr.add(i).write(CSiftProjLink {
                 src_gen: link.src_gen,
                 proj_gen: link.derived_gen,
@@ -379,19 +407,19 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             if link.derived_gen != 0 {
                 parts_arr
                     .add(nparts as usize)
-                    .write((&raw const (*r).part).cast::<CSiftPartDesc>().read());
+                    .write((&raw const r.part).cast::<CSiftPartDesc>().read());
                 nparts += 1;
             }
         }
-        (*src).parts.nparts = nparts;
-        (*src).parts.nlinks = ln.max(0);
+        src_ref.parts.nparts = nparts;
+        src_ref.parts.nlinks = ln.max(0);
         if nparts > 1 {
             sift_host::sort::sort_by_key(
                 sift_pg_base::guard::opt_slice_mut(parts_arr, nparts as usize),
                 |d| d.part_gen,
             );
         }
-        let cols_n: c_int = (*proj_ctx).cols.n;
+        let cols_n: c_int = proj_ctx.cols.n;
         let used = f2_palloc_in(ptr::null_mut(), cols_n.max(1) as usize, false, err).cast::<bool>();
         if crate::common::err_failed(err) {
             return false;
@@ -402,10 +430,9 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             attributes: (&raw mut pr).cast(),
         };
         let _ = sift_f2as_varattnos(&mut pv, err);
-        let base_store = base.store;
         let base_leaf: *const i16 = base.leaf;
         let leaf_attno: *const i16 =
-            (*base_store.cast::<sift_pg_table::types::CSiftF2Store>()).leaf_attno;
+            (*base.store.cast::<sift_pg_table::types::CSiftF2Store>()).leaf_attno;
         let mut pbl = 0u64;
         for bit in sift_pg_base::pg::ast::bms_iter(pr.cast()) {
             let att_idx = (bit + FIRST_LOW_INVALID_HEAP_ATTNO) as usize;
@@ -414,8 +441,8 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         }
         let mut abl = pbl;
         sift_proj_spec_uses(
-            (&raw mut (*src).spec).cast(),
-            (&raw mut (*proj_ctx).cols).cast(),
+            (&raw mut src_ref.spec).cast(),
+            (&raw mut proj_ctx.cols).cast(),
             used,
         );
         for i in 0..cols_n.max(0) as usize {
@@ -424,13 +451,12 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             }
         }
         let mut kbl = pbl;
-        let snkeys: c_int = (*src).spec.nkeys;
-        for k in 0..snkeys.max(0) as usize {
-            let kl: i16 = (*src).spec.key[k].leaf;
+        for k in 0..src_ref.spec.nkeys.max(0) as usize {
+            let kl: i16 = src_ref.spec.key[k].leaf;
             kbl |= sift_cd_att_bit(*leaf_attno.add(kl as usize));
         }
-        (*src).att_bloom = abl;
-        (*src).key_bloom = kbl;
+        src_ref.att_bloom = abl;
+        src_ref.key_bloom = kbl;
         true
     }
 }
@@ -442,28 +468,39 @@ pub unsafe extern "C" fn sift_agg_proj_am_explain(
     unsafe {
         pg_global::call(|eb| {
             if used < 0 {
-                let mut qr = sift_pg_base::req!(expr::F2AsQuarantined; relation: (idx).cast());
+                let mut qr = expr::F2AsQuarantined {
+                    relation: idx.cast(),
+                    ..Default::default()
+                };
                 let _ = sift_f2as_quarantined(&mut qr, eb);
                 if qr.quarantined {
                     used = 0;
                 }
             }
             if used < 0 {
-                let mut gr = sift_pg_base::req!(expr::F2AsHorizonGuard; release: false, relation: (idx).cast());
+                let mut gr = expr::F2AsHorizonGuard {
+                    release: false,
+                    relation: idx.cast(),
+                    ..Default::default()
+                };
                 let _ = sift_f2as_horizon_guard(&mut gr, eb);
                 let g = gr.guarded;
                 let mut ledger: CDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut lr = sift_pg_base::req!(expr::F2AsDerivedReady; strict: false, force: true, relation: (idx).cast(), ledger: (&raw mut ledger).cast());
+                let mut lr = expr::F2AsDerivedReady {
+                    strict: false,
+                    force: true,
+                    relation: idx.cast(),
+                    ledger: (&raw mut ledger).cast(),
+                    ..Default::default()
+                };
                 let _ = sift_f2as_derived_ready(&mut lr, eb);
                 gr.release = true;
                 gr.guarded = g;
                 let _ = sift_f2as_horizon_guard(&mut gr, eb);
-                let ln: c_int = ledger.n;
                 let recs = ledger.records;
                 used = 0;
-                for i in 0..ln.max(0) as usize {
-                    let dg: u64 = (*recs.add(i)).link.derived_gen;
-                    if dg != 0 {
+                for i in 0..ledger.n.max(0) as usize {
+                    if (*recs.add(i)).link.derived_gen != 0 {
                         used += 1;
                     }
                 }
@@ -471,8 +508,8 @@ pub unsafe extern "C" fn sift_agg_proj_am_explain(
             let (_, rfr) = f2_rel_fields(idx, false, eb);
             let mut er = expr::F2AsExplain {
                 parts: used,
-                name: (rfr.name).cast(),
-                state: (es).cast(),
+                name: rfr.name.cast(),
+                state: es.cast(),
             };
             sift_f2as_explain(&mut er, eb)
         });
@@ -512,9 +549,7 @@ unsafe fn f2as_cov_proj_base(
                 }
             }
             if bms_is_subset(req, at) {
-                let mut nr = sift_pg_base::req!(expr::F2AsCatalogName; kind: 0, oid: ir.oid);
-                let _ = sift_f2as_catalog_name(&mut nr, err);
-                return nr.result.cast();
+                return f2_cat_name(0, ir.oid, 0, ptr::null_mut(), err).cast();
             }
         }
         ptr::null()
@@ -527,47 +562,49 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        let mut rtr = sift_pg_base::req!(expr::F2AsPlannerKeys; root: (root).cast());
-        let mut relr = sift_pg_base::req!(expr::F2AsRelInfo; relation: (rel).cast());
-        if sift_f2as_planner_keys(&mut rtr, err) != SiftStatus::Ok
-            || sift_f2as_rel_info(&mut relr, err) != SiftStatus::Ok
-        {
+        let mut rtr = expr::F2AsPlannerKeys {
+            root: root.cast(),
+            ..Default::default()
+        };
+        let (st, relr) = expr::read_rel_info(rel.cast(), err);
+        if sift_f2as_planner_keys(&mut rtr, err) != SiftStatus::Ok || st != SiftStatus::Ok {
             return;
         }
         let qpk = rtr.pathkeys;
         let npk = sift_r3_pg_list_len(qpk.cast());
-        let max_k = cbs_ext().max_keys;
-        if npk > max_k {
+        if npk > cbs_ext().max_keys {
             return;
         }
         let mut keys = String::new();
         let mut req: *mut PgBitmapset = ptr::null_mut();
         for i in 0..npk {
             let pk = sift_r3_pg_list_nth(qpk.cast(), i);
-            let mut pkr = sift_pg_base::req!(expr::F2AsPathKey; key: (pk).cast());
+            let mut pkr = expr::F2AsPathKey {
+                key: pk.cast(),
+                ..Default::default()
+            };
             if sift_f2as_path_key(&mut pkr, err) != SiftStatus::Ok {
                 return;
             }
             if sift_r3_pg_list_len(pkr.members.cast()) != 1 || pkr.expression.is_null() {
                 return;
             }
-            let mut vr = sift_pg_base::req!(expr::F2AsNodeInfo; node: (pkr.expression).cast());
-            if sift_f2as_node_info(&mut vr, err) != SiftStatus::Ok
+            let (st, vr) = expr::read_node_info(pkr.expression.cast(), err);
+            if st != SiftStatus::Ok
                 || vr.kind != 3
                 || vr.identifier != relr.relid
                 || vr.attribute <= 0
-                || !{ sift_derived_proj_orderable(vr.type_id, pkr.collation) }
+                || !sift_derived_proj_orderable(vr.type_id, pkr.collation)
             {
                 return;
             }
-            let mut fr = sift_pg_base::req!(expr::F2AsTypeOid; kind: 9, oid: vr.type_id);
-            if sift_f2as_type_oid(&mut fr, err) != SiftStatus::Ok || pkr.family != fr.result {
+            let fr_oid = f2_type_oid(9, vr.type_id, ptr::null_mut(), err);
+            if crate::common::err_failed(err) || pkr.family != fr_oid {
                 return;
             }
             let anr_p = f2_cat_name(1, table, vr.attribute, ptr::null_mut(), err);
-            let mut qir = sift_pg_base::req!(expr::F2AsCatalogName; kind: 2, input: (anr_p).cast());
-            let _ = sift_f2as_catalog_name(&mut qir, err);
-            let qn = sift_pg_base::cstr::cstr_lossy(qir.result.cast::<c_char>());
+            let qir_p = f2_cat_name(2, 0, 0, anr_p.cast(), err);
+            let qn = sift_pg_base::cstr::cstr_lossy(qir_p.cast::<c_char>());
             if !keys.is_empty() {
                 keys.push_str(", ");
             }
@@ -584,26 +621,29 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         }
         if qpk.is_null() && !rtr.limit.is_null() {
             let bri = relr.restrictions;
-            let nb = sift_r3_pg_list_len(bri.cast());
-            for i in 0..nb {
+            for i in 0..sift_r3_pg_list_len(bri.cast()) {
                 let ri = sift_r3_pg_list_nth(bri.cast(), i);
-                let mut cr = sift_pg_base::req!(expr::F2AsRestriction; restriction: (ri).cast());
+                let mut cr = expr::F2AsRestriction {
+                    restriction: ri.cast(),
+                    ..Default::default()
+                };
                 let _ = sift_f2as_restriction(&mut cr, err);
-                let mut ocr =
-                    sift_pg_base::req!(expr::F2AsOrConsts; expression: (cr.clause).cast());
+                let mut ocr = expr::F2AsOrConsts {
+                    expression: cr.clause.cast(),
+                    ..Default::default()
+                };
                 if sift_f2as_or_consts(&mut ocr, err) != SiftStatus::Ok || ocr.column.is_null() {
                     continue;
                 }
                 let (_, vr) = expr::read_node_info(ocr.column.cast(), err);
                 if vr.identifier != relr.relid
                     || vr.attribute <= 0
-                    || !{ sift_derived_proj_orderable(vr.type_id, vr.collation) }
+                    || !sift_derived_proj_orderable(vr.type_id, vr.collation)
                 {
                     continue;
                 }
                 let fr_oid = f2_type_oid(9, vr.type_id, ptr::null_mut(), err);
-                let sr_st = f2_op_strat(ocr.type_id, fr_oid, err);
-                if sr_st == 0 {
+                if f2_op_strat(ocr.type_id, fr_oid, err) == 0 {
                     continue;
                 }
                 let (st, out) = crate::leaf::pg_req::try_pg_err(err, || {
@@ -614,14 +654,12 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
                 } else {
                     ptr::null_mut()
                 };
-                if !{ f2as_cov_proj_base(rel, sgl_ptr0.cast(), err) }.is_null()
-                    || (get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am)
+                if !f2as_cov_proj_base(rel, sgl_ptr0.cast(), err).is_null()
+                    || get_rel_relam(table) == (*(crate::host().sift_catalog)()).tbl_am
                 {
                     let anr_p = f2_cat_name(1, table, vr.attribute, ptr::null_mut(), err);
-                    let mut qir =
-                        sift_pg_base::req!(expr::F2AsCatalogName; kind: 2, input: (anr_p).cast());
-                    let _ = sift_f2as_catalog_name(&mut qir, err);
-                    keys.push_str(&sift_pg_base::cstr::cstr_lossy(qir.result.cast::<c_char>()));
+                    let qir_p = f2_cat_name(2, 0, 0, anr_p.cast(), err);
+                    keys.push_str(&sift_pg_base::cstr::cstr_lossy(qir_p.cast::<c_char>()));
                     req = sift_r3_pg_bms_add(ptr::null_mut(), req, vr.attribute, err);
                     break;
                 }
@@ -639,16 +677,13 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         if !is_tbl && base.is_null() {
             return;
         }
-        let mut qr = sift_pg_base::req!(expr::F2AsCatalogName; kind: 3, oid: table);
-        let _ = sift_f2as_catalog_name(&mut qr, err);
-        let tq = sift_pg_base::cstr::cstr_lossy(qr.result.cast::<c_char>());
+        let qr_p = f2_cat_name(3, table, 0, ptr::null_mut(), err);
+        let tq = sift_pg_base::cstr::cstr_lossy(qr_p.cast::<c_char>());
         let base_clause = if !base.is_null() {
-            let mut ql =
-                sift_pg_base::req!(expr::F2AsCatalogName; kind: 4, input: (base.cast_mut()).cast());
-            let _ = sift_f2as_catalog_name(&mut ql, err);
+            let ql_p = f2_cat_name(4, 0, 0, base.cast_mut().cast(), err);
             format!(
                 ", base = {}",
-                sift_pg_base::cstr::cstr_lossy(ql.result.cast::<c_char>())
+                sift_pg_base::cstr::cstr_lossy(ql_p.cast::<c_char>())
             )
         } else {
             String::new()
@@ -660,7 +695,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         let mut adv = expr::F2AsAdvice {
             relid: table,
             rows: relr.rows as i64,
-            reason: (ddl.as_ptr().cast_mut()).cast(),
+            reason: ddl.as_ptr().cast_mut().cast(),
         };
         let _ = sift_f2as_advice(&mut adv, err);
     }

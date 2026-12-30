@@ -1,4 +1,31 @@
-use sift_pg_f2_storage::manifest::core_ext_vis::CSiftVisF2Guard;
+use crate::common::{MemoryContextReset, call_eb};
+use crate::consts::SIFT_KEY_PLAN_FULL;
+use crate::leaf::pg_req::{
+    expr, f2_attr_info, f2_palloc_in, f2_slot_op, scan, sift_f2as_build_keys,
+    sift_f2as_cursor_close, sift_f2as_cursor_next, sift_f2as_cursor_open, sift_f2as_cursor_seek,
+    sift_f2as_estimate, sift_f2as_eval_expr, sift_f2as_immutable, sift_f2as_init_expr,
+    sift_f2as_limits, sift_f2as_part_spec, sift_f2as_pg_phase, sift_f2as_proj_choose,
+    sift_f2as_read_open, sift_f2as_row_dead, sift_f2as_scalar_datum, sift_f2as_scan_gate,
+    sift_f2as_seek_prepare, sift_f2as_served_gens, sift_f2as_slot_action, sift_f2as_slot_copy,
+    sift_f2as_slot_create, sift_f2as_slot_drop, sift_f2as_snapshot, sift_f2as_vet,
+    sift_f2as_visibility,
+};
+use crate::preagg::core::abi::CSiftAggProjHost;
+use crate::proj::sort_exec::{CProjCtxView, CProjHostView, CProjSrcView};
+use core::ffi::{c_int, c_void};
+use core::mem::size_of;
+use core::ptr;
+use sift_abi::{HostMemCtx, HostRel, HostSlot};
+use sift_host::SiftError;
+use sift_pg_agg_exec::f2_proj::CSiftCell;
+use sift_pg_base::pg::error::pg_try;
+use sift_pg_f2_storage::manifest::core_ext_vis::{CSiftVisF2Guard, sift_vis_f2_begin};
+use sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_desc;
+use sift_pg_f2_storage::storage::abi::consts::VISIBILITYMAP_ALL_VISIBLE;
+use sift_pg_f2_storage::storage::abi::structs::CSiftRowBuf;
+use sift_pg_f2_storage::storage::derived::core::{
+    sift_proj_dv_unchanged, sift_proj_part_meets_pend,
+};
 #[repr(C)]
 struct ProjectionSeek {
     keys: sift_pg_agg_exec::f2_proj::CSiftKeySpec,
@@ -6,32 +33,7 @@ struct ProjectionSeek {
 }
 sift_pg_base::from_zeros!(ProjectionSeek);
 const _: () = assert!(core::mem::size_of::<ProjectionSeek>() == 1392);
-use crate::leaf::pg_req::{
-    expr, f2_palloc_in, scan, sift_f2as_attr_info, sift_f2as_build_keys, sift_f2as_cursor_close,
-    sift_f2as_cursor_next, sift_f2as_cursor_open, sift_f2as_cursor_seek, sift_f2as_estimate,
-    sift_f2as_eval_expr, sift_f2as_immutable, sift_f2as_init_expr, sift_f2as_limits,
-    sift_f2as_part_spec, sift_f2as_pg_phase, sift_f2as_proj_choose, sift_f2as_read_open,
-    sift_f2as_row_dead, sift_f2as_scalar_datum, sift_f2as_scan_gate, sift_f2as_seek_prepare,
-    sift_f2as_served_gens, sift_f2as_slot_action, sift_f2as_slot_copy, sift_f2as_slot_create,
-    sift_f2as_slot_drop, sift_f2as_snapshot, sift_f2as_vet, sift_f2as_visibility,
-};
-use crate::preagg::core::abi::CSiftAggProjHost;
-use crate::proj::sort_exec::{CProjCtxView, CProjHostView, CProjSrcView};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSlot, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::f2_proj::CSiftCell;
-use sift_pg_f2_storage::manifest::core_ext_vis::sift_vis_f2_begin;
-use sift_pg_f2_storage::manifest::fm_entry::sift_vis_f2_desc;
-use sift_pg_f2_storage::storage::abi::consts::VISIBILITYMAP_ALL_VISIBLE;
-use sift_pg_f2_storage::storage::abi::structs::CSiftRowBuf;
-use sift_pg_f2_storage::storage::derived::core::{
-    sift_proj_dv_unchanged, sift_proj_part_meets_pend,
-};
 const SPS_OVERLAY: u8 = 2;
-use crate::common::MemoryContextReset;
-use crate::consts::SIFT_KEY_PLAN_FULL;
 #[repr(C)]
 #[derive(Debug)]
 pub struct PartDead {
@@ -39,305 +41,311 @@ pub struct PartDead {
     pub pend: *const c_void,
     pub guard: [u64; 13], // SiftVisF2Guard 104 bytes
 }
-pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
+pub(crate) unsafe fn sift_r3_pg_sort_ios_fill_slot(
     slot: *mut HostSlot,
-    cols: *const crate::proj::sort_ios::CSortIosCols,
+    cs: &crate::proj::sort_ios::CSortIosCols,
     store: *const sift_pg_table::types::CSiftF2Store,
     row: *const CSiftCell,
     cx: *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> bool {
-    let (status, sinfo) = unsafe { expr::read_slot_info(slot.cast(), err) };
-    let mut clr = sift_pg_base::req!(expr::F2AsSlotAction; action: 0, slot: (slot).cast());
-    if status != SiftStatus::Ok || unsafe { sift_f2as_slot_action(&mut clr, err) } != SiftStatus::Ok
-    {
-        return false;
-    }
-    let td = sinfo.descriptor;
-    let vals = sinfo.values.cast::<usize>();
-    let nulls = sinfo.nulls.cast::<bool>();
-    let natts = sinfo.columns.max(0) as usize;
-    unsafe { sift_pg_base::guard::opt_slice_mut(nulls, natts).fill(true) };
-    let cs = unsafe { &*cols };
-    for i in 0..cs.n.max(0) as usize {
-        let leaf = i32::from(cs.leaf[i]);
-        let at = (i32::from(cs.att[i]) - 1) as usize;
-        let cell = unsafe { &*row.add(leaf as usize) };
-        unsafe { *nulls.add(at) = cell.isnull };
-        if cell.isnull {
-            unsafe { *vals.add(at) = 0 };
-        } else {
-            let mut ar =
-                sift_pg_base::req!(expr::F2AsAttrInfo; index: at as c_int, descriptor: (td).cast());
-            if unsafe { sift_f2as_attr_info(&mut ar, err) } != SiftStatus::Ok {
-                return false;
+) -> Result<bool, SiftError> {
+    unsafe {
+        let sinfo = call_eb(|eb| expr::read_slot_info(slot.cast(), eb).1)?;
+        pg_try(|eb| f2_slot_op(slot, 0, eb))?;
+        let td = sinfo.descriptor;
+        let vals = sinfo.values.cast::<usize>();
+        let nulls = sinfo.nulls.cast::<bool>();
+        sift_pg_base::guard::opt_slice_mut(nulls, sinfo.columns.max(0) as usize).fill(true);
+        for i in 0..cs.n.max(0) as usize {
+            let leaf = i32::from(cs.leaf[i]);
+            let at = (i32::from(cs.att[i]) - 1) as usize;
+            let cell = &*row.add(leaf as usize);
+            *nulls.add(at) = cell.isnull;
+            if cell.isnull {
+                *vals.add(at) = 0;
+            } else {
+                let ar = call_eb(|eb| f2_attr_info(td.cast(), at as c_int, eb).1)?;
+                let mut dr = expr::F2AsScalarDatum {
+                    index: leaf,
+                    values: store.cast_mut().cast(),
+                    nulls: ar.attribute.cast(),
+                    descriptor: ptr::from_ref(cell).cast_mut().cast(),
+                    context: cx.cast(),
+                    ..Default::default()
+                };
+                pg_try(|eb| sift_f2as_scalar_datum(&mut dr, eb))?;
+                *vals.add(at) = dr.datum as usize;
             }
-            let mut dr = sift_pg_base::req!(expr::F2AsScalarDatum; index: leaf, values: (store.cast_mut()).cast(), nulls: (ar.attribute).cast(), descriptor: (core::ptr::from_ref(cell).cast_mut()).cast(), context: (cx).cast());
-            if unsafe { sift_f2as_scalar_datum(&mut dr, err) } != SiftStatus::Ok {
-                return false;
-            }
-            unsafe { *vals.add(at) = dr.datum as usize };
         }
+        pg_try(|eb| f2_slot_op(slot, 1, eb))?;
+        Ok(true)
     }
-    clr.action = 1; // ExecStoreVirtualTuple
-    unsafe { sift_f2as_slot_action(&mut clr, err) == SiftStatus::Ok }
 }
-pub unsafe fn sift_r3_pg_sort_ios_answers(
+pub(crate) unsafe fn sift_r3_pg_sort_ios_answers(
     guard: *mut c_void,
     snap: *mut sift_abi::HostSnap,
     rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> bool {
-    let visibility = guard.cast::<CSiftVisF2Guard>();
+) -> Result<bool, SiftError> {
     unsafe {
-        let remapped: bool = (*visibility).remapped;
-        let moved: bool = (*visibility).moved;
-        if remapped || moved {
-            return false;
+        let visibility = &*guard.cast::<CSiftVisF2Guard>();
+        if visibility.remapped || visibility.moved {
+            return Ok(false);
         }
-        let mut snr = sift_pg_base::req!(expr::F2AsSnapshot; snapshot: snap.cast());
-        if sift_f2as_snapshot(&mut snr, err) != SiftStatus::Ok || !snr.mvcc {
-            return false;
+        let mut snr = expr::F2AsSnapshot {
+            snapshot: snap.cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_snapshot(&mut snr, eb))?;
+        if !snr.mvcc {
+            return Ok(false);
         }
+        let mut vr = expr::F2AsVisibility {
+            block: (addr >> 16) as u32,
+            relation: rel.cast(),
+            buffer: vmbuf.cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_visibility(&mut vr, eb))?;
+        if (vr.status & VISIBILITYMAP_ALL_VISIBLE as u32) == 0 {
+            return Ok(false);
+        }
+        let mut cr_flag0 = false;
+        pg_try(|eb| scan::sift_pg_f2scan_vis_f2_current(guard.cast(), &raw mut cr_flag0, eb))?;
+        Ok(cr_flag0)
     }
-    let mut vr = sift_pg_base::req!(expr::F2AsVisibility; block: (addr >> 16) as u32, relation: (rel).cast(), buffer: (vmbuf).cast());
-    if unsafe { sift_f2as_visibility(&mut vr, err) } != SiftStatus::Ok
-        || (vr.status & VISIBILITYMAP_ALL_VISIBLE as u32) == 0
-    {
-        return false;
-    }
-    let mut cr_flag0: bool = Default::default();
-    if unsafe { scan::sift_pg_f2scan_vis_f2_current(guard.cast(), &raw mut cr_flag0, err) }
-        != SiftStatus::Ok
-    {
-        return false;
-    }
-    cr_flag0
 }
-pub unsafe fn sift_r3_pg_vet_cache_make_slot(
+pub(crate) unsafe fn sift_r3_pg_vet_cache_make_slot(
     cx: *mut HostMemCtx,
     src: *mut u8,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    let (status, sinfo) = unsafe { expr::read_slot_info(src.cast(), err) };
-    if status != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let mut mr = sift_pg_base::req!(expr::F2AsSlotCreate; minimal: true, descriptor: (sinfo.descriptor).cast());
-    let _ = unsafe { sift_f2as_slot_create(&mut mr, err) };
-    drop(_old_mcxt);
-    if crate::common::err_failed(err) {
-        ptr::null_mut()
-    } else {
-        mr.slot.cast()
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        let sinfo = call_eb(|eb| expr::read_slot_info(src.cast(), eb).1)?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+        let mut mr = expr::F2AsSlotCreate {
+            minimal: true,
+            descriptor: sinfo.descriptor.cast(),
+            ..Default::default()
+        };
+        let res = pg_try(|eb| sift_f2as_slot_create(&mut mr, eb));
+        drop(_old_mcxt);
+        res?;
+        Ok(mr.slot.cast())
     }
 }
-pub unsafe fn sift_r3_pg_vet_cache_copy_minimal(
+pub(crate) unsafe fn sift_r3_pg_vet_cache_copy_minimal(
     cx: *mut HostMemCtx,
     src: *mut u8,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let mut r = sift_pg_base::req!(expr::F2AsSlotCopy; slot: (src).cast());
-    let _ = unsafe { sift_f2as_slot_copy(&mut r, err) };
-    drop(_old_mcxt);
-    if crate::common::err_failed(err) {
-        ptr::null_mut()
-    } else {
-        r.tuple.cast()
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
+        let mut r = expr::F2AsSlotCopy {
+            slot: src.cast(),
+            ..Default::default()
+        };
+        let res = pg_try(|eb| sift_f2as_slot_copy(&mut r, eb));
+        drop(_old_mcxt);
+        res?;
+        Ok(r.tuple.cast())
     }
 }
-pub unsafe fn sift_r3_pg_vet_cache_copy_out(
+pub(crate) unsafe fn sift_r3_pg_vet_cache_copy_out(
     slot: *mut sift_abi::HostSlot,
     tup: *mut c_void,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) {
-    let mut r = expr::F2AsSlotAction {
-        action: 2,
-        slot: (slot).cast(),
-        source: (tup).cast(),
-    };
-    if unsafe { sift_f2as_slot_action(&mut r, err) } != SiftStatus::Ok {
-        return;
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut r = expr::F2AsSlotAction {
+            action: 2,
+            slot: slot.cast(),
+            source: tup.cast(),
+        };
+        pg_try(|eb| sift_f2as_slot_action(&mut r, eb))?;
+        r.action = 3; // ExecCopySlot
+        r.slot = dst.cast();
+        r.source = slot.cast();
+        pg_try(|eb| sift_f2as_slot_action(&mut r, eb))?;
+        r.action = 0; // ExecClearTuple
+        r.slot = slot.cast();
+        pg_try(|eb| sift_f2as_slot_action(&mut r, eb))
     }
-    r.action = 3; // ExecCopySlot
-    r.slot = dst.cast();
-    r.source = slot.cast();
-    if unsafe { sift_f2as_slot_action(&mut r, err) } != SiftStatus::Ok {
-        return;
-    }
-    r.action = 0; // ExecClearTuple
-    r.slot = slot.cast();
-    let _ = unsafe { sift_f2as_slot_action(&mut r, err) };
 }
-pub unsafe fn sift_r3_pg_drop_slot(slot: *mut HostSlot, err: &mut SiftErrBuf) {
-    let mut r = expr::F2AsSlotDrop {
-        slot: (slot).cast(),
+pub(crate) unsafe fn sift_r3_pg_drop_slot(slot: *mut HostSlot) -> Result<(), SiftError> {
+    let mut r = expr::F2AsSlotDrop { slot: slot.cast() };
+    pg_try(|eb| unsafe { sift_f2as_slot_drop(&mut r, eb) })
+}
+pub(crate) unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void) -> Result<bool, SiftError> {
+    let mut r = expr::F2AsImmutable {
+        expression: e.cast_mut().cast(),
+        ..Default::default()
     };
-    let _ = unsafe { sift_f2as_slot_drop(&mut r, err) };
+    pg_try(|eb| unsafe { sift_f2as_immutable(&mut r, eb) })?;
+    Ok(r.immutable)
 }
-pub unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void, err: &mut SiftErrBuf) -> bool {
-    let mut r = sift_pg_base::req!(expr::F2AsImmutable; expression: (e.cast_mut()).cast());
-    unsafe { sift_f2as_immutable(&mut r, err) == SiftStatus::Ok && r.immutable }
-}
-pub unsafe fn sift_r3_pg_sort_plan_limit_vals(
+pub(crate) unsafe fn sift_r3_pg_sort_plan_limit_vals(
     root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
     guess: i64,
-    n_out: &mut i64,
-    off_out: &mut i64,
-    err: &mut SiftErrBuf,
-) {
-    let mut qr = sift_pg_base::req!(expr::F2AsLimits; query: (q.cast_mut()).cast());
-    if unsafe { sift_f2as_limits(&mut qr, err) } != SiftStatus::Ok {
-        return;
-    }
-    let mut er =
-        sift_pg_base::req!(expr::F2AsEstimate; root: (root).cast(), expression: (qr.limit).cast());
-    if unsafe { sift_f2as_estimate(&mut er, err) } != SiftStatus::Ok {
-        return;
-    }
-    let count = er.result;
-    let offset = if !qr.offset.is_null() {
-        er.expression = qr.offset.cast();
-        if unsafe { sift_f2as_estimate(&mut er, err) } != SiftStatus::Ok {
-            return;
-        }
-        er.result
-    } else {
-        ptr::null_mut()
-    };
-    let mut constant = |node: *mut c_void, default| {
-        if node.is_null() {
-            return default;
-        }
-        let (status, info) = unsafe { expr::read_node_info(node.cast(), err) };
-        if status == SiftStatus::Ok && info.kind == 4 && !info.is_null {
-            info.datum as i64
+) -> Result<(i64, i64), SiftError> {
+    unsafe {
+        let mut qr = expr::F2AsLimits {
+            query: q.cast_mut().cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_limits(&mut qr, eb))?;
+        let mut er = expr::F2AsEstimate {
+            root: root.cast(),
+            expression: qr.limit.cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_estimate(&mut er, eb))?;
+        let count = er.result;
+        let offset = if !qr.offset.is_null() {
+            er.expression = qr.offset.cast();
+            pg_try(|eb| sift_f2as_estimate(&mut er, eb))?;
+            er.result
         } else {
-            default
-        }
-    };
-    *n_out = constant(count.cast(), guess);
-    *off_out = constant(offset.cast(), 0);
+            ptr::null_mut()
+        };
+        let constant = |node: *mut c_void, default| -> Result<i64, SiftError> {
+            if node.is_null() {
+                return Ok(default);
+            }
+            let info = call_eb(|eb| expr::read_node_info(node.cast(), eb).1)?;
+            Ok(if info.kind == 4 && !info.is_null {
+                info.datum as i64
+            } else {
+                default
+            })
+        };
+        Ok((constant(count.cast(), guess)?, constant(offset.cast(), 0)?))
+    }
 }
-pub unsafe fn sift_r3_pg_sort_exec_limit_vals(
+pub(crate) unsafe fn sift_r3_pg_sort_exec_limit_vals(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
     econtext: *mut sift_abi::PgExprContext,
-    has_limit_out: &mut bool,
-    n_out: &mut i64,
-    off_out: &mut i64,
-    err: &mut SiftErrBuf,
-) {
-    let mut ir = sift_pg_base::req!(expr::F2AsInitExpr; expression: (limit_expr).cast());
-    if unsafe { sift_f2as_init_expr(&mut ir, err) } != SiftStatus::Ok {
-        return;
-    }
-    let mut ev = sift_pg_base::req!(expr::F2AsEvalExpr; use_context: true, state: (ir.state).cast(), context: (econtext).cast());
-    if unsafe { sift_f2as_eval_expr(&mut ev, err) } != SiftStatus::Ok {
-        return;
-    }
-    *has_limit_out = !ev.is_null;
-    if !ev.is_null {
-        *n_out = ev.datum as i64;
+) -> Result<Option<(i64, i64)>, SiftError> {
+    unsafe {
+        let mut ir = expr::F2AsInitExpr {
+            expression: limit_expr.cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_init_expr(&mut ir, eb))?;
+        let mut ev = expr::F2AsEvalExpr {
+            use_context: true,
+            state: ir.state.cast(),
+            context: econtext.cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_eval_expr(&mut ev, eb))?;
+        if ev.is_null {
+            return Ok(None);
+        }
+        let n = ev.datum as i64;
         ir.expression = offset_expr.cast();
-        if unsafe { sift_f2as_init_expr(&mut ir, err) } != SiftStatus::Ok {
-            return;
-        }
+        pg_try(|eb| sift_f2as_init_expr(&mut ir, eb))?;
         ev.state = ir.state;
-        if unsafe { sift_f2as_eval_expr(&mut ev, err) } != SiftStatus::Ok {
-            return;
-        }
-        *off_out = if ev.is_null { 0 } else { ev.datum as i64 };
+        pg_try(|eb| sift_f2as_eval_expr(&mut ev, eb))?;
+        let off = if ev.is_null { 0 } else { ev.datum as i64 };
+        Ok(Some((n, off)))
     }
 }
-pub unsafe fn sift_r3_pg_phase_open_stream() {
+pub(crate) unsafe fn sift_r3_pg_phase_open_stream() {
     unsafe { sift_f2as_pg_phase(10) };
 }
-pub unsafe fn sift_r3_pg_phase_open_streams() {
+pub(crate) unsafe fn sift_r3_pg_phase_open_streams() {
     unsafe { sift_f2as_pg_phase(11) };
 }
-pub unsafe fn sift_r3_pg_sort_cursor_step(
+pub(crate) unsafe fn sift_r3_pg_sort_cursor_step(
     cur: *mut c_void,
     pps: *const c_void,
     ncols: c_int,
     row_out: *mut CSiftCell,
-    tid_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> bool {
-    let part_spec = pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>();
+) -> Result<Option<u64>, SiftError> {
     unsafe {
-        let mut nr = sift_pg_base::req!(expr::F2AsCursorNext; cursor: cur.cast());
-        if sift_f2as_cursor_next(&mut nr, err) != SiftStatus::Ok || !nr.found {
-            return false;
+        let part_spec = &*pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>();
+        let mut nr = expr::F2AsCursorNext {
+            cursor: cur.cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_cursor_next(&mut nr, eb))?;
+        if !nr.found {
+            return Ok(None);
         }
-        let rows = nr.rows.cast::<CSiftRowBuf>();
+        let rows = &*nr.rows.cast::<CSiftRowBuf>();
         let r = nr.count;
         for c in 0..ncols.max(0) as usize {
-            sift_pg_base::guard::opt_slice_mut(row_out.add(c).cast::<u8>(), size_of::<CSiftCell>())
-                .fill(0);
-            (*row_out.add(c)).isnull = true;
+            let cell = &mut *row_out.add(c);
+            *cell = sift_pg_base::zero::FromZeros::new_zeroed();
+            cell.isnull = true;
         }
-        let nlay: c_int = (*part_spec).nlay;
-        for i in 0..nlay.max(0) as usize {
-            let lf: c_int = i32::from((*part_spec).lay[i].leaf);
-            let mut cr_ptr1: *mut core::ffi::c_void = row_out.add(lf as usize).cast();
-            if scan::sift_pg_f2scan_rowbuf_cell(
-                rows.cast(),
-                (&raw mut cr_ptr1).cast(),
-                i as c_int,
-                r,
-                err,
-            ) != SiftStatus::Ok
-            {
-                return false;
-            }
+        for i in 0..part_spec.nlay.max(0) as usize {
+            let lf = i32::from(part_spec.lay[i].leaf);
+            let mut cr_ptr1: *mut c_void = row_out.add(lf as usize).cast();
+            pg_try(|eb| {
+                scan::sift_pg_f2scan_rowbuf_cell(
+                    nr.rows.cast(),
+                    (&raw mut cr_ptr1).cast(),
+                    i as c_int,
+                    r,
+                    eb,
+                )
+            })?;
         }
-        *tid_out = *(*rows).tid.add(r as usize);
+        Ok(Some(*rows.tid.add(r as usize)))
     }
-    true
 }
-pub unsafe fn sift_r3_pg_sort_cursor_close(cur: *mut c_void, err: &mut SiftErrBuf) {
-    let mut r = expr::F2AsCursorClose {
-        cursor: (cur).cast(),
-    };
-    let _ = unsafe { sift_f2as_cursor_close(&mut r, err) };
+pub(crate) unsafe fn sift_r3_pg_sort_cursor_close(cur: *mut c_void) -> Result<(), SiftError> {
+    let mut r = expr::F2AsCursorClose { cursor: cur.cast() };
+    pg_try(|eb| unsafe { sift_f2as_cursor_close(&mut r, eb) })
 }
-pub unsafe fn sift_r3_pg_sort_row_dead(d: *const c_void, tid: u64, err: &mut SiftErrBuf) -> bool {
-    let mut r = expr::F2AsRowDead {
-        scan: (unsafe { (*d.cast::<PartDead>()).dv_dead }).cast(),
-        part: (unsafe { (*d.cast::<PartDead>()).pend.cast_mut() }).cast(),
-        tid: tid,
-        ..Default::default()
-    };
-    unsafe { sift_f2as_row_dead(&mut r, err) == SiftStatus::Ok && r.dead }
+pub(crate) unsafe fn sift_r3_pg_sort_row_dead(
+    d: *const c_void,
+    tid: u64,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let pd = &*d.cast::<PartDead>();
+        let mut r = expr::F2AsRowDead {
+            scan: pd.dv_dead.cast(),
+            part: pd.pend.cast_mut().cast(),
+            tid,
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_row_dead(&mut r, eb))?;
+        Ok(r.dead)
+    }
 }
-pub unsafe fn sift_r3_pg_sort_call_vet(
+pub(crate) unsafe fn sift_r3_pg_sort_call_vet(
     vet: crate::proj::sort_exec::SiftAggSortVetFn,
     vet_arg: *mut c_void,
     guard: *mut c_void,
     tid: u64,
     quals: bool,
-    err: *mut SiftErrBuf,
-) -> bool {
-    let mut r = sift_pg_base::req!(expr::F2AsVet; callback: (vet.map_or(ptr::null_mut(), |f| (f as *const ()).cast_mut())).cast(), context: (vet_arg).cast(), row: (guard).cast(), tid: tid, recheck: quals);
-    unsafe { sift_f2as_vet(&mut r, err) == SiftStatus::Ok && r.accepted }
+) -> Result<bool, SiftError> {
+    let mut r = expr::F2AsVet {
+        callback: vet
+            .map_or(ptr::null_mut(), |f| (f as *const ()).cast_mut())
+            .cast(),
+        context: vet_arg.cast(),
+        row: guard.cast(),
+        tid,
+        recheck: quals,
+        ..Default::default()
+    };
+    pg_try(|eb| unsafe { sift_f2as_vet(&mut r, eb) })?;
+    Ok(r.accepted)
 }
 pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CProjHostView) {
     let h = unsafe { &*h_p.cast::<CSiftAggProjHost>() };
-    let mut has_pred = false;
-    if !h.derived.is_null() {
-        let mut eb = SiftErrBuf::zero();
-        let (_, r_fields) =
-            unsafe { crate::leaf::pg_req::f2_rel_fields(h.derived.cast(), false, &mut eb) };
-        has_pred = !r_fields.predicate.is_null();
-    }
+    let has_pred = if !h.derived.is_null() {
+        call_eb(|eb| unsafe { crate::leaf::pg_req::f2_rel_fields(h.derived.cast(), false, eb).1 })
+            .is_ok_and(|f| !f.predicate.is_null())
+    } else {
+        false
+    };
     unsafe {
+        let store = &*h.store;
         *out = CProjHostView {
             derived: h.derived.cast(),
             derived_has_pred: has_pred,
@@ -346,8 +354,8 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CPr
             heap: h.heap,
             preds: h.preds.cast(),
             npreds: h.npreds,
-            store_ncols: (*h.store).ncols,
-            time_cols: (*h.store).spec.time_cols.map(|col| col as i16),
+            store_ncols: store.ncols,
+            time_cols: store.spec.time_cols.map(|col| col as i16),
         };
     }
 }
@@ -359,259 +367,221 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     ch_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
     src_out: &mut *const c_void,
     sv_out: &mut CProjSrcView,
-    err: &mut SiftErrBuf,
-) -> bool {
-    let ctx = unsafe { f2_palloc_in(ptr::null_mut(), 152, true, err) };
-    if crate::common::err_failed(err) {
-        return false;
-    }
-    *ctx_out = ctx;
-    let mut opened = false;
-    let st = unsafe {
-        crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(ctx.cast(), h, true, &mut opened, err)
-    };
-    if st != SiftStatus::Ok || !opened {
-        return false;
-    }
-    let mut chr = expr::F2AsProjChoose {
-        context: (ctx).cast(),
-        spec: (q.cast_mut()).cast(),
-        choice: core::ptr::from_mut(ch_out).cast(),
-    };
-    if unsafe { sift_f2as_proj_choose(&mut chr, err) } != SiftStatus::Ok {
-        return false;
-    }
-    let plan = unsafe { (*ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>()).plan };
+) -> Result<bool, SiftError> {
     unsafe {
+        let ctx_ptr = call_eb(|eb| f2_palloc_in(ptr::null_mut(), 152, true, eb))?;
+        *ctx_out = ctx_ptr;
+        let ctx = &mut *ctx_ptr.cast::<crate::proj::ctx_key::CSiftAggProjCtx>();
+        if !crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(ctx, h, true)? {
+            return Ok(false);
+        }
+        let mut chr = expr::F2AsProjChoose {
+            context: ctx_ptr.cast(),
+            spec: q.cast_mut().cast(),
+            choice: ptr::from_mut(ch_out).cast(),
+        };
+        pg_try(|eb| sift_f2as_proj_choose(&mut chr, eb))?;
+        let plan = ctx.plan;
         *cv_out = CProjCtxView {
-            cols: (&raw const (*ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>()).cols).cast(),
+            cols: (&raw const ctx.cols).cast(),
             plan,
             manifest_version: (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>())
                 .manifest_version,
-            base_parts: (*ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>())
-                .base
-                .part
-                .cast(),
-            nbase: (*ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>())
-                .base
-                .n,
+            base_parts: ctx.base.part.cast(),
+            nbase: ctx.base.n,
         };
-        let cand: c_int = ch_out.cand;
-        if cand < 0 {
-            return false;
+        if ch_out.cand < 0 {
+            return Ok(false);
         }
-        let src_arr = (*ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>()).src;
-        let src = src_arr.add(cand as usize);
-        *src_out = src.cast();
+        let src_ptr = ctx.src.add(ch_out.cand as usize);
+        let src = &*src_ptr;
+        *src_out = src_ptr.cast();
         *sv_out = CProjSrcView {
-            rel: (*src).rel,
-            name: (*src).name.as_ptr(),
-            spec: &raw const (*src).spec,
-            parts: &raw const (*src).parts,
-            serve: (*src).serve,
+            rel: src.rel,
+            name: src.name.as_ptr(),
+            spec: &raw const src.spec,
+            parts: &raw const src.parts,
+            serve: src.serve,
         };
+        Ok(true)
     }
-    true
 }
-pub unsafe fn sift_r3_pg_sort_served_gens(
+pub(crate) unsafe fn sift_r3_pg_sort_served_gens(
     ctx: *const c_void,
     src: *const u8,
-    nskip: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> *mut u64 {
-    let mut r = sift_pg_base::req!(expr::F2AsServedGens; context: (ctx.cast_mut()).cast(), choice: (src.cast_mut()).cast());
-    if unsafe { sift_f2as_served_gens(&mut r, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
-    *nskip = r.count;
-    r.generations.cast()
+) -> Result<(*mut u64, c_int), SiftError> {
+    let mut r = expr::F2AsServedGens {
+        context: ctx.cast_mut().cast(),
+        choice: src.cast_mut().cast(),
+        ..Default::default()
+    };
+    pg_try(|eb| unsafe { sift_f2as_served_gens(&mut r, eb) })?;
+    Ok((r.generations.cast(), r.count))
 }
-pub unsafe fn sift_r3_pg_sort_part_spec_new(
+pub(crate) unsafe fn sift_r3_pg_sort_part_spec_new(
     store: *const sift_pg_table::types::CSiftF2Store,
     spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     cols: *const sift_pg_agg_exec::f2_proj::CSiftProjColumns,
-    nlay_out: &mut c_int,
-    first_kind_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    let pps = unsafe { f2_palloc_in(ptr::null_mut(), 2536, false, err) };
-    if crate::common::err_failed(err) {
-        return ptr::null_mut();
-    }
-    let mut r = expr::F2AsPartSpec {
-        store: (store.cast_mut()).cast(),
-        part: (spec.cast_mut()).cast(),
-        spec: (cols.cast_mut()).cast(),
-        columns: (pps).cast(),
-    };
-    if unsafe { sift_f2as_part_spec(&mut r, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
-    }
+) -> Result<(*mut c_void, c_int, u32), SiftError> {
     unsafe {
-        *nlay_out = (*pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>()).nlay;
-        *first_kind_out = (*pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>()).kinds[0];
-        pps
+        let pps = call_eb(|eb| f2_palloc_in(ptr::null_mut(), 2536, false, eb))?;
+        let mut r = expr::F2AsPartSpec {
+            store: store.cast_mut().cast(),
+            part: spec.cast_mut().cast(),
+            spec: cols.cast_mut().cast(),
+            columns: pps.cast(),
+        };
+        pg_try(|eb| sift_f2as_part_spec(&mut r, eb))?;
+        let ps = &*pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>();
+        Ok((pps, ps.nlay, ps.kinds[0]))
     }
 }
-pub unsafe fn sift_r3_pg_sort_pps_fill_want(
+pub(crate) unsafe fn sift_r3_pg_sort_pps_fill_want(
     pps: *const c_void,
-    leaves: *const c_int,
-    nleaves: c_int,
+    leaves: &[c_int],
     want: *mut bool,
 ) {
-    let part_spec = pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>();
-
     unsafe {
-        let nlay: c_int = (*part_spec).nlay;
-        for i in 0..nlay.max(0) as usize {
-            let lf: c_int = i32::from((*part_spec).lay[i].leaf);
-            for j in 0..nleaves.max(0) as usize {
-                if lf == *leaves.add(j) {
-                    *want.add(i) = true;
-                }
+        let part_spec = &*pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>();
+        for i in 0..part_spec.nlay.max(0) as usize {
+            let lf = i32::from(part_spec.lay[i].leaf);
+            if leaves.contains(&lf) {
+                *want.add(i) = true;
             }
         }
     }
 }
-pub unsafe fn sift_r3_pg_sort_part_dead_new(
+pub(crate) unsafe fn sift_r3_pg_sort_part_dead_new(
     ctx: *const c_void,
     i: c_int,
     serve: u8,
     link: *const sift_pg_agg_exec::f2_proj::CSiftProjLink,
-    guard_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    let proj_ctx = ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>();
-
+) -> Result<(*mut c_void, *mut c_void), SiftError> {
     unsafe {
-        let d =
-            (f2_palloc_in(ptr::null_mut(), size_of::<PartDead>(), true, err)).cast::<PartDead>();
-        if crate::common::err_failed(err) {
-            return ptr::null_mut();
-        }
-        let h: *const CSiftAggProjHost = (*proj_ctx).h.cast();
-        let plan = (*proj_ctx).plan;
-        let base = &(*proj_ctx).base;
+        let proj_ctx = &*ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>();
+        let d_ptr = call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<PartDead>(), true, eb))?
+            .cast::<PartDead>();
+        let d = &mut *d_ptr;
+        let h = &*proj_ctx.h.cast::<CSiftAggProjHost>();
+        let base = &proj_ctx.base;
         let seg = (*base.part_seg.add(i as usize)) as usize;
         let (px, part_i) = (*base.seg_pdel.add(seg), base.part.add(i as usize));
-        {
-            let mver: u64 =
-                (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).manifest_version;
-            sift_vis_f2_begin((*d).guard.as_mut_ptr().cast(), (*h).rel, mver);
-            sift_vis_f2_desc(
-                (*d).guard.as_mut_ptr().cast(),
-                if !(*h).heap.is_null() {
-                    part_i.cast()
-                } else {
-                    ptr::null()
-                },
-            );
-            if serve == SPS_OVERLAY {
-                (*d).pend = if sift_proj_part_meets_pend(part_i.cast(), px.cast()) {
-                    px
-                } else {
-                    ptr::null()
-                };
-                if !sift_proj_dv_unchanged(part_i.cast(), link.cast()) {
-                    (*d).dv_dead = crate::proj::host::sift_r3_pg_host_dv_dead(
-                        h.cast(),
-                        (&raw const (*proj_ctx).base).cast(),
+        let mver = (*proj_ctx
+            .plan
+            .cast::<sift_pg_table::types::CSiftPlanSnapshot>())
+        .manifest_version;
+        sift_vis_f2_begin(d.guard.as_mut_ptr().cast(), h.rel, mver);
+        sift_vis_f2_desc(
+            d.guard.as_mut_ptr().cast(),
+            if !h.heap.is_null() {
+                part_i.cast()
+            } else {
+                ptr::null()
+            },
+        );
+        if serve == SPS_OVERLAY {
+            d.pend = if sift_proj_part_meets_pend(part_i.cast(), px.cast()) {
+                px
+            } else {
+                ptr::null()
+            };
+            if !sift_proj_dv_unchanged(part_i.cast(), link.cast()) {
+                d.dv_dead = call_eb(|eb| {
+                    crate::proj::host::sift_r3_pg_host_dv_dead(
+                        proj_ctx.h.cast(),
+                        (&raw const proj_ctx.base).cast(),
                         i,
-                        err,
-                    );
-                }
+                        eb,
+                    )
+                })?;
             }
         }
-        *guard_out = (*d).guard.as_mut_ptr().cast();
-        if crate::common::err_failed(err) {
-            ptr::null_mut()
-        } else {
-            d.cast()
-        }
+        Ok((d_ptr.cast(), d.guard.as_mut_ptr().cast()))
     }
 }
-pub unsafe fn sift_r3_pg_sort_open_read(
+pub(crate) unsafe fn sift_r3_pg_sort_open_read(
     src: *const u8,
     proj_gen: u64,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    let mut part = ptr::null();
-    if unsafe {
-        crate::proj::ctx_key::sift_r3_rs_proj_part_of(src.cast(), proj_gen, &mut part, err)
-    } != SiftStatus::Ok
-    {
-        return ptr::null_mut();
-    }
-    let mut r = expr::F2AsReadOpen {
-        store: unsafe {
-            (*src.cast::<crate::proj::ctx_key::CSiftAggProjSource>())
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
+        let part = crate::proj::ctx_key::sift_r3_rs_proj_part_of(src.cast(), proj_gen)?;
+        let mut r = expr::F2AsReadOpen {
+            store: (*src.cast::<crate::proj::ctx_key::CSiftAggProjSource>())
                 .rel
-                .cast()
-        },
-        part: (part.cast_mut()).cast(),
-        ..Default::default()
-    };
-    if unsafe { sift_f2as_read_open(&mut r, err) } != SiftStatus::Ok {
-        return ptr::null_mut();
+                .cast(),
+            part: part.cast_mut().cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_read_open(&mut r, eb))?;
+        Ok(r.reader.cast())
     }
-    r.reader.cast()
 }
-pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
+pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
     read: *mut c_void,
     pps: *const c_void,
     spec: *const sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     preds: *const sift_pg_agg_exec::f2_proj::CSiftProjPred,
     npreds: c_int,
     seek_cx: *mut HostMemCtx,
-    seeked_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
+) -> Result<(*mut c_void, bool), SiftError> {
     unsafe {
-        let mut cr = sift_pg_base::req!(expr::F2AsCursorOpen; reader: read.cast(), spec: pps.cast_mut().cast());
-        if sift_f2as_cursor_open(&mut cr, err) != SiftStatus::Ok {
-            return ptr::null_mut();
-        }
+        let mut cr = expr::F2AsCursorOpen {
+            reader: read.cast(),
+            spec: pps.cast_mut().cast(),
+            ..Default::default()
+        };
+        pg_try(|eb| sift_f2as_cursor_open(&mut cr, eb))?;
         let cur = cr.cursor;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(seek_cx.cast());
-        let mut seek: ProjectionSeek = sift_pg_base::zero::FromZeros::new_zeroed();
-        let ks_p = &raw mut seek.keys;
-        let plan_p = &raw mut seek.plan;
-        let mut spr = sift_pg_base::req!(expr::F2AsSeekPrepare; length: npreds, spec: pps.cast_mut().cast(), relation: spec.cast_mut().cast(), predicates: preds.cast_mut().cast(), keys: ks_p.cast());
-        let st = sift_f2as_seek_prepare(&mut spr, err);
-        let mut seeked = false;
-        if st == SiftStatus::Ok && spr.count > 0 {
+        let seek_res = (|| -> Result<bool, SiftError> {
+            let mut seek: ProjectionSeek = sift_pg_base::zero::FromZeros::new_zeroed();
+            let ks_p = &raw mut seek.keys;
+            let plan_p = &raw mut seek.plan;
+            let mut spr = expr::F2AsSeekPrepare {
+                length: npreds,
+                spec: pps.cast_mut().cast(),
+                relation: spec.cast_mut().cast(),
+                predicates: preds.cast_mut().cast(),
+                keys: ks_p.cast(),
+                ..Default::default()
+            };
+            pg_try(|eb| sift_f2as_seek_prepare(&mut spr, eb))?;
+            if spr.count <= 0 {
+                return Ok(false);
+            }
             let mut kbr = expr::F2AsBuildKeys {
                 count: spr.count,
                 plan: ks_p.cast(),
                 predicates: spr.result.cast(),
                 keys: plan_p.cast(),
             };
-            if sift_f2as_build_keys(&mut kbr, err) == SiftStatus::Ok {
-                let pstate: c_int = seek.plan.state;
-                if pstate != SIFT_KEY_PLAN_FULL {
-                    let mut skr = sift_pg_base::req!(expr::F2AsCursorSeek; cursor: cur.cast(), key: ks_p.cast(), position: plan_p.cast());
-                    if sift_f2as_cursor_seek(&mut skr, err) == SiftStatus::Ok {
-                        seeked = skr.found;
-                    }
-                }
+            pg_try(|eb| sift_f2as_build_keys(&mut kbr, eb))?;
+            if seek.plan.state == SIFT_KEY_PLAN_FULL {
+                return Ok(false);
             }
-        }
-        *seeked_out = seeked;
+            let mut skr = expr::F2AsCursorSeek {
+                cursor: cur.cast(),
+                key: ks_p.cast(),
+                position: plan_p.cast(),
+                ..Default::default()
+            };
+            pg_try(|eb| sift_f2as_cursor_seek(&mut skr, eb))?;
+            Ok(skr.found)
+        })();
         drop(_old_mcxt);
         MemoryContextReset(seek_cx);
-        if crate::common::err_failed(err) {
-            if !cur.is_null() {
-                let mut clean_err = SiftErrBuf::default();
-                let mut cr = expr::F2AsCursorClose { cursor: cur.cast() };
-                let _ = sift_f2as_cursor_close(&mut cr, &mut clean_err);
+        match seek_res {
+            Ok(seeked) => Ok((cur.cast(), seeked)),
+            Err(e) => {
+                if !cur.is_null() {
+                    let _ = sift_r3_pg_sort_cursor_close(cur.cast());
+                }
+                Err(e)
             }
-            ptr::null_mut()
-        } else {
-            cur.cast()
         }
     }
 }
-pub unsafe fn sift_r3_pg_sort_scan_rest(
+pub(crate) unsafe fn sift_r3_pg_sort_scan_rest(
     h: *const c_void,
     plan: *const sift_abi::handles::Plan,
     skip: *const u64,
@@ -620,25 +590,24 @@ pub unsafe fn sift_r3_pg_sort_scan_rest(
     nleaves: c_int,
     cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
     cb_arg: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> bool {
-    if unsafe { sift_f2as_scan_gate(err) } != SiftStatus::Ok {
-        return false;
+) -> Result<bool, SiftError> {
+    unsafe {
+        pg_try(|eb| sift_f2as_scan_gate(eb))?;
+        let mut ok = false;
+        pg_try(|eb| {
+            crate::proj::host_store::sift_r3_rs_agg_host_scan_rest(
+                h,
+                plan,
+                skip,
+                nskip,
+                leaves,
+                nleaves,
+                (cb as *const ()).cast(),
+                cb_arg,
+                &mut ok,
+                eb,
+            )
+        })?;
+        Ok(ok)
     }
-    let mut ok = false;
-    let st = unsafe {
-        crate::proj::host_store::sift_r3_rs_agg_host_scan_rest(
-            h,
-            plan,
-            skip,
-            nskip,
-            leaves,
-            nleaves,
-            (cb as *const ()).cast(),
-            cb_arg,
-            &mut ok,
-            err,
-        )
-    };
-    st == SiftStatus::Ok && ok
 }

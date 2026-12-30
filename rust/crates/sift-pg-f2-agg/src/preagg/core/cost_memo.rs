@@ -4,15 +4,17 @@ use super::abi::{
     SIFT_F24_CUBE_FAMILY_META, SIFT_F24_SOA_PAG2, SIFT_PREAGG_GLOBAL,
 };
 use super::host::{
-    has_err, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_env, pg_list_append_ptr, pg_list_len,
-    pg_list_nth, pg_node_view, pg_plan_cache_get, pg_rel_info, pp_agg_qual_plan_optional,
-    pp_agg_qual_scankeys, pp_derived_base_of_store, pp_derived_bound, pp_derived_identity,
-    pp_derived_note_unusable, pp_expr_replace_rhs_placeholder, pp_preagg_cost_synopsis_read_meta,
-    pp_preagg_cost_synopsis_read_meta_2, pp_preagg_index_prepare, rel_base_ok, run_pg_ret,
-    sift_f2e_pg_bms_is_member, sift_host_current_mcxt, sift_pg_pp_note_stat, store_open_inner,
+    derived_base_of_store, pg_alloc_cur, pg_bms_free, pg_bms_next, pg_env, pg_list_append_ptr,
+    pg_list_len, pg_list_nth, pg_node_view, plan_cache_get, pp_agg_qual_plan_optional,
+    pp_agg_qual_scankeys, pp_derived_bound, pp_derived_identity, pp_derived_note_unusable,
+    pp_expr_replace_rhs_placeholder, pp_preagg_cost_synopsis_read_meta,
+    pp_preagg_cost_synopsis_read_meta_2, pp_preagg_index_prepare, rel_base_ok_rs, rel_info,
+    run_pg_res, sift_f2e_pg_bms_is_member, sift_host_current_mcxt, sift_pg_pp_note_stat,
+    store_open,
 };
 use super::preagg_matches_inner;
 use super::source::stored_residual_inner;
+use crate::common::call_eb;
 use crate::consts::FIRST_LOW_INVALID_HEAP_ATT;
 pub(super) use crate::consts::{SAGG_J_SEMI_EQUI, SIFT_COL_SHAPE_PREDS};
 use crate::preagg::cost_hdr::{
@@ -24,7 +26,8 @@ use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 pub(super) use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 pub(super) use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
@@ -133,10 +136,10 @@ fn memo_store(
 ) {
     if !cx.is_null() {
         let mut g = COST_MEMO.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(st) = g.as_mut() {
-            if st.epoch == plan_epoch {
-                st.map.insert(entry.index, entry.clone());
-            }
+        if let Some(st) = g.as_mut()
+            && st.epoch == plan_epoch
+        {
+            st.map.insert(entry.index, entry.clone());
         }
     } else {
         *local = entry.clone();
@@ -152,32 +155,29 @@ unsafe fn derived_hdr_op(
     index: *mut HostRel,
     binding: &mut CSiftDerivedBase,
     hdr: &mut SiftDerivedLinkHeader,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
+) -> Result<(), SiftError> {
+    call_eb(|eb| unsafe {
         if op == 3 {
             pp_derived_identity(
                 ptr::from_mut(binding).cast(),
                 index.cast(),
                 ptr::from_mut(hdr).cast(),
-                err,
+                eb,
             );
         } else {
             pp_derived_note_unusable(
                 index.cast(),
                 ptr::from_mut(binding).cast(),
                 ptr::from_mut(hdr).cast(),
-                err,
+                eb,
             );
         }
-    }
+    })
 }
 unsafe fn plan_scan_quals(
     quals: *const sift_abi::PgList,
-    bound_out: &mut *mut c_void,
     param_atts_out: &mut Vec<c_int>,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<Option<*mut c_void>, SiftError> {
     unsafe {
         let n = pg_list_len(quals.cast());
         let mut has_param = false;
@@ -188,7 +188,7 @@ unsafe fn plan_scan_quals(
                 continue;
             }
             if qv.kind != 1 && qv.kind != 2 {
-                return false;
+                return Ok(None);
             }
             let rhs = pg_list_nth(qv.args.cast(), 1);
             if nv(rhs, false).kind == 6 {
@@ -198,11 +198,10 @@ unsafe fn plan_scan_quals(
                 has_param = true;
                 continue;
             }
-            return false;
+            return Ok(None);
         }
         if !has_param {
-            *bound_out = quals.cast_mut().cast();
-            return true;
+            return Ok(Some(quals.cast_mut().cast()));
         }
         let mut bound: *mut c_void = ptr::null_mut();
         for i in 0..n {
@@ -210,58 +209,46 @@ unsafe fn plan_scan_quals(
             let qv = nv(q, false);
             if (qv.kind == 1 || qv.kind == 2) && nv(pg_list_nth(qv.args.cast(), 1), false).kind != 6
             {
-                let Some(copy) = pp_expr_replace_rhs_placeholder(q, err) else {
-                    return false;
+                let Some(copy) = call_eb(|eb| pp_expr_replace_rhs_placeholder(q, eb))? else {
+                    return Ok(None);
                 };
-                if has_err(err) {
-                    return false;
-                }
                 let lhs = nv(pg_list_nth(qv.args.cast(), 0), true);
                 if lhs.kind == 5 && lhs.subkind > 0 {
                     param_atts_out.push(lhs.subkind);
                 }
-                bound = pg_list_append_ptr(bound.cast(), copy, &mut *err).cast();
+                bound = pg_list_append_ptr(bound.cast(), copy).cast();
             } else {
-                bound = pg_list_append_ptr(bound.cast(), q, &mut *err).cast();
+                bound = pg_list_append_ptr(bound.cast(), q).cast();
             }
-            return_on_error!(err, false);
         }
-        *bound_out = bound;
-        true
+        Ok(Some(bound))
     }
 }
 pub(crate) unsafe fn scan_preds_inner(
     base: *mut sift_abi::HostRel,
     keys: *const c_void,
     nkeys: c_int,
-    err: *mut SiftErrBuf,
-) -> CSiftStoreQuals {
+) -> Result<CSiftStoreQuals, SiftError> {
     unsafe {
         let mut cols = [0u8; 256]; // ColKeys (actual size verified by sift_r3_rs_f2_scan_col_keys)
-        sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), &mut *err);
+        call_eb(|eb| sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), &mut *eb))?;
         let mut quals = CSiftStoreQuals {
             possible: true,
             ..Default::default()
         };
-        if has_err(err) {
-            quals.possible = false;
-            return quals;
-        }
         let cap = (nkeys.max(0) as usize) * (1 + SIFT_COL_SHAPE_PREDS);
         quals.preds = pg_alloc_cur(cap.max(1) * size_of::<SiftColPred>(), false).cast();
         let mut poss = false;
-        sift_rs_col_key_preds(
-            keys.cast(),
-            nkeys,
-            cols.as_mut_ptr().cast(),
-            quals.preds,
-            &mut poss,
-            err,
-        );
-        if has_err(err) {
-            quals.possible = false;
-            return quals;
-        }
+        call_eb(|eb| {
+            sift_rs_col_key_preds(
+                keys.cast(),
+                nkeys,
+                cols.as_mut_ptr().cast(),
+                quals.preds,
+                &mut poss,
+                eb,
+            )
+        })?;
         quals.possible = poss;
         let ck = &*cols
             .as_ptr()
@@ -272,7 +259,7 @@ pub(crate) unsafe fn scan_preds_inner(
         } else {
             0
         };
-        quals
+        Ok(quals)
     }
 }
 pub(super) unsafe fn bindable_quals(
@@ -287,104 +274,96 @@ pub(super) unsafe fn bindable_quals(
     hybrid_used: *mut bool,
     matched_cube: *mut c_int,
     residual_frac: *mut f64,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut spec = spec_in;
         let mut opt_spec: CSiftAggSpec;
-        let mut opt_iq: *mut c_void = ptr::null_mut();
-        let mut opt_vq: *mut c_void = ptr::null_mut();
-        let mut opt_prune = 0;
-        if !(*spec).is_table
-            && !(*spec).derived_quals_implied
-            && pp_agg_qual_plan_optional(
-                spec.cast_mut().cast(),
-                base.cast(),
-                ptr::addr_of_mut!(opt_iq).cast(),
-                ptr::addr_of_mut!(opt_vq).cast(),
-                (ptr::addr_of_mut!(opt_prune) as usize as u64) as usize as *mut c_int,
-                err,
-            )
+        let (mut opt_iq, mut opt_vq, mut opt_prune): (*mut c_void, *mut c_void, c_int) =
+            (ptr::null_mut(), ptr::null_mut(), 0);
+        let sr0 = &*spec;
+        if !sr0.is_table
+            && !sr0.derived_quals_implied
+            && call_eb(|eb| {
+                pp_agg_qual_plan_optional(
+                    spec.cast_mut().cast(),
+                    base.cast(),
+                    ptr::addr_of_mut!(opt_iq).cast(),
+                    ptr::addr_of_mut!(opt_vq).cast(),
+                    &mut opt_prune,
+                    eb,
+                )
+            })?
         {
-            opt_spec = *spec;
+            opt_spec = *sr0;
             opt_spec.indexqual = opt_iq;
             opt_spec.vqual = opt_vq;
             opt_spec.vqual_prune_n = opt_prune;
             spec = &opt_spec;
         }
-        return_on_error!(err, false);
+        let sr = &*spec;
         let mut match_spec = spec;
         let mut quals = CSiftStoreQuals {
             possible: true,
             ..Default::default()
         };
         let mut param_atts = Vec::new();
-        if !(*spec).derived_quals_implied
-            && (!(*spec).indexqual.is_null() || !(*spec).jsonqual.is_null())
-        {
-            let mut plan_quals = ptr::null_mut();
-            if !plan_scan_quals(
-                (*spec).indexqual.cast(),
-                &mut plan_quals,
-                &mut param_atts,
-                err,
-            ) || has_err(err)
-            {
-                return false;
-            }
-            if (*spec).is_table {
-                sift_r3_rs_f2_store_compile_quals(
-                    base.cast(),
-                    store,
-                    plan_quals.cast(),
-                    (*spec).jsonqual,
-                    sift_host_current_mcxt(),
-                    ptr::addr_of_mut!(quals),
-                    err,
-                );
+        if !sr.derived_quals_implied && (!sr.indexqual.is_null() || !sr.jsonqual.is_null()) {
+            let Some(plan_quals) = plan_scan_quals(sr.indexqual.cast(), &mut param_atts)? else {
+                return Ok(false);
+            };
+            if sr.is_table {
+                call_eb(|eb| {
+                    let _ = sift_r3_rs_f2_store_compile_quals(
+                        base.cast(),
+                        store,
+                        plan_quals.cast(),
+                        sr.jsonqual,
+                        sift_host_current_mcxt(),
+                        ptr::addr_of_mut!(quals),
+                        eb,
+                    );
+                })?;
             } else {
                 let mut keys: *mut c_void = ptr::null_mut();
                 let mut nkeys: c_int = 0;
-                pp_agg_qual_scankeys(
-                    base.cast(),
-                    plan_quals.cast(),
-                    (*spec).jsonqual.cast(),
-                    ptr::addr_of_mut!(keys).cast(),
-                    (ptr::addr_of_mut!(nkeys) as usize as u64) as usize as *mut c_int,
-                    err,
-                );
-                if !has_err(err) {
-                    quals = scan_preds_inner(base.cast(), keys, nkeys, err);
-                }
+                call_eb(|eb| {
+                    pp_agg_qual_scankeys(
+                        base.cast(),
+                        plan_quals.cast(),
+                        sr.jsonqual.cast(),
+                        ptr::addr_of_mut!(keys).cast(),
+                        &mut nkeys,
+                        eb,
+                    )
+                })?;
+                quals = scan_preds_inner(base.cast(), keys, nkeys)?;
             }
-            return_on_error!(err, false);
         }
         if !quals.possible || quals.recheck {
-            return false;
+            return Ok(false);
         }
         let mut preds = quals.preds;
         let mut npreds = quals.npreds;
         let schema = (*store.cast::<CSiftF2StoreView>()).schema;
-        if !(*spec).derived_quals_implied && pg_rel_info(index, false, err).has_pred {
-            return_on_error!(err, false);
+        if !sr.derived_quals_implied && rel_info(index, false)?.has_pred {
             let mut tmp: CSiftPreaggStored = sift_pg_base::zero::FromZeros::new_zeroed();
             tmp.index = index;
-            if !(*spec).vqual.is_null() {
-                match_spec = stored_residual_inner(&tmp, spec, err);
-                return_on_error!(err, false);
+            if !sr.vqual.is_null() {
+                match_spec = stored_residual_inner(&tmp, spec)?;
             }
             if npreds > 0 {
                 let mut implied = ptr::null_mut();
-                sift_r3_rs_preagg_stored_implied_preds(
-                    ptr::addr_of!(tmp).cast(),
-                    base.cast(),
-                    schema.cast(),
-                    preds.cast(),
-                    npreds,
-                    &mut implied,
-                    &mut *err,
-                );
-                return_on_error!(err, false);
+                call_eb(|eb| {
+                    sift_r3_rs_preagg_stored_implied_preds(
+                        ptr::addr_of!(tmp).cast(),
+                        base.cast(),
+                        schema.cast(),
+                        preds.cast(),
+                        npreds,
+                        &mut implied,
+                        &mut *eb,
+                    )
+                })?;
                 if !implied.is_null() {
                     let np = npreds as usize;
                     let kept =
@@ -406,6 +385,7 @@ pub(super) unsafe fn bindable_quals(
                 }
             }
         }
+        let def_ref = &*definition;
         preagg_matches_inner(
             match_spec,
             heap,
@@ -417,13 +397,12 @@ pub(super) unsafe fn bindable_quals(
             preds,
             npreds,
             sift_f2_agg::preagg::is_per_granule(
-                (*definition).granularity,
-                !(*definition).lookup_decl.is_null(),
+                def_ref.granularity,
+                !def_ref.lookup_decl.is_null(),
             ),
             hybrid_used,
             matched_cube,
             residual_frac,
-            err,
         )
     }
 }
@@ -436,31 +415,30 @@ struct ReadCostFactsCtx {
 }
 unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
     unsafe {
-        run_pg_ret(ptr::null_mut(), (), |err| {
+        run_pg_res((), || {
             let ctx = &*arg.cast::<ReadCostFactsCtx>();
             let facts = &mut *ctx.facts;
             let mut guarded = false;
-            (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index, &mut guarded, err);
-            return_on_error!(err);
+            call_eb(|eb| {
+                (crate::host().sift_rs_r3_horizon_read_guard)(ctx.index, &mut guarded, eb);
+            })?;
             let mut syn = [0u8; 3176];
             let mut has_syn = false;
             let mut meta: CSiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-            pp_preagg_cost_synopsis_read_meta(
-                ctx.index.cast(),
-                syn.as_mut_ptr().cast(),
-                ptr::addr_of_mut!(meta).cast(),
-                (ptr::addr_of_mut!(has_syn)).cast::<bool>(),
-                err,
-            );
-            if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
-                return;
-            }
-            sift_pg_pp_note_stat(0);
             let mut header = SiftDerivedLinkHeader::default();
             let mut stats = CPreaggCubeStatsCache::default();
-            let mut hit = false;
-            crate::guard::run_ffi(err, || {
+            let read_res = (|| -> Result<(), SiftError> {
+                call_eb(|eb| {
+                    pp_preagg_cost_synopsis_read_meta(
+                        ctx.index.cast(),
+                        syn.as_mut_ptr().cast(),
+                        ptr::addr_of_mut!(meta).cast(),
+                        &mut has_syn,
+                        eb,
+                    )
+                })?;
+                sift_pg_pp_note_stat(0);
+                let mut hit = false;
                 sift_rs_agg_preagg_cached_header(
                     ctx.index,
                     ptr::addr_of!(meta).cast(),
@@ -473,22 +451,21 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                     &mut stats,
                     &mut hit,
                 )
-            });
+            })();
             (crate::host().sift_horizon_read_unguard)(ctx.index, guarded);
-            return_on_error!(err);
+            read_res?;
             let mut binding = CSiftDerivedBase::default();
-            pp_derived_bound(
-                (ctx.heap).cast(),
-                (ctx.index).cast(),
-                ctx.base.cast(),
-                ptr::from_mut(&mut binding).cast(),
-                err,
-            );
+            call_eb(|eb| {
+                pp_derived_bound(
+                    ctx.heap.cast(),
+                    ctx.index.cast(),
+                    ctx.base.cast(),
+                    ptr::from_mut(&mut binding).cast(),
+                    eb,
+                )
+            })?;
             let mut identity = SiftDerivedLinkHeader::default();
-            if !has_err(err) {
-                derived_hdr_op(3, ctx.index, &mut binding, &mut identity, err);
-            }
-            return_on_error!(err);
+            derived_hdr_op(3, ctx.index, &mut binding, &mut identity)?;
             facts.ready = !binding.rel.is_null()
                 && header.derived_state == SIFT_DERIVED_READY
                 && header.total_linked_rows != 0
@@ -503,24 +480,19 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
             if facts.ready {
                 let mut base_meta: CSiftColMetaPageData =
                     sift_pg_base::zero::FromZeros::new_zeroed();
-                pp_preagg_cost_synopsis_read_meta_2(
-                    ctx.base.cast(),
-                    ptr::addr_of_mut!(base_meta).cast(),
-                    err,
-                );
-                let bp = if !has_err(err) {
-                    pg_plan_cache_get(ctx.base.cast(), ptr::null_mut(), true, false, err)
-                } else {
-                    ptr::null()
-                };
-                return_on_error!(err);
+                call_eb(|eb| {
+                    pp_preagg_cost_synopsis_read_meta_2(
+                        ctx.base.cast(),
+                        ptr::addr_of_mut!(base_meta).cast(),
+                        eb,
+                    )
+                })?;
+                let bp = plan_cache_get(ctx.base.cast(), ptr::null_mut(), true, false)?;
                 let mut bg = 0u32;
-                if !bp.is_null() {
-                    let bpr = &*bp;
-                    for p in 0..(bpr.npartitions.max(0) as usize) {
-                        let pl = &*bpr.partlists.add(p);
-                        for j in 0..(pl.nparts.max(0) as usize) {
-                            bg = bg.wrapping_add((*pl.parts.add(j)).ngranules);
+                if let Some(plan_view) = crate::views::PlanView::from_raw(bp) {
+                    for p in 0..plan_view.npartitions() {
+                        for pd in plan_view.part_descs(p) {
+                            bg = bg.wrapping_add(pd.ngranules);
                         }
                     }
                 }
@@ -540,42 +512,39 @@ unsafe extern "C" fn read_cost_facts_cb(arg: *mut c_void) {
                 } else {
                     header.total_derived_bytes
                 };
-                let def_p = if !ctx.cached_def.is_null() {
+                let def_p: *const CSiftPreaggIndexSpec = if !ctx.cached_def.is_null() {
                     ctx.cached_def
                 } else {
-                    let mut sp = ptr::null::<c_void>();
-                    if let Some(__p) = pp_preagg_index_prepare(
-                        (ctx.heap).cast(),
-                        (ctx.index).cast(),
-                        ptr::from_mut(&mut binding).cast(),
-                        err,
-                    ) {
-                        *(&mut sp) = __p.cast();
-                    };
-                    return_on_error!(err);
-                    sp.cast::<CSiftPreaggIndexSpec>()
+                    call_eb(|eb| {
+                        pp_preagg_index_prepare(
+                            ctx.heap.cast(),
+                            ctx.index.cast(),
+                            ptr::from_mut(&mut binding).cast(),
+                            eb,
+                        )
+                    })?
+                    .map_or(ptr::null(), |p| p.cast())
                 };
                 facts.definition = def_p as usize;
                 facts.has_family_meta = false;
                 facts.family_meta = sift_pg_base::zero::FromZeros::new_zeroed();
-                if !def_p.is_null() && (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0 {
+                if let Some(def_r) = def_p.as_ref()
+                    && (meta.compat_flags & SIFT_F24_CUBE_FAMILY_META) != 0
+                {
                     let mut ok_fm = false;
-                    crate::guard::run_ffi(err, || {
-                        sift_rs_agg_preagg_cached_family_meta(
-                            ctx.index,
-                            ptr::addr_of!(meta).cast(),
-                            (*def_p).granularity == SIFT_PREAGG_GLOBAL as u32,
-                            ptr::addr_of_mut!(facts.family_meta).cast(),
-                            &mut ok_fm,
-                        )
-                    });
-                    if !has_err(err) {
-                        facts.has_family_meta = ok_fm;
-                    }
+                    sift_rs_agg_preagg_cached_family_meta(
+                        ctx.index,
+                        ptr::addr_of!(meta).cast(),
+                        def_r.granularity == SIFT_PREAGG_GLOBAL as u32,
+                        ptr::addr_of_mut!(facts.family_meta).cast(),
+                        &mut ok_fm,
+                    )?;
+                    facts.has_family_meta = ok_fm;
                 }
             } else {
-                derived_hdr_op(6, ctx.index, &mut binding, &mut header, err);
+                derived_hdr_op(6, ctx.index, &mut binding, &mut header)?;
             }
+            Ok(())
         });
     }
 }
@@ -618,8 +587,7 @@ unsafe fn read_cost_facts(
 }
 fn plan_memo_ctx() -> (*mut c_void, u64) {
     let (mut plan, mut cx) = (0u64, ptr::null_mut());
-    let mut eb = SiftErrBuf::default();
-    unsafe { sift_rs_col_plan_cache_memo(&mut plan, &mut cx, &mut eb) };
+    let _ = call_eb(|eb| unsafe { sift_rs_col_plan_cache_memo(&mut plan, &mut cx, eb) });
     (cx.cast(), plan)
 }
 pub(super) unsafe fn catalog_definition(
@@ -628,67 +596,57 @@ pub(super) unsafe fn catalog_definition(
     base: *mut u8,
     store: *mut sift_pg_table::types::CSiftF2Store,
     local: &mut PreaggCostMemo,
-    covered_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> *const CSiftPreaggIndexSpec {
-    *covered_out = false;
+) -> Result<(*const CSiftPreaggIndexSpec, bool), SiftError> {
     unsafe {
         let env = pg_env();
         let (cx, plan) = plan_memo_ctx();
-        let ix_oid = pg_rel_info(index, false, err).oid;
-        let base_oid = pg_rel_info(base.cast(), false, err).oid;
-        return_on_error!(err, ptr::null());
+        let ix_oid = rel_info(index, false)?.oid;
+        let base_oid = rel_info(base.cast(), false)?.oid;
         let mut entry =
             memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx.cast(), plan, local);
         if entry.definition != 0 {
-            *covered_out = true;
-            return entry.definition as *const CSiftPreaggIndexSpec;
+            return Ok((entry.definition as *const CSiftPreaggIndexSpec, true));
         }
-        if entry.facts_loaded {
-            return ptr::null();
-        }
-        if !rel_base_ok(heap, base.cast(), err) {
-            return ptr::null();
+        if entry.facts_loaded || !rel_base_ok_rs(heap, base.cast())? {
+            return Ok((ptr::null(), false));
         }
         let target_cx = if !cx.is_null() {
             cx
         } else {
             sift_host_current_mcxt().cast()
         };
-        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(target_cx.cast()));
-        let mut binding = CSiftDerivedBase::default();
-        pp_derived_base_of_store(heap, index, base.cast(), store, &mut binding, &mut *err);
-        if has_err(err) {
-            drop(_old_mcxt.take());
-            return ptr::null();
-        }
-        let mut bit = -1;
-        loop {
-            bit = pg_bms_next(binding.required.cast(), bit);
-            if bit < 0 {
-                break;
+        let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(target_cx.cast());
+        let prep_res = (|| -> Result<Option<*const CSiftPreaggIndexSpec>, SiftError> {
+            let mut binding = derived_base_of_store(heap, index, base.cast(), store)?;
+            let mut bit = -1;
+            loop {
+                bit = pg_bms_next(binding.required.cast(), bit);
+                if bit < 0 {
+                    break;
+                }
+                let att = bit + FIRST_LOW_INVALID_HEAP_ATT;
+                if att <= 0 || binding.leaf.is_null() || *binding.leaf.add(att as usize) < 0 {
+                    return Ok(None);
+                }
             }
-            let att = bit + FIRST_LOW_INVALID_HEAP_ATT;
-            if att <= 0 || binding.leaf.is_null() || *binding.leaf.add(att as usize) < 0 {
-                drop(_old_mcxt.take());
-                return ptr::null();
-            }
-        }
-        let mut def_p = ptr::null::<c_void>();
-        if let Some(__p) = pp_preagg_index_prepare(
-            (heap).cast(),
-            (index).cast(),
-            ptr::from_mut(&mut binding).cast(),
-            &mut *err,
-        ) {
-            def_p = __p.cast();
-        }
-        drop(_old_mcxt.take());
-        return_on_error!(err, ptr::null());
+            let def_p: *const CSiftPreaggIndexSpec = call_eb(|eb| {
+                pp_preagg_index_prepare(
+                    heap.cast(),
+                    index.cast(),
+                    ptr::from_mut(&mut binding).cast(),
+                    eb,
+                )
+            })?
+            .map_or(ptr::null(), |p| p.cast());
+            Ok(Some(def_p))
+        })();
+        drop(old_mcxt);
+        let Some(def_p) = prep_res? else {
+            return Ok((ptr::null(), false));
+        };
         entry.definition = def_p as usize;
         memo_store(cx.cast(), plan, &entry, local);
-        *covered_out = true;
-        def_p.cast()
+        Ok((def_p, true))
     }
 }
 pub(crate) unsafe fn cost_facts(
@@ -696,14 +654,12 @@ pub(crate) unsafe fn cost_facts(
     index: *mut HostRel,
     base: *mut sift_abi::HostRel,
     local: &mut PreaggCostMemo,
-    err: *mut SiftErrBuf,
-) -> PreaggCostMemo {
+) -> Result<PreaggCostMemo, SiftError> {
     unsafe {
         let env = pg_env();
         let (cx, plan) = plan_memo_ctx();
-        let ix_oid = pg_rel_info(index, false, err).oid;
-        let base_oid = pg_rel_info(base, false, err).oid;
-        return_on_error!(err, PreaggCostMemo::default());
+        let ix_oid = rel_info(index, false)?.oid;
+        let base_oid = rel_info(base, false)?.oid;
         let mut entry =
             memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx.cast(), plan, local);
         if !entry.facts_loaded {
@@ -718,7 +674,7 @@ pub(crate) unsafe fn cost_facts(
             drop(_old_mcxt);
             memo_store(cx.cast(), plan, &entry, local);
         }
-        entry
+        Ok(entry)
     }
 }
 pub unsafe fn sift_agg_derived_preagg_share(
@@ -727,13 +683,13 @@ pub unsafe fn sift_agg_derived_preagg_share(
     base: *mut sift_abi::HostRel,
 ) -> f64 {
     unsafe {
-        run_pg_ret(ptr::null_mut(), 0.0, |err| {
+        run_pg_res(0.0, || {
             let mut local = PreaggCostMemo::default();
-            let facts = cost_facts(heap, index, base.cast(), &mut local, err);
-            if has_err(err) || !facts.ready || facts.base_rows == 0 {
-                return 0.0;
+            let facts = cost_facts(heap, index, base, &mut local)?;
+            if !facts.ready || facts.base_rows == 0 {
+                return Ok(0.0);
             }
-            ((facts.linked_rows as f64) / (facts.base_rows as f64)).min(1.0)
+            Ok(((facts.linked_rows as f64) / (facts.base_rows as f64)).min(1.0))
         })
     }
 }
@@ -741,21 +697,11 @@ pub(crate) unsafe fn catalog_def_inner(
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
-) -> *const CSiftPreaggIndexSpec {
+) -> Result<*const CSiftPreaggIndexSpec, SiftError> {
     unsafe {
-        let (mut local, mut covered) = (PreaggCostMemo::default(), false);
-        let store = store_open_inner(base.cast(), &mut *err);
-        return_on_error!(err, ptr::null());
-        catalog_definition(
-            heap,
-            index,
-            base.cast(),
-            store,
-            &mut local,
-            &mut covered,
-            err,
-        )
+        let mut local = PreaggCostMemo::default();
+        let store = store_open(base.cast())?;
+        Ok(catalog_definition(heap, index, base.cast(), store, &mut local)?.0)
     }
 }
 pub unsafe extern "C" fn sift_agg_derived_preagg_catalog_def(
@@ -763,26 +709,17 @@ pub unsafe extern "C" fn sift_agg_derived_preagg_catalog_def(
     index: *mut HostRel,
     base: *mut sift_abi::HostRel,
 ) -> *const CSiftPreaggIndexSpec {
-    unsafe {
-        run_pg_ret(ptr::null_mut(), ptr::null(), |eb| {
-            catalog_def_inner(heap, index, base, eb)
-        })
-    }
+    unsafe { run_pg_res(ptr::null(), || catalog_def_inner(heap, index, base)) }
 }
 pub(crate) unsafe fn lookup_ready_inner(
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut sift_abi::HostRel,
-    def_out: *mut *const CSiftPreaggIndexSpec,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<Option<*const CSiftPreaggIndexSpec>, SiftError> {
     unsafe {
         let mut local = PreaggCostMemo::default();
-        let facts = cost_facts(heap, index, base, &mut local, err);
-        return_on_error!(err, false);
-
-        *def_out = facts.definition as *const CSiftPreaggIndexSpec;
-
-        facts.ready && facts.definition != 0
+        let facts = cost_facts(heap, index, base, &mut local)?;
+        Ok((facts.ready && facts.definition != 0)
+            .then_some(facts.definition as *const CSiftPreaggIndexSpec))
     }
 }

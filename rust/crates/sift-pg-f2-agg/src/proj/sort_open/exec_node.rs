@@ -106,14 +106,11 @@ unsafe fn sort_begin_scan(
         if s.null_arg {
             s.limit = 0;
         } else {
-            s.limit = call_eb(|eb| {
-                sift_r3_rs_sort_exec_limit(
-                    s.limit_expr.cast(),
-                    s.offset_expr.cast(),
-                    econtext.cast(),
-                    &mut *eb,
-                )
-            })?;
+            s.limit = sift_r3_rs_sort_exec_limit(
+                s.limit_expr.cast(),
+                s.offset_expr.cast(),
+                econtext.cast(),
+            )?;
         }
         if s.limit == 0 {
             return Ok(());
@@ -154,39 +151,26 @@ unsafe fn sort_begin_scan(
             br.guard = g;
         }
         let owner_td = rel_descr(owner)?;
-        let (mut preds, mut pok) = (ptr::null_mut(), false);
-        call_eb(|eb| {
-            sift_r3_rs_proj_preds_of_keys(
-                br.store,
-                owner_td.cast_mut().cast(),
-                s.key.cast_const().cast(),
-                s.nkeys,
-                72,
-                &mut preds,
-                br.cx,
-                &mut pok,
-                &mut *eb,
-            );
-        })?;
-        if pok {
+        if let Some(preds) = sift_r3_rs_proj_preds_of_keys(
+            br.store,
+            owner_td.cast(),
+            s.key.cast_const().cast(),
+            s.nkeys,
+            72,
+            br.cx,
+        )? {
             br.host.preds = preds.cast();
             let q = build_sort_query(s, br.store, preds);
-            let mut sc = ptr::null_mut();
             let vet_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool> =
                 Some(sift_rs_projsort_vet_row);
-            call_eb(|eb| {
-                sift_r3_rs_proj_sort_begin(
-                    ptr::addr_of!(br.host).cast(),
-                    &q,
-                    vet_fn,
-                    node.cast(),
-                    s.residual,
-                    br.cx,
-                    &mut sc,
-                    &mut *eb,
-                );
-            })?;
-            br.scan = sc;
+            br.scan = sift_r3_rs_proj_sort_begin(
+                ptr::addr_of!(br.host).cast(),
+                &q,
+                vet_fn,
+                node.cast(),
+                s.residual,
+                br.cx,
+            )?;
         }
         if br.scan.is_null() {
             call_eb(|eb| ps_fallback_scan(node, br, heap, snap, &mut *eb))?;
@@ -198,10 +182,10 @@ unsafe fn sort_end_scan(b: *mut CProjSortBody) -> Result<(), SiftError> {
     unsafe {
         let br = &mut *b;
         if !br.scan.is_null() {
-            call_eb(|eb| sift_r3_rs_proj_sort_end(br.scan, &mut *eb))?;
+            sift_r3_rs_proj_sort_end(br.scan)?;
             br.scan = ptr::null_mut();
         }
-        call_eb(|eb| sift_r3_rs_vet_cache_end(&mut br.vet_cache, &mut *eb))?;
+        sift_r3_rs_vet_cache_end(&mut br.vet_cache)?;
         call_eb(|eb| ps_cleanup(b, &mut *eb))?;
         if !br.cx.is_null() {
             pg_try(|eb| sift_host_pg_mcxt_delete(br.cx, eb))?;
@@ -226,14 +210,12 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
             let br = &mut *b;
             let ni = leaf::custom_scan::CustomPrivate::new(arg.cast()).query();
             let (snap, cur_rel) = (ni.arg2, ni.arg3);
-            if !quals && !br.index.is_null() {
-                let ans = call_eb(|eb| {
-                    sift_r3_rs_sort_ios_answers(guard, snap, cur_rel, tid, &mut br.vmbuf, &mut *eb)
-                })?;
-                if ans {
-                    *out = true;
-                    return Ok(());
-                }
+            if !quals
+                && !br.index.is_null()
+                && sift_r3_rs_sort_ios_answers(guard, snap, cur_rel, tid, &mut br.vmbuf)?
+            {
+                *out = true;
+                return Ok(());
             }
             if !ps_fetch_tid(br.fetch, snap, br.vet_slot, tid)? {
                 return Ok(());
@@ -244,15 +226,7 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
                 true
             };
             if ok {
-                call_eb(|eb| {
-                    sift_r3_rs_vet_cache_put(
-                        &mut br.vet_cache,
-                        br.cx,
-                        tid,
-                        br.vet_slot.cast(),
-                        &mut *eb,
-                    );
-                })?;
+                sift_r3_rs_vet_cache_put(&mut br.vet_cache, br.cx, tid, br.vet_slot.cast())?;
             }
             *out = ok;
             Ok(())
@@ -313,36 +287,21 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut ScanState) -> *mut sift_
             let (mut tid, mut row) = (0u64, ptr::null());
             while sift_agg_proj_sort_next(br.scan, &mut tid, &mut row) {
                 if s.ios && sift_agg_proj_sort_cells_current(br.scan) {
-                    let vis_ok = if br.index.is_null() {
-                        true
-                    } else {
-                        call_eb(|eb| {
-                            sift_r3_rs_sort_ios_answers(
-                                sift_agg_proj_sort_guard(br.scan),
-                                snap,
-                                cur_rel,
-                                tid,
-                                &mut br.vmbuf,
-                                &mut *eb,
-                            )
-                        })?
-                    };
-                    if vis_ok {
-                        let filled = call_eb(|eb| {
-                            sift_r3_rs_sort_ios_fill(
-                                slot, &s.iosc, br.store, row, per_tup_cx, &mut *eb,
-                            )
-                        })?;
-                        if filled {
-                            *out = slot;
-                            return Ok(());
-                        }
+                    let vis_ok = br.index.is_null()
+                        || sift_r3_rs_sort_ios_answers(
+                            sift_agg_proj_sort_guard(br.scan),
+                            snap,
+                            cur_rel,
+                            tid,
+                            &mut br.vmbuf,
+                        )?;
+                    if vis_ok && sift_r3_rs_sort_ios_fill(slot, &s.iosc, br.store, row, per_tup_cx)?
+                    {
+                        *out = slot;
+                        return Ok(());
                     }
                 }
-                let hit = call_eb(|eb| {
-                    sift_r3_rs_vet_cache_take(&mut br.vet_cache, tid, slot.cast(), &mut *eb)
-                })?;
-                if hit {
+                if sift_r3_rs_vet_cache_take(&mut br.vet_cache, tid, slot.cast())? {
                     br.nfetch += i64::from(s.ios);
                     *out = slot;
                     return Ok(());

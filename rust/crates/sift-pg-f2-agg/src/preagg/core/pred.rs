@@ -315,20 +315,6 @@ pub(crate) unsafe fn compile_qual_inner(
         Ok(true)
     }
 }
-pub(crate) unsafe fn compile_qual_eb(
-    clause: *const sift_abi::PgNode,
-    q: *mut CSiftPreaggQual,
-    nleaves: *mut c_int,
-    err: *mut sift_abi::SiftErrBuf,
-) -> bool {
-    match unsafe { compile_qual_inner(clause, q, nleaves) } {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = unsafe { crate::common::result_to_status(err, Err(e)) };
-            false
-        }
-    }
-}
 pub unsafe fn sift_agg_preagg_compile_qual(
     clause: *const sift_abi::PgNode,
     q: *mut CSiftPreaggQual,

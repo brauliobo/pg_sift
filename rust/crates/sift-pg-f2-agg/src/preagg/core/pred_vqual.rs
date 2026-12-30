@@ -1,6 +1,6 @@
 use super::host::{
     offer_leaf_of, pg_alloc_cur, pg_list_append_ptr, pg_list_len, pg_list_member_ptr, pg_list_nth,
-    pg_node_view, pg_rel_info, pp_expr_vqual_absent_leaf, pp_expr_vqual_dict_pred, pp_rel_attno,
+    pg_node_view, pp_expr_vqual_absent_leaf, pp_expr_vqual_dict_pred, pp_rel_attno, rel_info,
     sift_pag_month_first_day,
 };
 use super::pred::{PQ_AND, PQ_OR, PQ_PRED, col_has_path, compile_qual_inner, in_list_qual};
@@ -90,8 +90,7 @@ unsafe fn vq_find_leaf(
     }
     unsafe {
         let (or, mut idx_att) = (&*o, attno);
-        let ri = pg_rel_info(or.rel, false, ptr::null_mut());
-        if ri.is_index {
+        if rel_info(or.rel, false).is_ok_and(|ri| ri.is_index) {
             let found = pp_rel_attno(or.rel, attno, ptr::null_mut()) as isize as i32;
             if found < 0 {
                 return -1;
@@ -373,18 +372,14 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                 if pg_list_member_ptr(vqual_exact.cast(), clause) {
                     skipped = true;
                 } else if logical < 0 {
-                    ranges =
-                        call_eb(|err| pg_list_append_ptr(ranges.cast(), clause, &mut *err))?.cast();
+                    ranges = pg_list_append_ptr(ranges.cast(), clause).cast();
                 } else {
                     let leaf = offer_leaf_of(&*o, logical);
                     if leaf < 0 {
                         return Ok(());
                     }
                     let zones = sift_agg_preagg_read_zones(o, pcx.cast(), leaf);
-                    absent = call_eb(|err| {
-                        pg_list_append_ptr(absent.cast(), zones.cast_mut().cast(), &mut *err)
-                    })?
-                    .cast();
+                    absent = pg_list_append_ptr(absent.cast(), zones.cast_mut().cast()).cast();
                 }
             }
             if !skipped && absent.is_null() {

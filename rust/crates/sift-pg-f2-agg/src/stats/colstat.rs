@@ -545,11 +545,9 @@ pub unsafe fn sift_agg_colstat_note(cs: *mut AggColStat, b: *const c_void) -> u6
                 min: tk.min,
                 max: tk.max,
             };
-            let mut off = 0usize;
-            while off < n_usize {
+            for off in (0..n_usize).step_by(SIFT_VEC_LEN) {
                 let chunk = SIFT_VEC_LEN.min(n_usize - off);
                 acc.accumulate_slice(x_sl, nl_sl, live_sl, off, chunk);
-                off += SIFT_VEC_LEN;
             }
             tk.nn = acc.nn;
             tk.sum_lo = acc.sum_lo;

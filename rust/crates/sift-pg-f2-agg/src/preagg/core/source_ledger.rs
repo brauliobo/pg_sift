@@ -4,33 +4,34 @@ use super::abi::{
     SIFT_DERIVED_READY, SIFT_PREAGG_GLOBAL,
 };
 use super::host::{
-    has_err, pg_alloc_cur, pg_bms_free, pg_list_append_ptr, pg_list_len, pg_list_nth,
-    pg_list_set_ptr, pg_pred_implied, pg_rel_info, pp_derived_bound, pp_derived_cursor_open,
-    pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir, pp_derived_plan_base_oid,
-    pp_dvd_horizon_open, pp_index_close, pp_preagg_cd_read, pp_preagg_cost_synopsis_read_meta_2,
-    pp_preagg_packed_dv, run_pg_ret, sift_derived_cursor_find, sift_derived_granule_record,
+    pg_alloc_cur, pg_bms_free, pg_list_append_ptr, pg_list_len, pg_list_nth, pg_list_set_ptr,
+    pp_derived_bound, pp_derived_cursor_open, pp_derived_identity, pp_derived_ledger_read,
+    pp_derived_meta_has_dir, pp_derived_plan_base_oid, pp_dvd_horizon_open, pp_index_close,
+    pp_preagg_cd_read, pp_preagg_cost_synopsis_read_meta_2, pp_preagg_packed_dv, pred_implied,
+    rel_info, rel_schema, run_pg_res, sift_derived_cursor_find, sift_derived_granule_record,
     sift_derived_part_id, sift_f2agg_mcxt_create, sift_f2e_pg_bms_is_member, sift_pg_pp_note_stat,
-    sift_pg_pp_rel_schema,
 };
 use super::source::{
     derived_granule_span, derived_is_slice, derived_payload_base_granule, derived_payload_slot,
     preagg_dv_current,
 };
 use crate::abi_readers::gds_nrows;
-use crate::common::{host_free_ptr, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, host_free_ptr, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::source_rank::{
     StoredRankKey, cube_has_cal_leaf, cube_has_req_leaf, cube_time_grain, rank_stored_preaggs,
     whole_part_record_ok,
 };
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
@@ -43,198 +44,187 @@ use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_d
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
 use sift_pg_table::col::api::SiftColSchema;
 pub unsafe extern "C" fn sift_preagg_stored_note_open(stored: *mut CSiftPreaggStored) {
-    if stored.is_null() {
+    let Some(sr) = (unsafe { stored.as_mut() }) else {
         return;
-    }
-    unsafe {
-        let sr = &mut *stored;
-        if sr.open_noted {
-            return;
-        }
+    };
+    if !sr.open_noted {
         sr.open_noted = true;
         sift_pg_pp_note_stat(6);
     }
 }
 unsafe extern "C" fn ensure_ledger_cb(arg: *mut c_void) {
     unsafe {
-        run_pg_ret(ptr::null_mut(), (), |err| {
+        run_pg_res((), || {
             let sr = &mut *arg.cast::<CSiftPreaggStored>();
             let mut id = SiftDerivedLinkHeader::default();
-            pp_derived_identity(
-                ptr::from_mut(&mut sr.binding).cast(),
-                (sr.index).cast(),
-                ptr::from_mut(&mut id).cast(),
-                err,
-            );
-            return_on_error!(err);
+            call_eb(|eb| {
+                pp_derived_identity(
+                    ptr::from_mut(&mut sr.binding).cast(),
+                    sr.index.cast(),
+                    ptr::from_mut(&mut id).cast(),
+                    eb,
+                )
+            })?;
             let mut guarded = false;
-            (crate::host().sift_rs_r3_horizon_read_guard)(sr.index, &mut guarded, err);
-            return_on_error!(err);
-            let mut meta = super::abi::CSiftColMetaPageData {
-                _pad0: [0; 16],
-                compat_flags: 0,
-                _pad1: [0; 32],
-                manifest_version: 0,
-                _pad2: [0; 24],
-                total_rows: 0,
-                _pad3: [0; 8],
-                total_bytes: 0,
-                _pad4: [0; 320],
-            };
-            pp_preagg_cost_synopsis_read_meta_2(
-                sr.index.cast(),
-                ptr::addr_of_mut!(meta).cast(),
-                err,
-            );
-            if has_err(err) {
-                (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
-                return;
-            }
-            let has_dir = pp_derived_meta_has_dir(ptr::addr_of_mut!(meta).cast(), err);
-            if sr.granularity != SIFT_PREAGG_GLOBAL as u32 && has_dir {
-                let mut cur: *mut c_void = ptr::null_mut();
-                {
-                    if let Some(__p) = pp_derived_cursor_open(
+            call_eb(|eb| {
+                (crate::host().sift_rs_r3_horizon_read_guard)(sr.index, &mut guarded, eb);
+            })?;
+            let body = (|| -> Result<(), SiftError> {
+                let mut meta: super::abi::CSiftColMetaPageData =
+                    sift_pg_base::zero::FromZeros::new_zeroed();
+                call_eb(|eb| {
+                    pp_preagg_cost_synopsis_read_meta_2(
                         sr.index.cast(),
                         ptr::addr_of_mut!(meta).cast(),
-                        ptr::addr_of_mut!(sr.ledger).cast(),
-                        err,
-                    ) {
-                        *(ptr::addr_of_mut!(cur)).cast::<*const u8>() = __p;
-                        true
-                    } else {
-                        false
-                    }
-                };
-                sr.cursor = cur;
-            } else {
-                pp_derived_ledger_read(
-                    sr.index.cast(),
-                    ptr::addr_of_mut!(meta).cast(),
-                    ptr::addr_of_mut!(sr.ledger).cast(),
-                    err,
-                );
-            }
-            if has_err(err) {
+                        eb,
+                    )
+                })?;
+                let has_dir =
+                    call_eb(|eb| pp_derived_meta_has_dir(ptr::addr_of_mut!(meta).cast(), eb))?;
+                if sr.granularity != SIFT_PREAGG_GLOBAL as u32 && has_dir {
+                    sr.cursor = call_eb(|eb| {
+                        pp_derived_cursor_open(
+                            sr.index.cast(),
+                            ptr::addr_of_mut!(meta).cast(),
+                            ptr::addr_of_mut!(sr.ledger).cast(),
+                            eb,
+                        )
+                    })?
+                    .map_or(ptr::null_mut(), |p| p.cast_mut().cast());
+                } else {
+                    call_eb(|eb| {
+                        pp_derived_ledger_read(
+                            sr.index.cast(),
+                            ptr::addr_of_mut!(meta).cast(),
+                            ptr::addr_of_mut!(sr.ledger).cast(),
+                            eb,
+                        )
+                    })?;
+                }
+                Ok(())
+            })();
+            if let Err(e) = body {
                 (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
-                return;
+                return Err(e);
             }
             if sr.ledger.header.derived_state != SIFT_DERIVED_READY
                 || !sift_derived_same_base(&id, &sr.ledger.header)
             {
-                if !sr.cursor.is_null() {
-                    host_free_ptr(sr.cursor);
-                }
+                host_free_ptr(sr.cursor);
                 sr.cursor = ptr::null_mut();
                 (crate::host().sift_horizon_read_unguard)(sr.index, guarded);
                 sr.rejected = true;
-                return;
+                return Ok(());
             }
             sr.derived_bytes = sr.ledger.header.total_derived_bytes;
             sr.guarded = guarded;
-            sr.cd_cx = sift_f2agg_mcxt_create(sr.open_cx, c"sift preagg cd stamps".as_ptr(), err);
-            return_on_error!(err);
+            sr.cd_cx = call_eb(|eb| {
+                sift_f2agg_mcxt_create(sr.open_cx, c"sift preagg cd stamps".as_ptr(), eb)
+            })?;
             sr.ledger_ready = true;
             sift_preagg_stored_note_open(sr);
+            Ok(())
         });
     }
 }
 pub(crate) unsafe fn stored_ensure_ledger_inner(
     stored: *mut CSiftPreaggStored,
-    err: *mut SiftErrBuf,
-) -> bool {
-    if stored.is_null() {
-        return false;
-    }
+) -> Result<bool, SiftError> {
     unsafe {
-        let sr = &mut *stored;
+        let Some(sr) = stored.as_mut() else {
+            return Ok(false);
+        };
         if sr.index.is_null() || sr.rejected {
-            return false;
+            return Ok(false);
         }
         if sr.ledger_loaded {
-            return sr.ledger_ready;
+            return Ok(sr.ledger_ready);
         }
         sr.ledger_loaded = true;
-        let ix_oid = pg_rel_info(sr.index, false, err).oid;
-        let base_oid = pg_rel_info(sr.binding.rel, false, err).oid;
-        return_on_error!(err, false);
+        let ix_oid = rel_info(sr.index, false)?.oid;
+        let base_oid = rel_info(sr.binding.rel, false)?.oid;
         let mut plan_base = ix_oid;
-        pp_derived_plan_base_oid((sr.heap).cast(), &mut plan_base, &mut *err);
-        if has_err(err) || plan_base != base_oid {
+        if call_eb(|eb| pp_derived_plan_base_oid(sr.heap.cast(), &mut plan_base, eb)).is_err()
+            || plan_base != base_oid
+        {
             sr.rejected = true;
-            return false;
+            return Ok(false);
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.open_cx);
         let mut full = CSiftDerivedBase::default();
-        pp_derived_bound(
-            (sr.heap).cast(),
-            (sr.index).cast(),
-            sr.binding.rel.cast(),
-            ptr::from_mut(&mut full).cast(),
-            &mut *err,
-        );
+        let bound_res = call_eb(|eb| {
+            pp_derived_bound(
+                sr.heap.cast(),
+                sr.index.cast(),
+                sr.binding.rel.cast(),
+                ptr::from_mut(&mut full).cast(),
+                eb,
+            )
+        });
         drop(_old_mcxt);
-        if has_err(err) || full.rel.is_null() {
+        if bound_res.is_err() || full.rel.is_null() {
             sr.rejected = true;
-            return false;
+            return bound_res.map(|_| false);
         }
         sr.binding = full;
-        let mut gr = sift_pg_base::req!(crate::leaf::pg_req::expr::F2AsQuarantineGuard; relation: (sr.index).cast(), callback: ((ensure_ledger_cb as *const ()).cast_mut()).cast(), state: (stored).cast(), message: (c"could not be opened during execution".as_ptr().cast_mut()).cast());
+        let mut gr = crate::leaf::pg_req::expr::F2AsQuarantineGuard {
+            relation: sr.index.cast(),
+            callback: (ensure_ledger_cb as *const ()).cast_mut().cast(),
+            state: stored.cast(),
+            message: c"could not be opened during execution"
+                .as_ptr()
+                .cast_mut()
+                .cast(),
+            ..Default::default()
+        };
         let _old_g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.open_cx);
-        let gst = crate::leaf::pg_req::sift_f2as_quarantine_guard(&mut gr, err);
+        let gres = pg_try(|eb| crate::leaf::pg_req::sift_f2as_quarantine_guard(&mut gr, eb));
         drop(_old_g_mcxt);
-        if gst != sift_abi::SiftStatus::Ok || !gr.allowed {
+        if gres.is_err() || !gr.allowed {
             sr.cursor = ptr::null_mut();
             sr.guarded = false;
             sr.rejected = true;
-            return false;
+            return Ok(false);
         }
-        sr.ledger_ready
+        Ok(sr.ledger_ready)
     }
 }
 pub unsafe fn sift_preagg_stored_ensure_ledger(stored: *mut CSiftPreaggStored) -> bool {
-    unsafe {
-        run_pg_ret(ptr::null_mut(), false, |eb| {
-            stored_ensure_ledger_inner(stored, eb)
-        })
-    }
+    unsafe { run_pg_res(false, || stored_ensure_ledger_inner(stored)) }
 }
 unsafe fn stored_cov_misses(
-    s: *const CSiftPreaggStored,
+    s: &CSiftPreaggStored,
     base: *mut u8,
     schema: *const SiftColSchema,
     col_types: &[u8],
     req: *const CSiftPreaggCovReq,
-    grain_out: &mut u8,
-    err: *mut SiftErrBuf,
-) -> c_int {
-    *grain_out = 255;
-    if req.is_null() || schema.is_null() {
-        return 0;
-    }
+) -> Result<(c_int, u8), SiftError> {
     unsafe {
-        let (sr, rr) = (&*s, &*req);
-        if sr.plan_layout.ncubes <= 0 {
-            return 0;
+        let (Some(rr), Some(sc)) = (req.as_ref(), schema.as_ref()) else {
+            return Ok((0, 255));
+        };
+        if s.plan_layout.ncubes <= 0 {
+            return Ok((0, 255));
         }
         let mut best =
             rr.npred + rr.nreq + c_int::from(rr.range_leaf >= 0) + c_int::from(rr.month_leaf >= 0);
         let (mut best_grain, mut implied) = (255u8, ptr::null_mut());
         if rr.npred > 0 {
-            sift_r3_rs_preagg_stored_implied_preds(
-                s.cast(),
-                base.cast(),
-                schema.cast(),
-                rr.preds.cast(),
-                rr.npred,
-                &mut implied,
-                &mut *err,
-            );
-            return_on_error!(err, best);
+            call_eb(|eb| {
+                sift_r3_rs_preagg_stored_implied_preds(
+                    ptr::from_ref(s).cast(),
+                    base.cast(),
+                    schema.cast(),
+                    rr.preds.cast(),
+                    rr.npred,
+                    &mut implied,
+                    &mut *eb,
+                )
+            })?;
         }
-        let cols = (*schema).cols;
-        for c in 0..(sr.plan_layout.ncubes as usize) {
-            let cd = &sr.plan_layout.cube[c];
+        let cols = sc.cols;
+        for c in 0..(s.plan_layout.ncubes as usize) {
+            let cd = &s.plan_layout.cube[c];
             let nd = usize::from(cd.ndims);
             let g = cube_time_grain(&cd.dim_leaf[..nd], &cd.dim_kind[..nd], col_types);
             let mut miss: c_int = 0;
@@ -261,15 +251,14 @@ unsafe fn stored_cov_misses(
                 }
             }
             for i in 0..(rr.nreq.max(0) as usize) {
-                let ok = cube_has_req_leaf(
+                if !cube_has_req_leaf(
                     &cd.dim_leaf[..nd],
                     &cd.dim_kind[..nd],
                     col_types,
                     *rr.req_leaves.add(i),
                     !rr.req_is_str.is_null() && *rr.req_is_str.add(i),
                     !rr.req_month_inv.is_null() && *rr.req_month_inv.add(i),
-                );
-                if !ok {
+                ) {
                     miss += 1;
                 }
             }
@@ -311,8 +300,7 @@ unsafe fn stored_cov_misses(
             }
         }
         pg_bms_free(implied);
-        *grain_out = best_grain;
-        best
+        Ok((best, best_grain))
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_sort(
@@ -323,164 +311,153 @@ pub unsafe extern "C" fn sift_preagg_stored_sort(
     req: *const CSiftPreaggCovReq,
 ) {
     unsafe {
-        run_pg_ret(ptr::null_mut(), (), |err| {
+        run_pg_res((), || {
             let n = pg_list_len(stored.cast());
             if n < 2 {
-                return;
+                return Ok(());
             }
-            let mut schema = ptr::null();
-            if !base.is_null() {
-                sift_pg_pp_rel_schema(
-                    heap,
-                    base.cast(),
-                    &mut schema,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    err,
-                );
-                return_on_error!(err);
-            }
+            let schema = if !base.is_null() {
+                rel_schema(heap, base.cast())?.0
+            } else {
+                ptr::null()
+            };
             let mut col_types = Vec::new();
-            if !schema.is_null() && (*schema).ncols > 0 {
-                let (ncols, cols) = ((*schema).ncols as usize, (*schema).cols);
+            if let Some(sc) = schema.as_ref()
+                && sc.ncols > 0
+            {
+                let ncols = sc.ncols as usize;
                 col_types.reserve(ncols);
-                for i in 0..ncols {
-                    col_types.push((*cols.add(i)).col_type);
+                for col in sift_pg_base::guard::opt_slice(sc.cols, ncols) {
+                    col_types.push(col.col_type);
                 }
             }
             let nu = n as usize;
             let mut orig = Vec::with_capacity(nu);
             let mut arr = Vec::with_capacity(nu);
             for i in 0..nu {
-                let s = pg_list_nth(stored.cast(), i as c_int).cast::<CSiftPreaggStored>();
-                let mut grain = 255u8;
-                let cov_miss =
-                    stored_cov_misses(s, base.cast(), schema, &col_types, req, &mut grain, err);
-                let oid = pg_rel_info((*s).index, false, err).oid;
-                return_on_error!(err);
-                orig.push(s);
+                let s_ptr = pg_list_nth(stored.cast(), i as c_int).cast::<CSiftPreaggStored>();
+                let s = &*s_ptr;
+                let (cov_miss, grain) = stored_cov_misses(s, base.cast(), schema, &col_types, req)?;
+                let oid = rel_info(s.index, false)?.oid;
+                orig.push(s_ptr);
                 arr.push(StoredRankKey {
                     orig_idx: i,
                     oid,
                     cov_miss,
-                    nblocks: (*s).nblocks,
-                    cell_size: (*s).cell_size,
+                    nblocks: s.nblocks,
+                    cell_size: s.cell_size,
                     time_grain: grain,
-                    ndims: (*s).ndims,
-                    derived_bytes: (*s).derived_bytes,
+                    ndims: s.ndims,
+                    derived_bytes: s.derived_bytes,
                 });
             }
             rank_stored_preaggs(&mut arr, preferred, BLCKSZ as u64);
             for (i, k) in arr.iter().enumerate() {
                 pg_list_set_ptr(stored.cast(), i as c_int, orig[k.orig_idx].cast());
             }
+            Ok(())
         });
     }
 }
 pub(crate) unsafe fn stored_residual_inner(
-    stored: *const CSiftPreaggStored,
+    stored: &CSiftPreaggStored,
     spec: *const CSiftAggSpec,
-    err: *mut SiftErrBuf,
-) -> *const CSiftAggSpec {
+) -> Result<*const CSiftAggSpec, SiftError> {
     unsafe {
-        let ri = pg_rel_info((*stored).index, false, err);
-        if has_err(err) || ri.indpred.is_null() || (*spec).vqual.is_null() {
-            return spec;
+        let sr = &*spec;
+        let ri = rel_info(stored.index, false)?;
+        if ri.indpred.is_null() || sr.vqual.is_null() {
+            return Ok(spec);
         }
-        let residual = pg_alloc_cur(size_of::<CSiftAggSpec>(), false).cast::<CSiftAggSpec>();
-        *residual = *spec;
-        (*residual).vqual = ptr::null_mut();
-        (*residual).vqual_prune_n = 0;
-        let n = pg_list_len((*spec).vqual.cast());
+        let residual = &mut *pg_alloc_cur(size_of::<CSiftAggSpec>(), false).cast::<CSiftAggSpec>();
+        *residual = *sr;
+        residual.vqual = ptr::null_mut();
+        residual.vqual_prune_n = 0;
+        let n = pg_list_len(sr.vqual.cast());
         for i in 0..n {
-            let clause = pg_list_nth((*spec).vqual.cast(), i);
-            let imp = pg_pred_implied(clause, ri.indpred.cast(), true, &mut *err);
-            return_on_error!(err, spec);
-            if !imp {
-                (*residual).vqual =
-                    pg_list_append_ptr((*residual).vqual.cast(), clause, &mut *err).cast();
-                return_on_error!(err, spec);
-                if i < (*spec).vqual_prune_n {
-                    (*residual).vqual_prune_n += 1;
+            let clause = pg_list_nth(sr.vqual.cast(), i);
+            if !pred_implied(clause, ri.indpred.cast(), true)? {
+                residual.vqual = pg_list_append_ptr(residual.vqual.cast(), clause).cast();
+                if i < sr.vqual_prune_n {
+                    residual.vqual_prune_n += 1;
                 }
             }
         }
-        residual
+        Ok(ptr::from_ref(residual))
     }
 }
 pub unsafe fn sift_preagg_stored_residual(
     stored: *const CSiftPreaggStored,
     spec: *const CSiftAggSpec,
 ) -> *const CSiftAggSpec {
-    unsafe {
-        run_pg_ret(ptr::null_mut(), spec, |eb| {
-            stored_residual_inner(stored, spec, eb)
-        })
-    }
+    unsafe { run_pg_res(spec, || stored_residual_inner(&*stored, spec)) }
 }
-pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: &mut SiftErrBuf) {
-    if stored.is_null() {
-        return;
-    }
+pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored) -> Result<(), SiftError> {
     unsafe {
-        let sr = &mut *stored;
-        if !sr.index.is_null() {
-            if !sr.cursor.is_null() {
-                host_free_ptr(sr.cursor);
+        let Some(sr) = stored.as_mut() else {
+            return Ok(());
+        };
+        if sr.index.is_null() {
+            return Ok(());
+        }
+        host_free_ptr(sr.cursor);
+        let mut first_err = None;
+        for cx in [sr.dv_cx, sr.cd_cx] {
+            if !cx.is_null()
+                && let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))
+                && first_err.is_none()
+            {
+                first_err = Some(e);
             }
-            if !sr.dv_cx.is_null() {
-                sift_host_pg_mcxt_delete(sr.dv_cx, err);
-            }
-            if !sr.cd_cx.is_null() {
-                sift_host_pg_mcxt_delete(sr.cd_cx, err);
-            }
-            (crate::host().sift_horizon_read_unguard)(sr.index, sr.guarded);
-            pp_index_close(sr.index, ACCESS_SHARE_LOCK, err);
+        }
+        (crate::host().sift_horizon_read_unguard)(sr.index, sr.guarded);
+        let close_res = call_eb(|eb| pp_index_close(sr.index, ACCESS_SHARE_LOCK, eb));
+        match first_err {
+            Some(e) => Err(e),
+            None => close_res,
         }
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_close(stored: *mut CSiftPreaggStored) {
-    unsafe { run_pg_ret(ptr::null_mut(), (), |eb| stored_close_inner(stored, eb)) }
+    unsafe { run_pg_res((), || stored_close_inner(stored)) }
 }
-pub(crate) unsafe fn stored_close_list_inner(stored: *mut sift_abi::PgList, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn stored_close_list_inner(
+    stored: *mut sift_abi::PgList,
+) -> Result<(), SiftError> {
     unsafe {
-        let n = pg_list_len(stored.cast());
-        for i in 0..n {
-            stored_close_inner(pg_list_nth(stored.cast(), i).cast(), err);
+        let mut first_err = None;
+        for i in 0..pg_list_len(stored.cast()) {
+            if let Err(e) = stored_close_inner(pg_list_nth(stored.cast(), i).cast())
+                && first_err.is_none()
+            {
+                first_err = Some(e);
+            }
+        }
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
         }
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_close_list(stored: *mut sift_abi::PgList) {
-    unsafe {
-        run_pg_ret(ptr::null_mut(), (), |eb| {
-            stored_close_list_inner(stored, eb)
-        })
-    }
+    unsafe { run_pg_res((), || stored_close_list_inner(stored)) }
 }
 pub(crate) unsafe fn stored_record(
     stored: *mut CSiftPreaggStored,
     r#gen: u64,
     granule: u32,
     baseline: bool,
-    err: *mut SiftErrBuf,
-) -> *const SiftDerivedRecord {
+) -> Result<*const SiftDerivedRecord, SiftError> {
     unsafe {
-        if !stored_ensure_ledger_inner(stored, err) || has_err(err) {
-            return ptr::null();
+        if !stored_ensure_ledger_inner(stored)? {
+            return Ok(ptr::null());
         }
-        if !(*stored).cursor.is_null() {
-            sift_derived_cursor_find(
-                (*stored).cursor.cast(),
-                &(*stored).ledger,
-                r#gen,
-                granule,
-                baseline,
-            )
+        let sr = &*stored;
+        Ok(if !sr.cursor.is_null() {
+            sift_derived_cursor_find(sr.cursor.cast(), &sr.ledger, r#gen, granule, baseline)
         } else {
-            sift_derived_granule_record(&(*stored).ledger, r#gen, granule)
-        }
+            sift_derived_granule_record(&sr.ledger, r#gen, granule)
+        })
     }
 }
 #[inline]
@@ -502,129 +479,113 @@ pub(crate) fn whole_part_ok(
 pub(crate) unsafe fn stored_part_inner(
     stored: *mut CSiftPreaggStored,
     desc: *const SiftPartDesc,
-    err: *mut SiftErrBuf,
-) -> *const SiftDerivedRecord {
+) -> Result<*const SiftDerivedRecord, SiftError> {
     unsafe {
         let dr = &*desc;
-        let rec = stored_record(stored, dr.part_gen, 0, false, err);
-        if rec.is_null() || has_err(err) {
-            return ptr::null();
-        }
-        let rr = &*rec;
+        let rec = stored_record(stored, dr.part_gen, 0, false)?;
+        let Some(rr) = rec.as_ref() else {
+            return Ok(ptr::null());
+        };
         if rr.link.derived_gen == 0
             || (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0
             || !preagg_dv_current(rr, dr)
             || !whole_part_ok(&*stored, rr, dr)
         {
-            return ptr::null();
+            return Ok(ptr::null());
         }
-        rec
+        Ok(rec)
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_part(
     stored: *mut CSiftPreaggStored,
     desc: *const SiftPartDesc,
 ) -> *const SiftDerivedRecord {
-    unsafe {
-        run_pg_ret(ptr::null_mut(), ptr::null(), |eb| {
-            stored_part_inner(stored, desc, eb)
-        })
-    }
+    unsafe { run_pg_res(ptr::null(), || stored_part_inner(stored, desc)) }
 }
 pub(crate) unsafe fn open_derived_part(
     index: *mut HostRel,
     desc: *const SiftPartDesc,
-    err: *mut SiftErrBuf,
-) -> *const c_void {
+) -> Result<*const c_void, SiftError> {
     unsafe {
         let pid = sift_derived_part_id(index);
         let mut part = ptr::null_mut();
-        sift_r3_part_open_desc(index, desc.cast(), pid, &mut part, err);
-        if has_err(err) {
-            ptr::null()
-        } else {
-            part.cast_const().cast()
-        }
+        call_eb(|eb| {
+            let _ = sift_r3_part_open_desc(index, desc.cast(), pid, &mut part, eb);
+        })?;
+        Ok(part.cast_const().cast())
     }
 }
 pub(crate) unsafe fn stored_cd_inner(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    err: *mut SiftErrBuf,
-) -> *const c_void {
-    if record.is_null() {
-        return ptr::null();
-    }
+) -> Result<*const c_void, SiftError> {
     unsafe {
+        let Some(rr) = record.as_ref() else {
+            return Ok(ptr::null());
+        };
         let sr = &mut *stored;
-        let rr = &*record;
         if (rr.link.flags & SIFT_DERIVED_BATCH_CD) == 0 {
-            return ptr::null();
+            return Ok(ptr::null());
         }
         if sr.cd_part_gen == rr.link.derived_gen {
-            return sr.cd;
+            return Ok(sr.cd);
         }
-        sift_host_pg_mcxt_reset(sr.cd_cx, err);
-        return_on_error!(err, ptr::null());
+        pg_try(|eb| sift_host_pg_mcxt_reset(sr.cd_cx, eb))?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cd_cx);
-        let part = open_derived_part(sr.index, &rr.part, err);
-        let mut cd: *const c_void = ptr::null();
-        if !has_err(err) && !part.is_null() {
-            {
-                if let Some(__p) = pp_preagg_cd_read(
+        let cd_res = (|| -> Result<*const c_void, SiftError> {
+            let part = open_derived_part(sr.index, &rr.part)?;
+            if part.is_null() {
+                return Ok(ptr::null());
+            }
+            Ok(call_eb(|eb| {
+                pp_preagg_cd_read(
                     sr.index.cast(),
                     record.cast_mut().cast(),
                     part.cast_mut().cast(),
-                    err,
-                ) {
-                    *(ptr::addr_of_mut!(cd)).cast::<*const u8>() = __p;
-                    true
-                } else {
-                    false
-                }
-            };
-        }
+                    eb,
+                )
+            })?
+            .map_or(ptr::null(), |p| p.cast()))
+        })();
         drop(_old_mcxt);
-        return_on_error!(err, ptr::null());
+        let cd = cd_res?;
         sr.cd = cd;
         sr.cd_part_gen = rr.link.derived_gen;
-        sr.cd
+        Ok(sr.cd)
     }
 }
 unsafe fn stored_dv(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
-) -> *const c_void {
-    if record.is_null() {
-        return ptr::null();
-    }
+) -> Result<*const c_void, SiftError> {
     unsafe {
+        let Some(rr) = record.as_ref() else {
+            return Ok(ptr::null());
+        };
         let sr = &mut *stored;
-        let rr = &*record;
         if sr.dv_part_gen == rr.link.derived_gen {
-            return sr.dv;
+            return Ok(sr.dv);
         }
         let or = &*o;
         let mut dir: *const c_void = ptr::null();
-        sift_r3_part_granule_dir(or.rel, or.part, ptr::addr_of_mut!(dir).cast(), err);
-        return_on_error!(err, ptr::null());
+        call_eb(|eb| {
+            let _ = sift_r3_part_granule_dir(or.rel, or.part, ptr::addr_of_mut!(dir).cast(), eb);
+        })?;
         if sr.dv_cx.is_null() {
-            sr.dv_cx = sift_f2agg_mcxt_create(
-                sr.open_cx,
-                c"sift packed preagg delete vector".as_ptr(),
-                err,
-            );
+            sr.dv_cx = call_eb(|eb| {
+                sift_f2agg_mcxt_create(sr.open_cx, c"sift packed preagg delete vector".as_ptr(), eb)
+            })?;
         } else {
-            sift_host_pg_mcxt_reset(sr.dv_cx, err);
+            pg_try(|eb| sift_host_pg_mcxt_reset(sr.dv_cx, eb))?;
         }
-        return_on_error!(err, ptr::null());
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.dv_cx);
-        let part = open_derived_part(sr.index, &rr.part, err);
-        let batch_dv = (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
-        let mut dv_io: *const c_void = ptr::null();
-        if !has_err(err) && !part.is_null() {
+        let dv_res = (|| -> Result<*const c_void, SiftError> {
+            let part = open_derived_part(sr.index, &rr.part)?;
+            if part.is_null() {
+                return Ok(ptr::null());
+            }
+            let batch_dv = (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
             let ph = &*part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
             let oh = &*or
                 .part
@@ -641,22 +602,24 @@ unsafe fn stored_dv(
             } else {
                 dir
             };
-            dv_io = pp_preagg_packed_dv(
-                sr.index.cast(),
-                record.cast_mut().cast(),
-                part.cast_mut().cast(),
-                dptr.cast_mut().cast(),
-                u64::from(ng),
-                nrows,
-                err,
-            )
-            .map_or(dptr, |p| p.cast());
-        }
+            Ok(call_eb(|eb| {
+                pp_preagg_packed_dv(
+                    sr.index.cast(),
+                    record.cast_mut().cast(),
+                    part.cast_mut().cast(),
+                    dptr.cast_mut().cast(),
+                    u64::from(ng),
+                    nrows,
+                    eb,
+                )
+            })?
+            .map_or(dptr, |p| p.cast()))
+        })();
         drop(_old_mcxt);
-        return_on_error!(err, ptr::null());
+        let dv_io = dv_res?;
         sr.dv = dv_io;
         sr.dv_part_gen = rr.link.derived_gen;
-        sr.dv
+        Ok(sr.dv)
     }
 }
 pub(crate) unsafe fn part_baseline_inner(
@@ -664,41 +627,46 @@ pub(crate) unsafe fn part_baseline_inner(
     record: *const SiftDerivedRecord,
     dir: *const c_void,
     ng: u32,
-    err: *mut SiftErrBuf,
-) -> *const c_void {
+) -> Result<*const c_void, SiftError> {
     unsafe {
         sift_pg_pp_note_stat(106);
-        let (sr, rr) = (&*stored, &*record);
-        let part = open_derived_part(sr.index, &rr.part, err);
-        if has_err(err) || part.is_null() {
-            return ptr::null();
+        let rr = &*record;
+        let part = open_derived_part(stored.index, &rr.part)?;
+        if part.is_null() {
+            return Ok(ptr::null());
         }
         let ph = &*part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
         if (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
             if ph.ngranules != ng {
-                return ptr::null();
+                return Ok(ptr::null());
             }
-            let dv_io = pp_preagg_packed_dv(
-                sr.index.cast(),
-                record.cast_mut().cast(),
-                part.cast_mut().cast(),
-                dir.cast_mut().cast(),
-                u64::from(ng),
-                ph.nrows,
-                err,
-            )
-            .map_or(dir, |p| p.cast());
-            return if has_err(err) { ptr::null() } else { dv_io };
+            return Ok(call_eb(|eb| {
+                pp_preagg_packed_dv(
+                    stored.index.cast(),
+                    record.cast_mut().cast(),
+                    part.cast_mut().cast(),
+                    dir.cast_mut().cast(),
+                    u64::from(ng),
+                    ph.nrows,
+                    eb,
+                )
+            })?
+            .map_or(dir, |p| p.cast()));
         }
         let (mut len, mut hdr_p) = (0u64, ptr::null_mut());
-        sift_r3_part_read_section(sr.index, part.cast(), SEC_DELVEC, &mut len, &mut hdr_p, err);
+        call_eb(|eb| {
+            let _ = sift_r3_part_read_section(
+                stored.index,
+                part.cast(),
+                SEC_DELVEC,
+                &mut len,
+                &mut hdr_p,
+                eb,
+            );
+        })?;
         use sift_pg_f2_storage::storage::l0::delvec::CDvHeaderData;
-        if has_err(err)
-            || hdr_p.is_null()
-            || len < size_of::<CDvHeaderData>() as u64
-            || len > u64::from(u32::MAX)
-        {
-            return ptr::null();
+        if hdr_p.is_null() || len < size_of::<CDvHeaderData>() as u64 || len > u64::from(u32::MAX) {
+            return Ok(ptr::null());
         }
         let hdr = &*hdr_p.cast::<CDvHeaderData>();
         if hdr.ngranules != ng
@@ -707,53 +675,45 @@ pub(crate) unsafe fn part_baseline_inner(
             || hdr.dv_gen > rr.link.src_dv_gen
             || hdr.ndead_total != u64::from(rr.link.src_ndead)
         {
-            return ptr::null();
+            return Ok(ptr::null());
         }
         let rows = pg_alloc_cur((ng as usize) * size_of::<u16>(), false).cast::<u16>();
         for g in 0..ng {
             *rows.add(g as usize) = gds_nrows(dir.cast(), g) as u16;
         }
         let mut hz = [0u8; 552];
-        pp_dvd_horizon_open(hz.as_mut_ptr().cast(), err);
-        return_on_error!(err, ptr::null());
+        call_eb(|eb| pp_dvd_horizon_open(hz.as_mut_ptr().cast(), eb))?;
         let mut why = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
-        crate::guard::run_ffi(err, || {
-            sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
-                bytes: hdr_p.cast(),
-                len: len as u32,
-                part_gen: rr.link.src_gen,
-                dv_gen: hdr.dv_gen,
-                granule_rows: rows,
-                ops: hz.as_ptr().cast(),
-                why: &mut why,
-                out: ptr::addr_of_mut!(dv_out).cast(),
-            })
-        });
-        if has_err(err) { ptr::null() } else { dv_out }
+        sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
+            bytes: hdr_p.cast(),
+            len: len as u32,
+            part_gen: rr.link.src_gen,
+            dv_gen: hdr.dv_gen,
+            granule_rows: rows,
+            ops: hz.as_ptr().cast(),
+            why: &mut why,
+            out: ptr::addr_of_mut!(dv_out).cast(),
+        })?;
+        Ok(dv_out)
     }
 }
 pub(crate) unsafe fn gran_baseline_inner(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
-) -> Option<*const c_void> {
+) -> Result<Option<*const c_void>, SiftError> {
     unsafe {
         let (rr, or) = (&*record, &*o);
         let (dv_rec, g) = if (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
             (record, derived_payload_slot(rr, or.g))
         } else {
-            (stored_record(stored, rr.link.src_gen, 0, true, err), or.g)
+            (stored_record(stored, rr.link.src_gen, 0, true)?, or.g)
         };
-        if has_err(err) || dv_rec.is_null() {
-            return None;
+        if dv_rec.is_null() {
+            return Ok(None);
         }
-        let dv = stored_dv(stored, dv_rec, o, err);
-        if has_err(err) || dv.is_null() {
-            None
-        } else {
-            Some(sift_dv_granule(dv.cast(), g).cast())
-        }
+        let dv = stored_dv(stored, dv_rec, o)?;
+        Ok((!dv.is_null()).then(|| sift_dv_granule(dv.cast(), g).cast()))
     }
 }

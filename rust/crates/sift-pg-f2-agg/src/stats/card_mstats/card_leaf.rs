@@ -4,7 +4,7 @@ use super::card::{
     card_open_part, choose_parts,
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
-use crate::common::{call_eb, err_failed, err_status, host_alloc_in, result_to_status};
+use crate::common::{call_eb, host_alloc_in};
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{
     CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec,
@@ -203,21 +203,18 @@ fn zone_hist(
         }
         let width = (steps[e + 1].0 as f64) - (steps[e].0 as f64);
         dens += steps[e].1;
-        while j < CARD_HIST_BUCKETS
-            && dens > 0.0
-            && acc + dens * width >= total * (j as f64) / (CARD_HIST_BUCKETS as f64)
-        {
-            let target = total * (j as f64) / (CARD_HIST_BUCKETS as f64);
+        for idx in j..CARD_HIST_BUCKETS {
+            let target = total * (idx as f64) / (CARD_HIST_BUCKETS as f64);
+            if dens <= 0.0 || acc + dens * width < target {
+                break;
+            }
             let pos = steps[e].0.saturating_add(((target - acc) / dens) as i64);
-            bounds[j] = pos.min(gmax).max(bounds[j - 1]);
-            j += 1;
+            bounds[idx] = pos.min(gmax).max(bounds[idx - 1]);
+            j = idx + 1;
         }
         acc += dens * width;
     }
-    while j < CARD_HIST_BUCKETS {
-        bounds[j] = gmax;
-        j += 1;
-    }
+    bounds[j..CARD_HIST_BUCKETS].fill(gmax);
     bounds[CARD_HIST_BUCKETS] = gmax;
     CARD_HIST_BUCKETS
 }
@@ -369,14 +366,14 @@ fn fill_leaf(
     cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
 }
 pub(super) unsafe fn copy_chosen_parts(
-    fv: *mut CF2CardView,
+    fv: &mut CF2CardView,
     chosen: &[CardPart],
     ncols: usize,
 ) -> u64 {
     unsafe {
-        let (cx, mut granules) = ((*fv).cx, 0u64);
+        let (cx, mut granules) = (fv.cx, 0u64);
         for (k, ch) in chosen.iter().enumerate() {
-            let fp = &mut (*fv).chosen[k];
+            let fp = &mut fv.chosen[k];
             fp.d = *ch.d;
             fp.part_id = ch.part_id;
             fp.rows = ch.rows;
@@ -426,7 +423,7 @@ pub(super) unsafe fn count_and_choose_parts(
 }
 unsafe fn hydrate_chosen(
     rel: *mut HostRel,
-    fv: *mut CF2CardView,
+    fv: &mut CF2CardView,
     work: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -436,42 +433,40 @@ unsafe fn hydrate_chosen(
             ..Default::default()
         };
         sift_pg_base::pg::error::pg_try(|eb| pc.call(eb))?;
-        let plan_p = pc.arg0.cast::<CSiftPlanSnapshot>();
-        if plan_p.is_null() {
+        let Some(plan_ref) = pc.arg0.cast::<CSiftPlanSnapshot>().as_ref() else {
             return Ok(());
-        }
+        };
         let mut meta = CF2ScanRelMeta::default();
-        if !call_eb(|eb| sift_pg_scan_rel_meta(rel, (*fv).is_table, &mut meta, eb))? {
+        if !call_eb(|eb| sift_pg_scan_rel_meta(rel, fv.is_table, &mut meta, eb))? {
             return Ok(());
         }
-        if (*fv).has_shm_key
-            && (meta.schema_hash != (*fv).shm_key.schema_hash
-                || meta.ncols as u32 != (*fv).view.ncols)
+        if fv.has_shm_key
+            && (meta.schema_hash != fv.shm_key.schema_hash || meta.ncols as u32 != fv.view.ncols)
         {
-            (*fv).nchosen = 0;
-            (*fv).granules = 0;
-            (*fv).needs_chosen = false;
-            (*fv).has_shm_key = false;
-            (*fv).sample_stale = true;
+            fv.nchosen = 0;
+            fv.granules = 0;
+            fv.needs_chosen = false;
+            fv.has_shm_key = false;
+            fv.sample_stale = true;
             return Ok(());
         }
-        let plan = crate::views::PlanView::from_ref(&*plan_p);
+        let plan = crate::views::PlanView::from_ref(plan_ref);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
         let (total_parts, nchosen, _) =
             count_and_choose_parts(rel, meta.locator, meta.store, &plan, &mut chosen, false)?;
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize);
-        if (*fv).has_shm_key
-            && (plan.manifest_version() != (*fv).shm_key.manifest_version
-                || granules != u64::from((*fv).granules))
+        if fv.has_shm_key
+            && (plan.manifest_version() != fv.shm_key.manifest_version
+                || granules != u64::from(fv.granules))
         {
-            (*fv).has_shm_key = false;
-            (*fv).sample_stale = true;
-            (*fv).live = plan.raw().total_rows.saturating_sub(plan.raw().total_dead);
-            (*fv).all_parts = (nchosen as u32) == total_parts && !(*fv).view.has_l0;
+            fv.has_shm_key = false;
+            fv.sample_stale = true;
+            fv.live = plan.raw().total_rows.saturating_sub(plan.raw().total_dead);
+            fv.all_parts = (nchosen as u32) == total_parts && !fv.view.has_l0;
         }
-        (*fv).nchosen = nchosen as u32;
-        (*fv).granules = granules as u32;
-        (*fv).needs_chosen = false;
+        fv.nchosen = nchosen as u32;
+        fv.granules = granules as u32;
+        fv.needs_chosen = false;
         Ok(())
     }
 }
@@ -481,71 +476,71 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
         return;
     }
     unsafe {
-        let fv = s.cast_mut().cast::<CF2CardView>();
-        if col >= (*fv).view.ncols || *(*fv).col_loaded.add(col as usize) != 0 {
+        let fv = &mut *s.cast_mut().cast::<CF2CardView>();
+        if col >= fv.view.ncols || *fv.col_loaded.add(col as usize) != 0 {
             return;
         }
-        let cs = &mut *(*fv)
+        let cs = &mut *fv
             .view
             .cols
             .cast_mut()
             .cast::<F2ColCardStats>()
             .add(col as usize);
-        if (*fv).nchosen == 0 && !(*fv).needs_chosen {
+        if fv.nchosen == 0 && !fv.needs_chosen {
             let lf = LeafFold::empty();
             let zf = ZoneFold::default();
-            fill_leaf(cs, &lf, &zf, (*fv).all_parts, (*fv).live);
-            *(*fv).col_loaded.add(col as usize) = 1;
+            fill_leaf(cs, &lf, &zf, fv.all_parts, fv.live);
+            *fv.col_loaded.add(col as usize) = 1;
             return;
         }
-        pg_global::call(|eb| {
-            let rel = ScanRelation::Relation.open((*fv).relid, eb);
-            sift_pg_base::try_status!(err_status(eb));
-            let mut work = ptr::null_mut();
-            let cur_cx = mcxt_cur();
-            let _ =
-                sift_host_pg_mcxt_create_small(cur_cx, c"sift card leaf".as_ptr(), &mut work, eb);
-            if err_failed(eb) {
-                ScanRelation::Relation.close(rel.cast(), true, eb);
-                return err_status(eb);
-            }
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
-            let mut step_res: Result<(), sift_host::SiftError> = Ok(());
-            if (*fv).needs_chosen {
-                step_res = hydrate_chosen(rel.cast(), fv, work);
-            }
-            if step_res.is_ok() {
-                let mut lf = LeafFold::empty();
-                let mut zf = ZoneFold::default();
-                if (*fv).nchosen == 0 {
-                    fill_leaf(cs, &lf, &zf, (*fv).all_parts, (*fv).live);
-                } else {
-                    let mut meta = CF2ScanRelMeta::default();
-                    let _ = sift_pg_scan_rel_meta(rel.cast(), (*fv).is_table, &mut meta, eb);
-                    if !err_failed(eb) {
-                        let nch = (*fv).nchosen as usize;
-                        step_res = fold_leaf(
+        pg_global::result(|| {
+            let rel = call_eb(|eb| ScanRelation::Relation.open(fv.relid, eb))?;
+            let step_res = (|| -> Result<(), sift_host::SiftError> {
+                let mut work = ptr::null_mut();
+                let cur_cx = mcxt_cur();
+                call_eb(|eb| {
+                    let _ = sift_host_pg_mcxt_create_small(
+                        cur_cx,
+                        c"sift card leaf".as_ptr(),
+                        &mut work,
+                        eb,
+                    );
+                })?;
+                let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
+                let inner = (|| -> Result<(), sift_host::SiftError> {
+                    if fv.needs_chosen {
+                        hydrate_chosen(rel.cast(), fv, work)?;
+                    }
+                    let mut lf = LeafFold::empty();
+                    let mut zf = ZoneFold::default();
+                    if fv.nchosen == 0 {
+                        fill_leaf(cs, &lf, &zf, fv.all_parts, fv.live);
+                    } else {
+                        let mut meta = CF2ScanRelMeta::default();
+                        let _ = call_eb(|eb| {
+                            sift_pg_scan_rel_meta(rel.cast(), fv.is_table, &mut meta, eb)
+                        })?;
+                        let nch = fv.nchosen as usize;
+                        fold_leaf(
                             rel.cast(),
                             meta.locator,
-                            sift_pg_base::guard::opt_slice((*fv).chosen.as_ptr(), nch),
+                            sift_pg_base::guard::opt_slice(fv.chosen.as_ptr(), nch),
                             col as usize,
-                            (*fv).granules as usize,
+                            fv.granules as usize,
                             &mut lf,
                             &mut zf,
-                        );
-                    }
-                    if step_res.is_ok() && !err_failed(eb) {
-                        fill_leaf(cs, &lf, &zf, (*fv).all_parts, (*fv).live);
-                        let (n_samp, stride) = ((*fv).view.n_sample, (*fv).stride);
-                        if !(*fv).sample_stale
+                        )?;
+                        fill_leaf(cs, &lf, &zf, fv.all_parts, fv.live);
+                        let (n_samp, stride) = (fv.view.n_sample, fv.stride);
+                        if !fv.sample_stale
                             && lf.zones
-                            && lf.z.len() == (*fv).granules as usize
+                            && lf.z.len() == fv.granules as usize
                             && n_samp > 0
                             && stride > 0
                             && u64::from(n_samp - 1) * u64::from(stride) < lf.z.len() as u64
                         {
                             let cz = host_alloc_in(
-                                (*fv).cx,
+                                fv.cx,
                                 (n_samp as usize) * size_of::<CSiftCardZone>(),
                                 8,
                                 false,
@@ -560,25 +555,26 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                                 {
                                     *cz.add(i) = z;
                                 }
-                                *(*fv).col_zones.add(col as usize) = cz;
+                                *fv.col_zones.add(col as usize) = cz;
                             }
                         }
                     }
-                }
-                if step_res.is_ok() && !err_failed(eb) {
-                    *(*fv).col_loaded.add(col as usize) = 1;
-                    if (*fv).has_shm_key && (*fv).nchosen > 0 {
-                        card_shm_update_col_impl(rel.cast(), fv.cast(), col);
+                    *fv.col_loaded.add(col as usize) = 1;
+                    if fv.has_shm_key && fv.nchosen > 0 {
+                        card_shm_update_col_impl(rel.cast(), ptr::from_ref(fv).cast(), col);
                     }
-                }
-            }
-            if let Err(e) = step_res {
-                let _ = result_to_status(eb, Err(e));
-            }
-            drop(_old_mcxt);
-            let _ = sift_host_pg_mcxt_delete(work, eb);
-            ScanRelation::Relation.close(rel.cast(), true, eb);
-            err_status(eb)
+                    Ok(())
+                })();
+                drop(old_mcxt);
+                let del = call_eb(|eb| {
+                    let _ = sift_host_pg_mcxt_delete(work, eb);
+                });
+                inner?;
+                del
+            })();
+            let close_res = call_eb(|eb| ScanRelation::Relation.close(rel.cast(), true, eb));
+            step_res?;
+            close_res
         });
     }
 }

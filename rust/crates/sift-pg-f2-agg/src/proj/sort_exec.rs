@@ -174,15 +174,59 @@ unsafe fn needs_vet(
     }
     unsafe { !sift_proj_preds_decidable(preds, npreds, row) }
 }
-pub(crate) unsafe fn stream_close(p: &mut CPartStream, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn stream_close(p: &mut CPartStream) -> Result<(), sift_host::SiftError> {
     if p.cur.is_null() {
-        return;
+        return Ok(());
     }
-    unsafe {
-        sift_proj_cursor_stats(p.cur.cast(), &mut p.skipped, &mut p.read);
-        sift_r3_pg_sort_cursor_close(p.cur, err);
-    }
+    let cur = p.cur;
     p.cur = ptr::null_mut();
+    unsafe {
+        sift_proj_cursor_stats(cur.cast(), &mut p.skipped, &mut p.read);
+        sift_r3_pg_sort_cursor_close(cur)
+    }
+}
+pub(crate) unsafe fn sort_part_next_rs(
+    p: &mut CPartStream,
+) -> Result<Option<(u64, *const CSiftCell)>, sift_host::SiftError> {
+    unsafe {
+        let step_res = (|| -> Result<Option<(u64, *const CSiftCell)>, sift_host::SiftError> {
+            while !p.cur.is_null() {
+                let Some(tid) = sift_r3_pg_sort_cursor_step(p.cur, p.pps, p.ncols, p.row)? else {
+                    break;
+                };
+                let v = sift_proj_row_verdict(p.first, p.preds, p.npreds, p.row);
+                if v == SRV_END {
+                    break;
+                }
+                if sift_r3_pg_sort_row_dead(p.dead, tid)? {
+                    continue;
+                }
+                if v == SRV_TAKE {
+                    let quals = needs_vet(p.vet_all, p.preds, p.npreds, p.row);
+                    let kept = if !(quals || p.heap_vis) {
+                        true
+                    } else {
+                        sift_r3_pg_sort_call_vet(p.vet, p.vet_arg, p.guard, tid, quals)?
+                    };
+                    if kept {
+                        return Ok(Some((tid, p.row)));
+                    }
+                }
+            }
+            Ok(None)
+        })();
+        match step_res {
+            Ok(Some(hit)) => Ok(Some(hit)),
+            Ok(None) => {
+                stream_close(p)?;
+                Ok(None)
+            }
+            Err(e) => {
+                let _ = stream_close(p);
+                Err(e)
+            }
+        }
+    }
 }
 pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
     p_ptr: *mut c_void,
@@ -192,47 +236,19 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _res: bool = (|| -> bool {
-            let p = &mut *p_ptr.cast::<CPartStream>();
-            while !p.cur.is_null() {
-                let mut tid = 0u64;
-                let got =
-                    sift_r3_pg_sort_cursor_step(p.cur, p.pps, p.ncols, p.row, &mut tid, &mut *err);
-                if err_failed(err) || !got {
-                    break;
-                }
-                let v = sift_proj_row_verdict(p.first, p.preds, p.npreds, p.row);
-                if v == SRV_END {
-                    break;
-                }
-                let dead = sift_r3_pg_sort_row_dead(p.dead, tid, &mut *err);
-                if err_failed(err) {
-                    break;
-                }
-                if dead {
-                    continue;
-                }
-                if v == SRV_TAKE {
-                    let quals = needs_vet(p.vet_all, p.preds, p.npreds, p.row);
-                    let kept = if !(quals || p.heap_vis) {
-                        true
-                    } else {
-                        sift_r3_pg_sort_call_vet(p.vet, p.vet_arg, p.guard, tid, quals, err)
-                    };
-                    if err_failed(err) {
-                        break;
-                    }
-                    if kept {
-                        *tid_out = tid;
-                        *row_out = p.row;
-                        return true;
-                    }
-                }
+        match sort_part_next_rs(&mut *p_ptr.cast::<CPartStream>()) {
+            Ok(Some((tid, row))) => {
+                *tid_out = tid;
+                *row_out = row;
+                sift_pg_base::guard::write_opt(out, true);
+                SiftStatus::Ok
             }
-            stream_close(p, &mut *err);
-            false
-        })();
-        finish_out(out, err, _res)
+            Ok(None) => {
+                sift_pg_base::guard::write_opt(out, false);
+                SiftStatus::Ok
+            }
+            Err(e) => crate::common::result_to_status(err, Err(e)),
+        }
     }
 }
 pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(
@@ -244,24 +260,16 @@ pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(
         let s = &mut *arg.cast::<SiftAggSortScan>();
         let quals = needs_vet(s.vet_rest, s.preds, s.npreds, row);
         if quals || !s.hv.heap.is_null() {
-            let mut eb = SiftErrBuf::uninit_header();
-            let ok = sift_r3_pg_sort_call_vet(
-                s.vet,
-                s.vet_arg,
-                ptr::null_mut(),
-                tid,
-                quals,
-                eb.as_mut_ptr(),
-            );
-            if eb.status != SiftStatus::Ok as u32 || !ok {
-                if eb.status != SiftStatus::Ok as u32 {
+            match sift_r3_pg_sort_call_vet(s.vet, s.vet_arg, ptr::null_mut(), tid, quals) {
+                Ok(true) => {}
+                Ok(false) => return,
+                Err(_) => {
                     s.rest_over = true;
+                    return;
                 }
-                return;
             }
         }
-        let added = sift_proj_topk_add(s.rest, tid, row, false);
-        if !added {
+        if !sift_proj_topk_add(s.rest, tid, row, false) {
             s.rest_over = true;
         }
         s.nrest_rows += 1;
@@ -341,8 +349,7 @@ pub(crate) unsafe fn init_stream(
     row: *mut CSiftCell,
     stale: bool,
     first_kind: u32,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*s.sv.spec;
         let (mut stream_preds, mut npreds) = (preds, s.hv.npreds);
@@ -369,18 +376,8 @@ pub(crate) unsafe fn init_stream(
                 npreds = nk as i32;
             }
         }
-        let mut seeked = false;
-        let cur = sift_r3_pg_sort_cursor_on_seek(
-            read,
-            s.pps,
-            s.sv.spec,
-            preds,
-            s.hv.npreds,
-            s.seek_cx,
-            &mut seeked,
-            &mut *err,
-        );
-        return_on_error!(err);
+        let (cur, seeked) =
+            sift_r3_pg_sort_cursor_on_seek(read, s.pps, s.sv.spec, preds, s.hv.npreds, s.seek_cx)?;
         if seeked {
             s.nseeked += 1;
         }
@@ -407,15 +404,16 @@ pub(crate) unsafe fn init_stream(
         }
         sift_proj_cursor_columns(cur.cast(), s.want);
         sift_proj_cursor_progressive(cur.cast());
-        let bounds = compute_first_key_bounds(first_kind, spec, preds, s.hv.npreds);
-        if let Some((lo, hi)) = bounds {
+        if let Some((lo, hi)) = compute_first_key_bounds(first_kind, spec, preds, s.hv.npreds) {
             sift_proj_cursor_window(cur.cast(), lo, hi);
         }
+        Ok(())
     }
 }
-use crate::common::{err_failed, finish_out, sift_host_pg_mcxt_delete};
+use crate::common::{call_eb, sift_host_pg_mcxt_delete};
 use crate::proj::sort_open::open_streams;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::error::pg_try;
 pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
     h: *const c_void,
     rq: *const CSiftAggProjQuery,
@@ -423,25 +421,24 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
     vet_arg: *mut c_void,
     vet_all: bool,
     cx: *mut HostMemCtx,
-    out: &mut *mut SiftAggSortScan,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut SiftAggSortScan, sift_host::SiftError> {
     unsafe {
-        let _res: *mut SiftAggSortScan = (|| -> *mut SiftAggSortScan {
-            if h.is_null() || rq.is_null() {
-                return ptr::null_mut();
-            }
-            let scan_cx = sift_r3_pg_mcxt_create(cx, c"sift projection streams".as_ptr(), err);
-            if err_failed(err) || scan_cx.is_null() {
-                return ptr::null_mut();
-            }
-            let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scan_cx));
-            let s_ptr = host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true)
+        if h.is_null() || rq.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let scan_cx = call_eb(|eb| {
+            sift_r3_pg_mcxt_create(cx, c"sift projection streams".as_ptr(), &mut *eb)
+        })?;
+        if scan_cx.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
+        let mut s_ptr = ptr::null_mut::<SiftAggSortScan>();
+        let open_res = (|| -> Result<bool, sift_host::SiftError> {
+            s_ptr = host_alloc_in(ptr::null_mut(), size_of::<SiftAggSortScan>(), 8, true)
                 .cast::<SiftAggSortScan>();
             if s_ptr.is_null() {
-                drop(_old_mcxt.take());
-                sift_host_pg_mcxt_delete(scan_cx, err);
-                return ptr::null_mut();
+                return Ok(false);
             }
             let s = &mut *s_ptr;
             s.h = h;
@@ -456,21 +453,12 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
                 &mut ch,
                 &mut s.src_ptr,
                 &mut s.sv,
-                err,
-            );
-            if err_failed(err) || !opened || ch.cand < 0 {
-                drop(_old_mcxt.take());
-                sift_host_pg_mcxt_delete(scan_cx, err);
-                return ptr::null_mut();
+            )?;
+            if !opened || ch.cand < 0 {
+                return Ok(false);
             }
-            if q.norder > 0 {
-                let use_s = sift_agg_sort_use(s.sv.spec, &q);
-                if !use_s.order {
-                    sift_r3_rs_proj_sort_end(s_ptr, err);
-                    drop(_old_mcxt.take());
-                    sift_host_pg_mcxt_delete(scan_cx, err);
-                    return ptr::null_mut();
-                }
+            if q.norder > 0 && !sift_agg_sort_use(s.sv.spec, &q).order {
+                return Ok(false);
             }
             s.preds = s.hv.preds;
             s.npreds = s.hv.npreds;
@@ -478,26 +466,34 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
             s.vet_arg = vet_arg;
             s.vet_all = vet_all;
             s.vet_rest = vet_all || s.hv.derived_has_pred;
-            let ok = open_streams(s, &q, err);
-            if ok && !err_failed(err) {
+            if open_streams(s, &q)? {
                 if !s.hv.derived.is_null() {
                     sift_r3_pg_count_index_scan(s.hv.derived.cast());
                 }
-                drop(_old_mcxt.take());
-                return s_ptr;
+                return Ok(true);
             }
-            let mut clean_err = SiftErrBuf::default();
-            let cleanup_err = if err_failed(err) {
-                &mut clean_err
-            } else {
-                &mut *err
-            };
-            sift_r3_rs_proj_sort_end(s_ptr, cleanup_err);
-            drop(_old_mcxt.take());
-            sift_host_pg_mcxt_delete(scan_cx, cleanup_err);
-            ptr::null_mut()
+            Ok(false)
         })();
-        finish_out(out, err, _res)
+        match open_res {
+            Ok(true) => {
+                drop(old_mcxt);
+                Ok(s_ptr)
+            }
+            Ok(false) => {
+                let end_res = sift_r3_rs_proj_sort_end(s_ptr);
+                drop(old_mcxt);
+                let del_res = pg_try(|eb| sift_host_pg_mcxt_delete(scan_cx, eb));
+                end_res?;
+                del_res?;
+                Ok(ptr::null_mut())
+            }
+            Err(e) => {
+                let _ = sift_r3_rs_proj_sort_end(s_ptr);
+                drop(old_mcxt);
+                let _ = pg_try(|eb| sift_host_pg_mcxt_delete(scan_cx, eb));
+                Err(e)
+            }
+        }
     }
 }
 pub(crate) unsafe fn sift_agg_proj_sort_next(
@@ -580,24 +576,31 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
         st
     }
 }
-pub(crate) unsafe fn sift_r3_rs_proj_sort_end(s: *mut SiftAggSortScan, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn sift_r3_rs_proj_sort_end(
+    s: *mut SiftAggSortScan,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        (|| {
-            if s.is_null() {
-                return;
+        let Some(scan) = s.as_mut() else {
+            return Ok(());
+        };
+        let mut first_err = None;
+        for i in 0..scan.nstreams.max(0) as usize {
+            if let Err(e) = stream_close(&mut *scan.streams.add(i))
+                && first_err.is_none()
+            {
+                first_err = Some(e);
             }
-            let scan = &mut *s;
-            for i in 0..scan.nstreams.max(0) as usize {
-                let p = &mut *scan.streams.add(i);
-                stream_close(p, err);
-            }
-            if !scan.merge.is_null() {
-                sift_proj_merge_free(scan.merge);
-            }
-            if !scan.rest.is_null() {
-                sift_proj_topk_free(scan.rest);
-            }
-            host_free_ptr(s);
-        })();
+        }
+        if !scan.merge.is_null() {
+            sift_proj_merge_free(scan.merge);
+        }
+        if !scan.rest.is_null() {
+            sift_proj_topk_free(scan.rest);
+        }
+        host_free_ptr(s);
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
     }
 }

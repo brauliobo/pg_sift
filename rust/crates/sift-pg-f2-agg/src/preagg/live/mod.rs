@@ -43,12 +43,13 @@ pub(crate) fn sift_col_delta_patch_next(it: &mut CSiftColDeltaPatchIter) -> *con
 pub(crate) mod elem;
 pub(crate) mod pred_rows;
 use crate::abi_readers::part_hdr_dims;
+use crate::common::call_eb;
 pub(crate) use crate::consts::{
     SIFT_PAG_NBINS, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX,
 };
 use crate::preagg::core::abi::CSiftF2StoreView;
 use crate::preagg::core::host::{
-    has_err, pg_alloc_cur, pg_bms_next, pp_agg_correction_view, sift_f2e_pg_bms_is_member,
+    pg_alloc_cur, pg_bms_next, pp_agg_correction_view, sift_f2e_pg_bms_is_member,
     sift_pg_pp_note_stat,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
@@ -59,12 +60,13 @@ use core::ptr;
 pub use elem::sift_preagg_elem_live_subtract;
 pub(crate) use pred_rows::agg_preagg_live_inner;
 use pred_rows::live_filter_pred_dead;
+use sift_abi::HostRel;
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::preagg::live_engine::{
     LivePatchVal, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KIND_MASK, SIFT_CELL_F8, SIFT_CELL_INT,
     SIFT_CELL_STR, SIFT_PDIM_DICT32, live_dim_transform, patch_vals_equal,
 };
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -368,8 +370,7 @@ pub(crate) unsafe fn append_patched_i64_dist(
     gran: &mut CLiveGran,
     rref: &mut CLiveDistRef,
     val: i64,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     let mut buf = [0u8; 9];
     buf[..8].copy_from_slice(&val.to_ne_bytes());
     buf[8] = 1;
@@ -379,14 +380,14 @@ pub(crate) unsafe fn append_patched_i64_dist(
         mode: SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED,
         count: 1,
     };
-    unsafe {
-        sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append(
+    call_eb(|eb| unsafe {
+        let _ = sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append(
             ptr::addr_of_mut!(gran.dist).cast(),
             buf.as_ptr().cast(),
             9,
-            err,
+            eb,
         );
-    }
+    })
 }
 #[inline]
 pub(crate) const fn patch_kind(flags: u8) -> u8 {
@@ -421,20 +422,21 @@ pub(crate) unsafe fn live_dv_masks(
     o: *const CSiftF2GranOffer,
     prior: *mut u64,
     dead: *mut u64,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut dummy = 0u16;
         if !baseline.is_null() {
-            sift_r3_dv_mask64(baseline.cast(), ptr::null_mut(), prior, &mut dummy, err);
-            return_on_error!(err, false);
+            call_eb(|eb| {
+                let _ = sift_r3_dv_mask64(baseline.cast(), ptr::null_mut(), prior, &mut dummy, eb);
+            })?;
         }
         let or = &*o;
         if !or.dead.is_null() {
-            sift_r3_dv_mask64(or.dead.cast(), or.snap, dead, &mut dummy, err);
-            return_on_error!(err, false);
+            call_eb(|eb| {
+                let _ = sift_r3_dv_mask64(or.dead.cast(), or.snap, dead, &mut dummy, eb);
+            })?;
         }
-        sift_preagg_pending_mask(o.cast(), dead)
+        Ok(sift_preagg_pending_mask(o.cast(), dead))
     }
 }
 pub(crate) unsafe fn live_changed_rows(
@@ -504,19 +506,15 @@ pub(crate) unsafe fn live_open_view(
     reads: *const CLiveReads,
     partial_inputs: *const sift_abi::PgBitmapset,
     view_out: *mut c_void,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        crate::guard::run_ffi(err, || {
-            sift_rs_preagg_v2_subtract_cols(
-                cd,
-                reads.cast(),
-                opt_slice_mut(want, (ncols as i32).max(0) as usize),
-            )
-        });
-        return_on_error!(err);
+        sift_rs_preagg_v2_subtract_cols(
+            cd,
+            reads.cast(),
+            opt_slice_mut(want, (ncols as i32).max(0) as usize),
+        )?;
         if !partial_inputs.is_null() {
             let mut c = -1;
             loop {
@@ -529,7 +527,9 @@ pub(crate) unsafe fn live_open_view(
                 }
             }
         }
-        pp_agg_correction_view(o.cast_mut().cast(), want.cast(), view_out.cast(), err);
+        call_eb(|eb| {
+            let _ = pp_agg_correction_view(o.cast_mut().cast(), want.cast(), view_out.cast(), eb);
+        })
     }
 }
 pub(crate) unsafe fn live_cell_from(
@@ -539,8 +539,7 @@ pub(crate) unsafe fn live_cell_from(
     row: u16,
     kind: u32,
     cell: &mut CSiftCell,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         *cell = FromZeros::new_zeroed();
         let p = if !patch.is_null() {
@@ -548,40 +547,33 @@ pub(crate) unsafe fn live_cell_from(
         } else {
             ptr::null()
         };
-        if p.is_null() {
+        let Some(pr) = p.as_ref() else {
             let r = row;
             if kind == SIFT_CELL_INT {
-                crate::guard::run_ffi(err, || {
-                    sift_rs_granule_point_ints(v.cast(), leaf, &r, 1, &mut cell.i, &mut cell.isnull)
-                });
+                sift_rs_granule_point_ints(v.cast(), leaf, &r, 1, &mut cell.i, &mut cell.isnull)?;
             } else if kind == SIFT_CELL_F8 {
-                crate::guard::run_ffi(err, || {
-                    sift_rs_granule_point_f8(v.cast(), leaf, &r, 1, &mut cell.f, &mut cell.isnull)
-                });
+                sift_rs_granule_point_f8(v.cast(), leaf, &r, 1, &mut cell.f, &mut cell.isnull)?;
             } else if kind == SIFT_CELL_STR {
                 let mut sc = CLiveStrCell {
                     p: ptr::null(),
                     len: 0,
                     isnull: false,
                 };
-                crate::guard::run_ffi(err, || {
-                    sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())
-                });
+                sift_rs_granule_point_strs(v.cast(), leaf, &r, 1, ptr::addr_of_mut!(sc).cast())?;
                 cell.isnull = sc.isnull;
                 cell.s = sc.p.cast();
                 cell.slen = sc.len;
             } else {
-                return false;
+                return Ok(false);
             }
-            return !has_err(err);
-        }
-        let pr = &*p;
+            return Ok(true);
+        };
         cell.isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
         if cell.isnull {
-            return true;
+            return Ok(true);
         }
         if u32::from(patch_kind(pr.flags)) != kind {
-            return false;
+            return Ok(false);
         }
         if kind == SIFT_CELL_INT {
             cell.i = pr.val.i;
@@ -591,9 +583,9 @@ pub(crate) unsafe fn live_cell_from(
             cell.s = pr.val.s.cast();
             cell.slen = u32::from(pr.vlen);
         } else {
-            return false;
+            return Ok(false);
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn store_attr_leaves(store: *const CSiftF2StoreView, attno: i16) -> c_int {

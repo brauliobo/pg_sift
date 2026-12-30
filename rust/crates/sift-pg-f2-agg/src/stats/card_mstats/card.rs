@@ -7,7 +7,7 @@ use super::{
     CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fold_mstats_joints_impl,
 };
 use crate::abi_readers::{part_hdr_dims, sec_len};
-use crate::common::{call_eb, err_failed, err_status, host_alloc_in, result_to_status};
+use crate::common::{call_eb, host_alloc_in};
 pub(super) use crate::consts::SIFT_AGG_CARD_PARTS;
 use crate::scan::fill::pg_scan::{
     CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_host_pg_mcxt_create_small,
@@ -157,42 +157,50 @@ unsafe fn card_view_alloc(
     nsample: u32,
     card_cx: *mut HostMemCtx,
     relid: u32,
-) -> *mut CF2CardView {
+) -> Option<(
+    *mut CF2CardView,
+    *mut F2ColCardStats,
+    *mut CSiftCardPartition,
+    *mut CSiftSampleGranule,
+)> {
     unsafe {
         let sz = sift_f2_card_view_size(ncols, nparts, nsample);
         let base = host_alloc_in(card_cx, sz, 8, true).cast::<u8>();
         if base.is_null() {
-            return ptr::null_mut();
+            return None;
         }
-        let fv = base.cast::<CF2CardView>();
-        let v = ptr::addr_of_mut!((*fv).view);
+        let fv_ptr = base.cast::<CF2CardView>();
+        let fv = &mut *fv_ptr;
         let mut off = maxalign(size_of::<CF2CardView>());
-        (*v).cols = base.add(off).cast();
+        let cols: *mut F2ColCardStats = base.add(off).cast();
+        fv.view.cols = cols.cast();
         off += maxalign((ncols as usize) * size_of::<F2ColCardStats>());
-        (*v).parts = base.add(off).cast();
+        let parts: *mut CSiftCardPartition = base.add(off).cast();
+        fv.view.parts = parts.cast();
         off += maxalign((nparts as usize) * size_of::<CSiftCardPartition>());
-        (*v).sample = base.add(off).cast();
+        let sample: *mut CSiftSampleGranule = base.add(off).cast();
+        fv.view.sample = sample.cast();
         off += maxalign((nsample as usize) * size_of::<CSiftSampleGranule>());
-        (*fv).col_loaded = base.add(off);
+        fv.col_loaded = base.add(off);
         off += maxalign(ncols as usize);
-        (*fv).col_zones = base.add(off).cast();
-        (*v).col_zones = (*fv).col_zones.cast();
-        (*v).ensure_col = Some(sift_f2_card_ensure_col);
-        (*fv).cx = card_cx;
-        (*fv).relid = relid;
-        fv
+        fv.col_zones = base.add(off).cast();
+        fv.view.col_zones = fv.col_zones.cast();
+        fv.view.ensure_col = Some(sift_f2_card_ensure_col);
+        fv.cx = card_cx;
+        fv.relid = relid;
+        Some((fv_ptr, cols, parts, sample))
     }
 }
 pub(super) unsafe fn card_open_part(
     rel: *mut HostRel,
     locator: CRelFileLocator,
-    d: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     part_id: u32,
 ) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let mut plan = 0u64;
         let mut cx: *mut HostMemCtx = ptr::null_mut();
-        if ((*d).ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
+        if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
             call_eb(|eb| {
                 let _ = sift_rs_col_plan_memo(&mut plan, ptr::addr_of_mut!(cx), eb);
             })?;
@@ -200,7 +208,8 @@ pub(super) unsafe fn card_open_part(
         if cx.is_null() {
             let mut part = ptr::null_mut();
             call_eb(|eb| {
-                let _ = sift_r3_part_open_desc(rel, d.cast(), part_id, &mut part, eb);
+                let _ =
+                    sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), part_id, &mut part, eb);
             })?;
             return Ok(part.cast());
         }
@@ -208,8 +217,8 @@ pub(super) unsafe fn card_open_part(
             locator.spc_oid,
             locator.db_oid,
             locator.rel_number,
-            (*d).header_blk,
-            (*d).part_gen,
+            d.header_blk,
+            d.part_gen,
         );
         let cached = CARD_PART_MEMO.with(|m| {
             let mut st = m.borrow_mut();
@@ -225,7 +234,7 @@ pub(super) unsafe fn card_open_part(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut part = ptr::null_mut();
         let res = call_eb(|eb| {
-            let _ = sift_r3_part_open_desc(rel, d.cast(), part_id, &mut part, eb);
+            let _ = sift_r3_part_open_desc(rel, ptr::from_ref(d).cast(), part_id, &mut part, eb);
         });
         drop(_old_mcxt);
         res?;
@@ -288,7 +297,8 @@ pub(super) unsafe fn choose_parts(
         }
         *read_rows = 0;
         for p in out.iter_mut().take(n) {
-            p.part = card_open_part(index, locator, p.d, p.part_id as u32)?;
+            let desc = &*p.d;
+            p.part = card_open_part(index, locator, desc, p.part_id as u32)?;
             let (ncols, ng) = part_hdr_dims(p.part.cast());
             p.ng = ng;
             let mut dir = ptr::null_mut();
@@ -305,7 +315,7 @@ pub(super) unsafe fn choose_parts(
                 sift_pg_base::pg::error::pg_try(|eb| a.call(eb))?;
                 p.phys = a.arg0.cast();
             }
-            *read_rows += (*p.d).nrows;
+            *read_rows += desc.nrows;
             if read_stats {
                 let (mut len, mut mlen, mut blob) = (0u64, 0u64, ptr::null_mut());
                 let mut mblob = ptr::null_mut();
@@ -365,7 +375,8 @@ fn column_bytes(plan: &CSiftPlanSnapshot, chosen: &[CardPart]) -> u64 {
             if !cube.is_null() {
                 cubes += (sec_len(cube.cast()) as f64) * f64::from(ch.parts);
             }
-            bytes += ((*ch.d).nbytes as f64) * f64::from(ch.parts);
+            let d = &*ch.d;
+            bytes += (d.nbytes as f64) * f64::from(ch.parts);
         }
     }
     if bytes > 0.0 {
@@ -390,183 +401,171 @@ unsafe fn build_view(
             let _ =
                 sift_host_pg_mcxt_create_small(cur_cx, c"sift card view".as_ptr(), &mut work, eb);
         })?;
-        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(work));
-        let live = plan.total_rows.saturating_sub(plan.total_dead);
-        let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
-        let plan_view = crate::views::PlanView::from_ref(plan);
-        let (total_parts, nchosen, read_rows) = match count_and_choose_parts(
-            index,
-            meta.locator,
-            meta.store,
-            &plan_view,
-            &mut chosen,
-            true,
-        ) {
-            Ok(v) => v,
-            Err(e) => {
-                drop(_old_mcxt.take());
-                let _ = call_eb(|eb| {
-                    let _ = sift_host_pg_mcxt_delete(work, eb);
-                });
-                return Err(e);
+        let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
+        let res = (|| -> Result<*mut SiftCardStatsView, sift_host::SiftError> {
+            let live = plan.total_rows.saturating_sub(plan.total_dead);
+            let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
+            let plan_view = crate::views::PlanView::from_ref(plan);
+            let (total_parts, nchosen, read_rows) = count_and_choose_parts(
+                index,
+                meta.locator,
+                meta.store,
+                &plan_view,
+                &mut chosen,
+                true,
+            )?;
+            *nsampled = nchosen as c_int;
+            let (mut represented_rows, mut granules, mut full_granules) = (0u64, 0u64, 0u64);
+            for (k, p) in chosen.iter_mut().take(nchosen).enumerate() {
+                let d = &*p.d;
+                let min_g = d.nrows.div_ceil(SIFT_GRANULE_ROWS as u64);
+                let extra = u64::from(p.ng).saturating_sub(min_g);
+                let estimate = p.min_granules + extra * u64::from(p.parts);
+                *sampled.add(k) = CSiftPlanCardPart {
+                    part_gen: d.part_gen,
+                    header_blk: d.header_blk,
+                    pad: 0,
+                };
+                granules += u64::from(p.ng);
+                full_granules += estimate;
+                p.granule_weight = (estimate as f64) / f64::from(p.ng.max(1));
+                represented_rows += p.rows;
             }
-        };
-        *nsampled = nchosen as c_int;
-        let (mut represented_rows, mut granules, mut full_granules) = (0u64, 0u64, 0u64);
-        for (k, p) in chosen.iter_mut().take(nchosen).enumerate() {
-            let d = &*p.d;
-            let min_g = d.nrows.div_ceil(SIFT_GRANULE_ROWS as u64);
-            let extra = u64::from(p.ng).saturating_sub(min_g);
-            let estimate = p.min_granules + extra * u64::from(p.parts);
-            *sampled.add(k) = CSiftPlanCardPart {
-                part_gen: d.part_gen,
-                header_blk: d.header_blk,
-                pad: 0,
-            };
-            granules += u64::from(p.ng);
-            full_granules += estimate;
-            p.granule_weight = (estimate as f64) / f64::from(p.ng.max(1));
-            represented_rows += p.rows;
-        }
-        let stride = (granules.saturating_add(SIFT_CARD_SAMPLE_GRANULES as u64 - 1)
-            / SIFT_CARD_SAMPLE_GRANULES as u64)
-            .max(1) as u32;
-        let nsample = granules.div_ceil(u64::from(stride)) as u32;
-        let mut at = vec![CardSample::default(); nsample as usize];
-        let (mut k, mut g) = (0usize, 0u32);
-        for (s, slot) in at.iter_mut().enumerate() {
-            let mut left = u64::from(stride).min(granules - (s as u64) * u64::from(stride));
-            while g == chosen[k].ng {
-                k += 1;
-                g = 0;
-            }
-            slot.part = k;
-            slot.g = g;
-            while left > 0 {
-                let take = left.min(u64::from(chosen[k].ng - g)) as u32;
-                slot.weight += f64::from(take) * chosen[k].granule_weight;
-                left -= u64::from(take);
-                g += take;
-                if g == chosen[k].ng {
+            let stride = (granules.saturating_add(SIFT_CARD_SAMPLE_GRANULES as u64 - 1)
+                / SIFT_CARD_SAMPLE_GRANULES as u64)
+                .max(1) as u32;
+            let nsample = granules.div_ceil(u64::from(stride)) as u32;
+            let mut at = vec![CardSample::default(); nsample as usize];
+            let (mut k, mut g) = (0usize, 0u32);
+            for (s, slot) in at.iter_mut().enumerate() {
+                let mut left = u64::from(stride).min(granules - (s as u64) * u64::from(stride));
+                while g == chosen[k].ng {
                     k += 1;
                     g = 0;
                 }
+                slot.part = k;
+                slot.g = g;
+                while left > 0 {
+                    let take = left.min(u64::from(chosen[k].ng - g)) as u32;
+                    slot.weight += f64::from(take) * chosen[k].granule_weight;
+                    left -= u64::from(take);
+                    g += take;
+                    if g == chosen[k].ng {
+                        k += 1;
+                        g = 0;
+                    }
+                }
             }
-        }
-        let ncols = meta.ncols.max(0) as usize;
-        let mut unheld = vec![0.0f64; ncols.max(1)];
-        if let Err(e) = sample_unheld(index, &chosen[..nchosen], &at, ncols, &mut unheld) {
-            drop(_old_mcxt.take());
-            let _ = call_eb(|eb| {
-                let _ = sift_host_pg_mcxt_delete(work, eb);
-            });
-            return Err(e);
-        }
-        let fv = card_view_alloc(
-            ncols as u32,
-            plan.npartitions as u32,
-            nsample,
-            card_cx,
-            meta.relid,
-        );
-        let v = ptr::addr_of_mut!((*fv).view);
-        (*fv).nchosen = nchosen as u32;
-        (*fv).granules = granules as u32;
-        (*fv).stride = stride;
-        (*fv).live = live;
-        (*fv).represented_rows = represented_rows;
-        let _ = copy_chosen_parts(fv, &chosen[..nchosen], ncols);
-        (*v).total_live_rows = live;
-        (*v).total_granules = full_granules;
-        (*v).total_bytes = column_bytes(plan, &chosen[..nchosen]);
-        (*v).ncols = ncols as u32;
-        (*v).nparts = plan.npartitions as u32;
-        (*v).nfiles = total_parts;
-        (*v).n_sample = nsample;
-        (*v).has_l0 = has_l0;
-        let v_parts = (*v).parts.cast_mut().cast::<CSiftCardPartition>();
-        for i in 0..(plan.npartitions.max(0) as usize) {
-            let e = &*plan.partitions.add(i);
-            let timed = meta.timed && partentry_bounds_time0(e);
-            *v_parts.add(i) = CSiftCardPartition {
-                rows: e.total_rows.saturating_sub(e.total_dead),
-                lo: if timed { e.time_min[0] } else { i64::MIN },
-                hi: if timed { e.time_max[0] } else { i64::MAX },
+            let ncols = meta.ncols.max(0) as usize;
+            let mut unheld = vec![0.0f64; ncols.max(1)];
+            sample_unheld(index, &chosen[..nchosen], &at, ncols, &mut unheld)?;
+            let Some((fv_ptr, v_cols, v_parts, v_samp)) = card_view_alloc(
+                ncols as u32,
+                plan.npartitions as u32,
+                nsample,
+                card_cx,
+                meta.relid,
+            ) else {
+                return Ok(ptr::null_mut());
             };
-        }
-        (*fv).all_parts = (nchosen as u32) == total_parts && !has_l0;
-        let v_samp = (*v).sample.cast_mut().cast::<CSiftSampleGranule>();
-        for (s, item) in at.iter().enumerate() {
-            let gd = &*chosen[item.part].dir.add(item.g as usize);
-            *v_samp.add(s) = CSiftSampleGranule {
-                part_idx: chosen[item.part].pi as u32,
-                nrows: gd.nrows,
-                pad: 0,
-                weight: item.weight as f32,
-                pad2: 0,
-                tid_min: gd.tid_min,
-                tid_max: gd.tid_max,
-            };
-        }
-        let (ecs, ems) = empty_stats();
-        let mut msrcs = [CF2CardMStatsSrc {
-            cs: ecs,
-            has_cs: false,
-            ms: ems,
-            has_ms: false,
-            weight: 0.0,
-            part_rows: 0,
-            phys: ptr::null(),
-        }; SIFT_AGG_CARD_PARTS];
-        for (k, ch) in chosen.iter().take(nchosen).enumerate() {
-            let pr = (*ch.d).nrows;
-            msrcs[k] = CF2CardMStatsSrc {
-                cs: ch.cs,
-                has_cs: ch.has_cs,
-                ms: ch.ms,
-                has_ms: ch.has_ms,
-                weight: (ch.rows as f64) / (pr.max(1) as f64),
-                part_rows: pr,
-                phys: ch.phys,
-            };
-        }
-        let nj = card_fold_mstats_joints_impl(
-            msrcs.as_ptr(),
-            nchosen as c_int,
-            ncols as c_int,
-            read_rows,
-            live,
-            (*fv).joints.as_mut_ptr(),
-        );
-        (*v).n_joints = nj;
-        (*v).joints = if nj > 0 {
-            (*fv).joints.as_ptr().cast()
-        } else {
-            ptr::null()
-        };
-        let v_cols = (*v).cols.cast_mut().cast::<F2ColCardStats>();
-        let rep_f = (represented_rows as f64).max(1.0);
-        for c in 0..ncols {
-            let cs = &mut *v_cols.add(c);
-            cs.col = c as u16;
-            cs.total_rows = live;
-            card_fill_col_stats_impl(
-                cs,
+            let fv = &mut *fv_ptr;
+            fv.nchosen = nchosen as u32;
+            fv.granules = granules as u32;
+            fv.stride = stride;
+            fv.live = live;
+            fv.represented_rows = represented_rows;
+            let _ = copy_chosen_parts(fv, &chosen[..nchosen], ncols);
+            fv.view.total_live_rows = live;
+            fv.view.total_granules = full_granules;
+            fv.view.total_bytes = column_bytes(plan, &chosen[..nchosen]);
+            fv.view.ncols = ncols as u32;
+            fv.view.nparts = plan.npartitions as u32;
+            fv.view.nfiles = total_parts;
+            fv.view.n_sample = nsample;
+            fv.view.has_l0 = has_l0;
+            for (i, e) in plan_view.partitions().iter().enumerate() {
+                let timed = meta.timed && partentry_bounds_time0(e);
+                *v_parts.add(i) = CSiftCardPartition {
+                    rows: e.total_rows.saturating_sub(e.total_dead),
+                    lo: if timed { e.time_min[0] } else { i64::MIN },
+                    hi: if timed { e.time_max[0] } else { i64::MAX },
+                };
+            }
+            fv.all_parts = (nchosen as u32) == total_parts && !has_l0;
+            for (s, item) in at.iter().enumerate() {
+                let gd = &*chosen[item.part].dir.add(item.g as usize);
+                *v_samp.add(s) = CSiftSampleGranule {
+                    part_idx: chosen[item.part].pi as u32,
+                    nrows: gd.nrows,
+                    pad: 0,
+                    weight: item.weight as f32,
+                    pad2: 0,
+                    tid_min: gd.tid_min,
+                    tid_max: gd.tid_max,
+                };
+            }
+            let (ecs, ems) = empty_stats();
+            let mut msrcs = [CF2CardMStatsSrc {
+                cs: ecs,
+                has_cs: false,
+                ms: ems,
+                has_ms: false,
+                weight: 0.0,
+                part_rows: 0,
+                phys: ptr::null(),
+            }; SIFT_AGG_CARD_PARTS];
+            for (k, ch) in chosen.iter().take(nchosen).enumerate() {
+                let pr = (*ch.d).nrows;
+                msrcs[k] = CF2CardMStatsSrc {
+                    cs: ch.cs,
+                    has_cs: ch.has_cs,
+                    ms: ch.ms,
+                    has_ms: ch.has_ms,
+                    weight: (ch.rows as f64) / (pr.max(1) as f64),
+                    part_rows: pr,
+                    phys: ch.phys,
+                };
+            }
+            let nj = card_fold_mstats_joints_impl(
                 msrcs.as_ptr(),
                 nchosen as c_int,
-                c as c_int,
+                ncols as c_int,
                 read_rows,
-                represented_rows,
                 live,
+                fv.joints.as_mut_ptr(),
             );
-            cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
-            cs.unheld_rows =
-                ((unheld[c] * f64::from(stride) * (live as f64) / rep_f) as u64).min(live);
-        }
-        drop(_old_mcxt.take());
-        call_eb(|eb| {
+            fv.view.n_joints = nj;
+            fv.view.joints = if nj > 0 {
+                fv.joints.as_ptr().cast()
+            } else {
+                ptr::null()
+            };
+            let rep_f = (represented_rows as f64).max(1.0);
+            for (c, &unh) in unheld.iter().enumerate().take(ncols) {
+                let cs = &mut *v_cols.add(c);
+                cs.col = c as u16;
+                cs.total_rows = live;
+                card_fill_col_stats_impl(
+                    cs,
+                    msrcs.as_ptr(),
+                    nchosen as c_int,
+                    c as c_int,
+                    read_rows,
+                    represented_rows,
+                    live,
+                );
+                cs.avg_dec_bytes_row = cs.avg_comp_bytes_row.max(8.0);
+                cs.unheld_rows =
+                    ((unh * f64::from(stride) * (live as f64) / rep_f) as u64).min(live);
+            }
+            Ok(ptr::addr_of_mut!(fv.view))
+        })();
+        drop(old_mcxt);
+        let del = call_eb(|eb| {
             let _ = sift_host_pg_mcxt_delete(work, eb);
-        })?;
+        });
+        let v = res?;
+        del?;
         Ok(v)
     }
 }
@@ -577,20 +576,19 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
     card_cx: *mut HostMemCtx,
     schema_hash_out: *mut u32,
 ) -> *mut CF2CardView {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             let mut meta = CF2ScanRelMeta::default();
-            if !sift_pg_scan_rel_meta(rel, is_table, &mut meta, eb) || err_failed(eb) {
-                return err_status(eb);
+            if !call_eb(|eb| sift_pg_scan_rel_meta(rel, is_table, &mut meta, eb))? {
+                return Ok(());
             }
             sift_pg_base::guard::write_opt(schema_hash_out, meta.schema_hash);
             if meta.ncols <= 0 || meta.ncols > SIFT_COL_SYNOPSIS_MAX_COLS as i32 {
-                return err_status(eb);
+                return Ok(());
             }
             let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
             let mut nsampled: c_int = 0;
-            let v = match build_view(
+            let v = build_view(
                 rel,
                 &meta,
                 &*plan,
@@ -598,37 +596,33 @@ pub unsafe extern "C" fn sift_f2_card_build_full(
                 card_cx,
                 sampled.as_mut_ptr(),
                 &mut nsampled,
-            ) {
-                Ok(v) => v,
-                Err(e) => return result_to_status(eb, Err(e)),
-            };
+            )?;
             if v.is_null() {
-                return err_status(eb);
+                return Ok(());
             }
-            let fv = v.cast::<CF2CardView>();
-            (*fv).is_table = is_table;
-            for c in 0..(*v).ncols {
+            let fv = &mut *v.cast::<CF2CardView>();
+            fv.is_table = is_table;
+            for c in 0..fv.view.ncols {
                 sift_f2_card_ensure_col(v, c);
             }
-            out = fv;
-            err_status(eb)
-        });
+            *out = ptr::from_mut(fv);
+            Ok(())
+        })
     }
-    out
 }
 pub unsafe extern "C" fn sift_f2_agg_card_view(
     relid: u32,
     is_table: bool,
 ) -> *const SiftCardStatsView {
-    let mut result: *const SiftCardStatsView = ptr::null();
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result_out(ptr::null(), |result| {
             let mut memo_plan = 0u64;
             let mut cx: *mut HostMemCtx = ptr::null_mut();
-            let _ = sift_rs_col_plan_memo(&mut memo_plan, ptr::addr_of_mut!(cx), eb);
-            sift_pg_base::try_status!(err_status(eb));
+            call_eb(|eb| {
+                let _ = sift_rs_col_plan_memo(&mut memo_plan, ptr::addr_of_mut!(cx), eb);
+            })?;
             let mut cat = leaf::primitives::Catalog230::default();
-            let _ = cat.call(eb);
+            let _ = call_eb(|eb| cat.call(eb));
             let (inval, cid, leaf_plan) = (cat.value0, cat.oid0, cat.value4);
             if !cx.is_null() {
                 let hit = CARD_VIEW_MEMO.with(|m| {
@@ -645,201 +639,185 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(
                         })
                 });
                 if let Some(v) = hit {
-                    result = v;
-                    return err_status(eb);
+                    *result = v;
+                    return Ok(());
                 }
             }
-            let rel = ScanRelation::Relation.open(relid, eb);
-            sift_pg_base::try_status!(err_status(eb));
-            let mut meta = CF2ScanRelMeta::default();
-            if !sift_pg_scan_rel_meta(rel.cast(), is_table, &mut meta, eb) || err_failed(eb) {
-                ScanRelation::Relation.close(rel.cast(), true, eb);
-                return err_status(eb);
-            }
-            let cur_cx = mcxt_cur();
-            let target_cx = if cx.is_null() { cur_cx } else { cx };
-            let syn_view = synopsis_load_meta_view_impl(
-                rel.cast(),
-                meta.schema_hash,
-                meta.ncols as u32,
-                meta.timed,
-                is_table,
-                target_cx,
-            )
-            .cast::<SiftCardStatsView>();
-            if !syn_view.is_null() {
+            let rel = call_eb(|eb| ScanRelation::Relation.open(relid, eb))?;
+            let body = (|| -> Result<*const SiftCardStatsView, sift_host::SiftError> {
+                let mut meta = CF2ScanRelMeta::default();
+                if !call_eb(|eb| sift_pg_scan_rel_meta(rel.cast(), is_table, &mut meta, eb))? {
+                    return Ok(ptr::null());
+                }
+                let cur_cx = mcxt_cur();
+                let target_cx = if cx.is_null() { cur_cx } else { cx };
+                let syn_view = synopsis_load_meta_view_impl(
+                    rel.cast(),
+                    meta.schema_hash,
+                    meta.ncols as u32,
+                    meta.timed,
+                    is_table,
+                    target_cx,
+                )
+                .cast::<SiftCardStatsView>();
+                if !syn_view.is_null() {
+                    if !cx.is_null() {
+                        CARD_VIEW_MEMO.with(|m| {
+                            m.borrow_mut()
+                                .map
+                                .insert((relid, is_table), (inval, cid, syn_view as usize));
+                        });
+                    }
+                    return Ok(syn_view);
+                }
+                let mut pc = leaf::preaggregate::PlanCacheGetPlan {
+                    arg0: rel.cast(),
+                    ..Default::default()
+                };
+                sift_pg_base::pg::error::pg_try(|eb| pc.call(eb))?;
+                let mut plan_ptr = pc.arg0.cast::<CSiftPlanSnapshot>();
+                let mut pts = leaf::preaggregate::PlanTailStats::new(
+                    rel.cast(),
+                    ptr::addr_of_mut!(plan_ptr).cast(),
+                    target_cx.cast(),
+                );
+                let has_l0 =
+                    sift_pg_base::pg::error::pg_try(|eb| pts.call(eb)).map(|()| pts.flag0)?;
+                let mut cached_p: *mut c_void = plan_ptr.cast();
+                let mut cached = call_eb(|eb| {
+                    if leaf::preaggregate::plan_card_get(&mut cached_p, eb).is_ok() {
+                        cached_p.cast::<SiftCardStatsView>()
+                    } else {
+                        ptr::null_mut()
+                    }
+                })
+                .unwrap_or(ptr::null_mut());
+                let plan = &mut *plan_ptr;
+                if leaf_plan == 0 || plan.checked_plan != leaf_plan {
+                    sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_CHECKED, 1, 0);
+                    plan.checked_plan = leaf_plan;
+                }
+                let mut built_flag = false;
+                let built = call_eb(|eb| {
+                    leaf::preaggregate::plan_card_built(
+                        plan_ptr.cast(),
+                        meta.schema_hash,
+                        &mut built_flag,
+                        eb,
+                    ) == sift_abi::SiftStatus::Ok
+                        && built_flag
+                })
+                .unwrap_or(false);
+                if !built || cached.as_ref().is_some_and(|c| c.has_l0 != has_l0) {
+                    let mut card_cx: *mut HostMemCtx = ptr::null_mut();
+                    let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
+                    let mut nsampled: c_int = 0;
+                    let mut view: *mut SiftCardStatsView = ptr::null_mut();
+                    if plan.total_rows > plan.total_dead {
+                        let cr = CCardRel {
+                            ncols: meta.ncols,
+                            timed: meta.timed,
+                            schema_hash: meta.schema_hash,
+                            store: meta.store,
+                        };
+                        let mut shm_key = CCardShmKey::default();
+                        let can_shm = card_shm_make_key_impl(
+                            rel.cast(),
+                            ptr::addr_of!(cr).cast(),
+                            is_table,
+                            plan_ptr.cast(),
+                            has_l0,
+                            &mut shm_key,
+                        );
+                        let mut cc = leaf::primitives::CacheCreateContextIn {
+                            arg1: c"sift cache card stats".as_ptr().cast_mut().cast(),
+                            ..Default::default()
+                        };
+                        sift_pg_base::pg::error::pg_try(|eb| cc.call(eb))?;
+                        card_cx = cc.arg0.cast();
+                        if can_shm {
+                            view = card_shm_load_impl(
+                                rel.cast(),
+                                &shm_key,
+                                card_cx,
+                                sampled.as_mut_ptr(),
+                                &mut nsampled,
+                            )
+                            .cast();
+                        }
+                        if !view.is_null() {
+                            sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_SHARED, 1, 0);
+                        } else {
+                            view = synopsis_load_view_impl(
+                                rel.cast(),
+                                plan_ptr.cast(),
+                                meta.schema_hash,
+                                meta.ncols as u32,
+                                meta.timed,
+                                has_l0,
+                                is_table,
+                                card_cx,
+                            )
+                            .cast();
+                            if view.is_null() {
+                                view = build_view(
+                                    rel.cast(),
+                                    &meta,
+                                    plan,
+                                    has_l0,
+                                    card_cx,
+                                    sampled.as_mut_ptr(),
+                                    &mut nsampled,
+                                )?;
+                                (*view.cast::<CF2CardView>()).is_table = is_table;
+                            }
+                            if can_shm {
+                                let fv = &mut *view.cast::<CF2CardView>();
+                                fv.has_shm_key = true;
+                                fv.shm_key = shm_key;
+                                card_shm_store_impl(
+                                    rel.cast(),
+                                    &shm_key,
+                                    ptr::from_ref(fv).cast(),
+                                    sampled.as_ptr(),
+                                    nsampled,
+                                );
+                            }
+                            sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_BUILT, 1, 0);
+                        }
+                    }
+                    let mut put = leaf::preaggregate::PlanCardPut::new(
+                        meta.schema_hash,
+                        nsampled,
+                        plan_ptr.cast(),
+                        view.cast(),
+                        card_cx.cast(),
+                        sampled.as_mut_ptr().cast(),
+                    );
+                    sift_pg_base::pg::error::pg_try(|eb| put.call(eb))?;
+                }
+                let mut cached_p: *mut c_void = plan_ptr.cast();
+                cached = call_eb(|eb| {
+                    if leaf::preaggregate::plan_card_get(&mut cached_p, eb).is_ok() {
+                        cached_p.cast::<SiftCardStatsView>()
+                    } else {
+                        ptr::null_mut()
+                    }
+                })
+                .unwrap_or(ptr::null_mut());
                 if !cx.is_null() {
                     CARD_VIEW_MEMO.with(|m| {
                         m.borrow_mut()
                             .map
-                            .insert((relid, is_table), (inval, cid, syn_view as usize));
+                            .insert((relid, is_table), (inval, cid, cached as usize));
                     });
                 }
-                ScanRelation::Relation.close(rel.cast(), true, eb);
-                result = syn_view;
-                return err_status(eb);
-            }
-            let mut pc = leaf::preaggregate::PlanCacheGetPlan {
-                arg0: rel.cast(),
-                ..Default::default()
-            };
-            let mut plan = if pc.call(eb) == sift_abi::SiftStatus::Ok {
-                pc.arg0.cast::<CSiftPlanSnapshot>()
-            } else {
-                ptr::null_mut()
-            };
-            if err_failed(eb) {
-                ScanRelation::Relation.close(rel.cast(), true, eb);
-                return err_status(eb);
-            }
-            let mut pts = leaf::preaggregate::PlanTailStats::new(
-                rel.cast(),
-                ptr::addr_of_mut!(plan).cast(),
-                target_cx.cast(),
-            );
-            let has_l0 = pts.call(eb) == sift_abi::SiftStatus::Ok && pts.flag0;
-            if err_failed(eb) {
-                ScanRelation::Relation.close(rel.cast(), true, eb);
-                return err_status(eb);
-            }
-            let mut cached_p: *mut c_void = plan.cast();
-            let mut cached = if leaf::preaggregate::plan_card_get(&mut cached_p, eb).is_ok() {
-                cached_p.cast::<SiftCardStatsView>()
-            } else {
-                ptr::null_mut()
-            };
-            if leaf_plan == 0 || (*plan).checked_plan != leaf_plan {
-                sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_CHECKED, 1, 0);
-                (*plan).checked_plan = leaf_plan;
-            }
-            let mut built = false;
-            let built =
-                leaf::preaggregate::plan_card_built(plan.cast(), meta.schema_hash, &mut built, eb)
-                    == sift_abi::SiftStatus::Ok
-                    && built;
-            if !built || (!cached.is_null() && (*cached).has_l0 != has_l0) {
-                let mut card_cx: *mut HostMemCtx = ptr::null_mut();
-                let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
-                let mut nsampled: c_int = 0;
-                let mut view: *mut SiftCardStatsView = ptr::null_mut();
-                if (*plan).total_rows > (*plan).total_dead {
-                    let cr = CCardRel {
-                        ncols: meta.ncols,
-                        timed: meta.timed,
-                        schema_hash: meta.schema_hash,
-                        store: meta.store,
-                    };
-                    let mut shm_key = CCardShmKey::default();
-                    let can_shm = card_shm_make_key_impl(
-                        rel.cast(),
-                        ptr::addr_of!(cr).cast(),
-                        is_table,
-                        plan.cast(),
-                        has_l0,
-                        &mut shm_key,
-                    );
-                    let (st, cc) = sift_pg_base::req!(
-                        leaf::primitives::CacheCreateContextIn;
-                        arg1: c"sift cache card stats".as_ptr().cast_mut().cast()
-                    )
-                    .with_status(eb);
-                    card_cx = if st == sift_abi::SiftStatus::Ok {
-                        cc.arg0.cast()
-                    } else {
-                        ptr::null_mut()
-                    };
-                    if err_failed(eb) {
-                        ScanRelation::Relation.close(rel.cast(), true, eb);
-                        return err_status(eb);
-                    }
-                    if can_shm {
-                        view = card_shm_load_impl(
-                            rel.cast(),
-                            &shm_key,
-                            card_cx,
-                            sampled.as_mut_ptr(),
-                            &mut nsampled,
-                        )
-                        .cast();
-                    }
-                    if !view.is_null() {
-                        sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_SHARED, 1, 0);
-                    } else {
-                        view = (synopsis_load_view_impl(
-                            rel.cast(),
-                            plan.cast(),
-                            meta.schema_hash,
-                            meta.ncols as u32,
-                            meta.timed,
-                            has_l0,
-                            is_table,
-                            card_cx,
-                        ))
-                        .cast();
-                        if view.is_null() {
-                            view = match build_view(
-                                rel.cast(),
-                                &meta,
-                                &*plan,
-                                has_l0,
-                                card_cx,
-                                sampled.as_mut_ptr(),
-                                &mut nsampled,
-                            ) {
-                                Ok(v) => v,
-                                Err(e) => {
-                                    ScanRelation::Relation.close(rel.cast(), true, eb);
-                                    return result_to_status(eb, Err(e));
-                                }
-                            };
-                            (*view.cast::<CF2CardView>()).is_table = is_table;
-                        }
-                        if can_shm {
-                            let fv = view.cast::<CF2CardView>();
-                            (*fv).has_shm_key = true;
-                            (*fv).shm_key = shm_key;
-                            card_shm_store_impl(
-                                rel.cast(),
-                                &shm_key,
-                                fv.cast(),
-                                sampled.as_ptr(),
-                                nsampled,
-                            );
-                        }
-                        sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_BUILT, 1, 0);
-                    }
-                }
-                let _ = leaf::preaggregate::PlanCardPut::new(
-                    meta.schema_hash,
-                    nsampled,
-                    plan.cast(),
-                    view.cast(),
-                    card_cx.cast(),
-                    sampled.as_mut_ptr().cast(),
-                )
-                .call(eb);
-                if err_failed(eb) {
-                    ScanRelation::Relation.close(rel.cast(), true, eb);
-                    return err_status(eb);
-                }
-            }
-            let mut cached_p: *mut c_void = plan.cast();
-            cached = if leaf::preaggregate::plan_card_get(&mut cached_p, eb).is_ok() {
-                cached_p.cast::<SiftCardStatsView>()
-            } else {
-                ptr::null_mut()
-            };
-            ScanRelation::Relation.close(rel.cast(), true, eb);
-            if !cx.is_null() {
-                CARD_VIEW_MEMO.with(|m| {
-                    m.borrow_mut()
-                        .map
-                        .insert((relid, is_table), (inval, cid, cached as usize));
-                });
-            }
-            result = cached;
-            err_status(eb)
-        });
+                Ok(cached)
+            })();
+            let close_res = call_eb(|eb| ScanRelation::Relation.close(rel.cast(), true, eb));
+            *result = body?;
+            close_res?;
+            Ok(())
+        })
     }
-    result
 }

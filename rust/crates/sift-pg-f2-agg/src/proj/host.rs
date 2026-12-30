@@ -115,12 +115,10 @@ unsafe fn f2as_excl_part_vis(
             if let (SiftStatus::Ok, Some(vr)) = (st, vr_out) {
                 vin.dirty_vm = !vr;
             }
-            let all_dirty: bool = (*projection_visibility).dirty.all_dirty;
-            let nheap_blks: u32 = (*projection_visibility).dirty.nheap_blocks;
-            let remapped: bool = (*projection_visibility).guard.remapped;
-            vin.has_envelope = !all_dirty
-                && ((d.tid_max >> 16) as u32) < nheap_blks
-                && !remapped
+            let pv = &*projection_visibility;
+            vin.has_envelope = !pv.dirty.all_dirty
+                && ((d.tid_max >> 16) as u32) < pv.dirty.nheap_blocks
+                && !pv.guard.remapped
                 && sift_agg_vis_trusted(vis);
         }
         sift_proj_vis_class((&raw const vin).cast())
@@ -196,10 +194,22 @@ pub unsafe fn sift_r3_pg_host_base_build(
             {
                 return;
             }
-            let preds = (*h.filter.cast::<ProjectionFilter>()).preds;
-            let npreds: c_int = (*h.filter.cast::<ProjectionFilter>()).npreds;
-            let mut kr = sift_pg_base::req!(expr::F2AsKeySet; count: npreds, relation: (h.rel).cast(), spec: (f_buf.as_mut_ptr()).cast(), predicates: (preds).cast(), keys: (keys.as_mut_ptr()).cast());
-            let mut tr = sift_pg_base::req!(expr::F2AsTimeWindow; count: npreds, spec: (f_buf.as_mut_ptr()).cast(), predicates: (preds).cast(), window: (time.as_mut_ptr()).cast());
+            let filter = &*h.filter.cast::<ProjectionFilter>();
+            let mut kr = expr::F2AsKeySet {
+                count: filter.npreds,
+                relation: h.rel.cast(),
+                spec: f_buf.as_mut_ptr().cast(),
+                predicates: filter.preds.cast(),
+                keys: keys.as_mut_ptr().cast(),
+                ..Default::default()
+            };
+            let mut tr = expr::F2AsTimeWindow {
+                count: filter.npreds,
+                spec: f_buf.as_mut_ptr().cast(),
+                predicates: filter.preds.cast(),
+                window: time.as_mut_ptr().cast(),
+                ..Default::default()
+            };
             if sift_f2as_key_set(&mut kr, err) != SiftStatus::Ok
                 || sift_f2as_time_window(&mut tr, err) != SiftStatus::Ok
             {
@@ -293,7 +303,14 @@ pub unsafe fn sift_r3_pg_host_base_build(
                 *b_ref.seg_pdel.add(i) = ptr::null();
 
                 if !h.filter.is_null() {
-                    let mut sel = sift_pg_base::req!(expr::F2AsSelectEntry; entry: (e.cast_mut()).cast(), view: (tv.cast_mut()).cast(), keys: (keys.as_mut_ptr()).cast(), time: (time.as_mut_ptr()).cast(), window: (win.as_mut_ptr()).cast());
+                    let mut sel = expr::F2AsSelectEntry {
+                        entry: e.cast_mut().cast(),
+                        view: tv.cast_mut().cast(),
+                        keys: keys.as_mut_ptr().cast(),
+                        time: time.as_mut_ptr().cast(),
+                        window: win.as_mut_ptr().cast(),
+                        ..Default::default()
+                    };
                     let matches = sift_f2as_select_entry(&mut sel, err) == SiftStatus::Ok
                         && sel.selected
                         && expr::matches_entry_time(sel.entry, win.as_mut_ptr().cast(), err);
@@ -326,8 +343,8 @@ pub unsafe fn sift_r3_pg_host_base_build(
                             staged_px.cast(),
                             (&raw mut phr_ptr3).cast(),
                             h.heap.is_null(),
-                            (*tv).pd_head,
-                            (*e).part_id,
+                            tv_ref.pd_head,
+                            e_ref.part_id,
                             err,
                         ) != SiftStatus::Ok
                         {
@@ -339,7 +356,7 @@ pub unsafe fn sift_r3_pg_host_base_build(
                     let bn = b_ref.n as usize;
                     let dst = b_ref.part.add(bn);
 
-                    *dst = *lp;
+                    *dst = *lp_ref;
                     if scan::sift_pg_f2scan_dv_refresh_desc(h.rel.cast(), dst.cast(), err)
                         != SiftStatus::Ok
                     {
@@ -357,20 +374,20 @@ pub unsafe fn sift_r3_pg_host_base_build(
                     if crate::common::err_failed(err) {
                         return;
                     }
-                    {
-                        *b_ref.part_id.add(bn) = (*e).part_id as u32;
-                        *b_ref.part_seg.add(bn) = i as c_int;
-                        *b_ref.vis.add(bn) = pv;
-                    }
-                    if !h.live && (*tv).has_col_delta && ((*lp).ext_flags & SIFT_PART_EXT_SLAB) == 0
+                    *b_ref.part_id.add(bn) = e_ref.part_id as u32;
+                    *b_ref.part_seg.add(bn) = i as c_int;
+                    *b_ref.vis.add(bn) = pv;
+                    if !h.live
+                        && tv_ref.has_col_delta
+                        && (lp_ref.ext_flags & SIFT_PART_EXT_SLAB) == 0
                     {
                         let mut br_value1: u64 = h.preagg_inputs;
                         if scan::sift_pg_f2scan_col_delta_part_att_bloom(
                             h.rel.cast(),
-                            (e.cast_mut()).cast(),
-                            (tv.cast_mut()).cast(),
-                            (lp.cast_mut()).cast(),
-                            (vis.as_mut_ptr()).cast(),
+                            e.cast_mut().cast(),
+                            tv.cast_mut().cast(),
+                            lp.cast_mut().cast(),
+                            vis.as_mut_ptr().cast(),
                             Default::default(),
                             mver,
                             &raw mut br_value1,
@@ -380,13 +397,12 @@ pub unsafe fn sift_r3_pg_host_base_build(
                             return;
                         }
                         let bl = br_value1;
-                        let out_bl = if !h.heap.is_null() && h.preagg_inputs == 0 && bl != 0 {
-                            u64::MAX
-                        } else {
-                            bl
-                        };
-
-                        *b_ref.cd_bloom.add(bn) = out_bl;
+                        *b_ref.cd_bloom.add(bn) =
+                            if !h.heap.is_null() && h.preagg_inputs == 0 && bl != 0 {
+                                u64::MAX
+                            } else {
+                                bl
+                            };
                     }
                     b_ref.n += 1;
                 }
@@ -414,7 +430,11 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         let (h, b) = (&*h_p, &*b_p);
         let (d, pid) = (b.part.add(i as usize), *b.part_id.add(i as usize));
         let rel = if !h.heap.is_null() { h.heap } else { h.rel };
-        let mut snr = sift_pg_base::req!(expr::F2AsSnapshot; snapshot: (h.snap).cast(), relation: (rel).cast());
+        let mut snr = expr::F2AsSnapshot {
+            snapshot: h.snap.cast(),
+            relation: rel.cast(),
+            ..Default::default()
+        };
         if sift_f2as_snapshot(&mut snr, err) != SiftStatus::Ok {
             return ptr::null_mut();
         }
@@ -432,11 +452,11 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         {
             return ptr::null_mut();
         }
-        let part = por_ptr3.cast::<CSiftPart>();
+        let part = &*por_ptr3.cast::<CSiftPart>();
         let mut gdr_ptr2: *mut u8 = core::ptr::null_mut();
         if scan::sift_pg_f2scan_part_granule_dir(
             h.rel.cast(),
-            part.cast(),
+            por_ptr3.cast(),
             (&raw mut gdr_ptr2).cast(),
             err,
         ) != SiftStatus::Ok
@@ -444,7 +464,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
             return ptr::null_mut();
         }
         let dir = gdr_ptr2.cast::<CGranuleDesc>();
-        let ngran = (*part).hdr.ngranules;
+        let ngran = part.hdr.ngranules;
         let grows =
             f2_palloc_in(ptr::null_mut(), ngran.max(1) as usize * 2, false, err).cast::<u16>();
         if crate::common::err_failed(err) {
@@ -475,11 +495,10 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         }
         let mut rows = [0u16; SIFT_GRANULE_ROWS];
         let mut n = 0usize;
-        let ndirty: c_int =
-            (*dv.cast::<sift_pg_f2_storage::storage::compact::exec::CSiftDv>()).ndirty;
-        let gran_arr = (*dv.cast::<sift_pg_f2_storage::storage::compact::exec::CSiftDv>()).gran;
-        for k in 0..ndirty.max(0) as usize {
-            let dg = gran_arr.add(k);
+        let dv_ref = &*dv.cast::<sift_pg_f2_storage::storage::compact::exec::CSiftDv>();
+        for k in 0..dv_ref.ndirty.max(0) as usize {
+            let dg = dv_ref.gran.add(k);
+            let dg_ref = &*dg;
             if !ssi.is_null() {
                 if scan::sift_pg_f2scan_dv_conflict_out(dg.cast(), ssi.cast(), h.snap.cast(), err)
                     != SiftStatus::Ok
@@ -506,10 +525,10 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
                 let mut tr_ptr3: *mut u8 = core::ptr::null_mut();
                 if scan::sift_pg_f2scan_part_read_tids(
                     h.rel.cast(),
-                    part.cast(),
+                    por_ptr3.cast(),
                     dir.cast(),
                     (&raw mut tr_ptr3).cast(),
-                    (*dg).granule_id,
+                    dg_ref.granule_id,
                     err,
                 ) != SiftStatus::Ok
                 {
