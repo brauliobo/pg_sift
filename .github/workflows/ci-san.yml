@@ -2,6 +2,7 @@ name: ci-san
 
 # The sanitizer jobs of ci.yml (`sanitizers`), which block like the others: the unit tests of test/unit under ASan+UBSan and ThreadSanitizer, and with `asan` the ASan+UBSan
 # flavor built once (asan-build) and run on the leak set, the fuzz harnesses and one seed of each differential fuzzer (asan-ubsan) on PostgreSQL 18, one job for each format.
+# rust-asan and miri do not block and no job waits for them.
 on:
   workflow_call:
     inputs:
@@ -174,6 +175,66 @@ jobs:
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
+
+  # Rust compiled with AddressSanitizer beside the C of the ASan+UBSan flavor, over the regressions that cross the boundary of the two. It has known findings: it reports, it does not block
+  rust-asan:
+    name: Rust boundary regressions (ASan+UBSan, instrumented Rust)
+    if: ${{ inputs.asan }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SIFT_TMP: /tmp/rust-asan
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/apt-limits
+
+      - name: PGDG repository
+        timeout-minutes: 5
+        run: scripts/build/pgdg-repo.sh
+
+      - name: Install PostgreSQL 18
+        timeout-minutes: 10
+        run: |
+          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache lld
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+
+      - name: Build the library with instrumented Rust
+        run: |
+          scripts/check/rust-asan.sh --selftest
+          scripts/check/rust-asan.sh build
+
+      - name: Regressions
+        run: scripts/check/rust-asan.sh regress
+
+      - name: Keep the reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: pg_sift-rust-asan
+          path: |
+            /tmp/rust-asan/postgres.log
+            /tmp/rust-asan/sanitizer
+            /tmp/rust-asan/regress/**/regression.diffs
+          if-no-files-found: ignore
+
+  # pointer provenance and aliasing of the crates that run without a server. Non-blocking: a nightly toolchain can fail on its own
+  miri:
+    name: Miri (${{ matrix.model }})
+    if: ${{ inputs.asan }}
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [stacked, tree]
+    steps:
+      - uses: actions/checkout@v6
+      - run: scripts/check/rust-miri.sh --selftest
+      - run: rustup toolchain install nightly --profile minimal --component miri,rust-src
+      - run: scripts/check/rust-miri.sh ${{ matrix.model }}
 
   # what only the ASan+UBSan build sees: the leak set (scripts/mem/leaks-asan.sh), the fuzz harnesses (scripts/run/fuzz.sh) and one seed of each differential fuzzer (scripts/ci/plan.sh shortens
   # them when SANITIZE is set); every job scans the sanitizer reports of its processes (scripts/pgtest.sh sanitizer-report, scripts/mem/leakcheck.sh) and fails on any finding
