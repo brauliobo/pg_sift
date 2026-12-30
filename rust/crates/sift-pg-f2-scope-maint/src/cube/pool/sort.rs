@@ -48,12 +48,10 @@ pub unsafe fn sift_rs_f2a_scpool_append_section(
         };
     }
     let mut buf = [0u8; 8192];
-    let mut at = 0u64;
-    while at < len {
+    for at in (0..len).step_by(buf.len()) {
         let take = (buf.len() as u64).min(len - at);
         unsafe { sift_f2a_bytes_read(s, off + at, take, buf.as_mut_ptr().cast()) }?;
         unsafe { sift_rs_f2a_scpool_append(p, buf.as_ptr().cast(), take) }?;
-        at += take;
     }
     Ok(())
 }
@@ -398,7 +396,10 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError>
     let head0 = s.items;
     let head1 = unsafe { s.items.add(s.size as usize) };
     let heads = [head0, head1];
-    while pos < src_len {
+    loop {
+        if pos >= src_len {
+            break;
+        }
         let mut at = [0u64; 2];
         let mut end = [0u64; 2];
         let mut total = 0u64;

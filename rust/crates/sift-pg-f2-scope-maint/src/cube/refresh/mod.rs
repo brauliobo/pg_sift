@@ -70,19 +70,21 @@ fn in_ranges(r: &[SiftScopeGranRangeC], g: u32) -> bool {
     let lo = r.partition_point(|e| e.hi <= g);
     lo < r.len() && g >= r[lo].lo && g < r[lo].hi
 }
-fn union_sorted(a: &[u32], b: &[u32]) -> Vec<u32> {
+fn union_sorted(mut a: &[u32], mut b: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(a.len() + b.len());
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() || j < b.len() {
-        let v = if j == b.len() || (i < a.len() && a[i] <= b[j]) {
-            let x = a[i];
-            i += 1;
+    while let (Some(&x), Some(&y)) = (a.first(), b.first()) {
+        let v = if x <= y {
+            a = &a[1..];
             x
         } else {
-            let x = b[j];
-            j += 1;
-            x
+            b = &b[1..];
+            y
         };
+        if out.last().copied() != Some(v) {
+            out.push(v);
+        }
+    }
+    for &v in a.iter().chain(b) {
         if out.last().copied() != Some(v) {
             out.push(v);
         }
@@ -102,17 +104,24 @@ unsafe fn key_pairs(
         }
         let nk = pmr.nkeys as usize;
         let mut asked = vec![false; nk.max(1)];
-        let (mut a, mut b) = (0usize, 0usize);
-        while a < nk && b < keys.len() {
-            let sk = *pmr.scope_keys.add(a);
-            if sk < keys[b] {
-                a += 1;
-            } else if sk > keys[b] {
-                b += 1;
-            } else {
-                asked[a] = true;
-                a += 1;
-                b += 1;
+        let mut a_rest = sift_pg_base::guard::opt_slice(pmr.scope_keys, nk);
+        let mut b_rest = keys;
+        let mut a_idx = 0usize;
+        while let (Some(&sk), Some(&k)) = (a_rest.first(), b_rest.first()) {
+            match sk.cmp(&k) {
+                core::cmp::Ordering::Less => {
+                    a_rest = &a_rest[1..];
+                    a_idx += 1;
+                }
+                core::cmp::Ordering::Greater => {
+                    b_rest = &b_rest[1..];
+                }
+                core::cmp::Ordering::Equal => {
+                    asked[a_idx] = true;
+                    a_rest = &a_rest[1..];
+                    a_idx += 1;
+                    b_rest = &b_rest[1..];
+                }
             }
         }
         let mut n = 0u64;
@@ -170,11 +179,9 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_mpost_hit(arg: *mut c_void, member:
             &mut *arg.cast::<MpostHitCtx>()
         };
         let slice = sift_pg_base::guard::opt_slice(c.all, c.nall);
-        let mut j = slice.partition_point(|mk| mk.member < member);
-        while j < slice.len() && slice[j].member == member {
-            c.pairs
-                .push((u64::from(gidx) << 32) | u64::from(slice[j].k));
-            j += 1;
+        let j = slice.partition_point(|mk| mk.member < member);
+        for mk in slice[j..].iter().take_while(|mk| mk.member == member) {
+            c.pairs.push((u64::from(gidx) << 32) | u64::from(mk.k));
         }
     }
 }
@@ -262,22 +269,21 @@ unsafe fn granules_hit(
         } else {
             ptr::null_mut()
         };
-        let mut mi = 0usize;
+        let mut pairs_rest = ctx.pairs.as_slice();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if !all.is_empty() {
             for o in 0..(nparts as usize) {
                 let e = (*order.add(o)) as usize;
                 let pe = &*parts.add(e);
                 let (base, ng) = (pe.base_granule_idx, pe.ngranules);
-                while mi < ctx.pairs.len() && ((ctx.pairs[mi] >> 32) as u32) < base {
-                    hits_add(
-                        hits,
-                        &mut last,
-                        (ctx.pairs[mi] as u32) as usize,
-                        (ctx.pairs[mi] >> 32) as u32,
-                    );
-                    mi += 1;
+                let take = pairs_rest
+                    .iter()
+                    .take_while(|&&pair| ((pair >> 32) as u32) < base)
+                    .count();
+                for &pair in &pairs_rest[..take] {
+                    hits_add(hits, &mut last, (pair as u32) as usize, (pair >> 32) as u32);
                 }
+                pairs_rest = &pairs_rest[take..];
                 if pe.part_gen == 0 || ng == 0 || (has_covered && covered[e]) {
                     continue;
                 }
@@ -310,10 +316,9 @@ unsafe fn granules_hit(
                             break;
                         }
                         for run in runs.iter().take(nr as usize) {
-                            let mut j = all.partition_point(|mk| mk.member < run.entity_id);
-                            while j < all.len() && all[j].member == run.entity_id {
-                                hits_add(hits, &mut last, all[j].k as usize, g);
-                                j += 1;
+                            let j = all.partition_point(|mk| mk.member < run.entity_id);
+                            for mk in all[j..].iter().take_while(|mk| mk.member == run.entity_id) {
+                                hits_add(hits, &mut last, mk.k as usize, g);
                             }
                         }
                     } else {
@@ -325,10 +330,9 @@ unsafe fn granules_hit(
                         if !h.member.has_min_max {
                             continue;
                         }
-                        let mut j = all.partition_point(|mk| mk.member < h.member.min);
-                        while j < all.len() && all[j].member <= h.member.max {
-                            hits_add(hits, &mut last, all[j].k as usize, g);
-                            j += 1;
+                        let j = all.partition_point(|mk| mk.member < h.member.min);
+                        for mk in all[j..].iter().take_while(|mk| mk.member <= h.member.max) {
+                            hits_add(hits, &mut last, mk.k as usize, g);
                         }
                     }
                 }
@@ -338,14 +342,8 @@ unsafe fn granules_hit(
             }
         }
         if status.is_ok() {
-            while mi < ctx.pairs.len() {
-                hits_add(
-                    hits,
-                    &mut last,
-                    (ctx.pairs[mi] as u32) as usize,
-                    (ctx.pairs[mi] >> 32) as u32,
-                );
-                mi += 1;
+            for &pair in pairs_rest {
+                hits_add(hits, &mut last, (pair as u32) as usize, (pair >> 32) as u32);
             }
         }
         pfree(order);

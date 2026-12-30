@@ -450,28 +450,22 @@ pub(crate) unsafe fn bind_bins_rs(
         {
             sift_pg_map_bind_filter_clause(mr.spec.cast(), f as i32, &mut cl, err);
             return_on_error!(err, false);
-            let (mut cmask, mut p) = (0x3Fu8, 0usize);
+            let mut cmask = 0x3Fu8;
             let np = cl.npred.max(0) as usize;
-            while p < np {
-                let grp = cl.pred[p].group;
+            for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
                 let mut gmask = 0u8;
-                loop {
-                    let col = &spec.fcol[cl.pred[p].vec as usize];
+                for pred in group {
+                    let col = &spec.fcol[pred.vec as usize];
                     if col.src != SAGG_SRC_ELEM || col.derive > 0 || col.slot != pbr.bcol {
                         pure_bin = false;
-                        p += 1;
                     } else {
                         let mut pmask = 0u8;
-                        let pred_ptr = ptr::addr_of!(cl.pred[p]).cast::<u8>();
+                        let pred_ptr = ptr::from_ref(pred).cast::<u8>();
                         if !bin_pred_mask_cb(pred_ptr, cd.cast(), &mut pmask) {
                             return false;
                         }
                         gmask |= pmask;
                         read |= 1u64 << f;
-                        p += 1;
-                    }
-                    if grp == 0 || p >= np || cl.pred[p].group != grp {
-                        break;
                     }
                 }
                 cmask &= gmask;

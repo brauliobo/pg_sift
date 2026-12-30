@@ -11,10 +11,9 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = u64::from(SDIM_HT_MIN);
-        while c < u64::from(n) * 2 {
-            c *= 2;
-        }
+        let c = (u64::from(n) * 2)
+            .next_power_of_two()
+            .max(u64::from(SDIM_HT_MIN));
         if c > u64::from(u32::MAX) || c > (PG_MAX_ALLOC_SIZE / size_of::<u32>()) as u64 {
             return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,

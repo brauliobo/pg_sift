@@ -182,8 +182,7 @@ unsafe fn flatten_bool(
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(n, true, &mut ni);
         if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == want_op {
-            for i in 0..ni.i2 {
-                let a = sift_r3_pg_list_nth(ni.p1.cast(), i);
+            for a in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ni.p1.cast()) {
                 if !flatten_bool(a, want_op, out, lim) {
                     return false;
                 }

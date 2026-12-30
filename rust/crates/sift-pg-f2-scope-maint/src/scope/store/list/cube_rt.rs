@@ -445,7 +445,10 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             }
             let mut g = first;
             let cfg = &*scan.cfg.cast::<CScopeCfgFull>();
-            while g < end {
+            loop {
+                if g >= end {
+                    break;
+                }
                 let mut p_ptr = ptr::null_mut();
                 sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr)?;
                 let p = &mut *p_ptr;

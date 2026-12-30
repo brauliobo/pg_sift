@@ -354,10 +354,9 @@ unsafe fn relocate_tail_exec(
         let mut meta_ok = false;
         if wd == 0 || nto > 0 {
             meta_ok = true;
-            let mut done = 0u32;
-            while done < wm {
-                done = done.saturating_add(SIFT_FSM_META_SLAB).min(wm);
-                sift_pg_fsm_move_meta_below(ix.cast(), cut, done, &mut meta_ok)?;
+            for done in (0..wm).step_by(SIFT_FSM_META_SLAB as usize) {
+                let target = done.saturating_add(SIFT_FSM_META_SLAB).min(wm);
+                sift_pg_fsm_move_meta_below(ix.cast(), cut, target, &mut meta_ok)?;
                 if !meta_ok {
                     break;
                 }

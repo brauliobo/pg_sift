@@ -372,7 +372,10 @@ unsafe fn merge_time(
         let csz = size_of::<TimeCellC>() as u64;
         let mut cell: TimeCellC = crate::f2::cube::read_pod(ptr::from_ref(order), 0)?;
         let mut pos = 0u64;
-        while pos < order.len {
+        loop {
+            if pos >= order.len {
+                break;
+            }
             let (excl, month) = (cell.excl, cell.month);
             let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
             let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();

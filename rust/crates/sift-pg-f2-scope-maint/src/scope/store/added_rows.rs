@@ -445,23 +445,13 @@ pub unsafe fn sift_rs_f2b_added_cells(
         });
         let (cx, out_cx) = super::create_temp_allocset(c"sift scope added cells")?;
         let mut res = Ok(());
-        let mut k = 0usize;
-        while k < n {
-            let first = &*order[k];
-            let mut e = k + 1;
-            while e < n {
-                let cur = &*order[e];
-                if cur.src != first.src || cur.g != first.g {
-                    break;
-                }
-                e += 1;
-            }
+        for group in order.chunk_by(|a, b| (**a).src == (**b).src && (**a).g == (**b).g) {
             if let Err(err) = sift_f2b_hook_added_cells_group(
                 p,
                 cx,
                 out_cx,
-                order.as_ptr().add(k),
-                (e - k) as i32,
+                group.as_ptr(),
+                group.len() as i32,
                 rows,
                 as_rows.as_ptr(),
                 leaves,
@@ -471,7 +461,6 @@ pub unsafe fn sift_rs_f2b_added_cells(
                 res = Err(err);
                 break;
             }
-            k = e;
         }
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
         res

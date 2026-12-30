@@ -181,9 +181,9 @@ pub(super) fn preagg_spec(
         }
         if !sketches.is_null() {
             let items = option_items(sketches)?;
-            for i in 0..list_len(items.cast()) {
+            for item in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.cast()) {
                 let mut kll = false;
-                let lf = sketch_leaf(list_nth_ptr(items.cast(), i), &mut kll);
+                let lf = sketch_leaf(item, &mut kll);
                 let nsk = (*s).plan.cube[0].nsketches as usize;
                 if lf.is_null() || nsk == SIFT_PREAGG_MAX_SKETCHES {
                     return Ok(Some(
@@ -407,12 +407,11 @@ pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char
 pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
     pg_call(|| {
         let items = option_items(value)?;
-        let n = list_len(items.cast()) as usize;
-        for i in 0..n {
+        let it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.cast()) };
+        let n = it.len();
+        for item in it {
             let mut kll = false;
-            if sketch_leaf(list_nth_ptr(items.cast(), i as i32), &mut kll).is_null()
-                || n > SIFT_PREAGG_MAX_SKETCHES
-            {
+            if sketch_leaf(item, &mut kll).is_null() || n > SIFT_PREAGG_MAX_SKETCHES {
                 ereport_err(
                     PDL_ERR_INVALID_PARAM,
                     "invalid preaggregate sketches",

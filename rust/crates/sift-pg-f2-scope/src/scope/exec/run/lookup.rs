@@ -85,8 +85,10 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
         let (ctx, sp) = (&*ptr, &*sp_p);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
         let res = (|| {
-            for s in 0..(sp.nmap_active.max(0) as usize) {
-                let entry = list_nth(sp.map_meas.cast(), s as i32);
+            for (s, entry) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sp.map_meas.cast())
+                .take(sp.nmap_active.max(0) as usize)
+                .enumerate()
+            {
                 let (s_p, s_len) = list_str(entry.cast(), 2);
                 *out.add(s) = cstring_to_text(s_p, s_len as i32)?;
             }

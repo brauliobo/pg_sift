@@ -216,13 +216,10 @@ fn ht_next_occupied(ht: &CSiftSaltedHT, mut pos: u32) -> u32 {
         }
         pos += 8;
     }
-    while pos < cap {
-        if (ctrl[pos as usize] & 0x80) != 0 {
-            return pos;
-        }
-        pos += 1;
-    }
-    cap
+    ctrl[pos as usize..cap as usize]
+        .iter()
+        .position(|&b| (b & 0x80) != 0)
+        .map_or(cap, |d| pos + d as u32)
 }
 pub(crate) unsafe fn tables_next_inner(
     g: *mut CSiftAggGroup,

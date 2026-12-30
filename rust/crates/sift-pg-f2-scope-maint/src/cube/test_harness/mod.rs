@@ -425,10 +425,8 @@ fn scenario_probed(t: &mut TCheck) {
             }
             t.chk(hpk == ppk, "probed primary_key mismatch");
         }
-        let mut lo = -10i64;
-        while lo < 2300 {
-            let mut width = 0i64;
-            while width < 40 {
+        for lo in (-10i64..2300).step_by(37) {
+            for width in (0i64..40).step_by(13) {
                 let (mut hh, mut ph) = (false, false);
                 {
                     let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(
@@ -445,9 +443,7 @@ fn scenario_probed(t: &mut TCheck) {
                     );
                 }
                 t.chk(hh == ph, "probed range_hits mismatch");
-                width += 13;
             }
-            lo += 37;
         }
         let mut first = 0i64;
         let same_meta = super::pairmap::diff::sift_spm_single_pct(&*held)

@@ -98,14 +98,15 @@ fn build_part_dir_vec(
         let mut runs = Vec::with_capacity(nparts);
         let runs_off =
             (size_of::<ScopeRootV3C>() + npartitions * size_of::<ScopePartitionV3C>()) as u64;
-        let (mut i, mut p) = (0usize, 0usize);
-        while i < nparts {
-            let mut j = i;
-            pdirs[p].partition_id = ord[i].part_id;
-            pdirs[p].generation_runs_off =
+        for (pdir, group) in pdirs
+            .iter_mut()
+            .zip(ord[..nparts].chunk_by(|a, b| a.part_id == b.part_id))
+        {
+            pdir.partition_id = group[0].part_id;
+            pdir.generation_runs_off =
                 runs_off + (runs.len() as u64) * (size_of::<ScopeGenerationRunV3C>() as u64);
-            while j < nparts && ord[j].part_id == ord[i].part_id {
-                let oi = ord[j].orig_idx as usize;
+            for item in group {
+                let oi = item.orig_idx as usize;
                 let pe = &parts[oi];
                 runs.push(ScopeGenerationRunV3C {
                     local_base: u64::from(pe.base_granule_idx),
@@ -113,11 +114,8 @@ fn build_part_dir_vec(
                     physical_first: phys_first.map_or(0, |pf| pf[oi]),
                     granule_count: pe.ngranules,
                 });
-                j += 1;
             }
-            pdirs[p].generation_runs_count = (j - i) as u64;
-            p += 1;
-            i = j;
+            pdir.generation_runs_count = group.len() as u64;
         }
         let mut root = ScopeRootV3C {
             magic: SIFT_SCOPE_ROOT_V3_MAGIC,

@@ -326,32 +326,41 @@ pub unsafe fn rank_tie_sort(
         let mut tr: Vec<TailRow> = Vec::new();
         let (mut cmp_count, mut lo) = (0u32, 0usize);
         let res: Result<(), SiftStatus> = (|| {
-            while lo < n {
+            while lo != n {
                 check_status(sift_host_check_interrupts(err))?;
                 let mut hi = lo + 1;
                 if let Some(pk_slice) = pk {
                     let k = pk_slice[lo].key;
-                    while hi < n && pk_slice[hi].key == k {
-                        if ((hi - lo) & 1023) == 0 {
+                    for h in lo + 1..n {
+                        if pk_slice[h].key != k {
+                            break;
+                        }
+                        if ((h - lo) & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                         }
-                        hi += 1;
+                        hi = h + 1;
                     }
                 } else if let Some(pk128_slice) = pk128 {
                     let (h, l) = (pk128_slice[lo].hi, pk128_slice[lo].lo);
-                    while hi < n && pk128_slice[hi].hi == h && pk128_slice[hi].lo == l {
-                        if ((hi - lo) & 1023) == 0 {
+                    for cur in lo + 1..n {
+                        if pk128_slice[cur].hi != h || pk128_slice[cur].lo != l {
+                            break;
+                        }
+                        if ((cur - lo) & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                         }
-                        hi += 1;
+                        hi = cur + 1;
                     }
                 } else {
                     let rlo = st.perm[lo] as usize;
-                    while hi < n && prefix_cmp_rows(&st.keys, p, rlo, st.perm[hi] as usize) == 0 {
-                        if ((hi - lo) & 1023) == 0 {
+                    for h in lo + 1..n {
+                        if prefix_cmp_rows(&st.keys, p, rlo, st.perm[h] as usize) != 0 {
+                            break;
+                        }
+                        if ((h - lo) & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                         }
-                        hi += 1;
+                        hi = h + 1;
                     }
                 }
                 let m = hi - lo;
@@ -363,8 +372,7 @@ pub unsafe fn rank_tie_sort(
                     let kp_att = st.keys[p].att;
                     let kp_byval = st.keys[p].byval;
                     let kp_typlen = st.keys[p].typlen;
-                    let mut t = 0usize;
-                    while t < m {
+                    for t in 0..m {
                         if (t & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                         }
@@ -404,7 +412,6 @@ pub unsafe fn rank_tie_sort(
                                     val: 0,
                                     isnull: false,
                                 });
-                                t += 1;
                                 break;
                             }
                         }
@@ -413,9 +420,8 @@ pub unsafe fn rank_tie_sort(
                             val: d,
                             isnull,
                         });
-                        t += 1;
                     }
-                    while t < m {
+                    for t in tr.len()..m {
                         if (t & 1023) == 0 {
                             check_status(sift_host_check_interrupts(err))?;
                         }
@@ -424,7 +430,6 @@ pub unsafe fn rank_tie_sort(
                             val: 0,
                             isnull: false,
                         });
-                        t += 1;
                     }
                     let (keys, tups, rowcxt) = (&st.keys, &st.tups, st.rowcxt);
                     fallible_sort(&mut tr, &mut |ta, tb| {

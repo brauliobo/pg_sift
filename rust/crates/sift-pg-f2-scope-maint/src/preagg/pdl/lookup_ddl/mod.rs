@@ -191,13 +191,8 @@ pub(crate) fn walk_unverified_const_call(node: *mut sift_abi::PgNode, _arg: *mut
     if let Some((fid, args)) = extract_fid_args(node, tag)
         && fid >= 16384
     {
-        let mut all_const = true;
-        for i in 0..list_len(args.cast()) {
-            if sift_pdl_node_tag(list_nth_ptr(args.cast(), i)) != 2 {
-                all_const = false;
-                break;
-            }
-        }
+        let all_const = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) }
+            .all(|arg| sift_pdl_node_tag(arg) == 2);
         if all_const {
             return true;
         }
@@ -222,8 +217,8 @@ pub(crate) fn mut_simplify_notnull_coalesce(
             let ccoll = o[2];
             let natts = rel_natts(lookup.cast());
             let mut newargs = ptr::null_mut();
-            for i in 0..list_len(args.cast()) {
-                let e = mut_simplify_notnull_coalesce(list_nth_ptr(args.cast(), i).cast(), lookup);
+            for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) } {
+                let e = mut_simplify_notnull_coalesce(arg.cast(), lookup);
                 let la = sift_pdl_pg_lappend(newargs, e)?;
                 newargs = la;
                 if sift_pdl_node_tag(e) == 1 {

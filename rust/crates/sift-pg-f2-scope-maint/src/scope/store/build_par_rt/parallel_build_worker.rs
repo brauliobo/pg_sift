@@ -366,9 +366,8 @@ pub(crate) unsafe fn sift_f2s_par_maps(
             let mut r: CHandoffReader = FromZeros::new_zeroed();
             let len = *parts.add(who as usize);
             handoff_open(sh, who, MODE_MAPS, len, &mut r);
-            let mut off = 0u64;
-            let step = (size_of::<CSiftScopeMapMeasure>() + size_of::<u64>()) as u64;
-            while off < len.raw_len {
+            let step = size_of::<CSiftScopeMapMeasure>() + size_of::<u64>();
+            for off in (0..len.raw_len).step_by(step) {
                 let mut m: CSiftScopeMapMeasure = FromZeros::new_zeroed();
                 let mut count = 0u64;
                 sift_handoff_read(
@@ -384,7 +383,6 @@ pub(crate) unsafe fn sift_f2s_par_maps(
                     (&raw mut count).cast(),
                 );
                 sift_f2s_maps_sort_put(sort.cast(), &raw const m, count);
-                off += step;
             }
             sift_handoff_reader_close((&raw mut r).cast());
         }

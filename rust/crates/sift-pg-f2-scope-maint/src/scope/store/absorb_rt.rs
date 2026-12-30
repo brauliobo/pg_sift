@@ -490,19 +490,14 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
     sorted.sort_unstable();
     sorted.dedup();
     let mut at = vec![0u16; SIFT_GRANULE_ROWS];
-    let mut i = 0usize;
-    while i < sorted.len() {
-        let g = (sorted[i] >> 16) as u32;
-        let mut k = 0usize;
-        let mut j = i;
-        while j < sorted.len() && (sorted[j] >> 16) as u32 == g {
-            at[k] = sorted[j] as u16;
-            k += 1;
-            j += 1;
-        }
-        i = j;
+    for run in sorted.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
+        let g = (run[0] >> 16) as u32;
         if g < s.phys_first || g >= s.phys_first + s.ng {
             continue;
+        }
+        let k = run.len();
+        for (dst, &val) in at[..k].iter_mut().zip(run) {
+            *dst = val as u16;
         }
         // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
         unsafe { decode_and_add_hits(p_ptr, s_ptr, s, g, at.as_ptr(), k as u32, hits)? };

@@ -185,11 +185,10 @@ pub(crate) fn duplicate(value: Ptr) -> Result<Ptr, SiftError> {
 #[inline]
 pub(crate) fn duplicate_n(value: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
     let (max, src) = (bytes as usize, value.cast::<u8>());
-    let mut len = 0usize;
     // SAFETY: `src` is readable up to the first NUL or `max` bytes.
-    while len < max && unsafe { *src.add(len) } != 0 {
-        len += 1;
-    }
+    let len = (0..max)
+        .find(|&i| unsafe { *src.add(i) } == 0)
+        .unwrap_or(max);
     let cp = mcxt::pg_alloc_cur(len + 1, false)?;
     // SAFETY: `src` has `len` readable bytes and `cp` has `len + 1` writable bytes.
     unsafe {

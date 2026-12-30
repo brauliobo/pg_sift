@@ -18,18 +18,12 @@ fn encode_member_grans(
         return Ok(());
     }
     run_tmp.clear();
-    let (mut nruns, mut i) = (0u32, 0usize);
-    while i < grans.len() {
-        let start = grans[i];
-        let prev_end = if i == 0 { 0 } else { grans[i - 1] + 1 };
-        let mut j = i + 1;
-        while j < grans.len() && grans[j] == grans[j - 1] + 1 {
-            j += 1;
-        }
-        put_var(run_tmp, u64::from(start - prev_end));
-        put_var(run_tmp, (j - i - 1) as u64);
+    let (mut nruns, mut prev_end) = (0u32, 0u32);
+    for run in grans.chunk_by(|a, b| *b == *a + 1) {
+        put_var(run_tmp, u64::from(run[0] - prev_end));
+        put_var(run_tmp, (run.len() - 1) as u64);
+        prev_end = run[run.len() - 1] + 1;
         nruns += 1;
-        i = j;
     }
     let max_g = grans[grans.len() - 1];
     let bm_bytes = (max_g + 8) / 8;
@@ -374,7 +368,10 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
                 |idx: u64, dst: &mut SiftMpostRecC| -> Result<(), sift_host::SiftError> {
                     crate::f2::cube::read_pod_into(ptr::from_ref(&sorted), idx * rsz, dst)
                 };
-            while ri < nrecs {
+            loop {
+                if ri >= nrecs {
+                    break;
+                }
                 let mut rec = SiftMpostRecC::default();
                 status = read_rec(ri, &mut rec);
                 if status.is_err() {
@@ -389,7 +386,10 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
                 }
                 let mem = rec.member;
                 grans.clear();
-                while ri < nrecs {
+                loop {
+                    if ri >= nrecs {
+                        break;
+                    }
                     status = read_rec(ri, &mut rec);
                     if status.is_err() {
                         break;

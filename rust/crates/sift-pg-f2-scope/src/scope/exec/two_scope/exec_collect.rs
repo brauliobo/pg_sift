@@ -531,15 +531,20 @@ pub(super) unsafe fn collect_period(
         if !tp.has_month_key {
             return collect_span_cube(tp, sc, root, key, q, spans, period_row, 0);
         }
-        let (mut i, nmonths) = (0usize, tp.months.len());
+        let mut i = 0usize;
         for &sp in spans {
             let w = window_from_days(sp, tp.cfg.time_unit);
             if w.has_lo {
                 i += tp.months[i..].partition_point(|&m| m < w.first);
             }
-            while i < nmonths && (!w.ranged || w.hi_max || tp.months[i] <= w.last) {
-                let m = tp.months[i];
-                i += 1;
+            let take = if !w.ranged || w.hi_max {
+                tp.months.len() - i
+            } else {
+                tp.months[i..].iter().take_while(|&&m| m <= w.last).count()
+            };
+            let end = i + take;
+            for idx in i..end {
+                let m = tp.months[idx];
                 let ms = DaySpan {
                     lo: scope_month_first(m) / USECS_PER_DAY,
                     hi: (scope_month_first(m + 1) / USECS_PER_DAY) - 1,
@@ -560,6 +565,7 @@ pub(super) unsafe fn collect_period(
                     return Ok(false);
                 }
             }
+            i = end;
         }
         Ok(true)
     }

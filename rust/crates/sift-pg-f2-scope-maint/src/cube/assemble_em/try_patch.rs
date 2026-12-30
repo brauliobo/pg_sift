@@ -67,8 +67,7 @@ unsafe fn sum_sec_recs<T: Copy + Default>(
     let rsz = size_of::<T>() as u64;
     let mut buf = [T::default(); 256];
     let mut sum = 0u64;
-    let mut pos = 0u32;
-    while pos < nrec {
+    for pos in (0..nrec).step_by(256) {
         let take = (nrec - pos).min(256);
         unsafe {
             sift_f2a_bytes_read(
@@ -81,7 +80,6 @@ unsafe fn sum_sec_recs<T: Copy + Default>(
         for r in buf.iter().take(take as usize) {
             sum += f(r);
         }
-        pos += take;
     }
     Ok(sum)
 }

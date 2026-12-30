@@ -345,7 +345,12 @@ unsafe fn eval_in_plan(
     ps: *mut sift_abi::handles::PlanState,
 ) -> Result<(Datum, bool), SiftError> {
     let value = call_host_init(
-        sift_pg_base::req!(leaf::custom_scan::ExecEvalExprSwitchContext; arg0: es.cast(), arg1: ec.cast(), arg2: ps.cast()),
+        leaf::custom_scan::ExecEvalExprSwitchContext {
+            arg0: es.cast(),
+            arg1: ec.cast(),
+            arg2: ps.cast(),
+            ..Default::default()
+        },
         |r, err| unsafe { r.call(err) },
     )?;
     Ok((value.value0 as Datum, value.flag0))

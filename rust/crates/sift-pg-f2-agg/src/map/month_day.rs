@@ -137,10 +137,7 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
 ) {
     unsafe {
         let nrng = nspans.max(0) as u32;
-        let mut sz = 1u32;
-        while sz < nrng {
-            sz <<= 1;
-        }
+        let sz = nrng.max(1).next_power_of_two();
         let span_slice = if nrng == 0 || spans.is_null() {
             &[][..]
         } else {

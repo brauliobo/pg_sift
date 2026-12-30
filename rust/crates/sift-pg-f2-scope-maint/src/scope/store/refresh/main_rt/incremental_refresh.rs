@@ -596,8 +596,8 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         let mut keystores_ensured = heap == rel;
         let budget = sift_pg_w6a_f2_step_budget();
         let mut nnews = 0i32;
-        let mut attempt = 0;
-        while attempt < 16 {
+        let mut exhausted = true;
+        for _ in 0..16 {
             let mut mr: CManifestRead = FromZeros::new_zeroed();
             let mut news: [CSiftManifestScopeRef; crate::abi::consts::SIFT_SCOPE_MAX] =
                 FromZeros::new_zeroed();
@@ -705,11 +705,11 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             }
             if applied {
                 nnews = n_built as i32;
+                exhausted = false;
                 break;
             }
-            attempt += 1;
         }
-        if attempt == 16 || sift_pg_w6b_is_autovacuum() && sift_pg_w6b_maint_step_spent(budget) {
+        if exhausted || sift_pg_w6b_is_autovacuum() && sift_pg_w6b_maint_step_spent(budget) {
             crate::pg_result(rel, || sift_pg_w6b_maint_request_refresh(rel));
         }
         sift_f2s_bridge_prune(rel);

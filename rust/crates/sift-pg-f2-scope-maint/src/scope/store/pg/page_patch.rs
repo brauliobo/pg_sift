@@ -167,7 +167,7 @@ unsafe fn patch_range(
     let mut done = 0u64;
     let mut oc = !0u32;
     let mut nc = !0u32;
-    while done < tot {
+    while done != tot {
         let ip = off % PAGE_PAYLOAD_U64;
         let tk = (tot - done).min(PAGE_PAYLOAD_U64 - ip);
         let page_idx = (off / PAGE_PAYLOAD_U64) as u32;

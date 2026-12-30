@@ -71,8 +71,8 @@ pub unsafe extern "C" fn sift_derived_sync_index_partitions(oid: u32) {
         let ch = sift_pdl_pg_find_inheritance_children(u64::from(oid), PDL_NO_LOCK)?;
         let children = ch;
         unsafe { sift_derived_sync_parent_depend(parent.cast()) };
-        for i in 0..list_len(children.cast()) {
-            sync_attached(parent.cast(), list_nth_oid(children.cast(), i), false)?;
+        for child in unsafe { sift_pg_base::pg::ast::list_iter_oid(children.cast()) } {
+            sync_attached(parent.cast(), child, false)?;
         }
         list_free_pg(children.cast())?;
         sift_pdl_pg_index_close(parent, PDL_NO_LOCK)

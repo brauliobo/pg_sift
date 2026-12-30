@@ -278,8 +278,7 @@ pub(super) fn read_decl(
     if !lookup.is_null() {
         d.paths.list_lookup = list_lookup_parse_rs(lookup, d.paths.unnest)?;
     }
-    for i in 0..list_len(names.cast()) {
-        let nm = list_nth_ptr(names.cast(), i).cast::<c_char>();
+    for nm in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(names.cast()) } {
         let idx = d.paths.ndims as usize;
         d.dims[idx] = nm;
         d.paths.ndims += 1;

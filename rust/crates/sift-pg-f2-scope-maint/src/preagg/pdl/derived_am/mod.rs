@@ -452,12 +452,10 @@ pub(super) fn visit_derived_deps(
     };
     let il = sift_pdl_pg_relation_get_index_list(heap)?;
     let indexes = il;
-    let nidx = list_len(indexes.cast());
     let mut overflow = false;
     ndeps = 0;
     let mut res: Result<(), SiftError> = Ok(());
-    for i in 0..nidx {
-        let oid = list_nth_oid(indexes.cast(), i);
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) } {
         let am_a = match sift_pdl_pg_relid_relam(u64::from(oid)) {
             Ok(am) => am,
             Err(e) => {

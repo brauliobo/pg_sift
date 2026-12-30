@@ -34,33 +34,31 @@ fn spans_match_range(
     b_base: u64,
     b_len: u64,
 ) -> bool {
-    let (mut ia, mut ib) = (0usize, 0usize);
+    let (mut a_rest, mut b_rest) = (a, b);
     let (a_end, b_end) = (a_base + a_len, b_base + b_len);
-    while ia < a.len() || ib < b.len() {
-        while ia < a.len()
-            && (u64::from(a[ia].off) + u64::from(a[ia].nrec) * u64::from(a[ia].width) <= a_base
-                || u64::from(a[ia].off) >= a_end)
-        {
-            ia += 1;
-        }
-        while ib < b.len()
-            && (u64::from(b[ib].off) + u64::from(b[ib].nrec) * u64::from(b[ib].width) <= b_base
-                || u64::from(b[ib].off) >= b_end)
-        {
-            ib += 1;
-        }
-        if ia == a.len() || ib == b.len() {
-            return ia == a.len() && ib == b.len();
-        }
-        if (u64::from(a[ia].off).wrapping_sub(a_base) as i64)
-            != (u64::from(b[ib].off).wrapping_sub(b_base) as i64)
-            || a[ia].nrec != b[ib].nrec
-            || a[ia].width != b[ib].width
+    let skip_out = |sl: &[CScopePlaneSpan], base: u64, end: u64| {
+        sl.iter()
+            .take_while(|sp| {
+                u64::from(sp.off) + u64::from(sp.nrec) * u64::from(sp.width) <= base
+                    || u64::from(sp.off) >= end
+            })
+            .count()
+    };
+    while !a_rest.is_empty() || !b_rest.is_empty() {
+        a_rest = &a_rest[skip_out(a_rest, a_base, a_end)..];
+        b_rest = &b_rest[skip_out(b_rest, b_base, b_end)..];
+        let (Some(sa), Some(sb)) = (a_rest.first(), b_rest.first()) else {
+            return a_rest.is_empty() && b_rest.is_empty();
+        };
+        if (u64::from(sa.off).wrapping_sub(a_base) as i64)
+            != (u64::from(sb.off).wrapping_sub(b_base) as i64)
+            || sa.nrec != sb.nrec
+            || sa.width != sb.width
         {
             return false;
         }
-        ia += 1;
-        ib += 1;
+        a_rest = &a_rest[1..];
+        b_rest = &b_rest[1..];
     }
     true
 }
@@ -197,8 +195,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
             Vec::new()
         };
         let mut subs = vec![PackedSub::default(); wsubs as usize];
-        let mut first = 0u32;
-        while first < nsub {
+        for first in (0..nsub).step_by(wsubs as usize) {
             crate::pg::check_interrupts()?;
             let off = u64::from(first) * chunk_b;
             let len = (u64::from(wsubs) * chunk_b).min(raw_len - off) as u32;
@@ -263,7 +260,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                     )?;
                 }
             }
-            first += wsubs;
         }
         let end_len = super::scope_write_meta(out).0;
         *patch = CScopeSubIndexPatch {

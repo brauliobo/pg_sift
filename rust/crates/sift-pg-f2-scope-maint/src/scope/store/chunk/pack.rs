@@ -287,18 +287,16 @@ pub(crate) fn estimate_packed(
 }
 fn raw_range_crc(raw_obj: *const CSiftScopeSection, off: u64, len: u32) -> Result<u32, SiftError> {
     let mut full = vec![0u8; len as usize];
-    let mut at = 0usize;
-    while at < full.len() {
-        let n = (full.len() - at).min(SIFT_SCOPE_CHUNK_BYTES);
+    for (idx, chunk) in full.chunks_mut(SIFT_SCOPE_CHUNK_BYTES).enumerate() {
+        let at = idx * SIFT_SCOPE_CHUNK_BYTES;
         unsafe {
             crate::scope::store::read_section_into(
                 raw_obj,
                 off + at as u64,
-                n as u64,
-                full[at..].as_mut_ptr().cast(),
+                chunk.len() as u64,
+                chunk.as_mut_ptr().cast(),
             )
         }?;
-        at += n;
     }
     Ok(crc32c(&full))
 }
@@ -617,7 +615,7 @@ pub(crate) fn pack_stream_chunks(
         }
         let mut c0 = 0usize;
         let nc = usize::from(nchunks);
-        while c0 < nc {
+        while c0 != nc {
             if sift_f2b_hook_write_stopped(&*out) {
                 return Ok(false);
             }
@@ -638,14 +636,12 @@ pub(crate) fn pack_stream_chunks(
                 c0 += 1;
                 continue;
             }
-            let mut c1 = c0;
-            let mut run_small = 0u32;
-            while c1 < nc && (plan[c1].rlen as usize) <= SIFT_SCOPE_CHUNK_BYTES {
-                if plan[c1].rlen > 0 {
-                    run_small += 1;
-                }
-                c1 += 1;
-            }
+            let c1 = c0
+                + plan[c0..nc]
+                    .iter()
+                    .take_while(|p| (p.rlen as usize) <= SIFT_SCOPE_CHUNK_BYTES)
+                    .count();
+            let run_small = plan[c0..c1].iter().filter(|p| p.rlen > 0).count() as u32;
             if run_small < 2 {
                 for c in c0..c1 {
                     put_planned_chunk(

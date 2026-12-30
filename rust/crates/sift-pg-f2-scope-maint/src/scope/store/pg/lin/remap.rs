@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::scope::store::common;
-use crate::host::{p_list_free, p_list_len, p_list_nth_oid};
+use crate::host::{p_list_free, p_list_len};
 use crate::scope::store::abi::CExtVec;
 use crate::scope::store::lineage::api;
 use crate::scope::store::lineage::handoff::CSiftHandoffAffPart;
@@ -135,8 +135,8 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
                     return Err(e);
                 }
             };
-            for i in 0..n {
-                *p.add(i) = p_list_nth_oid(oids.cast(), i);
+            for (i, oid) in sift_pg_base::pg::ast::list_iter_oid(oids.cast()).enumerate() {
+                *p.add(i) = oid;
             }
             p
         } else {

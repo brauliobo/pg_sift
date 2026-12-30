@@ -625,9 +625,8 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
         sift_u64set_init(retain.cast(), 0);
         sift_spool_rewind(pending.cast());
         let len = sift_spool_len(pending.cast());
-        let mut d = 0u64;
-        let step = size_of::<SiftDerivedSourcePart>() as u64;
-        while d < len {
+        let step = size_of::<SiftDerivedSourcePart>();
+        for _ in (0..len).step_by(step) {
             let mut source = SiftDerivedSourcePart {
                 part: sift_pg_base::zero::FromZeros::new_zeroed(),
                 part_id: 0,
@@ -635,11 +634,7 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
                 reuse: false,
                 unchanged: false,
             };
-            sift_spool_read(
-                pending.cast(),
-                (&raw mut source).cast(),
-                size_of::<SiftDerivedSourcePart>(),
-            );
+            sift_spool_read(pending.cast(), (&raw mut source).cast(), step);
             let tmp = sift_mem_allocset_create(
                 sift_f2c_current_mem_ctx(),
                 c"sift retain lineage".as_ptr(),
@@ -649,7 +644,6 @@ pub(crate) unsafe fn sift_host_derived_u64set_new_retain(
             sift_compact_lineage_source_gens(base_rel, part, retain.cast());
             drop(_mcxt);
             MemoryContextDelete(tmp.cast());
-            d += step;
         }
         #[repr(C)]
         struct U64SetHdr {

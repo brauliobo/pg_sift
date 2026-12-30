@@ -416,7 +416,7 @@ pub(crate) unsafe fn derived_copy_granule_prefix(
         let mut scan_pos = start_pos;
         let mut rec = SiftDerivedRecord::default();
         let mut covered = 0u32;
-        while covered < limit
+        while covered != limit
             && !previous.is_null()
             && sift_derived_next_record(previous, src_gen, &mut scan_pos, &raw mut rec)
         {
@@ -434,7 +434,7 @@ pub(crate) unsafe fn derived_copy_granule_prefix(
         }
         let mut it_pos = start_pos;
         covered = 0;
-        while covered < limit
+        while covered != limit
             && !previous.is_null()
             && sift_derived_next_record(previous, src_gen, &mut it_pos, &raw mut rec)
         {

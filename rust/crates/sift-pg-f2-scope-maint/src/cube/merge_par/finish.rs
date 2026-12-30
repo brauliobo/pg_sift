@@ -131,8 +131,7 @@ unsafe fn stitch_opt_shard(
         let mut topk_pos = 0u64;
         let mut roots = [SiftScopeL2RootC::default(); SHARD_ROOT_BATCH];
         let mut tlens = [0u32; SHARD_ROOT_BATCH];
-        let mut done = 0u32;
-        while done < ft.nkeys {
+        for done in (0..ft.nkeys).step_by(SHARD_ROOT_BATCH) {
             let take = (ft.nkeys - done).min(SHARD_ROOT_BATCH as u32) as usize;
             sift_pg_base::pg::check_interrupts()?;
             sift_f2a_handoff_read(
@@ -242,7 +241,6 @@ unsafe fn stitch_opt_shard(
                     append_pod_and_inc(info.excl_key_pool, &ek, info.nexcl_keys)?;
                 }
             }
-            done += take as u32;
         }
         if topk_pos != ft.topk_len {
             return Err(crate::err_of(

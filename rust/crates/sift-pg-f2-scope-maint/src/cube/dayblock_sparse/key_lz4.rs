@@ -64,19 +64,13 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             *ok_out = false;
             return Ok(());
         }
-        let (mut nmonths, mut k) = (0u32, 0u32);
-        while k < dtr.n {
-            let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(k as usize)).day_id));
-            nmonths += 1;
-            k += 1;
-            while k < dtr.n {
-                let km = scope_month_of(sift_scope_day_start((*dtr.e.add(k as usize)).day_id));
-                if km != mid {
-                    break;
-                }
-                k += 1;
-            }
-        }
+        let entries = sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize);
+        let nmonths = entries
+            .chunk_by(|a, b| {
+                scope_month_of(sift_scope_day_start(a.day_id))
+                    == scope_month_of(sift_scope_day_start(b.day_id))
+            })
+            .count() as u32;
         if nmonths <= 1 {
             *ok_out = false;
             return Ok(());
@@ -86,16 +80,15 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         sparse_write_header_vec(&mut raw, &dtr.shape, vf);
         put_var(&mut raw, u64::from(nmonths));
         let (mut prev_mid, mut i) = (first_mid, 0u32);
-        while i < dtr.n {
-            let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(i as usize)).day_id));
+        for run in entries.chunk_by(|a, b| {
+            scope_month_of(sift_scope_day_start(a.day_id))
+                == scope_month_of(sift_scope_day_start(b.day_id))
+        }) {
+            let mid = scope_month_of(sift_scope_day_start(run[0].day_id));
             let mstart = sift_scope_day_of(sift_scope_month_start(mid));
-            let (mut j, mut mask) = (i, 0u32);
-            while j < dtr.n {
-                let dj = (*dtr.e.add(j as usize)).day_id;
-                if scope_month_of(sift_scope_day_start(dj)) != mid {
-                    break;
-                }
-                let d = dj - mstart;
+            let mut mask = 0u32;
+            for entry in run {
+                let d = entry.day_id - mstart;
                 if !(0..31).contains(&d) {
                     return Err(crate::err_of(
                         SiftStatus::ErrInvariant,
@@ -103,12 +96,12 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
                     ));
                 }
                 mask |= 1u32 << (d as u32);
-                j += 1;
             }
             if i > 0 {
                 put_var(&mut raw, (i64::from(mid) - i64::from(prev_mid) - 1) as u64);
             }
             put_var(&mut raw, u64::from(mask));
+            let j = i + (run.len() as u32);
             for kk in i..j {
                 sparse_write_day_vec(&mut raw, dtr, kk, vf)?;
             }

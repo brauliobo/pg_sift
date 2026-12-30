@@ -175,12 +175,11 @@ impl ClusterOrderPlan<'_> {
     }
 
     pub fn order_rows<R: ClusterRows>(&self, rows: &R, perm: &mut [c_int], limit: usize) {
-        let (mut lo, mut g) = (0, 0usize);
-        while lo < limit {
-            let mut hi = lo + 1;
-            while hi < limit && rows.same_group(lo as i32, hi as i32) {
-                hi += 1;
-            }
+        let (mut lo, mut g) = (0usize, 0usize);
+        while lo != limit {
+            let hi = (lo + 1..limit)
+                .find(|&h| !rows.same_group(lo as i32, h as i32))
+                .unwrap_or(limit);
             if hi - lo >= 2 {
                 if self.kind == ClusterKind::Morton && self.g0 > 0 {
                     self.morton_order_run(rows, perm, lo, hi, 0);

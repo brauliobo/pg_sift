@@ -42,7 +42,10 @@ pub unsafe fn deconstruct_array_raw(
     arr: Datum,
 ) -> Result<(u32, *mut Datum, *mut bool, usize), SiftError> {
     let array = call_host_init(
-        sift_pg_base::req!(sift_pg_f2_storage::storage::leaf::primitives::DatumGetArrayTypeP; value0: arr as u64),
+        sift_pg_f2_storage::storage::leaf::primitives::DatumGetArrayTypeP {
+            value0: arr as u64,
+            ..Default::default()
+        },
         |r, err| unsafe { r.call(err) },
     )?;
     Ok((

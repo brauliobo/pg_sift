@@ -91,8 +91,7 @@ impl WireCurC {
     #[inline]
     fn get_var_bits(&mut self, max_bits: u32, max_shift: u32) -> u128 {
         let mut v = 0u128;
-        let mut shift = 0u32;
-        while shift < max_shift {
+        for shift in (0..max_shift).step_by(7) {
             let b = self.get_u8();
             if shift < max_bits {
                 v |= u128::from(b & 0x7F) << shift;
@@ -103,7 +102,6 @@ impl WireCurC {
             if self.bad {
                 return 0;
             }
-            shift += 7;
         }
         self.bad = true;
         0

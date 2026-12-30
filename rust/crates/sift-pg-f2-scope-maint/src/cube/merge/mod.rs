@@ -176,8 +176,8 @@ unsafe fn merge_slices(
             }
             *base_s = l0.n;
             l0.n = total as u32;
-            let (mut start, mut bytes, mut pos) = (0u64, 0u64, 0u32);
-            while pos < m.hdr.nl0_slices {
+            let (mut start, mut bytes) = (0u64, 0u64);
+            for pos in (0..m.hdr.nl0_slices).step_by(64) {
                 let mut batch = [SiftScopeL0SliceEntryC::default(); 64];
                 let mut hi = [0u32; 64];
                 let take = 64u32.min(m.hdr.nl0_slices - pos);
@@ -213,7 +213,6 @@ unsafe fn merge_slices(
                     }
                     bytes += u64::from(batch[j].cube_len);
                 }
-                pos += take;
             }
             stream_l0_run(out, m, start, bytes)?;
         }

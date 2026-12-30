@@ -659,7 +659,10 @@ unsafe fn relink_granules(
         };
         let mut next_group = 0usize;
         let mut idx = 0usize;
-        while idx < run_slice.len() {
+        loop {
+            if idx >= run_slice.len() {
+                break;
+            }
             if let Some(&grp) = coalesce_groups.get(next_group)
                 && idx == grp.start
             {

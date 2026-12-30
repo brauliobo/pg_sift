@@ -160,9 +160,12 @@ pub unsafe fn sift_rs_scope_read_merged(
         let mut all = SiftScopeCubeAccC::default();
         let mut any = false;
         let mut i = 0u32;
-        let mut j = 0u32;
+        let mut ak_rest = ak;
         let mut scratch = [0u8; 256];
-        while i < nkeys || j < na {
+        loop {
+            if i >= nkeys && ak_rest.is_empty() {
+                break;
+            }
             let mut r_key = 0i64;
             let mut r_found = false;
             if keys.is_null() {
@@ -196,15 +199,15 @@ pub unsafe fn sift_rs_scope_read_merged(
                 let k = key_sl[i as usize];
                 i += 1;
                 (k, r_found)
-            } else if r_found && (j == na || r_key <= ak[j as usize]) {
+            } else if r_found && ak_rest.first().is_none_or(|&ak0| r_key <= ak0) {
                 i += 1;
-                if j < na && ak[j as usize] == r_key {
-                    j += 1;
+                if ak_rest.first() == Some(&r_key) {
+                    ak_rest = &ak_rest[1..];
                 }
                 (r_key, true)
             } else {
-                let k = ak[j as usize];
-                j += 1;
+                let (&k, tail) = ak_rest.split_first().unwrap_or((&0, &[]));
+                ak_rest = tail;
                 (k, false)
             };
             *keys_read = keys_read.wrapping_add(1);

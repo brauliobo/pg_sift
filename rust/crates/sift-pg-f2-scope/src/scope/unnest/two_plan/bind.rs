@@ -141,12 +141,19 @@ fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
             return true;
         }
         let end = if a.dense { a.dcap } else { a.nrows } as u64;
-        let mut i = if a.dense {
+        let first = if a.dense {
             sift_star_dense_next(a, 0)
         } else {
             0
         };
-        while i < end {
+        for i in core::iter::successors((first < end).then_some(first), |&cur| {
+            let nxt = if a.dense {
+                sift_star_dense_next(a, cur + 1)
+            } else {
+                cur + 1
+            };
+            (nxt < end).then_some(nxt)
+        }) {
             let iu = i as usize;
             let an = star_pay_null(a, ap, iu);
             let bn = star_pay_null(b, bp, iu);
@@ -181,11 +188,6 @@ fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
                     }
                 }
             }
-            i = if a.dense {
-                sift_star_dense_next(a, i + 1)
-            } else {
-                i + 1
-            };
         }
         true
     }
@@ -303,9 +305,8 @@ unsafe fn bind_dim(
             }
         }
         for p in 0..(xd.npay.max(0) as usize) {
-            let mut q = 0usize;
-            while q < yd.npay.max(0) as usize {
-                let match_pay = xd.ptype[p] == yd.ptype[q]
+            let Some(q) = (0..(yd.npay.max(0) as usize)).find(|&q| {
+                xd.ptype[p] == yd.ptype[q]
                     && if !a.lazy.is_null() {
                         sift_star_lazy_same_pay(
                             a.lazy.cast(),
@@ -315,15 +316,10 @@ unsafe fn bind_dim(
                         )
                     } else {
                         same_pay(a, p, b, q)
-                    };
-                if match_pay {
-                    break;
-                }
-                q += 1;
-            }
-            if q == yd.npay.max(0) as usize {
+                    }
+            }) else {
                 return false;
-            }
+            };
             arm.pay[d][p] = if is_base { p as c_int } else { q as c_int };
         }
         arm.dim[d] = j as c_int;
@@ -401,13 +397,10 @@ unsafe fn bind_arm(
                 empty |= 1u32 << d;
                 continue;
             }
-            let mut j = if is_base { d } else { 0 };
-            while j < ynd
-                && (((used >> j) & 1) != 0 || !bind_dim(arm, is_base, bspec, a_p, d, bp.dim[j], j))
-            {
-                j += 1;
-            }
-            if j < ynd {
+            let start_j = if is_base { d } else { 0 };
+            if let Some(j) = (start_j..ynd).find(|&j| {
+                ((used >> j) & 1) == 0 && bind_dim(arm, is_base, bspec, a_p, d, bp.dim[j], j)
+            }) {
                 used |= 1u32 << j;
             } else if xnd == ynd {
                 return Ok(());
@@ -520,13 +513,7 @@ unsafe fn bind_arm(
         if !live_lk && !plan.residual {
             return Ok(());
         }
-        let nj = if x.jexpr.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(x.jexpr.cast())
-        };
-        for i in 0..nj {
-            let q = sift_r3_pg_list_nth(x.jexpr.cast(), i);
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.jexpr.cast()) {
             let pg_ok = t_pg_node_pred(q, ptr::null(), 5)
                 && (!t_pg_node_pred(q, ptr::null(), 6) || same_expr_nodes(arm.state, q, q));
             if !pg_ok && !(t_pg_node_pred(q, ptr::null(), 4) && two_stream_date_key(x, q, &ap)) {
@@ -536,8 +523,7 @@ unsafe fn bind_arm(
         for k in 0..(spec.nkeys.max(0) as usize) {
             let ab = spec_key_bin(spec, k as c_int);
             let sk = &*spec.key.add(k);
-            let mut j = 0usize;
-            while j < bspec.nkeys.max(0) as usize {
+            let Some(j) = (0..(bspec.nkeys.max(0) as usize)).find(|&j| {
                 let bb = spec_key_bin(bspec, j as c_int);
                 let bin_eq = match (ab, bb) {
                     (None, None) => true,
@@ -547,14 +533,10 @@ unsafe fn bind_arm(
                     _ => false,
                 };
                 let bk = &*bspec.key.add(j);
-                if bin_eq && sk.collid == bk.collid && same_col(arm, bspec, sk, bk) {
-                    break;
-                }
-                j += 1;
-            }
-            if j == bspec.nkeys.max(0) as usize {
+                bin_eq && sk.collid == bk.collid && same_col(arm, bspec, sk, bk)
+            }) else {
                 return Ok(());
-            }
+            };
             arm.key[k] = j as c_int;
             arm.key_mask |= 1u32 << j;
         }
@@ -579,15 +561,9 @@ unsafe fn bind_arm(
         if !t_pg_node_pred(spec.filter, bspec.filter, 0) {
             return Ok(());
         }
-        let nr = if x.resid.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(x.resid.cast())
-        };
         let mut common: *mut c_void = ptr::null_mut();
         let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
-        for ri in 0..nr {
-            let q = sift_r3_pg_list_nth(x.resid.cast(), ri);
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.resid.cast()) {
             let (mut k, mut nt) = (-1i32, CUNodeInfo::default());
             u_pg_node_unpack(q, false, &mut nt);
             if nt.kind == UN_NODE_NULLTEST && !nt.b1 && nt.i1 == UN_NT_IS_NOT_NULL {

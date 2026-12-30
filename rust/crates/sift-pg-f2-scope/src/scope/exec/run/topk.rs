@@ -571,9 +571,11 @@ unsafe fn topn_collect_key(
                 vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             let mut rank = false;
-            let mut from = 0usize;
-            while from < ng && !rank {
-                let nb = SIFT_SCOPE_MEMBERS_BATCH.min(ng - from);
+            for batch in crate::guard::opt_slice(gained, ng).chunks(SIFT_SCOPE_MEMBERS_BATCH) {
+                if rank {
+                    break;
+                }
+                let nb = batch.len();
                 has[..nb].fill(false);
                 if let Err(e) = crate::call_host_ptr(|err| {
                     f2s_pg_entity_op(
@@ -582,7 +584,7 @@ unsafe fn topn_collect_key(
                         0,
                         nb as u32,
                         ScopeSpanC::ALL,
-                        gained.add(from).cast(),
+                        batch.as_ptr().cast_mut().cast(),
                         cubes.as_mut_ptr().cast(),
                         has.as_mut_ptr().cast(),
                         ptr::null_mut(),
@@ -599,7 +601,6 @@ unsafe fn topn_collect_key(
                         scube_free(&mut cubes[i]);
                     }
                 }
-                from += nb;
             }
             crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
             if rank {

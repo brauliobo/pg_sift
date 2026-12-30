@@ -203,10 +203,10 @@ pub const fn hash1(mut x: u64) -> u64 {
 const CRC32C_TABLES: [[u32; 256]; 8] = {
     let mut tabs = [[0u32; 256]; 8];
     let mut i = 0usize;
-    while i < 256 {
+    while i != 256 {
         let mut c = i as u32;
         let mut k = 0;
-        while k < 8 {
+        while k != 8 {
             c = if (c & 1) != 0 {
                 (c >> 1) ^ 0x82F6_3B78
             } else {
@@ -218,9 +218,9 @@ const CRC32C_TABLES: [[u32; 256]; 8] = {
         i += 1;
     }
     let mut t = 1usize;
-    while t < 8 {
+    while t != 8 {
         let mut j = 0usize;
-        while j < 256 {
+        while j != 256 {
             let prev = tabs[t - 1][j];
             tabs[t][j] = (prev >> 8) ^ tabs[0][(prev & 0xFF) as usize];
             j += 1;
@@ -279,7 +279,7 @@ const fn gf2_matrix_times(mat: &[u32; 32], mut vec: u32) -> u32 {
 const fn gf2_matrix_square(mat: &[u32; 32]) -> [u32; 32] {
     let mut out = [0u32; 32];
     let mut n = 0usize;
-    while n < 32 {
+    while n != 32 {
         out[n] = gf2_matrix_times(mat, mat[n]);
         n += 1;
     }
@@ -296,7 +296,7 @@ const fn shift_table(bytes: usize) -> [[u32; 256]; 4] {
     odd[0] = 0x82F6_3B78;
     let mut row = 1u32;
     let mut n = 1usize;
-    while n < 32 {
+    while n != 32 {
         odd[n] = row;
         row <<= 1;
         n += 1;
@@ -307,7 +307,7 @@ const fn shift_table(bytes: usize) -> [[u32; 256]; 4] {
 
     let mut mat = [0u32; 32];
     let mut k = 0usize;
-    while k < 32 {
+    while k != 32 {
         mat[k] = 1u32 << k;
         k += 1;
     }
@@ -317,7 +317,7 @@ const fn shift_table(bytes: usize) -> [[u32; 256]; 4] {
         if (rem & 1) != 0 {
             let mut next = [0u32; 32];
             let mut j = 0usize;
-            while j < 32 {
+            while j != 32 {
                 next[j] = gf2_matrix_times(&base, mat[j]);
                 j += 1;
             }
@@ -329,9 +329,9 @@ const fn shift_table(bytes: usize) -> [[u32; 256]; 4] {
 
     let mut tab = [[0u32; 256]; 4];
     let mut g = 0usize;
-    while g < 4 {
+    while g != 4 {
         let mut v = 0usize;
-        while v < 256 {
+        while v != 256 {
             tab[g][v] = gf2_matrix_times(&mat, (v as u32) << (g * 8));
             v += 1;
         }
@@ -411,19 +411,16 @@ pub(super) fn crc32c_hw<S: Copy>(
     if rem >= 8 {
         while rem >= 3 * CRC32C_STRIDE {
             let [mut c0, mut c1, mut c2] = [widen(crc), widen(0), widen(0)];
-            let mut p0 = p;
-            // SAFETY: `rem >= 3 * CRC32C_STRIDE` guarantees `768` readable bytes from `p`.
-            let end0 = unsafe { p.add(CRC32C_STRIDE) };
-            while p0 < end0 {
+            for lane_off in (0..CRC32C_STRIDE).step_by(32) {
                 // SAFETY: `CRC32C_STRIDE == 256` is a multiple of 32, so all three lanes stay in bounds.
                 unsafe {
+                    let p0 = p.add(lane_off);
                     let (p1, p2) = (p0.add(CRC32C_STRIDE), p0.add(2 * CRC32C_STRIDE));
                     for off in [0usize, 8, 16, 24] {
                         c0 = step64(c0, read_u64_le(p0, off));
                         c1 = step64(c1, read_u64_le(p1, off));
                         c2 = step64(c2, read_u64_le(p2, off));
                     }
-                    p0 = p0.add(32);
                 }
             }
             crc = crc32c_shift::<{ 2 * CRC32C_STRIDE }>(narrow(c0))
@@ -598,24 +595,12 @@ pub fn hash_i64_scalar(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool)
 
 /// Incremental Castagnoli CRC32C update (scalar slice-by-8).
 pub fn crc32c_update_scalar(mut crc: u32, data: &[u8]) -> u32 {
-    let mut i = 0usize;
-    while i + 8 <= data.len() {
-        let w = u64::from_le_bytes([
-            data[i],
-            data[i + 1],
-            data[i + 2],
-            data[i + 3],
-            data[i + 4],
-            data[i + 5],
-            data[i + 6],
-            data[i + 7],
-        ]);
-        crc = crc32c_sw_u64(crc, w);
-        i += 8;
+    let (chunks, tail) = data.as_chunks::<8>();
+    for chunk in chunks {
+        crc = crc32c_sw_u64(crc, u64::from_le_bytes(*chunk));
     }
-    while i < data.len() {
-        crc = crc32c_sw_u8(crc, data[i]);
-        i += 1;
+    for &b in tail {
+        crc = crc32c_sw_u8(crc, b);
     }
     crc
 }
@@ -633,12 +618,13 @@ pub fn ht_match16_scalar(ctrl: &[u8; 16], byte: u8) -> u32 {
     m
 }
 
-pub fn ht_next_occupied_scalar(ctrl: &[u8], mut pos: usize) -> usize {
-    let len = ctrl.len();
-    while pos < len && (ctrl[pos] & 0x80) == 0 {
-        pos += 1;
-    }
-    pos.min(len)
+pub fn ht_next_occupied_scalar(ctrl: &[u8], pos: usize) -> usize {
+    let start = pos.min(ctrl.len());
+    start
+        + ctrl[start..]
+            .iter()
+            .position(|&c| (c & 0x80) != 0)
+            .unwrap_or(ctrl.len() - start)
 }
 
 // ---------------------------------------------------------------------------

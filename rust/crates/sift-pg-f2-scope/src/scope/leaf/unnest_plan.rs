@@ -130,7 +130,6 @@ pub(crate) fn u_pg_globals(wm_kb: &mut u64, hm_bytes: &mut u64, exact_f: &mut bo
     *hm_bytes = a.value2;
     *exact_f = a.flag5;
 }
-pub(crate) use crate::host::pg_list_nth_int as u_pg_list_nth_int;
 #[inline]
 pub(crate) unsafe fn u_pg_type_meta(
     typid: u32,
@@ -236,7 +235,12 @@ pub(crate) unsafe fn u_pg_host_leaves(
     out: *mut CUnLeaves,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
-        let mut a = sift_pg_base::req!(leaf::primitives::F2StoreOpen; arg0: host.cast(), flag0: table, flag1: !table);
+        let mut a = leaf::primitives::F2StoreOpen {
+            arg0: host.cast(),
+            flag0: table,
+            flag1: !table,
+            ..Default::default()
+        };
         let st = unsafe { a.call(err) };
         if st == SiftStatus::Ok {
             unsafe {

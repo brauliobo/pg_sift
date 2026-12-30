@@ -117,8 +117,7 @@ pub(crate) unsafe fn ctree_verify_part(
             oc.checked = false;
         }
         let mut buf = vec![0u8; SIFT_SCOPE_CHUNK_BYTES];
-        let mut off = 0u64;
-        while off < r.rawlen {
+        for off in (0..r.rawlen).step_by(SIFT_SCOPE_CHUNK_BYTES) {
             let st = sift_pg_base::pg::check_interrupts();
             if st.is_err() {
                 let _ = sift_rs_f2a_scope_meta_close(&mut m);
@@ -130,7 +129,6 @@ pub(crate) unsafe fn ctree_verify_part(
                 let _ = sift_rs_f2a_scope_meta_close(&mut m);
                 return st;
             }
-            off += SIFT_SCOPE_CHUNK_BYTES as u64;
         }
         let (mut ok_dset, mut ok_grp) = (false, false);
         let verify_res = if m.opt_dir.len > 0 {

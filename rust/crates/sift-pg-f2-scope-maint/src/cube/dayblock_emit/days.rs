@@ -39,12 +39,17 @@ pub(super) unsafe fn pack_day_table(
                 pfree(kp_si.data);
                 return st;
             }
+            let day_entries = sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize);
             if kp_ok {
                 let mut pm_buf = Vec::new();
                 let mut pm_entries: Vec<SiftScopeDayBlockEntryC> = Vec::with_capacity(16);
                 let mut k = 0u32;
-                while k < dtr.n {
-                    let (mid, j) = month_run_end(dtr, k);
+                for run in day_entries.chunk_by(|a, b| {
+                    scope_month_of(sift_scope_day_start(a.day_id))
+                        == scope_month_of(sift_scope_day_start(b.day_id))
+                }) {
+                    let mid = scope_month_of(sift_scope_day_start(run[0].day_id));
+                    let run_len = run.len() as u32;
                     let mut e = SiftScopeDayBlockEntryC::default();
                     let off_now = pm_buf.len() as u64;
                     let st = dayblock_pack_month_vec(
@@ -52,7 +57,7 @@ pub(super) unsafe fn pack_day_table(
                         mid,
                         dtr,
                         k,
-                        j - k,
+                        run_len,
                         off_now,
                         &mut pm_buf,
                         &mut e,
@@ -62,7 +67,7 @@ pub(super) unsafe fn pack_day_table(
                         return st;
                     }
                     pm_entries.push(e);
-                    k = j;
+                    k += run_len;
                 }
                 let kp_cost = size_of::<SiftScopeDayBlockEntryC>() as u64 + kp_si.len as u64;
                 let pm_cost = (pm_entries.len() as u64)
@@ -98,31 +103,22 @@ pub(super) unsafe fn pack_day_table(
             }
             pfree(kp_si.data);
         }
+        let day_entries = sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize);
         let mut i = 0u32;
-        while i < dtr.n {
-            let (mid, j) = month_run_end(dtr, i);
+        for run in day_entries.chunk_by(|a, b| {
+            scope_month_of(sift_scope_day_start(a.day_id))
+                == scope_month_of(sift_scope_day_start(b.day_id))
+        }) {
+            let mid = scope_month_of(sift_scope_day_start(run[0].day_id));
+            let run_len = run.len() as u32;
             let at = sift_f2a_write_len(out) - base;
             let (mut buf, mut e) = (Vec::new(), SiftScopeDayBlockEntryC::default());
-            dayblock_pack_month_vec(key_ord, mid, dtr, i, j - i, at, &mut buf, &mut e)?;
+            dayblock_pack_month_vec(key_ord, mid, dtr, i, run_len, at, &mut buf, &mut e)?;
             crate::f2::cube::write_bytes_st(out, &buf)?;
             excl::dir_push(dir_mcxt, entries, ne, cap, 64, e)?;
-            i = j;
+            i += run_len;
         }
         Ok(())
-    }
-}
-fn month_run_end(dtr: &SiftScopeDayTableC, start: u32) -> (i32, u32) {
-    unsafe {
-        let mid = scope_month_of(sift_scope_day_start((*dtr.e.add(start as usize)).day_id));
-        let mut j = start + 1;
-        while j < dtr.n {
-            let jm = scope_month_of(sift_scope_day_start((*dtr.e.add(j as usize)).day_id));
-            if jm != mid {
-                break;
-            }
-            j += 1;
-        }
-        (mid, j)
     }
 }
 pub unsafe fn sift_rs_f2a_emit_dayblocks_key(

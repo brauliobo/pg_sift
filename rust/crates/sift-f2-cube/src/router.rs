@@ -18,14 +18,9 @@ const _: () = assert!(core::mem::size_of::<SiftScopeRoutePart>() == 24);
 
 pub fn route_part_runs(parts: &[SiftScopeRoutePart], part_gen: u64) -> &[SiftScopeRoutePart] {
     let lo = parts.partition_point(|p| p.part_gen < part_gen);
-    if lo == parts.len() || parts[lo].part_gen != part_gen {
-        return &[];
-    }
-    let mut end = lo + 1;
-    while end < parts.len() && parts[end].part_gen == part_gen {
-        end += 1;
-    }
-    &parts[lo..end]
+    let tail = &parts[lo..];
+    let len = tail.iter().take_while(|p| p.part_gen == part_gen).count();
+    &tail[..len]
 }
 
 pub fn route_runs_cover(runs: &[SiftScopeRoutePart], ngranules: u32) -> bool {
@@ -58,10 +53,10 @@ pub fn rmask_want_span(m_n: u32, words: &[u64], first: u32, n: u32) -> bool {
     if n > avail {
         return true;
     }
-    let (mut g, end) = (first, first + n);
-    while g < end {
+    let (mut g, mut rem) = (first, n);
+    while rem > 0 {
         let off = g & 63;
-        let bits = (end - g).min(64 - off);
+        let bits = rem.min(64 - off);
         let mask = if bits == 64 {
             u64::MAX
         } else {
@@ -71,6 +66,7 @@ pub fn rmask_want_span(m_n: u32, words: &[u64], first: u32, n: u32) -> bool {
             return true;
         }
         g += bits;
+        rem -= bits;
     }
     false
 }
@@ -244,14 +240,14 @@ pub fn router_sparse(
             break;
         }
         let take = (ngranules - cur).min(p.ngranules);
-        let mut g = p.base;
-        let end = g + take;
-        while g < end && n <= 8 {
+        let (mut g, mut rem) = (p.base, take);
+        while rem > 0 && n <= 8 {
             let offset = g & 63;
-            let bits = (end - g).min(64 - offset);
+            let bits = rem.min(64 - offset);
             let w = (words[(g >> 6) as usize] >> offset) << (64 - bits);
             n += w.count_ones();
             g += bits;
+            rem -= bits;
         }
         cur += take;
     }
@@ -259,26 +255,18 @@ pub fn router_sparse(
 }
 
 pub fn wanted_named_parts(parts: &[SiftScopeRoutePart]) -> u32 {
-    let (mut n, mut i) = (0u32, 0usize);
-    while i < parts.len() {
-        let pgen = parts[i].part_gen;
-        let mut wanted = false;
-        while i < parts.len() && parts[i].part_gen == pgen {
-            wanted |= parts[i].wanted;
-            i += 1;
-        }
-        n += u32::from(wanted);
-    }
-    n
+    parts
+        .chunk_by(|a, b| a.part_gen == b.part_gen)
+        .filter(|run| run.iter().any(|p| p.wanted))
+        .count() as u32
 }
 
-fn part_gen_end(parts: &[SiftScopeRoutePart], start: usize) -> usize {
-    let pgen = parts[start].part_gen;
-    let mut end = start + 1;
-    while end < parts.len() && parts[end].part_gen == pgen {
-        end += 1;
-    }
-    end
+fn split_part_gen_run(
+    parts: &[SiftScopeRoutePart],
+) -> (&[SiftScopeRoutePart], &[SiftScopeRoutePart]) {
+    let pgen = parts[0].part_gen;
+    let end = parts.iter().take_while(|p| p.part_gen == pgen).count();
+    parts.split_at(end)
 }
 
 #[inline]
@@ -359,7 +347,7 @@ fn intersect_seg_bits(
         }
         g += (nw as u32) << 6;
     }
-    while g < len {
+    for g in (g..len).step_by(64) {
         let pos = dst_base + g;
         let take = (len - g).min(64);
         let mask = if take == 64 {
@@ -373,7 +361,6 @@ fn intersect_seg_bits(
             dst[(pos >> 6) as usize] |= w;
             kept += u64::from(w.count_ones());
         }
-        g += take;
     }
     kept
 }
@@ -389,45 +376,41 @@ fn intersect_part_runs(
     nruns: &mut usize,
     ngrans: &mut u32,
 ) {
-    let (mut i, mut j, mut cur) = (0usize, 0usize, 0u32);
+    let (mut pa, mut pb, mut cur) = (pa, pb, 0u32);
     loop {
-        while i < pa.len() && pa[i].phys_first + pa[i].ngranules <= cur {
-            i += 1;
-        }
-        while j < pb.len() && pb[j].phys_first + pb[j].ngranules <= cur {
-            j += 1;
-        }
-        if i == pa.len() && j == pb.len() {
+        let skip_a = pa
+            .iter()
+            .take_while(|p| p.phys_first + p.ngranules <= cur)
+            .count();
+        pa = &pa[skip_a..];
+        let skip_b = pb
+            .iter()
+            .take_while(|p| p.phys_first + p.ngranules <= cur)
+            .count();
+        pb = &pb[skip_b..];
+        if pa.is_empty() && pb.is_empty() {
             break;
         }
-        let in_a = i < pa.len() && pa[i].phys_first <= cur;
-        let in_b = j < pb.len() && pb[j].phys_first <= cur;
+        let in_a = pa.first().is_some_and(|p| p.phys_first <= cur);
+        let in_b = pb.first().is_some_and(|p| p.phys_first <= cur);
         if !in_a && !in_b {
-            let next_a = if i < pa.len() {
-                pa[i].phys_first
-            } else {
-                u32::MAX
-            };
-            let next_b = if j < pb.len() {
-                pb[j].phys_first
-            } else {
-                u32::MAX
-            };
+            let next_a = pa.first().map_or(u32::MAX, |p| p.phys_first);
+            let next_b = pb.first().map_or(u32::MAX, |p| p.phys_first);
             cur = next_a.min(next_b);
             continue;
         }
         let seg_hi = if in_a && in_b {
-            (pa[i].phys_first + pa[i].ngranules).min(pb[j].phys_first + pb[j].ngranules)
+            (pa[0].phys_first + pa[0].ngranules).min(pb[0].phys_first + pb[0].ngranules)
         } else if in_a {
-            let mut hi = pa[i].phys_first + pa[i].ngranules;
-            if j < pb.len() && pb[j].phys_first < hi {
-                hi = pb[j].phys_first;
+            let mut hi = pa[0].phys_first + pa[0].ngranules;
+            if let Some(p) = pb.first() {
+                hi = hi.min(p.phys_first);
             }
             hi
         } else {
-            let mut hi = pb[j].phys_first + pb[j].ngranules;
-            if i < pa.len() && pa[i].phys_first < hi {
-                hi = pa[i].phys_first;
+            let mut hi = pb[0].phys_first + pb[0].ngranules;
+            if let Some(p) = pa.first() {
+                hi = hi.min(p.phys_first);
             }
             hi
         };
@@ -439,13 +422,13 @@ fn intersect_part_runs(
                 base,
                 if in_a { ma } else { None },
                 if in_a {
-                    pa[i].base + (cur - pa[i].phys_first)
+                    pa[0].base + (cur - pa[0].phys_first)
                 } else {
                     0
                 },
                 if in_b { mb } else { None },
                 if in_b {
-                    pb[j].base + (cur - pb[j].phys_first)
+                    pb[0].base + (cur - pb[0].phys_first)
                 } else {
                     0
                 },
@@ -468,59 +451,57 @@ fn intersect_part_runs(
 
 pub fn intersect_pass(
     ma: (u32, &[u64]),
-    pa: &[SiftScopeRoutePart],
+    mut pa: &[SiftScopeRoutePart],
     mb: (u32, &[u64]),
-    pb: &[SiftScopeRoutePart],
+    mut pb: &[SiftScopeRoutePart],
     mut out: Option<(&mut [u64], &mut [SiftScopeRoutePart], &mut u64)>,
 ) -> (usize, u32) {
-    let (mut ia, mut ib, mut nruns, mut ngrans) = (0usize, 0usize, 0usize, 0u32);
-    while ia < pa.len() || ib < pb.len() {
-        let has_a = ia < pa.len();
-        let has_b = ib < pb.len();
-        let gen_a = if has_a { pa[ia].part_gen } else { u64::MAX };
-        let gen_b = if has_b { pb[ib].part_gen } else { u64::MAX };
+    let (mut nruns, mut ngrans) = (0usize, 0u32);
+    while !pa.is_empty() || !pb.is_empty() {
+        let gen_a = pa.first().map_or(u64::MAX, |p| p.part_gen);
+        let gen_b = pb.first().map_or(u64::MAX, |p| p.part_gen);
         let reborrow = out.as_mut().map(|(w, p, k)| (&mut **w, &mut **p, &mut **k));
-        if has_a && (!has_b || gen_a < gen_b) {
-            let ea = part_gen_end(pa, ia);
+        if !pa.is_empty() && (pb.is_empty() || gen_a < gen_b) {
+            let (run_a, rest_a) = split_part_gen_run(pa);
             intersect_part_runs(
                 gen_a,
                 Some(ma),
-                &pa[ia..ea],
+                run_a,
                 None,
                 &[],
                 reborrow,
                 &mut nruns,
                 &mut ngrans,
             );
-            ia = ea;
-        } else if has_b && (!has_a || gen_b < gen_a) {
-            let eb = part_gen_end(pb, ib);
+            pa = rest_a;
+        } else if !pb.is_empty() && (pa.is_empty() || gen_b < gen_a) {
+            let (run_b, rest_b) = split_part_gen_run(pb);
             intersect_part_runs(
                 gen_b,
                 None,
                 &[],
                 Some(mb),
-                &pb[ib..eb],
+                run_b,
                 reborrow,
                 &mut nruns,
                 &mut ngrans,
             );
-            ib = eb;
+            pb = rest_b;
         } else {
-            let ea = part_gen_end(pa, ia);
-            let eb = part_gen_end(pb, ib);
+            let (run_a, rest_a) = split_part_gen_run(pa);
+            let (run_b, rest_b) = split_part_gen_run(pb);
             intersect_part_runs(
                 gen_a,
                 Some(ma),
-                &pa[ia..ea],
+                run_a,
                 Some(mb),
-                &pb[ib..eb],
+                run_b,
                 reborrow,
                 &mut nruns,
                 &mut ngrans,
             );
-            ia = ea;
-            ib = eb;
+            pa = rest_a;
+            pb = rest_b;
         }
     }
     (nruns, ngrans)

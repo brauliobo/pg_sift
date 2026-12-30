@@ -719,18 +719,23 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
             ch.n = ncodes;
         }
         let mut any_dirty = false;
-        let mut off = 0u32;
-        let mut step = 1u32;
-        while off < ch.n {
-            let take = step.min(ch.n - off);
+        let mut rest = sift_pg_base::guard::opt_slice(ch.keys, ch.n as usize);
+        let mut step = 1usize;
+        while !rest.is_empty() {
+            let (batch, tail) = rest.split_at(rest.len().min(step));
             let mut dirty = ptr::null_mut();
-            if sift_scope_dirty_fast(old_ptr, edits, ch.keys.add(off as usize), take, &mut dirty)
-                != 0
+            if sift_scope_dirty_fast(
+                old_ptr,
+                edits,
+                batch.as_ptr(),
+                batch.len() as u32,
+                &mut dirty,
+            ) != 0
             {
                 any_dirty = true;
                 break;
             }
-            off += take;
+            rest = tail;
             step = step.saturating_mul(4);
         }
         if !any_dirty {

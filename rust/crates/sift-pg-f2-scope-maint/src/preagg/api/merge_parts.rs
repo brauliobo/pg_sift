@@ -200,7 +200,10 @@ pub(crate) unsafe fn sift_preagg_merge_inputs(
         let mut result: *mut c_void = ptr::null_mut();
         'done: {
             let mut k: c_int = 0;
-            while k < ncubes {
+            loop {
+                if k >= ncubes {
+                    break;
+                }
                 let ku = k as usize;
                 let (mut gout, mut ngroups, mut covered) = (0u32, 0u32, true);
                 first[ku] =

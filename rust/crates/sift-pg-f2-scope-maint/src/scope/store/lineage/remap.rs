@@ -297,9 +297,12 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 }
                 let mut cur = tr.physical_first;
                 let end = tr.physical_first + tr.granule_count;
-                let mut m = find_first_gm(gms, tr.part_gen, cur);
-                while m < gms.len() && cur < end {
-                    let gm = gms[m].gm;
+                let m = find_first_gm(gms, tr.part_gen, cur);
+                for item in &gms[m..] {
+                    if cur >= end {
+                        break;
+                    }
+                    let gm = item.gm;
                     if gm.old_gen != tr.part_gen || gm.old_granule >= end {
                         break;
                     }
@@ -324,7 +327,6 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                         orig_phys: tr.orig_phys + (lo - tr.physical_first),
                     });
                     cur = hi;
-                    m += 1;
                 }
                 if cur < end {
                     next_tr.push(TrackRun {

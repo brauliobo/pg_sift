@@ -1,7 +1,7 @@
 use sift_pg_base::zero::FromZeros;
 pub mod ixscan;
 pub mod journal;
-use crate::host::{p_bms_free, p_bms_members, p_list_free, p_list_len, p_list_nth_oid};
+use crate::host::{p_bms_free, p_bms_members, p_list_free};
 use crate::scope::store::cfg::structs::{CScopeCfgFull, CScopeKeyDecl};
 use crate::scope::store::pg::part_manifest::{sift_pg_w5b_rel_index, sift_pg_w6b_index_open_share};
 use crate::scope::store::pg::phase_stats::{
@@ -249,9 +249,7 @@ pub(crate) unsafe fn lock_inputs_vec(
             unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
             return Err(e);
         }
-        let nc = p_list_len(children.cast());
-        for i in 0..nc {
-            let ix = p_list_nth_oid(children.cast(), i);
+        for ix in unsafe { sift_pg_base::pg::ast::list_iter_oid(children.cast()) } {
             let mut da_u2: u64 = 0;
             if let Err(e) = sift_pg_base::guard::call_host(|err| unsafe {
                 storage::sift_f2s_pg_am_oid_is_derived(u64::from(ix), &raw mut da_u2, err)
@@ -388,10 +386,7 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
     unsafe {
-        let n = p_list_len(locks.cast());
-        for i in 0..n {
-            let oid = p_list_nth_oid(locks.cast(), i);
-
+        for oid in sift_pg_base::pg::ast::list_iter_oid(locks.cast()) {
             sift_pg_base::pg::externs::UnlockRelationOid(
                 oid,
                 sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
@@ -569,9 +564,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                     storage::sift_f2s_pg_relation_get_index_list(rel.cast(), &raw mut oids, err)
                 })?;
                 let loop_res: Result<(), sift_host::SiftError> = (|| {
-                    let n = p_list_len(oids.cast());
-                    for i in 0..n {
-                        let oid = p_list_nth_oid(oids.cast(), i);
+                    for oid in sift_pg_base::pg::ast::list_iter_oid(oids.cast()) {
                         if oid == btree {
                             continue;
                         }

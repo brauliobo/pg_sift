@@ -350,15 +350,16 @@ unsafe fn grouped_batch_inner(
         let mut saved = [0u16; VEC_LEN];
         let n_u = n as usize;
         saved[..n_u].copy_from_slice(&grp.sel[..n_u]);
-        let mut off = 0usize;
-        while off < n_u {
+        let mut rem = n_u;
+        while rem > 0 {
+            let off = n_u - rem;
             let arena_cap = grp.tx.cap;
             let ht_bytes = set_ht_bytes(st);
             let unfrozen = !st.frozen && !set_locked(st);
             let lim = if unfrozen {
-                (row_cap as usize).min(n_u - off)
+                (row_cap as usize).min(rem)
             } else {
-                n_u - off
+                rem
             };
             let was_near =
                 unfrozen && u64::from(st.ht.count) + u64::from(row_cap) > u64::from(st.ht.grow_at);
@@ -375,8 +376,8 @@ unsafe fn grouped_batch_inner(
             }
             grp.sel[..chunk].copy_from_slice(&saved[off..off + chunk]);
             grouped_slice_inner(g, set, chunk as u16, keyvec, raw_keyvec, argvec)?;
-            off += chunk;
-            if off < n_u
+            rem -= chunk;
+            if rem > 0
                 && (wide_over
                     || grp.tx.cap != arena_cap
                     || set_needs_check(grp, st, ht_bytes, was_near, row_cap))

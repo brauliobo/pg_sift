@@ -284,7 +284,11 @@ fn alloc_dim_str_items(items: &[(Vec<u8>, u64)]) -> Result<Vec<CSiftDimStrItem>,
 }
 fn empty_dim_cand(leaf: i16, kind: u8, card: u32) -> CSiftDimCand {
     CSiftDimCand {
-        desc: sift_pg_base::req!(CSiftScopeDimDesc; leaf, kind),
+        desc: CSiftScopeDimDesc {
+            leaf,
+            kind,
+            ..Default::default()
+        },
         card,
         nflags: 0,
         flag_str: [[0u8; 64]; 3],

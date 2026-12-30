@@ -222,10 +222,9 @@ pub fn sift_rs_par_ht_growth(
         growth += cap * 65 + 2 * SIFT_MEM_EXACT_BLOCK;
     }
     if !inline_ext && groups > u64::from(ext_cap) {
-        let mut cap = u64::from(ext_cap).max(SIFT_HT_MIN_SLOTS);
-        while cap < groups {
-            cap *= 2;
-        }
+        let cap = u64::from(ext_cap)
+            .max(SIFT_HT_MIN_SLOTS)
+            .max(groups.next_power_of_two());
         let prev = u64::from(ext_cap).min(cap / 2);
         growth += (cap + cap / 2 - prev) * u64::from(ext_stride) + SIFT_MEM_EXACT_BLOCK;
     }

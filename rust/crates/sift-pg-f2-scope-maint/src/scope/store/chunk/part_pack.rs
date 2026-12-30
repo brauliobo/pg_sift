@@ -411,18 +411,17 @@ pub unsafe fn sift_scope_preserve_stream_direct(
             reused_bytes += len;
             cursor = dst + len;
         }
-        while cursor < stream_end {
+        for cur in (cursor..stream_end).step_by(chunk_b as usize) {
             if n >= SIFT_SCOPE_CTREE_MAX_CHUNKS {
                 return 0;
             }
-            let take = (stream_end - cursor).min(chunk_b);
+            let take = (stream_end - cur).min(chunk_b);
             segs[n] = CScopeStreamSeg {
-                off: cursor,
+                off: cur,
                 len: take,
                 ..CScopeStreamSeg::default()
             };
             n += 1;
-            cursor += take;
         }
         if reused_bytes == 0 || reused_bytes * 4 < (stream_end - stream_start) * 3 {
             return 0;

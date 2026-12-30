@@ -77,20 +77,13 @@ fn key_takes_part(ctx: &PreaggPartCtx, ord: u32) -> bool {
         if ctx.base_gidx >= ctx.mask_all_lo && ctx.base_gidx < ctx.mask_all_hi {
             return true;
         }
-        let (mut lo, hi) = (
+        let (lo, hi) = (
             *ctx.mask_off.add(ord as usize),
             *ctx.mask_off.add(ord as usize + 1),
         );
-        let (end, mut hi_b) = (hi, hi);
-        while lo < hi_b {
-            let mid = lo + (hi_b - lo) / 2;
-            if *ctx.mask_gidx.add(mid as usize) < ctx.base_gidx {
-                lo = mid + 1;
-            } else {
-                hi_b = mid;
-            }
-        }
-        lo < end && { *ctx.mask_gidx.add(lo as usize) == ctx.base_gidx }
+        sift_pg_base::guard::opt_slice(ctx.mask_gidx.add(lo as usize), (hi - lo) as usize)
+            .binary_search(&ctx.base_gidx)
+            .is_ok()
     }
 }
 unsafe fn mask_aligns_part(

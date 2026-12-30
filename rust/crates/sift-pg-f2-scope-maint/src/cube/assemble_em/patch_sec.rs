@@ -53,16 +53,15 @@ unsafe fn sec_key_bound(
             return Ok(());
         }
         if upper && ko == key_ord {
-            let mut p = lo + 1;
-            while p < nrec && p - lo < 8 {
+            let scan_end = nrec.min(lo + 8);
+            for p in lo + 1..scan_end {
                 let ko = read_ko(p)?;
                 if ko > key_ord {
                     *pos_out = p;
                     return Ok(());
                 }
-                p += 1;
             }
-            lo = p;
+            lo = scan_end;
         }
     }
     *pos_out = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
@@ -141,28 +140,28 @@ pub(super) unsafe fn patch_desc_section(
                 old_sec, old_roff, lo, old_nrec, rec_size, ord, true, &mut hi,
             )?;
             stream_old_recs(cur, lo.saturating_sub(cur), &mut new_nrec)?;
-            while pi < pat_nrec {
-                let ko: u32 = crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(pi) * rsz)?;
+            for idx in pi..pat_nrec {
+                let ko: u32 = crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(idx) * rsz)?;
                 if ko < ip {
-                    pi += 1;
+                    pi = idx + 1;
                     continue;
                 }
                 if ko > ip {
                     break;
                 }
                 if is_year {
-                    patch_copy_rec::<SiftScopeYearCellC>(pat_sec, pat_roff, pi, out, |c| {
+                    patch_copy_rec::<SiftScopeYearCellC>(pat_sec, pat_roff, idx, out, |c| {
                         c.key_ord = ord;
                         c.cube_off += delta;
                     })?;
                 } else {
-                    patch_copy_rec::<SiftScopeDayBlockEntryC>(pat_sec, pat_roff, pi, out, |e| {
+                    patch_copy_rec::<SiftScopeDayBlockEntryC>(pat_sec, pat_roff, idx, out, |e| {
                         e.key_ord = ord;
                         e.off += delta;
                     })?;
                 }
                 new_nrec += 1;
-                pi += 1;
+                pi = idx + 1;
             }
             cur = hi;
         }
@@ -303,11 +302,11 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                 append_old_entries(cur, lo.saturating_sub(cur), &mut out_n)?;
                 cur = hi;
             }
-            while pi < pat_nentries {
+            for idx in pi..pat_nentries {
                 let mut pe: SiftScopePartContribEntryC =
-                    crate::f2::cube::read_pod(pat_sec, pat_dir_off + u64::from(pi) * esz)?;
+                    crate::f2::cube::read_pod(pat_sec, pat_dir_off + u64::from(idx) * esz)?;
                 if pe.key_ord < ord {
-                    pi += 1;
+                    pi = idx + 1;
                     continue;
                 }
                 if pe.key_ord > ord {
@@ -316,7 +315,7 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                 pe.cube_off += pc_delta;
                 sift_rs_f2a_scpool_append(pc_pool, ptr::from_ref(&pe).cast(), esz)?;
                 out_n += 1;
-                pi += 1;
+                pi = idx + 1;
             }
         }
         append_old_entries(cur, old_nentries.saturating_sub(cur), &mut out_n)?;

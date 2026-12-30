@@ -384,7 +384,10 @@ unsafe fn repack_rebuild_stop(
         if repack_set.all {
             return end;
         }
-        while stop < end {
+        loop {
+            if stop >= end {
+                break;
+            }
             let next = sift_derived_granule_record(previous, part_gen, stop);
             if next.is_null() || ((*next).link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) != 0 {
                 stop += 1;

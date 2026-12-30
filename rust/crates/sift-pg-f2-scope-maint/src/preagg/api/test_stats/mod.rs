@@ -584,9 +584,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
             let rec = sift_part_read_granule(rel, part, g, &mut gd);
             let need = len + gd.data_len as usize;
             if need > cap {
-                while cap < need {
-                    cap *= 2;
-                }
+                cap = need.next_power_of_two().max(cap);
                 let nb = host_alloc_bytes(cap, false);
                 if len > 0 {
                     sift_pg_base::guard::copy_opt(buf, nb, len);

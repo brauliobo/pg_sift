@@ -458,10 +458,9 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     let fits_slab = final_meta <= SIFT_FSM_META_SLAB || !can_raise;
                     let mut meta_ok = fits_slab;
                     if meta_ok {
-                        let mut done = 0u32;
-                        while done < final_meta {
-                            done = done.saturating_add(SIFT_FSM_META_SLAB).min(final_meta);
-                            if !sift_fsm_move_meta_below(index, cut, done) {
+                        for done in (0..final_meta).step_by(SIFT_FSM_META_SLAB as usize) {
+                            let target = done.saturating_add(SIFT_FSM_META_SLAB).min(final_meta);
+                            if !sift_fsm_move_meta_below(index, cut, target) {
                                 meta_ok = false;
                                 break;
                             }

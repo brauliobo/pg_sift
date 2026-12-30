@@ -34,14 +34,13 @@ pub(super) unsafe fn for_each_member_span_in_range(
     unsafe {
         let mut at = 0u32;
         spm_member_lower_bound_res(pmr, lo, &mut at)?;
-        while at < pmr.nmembers {
+        for at in at..pmr.nmembers {
             let mut sp = SiftScopeMemberSpanC::default();
             spm_member_at_res(pmr, at, &mut sp)?;
             if sp.id > hi {
                 break;
             }
             on_span(&sp)?;
-            at += 1;
         }
         Ok(())
     }
@@ -249,7 +248,7 @@ unsafe fn cow_walk_blocks_range(
         if !found {
             bidx = 0;
         }
-        while bidx < p.h.nblocks {
+        for bidx in bidx..p.h.nblocks {
             let mut blk = SiftPairBlockV2C::default();
             pck2_read_block(&p.sec, &p.h, bidx, &mut blk)?;
             if blk.first_member > hi {
@@ -259,7 +258,6 @@ unsafe fn cow_walk_blocks_range(
             if !on_block(p)? {
                 return Ok(());
             }
-            bidx += 1;
         }
         Ok(())
     }

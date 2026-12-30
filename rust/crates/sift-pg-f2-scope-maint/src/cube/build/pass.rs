@@ -301,7 +301,10 @@ unsafe fn build_pass_common(
         sift_f2a_bld_progress_phase(c"scan".as_ptr(), total);
         let has_preagg = sift_f2a_bld_src_has_preagg(&*src);
         let mut i = 0u32;
-        while i < count {
+        loop {
+            if i >= count {
+                break;
+            }
             let gi = gran_at(i);
             if has_preagg {
                 let (nparts, parts) = (*v.nparts, *v.parts_ptr);

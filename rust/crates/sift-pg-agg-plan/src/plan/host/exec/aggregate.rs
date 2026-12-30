@@ -102,14 +102,11 @@ impl ApHugeBytes {
     fn room(&mut self, more: usize) -> Result<*mut u8, SiftError> {
         let need = self.len + more;
         if need > self.cap {
-            let mut ncap = self.cap.max(1024);
-            while ncap < need {
-                ncap = if ncap <= usize::MAX / 2 {
-                    ncap * 2
-                } else {
-                    need
-                };
-            }
+            let ncap = need
+                .checked_next_power_of_two()
+                .unwrap_or(need)
+                .max(1024)
+                .max(self.cap);
             self.cap = ncap;
             self.buf = if self.buf.is_null() {
                 unsafe {

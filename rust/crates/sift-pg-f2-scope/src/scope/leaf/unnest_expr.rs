@@ -315,10 +315,12 @@ pub(crate) unsafe fn u_pg_member_meta(
     klen_out: &mut c_int,
 ) {
     unsafe {
-        let a = {
-            sift_pg_base::req!(leaf::custom_scan::AggMemberPath; index0: jmember, arg0: spec.cast_mut().cast())
-        .query()
-        };
+        let a = leaf::custom_scan::AggMemberPath {
+            index0: jmember,
+            arg0: spec.cast_mut().cast(),
+            ..Default::default()
+        }
+        .query();
         let path = a.arg0;
         let key: *const c_char = if length {
             c"".as_ptr()

@@ -26,10 +26,10 @@ use crate::scope::store::cfg::structs::{
     CScopeMeasureOption, CScopeOptions, base_measures_of, sift_pg_bad_opt_err,
     sift_pg_col_value_lanes, sift_pg_f2_delta_attnum, sift_pg_list_append_int,
     sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str, sift_pg_list_len,
-    sift_pg_list_nth_int, sift_pg_list_nth_ptr, sift_pg_pred_filter, sift_pg_pred_init,
-    sift_pg_pred_slab, sift_pg_pred_want, sift_pg_pull_var_attnos, sift_pg_rel_indkey_find,
-    sift_pg_rel_is_index, sift_pg_scope_spec_at, sift_pg_scope_time_leaf, sift_pg_split_ident,
-    sift_pg_store_is_table, sift_pg_unsupported_member_err,
+    sift_pg_pred_filter, sift_pg_pred_init, sift_pg_pred_slab, sift_pg_pred_want,
+    sift_pg_pull_var_attnos, sift_pg_rel_indkey_find, sift_pg_rel_is_index, sift_pg_scope_spec_at,
+    sift_pg_scope_time_leaf, sift_pg_split_ident, sift_pg_store_is_table,
+    sift_pg_unsupported_member_err,
 };
 use crate::scope::store::dims::rt::sift_f2s_dim_reads;
 use crate::scope::store::list::meas_rt::{sift_f2s_list_reads, sift_f2s_list_value_leaf};
@@ -188,9 +188,9 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_measure_option(
     lf: i32,
 ) -> *const c_void {
     let c = unsafe { &*c_ptr };
-    let n = unsafe { sift_pg_list_len(c.measure_options) };
-    for i in 0..n {
-        let o = unsafe { sift_pg_list_nth_ptr(c.measure_options, i) }.cast::<CScopeMeasureOption>();
+    for o in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<CScopeMeasureOption>(c.measure_options.cast())
+    } {
         if unsafe { (*o).leaf } == lf {
             return o.cast();
         }
@@ -403,9 +403,7 @@ unsafe fn parse_leaf_list(
 ) -> Result<bool, sift_host::SiftError> {
     let nms = unsafe { parse_leaf_names(opt, val, lim)? };
     *out = ptr::null_mut();
-    let n = unsafe { sift_pg_list_len(nms.cast()) };
-    for i in 0..n {
-        let nm = unsafe { sift_pg_list_nth_ptr(nms.cast(), i) }.cast::<c_char>();
+    for nm in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(nms.cast()) } {
         let l = unsafe { find_leaf(st, nm) };
         if l < 0 && mok {
             return Ok(false);
@@ -617,19 +615,19 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                 *ok_out = false;
                 return Ok(());
             }
-            let nr = sift_pg_list_len(rgs);
+            let rgs_it = sift_pg_base::pg::ast::list_iter_int(rgs.cast());
+            let nr = rgs_it.len() as i32;
             if nr > 0 && tm < 0 {
                 return sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols);
             }
             sc.nrings = i32::from(tm >= 0) + nr;
-            for q in 0..nr {
-                let lf = sift_pg_list_nth_int(rgs, q);
+            for (q, lf) in rgs_it.enumerate() {
                 let col = (*st.schema).cols.add(lf as usize);
                 if lf == tm || sift_f2b_hook_cfg_ring_kind(col) == 0 {
                     return sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols);
                 }
-                sc.ring_leaf[q as usize] = lf;
-                sc.ring_unit[q as usize] = if (*col).r#type == SIFT_COLT_DATE {
+                sc.ring_leaf[q] = lf;
+                sc.ring_unit[q] = if (*col).r#type == SIFT_COLT_DATE {
                     USECS_PER_DAY
                 } else {
                     1

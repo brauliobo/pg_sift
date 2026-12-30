@@ -403,10 +403,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                     }
                 }
             } else {
-                let (mut ik, mut it) = (0u32, 0usize);
-                while ik < oldr.hdr.nkeys || it < touched.len() {
-                    let mut peek = SiftScopeL2RootC::default();
+                let mut ik = 0u32;
+                let mut t_rest = touched.as_slice();
+                loop {
                     let has_old = ik < oldr.hdr.nkeys;
+                    if !has_old && t_rest.is_empty() {
+                        break;
+                    }
+                    let mut peek = SiftScopeL2RootC::default();
                     if has_old {
                         status = scope_root_at(old, ik, &mut peek);
                         if status.is_err() {
@@ -414,16 +418,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
                         }
                     }
                     let r_ord = ik;
-                    let take_old =
-                        has_old && (it == touched.len() || peek.scope_key <= touched[it]);
-                    let key = if take_old {
-                        peek.scope_key
-                    } else {
-                        touched[it]
-                    };
-                    let takes_new = it < touched.len() && touched[it] == key;
+                    let take_old = has_old && t_rest.first().is_none_or(|&t0| peek.scope_key <= t0);
+                    let key = if take_old { peek.scope_key } else { t_rest[0] };
+                    let takes_new = t_rest.first() == Some(&key);
                     if takes_new {
-                        it += 1;
+                        t_rest = &t_rest[1..];
                     }
                     if take_old {
                         ik += 1;
@@ -504,11 +503,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
         let mut keys = Vec::with_capacity(cap);
         if status.is_ok() {
-            let (mut ik, mut it, mut id) = (0u32, 0usize, 0u32);
-            while ik < oldr.hdr.nkeys || it < touched.len() || id < ndirty {
+            let (mut ik, mut id) = (0u32, 0u32);
+            let mut t_rest = touched.as_slice();
+            loop {
                 let has_old = ik < oldr.hdr.nkeys;
-                let has_new = it < touched.len();
+                let has_new = !t_rest.is_empty();
                 let has_dirty = id < ndirty;
+                if !has_old && !has_new && !has_dirty {
+                    break;
+                }
                 let mut peek = SiftScopeL2RootC::default();
                 if has_old {
                     status = scope_root_at(old, ik, &mut peek);
@@ -519,12 +522,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
                 let mut key = if has_old {
                     peek.scope_key
                 } else if has_new {
-                    touched[it]
+                    t_rest[0]
                 } else {
                     (*dirty.add(id as usize)).key
                 };
-                if has_new && touched[it] < key {
-                    key = touched[it];
+                if let Some(&tk) = t_rest.first()
+                    && tk < key
+                {
+                    key = tk;
                 }
                 if has_dirty {
                     let dk = (*dirty.add(id as usize)).key;
@@ -537,9 +542,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
                 if take_old {
                     ik += 1;
                 }
-                let takes_new = has_new && touched[it] == key;
+                let takes_new = t_rest.first() == Some(&key);
                 if takes_new {
-                    it += 1;
+                    t_rest = &t_rest[1..];
                 }
                 let take_dirty = has_dirty && (*dirty.add(id as usize)).key == key;
                 let d_ptr = if take_dirty {

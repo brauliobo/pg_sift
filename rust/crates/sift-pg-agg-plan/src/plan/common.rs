@@ -32,14 +32,15 @@ pub unsafe fn host_regrow_in<T>(
         if need <= *cap {
             return;
         }
-        let mut ncap = if *cap != 0 {
+        let base = if *cap != 0 {
             cap.saturating_mul(2)
         } else {
             first_cap
         };
-        while ncap < need {
-            ncap = ncap.saturating_mul(2);
-        }
+        let ncap = need
+            .checked_next_power_of_two()
+            .unwrap_or(u32::MAX)
+            .max(base);
         let bytes = (ncap as usize) * size_of::<T>();
         let mut eb = SiftErrBuf::default();
         let raw = sift_host_alloc(cxt, ptr::null_mut(), bytes, align_of::<T>(), false, &mut eb)

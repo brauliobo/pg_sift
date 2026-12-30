@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
             if !found {
                 break;
             }
-            while cursor < dst {
+            while cursor != dst {
                 let first = segs[next];
                 let seg_end = first.off + first.len;
                 let cap_end = dst.min(cursor + SIFT_SCOPE_CHUNK_MAX_RAW);
@@ -430,9 +430,10 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
                 };
                 n += 1;
                 cursor = end;
-                while next < nsegs_usize && segs[next].off + segs[next].len <= cursor {
-                    next += 1;
-                }
+                next += segs[next..nsegs_usize]
+                    .iter()
+                    .take_while(|s| s.off + s.len <= cursor)
+                    .count();
             }
             if n == SIFT_SCOPE_CTREE_MAX_CHUNKS {
                 *nsegs_out = nsegs;
@@ -451,22 +452,21 @@ pub(crate) unsafe fn sift_rs_f2b_preserve_stream(
             n += 1;
             selected[usize::from(k)] = true;
             cursor = dst + len;
-            while next < nsegs_usize && segs[next].off + segs[next].len <= cursor {
-                next += 1;
-            }
+            next += segs[next..nsegs_usize]
+                .iter()
+                .take_while(|s| s.off + s.len <= cursor)
+                .count();
         }
         if n == 0 || n + (nsegs_usize - next) > SIFT_SCOPE_CTREE_MAX_CHUNKS {
             *nsegs_out = nsegs;
             return Ok(());
         }
-        while next < nsegs_usize {
-            let mut tail = segs[next];
+        for &(mut tail) in &segs[next..nsegs_usize] {
             let end = tail.off + tail.len;
             tail.off = tail.off.max(cursor);
             tail.len = end - tail.off;
             result[n] = tail;
             n += 1;
-            next += 1;
         }
         segs[..n].copy_from_slice(&result[..n]);
         *nsegs_out = n as u16;

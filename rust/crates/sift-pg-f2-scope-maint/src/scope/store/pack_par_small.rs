@@ -143,23 +143,27 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
         let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
         let mut c0 = 0usize;
         let np = usize::from(nplan);
-        while c0 < np {
+        loop {
+            if c0 >= np {
+                break;
+            }
             let mut c1 = c0;
             let mut jobs: Vec<SmallPackJob> = Vec::new();
             let mut bufs: Vec<Vec<u8>> = Vec::new();
             let mut used = 0usize;
-            while c1 < np {
-                let p = &mut plan[c1];
+            for idx in c0..np {
+                c1 = idx;
+                let p = &mut plan[idx];
                 let rlen = p.rlen;
                 if rlen == 0 {
                     p.action = 0;
-                    c1 += 1;
+                    c1 = idx + 1;
                     continue;
                 }
                 if p.borrowed {
                     p.action = 1;
                     p.crc = p.old_crc;
-                    c1 += 1;
+                    c1 = idx + 1;
                     continue;
                 }
                 let delta = small_has_l1(p);

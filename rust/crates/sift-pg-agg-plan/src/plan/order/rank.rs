@@ -341,10 +341,11 @@ unsafe fn rank_sort(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), Sift
     unsafe {
         let n = st.nrows as usize;
         let nkeys = st.keys.len();
-        let mut p = 0usize;
-        while p < nkeys && st.keys[p].kind != RankKeyKind::Raw {
-            p += 1;
-        }
+        let p = st
+            .keys
+            .iter()
+            .position(|k| k.kind == RankKeyKind::Raw)
+            .unwrap_or(nkeys);
         st.prefix_keys = p as i32;
         st.ntie_groups = 0;
         let mut meta = [KeyPackMeta::default(); RANK_MAX_KEYS];

@@ -343,7 +343,10 @@ pub unsafe fn sift_preagg_global_merge(
             };
             largest = 0;
             let mut start: c_int = 0;
-            while start < count {
+            loop {
+                if start >= count {
+                    break;
+                }
                 let n = fan.min(count - start);
                 let mut parts = [ptr::null::<u8>(); RUN_CAP as usize];
                 let mut rows = [0u64; RUN_CAP as usize];

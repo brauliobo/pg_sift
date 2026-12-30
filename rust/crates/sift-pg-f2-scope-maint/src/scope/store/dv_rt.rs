@@ -346,21 +346,19 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
                 return st;
             }
             let dv = (*s_ptr).dv;
-            let nd = if dv.is_null() {
-                0
+            let mut dv_rest = if dv.is_null() {
+                &[][..]
             } else {
-                (*dv).ndirty.max(0) as usize
+                sift_pg_base::guard::opt_slice((*dv).gran, (*dv).ndirty.max(0) as usize)
             };
-            let mut d = 0usize;
             for off in 0..s.ng {
                 let g = s.phys_first + off;
                 if !rmask_want(mask, s.base + off) {
                     continue;
                 }
-                while d < nd && (*(*dv).gran.add(d)).granule_id < g {
-                    d += 1;
-                }
-                let has_dv = d < nd && (*(*dv).gran.add(d)).granule_id == g;
+                let skip = dv_rest.iter().take_while(|dg| dg.granule_id < g).count();
+                dv_rest = &dv_rest[skip..];
+                let has_dv = dv_rest.first().is_some_and(|dg| dg.granule_id == g);
                 let has_excl = any_excl && {
                     let z = &*(*s_ptr)
                         .excl_zones

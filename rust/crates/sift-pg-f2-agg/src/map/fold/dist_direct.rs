@@ -126,14 +126,9 @@ unsafe fn resolve_batch_slots(
             }
         }
         let row_cap = usize::from(group_batch_chunk_cap(g.cast())).max(1);
-        let mut off = 0usize;
-        while off < n_act {
-            let chunk = row_cap.min(n_act - off);
-            sift_pg_base::guard::copy_opt(
-                active_rows.as_ptr().add(off),
-                (*g).sel.as_mut_ptr(),
-                chunk,
-            );
+        for chunk_rows in active_rows[..n_act].chunks(row_cap) {
+            let chunk = chunk_rows.len();
+            sift_pg_base::guard::copy_opt(chunk_rows.as_ptr(), (*g).sel.as_mut_ptr(), chunk);
             let st = exec_status(
                 sift_r3_cells_grouped_slots(g, set0, chunk as u16, keyvec),
                 err,
@@ -147,7 +142,6 @@ unsafe fn resolve_batch_slots(
                 let slot = (*g).slots[k];
                 resolved.push((row_cells[r], slot, (*slot).ext_idx));
             }
-            off += chunk;
         }
         (*g).codes_in_flight = false;
         let st = sift_r3_cells_leave_pg(g, _mcxt, err);
@@ -224,12 +218,14 @@ unsafe fn resolve_cell_targets(
         }
         let mut cell_off = vec![0u32; nc + 1];
         let mut slots = Vec::with_capacity(resolved.len());
-        let mut ri = 0usize;
-        for ci in 0..nc {
-            cell_off[ci] = slots.len() as u32;
+        let mut rest = resolved.as_slice();
+        for (ci, off_slot) in cell_off[..nc].iter_mut().enumerate() {
+            *off_slot = slots.len() as u32;
             let start = slots.len();
-            while ri < resolved.len() && resolved[ri].0 as usize == ci {
-                let s = resolved[ri].1;
+            let take = rest.iter().take_while(|r| r.0 as usize == ci).count();
+            let (group, tail) = rest.split_at(take);
+            rest = tail;
+            for &(_, s, _) in group {
                 if nk == 0 {
                     if slots.len() == start {
                         slots.push(ptr::null_mut());
@@ -237,7 +233,6 @@ unsafe fn resolve_cell_targets(
                 } else if !slots[start..].contains(&s) {
                     slots.push(s);
                 }
-                ri += 1;
             }
         }
         cell_off[nc] = slots.len() as u32;
@@ -553,27 +548,29 @@ impl DistDirectCtx<'_> {
                     let vals = opt_slice(self.mr.dvals, nv as usize);
                     for &slot in &self.rc.slots[s0..s1] {
                         let gid = (*slot).ext_idx;
-                        let mut pos = 0usize;
-                        while pos < vals.len() {
+                        let mut rest = vals;
+                        while !rest.is_empty() {
                             let avail = DIRECT_FUSED_CAP - self.fused_buf.len;
-                            let take = (vals.len() - pos).min(avail);
+                            let (chunk, tail) = rest.split_at(rest.len().min(avail));
+                            let take = chunk.len();
                             let dst0 = self.fused_buf.len;
                             self.fused_buf.gids[dst0..dst0 + take].fill(gid);
                             self.fused_buf.slots[dst0..dst0 + take].fill(slot);
                             if vtype == SVEC_I32 {
-                                for k in 0..take {
-                                    self.fused_buf.vals[dst0 + k] =
-                                        i64::from(vals[pos + k] as i32) as u64;
+                                for (dst, &v) in
+                                    self.fused_buf.vals[dst0..dst0 + take].iter_mut().zip(chunk)
+                                {
+                                    *dst = i64::from(v as i32) as u64;
                                 }
                             } else {
                                 sift_pg_base::guard::copy_opt(
-                                    vals.as_ptr().add(pos).cast::<u64>(),
+                                    chunk.as_ptr().cast::<u64>(),
                                     self.fused_buf.vals.as_mut_ptr().add(dst0),
                                     take,
                                 );
                             }
                             self.fused_buf.len += take;
-                            pos += take;
+                            rest = tail;
                             if self.fused_buf.len == DIRECT_FUSED_CAP
                                 && !self.fused_buf.flush(self.g, self.set0, f_id, self.err)
                             {

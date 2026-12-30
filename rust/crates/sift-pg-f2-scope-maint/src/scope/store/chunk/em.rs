@@ -189,15 +189,13 @@ impl<'a> EmPackCtx<'a> {
     }
     fn emit_raw(&mut self, start: u64, end: u64, is_cube: bool) -> Result<(), SiftError> {
         let max_step = (16 * SIFT_SCOPE_CHUNK_BYTES) as u64;
-        let mut pos = start;
-        while pos < end {
+        for pos in (start..end).step_by(max_step as usize) {
             let n = (end - pos).min(max_step) as u32;
             if let Some(src_off) = self.find_source(self.em_start + pos, u64::from(n))
                 && src_off >= self.old_em_start
             {
                 let old_s = self.old_span_at(src_off - self.old_em_start, n, false);
                 if self.try_reuse_span(old_s, pos, n, 0)? {
-                    pos += u64::from(n);
                     continue;
                 }
             }
@@ -205,7 +203,6 @@ impl<'a> EmPackCtx<'a> {
             if is_cube {
                 count_member_cubes_reencoded(1);
             }
-            pos += u64::from(n);
         }
         Ok(())
     }
@@ -267,7 +264,7 @@ impl<'a> EmPackCtx<'a> {
     ) -> Result<(), SiftError> {
         let mut encoded = Vec::with_capacity(4096);
         let mut i = 0u32;
-        while i < nentries {
+        while i != nentries {
             let first = i;
             let mut e = self.entry_at(entries_off, i)?;
             let mut last_e;
@@ -458,15 +455,13 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
             return Ok(());
         }
         if !old_spans.is_empty() {
-            let mut lo = 0usize;
-            while lo < old_spans.len() && old_spans[lo].entries == 0 {
-                lo += 1;
-            }
+            let lo = old_spans.iter().take_while(|s| s.entries == 0).count();
             ctx.old_ent_lo = lo;
-            while lo < old_spans.len() && old_spans[lo].entries != 0 {
-                lo += 1;
-            }
-            ctx.old_ent_hi = lo;
+            ctx.old_ent_hi = lo
+                + old_spans[lo..]
+                    .iter()
+                    .take_while(|s| s.entries != 0)
+                    .count();
         }
         let mut hdr = [0u8; 40];
         bytes_read(raw, start + section_len - 40, &mut hdr)?;

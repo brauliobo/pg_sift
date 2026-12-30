@@ -421,26 +421,22 @@ fn unit_put_directory(out: &mut Vec<u8>, keys: &[u64], sb: u32) {
     let mut rowstart = Vec::with_capacity(SIFT_SB_PAGES + 1);
     let mut maxoff = Vec::with_capacity(SIFT_SB_PAGES);
     let (mut sparse, mut r) = (Vec::new(), 0usize);
-    while r < keys.len() {
-        let blk = (keys[r] >> 16) as u32;
+    for run in keys.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
+        let blk = (run[0] >> 16) as u32;
         let page = (blk - sb * (SIFT_SB_PAGES as u32)) as usize;
-        let mut j = r;
-        while j < keys.len() && ((keys[j] >> 16) as u32) == blk {
-            j += 1;
-        }
-        let mo = (keys[j - 1] & 0xFFFF) as u32;
+        let mo = (run[run.len() - 1] & 0xFFFF) as u32;
         pagemask[page / 64] |= 1u64 << (page % 64);
         rowstart.push(r as u32);
         maxoff.push(mo as u16);
-        if mo != (j - r) as u32 {
+        if mo != run.len() as u32 {
             let at = sparse.len();
             sparse.resize(at + mo.div_ceil(8) as usize, 0);
-            for &key in &keys[r..j] {
+            for &key in run {
                 let bit = ((key & 0xFFFF) as usize) - 1;
                 sparse[at + bit / 8] |= 1u8 << (bit % 8);
             }
         }
-        r = j;
+        r += run.len();
     }
     let np = maxoff.len() as u32;
     rowstart.push(nrows);
@@ -467,22 +463,19 @@ fn bits_for(v: u32) -> u32 {
 fn unit_put_directory_keyed(out: &mut Vec<u8>, keys: &[u64], body: Option<&mut Vec<u8>>) {
     let (nrows, mut delta, mut cnt) = (keys.len(), Vec::new(), Vec::new());
     let mut off = Vec::with_capacity(nrows);
-    let (mut blk0, mut prev, mut r) = (0u32, 0u32, 0usize);
-    while r < nrows {
-        let blk = (keys[r] >> 16) as u32;
-        let mut j = r;
-        while j < nrows && ((keys[j] >> 16) as u32) == blk {
-            off.push(((keys[j] & 0xFFFF) as u32) - 1);
-            j += 1;
+    let (mut blk0, mut prev) = (0u32, 0u32);
+    for run in keys.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
+        let blk = (run[0] >> 16) as u32;
+        for &key in run {
+            off.push(((key & 0xFFFF) as u32) - 1);
         }
         if cnt.is_empty() {
             blk0 = blk;
         } else {
             delta.push(blk - prev - 1);
         }
-        cnt.push((j - r - 1) as u32);
+        cnt.push((run.len() - 1) as u32);
         prev = blk;
-        r = j;
     }
     let np = cnt.len() as u32;
     let mx0 = delta.iter().copied().fold(0u32, |a, x| a | x);

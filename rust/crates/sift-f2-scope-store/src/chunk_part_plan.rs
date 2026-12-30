@@ -408,7 +408,10 @@ fn plan_key_bins_with(
     let mut nb = 0usize;
     let mut total_slots = 0u32;
     let mut off = 0u64;
-    while k < kl.nkeys && off < sp.payload_len {
+    loop {
+        if k >= kl.nkeys || off >= sp.payload_len {
+            break;
+        }
         if sp.payload_len - off <= eff_max {
             if nb >= cap || (total_slots as usize) + 1 > cap {
                 return Ok(None);

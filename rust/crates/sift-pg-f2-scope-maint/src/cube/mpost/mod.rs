@@ -347,18 +347,18 @@ pub unsafe fn sift_mpost_local_to_global(
             sift_f2a_phase_visit_mpost(3);
             pl
         };
-        let (mut l, mut r) = (0u32, plr.nspans);
-        while l < r {
-            let m = l + ((r - l) >> 1);
-            let sp = &*plr.spans.add(m as usize);
+        let spans = sift_pg_base::guard::opt_slice(plr.spans, plr.nspans as usize);
+        if let Ok(m) = spans.binary_search_by(|sp| {
             if lg < sp.local_base {
-                r = m;
+                core::cmp::Ordering::Greater
             } else if lg >= sp.local_base + sp.ngranules {
-                l = m + 1;
+                core::cmp::Ordering::Less
             } else {
-                *global_out = sp.global_base + (lg - sp.local_base);
-                return true;
+                core::cmp::Ordering::Equal
             }
+        }) {
+            *global_out = spans[m].global_base + (lg - spans[m].local_base);
+            return true;
         }
         false
     }

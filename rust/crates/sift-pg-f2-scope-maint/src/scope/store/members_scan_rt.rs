@@ -75,9 +75,11 @@ pub(crate) unsafe fn member_mask_probe_rust(
         return rs;
     }
     let mut status: Result<(), sift_host::SiftError> = Ok(());
-    let mut at = 0usize;
     let total = n as usize;
-    while at < total && status.is_ok() {
+    for at in (0..total).step_by(SIFT_SCOPE_MEMBERS_BATCH) {
+        if status.is_err() {
+            break;
+        }
         let chunk = (total - at).min(SIFT_SCOPE_MEMBERS_BATCH);
         let _batch_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch) };
         let mut values = [CColVal {
@@ -139,7 +141,6 @@ pub(crate) unsafe fn member_mask_probe_rust(
         drop(_batch_mcxt);
         let _eb_r = SiftErrBuf::default();
         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset((batch).cast()) };
-        at += chunk;
     }
     let _ = sift_rs_f2b_mem_release(mem.cast());
     let _eb_del = SiftErrBuf::default();
@@ -423,8 +424,7 @@ unsafe fn members_cubes_inner(
     unsafe {
         let (p_ptr, total) = (arg, n as usize);
         let out = out_ptr.cast::<SiftScopeCubeAccC>();
-        let mut first = 0usize;
-        while first < total {
+        for first in (0..total).step_by(SIFT_SCOPE_MEMBERS_BATCH) {
             let chunk = (total - first).min(SIFT_SCOPE_MEMBERS_BATCH);
             let mut handled = false;
             let mut ws_buf: Vec<bool> = Vec::new();
@@ -459,7 +459,6 @@ unsafe fn members_cubes_inner(
                     }
                 }
             }
-            first += SIFT_SCOPE_MEMBERS_BATCH;
         }
         Ok(())
     }

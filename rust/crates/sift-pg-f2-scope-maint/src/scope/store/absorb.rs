@@ -65,19 +65,13 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
     unsafe {
         let mut na = 0u32;
         let a = sift_f2b_hook_absorbed_rows_get(&*p, s.cast(), g, &mut na);
-        let (mut w, mut j) = (0usize, 0usize);
-        let na_usize = na as usize;
+        let a_sl = sift_pg_base::guard::opt_slice(a, na as usize);
+        let (mut w, mut a_rest) = (0usize, a_sl);
         for i in 0..(n as usize) {
             let r = *rows.add(i);
-            while j < na_usize {
-                if *a.add(j) < r {
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            let matched = if j < na_usize { *a.add(j) == r } else { false };
-            if !matched {
+            let skip = a_rest.iter().take_while(|&&v| v < r).count();
+            a_rest = &a_rest[skip..];
+            if a_rest.first() != Some(&r) {
                 *rows.add(w) = r;
                 w += 1;
             }
@@ -205,19 +199,19 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
             if meas_ptr.is_null() {
                 continue;
             }
+            let at_sl = if at.is_null() {
+                None
+            } else {
+                Some(sift_pg_base::guard::opt_slice(at, n as usize))
+            };
             let mut i = 0u32;
             for c in cells {
                 if c.attnum != att {
                     continue;
                 }
-                if !at.is_null() {
-                    while i < n {
-                        if *at.add(i as usize) < c.row {
-                            i += 1;
-                        } else {
-                            break;
-                        }
-                    }
+                if let Some(sl) = at_sl {
+                    let skip = sl[i as usize..].iter().take_while(|&&v| v < c.row).count();
+                    i += skip as u32;
                 } else {
                     i = u32::from(c.row);
                 }

@@ -58,12 +58,14 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                     break;
                 }
             }
-            let mut ci_end = ci;
-            while ci_end < p.changed.len()
-                && (!has_next || p.changed[ci_end] < next_blk.first_member)
-            {
-                ci_end += 1;
-            }
+            let ci_end = if !has_next {
+                p.changed.len()
+            } else {
+                ci + p.changed[ci..]
+                    .iter()
+                    .take_while(|&&m| m < next_blk.first_member)
+                    .count()
+            };
             if ci_end == ci {
                 let mut out_blk = blk;
                 out_blk.data_off = sift_f2a_scpool_len((pool.as_ptr()).cast());

@@ -73,13 +73,11 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
         }
         let cap = 64 * 1024u64;
         let mut buf = vec![0u8; cap.min(len) as usize];
-        let mut at = 0u64;
-        while at < len {
+        for at in (0..len).step_by(cap as usize) {
             let n = cap.min(len - at);
             sift_pg_base::pg::check_interrupts()?;
             crate::f2::cube::read_bytes(section, off + at, n, buf.as_mut_ptr().cast())?;
             crate::f2::cube::write_bytes_st(out, &buf[..n as usize])?;
-            at += n;
         }
         Ok(())
     }
@@ -299,8 +297,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         let mut entry_hash = 0u64;
         let mut memberships = 0u64;
         let mut visited = 0u32;
-        let mut pos = 0u32;
-        while pos < emr.l0_nentries {
+        for pos in (0..emr.l0_nentries).step_by(L0_EMIT_BATCH) {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
             let take = l0_read_checked_batch(emr, pos, &mut batch)?;
             for i in 0..take {
@@ -335,15 +332,13 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                 batch.as_ptr().cast(),
                 u64::from(take) * (size_of::<SiftScopeL0SliceEntryC>() as u64),
             )?;
-            pos += take;
         }
         if cfg!(feature = "testing") && emr.l0_entries.is_null() && emr.l0_nentries != 0 {
             sift_f2a_l0_dir_debug_log(em, visited, memberships, entry_hash);
         }
         if use64 {
             cur = 0;
-            pos = 0;
-            while pos < emr.l0_nentries {
+            for pos in (0..emr.l0_nentries).step_by(L0_EMIT_BATCH) {
                 let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
                 let mut hi = [0u32; L0_EMIT_BATCH];
                 let take = l0_read_checked_batch(emr, pos, &mut batch)?;
@@ -358,7 +353,6 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
                     cur = off + u64::from(entry.cube_len);
                 }
                 sift_f2a_scope_write(out, hi.as_ptr().cast(), u64::from(take) * 4)?;
-                pos += take;
             }
             *off64 = true;
         }

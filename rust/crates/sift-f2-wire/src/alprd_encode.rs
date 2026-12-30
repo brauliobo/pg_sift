@@ -47,15 +47,14 @@ pub fn encode_alp_rd_body(vals: &[f64], lb: i32, tz: i32, dict: &[u16], n_dict: 
     for (i, &v) in vals.iter().enumerate() {
         let u = v.to_bits();
         let left = (u >> (64 - lb)) as u16;
-        let mut d = 0;
-        while d < n_dict && dict[d] != left {
-            d += 1;
-        }
-        if d == n_dict {
-            exc_pos.push(i as u16);
-            exc_left.push(left);
-            d = 0;
-        }
+        let d = match dict[..n_dict].iter().position(|&entry| entry == left) {
+            Some(pos) => pos,
+            None => {
+                exc_pos.push(i as u16);
+                exc_left.push(left);
+                0
+            }
+        };
         put_rd_bits_slice(&mut codes, (i as u64) * 3, d as u64, 3);
         put_rd_bits_slice(&mut rights, (i as u64) * (rb as u64), (u >> tz) & rmask, rb);
     }

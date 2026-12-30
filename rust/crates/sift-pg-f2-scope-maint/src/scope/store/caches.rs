@@ -315,15 +315,14 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         let mut miss: Vec<u64> = Vec::new();
         let mut grans: Vec<u32> = Vec::new();
         for &tid in &tids {
-            let mut at = had_pairs.partition_point(|mp| mp.tid < tid);
+            let at = had_pairs.partition_point(|mp| mp.tid < tid);
             if at == had_pairs.len() || had_pairs[at].tid != tid {
                 miss.push(tid);
             } else {
-                while at < had_pairs.len() && had_pairs[at].tid == tid {
-                    if had_pairs[at].gran != MEMO_NONE {
-                        grans.push(had_pairs[at].gran);
+                for mp in had_pairs[at..].iter().take_while(|mp| mp.tid == tid) {
+                    if mp.gran != MEMO_NONE {
+                        grans.push(mp.gran);
                     }
-                    at += 1;
                 }
             }
         }
@@ -370,21 +369,22 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                 hits.sort_unstable();
                 hits.dedup();
                 let mut add: Vec<MemoPair> = Vec::with_capacity(hits.len() + miss.len());
-                let mut j = 0usize;
+                let mut rest = hits.as_slice();
                 for &m in &miss {
-                    if j == hits.len() || hits[j].tid != m {
+                    if rest.first().is_none_or(|h| h.tid != m) {
                         add.push(MemoPair {
                             tid: m,
                             gran: MEMO_NONE,
                         });
                     }
-                    while j < hits.len() && hits[j].tid == m {
-                        if hits[j].gran != MEMO_NONE {
-                            grans.push(hits[j].gran);
+                    let take = rest.iter().take_while(|h| h.tid == m).count();
+                    for &h in &rest[..take] {
+                        if h.gran != MEMO_NONE {
+                            grans.push(h.gran);
                         }
-                        add.push(hits[j]);
-                        j += 1;
+                        add.push(h);
                     }
+                    rest = &rest[take..];
                 }
                 let total = had_pairs.len() + add.len();
                 if total <= MEMO_PAIRS_MAX && total > 0 {

@@ -128,8 +128,8 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
         }
         let first = *r.first.add(c.attno as usize);
         if c.typid == UN_OID_JSONB {
-            let (sch, mut i) = (&*r.schema, first);
-            while i < sch.ncols {
+            let sch = &*r.schema;
+            for i in first..sch.ncols {
                 let d = &*sch.cols.add(i as usize);
                 if i32::from(d.attno) != c.attno {
                     break;
@@ -137,7 +137,6 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
                 if col_def_is_present(d) {
                     return i;
                 }
-                i += 1;
             }
         }
         first

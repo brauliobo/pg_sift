@@ -451,15 +451,8 @@ pub(crate) unsafe fn two_stream_date_key(
 /* ---- Plan eligibility & matching (`two_stream_plan.c`) ---- */
 unsafe fn test_parts_quiet(parts: *const sift_abi::PgList) -> bool {
     unsafe {
-        if parts.is_null() {
-            return true;
-        }
-        let np = sift_r3_pg_list_len(parts.cast());
-        for pi in 0..np {
-            let qs = sift_r3_pg_list_nth(parts.cast(), pi);
-            let nq = sift_r3_pg_list_len(qs.cast());
-            for qi in 0..nq {
-                let q = sift_r3_pg_list_nth(qs.cast(), qi);
+        for qs in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()) {
+            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(qs.cast()) {
                 let mut ni = CUNodeInfo::default();
                 u_pg_node_unpack(q, false, &mut ni);
                 let tgt = if ni.kind == 8 && !ni.p2.is_null() {
@@ -508,14 +501,10 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
     {
         return false;
     }
-    let ntq = if x.test_quals.is_null() {
-        0
-    } else {
-        unsafe { sift_r3_pg_list_len(x.test_quals.cast()) }
-    };
-    for i in 0..ntq {
-        let tq = unsafe { sift_r3_pg_list_nth(x.test_quals.cast(), i) };
-        let t = &x.test[i as usize];
+    for (i, tq) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast()) }.enumerate()
+    {
+        let t = &x.test[i];
         let (l0, l1, l2) = unsafe {
             (
                 sift_r3_pg_list_nth(tq.cast(), 0),
@@ -543,13 +532,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             }
         }
     }
-    let new_l = if x.elem_where.is_null() {
-        0
-    } else {
-        unsafe { sift_r3_pg_list_len(x.elem_where.cast()) }
-    };
-    for i in 0..new_l {
-        let q = unsafe { sift_r3_pg_list_nth(x.elem_where.cast(), i) };
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.elem_where.cast()) } {
         if unsafe { t_pg_node_pred(q, ptr::null(), 2) } {
             return false;
         }
@@ -622,11 +605,15 @@ pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
         {
             return false;
         }
-        for i in 0..(x.ntests.max(0) as usize) {
+        for (i, (l, r)) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
+                y.test_quals.cast(),
+            ))
+            .take(x.ntests.max(0) as usize)
+            .enumerate()
+        {
             let ta = &x.test[i];
             let tb = &y.test[i];
-            let l = sift_r3_pg_list_nth(x.test_quals.cast(), i as c_int);
-            let r = sift_r3_pg_list_nth(y.test_quals.cast(), i as c_int);
             let (l0, l1, l2) = (
                 sift_r3_pg_list_nth(l.cast(), 0),
                 sift_r3_pg_list_nth(l.cast(), 1),
@@ -692,22 +679,12 @@ pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
                 }
             }
         }
-        let lj_p = if p.jmembers.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(p.jmembers.cast())
-        };
-        let lj_b = if bp.jmembers.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(bp.jmembers.cast())
-        };
-        if lj_p > lj_b {
+        let ip = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(p.jmembers.cast());
+        let ib = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(bp.jmembers.cast());
+        if ip.len() > ib.len() {
             return false;
         }
-        for i in 0..lj_p {
-            let a = sift_r3_pg_list_nth(p.jmembers.cast(), i);
-            let b = sift_r3_pg_list_nth(bp.jmembers.cast(), i);
+        for (a, b) in ip.zip(ib) {
             if !t_pg_node_pred(a, b, 0) {
                 return false;
             }

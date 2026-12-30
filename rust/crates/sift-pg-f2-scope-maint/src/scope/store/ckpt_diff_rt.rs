@@ -266,13 +266,13 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
             let lim = d.n.min(sift_f2s_refresh_member_cap(rb));
             let pcap = sift_f2s_refresh_pair_cap(rb);
             let mut fl: Vec<SiftScopeMemberKeyC> = Vec::new();
-            while tk < lim {
+            for idx in 0..lim {
                 let rs = sift_pg_base::pg::check_interrupts();
                 if rs.is_err() {
                     sift_f2b_hook_checkpoint_diff_free(&raw mut d);
                     return rs;
                 }
-                let m_id = *d.members.add(tk as usize);
+                let m_id = *d.members.add(idx as usize);
                 let mut pos = 0u32;
                 let rs = sift_rs_f2a_spm_member_lower_bound(&*d.live, m_id, &mut pos);
                 if rs.is_err() {

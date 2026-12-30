@@ -900,27 +900,32 @@ pub unsafe fn read_summary(
         let _ak_guard = PfreeGuard(ak_p);
         let ak = crate::guard::opt_slice(ak_p, na as usize);
         let n_meta = sv.nkeys();
-        let (mut i, mut j) = (0u32, 0usize);
+        let mut i = 0u32;
+        let mut ak_rest = ak;
         let mut ok = true;
-        while i < n_meta || j < ak.len() {
+        loop {
+            if i >= n_meta && ak_rest.is_empty() {
+                break;
+            }
             let mut rbuf = SiftScopeL2RootC::default();
             let r = if i < n_meta {
                 scope_root_at(sv.meta_ptr(), i, &mut rbuf)?
             } else {
                 ptr::null()
             };
-            let (key, root) = if !r.is_null() && (j == ak.len() || (*r).scope_key <= ak[j]) {
-                let k = (*r).scope_key;
-                i += 1;
-                if j < ak.len() && ak[j] == k {
-                    j += 1;
-                }
-                (k, r)
-            } else {
-                let k = ak[j];
-                j += 1;
-                (k, ptr::null())
-            };
+            let (key, root) =
+                if !r.is_null() && ak_rest.first().is_none_or(|&ak0| (*r).scope_key <= ak0) {
+                    let k = (*r).scope_key;
+                    i += 1;
+                    if ak_rest.first() == Some(&k) {
+                        ak_rest = &ak_rest[1..];
+                    }
+                    (k, r)
+                } else {
+                    let (&k, tail) = ak_rest.split_first().unwrap_or((&0, &[]));
+                    ak_rest = tail;
+                    (k, ptr::null())
+                };
             if sp.by_month {
                 ok &= read_months_for(st_ptr, sc, root, key, &q, w)?;
             } else {

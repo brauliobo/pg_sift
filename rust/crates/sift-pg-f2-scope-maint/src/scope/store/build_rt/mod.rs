@@ -478,8 +478,8 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
             };
             SIFT_GRANULE_ROWS
         ];
-        let (mut homes, mut g) = (0u64, 0u32);
-        while g < total {
+        let mut homes = 0u64;
+        for g in (0..total).step_by(step as usize) {
             let idx = sift_f2s_cursor_find(core::ptr::from_mut(scan).cast(), g);
             let p = sift_f2s_cursor_part(core::ptr::from_mut(scan).cast(), idx);
             let src = sift_f2s_source(p);
@@ -489,7 +489,6 @@ pub(super) unsafe fn f2s_clustering(scan: &mut CScopeCursor, pm: *const SiftScop
             if homes > limit {
                 break;
             }
-            g = g.saturating_add(step);
         }
         if homes <= limit { want } else { 0 }
     }

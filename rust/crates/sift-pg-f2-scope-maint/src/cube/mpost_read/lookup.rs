@@ -260,14 +260,14 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     pfree(pl.spans);
                     continue;
                 }
-                let mut mi = members.partition_point(|&m| m < p.member_lo);
-                while mi < members.len() && members[mi] <= p.member_hi {
+                let mi = members.partition_point(|&m| m < p.member_lo);
+                for &member in members[mi..].iter().take_while(|&&m| m <= p.member_hi) {
                     let lst = match mpost_lookup_in_part(
                         &oldr.member_postings,
                         &h,
                         data_cap,
                         &p,
-                        members[mi],
+                        member,
                         &mut grans,
                     ) {
                         Ok(v) => v,
@@ -287,13 +287,12 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                                 ok = false;
                                 break;
                             }
-                            hits.push((members[mi], gidx));
+                            hits.push((member, gidx));
                         }
                         if !ok {
                             break;
                         }
                     }
-                    mi += 1;
                 }
                 if ok {
                     for (e, sc) in stage_cov.iter_mut().enumerate() {

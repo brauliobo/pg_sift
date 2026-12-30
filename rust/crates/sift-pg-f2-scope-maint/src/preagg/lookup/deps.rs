@@ -99,32 +99,28 @@ fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: 
     let nb = b.len() as u32;
     if nb <= na / 8 {
         for &target in b {
-            let (mut l, mut r) = (0u32, na);
-            while l < r {
-                let m = l + (r - l) / 2;
-                if ldep_load_i64_elem(a, fk_min, bw, packed, m) < target {
-                    l = m + 1;
-                } else {
-                    r = m;
-                }
-            }
+            let l = sift_host::sort::partition_point_usize(0, na as usize, |m| {
+                ldep_load_i64_elem(a, fk_min, bw, packed, m as u32) < target
+            }) as u32;
             if l < na && ldep_load_i64_elem(a, fk_min, bw, packed, l) == target {
                 return true;
             }
         }
         return false;
     }
-    let (mut i, mut j) = (0u32, 0usize);
-    while i < na && j < b.len() {
+    let (mut i, mut b_rest) = (0u32, b);
+    while let Some(&bv) = b_rest.first() {
+        if i >= na {
+            break;
+        }
         let av = ldep_load_i64_elem(a, fk_min, bw, packed, i);
-        let bv = b[j];
         if av == bv {
             return true;
         }
         if av < bv {
             i += 1;
         } else {
-            j += 1;
+            b_rest = &b_rest[1..];
         }
     }
     false
@@ -155,16 +151,9 @@ fn bloom_may_match(bloom: u64, keys: &[i64], union_mask: u64) -> bool {
 }
 fn sorted_i64_contains(a: &[u8], n: u32, target: i64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_V2_CONTAINS);
-    let (mut l, mut r) = (0u32, n);
-    while l < r {
-        let m = l + (r - l) / 2;
-        let v = ldep_load_i64_elem(a, 0, 0, false, m);
-        if v < target {
-            l = m + 1;
-        } else {
-            r = m;
-        }
-    }
+    let l = sift_host::sort::partition_point_usize(0, n as usize, |m| {
+        ldep_load_i64_elem(a, 0, 0, false, m as u32) < target
+    }) as u32;
     l < n && ldep_load_i64_elem(a, 0, 0, false, l) == target
 }
 fn conn_keys_slice<'a>(k: &SiftConnKeys) -> &'a [i64] {

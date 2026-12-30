@@ -73,16 +73,18 @@ pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const u8, len
         let sr = &mut *s;
         let cur_len = sr.len.max(0) as usize;
         let cur_max = sr.maxlen.max(0) as usize;
-        let need = cur_len
+        let Some(need) = cur_len
             .checked_add(len)
             .and_then(|n| n.checked_add(1))
-            .expect("StringInfo length overflow");
-        assert!(need <= i32::MAX as usize, "StringInfo exceeds i32::MAX");
+            .filter(|&n| n <= i32::MAX as usize)
+        else {
+            sift_pg_base::guard::diverge_abort("StringInfo length overflow");
+        };
         if need > cur_max {
-            let mut newcap = cur_max.max(1024);
-            while newcap < need {
-                newcap = newcap.saturating_mul(2).min(i32::MAX as usize);
-            }
+            let newcap = need
+                .checked_next_power_of_two()
+                .unwrap_or(i32::MAX as usize)
+                .clamp(cur_max.max(1024), i32::MAX as usize);
             sr.data = repalloc_or_alloc(sr.data.cast(), newcap).cast::<c_char>();
             sr.maxlen = newcap as i32;
         }

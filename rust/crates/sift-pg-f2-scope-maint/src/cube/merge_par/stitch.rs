@@ -114,8 +114,8 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let esz = size_of::<T>() as u64;
-        let (max_b, mut done) = (buf.len() as u32, 0u32);
-        while done < total {
+        let max_b = buf.len() as u32;
+        for done in (0..total).step_by(max_b as usize) {
             let take = (total - done).min(max_b);
             sift_pg_base::pg::error::check_interrupts()?;
             sift_f2a_handoff_read(
@@ -125,7 +125,6 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
                 buf.as_mut_ptr().cast::<c_void>().cast(),
             )?;
             on_batch(done, &mut buf[..take as usize])?;
-            done += take;
         }
         Ok(())
     }
@@ -295,8 +294,7 @@ pub(super) unsafe fn stitch_descs<T>(
     unsafe {
         let elem = size_of::<T>();
         let mut buf = vec![0u8; SHARD_DESC_BATCH * elem];
-        let mut done = 0u32;
-        while done < n {
+        for done in (0..n).step_by(SHARD_DESC_BATCH) {
             let take = (n - done).min(SHARD_DESC_BATCH as u32);
             sift_pg_base::pg::error::check_interrupts()?;
             let bytes = (take as usize) * elem;
@@ -324,7 +322,6 @@ pub(super) unsafe fn stitch_descs<T>(
                 buf.as_ptr().cast::<c_void>().cast(),
                 bytes as u64,
             )?;
-            done += take;
         }
         *dst_count += n;
         Ok(())

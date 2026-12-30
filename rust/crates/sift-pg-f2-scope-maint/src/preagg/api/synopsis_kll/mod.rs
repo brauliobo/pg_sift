@@ -740,7 +740,10 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
                 let pd = &**clean.add(i);
                 let ng = if granular { pd.ngranules } else { 1 };
                 let mut g = 0u32;
-                while g < ng {
+                loop {
+                    if g >= ng {
+                        break;
+                    }
                     let rec = sift_derived_granule_record(&ledger, pd.part_gen, g);
                     if !sift_preagg_quantile_record(rec, granular, &mut g, &mut members) {
                         break 'done;
@@ -761,7 +764,10 @@ unsafe extern "C" fn quantile_fold_cb(arg: *mut c_void) {
                 let pd = &**clean.add(i);
                 let ng = if granular { pd.ngranules } else { 1 };
                 let mut g = 0u32;
-                while g < ng {
+                loop {
+                    if g >= ng {
+                        break;
+                    }
                     let rec = sift_derived_granule_record(&ledger, pd.part_gen, g);
                     if !kll_fold_part(ctx.index, rec, ctx.leaf, ctx.sketch) {
                         break 'done;

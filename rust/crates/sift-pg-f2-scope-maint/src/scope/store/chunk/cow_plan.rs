@@ -144,15 +144,14 @@ fn cow_span_bucket(tag: u16, len: u64, crc: u32, mask: usize) -> usize {
 fn copy_local(
     packed: *const c_void,
     local: *mut c_void,
-    mut from: u64,
+    start: u64,
     to: u64,
 ) -> Result<(), SiftError> {
     let mut buf = [0u8; BLCKSZ];
-    while from < to {
+    for from in (start..to).step_by(BLCKSZ) {
         let n = (to - from).min(BLCKSZ as u64);
         unsafe { sift_f2b_hook_cow_plan_read_packed(packed.cast(), from, n, buf.as_mut_ptr()) }?;
         unsafe { crate::scope::store::write_scope_data(local.cast(), buf.as_ptr().cast(), n) }?;
-        from += n;
     }
     Ok(())
 }
@@ -164,8 +163,7 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
             return Ok(crc32c(&buf[..len as usize]));
         }
         let mut full = vec![0u8; len as usize];
-        let mut off = 0u64;
-        while off < len {
+        for off in (0..len).step_by(BLCKSZ) {
             let n = (len - off).min(BLCKSZ as u64);
             sift_f2b_hook_cow_plan_read_packed(
                 packed.cast(),
@@ -173,7 +171,6 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
                 n,
                 full[off as usize..].as_mut_ptr(),
             )?;
-            off += n;
         }
         Ok(crc32c(&full))
     }
@@ -205,10 +202,9 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         let need_prior_index = !prior_spans.is_empty() && in_spans.iter().any(|s| s.part_gen == 0);
         let (mut head, mut next, mut mask) = (Vec::new(), Vec::new(), 0usize);
         if need_prior_index {
-            let mut nbuckets = 16usize;
-            while nbuckets < prior_spans.len() * 2 && nbuckets < (1usize << 24) {
-                nbuckets <<= 1;
-            }
+            let nbuckets = (prior_spans.len() * 2)
+                .next_power_of_two()
+                .clamp(16, 1usize << 24);
             mask = nbuckets - 1;
             head = vec![u32::MAX; nbuckets];
             next = vec![u32::MAX; prior_spans.len()];

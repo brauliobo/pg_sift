@@ -406,10 +406,8 @@ pub unsafe fn sift_rs_f2a_emit_object(
         }
         let nkeydir = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let mut keydir = Vec::with_capacity(nkeydir as usize);
-        let mut i = 0u32;
-        while i < nrecs {
+        for i in (0..nrecs).step_by(SIFT_SCOPE_KEY_BLOCK as usize) {
             keydir.push((*recs.add(i as usize)).root.scope_key);
-            i += SIFT_SCOPE_KEY_BLOCK;
         }
         sift_rs_f2a_emit_tail_sections(
             out,

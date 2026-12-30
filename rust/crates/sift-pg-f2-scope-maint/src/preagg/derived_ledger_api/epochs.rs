@@ -313,7 +313,6 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
 
         let merge_res: Result<(), sift_host::SiftError> = (|| {
             let mut i = 0usize;
-            let mut j = 0usize;
             let mut next_rec = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut have_next = false;
             let mut last_live_gen = 0u64;
@@ -330,14 +329,14 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
                 false
             };
 
-            while j < prev_n {
+            for j in 0..prev_n {
                 let old = read_ledger_rec(previous, j)?;
                 let old_sg = old.link.src_gen;
                 let old_dg = old.link.derived_gen;
 
-                while i < cur_n {
+                for cur in i..cur_n {
                     if !have_next {
-                        next_rec = read_ledger_rec(ledger, i)?;
+                        next_rec = read_ledger_rec(ledger, cur)?;
                         have_next = true;
                     }
                     if compare_ledger_records(
@@ -355,7 +354,7 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
                     if record_live(next_rec.link.derived_gen) {
                         return Ok(());
                     }
-                    i += 1;
+                    i = cur + 1;
                     have_next = false;
                 }
 
@@ -375,7 +374,6 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
                         }
                         i += 1;
                         have_next = false;
-                        j += 1;
                         continue;
                     }
                 }
@@ -388,20 +386,18 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
                         return Ok(());
                     }
                 }
-                j += 1;
             }
 
-            while i < cur_n {
+            for cur in i..cur_n {
                 let r = if have_next {
                     have_next = false;
                     next_rec
                 } else {
-                    read_ledger_rec(ledger, i)?
+                    read_ledger_rec(ledger, cur)?
                 };
                 if record_live(r.link.derived_gen) {
                     return Ok(());
                 }
-                i += 1;
             }
             Ok(())
         })();

@@ -50,10 +50,10 @@ pub use x86::{
 pub(super) const LUT_POS: [[u8; 8]; 256] = {
     let mut table = [[0u8; 8]; 256];
     let mut m = 0usize;
-    while m < 256 {
+    while m != 256 {
         let mut slot = 0usize;
         let mut bit = 0u8;
-        while bit < 8 {
+        while bit != 8 {
             if ((m >> bit) & 1) != 0 {
                 table[m][slot] = bit;
                 slot += 1;

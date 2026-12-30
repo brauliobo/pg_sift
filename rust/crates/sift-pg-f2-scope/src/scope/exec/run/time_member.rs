@@ -147,9 +147,11 @@ pub unsafe fn key_months(
             let mut cubes: Vec<SiftScopeCubeAccC> =
                 vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
-            let mut from = 0usize;
-            while from < need.len() && ok {
-                let nb = SIFT_SCOPE_MEMBERS_BATCH.min(need.len() - from);
+            for batch in need.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
+                if !ok {
+                    break;
+                }
+                let nb = batch.len();
                 check_interrupts_rs()?;
                 has[..nb].fill(false);
                 if sv.has_members_cubes() {
@@ -160,7 +162,7 @@ pub unsafe fn key_months(
                             0,
                             nb as u32,
                             ScopeSpanC::ALL,
-                            need[from..].as_ptr().cast_mut().cast(),
+                            batch.as_ptr().cast_mut().cast(),
                             cubes.as_mut_ptr().cast(),
                             has.as_mut_ptr().cast(),
                             ptr::null_mut(),
@@ -169,12 +171,12 @@ pub unsafe fn key_months(
                         )
                     })?;
                 } else {
-                    for i in 0..nb {
+                    for (i, &eid) in batch.iter().enumerate() {
                         if let Err(e) = crate::call_host_ptr(|err| {
                             f2s_pg_entity_op(
                                 sc,
                                 EntityOp::KeyCube,
-                                need[from + i],
+                                eid,
                                 0,
                                 ScopeSpanC::ALL,
                                 (&raw mut cubes[i]).cast(),
@@ -220,7 +222,6 @@ pub unsafe fn key_months(
                         scube_free(&mut cubes[i]);
                     }
                 }
-                from += nb;
             }
         }
         if !ok {
@@ -310,7 +311,7 @@ where
         if *inexact {
             return Ok(false);
         }
-        let (mut in_buckets, mut i) = (0u64, 0usize);
+        let mut in_buckets = 0u64;
         let bucket_of = |mo: i32| {
             if grain == GRAIN_YEAR {
                 scope_year_of(mo)
@@ -318,12 +319,8 @@ where
                 quarter_of_month(mo)
             }
         };
-        while i < months.len() {
-            let bk = bucket_of(months[i]);
-            let mut j = i;
-            while j < months.len() && bucket_of(months[j]) == bk {
-                j += 1;
-            }
+        for bucket_months in months.chunk_by(|a, b| bucket_of(*a) == bucket_of(*b)) {
+            let bk = bucket_of(bucket_months[0]);
             let bstart = scope_month_first(if grain == GRAIN_YEAR {
                 (bk - 2000) * 12
             } else {
@@ -338,7 +335,6 @@ where
             if w.ranged
                 && ((w.has_lo && scope_ends_by(bend, w.lo)) || (!w.hi_max && bstart >= w.hi))
             {
-                i = j;
                 continue;
             }
             if sp.time_type == DATEOID && sp.month_utc && !date_utc_bucket_safe(grain, bk)? {
@@ -410,7 +406,7 @@ where
                 }
             } else {
                 let flat = flat_need((&raw const q).cast());
-                for &mo in &months[i..j] {
+                for &mo in bucket_months {
                     if w.ranged && (mo < w.first || mo > w.last) {
                         continue;
                     }
@@ -449,7 +445,6 @@ where
                 emit(&acc.acc, key, bk)?;
             }
             drop(acc);
-            i = j;
         }
         if *inexact {
             return Ok(false);

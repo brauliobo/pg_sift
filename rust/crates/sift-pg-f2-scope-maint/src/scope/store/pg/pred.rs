@@ -1,5 +1,5 @@
 use crate::f2::scope::store::common;
-use crate::host::{p_list_len, p_list_nth};
+use crate::host::p_list_nth;
 use crate::scope::store::cfg::structs::{CChunkRef, CF2Store, CGranuleView, CScopeCfgFull};
 use crate::scope::store::cfg::{api, hooks, maps};
 use crate::scope::store::map_cells::CSiftScopeMapMeasure;
@@ -56,14 +56,8 @@ pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att:
 }
 pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char) -> bool {
     let target = unsafe { sift_pg_base::cstr::cstr_bytes(s) };
-    let n = p_list_len(list.cast_mut().cast());
-    for i in 0..n {
-        let nm = p_list_nth(list.cast_mut().cast(), i) as usize as *const c_char;
-        if !nm.is_null() && unsafe { CStr::from_ptr(nm) }.to_bytes() == target {
-            return true;
-        }
-    }
-    false
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(list.cast()) }
+        .any(|nm| !nm.is_null() && unsafe { CStr::from_ptr(nm) }.to_bytes() == target)
 }
 pub(crate) unsafe fn sift_pg_pull_var_attnos(
     pred: *const c_void,
@@ -78,11 +72,11 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
         storage::sift_f2s_pg_pull_var_clause(pred.cast_mut().cast(), &raw mut a_p1, err)
     })?;
     let vars = a_p1;
-    let n = p_list_len(vars.cast());
+    let it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vars.cast()) };
+    let n = it.len();
     if n > 0 {
         let arr = common::host_palloc(n * size_of::<i32>(), false)?.cast::<i32>();
-        for i in 0..n {
-            let v = p_list_nth(vars.cast(), i) as usize as *mut c_void;
+        for (i, v) in it.enumerate() {
             unsafe { *arr.add(i) = i32::from(sift_pg_sys::pg_var_attno(v.cast())) };
         }
         *atts_out = arr;
@@ -98,9 +92,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
 ) -> Result<(), sift_host::SiftError> {
     *ok_out = true;
     let cfg = c;
-    let n = p_list_len(ms.cast_mut().cast());
-    for i in 0..n {
-        let b = p_list_nth(ms.cast_mut().cast(), i);
+    for b in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ms.cast()) } {
         let p0 = p_list_nth(b.cast(), 0) as usize as *mut c_void;
         let sl = unsafe { reads::sift_f2s_pg_int_val(p0.cast()) as i32 };
         if sl < base_meas
@@ -225,10 +217,8 @@ unsafe fn pred_match(
                 err,
             )
         })?;
-        let natts = p_list_len(pr.atts.cast());
         let cols = (*(*(*p).store.cast::<CF2Store>()).schema).cols;
-        for idx in 0..natts {
-            let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
+        for att in sift_pg_base::pg::ast::list_iter_int(pr.atts.cast()) {
             let lf = *pr.leaves.add(att as usize);
             let mut ph = -1i32;
             let mut sb = [<CColView as FromZeros>::new_zeroed(); 8];
@@ -370,9 +360,7 @@ pub(crate) unsafe fn sift_pg_pred_want(
     let s = s_in;
     let pr = unsafe { &*(*p).predicate.cast::<ScopePredicate>() };
     let cols = unsafe { (*(*(*p).store.cast::<CF2Store>()).schema).cols };
-    let n = p_list_len(pr.atts.cast());
-    for idx in 0..n {
-        let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
+    for att in unsafe { sift_pg_base::pg::ast::list_iter_int(pr.atts.cast()) } {
         let lf = unsafe { *pr.leaves.add(att as usize) };
         let ln = unsafe { sift_pg_col_value_lanes(cols.add(lf as usize)) };
         for k in 0..ln {
@@ -560,9 +548,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
         let mut vs = vec![<CColView as FromZeros>::new_zeroed(); ncols];
         let ex = common::host_palloc(r.n.max(1) as usize, false)?.cast::<u8>();
         let vnrows = i32::from((*(*v).hdr).nrows);
-        let natts = p_list_len(pr.atts.cast());
-        for idx in 0..natts {
-            let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
+        for att in sift_pg_base::pg::ast::list_iter_int(pr.atts.cast()) {
             let lf = *pr.leaves.add(att as usize);
             let ln = sift_pg_col_value_lanes(cols.add(lf as usize));
             for k in 0..ln {

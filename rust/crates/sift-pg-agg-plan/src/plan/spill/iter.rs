@@ -516,13 +516,12 @@ impl RsGroupSpillIter {
                                     chunk.len as usize,
                                 )?;
                                 let chunk_buf = core::mem::take(&mut self.chunk);
-                                let mut pos = 0usize;
+                                let mut rest = chunk_buf.as_slice();
                                 let mut fold_err = Ok(());
-                                while pos < chunk_buf.len() {
-                                    let rlen =
-                                        rec_len(opt_slice(chunk_buf.as_ptr().add(pos), 4)) as usize;
-                                    let rec = &chunk_buf[pos..pos + rlen];
-                                    pos += rlen;
+                                while !rest.is_empty() {
+                                    let rlen = rec_len(&rest[..4]) as usize;
+                                    let (rec, tail) = rest.split_at(rlen);
+                                    rest = tail;
                                     if let Err(e) = self.fold_rec(
                                         &mut m,
                                         depth,

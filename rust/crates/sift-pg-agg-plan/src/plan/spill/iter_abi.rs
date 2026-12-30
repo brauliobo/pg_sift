@@ -77,25 +77,20 @@ pub unsafe fn gspill_iter_next_inner(
             }
             let at = iter.top as usize;
             let set_ptr = iter.stack[at].set;
-            let mut p = iter.stack[at].next as usize;
             let (nparts, per_part, depth) = {
                 let s = &*set_ptr;
                 (s.nparts as usize, s.per_part, s.depth as usize)
             };
-            while p < nparts {
-                let empty = {
+            let p = (iter.stack[at].next as usize..nparts)
+                .find(|&idx| {
                     let s = &*set_ptr;
                     if s.per_part {
-                        s.files[p].is_null()
+                        !s.files[idx].is_null()
                     } else {
-                        s.tail_fn[p] < 0
+                        s.tail_fn[idx] >= 0
                     }
-                };
-                if !empty {
-                    break;
-                }
-                p += 1;
-            }
+                })
+                .unwrap_or(nparts);
             if p == nparts {
                 if at > 0 {
                     let sp = &mut *iter.sp;

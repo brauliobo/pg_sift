@@ -617,9 +617,9 @@ pub unsafe fn dist_check(
                 if rem.is_empty() {
                     break;
                 }
-                let (mut next_rem, mut from) = (Vec::new(), 0usize);
-                while from < rem.len() {
-                    let nb = SIFT_SCOPE_MEMBERS_BATCH.min(rem.len() - from);
+                let mut next_rem = Vec::new();
+                for batch in rem.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
+                    let nb = batch.len();
                     check_interrupts_rs()?;
                     has[..nb].fill(false);
                     crate::call_host_ptr(|err| {
@@ -629,7 +629,7 @@ pub unsafe fn dist_check(
                             0,
                             nb as u32,
                             dp.edges[e],
-                            rem[from..].as_ptr().cast_mut().cast(),
+                            batch.as_ptr().cast_mut().cast(),
                             cubes.as_mut_ptr().cast(),
                             has.as_mut_ptr().cast(),
                             ptr::null_mut(),
@@ -652,13 +652,12 @@ pub unsafe fn dist_check(
                             scube_free(&mut cubes[k]);
                         }
                         if ok && !hit {
-                            next_rem.push(rem[from + k]);
+                            next_rem.push(batch[k]);
                         }
                     }
                     if !ok {
                         return Ok(false);
                     }
-                    from += nb;
                 }
                 rem = next_rem;
             }

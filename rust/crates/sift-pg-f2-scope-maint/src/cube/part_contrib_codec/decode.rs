@@ -153,7 +153,7 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let e_sz = size_of::<SiftScopePartContribEntryC>() as u64;
-        let mut lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
+        let lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
             let e: SiftScopePartContribEntryC =
                 crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(mid) * e_sz)?;
             Ok(e.key_ord < key_ord)
@@ -162,15 +162,16 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
             Err(e) => return Err(e),
         };
         *lo_out = lo;
-        while lo < hdr.nentries {
+        let mut hi = lo;
+        for idx in lo..hdr.nentries {
             let e: SiftScopePartContribEntryC =
-                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(lo) * e_sz)?;
+                crate::f2::cube::read_pod(sec, hdr.dir_off + u64::from(idx) * e_sz)?;
             if e.key_ord != key_ord {
                 break;
             }
-            lo += 1;
+            hi = idx + 1;
         }
-        *hi_out = lo;
+        *hi_out = hi;
         Ok(())
     }
 }

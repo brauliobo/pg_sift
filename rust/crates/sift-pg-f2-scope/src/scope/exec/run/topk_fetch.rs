@@ -6,8 +6,7 @@ use crate::f2::scope::common::{Datum, ScopeViewBorrowed};
 use crate::scope::exec::run::core::scope_key_datum;
 use crate::scope::exec::run::pg::{
     btree_close, btree_eq_col, btree_eval, btree_open, btree_probe, css_meta, datum_copy,
-    eval_expr, init_expr, list_first_int, list_len, list_nth, pg_alloc, slot_col, tlist_varattno,
-    type_ops,
+    eval_expr, init_expr, list_first_int, list_nth, pg_alloc, slot_col, tlist_varattno, type_ops,
 };
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::{c_char, c_void};
@@ -287,10 +286,9 @@ pub unsafe fn topk_run(
                 return Ok(false);
             }
             let mut bctx = BtreeGuard(bctx_raw);
-            let nq = list_len(td.quals.cast());
-            let mut qstates = Vec::with_capacity(nq.max(0) as usize);
-            for qi in 0..nq {
-                let qe = list_nth(td.quals.cast(), qi);
+            let quals_it = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(td.quals.cast());
+            let mut qstates = Vec::with_capacity(quals_it.len());
+            for qe in quals_it {
                 qstates.push(init_expr(ptr::null_mut(), qe.cast())?.0);
             }
             let mut outs: Vec<(usize, *mut c_void, i16, bool)> = Vec::new();

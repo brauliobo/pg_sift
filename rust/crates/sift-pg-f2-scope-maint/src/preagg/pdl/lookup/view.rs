@@ -329,13 +329,13 @@ pub(super) fn depend_on_lookup(
         unique = au;
     }
     let idx_oid = rel_oid(index.cast());
-    for i in 0..list_len(unique.cast()) {
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(unique.cast()) } {
         sift_pdl_pg_object_address_set(
             0,
             core::ptr::null_mut(),
             core::ptr::null_mut(),
             u64::from(idx_oid),
-            u64::from(list_nth_oid(unique.cast(), i)),
+            u64::from(oid),
             0,
         )?;
     }

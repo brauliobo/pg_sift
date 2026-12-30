@@ -98,8 +98,8 @@ unsafe fn em_collect_section_ents(
         }
         let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
         let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
-        let (mut prev, mut have, mut pos) = (0i64, false, 0u32);
-        while pos < hdr.nentries {
+        let (mut prev, mut have) = (0i64, false);
+        for pos in (0..hdr.nentries).step_by(64) {
             let take = 64u32.min(hdr.nentries - pos);
             crate::f2::cube::read_bytes(
                 sec,
@@ -114,7 +114,6 @@ unsafe fn em_collect_section_ents(
                     have = true;
                 }
             }
-            pos += take;
         }
         Ok(())
     }

@@ -119,14 +119,14 @@ unsafe fn pcw_sorted_at(
 unsafe fn pcw_key_span(
     sorted: &SiftScopeSectionC,
     n: u32,
-    mut i: u32,
+    start: u32,
     multi: &mut bool,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let first = pcw_sorted_at(sorted, i)?;
+        let first = pcw_sorted_at(sorted, start)?;
         *multi = false;
-        i += 1;
-        while i < n {
+        let mut end = start + 1;
+        for i in start + 1..n {
             let e = pcw_sorted_at(sorted, i)?;
             if e.key_ord != first.key_ord {
                 break;
@@ -134,9 +134,9 @@ unsafe fn pcw_key_span(
             if e.part_id != first.part_id {
                 *multi = true;
             }
-            i += 1;
+            end = i + 1;
         }
-        Ok(i)
+        Ok(end)
     }
 }
 unsafe fn pcw_merge_group(
@@ -343,21 +343,21 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
         let mut merge_cx = ptr::null_mut();
         sift_f2a_allocset_exact_create(old_cx, c"scope pcontrib merge".as_ptr(), &mut merge_cx)?;
         let (mut out_n, mut i) = (0u32, 0u32);
-        while i < n {
+        while i != n {
             let mut multi = false;
             let end = pcw_key_span(&sorted, n, i, &mut multi)?;
             if drop_single_part && !multi {
                 i = end;
             }
-            while i < end {
+            while i != end {
                 let mut e = pcw_sorted_at(&sorted, i)?;
                 let mut next = i + 1;
-                while next < end {
-                    let en = pcw_sorted_at(&sorted, next)?;
+                for idx in i + 1..end {
+                    let en = pcw_sorted_at(&sorted, idx)?;
                     if en.part_id != e.part_id {
                         break;
                     }
-                    next += 1;
+                    next = idx + 1;
                 }
                 if next == i + 1 {
                     let off = sift_f2a_scpool_len(dst_blob.cast());

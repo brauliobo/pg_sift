@@ -461,7 +461,10 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
     }
     let mut status: Result<(), sift_host::SiftError> = Ok(());
     let mut g = first;
-    while g < end && status.is_ok() {
+    loop {
+        if g >= end || status.is_err() {
+            break;
+        }
         let mut p_ptr = ptr::null_mut();
         status = unsafe { sift_f2b_hook_cursor_part_run(scan_ptr, i, &mut p_ptr) };
         if status.is_err() {
@@ -530,12 +533,13 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             i += 1;
             continue;
         }
-        while g < lim {
+        for cur in g..lim {
+            g = cur;
             status = sift_pg_base::pg::check_interrupts();
             if status.is_err() || sift_pg_maint_step_lock_waiter() {
                 break;
             }
-            status = unsafe { sift_pg_scan_build_on_granule(b, &src, g) };
+            status = unsafe { sift_pg_scan_build_on_granule(b, &src, cur) };
             if status.is_err() {
                 break;
             }
@@ -543,12 +547,12 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             {
                 scan.granule_visits += 1;
             }
-            if unsafe { sift_pg_scan_build_reports(b, g) } {
+            if unsafe { sift_pg_scan_build_reports(b, cur) } {
                 status = unsafe {
                     sift_pg_scan_granule_done(
                         p_ptr,
                         (s as *mut CScopeSlot as *mut u8).cast(),
-                        g - s.base,
+                        cur - s.base,
                     )
                 };
                 if status.is_err() {
@@ -557,13 +561,13 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             }
             unsafe { sift_pg_mem_used(mem) };
             #[cfg(feature = "testing")]
-            if g == first && unsafe { (*p.sc).report_progress } {
+            if cur == first && unsafe { (*p.sc).report_progress } {
                 status = unsafe { gate_scope_lookup() };
                 if status.is_err() {
                     break;
                 }
             }
-            g += 1;
+            g = cur + 1;
         }
         if sift_pg_maint_step_lock_waiter() {
             break;

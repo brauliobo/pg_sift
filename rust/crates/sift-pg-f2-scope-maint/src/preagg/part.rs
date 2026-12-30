@@ -299,23 +299,26 @@ pub(crate) unsafe fn excl_union_u16(
 ) -> u16 {
     unsafe {
         let (na, nb, cap) = (na.max(0) as usize, nb.max(0) as usize, usize::from(cap));
-        let (mut i, mut j, mut n) = (0usize, 0usize, 0usize);
-        while i < na || j < nb {
-            let v = if j == nb || (i < na && *a.add(i) <= *b.add(j)) {
-                *a.add(i)
-            } else {
-                *b.add(j)
+        let mut a_rest = crate::guard::opt_slice(a, na);
+        let mut b_rest = crate::guard::opt_slice(b, nb);
+        let mut n = 0usize;
+        while !a_rest.is_empty() || !b_rest.is_empty() {
+            let v = match (a_rest.first(), b_rest.first()) {
+                (Some(&av), Some(&bv)) => av.min(bv),
+                (Some(&av), None) => av,
+                (None, Some(&bv)) => bv,
+                (None, None) => break,
             };
             if n == cap {
                 return (cap + 1) as u16;
             }
             *out.add(n) = v;
             n += 1;
-            if i < na && *a.add(i) == v {
-                i += 1;
+            if a_rest.first() == Some(&v) {
+                a_rest = &a_rest[1..];
             }
-            if j < nb && *b.add(j) == v {
-                j += 1;
+            if b_rest.first() == Some(&v) {
+                b_rest = &b_rest[1..];
             }
         }
         n as u16

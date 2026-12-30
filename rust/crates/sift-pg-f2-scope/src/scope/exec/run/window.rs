@@ -4,7 +4,7 @@ use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
     child_next, datum_copy, deconstruct_array_raw, eq2_coll, eval_expr, f2s_pg_datum_op,
-    f2s_pg_tz_op, hash1_coll, list_len, list_nth, pg_alloc, slot_col, type_ops, tz_is_utc,
+    f2s_pg_tz_op, hash1_coll, pg_alloc, slot_col, type_ops, tz_is_utc,
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::CScopeSpec;
@@ -610,9 +610,8 @@ pub unsafe fn apply_period_shift(
     sp0.shift_months = iv.month;
     sp0.shift_days = iv.day;
     sp0.shift_time = iv.time;
-    let n = unsafe { list_len(scopes.cast()) };
-    for i in 0..n {
-        let sp = unsafe { &mut *list_nth(scopes.cast(), i).cast::<CScopeSpec>() };
+    for sp_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeSpec>(scopes.cast()) } {
+        let sp = unsafe { &mut *sp_ptr };
         let piv = unsafe { *sp.period_shift.cast::<CPgInterval>().add(period as usize) };
         sp.month_shifted = true;
         sp.shift_months = piv.month;

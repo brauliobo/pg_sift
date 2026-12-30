@@ -243,8 +243,10 @@ pub(crate) unsafe fn joint_fits_group(
             }
             let first = (pair[0] - base_eoff) as i32;
             let end = (pair[1] - base_eoff) as i32;
-            let mut e = first - c_int::from(row_dim);
-            while e < end && groups < cap {
+            for e in (first - c_int::from(row_dim))..end {
+                if groups >= cap {
+                    break;
+                }
                 let mut h = u64::from(e < first);
                 for (d, &leaf) in dims.iter().enumerate() {
                     let lu = leaf as usize;
@@ -265,7 +267,6 @@ pub(crate) unsafe fn joint_fits_group(
                 if super::hash_insert_unique(&mut seen, h) {
                     groups += 1;
                 }
-                e += 1;
             }
         }
         groups < cap
@@ -738,10 +739,9 @@ pub(crate) fn date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -
         }
         let nrows = rows.nrows.max(0) as usize;
         let step = (nrows / 16384).max(1);
-        let (mut nonnull, mut r) = (0usize, 0usize);
-        while r < nrows {
+        let mut nonnull = 0usize;
+        for r in (0..nrows).step_by(step) {
             if !col.isnull.is_null() && *col.isnull.add(r) {
-                r += step;
                 continue;
             }
             let v = *col.i.add(r);
@@ -749,7 +749,6 @@ pub(crate) fn date_time_leaf(rows: &SiftRows, nf_leaf: c_int, ent_leaf: c_int) -
                 return -1;
             }
             nonnull += 1;
-            r += step;
         }
         if nonnull > 0 { c } else { -1 }
     }

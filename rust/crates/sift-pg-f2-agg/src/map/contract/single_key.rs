@@ -93,29 +93,21 @@ pub(super) unsafe fn clause_implies_val_notnull(
         }
         let np = cl.npred.max(0) as usize;
         let nfcols = sr.nfcols.max(0) as usize;
-        let mut p = 0usize;
-        while p < np {
-            let grp = cl.pred[p].group;
-            let mut group_implies = true;
-            loop {
-                let v = cl.pred[p].vec as usize;
-                let pred_ok = if v < nfcols {
+        for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
+            let group_implies = group.iter().all(|pred| {
+                let v = pred.vec as usize;
+                if v < nfcols {
                     let fc = &sr.fcol[v];
                     let is_val = fc.src == SAGG_SRC_ATTR
                         && fc.derive == 0
                         && !fc.jtype
                         && fc.jleaf == val_jleaf
                         && fc.jmember == target_jmember;
-                    is_val && cl.pred[p].op != SPO_IS_NULL && cl.pred[p].op <= SPO_NOT_NULL
+                    is_val && pred.op != SPO_IS_NULL && pred.op <= SPO_NOT_NULL
                 } else {
                     false
-                };
-                group_implies &= pred_ok;
-                p += 1;
-                if grp == 0 || p >= np || cl.pred[p].group != grp {
-                    break;
                 }
-            }
+            });
             if group_implies {
                 return true;
             }

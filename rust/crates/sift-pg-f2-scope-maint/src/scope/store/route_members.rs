@@ -104,7 +104,8 @@ use crate::pg::check_interrupts;
 fn wire_get_var_slow(mut cur: *const u8, end: *const u8, b0: u8) -> (*const u8, u64, bool) {
     unsafe {
         let (mut v, mut shift) = (u64::from(b0 & 0x7F), 7u32);
-        while cur < end {
+        let len = end.offset_from(cur).max(0) as usize;
+        for _ in 0..len {
             let b = *cur;
             cur = cur.add(1);
             v |= u64::from(b & 0x7F) << shift;
@@ -362,8 +363,9 @@ fn pck2_lookup_inner(
     let mut found_total = 0u32;
     if singleton && !has_mult && !cur_bad {
         cur_nd = 1;
-        while mem_idx < nmembers {
-            if !peek_valid && mem_idx != 0 {
+        for idx in mem_idx..nmembers {
+            mem_idx = idx;
+            if !peek_valid && idx != 0 {
                 let (next, delta, bad) = wire_get_var(cur_p, cur_end);
                 cur_p = next;
                 cur_mem = cur_mem.wrapping_add(delta as i64);
@@ -374,14 +376,17 @@ fn pck2_lookup_inner(
                 break;
             }
             (cur_p, cur_bad) = wire_skip_var(cur_p, cur_end);
-            mem_idx += 1;
+            mem_idx = idx + 1;
             peek_valid = false;
             if cur_bad {
                 break;
             }
         }
     } else {
-        while mem_idx < nmembers && !cur_bad {
+        loop {
+            if mem_idx >= nmembers || cur_bad {
+                break;
+            }
             if !peek_valid {
                 if mem_idx > 0 {
                     let (np, d, nb) = wire_get_var(cur_p, cur_end);

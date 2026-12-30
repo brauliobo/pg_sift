@@ -165,8 +165,8 @@ pub fn put_codec_payload(out: &mut Vec<u8>, enc: u8, bits: u8, u: &[u64], n: u32
         }
     } else {
         let total_slots = words_of(n) * 64;
-        let (b, mut s) = (u32::from(bits), 0usize);
-        while s < total_slots {
+        let b = u32::from(bits);
+        for s in (0..total_slots).step_by(64) {
             let (mut acc, mut nb) = (0u64, 0u32);
             for j in 0..64usize {
                 let i = s + j;
@@ -179,7 +179,6 @@ pub fn put_codec_payload(out: &mut Vec<u8>, enc: u8, bits: u8, u: &[u64], n: u32
                     nb -= 32;
                 }
             }
-            s += 64;
         }
     }
 }

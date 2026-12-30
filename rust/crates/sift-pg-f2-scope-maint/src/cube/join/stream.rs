@@ -44,8 +44,9 @@ unsafe fn coalesce_run(
         out.node.member_hi = ns[start].nd.member_hi;
         let mut k = start;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
-        while k < ns.len() {
-            let nd = &ns[k].nd;
+        for idx in start..ns.len() {
+            k = idx;
+            let nd = &ns[idx].nd;
             let nr_c = cur.nrefs as usize;
             refs[(nrefs as usize)..(nrefs as usize) + nr_c].copy_from_slice(&cur.refs[..nr_c]);
             nrefs += cur.nrefs;

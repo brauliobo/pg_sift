@@ -248,8 +248,11 @@ pub unsafe fn dim_prepare_common(
                 ex.use_ext = true;
             }
         }
-        for k in 0..ndj {
-            let dps = list_nth(cm.ps_list.cast(), layout.ps_dim_joins.0 + k as i32);
+        for (k, dps) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(cm.ps_list.cast())
+            .skip(layout.ps_dim_joins.0.max(0) as usize)
+            .take(ndj)
+            .enumerate()
+        {
             let jk = &mut *dx.joins.add(k);
             let rc = prepare_one_dim_join(
                 dps,

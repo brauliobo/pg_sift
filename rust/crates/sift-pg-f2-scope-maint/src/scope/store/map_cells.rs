@@ -264,22 +264,13 @@ pub unsafe fn sift_rs_f2b_scope_cells(
         sift_host::sort::sort_by_key(&mut order[..], |&ptr| (*ptr).gidx);
         let (cx, out_cx) = super::create_temp_allocset(c"sift scope row cells")?;
         let mut res = Ok(());
-        let mut k = 0usize;
-        while k < n {
-            let gidx = (*order[k]).gidx;
-            let mut e = k + 1;
-            while e < n {
-                if (*order[e]).gidx != gidx {
-                    break;
-                }
-                e += 1;
-            }
+        for group in order.chunk_by(|a, b| (**a).gidx == (**b).gidx) {
             let r2 = sift_f2b_hook_scope_cells_run_group(
                 sc.cast(),
                 cx,
                 out_cx,
-                order.as_ptr().add(k),
-                (e - k) as i32,
+                group.as_ptr(),
+                group.len() as i32,
                 rows,
                 leaves,
                 nleaves,
@@ -289,7 +280,6 @@ pub unsafe fn sift_rs_f2b_scope_cells(
                 res = r2;
                 break;
             }
-            k = e;
         }
         let _eb = SiftErrBuf::uninit_header();
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());

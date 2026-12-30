@@ -10,9 +10,8 @@ use crate::scope::store::Phase;
 use crate::scope::store::cfg::maps::{sift_f2s_kept, sift_f2s_plain_leaf};
 use crate::scope::store::cfg::structs::{
     CColDef, CF2Store, CGranuleView, CScopeCfgFull, CScopeDimDesc, sift_pg_def_map_key,
-    sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_list_len,
-    sift_pg_list_nth_int, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
-    sift_pg_slot_phys_direct, sift_pg_store_is_table,
+    sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_part_dict_load,
+    sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct, sift_pg_store_is_table,
 };
 use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use crate::scope::store::dim_infer::{
@@ -534,11 +533,9 @@ pub(crate) unsafe fn sift_f2s_dims_infer(
         let cols: Vec<DimColMetaFfi> = (0..ncols)
             .map(|c| dim_col_meta_one(store, cfg, scan.stats.cast(), c as i32))
             .collect();
-        let nexp = sift_pg_list_len(cfg.dims).max(0) as usize;
-        let el: Vec<i32> = (0..nexp)
-            .map(|k| sift_pg_list_nth_int(cfg.dims, k as i32))
-            .collect();
-        if nexp > 0 && !sift_rs_f2b_dims_validate_explicit(&cols[..ncols], &el[..nexp]) {
+        let el: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(cfg.dims.cast()).collect();
+        let nexp = el.len();
+        if nexp > 0 && !sift_rs_f2b_dims_validate_explicit(&cols[..ncols], &el) {
             pg_global::result(|| sift_pg_w4_unsupported_dims_err());
         }
         if (*scan.input).nparts == 0 {

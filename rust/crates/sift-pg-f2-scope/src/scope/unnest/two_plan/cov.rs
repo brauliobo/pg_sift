@@ -25,9 +25,7 @@ unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_v
         if !sift_r3_pg_list_nth(ops.cast(), 3).is_null() {
             return false;
         }
-        let nk = sift_r3_pg_list_len(keys.cast());
-        for i in 0..nk {
-            let n = sift_r3_pg_list_nth(keys.cast(), i);
+        for n in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(keys.cast()) {
             let mut ni = CUNodeInfo::default();
             u_pg_node_unpack(n, false, &mut ni);
             if ni.kind != UN_NODE_VAR || ni.i2 <= 0 || ni.i2 > nout {
@@ -80,9 +78,10 @@ pub(crate) unsafe fn ts_can_add_inner(
         let res = (|| -> Result<bool, sift_host::SiftError> {
             let mut plan = StreamPlan::new(ptr::null(), natts as usize, false);
             plan.arms = vec![StreamArm::default(); (n + 1) as usize];
-            for a in 0..(n as usize) {
-                let node = sift_r3_pg_list_nth(arms, a as i32);
-                let id_att = u_pg_list_nth_int(id_attnos, a as i32);
+            for (a, (node, id_att)) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast())
+                .zip(sift_pg_base::pg::ast::list_iter_int(id_attnos.cast()))
+                .enumerate()
+            {
                 let mut aok = false;
                 two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok)?;
                 if !aok {
@@ -178,9 +177,10 @@ pub(crate) unsafe fn ts_cov_inner(
         let mut probe: *mut c_void = ptr::null_mut();
         let mut fold = existing_fold;
         let body: Result<bool, sift_host::SiftError> = (|| {
-            for a in 0..(n as usize) {
-                let node = sift_r3_pg_list_nth(arms, a as i32);
-                let id_att = u_pg_list_nth_int(id_attnos, a as i32);
+            for (a, (node, id_att)) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast())
+                .zip(sift_pg_base::pg::ast::list_iter_int(id_attnos.cast()))
+                .enumerate()
+            {
                 let mut aok = false;
                 two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok)?;
                 if !aok {
@@ -219,8 +219,7 @@ pub(crate) unsafe fn ts_cov_inner(
                     plan.arms.clear();
                 }
             }
-            let mut a = 0usize;
-            while a < plan.arms.len() {
+            for a in 0..plan.arms.len() {
                 let ast = plan.arms[a].state;
                 if a != bi && !(*ast).star.is_null() {
                     opened[a] = (*ast).star;
@@ -231,7 +230,6 @@ pub(crate) unsafe fn ts_cov_inner(
                         break;
                     }
                 }
-                a += 1;
             }
             if (plan.arms.len() as i32) < min_arms
                 || (!cov.is_null() && plan.arms.len() != n as usize)
@@ -300,8 +298,9 @@ pub(crate) unsafe fn ts_cov_inner(
             for arm in &plan.arms {
                 sift_agg_fuse_detach((*arm.state).arm.as_mut_ptr().cast());
             }
-            for a in plan.arms.len()..(n as usize) {
-                let node = sift_r3_pg_list_nth(arms, a as i32);
+            for node in
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast()).skip(plan.arms.len())
+            {
                 crate::call_host_ptr(|err| {
                     sift_rs_two_fold_arm(fold.cast(), node, hash, &mut *err)
                 })?;

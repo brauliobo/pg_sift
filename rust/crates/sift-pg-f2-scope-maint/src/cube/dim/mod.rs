@@ -76,10 +76,7 @@ fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {
 }
 fn ht_build(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, want: u32) {
     unsafe {
-        let mut cap = SDIM_HT_MIN;
-        while cap < want * 2 {
-            cap *= 2;
-        }
+        let cap = (want * 2).next_power_of_two().max(SDIM_HT_MIN);
         if !d.ht.is_null() {
             pfree(d.ht);
             d.ht = ptr::null_mut();
@@ -305,7 +302,10 @@ pub unsafe fn sift_sdim_merge(
         }
         let out = palloc((union_n as usize) * gs, false).cast::<c_char>();
         let (mut i, mut j, mut n) = (0u32, 0u32, 0u32);
-        while i < ddr.ngroups || j < sdr.ngroups {
+        loop {
+            if i >= ddr.ngroups && j >= sdr.ngroups {
+                break;
+            }
             let x = if i < ddr.ngroups {
                 dim_rec(s, ddr, i)
             } else {

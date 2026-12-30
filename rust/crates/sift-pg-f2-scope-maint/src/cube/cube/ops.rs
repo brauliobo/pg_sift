@@ -163,25 +163,22 @@ unsafe fn dim_note_row_with(
         let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
         let ndims = u32::from(sr.ndims);
         let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
-        let mut j = 0u32;
-        while j < nk {
+        let mut all_present = true;
+        for (j, slot) in key[..nk as usize].iter_mut().enumerate() {
             let comp = if dim_idx < ndims {
                 dim_idx
             } else {
-                u32::from(sr.rollup[(dim_idx - ndims) as usize].dim[j as usize])
+                u32::from(sr.rollup[(dim_idx - ndims) as usize].dim[j])
             };
             let col = rr.dim[comp as usize];
             if col.is_null() {
+                all_present = false;
                 break;
             }
             let raw = *col.add(row as usize);
-            match map_key(comp, raw) {
-                Ok(v) => key[j as usize] = v,
-                Err(e) => return Err(e),
-            }
-            j += 1;
+            *slot = map_key(comp, raw)?;
         }
-        if j == nk {
+        if all_present {
             let rec = sift_sdim_group_for(&*s, d_ptr, key.as_ptr());
             if !rec.is_null() {
                 sift_scube_shape_dim_note(&*s, rec, nk, &*r, row, valid, bin_cut);

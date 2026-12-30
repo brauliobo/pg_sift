@@ -59,14 +59,11 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
                 usize::from(s - 1)
             }
         } else {
-            let mut p = 0usize;
-            while p < usize::from(acc.n) {
-                if *acc.vals.add(p) == v {
-                    break;
-                }
-                p += 1;
-            }
-            p
+            let n = usize::from(acc.n);
+            sift_pg_base::guard::opt_slice(acc.vals, n)
+                .iter()
+                .position(|&x| x == v)
+                .unwrap_or(n)
         };
         if pos < usize::from(acc.n) {
             let mp = dist_mult_ptr(acc).add(pos);
@@ -271,13 +268,11 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
             if !sift_preagg_dist_iter_init(&mut it, ref_ptr, bytes) {
                 return false;
             }
-            let (mut t, mut v, mut m) = (0usize, 0i64, 0u32);
+            let (mut taken_rest, mut v, mut m) = (taken_s, 0i64, 0u32);
             while sift_preagg_dist_iter_next(&mut it, &mut v, &mut m) {
-                let mut k = 0u32;
-                while t < taken_s.len() && taken_s[t] == v {
-                    t += 1;
-                    k += 1;
-                }
+                let take = taken_rest.iter().take_while(|&&tv| tv == v).count();
+                taken_rest = &taken_rest[take..];
+                let k = take as u32;
                 if m == SIFT_PDIST_MULT_SAT && k > 0 {
                     sift_pg_base::guard::write_opt(saturated, true);
                     if k > 2 {
@@ -292,7 +287,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_retract(
                     sift_preagg_set_put(&mut w, v, m);
                 }
             }
-            if it.bad || t != taken_s.len() {
+            if it.bad || !taken_rest.is_empty() {
                 return false;
             }
             if !sift_preagg_set_next_pass(&mut w) {

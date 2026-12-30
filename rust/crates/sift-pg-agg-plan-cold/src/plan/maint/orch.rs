@@ -148,7 +148,7 @@ unsafe fn promote_sealed_inner(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut n = 0;
-        while n < limit {
+        for _ in 0..limit {
             let mut busy = 0u64;
             let res = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
                 sift_maint_host_promote_next_try(ops, index, propagate, &mut busy, output, eb)

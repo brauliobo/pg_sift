@@ -391,18 +391,16 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
         let mut skip = SiftMeasMaskC::default();
         let mut any_row = false;
         let ent_sz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-        while at < hdr.nentries {
+        for at in at..hdr.nentries {
             let e: SiftScopeEntityMonthEntryC =
                 (crate::f2::cube::read_pod(em_sec, hdr.entries_off + u64::from(at) * ent_sz))?;
             if e.entity_id != entity_id {
                 break;
             }
             if (e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl) {
-                at += 1;
                 continue;
             }
             if e.month_id < mo_lo || e.month_id > mo_hi {
-                at += 1;
                 continue;
             }
             let mo_d0 = sift_scope_day_of(sift_scope_month_start(e.month_id));
@@ -410,7 +408,6 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
             let w0 = day_lo.max(mo_d0);
             let w1 = day_hi.min(mo_d1);
             if w0 > w1 {
-                at += 1;
                 continue;
             }
             let want_bits =
@@ -488,7 +485,6 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                     break;
                 }
             }
-            at += 1;
         }
         {
             *any_row_out = any_row;

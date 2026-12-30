@@ -143,13 +143,16 @@ fn merge_runs(
     start: u64,
     width: u64,
 ) -> Result<(), SiftError> {
-    let (mut n, mut i) = (0usize, start);
-    while i < s.total && n < FAN_IN {
-        runs[n].at = i;
-        runs[n].end = (i + width).min(s.total);
-        load_page(s, &mut runs[n])?;
-        n += 1;
-        i += width;
+    let mut n = 0usize;
+    for (idx, i) in (start..s.total)
+        .step_by(width as usize)
+        .take(FAN_IN)
+        .enumerate()
+    {
+        runs[idx].at = i;
+        runs[idx].end = (i + width).min(s.total);
+        load_page(s, &mut runs[idx])?;
+        n = idx + 1;
     }
     loop {
         let mut winner: Option<usize> = None;
@@ -192,18 +195,18 @@ fn merge_passes(s: &mut ScopeSpool, run_rows: u32) -> Result<(), SiftError> {
                 page: vec![CSiftScopeMemberKey::default(); page_rows],
             })
             .collect();
-        let mut width = u64::from(run_rows);
-        while width < s.total {
+        let (start_w, total) = (u64::from(run_rows), s.total);
+        for width in core::iter::successors((start_w < total).then_some(start_w), |&w| {
+            let nw = w * (FAN_IN as u64);
+            (nw < total).then_some(nw)
+        }) {
             let out = new_file(s.mem.cast())?;
-            let mut i = 0u64;
-            while i < s.total {
+            for i in (0..total).step_by(FAN_IN * (width as usize)) {
                 merge_runs(s, &mut runs, out, i, width)?;
-                i += (FAN_IN as u64) * width;
             }
             sift_host_buffile_close(s.file);
             s.file = out;
             s.passes += 1;
-            width *= FAN_IN as u64;
         }
         if !s.file.is_null() {
             seek_row(s.file, 0)?;

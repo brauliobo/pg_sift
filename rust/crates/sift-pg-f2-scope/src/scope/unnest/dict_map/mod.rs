@@ -591,17 +591,16 @@ pub(crate) unsafe fn eval_expr_on_todo(
     dst_valid: *mut u64,
     out: *mut CSiftVxOutHdr,
 ) -> Result<(), sift_host::SiftError> {
-    let mut off = 0u32;
-    while off < ntodo {
-        let cnt = (VEC_LEN as u32).min(ntodo - off) as usize;
+    let todo_sl = unsafe { crate::guard::opt_slice(todo, ntodo as usize) };
+    for batch in todo_sl.chunks(VEC_LEN) {
+        let cnt = batch.len();
         let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
         let mut in_valid = [0u64; VEC_WORDS];
         let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
         bs.n_raw = cnt as u16;
         bs.n_active = cnt as u16;
         bs.all_active = true;
-        for i in 0..cnt {
-            let code = unsafe { *todo.add(off as usize + i) };
+        for (i, &code) in batch.iter().enumerate() {
             bs.mask[i >> 6] |= 1u64 << (i & 63);
             if code < dict_n {
                 in_sv[i] = unsafe { *dict_sv.add(code as usize) };
@@ -617,12 +616,12 @@ pub(crate) unsafe fn eval_expr_on_todo(
         let in_p: *const CSiftVec = &in_v;
         unsafe { u_pg_pgexpr_derive(pg, &in_p, &bs, out.cast()) }?;
         let ovec = unsafe { &(*out.cast::<CSiftVxOutHdr>()).vec };
-        for i in 0..cnt {
+        for (i, &code) in batch.iter().enumerate() {
             let ok = ovec.all_valid
                 || ovec.valid.is_null()
                 || (unsafe { (*ovec.valid.add(i >> 6) >> (i & 63)) & 1 }) != 0;
             if ok {
-                let code = unsafe { *todo.add(off as usize + i) } as usize;
+                let code = code as usize;
                 unsafe {
                     copy_cell(
                         dst_cx,
@@ -638,7 +637,6 @@ pub(crate) unsafe fn eval_expr_on_todo(
                 unsafe { *dst_valid.add(code >> 6) |= 1u64 << (code & 63) };
             }
         }
-        off += VEC_LEN as u32;
     }
     Ok(())
 }
@@ -653,9 +651,9 @@ pub(crate) unsafe fn probe_1key_todo(
         let dim_p = (*u.pipe).dim[d];
         let (dim, dref) = (&*dim_p, &*dm.dict);
         let dd = &mut dm.dims[d];
-        let mut off = 0u32;
-        while off < ntodo {
-            let cnt = (VEC_LEN as u32).min(ntodo - off) as usize;
+        let todo_sl = crate::guard::opt_slice(todo, ntodo as usize);
+        for batch in todo_sl.chunks(VEC_LEN) {
+            let cnt = batch.len();
             let mut key_sv = [CSiftStrView::empty(); VEC_LEN];
             let mut key_buf = [0u8; VEC_LEN * 32 + UN_VEC_PAD];
             let mut key_valid = [0u64; VEC_WORDS];
@@ -663,8 +661,7 @@ pub(crate) unsafe fn probe_1key_todo(
             let mut match_buf = [0u32; VEC_LEN];
             let mut kvec = CSiftVec::default();
             if dd.dim_kexpr.is_null() {
-                for i in 0..cnt {
-                    let code = *todo.add(off as usize + i);
+                for (i, &code) in batch.iter().enumerate() {
                     active[i >> 6] |= 1u64 << (i & 63);
                     if code < dref.n {
                         key_sv[i] = *dm.dict_sv.add(code as usize);
@@ -679,8 +676,8 @@ pub(crate) unsafe fn probe_1key_todo(
                 } else {
                     key_buf.as_mut_ptr()
                 };
-                for i in 0..cnt {
-                    let code = (*todo.add(off as usize + i)) as usize;
+                for (i, &code_u32) in batch.iter().enumerate() {
+                    let code = code_u32 as usize;
                     active[i >> 6] |= 1u64 << (i & 63);
                     if ((*dd.kexpr_valid.add(code >> 6) >> (code & 63)) & 1) != 0 {
                         sift_pg_base::guard::copy_opt(
@@ -708,15 +705,14 @@ pub(crate) unsafe fn probe_1key_todo(
             pr.key[0] = &raw const kvec;
             (*u.stats).dim_probes += cnt as u64;
             sift_rs_star_probe(&*dim_p, &pr, match_buf.as_mut_ptr());
-            for i in 0..cnt {
-                let code = (*todo.add(off as usize + i)) as usize;
+            for (i, &code_u32) in batch.iter().enumerate() {
+                let code = code_u32 as usize;
                 let row = match_buf[i];
                 *dd.dim_row.add(code) = row;
                 *dd.dim_multi.add(code) = u8::from(
                     !dim.unique_keys && row != 0 && *dim.next.add((row - 1) as usize) != 0,
                 );
             }
-            off += VEC_LEN as u32;
         }
     }
 }

@@ -260,8 +260,8 @@ pub(super) fn parse_cond_node(
             return Ok(false);
         }
         let args = bo[1] as *const u8;
-        for i in 0..list_len(args.cast()) {
-            if !parse_cond_node(list_nth_ptr(args.cast(), i).cast(), ctx, out)? {
+        for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) } {
+            if !parse_cond_node(arg.cast(), ctx, out)? {
                 return Ok(false);
             }
         }
@@ -554,8 +554,8 @@ pub unsafe extern "C" fn sift_preagg_cond_parse_expr(
             first,
             phys_map,
         };
-        for i in 0..list_len(quals.cast()) {
-            if !parse_cond_node(list_nth_ptr(quals.cast(), i).cast(), &ctx, ov)? {
+        for qual in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) } {
+            if !parse_cond_node(qual.cast(), &ctx, ov)? {
                 return Ok(false);
             }
         }

@@ -212,9 +212,10 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
             str_grans: 0,
         });
         let mut promoted = [[false; UN_XELEM_COLS]; UN_XSTREAMS];
-        let tq_len = sift_r3_pg_list_len(x.test_quals.cast()).min(u.ntests);
-        for k in 0..(tq_len as usize) {
-            let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as i32);
+        for (k, tq) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast())
+            .take(u.ntests.max(0) as usize)
+            .enumerate()
+        {
             let (parts, ors) = (
                 sift_r3_pg_list_nth(tq.cast(), 0),
                 sift_r3_pg_list_nth(tq.cast(), 2),
@@ -231,15 +232,15 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                 && nparts <= 8;
             if ok {
                 sift_rs_xtest_item_begin(xt.rs.cast(), k as i32, spec_xt.stream, nparts);
-                for p in 0..nparts {
-                    let quals = sift_r3_pg_list_nth(parts.cast(), p);
-                    let nq = sift_r3_pg_list_len(quals.cast());
-                    if nq == 0 {
+                for (p, quals) in
+                    sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()).enumerate()
+                {
+                    let q_it = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast());
+                    if q_it.len() == 0 {
                         ok = false;
                         break;
                     }
-                    for qi in 0..nq {
-                        let q = sift_r3_pg_list_nth(quals.cast(), qi);
+                    for q in q_it {
                         let Some(cj) = parse_conjunct(q, &u.st[s_idx]) else {
                             ok = false;
                             break;
@@ -247,7 +248,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                         sift_rs_xtest_add_conj(SiftRsXtestAddConjArgs {
                             ptr: xt.rs.cast(),
                             k: k as i32,
-                            part_idx: p,
+                            part_idx: p as i32,
                             vcol: cj.vcol,
                             kcol: cj.kcol,
                             op: cj.op,
@@ -265,11 +266,8 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
             sift_rs_xtest_item_commit(xt.rs.cast(), k as i32, ok);
             let el_image = (*u.st[s_idx].el).image;
             if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
-                for p in 0..nparts {
-                    let quals = sift_r3_pg_list_nth(parts.cast(), p);
-                    let nq = sift_r3_pg_list_len(quals.cast());
-                    for qi in 0..nq {
-                        let q = sift_r3_pg_list_nth(quals.cast(), qi);
+                for quals in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()) {
+                    for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
                         if let Some(cj) = parse_conjunct(q, &u.st[s_idx]) {
                             let vc = cj.vcol as usize;
                             if cj.is_text && !promoted[s_idx][vc] {

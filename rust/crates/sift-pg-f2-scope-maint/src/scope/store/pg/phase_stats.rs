@@ -1,7 +1,7 @@
 #[cfg(feature = "testing")]
 use crate::f2::cube::opt_stream;
 use crate::guard;
-use crate::host::{p_bms_add, p_list_nth_int};
+use crate::host::p_bms_add;
 use crate::scope::store::abi::with_refreshes;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl};
 #[cfg(feature = "testing")]
@@ -297,8 +297,6 @@ pub(crate) unsafe fn sift_pg_utf8_valid(s: *const c_char, len: u32) -> bool {
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_list_len(list: *const PgList) -> i32 => sift_pg_sys::pg_list_len(list.cast()) as i32;
-    pub(crate) sift_pg_list_nth_int(list: *const PgList, idx: i32) -> i32 => p_list_nth_int(list.cast_mut().cast(), idx as usize);
-    pub(crate) sift_pg_list_nth_ptr(list: *const PgList, idx: i32) -> *mut c_void => sift_pg_sys::pg_list_nth_ptr(list.cast(), idx as usize).unwrap_or(ptr::null_mut());
     pub(crate) sift_pg_list_has_int(list: *const c_void, val: i32) -> bool => sift_pg_base::pg::externs::list_member_int(list.cast(), val);
 }
 #[inline]

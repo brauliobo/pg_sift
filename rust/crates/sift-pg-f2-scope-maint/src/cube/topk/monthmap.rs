@@ -289,18 +289,19 @@ unsafe fn bucket_granules(
                 sift_pg_base::guard::opt_slice(data.cast::<u8>(), nbytes)
             };
             let mut n = 0u32;
-            let mut pos = 0usize;
-            while pos < nbytes && n < max {
-                let take = (nbytes - pos).min(8);
+            for (chunk_idx, chunk) in dsl.chunks(8).enumerate() {
+                if n >= max {
+                    break;
+                }
                 let mut wb = [0u8; 8];
-                wb[..take].copy_from_slice(&dsl[pos..pos + take]);
+                wb[..chunk.len()].copy_from_slice(chunk);
                 let mut word = u64::from_le_bytes(wb);
+                let bit_base = (chunk_idx as u32) * 64;
                 while word != 0 && n < max {
-                    *out.add(n as usize) = (pos as u32) * 8 + word.trailing_zeros();
+                    *out.add(n as usize) = bit_base + word.trailing_zeros();
                     n += 1;
                     word &= word - 1;
                 }
-                pos += 8;
             }
             pfree(owned);
             return Ok(n);

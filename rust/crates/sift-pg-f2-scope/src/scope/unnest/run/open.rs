@@ -257,13 +257,14 @@ pub(crate) unsafe fn unnest_open_run_inner(
         }
         if u.ntests > 0 {
             u.path_bounds = sift_agg_unnest_path_bounds(x).cast();
-            let tq_len = sift_r3_pg_list_len(x.test_quals.cast()).min(u.ntests);
-            for k in 0..(tq_len as usize) {
+            for (k, tq) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast())
+                .take(u.ntests.max(0) as usize)
+                .enumerate()
+            {
                 for c in 0..(x.test[k].ncmps.max(0) as usize) {
                     u.outer_att[k * UN_XCMPS + c] =
                         u_pg_heap_attno(u.host.cast(), u.table, x.test[k].cmp[c].outer);
                 }
-                let tq = sift_r3_pg_list_nth(x.test_quals.cast(), k as c_int);
                 let second = sift_r3_pg_list_nth(tq.cast(), 1);
                 if !second.is_null() && sift_r3_pg_list_len(second.cast()) > 0 {
                     let expr = sift_r3_pg_list_nth(second.cast(), 0);

@@ -187,8 +187,8 @@ unsafe fn note_pair_changes(
         spm_owners_res(pm, member, &mut it)?;
         let (mut ord, mut more) = (0u32, false);
         spm_next_res(&mut it, &mut ord, &mut more)?;
-        let (pmr, mut i) = (&*pm, 0usize);
-        while i < keys.len() || more {
+        let (pmr, mut rest) = (&*pm, keys);
+        while !rest.is_empty() || more {
             let now = if more {
                 let mut kv = 0i64;
                 spm_key_of_res(pmr, ord, &mut kv)?;
@@ -196,18 +196,26 @@ unsafe fn note_pair_changes(
             } else {
                 0
             };
-            if i == keys.len() || (more && now < keys[i]) {
-                note_push(c, now, member)?;
-                spm_next_res(&mut it, &mut ord, &mut more)?;
-            } else if !more || keys[i] < now {
-                note_push(c, keys[i], member)?;
-                i += 1;
-            } else {
-                if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
+            match rest.first() {
+                None => {
                     note_push(c, now, member)?;
+                    spm_next_res(&mut it, &mut ord, &mut more)?;
                 }
-                i += 1;
-                spm_next_res(&mut it, &mut ord, &mut more)?;
+                Some(&k) if more && now < k => {
+                    note_push(c, now, member)?;
+                    spm_next_res(&mut it, &mut ord, &mut more)?;
+                }
+                Some(&k) if !more || k < now => {
+                    note_push(c, k, member)?;
+                    rest = &rest[1..];
+                }
+                Some(_) => {
+                    if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
+                        note_push(c, now, member)?;
+                    }
+                    rest = &rest[1..];
+                    spm_next_res(&mut it, &mut ord, &mut more)?;
+                }
             }
         }
         Ok(())
@@ -256,25 +264,13 @@ unsafe fn note_owners(
         crate::f2::cube::pairmap::for_each_owner_key(pm, member, |key| note_push(c, key, member))
     }
 }
-pub unsafe fn sift_scope_member_lower(
-    v: *const c_void,
-    size: usize,
-    mut n: u32,
-    member: i64,
-) -> u32 {
+pub unsafe fn sift_scope_member_lower(v: *const c_void, size: usize, n: u32, member: i64) -> u32 {
     sift_f2a_phase_visit_dirty(2);
-    let mut lo = 0u32;
     let base = v.cast::<u8>();
-    while lo < n {
-        let mid = lo + (n - lo) / 2;
-        let val = unsafe { ptr::read_unaligned(base.add((mid as usize) * size).cast::<i64>()) };
-        if val < member {
-            lo = mid + 1;
-        } else {
-            n = mid;
-        }
-    }
-    lo
+    sift_host::sort::partition_point_usize(0, n as usize, |mid| {
+        let val = unsafe { ptr::read_unaligned(base.add(mid * size).cast::<i64>()) };
+        val < member
+    }) as u32
 }
 pub unsafe fn sift_rs_f2a_scope_held_granules(
     held: *const SiftScopeRowHitsC,
@@ -290,15 +286,13 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         for k in 0..n {
             let dk = &*dirty.add(k as usize);
             for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
-                let mut j =
+                let start =
                     sift_scope_member_lower(hr.v.cast(), size_of::<SiftScopeRowHitC>(), hr.n, hm);
-                while j < hr.n {
-                    let hit = &*hr.v.add(j as usize);
-                    if hit.member != hm {
-                        break;
-                    }
+                for hit in sift_pg_base::guard::opt_slice(hr.v, hr.n as usize)[start as usize..]
+                    .iter()
+                    .take_while(|hit| hit.member == hm)
+                {
                     kg.push((u64::from(k) << 32) | u64::from(hit.granule));
-                    j += 1;
                 }
             }
         }
@@ -369,14 +363,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 sift_f2a_scope_root_at(old, k, &mut root)?;
                 for v in 0..root.l1_count {
                     let nd1 = crate::f2::cube::scope_node_at_val(old, root.l1_first + v)?;
-                    let mut j = sorted.partition_point(|&x| x < nd1.member_lo);
-                    while j < sorted.len() && sorted[j] <= nd1.member_hi {
+                    let j = sorted.partition_point(|&x| x < nd1.member_lo);
+                    for &member in sorted[j..].iter().take_while(|&&x| x <= nd1.member_hi) {
                         let mut has = false;
-                        sift_rs_f2a_scope_node_has_member(old, &nd1, sorted[j], &mut has)?;
+                        sift_rs_f2a_scope_node_has_member(old, &nd1, member, &mut has)?;
                         if has {
-                            note_push(&mut c, root.scope_key, sorted[j])?;
+                            note_push(&mut c, root.scope_key, member)?;
                         }
-                        j += 1;
                     }
                 }
             }
@@ -410,7 +403,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             a.key.cmp(&b.key).then_with(|| a.member.cmp(&b.member))
         });
         let (mut nd, mut i, mut j, mut u) = (0usize, 0usize, 0usize, 0usize);
-        while i < c.len() || j < h.len() {
+        loop {
+            if i >= c.len() && j >= h.len() {
+                break;
+            }
             let key = if j == h.len() || (i < c.len() && c[i].key < h[j].key) {
                 c[i].key
             } else {

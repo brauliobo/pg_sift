@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
             c.err = Some(e);
             return false;
         }
-        while i < pmr.nmembers {
+        for i in i..pmr.nmembers {
             let mut span = SiftScopeMemberSpanC::default();
             if let Err(e) = spm_member_at_res(pmr, i, &mut span) {
                 c.err = Some(e);
@@ -289,7 +289,6 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
                 }
                 *c.hit.add(ord as usize) = true;
             }
-            i += 1;
         }
         true
     }
@@ -359,16 +358,13 @@ unsafe fn retire_parts(
             (0..nparts).map(|p| ((*parts.add(p)).part_gen, p)).collect();
         sift_host::sort::sort_unstable_by_key(&mut ix[..], |&(g, _)| g);
         for &pgen in opt_slice(swap.old_gens, swap.nold as usize) {
-            let Ok(mut pos) = ix.binary_search_by_key(&pgen, |&(g, _)| g) else {
+            let pos = ix.partition_point(|&(g, _)| g < pgen);
+            if pos == ix.len() || ix[pos].0 != pgen {
                 let msg = format!("scope refresh: part {pgen} is not in the summary");
                 return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
-            };
-            while pos > 0 && ix[pos - 1].0 == pgen {
-                pos -= 1;
             }
-            while pos < ix.len() && ix[pos].0 == pgen {
-                (*parts.add(ix[pos].1)).part_gen = 0;
-                pos += 1;
+            for &(_, idx) in ix[pos..].iter().take_while(|&&(g, _)| g == pgen) {
+                (*parts.add(idx)).part_gen = 0;
             }
         }
         Ok(())

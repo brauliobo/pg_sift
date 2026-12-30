@@ -456,15 +456,12 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
             if batch && nkeys > 1 {
                 let mut vals = [0usize; 512];
                 let mut sk = pr.sk;
-                let mut off = 0u32;
-                while off < nkeys {
-                    let cnt = (nkeys - off).min(512) as usize;
+                for chunk in sift_pg_base::guard::opt_slice(keys, nkeys as usize).chunks(512) {
                     let mut built = 0usize;
                     let mut arr: *mut c_void = ptr::null_mut();
                     let batch_res: Result<(), sift_host::SiftError> = (|| {
-                        for i in 0..cnt {
-                            let d =
-                                ixscan_key_datum(pr.b.typid, pr.mb, *keys.add(off as usize + i))?;
+                        for (i, &key) in chunk.iter().enumerate() {
+                            let d = ixscan_key_datum(pr.b.typid, pr.mb, key)?;
                             vals[i] = d as usize;
                             built += 1;
                         }
@@ -521,7 +518,6 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
                         }
                     }
                     batch_res?;
-                    off += cnt as u32;
                 }
             } else {
                 for &key in sift_pg_base::guard::opt_slice(keys, nkeys as usize) {

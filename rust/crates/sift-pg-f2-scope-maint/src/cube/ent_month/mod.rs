@@ -152,13 +152,7 @@ fn em_hll_union(a: &mut SiftEntityMonthAccC) {
     };
     for i in 0..EM_HLL_M {
         let reg = unsafe { &*a.shared_hll.add(i).cast::<AtomicU8>() };
-        let mut v = reg.load(AtomicOrd::Relaxed);
-        while v < dst[i] {
-            match reg.compare_exchange_weak(v, dst[i], AtomicOrd::Relaxed, AtomicOrd::Relaxed) {
-                Ok(_) => break,
-                Err(cur) => v = cur,
-            }
-        }
+        let v = reg.fetch_max(dst[i], AtomicOrd::Relaxed);
         if v > dst[i] {
             dst[i] = v;
         }

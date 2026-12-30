@@ -20,11 +20,11 @@ use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 pub(crate) fn push_opt_blocks(
     ents: &mut Vec<CScopeOptSubEntry>,
-    mut off: u64,
+    start: u64,
     end: u64,
     blk_sz: u64,
 ) {
-    while off < end {
+    for off in (start..end).step_by(blk_sz as usize) {
         let len = (end - off).min(blk_sz) as u32;
         ents.push(CScopeOptSubEntry {
             raw_off: off,
@@ -34,7 +34,6 @@ pub(crate) fn push_opt_blocks(
             crc: 0,
             pad: 0,
         });
-        off += u64::from(len);
     }
 }
 fn load_old_opt_ents(

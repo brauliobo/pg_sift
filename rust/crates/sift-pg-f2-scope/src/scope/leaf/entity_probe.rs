@@ -1,5 +1,5 @@
 use crate::f2::scope::common::Datum;
-use crate::host::{pg_list_len, pg_list_nth, pg_mcxt_alloc, pg_pfree};
+use crate::host::{pg_list_nth, pg_mcxt_alloc, pg_pfree};
 use crate::scope::leaf::call_host_init;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -329,9 +329,7 @@ pub(crate) unsafe fn bind_index_quals(
         )?;
         let pred = mp.arg0;
         let mut rest: *mut u8 = ptr::null_mut();
-        let nw = unsafe { pg_list_len(where_l.cast()) };
-        for idx in 0..nw {
-            let q = unsafe { pg_list_nth(where_l.cast(), idx) };
+        for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(where_l.cast()) } {
             let imp = call_host_init(
                 leaf::primitives::PredicateImpliedBy::new(true, q.cast(), pred.cast()),
                 |r, e| unsafe { r.call(e) },

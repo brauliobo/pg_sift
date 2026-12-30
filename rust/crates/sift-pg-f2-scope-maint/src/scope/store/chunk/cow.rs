@@ -335,10 +335,13 @@ pub(crate) unsafe fn sift_rs_f2b_cow_copy_spans(
         }
         let pspans = cow_spans(prior);
         let mut pos = old_off;
-        let mut i = span_index(pspans, old_off);
-        while pos < old_off + len {
-            let mut s = pspans[i];
-            i += 1;
+        let end = old_off + len;
+        let i = span_index(pspans, old_off);
+        for &span in &pspans[i..] {
+            if pos >= end {
+                break;
+            }
+            let mut s = span;
             let (nspans, cap) = (&mut *nspans_p, &mut *cap_p);
             if *nspans == *cap {
                 let ncap = (*cap).saturating_mul(2).max(16).max(*nspans + 1);

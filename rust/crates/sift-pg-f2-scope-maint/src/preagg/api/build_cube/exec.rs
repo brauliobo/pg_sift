@@ -200,7 +200,10 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             repack_set.all = true;
         }
         let mut g = first;
-        while g < end {
+        loop {
+            if g >= end {
+                break;
+            }
             let (start, mut batch_record) = (g, record);
             let mut sec = CSecInput {
                 tag: sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16,
@@ -283,7 +286,6 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                 && prior.src.batch_dv
                                 && prior.src.part_ngranules <= u32::from(u16::MAX);
                             let certify = !prior.src.lookup.is_null() && !prior.src.lookup_current;
-                            let mut clean_end = start;
                             let pw = if !pred_want.is_null() {
                                 pred_want
                             } else {
@@ -294,21 +296,21 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                             } else {
                                 phys_want
                             };
-                            while clean_end < r_stop
-                                && granule_clean_in_prior(
-                                    &prior.src,
-                                    &prior.rec,
-                                    &input,
-                                    spec,
-                                    dir.add(clean_end as usize),
-                                    clean_end,
-                                    pw,
-                                    pp,
-                                    gran_cx.cast(),
-                                )
-                            {
-                                clean_end += 1;
-                            }
+                            let clean_end = (start..r_stop)
+                                .find(|&cur| {
+                                    !granule_clean_in_prior(
+                                        &prior.src,
+                                        &prior.rec,
+                                        &input,
+                                        spec,
+                                        dir.add(cur as usize),
+                                        cur,
+                                        pw,
+                                        pp,
+                                        gran_cx.cast(),
+                                    )
+                                })
+                                .unwrap_or(r_stop);
                             if !repack_rec
                                 && clean_end == r_stop
                                 && start == range.logical_start
@@ -332,22 +334,21 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                     MemoryContextReset(batch_cx.cast());
                                     continue;
                                 }
-                                stop = start + 1;
-                                while stop < r_stop
-                                    && !granule_clean_in_prior(
-                                        &prior.src,
-                                        &prior.rec,
-                                        &input,
-                                        spec,
-                                        dir.add(stop as usize),
-                                        stop,
-                                        pw,
-                                        pp,
-                                        gran_cx.cast(),
-                                    )
-                                {
-                                    stop += 1;
-                                }
+                                stop = (start + 1..r_stop)
+                                    .find(|&cur| {
+                                        granule_clean_in_prior(
+                                            &prior.src,
+                                            &prior.rec,
+                                            &input,
+                                            spec,
+                                            dir.add(cur as usize),
+                                            cur,
+                                            pw,
+                                            pp,
+                                            gran_cx.cast(),
+                                        )
+                                    })
+                                    .unwrap_or(r_stop);
                                 if stop == r_stop {
                                     stop = repack_rebuild_stop(
                                         previous,
@@ -495,7 +496,10 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             if has_lookup && lookup.is_null() {
                 g = end;
             }
-            while g < stop {
+            loop {
+                if g >= stop {
+                    break;
+                }
                 let slot = g - start;
                 let cur_cd = if !input.cd_map.is_null() {
                     sift_preagg_cd_granule_digest(

@@ -244,8 +244,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
         let sec = cow_payload_sec(rel, part, s)?;
         let mut a = [0u8; BLCKSZ];
         let mut b = [0u8; BLCKSZ];
-        let mut off = 0u64;
-        while off < s.len {
+        for off in (0..s.len).step_by(BLCKSZ) {
             let n = (s.len - off).min(BLCKSZ as u64);
             sift_pg_part_read_sec_bytes(
                 rel,
@@ -260,7 +259,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
                 *same_out = false;
                 break;
             }
-            off += n;
         }
         Ok(())
     }

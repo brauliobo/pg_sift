@@ -198,7 +198,10 @@ pub(super) unsafe fn collect_part_records(
             return Ok(true);
         }
         let (mut g, mut bytes) = (phys_lo, 0u64);
-        while g < phys_hi {
+        loop {
+            if g >= phys_hi {
+                break;
+            }
             let mut rec_p: *const CDerivedRecord = ptr::null();
             sift_pg_w4_preagg_gran_rec(stored, desc.part_gen, g, &mut rec_p)?;
             if rec_p.is_null() {

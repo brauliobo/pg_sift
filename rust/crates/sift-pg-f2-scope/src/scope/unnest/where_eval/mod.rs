@@ -101,8 +101,7 @@ unsafe fn parse_quals_ctx(
         }
         let sch = &*r.schema;
         let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
-        for wi in 0..wlen {
-            let q = sift_r3_pg_list_nth(where_list.cast(), wi as c_int);
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(where_list.cast()) {
             let mut wk_ok = false;
             where_key(host, ptr::null(), es, q, false, &mut keys[n], &mut wk_ok)?;
             if wk_ok {
@@ -192,8 +191,7 @@ unsafe fn parse_quals_ctx(
                 all_ex = false;
             }
         }
-        for vqi in 0..vql {
-            let q = sift_r3_pg_list_nth(vqual.cast(), vqi as c_int);
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()) {
             let mut wk_ok = false;
             where_key(host, ptr::null(), es, q, true, &mut keys[n], &mut wk_ok)?;
             if wk_ok {
@@ -423,8 +421,7 @@ pub(crate) unsafe fn elem_preds_inner(
             ptr::null_mut()
         };
         let mut m = 0usize;
-        for i in 0..neqs {
-            let o = sift_r3_pg_list_nth(eqs.cast(), i as c_int);
+        for o in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(eqs.cast()) {
             let mut add = 0i32;
             u_pg_elem_leaf_pred(u.st[0].el, o, preds.add(m), eqv.add(m), &mut add)?;
             m += add.max(0) as usize;

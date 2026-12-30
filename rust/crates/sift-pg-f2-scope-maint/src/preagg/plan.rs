@@ -109,10 +109,12 @@ pub unsafe extern "C" fn sift_pag_sample_distinct(
         let step = (nu / PAG_SAMPLE_ROWS).max(1);
         let mut vals = vec![0i64; size];
         let mut used = vec![false; size];
-        let (mut nd, mut r) = (0u32, 0usize);
-        while r < nu && nd <= cap {
+        let mut nd = 0u32;
+        for r in (0..nu).step_by(step) {
+            if nd > cap {
+                break;
+            }
             if !c.isnull.is_null() && *c.isnull.add(r) {
-                r += step;
                 continue;
             }
             let v = *c.i.add(r);
@@ -125,7 +127,6 @@ pub unsafe extern "C" fn sift_pag_sample_distinct(
                 vals[h] = v;
                 nd += 1;
             }
-            r += step;
         }
         nd
     }
@@ -144,10 +145,9 @@ fn sample_sparse(nulls: &[bool]) -> bool {
 fn sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) {
     unsafe {
         let step = (n / PAG_SAMPLE_ROWS).max(1);
-        let (mut nonnull, mut bad, mut r) = (0u32, 0u32, 0usize);
-        while r < n {
+        let (mut nonnull, mut bad) = (0u32, 0u32);
+        for r in (0..n).step_by(step) {
             if !col.isnull.is_null() && *col.isnull.add(r) {
-                r += step;
                 continue;
             }
             nonnull += 1;
@@ -157,7 +157,6 @@ fn sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) {
                     bad += 1;
                 }
             }
-            r += step;
         }
         (nonnull, bad)
     }

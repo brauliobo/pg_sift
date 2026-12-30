@@ -197,31 +197,24 @@ fn bloom_block_has(block: &[u8; 32], h: u64) -> bool {
 unsafe fn sorted_list_has(
     s: &SiftScopeSectionC,
     off: u64,
-    mut n: u32,
+    n: u32,
     member: i64,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut lo = 0u32;
-    while lo < n {
-        let mid = lo + (n - lo) / 2;
-        let mut v = 0i64;
-        unsafe {
-            sift_f2a_bytes_read(
-                ptr::from_ref(s),
-                off + u64::from(mid) * 8,
-                8,
-                ptr::from_mut(&mut v).cast(),
-            )
-        }?;
-        if v == member {
-            return Ok(true);
-        }
-        if v < member {
-            lo = mid + 1;
-        } else {
-            n = mid;
-        }
-    }
-    Ok(false)
+    Ok(
+        sift_host::sort::try_binary_search_u64(0, u64::from(n), |mid| {
+            let mut v = 0i64;
+            unsafe {
+                sift_f2a_bytes_read(
+                    ptr::from_ref(s),
+                    off + mid * 8,
+                    8,
+                    ptr::from_mut(&mut v).cast(),
+                )
+            }?;
+            Ok(v.cmp(&member))
+        })?
+        .is_ok(),
+    )
 }
 pub unsafe fn sift_rs_f2a_scope_node_has_member(
     m: *const SiftScopeMetaC,
@@ -293,19 +286,18 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
             *hit_out = false;
             return Ok(());
         }
-        let mut lo = vals.partition_point(|&v| v < nr.member_lo);
+        let lo = vals.partition_point(|&v| v < nr.member_lo);
         if nr.bloom_len == 0 {
             *hit_out = lo < vals.len() && vals[lo] <= nr.member_hi;
             return Ok(());
         }
-        while lo < vals.len() && vals[lo] <= nr.member_hi {
+        for &v in vals[lo..].iter().take_while(|&&v| v <= nr.member_hi) {
             let mut has = false;
-            sift_rs_f2a_scope_node_has_member(m, n, vals[lo], &mut has)?;
+            sift_rs_f2a_scope_node_has_member(m, n, v, &mut has)?;
             if has {
                 *hit_out = true;
                 return Ok(());
             }
-            lo += 1;
         }
         *hit_out = false;
         Ok(())

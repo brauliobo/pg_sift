@@ -208,8 +208,7 @@ pub unsafe fn bsort_sort_in_memory(
                     );
                     let mut next_slices = 0usize;
                     let mut next_bounds = [0u64; SIFT_PAR_MAX_THREADS + 1];
-                    let mut p = 0usize;
-                    while p < slices {
+                    for p in (0..slices).step_by(2) {
                         let lo = bounds[p] as usize;
                         let mid = bounds[p + 1] as usize;
                         if p + 1 < slices {
@@ -227,7 +226,6 @@ pub unsafe fn bsort_sort_in_memory(
                             next_slices += 1;
                             next_bounds[next_slices] = bounds[p + 1];
                         }
-                        p += 2;
                     }
                     bounds[..=next_slices].copy_from_slice(&next_bounds[..=next_slices]);
                     slices = next_slices;

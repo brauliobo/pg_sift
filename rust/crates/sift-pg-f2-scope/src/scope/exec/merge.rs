@@ -559,14 +559,13 @@ fn emit_in_memory(
             return Err(e);
         }
         let nmeas = usize::from(m.shape.nmeas);
-        let mut at = 0usize;
-        while at < n {
-            let first = &rows[order[at]];
-            at += 1;
+        let mut rest = &order[..n];
+        while let Some((&first_idx, mut tail)) = rest.split_first() {
+            let first = &rows[first_idx];
             let mut cube = build_row_cube(m.shape, nmeas, first)?;
             let mut nkeys = first.nkeys;
-            while at < n {
-                let row = &rows[order[at]];
+            while let Some((&next_idx, next_tail)) = tail.split_first() {
+                let row = &rows[next_idx];
                 let same = if row.month != first.month {
                     false
                 } else if !has_key {
@@ -584,7 +583,7 @@ fn emit_in_memory(
                 if !same {
                     break;
                 }
-                at += 1;
+                tail = next_tail;
                 nkeys += row.nkeys;
                 let mut next = match build_row_cube(m.shape, nmeas, row) {
                     Ok(c) => c,
@@ -600,6 +599,7 @@ fn emit_in_memory(
                     return Err(e);
                 }
             }
+            rest = tail;
             pg_merge_emit_cb(
                 emit_fn.cast(),
                 arg,

@@ -424,8 +424,7 @@ pub(crate) fn pack_subs_core_with_scratch(
         } else {
             ptr::null_mut()
         };
-        let mut first = 0u32;
-        while first < nsub {
+        for first in (0..nsub).step_by(wsubs as usize) {
             crate::pg::check_interrupts()?;
             let off = u64::from(first) * chunk_b;
             let len = (u64::from(wsubs) * chunk_b).min(raw_len - off) as u32;
@@ -488,7 +487,6 @@ pub(crate) fn pack_subs_core_with_scratch(
                     si_len += u64::from(take);
                 }
             }
-            first += wsubs;
         }
         if !raw_crc_out.is_null() {
             let crc_val = if nsub == 1 {

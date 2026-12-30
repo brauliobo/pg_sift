@@ -321,8 +321,10 @@ unsafe fn spine_build(
             proj_valid: Vec::new(),
         };
         let mut var_key = [-1i32; 32];
-        for s in 0..nsk {
-            let v_node = sift_r3_pg_list_nth(spine_keys, s as c_int);
+        for (s, v_node) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spine_keys.cast())
+            .take(nsk)
+            .enumerate()
+        {
             let mut vi = CUNodeInfo::default();
             u_pg_node_unpack(v_node, false, &mut vi);
             let att = (vi.i2 - 1) as usize;
@@ -415,10 +417,7 @@ unsafe fn spine_build(
             }
         }
         if nrows > 0 {
-            let mut ht_cap = 16u32;
-            while ht_cap < nrows * 2 {
-                ht_cap <<= 1;
-            }
+            let ht_cap = (nrows * 2).next_power_of_two().max(16);
             sm.ht_mask = ht_cap - 1;
             sm.ht = vec![0u32; ht_cap as usize];
             sm.join_keys = vec![0i64; (nrows as usize) * nsk];

@@ -139,11 +139,11 @@ pub unsafe fn bits_count_avx2(words: &[u64]) -> u64 {
             .wrapping_add(_mm256_extract_epi64::<3>(acc) as u64);
     }
 
-    while i < n {
-        total += u64::from(words[i].count_ones());
-        i += 1;
-    }
     total
+        + words[i..]
+            .iter()
+            .map(|w| u64::from(w.count_ones()))
+            .sum::<u64>()
 }
 
 /// # Safety

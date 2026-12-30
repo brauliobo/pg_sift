@@ -285,12 +285,10 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
         } else {
             let start = out_len;
             let mut buf = vec![0u8; SIFT_SCOPE_CHUNK_BYTES];
-            let mut at = 0u32;
-            while at < old_len {
+            for at in (0..old_len).step_by(SIFT_SCOPE_CHUNK_BYTES) {
                 let n = (old_len - at).min(SIFT_SCOPE_CHUNK_BYTES as u32) as usize;
                 read_packed(old_off + u64::from(at), &mut buf[..n])?;
                 crate::scope::store::scope_write_bytes(out, &buf[..n])?;
-                at += n as u32;
             }
             start
         };

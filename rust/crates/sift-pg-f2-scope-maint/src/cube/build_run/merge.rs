@@ -58,9 +58,11 @@ unsafe fn run_write(
         for i in 0..nactive {
             let k = *(*v.keys_ptr).add(i);
             let (k_ord, first) = ((*k).ord, n);
-            while n < nnodes && (*(*v.nodes_ptr).add(n)).pm_ord == k_ord {
-                n += 1;
-            }
+            let nodes_sl = sift_pg_base::guard::opt_slice(*v.nodes_ptr, nnodes);
+            n += nodes_sl[n..]
+                .iter()
+                .take_while(|nd| nd.pm_ord == k_ord)
+                .count();
             let _flush_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(flush_cx);
             let mut extra = NodeRecC::default();
             let mut has_extra = false;

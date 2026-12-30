@@ -307,14 +307,15 @@ pub(crate) unsafe fn v3_route_key_range_inner(
             }
         }
         *lo_out = lo;
-        while lo < hdr.nentries {
-            let e = read_entry(lo)?;
+        let mut hi = lo;
+        for idx in lo..hdr.nentries {
+            let e = read_entry(idx)?;
             if e.key_ord != key_ord {
                 break;
             }
-            lo += 1;
+            hi = idx + 1;
         }
-        *hi_out = lo;
+        *hi_out = hi;
         Ok(())
     }
 }

@@ -304,23 +304,23 @@ pub unsafe fn sift_rs_f2a_sbld_member_sort(
             mr.peak = sift_f2a_mcxt_mem_allocated(mr.cx, false);
             pfree(mr.items);
             mr.items = ptr::null_mut();
-            let mut width = u64::from(mr.cap.max(MEMBER_RUN));
-            while width < mr.total {
+            let start_w = u64::from(mr.cap.max(MEMBER_RUN));
+            for width in core::iter::successors((start_w < mr.total).then_some(start_w), |&w| {
+                let nw = w * 2;
+                (nw < mr.total).then_some(nw)
+            }) {
                 let mut out = ptr::null_mut();
                 member_file(mr.cx, &mut out)?;
                 let cur_alloc = sift_f2a_mcxt_mem_allocated(mr.cx, false);
                 mr.peak = mr.peak.max(cur_alloc + 2 * BLCKSZ + 48);
-                let mut first = 0u64;
-                while first < mr.total {
+                for first in (0..mr.total).step_by((2 * width) as usize) {
                     if let Err(e) = member_merge(mr, out, first, width) {
                         sift_host_buffile_close(out);
                         return Err(e);
                     }
-                    first += 2 * width;
                 }
                 sift_host_buffile_close(mr.file);
                 mr.file = out;
-                width *= 2;
             }
             if crate::call_host_ptr(|err| sift_host_buffile_seek(mr.file, 0, 0, 0, err)).is_err() {
                 return Err(crate::err_of(

@@ -1,5 +1,4 @@
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggScanSrc, CSiftAggState};
-use crate::host::{pg_list_len, pg_list_nth_int};
 use crate::shared::{CSiftAggExt, CSiftAggSpec, CSiftBatchSel, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -106,14 +105,12 @@ pub(crate) unsafe fn t_pg_same_expr(
         if x.flag1 || y.flag1 || !t_pg_node_pred(x.arg0.cast(), y.arg0.cast(), 0) {
             return false;
         }
-        let nx = pg_list_len(x.arg1.cast());
-        let ny = pg_list_len(y.arg1.cast());
-        if nx != ny {
+        let ix = sift_pg_base::pg::ast::list_iter_int(x.arg1.cast());
+        let iy = sift_pg_base::pg::ast::list_iter_int(y.arg1.cast());
+        if ix.len() != iy.len() {
             return false;
         }
-        for i in 0..nx {
-            let pa = pg_list_nth_int(x.arg1.cast(), i);
-            let pb = pg_list_nth_int(y.arg1.cast(), i);
+        for (pa, pb) in ix.zip(iy) {
             if !t_same_lookup(ast, pa, pb) {
                 return false;
             }

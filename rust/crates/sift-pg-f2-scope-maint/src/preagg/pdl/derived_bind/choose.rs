@@ -350,14 +350,8 @@ pub(super) fn sync_partition(
     if partitioned {
         let ch = sift_pdl_pg_find_inheritance_children(u64::from(oid), PDL_NO_LOCK)?;
         let children = ch;
-        for i in 0..list_len(children.cast()) {
-            sync_partition(
-                index,
-                list_nth_oid(children.cast(), i),
-                base,
-                refresh,
-                attach,
-            )?;
+        for child in unsafe { sift_pg_base::pg::ast::list_iter_oid(children.cast()) } {
+            sync_partition(index, child, base, refresh, attach)?;
         }
         list_free_pg(children.cast())?;
     }

@@ -2,7 +2,7 @@ pub mod derived;
 pub mod remap;
 use crate::c::sift_host_free;
 use crate::f2::scope::store::common;
-use crate::host::{p_list_free, p_list_len, p_list_nth_oid};
+use crate::host::p_list_free;
 use crate::scope::store::dims::p1::CSiftScopeDimPlan;
 use crate::scope::store::impact_members::CScopeMemberArrays;
 use crate::scope::store::lineage::api;
@@ -508,11 +508,9 @@ pub(crate) unsafe fn collect_derived_vec(
             }
             return Err(e);
         }
-        let n = p_list_len(oids.cast());
         let mut out = Vec::new();
         let res: Result<(), sift_host::SiftError> = (|| {
-            for i in 0..n {
-                let o = p_list_nth_oid(oids.cast(), i);
+            for o in sift_pg_base::pg::ast::list_iter_oid(oids.cast()) {
                 let (mut relam, mut base_oid) = (0, 0);
                 sift_pg_base::guard::call_host(|err| {
                     storage::sift_f2s_pg_relid_relam(u64::from(o), &mut relam, err)

@@ -286,19 +286,13 @@ unsafe fn flush_claims(s: *mut CSchedule) {
                 i as c_int,
                 c.records,
             );
-            let mut off = 0u64;
-            let rsz = size_of::<SiftDerivedRecord>() as u64;
+            let rsz = size_of::<SiftDerivedRecord>();
             let mut next = c.first;
-            while off < c.records.len {
+            for _ in (0..c.records.len).step_by(rsz) {
                 let mut r = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
-                sift_spool_read(
-                    records.cast(),
-                    (&raw mut r).cast(),
-                    size_of::<SiftDerivedRecord>(),
-                );
+                sift_spool_read(records.cast(), (&raw mut r).cast(), rsz);
                 next += record_granule_span(&r);
                 sift_derived_append((*s).build.cast(), &r);
-                off += rsz;
             }
             (*(*s).build).base_rows_rescanned += c.rows;
             (*(*s).build).granules_read += c.reads;

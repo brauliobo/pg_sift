@@ -427,8 +427,8 @@ pub unsafe fn sift_rs_xtest_eval_item(
             coalesce_active_spans_based(offs_in, base, np, hi_total, pmask, dv_sl, &mut eng.spans);
             let pt = &eng.items[ku].parts[p];
             for &(span_lo, span_hi) in &eng.spans {
-                let (mut at, shi) = (span_lo as usize, span_hi as usize);
-                while at < shi {
+                let shi = span_hi as usize;
+                for at in (span_lo as usize..shi).step_by(VEC_LEN) {
                     let cnt = VEC_LEN.min(shi - at);
                     let nwords = cnt.div_ceil(64);
                     let abs_at = (base as usize) + at;
@@ -446,7 +446,6 @@ pub unsafe fn sift_rs_xtest_eval_item(
                         }
                     }
                     eng.keep[(at / 64)..(at / 64 + nwords)].copy_from_slice(&acc[..nwords]);
-                    at += VEC_LEN;
                 }
             }
             unnest_any_parents_based(
@@ -528,8 +527,8 @@ pub unsafe fn sift_rs_xtest_eval_pair(
         let kcol2 = eng.items[ku2].parts[0].conj[0].kcol;
         let mut tested = 0u64;
         for &(span_lo, span_hi) in &eng.spans {
-            let (mut at, shi) = (span_lo as usize, span_hi as usize);
-            while at < shi {
+            let shi = span_hi as usize;
+            for at in (span_lo as usize..shi).step_by(VEC_LEN) {
                 let cnt = VEC_LEN.min(shi - at);
                 let nwords = cnt.div_ceil(64);
                 let abs_at = (base as usize) + at;
@@ -543,7 +542,6 @@ pub unsafe fn sift_rs_xtest_eval_pair(
                 let dst = at / 64;
                 eng.keep[dst..(dst + nwords)].copy_from_slice(&acc1[..nwords]);
                 eng.keep2[dst..(dst + nwords)].copy_from_slice(&acc2[..nwords]);
-                at += VEC_LEN;
             }
         }
         unnest_any_parents_pair_based(

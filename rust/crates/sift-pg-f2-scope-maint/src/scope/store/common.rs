@@ -379,35 +379,42 @@ pub(crate) unsafe fn host_alloc_in(
 ) -> *mut u8 {
     unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, err) }
 }
-pub(crate) fn union_u16(a: &[u16], b: &[u16], out: &mut [u16]) -> u32 {
-    let (mut i, mut j, mut k) = (0usize, 0usize, 0usize);
+pub(crate) fn union_u16(mut a: &[u16], mut b: &[u16], out: &mut [u16]) -> u32 {
+    let mut k = 0usize;
     let push = |out: &mut [u16], k: &mut usize, v: u16| {
         if *k < out.len() && (*k == 0 || out[*k - 1] != v) {
             out[*k] = v;
             *k += 1;
         }
     };
-    while i < a.len() && j < b.len() && k < out.len() {
-        let v = if a[i] < b[j] {
-            i += 1;
-            a[i - 1]
-        } else if b[j] < a[i] {
-            j += 1;
-            b[j - 1]
-        } else {
-            i += 1;
-            j += 1;
-            a[i - 1]
+    while let (Some(&av), Some(&bv)) = (a.first(), b.first()) {
+        if k >= out.len() {
+            break;
+        }
+        let v = match av.cmp(&bv) {
+            core::cmp::Ordering::Less => {
+                a = &a[1..];
+                av
+            }
+            core::cmp::Ordering::Greater => {
+                b = &b[1..];
+                bv
+            }
+            core::cmp::Ordering::Equal => {
+                a = &a[1..];
+                b = &b[1..];
+                av
+            }
         };
         push(out, &mut k, v);
     }
-    for &x in &a[i..] {
+    for &x in a {
         if k >= out.len() {
             break;
         }
         push(out, &mut k, x);
     }
-    for &x in &b[j..] {
+    for &x in b {
         if k >= out.len() {
             break;
         }

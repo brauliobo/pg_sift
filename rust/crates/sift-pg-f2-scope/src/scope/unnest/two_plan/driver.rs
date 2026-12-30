@@ -84,17 +84,11 @@ pub(crate) unsafe fn ts_fold_output(
             });
         }
         let (mut pvals, mut pnulls) = (ptr::null_mut(), ptr::null_mut());
-        let nsk = if spine_keys.is_null() {
-            0
-        } else {
-            sift_r3_pg_list_len(spine_keys)
-        };
         if *probed_spine {
             let mut mk = ptr::null_mut();
             t_pg_slot_ops(ptr::null_mut(), probe, -1, &mut mk, &mut pvals, &mut pnulls)?;
             let mut same = true;
-            for si in 0..nsk {
-                let vn = sift_r3_pg_list_nth(spine_keys, si);
+            for vn in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spine_keys.cast()) {
                 let mut vi = CUNodeInfo::default();
                 u_pg_node_unpack(vn, false, &mut vi);
                 let i = (vi.i2 - 1) as usize;
@@ -122,8 +116,7 @@ pub(crate) unsafe fn ts_fold_output(
         }
         let mut mk = ptr::null_mut();
         t_pg_slot_ops(ptr::null_mut(), probe, 0, &mut mk, &mut pvals, &mut pnulls)?;
-        for si in 0..nsk {
-            let vn = sift_r3_pg_list_nth(spine_keys, si);
+        for vn in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spine_keys.cast()) {
             let mut vi = CUNodeInfo::default();
             u_pg_node_unpack(vn, false, &mut vi);
             let i = (vi.i2 - 1) as usize;
@@ -441,9 +434,7 @@ unsafe fn stable_spine_keys(
         if spine_keys.is_null() {
             return true;
         }
-        let n = sift_r3_pg_list_len(spine_keys);
-        for i in 0..n {
-            let vn = sift_r3_pg_list_nth(spine_keys, i);
+        for vn in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spine_keys.cast()) {
             let mut vi = CUNodeInfo::default();
             u_pg_node_unpack(vn, false, &mut vi);
             if get_typbyval(vi.oid) {

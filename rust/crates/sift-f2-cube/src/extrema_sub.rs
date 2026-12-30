@@ -256,7 +256,7 @@ pub fn dset_slice_contains_all(dst: &[i64], ids: &[i64]) -> bool {
     if ids.len() == 1 {
         return dst.binary_search(&ids[0]).is_ok();
     }
-    let mut j = 0usize;
+    let mut rest = dst;
     for (i, &id) in ids.iter().enumerate() {
         if i > 0 && id < ids[i - 1] {
             for &rem in &ids[i..] {
@@ -266,10 +266,9 @@ pub fn dset_slice_contains_all(dst: &[i64], ids: &[i64]) -> bool {
             }
             return true;
         }
-        while j < dst.len() && dst[j] < id {
-            j += 1;
-        }
-        if j == dst.len() || dst[j] != id {
+        let skip = rest.iter().take_while(|&&v| v < id).count();
+        rest = &rest[skip..];
+        if rest.first() != Some(&id) {
             return false;
         }
     }
@@ -296,16 +295,23 @@ pub fn dset_normalize_slice(ids: &mut [i64], sorted: usize, cap: usize) -> Optio
     }
     let mcap = total.min(cap);
     let mut merged = vec![0i64; mcap];
-    let (mut i, mut j, mut u) = (0usize, sorted, 0usize);
-    while i < sorted || j < total {
-        let v = if j == total || (i < sorted && ids[i] <= ids[j]) {
-            let val = ids[i];
-            i += 1;
-            val
-        } else {
-            let val = ids[j];
-            j += 1;
-            val
+    let (mut left, mut right) = ids.split_at(sorted);
+    let mut u = 0usize;
+    while !left.is_empty() || !right.is_empty() {
+        let v = match (left.first(), right.first()) {
+            (Some(&a), Some(&b)) if a <= b => {
+                left = &left[1..];
+                a
+            }
+            (Some(&a), None) => {
+                left = &left[1..];
+                a
+            }
+            (_, Some(&b)) => {
+                right = &right[1..];
+                b
+            }
+            (None, None) => break,
         };
         if u == 0 || merged[u - 1] != v {
             if u == cap {
