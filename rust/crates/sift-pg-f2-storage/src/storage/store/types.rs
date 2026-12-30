@@ -502,7 +502,7 @@ pub(crate) unsafe fn sift_store_strings(
         let mut k = 0;
         if !dst.is_null() {
             let out = dst.cast::<*const c_char>();
-            for s in { sift_pg_base::pg::list_iter::<sift_pg_base::sys::String>(list) } {
+            for s in sift_pg_base::pg::list_iter::<sift_pg_base::sys::String>(list) {
                 if k < limit {
                     *out.add(k as usize) = sift_pg_base::sys::pg_str_value(s);
                     k += 1;
@@ -560,14 +560,14 @@ pub(crate) unsafe fn sift_store_quals(
         let mut n = 0;
         let mut valid = true;
         let out = dst.cast::<CQualInfo>();
-        for clause in { sift_pg_base::pg::list_iter::<sift_abi::PgNode>(quals) } {
+        for clause in sift_pg_base::pg::list_iter::<sift_abi::PgNode>(quals) {
             let vars = sift_pg_base::pg::server::pull_var_clause(clause, 0);
             let mut attno = 0i16;
             if vars.is_null() || n >= cap {
                 valid = false;
                 break;
             }
-            for v in { sift_pg_base::pg::list_iter::<sift_pg_base::sys::Var>(vars) } {
+            for v in sift_pg_base::pg::list_iter::<sift_pg_base::sys::Var>(vars) {
                 let a = sift_pg_base::sys::pg_var_attno(v);
                 if attno == 0 {
                     attno = a;

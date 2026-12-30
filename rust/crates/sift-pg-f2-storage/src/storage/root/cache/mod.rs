@@ -528,7 +528,7 @@ pub unsafe fn sift_plan_cache_l0_count(rel: *mut HostRel, npartitions: &mut u32)
             let mr = sift_plan_cache_directory(rel);
             let n = usize::try_from(mr.n).unwrap_or(0);
             let mut cnt = 1u64;
-            for e in { opt_slice(mr.entries, n) } {
+            for e in opt_slice(mr.entries, n) {
                 cnt += u64::from(e.l0_count);
             }
             if !mr.entries.is_null() {
