@@ -5,6 +5,8 @@
 //! Mirrors `src/core/f2/col_delta/*` and `src/table/f2/col_delta/ffi.h`.
 
 mod chain;
+mod overlay;
+pub use overlay::{split_record, visit_records};
 
 pub use chain::read_col_delta_chain;
 use core::mem::{offset_of, size_of};
